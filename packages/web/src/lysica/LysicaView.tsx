@@ -122,7 +122,7 @@ export function LysicaView() {
         )}
         {status && (
           <label className="switch-row lys-drive" title={named(DRIVE_ALL_TITLE)}>
-            <input type="checkbox" checked={!!status?.driveAll} onChange={async (e) => {
+            <input type="checkbox" className="switch" checked={!!status?.driveAll} onChange={async (e) => {
               // Optimistic: the switch moves under the owner's finger; the hub's answer (or an error) settles it.
               const want = e.target.checked;
               const drive = (v: boolean) => setStatus((st) => (st ? { ...st, driveAll: v } : st));

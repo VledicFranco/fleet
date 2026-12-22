@@ -16,7 +16,7 @@ In a temporary worktree of the commit (your checkout is never touched), in order
 time limit, without `GH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, npm tokens, or any `FLEET_*` or
 `FAKE_CLAUDE_*` variable from your shell (the e2e harness copies the environment into the hub and nodes it starts):
 1. `npm ci` (offline when the cache allows);
-2. the gates' self-tests, then the gates (`G-FCA`, `G-PACKAGE-SHAPE`, `G-PLUGIN`, `G-FILE-SIZE`, `G-PRIVATE-DATA`,
+2. the gates' self-tests, then the gates (`G-FCA`, `G-PACKAGE-SHAPE`, `G-PLUGIN`, `G-FILE-SIZE`, `G-STYLE`, `G-PRIVATE-DATA`,
    `G-DOCS-SYNC`, `G-AGENT-TOOLING`);
 3. typecheck, unit tests, tools tests;
 4. the web build, then the Playwright suite against fake-claude and fake-providers (no tokens, temp dirs, free ports).

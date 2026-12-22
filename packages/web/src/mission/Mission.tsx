@@ -16,7 +16,7 @@ import { NoComputers, Onboarding } from './Setup.tsx';
 import { Controls, Status } from './Status.tsx';
 
 /** What the page's own controls cover, in pixels: the stylesheet draws them to it (mission.css, app.css). */
-const BAR = 64, DOCK = 88, EDGE = 20, TRAY = 368, SHEET = 144, SIDE_PANEL = 468;
+const BAR = 64, DOCK = 88, EDGE = 20, TRAY = 368, SHEET = 144, SIDE_PANEL = 472;
 
 export type Cover = 'none' | 'side' | 'all';
 export interface MissionHandle { fit(): void; next(): void; zoom(by: 'in' | 'out'): void }

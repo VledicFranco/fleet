@@ -16,16 +16,15 @@
 }
 
 /* ---- layout ---- */
-.lys { display: grid; grid-template-columns: minmax(300px, 390px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.lys { display: grid; grid-template-columns: minmax(300px, 390px) minmax(0, 1fr); gap: var(--gap); align-items: start; }
 .lys-stage {
   position: sticky; top: 72px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px 18px 20px; overflow: hidden;
-  border-radius: 24px; border: 1px solid rgba(185, 163, 227, .22);
+  border-radius: var(--r-3); border: 1px solid var(--box);
   background: radial-gradient(120% 75% at 50% 0%, var(--lys-dusk) 0%, var(--lys-night) 48%, var(--lys-ink) 100%);
-  box-shadow: inset 0 1px 0 rgba(223, 230, 255, .08), 0 0 0 1px rgba(94, 242, 214, .05), 0 34px 90px -36px rgba(139, 108, 255, .7);
   animation: rise .5s var(--ease) both;
 }
 .lys-stage > * { position: relative; z-index: 1; }
-.lys-sky { position: absolute !important; inset: 0; z-index: 0 !important; pointer-events: none; }
+.lys-sky { position: absolute !important; inset: 0; z-index: 0 !important; overflow: hidden; pointer-events: none; }
 .lys-moon {
   position: absolute; right: 22px; top: 20px; width: 62px; height: 62px; border-radius: 50%;
   box-shadow: inset -12px 6px 0 0 #f1edff; transform: rotate(-24deg); opacity: .9;
@@ -53,20 +52,20 @@
 }
 .lys-name > span { display: block; font-size: 10.5px; letter-spacing: .32em; text-transform: uppercase; color: var(--lys-teal); opacity: .85; margin-top: 2px; }
 .lys-status { display: inline-flex; align-items: center; gap: 8px; margin: 2px 0 0; padding: 5px 13px; border-radius: 999px; font-size: 12.5px;
-  color: var(--lys-silver); background: rgba(223, 230, 255, .06); border: 1px solid rgba(223, 230, 255, .14); }
+  color: var(--lys-silver); background: rgba(223, 230, 255, .06); border: 1px solid var(--box); }
 .lys-status.tone-ok { color: var(--lys-teal); }
-.lys-status.tone-busy, .lys-status.tone-speak { color: #c9b8ff; border-color: rgba(139, 108, 255, .45); background: rgba(139, 108, 255, .12); }
+.lys-status.tone-busy, .lys-status.tone-speak { color: #c9b8ff; background: rgba(139, 108, 255, .22); }
 .lys-status.tone-busy .dot, .lys-status.tone-listen .dot, .lys-status.tone-speak .dot { animation: pulse 1s ease-in-out infinite; }
-.lys-status.tone-listen { color: var(--lys-teal); border-color: rgba(94, 242, 214, .5); background: rgba(94, 242, 214, .1); }
-.lys-status.tone-warn { color: var(--warn); border-color: rgba(242, 184, 75, .45); background: rgba(242, 184, 75, .1); }
+.lys-status.tone-listen { color: var(--lys-teal); background: rgba(94, 242, 214, .16); }
+.lys-status.tone-warn { color: var(--warn); background: rgba(242, 184, 75, .16); }
 .lys-controls { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
-.lys-controls .pill.on { background: linear-gradient(135deg, var(--lys-teal), var(--lys-violet)); color: #0b0820; box-shadow: 0 6px 22px -8px rgba(94, 242, 214, .8); }
-.lys-drive { width: 100%; background: rgba(10, 8, 32, .45); border-color: rgba(185, 163, 227, .2); }
-.lys-drive input { accent-color: var(--lys-teal); width: 18px; height: 18px; flex: none; }
+.lys-controls .pill.on { background: linear-gradient(135deg, var(--lys-teal), var(--lys-violet)); color: #0b0820; }
+.lys-drive { width: 100%; background: rgba(185, 163, 227, .1); }
+.lys input.switch:checked { background: linear-gradient(135deg, var(--lys-teal), var(--lys-violet)); }
 .lys-host { margin: 0; text-align: center; }
-.lys-legion { width: 100%; padding-top: 6px; border-top: 1px solid rgba(185, 163, 227, .14); }
+.lys-legion { width: 100%; padding-top: 6px; }
 .lys-legion h3 { color: var(--lys-lilac); margin-bottom: 6px; }
-.lys-worker { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: 9px; color: var(--text); font-size: 12.5px; }
+.lys-worker { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: var(--r-2); color: var(--text); font-size: 12.5px; }
 .lys-worker:hover { background: rgba(185, 163, 227, .1); text-decoration: none; }
 
 /* ---- the living avatar ---- */
@@ -135,15 +134,15 @@
 
 /* ---- the panel: tabs, thread, composer ---- */
 .lys-panel {
-  display: flex; flex-direction: column; min-width: 0; height: calc(100vh - 118px); min-height: 520px; overflow: hidden; border-radius: 24px;
-  border: 1px solid rgba(185, 163, 227, .16); background: linear-gradient(180deg, rgba(36, 27, 86, .5), rgba(12, 10, 32, .62));
+  display: flex; flex-direction: column; min-width: 0; height: calc(100vh - 118px); min-height: 520px; overflow: hidden; border-radius: var(--r-3);
+  border: 1px solid var(--box); background: linear-gradient(180deg, rgba(36, 27, 86, .5), rgba(12, 10, 32, .62));
   animation: rise .5s var(--ease) .05s both;
 }
-.lys-tabs { display: flex; gap: 4px; padding: 10px 12px; border-bottom: 1px solid rgba(185, 163, 227, .12); }
+.lys-tabs { display: flex; gap: 4px; padding: 10px 12px 6px; }
 .lys-tabs button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; padding: 7px 16px; border-radius: 999px; cursor: pointer; }
 .lys-tabs button:hover { color: var(--text); background: rgba(185, 163, 227, .08); }
-.lys-tabs button.on { color: var(--lys-silver); background: rgba(139, 108, 255, .18); box-shadow: inset 0 0 0 1px rgba(185, 163, 227, .22), inset 0 1px 0 rgba(223, 230, 255, .3); }
-.lys-thread { flex: 1; overflow-y: auto; padding: 18px 18px 8px; display: flex; flex-direction: column; gap: 12px; }
+.lys-tabs button.on { color: var(--lys-silver); background: rgba(139, 108, 255, .28); }
+.lys-thread { flex: 1; padding-block: var(--inset) 8px; display: flex; flex-direction: column; gap: 12px; }
 .lys-empty { margin: auto; max-width: 460px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--lys-silver); }
 .lys-msg { display: flex; gap: 10px; align-items: flex-end; max-width: 86%; animation: lys-msg-in .34s var(--ease) both; }
 .lys-msg time { font-size: 11px; color: var(--muted); }
@@ -151,40 +150,40 @@
 .lys-msg.her { align-self: flex-start; }
 .lys-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 @keyframes lys-msg-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
-.lys-bubble { padding: 10px 14px; border-radius: 18px; line-height: 1.5; font-size: 14px; overflow-wrap: anywhere; }
+.lys-bubble { padding: 10px 14px; border-radius: var(--r-3); line-height: 1.5; font-size: 14px; overflow-wrap: anywhere; }
 .lys-bubble p { margin: 0 0 6px; } .lys-bubble p:last-child { margin-bottom: 0; }
 .lys-bubble ul { margin: 4px 0 6px; padding-left: 20px; }
-.lys-bubble pre { margin: 6px 0; padding: 10px; border-radius: 10px; background: rgba(6, 5, 20, .7); overflow-x: auto; }
+.lys-bubble pre { margin: 6px 0; padding: 10px; border-radius: var(--r-2); background: rgba(6, 5, 20, .7); overflow-x: auto; }
 .lys-bubble code { font-family: var(--mono); font-size: 12px; }
-.lys-bubble :not(pre) > code { background: rgba(6, 5, 20, .45); padding: 1px 5px; border-radius: 5px; }
-.lys-msg.you .lys-bubble { color: #f6f4ff; background: linear-gradient(135deg, #4a37a8, #6a46c4 60%, #7d4fd0); border-bottom-right-radius: 6px; box-shadow: 0 10px 26px -14px rgba(139, 108, 255, .9); }
+.lys-bubble :not(pre) > code { background: rgba(6, 5, 20, .45); padding: 1px 5px; border-radius: var(--r-1); }
+.lys-msg.you .lys-bubble { color: #f6f4ff; background: linear-gradient(135deg, #4a37a8, #6a46c4 60%, #7d4fd0); border-bottom-right-radius: var(--r-1); }
 .lys-msg.you.pending { opacity: .6; }
 .lys-msg.her .lys-bubble {
-  position: relative; color: var(--text); background: linear-gradient(180deg, rgba(223, 230, 255, .085), rgba(185, 163, 227, .05));
-  border: 1px solid rgba(185, 163, 227, .22); border-bottom-left-radius: 6px; box-shadow: inset 0 1px 0 rgba(223, 230, 255, .06);
+  position: relative; color: var(--text); background: rgba(200, 190, 255, .11);
+  border: 1px solid var(--box); border-bottom-left-radius: var(--r-1);
 }
 .lys-msg.her .lys-bubble::before { content: '☽'; position: absolute; top: -9px; right: 10px; font-size: 12px; color: var(--lys-teal); text-shadow: 0 0 8px var(--lys-teal); }
 .lys-bubble a { color: var(--lys-teal); }
 .lys-pic { display: block; margin: 6px 0; }
-.lys-pic img { display: block; max-width: min(100%, 420px); max-height: 420px; border-radius: 14px; border: 1px solid rgba(185, 163, 227, .3); box-shadow: 0 16px 36px -18px #000; }
+.lys-pic img { display: block; max-width: min(100%, 420px); max-height: 420px; border-radius: var(--r-2); border: 1px solid var(--box); box-shadow: 0 16px 36px -18px #000; }
 .lys-sticker { width: 150px; height: 150px; object-fit: contain; filter: drop-shadow(0 8px 14px rgba(6, 5, 26, .55)); animation: lys-sticker-in .55s cubic-bezier(.34, 1.56, .64, 1) both; }
 @keyframes lys-sticker-in { from { transform: scale(.3) rotate(-12deg); opacity: 0; } to { transform: none; opacity: 1; } }
 .lys-trail { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 44px; animation: lys-msg-in .3s var(--ease) both; }
 .lys-act { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; color: var(--lys-silver);
-  background: rgba(94, 242, 214, .07); border: 1px solid rgba(94, 242, 214, .22); }
+  background: rgba(94, 242, 214, .07); border: 1px solid var(--box); }
 .lys-act i { font-style: normal; color: var(--lys-teal); }
 .lys-act small { color: var(--muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.act-spawn, .act-order { border-color: rgba(255, 212, 121, .3); background: rgba(255, 212, 121, .07); }
+.act-spawn, .act-order { background: rgba(255, 212, 121, .12); }
 .act-spawn i, .act-order i { color: var(--lys-gold); }
 .act-paint i, .act-look i { color: var(--lys-rose); }
 .act-stop i { color: var(--err); }
 .lys-note { align-self: center; font-size: 12px; padding: 5px 12px; border-radius: 999px; background: rgba(255, 255, 255, .05); color: var(--muted); }
-.lys-note[open] { border-radius: 14px; } .lys-told { margin: 6px 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lys-note[open] { border-radius: var(--r-2); } .lys-told { margin: 6px 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lys-note.warn { color: var(--warn); } .lys-note.err { color: var(--err); background: rgba(255, 107, 107, .08); }
 /* On a short screen the line to her, which is off while she asks, leaves its place to the question; not while the owner writes in it, or while it hears them, for the microphone is shut there. */
 @media (max-height: 800px) { .lys-panel:has(.lys-ask) .lys-composer:not(:has(.hearing, .lys-mic.busy, textarea:enabled)) { display: none; } }
 /* Under the conversation. What is asked is never cut: a long one scrolls in here, and its answers come after it. */
-.lys-ask { flex: 0 1 auto; max-height: 60%; overflow-y: auto; margin: 0 14px 10px; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(242, 184, 75, .45); background: rgba(242, 184, 75, .08); }
+.lys-ask { flex: 0 1 auto; max-height: 60%; overflow-y: auto; margin: 0 14px 10px; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--r-2); border: 1px solid var(--box); background: rgba(242, 184, 75, .08); }
 .lys-typing { display: flex; align-items: center; gap: 8px; color: var(--lys-lilac); font-size: 12.5px; }
 .lys-typing > i { width: 5px; height: 5px; border-radius: 50%; background: var(--lys-teal); animation: lys-dot 1.2s ease-in-out infinite; }
 .lys-typing > i:nth-of-type(2) { animation-delay: .15s; } .lys-typing > i:nth-of-type(3) { animation-delay: .3s; }
@@ -194,16 +193,16 @@
 .lys-portrait img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; }
 .lys-portrait .ava-sigil { inset: 0; width: 100%; height: 100%; }
 
-.lys-composer { padding: 10px 12px 12px; border-top: 1px solid rgba(185, 163, 227, .12); background: rgba(8, 6, 24, .4); }
-.lys-inputrow { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 28px; border: 1px solid rgba(185, 163, 227, .22); background: rgba(6, 5, 20, .55);
+.lys-composer { padding: 8px 12px 12px; }
+.lys-inputrow { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: var(--r-4); border: 1px solid var(--box); background: rgba(185, 163, 227, .13);
   transition: border-color .2s, box-shadow .2s; }
-.lys-inputrow:focus-within, .lys-inputrow.hearing { border-color: rgba(94, 242, 214, .55); box-shadow: 0 0 0 3px rgba(94, 242, 214, .12), 0 0 30px -10px rgba(94, 242, 214, .6); }
-.lys-inputrow textarea { flex: 1; min-height: 40px; max-height: 160px; resize: none; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px;
+.lys-inputrow:focus-within, .lys-inputrow.hearing { border-color: rgba(94, 242, 214, .7); box-shadow: 0 0 0 3px rgba(94, 242, 214, .16); }
+.lys-inputrow textarea { flex: 1; min-height: 40px; max-height: 160px; resize: none; border: 0; background: none !important; color: var(--text); font: inherit; font-size: 14px;
   padding: 10px 6px; field-sizing: content; box-shadow: none; }
 .lys-inputrow textarea:focus { outline: none; border: 0; box-shadow: none; }
 .lys-inputrow textarea::placeholder { color: #aca4d2; }
-.lys .btn-primary, .lys-wake .btn-primary { background: linear-gradient(135deg, var(--lys-teal), var(--lys-violet)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), inset 0 -6px 12px -8px rgba(255, 255, 255, .5), 0 6px 18px -10px rgba(94, 242, 214, .8); color: #0b0820; }
-.lys .btn-primary:hover:not(:disabled) { background: linear-gradient(135deg, #7af7e2, #9d83ff); box-shadow: 0 8px 26px -8px rgba(94, 242, 214, .8); }
+.lys .btn-primary, .lys-wake .btn-primary { background: linear-gradient(135deg, var(--lys-teal), var(--lys-violet)); color: #0b0820; }
+.lys .btn-primary:hover:not(:disabled) { background: linear-gradient(135deg, #7af7e2, #9d83ff); }
 .lys input:focus, .lys select:focus { border-color: rgba(94, 242, 214, .6); box-shadow: 0 0 0 3px rgba(94, 242, 214, .14); }
 .lys-inputrow .icon-btn.on { color: var(--lys-teal); }
 
@@ -218,23 +217,23 @@
 .lys-mic.on .lys-mic-ring { border-color: rgba(94, 242, 214, .7); animation: lys-ring 1.2s ease-out infinite; }
 .lys-mic.busy .lys-mic-ring { border-top-color: var(--lys-teal); animation: lys-turn .9s linear infinite; }
 .lys-stickerbar { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; max-height: 190px; overflow-y: auto; padding: 6px 4px 10px; }
-.lys-stickerpick { background: none; border: 1px solid transparent; border-radius: 12px; padding: 4px; cursor: pointer; transition: transform .15s var(--ease), background .15s; }
+.lys-stickerpick { background: none; border: 1px solid transparent; border-radius: var(--r-2); padding: 4px; cursor: pointer; transition: transform .15s var(--ease), background .15s; }
 .lys-stickerpick:hover { background: rgba(185, 163, 227, .1); transform: scale(1.08) rotate(-3deg); }
 .lys-stickerpick img { width: 100%; aspect-ratio: 1; object-fit: contain; }
 
 /* ---- studio and sticker book ---- */
-.lys-shelf { flex: 1; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+.lys-shelf { flex: 1; padding-block: var(--inset); display: flex; flex-direction: column; gap: 14px; }
 .lys-paint { display: flex; gap: 8px; }
 .lys-paint input { flex: 1; }
 .lys-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
-.lys-tile { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 16px; background: rgba(223, 230, 255, .04); border: 1px solid rgba(185, 163, 227, .16);
-  color: var(--muted); font-size: 11.5px; transition: transform .2s var(--ease), border-color .2s; }
-.lys-tile:hover { transform: translateY(-2px); border-color: rgba(94, 242, 214, .4); text-decoration: none; }
-.lys-tile img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 11px; }
+.lys-tile { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: var(--r-3); background: rgba(223, 230, 255, .06); border: 1px solid var(--box);
+  color: var(--muted); font-size: 11.5px; transition: transform .2s var(--ease), background .2s; }
+.lys-tile:hover { transform: translateY(-2px); background: rgba(223, 230, 255, .1); text-decoration: none; }
+.lys-tile img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--r-2); }
 .lys-tile span { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .lys-grid-stickers { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
-.lys-stickercard { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 8px 8px; border-radius: 18px;
-  background: radial-gradient(circle at 50% 30%, rgba(139, 108, 255, .16), rgba(10, 8, 32, .2) 70%); border: 1px solid rgba(185, 163, 227, .14); }
+.lys-stickercard { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 8px 8px; border-radius: var(--r-3);
+  background: radial-gradient(circle at 50% 30%, rgba(139, 108, 255, .16), rgba(10, 8, 32, .2) 70%); border: 1px solid var(--box); }
 .lys-stickercard.witch { background: radial-gradient(circle at 50% 30%, rgba(94, 242, 214, .14), rgba(10, 8, 32, .2) 70%); }
 .lys-stickercard button { background: none; border: 0; cursor: pointer; padding: 0; transition: transform .2s cubic-bezier(.34, 1.56, .64, 1); }
 .lys-stickercard button:hover { transform: scale(1.08) rotate(-4deg); }
@@ -251,7 +250,7 @@
 
 /* ---- the dock: one line to talk to her from the canvas (lysica/Dock.tsx) ---- */
 .lys-dock { position: fixed; z-index: 23; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); width: min(560px, calc(100vw - 340px)); margin: 0; transform: translateX(-50%); display: flex; flex: none; flex-direction: column; align-items: stretch; gap: 8px; }
-.lys-dock-row { display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 7px 8px; border-radius: 30px; border: 1px solid; }
+.lys-dock-row { display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 7px 8px; border-radius: var(--r-4); border: 1px solid; }
 .lys-dock-row:has(textarea:focus) { outline: 2px solid rgba(94, 242, 214, .7); outline-offset: 1px; }
 .lys-dock-face { position: relative; flex: none; width: 44px; height: 44px; padding: 1px; border: 0; border-radius: 50%; background: none; cursor: pointer; }
 .lys-dock-face .lys-portrait { box-shadow: 0 0 0 2px rgba(94, 242, 214, .4); }
@@ -268,13 +267,13 @@
 .lys-dock .lys-mic { order: 2; }
 .lys-dock .lys-send, .lys-dock .lys-stop { order: 3; width: 44px; height: 44px; padding: 0; border-radius: 50%; }
 .lys-dock .lys-send:disabled { display: none; }
-.lys-said { display: flex; align-items: flex-start; gap: 4px; padding: 10px 8px 10px 16px; border-radius: 24px; border: 1px solid; font-size: 13.5px; line-height: 1.45; animation: lys-msg-in .25s var(--ease) both; }
+.lys-said { display: flex; align-items: flex-start; gap: 4px; padding: 10px 8px 10px 16px; border-radius: var(--r-4); border: 1px solid; font-size: 13.5px; line-height: 1.45; animation: lys-msg-in .25s var(--ease) both; }
 .lys-said-text { flex: 1; min-width: 0; padding: 3px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; white-space: pre-line; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 7; -webkit-box-orient: vertical; overflow-wrap: anywhere; cursor: pointer; }
-.lys-said-text:focus-visible { outline: 2px solid var(--lys-teal); outline-offset: 3px; border-radius: 6px; }
+.lys-said-text:focus-visible { outline: 2px solid var(--lys-teal); outline-offset: 3px; border-radius: var(--r-1); }
 .lys-asked { align-items: center; gap: 10px; color: var(--lys-lilac); }
 
 /* ---- in a panel: her page fills it; narrow, she stands over the conversation, and on a phone beside her name ---- */
-.panel-body:has(> .lys) { padding: 12px; scrollbar-gutter: auto; }
+.panel-body:has(> .lys) { padding: 6px var(--inset) var(--inset); scrollbar-gutter: auto; -webkit-mask-image: none; mask-image: none; }
 .panel-body > .lys { height: 100%; align-items: stretch; }
 .panel-body > .lys > section { margin-bottom: 0; }
 .panel-body > .lys .lys-stage { position: relative; top: 0; overflow-y: auto; }
@@ -342,27 +341,27 @@
 @media (prefers-reduced-motion: reduce) { .lys-spinner { animation: none !important; transition: none !important; } }
 
 /* Above words already there, her earlier conversation did not load: a slim line kept in sight, not the empty card. */
-.lys-history-note { position: sticky; top: 0; z-index: 1; margin: 0 0 8px; max-width: none; padding: 8px 12px; flex-direction: row; flex-wrap: wrap; gap: 10px; align-items: center; text-align: left; background: var(--lys-night); border-radius: 10px; }
+.lys-history-note { position: sticky; top: 0; z-index: 1; margin: 0 0 8px; max-width: none; padding: 8px 12px; flex-direction: row; flex-wrap: wrap; gap: 10px; align-items: center; text-align: left; background: var(--lys-night); border-radius: var(--r-2); }
 .lys-history-note p { margin: 0; }
 
 /* Who she is (V-10): the first step that asks, and the dialog that chooses, makes and changes a persona. */
 .lys-name .lys-persona { margin-top: 8px; }
 .persona-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
 .persona-pick { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 14px; text-align: center; color: inherit; font: inherit;
-  border: 1px solid var(--line); border-radius: 16px; background: rgba(255, 255, 255, .03); cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
+  border: 1px solid var(--box); border-radius: var(--r-3); background: rgba(255, 255, 255, .03); cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
 .persona-pick:hover:not(:disabled), .persona-pick:focus-visible { border-color: var(--accent); background: rgba(255, 142, 99, .08); transform: translateY(-1px); }
 .persona-pick:disabled { opacity: .6; cursor: default; }
 .persona-pick b { font-size: 17px; }
 .persona-pick small { line-height: 1.35; }
 .persona-make { align-self: flex-start; }
 .persona-list { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
-.persona-row { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; }
-.persona-row.on { border-color: rgba(255, 142, 99, .5); background: rgba(255, 142, 99, .06); }
+.persona-row { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border: 1px solid var(--box); border-radius: var(--r-2); }
+.persona-row.on { background: rgba(255, 142, 99, .14); }
 .persona-text { flex: 1; min-width: 0; }
 .persona-text b { margin-right: 8px; }
 .persona-text p { margin: 4px 0 0; }
 .persona-acts { display: flex; gap: 6px; flex: none; }
 .persona-bases { display: flex; gap: 8px; flex-wrap: wrap; }
-.persona-base { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; color: inherit; font: inherit; border: 1px solid var(--line); border-radius: 999px; background: none; cursor: pointer; }
+.persona-base { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; color: inherit; font: inherit; border: 1px solid var(--box); border-radius: 999px; background: none; cursor: pointer; }
 .persona-base.on { border-color: var(--accent); background: rgba(255, 142, 99, .1); }
 @media (max-width: 600px) { .persona-row { flex-wrap: wrap; } .persona-acts { width: 100%; justify-content: flex-end; } }

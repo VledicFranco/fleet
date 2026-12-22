@@ -112,7 +112,7 @@ export function Modal({ title, icon, onClose, children, wide, testId }: { title:
       <div ref={box} className={`modal${wide ? ' modal-wide' : ''}${arriving}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} data-testid={testId}>
         <header className="modal-head">
           <h2>{icon && <Icon name={icon} size={18} />}{title}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Close" data-testid="modal-close"><Icon name="x" /></button>
+          <button className="icon-btn close" onClick={onClose} aria-label="Close" data-testid="modal-close"><Icon name="x" /></button>
         </header>
         {children}
       </div>

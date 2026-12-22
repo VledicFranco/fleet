@@ -6,13 +6,15 @@
   --tint: 17, 19, 30;
   --thin: .64;
   --thick: .8;
-  /* The light from the upper left on the edge of the glass, and the dark line that parts it from what is behind it. */
-  --rim: linear-gradient(140deg, rgba(255, 255, 255, .62), rgba(255, 255, 255, .14) 28%, rgba(255, 255, 255, .06) 62%, rgba(255, 255, 255, .34));
-  --lift: 0 0 0 1px rgba(0, 0, 0, .42), 0 18px 44px -16px rgba(0, 0, 0, .85), inset 0 12px 22px -18px rgba(255, 255, 255, .5), inset 0 -10px 20px -18px rgba(255, 255, 255, .22);
+  /* The light on the edge of the glass: one hairline, brightest where it turns at the top, faint along the sides, as in
+     Apple's own pictures. It is the only line Fleet draws around a box. */
+
+  --rim: linear-gradient(165deg, rgba(255, 255, 255, .34), rgba(255, 255, 255, .13) 22%, rgba(255, 255, 255, .1) 70%, rgba(255, 255, 255, .22));
+  --lift: 0 0 0 .5px rgba(0, 0, 0, .3), 0 14px 36px -14px rgba(0, 0, 0, .7);
 }
 .lys-dock :is(.lys-dock-row, .lys-said) { --tint: 27, 20, 66; }
-.tray { --tint: 27, 21, 18; --rim: linear-gradient(140deg, rgba(255, 222, 160, .85), rgba(242, 184, 75, .34) 28%, rgba(242, 184, 75, .22) 62%, rgba(255, 210, 130, .6)); }
-.mission-setup .card { --tint: 34, 23, 29; --rim: linear-gradient(140deg, rgba(255, 214, 196, .8), rgba(255, 142, 99, .3) 28%, rgba(201, 123, 255, .22) 62%, rgba(255, 160, 124, .55)); }
+.tray { --tint: 27, 22, 19; }
+.mission-setup .card { --tint: 34, 23, 29; }
 .hud-note { --tint: 40, 25, 24; }
 
 :is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .tray, .panel-over, .modal, .notice-card, .mission-setup .card) { border-color: transparent; box-shadow: var(--lift); }
@@ -25,17 +27,17 @@
 :is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .tray, .panel-over, .modal, .notice-card, .mission-setup .card)::before { content: ''; position: absolute; z-index: 3; inset: 0; padding: 1px; border-radius: inherit; background: var(--rim); pointer-events: none; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 
 /* A list that opens out of glass, and a note in a panel's bar, stand on it: no second glass, a near solid sheet. */
-:is(.menu-items, .combo-list) { border-color: rgba(255, 255, 255, .16); background: rgb(29, 31, 44); box-shadow: 0 0 0 1px rgba(0, 0, 0, .4), 0 22px 50px -16px #000, inset 0 1px 0 rgba(255, 255, 255, .14); }
+:is(.menu-items, .combo-list) { border-color: rgba(255, 255, 255, .13); background: rgb(34, 36, 49); box-shadow: 0 18px 44px -14px #000; }
 .panel-over .hud-note { background: rgb(40, 28, 30); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
 /* Glass is a layer of its own, so its open menu needs the bar over the notes that come after it. */
 .hud:has(.menu[open]) { z-index: 1; }
 /* What scrolls in a panel or the tray goes out of sight softly, with no line: within the padding, so at rest nothing fades. */
-.panel-body { -webkit-mask-image: linear-gradient(transparent, #000 12px); mask-image: linear-gradient(transparent, #000 12px); }
+.panel-body { -webkit-mask-image: linear-gradient(transparent, #000 10px); mask-image: linear-gradient(transparent, #000 10px); }
 .tray-list { -webkit-mask-image: linear-gradient(#000 calc(100% - 8px), transparent); mask-image: linear-gradient(#000 calc(100% - 8px), transparent); }
 
 /* The one glass in a panel: a narrow session's prompt box, which the words scroll under. */
 @container panel (max-width: 900px) {
-  .composer-wrap .composer { background: rgba(24, 26, 38, var(--box, .78)); -webkit-backdrop-filter: blur(16px) saturate(160%) brightness(.42); backdrop-filter: blur(16px) saturate(160%) brightness(.42); }
+  .composer-wrap .composer { background: rgba(34, 36, 49, var(--prompt, .78)); -webkit-backdrop-filter: blur(16px) saturate(160%) brightness(.42); backdrop-filter: blur(16px) saturate(160%) brightness(.42); }
   .composer-wrap textarea::placeholder { color: #a9b0c2; }
 }
 
@@ -46,11 +48,10 @@
 }
 /* Who asked their device for less see-through, or for more contrast, gets solid ground; so does a browser without blur. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  :root { --thin: 1; --thick: 1; --box: 1; }
+  :root { --thin: 1; --thick: 1; --prompt: 1; }
   :is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .tray, .panel-over, .modal, .notice-card, .mission-setup .card, .composer-wrap .composer) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 @media (prefers-contrast: more) {
-  :root { --line: rgba(255, 255, 255, .4); --line-2: rgba(255, 255, 255, .6); }
   :root, :is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .tray, .panel-over, .modal, .notice-card, .mission-setup .card) { --muted: #d3d8e6; --rim: linear-gradient(rgba(255, 255, 255, .75) 0 0); }
 }
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { :root { --thin: 1; --thick: 1; --box: 1; } }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { :root { --thin: 1; --thick: 1; --prompt: 1; } }

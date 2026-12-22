@@ -162,10 +162,12 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
 
 ## Contrast and cut text
 
-- Text has 4.5:1 against what it lies on, placeholders too, and the edge of a field 3:1
-  ([WCAG: contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html),
-  [non-text contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)). What is disabled is
-  exempt, and a plugin's own face answers for itself. The colours are the variables at the top of `app.css`.
+- Text has 4.5:1 against what it lies on, placeholders too
+  ([WCAG: contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)). What is disabled is exempt, and a
+  plugin's own face answers for itself. The colours are the variables of `kit/tokens.css`.
+- **A field is told by its fill, its label and its placeholder, not by a line around it**, as on Apple's systems. That is less than
+  the 3:1 WCAG asks of an edge ([non-text contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)); the
+  owner chose it (2026-12-22). Who asks their device for more contrast gets the edge back, on every box.
 - What has the focus shows a ring, and scrolls clear of what stays in place over it.
 - **What a yes allows is never cut**: an approval shows the whole command, its lines as they are, what cannot be seen in it
   made visible, and its answers come after it. One of over 4,000 characters says how many are missing.
@@ -206,6 +208,27 @@ The material is `glass.css` and nothing else. Apple's rules (its Human Interface
   Safari, and Firefox unless it is switched on there, do not tell a page about the first
   ([support](https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-transparency#browser_compatibility)): on
   an iPhone it is «Increase Contrast» that makes Fleet solid.
+
+## Surfaces and spacing
+
+Measured on Apple's own dark pictures in its Human Interface Guidelines
+([alerts](https://developer.apple.com/design/human-interface-guidelines/alerts),
+[sheets](https://developer.apple.com/design/human-interface-guidelines/sheets),
+[toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars),
+[lists](https://developer.apple.com/design/human-interface-guidelines/lists-and-tables)). The numbers are `kit/tokens.css` and
+the controls `kit/controls.css`; no other sheet, a plugin's included, draws a line, a corner or a scroll bar of its own
+(the gate `G-STYLE`).
+
+- **One line per surface: the hairline on the edge of the glass.** A group, a card, a button, a field or what is selected has
+  none: it is a shade lighter than what it lies on. A line parts two rows of one group. Dashes mean an empty place or
+  something not known, and a zone has a faint line in the colour of its state.
+- **What a panel holds stands in groups**, never bare on the glass.
+- **16 px at the sides, the same on both**, in a panel and in a group; 12 px between groups; 16 px from the window's edge to
+  what floats. A title begins where what is under it does.
+- **Four corners:** 6 for a label, 12 for a field, 18 for a group, 28 for a panel; what is pressed is a capsule.
+- **A scroll bar is thin, has no track and wakes under the pointer.** It has its place from the start, on both sides. A touch
+  screen draws its own.
+- What closes a panel or a dialog is a disc at its upper right. What is on or off is a switch; a box is for agreeing.
 
 ## Motion and effects
 

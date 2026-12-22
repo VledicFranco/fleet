@@ -69,6 +69,13 @@ test('what floats over the canvas is glass, the canvas and what is in a panel ar
 
   await openPanel(page, 'accounts');
   expect(await behind(page, '.panel-over')).toEqual(['glass']);
+  // The same space on both sides, the scroll bar's place counted in, and the title over what it is the title of.
+  const [left, right, title] = await page.locator('.panel-body').evaluate((body) => {
+    const [panel, row, h1] = [body.closest('.panel-over')!, body.querySelector('.card, .account, .add-row')!, document.querySelector('.panel-bar h1')!].map((e) => e.getBoundingClientRect());
+    return [row.left - panel.left, panel.right - row.right, h1.left - row.left].map(Math.round);
+  });
+  expect(right, 'the space at the right of a panel').toBe(left);
+  expect(title, 'the title begins where the rows do').toBe(0);
   const inside = await faint(page, '.panel-over');
   expect(inside.faint, 'words in a panel').toEqual([]);
   expect(inside.read).toBeGreaterThan(4);

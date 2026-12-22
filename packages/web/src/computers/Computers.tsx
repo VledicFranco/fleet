@@ -69,7 +69,7 @@ function ReleaseBar({ hub }: { hub: HubInfo }) {
       {failed && <div className="row gap" data-testid="rollout-failed"><ToneBadge tone="broken">stayed back</ToneBadge> {failed.name}: {failed.detail}</div>}
       {hub.keeper && (
         <label className="switch-row switch-inline" title={`Lets ${named('Lysica')} put commits that are already on ${hub.branch} on every computer, with the same canary`}>
-          <input type="checkbox" checked={allow} data-testid="release-supervisor" onChange={async (e) => {
+          <input type="checkbox" className="switch" checked={allow} data-testid="release-supervisor" onChange={async (e) => {
             const want = e.target.checked;
             setAllow(want);
             try { setAllow((await post<HubInfo>('/api/release/supervisor', { allow: want })).supervisor); } catch (err) { setAllow(!want); ui.toast('err', 'That did not work', errorText(err)); }

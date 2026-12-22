@@ -9,7 +9,7 @@ const bends = (): boolean => !!(navigator as { userAgentData?: { brands: Array<{
 
 /** The displacement as a picture: red says how far to look sideways, blue how far up or down; grey, the flat middle, not at all. */
 export function lensMap(w: number, h: number, radius: number): string {
-  const inner = Math.max(0, radius - RIM / 2);
+  const inner = Math.max(0, Math.min(radius, w / 2, h / 2) - RIM / 2);
   return `<svg xmlns="${SVG}" width="${w}" height="${h}"><defs><linearGradient id="x"><stop stop-color="#f00"/><stop offset="1" stop-color="#000"/></linearGradient>`
     + `<linearGradient id="y" x2="0" y2="1"><stop stop-color="#00f"/><stop offset="1" stop-color="#000"/></linearGradient><filter id="b"><feGaussianBlur stdDeviation="${RIM / 3}"/></filter></defs>`
     + `<rect width="${w}" height="${h}"/><rect width="${w}" height="${h}" fill="url(#x)"/><rect width="${w}" height="${h}" fill="url(#y)" style="mix-blend-mode:screen"/>`

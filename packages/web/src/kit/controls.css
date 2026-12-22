@@ -1,0 +1,89 @@
+/* What the owner presses, types in and turns on, once for every view and every plugin. Flat fills with no line around them,
+   as Apple draws them: a button is a capsule a shade lighter than its ground, the one main action has the colour. */
+
+/* ---- buttons ---- */
+.btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: var(--glass-2); color: var(--text); border: 1px solid var(--box); border-radius: 999px; padding: 7px 16px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; transition: background .15s, transform .12s var(--ease), opacity .2s; }
+a.btn:hover { text-decoration: none; }
+.btn:hover:not(:disabled) { background: var(--glass-3); }
+.btn:active:not(:disabled) { transform: scale(.97); }
+.btn:focus-visible, .icon-btn:focus-visible, .pill:focus-visible, .choice:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+/* Pressed, and not answered yet. */
+.btn[aria-busy] { cursor: progress; color: transparent; }
+.btn[aria-busy] > * { visibility: hidden; }
+.btn[aria-busy]::before { content: ''; position: absolute; inset: 0; margin: auto; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: var(--accent); animation: turn .8s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+.btn-primary { background: var(--grad); color: #1c0e08; font-weight: 650; }
+.btn-primary:hover:not(:disabled) { background: var(--grad); filter: brightness(1.08); }
+/* Off, it is as quiet as any other: a dimmed colour looks like mud. */
+.btn-primary:disabled:not([aria-busy]) { background: var(--glass-2); color: var(--text); }
+.btn-glow::after { content: ''; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, .45) 50%, transparent 65%); transform: translateX(-120%); pointer-events: none; }
+.btn-glow:hover:not(:disabled)::after { animation: sheen .8s var(--ease); }
+@keyframes sheen { to { transform: translateX(120%); } }
+.btn-danger { color: #ff8b8b; }
+.btn-danger:hover:not(:disabled) { background: rgba(255, 107, 107, .2); }
+.btn-danger-solid { background: var(--err); color: #230606; font-weight: 650; }
+.btn-danger-solid:hover:not(:disabled) { background: #ff8080; }
+.btn-quiet { background: transparent; color: var(--muted); }
+.btn-small { padding: 4px 12px; font-size: 12px; }
+.btn-big { padding: 11px 22px; font-size: 14px; }
+.btn-key { min-width: 46px; font-family: var(--mono); font-size: 12px; padding: 7px 12px; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 34px; height: 34px; padding: 0; border-radius: 999px; background: transparent; border: 1px solid transparent; color: var(--muted); cursor: pointer; transition: color .15s, background .15s, opacity .2s; }
+.icon-btn:hover { color: var(--text); background: var(--glass-2); }
+/* It closes what it stands on: always a disc, so it is found. */
+.icon-btn.close { width: 30px; height: 30px; color: var(--text); background: var(--glass-2); border-color: var(--box); }
+.icon-btn.close:hover { background: var(--glass-3); }
+/* It came, changed or moved just now, and takes no tap for half a second (kit/moved.ts): a shade dimmer, eased both ways. */
+[aria-disabled='true'] { opacity: .7; cursor: default; }
+.link-btn { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; align-self: flex-start; }
+.link-btn:hover { color: var(--text); }
+/* Where a link goes (kit/host.tsx): never cut again by what it stands in. */
+.host { font-size: 11px; font-weight: 500; opacity: .9; white-space: nowrap; }
+.btn:has(.host) { max-width: 100%; white-space: normal; border-radius: var(--r-3); }
+.lys-bubble .host { margin-left: 5px; }
+.lys-bubble .host::before { content: '('; } .lys-bubble .host::after { content: ')'; }
+
+/* ---- fields: a fill says where to type; the line around it comes with the focus, or for whoever asks for contrast ---- */
+input, select, textarea { background-color: var(--well); color: var(--text); border: 1px solid var(--box); border-radius: var(--r-2); padding: 8px 12px; font: inherit; transition: border-color .15s, background-color .15s, box-shadow .15s; min-width: 0; }
+:is(input, select, textarea):hover:not(:disabled) { background-color: var(--glass-2); }
+:is(input, select, textarea):focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 142, 99, .2); }
+:is(input, textarea)::placeholder { color: #98a0b3; opacity: 1; }
+textarea { resize: vertical; width: 100%; }
+/* A pop-up button: the same chevron everywhere, with room before it. */
+select { appearance: none; -webkit-appearance: none; padding-right: 32px; text-overflow: ellipsis; cursor: pointer; background-repeat: no-repeat; background-position: right 11px center; background-size: 11px 11px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23b4bbcc' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.6 6 1.8l3 2.8M3 7.4l3 2.8 3-2.8'/%3E%3C/svg%3E"); }
+select:disabled { opacity: .5; cursor: default; }
+option { color: var(--text); background: rgb(29, 31, 44); }
+label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
+.form { display: flex; flex-direction: column; gap: 18px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field-label { display: flex; flex-direction: row; align-items: baseline; gap: 6px; font-size: 12px; color: var(--muted); font-weight: 500; }
+.fields-3 { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.15fr) minmax(0, .85fr); gap: 12px; }
+.fields-3 > label { min-width: 0; }
+.fields-3 input, .fields-3 select { width: 100%; }
+.foot-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.field-hint { font-size: 11px; color: var(--muted); }
+.optional { font-weight: 400; margin-left: 4px; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--box); background: var(--glass-2); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; transition: background .15s, color .15s; }
+.pill:hover:not(:disabled) { background: var(--glass-3); }
+.pill.on { color: #1c0e08; background: var(--grad); font-weight: 650; }
+.pill:disabled { opacity: .4; cursor: not-allowed; }
+
+/* ---- on and off: a switch acts at once, a box says yes to what stands beside it ---- */
+input.switch { appearance: none; -webkit-appearance: none; flex: none; width: 46px; height: 24px; padding: 0; border-radius: 999px; background: rgba(255, 255, 255, .17); position: relative; cursor: pointer; transition: background .2s; }
+input.switch::after { content: ''; position: absolute; top: 1px; left: 1px; width: 27px; height: 20px; border-radius: 999px; background: #fff; transition: transform .2s var(--ease), background .2s, box-shadow .2s; }
+input.switch:checked { background: var(--grad); }
+input.switch:checked::after { transform: translateX(15px); }
+/* Under the finger the knob is a drop of glass. */
+input.switch:active:not(:disabled)::after { background: rgba(255, 255, 255, .5); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .7); }
+input[type='checkbox']:not(.switch) { appearance: none; -webkit-appearance: none; flex: none; width: 20px; height: 20px; padding: 0; border-radius: var(--r-1); background: rgba(255, 255, 255, .17) center / 14px no-repeat; cursor: pointer; }
+input[type='checkbox']:not(.switch):checked { background-color: var(--accent); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%231c0e08' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.8 7.4 2.8 2.8 5.6-6'/%3E%3C/svg%3E"); }
+input[type='checkbox']:disabled { opacity: .5; cursor: default; }
+input[type='checkbox']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.switch-row { flex-direction: row; align-items: center; gap: 12px; padding: 12px var(--inset); border: 1px solid var(--box); border-radius: var(--r-3); background: var(--glass); cursor: pointer; }
+.switch-row b { display: block; color: var(--text); font-size: 13px; }
+.switch-row small { font-size: 12px; }
+.switch-row.switch-inline { display: inline-flex; gap: 8px; padding: 0; border: 0; background: none; }
+.callout { display: flex; align-items: center; gap: 12px; padding: 12px var(--inset); border-radius: var(--r-3); border: 1px solid var(--box); background: rgba(242, 184, 75, .12); font-size: 13px; }
+.callout > span:not(.tone) { flex: 1; min-width: 0; overflow-wrap: anywhere; }

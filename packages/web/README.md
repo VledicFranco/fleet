@@ -75,7 +75,7 @@ mood and stickers (`lysica/chat.ts`, `lysica/mood.ts`), the still twin each movi
 Each folder is a component behind its `index.ts`, and they depend in one direction: `data` ← `kit` ← `lysica`, `decisions`,
 `plugins`, `accounts`, `computers`, `audit`, `vault`, `new-session` ← `session`, `list` (which session is hers is `data`'s
 `isHerSession`, that `lysica` calls `isLysica`) ← `mission` ← `app` ← `main.tsx`.
-- `kit`: the shared pieces (format, events, attention, the six states and their badge, the plugins' rules, the host of a
+- `kit`: the shared pieces (every measure and control of the look, `tokens.css` and `controls.css`; format, events, attention, the six states and their badge, the plugins' rules, the host of a
   link, the boundary round what may fail to draw, when what asks takes no tap (a button that came, changed or
   moved: `moved.ts`, worn by `AnswerButton`) and what keeps its place in a list, the question a panel asks
   (`question.ts`), routing, icons, widgets (`AnswerButton`, `PageLink` for a link to a page of Fleet, a dialog, and how a dialog or a panel holds the keyboard), particles, the bend at the rim of a small bar of glass (`lens.ts`), the vault's
@@ -122,5 +122,5 @@ sends over the socket or a plugin's face that failed is logged to the console.
 ## Documentation
 [`UX.md`](UX.md) (why the UI is shaped this way, with sources), [`docs/spec.md`](../../docs/spec.md) «Browser WebSocket»
 and «REST API». A new panel: a folder with its `index.ts`, built from `data` and `kit`, its address in `kit/route.ts`, its place
-in `app/App.tsx` and `app/TopBar.tsx`, its stylesheet in `src/styles.css` (glass is `src/glass.css` alone: `UX.md`, «Glass»), and an e2e test that drives it. A plugin's own
+in `app/App.tsx` and `app/TopBar.tsx`, its stylesheet in `src/styles.css` (made of `kit/tokens.css` and `kit/controls.css`, which `G-STYLE` holds it to; glass is `src/glass.css` alone: `UX.md`, «Glass» and «Surfaces and spacing»), and an e2e test that drives it. A plugin's own
 card: one line in `plugins/registry.ts` ([`packages/plugin-kit`](../plugin-kit/README.md)).

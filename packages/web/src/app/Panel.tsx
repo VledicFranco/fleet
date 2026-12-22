@@ -25,7 +25,7 @@ export function Panel({ title, icon, size, modal, notes, children }: { title: st
         <header className="panel-bar">
           <h1><Icon name={icon} size={17} />{title}</h1>
           {notes && <div className="panel-notes">{notes}</div>}
-          <button className="icon-btn" onClick={closePanel} aria-label="Back to the canvas" title="Close (Esc)" data-testid="back-to-fleet"><Icon name="x" size={18} /></button>
+          <button className="icon-btn close" onClick={closePanel} aria-label="Back to the canvas" title="Close (Esc)" data-testid="back-to-fleet"><Icon name="x" size={16} /></button>
         </header>
         <div className="panel-body">{children}</div>
       </section>

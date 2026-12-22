@@ -97,7 +97,7 @@ test('loading a session page does not jitter: the terminal is born at the sessio
     const w = window as unknown as { __grids: string[]; __widths: number[] };
     return { grids: w.__grids, widths: w.__widths, gutter: getComputedStyle(document.querySelector('.panel-body')!).scrollbarGutter };
   });
-  expect(seen.gutter).toBe('stable');
+  expect(seen.gutter).toBe('stable both-edges');
   expect(new Set(seen.grids), 'every grid the terminal had').toEqual(new Set([`${s.cols}x${s.rows}`]));
   expect(new Set(seen.widths).size, `pane widths: ${seen.widths.join(', ')}`).toBe(1);
 });
