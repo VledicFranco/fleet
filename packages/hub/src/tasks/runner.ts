@@ -9,9 +9,10 @@ import { HttpError, noRoom, saysNoRoom } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import {
   afterCheck, afterLapse, arbitrate, checkVerdict, deadlineReason, DRIVE_ALL, FINAL, leaseStep, lowest, retryPrompt, roomReason, sameFolder, TASK_LIMITS,
-  taskCharter, taskPrompt, trustOfWords, worktreeBesideTask, worktreeRemovalBesideTask, type TaskMove,
+  taskCharter, taskPrompt, trustOfWords, type TaskMove,
 } from '../rules/index.ts';
 import { ACTIVE_TASKS, type TaskStore } from '../store/index.ts';
+import { TaskFolders } from './folders.ts';
 
 export interface TaskInput {
   key?: unknown; objective?: unknown; output?: unknown; done?: unknown; nodeId?: unknown; cwd?: unknown;
@@ -51,11 +52,14 @@ export class TaskRunner {
   private readonly checking = new Set<number>();
   /** The computers that had no room for a worker when asked in this pass, and why: one answer for every task waiting there. */
   private readonly full = new Map<string, string>();
+  /** One writer per folder: asked before a worker starts here, and by the routes that start or remove a session. */
+  readonly folders: TaskFolders;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
   private readonly onEvent = (ev: FleetEvent) => { if (ev.kind === 'hook.Stop' && ev.sessionId) void this.stopped(ev.sessionId); };
 
   constructor(private readonly hub: Hub, readonly store: TaskStore, private readonly o: TaskRunnerOptions = {}) {
+    this.folders = new TaskFolders(hub, store);
     this.now = o.now ?? Date.now;
     this.log = o.log ?? ((l) => console.log(`[fleet-hub] ${l}`));
   }
@@ -73,21 +77,6 @@ export class TaskRunner {
   }
 
   /**
-   * The folder as its computer resolves it (inside its roots, symlinks resolved), so one folder has one spelling for the
-   * one-writer rule. A computer that predates `workdirs.resolve`, or is away, leaves it as given.
-   */
-  async resolveFolder(nodeId: string, cwd: string): Promise<string> {
-    try {
-      return (await this.hub.rpc(nodeId, 'workdirs.resolve', { cwd })).cwd;
-    } catch (e) {
-      // Away, disconnected or slow (503/504), or a computer that predates the call: keep the path as given.
-      if (e instanceof HttpError && e.status >= 503) return cwd;
-      if (e instanceof Error && /^unknown method /.test(e.message)) return cwd;
-      throw e instanceof HttpError ? e : new HttpError(400, String(e));
-    }
-  }
-
-  /**
    * Files a task (or returns the one filed under the same key). Refusals are HttpErrors the routes pass on. `integrity`:
    * how far Lysica could be trusted when she filed it, kept with its words (A-17).
    */
@@ -102,14 +91,14 @@ export class TaskRunner {
     const old = this.store.byKey(key);
     if (old) return { task: old, existing: true };
     if (!this.hub.nodes.has(nodeId)) throw new HttpError(404, 'no such node');
-    const cwd = await this.resolveFolder(nodeId, given);
+    const cwd = await this.folders.resolveFolder(nodeId, given);
     const accountId = input.accountId ? text(input.accountId, 'accountId', 200) : null;
     if (accountId && this.hub.accounts.get(accountId)?.nodeId !== nodeId) throw new HttpError(400, 'account is not on that node');
     const active = this.store.list({ active: true, limit: 200 });
     if (active.length >= TASK_LIMITS.maxActive) throw new HttpError(429, `${active.length} tasks are active, the most there may be: ${activity(active, (id) => this.hub.nodes.get(id)?.name ?? id)}. One must end or be canceled first`);
     const dayAgo = new Date(this.now() - 86_400_000).toISOString();
     if (this.store.countSince(dayAgo) >= TASK_LIMITS.perDay) throw new HttpError(429, `at most ${TASK_LIMITS.perDay} tasks a day`);
-    const busy = this.folderBusy(nodeId, cwd, null);
+    const busy = this.folders.folderBusy(nodeId, cwd, null);
     if (busy) throw new HttpError(409, busy);
     const deadline = whole(input.deadlineMinutes, 'deadlineMinutes', 1, TASK_LIMITS.deadlineMinutes.max, TASK_LIMITS.deadlineMinutes.default);
     const out = this.store.add({
@@ -120,73 +109,6 @@ export class TaskRunner {
     this.announce(out.task, 'task.created');
     queueMicrotask(() => void this.tick());
     return out;
-  }
-
-  /**
-   * One writer per folder: why a new writer may not start in `cwd` on `nodeId` (another active task, or a running
-   * worker that is not `ownSession`), or null. The spawn route asks too, so `fleet_spawn` cannot slip in beside a task.
-   */
-  folderBusy(nodeId: string, cwd: string, ownSession: string | null, ownTask?: number): string | null {
-    return this.taskIn(nodeId, cwd, ownTask) ? 'a task is already working in that folder' : this.workerIn(nodeId, cwd, ownSession);
-  }
-
-  /** Whether any task is active on `nodeId`. */
-  hasActive(nodeId: string): boolean {
-    return this.store.list({ active: true, limit: 200 }).some((t) => t.nodeId === nodeId);
-  }
-
-  /**
-   * The task holding `cwd` on `nodeId`, if any (the spawn route refuses a second writer beside it). A task waiting for the
-   * owner holds nothing: its worker is done, and the owner may open the folder to look before answering.
-   */
-  taskIn(nodeId: string, cwd: string, ownTask?: number): TaskInfo | undefined {
-    const os = this.hub.nodes.get(nodeId)?.os;
-    return this.holding(nodeId).find((t) => t.id !== ownTask && sameFolder(t.cwd, cwd, os));
-  }
-
-  /**
-   * Why a session's own worktree from `cwd` may not be made on `nodeId` beside an active task, or null (N-7, ADR-025): the
-   * folder and the repository the node says it would make it in (`workdirs.resolve` with `repository`), against each
-   * task's folder. A node away, or one that refuses (no repository there), fails the spawn here, as it would there.
-   */
-  async worktreeBlocked(nodeId: string, cwd: string): Promise<string | null> {
-    const at = await this.hub.rpc(nodeId, 'workdirs.resolve', { cwd, repository: true });
-    const own = this.taskIn(nodeId, at.cwd);
-    if (own) return `task ${own.id} is working in that folder`;
-    if (typeof at.repository !== 'string') throw new HttpError(409, 'that computer did not say which repository the folder is in, and a task is active there: update its Fleet, or start without a worktree');
-    const os = this.hub.nodes.get(nodeId)?.os;
-    for (const t of this.holding(nodeId)) {
-      const why = worktreeBesideTask(t, { cwd: at.cwd, repository: at.repository }, os);
-      if (why) return why;
-    }
-    return null;
-  }
-
-  /**
-   * Why removing the sessions' own worktrees `trees` on `nodeId` must wait for an active task, or null (N-7, ADR-025):
-   * removing one writes in its repository, as making one does (rules/tasks.ts worktreeRemovalBesideTask). The hub knows
-   * each worktree's folder and repository, as the node resolved them, so it asks the node nothing.
-   */
-  worktreeRemovalBlocked(nodeId: string, trees: ReadonlyArray<{ path: string; repo: string }>): string | null {
-    const os = this.hub.nodes.get(nodeId)?.os;
-    for (const t of this.holding(nodeId)) {
-      for (const w of trees) {
-        const why = worktreeRemovalBesideTask(t, w, os);
-        if (why) return why;
-      }
-    }
-    return null;
-  }
-
-  /** The active tasks on `nodeId` that hold their folder: a task waiting for the owner holds nothing. */
-  private holding(nodeId: string): TaskInfo[] {
-    return this.store.list({ active: true, limit: 200 }).filter((t) => t.status !== 'suspended' && t.nodeId === nodeId);
-  }
-
-  private workerIn(nodeId: string, cwd: string, ownSession: string | null): string | null {
-    const os = this.hub.nodes.get(nodeId)?.os;
-    const worker = [...this.hub.sessions.values()].find((s) => s.id !== ownSession && s.nodeId === nodeId && s.role === 'worker' && s.state !== 'exited' && sameFolder(s.cwd, cwd, os));
-    return worker ? 'a worker is already running in that folder' : null;
   }
 
   /** Stops tracking a task; its worker keeps running (the owner or Lysica decides about it). */
@@ -272,7 +194,7 @@ export class TaskRunner {
   /** Hands a queued task to its worker that already runs, or to a new one. */
   private async claim(t: TaskInfo): Promise<void> {
     if (this.adopt(t)) return;
-    const busy = this.folderBusy(t.nodeId, t.cwd, null, t.id);
+    const busy = this.folders.folderBusy(t.nodeId, t.cwd, null, t.id);
     if (busy) { this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { reason: 'folder_busy' }, this.iso()); return; }
     // The task's own account while it is ready and has a place under its session cap (H-3), else the one with most headroom.
     const own = t.accountId && this.hub.accounts.get(t.accountId)?.status === 'ready' && !this.hub.fullAccounts().has(t.accountId);
