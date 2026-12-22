@@ -5,7 +5,9 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { classify, parseGitlinks, parseNameStatus, parseNumstat, read, MAX_LINES } from './autonomy.mjs';
+import { classify, parseGitlinks, parseNameStatus, parseNumstat, read, wiringFindings, ATTENTION, MAX_LINES, OWNER_ONLY } from './autonomy.mjs';
+import { read as readRepo, repoFiles } from '../gates/checkout.mjs';
+import { isTestFile, SOURCE, UNSCANNED } from '../gates/fca.mjs';
 
 const ok = { switchValue: 'on', fastForward: true, files: [{ status: 'M', path: 'packages/web/src/kit/format.ts' }, { status: 'A', path: 'packages/web/src/kit/more.test.ts' }], lines: 40, ciGreen: true };
 const why = (over) => classify({ ...ok, ...over }).reasons.join('\n');
@@ -17,6 +19,187 @@ test('a standard change goes through the lane', () => {
   const moved = classify({ ...ok, files: [{ status: 'R090', path: 'packages/node/src/daemon/supervisor.ts', oldPath: 'packages/node/src/daemon/daemon.ts' }] });
   assert.equal(moved.attention.length, 1, 'a rename away from a flagged file is still flagged');
   assert.equal(classify({ ...ok, files: [{ status: 'M', path: 'packages/node/src/session/managed-session.ts' }] }).attention.length, 1, 'managed-session.ts writes the supervisor\'s MCP config');
+});
+
+// LANE is the architecture audit's finding F-2 (the attention list missed daemon/launch.ts), built on the owner's yes;
+// it has no roadmap issue, so its criteria are written here:
+//   AC-1  a lane change to the node's daemon/launch.ts stays in the lane and reaches review named, with a why that names
+//         the API token, allowedTools, a reader's lockdown (`sealed`) and the supervisor's own memory switched off
+//         (ADR-022); only that file, not its test, is named.
+//   AC-2  every ATTENTION entry names a file that exists, and docs/standards/autonomous-lane.md §2 names each one.
+//   AC-3  daemon.ts's why says it hands the token, and a reader's `sealed`, to launch.ts.
+//   AC-4  every source file under packages/ with a line whose code (its comments blanked, as TypeScript's parser reads
+//         them) holds one of WIRING's words (the supervisor's token, MCP config or allowed tools, a reader's lockdown
+//         asked for or read, the calls into daemon/launch.ts) is owner-only, on ATTENTION, or named below with its
+//         reason and count: a change that moves that code into a new file fails here until the owner names the file.
+//         The check fails each way the lists can drift, shown on made-up files. Code that does the same under other
+//         names is not seen (the standard says so).
+//   AC-5  the reader's unit test (daemon/reader.test.ts), which holds the lockdown launch.ts keeps and the door rpc.ts
+//         keeps, is held: a lane change may add a test beside it, never change or delete it.
+//   LANE-OD  the seven files decision card LANE-OD put to the owner join ATTENTION (its option A, built in this change:
+//         the owner strikes an entry when approving it), each named for what it holds of the token's path or a reader's
+//         lockdown, each its file exactly.
+// Each LANE-OD file, and the name docs/standards/autonomous-lane.md §2 gives it.
+const LANE_OD = [['packages/hub/src/fleet/keeper.ts', '`fleet/keeper.ts`'], ['packages/hub/src/lysica/keep.ts', '`lysica/keep.ts`'],
+  ['packages/hub/src/fleet/hub.ts', '`fleet/hub.ts`'], ['packages/node/src/daemon/saved.ts', '`daemon/saved.ts`'],
+  ['packages/node/src/daemon/account-book.ts', '`daemon/account-book.ts`'], ['packages/node/src/daemon/rpc.ts', '`daemon/rpc.ts`'],
+  ['packages/node/src/session/note.ts', '`session/note.ts`']];
+
+test('LANE AC-1: a change to the node\'s daemon/launch.ts, which builds the supervisor\'s MCP config and allowedTools and keeps a reader\'s lockdown, stays in the lane and is named for the review', () => {
+  const p = 'packages/node/src/daemon/launch.ts';
+  const v = classify({ ...ok, files: [{ status: 'M', path: p }] });
+  assert.equal(v.lane, 'autonomous', 'flagged, not refused');
+  assert.equal(v.attention.length, 1, v.attention.join('\n'));
+  assert.ok(v.attention[0].startsWith(`${p}: `), v.attention[0]);
+  assert.match(v.attention[0], /API token/, 'the reviewer is told the token is there');
+  assert.match(v.attention[0], /allowedTools/, 'and the supervisor\'s allowed tools');
+  assert.match(v.attention[0], /`sealed`/, 'and a reader\'s lockdown');
+  assert.match(v.attention[0], /reader\.ts relies on/, 'which the owner-only reader.ts counts on');
+  assert.match(v.attention[0], /Claude Code's own memory is switched off for the supervisor \(CLAUDE_CODE_DISABLE_AUTO_MEMORY; A-17, ADR-022\)/, 'and that Lysica\'s memory is Fleet\'s alone');
+  const split = classify({ ...ok, files: [{ status: 'R080', path: 'packages/node/src/daemon/supervisor-launch.ts', oldPath: p }] });
+  assert.ok(split.attention.some((a) => a.startsWith(`${p}: `)), 'code moved out of launch.ts is still flagged');
+  assert.deepEqual(classify({ ...ok, files: [{ status: 'M', path: 'packages/node/src/daemon/launch.test.ts' }] }).attention, [], 'the entry is launch.ts exactly, as its siblings are their files');
+});
+
+test('LANE AC-2, AC-3: every attention entry names a file that exists and is in the standard, and daemon.ts\'s says it hands the token and a reader\'s `sealed` to launch.ts', () => {
+  // Each sample, and the name docs/standards/autonomous-lane.md gives it.
+  const samples = [['packages/node/src/daemon/daemon.ts', '`daemon/daemon.ts`'], ['packages/node/src/daemon/launch.ts', '`daemon/launch.ts`'],
+    ['packages/fake-claude/src/index.ts', 'fake-claude'], ['packages/mcp/src/client.ts', '`client.ts`'],
+    ['packages/node/src/session/managed-session.ts', '`session/managed-session.ts`'], ['packages/node/src/daemon/extras.ts', '`daemon/extras.ts`'],
+    ['packages/node/src/daemon/update.ts', '`daemon/update.ts`'], ['packages/node/src/session/signals.ts', '`session/signals.ts`'],
+    ...LANE_OD];
+  const files = new Set(repoFiles());
+  for (const [p] of samples) {
+    // A renamed or deleted file leaves its entry naming nothing, and the file it became on no list.
+    assert.ok(files.has(p), `${p}: an ATTENTION sample names no file; move the entry with the file`);
+    const v = classify({ ...ok, files: [{ status: 'M', path: p }] });
+    assert.ok(v.lane === 'autonomous' && v.attention.length === 1 && v.attention[0].startsWith(`${p}: `), `${p}: ${JSON.stringify(v)}`);
+  }
+  // With the line above, every entry names at least one file that exists.
+  for (const a of ATTENTION) assert.ok(samples.some(([p]) => a.re.test(p)), `${a.re} has a sample path here`);
+  const lane = readRepo('docs/standards/autonomous-lane.md');
+  const rule = lane.slice(lane.indexOf('**In the lane, but the reviewer checks them as rules'), lane.indexOf('\n- **', lane.indexOf('**In the lane, but the reviewer checks them as rules')));
+  assert.ok(rule.length > 100, 'the standard still has the rule');
+  for (const [p, name] of samples) assert.ok(rule.includes(name), `the standard's rule names ${name} (${p})`);
+  const daemon = classify({ ...ok, files: [{ status: 'M', path: 'packages/node/src/daemon/daemon.ts' }] }).attention[0];
+  assert.match(daemon, /API token\) to launch\.ts/, 'daemon.ts passes the token on; launch.ts builds the config');
+  assert.match(daemon, /`sealed`/, 'and a reader\'s lockdown with it');
+});
+
+test('LANE AC-5: the reader\'s test, which holds the lockdown launch.ts and rpc.ts keep in the lane, is held', () => {
+  const t = 'packages/node/src/daemon/reader.test.ts';
+  assert.ok(new Set(repoFiles()).has(t), `${t} exists`);
+  for (const status of ['M', 'D']) assert.match(why({ files: [{ status, path: t }] }), /packages\/node\/src\/daemon\/reader\.test\.ts: an existing test that holds the rules/, status);
+  assert.equal(classify({ ...ok, files: [{ status: 'A', path: 'packages/node/src/daemon/reader-more.test.ts' }] }).lane, 'autonomous', 'a new test beside it stays in the lane');
+});
+
+test('LANE-OD: a lane change to the token\'s path on the hub or the node, or to where a reader\'s lockdown is asked for or kept, is named for the review with what it holds', () => {
+  const why = (p) => {
+    const v = classify({ ...ok, files: [{ status: 'M', path: p }] });
+    assert.ok(v.lane === 'autonomous' && v.attention.length === 1 && v.attention[0].startsWith(`${p}: `), `${p}: ${JSON.stringify(v)}`);
+    return v.attention[0];
+  };
+  const keeper = why('packages/hub/src/fleet/keeper.ts');
+  assert.match(keeper, /builds Lysica's launch \(the supervisor's API token and her charter\)/, 'keeper.ts builds the token-bearing launch');
+  assert.match(keeper, /sends it on her spawn and revive, and through hub\.relaunchFor on every handoff of the session lysica\/keep\.ts isLysica picks/, 'and sends it on each way it leaves the hub');
+  assert.match(why('packages/hub/src/lysica/keep.ts'), /isLysica picks the session that keeper\.ts hands the supervisor's API token to/, 'who gets the token');
+  assert.match(why('packages/hub/src/fleet/hub.ts'), /handoff spreads relaunchFor's launch \(the supervisor's API token/, 'where the hub sends it');
+  assert.match(why('packages/node/src/daemon/saved.ts'), /MCP config, the supervisor's API token inside\) to state\.json/, 'where the node writes it down');
+  assert.match(why('packages/node/src/daemon/account-book.ts'), /asks for a reader's lockdown \(`sealed`\)/, 'where a reader is sealed');
+  assert.match(why('packages/node/src/daemon/rpc.ts'), /refuses every session call but spawn and kill to a reader \(`\.sealed`\)/, 'the reader\'s door');
+  assert.match(why('packages/node/src/session/note.ts'), /a reader takes no notes of Fleet's \(`sealed\(\)`\)/, 'no notes into a reader');
+  for (const [p] of LANE_OD) {
+    const t = p.replace(/\.ts$/, '.test.ts');
+    assert.deepEqual(classify({ ...ok, files: [{ status: 'M', path: t }] }).attention, [], `${t}: each entry is its file exactly`);
+  }
+});
+
+// LANE AC-4. WIRING (tools/ops/autonomy.mjs) holds the words; what the scan reads is every source file under packages/
+// that is not a test or test support, as the gates tell them apart.
+const scanned = (rel) => rel.startsWith('packages/') && SOURCE.test(rel) && !UNSCANNED.test(rel) && !rel.endsWith('.d.ts') && !isTestFile(rel);
+// Files that hold it but are on neither list, each with how many of its lines do: one more, one fewer, or the file gone
+// fails until the owner looks again.
+const NAMED = {
+  'packages/protocol/src/messages.ts': { lines: 2, why: 'the wire shape of spawn and revive: it lets a token travel to a node, and never picks the session that gets one' },
+  'packages/node/src/session/launch.ts': { lines: 4, why: 'types only: the shapes daemon/launch.ts fills and managed-session.ts reads (a build moved here changes its count)' },
+  'packages/embed/src/fake-worker.ts': { lines: 1, why: 'test support named as source (architecture audit F-6): the secrets a worker must never be handed' },
+};
+
+test('LANE AC-4: every source file holding WIRING\'s words for the supervisor\'s token, MCP config or allowed tools, or a reader\'s lockdown asked for or read, is the owner\'s, named for the review, or named here with its reason', () => {
+  const { found, wrong } = wiringFindings(repoFiles().filter(scanned), readRepo, NAMED);
+  // The files it must find: three of the first list, and LANE-OD's four that hold the words (keep.ts, hub.ts and saved.ts
+  // hold none: their attention lines are the only check on them).
+  for (const p of ['packages/node/src/daemon/launch.ts', 'packages/node/src/daemon/daemon.ts', 'packages/node/src/session/managed-session.ts',
+    'packages/hub/src/fleet/keeper.ts', 'packages/node/src/daemon/account-book.ts', 'packages/node/src/daemon/rpc.ts', 'packages/node/src/session/note.ts']) assert.ok(found.has(p), `the scan finds ${p}`);
+  assert.deepEqual(wrong, []);
+});
+
+test('LANE AC-4: the scan fails each way the lists can drift, on made-up files, and holds when they do not', () => {
+  const reason = 'a reason long enough to count as one';
+  const A = 'packages/x/src/a.ts';
+  const named = { [A]: { lines: 1, why: reason } };
+  // What is wrong, in one text, for these files (path -> contents) and these named entries.
+  const run = (files, entries = named) => wiringFindings(Object.keys(files).filter(scanned), (rel) => files[rel], entries).wrong.join('\n');
+  const base = { 'packages/node/src/daemon/launch.ts': 'const x = launchExtras(p, cmd);\n', [A]: 'export const t = { apiToken };\n' };
+  assert.equal(run(base), '', 'a listed file, and a named one with its count');
+  // An unlisted file that takes over the call into launch.ts (the split of daemon.ts the audit plans).
+  assert.match(run({ ...base, 'packages/node/src/daemon/session-book.ts': 'return launchExtras(p, mcpCommand());\n' }),
+    /^packages\/node\/src\/daemon\/session-book\.ts: 1 line\(s\) hold .* no list names it/m);
+  // A reader's lockdown read and enforced in a file no list names.
+  assert.match(run({ ...base, 'packages/node/src/daemon/gate2.ts': 'if (s.sealed) throw new Error("no");\nif (g.sealed()) return;\n' }), /^packages\/node\/src\/daemon\/gate2\.ts: 2 line\(s\)/m);
+  // A reader's lockdown asked for in any spacing, or written short in an object, counts; a type's field, and a lockdown
+  // not asked for, do not.
+  const asked = ['x = { model, sealed:true };', 'const o = { sealed : true };', 'return { model, sealed };', 'const r = { sealed, model };'].join('\n');
+  assert.match(run({ ...base, 'packages/node/src/daemon/reader-book.ts': `${asked}\n` }), /^packages\/node\/src\/daemon\/reader-book\.ts: 4 line\(s\) hold .* no list names it/m);
+  // Each also counts alone: asked for with any value but false (a test, `!0`), with its key quoted, written short alone
+  // on its line, or with a comment between the key and its value (which only reading every file whole sees).
+  for (const one of ["return this.host.spawn({ ...o, sealed: kind === 'reader' });", 'const s = { sealed: !0 };', 'const j = { "sealed": true };',
+    "const k = { 'sealed' : true };", 'const m = {\n  model,\n  sealed\n};', 'const c = { sealed /* the reader */: true };', 'const d = {\n  sealed // the reader\n};']) {
+    assert.match(run({ ...base, 'packages/node/src/daemon/reader-book.ts': `${one}\n` }), /^packages\/node\/src\/daemon\/reader-book\.ts: 1 line\(s\) hold .* no list names it/m, one);
+  }
+  assert.equal(run({ ...base, 'packages/node/src/daemon/shape.ts': 'interface O { sealed?: boolean; model: string }\ntype P = { sealed: boolean };\nconst q = { sealed: false };\ntype Q = { sealed: boolean | undefined };\nconst w = { "sealed": false };\n' }), '', 'a type\'s field and a lockdown not asked for');
+  // A carrier into launch.ts imported under another name: the import line counts, whatever the call is named after.
+  assert.match(run({ ...base, 'packages/node/src/daemon/session-book.ts': "import { launchExtras as build } from './launch.ts';\nconst x = build(p, cmd);\n" }),
+    /^packages\/node\/src\/daemon\/session-book\.ts: 1 line\(s\) hold .* no list names it/m, 'an import under another name');
+  // Re-pinning a named file is the owner's, and each message about an entry says so.
+  const repin = /\(an owner change: NAMED in tools\/ops\/autonomy\.test\.mjs\)$/m;
+  const recount = run({ ...base, [A]: 'export const t = { apiToken };\nconst c = { mcpConfig };\n' });
+  assert.match(recount, /^packages\/x\/src\/a\.ts: 2 line\(s\) hold the wiring, 1 when it was named/m, 'a changed count');
+  assert.match(recount, repin, 'a changed count names the owner change');
+  const gone = run(base, { ...named, 'packages/x/src/gone.ts': { lines: 1, why: reason } });
+  assert.match(gone, /^packages\/x\/src\/gone\.ts: named, but it is gone or holds no such line/m, 'an entry with no hits');
+  assert.match(gone, repin, 'and names the owner change');
+  const twice = run(base, { ...named, 'packages/node/src/daemon/launch.ts': { lines: 1, why: reason } });
+  assert.match(twice, /^packages\/node\/src\/daemon\/launch\.ts: named, and on a list too/m, 'an entry also on a list');
+  assert.match(twice, repin, 'and names the owner change');
+  assert.match(run(base, { [A]: { lines: 1, why: 'short' } }), /^packages\/x\/src\/a\.ts: named without a reason/m);
+  // Comments name the words without holding the code, whole lines or after code; a generator method that holds them is
+  // code. A comment is what TypeScript's parser reads as one.
+  const commented = ['export const t = { apiToken };', '// passes the apiToken on', '/* mcpConfig */', '/**', '   * allowedTools and `sealed: true`',
+    '   */ // apiToken', 'const y = 1; // apiToken', 'const z = 2; /* launchExtras(p) */', ''].join('\n');
+  assert.equal(run({ ...base, [A]: commented }), '', 'comments do not count');
+  assert.match(run({ ...base, [A]: `${commented}class K {\n  *gen() { yield launchExtras(p); }\n}\n` }), /a\.ts: 2 line\(s\)/);
+  // Code after a comment's end on its line (a `//` inside a JSDoc comment included), a line that opens with `*` outside a
+  // comment, and code after a string, regular expression or template that holds `//` or `/*` are code: each is one more
+  // line than the one named.
+  const code = ['/* revive */ const extras = launchExtras(p, mcpCommand());', '/* a comment\n   that ends here */ s.relaunchWith(launchExtras(p, mcpCommand()));',
+    "/** @type {string[]} */ const allowedTools = ['mcp__fleet'];", '/** @type {X} // a note */ const apiToken = 1;', 'const n = base\n  * (g.sealed() ? 0 : 1);', '/* x */ launchExtras(p);',
+    "const glob = 'src/**/*.ts';\nlaunchExtras(p);", 'const re = /[/*]/;\nlaunchExtras(p);', "const u = 'http://x'; launchExtras(p);", 'const tpl = `/* ${apiToken} */`;'];
+  for (const c of code) assert.match(run({ ...base, [A]: `${commented}${c}\n` }), /^packages\/x\/src\/a\.ts: 2 line\(s\) hold the wiring, 1 when it was named/m, c);
+  // In JSX (.tsx, and .js or .mjs, which TypeScript reads with JSX on), `//` or `/*` in an element's text is text the
+  // page shows, not a comment: the expression after it on its line is code. A comment inside braces is a comment.
+  const X = 'packages/x/src/a.tsx';
+  const jsx = (body, file = X) => run({ ...base, [file]: body }, { ...named, [file]: { lines: 1, why: reason } });
+  for (const c of ['const e = <div>// {launchExtras(p, c)}</div>;', 'const e = <p>/* x */ {apiToken}</p>;', 'const e = (\n  <div>\n// {launchExtras(p)}\n  </div>\n);',
+    'const e = <div>/* {a} */ {apiToken}</div>;']) {
+    assert.match(jsx(`const t = { apiToken };\n${c}\n`), /^packages\/x\/src\/a\.tsx: 2 line\(s\) hold the wiring, 1 when it was named/m, c);
+  }
+  assert.match(jsx('const t = { apiToken };\nconst e = <div>// {launchExtras(p, c)}</div>;\n', 'packages/x/src/a.mjs'), /^packages\/x\/src\/a\.mjs: 2 line\(s\)/m, 'a .mjs file reads JSX too');
+  assert.equal(jsx('const t = { apiToken };\nconst e = <div>{/* apiToken */ x}</div>; // launchExtras(p)\n'), '', 'a comment in braces, and one after the element, are comments');
+  // Tests and test support, build output, declarations and what is not source are not read.
+  const unread = ['packages/node/src/daemon/x.test.ts', 'packages/node/src/daemon/x.testkit.ts', 'packages/e2e/tests/a.ts', 'packages/node/fixtures/b.ts',
+    'packages/node/node_modules/y/index.js', 'packages/node/dist/z.js', 'packages/node/src/types.d.ts', 'packages/node/README.md', 'tools/ops/x.mjs'];
+  assert.equal(run({ ...base, ...Object.fromEntries(unread.map((p) => [p, 'launchExtras(p, c); apiToken\n'])) }), '', unread.join(', '));
 });
 
 test('the switch, the fast-forward and local CI each close it', () => {
