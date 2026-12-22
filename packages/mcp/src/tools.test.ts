@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { RELEASE_ANSWER_MS, type FleetState, type SessionInfo } from '@fleet/protocol';
+import { RELEASE_ANSWER_MS, WORKTREE_SPAWN_MS, type FleetState, type SessionInfo } from '@fleet/protocol';
 import { FleetClient, registerFleetTools } from './index.ts';
-import { RELEASE_CALL_MS, WAIT_CALL_SLACK_MS, WAIT_MAX_SEC } from './tools.ts';
+import { RELEASE_CALL_MS, WAIT_CALL_SLACK_MS, WAIT_MAX_SEC, WORKTREE_SPAWN_CALL_MS } from './tools.ts';
 
 type Handler = (args: Record<string, unknown>) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>;
 
@@ -332,4 +332,34 @@ test('status carries the events that wait, what things take and the domains toge
   assert.deepEqual(await ask(['resources']), ['unknown: 500: it broke', { memMb: 1400, cpuPct: 35 }, domains, domain], 'the count failed: the readings and the domains stand');
   assert.deepEqual(await ask(['events']), [2, undefined, domains, domain], 'the readings failed: the count and the domains stand');
   assert.deepEqual(await ask([]), ['unknown: 500: it broke', undefined, domains, domain], 'both failed: the domains stand');
+});
+
+test('N-7 AC-1: fleet_spawn asks for a worktree only when told to, names its branch, and starts nothing on a Fleet that predates them or a git that cannot', async () => {
+  const worktree = { path: '/w/.claude/worktrees/x-1', branch: 'fleet/x-1', base: 'abc', repo: '/w' };
+  const cannot = 'git on this computer is 2.30, too old (2.31 or newer is needed)';
+  for (const [worktrees, worktreesRefusal] of [[true, undefined], [undefined, undefined], [false, cannot]] as const) {
+    const { tools, server } = fakeServer();
+    const calls: Array<[string, string, unknown]> = [];
+    const waits: Array<number | undefined> = [];
+    const client = stubClient(calls, () => ({ status: 200, data: session({ worktree }) }));
+    const call = client.call.bind(client);
+    Object.assign(client, { call: (m: string, p: string, b?: unknown, ms?: number) => { waits.push(ms); return call(m, p, b, ms); } });
+    const st = await client.fleet();
+    st.nodes[0].worktrees = worktrees;
+    if (worktreesRefusal) st.nodes[0].worktreesRefusal = worktreesRefusal;
+    registerFleetTools(server as never, client);
+    await tools.get('fleet_spawn')!({ node: 'alpha', cwd: '/w' });
+    assert.equal('worktree' in (calls[0][2] as object), false);
+    const r = await tools.get('fleet_spawn')!({ node: 'alpha', cwd: '/w', worktree: true });
+    if (worktrees) {
+      assert.equal((calls[1][2] as Record<string, unknown>).worktree, true);
+      assert.equal(JSON.parse(r.content[0].text).branch, 'fleet/x-1');
+      assert.deepEqual(waits, [undefined, WORKTREE_SPAWN_CALL_MS], 'past the hub\'s wait for the checkout');
+      assert.ok(WORKTREE_SPAWN_CALL_MS > WORKTREE_SPAWN_MS && WORKTREE_SPAWN_CALL_MS < 300_000, 'and under where fetch gives up');
+    } else {
+      assert.ok(r.isError && /nothing was started/.test(r.content[0].text));
+      assert.equal(r.content[0].text.includes(worktreesRefusal ? `that computer cannot make a worktree (${cannot})` : 'predates worktrees'), true, r.content[0].text);
+      assert.equal(calls.length, 1);
+    }
+  }
 });

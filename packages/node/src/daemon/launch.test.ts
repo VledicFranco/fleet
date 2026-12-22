@@ -1,11 +1,11 @@
 // A supervisor's launch extras (the fleet MCP server with the hub URL and API token, the charter, only mcp__fleet
-// allowed without asking), a plain charter alone, nothing at all; the revive guards in their order; and a session's
-// browser and vault grant (ADR-010) resolved into its MCP config, prompt and environment.
+// allowed without asking), a plain charter alone, nothing at all; the revive guards and a spawn's, in their order; and a
+// session's browser and vault grant (ADR-010) resolved into its MCP config, prompt and environment.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import type { SessionInfo } from '@fleet/protocol';
-import { launchExtras, newSessionInfo, ownTranscript, playwrightServer, profileHolder, resolveLaunch, reviveRefusal, vaultPrompt, vaultUrlFor } from './launch.ts';
+import { launchExtras, newSessionInfo, ownTranscript, playwrightServer, profileHolder, resolveLaunch, reviveRefusal, spawnRefusal, vaultPrompt, vaultUrlFor } from './launch.ts';
 import { currentExtras } from './extras.ts';
 
 const cmd = { node: '/bin/node', tsx: 'file:///tsx', main: '/mcp/main.ts' };
@@ -47,6 +47,24 @@ test('revive guards: shutting down, role, login, no room on the computer; otherw
   assert.match(reviveRefusal({ ...ok, info: { role: 'login' } as SessionInfo }) ?? '', /only worker\/supervisor/);
   assert.equal(reviveRefusal({ ...ok, accountStatus: 'needs-login' }), 'account main needs login');
   assert.equal(reviveRefusal({ ...ok, noRoom: 'node session cap reached (8)' }), 'node session cap reached (8)');
+});
+
+test('N-7 AC-1: the same refusal is checked before and after git works: shutting down, the account, its login, no room, a profile in use, a worktree being removed', () => {
+  // One pure rule, asked twice by a spawn that makes a worktree: what changed while git worked refuses it the second time.
+  const p = { accountId: 'acc_1', role: 'worker' as const, browser: { profile: 'wa' } };
+  const ok = { account: { name: 'main', status: 'ready' }, shuttingDown: false, noRoom: null };
+  assert.equal(spawnRefusal(p, ok), null);
+  assert.equal(spawnRefusal(p, { ...ok, shuttingDown: true, account: null }), 'node is shutting down', 'first of all');
+  assert.equal(spawnRefusal(p, { ...ok, account: null }), 'no account acc_1', 'removed meanwhile');
+  assert.equal(spawnRefusal(p, { ...ok, account: { name: 'main', status: 'needs-login' } }), 'account main needs login');
+  assert.equal(spawnRefusal(p, { ...ok, noRoom: 'node session cap reached (1)' }), 'node session cap reached (1)');
+  assert.equal(spawnRefusal(p, { ...ok, profileHeldBy: 'one' }), 'browser profile wa is in use by session one');
+  assert.equal(spawnRefusal(p, { ...ok, settling: '/w/repo/.claude/worktrees/one-1a2b3c4d' }), 'its folder is inside the worktree /w/repo/.claude/worktrees/one-1a2b3c4d, which is being removed');
+  // A login or a probe needs neither a logged-in account nor a free place; nothing starts in a worktree being removed.
+  for (const role of ['login', 'probe'] as const) {
+    assert.equal(spawnRefusal({ ...p, role, browser: undefined }, { ...ok, account: { name: 'main', status: 'needs-login' }, noRoom: 'node session cap reached (1)' }), null, role);
+  }
+  assert.match(spawnRefusal({ ...p, role: 'probe' }, { ...ok, settling: '/w/x' }) ?? '', /being removed/);
 });
 
 const pw = (b: { profile: string | null }) => ({ command: '/bin/node', args: ['/pw/cli.js', ...(b.profile ? ['--user-data-dir', `/data/browser-profiles/${b.profile}`] : ['--isolated'])] });
@@ -97,7 +115,9 @@ test('a session\'s first record names its browser and secrets, never the token; 
   assert.deepEqual([info.browser, info.secrets, info.name], [{ profile: 'wa' }, ['A'], 'w-s']);
   assert.ok(!JSON.stringify(info).includes('secret-tok'));
   const plain = newSessionInfo({ accountId: 'a', cwd: '/w', role: 'worker' }, { id: 's', nodeId: 'n', accountId: 'a', cwd: '/w', name: 'w-s', at: 't' });
-  assert.equal('browser' in plain || 'secrets' in plain, false);
+  assert.equal('browser' in plain || 'secrets' in plain || 'worktree' in plain, false);
+  const worktree = { path: '/w/.claude/worktrees/x-s', branch: 'fleet/x-s', base: 'a'.repeat(40), repo: '/w' };
+  assert.deepEqual(newSessionInfo({ accountId: 'a', cwd: '/w', role: 'worker' }, { id: 's', nodeId: 'n', accountId: 'a', cwd: worktree.path, name: 'w-s', at: 't', worktree }).worktree, worktree, 'N-7: its own worktree');
   const live = [{ info: { ...info, name: 'one' }, running: true }, { info: { ...info, name: 'two', browser: { profile: 'gm' } }, running: false }];
   assert.equal(profileHolder('wa', live)?.name, 'one');
   assert.equal(profileHolder('gm', live), null, 'a stopped session holds nothing');

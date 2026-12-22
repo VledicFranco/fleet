@@ -18,6 +18,9 @@ import { createServer } from './server.ts';
 import type { LysicaDeps } from './lysica.ts';
 import type { VaultDeps } from './vault.ts';
 
+/** How a stand-in node refuses an RPC: its error, or that and the owner's telling (N-7). */
+export type Refusal = string | { error: string; ownerError: string };
+
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** What `p` gives within `ms`, else 'still waiting': the wait's own timeout also answers false, so "ended" needs a clock. */
 export const soon = <T,>(p: Promise<T>, ms = 1000) => Promise.race([p, sleep(ms).then(() => 'still waiting' as const)]);
@@ -50,12 +53,13 @@ export async function world(shared?: string, release: string | null = null, vaul
   });
   /**
    * A stand-in node with one session in `state`; it answers every RPC (but those in `hold`, kept in `held` with their ids to answer by hand) and remembers the calls, and the digests it is sent (`told`).
-   * `hello` adds to its hello (its release, a keeper), `results` answers a method, `accounts` are its accounts.
+   * `hello` adds to its hello (its release, a keeper), `results` answers a method, `refuse` refuses one (its error, or
+   * that and the owner's telling, `ownerError`), `accounts` are its accounts.
    * It is given once the hub has its inventory (sent after `before`); `heard` waits for the hub to take all it sent since,
    * `left` for its link to be closed there.
    */
   type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; held: Array<{ method: string; id: number }>; told: Array<{ id: number; text: string | null }>; welcome: Record<string, unknown>; session(st: SessionInfo['state'], extra?: Partial<SessionInfo>): void; send(m: Record<string, unknown>): void; forget(): void; removed(): void; close(): void; heard(): Promise<void>; left(): Promise<void> };
-  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; refuse?: Record<string, string>; delayMs?: number; accounts?: Array<{ id: string; status: string; usage?: Record<string, unknown> }>; before?: () => Promise<unknown> } = {}) => new Promise<StandIn>((resolve, reject) => {
+  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; refuse?: Record<string, Refusal>; delayMs?: number; accounts?: Array<{ id: string; status: string; usage?: Record<string, unknown> }>; before?: () => Promise<unknown> } = {}) => new Promise<StandIn>((resolve, reject) => {
     const nodeId = o.nodeId ?? 'n1';
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' }, autoPong: o.autoPong ?? true });
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -88,7 +92,7 @@ export async function world(shared?: string, release: string | null = null, vaul
         calls.push({ method: m.method ?? '', params: m.params ?? {} });
         if (o.hold?.includes(m.method ?? '')) { held.push({ method: m.method ?? '', id: m.id ?? 0 }); return; }
         const refusal = o.refuse?.[m.method ?? ''];
-        const answer = refusal ? { t: 'rpc.result', id: m.id, ok: false, error: refusal } : { t: 'rpc.result', id: m.id, ok: true, result: o.results?.[m.method ?? ''] ?? { accepted: true } };
+        const answer = refusal ? { t: 'rpc.result', id: m.id, ok: false, ...(typeof refusal === 'string' ? { error: refusal } : refusal) } : { t: 'rpc.result', id: m.id, ok: true, result: o.results?.[m.method ?? ''] ?? { accepted: true } };
         if (o.delayMs) setTimeout(() => ws.send(JSON.stringify(answer)), o.delayMs); else ws.send(JSON.stringify(answer));
       }
     });

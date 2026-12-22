@@ -34,10 +34,15 @@ test('checkFile: finds files under the folder, reads for words, and never looks 
   }
 });
 
-test('workdirs.resolve answers the folder as a spawn would resolve it', async () => {
+test('workdirs.resolve answers the folder as a spawn would resolve it, and asked for it (N-7) the repository a worktree from there is made in', async () => {
   const { dispatchRpc } = await import('./rpc.ts');
   const seen: string[] = [];
-  const target = { resolveFolder: (c: string) => { seen.push(c); return '/real/app'; } } as unknown as Parameters<typeof dispatchRpc>[0];
+  const target = {
+    resolveFolder: (c: string) => { seen.push(c); return '/real/app'; },
+    repositoryOf: async (c: string) => { seen.push(`repo of ${c}`); if (c !== '/real/app') throw new Error('no worktree for it'); return '/real'; },
+  } as unknown as Parameters<typeof dispatchRpc>[0];
   assert.deepEqual(await dispatchRpc(target, 'workdirs.resolve', { cwd: '/link/app' }), { cwd: '/real/app' });
-  assert.deepEqual(seen, ['/link/app']);
+  assert.deepEqual(seen, ['/link/app'], 'not asked for it: no git runs');
+  assert.deepEqual(await dispatchRpc(target, 'workdirs.resolve', { cwd: '/link/app', repository: true }), { cwd: '/real/app', repository: '/real' });
+  assert.deepEqual(seen.slice(1), ['/link/app', 'repo of /real/app'], 'of the folder as resolved');
 });

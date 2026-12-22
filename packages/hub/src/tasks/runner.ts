@@ -9,7 +9,7 @@ import { HttpError, noRoom, saysNoRoom } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import {
   afterCheck, afterLapse, arbitrate, checkVerdict, deadlineReason, DRIVE_ALL, FINAL, leaseStep, lowest, retryPrompt, roomReason, sameFolder, TASK_LIMITS,
-  taskCharter, taskPrompt, trustOfWords, type TaskMove,
+  taskCharter, taskPrompt, trustOfWords, worktreeBesideTask, worktreeRemovalBesideTask, type TaskMove,
 } from '../rules/index.ts';
 import { ACTIVE_TASKS, type TaskStore } from '../store/index.ts';
 
@@ -141,7 +141,46 @@ export class TaskRunner {
    */
   taskIn(nodeId: string, cwd: string, ownTask?: number): TaskInfo | undefined {
     const os = this.hub.nodes.get(nodeId)?.os;
-    return this.store.list({ active: true, limit: 200 }).find((t) => t.id !== ownTask && t.status !== 'suspended' && t.nodeId === nodeId && sameFolder(t.cwd, cwd, os));
+    return this.holding(nodeId).find((t) => t.id !== ownTask && sameFolder(t.cwd, cwd, os));
+  }
+
+  /**
+   * Why a session's own worktree from `cwd` may not be made on `nodeId` beside an active task, or null (N-7, ADR-025): the
+   * folder and the repository the node says it would make it in (`workdirs.resolve` with `repository`), against each
+   * task's folder. A node away, or one that refuses (no repository there), fails the spawn here, as it would there.
+   */
+  async worktreeBlocked(nodeId: string, cwd: string): Promise<string | null> {
+    const at = await this.hub.rpc(nodeId, 'workdirs.resolve', { cwd, repository: true });
+    const own = this.taskIn(nodeId, at.cwd);
+    if (own) return `task ${own.id} is working in that folder`;
+    if (typeof at.repository !== 'string') throw new HttpError(409, 'that computer did not say which repository the folder is in, and a task is active there: update its Fleet, or start without a worktree');
+    const os = this.hub.nodes.get(nodeId)?.os;
+    for (const t of this.holding(nodeId)) {
+      const why = worktreeBesideTask(t, { cwd: at.cwd, repository: at.repository }, os);
+      if (why) return why;
+    }
+    return null;
+  }
+
+  /**
+   * Why removing the sessions' own worktrees `trees` on `nodeId` must wait for an active task, or null (N-7, ADR-025):
+   * removing one writes in its repository, as making one does (rules/tasks.ts worktreeRemovalBesideTask). The hub knows
+   * each worktree's folder and repository, as the node resolved them, so it asks the node nothing.
+   */
+  worktreeRemovalBlocked(nodeId: string, trees: ReadonlyArray<{ path: string; repo: string }>): string | null {
+    const os = this.hub.nodes.get(nodeId)?.os;
+    for (const t of this.holding(nodeId)) {
+      for (const w of trees) {
+        const why = worktreeRemovalBesideTask(t, w, os);
+        if (why) return why;
+      }
+    }
+    return null;
+  }
+
+  /** The active tasks on `nodeId` that hold their folder: a task waiting for the owner holds nothing. */
+  private holding(nodeId: string): TaskInfo[] {
+    return this.store.list({ active: true, limit: 200 }).filter((t) => t.status !== 'suspended' && t.nodeId === nodeId);
   }
 
   private workerIn(nodeId: string, cwd: string, ownSession: string | null): string | null {

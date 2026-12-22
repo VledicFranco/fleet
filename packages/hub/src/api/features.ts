@@ -49,7 +49,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
   return [
     { name: 'fleet', routes: (r) => fleetRoutes(r, hub) },
     { name: 'sessions', routes: (r) => sessionRoutes(r, hub, tasks, vault) },
-    { name: 'accounts', routes: (r) => accountRoutes(r, hub) },
+    { name: 'accounts', routes: (r) => accountRoutes(r, hub, tasks) },
     { name: 'suggestions', routes: (r) => suggestionRoutes(r, hub) },
     { name: 'releases', routes: (r) => releaseRoutes(r, hub) },
     { name: 'resources', routes: (r) => resourceRoutes(r, hub) },

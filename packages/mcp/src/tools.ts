@@ -2,7 +2,7 @@
 // grants, arbitration and audit apply — the supervisor cannot widen its own permissions.
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { RELEASE_ANSWER_MS, VAULT_NAME, type AccountInfo, type NodeResources, type SessionInfo, type FleetState } from '@fleet/protocol';
+import { RELEASE_ANSWER_MS, VAULT_NAME, WORKTREE_SPAWN_MS, type AccountInfo, type NodeResources, type SessionInfo, type FleetState } from '@fleet/protocol';
 import type { FleetClient } from './client.ts';
 import { registrar } from './register.ts';
 
@@ -11,8 +11,8 @@ import { registrar } from './register.ts';
  * permission question), so the provenance gate may count the tool as steering nothing (RFC 002 §2).
  */
 function handle(s: SessionInfo, st?: FleetState) {
-  const { id, name, node, account, role, state, grant, cwd, domain } = brief(s, st);
-  return { id, name, node, account, role, state, grant, cwd, domain };
+  const { id, name, node, account, role, state, grant, cwd, branch, domain } = brief(s, st);
+  return { id, name, node, account, role, state, grant, cwd, branch, domain };
 }
 
 function brief(s: SessionInfo, st?: FleetState) {
@@ -22,7 +22,7 @@ function brief(s: SessionInfo, st?: FleetState) {
   const domain = s.domain && st?.domains?.length ? { id: s.domain, name: st.domains.find((d) => d.id === s.domain)?.name } : undefined;
   return {
     id: s.id, name: s.name, node: node?.name ?? s.nodeId, account: acc?.name ?? s.accountId, role: s.role, domain, state: s.state, gate: s.gate ?? undefined,
-    grant: s.grant, autoRotate: s.autoRotate, cwd: s.cwd, lastPrompt: s.lastPrompt ?? undefined, lastMessage: s.lastMessage?.slice(0, 500) ?? undefined,
+    grant: s.grant, autoRotate: s.autoRotate, cwd: s.cwd, branch: s.worktree?.branch, lastPrompt: s.lastPrompt ?? undefined, lastMessage: s.lastMessage?.slice(0, 500) ?? undefined,
     // Its `brief` is for what is written down: she is told the question once, whole, as she answers it.
     pendingPermission: s.pendingPermission ? { ...s.pendingPermission, brief: undefined } : undefined, limitHit: s.limitHit ?? undefined,
   };
@@ -33,6 +33,12 @@ function brief(s: SessionInfo, st?: FleetState) {
  * Lysica as failed, and under 300 s, where Node's fetch gives up on a response's headers whatever the signal says.
  */
 export const RELEASE_CALL_MS = RELEASE_ANSWER_MS + 20_000;
+
+/**
+ * fleet_spawn's wait for a worker in its own worktree (N-7): longer than the hub waits for its node's checkout, so a
+ * spawn that goes ahead is never reported to Lysica as failed, and under 300 s, as RELEASE_CALL_MS.
+ */
+export const WORKTREE_SPAWN_CALL_MS = WORKTREE_SPAWN_MS + 20_000;
 
 /**
  * fleet_wait's longest wait in one call: the hub's wait plus WAIT_CALL_SLACK_MS stays under 300 s, where Node's fetch
@@ -82,15 +88,20 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
     return st.sessions.filter((s) => s.role !== 'probe' && (a.includeExited || s.state !== 'exited')).map((s) => brief(s, st));
   });
 
-  tool('fleet_spawn', 'Start a new Claude Code worker session on a node. Account is auto-picked (most headroom) unless given. It may get vault secrets (names from vault_list; it reads them itself) and a browser (Playwright: a named profile keeps its logins, such as WhatsApp Web or a Gmail account; null is a fresh one that keeps nothing).', {
+  tool('fleet_spawn', 'Start a new Claude Code worker session on a node. Account is auto-picked (most headroom) unless given. It may get vault secrets (names from vault_list; it reads them itself), a browser (Playwright: a named profile keeps its logins, such as WhatsApp Web or a Gmail account; null is a fresh one that keeps nothing) and its own git worktree.', {
     node: z.string().describe('node id or name'), cwd: z.string().describe('working directory on that node (must be under its roots)'),
     account: z.string().optional(), name: z.string().optional(), model: z.string().optional(), permissionMode: z.string().optional(), prompt: z.string().optional().describe('initial prompt, sent once the session is ready'),
     secrets: z.array(z.string().regex(VAULT_NAME)).optional().describe('names of vault secrets the worker may read (only those open to agents)'),
     browser: z.object({ profile: z.string().regex(VAULT_NAME).nullable() }).optional().describe('a browser: {profile: "name"} keeps its logins on that node (one session at a time; only a profile the owner opened to agents on the Vault page, else 403), {profile: null} is isolated and always allowed'),
+    worktree: z.boolean().optional().describe('true: the worker gets its own git worktree of the repository cwd is in, on a new branch (the answer\'s `branch`) from its last commit, so several workers can change one repository at once. Uncommitted changes in cwd are not in it. Fleet merges nothing: the work reaches another branch only when someone merges it. Removing the session removes the worktree only when nothing in it is uncommitted and its work is in the main checkout\'s branch; otherwise it stays, and Fleet says where. Default false: the worker runs in cwd itself'),
   }, async (a) => {
     const nodeId = await c.resolveNode(a.node);
+    // A hub or a node that predates worktrees would drop the field and start the worker in the shared folder; a node whose
+    // git cannot make one says why.
+    const on = a.worktree ? (await c.fleet()).nodes.find((n) => n.id === nodeId) : undefined;
+    if (a.worktree && !on?.worktrees) throw new Error(on?.worktreesRefusal ? `that computer cannot make a worktree (${on.worktreesRefusal}): nothing was started` : 'the Fleet on that computer (or the hub) predates worktrees: nothing was started');
     const accountId = a.account ? (await c.resolveAccount(a.account)).id : undefined;
-    const r = await c.call<SessionInfo>('POST', '/api/sessions', { nodeId, cwd: a.cwd, accountId, name: a.name, model: a.model, permissionMode: a.permissionMode, prompt: a.prompt, secrets: a.secrets, browser: a.browser });
+    const r = await c.call<SessionInfo>('POST', '/api/sessions', { nodeId, cwd: a.cwd, accountId, name: a.name, model: a.model, permissionMode: a.permissionMode, prompt: a.prompt, secrets: a.secrets, browser: a.browser, ...(a.worktree ? { worktree: true } : {}) }, a.worktree ? WORKTREE_SPAWN_CALL_MS : undefined);
     return handle(r.data, await c.fleet());
   });
 

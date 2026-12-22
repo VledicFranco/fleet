@@ -1,0 +1,121 @@
+// A session started again, on its own account (a revive, ADR-008) or on another account of this computer (a handoff,
+// RFC §4.6). Both take what the hub sends now over what the session was first started with: `relaunch` rebuilds the
+// supervisor's `fleet` MCP config, with the API token, and its allowedTools from it (launch.ts `launchExtras`), and
+// keeps the session's browser and vault. The daemon (daemon.ts) wires it through `RestartHost`.
+import fs from 'node:fs';
+import type { AccountInfo, RpcParams, SessionInfo } from '@fleet/protocol';
+import { copyTranscript, transcriptPath } from '@fleet/claude';
+import type { LaunchExtras, ManagedSession } from '../session/index.ts';
+import { mcpCommand } from './extras.ts';
+import { launchExtras, profileHolder, reviveRefusal } from './launch.ts';
+
+/** What a restart needs from the daemon. */
+export interface RestartHost {
+  /** The account, or throws `no account <id>`. */
+  account(id: string): AccountInfo;
+  /** Sessions as profile holders: running, or between the stop and the restart of a handoff. */
+  liveSessions(): Iterable<{ info: SessionInfo; running: boolean }>;
+  /** Why this computer may not start one more session with this role now, or null (launch.ts `roomRefusal`). */
+  noRoom(role: SessionInfo['role']): string | null;
+  shuttingDown(): boolean;
+  /** What each session was started with, kept for its next start; a relaunch replaces a session's entry. */
+  readonly extras: Map<string, LaunchExtras>;
+  /** Starts the session's claude, resuming its own transcript when it is there; throws if it cannot start. */
+  start(s: ManagedSession): void;
+  emit(s: ManagedSession, kind: string, data: Record<string, unknown>): void;
+  persist(): void;
+  /** The session runs on its new account now: what the daemon keeps of it is renewed (its record on trial). */
+  handedOff(s: ManagedSession): void;
+}
+
+export class Restarts {
+  constructor(private readonly host: RestartHost) {}
+
+  /**
+   * Starts an exited worker or supervisor session again on its own account, resuming its conversation when its
+   * transcript is there. The hub keeps Lysica awake this way (ADR-008). A running session comes back as it is.
+   */
+  revive(s: ManagedSession, p: RpcParams<'session.revive'>): SessionInfo {
+    if (s.pty) return s.info;
+    const acc = this.host.account(s.info.accountId);
+    const profileHeldBy = profileHolder(s.info.browser?.profile, this.host.liveSessions())?.name;
+    const refused = reviveRefusal({
+      info: s.info, accountName: acc.name, accountStatus: acc.status, shuttingDown: this.host.shuttingDown(), noRoom: this.host.noRoom(s.info.role), profileHeldBy,
+    });
+    if (refused) throw new Error(refused);
+    this.relaunch(s, p);
+    s.clearLimit();
+    try { this.host.start(s); } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      s.failed('revive', error);
+      throw new Error(`could not revive ${s.info.name}: ${error}`);
+    }
+    this.host.emit(s, 'session.revived', {});
+    this.host.persist();
+    return s.info;
+  }
+
+  /** What the hub sends now wins over what the session was first started with (charter, token, URL, model); its browser and vault stay. */
+  private relaunch(s: ManagedSession, p: RpcParams<'session.revive'>): void {
+    if (p.mcp || p.appendSystemPrompt) {
+      const kept = this.host.extras.get(s.id);
+      const extras = launchExtras({ ...p, browser: kept?.browser, vault: kept?.vault }, mcpCommand()) ?? {};
+      s.relaunchWith(extras);
+      this.host.extras.set(s.id, extras);
+    }
+    if (p.model !== undefined) s.set({ model: p.model });
+  }
+
+  /** Same-node account handoff (RFC §4.6): stop, copy transcript, resume under the target account. */
+  async handoff(s: ManagedSession, p: RpcParams<'session.handoff'>): Promise<SessionInfo> {
+    // A second hub (a release) may ask again while the first handoff runs: one at a time.
+    if (s.handingOff) throw new Error('a handoff of this session is already under way');
+    s.handingOff = true;
+    try { return await this.handoffNow(s, p.toAccountId, p); } finally { s.handingOff = false; }
+  }
+
+  private async handoffNow(s: ManagedSession, toAccountId: string, p: RpcParams<'session.handoff'>): Promise<SessionInfo> {
+    const from = this.host.account(s.info.accountId);
+    const to = this.host.account(toAccountId);
+    if (from.id === to.id) throw new Error('session already runs on that account');
+    if (to.status === 'needs-login') throw new Error(`account ${to.name} needs login`);
+    if (s.info.role !== 'worker' && s.info.role !== 'supervisor') throw new Error('only worker/supervisor sessions can be handed off');
+    if (this.host.shuttingDown()) throw new Error('node is shutting down');
+    const holder = profileHolder(s.info.browser?.profile, this.host.liveSessions(), s.id);
+    if (holder) throw new Error(`browser profile ${s.info.browser?.profile} is in use by session ${holder.name}`);
+    const wasRunning = s.pty !== null;
+    await s.stop({ replacing: true });
+    // Nothing waits between here and the start, so of several asked for at once each counts the ones before it.
+    // A running one is replaced, and Lysica is let through: the owner reaches the fleet through her.
+    const full = !wasRunning && s.info.role === 'worker' ? this.host.noRoom(s.info.role) : null;
+    if (full) throw new Error(full);
+    // Someone stopped the session while we waited, or the node is going down: do not bring it back.
+    // (A session that had already exited may still be handed off: that resumes it on the new account.)
+    if (wasRunning && (s.killRequested || s.info.state === 'exited')) throw new Error('the session was stopped during the handoff');
+    if (this.host.shuttingDown()) throw new Error('node is shutting down');
+    const src = s.info.transcriptPath && fs.existsSync(s.info.transcriptPath) ? s.info.transcriptPath : transcriptPath(from.configDir, s.info.cwd, s.id);
+    let copied: string | null;
+    try {
+      copied = copyTranscript(src, to.configDir, s.info.cwd, s.id);
+    } catch (e) {
+      // Nothing changed yet: put the session back on its own account rather than leave it stopped.
+      const error = e instanceof Error ? e.message : String(e);
+      try { s.start(true); } catch (e2) { s.failed('restart after a failed handoff', e2 instanceof Error ? e2.message : String(e2)); }
+      throw new Error(`handoff failed: could not copy the conversation to ${to.name}: ${error}`);
+    }
+    s.clearLimit();
+    s.autoTrustOnce = true;
+    this.relaunch(s, p);
+    s.set({ accountId: to.id, previousAccounts: [...(s.info.previousAccounts ?? []), from.id], transcriptPath: copied, lastMessage: s.info.lastMessage });
+    try {
+      s.start(copied !== null);
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      s.failed('handoff', error);
+      throw new Error(`handoff failed: ${error}`);
+    }
+    this.host.emit(s, 'session.handoff', { from: from.id, to: to.id, transcriptCopied: copied !== null });
+    this.host.handedOff(s);
+    return s.info;
+  }
+}

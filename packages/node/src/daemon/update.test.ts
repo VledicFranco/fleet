@@ -1,5 +1,6 @@
 // A node updating itself (ADR-006): it builds first, waits while a session is mid-turn, and switches only once every
-// session is quiet; a failure at any step is an event, and the node keeps running.
+// session is quiet, no spawn still has its worktree made and no worktree is still being removed (N-7); a failure at any
+// step is an event, and the node keeps running.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ManagedSession } from '../session/index.ts';
@@ -7,12 +8,15 @@ import { Updater, type KeeperPort, type SwitchAnswer, type UpdateHost } from './
 
 const R = 'e'.repeat(40);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async (ok: () => boolean, ms = 10_000) => { for (const t = Date.now(); !ok(); await sleep(20)) if (Date.now() - t > ms) throw new Error('timed out'); };
 
 function node(over: { prepare?: () => Promise<void>; keeper?: boolean; answers?: SwitchAnswer[]; answerAfterMs?: number } = {}) {
   const events: Array<[string, Record<string, unknown>]> = [];
   const switched: string[] = [];
   const session = { info: { name: 'builder', role: 'worker', state: 'busy' } as Record<string, unknown>, pty: {}, lastHumanInputAt: 0, stateChangedAt: 0, handingOff: false, autoTrustOnce: false };
   const asked: string[] = [];
+  const starting: string[] = [];
+  const removing: string[] = [];
   const keeper: KeeperPort = {
     prepare: over.prepare ?? (async () => undefined),
     switchTo: async (r) => { asked.push(r); if (over.answerAfterMs) await sleep(over.answerAfterMs); return over.answers?.shift() ?? { ok: true }; },
@@ -23,10 +27,12 @@ function node(over: { prepare?: () => Promise<void>; keeper?: boolean; answers?:
     keeper: over.keeper === false ? null : keeper,
     release: 'old',
     sessions: () => [session as unknown as ManagedSession],
+    starting: () => starting,
+    removing: () => removing,
     shuttingDown: () => false,
     event: (kind, data) => { events.push([kind, data]); },
   };
-  return { u: new Updater(host), events, switched, asked, session, kinds: () => events.map(([k]) => k) };
+  return { u: new Updater(host), events, switched, asked, session, starting, removing, kinds: () => events.map(([k]) => k) };
 }
 
 test('an update waits for the turn to end, then switches', async () => {
@@ -41,6 +47,33 @@ test('an update waits for the turn to end, then switches', async () => {
   await sleep(700);
   assert.deepEqual(n.switched, [R]);
   assert.equal(n.kinds().at(-1), 'node.update.restarting');
+});
+
+test('N-7: an update waits for a spawn whose worktree git is still making', async () => {
+  const n = node();
+  n.session.info.state = 'idle';
+  n.starting.push('copying');
+  n.u.request(R, 5000);
+  await until(() => n.kinds().includes('node.update.draining'));
+  assert.deepEqual(n.events[1][1].waitingFor, ['copying (starting)']);
+  assert.deepEqual(n.switched, []);
+  n.starting.pop();
+  await until(() => n.switched.length > 0);
+  assert.deepEqual(n.switched, [R]);
+});
+
+test('N-7: an update waits for a removed session\'s worktree that git is still removing: a stop would cut it short', async () => {
+  const n = node();
+  n.session.info.state = 'idle';
+  n.removing.push('fleet/big-1a2b3c4d');
+  n.u.request(R, 5000);
+  await until(() => n.kinds().includes('node.update.draining'));
+  assert.deepEqual(n.events[1][1].waitingFor, ['fleet/big-1a2b3c4d (its worktree is being removed)']);
+  await sleep(700);
+  assert.deepEqual(n.switched, [], 'still being removed: no switch');
+  n.removing.pop();
+  await until(() => n.switched.length > 0);
+  assert.deepEqual(n.switched, [R]);
 });
 
 test('a node that cannot build, or whose sessions stay busy, says so and stays as it is', async () => {

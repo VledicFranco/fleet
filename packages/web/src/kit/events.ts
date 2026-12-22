@@ -47,6 +47,8 @@ const EVENT_TEXT: Record<string, string> = {
   'event.kept': 'Something from outside waits for Lysica',
   'audit.event.triage': 'Decided about something from outside',
   'audit.forget': 'Removed a session',
+  // A session's own git worktree (N-7, ADR-025): what became of it once its session was removed.
+  'session.worktree': 'A session\'s separate copy stays',
   'audit.prompt': 'Sent a prompt',
   'audit.keys': 'Sent keys',
   'audit.interrupt': 'Interrupted',
@@ -177,7 +179,11 @@ export function eventText(e: FleetEvent): string {
   }
   if (e.kind === 'node.disconnected' && e.data.update === true) return 'Computer is restarting';
   if (e.kind === 'audit.kill' && e.data.failed) return 'A stop did not go through';
+  // A start in its own worktree that git refused for someone else: its detail is git's own line, which only the owner's page shows (N-7).
+  if (e.kind === 'audit.spawn' && e.data.failed) return 'A start did not go through';
   if (e.kind === 'audit.lysica.persona' && typeof e.data.act === 'string' && Object.hasOwn(PERSONA_ACT, e.data.act)) return PERSONA_ACT[e.data.act];
+  if (e.kind === 'audit.forget' && e.data.failed) return 'A removal did not go through';
+  if (e.kind === 'session.worktree') return e.data.fate === 'removed' ? 'A session\'s separate copy went with it' : e.data.fate === 'partly' ? 'Part of a session\'s separate copy stays' : EVENT_TEXT[e.kind];
   if (e.kind === 'audit.prompt' && e.data.login) return 'Sent the login its code';
   if (e.kind === 'plugin.health') return e.data.health === 'ok' ? 'A connection reads again' : e.data.health === 'auth' ? 'A connection needs a login' : 'A connection does not read';
   return EVENT_TEXT[e.kind] ?? e.kind;
@@ -185,6 +191,9 @@ export function eventText(e: FleetEvent): string {
 export function eventTone(e: FleetEvent): 'ok' | 'warn' | 'err' | 'plain' {
   if (e.kind === 'audit.suggestion.delivered' && ((e.data.accepted === false && !e.data.queued) || e.data.withdrawn)) return 'warn';
   if (e.kind === 'audit.kill' && e.data.failed) return 'warn';
+  if (e.kind === 'audit.spawn' && e.data.failed) return 'warn';
+  if (e.kind === 'audit.forget' && e.data.failed) return 'warn';
+  if (e.kind === 'session.worktree') return e.data.fate === 'removed' ? 'ok' : 'warn';
   if (e.kind === 'node.disconnected' && e.data.update === true) return 'plain'; // its update, not an alarm (ADR-006)
   if (e.kind === 'plugin.health') return e.data.health === 'ok' ? 'ok' : e.data.health === 'auth' ? 'warn' : 'err';
   return EVENT_TONE[e.kind] ?? 'plain';
@@ -193,7 +202,7 @@ export function eventTone(e: FleetEvent): 'ok' | 'warn' | 'err' | 'plain' {
 export function eventDetail(e: FleetEvent): string {
   const d = e.data;
   const pick = d.text ?? d.prompt ?? d.lastMessage ?? d.message ?? d.reason ?? d.error ?? d.refused ?? d.tool ?? d.name ?? d.grant ?? d.cwd ?? d.domain
-    ?? (typeof d.release === 'string' ? d.release.slice(0, 12) : undefined) ?? d.ref ?? d.plugin;
+    ?? (typeof d.release === 'string' ? d.release.slice(0, 12) : undefined) ?? d.ref ?? d.plugin ?? d.failed;
   if (pick === undefined || pick === null || pick === '') return '';
   const s = typeof pick === 'string' ? (pick.startsWith('/') ? shortPath(pick) : pick) : JSON.stringify(pick);
   return s.length > 90 ? `${s.slice(0, 87)}…` : s;

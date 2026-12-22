@@ -41,7 +41,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
   - `FLEET_NODE_TOKEN`, `FLEET_API_TOKEN` and `FLEET_OWNER_TOKEN`: generated into `secrets.json` if unset.
   - `FLEET_HUB_ALLOWED_HOSTS` (comma-separated, default none): more names a browser may call the hub by (see «Auth»), beyond any IP address, `localhost`, `*.ts.net` and the host of `FLEET_HUB_PUBLIC_URL`. A URL counts for its host, a Unicode name for its punycode; an entry naming no host is ignored with a warning at start.
   - `FLEET_ALLOWED_PERMISSION_MODES`: default `default,acceptEdits,plan,auto,dontAsk`.
-  - `FLEET_MAX_SESSIONS_PER_ACCOUNT` (default unset: no cap per account; a whole number from 1 to 1000): how many worker and supervisor sessions one account may run at once (not exited; login and probe sessions do not count; starts the node has not answered yet do). A spawn, a revive or a handoff onto a full account is refused with 409 (`account <name> has reached its session cap (<n>)`); the hub's own pick (a spawn without an account, rotation, tasks, Lysica's keeper) skips full accounts. A rotation the cap blocked says so once in `rotation.unavailable` (`data.cap` is the cap; `data.reason` says it in words) and is tried once more when a place frees up on that node (a counted session exits, moves or is removed, or a start fails); a start that timed out or lost its link keeps its place 30 s, until its node can report it. Each node's `FLEET_MAX_SESSIONS` still applies.
+  - `FLEET_MAX_SESSIONS_PER_ACCOUNT` (default unset: no cap per account; a whole number from 1 to 1000): how many worker and supervisor sessions one account may run at once (not exited; login and probe sessions do not count; starts the node has not answered yet do). A spawn, a revive or a handoff onto a full account is refused with 409 (`account <name> has reached its session cap (<n>)`); the hub's own pick (a spawn without an account, rotation, tasks, Lysica's keeper) skips full accounts. A rotation the cap blocked says so once in `rotation.unavailable` (`data.cap` is the cap; `data.reason` says it in words) and is tried once more when a place frees up on that node (a counted session exits, moves or is removed, or a start fails); a start that timed out or lost its link keeps its place 30 s, until its node can report it (one that makes a worktree: until 4 minutes after it was asked, or its session turns up). Each node's `FLEET_MAX_SESSIONS` still applies.
   - `FLEET_HUB_PUBLIC_URL` (the URL supervisors' MCP servers call), `FLEET_ROTATE_RESUME_PROMPT` (default `continue`), `FLEET_HUMAN_ACTIVE_MS` (default 10000).
   - `FLEET_HEARTBEAT_MS` (default 15000): the hub pings every node and browser socket this often and drops one that has not answered by the next ping.
   - `GEMINI_API_KEY`: the owner's Gemini key for Lysica's studio and voice (see «Lysica»). Unset: everything else works and those routes answer 503. `npm run hub` reads it from a gitignored `.env.local` at the repository root if the shell does not set it.
@@ -90,6 +90,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
 - `state.json`: node id, accounts, resumable sessions with their launch extras, without an open question and without the preview of a screen (written atomically, mode 0600: it holds a supervisor's API token and sessions' vault tokens). Unreadable: the node refuses to start and says so.
 - `outbox.json` (mode 0600): the events the node could not send (the hub is down), written about 0.1 s after each; sent and deleted on reconnect, or by the next start (ADR-016).
 - `node.lock`: `{pid, command, keeper?}` of the running daemon (`keeper`: the pid of the fleet-keeper running it). A second daemon on the same data dir exits with code 2 (`another fleet-node ... is already running`) and writes nothing; with code 3 when the daemon holding it was run by a keeper that is gone (no longer its parent, or without `ps` no longer alive: it is stopping). A lock whose pid is dead or runs another command is stale and taken over.
+- `removing.json` (mode 0600): removed sessions' own worktrees not yet said (session, account, folder, branch, its last commit, and `phase`: `deciding`, written as the session is removed, before anything of it is read; `decided`, before the forget is answered `removing`; then `removing` once anything of it is deleted); each dropped once its `session.worktree` is sent or written down in `outbox.json`, and said and dropped at the next start when a stop or a kill cut one short («A session's own worktree»). Absent while none is under way.
 - `procs.json` (mode 0600): per session, the processes its `claude` has started (pid and full command line), refreshed about 1.5 s after each state change and every 30 s. Used only after a crash (see "Stopping and cleanup").
 - `accounts/<id>/` (each a `CLAUDE_CONFIG_DIR`), `sessions/<id>/` (settings, MCP config), `scratch/<account>/{login,probe,reader}/`.
 - `browser-profiles/<name>/`: a session browser's persistent profile (ADR-010); kept when sessions end, as sensitive as a password.
@@ -127,17 +128,26 @@ DELETE /api/sessions/:id/domain         (human only) -> SessionInfo  (takes back
                                             a worker; 503 a new release of the hub is taking over; audited `domain {from, to}`, both or neither written; see «Domains»)
 GET    /api/workdirs?nodeId=&q=         -> {dirs: string[], items: WorkdirItem[]}  (git repos first, most recently touched first)
 POST   /api/sessions/:id/trust          (human only) -> {ok}  answers the folder-trust gate with "Yes" (verified selection)
-POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}}
+POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}, worktree?: boolean}
                                          -> SessionInfo. With no accountId the hub picks the ready account on that node
                                             with the most headroom; 409 if there is none. secrets: vault secrets the session
                                             may read (400 unknown; 409 a tampered one; 403 one kept for a plugin, and for the supervisor one whose agents flag is off);
                                             browser: its Playwright browser (403 for the supervisor a named profile the owner
                                             has not opened to agents, or one the hub has no record of on that node; 409 the
-                                            profile is in use by a live session on that node). The supervisor: 429 past its
+                                            profile is in use by a live session on that node). worktree: true runs it in a new git
+                                            worktree of the repository cwd is in («A session's own worktree»; 400 given and not a boolean (null is no), or the
+                                            node cannot make one, with its reason: Fleet's words, and for the owner git's own line too, which the
+                                            supervisor never reads (her refused try is audited `spawn` {failed, worktree: true} with it); 409 that node predates them, or its git cannot make
+                                            one, with the node's reason: `NodeInfo.worktreesRefusal`). The supervisor: 429 past its
                                             budget, 503 (with a workers limit) while an online node has not reported (V-4, «Arbitration»).
 GET    /api/sessions/:id                -> SessionInfo
 DELETE /api/sessions/:id                -> {ok:true}  (kill)
-POST   /api/sessions/:id/forget         -> {ok:true}  (remove an exited session; audited)
+POST   /api/sessions/:id/forget         -> {ok:true, worktree?: WorktreeFate}  (remove an exited session; audited `forget` with its worktree's folder and
+                                            branch, and with `failed` when the node did not do it, as a kill is; one whose answer was lost (a timeout, a link lost)
+                                            after the node's `session.removed` came went through: `{ok:true}`, audited without `failed`; worktree: for a session that had
+                                            one, `removing` (git removes it after this answer) or `kept` with the reason (`removed`: its folder was already gone), «A session's own worktree»;
+                                            409, and the node is not asked, while a task is active where that worktree or its repository lies in the task's
+                                            folder or holds it, «Tasks»: the session stays, and Remove works once the task ends)
 POST   /api/sessions/:id/prompt {text}  -> {accepted:boolean, queued?:true} | 202 {suggestion} (supervisor without the drive grant)  (`queued`: not to be sent again: typed while Claude works, which reads it when it is done, or a question opened before its Enter, which then waits for the answer (the event `session.submit.undelivered {reason}` if it could never be pressed); neither: typed, and nothing says Claude took it. 409, and nothing is typed, while the session asks for a permission or a folder's trust, stands at a setup screen or has any other menu open: its Enter would answer that. The screen of a login that asks for its code takes it. Audited `prompt` with its first 2,000 characters; never the words sent to a login session (`{login:true}`) nor those sent at a gate (`{gate, reason, accepted}`): «Who sent a prompt»)
 POST   /api/sessions/:id/keys {keys?: string[], data?: string} -> {ok:true}  (audited by the names of the keys; anything else typed is `[text]` or `[raw]`)
 POST   /api/sessions/:id/interrupt      -> {ok:true}
@@ -157,7 +167,8 @@ POST   /api/accounts {nodeId, name, adoptConfigDir?} (human only) -> AccountInfo
 POST   /api/accounts/:id/login          (human only) -> SessionInfo (role 'login'; finish the login in its terminal)
 POST   /api/accounts/:id/refresh        -> AccountInfo (re-runs `claude auth status`)
 POST   /api/accounts/:id/probe          -> AccountInfo (runs the /usage probe)
-DELETE /api/accounts/:id                (human only) -> {ok:true}
+DELETE /api/accounts/:id                (human only) -> {ok:true}  (409, and the node is not asked, while a task holds back the removal of one of its
+                                            sessions' worktrees, as a forget is held back)
 GET    /api/suggestions                 -> {suggestions}
 POST   /api/suggestions/:id/accept      (human only) -> {ok:true, accepted, queued?}  (sends the text as a prompt, refused as one is (409, still `pending`) while the session asks something; the suggestion is `sending` meanwhile, then `accepted`; audited `suggestion.accept` at the claim, then its outcome: `suggestion.delivered` {accepted, queued?, withdrawn}; a submit the node refused or never got puts it back to `pending` (`suggestion.undelivered`), one that may have arrived (timeout, link lost) counts as accepted (`suggestion.unknown` {withdrawn}); a task that ends meanwhile withdraws it for good (dismissed: `suggestion.withdrawn` if refused, `delivered` with `withdrawn: true` if it was typed anyway); a hub restart settles a `sending` one as accepted; 404 unless pending)
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}  (404 unless pending)
@@ -290,7 +301,7 @@ POST   /api/webhooks/:origin            (a sender's signature only) -> {ok:true}
   never by a hub on standby). A spawn with a named profile carries `SpawnParams.spawnId`, a random id the hub makes for
   that one spawn; the node keeps it in the session's `SessionInfo.spawnId` (state.json too) for the session's life. The
   chooser is written under that id before the node is asked (`browser_spawns`: spawn id, node, chooser, expiry 120 s
-  on, as long as the profile stays held after an unanswered spawn), so a session from a spawn the node did not answer
+  on, 240 s more when it makes a worktree, as long as the profile stays held after an unanswered spawn), so a session from a spawn the node did not answer
   (a timeout, a link lost mid-call) takes it when it turns up carrying that id, on that node, in time. A spawn that
   never reached the node, or that the node refused (`unsent`), is settled at once: the profile is free again and its
   row goes. A session with a named profile and no chooser on record that matches no pending spawn (no id, an unknown
@@ -311,7 +322,7 @@ POST   /api/webhooks/:origin            (a sender's signature only) -> {ok:true}
 - **Lysica's tools:** `vault_list` (`GET /api/vault/agent`: names and notes, never values) and `vault_read`
   (`GET /api/vault/agent/:name`) (`packages/mcp/src/vault.ts`) call these routes as the supervisor (the owner's
   credential gets 403 there: the owner reveals); `fleet_spawn` takes
-  `secrets` (names) and `browser` (`{profile}`) and passes them to `POST /api/sessions`.
+  `secrets` (names) and `browser` (`{profile}`) and passes them to `POST /api/sessions`, as it does `worktree`.
 
 `Picture` is `{id, url, mime, kind: 'image'|'edit'|'upload', prompt, parent, createdAt, markdown}`; `markdown` shows it in
 a chat (`![prompt](/api/lysica/media/<id>)`). A picture id is 16 hex characters and is the only thing a picture URL can
@@ -470,7 +481,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   days go), whether a limit is set or not, so a restart, a release or a limit set later counts what came before. A
   worker is the supervisor's by the spawn id the node keeps with the session (`SpawnParams.spawnId`), recorded before
   the node is asked: one the node starts after a timeout or a lost link is still counted once its node reports it, and
-  its place stays held meanwhile, recorded (so across a restart of the hub): until that node's next inventory, or for
+  its place stays held meanwhile, recorded (so across a restart of the hub): until that node's next inventory (one it lists in `starting`: 4 minutes more, `WORKTREE_SPAWN_MS`), or for
   2 minutes while the node stays linked (a task's worker too); once that node's link then closes, it is let go. A handoff of an exited session works the same way: its
   start is taken back only when the node was never asked or refused it and the session is still exited (a node that
   fails a handoff may first restart the session on its own account). A worker is also recorded by its session id once
@@ -653,7 +664,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   ~1,000-character fragments with a context line (session, computer and folder, day), secret-shaped text replaced by
   `[redacted]`; and *facts*, short statements (≤ 600 characters, subject ≤ 80) the owner or Lysica keep. Probe and login
   sessions are never remembered, and transcripts are never read. Forgetting a session (`POST /api/sessions/:id/forget`)
-  deletes its episodes; episodes older than `FLEET_MEMORY_DAYS` are deleted daily.
+  deletes its episodes (not when the node did not forget it: its audit then says `failed`); episodes older than `FLEET_MEMORY_DAYS` are deleted daily.
 - **Facts**: `Fact` is `{id, kind: preference|project|person|procedure|decision|note, subject, text, author: owner|lysica,
   integrity: untrusted|model|principal, validFrom, validTo, closed: null|replaced|forgotten, replacedBy, source}`. The credential
   decides the author (the owner's cookie or token → `owner`, `principal`; the API token → `lysica`, stored no more trusted
@@ -721,7 +732,16 @@ in `store/tasks.ts` (the hub's SQLite file).
   `.`, `..` and a trailing slash), 429 past 8 active on all computers together, those that wait included (the answer says how many
   run, and how many wait for room on which computer, for the owner, or to start) or 60 a day. While a task is active (and not waiting for the owner), `POST /api/sessions` in its
   folder is refused with 409, and names starting with `task-` are refused there with 400: only the hub names a session
-  for a task (the folder is resolved only when a task is active on that computer). Folders are compared as the computer resolves them (`workdirs.resolve {cwd}` → `{cwd}`: inside its
+  for a task (the folder is resolved only when a task is active on that computer). A spawn with `worktree: true` is
+  refused there too, and also where the folder asked for, or the main checkout of the repository its worktree would be
+  made in, lies in the task's folder or holds it (409, naming the task and its folder): making a worktree writes in that
+  repository (`<main checkout>/.claude/worktrees`, git's entry, a `fleet/` branch), and one writer per folder holds
+  (ADR-025). The computer names that repository (`workdirs.resolve {cwd, repository: true}` → `{cwd, repository}`, or
+  the refusal a spawn with a worktree would get: 400 for a folder in no repository); a computer away fails the spawn. A
+  spawn without a worktree from a folder inside the task's is let through, as before. Removing a worktree session (its
+  forget, or its account's removal) is held back by the same rule, as the session's worktree folder and its repository
+  lie (409, naming the task and both, and the session stays): removing it deletes `.claude/worktrees/<name>`, git's
+  entry and, once merged, its `fleet/` branch in that repository, which is a write there as making them is (ADR-025). Folders are compared as the computer resolves them (`workdirs.resolve {cwd}` → `{cwd}`: inside its
   roots, symlinks resolved, every name as the disk lists it (capitals and Windows short names included, also in a container
   with a folder mounted from Windows or macOS), and a mapped drive kept; a computer without it leaves the path as given), case-insensitively on Windows and macOS.
 - **Running:** a queued task is claimed when its computer is online and has reported, the one filed first before the others: a worker session is spawned
@@ -907,16 +927,18 @@ source), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/pr
 
 ## Node <-> hub `/ws/node`
 
-1. The node sends `hello`, then `inventory`.
+1. The node sends `hello`, then `inventory` (its accounts and sessions, and in `starting` the `spawnId`s of spawns whose worktree git is still making; an older node sends none).
 2. The hub replies `welcome {hubVersion, release, digest?}` (`release`: what it runs, null from a checkout; `digest: true`: it answers `digest.ask` and reads a supervisor's long prompt's `whole`, which an older hub does not say: it is neither asked nor sent one), then sends `rpc` (see `RpcMethods`) and `term.sub` / `term.unsub`.
-3. The node answers each `rpc` with `rpc.result` (same id).
+3. The node answers each `rpc` with `rpc.result` (same id): `{ok: true, result}` or `{ok: false, error, ownerError?}`. `error` is
+   for anyone; `ownerError`, when there, is the same refusal with words a repository may have written (git's own line, a
+   folder git named), which the hub gives the owner alone (N-7). An older node sends none; an older hub drops it.
 4. While subscribed, the node streams binary term frames for that session.
 5. Session and account changes go up as `session` / `account` messages.
 6. Hook-derived and lifecycle events go up as `event`. What its sessions take goes up as `resources` every 10 s, only while the link is up (never queued: the next one replaces it). A hub from before it drops the message and keeps the link; a node from before it sends none. As a supervisor's conversation starts, the node, once the events before
    it are sent, asks `digest.ask {id, sessionId, source, idleSeconds?}` and the hub answers `digest {id, text|null}` («Her working memory»).
    Neither waits for the other: an older peer ignores the message, and an answer that comes late goes nowhere.
 7. **Keep-alive:** both sides ping every `FLEET_HEARTBEAT_MS` (their own setting). The hub terminates a node that missed a pong for a whole interval, so its 'close' runs (node offline, pending RPCs fail with 503). The node terminates and redials a link that was silent for two intervals (laptop sleep, network change, a hung hub).
-8. **Close codes:** 4400 no hello first, 4401 hello timeout, 4409 replaced by a newer connection with the same node id (a node still alive to see this waits the maximum backoff, 10 s, before redialling; the hub takes nothing more from the replaced link but answers; a node's waiting RPCs belong to the node, with ids unique across hub restarts (seeded from the clock), so a node's answer sent once its new link is up settles a call made before the reconnect and never another (one finished while it was offline is not queued; if the hub still holds the old link, the call waits for its deadline); they fail with 503 when its last link closes, else at their deadline: a daemon that restarted behind a half-open link never answers the old calls, which then wait for that deadline), 1001 hub or node shutting down, 1012 handed over to a new release of the hub (the node redials after 50 ms, and the backoff does not grow). `hello` carries `release` and `keeper` (optional; an older node sends neither). Reconnect backoff: 0.5 s doubling to 10 s, reset on open; the WebSocket handshake times out after 10 s.
+8. **Close codes:** 4400 no hello first, 4401 hello timeout, 4409 replaced by a newer connection with the same node id (a node still alive to see this waits the maximum backoff, 10 s, before redialling; the hub takes nothing more from the replaced link but answers; a node's waiting RPCs belong to the node, with ids unique across hub restarts (seeded from the clock), so a node's answer sent once its new link is up settles a call made before the reconnect and never another (one finished while it was offline is not queued; if the hub still holds the old link, the call waits for its deadline); they fail with 503 when its last link closes, else at their deadline: a daemon that restarted behind a half-open link never answers the old calls, which then wait for that deadline), 1001 hub or node shutting down, 1012 handed over to a new release of the hub (the node redials after 50 ms, and the backoff does not grow). `hello` carries `release`, `keeper` and `worktrees` (optional; an older node sends none), and `worktreesRefusal` when `worktrees` is false: why that computer's git cannot make a session's worktree (missing, or older than 2.31), read once as the node starts. Reconnect backoff: 0.5 s doubling to 10 s, reset on open; the WebSocket handshake times out after 10 s.
 9. **The reader:** `account.read {accountId, text, model?}` → `{answer}` (`text`: 1 to 60,000 characters) is one answer to one
    text, on that account's usage (`packages/node/src/daemon/reader.ts`). The node starts a hidden session (role `probe`) in an
    empty folder of its own with `--tools "" --strict-mcp-config --disable-slash-commands`, so it can only answer. It has 45 s
@@ -1025,7 +1047,8 @@ folder without its marker).
   in during the last `humanActiveMs` (the hub's `FLEET_HUMAN_ACTIVE_MS`). Nor switching accounts: in a handoff, at
   its new account's folder-trust question (which Fleet answers), or out of usage in the last minute with
   `autoRotate` on (the hub is about to hand it over). Nor in its first 3 s after a change of state (a prompt may be
-  queued behind a turn that just ended); a newer `node.update` meanwhile replaces the
+  queued behind a turn that just ended). Nor while git makes a spawn's own worktree or removes a removed session's
+  (N-7: `<name> (starting)`, `<branch> (its worktree is being removed)` in `waitingFor`). A newer `node.update` meanwhile replaces the
   release it waits for (the older one ends `node.update.failed`, stage `superseded`). Once it asks its keeper to
   switch, the release can no longer change: a `node.update` then is refused (`already restarting into …`). So does a hub that runs another
   release: its `welcome` (a new hub, or a rollback, which asks again if it wants one), or a `node.update` for the
@@ -1142,6 +1165,138 @@ holds `[Fleet]` anywhere counts as Fleet's note (`untrusted`), never as the owne
 the note out of the box in that moment (Up, which may recall an earlier prompt; ctrl+u) leave its Enter to send whatever stands there then,
 as with any prompt of Fleet's. A node from before it answers `unknown method` and types nothing.
 
+**A session's own worktree** (N-7, ADR-025), off unless the spawn says `worktree: true`. Made and removed by
+`packages/node/src/workdirs/worktree.ts` (git run by `packages/node/src/workdirs/git.ts`), judged by the pure rules of
+`packages/node/src/workdirs/worktree-rules.ts`, and kept by the daemon in `packages/node/src/daemon/worktrees.ts`.
+- Where: `<repository>/.claude/worktrees/<name>-<8 of the session id>`, on the new branch `fleet/<the same>`, from the
+  commit checked out in `cwd` (a detached HEAD included: the branch starts at that commit). `cwd`'s uncommitted changes
+  are not in it. The session runs in the same subfolder of it as `cwd` is of the repository. Asked from a linked
+  worktree, the new one goes beside it, in the main checkout. `<name>` is the session's, reduced to `a-z0-9-` (of a name
+  that is a path, its last part).
+- `SessionInfo.worktree` is `{path, branch, base, repo}` (`base`: the commit; `repo`: the main checkout), each folder
+  spelled as the node resolves folders (`workdirs.resolve`), so the session is in its repository's domain («Domains»).
+- Roots: the repository's main checkout must be inside the node's roots, and the worktrees' folder, links resolved, inside
+  that checkout. A `.gitignore` there keeps the worktrees out of the shared folder's `git status`.
+- Refused, with nothing started and never the shared folder instead: `cwd` in no repository (or in a bare one, or in
+  `.git`: `it needs a folder in a git repository`), no commit yet, a subfolder the last commit does not have, the branch
+  taken, git missing or older than 2.31, git past its time limit (90 s for the checkout), or `cwd` inside a worktree
+  being removed. The hub answers 400 with the node's reason, told twice: in Fleet's words, naming of folders only the one
+  asked for (where git refused, `git's own words are on the owner's page`), and for the owner with git's own line, cut to
+  200 characters, and the folders it is about. A repository can make git say anything (a file's name, a `.git` file's
+  gitdir), so the supervisor, whose `fleet_spawn` answers count as Fleet's own words («Provenance gate»), reads only the first; her
+  refused try is on the owner's timeline (`audit.spawn` {failed, worktree: true}) with git's line. A node whose git is missing or older than 2.31 says so in
+  its `hello` (`worktrees: false`, `worktreesRefusal`), asked once as it starts: the hub then refuses with 409 and that
+  reason without asking it, and New session and `fleet_spawn` say it before the start. It waits 4 minutes for such a spawn (`WORKTREE_SPAWN_MS`),
+  30 s for any other.
+- What the node refuses anyway (shutting down, the account, its caps, a browser profile in use, a worktree being removed)
+  is checked before git works and again after it, in the same step as the start: the time git takes lets in nothing
+  the limits refuse by then. A refusal after git takes the worktree away as below.
+- Git runs without a shell, on a fixed argument list, without the repository's hook scripts (git looks for them in the
+  null device, `/dev/null`, on Windows `\\.\nul`, where nothing can be put; a `post-checkout` that installs dependencies
+  does not run; a hook the owner defined in git's configuration does), without `GIT_*`, `FLEET_*` or Claude variables,
+  and with `GIT_OPTIONAL_LOCKS=0` (a read ended at its limit leaves no lock behind). Submodules are not checked out.
+  Removals in one repository (a worktree, then its branch) go one at a time; making a worktree waits for none of them
+  (git's own locks keep each worktree's entry and branch apart), and what only reads does not wait.
+- While git works the spawn is under way: a node update waits for it, and for each removed session's worktree from the
+  moment its session is removed until what became of it is said (a stop ends a decision's git and its answer, not a
+  removal's). A git past its limit, or under way when the node
+  stops, is ended with every process it started (not what a git that already failed left running: the error says so), and
+  only those: its process group, or on Windows, which has none, each process reached from git by parent pid that started
+  at or after git and its parent, by its own pid, from a reading of every process, and only if a second reading just
+  before the signals still lists it with the same start and parent (never `taskkill /T`, which follows a
+  dead parent's pid, given again, to processes git never started; a reading that fails ends git alone, and the error
+  says git may still be writing). It waits 5 s for git to end, counted from when git was told to (after the first
+  reading on Windows, which takes up to 5 s itself), and then says git may still be writing. Then
+  what it had half made is taken away (60 s at most; 20 s when the node stops, and what is left then stays). Every
+  such spawn carries a `spawnId`, which the node's inventory lists in `starting` until it settles. A hub replaced by a new
+  release meanwhile answers 503 and the session still turns up once git is done, so look before asking again.
+- If the start fails after git worked, the node takes the untouched worktree and its branch away; if git refuses
+  because something in it changed, or git would not end or could not delete it in time, they stay and the error says
+  where. A node that is killed or crashes in the middle can leave one too. One git never finished is locked by git itself:
+  `git worktree remove --force --force <path>` deletes it, for a worktree no session ran in (if git says its `.git` does
+  not exist, delete the folder first and run it again), then `git branch -d <branch>`.
+- **Removing the session removes its worktree only when nothing would be lost; otherwise the worktree stays, and Fleet
+  says where and why.** However the session goes: its forget (`POST /api/sessions/:id/forget`: the Remove button, or the
+  supervisor under drive) or the removal of its account. The session's record goes at once. The node answers the forget
+  once it has decided, `worktree: {path, branch, fate: 'removing'|'kept', reason?, tip?}` (`removed`, with the reason, for one
+  whose folder was already gone: there is nothing for git to do), after git calls that only read,
+  all under one limit of 45 s, within the hub's 60 s wait for such a forget (`WORKTREE_FORGET_MS`). Git then removes
+  it, under no time limit, and Fleet never stops it. What came of it is the event `session.worktree` (`data`: `{path,
+  branch, fate: 'removed'|'partly'|'kept', reason?, tip?}`), sent once for each such session, kept or not, in the node's
+  queue of events that waits out a lost link (`outbox.json`).
+- It stays when any of these holds, and the first one is the reason, in Fleet's words:
+  1. it is not where Fleet makes worktrees (`<repo>/.claude/worktrees/<a-z0-9->`, on `fleet/<the same>`, the repository
+     inside the roots, links resolved): a hand-edited `state.json` deletes nothing;
+  2. another session on that node runs in it;
+  3. the session's own claude still runs (the pid of its last claude alive, with the session id on its command line;
+     on Windows, where no command line is read, alive is enough. A stop does not end claude there yet (item 9 of «Node <->
+     hub»), so a session stopped there is not exited, and the node refuses to forget it until its claude ends by itself);
+  4. `git status` shows changes not committed or new files (the reason counts them);
+  5. git ignores anything there but whole folders, at any depth, that one command rebuilds: `node_modules`, `.venv`,
+     `__pycache__`, `dist`, `build` or `target`, named exactly so (the owner's rule, ADR-025; no setting changes it). A
+     `.env`, a report under `tmp/` or a `coverage/` keeps it, and the reason names the first three and how to remove it
+     by hand once none is needed: delete them first, then `git worktree remove <path>` (which would delete them itself,
+     and on Windows through a junction among them). Git outside Windows reads a link as a file, so there a
+     `node_modules` that is itself a link stays: a new file (4) where the repository ignores `node_modules/`, which
+     matches only folders, or an ignored file that is none of those folders (5) where it ignores `node_modules`;
+  6. it is no longer on its branch;
+  7. a file in it that is there on disk is one git is told not to check for changes (`assume-unchanged` or
+     `skip-worktree`, read from `git ls-files -v`): neither `git status` nor git's own check would see an edit in it
+     (the reason names the first three; such a file left out of the folder, as a sparse checkout leaves it, holds none);
+  8. a link in it is where deleting could pass through it: git on Windows deletes through a junction (npm's `file:`
+     dependencies and `npm link` make them) as through a folder of the worktree, so there any link in it but inside the
+     folders of 5 keeps it, and elsewhere a link on the way to one of those folders does (the reason names the link);
+  9. Fleet cannot confirm that its work reached the main checkout's branch (the repository's `HEAD`). It counts as
+     merged when its branch never moved, when its commits are in that branch, or when every file the branch changed
+     stands in that branch as the branch left it (a squash or a rebase merge). A squash merge whose files that branch
+     changed again since reads like work never merged, so the reason says only that Fleet could not confirm it, and gives
+     the command to remove it by hand once it has (`git worktree remove <path>`, after deleting what git ignores in it,
+     which the reason names: git would delete it, on Windows through a junction in it);
+  10. git did not answer in time, or failed, or its folder could not be looked at (no access, a drive offline: only a
+     path where nothing is counts as gone). Fleet's words, then git's last line, 200 characters at most.
+
+  Past 1 to 3, a worktree whose folder is already gone counts as `removed`; its branch stays, and the reason says so.
+- The removal: in the repository's turn the status and the files git is told not to check are read once more, and 4
+  to 8 are checked again (git itself checks for changed and new files, not for ignored ones nor in such a file): if any
+  holds now, it is `kept`. Then Fleet deletes the folders of 5 itself, taking a link in them away and never what it
+  leads to, reads both again (nothing git ignores may be left, and 4, 6 and 7 hold as before), on Windows looks once
+  more for any link in it (a junction put in place of a tracked folder while Fleet deleted, which no status there
+  shows), and runs `git worktree remove`,
+  without `--force`. Its fate: `removed` when the folder is gone; `kept` when git refused, with git's line (a locked
+  worktree, or one with a submodule, which Fleet does not look for), or when Fleet could not delete one of those folders
+  (the rest is whole); a reason after Fleet deleted those folders names them; `partly` when git deleted part of the folder, then gave up
+  and no longer lists it as a worktree (what is left is plain files, each in a commit). Only after `removed`, only when
+  its commits are in the main checkout's branch by ancestry, and only when that checkout is on a branch (`git branch -d`
+  measures against `HEAD`, which a detached checkout holds alone), `git branch -d` deletes the branch; it refuses an
+  unmerged one, and the branch then stays and the reason says so. After a squash or a rebase merge, or from a detached
+  main checkout, the branch stays. `tip`, the branch's last commit, undoes a removal: `git branch <branch> <tip>`, then
+  `git worktree add <path> <branch>`.
+- What is not guarded: between Fleet's last look (the status and the files git is told not to check, and on Windows
+  the links, all read again once Fleet has deleted the folders of 5) and git's own remove, a process
+  Fleet does not track (one the session left running, say) can still write there. Git itself refuses a changed or new
+  file then, but deletes an ignored one, and on Windows follows a junction put there then (one in place of a tracked
+  folder, to a copy just like it, shows nothing in `git status` there). Fleet's own cannot: the session's claude has
+  ended, another session in it keeps it, and nothing starts in a worktree being removed.
+- What Fleet does not look at: commits a session made on a detached HEAD in its worktree and then left (by checking its
+  branch out again) are reachable only from that worktree's own HEAD reflog, which `git worktree remove` deletes. Once
+  the worktree goes they are found only with `git fsck --lost-found`, until git's gc prunes them (by default after two
+  weeks). Keeping every worktree whose reflog holds a commit no branch has would keep any where a session rebased or
+  amended, so Fleet does not.
+- A node that stops waits for a removal under way, within its 20 s to stop («Node process»). One that ends first, or is
+  killed meanwhile (every stop on Windows is), says so once at its next start: `kept` if nothing of it had been deleted
+  yet (`the node stopped before anything of it was deleted`), else `removed` if the folder is gone, or `partly` (`the
+  node stopped while it was removed, and git may have gone on removing it`: git runs apart from the node, so what is
+  left of it, if anything, is in its folder, and its branch stays). For this it notes each such worktree in
+  `removing.json` in its data dir (mode 0600) as its session is removed, before anything of it is read, marks it decided
+  before it answers the forget, and again just before anything is deleted: one killed while it decides, whose forget
+  the hub got no answer to, says `kept` too.
+- Fleet merges nothing. A resume, a revive and a handoff run in the same worktree; a session whose worktree was deleted
+  does not start again (`working directory no longer exists`).
+- Older processes: the hub asks only a node whose `hello` has `worktrees` (409 otherwise: an older one would drop the
+  field and use the shared folder), and `fleet_spawn` refuses when `GET /api/fleet` does not show it (an older hub). An
+  older hub drops `worktree` from a forget's answer and stores `session.worktree` as any other event; an older page
+  says nothing of a worktree that stays.
+
 **The generated settings file**
 - `hooks` for UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PermissionRequest, Stop, StopFailure and Notification: `{type:'http', url:'http://127.0.0.1:<port>/hook/<sid>', headers:{Authorization:'Bearer <secret>'}}`.
 - SessionStart and SessionEnd: `{type:'command', command:'<node> <relay> <url> <secret>'}`. Real Claude Code does not call HTTP hooks for SessionStart.
@@ -1253,6 +1408,9 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   the session id; processes listed in `procs.json` that still run the recorded command line are ended. Event
   `session.orphan.reaped {pids}`. Limit: a process that leaves claude's process group in the moment between the last
   look and claude's death is not seen.
+- At each start, a worktree's removal that the last run left under way (`removing.json`) is reported once as
+  `session.worktree`, `kept`, `partly` or `removed`, and dropped from the list («A session's own worktree»). No git is
+  run on it again: what is left stays for the owner, where the event says.
 
 **Hub process**: SIGINT, SIGTERM, SIGHUP close every socket (1001), the HTTP server and the database, then exit.
 `EADDRINUSE` is reported plainly. An uncaught exception is logged and exits 1; nodes keep their sessions and redial.

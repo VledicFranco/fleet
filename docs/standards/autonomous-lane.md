@@ -26,7 +26,11 @@ Exit 0 (`lane: autonomous`) only when all of these hold for `origin/main..HEAD`;
   and the MCP server's `main.ts`, the hub's `config.ts` and `parts.ts` (bind address, data dir, roots, limits, wiring, which
   tools the supervisor gets); what holds the plugins (the hub's `plugins/`, `@fleet/plugin-kit`, the node's
   `daemon/reader.ts`: ADR-017); `@fleet/mcp`'s `tools.ts` and `plugins.ts`; `@fleet/claude`'s `launch.ts` and `cli.ts`; the node's `accounts/dirs.ts`; `@fleet/terminal`'s
-  `proctree.ts` (which processes Fleet may signal); the e2e harness, its Playwright config and the live suite.
+  `proctree.ts` (which processes Fleet may signal), and so the node's `workdirs/git.ts` (the same for the git it ends:
+  its process group, on Windows only the exact pids git started; and git run with no hook script and none of Fleet's or
+  Claude's variables) and `workdirs/worktree-rules.ts` (the owner's rule for what a removal deletes with a session's
+  own worktree: the six rebuildable names and the verdict; N-7, ADR-025); the e2e harness, its Playwright config and
+  the live suite.
 - **Held tests:** the tests that hold the rules (`hygiene`, `platform` and `supervisor` e2e specs, the auth, rules,
   routes, launch and classifier unit tests, and the node's `daemon/reader.test.ts`, which holds the reader's lockdown
   that `daemon/launch.ts` and `daemon/rpc.ts` keep in the lane) may gain a new sibling, never change; no test file is
@@ -39,17 +43,23 @@ Exit 0 (`lane: autonomous`) only when all of these hold for `origin/main..HEAD`;
   node's `daemon/launch.ts` (it builds the supervisor's `allowedTools` and MCP config, which carries the API token, and
   keeps a reader's lockdown, `sealed`: no tools, no MCP server, no history, which `daemon/reader.ts` relies on, ADR-017
   §10, and switches Claude Code's own memory off for the supervisor, ADR-022), `daemon/daemon.ts` (it hands `launch.ts`
-  the hub's values, the token among them, and a reader's `sealed`, and keeps each session's result), `daemon/extras.ts`
-  (the supervisor's MCP server, with the token), `daemon/update.ts` (when a node stops its sessions to update),
+  the hub's values, the token among them, and a reader's `sealed`, and keeps each session's result), `daemon/restart.ts`
+  (a revive and a handoff rebuild that MCP config, with the token, and `allowedTools`), `daemon/extras.ts` (the
+  supervisor's MCP server, with the token), `daemon/update.ts` (when a node stops its sessions to update),
   `session/managed-session.ts` (it writes that MCP config and passes `allowedTools` to claude) and `session/signals.ts`
-  (when a node may restart under a session, and whether a node release passes its canary); fake-claude (the switches the
-  hygiene suite relies on) and `@fleet/mcp`'s `client.ts` (what each supervisor tool sends to the hub); the token's
-  path: the hub's `fleet/keeper.ts` (it builds Lysica's launch, the token and her charter, and sends it on her spawn,
-  revive and handoff), `lysica/keep.ts` (`isLysica` picks the session that gets it) and `fleet/hub.ts` (its handoff
-  hands it to the node), and the node's `daemon/saved.ts` (it writes each session's MCP config, the token inside, to
-  `state.json`); and where a reader's lockdown is asked for and kept: `daemon/account-book.ts`, `daemon/rpc.ts` (no
-  session call but spawn and kill reaches a reader) and `session/note.ts` (no note of Fleet's is typed into one). The
-  classifier names them in `attention` lines, which go into the review brief.
+  (when a node may restart under a session, and whether a node release passes its canary); `daemon/worktrees.ts` and
+  `workdirs/worktree.ts` (when a session's own git worktree is deleted in the owner's repositories, and that only a
+  clean, merged one goes, never by force or through a link; what may go with it is `workdirs/worktree-rules.ts`,
+  owner-only; N-7, ADR-025) and `resources/windows.ts` (on Windows its reading of every process decides which pids
+  `workdirs/git.ts` ends: the clock git's start is read on, and a parent that started after its child is not its
+  parent); fake-claude (the switches the hygiene suite relies on) and `@fleet/mcp`'s `client.ts` (what each supervisor
+  tool sends to the hub); the token's path: the hub's `fleet/keeper.ts` (it builds Lysica's launch, the token and her
+  charter, and sends it on her spawn, revive and handoff), `lysica/keep.ts` (`isLysica` picks the session that gets it)
+  and `fleet/hub.ts` (its handoff hands it to the node), and the node's `daemon/saved.ts` (it writes each session's MCP
+  config, the token inside, to `state.json`); and where a reader's lockdown is asked for and kept:
+  `daemon/account-book.ts`, `daemon/rpc.ts` (no session call but spawn and kill reaches a reader) and `session/note.ts`
+  (no note of Fleet's is typed into one). The classifier names them in `attention` lines, which go into the review
+  brief.
 - **Code that holds the supervisor's API token, MCP config or allowed tools, or a reader's lockdown, takes its list
   with it:** a change that moves such code into another file adds that file to `ATTENTION` (or `OWNER_ONLY`) in the same
   change, which makes it the owner's. The classifier's tests (`LANE AC-4`) scan every source file under `packages/` for

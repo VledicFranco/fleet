@@ -240,6 +240,8 @@ input.switch:checked::after { transform: translateX(16px); background: #fff; }
 /* A panel or a dialog that just opened under a finger (kit, useArriving): a second tap lands on it, and on nothing in it. */
 .arriving > * { pointer-events: none; }
 .toast .btn { flex: none; margin: -4px -4px -4px auto; }
+/* A folder or a branch in a toast (a worktree that stays, N-7) breaks where it must, inside the toast. */
+.toast > div { min-width: 0; overflow-wrap: anywhere; }
 .toast-ok { border-color: rgba(95, 211, 154, .5); } .toast-ok .icon { color: var(--ok); }
 .toast-warn { border-color: rgba(242, 184, 75, .5); } .toast-warn .icon { color: var(--warn); }
 .toast-err { border-color: rgba(255, 107, 107, .55); } .toast-err .icon { color: var(--err); }
@@ -443,11 +445,3 @@ input.switch:checked::after { transform: translateX(16px); background: #fff; }
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .001ms !important; }
   .aurora i { animation: none; }
 }
-
-/* Tasks (the list) */
-.task-row { padding: 10px 0; border-top: 1px solid var(--line, rgba(255,255,255,.08)); }
-.task-row:first-of-type { border-top: 0; }
-.task-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
-.task-head b { overflow: hidden; text-overflow: ellipsis; }
-.task-actions { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
-.task-actions:empty { display: none; }

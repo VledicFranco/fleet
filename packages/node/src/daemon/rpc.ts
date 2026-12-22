@@ -1,14 +1,16 @@
 // The RPCs the hub may call on a node (RpcMethods in @fleet/protocol). Each is validated against its schema, then
 // handed to the part of the daemon that does it (a task's done-check to check.ts, read-only). An unknown method, or a refusal, comes back to the hub as an error.
-import type { AccountInfo, Asked, NodeToHub, RpcMethod, RpcParams, SessionInfo, SpawnParams, WorkdirItem } from '@fleet/protocol';
+import type { AccountInfo, Asked, NodeToHub, RpcMethod, RpcParams, SessionInfo, SpawnParams, WorkdirItem, WorktreeFate } from '@fleet/protocol';
 import { KEYS, RpcMethods } from '@fleet/protocol';
 import type { ManagedSession } from '../session/index.ts';
+import { WorktreeRefusal } from '../workdirs/index.ts';
 import { checkFile } from './check.ts';
 
 export interface RpcTarget {
   session(id: string): ManagedSession;
   spawn(p: SpawnParams): Promise<SessionInfo>;
-  forget(id: string): { ok: true };
+  /** `worktree`: what becomes of the session's own worktree, once decided (N-7); it never rejects. */
+  forget(id: string): { ok: true; worktree?: Promise<WorktreeFate> };
   handoff(p: RpcParams<'session.handoff'>): Promise<SessionInfo>;
   revive(p: RpcParams<'session.revive'>): SessionInfo;
   createAccount(name: string, adoptConfigDir?: string): AccountInfo;
@@ -19,13 +21,16 @@ export interface RpcTarget {
   readWith(id: string, text: string, model?: string): Promise<{ answer: string }>;
   workdirs(query: string): { dirs: string[]; items: WorkdirItem[] };
   resolveFolder(cwd: string): Promise<string>;
+  /** The main checkout a worktree from that (resolved) folder would be made in, or why none can be (N-7); `given`: as the hub wrote it. */
+  repositoryOf(cwd: string, given?: string): Promise<string>;
   update(release: string, drainMs?: number, humanActiveMs?: number): { started: boolean; reason?: string };
 }
 
 /**
  * The answer to one hub RPC. Only `call` decides ok or not: the hub reads an error answer as "the node did nothing"
  * (hub errors.ts, unsent), so `flush` (session updates, sent before the answer so the hub sees them first) runs either
- * way and can never turn a success into an error; its failure goes to `onFlushError`.
+ * way and can never turn a success into an error; its failure goes to `onFlushError`. A worktree refused is told twice:
+ * `error` in Fleet's words, and `ownerError` with git's own line, which the hub gives the owner alone (N-7, ADR-025).
  */
 export type RpcAnswer = Extract<NodeToHub, { t: 'rpc.result' }>;
 
@@ -34,7 +39,8 @@ export async function rpcAnswer(id: number, call: () => Promise<unknown>, flush:
   try {
     answer = { t: 'rpc.result', id, ok: true, result: await call() };
   } catch (e) {
-    answer = { t: 'rpc.result', id, ok: false, error: e instanceof Error ? e.message : String(e) };
+    const owner = e instanceof WorktreeRefusal && e.forOwner !== e.message ? { ownerError: e.forOwner } : {};
+    answer = { t: 'rpc.result', id, ok: false, error: e instanceof Error ? e.message : String(e), ...owner };
   }
   try { flush(); } catch (e) { onFlushError(e); }
   return answer;
@@ -62,7 +68,7 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
   switch (method) {
     case 'session.spawn': return d.spawn(p as unknown as SpawnParams);
     case 'session.kill': { const s = d.session(p.sessionId); await s.stop(); return { ok: true }; }
-    case 'session.forget': return d.forget(p.sessionId);
+    case 'session.forget': { const r = d.forget(p.sessionId); return r.worktree ? { ok: true, worktree: await r.worktree } : { ok: true }; }
     case 'session.trust': { d.session(p.sessionId).trustFolder(); return { ok: true }; }
     case 'session.input': d.session(p.sessionId).write(String(p.data), { human: true }); return { ok: true };
     case 'session.submit': return d.session(p.sessionId).submit(String(p.text));
@@ -89,7 +95,10 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
     case 'account.remove': return d.removeAccount(p.accountId);
     case 'account.read': return d.readWith(p.accountId, String(p.text), typeof p.model === 'string' ? p.model : undefined);
     case 'workdirs.list': return d.workdirs(typeof p.query === 'string' ? p.query : '');
-    case 'workdirs.resolve': return { cwd: await d.resolveFolder(String(p.cwd)) };
+    case 'workdirs.resolve': {
+      const cwd = await d.resolveFolder(String(p.cwd));
+      return p.repository === true ? { cwd, repository: await d.repositoryOf(cwd, String(p.cwd)) } : { cwd };
+    }
     case 'session.check': return checkFile(d.session(p.sessionId).info.cwd, String(p.path), typeof p.contains === 'string' ? p.contains : undefined, typeof p.since === 'string' ? p.since : undefined);
     case 'node.update': return d.update(String(p.release), typeof p.drainMs === 'number' ? p.drainMs : undefined, typeof p.humanActiveMs === 'number' ? p.humanActiveMs : undefined);
   }

@@ -202,3 +202,10 @@ test('V-10 AC-3: the repository holds a persona\'s pictures for the built-in one
   }
   assert.match(fs.readFileSync(path.join(root, 'packages/web/build.mjs'), 'utf8'), new RegExp(`const LOOKS = \\[${BUILT_INS.map((l) => `'${l}'`).join(', ')}\\];`), 'the page is built with every look');
 });
+
+test('N-7: her tools say when workers get their own worktrees, that Fleet merges nothing, and when removing a session removes one', () => {
+  const tools = layer('tools');
+  assert.match(tools, /^- Start work with fleet_spawn: .* Two or more that change one git repository at once: worktree: true for each; tell the owner each one's branch\. Fleet merges nothing; removing a session removes its worktree only when nothing in it is uncommitted and its work is in the main checkout's branch, and otherwise says where it stays\.$/m);
+  assert.doesNotMatch(tools, /stays? when the session ends/, 'never the old rule, that a worktree always stays (ADR-025)');
+  assert.ok(lysicaCharter(NOVA).includes(tools), 'whoever the owner made her');
+});

@@ -11,7 +11,9 @@ ADR-017). Under `fleet-keeper` it updates itself when the hub asks, between its 
 ## Interface
 - The process: `bin/fleet-node.mjs` → `src/main.ts`, configured by `FLEET_HUB_URL`, `FLEET_NODE_TOKEN`,
   `FLEET_NODE_NAME`, `FLEET_NODE_DATA`, `FLEET_ROOTS` and the rest of [`docs/spec.md`](../../docs/spec.md)
-  «Configuration». Its surface is the hub link: the RPCs of `RpcMethods`, terminal frames up, events and inventory up.
+  «Configuration». Its surface is the hub link: the RPCs of `RpcMethods`, terminal frames up, events and inventory up
+  (its `hello` says whether it makes a session its own git worktree, N-7, and why not when its git is missing or older than
+  2.31; its inventory lists the spawns whose worktree git still makes).
   Under `fleet-keeper` (`FLEET_KEEPER=1`, with an IPC channel) it also speaks the keeper channel (`@fleet/protocol`'s
   `keeper.ts`): `up` once the hub welcomes it, `prepare` and `switch` for an update, answers to `health?`.
 - `@fleet/node` (`src/index.ts`), for tests and tooling: `Daemon`, `ManagedSession`, the session state machine
@@ -22,8 +24,14 @@ ADR-017). Under `fleet-keeper` it updates itself when the hub asks, between its 
 P-3 and P-4 hold here: every worker is the real `claude` in a PTY, its environment stripped of
 `ANTHROPIC_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` (by `@fleet/claude`); login state comes from `claude auth status`,
 usage from the statusline and `/usage`; no credential is read. Sessions run only inside `FLEET_ROOTS`, but for
-Fleet's own (a login, a probe, a reader), each in a folder under `scratch/`. Its own data lives in its data dir
-(`state.json`, `outbox.json`, `node.lock`, `procs.json`, `accounts/`, `sessions/`, `scratch/`, `browser-profiles/`). A
+Fleet's own (a login, a probe, a reader), each in a folder under `scratch/`. A session's own git worktree (N-7) is inside its
+repository, and is removed with its session only when clean and merged, otherwise kept and said (ADR-025): git runs without
+a shell, the repository's hooks, `GIT_*` or Claude variables, and never with `--force` on a worktree a session ran in, nor
+`-D` on a branch; nothing is deleted through a link, and of what git ignores only the folders one command rebuilds
+(`node_modules`, `.venv`, `__pycache__`, `dist`, `build`, `target`: the owner's rule) go. A worktree refused is told twice:
+its `rpc.result` `error` holds Fleet's words and, of folders, only the one the hub gave; git's own line (a repository can
+make it say anything) and the folders git named go in `ownerError`, for the owner alone (`WorktreeRefusal`). Its own data lives in its data dir
+(`state.json`, `outbox.json`, `node.lock`, `procs.json`, `removing.json`, `accounts/`, `sessions/`, `scratch/`, `browser-profiles/`). A
 session's vault grant (ADR-010) goes into that session's environment alone and into `state.json` (mode 0600) for resumes,
 never into its `SessionInfo`, an event, a log or its command line; a browser profile outlives its sessions.
 A reader is given other people's words: neither they nor its answer are in an event, its `SessionInfo` or its preview, its terminal is streamed to nobody, every
@@ -35,7 +43,7 @@ its `brief` is what the audit log may keep. `state.json` keeps no question and n
 
 ## Ports
 `PtySpawner` (`@fleet/terminal`, a fake in tests), the `claude` binary (`FLEET_CLAUDE_BIN`, fake-claude in tests),
-`@playwright/mcp`'s CLI (a session browser's MCP server, run by `claude`, with `FLEET_BROWSER`), the hub link (`link/`), the loopback hook receiver (`hooks/`) and the data dir (`store/`).
+`git` 2.31 or newer on the `PATH` (a session's own worktree; `workdirs/git.ts` runs it, a stand-in in tests), `@playwright/mcp`'s CLI (a session browser's MCP server, run by `claude`, with `FLEET_BROWSER`), the hub link (`link/`), the loopback hook receiver (`hooks/`) and the data dir (`store/`).
 `ResourceReader` (`resources/port.ts`) asks the operating system what every process takes, one adapter per system, a fake in tests.
 
 ## Domain
@@ -57,37 +65,61 @@ connection), or does not tell which of several it is, none is typed. Then an acc
 everything it started with it, a crash strands nothing, one daemon per data dir (RFC O-7). What a session takes, and who the
 owner's memory limit refuses (`resources/rules.ts`, `resources/watch.ts`; O-12). A folder has one spelling
 (`workdirs/real-path.ts`): the disk's own, also in a container that has it mounted from Windows or macOS; on a mapped
-drive it keeps the drive, since `cmd.exe` runs in no `\\server` path.
+drive it keeps the drive, since `cmd.exe` runs in no `\\server` path. What becomes of a removed session's worktree
+(`workdirs/worktree-rules.ts`): it goes only when it is where Fleet makes them, nobody runs in it, nothing in it is changed,
+new or ignored but the folders one command rebuilds, no file in it is one git is told not to check, no link is where a
+delete could pass through, it is on its branch and its work is in the main checkout's branch;
+its branch goes only by ancestry into a branch the main checkout is on, through `git branch -d`.
 
 ## Inside
-Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/`, `store/`, `hooks/`, `link/`,
+Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/` (`workdirs.ts` the picker's list; `cwd.ts` the
+roots check; `real-path.ts` a folder's one spelling; `worktree.ts` a session's own git worktree, made, judged and removed;
+`worktree-rules.ts` the verdict; `git.ts` the git it runs, which on Windows learns what git started from `resources/`' reading of every process), `store/`, `hooks/`, `link/`,
 `session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules; `questions.ts` what it asks; `note.ts` whether a note of Fleet's may go in now; `launch.ts` what a start is given, which `daemon/launch.ts` resolves), `resources/` (`watch.ts` a reading every 10 s
 and the limit, `rules.ts`, and `linux.ts`, `macos.ts`, `windows.ts`), `accounts/` (`rules.ts`,
-`dirs.ts`) ← `daemon/` (`config.ts` its settings; `daemon.ts` the wiring and sessions; `account-book.ts` the accounts, their logins and their
+`dirs.ts`) ← `daemon/` (`config.ts` its settings; `daemon.ts` the wiring and sessions; `restart.ts` a session started again, a revive or a
+handoff to another account, with what the hub sends now (the supervisor's `fleet` server and API token among it); `account-book.ts` the accounts, their logins and their
 hidden sessions, the probe and the reader; `probe.ts` the `/usage` reading; `reader.ts` one answer to one text
 (`account.read`); `reaper.ts` leftover processes; `launch.ts` a session's MCP servers, charter, vault grant and browser resolved for
-each start, its first record, and the revive guards; `browser.ts` the `playwright` server and its profile folder; `check.ts` a
+each start, its first record, and the guards of a spawn and a revive; `browser.ts` the `playwright` server and its profile folder; `check.ts` a
 task's read-only done-check under a session's folder (RFC 002 A-4); `rpc.ts` the hub's calls; `saved.ts` which sessions
 `state.json` keeps, and as what; `update.ts` updating to a release; `digest.ts` asks the hub what Lysica is told as her conversation starts, for 1.5 s at most (A-17); `watched.ts` the
-terminals the hub shows somebody; `extras.ts` the supervisor's MCP server, pointed at the release that runs) ← `keeper/` (`channel.ts` the node's
+terminals the hub shows somebody; `worktrees.ts` sessions' own worktrees: spawns under way, each repository's removals one at
+a time, a removed session's worktree settled, and `removing.json`; `extras.ts` the supervisor's MCP server, pointed at the release that runs) ← `keeper/` (`channel.ts` the node's
 end of the keeper channel) ← `main.ts`.
 
 ## Verification
 `npm --workspace @fleet/node test`: the state machine, what an event may say of a tool call, when a restart may happen and the canary's
 verdict (`session/signals.test.ts`); when a question is asked, answered and over, on a clock the test moves
 (`session/questions.test.ts`); what is typed, held or refused around one, against a stub PTY (`session/managed-session.test.ts`), and around
-several, with a dialog that quotes another's words or is nobody's that is known (`session/side-by-side.test.ts`); a note of Fleet's into an empty box alone, read through the mirror and the classifier off screens drawn as Claude Code draws them (the box's rows of a run of 2.1.353 byte for byte, and every scene of the two recorded runs replayed whole, among them), with keys that show late, and the owner's keys never held (one typed during the paste joins the note; one typed at a dialog over it answers that dialog), on a terminal read in chunks as a PTY hands them over, and the guard's two looks on a screen of their own (`session/note.test.ts`); an update waiting for the turns, the typing and the keeper's yes (`daemon/update.test.ts`);
+several, with a dialog that quotes another's words or is nobody's that is known (`session/side-by-side.test.ts`); a note of Fleet's into an empty box alone, read through the mirror and the classifier off screens drawn as Claude Code draws them (the box's rows of a run of 2.1.353 byte for byte, and every scene of the two recorded runs replayed whole, among them), with keys that show late, and the owner's keys never held (one typed during the paste joins the note; one typed at a dialog over it answers that dialog), on a terminal read in chunks as a PTY hands them over, and the guard's two looks on a screen of their own (`session/note.test.ts`); an update waiting for the turns, the typing, a spawn whose worktree git still makes and the keeper's yes (`daemon/update.test.ts`);
 what state.json keeps, never a question nor a preview, and a session that died on a release's trial as the trial found it (`daemon/saved.test.ts`), and a stop while starting leaves the saved sessions (`daemon/startup.test.ts`);
 a vault grant and a browser through the daemon with a stub PTY: that session's environment alone, never SessionInfo or
 an event, a revive and a restart keep them, one live session per profile, forget keeps the profile
-(`daemon/vault-browser.test.ts`); who the hub is asked for as a conversation starts, and that no hub, an old or a slow one never holds her up, through the hook's own command
+(`daemon/vault-browser.test.ts`); a revive and a handoff start the supervisor with the `fleet` server and token the hub sends now, keep its own
+when it sends none, and renew a session's record on trial with its new account (`daemon/restart.test.ts`); who the hub is asked for as a conversation starts, and that no hub, an old or a slow one never holds her up, through the hook's own command
 (`daemon/digest.test.ts`); the reader: launched with no tool, MCP server or grant, its words in no event, opened by
 nobody, its transcript deleted and no other, one at a time on a computer, none started on Windows (`daemon/reader.test.ts`);
 the memory limit and the session cap, who they refuse and who they never do (`daemon/memory-limit.test.ts`); what a
 session takes, the systems' own texts, a real busy process on this computer and (on Windows) a paged-out one, a slow or failing question and a limit that cannot be measured (`resources/*.test.ts`); the hub link's redial rule and the events kept for the next start (`link/link.test.ts`); the data dir's lock, a holder
 whose keeper is gone included
 (`store/lock.test.ts`); account rules and folders
-(`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`), a folder's one spelling (`workdirs/real-path.test.ts`), inside the roots, and one on a server that is off holding up nothing else (`daemon/folders.test.ts`). The e2e suite runs real nodes against
+(`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`), a folder's one spelling (`workdirs/real-path.test.ts`), inside the roots, and one on a server that is off holding up nothing else (`daemon/folders.test.ts`);
+a session's own worktree against real temporary repositories: where it lands, what is refused, which git can make one
+(`workdirs/worktree.test.ts`), what a removal keeps and what it takes, a removal git gives up partway, a link that would lead
+a delete outside, an ignored file that turns up while Fleet deletes, a file that turns up once it began (no `--force`), a
+branch `-d` refuses (no `-D`), a locked one git refuses after Fleet's deletes, an edit git is told not to see, also one
+hidden after the decision, and a tracked folder swapped for a link while Fleet deletes
+(`workdirs/worktree-removal.test.ts`), the repository a worktree from a folder is made in (`workdirs/worktree.test.ts`),
+hooks nowhere to plant, a failed git never waited on for ever, whether an error's words are git's own line, and on Windows
+only what git started ended, never a process older than git or than the parent pid it names, nor one that ended before
+the signal, the wait for it to end counted from when it was told (`workdirs/git.test.ts`), words planted on a stand-in
+git's stderr in no refusal anyone but the owner reads (`workdirs/worktree.test.ts`), the verdict's every reason in its order and the owner's rule of six folders, no more
+(`workdirs/worktree-rules.test.ts`), the spawn's guard before and after git (`daemon/launch.test.ts`), an update that waits
+for a spawn's worktree and a removal (`daemon/update.test.ts`), spawns under way and never behind a removal, a stop during a removal, a removal cut short before or after its deleting began, a session whose claude still runs, and two in one
+repository (`daemon/worktrees.test.ts`), and through the daemon a
+forget, an account's removal, a spawn into a worktree being removed, and a real git's refusal that quotes a `.git` file's
+gitdir or a file a filter fails on, apart in `ownerError` (`daemon/worktree-session.test.ts`). The e2e suite runs real nodes against
 fake-claude: sessions, rotation, durability across node, hub and crash restarts, hygiene (`hygiene.spec.ts`) and
 updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`), and what sessions take with the limit on it
 (`resources.spec.ts`).
@@ -95,11 +127,12 @@ updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`), 
 ## Observability
 Everything that happens is an event sent to the hub (queued while the link is down): session states, hooks, a prompt whose held Enter
 could never be pressed (`session.submit.undelivered`),
-handoffs, account depletion and recovery, leftovers reaped (`session.orphan.reaped`), an update's steps
-(`node.update.*`). What each session and the computer take goes up every 10 s as `resources`, with how long the reading took. The process logs to stderr with
+handoffs, account depletion and recovery, leftovers reaped (`session.orphan.reaped`), what became of a removed session's
+worktree (`session.worktree`, once for each, however it went), an update's steps (`node.update.*`). What each session and the computer take goes up every 10 s as `resources`, with how long the reading took. The process logs to stderr with
 a `[fleet-node]` prefix.
 
 ## Documentation
-[`docs/spec.md`](../../docs/spec.md) «Node data dir», «Node <-> hub», «Session lifecycle» and «Releases».
+[`docs/spec.md`](../../docs/spec.md) «Node data dir», «Node <-> hub», «Session lifecycle» (with «A session's own worktree»)
+and «Releases»; [ADR-025](../../docs/decisions/ADR-025-removing-a-session-removes-its-worktree-only-when-nothing-would-be-lost.md).
 A new RPC: its schema in `@fleet/protocol`, its line in the spec, its case in `daemon/rpc.ts`, and a test. A new
 state rule goes in `session/signals.ts`, one about a question in `session/questions.ts`, with a unit test; a new Claude Code screen starts in `@fleet/claude`.

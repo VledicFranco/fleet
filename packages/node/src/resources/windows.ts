@@ -36,6 +36,9 @@ public static class FleetProcesses {
 const END = '.';
 const SCRIPT = `$ErrorActionPreference = 'Stop'; Add-Type -TypeDefinition @'\n${READ}\n'@; while ($null -ne [Console]::In.ReadLine()) { [Console]::Out.Write([FleetProcesses]::Read() + '${END}' + [char]10) }`;
 
+/** A moment of `Date.now()` (milliseconds from 1970) in the unit `started` is read in here: milliseconds from 1601, as Windows counts. */
+export const windowsStarted = (epochMs: number) => epochMs + 11_644_473_600_000;
+
 /** "pid parent started private-bytes cpu-ms" a line. A parent that started after its child is another process with a reused pid. */
 export function processLines(out: string): Map<number, ProcUse> {
   const table = new Map<number, ProcUse>();

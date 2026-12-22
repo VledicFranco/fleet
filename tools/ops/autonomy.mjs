@@ -48,6 +48,8 @@ export const OWNER_ONLY = [
   { re: /^packages\/e2e\/src\/repo\.ts$/i, why: 'the test repository the held release spec builds its releases from' },
   { re: /^tsconfig\.json$/i, why: 'what the typecheck checks' },
   { re: /^packages\/terminal\/src\/proctree\.ts$/i, why: 'which processes Fleet may signal (the owner\'s live Fleet runs on this machine)' },
+  { re: /^packages\/node\/src\/workdirs\/git\.ts$/i, why: 'which processes Fleet may signal when it ends git, as proctree.ts (endTree, startedBy, stillTheSame: git\'s process group, or on Windows only the exact pids git started), and what git runs with in the owner\'s repositories: no hook script of theirs, none of Fleet\'s or Claude\'s variables (gitEnv, P-3)' },
+  { re: /^packages\/node\/src\/workdirs\/worktree-rules\.ts$/i, why: 'the owner\'s rule for what a removal deletes with a session\'s own git worktree: the six rebuildable names (REBUILDABLE, rule (b), ADR-025 decision 1), rebuildable(), and the verdict that keeps or removes it (statusRefusal, worktreeVerdict)' },
   { re: /^packages\/e2e\/tests\/live\.spec\.ts$/i, why: 'the live suite, which spends tokens on the owner\'s account' },
   { re: /^packages\/e2e\/(playwright\.config\.ts|src\/harness\.ts)$/i, why: 'what the e2e suite runs and how it isolates itself from the owner\'s data' },
   { re: /^packages\/keeper\//i, why: 'fleet-keeper: what code runs as the hub and the nodes, who may release it, and which processes it signals (ADR-006)' },
@@ -58,7 +60,11 @@ export const OWNER_ONLY = [
 
 /** In the lane, but a reviewer checks them as rules: the classifier names them (it does not refuse them). */
 export const ATTENTION = [
-  { re: /^packages\/node\/src\/daemon\/daemon\.ts$/i, why: 'it hands the hub\'s spawn and revive values (with the API token) to launch.ts, and a reader\'s `sealed` with them, keeps each session\'s MCP config and allowedTools, and wires each start\'s launch' },
+  { re: /^packages\/node\/src\/daemon\/daemon\.ts$/i, why: 'it hands the hub\'s spawn values (with the API token) to launch.ts, and a reader\'s `sealed` with them, keeps each session\'s MCP config and allowedTools for its next start, wires each start\'s launch, and wires restart.ts (a revive, a handoff) and worktrees.ts (sessions\' own worktrees)' },
+  { re: /^packages\/node\/src\/daemon\/restart\.ts$/i, why: 'a revive and a handoff rebuild the supervisor\'s MCP config (with the API token) and allowedTools from what the hub sends now (launch.ts launchExtras), and keep the session\'s browser and vault' },
+  { re: /^packages\/node\/src\/daemon\/worktrees\.ts$/i, why: 'it decides when a removed session\'s own git worktree is deleted in the owner\'s repository (after the answer, one repository at a time, never cut short) and which git a stop ends or an update waits for' },
+  { re: /^packages\/node\/src\/workdirs\/worktree\.ts$/i, why: 'it deletes sessions\' own git worktrees and their branches in the owner\'s repositories: only clean and merged ones, never by force, never through a link (what may go with one is worktree-rules.ts, owner-only)' },
+  { re: /^packages\/node\/src\/resources\/windows\.ts$/i, why: 'on Windows its reading of every process decides which pids workdirs/git.ts ends: windowsStarted (the clock git\'s start is read on) and processLines (a parent that started after its child is not its parent)' },
   { re: /^packages\/node\/src\/daemon\/launch\.ts$/i, why: 'the supervisor\'s MCP config (with the API token) and allowedTools are built here, each start\'s MCP servers, allowed tools and vault token are resolved, and a reader\'s lockdown is kept (`sealed`: no tools, no MCP server, no history; ADR-017 §10, which daemon/reader.ts relies on), and Claude Code\'s own memory is switched off for the supervisor (CLAUDE_CODE_DISABLE_AUTO_MEMORY; A-17, ADR-022)' },
   { re: /^packages\/fake-claude\//i, why: 'the hygiene suite relies on its leftover-process switches' },
   { re: /^packages\/mcp\/src\/client\.ts$/i, why: 'what each supervisor tool sends to the hub' },

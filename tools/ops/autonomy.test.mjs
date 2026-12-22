@@ -67,6 +67,8 @@ test('LANE AC-2, AC-3: every attention entry names a file that exists and is in 
     ['packages/fake-claude/src/index.ts', 'fake-claude'], ['packages/mcp/src/client.ts', '`client.ts`'],
     ['packages/node/src/session/managed-session.ts', '`session/managed-session.ts`'], ['packages/node/src/daemon/extras.ts', '`daemon/extras.ts`'],
     ['packages/node/src/daemon/update.ts', '`daemon/update.ts`'], ['packages/node/src/session/signals.ts', '`session/signals.ts`'],
+    ['packages/node/src/daemon/restart.ts', '`daemon/restart.ts`'], ['packages/node/src/daemon/worktrees.ts', '`daemon/worktrees.ts`'],
+    ['packages/node/src/workdirs/worktree.ts', '`workdirs/worktree.ts`'], ['packages/node/src/resources/windows.ts', '`resources/windows.ts`'],
     ...LANE_OD];
   const files = new Set(repoFiles());
   for (const [p] of samples) {
@@ -112,6 +114,48 @@ test('LANE-OD: a lane change to the token\'s path on the hub or the node, or to 
     const t = p.replace(/\.ts$/, '.test.ts');
     assert.deepEqual(classify({ ...ok, files: [{ status: 'M', path: t }] }).attention, [], `${t}: each entry is its file exactly`);
   }
+});
+
+test('N-7: a lane change to the revive and handoff, or to what deletes sessions\' worktrees, is named for the review with what it holds; the owner\'s rule for what a removal deletes, and which processes ending git signals, are the owner\'s', () => {
+  const why = (p) => {
+    const v = classify({ ...ok, files: [{ status: 'M', path: p }] });
+    assert.ok(v.lane === 'autonomous' && v.attention.length === 1 && v.attention[0].startsWith(`${p}: `), `${p}: ${JSON.stringify(v)}`);
+    return v.attention[0];
+  };
+  const owners = (p) => {
+    const v = classify({ ...ok, files: [{ status: 'M', path: p }] });
+    assert.ok(v.lane === 'owner' && v.reasons.length === 1 && v.reasons[0].startsWith(`${p}: `), `${p}: ${JSON.stringify(v)}`);
+    return v.reasons[0];
+  };
+  const restart = why('packages/node/src/daemon/restart.ts');
+  assert.match(restart, /revive and a handoff/, 'the two restarts');
+  assert.match(restart, /MCP config \(with the API token\) and allowedTools/, 'rebuild the token\'s MCP config and the allowed tools');
+  assert.match(why('packages/node/src/daemon/worktrees.ts'), /deleted in the owner's repository/, 'when a worktree goes');
+  const worktree = why('packages/node/src/workdirs/worktree.ts');
+  assert.match(worktree, /deletes sessions' own git worktrees and their branches in the owner's repositories/, 'what it deletes');
+  assert.match(worktree, /never by force, never through a link/, 'and the rule it keeps');
+  assert.match(worktree, /what may go with one is worktree-rules\.ts, owner-only/, 'and where the rule it deletes by lives');
+  // Which processes Fleet may signal is the owner's, as proctree.ts is: git.ts's endTree, startedBy and stillTheSame.
+  const git = owners('packages/node/src/workdirs/git.ts');
+  assert.match(git, /which processes Fleet may signal when it ends git, as proctree\.ts/, 'the processes it ends');
+  assert.match(git, /endTree, startedBy, stillTheSame: .*on Windows only the exact pids git started/, 'and on Windows only its own');
+  assert.match(git, /no hook script of theirs, none of Fleet's or Claude's variables \(gitEnv, P-3\)/, 'and what git runs with');
+  // Rule (b), the owner's: the six names, and the verdict that decides what goes.
+  const rules = owners('packages/node/src/workdirs/worktree-rules.ts');
+  assert.match(rules, /the six rebuildable names \(REBUILDABLE, rule \(b\), ADR-025 decision 1\), rebuildable\(\)/, 'the owner\'s six names');
+  assert.match(rules, /statusRefusal, worktreeVerdict/, 'and the verdict');
+  assert.match(why('packages/node/src/resources/windows.ts'), /decides which pids workdirs\/git\.ts ends: windowsStarted .* and processLines \(a parent that started after its child is not its parent\)/, 'what decides git\'s pids on Windows');
+  assert.match(why('packages/node/src/daemon/daemon.ts'), /wires restart\.ts .* and worktrees\.ts/, 'daemon.ts says where the revive and the worktrees went');
+  for (const p of ['packages/node/src/daemon/restart.test.ts', 'packages/node/src/workdirs/worktree.test.ts', 'packages/node/src/workdirs/git.test.ts', 'packages/node/src/daemon/worktrees.test.ts',
+    'packages/node/src/workdirs/worktree-rules.test.ts', 'packages/node/src/workdirs/worktree-removal.test.ts', 'packages/node/src/resources/adapters.test.ts']) {
+    assert.deepEqual(classify({ ...ok, files: [{ status: 'M', path: p }] }), { lane: 'autonomous', reasons: [], attention: [] }, `${p}: each entry is its file exactly`);
+  }
+  // The standard names both owner-only files in its list of the paths the lane must not change.
+  const lane = readRepo('docs/standards/autonomous-lane.md');
+  const start = lane.indexOf('**No path the lane must not change**');
+  const held = lane.slice(start, lane.indexOf('\n- **', start));
+  assert.ok(start >= 0 && held.length > 100, 'the standard still has the rule');
+  for (const name of ['`workdirs/git.ts`', '`workdirs/worktree-rules.ts`']) assert.ok(held.includes(name), `the standard's owner-only rule names ${name}`);
 });
 
 // LANE AC-4. WIRING (tools/ops/autonomy.mjs) holds the words; what the scan reads is every source file under packages/
@@ -214,7 +258,8 @@ test('the switch, the fast-forward and local CI each close it', () => {
 test('the rules, dependencies and the code that holds the scope rules are the owner\'s', () => {
   for (const p of ['packages/hub/src/api/accounts.ts', 'packages/hub/src/api/server.ts', '.gitattributes', 'packages/e2e/playwright.config.ts', 'packages/e2e/src/harness.ts', 'packages/terminal/src/proctree.ts', 'CLAUDE.md', 'packages/web/CLAUDE.md', '.claude/settings.json', '.github/workflows/ci.yml', 'tools/gates/fca.mjs', 'tools/ops/autonomy.mjs', 'docs/standards/architecture.md', 'docs/vision.md', 'docs/decisions/ADR-001-x.md', 'docs/rfcs/001-fleet.md', 'docs/rfcs/002-x.md', 'docs/research/x.md', 'docs/rfcs/001-FLEET.md', 'package.json', 'packages/hub/package.json', 'package-lock.json', 'packages/hub/src/auth/auth.ts', 'packages/hub/src/rules/arbitration.ts', 'packages/claude/src/launch.ts', 'packages/node/src/accounts/dirs.ts', 'packages/mcp/src/tools.ts', 'packages/e2e/tests/live.spec.ts',
     'packages/keeper/src/run/hub-keeper.ts', 'packages/keeper/src/releases/procs.ts', 'packages/hub/src/keeper/channel.ts', 'packages/node/src/keeper/channel.ts', 'packages/hub/src/fleet/releases.ts', 'packages/protocol/src/keeper.ts', 'packages/e2e/src/repo.ts',
-    'packages/hub/src/main.ts', 'packages/hub/src/config.ts', 'packages/hub/src/parts.ts', 'packages/hub/src/plugins/child.ts', 'packages/hub/src/plugins/host.ts', 'packages/plugin-kit/src/limits.ts', 'packages/plugin-kit/README.md', 'packages/mcp/src/plugins.ts', 'packages/node/src/daemon/reader.ts']) {
+    'packages/hub/src/main.ts', 'packages/hub/src/config.ts', 'packages/hub/src/parts.ts', 'packages/hub/src/plugins/child.ts', 'packages/hub/src/plugins/host.ts', 'packages/plugin-kit/src/limits.ts', 'packages/plugin-kit/README.md', 'packages/mcp/src/plugins.ts', 'packages/node/src/daemon/reader.ts',
+    'packages/node/src/workdirs/git.ts', 'packages/node/src/workdirs/worktree-rules.ts']) {
     assert.equal(classify({ ...ok, files: [{ status: 'M', path: p }] }).lane, 'owner', p);
   }
   for (const p of ['packages/node/src/daemon/extras.ts', 'packages/node/src/daemon/update.ts', 'packages/node/src/session/signals.ts']) {

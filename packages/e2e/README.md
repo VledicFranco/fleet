@@ -24,7 +24,7 @@ WebSocket with the owner token; the plugins' providers are `@fleet/fake-provider
 ## Domain
 The owner's journeys: open the fleet, add and log in accounts through the web terminal, start sessions, prompt, approve
 permissions, trust folders, see usage, rotate an account that runs out, survive node, hub and crash restarts, run a
-supervisor under grants and arbitration, keep secrets in the vault and give a session a browser, let a signed webhook reach
+supervisor under grants and arbitration, keep secrets in the vault and give a session a browser or a git worktree of its own, let a signed webhook reach
 Lysica, also while a release changes the hub, and leave no process behind.
 
 ## Inside

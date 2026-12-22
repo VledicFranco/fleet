@@ -74,6 +74,32 @@ export type VaultEntry = z.infer<typeof VaultEntry>;
 export const SessionBrowser = z.object({ profile: VaultName.nullable() });
 export type SessionBrowser = z.infer<typeof SessionBrowser>;
 
+/**
+ * A session's own git worktree (N-7), made by its node inside the repository: the folder, its branch, the commit it
+ * started from and the repository's main checkout. Removing the session removes it only when nothing would be lost
+ * (ADR-025); otherwise it stays, and Fleet says where and why (WorktreeFate).
+ */
+export const SessionWorktree = z.object({ path: z.string(), branch: z.string(), base: z.string(), repo: z.string() });
+export type SessionWorktree = z.infer<typeof SessionWorktree>;
+
+/** What became of a session's worktree when the session was removed (N-7, ADR-025). */
+export const WORKTREE_FATES = ['removing', 'removed', 'partly', 'kept'] as const;
+/**
+ * One shape for the forget's answer and for the node event `session.worktree` (its `data`). The answer says `removing` (git
+ * removes it after the answer) or `kept` (`removed` for one whose folder was already gone). The event, sent once for each removed session that had one, however it went, says
+ * `removed`, `partly` (part of the folder is gone and the rest stays: git gave up, or the node stopped meanwhile) or `kept`.
+ * `reason`: Fleet's words for why it stays, or for what stays with it removed (its branch). `tip`: the branch's last
+ * commit, which undoes a removal (`git branch <branch> <tip>`, then `git worktree add <path> <branch>`).
+ */
+export const WorktreeFate = z.object({
+  path: z.string(),
+  branch: z.string(),
+  fate: z.enum(WORKTREE_FATES),
+  reason: z.string().optional(),
+  tip: z.string().optional(),
+});
+export type WorktreeFate = z.infer<typeof WorktreeFate>;
+
 /** The hub's id for one spawn (SpawnParams.spawnId, ADR-010 §7, V-4): a spawn's session is matched to it by this alone. */
 export const SpawnId = z.string().min(1).max(64);
 
@@ -133,6 +159,8 @@ export const SessionInfo = z.object({
    * name a domain the owner's file no longer has.
    */
   domain: z.string().optional(),
+  /** The git worktree made for it (N-7); absent when it runs in the folder it was given. `cwd` is inside it. */
+  worktree: SessionWorktree.nullable().optional(),
 });
 export type SessionInfo = z.infer<typeof SessionInfo>;
 
@@ -151,6 +179,10 @@ export const NodeInfo = z.object({
   release: z.string().nullable().optional(),
   /** Run by fleet-keeper, so the hub may ask it to update itself (`node.update`). */
   keeper: z.boolean().optional(),
+  /** It can start a session in its own git worktree (N-7). Absent: it predates them, and the hub never asks it to. */
+  worktrees: z.boolean().optional(),
+  /** Why it cannot, said by a node that understands worktrees: git missing, or older than 2.31. */
+  worktreesRefusal: z.string().optional(),
 });
 export type NodeInfo = z.infer<typeof NodeInfo>;
 

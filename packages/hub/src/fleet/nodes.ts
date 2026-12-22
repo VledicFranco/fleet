@@ -84,7 +84,7 @@ export class NodeLinks {
         if (!waiting || !p) return;
         waiting.delete(msg.id);
         clearTimeout(p.timer);
-        if (!msg.ok) { p.reject(nodeError(msg.error ?? 'rpc failed')); return; }
+        if (!msg.ok) { p.reject(nodeError(msg.error ?? 'rpc failed', msg.ownerError)); return; }
         try { p.taken?.(msg.result); p.resolve(msg.result); } catch (e) { p.reject(e as Error); }
         return;
       }

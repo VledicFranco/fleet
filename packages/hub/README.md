@@ -136,7 +136,9 @@ what they answer then, and a wait asked wrongly refused with a 400 (`api/waits.t
 on spawns, picks, handoffs, revives, starts in flight, inventories and rotation retries (`api/caps.test.ts`; its state
 alone, `fleet/caps.test.ts`); the supervisor's budget on spawns, task filings, handoffs that restart and studio calls, in
 flight, a spawn answered late, a canceled task's worker, across a restart, a node not reported yet (503), Gemini failures billed or not, never the owner's (`api/budget.test.ts`; its state alone, `fleet/budget.test.ts`; a filed task's worker
-waiting for a place, `tasks/tasks.test.ts`, or for room on its computer, `tasks/room.test.ts`); the vault's routes, grants at
+waiting for a place, `tasks/tasks.test.ts`, or for room on its computer, `tasks/room.test.ts`); a session's own git worktree (N-7): asked
+only of a node that can (409 otherwise, with the node's reason when its git cannot), never the shared folder instead, refused beside a task as any spawn is and also where its folder or its repository lies in a task's folder or holds it, in its repository's domain, its
+forget's answer, wait and audit (a failed one too, which leaves memory as it was; one whose answer was lost after the node removed the session, as done), a start a lost link left under way, a node's refusal that quotes git (its `ownerError` to the owner alone, the supervisor's on the owner's timeline), and a worktree's removal, or its account's, held beside an active task (`api/worktree.test.ts`); the vault's routes, grants at
 spawn, the session token on its one route (dead while its session is exited; a supervisor's grant only while the secret
 stays open to agents), a browser profile refused while held, and no value or token in an event, a
 log or a data file (`api/vault.test.ts`, with its rules in `rules/vault.test.ts`); the datastores unconfigured, up, down, slow and recovering, with no URL, user or password in the answer or the log, and against real servers when `FLEET_TEST_PG_URL` and `FLEET_TEST_MONGO_URL` are set (`datastores/datastores.test.ts`). The suites under `api/` share a real hub, server and stand-in node (`api/world.testkit.ts`).

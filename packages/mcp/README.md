@@ -50,7 +50,10 @@ unless the owner has switched on «Lysica may release», and the keeper refuses 
 current tip (403). `vault_read` reads only a secret the owner left open to agents (403 otherwise), and `fleet_spawn`'s
 `secrets` grants a worker only those; the hub audits each by name (ADR-010). Once the owner has domains (ADR-021),
 `fleet_status` lists them and every answer about a worker has its `domain`; which folders, accounts and secrets a domain
-has is the owner's to read. A plugin's tool never takes the name of one of
+has is the owner's to read. `fleet_spawn` with `worktree` (N-7) waits past the hub's wait for the checkout and starts
+nothing when `GET /api/fleet` does not show that node can make one (an older hub or node would use the shared folder; a
+node whose git cannot says why);
+every answer about a worker in its own worktree has its `branch`. A plugin's tool never takes the name of one of
 Fleet's; when the list is asked and what a hub that is away means is in the spec («Plugins»).
 
 ## Inside
@@ -61,8 +64,8 @@ fenced and apart) and `vault.ts` (the tools of each), `plugins.ts`
 
 ## Verification
 `npm --workspace @fleet/mcp test` (`tools.test.ts`): the tool set, `fleet_release`'s request, `fleet_wait`'s ceiling, suggestion versus accepted, refusals as tool errors,
-probe sessions hidden, what sessions take (and a hub that cannot say), a permission's question told once and answered as it was read, the client's bearer token and error text, the vault tools' routes and `fleet_spawn`'s secrets and
-browser; `studio.test.ts`: references and `saveTo` refused
+probe sessions hidden, what sessions take (and a hub that cannot say), a permission's question told once and answered as it was read, the client's bearer token and error text, the vault tools' routes and `fleet_spawn`'s secrets,
+browser and worktree (refused before anything starts on a Fleet that predates worktrees, or a git that cannot make one); `studio.test.ts`: references and `saveTo` refused
 before anything leaves the machine or is painted, the real extension, never overwriting; `plugins.test.ts`, through the real
 SDK: a plugin's tool listed with the hub's schema and called through the hub, a change told once, an impostor's name
 refused, a hub that is away or has no plugins; `events.test.ts`: nothing from outside stands out of its fence, and a decision answers with ids

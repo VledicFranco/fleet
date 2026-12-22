@@ -1,5 +1,5 @@
 // Plain-words formatting the views share: relative and clock times, short paths, names. Pure functions.
-import type { AccountInfo } from '@fleet/protocol';
+import type { AccountInfo, SessionInfo } from '@fleet/protocol';
 
 export function relTime(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -24,6 +24,12 @@ export function shortPath(p: string): string {
 export function baseName(p: string): string {
   const windows = /^(?:[A-Za-z]:[\\/]|\\\\)/.test(p);
   return p.replace(windows ? /[\\/]+$/ : /\/+$/, '').split(windows ? /[\\/]/ : '/').pop() || p;
+}
+
+/** The folder a session's row and card show: its repository when it runs in a worktree of its own (N-7), whose folder
+ *  name would only repeat the session's name. */
+export function sessionFolder(s: Pick<SessionInfo, 'cwd' | 'worktree'>): string {
+  return baseName(s.worktree?.repo ?? s.cwd);
 }
 
 const DAY_MS = 86_400_000;

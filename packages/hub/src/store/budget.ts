@@ -95,6 +95,12 @@ export class BudgetStore {
   /** A node's inventory: none of its sessions is live, nor its unsure starts, until it says so (its sessions follow). */
   nodeReported(nodeId: string): void { this.db.prepare('UPDATE supervisor_workers SET live = 0, unsure = 0, left_at = NULL WHERE node_id = ? AND (live = 1 OR unsure = 1)').run(nodeId); }
 
+  /** Starts its node says it is still making (they follow its inventory, which had settled them): held from `at`. */
+  stillStarting(keys: readonly string[], nodeId: string, at: Date): void {
+    const st = this.db.prepare('UPDATE supervisor_workers SET node_id = ?, unsure = 1, left_at = NULL, at = ? WHERE key = ? AND live = 0');
+    for (const k of keys) st.run(nodeId, at.toISOString(), k);
+  }
+
   /**
    * A node's link closed: what runs there counts as last seen from now. A start it did not answer longer than `unsureMs`
    * ago while linked (one written while its link was down carries `left_at`; a drop in between was followed by a new

@@ -68,6 +68,8 @@ test('the feed records what the hub announces, live, and a forgotten session tak
   const found = await search(feed.store, null, 'staging cluster');
   assert.equal(found.mode, 'words');
   assert.equal(found.hits.length, 2);
+  hub.bus.emit('event', ev('audit.forget', { failed: 'node is offline', worktree: '/w/.claude/worktrees/x-1', branch: 'fleet/x-1' }));
+  assert.equal(feed.store.stats().episodes, 2, 'a forget that failed (N-7: audited as a kill is) leaves the session, and its episodes');
   hub.bus.emit('event', ev('audit.forget', {}));
   assert.equal(feed.store.stats().episodes, 0);
   feed.stop();

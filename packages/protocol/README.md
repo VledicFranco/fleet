@@ -8,14 +8,16 @@ when the two disagree, this package wins.
 ## Interface
 - `@fleet/protocol` (`src/index.ts`):
   - the domain model (`src/model.ts`): `SessionInfo`, `AccountInfo`, `NodeInfo`, `Usage`, `FleetEvent`, `Suggestion`, `WrittenWith` (how far whoever wrote a record's words could be trusted, A-17), the task record (`TaskInfo`, `DoneCheck`, `TASK_STATUSES`, `TASK_RESIDUALS`; RFC 002 A-4),
-    `WorkdirItem`, the enums (`SessionState`, `GateKind`, `AccountStatus`, `SessionRole`, `SupervisorGrant`,
+    `WorkdirItem`, a session's own git worktree (`SessionWorktree`) and what became of it when the session was removed
+    (`WorktreeFate`, `WORKTREE_FATES`; N-7, ADR-025), the enums (`SessionState`, `GateKind`, `AccountStatus`, `SessionRole`, `SupervisorGrant`,
     `PERMISSION_MODES`) and `PROTOCOL_VERSION`. Each is a zod schema and the type of the same name;
   - the domains (`src/domains.ts`, A-14, ADR-021): the owner's file (`DomainsFile`, `Domain`, `DomainFolder`, `DomainId`) with
     every reason to refuse one, `folderKey` (how two folders are compared), `DEFAULT_DOMAIN`, what is shown of them
     (`DomainBrief`, `DomainsReport`), and the exit code that tells the hub's keeper a file was refused (`HUB_EXIT_REFUSED`, in
     `src/keeper.ts`);
   - the wire messages (`src/messages.ts`): `NodeToHub`, `HubToNode`, `BrowserToHub`, `HubToBrowser`, `FleetState`, the
-    RPC table `RpcMethods` with `RpcParams`/`RpcResults`, `SpawnParams` and `TermSnapshot`;
+    RPC table `RpcMethods` with `RpcParams`/`RpcResults`, `SpawnParams` and `TermSnapshot`, and how long the hub waits
+    for a spawn or a forget that involves a worktree (`WORKTREE_SPAWN_MS`, `WORKTREE_FORGET_MS`);
   - what plugins show (`src/plugin.ts`, ADR-017): the six states everything on the canvas is in (`Tone`), a card
     (`CardDraft` as a plugin gives it, `PluginCard` as the page gets it) and its closed set of blocks (`CardBlock`,
     `CardItem`, `CardAction`), a connection (`PluginInstance`, `Health`, `WordsGrant`), the form that sets one up
@@ -65,8 +67,9 @@ terminal bytes). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts` and
 
 ## Verification
 `npm --workspace @fleet/protocol test`: frame round trips and key encoding (`frames.test.ts`), the browser door
-staying zod-free (`browser.test.ts`), the name rules (`names.test.ts`), picture signatures (`media.test.ts`), what an outside event and a decision about it may hold (`events.test.ts`) and a node's
-exit codes keeping their numbers (`keeper.test.ts`). The shapes of `plugin.ts` are tested where they are used: by the kit's
+staying zod-free (`browser.test.ts`), the name rules (`names.test.ts`), picture signatures (`media.test.ts`), what an outside event and a decision about it may hold (`events.test.ts`), a node's
+exit codes keeping their numbers (`keeper.test.ts`) and a session's worktree as nodes, hubs and pages of other releases
+read it (`worktree.test.ts`). The shapes of `plugin.ts` are tested where they are used: by the kit's
 `checkCards` (`packages/plugin-kit/src/kit.test.ts`) and every plugin's suite. `packages/e2e` exercises the messages end to
 end.
 

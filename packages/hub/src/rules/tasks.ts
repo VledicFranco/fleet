@@ -105,11 +105,45 @@ export const ignoresCase = (nodeOs?: string): boolean => /^(win32|darwin)/.test(
  * Windows and macOS (their usual file systems ignore it; a case-sensitive volume only gets a stricter rule).
  */
 export function sameFolder(a: string, b: string, nodeOs?: string): boolean {
-  const norm = (p: string) => {
-    const n = path.posix.normalize(p.replace(/\\/g, '/')).replace(/(.)\/+$/, '$1');
-    return ignoresCase(nodeOs) ? n.toLowerCase() : n;
-  };
-  return norm(a) === norm(b);
+  return folderKey(a, nodeOs) === folderKey(b, nodeOs);
+}
+
+/** A folder as sameFolder compares it. */
+function folderKey(p: string, nodeOs?: string): string {
+  const n = path.posix.normalize(p.replace(/\\/g, '/')).replace(/(.)\/+$/, '$1');
+  return ignoresCase(nodeOs) ? n.toLowerCase() : n;
+}
+
+/** Whether folder `outer` holds folder `inner`, or is it, compared as sameFolder compares. */
+export function holdsFolder(outer: string, inner: string, nodeOs?: string): boolean {
+  const [o, i] = [folderKey(outer, nodeOs), folderKey(inner, nodeOs)];
+  return i === o || i.startsWith(o.endsWith('/') ? o : `${o}/`);
+}
+
+/**
+ * Why a session's own worktree may not be made from `at.cwd` beside task `t`, active on that computer, or null (N-7,
+ * ADR-025). Making one writes in its repository (`at.repository`, the main checkout: `.claude/worktrees`, git's entry
+ * and a `fleet/` branch), so one writer per folder (#216) refuses it when the folder asked for or that repository lies
+ * in the task's folder or holds it. The task's own folder is refused before this, as for any spawn.
+ */
+export function worktreeBesideTask(t: Pick<TaskInfo, 'id' | 'cwd'>, at: { cwd: string; repository: string }, nodeOs?: string): string | null {
+  const working = `task ${t.id} is working in ${t.cwd}`;
+  if (holdsFolder(t.cwd, at.cwd, nodeOs)) return `${working}, and this folder lies in it`;
+  if (holdsFolder(at.cwd, t.cwd, nodeOs)) return `${working}, and this folder holds it`;
+  if (holdsFolder(t.cwd, at.repository, nodeOs)) return `${working}, and a worktree from here is made in the repository ${at.repository}, which lies in it`;
+  if (holdsFolder(at.repository, t.cwd, nodeOs)) return `${working}, and a worktree from here is made in the repository ${at.repository}, which holds it`;
+  return null;
+}
+
+/**
+ * Why removing a session's own worktree `w` must wait for task `t`, active on that computer, or null (N-7, ADR-025).
+ * Removing one writes in its repository as making one does (it deletes `.claude/worktrees/<name>` and git's entry, and
+ * `git branch -d` its `fleet/` branch), so one writer per folder (#216) holds it back where that worktree or its
+ * repository lies in the task's folder or holds it: the same folders worktreeBesideTask refuses a start in.
+ */
+export function worktreeRemovalBesideTask(t: Pick<TaskInfo, 'id' | 'cwd'>, w: { path: string; repo: string }, nodeOs?: string): string | null {
+  if (!worktreeBesideTask(t, { cwd: w.path, repository: w.repo }, nodeOs)) return null;
+  return `task ${t.id} is working in ${t.cwd}, and removing the worktree ${w.path} writes in its repository ${w.repo} (git's entry, its branch)`;
 }
 
 /**

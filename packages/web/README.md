@@ -79,8 +79,9 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   link, the boundary round what may fail to draw, when what asks takes no tap (a button that came, changed or
   moved: `moved.ts`, worn by `AnswerButton`) and what keeps its place in a list, the question a panel asks
   (`question.ts`), routing, icons, widgets (`AnswerButton`, `PageLink` for a link to a page of Fleet, a dialog, and how a dialog or a panel holds the keyboard), particles, the vault's
-  name and spawn rules, and a session's domain, `DomainTag`, which its card, its row and its panel show beside its account, and
-  `sessionAbout`, what the pointer shows over its card or its row).
+  name and spawn rules, a session's domain, `DomainTag`, which its card, its row and its panel show beside its account, and
+  `sessionAbout`, what the pointer shows over its card or its row, and a session's own git worktree: the one Remove both
+  buttons call, and what it says became of the copy (`worktree.ts`, N-7)).
 - `mission`: the canvas. `scene.ts` and `layout.ts` (pure) ← `cards.tsx` (one card, drawn both as a name with its
   state and whole; the stylesheet shows the one for the distance) ← `Canvas.tsx` (React Flow, `@xyflow/react`, and the
   camera) ← `Mission.tsx`, which lays the tray, the dock, the counts and the camera's buttons (`Status.tsx`) and the first steps
@@ -98,7 +99,8 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   running tasks (`Tasks.tsx`; RFC 002 A-4).
 
 ## Verification
-`npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`, `kit/plugins.test.ts`, `kit/vault.test.ts`,
+`npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`, `kit/plugins.test.ts`, `kit/vault.test.ts`, `kit/format.test.ts`,
+`kit/worktree.test.ts`: a Remove that always says what became of a session's own worktree, and a New session that never means the shared folder instead,
 `accounts/accounts.test.ts`, `lysica/lysica.test.ts`, `lysica/voice.test.ts`: the microphone is never left open, `decisions/decide.test.ts`, `plugins/plugins.test.ts`: a connection's
 form, and an opened card whose list moves or changes; `mission/scene.test.ts` and `mission/layout.test.ts`: what is on the canvas, that nothing overlaps and nothing moves;
 `mission/domains.test.ts`: a session's domain on its card, under the pointer over it and on its row, and nothing of domains without them;

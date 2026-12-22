@@ -6,7 +6,7 @@
 import { memo, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { errorText, named, post, ui, useCommander } from '../data/index.ts';
-import { attention, baseName, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionPath, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, useLost, useTick, type Tone } from '../kit/index.ts';
+import { attention, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionFolder, sessionPath, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, useLost, useTick, type Tone } from '../kit/index.ts';
 import { Body, mend } from '../plugins/index.ts';
 import type { Card } from './scene.ts';
 
@@ -49,7 +49,7 @@ function Session({ c }: { c: Of<'session'> }) {
         <span className={why ? 'mc-word' : 'sr'} data-testid="state-badge" data-state={s.state}>{says}</span>
       </Head>
       <p className="mc-meta">
-        <span className="mc-part"><Icon name="folder" size={12} /><span>{baseName(s.cwd)}</span></span>
+        <span className="mc-part"><Icon name="folder" size={12} /><span>{sessionFolder(s)}</span></span>
         <span className="mc-part"><Icon name="user" size={12} /><span>{c.account}</span></span>
         <DomainTag d={c.domain} size={12} className="mc-part mc-domain" />
       </p>

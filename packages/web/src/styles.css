@@ -3,6 +3,7 @@
 @import "@xterm/xterm/css/xterm.css";
 @import "@xyflow/react/dist/style.css";
 @import "./app.css";
+@import "./list/list.css";
 @import "./app/shell.css";
 @import "./lysica/lysica.css";
 @import "./decisions/decisions.css";

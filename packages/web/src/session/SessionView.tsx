@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { RpcResults, SessionInfo } from '@fleet/protocol';
 import { KEYS, fleetNoteAt, promptRefusal, type KeyName } from '@fleet/protocol/browser';
 import { del, errorText, named, post, sessionName, useDraft, wsManager } from '../data/index.ts';
-import { baseName, browserLabel, closePanel, domainShown, DomainTag, EventList, Icon, Kbd, shortPath, StateBadge, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
+import { baseName, browserLabel, closePanel, domainShown, DomainTag, EventList, forgetSession, Icon, Kbd, removeTitle, shortPath, StateBadge, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
 import { useLoginDone } from './login.ts';
@@ -114,6 +114,7 @@ function Header({ s, online, suggestions, nodeName, accountName, domain, others 
           <h2 className="row gap wrap"><span className="name" data-testid="session-name">{sessionName(s)}</span> <StateBadge s={s} suggestions={suggestions} online={online} />{s.role !== 'worker' && <span className="chip">{s.role}</span>}</h2>
           <div className="meta">
             <span title={s.cwd}><Icon name="folder" size={13} /><code>{shortPath(s.cwd)}</code></span>
+            {s.worktree && <span title={`A git worktree of its own, on ${nodeName}, from commit ${s.worktree.base.slice(0, 8)} of ${s.worktree.repo}. Removing the session removes it only when nothing in it would be lost; otherwise it stays, and Fleet says where and why.`} data-testid="session-branch"><Icon name="git" size={13} /><code>{s.worktree.branch}</code></span>}
             <span><Icon name="user" size={13} /><b className="name" data-testid="session-account">{accountName}</b></span>
             <DomainTag d={domain} className="name" bold />
             <span><Icon name="computer" size={13} />{nodeName}</span>
@@ -163,7 +164,7 @@ function Header({ s, online, suggestions, nodeName, accountName, domain, others 
             ? <StopLysica busy={busy} stop={() => void go(() => del(base))} />
             : <button className="btn btn-small btn-danger" disabled={busy} onClick={() => void go(() => del(base))} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>)}
           {s.state === 'exited' && (
-            <button className="btn btn-small" disabled={busy} onClick={() => void go(async () => { await post(`${base}/forget`); closePanel(); })} data-testid="forget-session"><Icon name="trash" size={13} /> Remove from list</button>
+            <button className="btn btn-small" disabled={busy} onClick={() => void go(async () => { await forgetSession(s.id); closePanel(); })} title={removeTitle(s)} data-testid="forget-session"><Icon name="trash" size={13} /> Remove from list</button>
           )}
         </div>)}
       </div>
