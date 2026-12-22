@@ -25,8 +25,8 @@ export const NodeUse = z.object({
   sessionsMb: z.number(),
   limitMb: z.number().nullable(),
   /**
-   * Why it would refuse a new worker now, in its own words, or null: past that limit, what just started keeps the rest of
-   * it, or the limit the owner wrote cannot be read (`limitMb` is null then too). No session's name is in it.
+   * Why it would refuse a new worker now, in its own words, or null: past that limit (with a check of Fleet's own that did not end, too), what just started or a short check of
+   * Fleet's own keeps the rest of it, or the limit the owner wrote cannot be read (`limitMb` is null then too). No session's name is in it.
    */
   refuses: z.string().nullable().optional(),
 });

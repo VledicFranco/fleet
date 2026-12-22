@@ -57,6 +57,20 @@ test('one question answers for every session; with none running nothing is asked
   assert.equal(sent[1].node.memMb, 9000);
 });
 
+test('O-12 AC-2: only a check of Fleet\'s own is ever one that did not end: beside one, a worker that has run for minutes is still a session to stop', async () => {
+  const ago = (s: number) => performance.now() - s * 1000;
+  const says = async (sessions: ReturnType<ResourceHost['running']>) => {
+    const w = new ResourceWatch(fake(async () => new Map([proc(100, 1, 1000), proc(200, 1, 1000)].map((p) => [p.pid, p]))).reader, { running: () => sessions, send() {} }, { mb: 1500, problem: null });
+    assert.ok(await w.read());
+    return w.refusal('worker') ?? '';
+  };
+  const build = { id: 'a', name: 'build', pid: 100, startedAt: ago(300) };
+  assert.match(await says([build, { id: 'b', name: null, pid: 200, startedAt: ago(70), outlived: true }]), /^node memory cap reached: with a check of Fleet's own that did not end, .* Restart that computer to end the check, or stop a session there$/);
+  assert.match(await says([build, { id: 'b', name: null, pid: 200, startedAt: ago(300) }]), /, or stop a session there$/, 'one older than any check lasts');
+  assert.match(await says([build, { id: 'b', name: null, pid: 200, startedAt: ago(70) }]), /^node memory cap held: /);
+  assert.match(await says([build, { id: 'b', name: 'web', pid: 200, startedAt: ago(300), outlived: true }]), /^node memory cap reached: its sessions .* The most: /, 'two workers, one that outlived its stop');
+});
+
 test('the second reading has the CPU since the first, for a session and for the node', async () => {
   let cpuMs = 1000;
   const f = fake(async () => new Map([[100, { ...proc(100, 1, 300), cpuMs }]]));

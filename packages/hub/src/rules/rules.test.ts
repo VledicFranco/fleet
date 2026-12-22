@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RELEASE_PREPARE_MS, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
+import { RELEASE_PREPARE_MS, ROOM_OPENS, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
 import { accountStartedOn, arbitrate, budgetRefusal, HOUR_MS, limitFrom, geminiBilled, type BudgetUsage, freesPlace, fullAccounts, noRotationReason, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, roomReason, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
-import { HttpError, nodeError, noRoom } from '../errors.ts';
+import { HttpError, nodeError, noRoom, saysNoRoom } from '../errors.ts';
 
 const acc = (id: string, over: Partial<AccountInfo> = {}) => ({ id, name: id, nodeId: 'n1', status: 'ready', configDir: `/a/${id}`, ...over }) as AccountInfo;
 const usage = (weekPct: number, sessionPct = 0) => ({ weekPct, sessionPct, observedAt: '', source: 'probe' as const });
@@ -91,9 +91,12 @@ test('a node without room for new work is a 409 to wait for, whatever the sessio
   const reached = (name: string) => `node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). The most: ${name} 2100 MB. Stop one to start another`;
   const full = ['node session cap reached (8)', reached('fix node shutting down twice'), reached('no session abc'),
     'node memory cap held: its sessions take 3505 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB), but 1 just started and will grow, so they count as 7000 MB for now. Ask again in a minute',
+    "node memory cap held: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). A short check of Fleet's own is running, and ends by itself. Ask again in a few minutes",
+    "node memory cap reached: with a check of Fleet's own that did not end, its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). Restart that computer to end the check, or stop a session there",
     'node memory cap not measurable: its sessions may take 4000 MB together (FLEET_MAX_MEMORY_MB), and what they take could not be read for 2 min. The system said: shutting down',
     'node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB is not a whole number of MB, 1 or more. No new work starts on this node until it is fixed'];
   for (const m of full) { const e = nodeError(m); assert.deepEqual([e.status, e.unsent, noRoom(e)], [409, true, true], m); }
+  for (const opens of Object.values(ROOM_OPENS)) assert.equal(saysNoRoom(`${opens}: x`), true, `every opening a node writes is known here: ${opens}`);
   for (const m of ['node is shutting down', 'a handoff of this session is already under way', 'cwd does not exist: /node memory cap reached']) assert.equal(noRoom(nodeError(m)), false, m);
   assert.equal(noRoom(new HttpError(504, full[0])), false, 'no answer: it may have started');
   assert.equal(noRoom(new Error(full[0])), false);

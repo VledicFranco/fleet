@@ -53,6 +53,9 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  // On a phone the form is longer than the screen, and what refused the start would open below it.
+  useEffect(() => { if (error) errorRef.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
   const cwdRef = useRef<HTMLInputElement>(null);
   const isCustom = model === 'custom' || (model !== '' && !MODELS.some((m) => m.value === model));
 
@@ -240,7 +243,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: {
           </div>
         )}
         {blocked && blocked !== 'no-account' && <div className="hint hint-warn">{blocked}</div>}
-        {error && <div className="error" data-testid="form-error">{error}</div>}
+        {error && <div ref={errorRef} className="error" role="alert" data-testid="form-error">{error}</div>}
 
         <footer className="modal-foot">
           <span className="foot-summary" title={cwd.trim()}>{name.trim() || derivedName} · {shortPath(cwd.trim()) || 'no folder'}</span>

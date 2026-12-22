@@ -116,7 +116,7 @@ only what git started ended, never a process older than git or than the parent p
 the signal, the wait for it to end counted from when it was told (`workdirs/git.test.ts`), words planted on a stand-in
 git's stderr in no refusal anyone but the owner reads (`workdirs/worktree.test.ts`), the verdict's every reason in its order and the owner's rule of six folders, no more
 (`workdirs/worktree-rules.test.ts`), commands planted in a repository's own git settings (a filter, one behind an include that only the new worktree finds, a fetch of a missing
-object, a submodule's) that run for no worktree made, taken back or removed, a setting nobody knows refused, the look before any other git,
+object, a submodule's) that run for no worktree made, taken back or removed, a setting nobody knows refused, the owner's words for it, never with a command that takes it out, the look before any other git,
 ordinary repositories (https and ssh remotes, upstreams, husky's hooks, a sparse checkout) and the user's own filter that still work (`workdirs/repo-settings.test.ts`), the spawn's guard before and after git (`daemon/launch.test.ts`), an update that waits
 for a spawn's worktree and a removal (`daemon/update.test.ts`), spawns under way and never behind a removal, a stop during a removal, a removal cut short before or after its deleting began, a session whose claude still runs, and two in one
 repository (`daemon/worktrees.test.ts`), and through the daemon a

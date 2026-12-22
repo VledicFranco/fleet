@@ -105,14 +105,43 @@ test('a full computer still reads for a plugin, and a worker has room for it onl
     const build = await f.start(d, 'build');
     const reader = await read();
     assert.equal(d.session(reader.id).sealed, true);
-    await assert.rejects(f.start(d, 'web'), /cap reached: its sessions take 2000 MB and may take 1500 MB together \(FLEET_MAX_MEMORY_MB\)\. A short check of Fleet's own is running, and ends by itself\. Ask again in a few minutes$/, 'what it takes counts, and nobody is told to stop what no list shows, nor build, which fits without it');
+    await assert.rejects(f.start(d, 'web'), /cap held: its sessions take 2000 MB and may take 1500 MB together \(FLEET_MAX_MEMORY_MB\)\. A short check of Fleet's own is running, and ends by itself\. Ask again in a few minutes$/, 'what it takes counts, and nobody is told to stop what no list shows, nor build, which fits without it');
     d.session(reader.id).pty!.kill();
     await f.start(d, 'web');
     await f.read(d);
     assert.match(d.resources.refusal('worker') ?? '', /cap reached: its sessions take 2000 MB/);
     assert.equal((await read()).state, 'spawning', 'past the limit, and with as many sessions as the cap allows');
     d.session(build.id).pty!.kill();
-    await assert.rejects(f.start(d, 'more'), /memory cap reached: its sessions take 2000 MB/, 'the cap has a place (one worker runs), the memory has none');
+    await assert.rejects(f.start(d, 'more'), /memory cap held: its sessions take 2000 MB/, 'the cap has a place (one worker runs), the memory has none');
+  } finally { f.cleanup(); }
+});
+
+test('O-12 AC-2: a check that outlives its stop, as every one does on Windows, or that never ends, is the owner\'s to act on; while it can still end by itself, or its stop is under way, it is waited for', { timeout: 60_000 }, async (t) => {
+  const f = fixture(t, '1500');
+  try {
+    const d = f.ready(f.daemon());
+    const check = async () => { const c = d.session((await d.spawn({ accountId: 'acc_1', cwd: f.accounts[0].configDir, cwdTrusted: os.tmpdir(), role: 'probe', name: 'probe-acc_1' })).id); await f.read(d); return c; };
+    const says = () => (d.resources.refusal('worker') ?? '').split(':')[0];
+    await f.start(d, 'build');
+    const one = await check();
+    assert.equal(says(), 'node memory cap held');
+    // As node-pty on Windows: a stop is asked for, and nothing happens.
+    const end = one.pty!.kill.bind(one.pty);
+    one.pty!.kill = () => {};
+    const stopped = one.stop();
+    assert.equal(says(), 'node memory cap held', 'its stop is under way');
+    await stopped;
+    assert.match(d.resources.refusal('worker') ?? '', /^node memory cap reached: with a check of Fleet's own that did not end, its sessions take 2000 MB/);
+    end();
+    assert.equal(says(), '', 'gone after all');
+    await check();
+    assert.equal(says(), 'node memory cap held');
+    f.later(215_000); // 225 s old: a reader may take some 210
+    assert.ok(await d.resources.read());
+    assert.equal(says(), 'node memory cap held');
+    f.later(15_000);
+    assert.ok(await d.resources.read());
+    assert.equal(says(), 'node memory cap reached', 'never stopped, and older than a check lasts');
   } finally { f.cleanup(); }
 });
 

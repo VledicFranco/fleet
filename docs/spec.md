@@ -1309,16 +1309,19 @@ as with any prompt of Fleet's. A node from before it answers `unknown method` an
   (`workdirs/repo-settings.ts`, each with the values it may have; why, and which ordinary repositories that refuses: ADR-025
   decision 10): what git init, clone, push -u, sparse-checkout and worktree write, husky's `core.hooksPath` (Fleet's own
   `-c` overrides it), gh's, VS Code's and its GitHub Pull Requests extension's notes, `user.name` and `user.email`; a remote's address only as https, http or
-  ssh. Any other refuses, known to git or not, and so does every `include` and `includeIf`, whether or not its file is
+  ssh, its host never starting with a dash, and a branch's remote only as such an address, `.` or a name not spelled as a folder. Any other refuses, known to git or not, and so does every `include` and `includeIf`, whether or not its file is
   there. The node lists them with `git --no-pager config --list --show-scope --no-includes -z`, which starts no program,
   before any other git there; again just before the checkout, before a start that failed is taken back, before each status
   of a removal and before git's own remove and branch delete; in the main checkout, and in the worktree once there is one.
   Found: a start is refused (`the repository's own git settings (.git/config) hold one that is not on
-  Fleet's short list of settings that run no command`; the setting's name and what to do for the owner alone) and a
+  Fleet's short list of settings that run no command`; for the owner alone `No separate copy of <folder>: …` with the setting's name, what
+  it means and the two ways on: start with the separate copy off, or look at that setting first if they did not set it. Never a command that takes it out, whichever setting it is: what depends on one
+  cannot be known. Without git-crypt's filter secrets are committed in plain text, and without its `fetch.prune` the user's own opposite one deletes work never pushed) and a
   removal keeps the worktree with those words, no name. Not listable, or none listed as the repository's own (`local`;
   git lists the user's alone where it takes the folder for no repository): a start is refused (`it needs a folder in a git
   repository`) and a removal keeps the worktree (`Fleet could not tell whether anything would be lost`), with why. The user's and the system's own stay allowed: Git LFS installs
-  itself there; after `git lfs install --local` the repository is refused, until `git lfs uninstall --local`. Still open:
+  itself there; after `git lfs install --local` the repository is refused, and still after `git lfs uninstall --local`, which leaves
+  `lfs.repositoryformatversion` (seen with git-lfs 3.1.4). Still open:
   a setting changed between the look and git's own read, and a flaw in git itself.
   Removals in one repository (a worktree, then its branch) go one at a time; making a worktree waits for none of them
   (git's own locks keep each worktree's entry and branch apart), and what only reads does not wait.
@@ -1348,7 +1351,11 @@ as with any prompt of Fleet's. A node from before it answers `unknown method` an
   all under one limit of 45 s, within the hub's 60 s wait for such a forget (`WORKTREE_FORGET_MS`). Git then removes
   it, under no time limit, and Fleet never stops it. What came of it is the event `session.worktree` (`data`: `{path,
   branch, fate: 'removed'|'partly'|'kept', reason?, tip?}`), sent once for each such session, kept or not, in the node's
-  queue of events that waits out a lost link (`outbox.json`).
+  queue of events that waits out a lost link (`outbox.json`). The page shows it whole among the last events of its list («Everything», Activity):
+  the session by the name in the branch, the folder and the reason. Where the reason is only that the work could not be confirmed in the main
+  branch (`unconfirmedReason`, `packages/protocol/src/shell.ts`, one spelling for the node and the page), the command it ends in (`git worktree
+  remove <path>`) stands apart, with `-C <repository>` so that it works from any folder, and a button that copies it. Any other reason that names it
+  (files that git ignores and no commit holds, a setting nobody vouches for) stays words: the command would delete what nobody looked at.
 - It stays when any of these holds, and the first one is the reason, in Fleet's words:
   1. it is not where Fleet makes worktrees (`<repo>/.claude/worktrees/<a-z0-9->`, on `fleet/<the same>`, the repository
      inside the roots, links resolved): a hand-edited `state.json` deletes nothing;
@@ -1497,8 +1504,10 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   `node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). The most: build
   2100 MB, web 1400 MB, api 900 MB. Stop one to start another`. New work is a worker's spawn, and the revive or handoff of
   a worker that is not running. A hidden session (a usage check, a reader) is in the total and not among the named, since `fleet_status`
-  does not show it. Where the others alone are within the limit the refusal names none: `… (FLEET_MAX_MEMORY_MB). A short check of Fleet's own is
-  running, and ends by itself. Ask again in a few minutes`.
+  does not show it. Where the limit holds without those that can still end by themselves the refusal names none and says to wait: `node memory cap held: … (FLEET_MAX_MEMORY_MB). A short check of Fleet's own is
+  running, and ends by itself. Ask again in a few minutes`. One no longer ends by itself once its stop is over and it runs on (on Windows a stop does not end `claude`
+  yet), or once it is 240 s old, longer than any lasts. Where that passes the limit, nobody waits for it: `node memory cap reached: with a check of
+  Fleet's own that did not end, its sessions take … (FLEET_MAX_MEMORY_MB). Restart that computer to end the check, or stop a session there` (the last part only where that makes room: such checks alone are within the limit).
 - **Never refused by it:** Lysica (her spawn, revive and handoff: the owner frees memory by asking her), a session
   resumed when the node starts (a restart or a release must bring back all it had), the handoff of a running session
   (it takes what it took, and keeps its place while it has no claude), a login, a usage check or a reader. Nothing that runs is stopped or paused. What a restart resumes comes back
@@ -1526,7 +1535,7 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   what the system answered, until a reading works, the limit is unset or no session runs. What is never refused stays so.
 - Every one of these refusals starts with `node memory cap`, and the hub knows them (and `node session cap reached`) by that
   start alone: 409 whatever follows, since a session's name is free text. Which kind it is stands before the colon (`packages/protocol/src/room.ts`, `roomKind`):
-  `node memory cap reached`, `held`, `unreadable` or `not measurable`. The page goes by the kind: all but `held`, which ends by itself, mark the computer as needing the owner. A task meets them by waiting (see «Tasks»).
+  `node memory cap reached`, `held`, `unreadable` or `not measurable`. The page goes by the kind: `reached` and `unreadable` mark the computer as needing the owner; `held` does not, as it is over in a minute or a few (what just started has grown, or a short check of Fleet's own has ended; one that did not end is `reached`, and the page says so); no computer is marked for `not measurable`, which comes with no reading: a refused start and a task that waits say it. A task meets them by waiting (see «Tasks»).
 
 **Node process** (`packages/node/src/main.ts`)
 - SIGINT, SIGTERM, SIGHUP (terminal closed): stop every session as above, keep them "running" in `state.json` so the

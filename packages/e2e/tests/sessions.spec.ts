@@ -232,6 +232,17 @@ test('N-7 AC-1, AC-2, AC-4: off by default; two sessions in one repository get t
   await page.getByTestId('ns-submit').click();
   await expect(page.getByTestId('form-error')).toContainText('it needs a folder in a git repository');
   await expect(page.getByTestId('ns-submit')).toBeVisible();
+  // On a phone the form is longer than the screen: what refused it is in view, whole, with the setting.
+  git(repo, 'config', 'pull.rebase', 'true');
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.getByTestId('ns-cwd').fill(repo);
+  await page.getByTestId('ns-cwd').press('Escape');
+  await page.getByTestId('ns-submit').click();
+  await expect(page.getByTestId('form-error')).toContainText(`No separate copy of ${fs.realpathSync(repo)}`);
+  await expect(page.getByTestId('form-error')).toContainText('the repository sets pull.rebase in its own git settings');
+  await expect(page.getByTestId('form-error')).toBeInViewport({ ratio: 1 });
+  git(repo, 'config', '--unset', 'pull.rebase');
+  await page.setViewportSize({ width: 1280, height: 800 });
   expect((await fleet.state()).sessions.some((x) => x.name === 'nowhere'), 'nothing started, not in the shared folder either').toBe(false);
   const refused = await fleet.api<{ error: string }>('POST', '/api/sessions', { nodeId: await fleet.nodeId('alpha'), cwd: fleet.root('alpha'), worktree: true });
   expect([refused.status, refused.data.error]).toEqual([400, expect.stringContaining('it needs a folder in a git repository')]);
@@ -278,6 +289,11 @@ test('N-7 AC-3: Remove takes a clean, merged worktree with its branch; one with 
   await page.screenshot({ path: test.info().outputPath('12-worktree-kept.png'), animations: 'disabled' });
   expect(fs.existsSync(path.join(one.cwd, 'one.txt'))).toBe(true);
   await fleet.waitFor((st) => st.events.some((e) => e.kind === 'session.worktree' && e.sessionId === one.id && e.data.fate === 'kept'), 15_000, 'wt1 said kept');
+  // The toast goes; the line that stays says whose copy it is, where and why, whole.
+  await openPanel(page, 'list');
+  const line = page.getByTestId('list-view').locator('.ev-warn', { hasText: 'separate copy stays' }).filter({ hasText: one.worktree!.path });
+  await expect(line.locator('.chip').first()).toHaveText('wt1');
+  await expect(line.locator('.ev-detail')).toHaveText(`It is in ${one.worktree!.path}, on ${one.worktree!.branch}. It has 1 new file.`);
 
   // The API's answer says the same, and the work is still there.
   const r = await fleet.ok<{ ok: true; worktree?: WorktreeFate }>('POST', `/api/sessions/${two.id}/forget`);

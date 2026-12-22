@@ -36,8 +36,8 @@ export function ComputerTakes({ id }: { id: string }) {
 }
 
 /**
- * The computers that start no new worker until the owner makes room or mends the limit (`nodeTone`). One whose sessions just started
- * is not among them: that ends by itself. What uses it is drawn again only when it changes.
+ * The computers that start no new worker until the owner makes room or mends the limit (`nodeTone`). One whose sessions just started,
+ * or where a short check of Fleet's own runs, is not among them: that is over in minutes (one that did not end is `reached`). What uses it is drawn again only when it changes.
  */
 export function useFull(): ReadonlySet<string> {
   const ids = useResources((nodes) => nodes.filter((n) => n.node.refuses && roomKind(n.node.refuses) !== 'held').map((n) => n.nodeId).join('\n'));

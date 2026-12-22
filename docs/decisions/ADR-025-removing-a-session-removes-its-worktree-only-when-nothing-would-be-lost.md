@@ -138,8 +138,8 @@
    | `core.sparseCheckout`, `sparseCheckoutCone`, `index.sparse`, `extensions.worktreeConfig`, `relativeWorktrees` | sparse-checkout, worktree | yes or no |
    | `core.autocrlf`, `core.eol` | people | a few words: line ends |
    | `user.name`, `user.email` | people | text git copies |
-   | `remote.*.url`, `pushurl` as `https://`, `http://`, `ssh://` or `host:path`; `remote.*.fetch`, `tagOpt` | clone, remote, gh | those addresses name no helper: `ext::<command>`, `<word>::x`, `<word>://x`, a path and a host that starts with a dash refuse |
-   | `branch.*.remote`, `pushRemote` (a name, or such an address), `merge`, `rebase` | branch, push -u, gh | a remote's name, a ref, a word |
+   | `remote.*.url`, `pushurl` as `https://`, `http://`, `ssh://` or `host:path`; `remote.*.fetch`, `tagOpt` | clone, remote, gh | those addresses name no helper: `ext::<command>`, `<word>::x`, `<word>://x`, a path and a host that starts with a dash (after `https://` too) refuse |
+   | `branch.*.remote`, `pushRemote` (`.`, a name, or such an address), `merge`, `rebase` | branch, push -u, gh | a remote's name, a ref, a word; git takes a name it does not know for a folder, so one that starts with `/` or `.`, or holds `..`, refuses |
    | `remote.*.gh-resolved`, `branch.*.gh-merge-base`, `vscode-merge-base` | gh, VS Code | git does not know them |
    | `branch.*.github-pr-owner-number` (`owner#repository#number`), `github-pr-base-branch` (`owner#repository#branch`), `remote.*.github-pr-remote` (`true`) | VS Code's GitHub Pull Requests extension | git does not know them |
    | `core.hooksPath` (husky), `core.fsmonitor` | husky, people | **they do name commands**: every git Fleet runs, and what it starts, gets others by `-c`; a test plants both |
@@ -282,7 +282,10 @@
   checkout (`core.worktree`); a partial clone; a remote that is a folder, `file://` or `git://`; with a `core.sshCommand`, a
   credential helper, an `include` or an `includeIf` of its own; and with any other setting somebody added there
   (`commit.gpgSign`, `pull.rebase`, `core.longPaths`, `gc.auto`, what `git maintenance start` writes). The refusal names
-  the setting to the owner, who moves it to their user's settings or takes it out. Too strict is the side to err on: a
+  the setting and the repository to the owner, and the two ways on: start with the separate copy off, or look at the setting first
+  if they did not set it. It never gives a command that takes one out. Two lists were tried, of the settings a repository needs
+  and of plain preferences, and both were wrong: without git-crypt's filter secrets are committed in plain text, and without its
+  `fetch.prune` or `push.default` the user's own opposite value deletes or pushes work. Too strict is the side to err on: a
   setting joins the list once somebody needs it and it is shown to run nothing.
 - A worktree with a submodule is kept by git's own refusal, no longer by the changes in the submodule, so after Fleet
   deleted the six folders (above).

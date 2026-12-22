@@ -1,6 +1,6 @@
 // The rules of what a session takes (O-12; pure): which processes are its own, how much CPU they used between two
 // readings, and when the sessions together are past the owner's limit, with the words a refused start gets.
-import { ROOM_OPENS } from '@fleet/protocol';
+import { LEFT_OVER, ROOM_OPENS } from '@fleet/protocol';
 import { treesOf } from '@fleet/terminal';
 import type { ProcUse } from './port.ts';
 
@@ -71,6 +71,10 @@ export const firstSentence = (refusal: string) => refusal.split('. ', 1)[0];
 /** A session is young until a reading taken this long after its claude started: before that, what it takes says little. */
 const YOUNG_MS = 60_000;
 export const isYoung = (startedAt: number, readAt: number) => readAt - startedAt < YOUNG_MS;
+/** Longer than any check of Fleet's own lasts, with a margin: a reader is over in some 210 s, a usage check sooner (docs/spec.md, «What sessions take»). */
+const CHECK_MS = 240_000;
+/** Whether a hidden session no longer ends by itself: its stop is over and it runs on (on Windows a stop does not end `claude` yet), or it is older than any check lasts. */
+export const isLeftover = (startedAt: number, at: number, outlived: boolean) => outlived || at - startedAt >= CHECK_MS;
 /**
  * The least a young session counts as. A claude holds a few MB as it starts and some 430 MB at work (one measured, on
  * Windows), and what it runs comes on top.
@@ -81,17 +85,22 @@ const YOUNG_MB = 700;
  * Why no new work may start, or null: the sessions together take more than the limit, or will once the young ones have
  * grown. A young one holds a place: it counts as what the others take on average, YOUNG_MB at least. Else every start
  * asked for within seconds would pass, each before the one before it had grown. A hidden one (`name` null) counts and is
- * not named: whoever is told could not find it, and it ends by itself. Where the others alone are within the limit, the
- * refusal says to wait for that instead of naming one to stop.
+ * not named: whoever is told could not find it. Where the limit holds without those that can still end by themselves, the
+ * refusal says to wait for that. One that no longer does (`leftover`, isLeftover) is waited for in vain, so where it is what
+ * passes the limit the refusal says that it did not end, and what ends it.
  */
-export function overLimit(limitMb: number, sessions: Array<{ name: string | null; memBytes: number; young: boolean }>): string | null {
+export function overLimit(limitMb: number, sessions: Array<{ name: string | null; memBytes: number; young: boolean; leftover?: boolean }>): string | null {
   const used = sum(sessions.map((s) => s.memBytes));
   if (used > limitMb * MB) {
     const named = sessions.filter((s) => s.name !== null).sort((a, b) => b.memBytes - a.memBytes);
-    const then = sum(named.map((s) => s.memBytes)) > limitMb * MB
-      ? `The most: ${named.slice(0, 3).map((s) => `${oneLine(s.name!, 60)} ${mb(s.memBytes)} MB`).join(', ')}. Stop one to start another`
-      : "A short check of Fleet's own is running, and ends by itself. Ask again in a few minutes";
-    return `${ROOM_OPENS.reached}: its sessions take ${mb(used)} MB and may take ${limitMb} MB together (FLEET_MAX_MEMORY_MB). ${then}`;
+    const passes = (some: typeof sessions) => sum(some.map((s) => s.memBytes)) > limitMb * MB;
+    const [opens, then] = passes(named)
+      ? [`${ROOM_OPENS.reached}: `, `The most: ${named.slice(0, 3).map((s) => `${oneLine(s.name!, 60)} ${mb(s.memBytes)} MB`).join(', ')}. Stop one to start another`]
+      : passes(sessions.filter((s) => s.name !== null || s.leftover))
+        // Stopping a session makes room only where those checks alone are within the limit.
+        ? [`${ROOM_OPENS.reached}: ${LEFT_OVER}`, `Restart that computer to end the check${passes(sessions.filter((s) => s.leftover)) ? '' : ', or stop a session there'}`]
+        : [`${ROOM_OPENS.held}: `, "A short check of Fleet's own is running, and ends by itself. Ask again in a few minutes"];
+    return `${opens}its sessions take ${mb(used)} MB and may take ${limitMb} MB together (FLEET_MAX_MEMORY_MB). ${then}`;
   }
   const grown = sessions.filter((s) => !s.young).map((s) => s.memBytes);
   const place = Math.max(YOUNG_MB * MB, grown.length ? sum(grown) / grown.length : 0);

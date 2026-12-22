@@ -9,6 +9,7 @@ import { clockTime, compactData } from './format.ts';
 import { navigate } from './route.ts';
 import { eventDetail, eventText, eventTone } from './events.ts';
 import { useArriving, useStill } from './moved.ts';
+import { copyLine } from './worktree.ts';
 import { sessionTone, sessionWords, ToneBadge } from './tone.tsx';
 
 // ---------------------------------------------------------------- session state
@@ -31,7 +32,35 @@ export function Meter({ label, pct, testId }: { label: string; pct: number | nul
   );
 }
 
+/** A command to run by hand: whole, on lines of its own, with a button that copies it. */
+export function CopyCommand({ command }: { command: string }) {
+  const code = useRef<HTMLElement>(null);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(command);
+      ui.toast('ok', 'Command copied');
+    } catch {
+      // No clipboard on a plain-http page: select it, so the owner copies it.
+      if (code.current) window.getSelection()?.selectAllChildren(code.current);
+      ui.toast('info', 'Selected: copy it from there');
+    }
+  };
+  return (
+    <span className="copy-command">
+      <code ref={code} data-testid="copy-command">{command}</code>
+      <button type="button" className="btn btn-small" onClick={() => void copy()} data-testid="copy-command-button">Copy the command</button>
+    </span>
+  );
+}
+
 export function EventList({ events, sessionName, testId }: { events: FleetEvent[]; sessionName?: (id: string) => string | undefined; testId?: string }) {
+  /** Whose event it is, in a list of several sessions'; a removed one with a copy of its own by that copy's name. */
+  const whose = (e: FleetEvent) => (e.sessionId && sessionName ? sessionName(e.sessionId) || copyLine(e)?.session : undefined);
+  const detail = (e: FleetEvent) => {
+    const copy = copyLine(e);
+    if (copy?.command) return <><span className="ev-detail">{copy.says}</span><CopyCommand command={copy.command} /></>;
+    return eventDetail(e) && <span className="ev-detail">{eventDetail(e)}</span>;
+  };
   return (
     <ul className="events" data-testid={testId}>
       {events.map((e) => (
@@ -39,9 +68,9 @@ export function EventList({ events, sessionName, testId }: { events: FleetEvent[
           <i className="ev-dot" />
           <span className="ev-body">
             <b>{named(eventText(e))}</b>
-            {e.sessionId && sessionName?.(e.sessionId) ? <span className="chip">{sessionName(e.sessionId)}</span> : null}
+            {whose(e) ? <span className="chip">{whose(e)}</span> : null}
             {e.actor && e.actor !== 'system' ? <span className={`chip actor-${e.actor}`}>{e.actor === 'human' ? 'you' : e.actor === 'supervisor' ? named('Lysica') : e.actor}</span> : null}
-            {eventDetail(e) && <span className="ev-detail">{eventDetail(e)}</span>}
+            {detail(e)}
           </span>
           <time className="ev-time">{clockTime(e.at)}</time>
         </li>

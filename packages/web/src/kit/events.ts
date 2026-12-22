@@ -4,6 +4,7 @@
 import type { AccountInfo, FleetEvent, SessionInfo } from '@fleet/protocol';
 import { sessionName } from '../data/index.ts';
 import { shortPath } from './format.ts';
+import { copyLine } from './worktree.ts';
 
 const EVENT_TEXT: Record<string, string> = {
   'node.connected': 'Computer came online',
@@ -209,8 +210,10 @@ export function eventTone(e: FleetEvent): 'ok' | 'warn' | 'err' | 'plain' {
   if (e.kind === 'plugin.health') return e.data.health === 'ok' ? 'ok' : e.data.health === 'auth' ? 'warn' : 'err';
   return EVENT_TONE[e.kind] ?? 'plain';
 }
-/** The one detail worth showing next to an event, if any. */
+/** The one detail worth showing next to an event, if any, short; whole for a removed session's copy, which nothing else says. */
 export function eventDetail(e: FleetEvent): string {
+  const copy = copyLine(e);
+  if (copy) return copy.command ? `${copy.says} ${copy.command}` : copy.says;
   const d = e.data;
   const pick = d.text ?? d.prompt ?? d.lastMessage ?? d.message ?? d.reason ?? d.error ?? d.refused ?? d.tool ?? d.name ?? d.grant ?? d.cwd ?? d.domain
     ?? (typeof d.release === 'string' ? d.release.slice(0, 12) : undefined) ?? d.ref ?? d.plugin ?? d.failed;

@@ -24,6 +24,8 @@ let state: UiState = { dialog: null, toasts: [] };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<UiState>) => { state = { ...state, ...patch }; for (const l of listeners) l(); };
 let nextToast = 1;
+/** A letter's reading time: 200 words a minute, slow enough for a path. */
+const READ_MS = 60;
 function add(t: Omit<Toast, 'id'>, ms: number): void {
   const id = nextToast++;
   // Said again, it stands there once: a pile of the same would lie over what it is about.
@@ -37,8 +39,10 @@ export const ui = {
   get: () => state,
   open(dialog: Dialog) { set({ dialog }); },
   close() { set({ dialog: null }); },
-  /** What went wrong stays longer: there is more to read in it, and to do. */
-  toast(tone: ToastTone, title: string, body?: string) { add({ tone, title, body }, tone === 'err' ? 12_000 : 5200); },
+  /** It stays as long as it takes to read; what went wrong stays longer, for there is something to do. */
+  toast(tone: ToastTone, title: string, body?: string) {
+    add({ tone, title, body }, Math.min(30_000, Math.max(tone === 'err' ? 12_000 : 5200, (title.length + (body?.length ?? 0)) * READ_MS)));
+  },
   /** Something was done that can be taken back, while the toast stands. */
   undoable(title: string, undo: () => Promise<unknown>) { add({ tone: 'ok', title, undo }, 8000); },
   dismiss(id: number) { set({ toasts: state.toasts.filter((t) => t.id !== id) }); },

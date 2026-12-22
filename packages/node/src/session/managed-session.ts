@@ -60,6 +60,7 @@ export class ManagedSession {
   private given = false;
   private lastAutoTrust = 0;
   private stopping = false;
+  private outlived: PtyProcess | null = null; // the claude whose stop is over: on Windows it runs on (`place`)
   private stopPromise: Promise<void> | null = null;
   /** Set when the process is being replaced (handoff, node shutdown) so exit doesn't mark the session exited. */
   private replacing = false;
@@ -191,18 +192,19 @@ export class ManagedSession {
     this.stopping = true;
     this.replacing = !!opts.replacing;
     this.waiters.notify(); // an Enter that is still held never comes (pressWhenFree)
-    this.stopPromise = stopPty(p).then(() => undefined, () => undefined);
+    const over = () => { this.outlived = p; };
+    this.stopPromise = stopPty(p).then(over, over);
     return this.stopPromise;
   }
 
   /**
    * What the memory limit counts (O-12): its claude, or its place between the two claudes of a handoff (pid -1: none),
    * since it comes back whatever started meanwhile. Null for one that exited, also while it is handed over. A hidden one
-   * (a usage check, a reader) gives no name: nobody sees it in a list of sessions.
+   * (a usage check, a reader) gives no name: nobody sees it in a list of sessions. `outlived`: its stop is over, and it runs on.
    */
-  get place(): { id: string; name: string | null; pid: number; startedAt: number } | null {
+  get place(): { id: string; name: string | null; pid: number; startedAt: number; outlived: boolean } | null {
     if (!this.pty && !(this.handingOff && this.info.state !== 'exited')) return null;
-    return { id: this.id, name: this.info.role === 'probe' ? null : this.info.name, pid: this.pty?.pid ?? -1, startedAt: this.startedAt };
+    return { id: this.id, name: this.info.role === 'probe' ? null : this.info.name, pid: this.pty?.pid ?? -1, startedAt: this.startedAt, outlived: this.pty !== null && this.pty === this.outlived };
   }
 
   /** True once stop() was called without replacing (the owner, or the supervisor, ended the session). */

@@ -8,9 +8,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { git as runGit, type GitRun } from './git.ts';
-import { firstUnlisted, OWN_SETTINGS, unlistedSetting } from './repo-settings.ts';
+import { firstUnlisted, ownerWords, unlistedSetting } from './repo-settings.ts';
 import { addWorktree, removeWorktree, worktreeFacts, WorktreeRefusal, worktreeRepository } from './worktree.ts';
-import { settingsReason, worktreeVerdict } from './worktree-rules.ts';
+import { OWN_SETTINGS, settingsReason, worktreeVerdict } from './worktree-rules.ts';
 import { asUserWith } from '../git-user.testkit.ts';
 import { branches, git, ID, inRoot, listed, settle } from './worktree.testkit.ts';
 
@@ -74,7 +74,7 @@ test("N-7: a command the repository's own settings name runs for no worktree mad
     assert.equal(fs.existsSync(mark), false, `${key}: the planted command ran`);
     assert.ok(e instanceof WorktreeRefusal, key);
     assert.equal(e.message, `no worktree for ${repo}: ${OWN_SETTINGS} (which one is on the owner's page)`);
-    assert.ok(e.forOwner.includes(`(${key})`), e.forOwner);
+    assert.ok(e.forOwner.includes(` sets ${key} in `), e.forOwner);
     fs.writeFileSync(path.join(repo, '.git', 'config'), clean); // no other git could read the broken include
     assert.deepEqual(branches(repo), ['main']);
     assert.equal(listed(repo), 1);
@@ -279,7 +279,7 @@ test("N-7: a submodule's own settings run nothing when its worktree is judged: g
   assert.match(fate?.reason ?? '', /^git did not remove it: fatal: .*submodules/);
 }));
 
-test("N-7: a filter of the user's own works, as Git LFS installs itself; the same one in the repository's settings is refused, saying how to move it", () => inRoot(async ({ root, repo, roots, add }) => {
+test("N-7: a filter of the user's own works, as Git LFS installs itself; the same one in the repository's settings is refused", () => inRoot(async ({ root, repo, roots, add }) => {
   const mark = path.join(root, 'ran');
   askForFilter(repo);
   const own = { 'filter.planted.smudge': marking(mark), 'filter.planted.clean': 'cat', 'filter.planted.required': 'true' };
@@ -291,7 +291,7 @@ test("N-7: a filter of the user's own works, as Git LFS installs itself; the sam
     for (const k of ['clean', 'smudge', 'process']) git(repo, 'config', `filter.lfs.${k}`, 'git-lfs x');
     const e = await refused(add());
     assert.ok(e instanceof WorktreeRefusal);
-    assert.match(e.forOwner, /\(filter\.lfs\.\w+\)\. If it is yours, take it out of the repository's settings .*git lfs uninstall --local, then git lfs install/);
+    assert.match(e.forOwner, / sets filter\.lfs\.\w+ in its own git settings/);
     for (const k of ['clean', 'smudge', 'process']) git(repo, 'config', '--unset', `filter.lfs.${k}`);
     await add();
   });
@@ -343,8 +343,10 @@ test('N-7: the list: what is not on it refuses, known or not, and whose it is co
     ['diff.x.textconv', 'x'], ['diff.external', 'x'], ['merge.x.driver', 'x'], ['gpg.program', 'x'], ['url.ext::x.insteadof', 'https://'], ['fetch.bundleuri', 'x'], ['submodule.x.update', '!x'], ['submodule.x.url', 'https://h.invalid/x'],
     ['extensions.partialclone', 'origin'], ['remote.origin.promisor', 'true'], ['remote.origin.partialclonefilter', 'blob:none'], ['remote.origin.vcs', 'x'], ['remote.origin.uploadpack', 'x'], ['remote.origin.receivepack', 'x'], ['remote.origin.proxy', 'x'],
     // On the list, with a value that is not.
-    ...['ext::sh -c x', 'none::x', '::x', 'none://x', 'file:///x', '/x', '../x', 'C:\\x', 'C:/x', '//h/x', '\\\\h\\x', '-oProxyCommand=x:y', 'ssh://-oProxyCommand=x/y', 'git@-oProxyCommand=x:y', 'ssh://git@-x/y', 'x', ''].map((v): [string, string] => ['remote.origin.url', v]),
+    ...['ext::sh -c x', 'none::x', '::x', 'none://x', 'file:///x', '/x', '../x', 'C:\\x', 'C:/x', '//h/x', '\\\\h\\x', '-oProxyCommand=x:y', 'ssh://-oProxyCommand=x/y', 'git@-oProxyCommand=x:y', 'ssh://git@-x/y', 'https://-h/x', 'http://-h/x', 'x', ''].map((v): [string, string] => ['remote.origin.url', v]),
     ['remote.origin.pushurl', 'ext::x'], ['branch.x.remote', 'ext::x'], ['branch.x.remote', '-x'], ['branch.x.pushremote', 'none://x'], ['branch.x.merge', '!x'], ['remote.origin.tagopt', '--upload-pack=x'], ['remote.origin.fetch', '--upload-pack=x'],
+    // A remote's name, never a folder: git takes a name it does not know for a path.
+    ...['../evil', './evil', '/evil', '.evil', '..', 'a/../../evil', 'https://-h/x', 'http://-h/x'].flatMap((v): Array<[string, string]> => [['branch.x.remote', v], ['branch.x.pushremote', v]]),
     ...['x', '12', 'a#b', 'a#b#c', '#b#12', 'a#b#12 x', '!x#b#12'].map((v): [string, string] => ['branch.x.github-pr-owner-number', v]), ...['main', 'a#b#', 'a#b#a b', 'a/x#b#main'].map((v): [string, string] => ['branch.x.github-pr-base-branch', v]), ['remote.x.github-pr-remote', 'x'], ['branch.x.github-pr-x', 'a#b#12'],
     ['extensions.refstorage', 'reftable:///x'], ['core.repositoryformatversion', '2'], ['core.bare', 'x'],
     // No value, or a line break that could hide where the name ends.
@@ -360,9 +362,21 @@ test('N-7: the list: what is not on it refuses, known or not, and whose it is co
     ['extensions.worktreeconfig', 'true'], ['extensions.relativeworktrees', 'true'], ['extensions.objectformat', 'sha256'], ['extensions.refstorage', 'reftable'], ['user.name', 'A Name'], ['user.email', 'a@example.com'],
     ['remote.origin.url', 'https://github.com/someone/thing.git'], ['remote.origin.url', 'https://host.invalid:8443/a/b'], ['remote.origin.url', 'git@github.com:someone/thing.git'], ['remote.origin.url', 'ssh://git@github.com:2222/a/b.git'], ['remote.up.stream.pushurl', 'work-host:a/b'],
     ['remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'], ['remote.origin.tagopt', '--no-tags'], ['remote.origin.gh-resolved', 'base'],
-    ['branch.a/b.c.remote', 'origin'], ['branch.x.remote', '.'], ['branch.x.pushremote', 'https://github.com/someone/thing.git'], ['branch.x.merge', 'refs/heads/x'], ['branch.x.rebase', 'true'], ['branch.x.vscode-merge-base', 'origin/main'], ['branch.x.gh-merge-base', 'main'],
+    ['branch.a/b.c.remote', 'origin'], ['branch.x.remote', 'some-one/fork.x'], ['branch.x.remote', '.'], ['branch.x.pushremote', 'https://github.com/someone/thing.git'], ['branch.x.merge', 'refs/heads/x'], ['branch.x.rebase', 'true'], ['branch.x.vscode-merge-base', 'origin/main'], ['branch.x.gh-merge-base', 'main'],
     ['branch.a/b.github-pr-owner-number', 'some-one#a.thing#12'], ['branch.x.github-pr-base-branch', 'someone#thing#release/1.x'], ['remote.someone.github-pr-remote', 'true'],
   ];
   for (const [key, value] of allow) assert.equal(firstUnlisted(list(['local', key, value], ['worktree', key, value])), null, `${key} ${value}`);
   assert.equal(firstUnlisted(''), null);
+});
+
+test('N-7: a refused setting is told to the owner by its name, with the repository and the two ways on; no setting yields a command that takes it out, a plain preference neither', () => {
+  assert.equal(ownerWords('pull.rebase', '/work/locked'), 'No separate copy of /work/locked: the repository sets pull.rebase in its own git settings, and Fleet does not know that to be harmless (some settings run a program as you). '
+    + 'Start the session with the separate copy off. If you did not set it, look at that setting yourself first.');
+  // Taken out, each of these lets the owner's own opposite value apply, or files be committed in plain text: work or secrets lost.
+  for (const name of ['pull.rebase', 'fetch.prune', 'fetch.prunetags', 'push.default', 'push.followtags', 'rebase.updaterefs', 'commit.gpgsign', 'filter.git-crypt.clean', 'filter.lfs.smudge', 'svn-remote.svn.url', 'annex.uuid', 'remote.origin.pushurl', 'nobody.knows']) {
+    assert.ok(ownerWords(name, '/w').includes(` ${name} `), name);
+    assert.doesNotMatch(ownerWords(name, '/w'), /\n|git -C|--unset|uninstall|git config/, name);
+  }
+  assert.ok(ownerWords('alias.a\u202eb\u0007.y', '/w').includes(' alias.a?b?.y '), 'what cannot be seen is shown as «?»');
+  assert.ok(ownerWords(`alias.${'x'.repeat(5000)}.y`, '/w').length < 500, 'the repository chose the name: not all of it');
 });

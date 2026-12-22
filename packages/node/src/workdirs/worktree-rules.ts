@@ -1,10 +1,13 @@
 // What becomes of a session's worktree when the session is removed (N-7, ADR-025), decided from what the disk and git said
 // of it (worktree.ts gathers that): pure, so every reason is a unit test. It goes only when nothing would be lost: nothing
 // changed or new in it, nothing git ignores but whole folders that one command rebuilds (the owner's rule), no file git is
-// told not to check, no link a delete could pass through, on its own branch, and its work in the main checkout's branch.
+// told not to check, no link a delete could pass through, every setting its repository itself defines on Fleet's list of
+// harmless ones (repo-settings.ts), on its own branch, and its work in the main checkout's branch.
 // Otherwise it stays, and the reason says why in Fleet's words. Also which git can make one at all (2.31 or newer).
-import type { SessionWorktree, WorktreeFate } from '@fleet/protocol';
-import { OWN_SETTINGS } from './repo-settings.ts';
+import { removeByHand, unconfirmedReason, type SessionWorktree, type WorktreeFate } from '@fleet/protocol';
+
+/** Why a repository is left alone, for anyone: never the setting's name, which the repository chose (repo-settings.ts). */
+export const OWN_SETTINGS = 'the repository\'s own git settings (.git/config) hold one that is not on Fleet\'s short list of settings that run no command';
 
 /**
  * The folders git ignores that may go with a clean, merged worktree: what one command rebuilds. The owner's rule (ADR-025,
@@ -103,7 +106,7 @@ export const unwatchedReason = (files: readonly string[]) => `git is told not to
 export const linkReason = (link: string) => `${link} in it is a link: deleting the folder could delete what it leads to outside`;
 
 /** Why the repository's own settings keep it, and how it goes by hand. `deleted`: what Fleet had deleted in it by then. */
-export const settingsReason = (at: string, deleted: readonly string[] = []) => `${OWN_SETTINGS}${deletedFirst(deleted)}; once they hold only those (a new worktree asked for there names it on the owner's page) and nothing in it is needed, remove it by hand: git worktree remove ${at}`;
+export const settingsReason = (at: string, deleted: readonly string[] = []) => `${OWN_SETTINGS}${deletedFirst(deleted)}; once they hold only those (a new worktree asked for there names it on the owner's page) and nothing in it is needed, remove it by hand: ${removeByHand(at)}`;
 
 /** What Fleet deleted in a worktree that then stays, said: the folders of the owner's rule, before git ran. */
 export const deletedFirst = (deleted: readonly string[] = []) => (deleted.length ? `; Fleet had deleted ${few(deleted)} in it first, which one command rebuilds` : '');
@@ -121,7 +124,7 @@ export function statusRefusal(s: WorktreeStatus, mayGo: (entry: string) => boole
     return `it has ${parts.filter(Boolean).join(' and ')}${deletedFirst(o.deleted)}`;
   }
   const kept = s.ignored.filter((e) => !mayGo(e));
-  const byHand = o.path ? `; once none of those files is needed, delete them, then remove it by hand: git worktree remove ${o.path}` : '';
+  const byHand = o.path ? `; once none of those files is needed, delete them, then remove it by hand: ${removeByHand(o.path)}` : '';
   if (kept.length) return `it has files that git ignores and no commit holds: ${few(kept)}${deletedFirst(o.deleted)}${byHand}`;
   return null;
 }
@@ -148,7 +151,7 @@ export function worktreeVerdict(w: Pick<SessionWorktree, 'path' | 'branch'>, f: 
     // squash merge that the main branch changed again since. Fleet cannot tell them apart, so it says only what it knows.
     // By hand, what git ignores goes first (the folders of the owner's rule): git would delete it, on Windows through a link.
     const first = f.status.ignored.length ? `delete what git ignores in it (${few(f.status.ignored)}), then ` : '';
-    if (f.merged === 'no') return keep(`Fleet could not confirm that the work on ${w.branch} reached ${main}; once it has, remove it by hand: ${first}git worktree remove ${w.path}`);
+    if (f.merged === 'no') return keep(unconfirmedReason(w.branch, main, w.path, first));
   }
   if (f.failed || f.placed !== true || f.exists !== true || f.unlisted !== false || !f.status || !f.merged || f.mainBranch === undefined || !f.unwatched || f.link === undefined) return keep(`Fleet could not tell whether anything would be lost (${capped(f.failed ?? 'it did not answer')})`);
   if (f.merged === 'content') return { remove: true, deleteBranch: false, reason: `its branch ${w.branch} stays: its changes reached ${main} by a squash or a rebase` };

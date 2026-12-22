@@ -1,6 +1,6 @@
 // Plain-words formatting the views share: relative and clock times, short paths, names. Pure functions.
 import type { AccountInfo, SessionInfo } from '@fleet/protocol';
-import { ROOM_OPENS, roomKind, type RoomKind } from '@fleet/protocol/browser';
+import { LEFT_OVER, ROOM_OPENS, roomKind, type RoomKind } from '@fleet/protocol/browser';
 
 export function relTime(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -69,12 +69,13 @@ export const cpuText = (pct: number): string => `${Math.round(pct)}%`;
 export const fullText = (mb: number, limitMb: number): string => `${Math.floor((mb / limitMb) * 100)}% full`;
 
 const ROOM: Record<RoomKind, string> = {
-  reached: 'its sessions take more than your limit', held: 'sessions that just started hold the rest of your limit for a minute',
+  reached: 'its sessions take more than your limit', held: 'what just started, or a short check of Fleet\'s own, holds the rest of your limit for now',
   unreadable: 'your limit cannot be read', unmeasured: 'what its sessions take could not be read',
 };
 /** Why a computer starts no new worker, for the owner; of a limit written wrong, the node's words on what is wrong with it too. A refusal of no known kind passes through. */
 export function roomText(refusal: string): string {
   const kind = roomKind(refusal);
+  if (refusal.startsWith(`${ROOM_OPENS.reached}: ${LEFT_OVER}`)) return 'a check of Fleet\'s own there did not end, and with it its sessions take more than your limit. Restart that computer to end it';
   return kind === null ? refusal : kind === 'unreadable' ? `${ROOM[kind]}${refusal.slice(ROOM_OPENS[kind].length)}` : ROOM[kind];
 }
 

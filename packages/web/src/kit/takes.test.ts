@@ -106,10 +106,12 @@ test('O-12 AC-1: a computer says what its sessions take of the owner\'s limit, a
 
 test('O-12 AC-2: why a computer starts no new worker is said in the owner\'s words, of a task that waits there too, also once that ran out of time; words the page does not know pass through', () => {
   const held = 'node memory cap held: its sessions take 3500 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB), but 1 just started and will grow, so they count as 7000 MB for now';
-  const text = 'sessions that just started hold the rest of your limit for a minute';
+  const text = 'what just started, or a short check of Fleet\'s own, holds the rest of your limit for now';
   assert.equal(roomText(held), text);
   assert.equal(taskReasonText(held), `its computer starts no new worker: ${text}`);
   assert.match(taskReasonText(`deadline: 2 h (${held})`), new RegExp(`\\(its computer starts no new worker: ${text}\\)$`));
+  assert.equal(roomText('node memory cap reached: with a check of Fleet\'s own that did not end, its sessions take 6000 MB and may take 1000 MB together (FLEET_MAX_MEMORY_MB)'),
+    'a check of Fleet\'s own there did not end, and with it its sessions take more than your limit. Restart that computer to end it');
   assert.equal(roomText('node memory cap not measurable: its sessions may take 4000 MB together (FLEET_MAX_MEMORY_MB), and what they take could not be read for 3 min'), 'what its sessions take could not be read');
   assert.deepEqual([roomText('a newer word'), taskReasonText('a newer word')], ['a newer word', 'a newer word']);
 });

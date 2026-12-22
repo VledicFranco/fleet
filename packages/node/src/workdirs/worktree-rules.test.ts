@@ -6,8 +6,7 @@
 // only git 2.31 or newer makes one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { OWN_SETTINGS } from './repo-settings.ts';
-import { afterRemove, capped, gitRefusal, linkReason, parseStatus, REASON_MAX, REBUILDABLE, rebuildable, statusRefusal, unwatchedFiles, worktreeVerdict, type WorktreeFacts, type WorktreeStatus } from './worktree-rules.ts';
+import { afterRemove, capped, gitRefusal, linkReason, OWN_SETTINGS, parseStatus, REASON_MAX, REBUILDABLE, rebuildable, statusRefusal, unwatchedFiles, worktreeVerdict, type WorktreeFacts, type WorktreeStatus } from './worktree-rules.ts';
 
 const w = { path: '/work/repo/.claude/worktrees/wt1-0123abcd', branch: 'fleet/wt1-0123abcd' };
 const status = (over: Partial<WorktreeStatus> = {}): WorktreeStatus => ({ head: w.branch, tip: 'b'.repeat(40), changed: 0, untracked: 0, ignored: [], ...over });

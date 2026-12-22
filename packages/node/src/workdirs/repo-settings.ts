@@ -6,9 +6,6 @@
 // there. The look is the first git Fleet runs in a repository: it starts no program and opens no file an include names. What can change between this look and git's own is in ADR-025, «What is not guarded».
 import { GitError, type GitOptions, type GitRun } from './git.ts';
 
-/** Why a repository is left alone, for anyone: never the setting's name, which the repository chose. */
-export const OWN_SETTINGS = 'the repository\'s own git settings (.git/config) hold one that is not on Fleet\'s short list of settings that run no command';
-
 const YES_NO = /^(true|false|yes|no|on|off|1|0)$/i;
 const ANY = /^.*$/;
 const WORD = /^\S+$/;
@@ -19,12 +16,13 @@ const REF = /^refs\/\S+$/;
  * with a dash is an option of ssh's. A host of one letter is a drive on Windows.
  */
 const ADDRESS = [
-  /^https?:\/\/[^\s\\]+$/.source,
+  /^https?:\/\/(?!-)[^\s\\]+$/.source,
   /^ssh:\/\/(?!-)([\w.+~-]+@)?(?!-)[\w.-]+(:\d+)?\/\S+$/.source,
   /^(?!-)([\w.+~-]+@)?(?!-)[\w.-]{2,}:(?!:|\\|\/\/)\S+$/.source,
 ].join('|');
 const URL = new RegExp(ADDRESS);
-const REMOTE = new RegExp(`^(?!-)[\\w./-]+$|${ADDRESS}`);
+/** A remote's name, `.` (this repository) or an address. Git takes a name it does not know for a folder, so none that is spelled as one. */
+const REMOTE = new RegExp(`^\\.$|^(?![-./])(?!.*\\.\\.)[\\w./-]+$|${ADDRESS}`);
 
 /**
  * The settings that run nothing, each with the values it may have, by git's own documentation (git-config): what git init,
@@ -92,4 +90,15 @@ export async function unlistedSetting(dirs: readonly string[], run: GitRun, o?: 
     throw new GitError('git lists no setting of the repository\'s own');
   }
   return null;
+}
+
+/**
+ * Why no worktree is made for `dir`, for the owner alone (it names the setting, which the repository chose), and the two ways on.
+ * Never a command that takes the setting out: what depends on one cannot be known. Without git-crypt's filter secrets are
+ * committed in plain text, and without its `fetch.prune` the user's own opposite one deletes work that was never pushed.
+ */
+export function ownerWords(setting: string, dir: string): string {
+  const shown = setting.replace(/\p{C}/gu, '?');
+  return `No separate copy of ${dir}: the repository sets ${shown.length > 120 ? `${shown.slice(0, 119)}…` : shown} in its own git settings, and Fleet does not know that to be harmless (some settings run a program as you). `
+    + 'Start the session with the separate copy off. If you did not set it, look at that setting yourself first.';
 }

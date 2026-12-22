@@ -17,8 +17,8 @@ import { isWithin } from '../util.ts';
 import { resolveCwd } from './cwd.ts';
 import { git, GitError, type GitOptions, type GitRun } from './git.ts';
 import { realPathAsync } from './real-path.ts';
-import { OWN_SETTINGS, unlistedSetting } from './repo-settings.ts';
-import { afterRemove, capped, deletedFirst, gitRefusal, linkReason, parseStatus, settingsReason, statusRefusal, unwatchedFiles, unwatchedReason, type WorktreeFacts } from './worktree-rules.ts';
+import { ownerWords, unlistedSetting } from './repo-settings.ts';
+import { afterRemove, capped, deletedFirst, gitRefusal, linkReason, OWN_SETTINGS, parseStatus, settingsReason, statusRefusal, unwatchedFiles, unwatchedReason, type WorktreeFacts } from './worktree-rules.ts';
 
 /** Where worktrees live in a repository: where Claude Code keeps its own, so tools that skip those skip these. */
 const PLACE = ['.claude', 'worktrees'];
@@ -114,9 +114,7 @@ export async function worktreeRefusal(run: GitRun = git): Promise<string | null>
 async function lookAtSettings(at: Asked, dir: string, run: GitRun, unlistable = 'git could not list the repository\'s settings'): Promise<void> {
   const setting = await unlistedSetting([dir], run).catch((e: unknown) => { throw refusal(at, unlistable, { cause: e }); });
   if (setting === null) return;
-  throw refusal(at, `${OWN_SETTINGS} (which one is on the owner's page)`, {
-    owner: `${OWN_SETTINGS} (${capped(setting)}). If it is yours, take it out of the repository's settings (your user's can hold it: for Git LFS, git lfs uninstall --local, then git lfs install), or start the session without a worktree. If it is not, look at that folder before you use it`,
-  });
+  throw new WorktreeRefusal(`no worktree for ${at.given}: ${OWN_SETTINGS} (which one is on the owner's page)`, ownerWords(setting, dir));
 }
 
 /**
