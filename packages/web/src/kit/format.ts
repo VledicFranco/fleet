@@ -64,11 +64,8 @@ export const timeOfDay = (iso: string, locale?: string): string => new Date(iso)
 export const memText = (mb: number): string => (Math.round(mb) < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1024).toFixed(1)} GB`);
 /** CPU in % of one core. */
 export const cpuText = (pct: number): string => `${Math.round(pct)}%`;
-/** What is taken of a limit, for where a name needs the room: «3.4/7 GB», «11/12 GB». The limit is in whole GB from 1 GB up: exact on the computers' page. */
-export function ofLimitText(mb: number, limitMb: number): string {
-  const gb = (v: number, wholeFrom: number) => (v / 1024).toFixed(v < wholeFrom * 1024 ? 1 : 0).replace(/\.0$/, '');
-  return `${gb(mb, 9.95)}/${gb(limitMb, 1)} GB`;
-}
+/** How much of a limit is taken, for where a name needs the room: «49% full». Rounded down: 100% only once it is. */
+export const fullText = (mb: number, limitMb: number): string => `${Math.floor((mb / limitMb) * 100)}% full`;
 
 export function accountLabel(a: AccountInfo | undefined, fallback: string): string {
   return a ? a.name : fallback;

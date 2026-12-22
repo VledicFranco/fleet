@@ -9,7 +9,8 @@ import { get } from './api.ts';
 const EVERY_MS = 10_000;
 
 let latest: readonly NodeResources[] = [];
-let asking = false;
+/** The question on its way; dropped, whatever it answers, once the page is left. */
+let asking: AbortController | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 const listeners = new Set<() => void>();
 
@@ -18,14 +19,22 @@ function tell(now: readonly NodeResources[]): void {
   for (const f of listeners) f();
 }
 
+function drop(): void { asking?.abort(); asking = null; }
+
 async function read(): Promise<void> {
-  if (document.hidden) { if (latest.length) tell([]); return; } // whoever comes back sees no figure of when they left
+  if (document.hidden) { // whoever comes back sees no figure of when they left
+    drop();
+    if (latest.length) tell([]);
+    return;
+  }
   if (asking) return;
-  asking = true;
+  const mine = asking = new AbortController(), late = setTimeout(() => mine.abort(), EVERY_MS - 1000);
   let now: readonly NodeResources[] = [];
-  try { now = (await get<{ nodes?: NodeResources[] }>('/api/resources', AbortSignal.timeout(EVERY_MS - 1000))).nodes ?? []; } catch { /* a hub that is away, or from before it: not known */ }
-  asking = false;
-  tell(listeners.size && !document.hidden ? now : []);
+  try { now = (await get<{ nodes?: NodeResources[] }>('/api/resources', mine.signal)).nodes ?? []; } catch { /* a hub that is away, or from before it: not known */ }
+  clearTimeout(late);
+  if (asking !== mine) return;
+  asking = null;
+  tell(now);
 }
 const look = () => void read();
 
@@ -42,6 +51,7 @@ function subscribe(f: () => void): () => void {
     clearInterval(timer);
     timer = null;
     document.removeEventListener('visibilitychange', look);
+    drop();
     latest = [];
   };
 }

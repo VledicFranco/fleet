@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createElement as h, Fragment } from 'react';
 import type { NodeResources } from '@fleet/protocol';
 import { calls, draw, hub, newPage, seen, wait } from '../page.testkit.ts';
-import { ComputerTakes, cpuText, memText, ofLimitText, SessionTakes, ZoneTakes } from './index.ts';
+import { ComputerTakes, cpuText, fullText, memText, SessionTakes, ZoneTakes } from './index.ts';
 
 beforeEach(newPage);
 
@@ -16,7 +16,7 @@ const asked = () => calls.filter((c) => c.path === '/api/resources').length;
 test('O-12 AC-1: memory in MB up to 999 and then in GB, CPU in whole % of one core', () => {
   assert.deepEqual([0.4, 312.4, 999.4, 999.6, 1024, 7168].map(memText), ['0 MB', '312 MB', '999 MB', '1.0 GB', '1.0 GB', '7.0 GB']);
   assert.deepEqual([cpuText(35.4), cpuText(250)], ['35%', '250%']);
-  assert.deepEqual([ofLimitText(3482, 7168), ofLimitText(300, 7168), ofLimitText(11469, 12288), ofLimitText(3482, 6000), ofLimitText(312, 900)], ['3.4/7 GB', '0.3/7 GB', '11/12 GB', '3.4/6 GB', '0.3/0.9 GB']);
+  assert.deepEqual([fullText(1300, 1400), fullText(2499, 2500), fullText(1400, 1536), fullText(0, 7168)], ['92% full', '99% full', '91% full', '0% full']);
 });
 
 test('O-12 AC-1: a session\'s figure is its memory alone in its first reading, then with its CPU, and follows each reading; the page asks once for all of them, every 10 s', async () => {
@@ -73,12 +73,32 @@ test('O-12 AC-1: a page nobody looks at asks for nothing; who comes back sees no
   } finally { await p.close(); await seen(true); }
 });
 
+test('O-12 AC-1: a question on its way as the page is left answers nobody: it is asked again on return, and only that answer shows', async () => {
+  const answers: Array<(_: object) => void> = [];
+  hub.set('/api/resources', () => new Promise((r) => { answers.push(r); }));
+  const p = await draw(h(SessionTakes, { id: 's1' }));
+  await wait(20);
+  try {
+    await seen(false);
+    await wait(5000);
+    await seen(true);
+    await wait(20);
+    assert.equal(answers.length, 2, 'asked anew at once');
+    answers[0](reading(312, 5));
+    await wait(20);
+    assert.equal(p.text('session-takes'), null, 'the old answer');
+    answers[1](reading(4915, 5));
+    await wait(20);
+    assert.equal(p.text('session-takes'), '4.8 GB · 5% CPU');
+  } finally { await p.close(); await seen(true); }
+});
+
 test('O-12 AC-1: a computer says what its sessions take of the owner\'s limit, and past it that it starts no new worker, and why', async () => {
   const both = h(Fragment, null, h(ZoneTakes, { id: 'n1' }), h(ComputerTakes, { id: 'n1' }));
   hub.set('/api/resources', () => reading(1229, 1, { limitMb: 7168, refuses: null }));
   const p = await draw(both);
   await wait(20);
-  assert.deepEqual([p.text('zone-takes'), p.text('computer-takes')], ['1.2/7 GB', 'Its sessions take 1.2 GB of 7.0 GB, your limit · 9.0 GB of 16.0 GB memory in use']);
+  assert.deepEqual([p.text('zone-takes'), p.text('computer-takes')], ['17% full', 'Its sessions take 1.2 GB of 7.0 GB, your limit · 9.0 GB of 16.0 GB memory in use']);
   hub.set('/api/resources', () => reading(8192, 1, { limitMb: 7168, refuses: 'node memory cap reached' }));
   await wait(10_000);
   assert.deepEqual([p.text('zone-takes'), p.text('computer-full')], ['no room', 'It starts no new worker: node memory cap reached']);

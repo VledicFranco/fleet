@@ -2,7 +2,7 @@
 // card, the zone or the page around it; where nothing is known, nothing is drawn.
 import type { NodeResources } from '@fleet/protocol';
 import { useResources } from '../data/index.ts';
-import { cpuText, memText, ofLimitText } from './format.ts';
+import { cpuText, fullText, memText } from './format.ts';
 import { Icon } from './icons.tsx';
 
 const ABOUT = 'Memory and CPU it takes with everything it started. CPU is in % of one core: 250% is two and a half cores';
@@ -30,8 +30,8 @@ const ofNode = (id: string) => (nodes: readonly NodeResources[]) => nodes.find((
 export function ZoneTakes({ id }: { id: string }) {
   const n = useResources(ofNode(id));
   if (!n || (!n.sessionsMb && !n.refuses)) return null;
-  const text = n.refuses ? (n.limitMb === null ? 'fix limit' : 'no room') : n.limitMb === null ? memText(n.sessionsMb) : ofLimitText(n.sessionsMb, n.limitMb);
-  return <span className={`mc-word zone-takes${n.refuses ? ' full' : ''}`} title={n.refuses ? `It starts no new worker: ${n.refuses}` : 'Memory its sessions take together, and your limit where one is set'} data-testid="zone-takes">{text}</span>;
+  const text = n.refuses ? (n.limitMb === null ? 'fix limit' : 'no room') : n.limitMb === null ? memText(n.sessionsMb) : fullText(n.sessionsMb, n.limitMb);
+  return <span className={`mc-word zone-takes${n.refuses ? ' full' : ''}`} title={n.refuses ? `It starts no new worker: ${n.refuses}` : n.limitMb === null ? 'Memory its sessions take together' : `Its sessions take ${memText(n.sessionsMb)} of ${memText(n.limitMb)}, your limit`} data-testid="zone-takes">{text}</span>;
 }
 
 /** On the computers' page: the same in full, and the computer's own memory. */

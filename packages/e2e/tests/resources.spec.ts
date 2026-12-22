@@ -57,10 +57,13 @@ test('O-12 AC-1: the map shows what a session takes, and so do the list, the com
   const zone = page.getByTestId('map-computer-alpha'), onMap = page.getByTestId('session-card-builder').getByTestId('session-takes');
   await expect(onMap).toHaveText(/^\d+ MB \d+% CPU$/, { timeout: 20_000 });
   await expect(zone.getByTestId('zone-takes')).toHaveText(/^\d+ MB$/);
-  // Beside each figure a computer's name of eleven letters stays whole: the longest figure, and the words of one that is full.
+  // Beside each figure a computer's name of eleven letters stays whole, with a mouse: from near, where the figure shows.
+  for (let i = 0; i < 4; i++) await page.keyboard.press('+');
+  await expect(page.getByTestId('fleet-map')).toHaveAttribute('data-distance', 'near');
+  await expect(zone.getByTestId('zone-takes')).toBeVisible();
   const cut = await zone.locator('.zone-head').evaluate((head) => {
     const name = head.querySelector('.zone-title b')!, figure = head.querySelector('[data-testid="zone-takes"]')!, was = [name.textContent, figure.textContent];
-    const out = ['9.8/12 GB', 'no room', 'fix limit'].map((text) => { name.textContent = 'workstation'; figure.textContent = text; return name.scrollWidth - name.clientWidth; });
+    const out = ['99% full', 'no room', 'fix limit'].map((text) => { name.textContent = 'workstation'; figure.textContent = text; return name.scrollWidth - name.clientWidth; });
     [name.textContent, figure.textContent] = was;
     return out;
   });
