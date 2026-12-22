@@ -264,15 +264,20 @@ export function timingsAfter(old, runs, flagged = []) {
 
 /**
  * What a run makes of its report checks (each lane's `{ check, result, tally }`): the guard's step (`everyTestOnce`,
- * against the list lane's tally; null when no shard ran), judged first, then the seconds for the next plan from `old`,
- * where a file the guard flagged keeps last time's (`timingsAfter`). `whole`: a full run, not one spec. A file is cut
- * when a shard ran blocks of it (its check's `cut`, from `lanes`).
+ * against the list lane's tally; null when no shard ran), judged first, then `next`, the seconds to write for the next
+ * plan, from `old`, where a file the guard flagged keeps last time's (`timingsAfter`). `next` is null when the run has
+ * none to give: no shard ran, or it has no `turn` (a partial run, at the low weight of turn.mjs cpuWeight, or a full run
+ * told not to wait, beside the one with the turn), so its seconds would say how busy the computer was. Nothing is
+ * written then, never `old` back: a copy read while the run with the turn wrote would undo that run's seconds. The run
+ * with the turn gives its seconds even when a full run told not to wait shared the CPU with it: that skews one plan,
+ * and the next run's seconds replace them. `whole`: a full run, not one spec. A file is cut when a shard ran blocks of
+ * it (its check's `cut`, from `lanes`).
  */
-export function afterShards({ reports, old, whole }) {
+export function afterShards({ reports, old, whole, turn }) {
   const runs = reports.filter((r) => r.check.files);
-  if (!runs.length) return { guard: null, next: old };
+  if (!runs.length) return { guard: null, next: null };
   const { flagged, ...guard } = everyTestOnce({ listed: reports.find((r) => r.check.list)?.tally, reports: runs.map((r) => r.tally), files: [...new Set(runs.flatMap((r) => r.check.files))], whole, cut: [...new Set(runs.flatMap((r) => r.check.cut ?? []))] });
-  return { guard, next: timingsAfter(old, runs, flagged) };
+  return { guard, next: turn ? timingsAfter(old, runs, flagged) : null };
 }
 
 /** A lane's results read back from its output: a check that did not end exactly once is a failure, never silence. */

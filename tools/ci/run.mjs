@@ -10,7 +10,7 @@
 //                                        the tests it is checked against; records nothing
 //   --shards <n>                         how many containers share the browser suite (default: by this computer's CPUs)
 // Full runs of this repository take turns (turn.mjs), whichever worktree or session starts them; --quick and --only
-// never wait, nor does a full run with FLEET_CI_NO_WAIT=1.
+// never wait, nor does a full run with FLEET_CI_NO_WAIT=1. A partial run (--quick, --only) yields the CPU to full runs.
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -20,7 +20,7 @@ import { parseArgs } from 'node:util';
 import { Failure, git, run } from '../k8s/kube.mjs';
 import { snapshot } from '../k8s/snapshot.mjs';
 import { afterShards, DEAD_MS, laneResults, laneScript, lanes, reportOf, said, specFiles, startedAt, verdictOf } from './plan.mjs';
-import { begin, dockerTurn, lostTurn } from './turn.mjs';
+import { begin, cpuWeight, dockerTurn, lostTurn } from './turn.mjs';
 
 const { values: o, positionals: [ref] } = parseArgs({ allowPositionals: true, options: {
   worktree: { type: 'boolean' }, quick: { type: 'boolean' }, only: { type: 'string' }, shards: { type: 'string' } } });
@@ -35,6 +35,7 @@ const ref4 = () => `refs/fleet-ci/${id}`;
 const running = new Set();
 /** The container that is a full run's turn: one name per repository, whichever worktree runs. */
 const TURN = `fleet-ci-turn-${crypto.createHash('sha256').update(common.toLowerCase()).digest('hex').slice(0, 8)}`;
+/** A full run takes turns and keeps Docker's CPU weight; a partial one (--quick, --only) does neither (turn.mjs). */
 const full = !o.quick && !o.only;
 /** This run's turn: its container's id, null without one. */
 let mine = null;
@@ -73,7 +74,7 @@ function lane(name, checks, sha, tag, logs) {
       // others' SQLite writes for seconds when the disk flushes (ADR-011), and their timeouts fail.
       '--tmpfs', '/tmp:exec,mode=1777,size=8g', '--security-opt', 'no-new-privileges',
       // Under the turn's name, the next run to have it ends what this one leaves, if it is killed outright.
-      '--label', mine ? `fleet-ci=${TURN}` : 'fleet-ci',
+      '--label', mine ? `fleet-ci=${TURN}` : 'fleet-ci', ...cpuWeight(full),
       '--mount', `type=bind,source=${common},target=/repo.git,readonly`, tag, 'bash', '-s'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     const out = [];
     for (const s of [p.stdout, p.stderr]) s.on('data', (d) => out.push(d));
@@ -120,7 +121,9 @@ async function main() {
   if (!snap && sha === git(['rev-parse', 'HEAD'], { cwd }) && git(['status', '--porcelain'], { cwd })) console.log('local-ci: note: your uncommitted changes are not part of this run (--worktree includes them)');
   const { tag, tracked } = image(sha);
   const turn = dockerTurn(TURN, tag);
-  ({ mine, id } = await begin(turn, `${path.basename(cwd)} (${snap?.dirty ? 'uncommitted edits' : sha.slice(0, 7)})`, { full, nonce, wait: process.env.FLEET_CI_NO_WAIT !== '1', say: (line) => console.log(`local-ci: ${line}`) }));
+  /** What a red partial run says of the load it gave way to: the full runs that had the turn while it worked (turn.mjs begin). */
+  let beside;
+  ({ mine, id, beside } = await begin(turn, `${path.basename(cwd)} (${snap?.dirty ? 'uncommitted edits' : sha.slice(0, 7)})`, { full, nonce, wait: process.env.FLEET_CI_NO_WAIT !== '1', say: (line) => console.log(`local-ci: ${line}`) }));
   if (mine) running.add(mine);
   const t0 = Date.now();
   // A snapshot is on no branch: this ref keeps git from pruning it while the containers check it out.
@@ -146,17 +149,22 @@ async function main() {
   const steps = done.flatMap((d) => d.steps);
   const reports = done.flatMap((d) => d.reports);
   // No browser test dropped or run twice: what the shards ran against what Playwright lists for this commit. Then the
-  // seconds, onto the file as it is now (a run that ended meanwhile keeps the seconds it wrote for the files this one did
-  // not run), but none from a file the guard flagged.
-  const { guard, next } = afterShards({ reports, old: read() ?? seconds, whole: !o.only });
-  fs.writeFileSync(timings, JSON.stringify(next, null, 1));
+  // seconds, onto the file as it is now (a runner on older code that wrote meanwhile keeps the seconds it wrote for the
+  // files this one did not run), but none from a file the guard flagged. A run without the turn writes none (null): it
+  // ran beside a full run, or as a partial one yielded the CPU. Of the runners at this code, only the one with the turn
+  // writes.
+  const { guard, next } = afterShards({ reports, old: read() ?? seconds, whole: !o.only, turn: Boolean(mine) });
+  if (next) fs.writeFileSync(timings, JSON.stringify(next, null, 1));
   if (guard) {
     steps.push(guard);
     console.log(`  ${guard.name.padEnd(66)} ${guard.result}`);
   }
   const took = Math.round((Date.now() - t0) / 1000);
+  const bad = steps.some((s) => s.result !== 'pass');
+  // Next to a red verdict of a partial run: the load it gave way to, the full runs that had the turn meanwhile by name.
+  const load = bad && await beside();
+  if (load) console.log(`local-ci: ${load}`);
   if (o.only) {
-    const bad = steps.some((s) => s.result !== 'pass');
     console.log(`local-ci: ${o.only}: ${bad ? 'fail' : 'pass'} in ${took}s (one part of local CI: nothing recorded); log in ${logs}`);
     return bad ? 1 : 0;
   }

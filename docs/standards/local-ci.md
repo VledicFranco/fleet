@@ -93,7 +93,11 @@ One after another: 505 s (2026-12-18).
 - **The seconds** are in `<git dir>/fleet-ci/timings.json`, by test line (`<file>:<line>`) and by file, from the
   shards' Playwright reports. A run replaces a file's seconds (so a test moved or deleted leaves none behind) once
   every shard that ran it passed and the check below found nothing wrong with it (a test run twice would count double),
-  in the file as it is when the run ends, so runs at once keep each other's. A file never timed counts as 60 s. A file
+  in the file as it is when the run ends, so a runner on older code that wrote meanwhile keeps its own. A run without
+  the turn writes no seconds, not even alone on an idle computer: a partial run always runs at the low weight and a
+  full run told not to wait shares the CPU (below), so theirs would measure how busy the computer was. The run with the
+  turn writes even when a full run told not to wait shared the CPU with it: that skews one plan, and the next run's
+  seconds replace them. A runner on older code may write at any time (below). A file never timed counts as 60 s. A file
   weighs its own total, and its lines only share that among its blocks: a runner on older code writes the total alone.
   Lines that do not fit its blocks as they are now (a block with none, or a line in no block) are another version's: an
   edit moved its tests since, or another worktree's copy wrote them (every worktree of a clone shares this file). They
@@ -107,7 +111,7 @@ One after another: 505 s (2026-12-18).
 
 | When | Command |
 |---|---|
-| While working, uncommitted edits included | `npm run ci:quick` (no browser suite; about a minute) |
+| While working, uncommitted edits included | `npm run ci:quick` (no browser suite; about a minute alone, longer beside a full run, to which it yields the CPU) |
 | One lane or one spec | `node tools/ci/run.mjs --worktree --only unit`, or `--only sessions` |
 | Everything, before you commit | `node tools/ci/run.mjs --worktree`: the verdict is the tree's, so it holds once you commit exactly these files |
 | Everything, on a commit | `bash tools/ci-local.sh` on Windows; `bash tools/ci-local.sh --containers` elsewhere |
@@ -121,7 +125,23 @@ One after another: 505 s (2026-12-18).
 - **Full runs take turns** (`tools/ci/turn.mjs`), whichever worktree or session starts them: two at once starve each
   other, and good tests then fail. One that has to wait says whose run it waits for, at once and every minute, and
   starts when that one ends; it checks the files as they were when you asked. Among several that wait, whichever asks
-  first once the turn is free gets it. `--quick` and `--only` never wait.
+  first once the turn is free gets it. `--quick` and `--only` never wait. A partial run (`--quick`, so `--no-e2e` too,
+  and `--only`) starts its containers with `--cpu-shares 50` (`cpuWeight`), so the kernel gives the CPU first to the
+  full runs: the timing tests of the one with the turn failed beside a builder's unit lanes. With the CPU free, the
+  weight changes nothing. A full run keeps Docker's default weight, never more (more would take the CPU from the owner's
+  live Fleet and other projects), with the turn or without it. Beside any busy container (a full run, another project's
+  build, the owner's live Fleet) a partial run is slower. It says so when a full run is under way as it begins, and it
+  looks again every 15 s while its checks run: when it ends red, it names next to the verdict every full run that had
+  the turn meanwhile, the one named at the start too, since a red timing test there may be the load; with none seen, it
+  says its low weight gave way to every busy container (`docker stats` shows them). A look never holds the checks up:
+  Docker answers it beside them, and one that gives no answer within 10 s, or cannot be asked at all, is taken as no
+  full run, so a failed look never ends the run. Not seen: a full
+  run that held the turn only between two looks (under 15 s), the checks one killed outright left working, and a full
+  run told not to wait, which holds no turn. runc 1.3.2 and later make 50 a cgroup weight of 10 against the default 100, an
+  older runc 2; what a lane got is `docker exec <its container> sh -c 'cat /sys/fs/cgroup/cpu.weight'` (inside `sh`,
+  so Git Bash does not rewrite the path into its own folder). Read on Docker Desktop
+  (Engine 29.5.3, runc 1.3.5, cgroup v2; 2026-12-21): a `ci:quick` lane 50 shares and weight 10, a full run's lane 0
+  and 100. The image build, once per lockfile, is not weighted.
   - **The turn** is a container named `fleet-ci-turn-<repository>`. Docker gives the name to one of two that ask in the
     same instant, and the container lives on its run's input, so a run killed outright loses it in seconds; the next one
     also ends the checks it left working. There is no lock file to go stale and no process id to be reused.
@@ -129,8 +149,13 @@ One after another: 505 s (2026-12-18).
     turn after two hours stops and says that nothing was verified. A run whose turn is gone while it works says that too,
     and records nothing: the next one may have ended its checks. Waiting can outlast a tool's time limit: an agent
     starts a full run in the background.
-  - **Not to wait:** `FLEET_CI_NO_WAIT=1 bash tools/ci-local.sh`. Both runs are slower, and a red timing test may be a good one.
+  - **Not to wait:** `FLEET_CI_NO_WAIT=1 bash tools/ci-local.sh`. A full run all the same, it keeps the default weight
+    and shares the CPU with the one under way: the autonomous lane's revert of a red `main` runs so, and the most urgent
+    run must not get the least CPU. Both runs are slower, and a red timing test in either may be a good one.
   - The one-after-another run (macOS, Linux) and checkouts older than this rule take no turn, and nobody waits for them.
+    The low weight and "only the run with the turn writes the seconds" hold for runners at this code or later: a runner
+    on an older checkout starts its partial runs at the default weight and writes the seconds at the end of every run,
+    until its checkout takes them.
 - **A check that did not finish is a failure,** whatever the reason. Each has its time limit. Logs, whole:
   `<git dir>/fleet-ci/logs/<tree>/`.
 

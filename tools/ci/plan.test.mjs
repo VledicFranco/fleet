@@ -378,7 +378,7 @@ test('every test once: in a file the plan cut, a test that skipped itself as it 
   const cut = plan(2);
   assert.deepEqual(cut.browser.map((c) => c.cut), [[at('m')], [at('m')]]);
   const looks = { check: cut.browser[0], result: 'pass', tally: ran({ [at('m')]: LOOKS }) };
-  const uses = (skipped, listed = LISTED) => afterShards({ whole: true, old, reports: [
+  const uses = (skipped, listed = LISTED) => afterShards({ whole: true, turn: true, old, reports: [
     { check: cut.list, result: 'pass', tally: listed }, looks,
     { check: cut.browser[1], result: 'pass', tally: { ...ran({ [at('m')]: USES, [at('a')]: A }, [`${at('m')}:10`]), skipped } },
   ] });
@@ -420,29 +420,47 @@ test('after the shards: the guard is judged against the list lane first, and a f
   const looks = shard({ [at('m')]: LOOKS }, { [`${at('m')}:6`]: 100 });
   const rest = shard({ [at('m')]: USES, [at('a')]: A }, { [`${at('m')}:12`]: 70, [`${at('a')}:3`]: 5 });
   // Clean: the step (as recorded, nothing else in it) passes, and every file's seconds are this run's. The list may come last.
-  assert.deepEqual(afterShards({ reports: [looks, rest, list], old, whole: true }), {
+  assert.deepEqual(afterShards({ reports: [looks, rest, list], old, whole: true, turn: true }), {
     guard: { name, result: 'pass', seconds: 0 }, next: { [at('m')]: 170, [`${at('m')}:6`]: 100, [`${at('m')}:12`]: 70, [at('a')]: 5, [`${at('a')}:3`]: 5 } });
   // m's first block in both shards and its second in none: both shards pass, the guard does not, and m's seconds stay.
   const both = shard({ [at('m')]: LOOKS, [at('a')]: A }, { [`${at('m')}:6`]: 100, [`${at('a')}:3`]: 5 });
-  assert.deepEqual(afterShards({ reports: [list, looks, both], old, whole: true }), {
+  assert.deepEqual(afterShards({ reports: [list, looks, both], old, whole: true, turn: true }), {
     guard: { name, result: 'fail (m.spec.ts ran 4 of 4: missing :12 :13, repeated :6)', seconds: 0 }, next: { ...old, [at('a')]: 5, [`${at('a')}:3`]: 5 } });
   // The list lane gave nothing: the run is red, and no file's seconds are taken.
-  assert.deepEqual(afterShards({ reports: [{ ...list, result: 'fail', tally: null }, looks, rest], old, whole: true }).next, old);
+  assert.deepEqual(afterShards({ reports: [{ ...list, result: 'fail', tally: null }, looks, rest], old, whole: true, turn: true }).next, old);
   // One spec (--only): only what the plan ran counts; a full run answers for every file listed.
   const m = shard({ [at('m')]: M }, {});
   assert.equal(afterShards({ reports: [list, m], old, whole: false }).guard.result, 'pass');
   assert.equal(afterShards({ reports: [list, m], old, whole: true }).guard.result, 'fail (a.spec.ts ran 0 of 2: missing :3 :4)');
-  // No shard ran (--quick, --only static): no step, and the seconds as they were.
-  assert.deepEqual(afterShards({ reports: [list], old, whole: true }), { guard: null, next: old });
+  // No shard ran (--quick, --only static): no step, and no seconds to write, not even the old ones back (a copy read while
+  // the run with the turn wrote would undo its seconds), and so even with the turn.
+  assert.deepEqual(afterShards({ reports: [list], old, whole: true, turn: true }), { guard: null, next: null });
+});
+
+test('after the shards: a run without the turn shared the CPU with the full run that has it, or yielded it, so its seconds say how busy the computer was and it writes none, not even last time\'s back; its guard is judged all the same', () => {
+  const list = { check: { list: true }, result: 'pass', tally: LISTED };
+  const shard = (tests, seconds) => ({ check: { files: Object.keys(tests) }, result: 'pass', tally: { tests, seconds, serial: [] } });
+  const old = { [at('m')]: 200, [`${at('m')}:6`]: 120, [`${at('m')}:12`]: 80, [at('a')]: 30, [`${at('a')}:3`]: 30 };
+  const looks = shard({ [at('m')]: LOOKS }, { [`${at('m')}:6`]: 1000 });
+  const rest = shard({ [at('m')]: USES, [at('a')]: A }, { [`${at('m')}:12`]: 700, [`${at('a')}:3`]: 50 });
+  const beside = afterShards({ reports: [looks, rest, list], old, whole: true, turn: false });
+  assert.deepEqual(beside, { guard: { name: 'e2e: every test ran, once', result: 'pass', seconds: 0 }, next: null }, 'a full run told not to wait, beside the one with the turn');
+  assert.deepEqual(afterShards({ reports: [looks, rest, list], old, whole: true }), beside, 'without a word of its turn, a run writes nothing: the safe side');
+  const mine = afterShards({ reports: [looks, rest, list], old, whole: true, turn: true }).next;
+  assert.deepEqual(mine, timingsAfter(old, [looks, rest]), 'with the turn, the same reports are its seconds');
+  assert.notDeepEqual(mine, old);
+  // One spec (--only sessions) passing beside a full run: its slow seconds would make the next full run cut it, or give it a shard alone.
+  assert.equal(afterShards({ reports: [list, shard({ [at('m')]: M }, { [`${at('m')}:6`]: 1000 })], old, whole: false, turn: false }).next, null);
 });
 
 test('run.mjs: the guard is a step of every run with a browser suite, judged before the seconds are written and before the verdict', () => {
   const src = fs.readFileSync(new URL('./run.mjs', import.meta.url), 'utf8');
   assert.match(src, /\n  const reports = done\.flatMap\(\(d\) => d\.reports\);\n/, 'every lane\'s reports, the list lane\'s too');
-  const call = src.indexOf('= afterShards({ reports, old: read() ?? seconds, whole: !o.only });');
-  assert.ok(call > 0, 'the whole suite answers unless --only');
+  const call = src.indexOf('= afterShards({ reports, old: read() ?? seconds, whole: !o.only, turn: Boolean(mine) });');
+  assert.ok(call > 0, 'the whole suite answers unless --only; a run without the turn (beside a full run, or partial and weighed low by cpuWeight) writes no seconds');
   assert.doesNotMatch(src, /everyTestOnce|timingsAfter/, 'only through afterShards');
-  const write = src.indexOf('fs.writeFileSync(timings, JSON.stringify(next, null, 1));');
+  const write = src.indexOf('\n  if (next) fs.writeFileSync(timings, JSON.stringify(next, null, 1));\n');
+  assert.equal(src.split('writeFileSync(timings').length, 2, 'the seconds are written there alone, and only when afterShards gives some: never last time\'s back');
   const push = src.indexOf('steps.push(guard);');
   assert.ok(call < write && call < push, 'the seconds written are those the guard has judged');
   assert.equal(src.split('steps.push(').length, 2, 'pushed once');
