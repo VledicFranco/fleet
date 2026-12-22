@@ -155,7 +155,8 @@ test('H-9 AC-2: a tap on a decision card\'s option answers that card through the
   const p = await draw(view([card]));
   await wait(500);
   const text = p.text('decision-card') ?? '';
-  for (const said of ['builder', 'Put the new page online?', 'Its tests pass.', 'a customer', 'Please hurry', 'Put it online', 'a minute offline', '(recommended)', 'Wait', 'nothing', 'Undo: One click puts the old page back.']) assert.ok(text.includes(said), said);
+  for (const said of ['builder', 'Put the new page online?', 'Its tests pass.', 'a customer', 'Please hurry', 'Put it online', 'a minute offline', 'Put it online Recommended', 'Wait', 'nothing', 'Undo: One click puts the old page back.']) assert.ok(text.includes(said), said);
+  assert.equal(text.match(/recommended/gi)?.length, 1, 'said once, on the option itself, for the eye and for a screen reader alike');
   assert.match(p.text('needs-you') ?? '', /Put the new page online\?.*npm test/s, 'before the permission beside it');
   await p.fire('needs-you', 'onPointerEnter');
   await p.tap('card-option-later');

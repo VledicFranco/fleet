@@ -84,7 +84,7 @@ export function Decisions({ items, count, lost, greeted, sheet, open, onOpen, pl
       onFocus={(e) => { byKey.current = e.target.matches(':focus-visible'); come(); }} onBlur={(e) => { if (e.relatedTarget) byKey.current = false; leave(); }}>
       <button ref={head} className="tray-head" onClick={() => onOpen(!open)} aria-expanded={open} data-testid="needs-you-toggle">
         <ToneIcon tone="needs-you" size={18} label="" /><b>{count}</b><span className="sr" role="status">{count === 1 ? 'thing needs you' : 'things need you'}</span>
-        <span className="grow" />{(!sheet || items.length > 1) && <Icon name={open ? (sheet ? 'down' : 'up') : sheet ? 'up' : 'down'} size={16} />}
+        <span className="grow" />{(!sheet || items.length > 1 || rows[0].item.kind === 'card') && <Icon name={open ? (sheet ? 'down' : 'up') : sheet ? 'up' : 'down'} size={16} />}
       </button>
       {shown.length > 0 && <div className="tray-list">{shown.map((r) => <DecisionCard key={r.key} d={r.item} gone={r.gone} lost={lost} plugins={plugins} />)}</div>}
     </section>
@@ -124,16 +124,18 @@ function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: boolean; 
         {d.gist && <p className="decision-gist"><Icon name="sparkles" size={12} /><span className="sr">Written by a model: </span>{d.gist}</p>}
         {d.why && <p className="decision-why">{d.why}</p>}
         {d.outside?.map((o, i) => <blockquote key={i} className="decision-outside" data-testid="decision-outside"><span className="sr">Quoted, written by </span><cite>{o.from}</cite>{o.text}</blockquote>)}
-        {d.effect && <p className="muted small">{d.effect}</p>}
+        {d.effect && d.kind !== 'card' && <p className="muted small">{d.effect}</p>}
         {d.from && <span className="pi-from">{d.from}</span>}
       </div>
       {go && <AnswerButton answers={asks} className="icon-btn decision-go" disabled={gone} onClick={() => void choose(go)} aria-label={`${go.label}: ${d.who}`} title={go.label} data-testid={go.testId}><Icon name="forward" size={16} /></AnswerButton>}
+      {/* How it is undone stands right above the answers, outside the words that scroll by themselves (decisions.css). */}
+      {d.effect && d.kind === 'card' && <p className="decision-undo" data-testid="decision-undo">{d.effect}</p>}
       {answers.length > 0 && (
         <div className="decision-options">
           {answers.map((o, i) => (
             <AnswerButton key={`${o.answer}:${o.testId}:${i}`} answers={asks} className={`btn btn-small${o.primary ? ' btn-primary' : ''}`} disabled={busy || gone || (lost && NEEDS_HUB(o.answer))} onClick={() => void choose(o)} data-testid={o.testId}>
-              {pressed(o) ? <Icon name="check" size={13} /> : o.icon && <Glyph icon={o.icon} size={13} />}{o.label}{o.href && <Host href={o.href} />}
-              {o.recommended && <span className="sr"> (recommended)</span>}{o.cost && <small className="decision-cost">{o.cost}</small>}
+              {pressed(o) ? <Icon name="check" size={13} /> : o.icon && <Glyph icon={o.icon} size={13} />}{o.recommended ? <span>{o.label} <small className="decision-rec">Recommended</small></span> : o.label}{o.href && <Host href={o.href} />}
+              {o.cost && <small className="decision-cost">{o.cost}</small>}
             </AnswerButton>
           ))}
         </div>

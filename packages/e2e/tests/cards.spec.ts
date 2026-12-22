@@ -13,7 +13,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Fleet, FLEET_ROOT, humanWindowPassed } from '../src/harness.ts';
 import { login, openPanel, openSession } from '../src/ui.ts';
-import type { DecisionCard, SessionInfo } from '@fleet/protocol';
+import { CARD_LIMITS, type DecisionCard, type SessionInfo } from '@fleet/protocol';
 
 let fleet: Fleet;
 let worker: SessionInfo;
@@ -50,7 +50,8 @@ test('H-9 AC-1 AC-2 AC-4: a card made through the API is in the tray first, answ
   const tray = page.getByTestId('needs-you');
   const shown = tray.getByTestId('decision-card');
   await expect(shown).toContainText('Put the new page online?');
-  for (const said of ['builder', 'Its tests pass.', 'a minute offline', 'nothing', '(recommended)', 'Undo: One click puts the old page back.']) await expect(shown).toContainText(said);
+  for (const said of ['builder', 'Its tests pass.', 'a minute offline', 'nothing', 'Undo: One click puts the old page back.']) await expect(shown).toContainText(said);
+  await expect(shown.getByRole('button', { name: 'Put it online Recommended a minute offline', exact: true })).toBeVisible();
   // AC-4: the session that asked waits on the map.
   const onMap = page.getByTestId('session-card-builder');
   await expect(onMap).toHaveAttribute('data-tone', 'needs-you');
@@ -88,6 +89,33 @@ test('H-9 AC-3: a card without an undo line or a second option is refused with w
   expect((await fleet.api('POST', '/api/cards', asked, 'supervisor')).status).toBe(403);
   expect((await fleet.api('POST', `/api/cards/${made.id}/answer`, { option: 'now' }, 'supervisor')).status).toBe(403);
   expect((await fleet.ok<DecisionCard>('POST', `/api/cards/${made.id}/answer`, { option: 'now' })).told, 'nobody asked for it, so nobody is told').toBeUndefined();
+});
+
+test('H-9 AC-2: on a phone the folded sheet shows how it is undone beside the answers, with the longest card there can be; opened, the undo line is whole', async ({ browser }) => {
+  const long = (n: number, words: string) => `${words} `.repeat(n).slice(0, n - 1).trim() + '.';
+  const made = await fleet.ok<DecisionCard>('POST', '/api/cards', {
+    what: long(CARD_LIMITS.what, 'a question of many words'), why: long(CARD_LIMITS.why, 'because it matters now'), recommend: 'o1', undo: long(CARD_LIMITS.undo, 'undone by hand slowly'),
+    options: [1, 2, 3, 4].map((n) => ({ id: `o${n}`, label: `${n} ${long(CARD_LIMITS.label - 2, 'a long label')}`, cost: long(CARD_LIMITS.cost, 'costs a lot of time') })),
+    outside: [1, 2, 3].map((n) => ({ from: `Person ${n}`, text: long(1500, 'words from outside') })),
+  });
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  await login(page, fleet);
+  const shown = page.getByTestId('needs-you').getByTestId('decision-card');
+  await expect(shown).toBeVisible();
+  // In sight: its top, middle and foot are what a finger there finds, with nothing scrolled.
+  const covered = () => shown.evaluate((card) => [...card.querySelectorAll('[data-testid="decision-undo"], .decision-what, .decision-options .btn')].filter((e) => {
+    const r = e.getBoundingClientRect();
+    return [r.top + 2, (r.top + r.bottom) / 2, r.bottom - 2].some((y) => !e.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+  }).map((e) => e.textContent));
+  await expect.poll(covered).toEqual([]);
+  const undo = () => shown.getByTestId('decision-undo').evaluate((e) => ({ lines: Math.round(e.clientHeight / parseFloat(getComputedStyle(e).lineHeight)), cut: e.scrollHeight > e.clientHeight + 1 }));
+  expect(await undo()).toEqual({ lines: 2, cut: true });
+  await page.screenshot({ path: test.info().outputPath('phone-longest-card.png'), animations: 'disabled' });
+  await page.getByTestId('needs-you-toggle').tap();
+  await expect.poll(async () => (await undo()).cut).toBe(false);
+  await ctx.close();
+  await fleet.ok('POST', `/api/cards/${made.id}/answer`, { option: 'o1' });
 });
 
 test('H-9 AC-5: Claude Code\'s own question is still answered from «Needs you», with a card of the same session open first in the tray', async ({ page }) => {
