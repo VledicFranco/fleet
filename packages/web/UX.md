@@ -189,7 +189,7 @@ The material is `glass.css` and nothing else. Apple's rules (its Human Interface
   and her words over it, the tray, a panel, a dialog, a toast and the first steps are glass. The zones and cards of the
   canvas, and the cards, rows and fields in a panel, are solid or a plain fill.
 - **Glass never lies on glass.** A menu or a list of folders that opens out of it is a near solid sheet, and so is a note in
-  a panel's bar. One thing in a panel is glass because words scroll under it: a session's prompt box at the foot of a narrow one.
+  a panel's bar. One thing in a panel is glass because words scroll under it: a session's prompt box, with what it says under it, at the foot of a narrow one.
 - **The larger, the less see-through.** Two weights: thin for a small bar, thick for what holds much to read. On a phone a
   panel is the whole screen, with nothing behind it to see: it is solid.
 - **What is behind is blurred and dimmed**, so the contrast below holds over the brightest thing Fleet draws, Lysica's hair

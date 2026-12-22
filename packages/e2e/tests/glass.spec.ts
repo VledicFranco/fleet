@@ -104,7 +104,7 @@ test('with less transparency or more contrast asked for, nothing is see-through,
   // A narrow session's prompt box, which its terminal scrolls under, is glass of its own.
   await page.setViewportSize({ width: 900, height: 900 });
   await page.goto(`${fleet.url}/#/session/${(await fleet.session('api')).id}`);
-  const box = ['.panel-over', '.composer-wrap .composer'];
+  const box = ['.panel-over', '.composer-wrap'];
   await expect(page.locator(box[1])).toBeVisible();
   await solid('more contrast', box);
   await device.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
@@ -113,7 +113,7 @@ test('with less transparency or more contrast asked for, nothing is see-through,
   expect(await behind(page, box[1])).toEqual(['glass']);
   // Low enough for the terminal to run on under the box.
   await page.setViewportSize({ width: 900, height: 560 });
-  const under = await page.evaluate(() => document.querySelector('.term-pane')!.getBoundingClientRect().bottom - document.querySelector('.composer-wrap .composer')!.getBoundingClientRect().top);
+  const under = await page.evaluate(() => document.querySelector('.term-pane')!.getBoundingClientRect().bottom - document.querySelector('.composer-wrap')!.getBoundingClientRect().top);
   expect(under, 'the terminal runs on under the box').toBeGreaterThan(40);
   const prompt = await faint(page, '.composer-wrap');
   expect(prompt.faint, 'words in the prompt box').toEqual([]);

@@ -35,10 +35,12 @@
 .panel-body { -webkit-mask-image: linear-gradient(transparent, #000 10px); mask-image: linear-gradient(transparent, #000 10px); }
 .tray-list { -webkit-mask-image: linear-gradient(#000 calc(100% - 8px), transparent); mask-image: linear-gradient(#000 calc(100% - 8px), transparent); }
 
-/* The one glass in a panel: a narrow session's prompt box, which the words scroll under. */
+/* The one glass in a panel: a narrow session's prompt box with what it says under it, which the terminal's words scroll under. */
 @container panel (max-width: 900px) {
-  .composer-wrap .composer { background: rgba(34, 36, 49, var(--prompt, .78)); -webkit-backdrop-filter: blur(16px) saturate(160%) brightness(.42); backdrop-filter: blur(16px) saturate(160%) brightness(.42); }
-  .composer-wrap textarea::placeholder { color: #a9b0c2; }
+  .composer-wrap { --muted: #a9b0c2; border-radius: var(--radius); background: rgba(34, 36, 49, var(--prompt, .78)); -webkit-backdrop-filter: blur(16px) saturate(160%) brightness(.42); backdrop-filter: blur(16px) saturate(160%) brightness(.42); }
+  .composer-wrap .composer { background: none; }
+  .composer-wrap textarea::placeholder { color: var(--muted); }
+  .composer-wrap > :not(.composer) { padding: 0 21px 10px; }
 }
 
 /* On a phone a panel is the whole screen: there is nothing behind it to see. */
@@ -49,9 +51,9 @@
 /* Who asked their device for less see-through, or for more contrast, gets solid ground; so does a browser without blur. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   :root { --thin: 1; --thick: 1; --prompt: 1; }
-  :is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .tray, .panel-over, .modal, .notice-card, .mission-setup .card, .composer-wrap .composer) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .tray, .panel-over, .modal, .notice-card, .mission-setup .card, .composer-wrap) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 @media (prefers-contrast: more) {
-  :root, :is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .tray, .panel-over, .modal, .notice-card, .mission-setup .card) { --muted: #d3d8e6; --rim: linear-gradient(rgba(255, 255, 255, .75) 0 0); }
+  :root, :is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .tray, .panel-over, .modal, .notice-card, .mission-setup .card, .composer-wrap) { --muted: #d3d8e6; --rim: linear-gradient(rgba(255, 255, 255, .75) 0 0); }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { :root { --thin: 1; --thick: 1; --prompt: 1; } }
