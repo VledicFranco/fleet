@@ -10,7 +10,7 @@ export * from './build.ts';
 export * from './ws.ts';
 export * from './store.ts';
 export * from './saved.ts';
-export { useResources } from './resources.ts';
+export { useNodeUse, useResources } from './resources.ts';
 export * from './lysica.ts';
 export * from './persona.ts';
 export { isHerSession, named, sessionName } from './name.ts';

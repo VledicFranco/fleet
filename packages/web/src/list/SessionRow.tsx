@@ -24,7 +24,7 @@ export function SessionRow({ s, online, node, account, domain, suggestions, asks
         <DomainTag d={domain} className="name" />
         {node && <span><Icon name="computer" size={13} />{node}</span>}
         {s.model && <span>{s.model}</span>}
-        <SessionTakes id={s.id} />
+        {s.state !== 'exited' && <SessionTakes id={s.id} />}
         <span className="grow" />
         <span className="muted">{relTime(s.updatedAt)}</span>
       </div>

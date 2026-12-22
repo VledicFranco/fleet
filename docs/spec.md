@@ -1489,7 +1489,9 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 - The hub keeps each node's last reading in memory only: nothing in the database. It drops one when the link closes or
   after 2 minutes without another.
 - Each reading says in `node.refuses` why the node would refuse a new worker at that moment: the first sentence of the refusal (no
-  session's name is in it), or null. A limit that cannot be read is told this way, with `limitMb` null; one that cannot be measured is
+  session's name is in it), or null. Once a session of that reading has stopped, the hub leaves its memory out of `node.sessionsMb` and the refusal out too, in
+  `GET /api/resources` and for the tasks that wait, until the next reading; a limit that cannot be read goes on refusing. That sum is only shown: the node is asked again for a waiting
+  task, and its own check decides. Such a limit is told this way, with `limitMb` null; one that cannot be measured is
   not, as no reading is sent then. `fleet_status` shows it as `refusesWorkers`.
 - **The limit** (`FLEET_MAX_MEMORY_MB`): while the sessions together take more than it, new work is refused with 409:
   `node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). The most: build

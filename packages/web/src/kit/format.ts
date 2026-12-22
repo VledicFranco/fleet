@@ -67,6 +67,18 @@ export const cpuText = (pct: number): string => `${Math.round(pct)}%`;
 /** How much of a limit is taken, for where a name needs the room: «49% full». Rounded down: 100% only once it is. */
 export const fullText = (mb: number, limitMb: number): string => `${Math.floor((mb / limitMb) * 100)}% full`;
 
+const ROOM: ReadonlyArray<[RegExp, string]> = [
+  [/^node memory cap reached\b.*/s, 'its sessions take more than your limit'],
+  [/^node memory cap held\b.*/s, 'sessions that just started hold the rest of your limit for a minute'],
+  [/^node memory cap unreadable: (.+)/s, 'your limit cannot be read: $1'],
+  [/^node memory cap not measurable\b.*/s, 'what its sessions take could not be read'],
+];
+/** Why a computer starts no new worker, for the owner: the node's words (packages/node/src/resources/rules.ts) are a contract with the hub. Others pass through. */
+export function roomText(refusal: string): string {
+  const known = ROOM.find(([re]) => re.test(refusal));
+  return known ? refusal.replace(...known) : refusal;
+}
+
 export function accountLabel(a: AccountInfo | undefined, fallback: string): string {
   return a ? a.name : fallback;
 }

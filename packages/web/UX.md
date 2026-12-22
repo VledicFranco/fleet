@@ -51,8 +51,9 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
 - **What it takes.** A session's memory and CPU stand on the top line of its card, in its row and on its page; CPU is in %
   of one core. On a card what the session asks takes that place: the owner acts on that first. A computer's zone says what
   its sessions take together (Lysica's own share too, which stands on her session's page), or how full it is where the
-  owner set a limit, «no room» once that is reached and «fix limit» where it cannot be read; the computers' page says why.
-  All of it shows from near. What is not known shows nothing: no zero, and no figure of before the page was left (O-12).
+  owner set a limit, «no room» once that is reached (or sooner, while sessions that just started hold their place) and «fix limit» where it cannot be read; the computers' page says why.
+  The figures and these words show from near. That a computer starts no new worker shows from every distance: it needs the owner, so its zone
+  has that state's mark, though none of its cards does and the count of what waits does not count it. What is not known shows nothing: no zero, and no figure of before the page was left (O-12).
 - **When something moves.** A card keeps its slot while it is there, a freed slot is used again, and a zone keeps the
   largest size it has had. When one outgrows that size, comes or goes, its side is centred again. What ended leaves a
   hole; the holes are closed, and the sizes forgotten, when the owner looks elsewhere (a panel opens, the tab is hidden)
@@ -69,7 +70,7 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
 
 | Distance | Zoom | What shows |
 |---|---|---|
-| Far | below 0.4 | each zone as one tile: its icon, its name, a large mark when something in it needs the owner or is broken, the state of up to twelve cards, and how many more there are. A tap goes nearer. |
+| Far | below 0.4 | each zone as one tile: its icon, its name, a large mark when it or something in it needs the owner or is broken, the state of up to twelve cards, and how many more there are. A tap goes nearer. |
 | Mid | between | each card's state and name, and a few words for a plugin's card or a connection in trouble. A three-row card shows whole, but for its buttons. |
 | Near | above 0.8 | everything. A card's buttons are there only here, where each is at least 24 px high for a mouse and 40 for a finger; the card itself opens from any distance but far. |
 

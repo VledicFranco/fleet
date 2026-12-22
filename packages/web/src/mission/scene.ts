@@ -21,6 +21,8 @@ export type Card = { id: string; rows: number; tone: Tone } & (
 export interface Zone {
   id: string; side: Side; kind: 'computer' | 'life' | 'board' | 'machine';
   title: string; tone: Tone; cards: Card[]; node: NodeInfo | null;
+  /** A computer that starts no new worker: it has no room, or its limit cannot be read (O-12). The owner's to put right. */
+  full?: boolean;
 }
 
 export interface SceneIn {
@@ -36,6 +38,8 @@ export interface SceneIn {
   /** By session: what it asks the owner by a decision card (kit `askedBy`), and why an answer has not reached it (`answerWaits`). */
   asks?: ReadonlyMap<string, string>;
   answerWaits?: ReadonlyMap<string, string>;
+  /** The computers that start no new worker, by their last reading (takes.tsx). */
+  full?: ReadonlySet<string>;
   /** On a phone's tall canvas every card is one row: what is in it is read opened, and more of them fit. */
   compact?: boolean;
 }
@@ -84,7 +88,8 @@ export function sceneOf(o: SceneIn): Zone[] {
     for (const task of tasks) if (!task.sessionId || !here.has(task.sessionId)) cards.push({ id: `t:${task.id}`, kind: 'task', rows: 1, task, tone: taskTone(task, node.online) });
     if (!cards.length) cards.push(invite('session', node));
     const z = zone({ id: `n:${node.id}`, side: 'east', kind: 'computer', title: node.name, node, cards });
-    zones.push(node.online || z.tone === 'needs-you' ? z : { ...z, tone: 'unknown' });
+    if (node.online && o.full?.has(node.id)) zones.push({ ...z, full: true, tone: 'needs-you' });
+    else zones.push(node.online || z.tone === 'needs-you' ? z : { ...z, tone: 'unknown' });
   }
   if (!o.nodes.length) zones.push(zone({ id: 'n:none', side: 'east', kind: 'computer', title: 'Computers', node: null, cards: [invite('computer')] }));
 

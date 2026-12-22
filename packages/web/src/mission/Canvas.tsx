@@ -4,9 +4,10 @@
 // by a drag, a pinch, a key or a tap on a tile; then it is theirs, until they ask for «Show everything».
 import { createContext, forwardRef, memo, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Handle, Position, ReactFlow, useReactFlow, useViewportStore, type Edge, type Node, type NodeHandle, type NodeProps, type NodeTypes } from '@xyflow/react';
-import { Icon, navigate, TONE_WORDS, ToneIcon, ZoneTakes, type IconName } from '../kit/index.ts';
+import { Icon, navigate, TONE_WORDS, ToneIcon, type IconName } from '../kit/index.ts';
 import { ui } from '../data/index.ts';
 import { CardView } from './cards.tsx';
+import { ZoneTakes } from './takes.tsx';
 import { distance, farthest, FRAME, standsOn, viewOf, type Box, type Distance, type Placed, type Room, type Shape, type Side } from './layout.ts';
 import type { Card, Zone } from './scene.ts';
 
@@ -50,7 +51,7 @@ const ZoneView = memo(function ZoneView({ data, id }: NodeProps<ZoneNode>) {
   const goTo = useContext(GoTo);
   const cards = zone.cards.filter((c) => c.kind !== 'invite');
   const open = zone.kind === 'computer' ? '/computers' : zone.kind === 'life' || zone.kind === 'board' ? '/plugins' : '/accounts';
-  const says = zone.node && !zone.node.online ? 'offline' : TONE_WORDS[zone.tone];
+  const says = zone.node && !zone.node.online ? 'offline' : zone.full ? `${TONE_WORDS[zone.tone]}, starts no new worker` : TONE_WORDS[zone.tone];
   return (
     <section className={`zone zone-${zone.kind} zone-tone-${zone.tone}`} aria-label={zone.title} data-tone={zone.tone} data-testid={zone.node ? `map-computer-${zone.node.name}` : `zone-${zone.kind}`}>
       <Handle id={side} type="target" position={side} isConnectable={false} />

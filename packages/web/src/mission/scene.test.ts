@@ -38,6 +38,16 @@ test('a computer that is away says nothing true about what runs on it; a task th
   assert.deepEqual([asks.tone, ...asks.cards.map((c) => c.tone)], ['needs-you', 'unknown', 'needs-you']);
 });
 
+test('O-12 AC-2: a computer that starts no new worker needs the owner, from every distance, and none of its cards does; one that is away says nothing of it', () => {
+  const o = { work: [session('one', 'a', 'busy')], full: new Set(['a']) };
+  const [zone] = scene({ ...o, nodes: [node('a')] });
+  assert.deepEqual([zone.full, zone.tone, zone.cards.map((c) => c.tone)], [true, 'needs-you', ['working']]);
+  const [away] = scene({ ...o, nodes: [node('a', false)] });
+  assert.deepEqual([away.full, away.tone], [undefined, 'unknown']);
+  const [other] = scene({ ...o, nodes: [node('a')], full: new Set(['']) });
+  assert.deepEqual([other.full, other.tone], [undefined, 'working']);
+});
+
 test('a task whose worker is gone stands by itself', () => {
   const [zone] = scene({ nodes: [node('a')], tasks: [task(1, 'verifying', 'ended')] });
   assert.deepEqual(zone.cards.map((c) => c.id), ['t:1']);

@@ -2,7 +2,7 @@
 // often as a computer reports, only while one of them is drawn and the page is looked at. What cannot be read is not known: no
 // figure is shown then, never an old one or a zero.
 import { useSyncExternalStore } from 'react';
-import type { NodeResources } from '@fleet/protocol';
+import type { NodeResources, NodeUse } from '@fleet/protocol';
 import { get } from './api.ts';
 
 /** A computer reports as often (@fleet/node resources). */
@@ -60,3 +60,6 @@ function subscribe(f: () => void): () => void {
 export function useResources<T>(pick: (nodes: readonly NodeResources[]) => T): T {
   return useSyncExternalStore(subscribe, () => pick(latest));
 }
+
+/** A computer's own part of its last reading; null when it is not known. */
+export const useNodeUse = (id: string): NodeUse | null => useResources((nodes) => nodes.find((n) => n.nodeId === id)?.node ?? null);

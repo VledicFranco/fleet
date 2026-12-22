@@ -5,6 +5,7 @@ import { registerHooks } from 'node:module';
 import { mock } from 'node:test';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import type { NodeResources } from '@fleet/protocol';
 
 /** Who wants to hear that something moved: what a ResizeObserver or a scroll would call. */
 const watching = new Set<() => void>();
@@ -13,6 +14,11 @@ const watching = new Set<() => void>();
 const looking = new Set<() => void>();
 /** The owner turns to another tab, or comes back. */
 export const seen = (is: boolean): Promise<void> => act(async () => { Object.assign(page, { hidden: !is, visibilityState: is ? 'visible' : 'hidden' }); for (const fn of [...looking]) fn(); });
+
+/** What `/api/resources` answers of one computer, n1, with one session, s1 (O-12). */
+export const reading = (memMb: number, cpuPct: number | null, node: Partial<NodeResources['node']> = {}): { nodes: NodeResources[] } => ({
+  nodes: [{ nodeId: 'n1', at: '', tookMs: 1, node: { memMb: 9216, totalMb: 16384, cpuPct: 10, cores: 8, sessionsMb: memMb, limitMb: null, ...node }, sessions: [{ sessionId: 's1', memMb, cpuPct, procs: 2 }] }],
+});
 
 const LINE = 20;
 

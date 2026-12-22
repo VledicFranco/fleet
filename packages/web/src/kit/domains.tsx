@@ -4,6 +4,7 @@
 // Also what the pointer shows over a session's card or row, which may cut its names.
 import type { DEFAULT_DOMAIN, DomainBrief, SessionInfo } from '@fleet/protocol';
 import { Icon } from './icons.tsx';
+import { TAKES_ABOUT } from './takes.tsx';
 
 /** The built-in domain, of what no domain of the file has. Typed as the protocol's, so the two cannot drift, without zod in the bundle. */
 const BUILT_IN: typeof DEFAULT_DOMAIN = 'default';
@@ -47,10 +48,10 @@ export function DomainTag({ d, size = 13, bold = false, className }: { d: Domain
 }
 
 /**
- * What the pointer shows over a session's card or row: its name, its folder's path, its account and its domain, each whole.
+ * What the pointer shows over a session's card or row: its name, its folder's path, its account and its domain, each whole, and what its figures are.
  * Their own button lies over the names they may cut (`.mc-open`, `.row-open`), so it carries this, and no name's own title
  * would ever show there.
  */
 export function sessionAbout(s: Pick<SessionInfo, 'name' | 'cwd'>, account: string, domain: DomainShown | null): string {
-  return [s.name, s.cwd, `Account ${account}`, domain?.about].filter(Boolean).join('\n');
+  return [s.name, s.cwd, `Account ${account}`, domain?.about, TAKES_ABOUT].filter(Boolean).join('\n');
 }

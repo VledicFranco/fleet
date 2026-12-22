@@ -57,6 +57,7 @@ test('O-12 AC-1: the map shows what a session takes, and so do the list, the com
   const zone = page.getByTestId('map-computer-alpha'), onMap = page.getByTestId('session-card-builder').getByTestId('session-takes');
   await expect(onMap).toHaveText(/^\d+ MB \d+% CPU$/, { timeout: 20_000 });
   await expect(zone.getByTestId('zone-takes')).toHaveText(/^\d+ MB$/);
+  await expect(zone).not.toHaveAttribute('data-tone', 'needs-you');
   // Beside each figure a computer's name of eleven letters stays whole, with a mouse: from near, where the figure shows.
   for (let i = 0; i < 4; i++) await page.keyboard.press('+');
   await expect(page.getByTestId('fleet-map')).toHaveAttribute('data-distance', 'near');
@@ -104,11 +105,21 @@ test('O-12 AC-2: past the owner\'s limit a new worker is refused with the figure
   expect((await resources())[0].node.refuses).toMatch(/^node memory cap reached: its sessions take \d+ MB and may take 1 MB together \(FLEET_MAX_MEMORY_MB\)$/);
 });
 
-test('O-12 AC-1 AC-2: past the limit the map says there is no room, and the computers\' page why', async ({ page }) => {
+test('O-12 AC-1 AC-2: past the limit the map says there is no room, and the computers\' page why; on a phone the computer is marked from where the map opens, and from far', async ({ page }) => {
   await login(page, fleet);
   await expect(page.getByTestId('map-computer-alpha').getByTestId('zone-takes')).toHaveText('no room', { timeout: 20_000 });
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto(`${fleet.url}/#/`);
+  const map = page.getByTestId('fleet-map'), zone = page.getByTestId('map-computer-alpha');
+  await expect(zone).toHaveAttribute('data-tone', 'needs-you');
+  await expect(zone.locator('.tone-needs-you:visible')).toHaveCount(1);
+  for (let i = 0; i < 12 && await map.getAttribute('data-distance') !== 'far'; i++) { await page.keyboard.press('-'); await page.waitForTimeout(250); }
+  await expect(map).toHaveAttribute('data-distance', 'far');
+  await expect(zone.locator('.zone-far-mark .tone-needs-you')).toBeVisible();
+  await expect(zone.getByTestId('zone-takes')).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 780 });
   await openPanel(page, 'computers');
-  await expect(page.getByTestId('computer-full')).toHaveText(/^It starts no new worker: node memory cap reached: its sessions take \d+ MB and may take 1 MB together \(FLEET_MAX_MEMORY_MB\)$/);
+  await expect(page.getByTestId('computer-full')).toHaveText('It starts no new worker: its sessions take more than your limit');
 });
 
 test('past the limit a task waits, uncharged, and says why; it runs once a session stops', async () => {

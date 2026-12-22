@@ -11,6 +11,7 @@ import { mend, openLink, press } from '../plugins/index.ts';
 import { Canvas, type CanvasHandle } from './Canvas.tsx';
 import { arrange, type Memory, type Room, type Shape } from './layout.ts';
 import { countTones, liveOf, sceneOf } from './scene.ts';
+import { useFull } from './takes.tsx';
 import { usePlaces } from './places.ts';
 import { NoComputers, Onboarding } from './Setup.tsx';
 import { Controls, Status } from './Status.tsx';
@@ -58,7 +59,8 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
   const live = useMemo(() => liveOf(sessions, nodes, status?.retired), [sessions, nodes, status?.retired]);
   // A session that asked the owner by a decision card waits on the map while it is open (H-9).
   const asks = useMemo(() => ({ asks: askedBy(cards), answerWaits: answerWaits(cards) }), [cards]);
-  const zones = useMemo(() => sceneOf({ nodes, accounts, hub: hub ?? null, plugins, tasks, suggestions, domains, ...asks, ...live, compact: shape !== 'wide' }), [nodes, accounts, hub, plugins, tasks, suggestions, domains, asks, live, shape]);
+  const full = useFull();
+  const zones = useMemo(() => sceneOf({ nodes, accounts, hub: hub ?? null, plugins, tasks, suggestions, domains, ...asks, ...live, full, compact: shape !== 'wide' }), [nodes, accounts, hub, plugins, tasks, suggestions, domains, asks, live, full, shape]);
 
   // What ended leaves a hole, so that nothing moves under the owner's eyes. The holes are closed when they look elsewhere
   // (a page opened over the canvas, another tab) or ask for everything again.

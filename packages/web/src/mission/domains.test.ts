@@ -6,7 +6,7 @@ import { act, createElement } from 'react';
 import type { DomainBrief, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { wsManager } from '../data/index.ts';
 import { draw, hub, newPage, put, withoutStylesheets } from '../page.testkit.ts';
-import { domainShown } from '../kit/index.ts';
+import { domainShown, TAKES_ABOUT } from '../kit/index.ts';
 import { ListView } from '../list/index.ts';
 import { sceneOf } from './scene.ts';
 
@@ -56,9 +56,9 @@ async function onRows(sessions: SessionInfo[], domains: DomainBrief[] | undefine
 test('A-14 AC-3 (the page): a session\'s card and its row say its domain by the name in the owner\'s file, the id of one the page does not know, and «No domain» for the built-in one', async () => {
   // The pointer over a card finds its button (mission.css: `.mc-open` lies over the near face): it says whole what the card may cut.
   assert.deepEqual(await onCards(three, [bakery]), {
-    's:api': ['The bakery', 'api\n/w/api\nAccount a1\nIn your domain The bakery'],
-    's:notes': ['gone', 'notes\n/w/notes\nAccount a1\nIn the domain gone, which your domains file does not have now'],
-    's:scratch': ['No domain', 'scratch\n/w/scratch\nAccount a1\nIn none of your domains: no domain of your file has its folder'],
+    's:api': ['The bakery', `api\n/w/api\nAccount a1\nIn your domain The bakery\n${TAKES_ABOUT}`],
+    's:notes': ['gone', `notes\n/w/notes\nAccount a1\nIn the domain gone, which your domains file does not have now\n${TAKES_ABOUT}`],
+    's:scratch': ['No domain', `scratch\n/w/scratch\nAccount a1\nIn none of your domains: no domain of your file has its folder\n${TAKES_ABOUT}`],
   });
   const rows = await onRows([...three, worker('old', 'bakery', 'exited')], [bakery]);
   assert.match(rows.api ?? '', /The bakery/);
@@ -70,7 +70,7 @@ test('A-14 AC-3 (the page): a session\'s card and its row say its domain by the 
 test('A-14 AC-2 (the page): a fleet without domains shows nothing of them, a worker in the built-in one included', async () => {
   const before = [worker('api', 'default'), worker('notes')];
   for (const domains of [[], undefined]) {
-    assert.deepEqual(await onCards(before, domains), { 's:api': [null, 'api\n/w/api\nAccount a1'], 's:notes': [null, 'notes\n/w/notes\nAccount a1'] }, `domains: ${JSON.stringify(domains)}`);
+    assert.deepEqual(await onCards(before, domains), { 's:api': [null, `api\n/w/api\nAccount a1\n${TAKES_ABOUT}`], 's:notes': [null, `notes\n/w/notes\nAccount a1\n${TAKES_ABOUT}`] }, `domains: ${JSON.stringify(domains)}`);
     const rows = await onRows(before, domains);
     assert.match(rows.api ?? '', /api/, 'its row is drawn');
     assert.match(rows.notes ?? '', /notes/, 'its row is drawn');

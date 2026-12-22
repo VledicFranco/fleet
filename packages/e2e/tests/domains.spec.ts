@@ -152,7 +152,7 @@ test('A-14 AC-3: with two domains, every worker carries the one its folder is in
   const band = await fleet.session('band');
   const row = page.getByTestId('session-row-band').getByTestId('session-domain');
   await row.scrollIntoViewIfNeeded();
-  await expect.poll(() => pointerSays(row)).toBe(['band', band.cwd, 'Account personal', `In your domain ${BAND}`].join('\n'));
+  await expect.poll(() => pointerSays(row)).toBe(['band', band.cwd, 'Account personal', `In your domain ${BAND}`, 'Memory and CPU: with everything it started, CPU in % of one core (250% is two and a half cores)'].join('\n'));
   await openSession(page, fleet, band.id);
   await expect(page.getByTestId('panel').getByTestId('session-domain')).toHaveText(BAND);
   await expect(page.getByTestId('panel').getByTestId('session-domain')).toBeVisible();

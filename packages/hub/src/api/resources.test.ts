@@ -31,7 +31,7 @@ test('the latest reading of each node is served to the owner and the supervisor,
     a.send({ t: 'resources', reading: reading(700, 's-n1', 's-n2', 'unknown') });
     await sleep(100);
     const got = await read(base, { cookie });
-    assert.deepEqual(got.nodes, [{ nodeId: 'n1', ...reading(700, 's-n1', 's-n2', 'unknown'), sessions: reading(700, 's-n1').sessions }], 'the last one counts; n2 has said nothing (a node from before this)');
+    assert.deepEqual(got.nodes, [{ nodeId: 'n1', ...reading(700, 's-n1') }], 'the last one counts, its sum too; n2 has said nothing (a node from before this)');
     const { apiToken } = JSON.parse(fs.readFileSync(path.join(w.dir, 'secrets.json'), 'utf8')) as { apiToken: string };
     assert.deepEqual((await read(base, { authorization: `Bearer ${apiToken}` })).nodes, got.nodes, 'the supervisor too');
     assert.equal((await read(base, {})).status, 401);
@@ -70,6 +70,29 @@ test('a node past its memory limit refuses a spawn: 409, in its own words', asyn
     await sleep(100);
     const r = await fetch(`http://${base}/api/sessions`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ nodeId: 'n1', accountId: 'a2', cwd: '/w' }) });
     assert.deepEqual([r.status, await r.json()], [409, { error: words }]);
+  } finally { await w.done(); }
+});
+
+test('O-12 AC-2: a session that stopped lifts the refusal and leaves the sum, but gives no room by itself: the node is asked, and while it still refuses the task waits', async () => {
+  const w = await world(undefined, null, undefined, {}, { tasks: true });
+  const words = 'node memory cap reached: its sessions take 6400 MB and may take 6000 MB together (FLEET_MAX_MEMORY_MB)';
+  try {
+    const n = await w.node('idle', { accounts: [{ id: 'a2', status: 'ready' }], results: { 'workdirs.resolve': { cwd: '/fix' } }, refuse: { 'session.spawn': words } });
+    const r = reading(6400, 's-n1');
+    n.send({ t: 'resources', reading: { ...r, node: { ...r.node, refuses: words } } });
+    await n.heard();
+    const { task } = await w.tasks!.create({ objective: 'Fix it', output: 'a fix', done: { kind: 'owner' }, nodeId: 'n1', cwd: '/fix' }, 'supervisor');
+    const now = () => { const t = w.db.tasks.get(task.id)!; return [t.status, t.reason, t.attempts, n.calls.filter((c) => c.method === 'session.spawn').length]; };
+    await w.tasks!.tick();
+    assert.deepEqual(now(), ['queued', words, 0, 0], 'not asked: its reading says it has no room');
+    n.session('exited');
+    await n.heard();
+    const { node } = w.hub.resources.latest()[0];
+    assert.deepEqual([node.sessionsMb, node.refuses], [0, null]);
+    await w.tasks!.tick();
+    const [status, reason, attempts, spawns] = now();
+    assert.deepEqual([status, reason, attempts], ['queued', words, 0], 'its memory is not free yet, says the node');
+    assert.ok(Number(spawns) > 0, 'the node was asked');
   } finally { await w.done(); }
 });
 

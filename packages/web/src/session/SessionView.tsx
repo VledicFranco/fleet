@@ -123,7 +123,7 @@ function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domai
             <DomainTag d={domain} className="name" bold />
             <span><Icon name="computer" size={13} />{nodeName}</span>
             {s.model && <span>{s.model}</span>}
-            <SessionTakes id={s.id} />
+            {s.state !== 'exited' && <SessionTakes id={s.id} />}
             {s.permissionMode && s.permissionMode !== 'default' && <span>{s.permissionMode}</span>}
             {s.previousAccounts?.length ? <span title="Accounts this session ran on before">moved {s.previousAccounts.length}×</span> : null}
             {browserLabel(s.browser) !== null && (
