@@ -78,6 +78,23 @@ async function fixture(run: (f: Fixture) => Promise<void>, maxSessions = 8): Pro
 const worktrees = (repo: string) => git(repo, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).length - 1;
 const branches = (repo: string) => git(repo, 'branch', '--format=%(refname:short)');
 
+/**
+ * Runs `run` with every checkout in `repo` held open: a filter says it started, then takes 20 s. `held` waits until one
+ * is; `run` must stop its git, which is checked: a stop that waited for it, or let it work on, is none.
+ */
+async function withHeldCheckout(repo: string, dir: string, run: (held: () => Promise<void>) => Promise<void>): Promise<void> {
+  const [began, ended] = [path.join(dir, 'filter-began'), path.join(dir, 'filter-ended')];
+  const slow = path.join(dir, 'slow.mjs');
+  fs.writeFileSync(slow, `import fs from 'node:fs';\nfs.writeFileSync(${JSON.stringify(began)}, '');\nsetTimeout(() => fs.writeFileSync(${JSON.stringify(ended)}, ''), 20_000);\n`);
+  fs.writeFileSync(path.join(repo, '.gitattributes'), 'a.txt filter=slow\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'filter');
+  // The user's own filter, as Git LFS is: one the repository defined itself would be refused (repo-settings.ts).
+  const own = { 'filter.slow.smudge': [process.execPath, slow].map((p) => `"${p.replaceAll('\\', '/')}"`).join(' ') };
+  await asUserWith(path.join(dir, 'home'), own, () => run(() => until(() => fs.existsSync(began), 'the filter to start')));
+  assert.equal(fs.existsSync(ended), false, 'git was ended, not waited for');
+}
+
 test('N-7 AC-2: off by default: without the field a session runs in the folder it was given and the repository is not touched', () => fixture(async ({ repo, started, spawn }) => {
   const s = await spawn({ name: 'plain' });
   assert.equal(s.cwd, repo);
@@ -198,16 +215,16 @@ test('refused after git worked (the cap filled meanwhile, or claude would not st
   });
 });
 
-test('a stop while git works: the spawn fails, its worktree is taken away before the node lets go, and no session ran', () => fixture(async ({ repo, d, started, spawn, worktrees: w }) => {
+test('a stop while git works: the spawn fails, its worktree is taken away before the node lets go, and no session ran', () => fixture(({ repo, dir, d, started, spawn, worktrees: w }) => withHeldCheckout(repo, dir, async (held) => {
   const s = spawn({ name: 'one', worktree: true, spawnId: 'sp-1' }).then(() => 'started', (e: Error) => e.message);
-  await until(() => w.names().length > 0, 'the spawn to be under way');
+  await held();
   assert.deepEqual([w.names(), w.spawnIds()], [['one'], ['sp-1']], 'what an update waits for and the inventory says');
   await d.shutdown();
   assert.equal(worktrees(repo), 0);
   assert.equal(branches(repo), 'main');
   assert.match(await s, /node is shutting down/);
   assert.equal(started.length, 0);
-}));
+})));
 
 test('a started node stopped while git works: the last run\'s sessions stay saved, and the data dir is let go only once git\'s leftovers are gone', () => fixture(async ({ repo, dir, d, spawn }) => {
   const data = path.join(dir, 'data');
@@ -223,18 +240,9 @@ test('a started node stopped while git works: the last run\'s sessions stay save
   const release = lock.release.bind(lock);
   let atRelease = -1;
   lock.release = () => { atRelease = worktrees(repo); release(); };
-  // A checkout whose filter says it started, then takes 20 s: the stop comes in the middle of it.
-  const mark = path.join(dir, 'mark');
-  const slow = path.join(dir, 'slow.mjs');
-  fs.writeFileSync(slow, `import fs from 'node:fs';\nfs.writeFileSync(${JSON.stringify(mark)}, '');\nsetTimeout(() => {}, 20_000);\n`);
-  fs.writeFileSync(path.join(repo, '.gitattributes'), 'a.txt filter=slow\n');
-  git(repo, 'add', '.');
-  git(repo, 'commit', '-qm', 'filter');
-  // The user's own filter, as Git LFS is: one the repository defined itself would be refused (repo-settings.ts).
-  const own = { 'filter.slow.smudge': [process.execPath, slow].map((p) => `"${p.replaceAll('\\', '/')}"`).join(' ') };
-  await asUserWith(path.join(dir, 'home'), own, async () => {
+  await withHeldCheckout(repo, dir, async (held) => {
     const s = spawn({ name: 'one', worktree: true }).then(() => 'started', (e: Error) => e.message);
-    await until(() => fs.existsSync(mark), 'the filter to start');
+    await held();
     assert.equal(worktrees(repo), 1, 'half made');
     await d.shutdown();
     assert.match(await s, /node is shutting down/);
