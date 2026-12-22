@@ -227,8 +227,8 @@ the controls `kit/controls.css`; no other sheet, a plugin's included, draws a li
   what floats. A title begins where what is under it does.
 - **Four corners:** 6 for a label, 12 for a field, 18 for a group, 28 for a panel; what is pressed is a capsule.
 - **A scroll bar is thin, has no track and wakes under the pointer.** It has its place from the start, and the
-  same is left free on the other side. A touch screen draws its own; so does Firefox, thin, and there the right side may be
-  wider by its width.
+  same is left free on the other side. A touch screen draws its own, and so does Firefox: where
+  such a bar takes room, the right side is wider by its width.
 - What closes a panel or a dialog is a disc at its upper right. What is on or off is a switch; a box is for agreeing.
 
 ## Motion and effects

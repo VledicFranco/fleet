@@ -100,7 +100,7 @@ test('with less transparency or more contrast asked for, nothing is see-through,
   for (const css of BARS) expect(await page.locator(css).evaluate((e) => getComputedStyle(e).getPropertyValue('--muted').trim()), css).toBe('#d3d8e6');
   // The outlines come back, on what needs the owner first.
   const line = (css: string) => page.locator(css).first().evaluate((e) => Number((getComputedStyle(e).borderTopColor.match(/[\d.]+/g) ?? [])[3] ?? 1));
-  for (const css of ['.decision', '.zone', '.mc']) expect(await line(css), `the edge of ${css}`).toBeGreaterThanOrEqual(0.5);
+  for (const css of ['.decision', '.zone-tone-needs-you', '.mc']) expect(await line(css), `the edge of ${css}`).toBeGreaterThanOrEqual(0.5);
   // A narrow session's prompt box, which its terminal scrolls under, is glass of its own.
   await page.setViewportSize({ width: 900, height: 900 });
   await page.goto(`${fleet.url}/#/session/${(await fleet.session('api')).id}`);
