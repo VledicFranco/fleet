@@ -134,14 +134,17 @@ test('a button runs only while a drawn card has it, on the connection it stands 
 });
 
 test('what a button did is told at once, and taken back once, on its own connection', async () => {
+  let now = Date.now();
   const press = { run: (c: Ctx) => { const was = c.data!; c.save({ n: was.n + 10, by: '' }); return { message: 'x'.repeat(900), undo: (again: Ctx) => { again.save(was); } }; } };
   const { h, inst, told } = host([thing({
     cards: (all) => all.map((c) => ({ id: 'mine', instance: c.instance, title: c.title, tone: 'quiet', headline: String(c.data?.n), blocks: [], actions: [{ id: 'press', label: 'Press' }, { id: 'nothing', label: 'Nothing' }] })),
     actions: { press: press as never },
-  })], ground(), { tellMs: 60_000 });
+  })], ground(), { tellMs: 60_000, now: () => new Date(now) });
   h.serve();
   await sleep(1);
-  const id = await h.create('thing', form()), other = await h.create('thing', form('there'));
+  const id = await h.create('thing', form());
+  now++; // the page has them in the order they were made, which two made in the same millisecond do not have
+  const other = await h.create('thing', form('there'));
   await until('read', () => inst(id).health === 'ok' && inst(other).health === 'ok');
   const says = () => { const m = told.at(-1)!; assert.ok(m.t === 'plugin'); return m.plugin.cards.map((c) => c.headline); };
   const t = { instance: id, card: 'mine', item: null, at: null };
