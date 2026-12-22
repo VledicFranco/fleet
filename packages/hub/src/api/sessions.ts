@@ -37,8 +37,9 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const worktree = c.body.worktree ?? false;
     if (typeof worktree !== 'boolean') throw new HttpError(400, 'worktree must be true or false');
     const on = hub.nodes.get(nodeId);
-    // A node's refusal with words for the owner alone (git's own line: HttpError.forOwner) that another got in Fleet's
-    // words, which say the owner's page has them: on the owner's timeline, as a start that did not go through (ADR-025).
+    // A refusal with words for the owner alone (git's own line, a folder git named: HttpError.forOwner) that another got in
+    // Fleet's words, which say the owner's page has them: on the owner's timeline, as a start that did not go through
+    // (ADR-025), where the supervisor's token reads that it failed and not why (common.ts eventsFor).
     const ownerSees = (e: unknown): void => {
       if (c.actor !== 'human' && e instanceof HttpError && e.forOwner !== undefined) hub.audit(c.actor, 'spawn', { nodeId, accountId }, { failed: e.forOwner, worktree: true });
     };
@@ -47,9 +48,9 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     // folder; a worktree's also where that folder or its repository lies in a task's folder or holds it: making one
     // writes in the repository (ADR-025).
     if (tasks?.folders.hasActive(nodeId)) {
+      if (worktree) await tasks.folders.mayMakeWorktree(nodeId, cwd).catch((e: unknown) => { ownerSees(e); throw e; });
       const task = worktree ? null : tasks.folders.taskIn(nodeId, await tasks.folders.resolveFolder(nodeId, cwd));
-      const busy = worktree ? await tasks.folders.worktreeBlocked(nodeId, cwd).catch((e: unknown) => { ownerSees(e); throw e; }) : task ? `task ${task.id} is working in that folder` : null;
-      if (busy) throw new HttpError(409, busy);
+      if (task) throw new HttpError(409, `task ${task.id} is working in that folder`);
     }
     // Vault secrets (each must exist; the supervisor only those open to agents) and a browser (the supervisor only a
     // profile the owner opened to agents; the profile free on that node).
@@ -148,18 +149,20 @@ export function sessionRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
     const s = mustSession(hub, c.params[0]);
     guard(hub, c, s, 'act', 'forget');
     // Removing its own worktree writes in its repository, as making one does: beside an active task there (one writer per
-    // folder, #216) the session stays until the task ends, and nothing is removed (ADR-025). Asked of no node.
-    const held = s.worktree && tasks?.folders.hasActive(s.nodeId) ? tasks.folders.worktreeRemovalBlocked(s.nodeId, [s.worktree]) : null;
-    if (held) throw new HttpError(409, `${held}: remove the session once the task ends`);
+    // folder, #216) the session stays until the task ends, and nothing is removed (ADR-025); nor is a task filed there
+    // until the worktree's end is told. A refusal here is no failed forget: the node was not asked.
+    let asked = false;
+    const forget = () => { asked = true; return hub.rpc(s.nodeId, 'session.forget', { sessionId: s.id }, s.worktree ? WORKTREE_FORGET_MS : undefined); };
     // Audited once the node removed it (a node refuses to forget a running session), and when it did not, as a kill is. A
     // session's own worktree is named in both; what became of it is the node's answer, then its event `session.worktree`
     // (N-7, ADR-025). The node answers such a forget once it has decided, within WORKTREE_FORGET_MS.
     const had = s.worktree ? { worktree: s.worktree.path, branch: s.worktree.branch } : {};
     try {
-      const r = await hub.rpc(s.nodeId, 'session.forget', { sessionId: s.id }, s.worktree ? WORKTREE_FORGET_MS : undefined);
+      const r = await (tasks ? tasks.folders.removing(s.nodeId, [s], ': remove the session once the task ends', forget) : forget());
       hub.audit(c.actor, 'forget', refs(s), had);
       return r;
     } catch (e) {
+      if (!asked) throw e;
       // Its answer lost (a timeout, the link gone) once the node said it removed the session: the node drops the record
       // before it decides on the worktree, so it went, and what became of its worktree comes as `session.worktree`.
       if (!(e instanceof HttpError && e.unsent) && !hub.sessions.has(s.id)) {

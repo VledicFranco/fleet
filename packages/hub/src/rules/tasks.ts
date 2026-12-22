@@ -3,7 +3,7 @@
 // the outcome. A lease is renewed while the worker's session lives and lapses when it is gone; a lapse retries while
 // attempts remain. Every way a task ends without being solved has a closed reason (TASK_RESIDUALS).
 import path from 'node:path';
-import type { DoneCheck, SessionInfo, TaskInfo, TaskResidual, TaskStatus } from '@fleet/protocol';
+import { folderKey, type DoneCheck, type SessionInfo, type TaskInfo, type TaskResidual, type TaskStatus } from '@fleet/protocol';
 import { saysNoRoom } from '../errors.ts';
 
 export const TASK_LIMITS = {
@@ -101,37 +101,46 @@ export const ignoresCase = (nodeOs?: string): boolean => /^(win32|darwin)/.test(
 
 /**
  * Whether two folders on one computer are the same. Both should come from the node (`workdirs.resolve`, a session's
- * folder), which resolves symlinks; here separators, `.`, `..` and a trailing slash do not matter, and case does not on
- * Windows and macOS (their usual file systems ignore it; a case-sensitive volume only gets a stricter rule).
+ * folder), which resolves symlinks; here the protocol's folderKey compares them (a trailing slash, Windows' separators and
+ * how an accent is written do not matter, nor does case on Windows and macOS, whose usual file systems ignore it: a
+ * case-sensitive volume only gets a stricter rule), with `.` and `..` taken out too.
  */
 export function sameFolder(a: string, b: string, nodeOs?: string): boolean {
-  return folderKey(a, nodeOs) === folderKey(b, nodeOs);
+  return within(a, nodeOs) === within(b, nodeOs);
 }
 
-/** A folder as sameFolder compares it. */
-function folderKey(p: string, nodeOs?: string): string {
-  const n = path.posix.normalize(p.replace(/\\/g, '/')).replace(/(.)\/+$/, '$1');
-  return ignoresCase(nodeOs) ? n.toLowerCase() : n;
-}
+/** What every path inside folder `p`, and itself, starts with: the protocol's key of it, `.` and `..` taken out, then `/`. */
+const within = (p: string, nodeOs?: string): string => path.posix.normalize(`${folderKey(p, ignoresCase(nodeOs))}/`);
 
 /** Whether folder `outer` holds folder `inner`, or is it, compared as sameFolder compares. */
 export function holdsFolder(outer: string, inner: string, nodeOs?: string): boolean {
-  const [o, i] = [folderKey(outer, nodeOs), folderKey(inner, nodeOs)];
-  return i === o || i.startsWith(o.endsWith('/') ? o : `${o}/`);
+  return within(inner, nodeOs).startsWith(within(outer, nodeOs));
 }
+
+/**
+ * A refusal told twice (ADR-025 decision 9): `anyone` names only what the asker gave and Fleet's own numbers; `owner`
+ * also the folders git or the disk named, which a repository can word as it likes (HttpError.forOwner).
+ */
+export interface ToldTwice { anyone: string; owner: string }
+
+/** Whether a write in repository `w.repo` for its worktree `w.path` is one in `cwd`: either lies in it or holds it. */
+const writesNear = (cwd: string, w: { path: string; repo: string }, nodeOs?: string): boolean =>
+  [w.path, w.repo].some((p) => holdsFolder(cwd, p, nodeOs) || holdsFolder(p, cwd, nodeOs));
 
 /**
  * Why a session's own worktree may not be made from `at.cwd` beside task `t`, active on that computer, or null (N-7,
  * ADR-025). Making one writes in its repository (`at.repository`, the main checkout: `.claude/worktrees`, git's entry
  * and a `fleet/` branch), so one writer per folder (#216) refuses it when the folder asked for or that repository lies
- * in the task's folder or holds it. The task's own folder is refused before this, as for any spawn.
+ * in the task's folder or holds it. The task's own folder is refused before this, as for any spawn. `at.given`: the
+ * folder as it was asked for; `at.cwd`: as the computer resolved it.
  */
-export function worktreeBesideTask(t: Pick<TaskInfo, 'id' | 'cwd'>, at: { cwd: string; repository: string }, nodeOs?: string): string | null {
-  const working = `task ${t.id} is working in ${t.cwd}`;
-  if (holdsFolder(t.cwd, at.cwd, nodeOs)) return `${working}, and this folder lies in it`;
-  if (holdsFolder(at.cwd, t.cwd, nodeOs)) return `${working}, and this folder holds it`;
-  if (holdsFolder(t.cwd, at.repository, nodeOs)) return `${working}, and a worktree from here is made in the repository ${at.repository}, which lies in it`;
-  if (holdsFolder(at.repository, t.cwd, nodeOs)) return `${working}, and a worktree from here is made in the repository ${at.repository}, which holds it`;
+export function worktreeBesideTask(t: Pick<TaskInfo, 'id' | 'cwd'>, at: { given: string; cwd: string; repository: string }, nodeOs?: string): ToldTwice | null {
+  const told = (where: string, owner: string): ToldTwice => ({ anyone: `task ${t.id} is working ${where} (the folders are on the owner's page)`, owner: `task ${t.id} is working in ${t.cwd}, and ${owner}` });
+  if (holdsFolder(t.cwd, at.cwd, nodeOs)) return told(`in a folder that holds ${at.given}`, 'this folder lies in it');
+  if (holdsFolder(at.cwd, t.cwd, nodeOs)) return told(`in a folder inside ${at.given}`, 'this folder holds it');
+  const beside = `where a worktree from ${at.given} would be made`;
+  if (holdsFolder(t.cwd, at.repository, nodeOs)) return told(beside, `a worktree from here is made in the repository ${at.repository}, which lies in it`);
+  if (holdsFolder(at.repository, t.cwd, nodeOs)) return told(beside, `a worktree from here is made in the repository ${at.repository}, which holds it`);
   return null;
 }
 
@@ -141,9 +150,25 @@ export function worktreeBesideTask(t: Pick<TaskInfo, 'id' | 'cwd'>, at: { cwd: s
  * `git branch -d` its `fleet/` branch), so one writer per folder (#216) holds it back where that worktree or its
  * repository lies in the task's folder or holds it: the same folders worktreeBesideTask refuses a start in.
  */
-export function worktreeRemovalBesideTask(t: Pick<TaskInfo, 'id' | 'cwd'>, w: { path: string; repo: string }, nodeOs?: string): string | null {
-  if (!worktreeBesideTask(t, { cwd: w.path, repository: w.repo }, nodeOs)) return null;
-  return `task ${t.id} is working in ${t.cwd}, and removing the worktree ${w.path} writes in its repository ${w.repo} (git's entry, its branch)`;
+export function worktreeRemovalBesideTask(t: Pick<TaskInfo, 'id' | 'cwd'>, w: { path: string; repo: string }, nodeOs?: string): ToldTwice | null {
+  if (!writesNear(t.cwd, w, nodeOs)) return null;
+  return {
+    anyone: `task ${t.id} is working where removing this session's worktree writes (git's entry, its branch)`,
+    owner: `task ${t.id} is working in ${t.cwd}, and removing the worktree ${w.path} writes in its repository ${w.repo} (git's entry, its branch)`,
+  };
+}
+
+/**
+ * The other way round: why no task may start in `cwd` while a removed session's own worktree `w` is being removed there,
+ * or null (N-7, ADR-025). The same folders hold a removal back beside an active task.
+ */
+export function taskBesideRemoval(cwd: string, w: { path: string; repo: string }, nodeOs?: string): ToldTwice | null {
+  if (!writesNear(cwd, w, nodeOs)) return null;
+  const then = 'file the task again once the timeline says what became of it';
+  return {
+    anyone: `a removed session's worktree is still being removed in that folder's repository: ${then}`,
+    owner: `the worktree ${w.path} of a removed session is still being removed, which writes in its repository ${w.repo}: ${then}`,
+  };
 }
 
 /**

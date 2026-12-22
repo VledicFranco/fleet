@@ -17,7 +17,8 @@ import { isWithin } from '../util.ts';
 import { resolveCwd } from './cwd.ts';
 import { git, GitError, type GitOptions, type GitRun } from './git.ts';
 import { realPathAsync } from './real-path.ts';
-import { afterRemove, capped, deletedFirst, gitRefusal, linkReason, parseStatus, statusRefusal, unwatchedFiles, unwatchedReason, type WorktreeFacts } from './worktree-rules.ts';
+import { OWN_SETTINGS, unlistedSetting } from './repo-settings.ts';
+import { afterRemove, capped, deletedFirst, gitRefusal, linkReason, parseStatus, settingsReason, statusRefusal, unwatchedFiles, unwatchedReason, type WorktreeFacts } from './worktree-rules.ts';
 
 /** Where worktrees live in a repository: where Claude Code keeps its own, so tools that skip those skip these. */
 const PLACE = ['.claude', 'worktrees'];
@@ -98,7 +99,8 @@ async function folderAt(p: string): Promise<boolean> {
 /** One path, however it is written (git writes `C:/…` on Windows; Windows ignores capitals). */
 const samePath = (a: string, b: string) => path.relative(path.resolve(a), path.resolve(b)) === '';
 const COMMIT = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
-const STATUS = ['status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all', '--ignored=matching'];
+/** `dirty`: git does not look inside a submodule, where it would run the filters of that repository's own settings. */
+const STATUS = ['status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all', '--ignored=matching', '--ignore-submodules=dirty'];
 
 /**
  * Why this computer cannot make a session's worktree (git missing, or older than 2.31), or null: asked once as the node
@@ -108,9 +110,23 @@ export async function worktreeRefusal(run: GitRun = git): Promise<string | null>
   try { return gitRefusal(await run(os.tmpdir(), ['--version'])); } catch (e) { return text(e); }
 }
 
-/** The main checkout of the repository `at.cwd` (resolved) is in, and its folder inside its own checkout ('' at the top). */
+/** Refuses a repository with a setting of its own, as git reads them in `dir`, that is not on Fleet's list (repo-settings.ts). */
+async function lookAtSettings(at: Asked, dir: string, run: GitRun, unlistable = 'git could not list the repository\'s settings'): Promise<void> {
+  const setting = await unlistedSetting([dir], run).catch((e: unknown) => { throw refusal(at, unlistable, { cause: e }); });
+  if (setting === null) return;
+  throw refusal(at, `${OWN_SETTINGS} (which one is on the owner's page)`, {
+    owner: `${OWN_SETTINGS} (${capped(setting)}). If it is yours, take it out of the repository's settings (your user's can hold it: for Git LFS, git lfs uninstall --local, then git lfs install), or start the session without a worktree. If it is not, look at that folder before you use it`,
+  });
+}
+
+/**
+ * The main checkout of the repository `at.cwd` (resolved) is in, and its folder inside its own checkout ('' at the top).
+ * Its settings are looked at before git is asked anything else there: in `cwd`, and in the main checkout of a linked
+ * worktree, which can have settings of its own.
+ */
 async function repositoryOf(at: Asked, run: GitRun): Promise<{ main: string; prefix: string }> {
   const { cwd } = at;
+  await lookAtSettings(at, cwd, run, 'it needs a folder in a git repository');
   let out: string;
   // --show-toplevel is there to fail outside a work tree (a bare repository, or inside .git itself).
   try { out = await run(cwd, ['rev-parse', '--show-toplevel', '--show-cdup', '--show-prefix', '--path-format=absolute', '--git-dir', '--git-common-dir']); } catch (e) {
@@ -122,7 +138,9 @@ async function repositoryOf(at: Asked, run: GitRun): Promise<{ main: string; pre
   // A linked worktree's session gets its worktree beside that one, not inside it: removing the outer would take it along.
   if (gitDir === common) return { main: await realPathAsync(path.resolve(cwd, up)), prefix };
   if (path.basename(common) !== '.git') throw refusal(at, 'its repository has no main checkout to keep it in');
-  return { main: await realPathAsync(path.dirname(common)), prefix };
+  const main = await realPathAsync(path.dirname(common));
+  await lookAtSettings(at, main, run);
+  return { main, prefix };
 }
 
 /** `<main>/.claude/worktrees`, made if missing. A link on the way that leads out of the repository is refused before anything is written past it. */
@@ -178,20 +196,25 @@ async function makeWorktree(o: { roots: string[]; cwd: string; name?: string; id
   const name = worktreeName(o.name ?? '', o.id);
   const branch = `fleet/${name}`;
   const undo = async (dir: string, why: unknown, half = false): Promise<Error> => {
+    // A setting not on the list, there by now: git does nothing there, so it stays (nor when they cannot be listed).
+    const left = await unlistedSetting(await there(dir) ? [main, dir] : [main], run).then((c) => c !== null, () => true);
     // Without --force git refuses when anything in it changed. A half-made one (`half`) is all missing files to git, and
     // still locked by the `add` that made it (the second --force). The branch goes only if it still is where it started.
-    await run(main, ['worktree', 'remove', ...(half ? ['--force', '--force'] : []), '--', dir], { timeout: REMOVE_MS }).catch(() => undefined);
+    if (!left) await run(main, ['worktree', 'remove', ...(half ? ['--force', '--force'] : []), '--', dir], { timeout: REMOVE_MS }).catch(() => undefined);
     if (await there(dir)) {
       // Why it was taken back: a refusal's two tellings, else the words of the start that failed (Fleet's own).
       const [anyone, owner] = why instanceof WorktreeRefusal ? [why.message, why.forOwner] : [text(why), text(why)];
       return new WorktreeRefusal(`${anyone} (its worktree stays, on branch ${branch})`, `${owner} (its worktree stays in ${dir}, branch ${branch})`);
     }
-    await run(main, ['update-ref', '-d', `refs/heads/${branch}`, base]).catch(() => undefined);
+    if (!left) await run(main, ['update-ref', '-d', `refs/heads/${branch}`, base]).catch(() => undefined);
     return why instanceof Error ? why : new Error(String(why));
   };
   const dir = path.join(await placeIn(at, main), name);
   const taken = await run(main, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]).then(() => true, () => false);
   if (taken || await there(dir)) throw new WorktreeRefusal(`no worktree for ${at.given}: ${branch} is taken in its repository`, `no worktree: ${branch} is taken in this repository`);
+  // Again as the last thing before the checkout. The new worktree gets a copy of the main checkout's own settings
+  // (config.worktree): these ones, none of which means anything else in another folder.
+  await lookAtSettings(at, main, run);
   try {
     await run(main, ['worktree', 'add', '--no-track', '-b', branch, '--', dir, base], { timeout: o.checkoutMs ?? CHECKOUT_MS, signal: o.signal });
   } catch (e) {
@@ -246,6 +269,8 @@ async function gather(w: SessionWorktree, f: WorktreeFacts, o: { roots: string[]
   const real = await realPathAsync(w.path).catch(() => null);
   f.placed = Boolean(named && repo && place && real && o.roots.some((r) => isWithin(repo, r)) && isWithin(place, repo) && !samePath(place, repo) && samePath(real, path.join(place, name)));
   if (!f.placed || !repo) return;
+  f.unlisted = await unlistedSetting([w.path, repo], o.run, only) !== null;
+  if (f.unlisted) return;
   const s = parseStatus(await o.run(w.path, STATUS, only));
   f.status = s;
   // The rest matters only for one that is otherwise clean, on its branch.
@@ -327,13 +352,16 @@ async function unwatchedIn(dir: string, run: GitRun, o: GitOptions): Promise<str
 export async function removeWorktree(w: SessionWorktree, o: { deleteBranch: boolean; reason?: string; signal?: AbortSignal; removing?: (tip: string | null) => void; git?: GitRun }): Promise<WorktreeFate> {
   const run = o.git ?? git;
   const fate = (x: Pick<WorktreeFate, 'fate' | 'reason'>, tip?: string | null): WorktreeFate => ({ path: w.path, branch: w.branch, fate: x.fate, ...(x.reason ? { reason: x.reason } : {}), ...(tip ? { tip } : {}) });
+  // Asked before each git that could run a command: a setting can turn up after the decision, or while Fleet deletes.
+  const unlisted = async (signal?: AbortSignal) => await unlistedSetting([w.path, w.repo], run, { signal }) !== null;
   // Before anything is deleted the node's stop may cut the reads short; after, nothing does (they are the removal's own).
-  const read = async (signal?: AbortSignal) => {
+  const read = async (signal?: AbortSignal, deleted?: readonly string[]) => {
+    if (await unlisted(signal)) return settingsReason(w.path, deleted);
     const s = parseStatus(await run(w.path, STATUS, { timeout: DECIDE_MS, signal }));
     return { s, unwatched: await unwatchedIn(w.path, run, { timeout: DECIDE_MS, signal }) };
   };
   // The verdict's reasons 4 to 7, in its order (worktree-rules.ts), as they read now.
-  const refusal = ({ s, unwatched }: Awaited<ReturnType<typeof read>>, o: { mayGo?: (entry: string) => boolean; deleted?: readonly string[] } = {}) => statusRefusal(s, o.mayGo, { path: w.path, deleted: o.deleted })
+  const refusal = ({ s, unwatched }: Exclude<Awaited<ReturnType<typeof read>>, string>, o: { mayGo?: (entry: string) => boolean; deleted?: readonly string[] } = {}) => statusRefusal(s, o.mayGo, { path: w.path, deleted: o.deleted })
     ?? (s.head !== w.branch ? `it is on ${s.head ?? 'a detached HEAD'}, not ${w.branch}${deletedFirst(o.deleted)}`
       : unwatched.length ? `${unwatchedReason(unwatched)}${deletedFirst(o.deleted)}` : null);
   let there: boolean;
@@ -345,6 +373,7 @@ export async function removeWorktree(w: SessionWorktree, o: { deleteBranch: bool
   let clear: string[];
   try {
     const now = await read(o.signal);
+    if (typeof now === 'string') return fate({ fate: 'kept', reason: now });
     tip = now.s.tip;
     const why = refusal(now);
     if (why) return fate({ fate: 'kept', reason: why }, tip);
@@ -365,7 +394,8 @@ export async function removeWorktree(w: SessionWorktree, o: { deleteBranch: bool
     // That took a while: what was put there meanwhile is looked for again, nothing git ignores may be left now, and on
     // Windows no link anywhere in it (a junction in place of a tracked folder, to a copy just like it, shows in no status).
     try {
-      const why = refusal(await read(), { mayGo: () => false, deleted: clear });
+      const again = await read(undefined, clear);
+      const why = typeof again === 'string' ? again : refusal(again, { mayGo: () => false, deleted: clear });
       if (why) return fate({ fate: 'kept', reason: why }, tip);
       const link = await linkIn(w.path, []);
       if (link) return fate({ fate: 'kept', reason: `${linkReason(link)}${deletedFirst(clear)}` }, tip);
@@ -373,6 +403,9 @@ export async function removeWorktree(w: SessionWorktree, o: { deleteBranch: bool
       return fate({ fate: 'kept', reason: `Fleet could not tell whether anything would be lost (${capped(text(e))})${deletedFirst(clear)}` }, tip);
     }
   }
+  // Looking for links took a while in a large one, and git asks for the status itself.
+  const last = await unlisted().then((c) => (c ? settingsReason(w.path, clear) : null), (e: unknown) => `Fleet could not tell whether anything would be lost (${capped(text(e))})${deletedFirst(clear)}`);
+  if (last) return fate({ fate: 'kept', reason: last }, tip);
   const error = await run(w.repo, ['worktree', 'remove', '--', w.path], { timeout: null }).then(() => undefined, (e: unknown) => text(e));
   const listed = error === undefined ? false : await run(w.repo, ['worktree', 'list', '--porcelain'])
     .then((out) => out.split(/\r?\n/).some((l) => l.startsWith('worktree ') && samePath(l.slice(9), w.path)), () => true);
@@ -380,6 +413,6 @@ export async function removeWorktree(w: SessionWorktree, o: { deleteBranch: bool
   const after = afterRemove(w, { exists: await fs.promises.lstat(w.path).then(() => true, (e: unknown) => !absent(e)), listed, error, deleted: clear });
   if (after.fate !== 'removed') return fate(after, tip);
   if (!o.deleteBranch) return fate({ fate: 'removed', reason: o.reason }, tip);
-  const kept = await run(w.repo, ['branch', '-d', '--', w.branch], { timeout: null }).then(() => undefined, (e: unknown) => text(e));
+  const kept = await unlistedSetting([w.repo], run).then((c) => (c === null ? run(w.repo, ['branch', '-d', '--', w.branch], { timeout: null }).then(() => undefined) : OWN_SETTINGS)).catch((e: unknown) => text(e));
   return fate({ fate: 'removed', reason: kept === undefined ? undefined : `its branch ${w.branch} stays: ${capped(kept)}` }, tip);
 }

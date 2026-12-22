@@ -13,7 +13,7 @@ const at = 1e12;
 /** What a red partial run says when a full run had the turn while it worked (`who`). */
 const note = (who) => `the ${who} had the turn while this run worked: this run yielded the CPU and was slower, so a red timing test or time limit here may be the load, not the code: run it again once no full run is under way`;
 /** What a red partial run says when it saw no full run: its low weight gave way to whatever else was busy. */
-const low = "this run had a low CPU weight (--cpu-shares 50), so it gave way to every busy container, another project's build too, and a red timing test or time limit here may be the load, not the code: docker stats shows what else runs";
+const low = `this run had a low CPU weight (--cpu-shares ${YIELD_SHARES}), so it gave way to every busy container, another project's build too, and a red timing test or time limit here may be the load, not the code: docker stats shows what else runs`;
 
 test('what a full run does about the one whose turn it is: it waits, saying whose and for how long, but never for a dead one', () => {
   const held = { what: 'worktree a', at, status: 'running' };

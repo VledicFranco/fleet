@@ -17,7 +17,9 @@
   again once Fleet has deleted, each pid checked again just before its signal, and a `partly` at the next start that
   says git may have gone on; then a refusal told twice, git's line for the owner alone, the removal held beside an
   active task as the making is, and the wait for git to end counted from when it was told; then decision card N-7-OD,
-  the owner's two open questions, in «Consequences»)
+  the owner's two open questions, in «Consequences»; then no task filed where a worktree is being removed, and the hub's
+  own refusals beside a task told twice, neither with git's folders for the supervisor; then the settings
+  a repository may bring, decision 10 (2026-12-22): first a list of those that name a command, now one of those that do not)
 - **Decided by:** the owner (AC-3 of #216, and rule (b), by their «yes» to the say-back); the guards, the answer's shape
   and the event by the agent that planned the port and its two critics, and the reviews that amended it.
 
@@ -116,9 +118,61 @@
    gives it to the owner's credentials alone). A repository can make git say anything (a file's name in a failed
    checkout, a `.git` file's gitdir), and `fleet_spawn`'s answers count as Fleet's own words in Lysica's conversation
    (the provenance gate, `docs/spec.md` «Provenance gate»): she reads only the first, and her refused try is on the
-   owner's timeline (`audit.spawn` with `failed`).
+   owner's timeline (`audit.spawn` with `failed`), which her token reads without that line (`GET /api/audit`,
+   `GET /api/fleet`). The hub's own refusals beside an active task are told the same two ways: the repository is a path
+   git derived, so she reads the task's number and the folder she gave, and the owner the folders.
+10. **The settings a repository itself defines are allow-listed.** A folder can arrive with its `.git` (an unpacked archive,
+   a synced folder; a clone carries no `.git/config`), and git runs what that names as the node's user, before anyone has
+   answered Claude Code's question whether the folder is trusted. This decision first listed the settings that name a
+   command. Three reviews in a row found one more way each (`alias.remote-<word>`, `fetch.bundleURI`, a relative include in
+   `config.worktree`), so the list is of the harmless ones, and what is not known is refused. A worktree is made, and a
+   removal goes ahead, only when every setting of the scopes `local` and `worktree` is on it, with a value of the shape
+   given there (`workdirs/repo-settings.ts`, `HARMLESS`). Every `include` and `includeIf` refuses, whether or not its
+   file is there. A refusal is in fixed words; the setting's name, which the repository chose, and what to do are the owner's
+   alone, and a kept worktree's reason, which has no words for the owner alone, leaves the name out. What the user's or
+   the system's settings name stays allowed.
+
+   | On the list | Written by | Why it runs nothing |
+   |---|---|---|
+   | `core.repositoryFormatVersion` 0 or 1; `core.fileMode`, `bare`, `ignoreCase`, `precomposeUnicode`, `symlinks`, `logAllRefUpdates`; `extensions.objectFormat`, `refStorage` (the bare name) | git init, clone | yes or no, or one of a few words |
+   | `core.sparseCheckout`, `sparseCheckoutCone`, `index.sparse`, `extensions.worktreeConfig`, `relativeWorktrees` | sparse-checkout, worktree | yes or no |
+   | `core.autocrlf`, `core.eol` | people | a few words: line ends |
+   | `user.name`, `user.email` | people | text git copies |
+   | `remote.*.url`, `pushurl` as `https://`, `http://`, `ssh://` or `host:path`; `remote.*.fetch`, `tagOpt` | clone, remote, gh | those addresses name no helper: `ext::<command>`, `<word>::x`, `<word>://x`, a path and a host that starts with a dash refuse |
+   | `branch.*.remote`, `pushRemote` (a name, or such an address), `merge`, `rebase` | branch, push -u, gh | a remote's name, a ref, a word |
+   | `remote.*.gh-resolved`, `branch.*.gh-merge-base`, `vscode-merge-base` | gh, VS Code | git does not know them |
+   | `branch.*.github-pr-owner-number` (`owner#repository#number`), `github-pr-base-branch` (`owner#repository#branch`), `remote.*.github-pr-remote` (`true`) | VS Code's GitHub Pull Requests extension | git does not know them |
+   | `core.hooksPath` (husky), `core.fsmonitor` | husky, people | **they do name commands**: every git Fleet runs, and what it starts, gets others by `-c`; a test plants both |
+
+   Source: git's own documentation, git-scm.com/docs/git-config (`Documentation/config/*.adoc` of git's source, read
+   2026-12-22), the extension's (microsoft/vscode-pull-request-github at `0f80c742`, `src/github/pullRequestGitHelper.ts`),
+   and the names of the settings in the owner's 15 repositories on this computer, all of which pass.
+
+   **The look comes first and runs nothing.** `git --no-pager config --list --show-scope --no-includes -z` is the first git
+   Fleet runs in a repository, before any that reads an object. Traced (`strace`, git 2.34.1, 2.39.5 and 2.55.0) in a
+   repository with an alias named `config`, a pager, a file watcher, a hook, a promisor remote and includes planted: one
+   program, git itself, and no included file opened (without `--no-pager` git opens them, to look for a pager's name). A
+   listing with no `local` setting counts as not looked at, and refuses or keeps: where git takes the folder for no repository
+   (an extension it does not know, another user's folder) it lists the user's settings alone and exits 0. The look
+   is made again just before the checkout, before a failed start is taken back, before each status of a removal, before git's own
+   remove and before its branch delete, in the main checkout and, once there is one, in the worktree.
+   **What was looked at is what the new worktree sees:** `.git/config` is shared, and git copies the main checkout's
+   `config.worktree` (`builtin/worktree.c`, `copy_filtered_worktree_config`). No include is left to lead elsewhere from the
+   copy, and nothing on the list is a path read from the settings file's folder or the worktree but `core.hooksPath`, which
+   `-c` overrides. A `.gitattributes` can ask only for a filter the user's or the system's settings define.
+   **A second lock, should the first miss one:** no hook scripts, no file watcher, a random `GIT_ALLOW_PROTOCOL` for each call
+   (any fixed word, the empty one too, is a transport the repository could define), `GIT_NO_LAZY_FETCH=1`, an empty
+   `fetch.bundleURI`, and `--ignore-submodules=dirty`, since a submodule has settings of its own that nobody looked at.
+   With settings from the list, Fleet's git calls for a worktree made and removed started no program but git (the same
+   trace, on those three versions; no filter of the user's was set).
 
 ## Alternatives rejected
+- **Turning the repository's filters off with `-c` instead of refusing:** a file they should have written is then wrong in
+  the worktree without a word, and only filters already known by name can be turned off. **A list of the settings that name
+  a command** (the first rounds): each git version adds some, and each review found one more. **Asking the owner first:** the
+  trust question is Claude Code's, asked once the session runs in the folder, and the checkout comes before it.
+- **Letting `core.sshCommand` or a credential helper through where no Git LFS file is:** only the repository's own files say
+  so, and those are what is not trusted.
 - **Never delete** (the draft branch): AC-3 asks the opposite, and every session would leave a folder and a branch to
   clean by hand, which is the owner's screen time.
 - **Every ignored file goes, git's own rule** (the plan's Q2 option c): it deletes a `.env` or a report under `tmp/` that
@@ -173,7 +227,9 @@
 - Removing a worktree session is held back by the same rule while a task is active: its forget, and its account's
   removal, are refused with 409 where the worktree or its repository lies in the task's folder or holds it, naming the
   task, and the session stays; Remove works once the task ends. The node is not asked, so nothing of the worktree
-  changes meanwhile. Letting such a removal through is the owner's to decide (#216's boundary is theirs).
+  changes meanwhile. The other way round, no task is filed there while a worktree is being removed: 409 from the ask until
+  its `session.worktree` (an hour at most, since that event can be lost: below). Letting such a removal through is the owner's to
+  decide (#216's boundary is theirs).
 - A refusal git gave with its own line reads, for Lysica, «git's own words are on the owner's page»: she can say a
   start failed and in which folder, not why; the owner reads why in the form or on the timeline.
 - A worktree with a link where deleting could pass through it stays, with the link named (on Windows any link in it but
@@ -215,6 +271,23 @@
   of a tracked folder, to a copy just like it, shows nothing in `git status` there). Fleet's own cannot write there
   then: the session's claude has ended, another session in it keeps it, and nothing starts in a worktree being removed.
   So decision 1's «nothing is deleted through a link» holds against what Fleet runs, not against such a process.
+- Not guarded either: a setting changed between Fleet's look and git's own reading of it (decision 10), and a flaw in git
+  itself. Git has no way to be held to the settings Fleet read, so the look comes last before each git that could run a
+  command, moments before it. A process on this computer that can write there runs commands already; one that
+  synchronises the folder from elsewhere is what remains. Nor does Fleet know what a filter of the user's own runs on a
+  repository's word (Git LFS reads `.lfsconfig` from its files).
+- **Ordinary repositories that are refused** (no worktree for a session, and one made before stays when its session is
+  removed; a session without a worktree starts as before): with `git lfs install --local` or any `lfs.*` setting (Git LFS
+  writes `lfs.<url>.access` itself after a login); with initialised submodules (`submodule.*`), and a submodule's own
+  checkout (`core.worktree`); a partial clone; a remote that is a folder, `file://` or `git://`; with a `core.sshCommand`, a
+  credential helper, an `include` or an `includeIf` of its own; and with any other setting somebody added there
+  (`commit.gpgSign`, `pull.rebase`, `core.longPaths`, `gc.auto`, what `git maintenance start` writes). The refusal names
+  the setting to the owner, who moves it to their user's settings or takes it out. Too strict is the side to err on: a
+  setting joins the list once somebody needs it and it is shown to run nothing.
+- A worktree with a submodule is kept by git's own refusal, no longer by the changes in the submodule, so after Fleet
+  deleted the six folders (above).
+- Not guarded either: a hub restarted or replaced by a release while a worktree is being removed forgets that it is (it
+  keeps this in memory), so a task can be filed in that repository until git is done, seconds as a rule.
 - Fleet does not look at commits a session made on a detached HEAD in its worktree and then left by checking its branch
   out again: only that worktree's HEAD reflog reaches them, and `git worktree remove` deletes it. They are then found
   only with `git fsck --lost-found`, until git's gc prunes them (two weeks by default). Keeping every worktree whose

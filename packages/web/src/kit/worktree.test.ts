@@ -20,15 +20,17 @@ test('N-7 AC-3: Remove says when its copy stays, and why', () => {
   assert.deepEqual(worktreeToast(fate({ reason: `Fleet could not confirm that the work on ${at.branch} reached main; once it has, remove it by hand: ${byHand}` })), {
     tone: 'warn', title: 'Its separate copy stays', body: `It is in ${at.path}, on ${at.branch}. Fleet could not confirm that the work on ${at.branch} reached main; once it has, remove it by hand: ${byHand}`,
   }, 'a branch keeps its spelling, and a command to copy gets no full stop');
+  const rebuilt = 'Folders that git ignores and one command rebuilds (node_modules, dist and the like) go too, with anything put in them by hand.';
   // Decided, not done: git may still keep it, or its branch, so the toast promises neither and points to the timeline.
-  assert.deepEqual(worktreeToast(fate({ fate: 'removing' })), { tone: 'ok', title: 'Removing its separate copy too', body: 'Nothing in it would be lost: its work is in the main checkout\'s history. The timeline says once it is gone, or why it stays.' });
+  assert.deepEqual(worktreeToast(fate({ fate: 'removing' })), { tone: 'ok', title: 'Removing its separate copy too', body: `Git shows nothing uncommitted in it, and its commits are in the main checkout's history. ${rebuilt} The timeline says once it is gone, or why it stays.` });
   assert.equal(worktreeToast(fate({ fate: 'removing', reason: `its branch ${at.branch} stays: its changes reached main by a squash or a rebase` }))?.body,
-    `Nothing in it would be lost: its work is in the main checkout's history. Its branch ${at.branch} stays: its changes reached main by a squash or a rebase. The timeline says once it is gone, or why it stays.`, 'what stays with it removed is said');
+    `Git shows nothing uncommitted in it. Its branch ${at.branch} stays: its changes reached main by a squash or a rebase. ${rebuilt} The timeline says once it is gone, or why it stays.`, 'a squash: its commits are in no history, and what stays is said');
+  assert.doesNotMatch(worktreeToast(fate({ fate: 'removing', reason: `its branch ${at.branch} stays: the main checkout is on a detached HEAD, so no other branch is known to hold its commits` }))?.body ?? '', /would be lost|history/, 'nor is a branch claimed to hold them');
   assert.deepEqual(worktreeToast(fate({ fate: 'removed', reason: `its folder was already gone; its branch ${at.branch} stays` })), { tone: 'info', title: 'Its separate copy is gone', body: `It was in ${at.path}, on ${at.branch}. Its folder was already gone; its branch ${at.branch} stays.` });
   assert.deepEqual(worktreeToast(fate({ fate: 'partly', reason: 'git removed part of it and gave up' })), { tone: 'warn', title: 'Part of its separate copy stays', body: `What is left is in ${at.path}. Git removed part of it and gave up.` });
   assert.equal(worktreeToast(fate({ reason: undefined }))?.body, `It is in ${at.path}, on ${at.branch}.`, 'kept without a reason still says where');
   assert.equal(worktreeToast(undefined), null, 'a session without one, or an older node: nothing to say');
-  assert.match(removeTitle({ worktree: { ...at, base: 'a'.repeat(40), repo: '/w/repo' } }) ?? '', /^Its separate copy \(fleet\/fix-1a2b3c4d\) goes with it only when nothing in it would be lost.*Otherwise it stays, and Fleet says where and why\.$/);
+  assert.match(removeTitle({ worktree: { ...at, base: 'a'.repeat(40), repo: '/w/repo' } }) ?? '', /^Its separate copy \(fleet\/fix-1a2b3c4d\) goes with it only when git shows nothing uncommitted in it and its work is in the main checkout's branch\. Folders that git ignores .* go too, .*by hand\. Otherwise it stays, and Fleet says where and why\.$/);
   assert.equal(removeTitle({}), undefined);
 });
 

@@ -13,10 +13,16 @@ export function worktreeProblem(on: boolean, node: Pick<NodeInfo, 'name' | 'work
     : `The Fleet on ${node.name} is too old to make a separate copy of the repository. Update it, or switch that off.`;
 }
 
+/** What goes unlooked-at with a copy (the owner's rule, ADR-025; the six names are the node's, workdirs/worktree-rules.ts). */
+const REBUILT = 'Folders that git ignores and one command rebuilds (node_modules, dist and the like) go too, with anything put in them by hand.';
+
+/** When a removed session's copy goes with it, and with what: said the same wherever the page says it goes. */
+export const COPY_GOES = `only when git shows nothing uncommitted in it and its work is in the main checkout's branch. ${REBUILT} Otherwise it stays, and Fleet says where and why.`;
+
 /** The Remove button's title for a session in a worktree of its own; undefined for any other. */
 export function removeTitle(s: Pick<SessionInfo, 'worktree'>): string | undefined {
   return s.worktree
-    ? `Its separate copy (${s.worktree.branch}) goes with it only when nothing in it would be lost: nothing uncommitted, and its work in the main checkout's history. Otherwise it stays, and Fleet says where and why.`
+    ? `Its separate copy (${s.worktree.branch}) goes with it ${COPY_GOES}`
     : undefined;
 }
 
@@ -33,8 +39,10 @@ export function worktreeToast(w: WorktreeFate | undefined): { tone: ToastTone; t
   const why = w.reason ? ` ${sentence(w.reason)}` : '';
   switch (w.fate) {
     // Decided, not done: git removes it after this answer, and checks of its own may still keep it, or its branch. The
-    // timeline says how it went (session.worktree), a copy that stays as a warning.
-    case 'removing': return { tone: 'ok', title: 'Removing its separate copy too', body: `Nothing in it would be lost: its work is in the main checkout's history.${why} The timeline says once it is gone, or why it stays.` };
+    // timeline says how it went (session.worktree), a copy that stays as a warning. Only what was checked is said: with a
+    // reason its branch stays, and the reason says where its work is (a squash merge, a detached main checkout); with none
+    // its commits are in that history.
+    case 'removing': return { tone: 'ok', title: 'Removing its separate copy too', body: `Git shows nothing uncommitted in it${why ? '.' : ', and its commits are in the main checkout\'s history.'}${why} ${REBUILT} The timeline says once it is gone, or why it stays.` };
     case 'removed': return { tone: 'info', title: 'Its separate copy is gone', body: `It was in ${w.path}, on ${w.branch}.${why}` };
     case 'partly': return { tone: 'warn', title: 'Part of its separate copy stays', body: `What is left is in ${w.path}.${why}` };
     case 'kept': return { tone: 'warn', title: 'Its separate copy stays', body: `It is in ${w.path}, on ${w.branch}.${why}` };

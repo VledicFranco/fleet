@@ -56,11 +56,11 @@ export class TaskRunner {
   readonly folders: TaskFolders;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
-  private readonly onEvent = (ev: FleetEvent) => { if (ev.kind === 'hook.Stop' && ev.sessionId) void this.stopped(ev.sessionId); };
+  private readonly onEvent = (ev: FleetEvent) => { this.folders.settled(ev); if (ev.kind === 'hook.Stop' && ev.sessionId) void this.stopped(ev.sessionId); };
 
   constructor(private readonly hub: Hub, readonly store: TaskStore, private readonly o: TaskRunnerOptions = {}) {
-    this.folders = new TaskFolders(hub, store);
     this.now = o.now ?? Date.now;
+    this.folders = new TaskFolders(hub, store, this.now);
     this.log = o.log ?? ((l) => console.log(`[fleet-hub] ${l}`));
   }
 
@@ -100,6 +100,8 @@ export class TaskRunner {
     if (this.store.countSince(dayAgo) >= TASK_LIMITS.perDay) throw new HttpError(429, `at most ${TASK_LIMITS.perDay} tasks a day`);
     const busy = this.folders.folderBusy(nodeId, cwd, null);
     if (busy) throw new HttpError(409, busy);
+    const removal = this.folders.removalNear(nodeId, cwd);
+    if (removal) throw removal;
     const deadline = whole(input.deadlineMinutes, 'deadlineMinutes', 1, TASK_LIMITS.deadlineMinutes.max, TASK_LIMITS.deadlineMinutes.default);
     const out = this.store.add({
       key, objective, output, done: parsed.data, nodeId, cwd, accountId, model: input.model ? text(input.model, 'model', 100) : null,
@@ -194,8 +196,9 @@ export class TaskRunner {
   /** Hands a queued task to its worker that already runs, or to a new one. */
   private async claim(t: TaskInfo): Promise<void> {
     if (this.adopt(t)) return;
-    const busy = this.folders.folderBusy(t.nodeId, t.cwd, null, t.id);
-    if (busy) { this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { reason: 'folder_busy' }, this.iso()); return; }
+    // Another worker in its folder, or git still removing a removed session's worktree there: each its own reason, as the owner reads it.
+    const busy = this.folders.folderBusy(t.nodeId, t.cwd, null, t.id) ? 'folder_busy' : this.folders.removalNear(t.nodeId, t.cwd) ? 'worktree_removing' : null;
+    if (busy) { this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { reason: busy }, this.iso()); return; }
     // The task's own account while it is ready and has a place under its session cap (H-3), else the one with most headroom.
     const own = t.accountId && this.hub.accounts.get(t.accountId)?.status === 'ready' && !this.hub.fullAccounts().has(t.accountId);
     const accountId = own ? t.accountId : this.hub.pickAccount(t.nodeId)?.id;

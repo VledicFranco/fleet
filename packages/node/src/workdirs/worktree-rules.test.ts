@@ -6,11 +6,12 @@
 // only git 2.31 or newer makes one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { OWN_SETTINGS } from './repo-settings.ts';
 import { afterRemove, capped, gitRefusal, linkReason, parseStatus, REASON_MAX, REBUILDABLE, rebuildable, statusRefusal, unwatchedFiles, worktreeVerdict, type WorktreeFacts, type WorktreeStatus } from './worktree-rules.ts';
 
 const w = { path: '/work/repo/.claude/worktrees/wt1-0123abcd', branch: 'fleet/wt1-0123abcd' };
 const status = (over: Partial<WorktreeStatus> = {}): WorktreeStatus => ({ head: w.branch, tip: 'b'.repeat(40), changed: 0, untracked: 0, ignored: [], ...over });
-const facts = (over: Partial<WorktreeFacts> = {}): WorktreeFacts => ({ placed: true, inside: [], alive: null, exists: true, status: status(), merged: 'untouched', mainBranch: 'main', unwatched: [], link: null, ...over });
+const facts = (over: Partial<WorktreeFacts> = {}): WorktreeFacts => ({ placed: true, inside: [], alive: null, exists: true, unlisted: false, status: status(), merged: 'untouched', mainBranch: 'main', unwatched: [], link: null, ...over });
 const reason = (f: WorktreeFacts) => { const v = worktreeVerdict(w, f); assert.equal(v.remove, false, JSON.stringify(v)); return v.remove ? '' : v.reason; };
 const ignores = (...e: string[]) => `it has files that git ignores and no commit holds: ${e.join(', ')}`;
 /** How a worktree kept for what git ignores is removed by hand: those files first, by the owner (git would delete them). */
@@ -36,6 +37,12 @@ test("N-7 AC-3: clean, its changes in the main checkout's branch by a squash mer
   assert.deepEqual(worktreeVerdict(w, facts({ merged: 'content', mainBranch: 'main' })), {
     remove: true, deleteBranch: false, reason: `its branch ${w.branch} stays: its changes reached main by a squash or a rebase`,
   });
+});
+
+test("N-7: a setting of the repository's own that is not on Fleet's list keeps it before anything git would say; unread, it stays too", () => {
+  assert.equal(reason(facts({ unlisted: true, status: undefined, merged: undefined })), `${OWN_SETTINGS}; once they hold only those (a new worktree asked for there names it on the owner's page) and nothing in it is needed, remove it by hand: git worktree remove ${w.path}`);
+  assert.match(reason(facts({ unlisted: undefined })), /^Fleet could not tell/);
+  assert.match(reason(facts({ unlisted: true, inside: ['s2'] })), /^session s2 runs in it$/);
 });
 
 test('N-7 AC-3: uncommitted or untracked work keeps it, and says how much', () => {

@@ -4,6 +4,7 @@
 // told not to check, no link a delete could pass through, on its own branch, and its work in the main checkout's branch.
 // Otherwise it stays, and the reason says why in Fleet's words. Also which git can make one at all (2.31 or newer).
 import type { SessionWorktree, WorktreeFate } from '@fleet/protocol';
+import { OWN_SETTINGS } from './repo-settings.ts';
 
 /**
  * The folders git ignores that may go with a clean, merged worktree: what one command rebuilds. The owner's rule (ADR-025,
@@ -37,6 +38,8 @@ export interface WorktreeFacts {
   alive: number | null;
   /** Its folder is there. */
   exists?: boolean;
+  /** The repository has a setting of its own that is not on Fleet's list (repo-settings.ts): git was asked nothing more. */
+  unlisted?: boolean;
   status?: WorktreeStatus;
   merged?: Merged;
   /** The branch the main checkout is on, `HEAD` when it is detached: what «merged» is measured against. */
@@ -99,6 +102,9 @@ export const unwatchedReason = (files: readonly string[]) => `git is told not to
 /** Why a link keeps it: deleting the folder could pass through it (git on Windows deletes through a junction). */
 export const linkReason = (link: string) => `${link} in it is a link: deleting the folder could delete what it leads to outside`;
 
+/** Why the repository's own settings keep it, and how it goes by hand. `deleted`: what Fleet had deleted in it by then. */
+export const settingsReason = (at: string, deleted: readonly string[] = []) => `${OWN_SETTINGS}${deletedFirst(deleted)}; once they hold only those (a new worktree asked for there names it on the owner's page) and nothing in it is needed, remove it by hand: git worktree remove ${at}`;
+
 /** What Fleet deleted in a worktree that then stays, said: the folders of the owner's rule, before git ran. */
 export const deletedFirst = (deleted: readonly string[] = []) => (deleted.length ? `; Fleet had deleted ${few(deleted)} in it first, which one command rebuilds` : '');
 
@@ -131,6 +137,7 @@ export function worktreeVerdict(w: Pick<SessionWorktree, 'path' | 'branch'>, f: 
   if (f.inside.length) return keep(`session ${f.inside.join(', ')} runs in it`);
   if (f.alive !== null) return keep(`its claude (pid ${f.alive}) still runs`);
   if (f.exists === false) return { remove: false, fate: 'removed', reason: `its folder was already gone; its branch ${w.branch} stays` };
+  if (f.unlisted) return keep(settingsReason(w.path));
   if (f.status) {
     const now = statusRefusal(f.status, rebuildable, { path: w.path });
     if (now) return keep(now);
@@ -143,7 +150,7 @@ export function worktreeVerdict(w: Pick<SessionWorktree, 'path' | 'branch'>, f: 
     const first = f.status.ignored.length ? `delete what git ignores in it (${few(f.status.ignored)}), then ` : '';
     if (f.merged === 'no') return keep(`Fleet could not confirm that the work on ${w.branch} reached ${main}; once it has, remove it by hand: ${first}git worktree remove ${w.path}`);
   }
-  if (f.failed || f.placed !== true || f.exists !== true || !f.status || !f.merged || f.mainBranch === undefined || !f.unwatched || f.link === undefined) return keep(`Fleet could not tell whether anything would be lost (${capped(f.failed ?? 'it did not answer')})`);
+  if (f.failed || f.placed !== true || f.exists !== true || f.unlisted !== false || !f.status || !f.merged || f.mainBranch === undefined || !f.unwatched || f.link === undefined) return keep(`Fleet could not tell whether anything would be lost (${capped(f.failed ?? 'it did not answer')})`);
   if (f.merged === 'content') return { remove: true, deleteBranch: false, reason: `its branch ${w.branch} stays: its changes reached ${main} by a squash or a rebase` };
   if (f.mainBranch === 'HEAD') return { remove: true, deleteBranch: false, reason: `its branch ${w.branch} stays: the main checkout is on a detached HEAD, so no other branch is known to hold its commits` };
   return { remove: true, deleteBranch: true };

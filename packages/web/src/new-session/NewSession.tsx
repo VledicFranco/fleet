@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo, WorkdirItem } from '@fleet/protocol';
 import { errorText, get, post, recentCwds, rememberCwd, ui, useSaved } from '../data/index.ts';
-import { baseName, browserProblem, Icon, Kbd, Modal, navigate, relTime, shortPath, burstFrom, vaultSpawnFields, worktreeProblem, type BrowserChoice } from '../kit/index.ts';
+import { baseName, browserProblem, COPY_GOES, Icon, Kbd, Modal, navigate, relTime, shortPath, burstFrom, vaultSpawnFields, worktreeProblem, type BrowserChoice } from '../kit/index.ts';
 import { useVaultChoices, VaultFields } from './VaultFields.tsx';
 
 export const MODELS: Array<{ value: string; label: string; hint: string }> = [
@@ -219,7 +219,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: {
             <input type="checkbox" className="switch" checked={worktree} onChange={(e) => setWorktree(e.target.checked)} data-testid="ns-worktree" />
             <span>
               <b>Work in a separate copy of the repository</b>
-              <small>A git worktree on a new branch, so sessions do not touch each other's files. It starts from the last commit, without the folder's uncommitted changes, and is removed with the session once nothing in it would be lost. Needs a git repository.</small>
+              <small>A git worktree on a new branch, so sessions do not touch each other's files. It starts from the last commit, without the folder's uncommitted changes, and is removed with the session {COPY_GOES} Needs a git repository.</small>
             </span>
           </label>
         )}

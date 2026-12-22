@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { RpcResults, SessionInfo } from '@fleet/protocol';
 import { KEYS, promptRefusal, type KeyName } from '@fleet/protocol/browser';
 import { del, errorText, named, post, sessionName, useDraft, wsManager } from '../data/index.ts';
-import { askedBy, baseName, browserLabel, closePanel, domainShown, DomainTag, EventList, forgetSession, Icon, Kbd, removeTitle, shortPath, StateBadge, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
+import { askedBy, baseName, browserLabel, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, Kbd, removeTitle, shortPath, StateBadge, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
 import { useLoginDone } from './login.ts';
@@ -118,7 +118,7 @@ function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domai
           <h2 className="row gap wrap"><span className="name" data-testid="session-name">{sessionName(s)}</span> <StateBadge s={s} suggestions={suggestions} online={online} asks={cardAsks} />{s.role !== 'worker' && <span className="chip">{s.role}</span>}</h2>
           <div className="meta">
             <span title={s.cwd}><Icon name="folder" size={13} /><code>{shortPath(s.cwd)}</code></span>
-            {s.worktree && <span title={`A git worktree of its own, on ${nodeName}, from commit ${s.worktree.base.slice(0, 8)} of ${s.worktree.repo}. Removing the session removes it only when nothing in it would be lost; otherwise it stays, and Fleet says where and why.`} data-testid="session-branch"><Icon name="git" size={13} /><code>{s.worktree.branch}</code></span>}
+            {s.worktree && <span title={`A git worktree of its own, on ${nodeName}, from commit ${s.worktree.base.slice(0, 8)} of ${s.worktree.repo}. Removing the session removes it ${COPY_GOES}`} data-testid="session-branch"><Icon name="git" size={13} /><code>{s.worktree.branch}</code></span>}
             <span><Icon name="user" size={13} /><b className="name" data-testid="session-account">{accountName}</b></span>
             <DomainTag d={domain} className="name" bold />
             <span><Icon name="computer" size={13} />{nodeName}</span>

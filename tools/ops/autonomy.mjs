@@ -50,6 +50,7 @@ export const OWNER_ONLY = [
   { re: /^packages\/terminal\/src\/proctree\.ts$/i, why: 'which processes Fleet may signal (the owner\'s live Fleet runs on this machine)' },
   { re: /^packages\/node\/src\/workdirs\/git\.ts$/i, why: 'which processes Fleet may signal when it ends git, as proctree.ts (endTree, startedBy, stillTheSame: git\'s process group, or on Windows only the exact pids git started), and what git runs with in the owner\'s repositories: no hook script of theirs, none of Fleet\'s or Claude\'s variables (gitEnv, P-3)' },
   { re: /^packages\/node\/src\/workdirs\/worktree-rules\.ts$/i, why: 'the owner\'s rule for what a removal deletes with a session\'s own git worktree: the six rebuildable names (REBUILDABLE, rule (b), ADR-025 decision 1), rebuildable(), and the verdict that keeps or removes it (statusRefusal, worktreeVerdict)' },
+  { re: /^packages\/node\/src\/workdirs\/repo-settings\.ts$/i, why: 'which settings a repository may bring for Fleet\'s git to work in it as the owner\'s user, before any folder is trusted (HARMLESS, firstUnlisted; ADR-025 decision 10)' },
   { re: /^packages\/e2e\/tests\/live\.spec\.ts$/i, why: 'the live suite, which spends tokens on the owner\'s account' },
   { re: /^packages\/e2e\/(playwright\.config\.ts|src\/harness\.ts)$/i, why: 'what the e2e suite runs and how it isolates itself from the owner\'s data' },
   { re: /^packages\/keeper\//i, why: 'fleet-keeper: what code runs as the hub and the nodes, who may release it, and which processes it signals (ADR-006)' },
@@ -87,13 +88,21 @@ export const ATTENTION = [
 /**
  * The words a line holds when it holds the code ATTENTION is there for: the supervisor's API token, MCP config and
  * allowed tools, a reader's lockdown where it is asked for (`sealed:` with any value but `false`, in any spacing, its key
- * quoted or not: `sealed: true`, `sealed: what === 'reader'`, `"sealed": true`; or `sealed` written short in an object,
- * `{ model, sealed }`, or alone on its line) or read (`.sealed`, `sealed()`), and the names of the functions that carry
+ * quoted or not: `sealed: true`, `sealed: what === 'reader'`, `"sealed": true`, `["sealed"]: true`; or `sealed` written
+ * short in an object, `{ model, sealed }`, or alone on its line; its value on a later line: OPEN) or read (`.sealed`,
+ * `s["sealed"]`, `sealed()`), and the names of the functions that carry
  * them into daemon/launch.ts, called, imported or renamed (`import { launchExtras as build }`). A type's field
  * (`sealed?: boolean`, `sealed: boolean`) and `sealed: false` ask for nothing. A word scan: code that does the same
  * under other names is not seen.
  */
-export const WIRING = /FLEET_API_TOKEN|apiToken|allowedTools|mcpConfig|(?:\bsealed|["']sealed["'])\s*:\s*(?!(?:false|boolean)\b)[^\s,;}]|\bsealed\s*[,}]|^\s*sealed\s*$|\.sealed\b|\bsealed\(\)|\b(?:launchExtras|resolveLaunch|currentExtras|fleetServer|fleetMcpServer)\b/;
+export const WIRING = /FLEET_API_TOKEN|apiToken|allowedTools|mcpConfig|(?:\bsealed|["'`]sealed["'`]\s*\]?)\s*:\s*(?!(?:false|boolean)\b)[^\s,;}]|\bsealed\s*[,}]|^\s*sealed\s*$|\.sealed\b|[\w$)\]!.]\[\s*["'`]sealed["'`]\s*\]|\bsealed\(\)|\b(?:launchExtras|resolveLaunch|currentExtras|fleetServer|fleetMcpServer)\b/;
+
+/** A line that ends at `sealed:`, its value on the next line that is not blank, and a value that asks for it (any but `false` or a type). */
+const OPEN = /(?:\bsealed|["'`]sealed["'`]\s*\]?)\s*:\s*$/;
+const ASKS = /^\s*(?!(?:false|boolean)\b)[^\s,;}]/;
+
+/** Pure: how many of these lines hold WIRING's words, a `sealed:` whose value stands on a later line among them. */
+const wiringLines = (lines) => lines.filter((l, i) => WIRING.test(l) || (OPEN.test(l) && ASKS.test(lines.slice(i + 1).find((x) => x.trim()) ?? ''))).length;
 
 /**
  * Pure: `text` with every comment blanked to spaces (line breaks kept, so lines keep their numbers), the comments being
@@ -143,7 +152,7 @@ export function wiringFindings(files, text, named) {
   for (const rel of files) {
     // Every file is read whole, with no test of its raw text first: a blanked comment becomes spaces, so blanking can
     // make a match (`sealed /* why */: true`, or `sealed // why` alone on its line) that the raw text does not hold.
-    const n = withoutComments(rel, text(rel)).split('\n').filter((l) => WIRING.test(l)).length;
+    const n = wiringLines(withoutComments(rel, text(rel)).split('\n'));
     if (n) found.set(rel, n);
   }
   const listed = (rel) => OWNER_ONLY.some((r) => r.re.test(rel)) || ATTENTION.some((a) => a.re.test(rel));

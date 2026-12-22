@@ -137,7 +137,7 @@ POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, p
                                             profile is in use by a live session on that node). worktree: true runs it in a new git
                                             worktree of the repository cwd is in («A session's own worktree»; 400 given and not a boolean (null is no), or the
                                             node cannot make one, with its reason: Fleet's words, and for the owner git's own line too, which the
-                                            supervisor never reads (her refused try is audited `spawn` {failed, worktree: true} with it); 409 that node predates them, or its git cannot make
+                                            supervisor never reads (her refused try is audited `spawn` {failed, worktree: true} with it, and her token reads that record without it, `GET /api/audit`); 409 that node predates them, or its git cannot make
                                             one, with the node's reason: `NodeInfo.worktreesRefusal`). The supervisor: 429 past its
                                             budget, 503 (with a workers limit) while an online node has not reported (V-4, «Arbitration»).
 GET    /api/sessions/:id                -> SessionInfo
@@ -172,7 +172,8 @@ DELETE /api/accounts/:id                (human only) -> {ok:true}  (409, and the
 GET    /api/suggestions                 -> {suggestions}
 POST   /api/suggestions/:id/accept      (human only) -> {ok:true, accepted, queued?}  (sends the text as a prompt, refused as one is (409, still `pending`) while the session asks something; the suggestion is `sending` meanwhile, then `accepted`; audited `suggestion.accept` at the claim, then its outcome: `suggestion.delivered` {accepted, queued?, withdrawn}; a submit the node refused or never got puts it back to `pending` (`suggestion.undelivered`), one that may have arrived (timeout, link lost) counts as accepted (`suggestion.unknown` {withdrawn}); a task that ends meanwhile withdraws it for good (dismissed: `suggestion.withdrawn` if refused, `delivered` with `withdrawn: true` if it was typed anyway); a hub restart settles a `sending` one as accepted; 404 unless pending)
 POST   /api/suggestions/:id/dismiss     (human only) -> {ok:true}  (404 unless pending)
-GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit."; default limit 200)
+GET    /api/audit?limit=                -> {events}  (events whose kind starts with "audit."; default limit 200. For the supervisor, here and in `GET /api/fleet`, a refused `audit.spawn`'s
+                                            `failed` is only `the reason is on the owner's page`: it can be git's own line, or a folder git named)
 GET    /api/release                     -> HubInfo {release, keeper, releasing, branch, supervisor, rollout, web, changes}  (web: the id of the UI build it serves, or null; changes: {subjects, total, dropped}, what the release it runs brought over the one before, or null when not known)
 POST   /api/release {ref}               -> 202 {release, current}  (503 no keeper; 409 one under way, or for the supervisor the nodes still moving or the owner typing; 400 not a commit; 403 supervisor not allowed, or off the release branch; 504 the keeper did not answer within 270 s, past its slowest answer of 248)
 POST   /api/release/supervisor {allow:boolean} (human only) -> HubInfo  (the owner's switch: may the supervisor release; off by default)
@@ -753,20 +754,26 @@ in `store/tasks.ts` (the hub's SQLite file).
   contains?}`: a file the worker leaves in its folder, holding `contains` when given; `{kind: 'owner'}`: the owner
   confirms; there is no command check), `nodeId`, `cwd`, `key` (the same key twice is the same task), `deadlineMinutes`
   (default 120, at most 1,440), `maxAttempts` (default 2, at most 5). Refused: 400 bad input, 404 no such node, 409 a
-  task or a running worker already in that folder (one writer per folder: paths compared after normalising separators,
-  `.`, `..` and a trailing slash), 429 past 8 active on all computers together, those that wait included (the answer says how many
+  task or a running worker already in that folder (one writer per folder: paths compared after normalising separators
+  (`\` only on Windows), accents, `.`, `..` and a trailing slash) or a removed session's worktree still being removed in
+  its repository (below), 429 past 8 active on all computers together, those that wait included (the answer says how many
   run, and how many wait for room on which computer, for the owner, or to start) or 60 a day. While a task is active (and not waiting for the owner), `POST /api/sessions` in its
   folder is refused with 409, and names starting with `task-` are refused there with 400: only the hub names a session
   for a task (the folder is resolved only when a task is active on that computer). A spawn with `worktree: true` is
   refused there too, and also where the folder asked for, or the main checkout of the repository its worktree would be
-  made in, lies in the task's folder or holds it (409, naming the task and its folder): making a worktree writes in that
+  made in, lies in the task's folder or holds it (409, naming the task and the folder asked for, and for the owner the task's folder and the repository too: git named
+  that one, so the supervisor reads neither, and her refused try is on the owner's timeline, `audit.spawn` {failed, worktree: true}): making a worktree writes in that
   repository (`<main checkout>/.claude/worktrees`, git's entry, a `fleet/` branch), and one writer per folder holds
   (ADR-025). The computer names that repository (`workdirs.resolve {cwd, repository: true}` → `{cwd, repository}`, or
   the refusal a spawn with a worktree would get: 400 for a folder in no repository); a computer away fails the spawn. A
   spawn without a worktree from a folder inside the task's is let through, as before. Removing a worktree session (its
   forget, or its account's removal) is held back by the same rule, as the session's worktree folder and its repository
-  lie (409, naming the task and both, and the session stays): removing it deletes `.claude/worktrees/<name>`, git's
-  entry and, once merged, its `fleet/` branch in that repository, which is a write there as making them is (ADR-025). Folders are compared as the computer resolves them (`workdirs.resolve {cwd}` → `{cwd}`: inside its
+  lie (409, naming the task, and for the owner both folders, and the session stays): removing it deletes `.claude/worktrees/<name>`, git's
+  entry and, once merged, its `fleet/` branch in that repository, which is a write there as making them is (ADR-025). The other way round too: from the moment the hub asks a node to remove such a session
+  until that session's `session.worktree`, filing a task whose folder lies in that worktree or its repository, or holds
+  either, is refused with 409 (the supervisor reads no folder in it), and a queued one there waits (`worktree_removing`). A node that
+  refused the removal ends that at once, and an end nobody told stops holding after an hour. The hub keeps this in memory: one restarted or
+  replaced meanwhile does not know of the removal. Folders are compared as the computer resolves them (`workdirs.resolve {cwd}` → `{cwd}`: inside its
   roots, symlinks resolved, every name as the disk lists it (capitals and Windows short names included, also in a container
   with a folder mounted from Windows or macOS), and a mapped drive kept; a computer without it leaves the path as given), case-insensitively on Windows and macOS.
 - **Running:** a queued task is claimed when its computer is online and has reported, the one filed first before the others: a worker session is spawned
@@ -793,7 +800,7 @@ in `store/tasks.ts` (the hub's SQLite file).
   Confirm and Reject among what needs the owner). A worker's words never decide.
 - **Statuses:** `queued`, `working`, `verifying`, `suspended`, then `solved`, `residual` or `canceled`, which never
   change. Residual reasons (closed): `check_failed`, `check_unavailable` (a node that predates `session.check`),
-  `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `retry_dismissed`; noted while a task waits: `no_account`, `folder_busy`, `supervisor_budget` (a task Lysica filed, while her budget has no worker free; V-4),
+  `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `retry_dismissed`; noted while a task waits: `no_account`, `folder_busy` (another worker is in its folder), `worktree_removing` (git still removes a removed session's worktree there; N-7), `supervisor_budget` (a task Lysica filed, while her budget has no worker free; V-4),
   or the first sentence of its computer's refusal while that has no room (`node session cap reached (8)`, `node memory cap reached: its
   sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB)`; O-12): the task stays `queued` and no attempt is charged, until
   its deadline. A task that reaches its deadline with no attempt made keeps what it waited for last: `deadline: it never had room (node
@@ -1291,8 +1298,28 @@ as with any prompt of Fleet's. A node from before it answers `unknown method` an
   the limits refuse by then. A refusal after git takes the worktree away as below.
 - Git runs without a shell, on a fixed argument list, without the repository's hook scripts (git looks for them in the
   null device, `/dev/null`, on Windows `\\.\nul`, where nothing can be put; a `post-checkout` that installs dependencies
-  does not run; a hook the owner defined in git's configuration does), without `GIT_*`, `FLEET_*` or Claude variables,
-  and with `GIT_OPTIONAL_LOCKS=0` (a read ended at its limit leaves no lock behind). Submodules are not checked out.
+  does not run; a hook the owner defined in their own git configuration does), without `GIT_*`, `FLEET_*` or Claude variables,
+  with `GIT_OPTIONAL_LOCKS=0` (a read ended at its limit leaves no lock behind), and so that git
+  fetches nothing by itself: `GIT_NO_LAZY_FETCH=1` for a git that knows it, for any other `GIT_ALLOW_PROTOCOL` set to a
+  name made up for each call (a fixed word, `none` too, is a transport the repository can define through
+  `alias.remote-<word>`) and an empty `fetch.bundleURI`. Submodules are not checked out, nor looked into.
+- **The settings a repository itself defines are allow-listed.** A folder can arrive with its `.git`, and git would run
+  what its settings name as the node's user before anyone answered whether the folder is trusted. So a worktree is made, and
+  a removal goes ahead, only when every setting of the scopes `local` and `worktree` is on a short list
+  (`workdirs/repo-settings.ts`, each with the values it may have; why, and which ordinary repositories that refuses: ADR-025
+  decision 10): what git init, clone, push -u, sparse-checkout and worktree write, husky's `core.hooksPath` (Fleet's own
+  `-c` overrides it), gh's, VS Code's and its GitHub Pull Requests extension's notes, `user.name` and `user.email`; a remote's address only as https, http or
+  ssh. Any other refuses, known to git or not, and so does every `include` and `includeIf`, whether or not its file is
+  there. The node lists them with `git --no-pager config --list --show-scope --no-includes -z`, which starts no program,
+  before any other git there; again just before the checkout, before a start that failed is taken back, before each status
+  of a removal and before git's own remove and branch delete; in the main checkout, and in the worktree once there is one.
+  Found: a start is refused (`the repository's own git settings (.git/config) hold one that is not on
+  Fleet's short list of settings that run no command`; the setting's name and what to do for the owner alone) and a
+  removal keeps the worktree with those words, no name. Not listable, or none listed as the repository's own (`local`;
+  git lists the user's alone where it takes the folder for no repository): a start is refused (`it needs a folder in a git
+  repository`) and a removal keeps the worktree (`Fleet could not tell whether anything would be lost`), with why. The user's and the system's own stay allowed: Git LFS installs
+  itself there; after `git lfs install --local` the repository is refused, until `git lfs uninstall --local`. Still open:
+  a setting changed between the look and git's own read, and a flaw in git itself.
   Removals in one repository (a worktree, then its branch) go one at a time; making a worktree waits for none of them
   (git's own locks keep each worktree's entry and branch apart), and what only reads does not wait.
 - While git works the spawn is under way: a node update waits for it, and for each removed session's worktree from the
@@ -1329,7 +1356,8 @@ as with any prompt of Fleet's. A node from before it answers `unknown method` an
   3. the session's own claude still runs (the pid of its last claude alive, with the session id on its command line;
      on Windows, where no command line is read, alive is enough. A stop does not end claude there yet (item 9 of «Node <->
      hub»), so a session stopped there is not exited, and the node refuses to forget it until its claude ends by itself);
-  4. `git status` shows changes not committed or new files (the reason counts them);
+  4. a setting its repository itself defines is not on Fleet's list (above), before git is asked anything else of it; or `git
+     status` shows changes not committed or new files (the reason counts them);
   5. git ignores anything there but whole folders, at any depth, that one command rebuilds: `node_modules`, `.venv`,
      `__pycache__`, `dist`, `build` or `target`, named exactly so (the owner's rule, ADR-025; no setting changes it). A
      `.env`, a report under `tmp/` or a `coverage/` keeps it, and the reason names the first three and how to remove it
@@ -1374,7 +1402,9 @@ as with any prompt of Fleet's. A node from before it answers `unknown method` an
   Fleet does not track (one the session left running, say) can still write there. Git itself refuses a changed or new
   file then, but deletes an ignored one, and on Windows follows a junction put there then (one in place of a tracked
   folder, to a copy just like it, shows nothing in `git status` there). Fleet's own cannot: the session's claude has
-  ended, another session in it keeps it, and nothing starts in a worktree being removed.
+  ended, another session in it keeps it, and nothing starts in a worktree being removed. In the same way a command
+  that turns up in the repository's settings between Fleet's look at them and git's own reading, moments later, runs: a
+  process on this computer, or whatever synchronises the folder, can put it there.
 - What Fleet does not look at: commits a session made on a detached HEAD in its worktree and then left (by checking its
   branch out again) are reachable only from that worktree's own HEAD reflog, which `git worktree remove` deletes. Once
   the worktree goes they are found only with `git fsck --lost-found`, until git's gc prunes them (by default after two

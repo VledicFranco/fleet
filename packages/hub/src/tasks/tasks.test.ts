@@ -426,3 +426,24 @@ test('a hub handing over to a newer release (ADR-006) runs no task step; the hub
   await w.runner.tick();
   assert.equal(w.store.get(task.id)!.status, 'working');
 });
+
+test('N-7: a removal holds its repository from the instant the node is asked, a queued task there waits for it, and one whose end is never told lets go after an hour', async () => {
+  const w = world();
+  const s = { id: 's1', nodeId: 'n1', worktree: { path: '/w/.claude/worktrees/x-1', branch: 'fleet/x-1', base: 'a'.repeat(40), repo: '/w' } } as SessionInfo;
+  w.sessions.set(s.id, s);
+  let answer = () => {};
+  const asked = w.runner.folders.removing('n1', [s], '', () => new Promise<void>((r) => { answer = r; }));
+  const near = () => w.runner.folders.removalNear('n1', '/w/app')?.status ?? null;
+  assert.equal(near(), 409, 'the node has not answered yet');
+  answer();
+  await asked;
+  assert.equal(near(), null, 'answered, and the session is still there: the node did not remove it');
+  // Its answer was lost, a task was filed meanwhile, and the node's inventory then lacks the session: the task waits.
+  const late = await w.filed({ cwd: '/w/app' });
+  w.sessions.delete(s.id);
+  await w.runner.tick();
+  assert.deepEqual([w.store.get(late.id)!.status, w.store.get(late.id)!.reason], ['queued', 'worktree_removing'], 'no worker is there: the reason says what is');
+  w.advance(3_600_000);
+  assert.equal(near(), null);
+  assert.equal(w.runner.folders.removalNear('n1', '/w/app'), null);
+});

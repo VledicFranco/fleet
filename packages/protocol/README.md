@@ -71,7 +71,7 @@ a hub may call on a node, and the versioned `hello` handshake (`PROTOCOL_VERSION
 fields and only its blocks by new kinds, since an old page may meet a new hub: the page skips a block it does not know.
 
 ## Inside
-Files with one reason to change each: `names.ts` (names the owner gives, and those the vault keeps for plugins) ← `model.ts` (entities) ← `messages.ts` (who
+Files with one reason to change each: `names.ts` (names the owner gives, and those the vault keeps for plugins) ← `model.ts` (entities) ← `cards.ts` (a decision card, as asked and as kept) ← `messages.ts` (who
 sends what) and `keeper.ts` (the keeper channel); `plugin.ts` (what plugins show, in `zod/v4` as the plugins are; the rest
 is zod 3) ← `messages.ts`; `media.ts` (picture types), `resources.ts` (memory and CPU readings) ← `messages.ts`, `workstreams.ts` (an objective and its timeline), `events.ts` (outside events and their triage), `persona.ts` (her persona's shape), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
 terminal bytes, and which input is keys), `asks.ts` (what a session waits for), `prompts.ts` (how a prompt a session took is read), `cardlog.ts` (what the hub logs of a decision card). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts`, `names.ts`, `asks.ts`, `prompts.ts` and `cardlog.ts`.

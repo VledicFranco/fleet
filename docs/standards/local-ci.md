@@ -65,13 +65,8 @@ tree needs a new run. `tools/hooks/pre-push` refuses a push to `main` without a 
 ## In containers: every check at once
 `tools/ci/run.mjs` runs the same checks side by side, each lane in a Linux container of its own: `static` (gates,
 typecheck, web build), `unit`, `tools`, and the browser suite split into shards by how long each test took last time.
-A full run took a median of 186 s on 2026-12-21, at `2b7f0199`, which cut `mission.spec.ts` in two: 186, 187 (red:
-`digest.spec.ts:54`) and 182 s, its longest lane 179 s (median). That is 16% less than the 222 s of its parent,
-`db1b7213`, minutes earlier (one run), and 12% less than the 212 s of `1352ffca` on 2026-12-20. Each of these began
-with no other Fleet CI run up; a partial one shared the last 44 s of the 187 s. Two more runs of `1352ffca` had others
-beside them, and both were red: 240 s (`ux.spec.ts:207`) and 912 s (`digest.spec.ts:66`, and a unit test that hung).
-They make its median 240 s, which measures that load too, not the cut alone. On 2026-12-18 a run took about 100 s; by
-2026-12-20 the lane with `mission.spec.ts` alone took 187 to 240 s, and cutting a long spec (below) is for that lane.
+A full run took a median of 186 s on 2026-12-21, at `2b7f0199` (186, 187 and 182 s; its longest lane 179 s): 16% less
+than the 222 s of its parent, `db1b7213` (one run), before `mission.spec.ts` was cut in two.
 One after another: 505 s (2026-12-18).
 
 - **The shards** (`tools/ci/plan.mjs`, `shards`): the longest piece first, each to the shard with the least so far. A
@@ -142,7 +137,7 @@ One after another: 505 s (2026-12-18).
   Docker answers it beside them, and one that gives no answer within 10 s, or cannot be asked at all, is taken as no
   full run, so a failed look never ends the run. Not seen: a full
   run that held the turn only between two looks (under 15 s), the checks one killed outright left working, and a full
-  run told not to wait, which holds no turn. runc 1.3.2 and later make 50 a cgroup weight of 10 against the default 100, an
+  run told not to wait that ran beside the one with the turn. runc 1.3.2 and later make 50 a cgroup weight of 10 against the default 100, an
   older runc 2; what a lane got is `docker exec <its container> sh -c 'cat /sys/fs/cgroup/cpu.weight'` (inside `sh`,
   so Git Bash does not rewrite the path into its own folder). Read on Docker Desktop
   (Engine 29.5.3, runc 1.3.5, cgroup v2; 2026-12-21): a `ci:quick` lane 50 shares and weight 10, a full run's lane 0

@@ -2,7 +2,7 @@
 // (400), a list's `?limit=`, the references an audit entry carries, arbitration of supervisor writes
 // (rules/arbitration.ts) turned into the API's answer, and the provenance gate in shadow mode (rules/supervisor-gate.ts,
 // RFC 002 §2).
-import { promptRefusal, type AccountInfo, type SessionInfo } from '@fleet/protocol';
+import { promptRefusal, type AccountInfo, type Actor, type FleetEvent, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { replacedSessions, type Hub } from '../fleet/index.ts';
 import type { Integrity } from '@fleet/harness';
@@ -26,6 +26,13 @@ export function mustTakePrompt(hub: Hub, s: SessionInfo): void {
   const refused = hub.submitRefusal(s) ?? promptRefusal(s);
   if (refused) throw new HttpError(409, refused);
 }
+
+/**
+ * Events as `actor` may read them. A start in its own worktree that was refused for another is on record with the words
+ * for the owner alone (git's own line, HttpError.forOwner; sessions.ts): anyone else reads that it failed (ADR-025).
+ */
+export const eventsFor = (actor: Actor, events: FleetEvent[]): FleetEvent[] => (actor === 'human' ? events : events.map((e) =>
+  (e.kind === 'audit.spawn' && 'failed' in e.data ? { ...e, data: { ...e.data, failed: 'the reason is on the owner\'s page' } } : e)));
 
 export const refs = (s: SessionInfo) => ({ sessionId: s.id, nodeId: s.nodeId, accountId: s.accountId });
 

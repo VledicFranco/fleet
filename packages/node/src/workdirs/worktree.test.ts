@@ -10,8 +10,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { isAlive } from '@fleet/terminal';
 import { git as runGit, GitError, gitEnv, gitFailure, type GitRun } from './git.ts';
-import { addWorktree, GIT_SAID, worktreeName, WorktreeRefusal, worktreeRefusal, worktreeRepository } from './worktree.ts';
+import { addWorktree, GIT_SAID, worktreeName, WorktreeRefusal, worktreeRefusal, worktreeRepository, type MadeWorktree } from './worktree.ts';
 import { capped, REASON_MAX } from './worktree-rules.ts';
+import { asUserWith } from '../git-user.testkit.ts';
 import { branches, git, ID, inRoot, link, listed, sleep } from './worktree.testkit.ts';
 
 test('N-7 AC-1: a worktree: inside the repository, on a new branch from the last commit, invisible to git in the shared folder', () => inRoot(async ({ repo, add }) => {
@@ -45,6 +46,7 @@ test('N-7 AC-4: no repository, inside .git, a bare one, or no commit yet: refuse
     await assert.rejects(add(path.join(root, 'plain')), /it needs a folder in a git repository/);
     await assert.rejects(add(path.join(repo, '.git')), /it needs a folder in a git repository/);
     git(root, 'clone', '-q', '--bare', repo, path.join(root, 'bare'));
+    git(path.join(root, 'bare'), 'remote', 'remove', 'origin'); // a folder as a remote is refused before (repo-settings.ts)
     await assert.rejects(add(path.join(root, 'bare')), /it needs a folder in a git repository/);
     assert.deepEqual(fs.readdirSync(path.join(root, 'plain')), []);
   });
@@ -110,9 +112,13 @@ test("a hostile name makes an ordinary worktree, and the repository's hooks do n
   assert.equal(fs.existsSync(mark), false);
 }));
 
-test("git gets neither another repository's variables nor Fleet's or Claude's secrets, and takes no optional lock", () => {
+test("git gets neither another repository's variables nor Fleet's or Claude's secrets, takes no optional lock, and reaches no other repository", () => {
   const env = gitEnv({ PATH: '/bin', HOME: '/h', GIT_DIR: '/x/.git', GIT_INDEX_FILE: 'i', FLEET_NODE_TOKEN: 't', ANTHROPIC_API_KEY: 'k', CLAUDE_CODE_OAUTH_TOKEN: 'o', GEMINI_API_KEY: 'g', GIT_OPTIONAL_LOCKS: '1' });
-  assert.deepEqual(env, { PATH: '/bin', HOME: '/h', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' });
+  const { GIT_ALLOW_PROTOCOL: transport, ...rest } = env;
+  assert.deepEqual(rest, { PATH: '/bin', HOME: '/h', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1' });
+  // The one transport allowed is a name no repository can know: another for each call.
+  assert.match(transport ?? '', /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/);
+  assert.notEqual(gitEnv({ GIT_ALLOW_PROTOCOL: transport }).GIT_ALLOW_PROTOCOL, transport);
 });
 
 test('taken back while untouched, the worktree and its branch go; with any change in it, both stay and the error says where', () => inRoot(async ({ repo, add }) => {
@@ -174,14 +180,14 @@ test('N-7: what git prints of a refusal reaches the owner alone: planted on its 
   assert.deepEqual(fs.readdirSync(path.join(repo, '.claude', 'worktrees')), ['.gitignore']);
 }));
 
-/** Makes every checkout of `repo` run a filter: `body`, or one that writes its pid, then each 100 ms a beat while it runs. */
-function slowCheckout(repo: string, beat: string, body?: string): void {
+/** Makes every checkout of `repo` run a filter of the user's own (as Git LFS is; `home` holds their git settings) while `run` does: `body`, or one that writes its pid, then each 100 ms a beat while it runs. */
+function slowCheckout(repo: string, beat: string, run: () => Promise<void>, body?: string): Promise<void> {
   const script = path.join(path.dirname(beat), 'slow.mjs');
   fs.writeFileSync(script, body ? `import fs from 'node:fs';\n${body}` : `import fs from 'node:fs';\nconst beat = ${JSON.stringify(beat)};\nlet n = 0;\nfs.writeFileSync(beat + '.pid', String(process.pid));\nfs.writeFileSync(beat, '0');\nsetInterval(() => fs.writeFileSync(beat, String(++n)), 100);\nsetTimeout(() => process.exit(0), 20_000);\n`);
   fs.writeFileSync(path.join(repo, '.gitattributes'), 'a.txt filter=slow\n');
   git(repo, 'add', '.gitattributes');
   git(repo, 'commit', '-qm', 'filter');
-  git(repo, 'config', 'filter.slow.smudge', `"${process.execPath.replaceAll('\\', '/')}" "${script.replaceAll('\\', '/')}"`);
+  return asUserWith(path.join(path.dirname(beat), 'home'), { 'filter.slow.smudge': `"${process.execPath.replaceAll('\\', '/')}" "${script.replaceAll('\\', '/')}"` }, run);
 }
 const started = async (beat: string) => { for (let i = 0; i < 200 && !fs.existsSync(beat); i++) await sleep(50); assert.ok(fs.existsSync(beat), 'the filter runs'); };
 /** The filter had ended when the caller heard (it beat no more after that), and nothing of the worktree is left. */
@@ -203,14 +209,15 @@ test('a checkout that ends well but leaves a helper holding its output: the work
   // It lives 12 s, well past git's drain (1.5 s) and a slow checkout on a busy computer, then says so and ends: the
   // test waits for that, and never signals it.
   const helper = `setTimeout(() => { require('node:fs').writeFileSync(${JSON.stringify(ended)}, ''); process.exit(0); }, 12000)`;
-  slowCheckout(repo, beat, `import { spawn } from 'node:child_process';
+  const body = `import { spawn } from 'node:child_process';
 const h = spawn(process.execPath, ['-e', ${JSON.stringify(helper)}], { cwd: ${JSON.stringify(os.tmpdir())}, detached: true, windowsHide: true, stdio: ['ignore', 'ignore', 'inherit'] });
 h.unref();
 fs.writeFileSync(${JSON.stringify(pid)}, String(h.pid));
 process.stdin.pipe(process.stdout);
-`);
+`;
   const t0 = Date.now();
-  const w = await add();
+  let w!: MadeWorktree;
+  await slowCheckout(repo, beat, async () => { w = await add(); }, body);
   assert.ok(Date.now() - t0 < 20_000);
   assert.equal(fs.readFileSync(path.join(w.info.path, 'a.txt'), 'utf8').trim(), 'one');
   // Only looked at, never signalled: it ends by itself 12 s after it started, and a pid is not this test's to end once its
@@ -226,21 +233,21 @@ process.stdin.pipe(process.stdout);
 
 test('a checkout past its time: git and its filter are ended, and the half-made worktree goes with its branch', () => inRoot(async ({ root, repo }) => {
   const beat = path.join(root, 'beat');
-  slowCheckout(repo, beat);
   // Long enough for git to start its filter on a busy machine; the filter alone would take 20 s.
-  await assert.rejects(addWorktree({ roots: [root], cwd: repo, name: 'slow', id: ID, checkoutMs: 3000 }), /could not make a worktree in .*: git took longer than 3 s$/);
+  await slowCheckout(repo, beat, () => assert.rejects(addWorktree({ roots: [root], cwd: repo, name: 'slow', id: ID, checkoutMs: 3000 }), /could not make a worktree in .*: git took longer than 3 s$/));
   assert.ok(fs.existsSync(beat), 'the filter had started');
   await gone(repo, beat);
 }));
 
 test('the node stops during a checkout: the same, at once', () => inRoot(async ({ root, repo }) => {
   const beat = path.join(root, 'beat');
-  slowCheckout(repo, beat);
   const stop = new AbortController();
-  const made = addWorktree({ roots: [root], cwd: repo, name: 'slow', id: ID, signal: stop.signal }).then(() => 'made', (e: Error) => e.message);
-  await started(beat);
-  stop.abort(new Error('node is shutting down'));
-  assert.match(await made, /node is shutting down$/);
+  await slowCheckout(repo, beat, async () => {
+    const made = addWorktree({ roots: [root], cwd: repo, name: 'slow', id: ID, signal: stop.signal }).then(() => 'made', (e: Error) => e.message);
+    await started(beat);
+    stop.abort(new Error('node is shutting down'));
+    assert.match(await made, /node is shutting down$/);
+  });
   await gone(repo, beat);
 }));
 

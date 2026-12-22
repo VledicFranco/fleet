@@ -13,8 +13,16 @@ const minutes = (ms) => (ms < 90_000 ? `${Math.max(0, Math.round(ms / 1000))} s`
 const YIELDING = 'this run yields the CPU to it and is slower, so a red timing test or time limit here may be the load, not the code: run it again once that one ends';
 /** What a red partial run says of the full runs that had the turn while it worked. */
 const YIELDED = 'this run yielded the CPU and was slower, so a red timing test or time limit here may be the load, not the code: run it again once no full run is under way';
+/**
+ * The CPU shares of a partial run. runc 1.3.2 and later make them a cgroup v2 weight of 10, a tenth of the default 100
+ * (opencontainers/cgroups ConvertCPUSharesToCgroupV2Value, a curve: 256 is 35); an older runc makes 50 a weight of 2,
+ * lower still. What this computer's Docker gave a lane, and how to read it: docs/standards/local-ci.md. The trade:
+ * beside a full run, or any busy container, a partial run's own timing tests may go red (begin's beside() says so next
+ * to a red). Should that come often, a middle weight (256, weight 35) is the first thing to try, before any machinery.
+ */
+export const YIELD_SHARES = 50;
 /** What a red partial run says when it saw no full run: its low weight gives way to every busy container (cpuWeight). */
-const LOW = 'this run had a low CPU weight (--cpu-shares 50), so it gave way to every busy container, another project\'s build too, and a red timing test or time limit here may be the load, not the code: docker stats shows what else runs';
+const LOW = `this run had a low CPU weight (--cpu-shares ${YIELD_SHARES}), so it gave way to every busy container, another project's build too, and a red timing test or time limit here may be the load, not the code: docker stats shows what else runs`;
 /** What a full run told not to wait says beside the one with the turn: a full run never yields (cpuWeight). */
 const SHARING = 'both runs share the CPU and are slower, so a red timing test or time limit in either may be the load, not the code';
 
@@ -80,7 +88,7 @@ const every = (look, ms) => { const t = setInterval(look, ms); t.unref(); return
  * answered (a full run: null). It names every full run that had the turn while it worked, the one under way as it began
  * too, since the reader of a red may see only the last lines; with none, it says the run's low weight gave way to every
  * busy container. Not seen: a full run that held the turn only between two looks (under LOOK_MS), the checks one killed
- * outright left working, and a full run told not to wait, which holds no turn.
+ * outright left working, and a full run told not to wait that ran beside the one with the turn.
  */
 export async function begin(docker, what, { full, nonce, now = Date.now, say = console.log, repeat = every, ...o }) {
   const mine = full ? await takeTurn(docker, what, { ...o, say, now }) : null;
@@ -120,15 +128,6 @@ export async function begin(docker, what, { full, nonce, now = Date.now, say = c
  * on: Docker ended it, or somebody removed it. Another full run may have had the turn since and ended this one's checks.
  */
 export const lostTurn = (docker, mine) => (mine && !docker.has(mine) ? 'this run lost its turn, and with it maybe its checks: nothing was verified, run it again' : null);
-
-/**
- * The CPU shares of a partial run. runc 1.3.2 and later make them a cgroup v2 weight of 10, a tenth of the default 100
- * (opencontainers/cgroups ConvertCPUSharesToCgroupV2Value, a curve: 256 is 35); an older runc makes 50 a weight of 2,
- * lower still. What this computer's Docker gave a lane, and how to read it: docs/standards/local-ci.md. The trade:
- * beside a full run, or any busy container, a partial run's own timing tests may go red (begin's beside() says so next
- * to a red). Should that come often, a middle weight (256, weight 35) is the first thing to try, before any machinery.
- */
-export const YIELD_SHARES = 50;
 
 /**
  * The CPU weight of a run's containers, as `docker run` arguments, from whether the run is a full one (`full`, the same

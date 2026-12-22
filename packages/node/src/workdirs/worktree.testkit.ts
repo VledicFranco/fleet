@@ -10,7 +10,7 @@ import { addWorktree, removeWorktree, worktreeFacts, type MadeWorktree } from '.
 import { worktreeVerdict } from './worktree-rules.ts';
 
 export const ID = '1a2b3c4d-0000-4000-8000-000000000000';
-export const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', env: gitEnv(process.env), stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+export const git = (dir: string, ...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', env: { ...gitEnv(process.env), GIT_ALLOW_PROTOCOL: 'file' }, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 export const link = (target: string, at: string) => fs.symlinkSync(target, at, process.platform === 'win32' ? 'junction' : 'dir');
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

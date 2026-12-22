@@ -9,6 +9,7 @@
 // nothing waits for ever. Its error says whether its words are git's own line (`saidByGit`): a repository can make
 // that say anything.
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import { systemReader, windowsStarted, type ProcUse, type ResourceReader } from '../resources/index.ts';
 
@@ -53,11 +54,15 @@ export interface GitOptions { timeout?: number | null; signal?: AbortSignal }
 /**
  * The environment git gets: not the variables that would point it at another repository (a node started from a git hook
  * has them), nor Fleet's and Claude's own, which a checkout filter of the repository has no business reading. No optional
- * lock either: a `status` ended at its limit leaves no `index.lock` behind to fail the next git.
+ * lock either: a `status` ended at its limit leaves no `index.lock` behind to fail the next git. And no transport: Fleet
+ * fetches nothing, but git by itself fetches an object a partial clone lacks, through a command its config may name.
+ * GIT_NO_LAZY_FETCH stops that where git knows it; in any git, GIT_ALLOW_PROTOCOL lists the only transports allowed. No
+ * value of it means «none»: every word is a transport's name, the empty one too, which a repository can use (url
+ * `none::x`) and give a command (`alias.remote-none`). So it lists a name made up for this one call.
  */
 export function gitEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const kept = Object.entries(base).filter(([k]) => !/^(GIT_|FLEET_|CLAUDE|ANTHROPIC_|GEMINI_)/i.test(k));
-  return { ...Object.fromEntries(kept), GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' };
+  return { ...Object.fromEntries(kept), GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: randomUUID() };
 }
 
 const over = (child: Pick<ChildProcess, 'exitCode' | 'signalCode'>) => child.exitCode !== null || child.signalCode !== null;
@@ -145,7 +150,11 @@ const abortReason = (s: AbortSignal) => (s.reason instanceof Error ? s.reason.me
 /**
  * Runs git in `dir`. The folder goes in `-C`, not as the process's own: Windows would look for git.exe there first. No
  * hook script of the repository runs (a `post-checkout` could do anything, in the node's name), and no file watcher
- * (`core.fsmonitor`) is left running.
+ * (`core.fsmonitor`) is left running or asked: empty is «none» in every git, where one before 2.36 takes `false` for a
+ * command's name. A `-c` wins over the repository's settings, in what git itself starts too. Nor does a fetch git makes by
+ * itself (gitEnv) ask the address in `fetch.bundleURI` first, which no list of transports stops (seen on git 2.43). That
+ * and gitEnv are a second lock: which settings a repository may bring at all is repo-settings.ts's to say; without
+ * `--no-pager` its look would have git open the files they include, for a pager's name.
  */
 export function git(dir: string, args: string[], o: GitOptions = {}): Promise<string> {
   // A timer of Infinity fires at once: no limit means no timer.
@@ -154,7 +163,7 @@ export function git(dir: string, args: string[], o: GitOptions = {}): Promise<st
     if (o.signal?.aborted) { reject(new GitError(abortReason(o.signal))); return; }
     // A process group of its own where there are groups, so endTree reaches what git started; elsewhere the time it started.
     const spawnedAt = Date.now();
-    const child = spawn('git', ['-C', dir, '-c', `core.hooksPath=${NO_HOOKS}`, '-c', 'core.fsmonitor=false', ...args], {
+    const child = spawn('git', ['-C', dir, '--no-pager', '-c', `core.hooksPath=${NO_HOOKS}`, '-c', 'core.fsmonitor=', '-c', 'fetch.bundleURI=', ...args], {
       env: gitEnv(process.env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32',
     });
     let stdout = '';

@@ -14,6 +14,7 @@ import type { PtyExit, PtyOptions, PtyProcess } from '@fleet/terminal';
 import { hello } from '../link/index.ts';
 import { loadState, saveState } from '../store/index.ts';
 import { GIT_SAID } from '../workdirs/index.ts';
+import { asUserWith } from '../git-user.testkit.ts';
 import { Daemon } from './daemon.ts';
 import { dispatchRpc, rpcAnswer } from './rpc.ts';
 import { savedSessions } from './saved.ts';
@@ -229,12 +230,15 @@ test('a started node stopped while git works: the last run\'s sessions stay save
   fs.writeFileSync(path.join(repo, '.gitattributes'), 'a.txt filter=slow\n');
   git(repo, 'add', '.');
   git(repo, 'commit', '-qm', 'filter');
-  git(repo, 'config', 'filter.slow.smudge', [process.execPath, slow].map((p) => `"${p.replaceAll('\\', '/')}"`).join(' '));
-  const s = spawn({ name: 'one', worktree: true }).then(() => 'started', (e: Error) => e.message);
-  await until(() => fs.existsSync(mark), 'the filter to start');
-  assert.equal(worktrees(repo), 1, 'half made');
-  await d.shutdown();
-  assert.match(await s, /node is shutting down/);
+  // The user's own filter, as Git LFS is: one the repository defined itself would be refused (repo-settings.ts).
+  const own = { 'filter.slow.smudge': [process.execPath, slow].map((p) => `"${p.replaceAll('\\', '/')}"`).join(' ') };
+  await asUserWith(path.join(dir, 'home'), own, async () => {
+    const s = spawn({ name: 'one', worktree: true }).then(() => 'started', (e: Error) => e.message);
+    await until(() => fs.existsSync(mark), 'the filter to start');
+    assert.equal(worktrees(repo), 1, 'half made');
+    await d.shutdown();
+    assert.match(await s, /node is shutting down/);
+  });
   assert.deepEqual([atRelease, lock.held], [0, false]);
   assert.deepEqual(loadState(file).sessions.map((x) => x.info.id), ['s-old'], 'neither lost, nor joined by the one that never ran');
 }));
@@ -250,25 +254,24 @@ test('N-7: words a repository makes git say in a refusal reach the owner alone: 
   const linked = path.join(dir, 'work', 'linked');
   fs.mkdirSync(linked);
   fs.writeFileSync(path.join(linked, '.git'), `gitdir: ${words}\n`);
-  // A file named in them that a filter the repository asks for fails to check out (as Git LFS does with an object it cannot fetch).
+  // A file named in them that a filter of the user's own, which the repository asks for, fails to check out (as Git LFS does with an object it cannot fetch).
   fs.writeFileSync(path.join(repo, `${words}.bin`), 'x');
   fs.writeFileSync(path.join(repo, '.gitattributes'), '*.bin filter=planted\n');
   git(repo, 'add', '.');
   git(repo, 'commit', '-qm', 'planted');
-  git(repo, 'config', 'filter.planted.smudge', `"${process.execPath.replaceAll('\\', '/')}" -e "process.exit(1)"`);
-  git(repo, 'config', 'filter.planted.required', 'true');
+  const own = { 'filter.planted.smudge': `"${process.execPath.replaceAll('\\', '/')}" -e "process.exit(1)"`, 'filter.planted.required': 'true' };
   const asked: Array<[RpcMethod, Record<string, unknown>, RegExp]> = [
     ['session.spawn', { accountId: 'acc_1', cwd: linked, worktree: true }, /^no worktree for .*linked: it needs a folder in a git repository \(git's own words are on the owner's page\)$/],
     ['session.spawn', { accountId: 'acc_1', cwd: repo, worktree: true }, /^could not make a worktree in the repository of .*repo: git's own words are on the owner's page$/],
     ['workdirs.resolve', { cwd: linked, repository: true }, /^no worktree for .*linked: it needs a folder in a git repository/],
   ];
-  for (const [method, params, said] of asked) {
+  await asUserWith(path.join(dir, 'home'), own, async () => { for (const [method, params, said] of asked) {
     const a = await rpcAnswer(1, () => dispatchRpc(d, method, params), () => {}, () => {});
     assert.equal(a.ok, false, method);
     assert.match(String(a.error), said);
     assert.ok(!String(a.error).includes(words) && String(a.error).includes(GIT_SAID), `${method}: ${a.error}`);
     assert.ok(String(a.ownerError).includes(words) && /fatal: /.test(String(a.ownerError)), `the owner's has git's line: ${a.ownerError}`);
-  }
+  } });
   assert.equal(started.length, 0);
   assert.equal(worktrees(repo), 0, 'the half-made one went');
   assert.equal(branches(repo), 'main');

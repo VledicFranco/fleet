@@ -68,16 +68,16 @@ owner's memory limit refuses (`resources/rules.ts`, `resources/watch.ts`; O-12).
 drive it keeps the drive, since `cmd.exe` runs in no `\\server` path. What becomes of a removed session's worktree
 (`workdirs/worktree-rules.ts`): it goes only when it is where Fleet makes them, nobody runs in it, nothing in it is changed,
 new or ignored but the folders one command rebuilds, no file in it is one git is told not to check, no link is where a
-delete could pass through, it is on its branch and its work is in the main checkout's branch;
+delete could pass through, every setting its repository itself defines is on Fleet's list of harmless ones (`workdirs/repo-settings.ts`), it is on its branch and its work is in the main checkout's branch;
 its branch goes only by ancestry into a branch the main checkout is on, through `git branch -d`.
 
 ## Inside
-Components behind their `index.ts`, in one direction: `util.ts` ← `workdirs/` (`workdirs.ts` the picker's list; `cwd.ts` the
-roots check; `real-path.ts` a folder's one spelling; `worktree.ts` a session's own git worktree, made, judged and removed;
-`worktree-rules.ts` the verdict; `git.ts` the git it runs, which on Windows learns what git started from `resources/`' reading of every process), `store/`, `hooks/`, `link/`,
+Components behind their `index.ts`, in one direction: `util.ts` ← `hooks/`, `link/`,
 `session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules; `questions.ts` what it asks; `note.ts` whether a note of Fleet's may go in now; `launch.ts` what a start is given, which `daemon/launch.ts` resolves), `resources/` (`watch.ts` a reading every 10 s
 and the limit, `rules.ts`, and `linux.ts`, `macos.ts`, `windows.ts`), `accounts/` (`rules.ts`,
-`dirs.ts`) ← `daemon/` (`config.ts` its settings; `daemon.ts` the wiring and sessions; `restart.ts` a session started again, a revive or a
+`dirs.ts`) ← `workdirs/`, on `resources/` (`workdirs.ts` the picker's list; `cwd.ts` the
+roots check; `real-path.ts` a folder's one spelling; `worktree.ts` a session's own git worktree, made, judged and removed;
+`worktree-rules.ts` the verdict; `repo-settings.ts` the settings a repository may bring for Fleet's git to work in it, any other keeps it away; `git.ts` the git it runs, which on Windows learns what git started from `resources/`' reading of every process), `store/`, on `session/` ← `daemon/` (`config.ts` its settings; `daemon.ts` the wiring and sessions; `restart.ts` a session started again, a revive or a
 handoff to another account, with what the hub sends now (the supervisor's `fleet` server and API token among it); `account-book.ts` the accounts, their logins and their
 hidden sessions, the probe and the reader; `probe.ts` the `/usage` reading; `reader.ts` one answer to one text
 (`account.read`); `reaper.ts` leftover processes; `launch.ts` a session's MCP servers, charter, vault grant and browser resolved for
@@ -115,7 +115,9 @@ hooks nowhere to plant, a failed git never waited on for ever, whether an error'
 only what git started ended, never a process older than git or than the parent pid it names, nor one that ended before
 the signal, the wait for it to end counted from when it was told (`workdirs/git.test.ts`), words planted on a stand-in
 git's stderr in no refusal anyone but the owner reads (`workdirs/worktree.test.ts`), the verdict's every reason in its order and the owner's rule of six folders, no more
-(`workdirs/worktree-rules.test.ts`), the spawn's guard before and after git (`daemon/launch.test.ts`), an update that waits
+(`workdirs/worktree-rules.test.ts`), commands planted in a repository's own git settings (a filter, one behind an include that only the new worktree finds, a fetch of a missing
+object, a submodule's) that run for no worktree made, taken back or removed, a setting nobody knows refused, the look before any other git,
+ordinary repositories (https and ssh remotes, upstreams, husky's hooks, a sparse checkout) and the user's own filter that still work (`workdirs/repo-settings.test.ts`), the spawn's guard before and after git (`daemon/launch.test.ts`), an update that waits
 for a spawn's worktree and a removal (`daemon/update.test.ts`), spawns under way and never behind a removal, a stop during a removal, a removal cut short before or after its deleting began, a session whose claude still runs, and two in one
 repository (`daemon/worktrees.test.ts`), and through the daemon a
 forget, an account's removal, a spawn into a worktree being removed, and a real git's refusal that quotes a `.git` file's

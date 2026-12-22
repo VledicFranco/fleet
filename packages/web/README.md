@@ -98,7 +98,8 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   handed to it, so it knows nothing of `plugins`.
 - `lysica`: her conversation, the dock on the canvas and her face, with one voice and one microphone between them (`talk.ts`). Her
   status line (`her.ts` `herStatus`, in the dock, under her face and on her page) counts a decision card of hers as the map
-  counts a worker's.
+  counts a worker's. Who she is (V-10) is chosen in `Personas.tsx`, over `data/persona.ts`: the first step that asks, and the
+  dialog that chooses, makes or changes a persona.
 - `session` owns the xterm.js terminal (`Terminal.tsx`), which the keyboard enters with Enter and leaves with F6, and what a
   session asks above it (`Asks.tsx`), and the end of a login (`login.ts`). `list` is the canvas as rows, with the finished sessions and the
   running tasks (`Tasks.tsx`; RFC 002 A-4).

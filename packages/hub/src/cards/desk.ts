@@ -12,7 +12,7 @@ import type { FeatureState } from '../store/index.ts';
 import { CARD_RULES, endedAt, forgotten, fullRefusal, readCard } from './rules.ts';
 import { endNote } from './words.ts';
 
-export const CARDS = 'cards';
+const CARDS = 'cards';
 /** `typed`: how many times its end was typed, or may have been, into the session that asked. */
 interface Kept { card: DecisionCard; typed: number }
 const readKept = (v: unknown): Kept => ({ card: DecisionCard.parse((v as Kept).card), typed: Number((v as Kept).typed) || 0 });

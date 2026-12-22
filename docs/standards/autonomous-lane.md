@@ -28,8 +28,9 @@ Exit 0 (`lane: autonomous`) only when all of these hold for `origin/main..HEAD`;
   `daemon/reader.ts`: ADR-017); `@fleet/mcp`'s `tools.ts` and `plugins.ts`; `@fleet/claude`'s `launch.ts` and `cli.ts`; the node's `accounts/dirs.ts`; `@fleet/terminal`'s
   `proctree.ts` (which processes Fleet may signal), and so the node's `workdirs/git.ts` (the same for the git it ends:
   its process group, on Windows only the exact pids git started; and git run with no hook script and none of Fleet's or
-  Claude's variables) and `workdirs/worktree-rules.ts` (the owner's rule for what a removal deletes with a session's
-  own worktree: the six rebuildable names and the verdict; N-7, ADR-025); the e2e harness, its Playwright config and
+  Claude's variables), `workdirs/worktree-rules.ts` (the owner's rule for what a removal deletes with a session's
+  own worktree: the six rebuildable names and the verdict; N-7, ADR-025) and `workdirs/repo-settings.ts` (which
+  settings a repository may bring for that git to work in it); the e2e harness, its Playwright config and
   the live suite.
 - **Held tests:** the tests that hold the rules (`hygiene`, `platform` and `supervisor` e2e specs, the auth, rules,
   routes, launch and classifier unit tests, and the node's `daemon/reader.test.ts`, which holds the reader's lockdown
@@ -64,9 +65,9 @@ Exit 0 (`lane: autonomous`) only when all of these hold for `origin/main..HEAD`;
   with it:** a change that moves such code into another file adds that file to `ATTENTION` (or `OWNER_ONLY`) in the same
   change, which makes it the owner's. The classifier's tests (`LANE AC-4`) scan every source file under `packages/` for
   the words in `WIRING` (`tools/ops/autonomy.mjs`): the token, `mcpConfig`, `allowedTools`, a reader's lockdown where it
-  is asked for (`sealed:` with any value but `false`, its key quoted or not, or `sealed` written short, `{ model,
-  sealed }`) or read (`.sealed`, `sealed()`), and the names of the functions that carry them into `daemon/launch.ts`,
-  called or imported.
+  is asked for (`sealed:` with any value but `false`, on its line or a later one, its key quoted or not, or `sealed` written
+  short, `{ model, sealed }`) or read (`.sealed`, `s["sealed"]`, `sealed()`), and the names of the functions that carry
+  them into `daemon/launch.ts`, called or imported.
   They fail on a file with such a line, outside a comment (a comment is what TypeScript's parser reads as one: `//` in
   JSX text is text, and the code after it is code), that no list names; the few that hold one on neither list are
   named there, each with its reason and its count of such lines.

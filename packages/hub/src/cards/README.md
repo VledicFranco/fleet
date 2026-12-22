@@ -6,7 +6,7 @@ sub-component of [`@fleet/hub`](../../README.md); the card's shape is `@fleet/pr
 
 ## Interface
 [`index.ts`](index.ts): `CardDesk` (built in `parts.ts`; an ability of `api/features.ts`, which runs it between `serve` and
-`standby`), `CARD_RULES` (its numbers), `CARDS` (its collection) and the types below. `list()` gives every card kept, with
+`standby`), `CARD_RULES` (its numbers) and `CardDeskOptions` (its clock and how often it looks, for tests). `list()` gives every card kept, with
 whether its asker heard; `open()` those that wait, which Lysica's digest lists by `card:<id>` and no word of (`digest/tray.ts`).
 The routes are `api/cards.ts`; the pages get `cards` as they connect and `card` at each change (`Hub.browserChannel`); the
 contract is [`docs/spec.md`](../../../../docs/spec.md) «Decision cards».
@@ -31,7 +31,7 @@ when someone answers in the terminal. The page draws both alike.
 
 ## Ports
 The hub (`fleet/`: its sessions, events, audit, the pages, and `noteRefusal` / `typeNote` of `note.ts`, the one way a note of
-Fleet's goes into a session), its file through
+Fleet's goes into a session), `lysica/` (which session is Lysica now, `findLysica`, `readList`), its file through
 `db.state('cards', …)` (ADR-016), the prompts a session took that name a card (`Db.promptsHolding`, its log) and the clock.
 
 ## Domain

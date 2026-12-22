@@ -150,12 +150,13 @@ test('N-7: a lane change to the revive and handoff, or to what deletes sessions\
     'packages/node/src/workdirs/worktree-rules.test.ts', 'packages/node/src/workdirs/worktree-removal.test.ts', 'packages/node/src/resources/adapters.test.ts']) {
     assert.deepEqual(classify({ ...ok, files: [{ status: 'M', path: p }] }), { lane: 'autonomous', reasons: [], attention: [] }, `${p}: each entry is its file exactly`);
   }
-  // The standard names both owner-only files in its list of the paths the lane must not change.
+  // The standard names the three owner-only files in its list of the paths the lane must not change.
   const lane = readRepo('docs/standards/autonomous-lane.md');
   const start = lane.indexOf('**No path the lane must not change**');
   const held = lane.slice(start, lane.indexOf('\n- **', start));
   assert.ok(start >= 0 && held.length > 100, 'the standard still has the rule');
-  for (const name of ['`workdirs/git.ts`', '`workdirs/worktree-rules.ts`']) assert.ok(held.includes(name), `the standard's owner-only rule names ${name}`);
+  assert.match(owners('packages/node/src/workdirs/repo-settings.ts'), /which settings a repository may bring for Fleet's git/, 'what git may be told by a repository it works in');
+  for (const name of ['`workdirs/git.ts`', '`workdirs/worktree-rules.ts`', '`workdirs/repo-settings.ts`']) assert.ok(held.includes(name), `the standard's owner-only rule names ${name}`);
 });
 
 // LANE AC-4. WIRING (tools/ops/autonomy.mjs) holds the words; what the scan reads is every source file under packages/
@@ -198,10 +199,13 @@ test('LANE AC-4: the scan fails each way the lists can drift, on made-up files, 
   // Each also counts alone: asked for with any value but false (a test, `!0`), with its key quoted, written short alone
   // on its line, or with a comment between the key and its value (which only reading every file whole sees).
   for (const one of ["return this.host.spawn({ ...o, sealed: kind === 'reader' });", 'const s = { sealed: !0 };', 'const j = { "sealed": true };',
-    "const k = { 'sealed' : true };", 'const m = {\n  model,\n  sealed\n};', 'const c = { sealed /* the reader */: true };', 'const d = {\n  sealed // the reader\n};']) {
+    "const k = { 'sealed' : true };", 'const m = {\n  model,\n  sealed\n};', 'const c = { sealed /* the reader */: true };', 'const d = {\n  sealed // the reader\n};',
+    // Its value on a later line (a comment or a blank line between), its key computed, and read by its name in brackets.
+    "const e = {\n  sealed:\n    kind === 'reader',\n};", 'const f = {\n  "sealed": // the reader\n\n    true };', 'const h = { ["sealed"]: true };',
+    'if (s["sealed"]) return;', "if (g?.['sealed']) return;"]) {
     assert.match(run({ ...base, 'packages/node/src/daemon/reader-book.ts': `${one}\n` }), /^packages\/node\/src\/daemon\/reader-book\.ts: 1 line\(s\) hold .* no list names it/m, one);
   }
-  assert.equal(run({ ...base, 'packages/node/src/daemon/shape.ts': 'interface O { sealed?: boolean; model: string }\ntype P = { sealed: boolean };\nconst q = { sealed: false };\ntype Q = { sealed: boolean | undefined };\nconst w = { "sealed": false };\n' }), '', 'a type\'s field and a lockdown not asked for');
+  assert.equal(run({ ...base, 'packages/node/src/daemon/shape.ts': 'interface O { sealed?: boolean; model: string }\ntype P = { sealed: boolean };\nconst q = { sealed: false };\ntype Q = { sealed: boolean | undefined };\nconst w = { "sealed": false };\nconst v = {\n  sealed:\n    false,\n};\ntype R = {\n  sealed:\n    boolean;\n};\nconst names = ["sealed"];\n' }), '', 'a type\'s field and a lockdown not asked for');
   // A carrier into launch.ts imported under another name: the import line counts, whatever the call is named after.
   assert.match(run({ ...base, 'packages/node/src/daemon/session-book.ts': "import { launchExtras as build } from './launch.ts';\nconst x = build(p, cmd);\n" }),
     /^packages\/node\/src\/daemon\/session-book\.ts: 1 line\(s\) hold .* no list names it/m, 'an import under another name');
@@ -259,7 +263,7 @@ test('the rules, dependencies and the code that holds the scope rules are the ow
   for (const p of ['packages/hub/src/api/accounts.ts', 'packages/hub/src/api/server.ts', '.gitattributes', 'packages/e2e/playwright.config.ts', 'packages/e2e/src/harness.ts', 'packages/terminal/src/proctree.ts', 'CLAUDE.md', 'packages/web/CLAUDE.md', '.claude/settings.json', '.github/workflows/ci.yml', 'tools/gates/fca.mjs', 'tools/ops/autonomy.mjs', 'docs/standards/architecture.md', 'docs/vision.md', 'docs/decisions/ADR-001-x.md', 'docs/rfcs/001-fleet.md', 'docs/rfcs/002-x.md', 'docs/research/x.md', 'docs/rfcs/001-FLEET.md', 'package.json', 'packages/hub/package.json', 'package-lock.json', 'packages/hub/src/auth/auth.ts', 'packages/hub/src/rules/arbitration.ts', 'packages/claude/src/launch.ts', 'packages/node/src/accounts/dirs.ts', 'packages/mcp/src/tools.ts', 'packages/e2e/tests/live.spec.ts',
     'packages/keeper/src/run/hub-keeper.ts', 'packages/keeper/src/releases/procs.ts', 'packages/hub/src/keeper/channel.ts', 'packages/node/src/keeper/channel.ts', 'packages/hub/src/fleet/releases.ts', 'packages/protocol/src/keeper.ts', 'packages/e2e/src/repo.ts',
     'packages/hub/src/main.ts', 'packages/hub/src/config.ts', 'packages/hub/src/parts.ts', 'packages/hub/src/plugins/child.ts', 'packages/hub/src/plugins/host.ts', 'packages/plugin-kit/src/limits.ts', 'packages/plugin-kit/README.md', 'packages/mcp/src/plugins.ts', 'packages/node/src/daemon/reader.ts',
-    'packages/node/src/workdirs/git.ts', 'packages/node/src/workdirs/worktree-rules.ts']) {
+    'packages/node/src/workdirs/git.ts', 'packages/node/src/workdirs/worktree-rules.ts', 'packages/node/src/workdirs/repo-settings.ts']) {
     assert.equal(classify({ ...ok, files: [{ status: 'M', path: p }] }).lane, 'owner', p);
   }
   for (const p of ['packages/node/src/daemon/extras.ts', 'packages/node/src/daemon/update.ts', 'packages/node/src/session/signals.ts']) {

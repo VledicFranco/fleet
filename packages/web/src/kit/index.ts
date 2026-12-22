@@ -18,5 +18,5 @@ export * from './particles.tsx';
 export { taskReasonText, taskStatusText } from './tasks.ts';
 export * from './vault.ts';
 export { domainShown, DomainTag, sessionAbout, type DomainShown } from './domains.tsx';
-export { forgetSession, removeTitle, worktreeProblem, worktreeToast } from './worktree.ts';
+export { COPY_GOES, forgetSession, removeTitle, worktreeProblem, worktreeToast } from './worktree.ts';
 export { useActiveTasks } from './useTasks.ts';

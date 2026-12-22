@@ -1,7 +1,6 @@
 // The account routes: add (or adopt an existing logged-in config dir), log in through a web terminal, refresh the
 // login state, probe usage with /usage, remove. Adding, logging in and removing are the owner's only. Removing one
 // removes its sessions, and so their own worktrees: held back beside an active task as a session's removal is (N-7).
-import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import { mustAccount, str } from './common.ts';
@@ -29,10 +28,11 @@ export function accountRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
   r.route('DELETE', '/api/accounts/:id', async (c) => {
     const a = mustAccount(hub, c.params[0]);
     // The node removes the account's sessions with it, their worktrees too (ADR-025): not beside an active task there.
-    const trees = [...hub.sessions.values()].flatMap((s) => (s.accountId === a.id && s.worktree ? [s.worktree] : []));
-    const held = trees.length && tasks?.folders.hasActive(a.nodeId) ? tasks.folders.worktreeRemovalBlocked(a.nodeId, trees) : null;
-    if (held) throw new HttpError(409, `${held}: remove the account once the task ends`);
-    hub.audit(c.actor, 'account.remove', { accountId: a.id, nodeId: a.nodeId }, { name: a.name });
-    return hub.rpc(a.nodeId, 'account.remove', { accountId: a.id });
+    const remove = () => {
+      hub.audit(c.actor, 'account.remove', { accountId: a.id, nodeId: a.nodeId }, { name: a.name });
+      return hub.rpc(a.nodeId, 'account.remove', { accountId: a.id });
+    };
+    const sessions = [...hub.sessions.values()].filter((s) => s.accountId === a.id);
+    return tasks ? tasks.folders.removing(a.nodeId, sessions, ': remove the account once the task ends', remove) : remove();
   }, true);
 }
