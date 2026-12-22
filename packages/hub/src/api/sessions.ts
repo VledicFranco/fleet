@@ -6,7 +6,7 @@
 import crypto from 'node:crypto';
 import { keysToData, keysWrittenDown, NAME_BY_SUPERVISOR, PendingPermission, PERMISSION_MODES, sameQuestion, WORKTREE_FORGET_MS, WORKTREE_SPAWN_MS, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import { LYSICA_TRUSTED, type Hub } from '../fleet/index.ts';
+import { LYSICA_TRUSTED, outcome, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
 import { blindRefusal, browserAsked, grantRefusal, heldSecretsRefusal, keysAreNo, keysCanAnswer, NO_CHOICE, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest, writtenDown } from '../rules/index.ts';
 import { countUnfilteredRead, guard, limitParam, mustSession, mustTakePrompt, refs, shadowGate, str, supervisorsWords } from './common.ts';
@@ -233,9 +233,9 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     const data = Array.isArray(c.body.keys) ? keysToData(c.body.keys.map(String)) : str(c.body.data, 'keys or data');
     // At a permission's menu her keys can be a yes: taken only as her answer's yes is, Esc alone (the no) always.
     guard(hub, c, s, 'act', 'keys', blindRefusal(c.actor, keysAreNo(data), shown.get(s.id), s));
-    hub.audit(c.actor, 'keys', refs(s), { keys: Array.isArray(c.body.keys) ? keysWrittenDown(c.body.keys.map(String)) : '[raw]' });
-    if (c.actor === 'human') return hub.type(s, data);
-    const r = await hub.rpc(s.nodeId, 'session.input', { sessionId: s.id, data });
+    const record = hub.audit(c.actor, 'keys', refs(s), { keys: Array.isArray(c.body.keys) ? keysWrittenDown(c.body.keys.map(String)) : '[raw]' });
+    if (c.actor === 'human') return outcome(record, () => hub.type(s, data));
+    const r = await outcome(record, () => hub.rpc(s.nodeId, 'session.input', { sessionId: s.id, data }));
     // They can have answered: the same words asked again need another read.
     if (c.actor === 'supervisor' && keysCanAnswer(data)) shown.forget(s.id);
     return r;
@@ -243,8 +243,8 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
   r.route('POST', '/api/sessions/:id/interrupt', async (c) => {
     const s = mustSession(hub, c.params[0]);
     guard(hub, c, s, 'act', 'interrupt');
-    hub.audit(c.actor, 'interrupt', refs(s));
-    return hub.rpc(s.nodeId, 'session.interrupt', { sessionId: s.id });
+    const record = hub.audit(c.actor, 'interrupt', refs(s));
+    return outcome(record, () => hub.rpc(s.nodeId, 'session.interrupt', { sessionId: s.id }));
   });
   r.route('POST', '/api/sessions/:id/answer', async (c) => {
     const s = mustSession(hub, c.params[0]);
@@ -256,11 +256,11 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     const asked = said.data;
     const moved = asked && !sameQuestion(asked, s.pendingPermission) ? 'It no longer asks that: look at what it asks now' : null;
     guard(hub, c, s, 'act', 'answer', moved ?? blindRefusal(c.actor, choice === NO_CHOICE, shown.get(s.id), s));
-    hub.audit(c.actor, 'answer', refs(s), { choice, permission: s.pendingPermission ? writtenDown(s.pendingPermission) : null });
+    const record = hub.audit(c.actor, 'answer', refs(s), { choice, permission: s.pendingPermission ? writtenDown(s.pendingPermission) : null });
     // Her yes goes with the question it was judged by, the one the hub holds (its `at` too, which her `asked` may leave out):
     // the node refuses it if another came since. Her no and the owner's answer go as they were sent.
     const judged = c.actor === 'supervisor' && choice !== NO_CHOICE ? s.pendingPermission ?? asked : asked;
-    const r = await hub.rpc(s.nodeId, 'session.answer', { sessionId: s.id, choice, ...(judged ? { asked: judged } : {}) });
+    const r = await outcome(record, () => hub.rpc(s.nodeId, 'session.answer', { sessionId: s.id, choice, ...(judged ? { asked: judged } : {}) }));
     // Answered: the same words asked again (a node of an older release says no `at`) need another read before her yes.
     shown.forget(s.id);
     return r;

@@ -7,11 +7,14 @@ import { ApiError, measureApi } from '../data/index.ts';
 const KEYS = 'fleet.looked.';
 /** One report; more go one after another. */
 const AT_ONCE = 500;
-/** Stretches that touch are one, up to this long. */
+/** Stretches that touch are one, up to this long, the longest the hub takes. */
 const JOINED_MS = 3_600_000;
 
+/** As the hub reads it (LookReport): one that it would not take is left out here, as it would take all beside it along. */
+const reads = (l: Partial<Looked> | null): l is Looked => typeof l?.page === 'string' && /^[a-z]{1,20}$/.test(l.page)
+  && Number.isSafeInteger(l.from) && Number.isSafeInteger(l.to) && l.from! >= 0 && l.to! > l.from! && l.to! - l.from! <= JOINED_MS;
 const kept = (key: string): Looked[] => {
-  try { const v: unknown = JSON.parse(localStorage.getItem(key) ?? '[]'); return Array.isArray(v) ? v as Looked[] : []; } catch { return []; }
+  try { const v: unknown = JSON.parse(localStorage.getItem(key) ?? '[]'); return Array.isArray(v) ? v.filter(reads) : []; } catch { return []; }
 };
 
 export class Unsent {

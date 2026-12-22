@@ -3,7 +3,7 @@
 // hers passes the provenance gate, and every write and every tool call is audited by name (a tool and a button
 // before they run, for one that fails may have done its work): never a setting's value, a tool's input or a word of what it read.
 import { HttpError } from '../errors.ts';
-import type { Hub } from '../fleet/index.ts';
+import { outcome, type Hub } from '../fleet/index.ts';
 import type { PluginHost } from '../plugins/index.ts';
 import { shadowGate, str } from './common.ts';
 import type { Ctx, Router } from './router.ts';
@@ -40,8 +40,8 @@ export function pluginRoutes(r: Router, hub: Hub, deps: PluginDeps): void {
     const name = c.params[0];
     const { effect, plugin } = host().tool(name);
     if (c.actor === 'supervisor' && effect === 'write') shadowGate(hub, c, name, NOWHERE);
-    audit(c, 'tool', { tool: name, plugin: plugin.manifest.id, effect });
-    return { result: await host().callTool(name, bag(c.body.input), c.actor === 'supervisor' ? 'supervisor' : 'human') };
+    const record = audit(c, 'tool', { tool: name, plugin: plugin.manifest.id, effect });
+    return { result: await outcome(record, () => host().callTool(name, bag(c.body.input), c.actor === 'supervisor' ? 'supervisor' : 'human')) };
   });
 
   // ---- the owner's

@@ -1,7 +1,7 @@
 // The account routes: add (or adopt an existing logged-in config dir), log in through a web terminal, refresh the
 // login state, probe usage with /usage, remove. Adding, logging in and removing are the owner's only. Removing one
 // removes its sessions, and so their own worktrees: held back beside an active task as a session's removal is (N-7).
-import type { Hub } from '../fleet/index.ts';
+import { outcome, type Hub } from '../fleet/index.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import { mustAccount, str } from './common.ts';
 import type { Router } from './router.ts';
@@ -22,8 +22,8 @@ export function accountRoutes(r: Router, hub: Hub, tasks: TaskRunner | null = nu
   r.route('POST', '/api/accounts/:id/refresh', async (c) => { const a = mustAccount(hub, c.params[0]); return hub.rpc(a.nodeId, 'account.refresh', { accountId: a.id }); });
   r.route('POST', '/api/accounts/:id/probe', async (c) => {
     const a = mustAccount(hub, c.params[0]);
-    hub.audit(c.actor, 'account.probe', { accountId: a.id, nodeId: a.nodeId }, { name: a.name });
-    return hub.rpc(a.nodeId, 'account.probe', { accountId: a.id }, 90_000);
+    const record = hub.audit(c.actor, 'account.probe', { accountId: a.id, nodeId: a.nodeId }, { name: a.name });
+    return outcome(record, () => hub.rpc(a.nodeId, 'account.probe', { accountId: a.id }, 90_000));
   });
   r.route('DELETE', '/api/accounts/:id', async (c) => {
     const a = mustAccount(hub, c.params[0]);

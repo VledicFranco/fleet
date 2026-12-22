@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { Looked, Measured } from '@fleet/protocol';
 import { calls, draw, happens, hub, newPage, put, seen, wait } from '../page.testkit.ts';
+import { onUnauthorized } from '../data/index.ts';
 import { measure, Week } from './index.ts';
 import { Look, TOUCHED_MS } from './look.ts';
 import { timeText } from './words.ts';
@@ -88,15 +89,43 @@ test('H-12 AC-4: what a page could not send before it was closed is sent by the 
   } finally { put('localStorage', was); }
 });
 
+test('H-12 AC-4: what was kept and the hub could not read is left out, and all beside it is still sent', async () => {
+  const good = { page: 'fleet', from: 5000, to: 9000 };
+  const kept: Record<string, string> = { 'fleet.looked.a': JSON.stringify([good, null, { ...good, to: 1.5 }, { ...good, page: 'My notes' }, { ...good, to: 5 * 3_600_000 }]), 'fleet.looked.b': '{' };
+  const was = localStorage;
+  put('localStorage', Object.defineProperties(kept, { getItem: { value: (k: string) => kept[k] ?? null }, setItem: { value: (k: string, v: string) => { kept[k] = v; } }, removeItem: { value: (k: string) => { delete kept[k]; } } }));
+  try {
+    const stop = measure();
+    await wait(15 * S);
+    assert.deepEqual(told(), [[['fleet', 5, 9]]]);
+    stop();
+  } finally { put('localStorage', was); }
+});
+
+test('H-12 AC-4: in a browser that keeps no cookie the report waits, and asks for no login again and again', async () => {
+  const was = fetch, asked: number[] = [];
+  let sent = 0;
+  put('fetch', async () => { sent++; return new Response('{}', { status: 401 }); });
+  onUnauthorized(() => asked.push(1));
+  try {
+    const stop = measure();
+    await happens('keydown');
+    await wait(MIN);
+    stop();
+    assert.ok(sent >= 3);
+    assert.equal(asked.length, 0);
+  } finally { onUnauthorized(null); put('fetch', was); }
+});
+
 test('H-12 AC-3: this week\'s numbers stand beside last week\'s in one line, read again as the owner comes back, and nothing from a hub that does not say', async () => {
-  const numbers = (seconds: number): Measured => ({ week: { from: '2026-12-21', seconds, pages: {}, asked: 8, answered: 7, alone: 23 }, before: { from: '2026-12-14', seconds: 7500, pages: {}, asked: 12, answered: 11, alone: 9 } });
+  const numbers = (seconds: number): Measured => ({ week: { from: '2026-12-21', seconds, pages: {}, asked: 8, answered: 7, acts: 23 }, before: { from: '2026-12-14', seconds: 7500, pages: {}, asked: 12, answered: 11, acts: 9 } });
   const p = await draw(createElement(Week));
   assert.equal(p.text('week'), null);
   hub.set('/api/measure', () => numbers(4320));
   await seen(true);
   await wait(10);
-  assert.deepEqual(['looked', 'asked', 'answered', 'alone'].map((x) => p.text(`week-${x}`)), ['1h 12m (last 2h 5m) looking at Fleet', '8 (12) asked', '7 (11) answered', '23 (9) done alone']);
-  assert.match(String(p.props('week').title), /^This week, and last week in brackets: 1h 12m \(2h 5m\) looking at Fleet, 8 \(12\) asked of you, .*done without asking you$/);
+  assert.deepEqual(['looked', 'asked', 'answered', 'acts'].map((x) => p.text(`week-${x}`)), ['1h 12m (last 2h 5m) looking at Fleet', '8 (12) asked', '7 (11) answered', '23 (9) commander acts']);
+  assert.match(String(p.props('week').title), /^This week, and last week in brackets: 1h 12m \(2h 5m\) looking at Fleet, 8 \(12\) asked of you, .*acts of your commander, the ones after a card you answered included$/);
   hub.set('/api/measure', () => numbers(4380));
   await wait(MIN);
   assert.equal(p.text('week-looked'), '1h 13m (last 2h 5m) looking at Fleet');

@@ -96,7 +96,7 @@ test('H-12 AC-3: the canvas says this week\'s numbers beside last week\'s in one
   await expect(line.getByTestId('week-asked')).toHaveText(`${week.asked} (${before.asked}) asked`);
   await expect(line.getByTestId('week-answered')).toHaveText(`${week.answered} (${before.answered}) answered`);
   // Weeks as full as one gets.
-  const full = { ...week, seconds: 35_940, asked: 138, answered: 127, alone: 423 };
+  const full = { ...week, seconds: 35_940, asked: 138, answered: 127, acts: 423 };
   await page.route('**/api/measure', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: { week: full, before: full } }) : r.continue()));
   for (const [width, height] of [[1440, 900], [1001, 700], [800, 1100], [390, 844], [360, 780], [844, 390]]) {
     await page.setViewportSize({ width, height });

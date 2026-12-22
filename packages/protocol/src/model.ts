@@ -113,7 +113,11 @@ export type SupervisorGrant = z.infer<typeof SupervisorGrant>;
  * page (ADR-010 §4). A node of an older release sends none, and its summary holds no such values. `at`: when it asked, which tells
  * it from the same words asked again.
  */
-export const PendingPermission = z.object({ tool: z.string(), summary: z.string(), brief: z.string().optional(), at: z.string().optional() });
+export const PendingPermission = z.object({
+  tool: z.string(), summary: z.string(), brief: z.string().optional(), at: z.string().optional(),
+  /** When its dialog was first read, where Fleet told of that before its hook came, then under this as `at`: one dialog, for who counts them. No answer is judged by it. */
+  seenAt: z.string().optional(),
+});
 
 export const SessionInfo = z.object({
   /** Fleet session id == Claude Code session id (UUID, assigned by the node via --session-id). */

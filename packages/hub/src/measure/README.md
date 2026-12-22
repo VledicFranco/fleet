@@ -1,6 +1,6 @@
 # `hub/src/measure/` · the owner's week, in numbers
 
-How long the owner looked at Fleet, what was asked of them, and what was done without them, by week (roadmap H-12,
+How long the owner looked at Fleet, what was asked of them, and what the supervisor did, by week (roadmap H-12,
 [`docs/vision.md`](../../../../docs/vision.md) «the one number»). A sub-component of [`@fleet/hub`](../../README.md).
 
 ## Interface
@@ -13,20 +13,23 @@ It reads the hub's events and its registry and changes nothing but its own numbe
 they go nowhere else. A page says which of Fleet's pages, from when to when: never what was on it, a session's id or a key.
 
 ## Ports
-The hub's bus, registry and file (`db.state`: `measure.days`, `measure.weeks`, `measure.questions`, `measure.zone`), and the clock.
+The hub's bus (`event`, `changed`, `typed`), how an act went (`fleet/outcome.ts`), registry and file (`db.state`: `measure.days`, `measure.weeks`, `measure.questions`, `measure.zone`), and the clock.
 
 ## Domain
 - **A moment counts once.** Stretches are kept, not sums: their union is the time, so two pages at once, or one report sent
-  twice, add nothing. A day's stretches stay (a few kB); a week is the sum of its seven days, Monday first, where the owner is.
-- **A question of Claude Code's** counts by when it was asked, so the same one told again (a restart, a computer back) is one,
-  and several side by side are several. One Lysica answered did not need the owner and is taken back. When the session goes on
+  twice, add nothing. Overlaps are merged before a report is cut into days, and a stretch is an hour at most, so a report's work is bounded. A day's stretches stay (a few kB); a week is the sum of its seven days, Monday first, where the owner is.
+- **A question of Claude Code's** counts by when it was asked (`seenAt` first: a dialog read before its hook came has two times), so the same one told again (a restart, a computer back) is one,
+  and several side by side are several. One Lysica answered did not need the owner and is taken back: only an answer that went
+  through makes it hers, and the owner's keys there make it theirs again. While one is under way the question is not closed, as the session can go on before
+  the answer is told. When the session goes on
   (`busy`, `idle`) the rest were answered by the owner, in the page or in its terminal; one stopped or removed was not.
   A folder's trust counts once the owner answered it, since Fleet answers some itself. Setup screens and logins do not count.
-- **An act without a card** is what the supervisor is audited for, less what asks, reads, notes or failed (`doneAlone`). A new act
-  counts from its first day. Nothing says yet which act followed from a card's answer, so such an act counts too.
+- **An act** is what the supervisor is audited for, less what asks, reads, notes or failed (`isAct`). A new act counts from its first
+  day; one audited before it runs belongs in `TOLD_AFTER`. **Not measured: acts without a card** (H-12 AC-2). No record says which act
+  followed from a card's answer, so these are all her acts.
 
 ## Inside
-`rules.ts` (weeks, stretches, what an act is; pure) ← `measure.ts` (what is heard and kept). Nothing is held in memory.
+`rules.ts` (weeks, stretches, what an act is; pure) ← `measure.ts` (what is heard and kept). In memory is only which answers are under way.
 Two hubs of a release count at once, each what it hears, every change one transaction; only the one with the port follows
 what sessions ask.
 

@@ -17,6 +17,7 @@ import { Rotation } from './rotation.ts';
 import { NEWS, readNews, ReleaseNews } from './news.ts';
 import { DRAFTS, OlderHubDrafts, readDraft } from './older-hub.ts';
 import { NodeLinks, type NodeHello } from './nodes.ts';
+import { outcome } from './outcome.ts';
 import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
 import { LatestResources } from './resources.ts';
@@ -206,6 +207,7 @@ export class Hub {
       this.markHuman(s.id);
       this.terminalTyped.set(s.id, Date.now());
       this.olderHub.typed(s.id);
+      this.bus.emit('typed', s.id, data);
     }
     return sent;
   }
@@ -461,9 +463,9 @@ export class Hub {
     // Refused before it is audited: the hub never asks the node.
     const full = target.id !== s.accountId ? this.caps.refusal(target.id, sessionId) : null;
     if (full) throw new HttpError(full.status, full.message, true);
-    this.audit(actor, 'handoff', { sessionId, accountId: target.id, nodeId: s.nodeId }, { from: s.accountId, to: target.id });
+    const record = this.audit(actor, 'handoff', { sessionId, accountId: target.id, nodeId: s.nodeId }, { from: s.accountId, to: target.id });
     const launch = this.relaunchFor(s);
-    const moved = await this.rpc(s.nodeId, 'session.handoff', { sessionId, toAccountId: target.id, ...launch }, 60_000);
+    const moved = await outcome(record, () => this.rpc(s.nodeId, 'session.handoff', { sessionId, toAccountId: target.id, ...launch }, 60_000));
     this.relaunched(moved, launch);
     return moved;
   }

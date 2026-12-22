@@ -1,4 +1,4 @@
-// The owner's week (H-12): time looked at counted once, the counts by week, what of the supervisor's is an act without a card,
+// The owner's week (H-12): time looked at counted once, the counts by week, what of the supervisor's is an act,
 // and Claude Code's questions, on the hub's own file and a registry the test writes.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,10 +7,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
-import type { Hub } from '../fleet/index.ts';
+import { outcome, type Hub } from '../fleet/index.ts';
 import { Db } from '../store/index.ts';
 import { Measure } from './index.ts';
-import { addDays, dayIn, doneAlone, mondayOf, quarters, seconds, union } from './rules.ts';
+import { addDays, dayIn, isAct, merged, mondayOf, quarters, seconds, union } from './rules.ts';
 
 /** A Tuesday, noon in UTC. */
 const NOON = Date.parse('2026-12-22T12:00:00Z');
@@ -26,13 +26,16 @@ function desk(t: TestContext) {
     const measure = new Measure({ db, bus, sessions } as unknown as Hub, () => clock.now);
     measure.start();
     measure.serve();
-    const heard = (actor: FleetEvent['actor'], kind: string, data: Record<string, unknown> = {}, sessionId: string | null = null) => { bus.emit('event', { id: 1, at: '', kind, actor, sessionId, nodeId: null, accountId: null, data }); };
+    const heard = (actor: FleetEvent['actor'], kind: string, data: Record<string, unknown> = {}, sessionId: string | null = null) => { const e: FleetEvent = { id: 1, at: '', kind, actor, sessionId, nodeId: null, accountId: null, data }; bus.emit('event', e); return e; };
+    /** What was written down before it ran went through, or did not. */
+    const ended = (e: FleetEvent, done = true) => outcome(e, async () => { if (!done) throw new Error('refused'); }).catch(() => undefined);
+    const did = (...of: Parameters<typeof heard>) => ended(heard(...of));
     const session = (state: SessionInfo['state'], at?: string, id = 's1') => {
       sessions.set(id, { id, state, role: 'worker', pendingPermission: state === 'awaiting-permission' ? { tool: 'Bash', summary: 'ls', ...(at ? { at } : {}) } : null } as unknown as SessionInfo);
       bus.emit('changed');
     };
-    const counts = () => { const { asked, answered, alone } = measure.read().week; return [asked, answered, alone]; };
-    return { bus, sessions, measure, heard, session, counts, db };
+    const counts = () => { const { asked, answered, acts } = measure.read().week; return [asked, answered, acts]; };
+    return { bus, sessions, measure, heard, ended, did, session, counts, db };
   };
   /** The hub's process ends, and another opens the same file. */
   const restart = () => { db.close(); db = new Db(dir); return open(); };
@@ -74,7 +77,7 @@ test('H-12 AC-2: a report that is none is refused, and what a wrong clock says o
   assert.deepEqual(measure.read().week.pages, { constructor: 60 });
 });
 
-test('H-12 AC-2: cards asked and answered, and the supervisor\'s acts without a card, are counted by week and there after a restart', (t) => {
+test('H-12 AC-2: cards asked and answered, and the supervisor\'s acts, are counted by week and there after a restart', (t) => {
   const d = desk(t), a = d.open();
   a.heard('human', 'audit.card.create', { card: 'c1' });
   a.heard('human', 'audit.card.create', { card: 'c2' });
@@ -90,7 +93,7 @@ test('H-12 AC-2: cards asked and answered, and the supervisor\'s acts without a 
   assert.deepEqual(b.measure.read(), was);
   d.clock.now += 7 * DAY;
   b.heard('supervisor', 'audit.spawn');
-  assert.deepEqual([b.counts(), b.measure.read().before.alone], [[0, 0, 1], 2]);
+  assert.deepEqual([b.counts(), b.measure.read().before.acts], [[0, 0, 1], 2]);
 });
 
 test('H-12 AC-2: two hubs of a release count on one file, and neither writes over the other', (t) => {
@@ -103,10 +106,10 @@ test('H-12 AC-2: two hubs of a release count on one file, and neither writes ove
   assert.deepEqual([old.counts(), next.counts()], [[0, 0, 3], [0, 0, 3]]);
 });
 
-test('H-12 AC-2: an act without a card is what the supervisor did, not what she asked, read, noted or failed at', () => {
-  const by = (kind: string, data: Record<string, unknown> = {}, actor: FleetEvent['actor'] = 'supervisor') => doneAlone({ kind, actor, data });
+test('H-12 AC-2: an act is what the supervisor did, not what she asked, read, noted or failed at, nor the secrets beside a session she started', () => {
+  const by = (kind: string, data: Record<string, unknown> = {}, actor: FleetEvent['actor'] = 'supervisor') => isAct({ kind, actor, data });
   for (const kind of ['audit.spawn', 'audit.kill', 'audit.prompt', 'audit.answer', 'audit.handoff', 'audit.task', 'audit.lysica.image', 'audit.some.new.act']) assert.equal(by(kind), true, kind);
-  for (const kind of ['audit.gate.shadow', 'audit.card.create', 'audit.suggest', 'audit.memory.remember', 'audit.workstream.create', 'audit.lysica.look', 'audit.lysica.ask', 'audit.vault.read', 'audit.plugin.read', 'session.state']) assert.equal(by(kind), false, kind);
+  for (const kind of ['audit.gate.shadow', 'audit.card.create', 'audit.suggest', 'audit.memory.remember', 'audit.workstream.create', 'audit.lysica.look', 'audit.lysica.ask', 'audit.vault.read', 'audit.vault.grant', 'audit.plugin.read', 'session.state']) assert.equal(by(kind), false, kind);
   assert.deepEqual([by('audit.kill', { failed: 'away' }), by('audit.prompt', { refused: 'busy' })], [false, false]);
   assert.deepEqual([by('audit.plugin.tool', { effect: 'write' }), by('audit.plugin.tool', { effect: 'read' })], [true, false]);
   assert.deepEqual([by('audit.event.triage', { outcome: 'dismissed' }), by('audit.event.triage', { outcome: 'carded' })], [true, false]);
@@ -136,17 +139,57 @@ test('H-12 AC-6: a question of Claude Code\'s counts as a card asked, once howev
   assert.deepEqual(b.counts(), [4, 2, 0]);
 });
 
-test('H-12 AC-6: a question the supervisor answered did not need the owner; one she tried and the owner answered did', (t) => {
+test('H-12 AC-6: a question the supervisor answered did not need the owner; one she tried and the owner answered did', async (t) => {
   const a = desk(t).open();
   a.session('awaiting-permission', 't1');
-  a.heard('supervisor', 'audit.answer', { choice: 1 }, 's1');
+  await a.did('supervisor', 'audit.answer', { choice: 1 }, 's1');
   a.session('busy');
   assert.deepEqual(a.counts(), [0, 0, 1]);
   a.session('awaiting-permission', 't2');
-  a.heard('supervisor', 'audit.answer', { choice: 1 }, 's1');
-  a.heard('human', 'audit.answer', { choice: 3 }, 's1');
+  await a.did('supervisor', 'audit.answer', { choice: 1 }, 's1');
+  await a.did('human', 'audit.answer', { choice: 3 }, 's1');
   a.session('idle');
   assert.deepEqual(a.counts(), [1, 1, 2]);
+});
+
+test('H-12 AC-6: her answer that was refused leaves the question the owner\'s; one that went through is hers, also when the session went on before it was told', async (t) => {
+  const a = desk(t).open();
+  a.session('awaiting-permission', 't1');
+  await a.ended(a.heard('supervisor', 'audit.answer', { choice: 1 }, 's1'), false);
+  a.session('busy');
+  assert.deepEqual(a.counts(), [1, 1, 0]);
+  for (const [at, done, counts] of [['t2', true, [1, 1, 1]], ['t3', false, [2, 2, 1]]] as const) {
+    a.session('awaiting-permission', at);
+    const e = a.heard('supervisor', 'audit.answer', { choice: 1 }, 's1');
+    a.session('busy');
+    await a.ended(e, done);
+    assert.deepEqual(a.counts(), counts, at);
+  }
+});
+
+test('H-12 AC-6: the owner\'s keys in the terminal take a question back that she answered, and keys that answer nothing do not', async (t) => {
+  const a = desk(t).open();
+  for (const [at, keys, counts] of [['t1', '\x1b[B', [0, 0, 1]], ['t2', '1', [1, 1, 2]]] as const) {
+    a.session('awaiting-permission', at);
+    await a.did('supervisor', 'audit.answer', { choice: 1 }, 's1');
+    a.bus.emit('typed', 's1', keys);
+    a.session('busy');
+    assert.deepEqual(a.counts(), counts, at);
+  }
+});
+
+test('H-12 AC-5: a report is worked on by the time in it, not by how often it says it, and one stretch is an hour at most', (t) => {
+  const { measure } = desk(t).open(), H = 60 * MIN;
+  const days = t.mock.method(Intl.DateTimeFormat.prototype, 'formatToParts');
+  measure.looked({ zone: 'UTC', looked: Array.from({ length: 1000 }, () => ({ page: 'fleet', from: NOON - H, to: NOON })) });
+  assert.ok(days.mock.callCount() <= 10, `${days.mock.callCount()} pieces for one hour`);
+  assert.equal(measure.read().week.seconds, 3600);
+  assert.throws(() => measure.looked({ zone: 'UTC', looked: [{ page: 'fleet', from: NOON - H - 1, to: NOON }] }), { status: 400 });
+  // The most a report can hold: a thousand hours, none of them twice.
+  const began = performance.now();
+  measure.looked({ zone: 'UTC', looked: Array.from({ length: 1000 }, (_, i) => ({ page: 'fleet', from: NOON - (i + 1) * H, to: NOON - i * H })) });
+  assert.ok(performance.now() - began < 10_000);
+  assert.deepEqual([...merged([{ page: 'fleet', from: 5, to: 9 }, { page: 'list', from: 0, to: 20 }, { page: 'fleet', from: 8, to: 12 }], [6, 11])], [['fleet', [[6, 11]]], ['list', [[6, 11]]]]);
 });
 
 test('H-12 AC-6: a folder\'s trust counts when the owner answered it: Fleet answers some of them itself', (t) => {

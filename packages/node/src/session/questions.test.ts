@@ -442,3 +442,18 @@ test('no words are typed while a menu stands there, whatever the state: what is 
   a.see(300, UNKNOWN);
   assert.match(a.q.refusesPrompt({ state: 'awaiting-permission', gate: null })!, /asks for a permission/);
 });
+
+test('H-12 AC-6: a dialog read before its hook came keeps the time it was first read beside its hook\'s, and an answer is judged by the hook\'s alone', () => {
+  const a = asked();
+  a.see(120, runs('rm -rf build'));
+  const read = a.q.card!;
+  assert.equal(read.seenAt, undefined);
+  a.hook(240, 'PermissionRequest', RM);
+  assert.deepEqual([a.q.card?.at, a.q.card?.seenAt], [new Date(T + 240).toISOString(), new Date(T + 120).toISOString()]);
+  assert.match(a.q.refusesAnswer(read, T + 500)!, /no longer asks that/, 'what the screen alone said is not what the hook says');
+  assert.equal(a.q.refusesAnswer(a.q.card!, T + 500), null);
+  const b = asked();
+  b.hook(0, 'PermissionRequest', RM);
+  b.see(100, runs('rm -rf build'));
+  assert.equal(b.q.card?.seenAt, undefined);
+});

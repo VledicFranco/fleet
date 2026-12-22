@@ -121,7 +121,7 @@ export class Questions {
   private ask(asked: Asked, given: Given): void {
     // A dialog that was read before this hook came is this call's, unless it speaks against that: another tool's, or with other words in it.
     const c = this.screen, call = { ...asked, ...given }, f = c?.menu ? asksFor(c, call) : null, fits = f !== null, read = c?.menu && (fits || (this.asking.length === 1 && mayAskFor(c, call))) && this.waiting.find((q) => q.read);
-    if (read) { Object.assign(read, { asked, given, read: false }); return; }
+    if (read) { Object.assign(read, { asked: { ...asked, seenAt: read.asked.at }, given, read: false }); return; }
     // (The same call asked again is another question: hooks most often come before their dialog, so the one that stands there is not this one's, and a call that
     // left can have been let run in the terminal, whose end must not end this one.)
     const s = this.shown;

@@ -17,7 +17,8 @@ export function onUnauthorized(fn: (() => void) | null): void {
   unauthorizedHandler = fn;
 }
 
-export async function api<T = unknown>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+/** `background`: nobody waits for it, and it is sent again by itself, so its 401 asks for no new cookie: the page's own requests do. */
+export async function api<T = unknown>(method: string, path: string, body?: unknown, signal?: AbortSignal, background = false): Promise<T> {
   const res = await fetch(path, {
     method,
     signal,
@@ -32,7 +33,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
   }
   if (!res.ok) {
     const msg = data && typeof data === 'object' && 'error' in data ? String((data as { error: unknown }).error) : `${res.status} ${res.statusText}`;
-    if (res.status === 401 && path !== '/api/login' && path !== '/api/me') unauthorizedHandler?.();
+    if (res.status === 401 && !background && path !== '/api/login' && path !== '/api/me') unauthorizedHandler?.();
     throw new ApiError(res.status, msg, data);
   }
   return data as T;

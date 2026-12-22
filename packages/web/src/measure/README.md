@@ -18,7 +18,9 @@ The hub through `data/measure.ts`; the browser's visibility, input and address; 
 - **Looked at** (`look.ts`): visible, and touched in the last three minutes: a pointer that moves or presses, a wheel, a key. A
   scroll alone does not count, for a page scrolls by itself. So what is read before the first touch is not counted.
 - **Not lost** (`unsent.ts`): what the hub has not taken stays in the browser and is sent every 15 s, and as the page is left;
-  the next page to open sends what a closed one left. Sent twice counts once, so no page waits for another.
+  the next page to open sends what a closed one left. Sent twice counts once, so no page waits for another. A kept
+  stretch the hub would not read is left out, as it would take the rest of its report along. A report's 401 asks for no new cookie: in a browser that
+  keeps none that would be a login every 15 s.
 - **The line** (`words.ts`, `Week.tsx`): this week's number first, last week's in brackets.
 
 ## Inside
