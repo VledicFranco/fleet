@@ -184,6 +184,16 @@ export class Fleet {
     if (!process.env.FLEET_E2E_KEEP) fs.rmSync(this.dir, { recursive: true, force: true });
   }
 
+  /**
+   * The last `lines` of the hub's log (fleet-keeper's and its hubs', when it runs them) and of each node's, for a test
+   * that failed: local CI keeps only what a run printed, and this dir goes with its container.
+   */
+  logTails(lines = 60): string {
+    const tail = (f: string) => { try { return fs.readFileSync(f, 'utf8').split('\n').slice(-lines - 1).join('\n'); } catch (e) { return `(${(e as Error).message})`; } };
+    return [['hub', path.join(this.dir, 'hub.log')], ...[...this.nodes.values()].map((n) => [`node ${n.name}`, n.log])]
+      .map(([name, f]) => `----- the last ${lines} lines of the ${name} log -----\n${tail(f)}`).join('\n');
+  }
+
   // ---------------------------------------------------------------- API helpers (owner token by default; the API token acts as the supervisor)
   async api<T = unknown>(method: string, p: string, body?: unknown, actor: 'human' | 'supervisor' = 'human'): Promise<{ status: number; data: T }> {
     const res = await fetch(`${this.url}${p}`, {

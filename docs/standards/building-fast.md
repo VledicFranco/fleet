@@ -190,6 +190,8 @@ Newest last. A run adds its rows once, in its last commit, so parallel branches 
 | 2026-12-22 | `npm run verify` on the Windows machine hung in its unit tests, after two failures that only Windows has | Read unit results from `npm run ci:quick` (containers), not from `npm run verify` on Windows |
 | 2026-12-22 | A reviewer's copy linked to the node_modules of the author's worktree, whose `@fleet/*` would resolve to the author's next edits (noticed before it happened) | A reviewer runs a `git archive` with its own node_modules, `@fleet/*` linked to the archive's own packages, each link removed with `cmd /c rmdir` |
 
+| 2026-12-22 | A cleanup script's check «no link left» passed on a listing that had come back empty (a quoted path mangled on its way into `cmd`, its error sent to `nul`), and `rm -rf` ran over live junctions; harmless only because every target had been checked to lie inside the copy | Before a guard's «none found» is trusted, show it finds a known one; never send the error of the command a guard reads to `nul` |
+| 2026-12-22 | An e2e test failed once in about 60 full runs, under their load, and passed 8 runs of its spec alone; its logs had gone with the container | Do not loop a flake that needs load: make the test name the outcome it got, and print the logs' tails on failure, so its next failure says why |
 ## Not checked:
 - A second agent repeated the CI, merge, blocked-by, first-review, rewritten-lines and lead-time counts and opened every
   cited page; the lead-time counts disagree (32% and 55% after the last commit). The other counts marked *, step 9's 47% and 74% among them, were made once.
