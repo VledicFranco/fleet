@@ -26,11 +26,15 @@ const FAKE_HUB = `${COMMON}import http from 'node:http';
 const nth = count(b.name + '-starts');
 if (b.refuses?.includes(nth)) process.exit(${HUB_EXIT_REFUSED});
 fs.writeFileSync(path.join(b.shared, b.name + '-pid'), String(process.pid));
+if (nth === 1) fs.writeFileSync(path.join(b.shared, b.name + '-first-pid'), String(process.pid));
 const gone = (name) => { try { process.kill(Number(fs.readFileSync(path.join(b.shared, name + '-pid'), 'utf8')), 0); return false; } catch { return true; } };
-if (b.failStart) process.exit(4);
+if (b.failStart || b.failStarts?.includes(nth)) process.exit(4);
 const t0 = Date.now();
 const server = http.createServer((req, res) => { if (req.url === '/api/me') { res.writeHead(401); res.end('{}'); return; } res.writeHead(200, { 'content-type': 'text/html' }); res.end('<p>'); });
-setTimeout(() => server.listen(0, '127.0.0.1', () => process.send({ t: 'ready', port: server.address().port })), b.loadMs ?? 0);
+const listen = () => server.listen(0, '127.0.0.1', () => process.send({ t: 'ready', port: server.address().port }));
+// readyOnceGone: at that start it is ready only once that hub's first start has begun and ended, however long that takes.
+if (b.readyOnceGone?.start === nth) { const t = setInterval(() => { const first = b.readyOnceGone.name + '-first'; if (fs.existsSync(path.join(b.shared, first + '-pid')) && gone(first)) { clearInterval(t); listen(); } }, 10); }
+else setTimeout(listen, b.loadMs ?? 0);
 process.on('message', (m, h) => {
   if (m.t === 'conn' && h) server.emit('connection', h);
   if (m.t === 'committed') {
@@ -39,6 +43,8 @@ process.on('message', (m, h) => {
   }
   // Committed, it dies at every start from then on: a crash loop.
   if (m.t === 'active' && b.dieOnceCommitted && fs.existsSync(path.join(b.shared, b.name + '-committed'))) setTimeout(() => process.exit(6), 100);
+  if (m.t === 'release.event') told('step:' + m.kind + (m.data.error ? ':' + m.data.error : ''));
+  if (m.t === 'release.again') told('again:' + (m.ended.kind ?? m.ended.t));
   if (m.t === 'release.event' && m.kind === 'rolled-back') {
     told('rolled-back:' + m.data.reason);
     if (b.releaseOnRollback && count(b.name + '-rollbacks') === 1) process.send({ t: 'release', id: 2, ref: 'main', actor: 'human' });
@@ -55,6 +61,7 @@ process.on('message', (m, h) => {
     const n = count(b.name + '-actives');
     if (b.releaseOnFirstActive && n === 1) setTimeout(() => process.send({ t: 'release', id: 1, ref: 'main', actor: 'human' }), 100);
     if (b.dieOnActive === n) setTimeout(() => process.exit(7), 200);
+    if (b.dieAtActives?.includes(n)) process.exit(8);
     if (b.dieWhenAsked) setInterval(() => { if (fs.existsSync(path.join(b.shared, 'die'))) process.exit(9); }, 10);
     // Dying slowly: its channel closes first, the process ends a second later (the moment before a rollback).
     if (b.dyingOnActive && n === 1) setTimeout(() => { process.removeAllListeners('disconnect'); process.disconnect(); setTimeout(() => process.exit(3), 1000); }, 200);

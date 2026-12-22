@@ -146,6 +146,7 @@ export class Hub {
       update: (nodeId, release) => this.rpc(nodeId, 'node.update', { release, drainMs: NODE_DRAIN_MS, humanActiveMs: cfg.humanActiveMs }),
       ownerTyping: () => typingHoldsRelease(this.terminalTyped.values(), Date.now(), cfg.humanActiveMs),
       event: (e) => this.event(e),
+      recorded: (kind, id, at) => this.db.mayHold(kind, id, at),
       changed: (hub) => this.broadcast({ t: 'hub', hub }),
       onEvent: (fn) => { this.bus.on('event', fn); return () => { this.bus.off('event', fn); }; },
     }, cfg.release ?? null, cfg.releaseBranch ?? 'origin/main');

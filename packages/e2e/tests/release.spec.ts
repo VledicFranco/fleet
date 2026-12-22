@@ -187,9 +187,8 @@ test('O-10 AC-3: a hub release that dies after the switch is rolled back to the 
   // Seen once under a full local CI run's load (1 of about 60 runs; 8 runs of this spec alone passed): no rolled-back
   // within 60 s, the logs gone with the container. The hub died on a timer, 300 ms after it had the port; a loaded machine
   // can fire that after the canary's watch (2 s here) found it healthy and committed it. It now dies as it reads 'active',
-  // before it can read the canary's first health question, which comes after that on the same channel. The keeper can end
-  // a release with no event in other ways (an old hub gone before the switch: «not switched to: no hub is active» in its
-  // log, nothing told), a task of their own; the test names the end it got, and a failure prints the logs.
+  // before it can read the canary's first health question, which comes after that on the same channel. The keeper tells
+  // every end, also when no hub has the port (O-18); the test names the end it got, and a failure prints the logs.
   const flaky = repo.commit('flaky-hub', 'packages/hub/src/main.ts',
     (t) => `${t}\nprocess.on('message', (m: unknown) => { if ((m as { t?: string } | null)?.t === 'active') process.exit(3); });\n`,
     'a hub that dies once it has the port');

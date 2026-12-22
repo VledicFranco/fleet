@@ -6,7 +6,7 @@ import { EventEmitter } from 'node:events';
 import type { WebSocket } from 'ws';
 import type { FleetEvent, NodeInfo } from '@fleet/protocol';
 import { NodeLinks } from './nodes.ts';
-import { ReleaseNews, type NewsState } from './news.ts';
+import { readNews, ReleaseNews, type NewsState } from './news.ts';
 import { ReleaseDesk, type ReleaseHost } from './releases.ts';
 
 class FakeWs extends EventEmitter {
@@ -91,13 +91,14 @@ function desk() {
     sessions: () => [],
     update: async () => ({ started: true }),
     ownerTyping: () => typing,
+    recorded: (kind, id) => events.some((e) => e.kind === kind && e.data.id === id),
     event: (e) => { const full = { ...e, id: events.length + 1, at: '' } as FleetEvent; events.push(full); for (const fn of listeners) fn(full); return full; },
     changed: () => undefined,
     onEvent: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
   };
   const d = new ReleaseDesk(host, 'f'.repeat(40), 'origin/main');
   d.keeper = { release: async () => ({ release: 'f'.repeat(40), current: false }) };
-  return { d, news, events, node: (n: NodeInfo) => { nodes.push(n); }, emit: (e: Omit<FleetEvent, 'id' | 'at'>) => host.event(e), type: (on: boolean) => { typing = on; }, rebuild: (id: string | null) => { web = id; } };
+  return { d, host, news, events, node: (n: NodeInfo) => { nodes.push(n); }, emit: (e: Omit<FleetEvent, 'id' | 'at'>) => host.event(e), type: (on: boolean) => { typing = on; }, rebuild: (id: string | null) => { web = id; } };
 }
 
 test('the hub tells pages which web UI build it serves, read each time (a rebuild of the checkout\'s UI changes it)', () => {
@@ -198,6 +199,58 @@ test('a release taken back, and a computer left behind, are news with their reas
   d.committed('f'.repeat(40), 'e'.repeat(40));
   assert.equal(news.untold().length, 1, 'it went live a second time');
   d.standby();
+});
+
+test('O-18 AC-4: an end said again is recorded once, a commit only by the hub that runs that release, and neither ends a canary under way', async () => {
+  const { d, news, events } = desk();
+  const [F, E] = ['f'.repeat(40), 'e'.repeat(40)];
+  const ends = () => events.map((e) => e.kind).filter((k) => !k.startsWith('release.rollout'));
+  const failed = { t: 'release.event' as const, kind: 'failed', data: { release: E, running: 'a'.repeat(40), stage: 'start', error: 'x', id: 'one' } };
+  d.keeperEvent('switched', { release: F });
+  d.again(failed, '');
+  d.again(failed, '');
+  assert.deepEqual([ends(), d.info().releasing], [['release.switched', 'release.failed'], true]);
+  d.again({ t: 'committed', release: E, previous: null, id: 'two' }, '');
+  assert.deepEqual([ends().length, d.info().rollout], [2, null], 'another release\'s: no computer is moved to it');
+  // Its own, which the hub before it died without writing down: taken as said the first time, the computers moved too.
+  d.again({ t: 'committed', release: F, previous: E, id: 'three' }, '');
+  await sleep(10);
+  assert.deepEqual([ends().at(-1), d.info().rollout?.release, news.untold().map((n) => n.kind)], ['release.committed', F, ['back', 'live']]);
+  assert.deepEqual(readNews({ untold: news.untold() }).untold![0], { kind: 'back', release: E, to: 'a'.repeat(40), reason: 'x', failed: true }, 'kept in the shape a hub from before reads (ADR-016)');
+  d.standby();
+  const moved = events.length;
+  d.again({ t: 'committed', release: F, previous: E, id: 'three' }, '');
+  assert.equal(events.length, moved, 'recorded: no second rollout');
+});
+
+test('O-18 AC-4: a hub that just took the port and hears its release was committed waits for its computers to redial it, then moves them', async () => {
+  const { d, node, events } = desk();
+  const late = { id: 'n2', name: 'beta', online: false, keeper: true, release: 'old' } as NodeInfo;
+  node(late);
+  const started = () => events.find((e) => e.kind === 'release.rollout.started')?.data;
+  d.resume(5000);
+  d.again({ t: 'committed', release: 'f'.repeat(40), previous: null, id: 'one' }, '');
+  await sleep(250);
+  assert.equal(started(), undefined, 'beta may still be on its way');
+  // Replaced as it waits, and back after a rollback: it waits for it again.
+  d.standby();
+  d.resume(5000);
+  await sleep(250);
+  assert.equal(started(), undefined);
+  late.online = true;
+  for (let i = 0; i < 100 && !started(); i++) await sleep(20);
+  assert.deepEqual(started(), { release: 'f'.repeat(40), nodes: ['alpha', 'beta'], skipped: [] });
+  d.standby();
+});
+
+test('O-18 AC-5: an end is recorded before Lysica\'s news of it, so a failure there never loses it', () => {
+  const { d, host, events } = desk();
+  const broken = () => { throw new Error('disk full'); };
+  Object.assign(host.news, { live: broken, back: broken, failed: broken });
+  assert.throws(() => d.keeperEvent('rolled-back', { release: 'e'.repeat(40), to: 'f'.repeat(40), reason: 'x' }), /disk full/);
+  assert.throws(() => d.keeperEvent('failed', { release: 'e'.repeat(40), error: 'x' }), /disk full/);
+  assert.throws(() => d.committed('f'.repeat(40), null), /disk full/);
+  assert.deepEqual(events.map((e) => e.kind), ['release.rolled-back', 'release.failed', 'release.committed']);
 });
 
 test('the first release a hub knows of is no news, and a release given up again at each start is told once', () => {

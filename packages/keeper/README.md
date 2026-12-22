@@ -49,6 +49,8 @@ its IPC channel), the clock. The decisions are pure functions in `rules.ts`.
   release (the new hub starts the node rollout) and stops the old hub. Otherwise the old hub takes the port back, and the
   new one stands by 7 s before it is stopped, so a request on its way to it is answered; another release may be asked for
   meanwhile.
+  Every release it starts ends with a word to a hub (`run/teller.ts`): what it tells while no hub has the port waits for
+  the next one, and each hub that gets the port is told again how the last ones ended, which it records once.
   With the commit it tells the new hub what the release changes against the one it replaced (`Releases.changes`: commit
   subjects and counts, read with git during the watch; null never holds a release up).
 - **Node** (`run/node-keeper.ts`). The daemon asks the keeper to build the release. Once its sessions are quiet, it
@@ -69,7 +71,7 @@ its IPC channel), the clock. The decisions are pure functions in `rules.ts`.
 ## Inside
 `rules.ts` (pure) ← `releases/` (`procs.ts` the build's tools, `releases.ts` build and resolve, `state.ts` what each
 role runs) ← `run/`
-(`child.ts` one process and its channel, `hub-keeper.ts`, `node-keeper.ts`) ← `main.ts` (configuration, signals).
+(`child.ts` one process and its channel, `teller.ts` what the hubs are told of a release, `hub-keeper.ts`, `node-keeper.ts`) ← `main.ts` (configuration, signals).
 
 ## Verification
 `npm --workspace @fleet/keeper test`: the rules (`rules.test.ts`); building, resolving and collecting releases in a
@@ -78,8 +80,8 @@ throwaway git repository, what one changes against another, a moved local `origi
 keepers' state machines against stand-in hubs and nodes: a rollback whose hub then dies, a switch with a non-zero
 exit, a rolled-back node that needs several starts, a node refused (exit 2) or held up (exit 3), a forced stop, a stop while the first hub loads, a switch asked
 during a canary, a dying hub whose connections go to the one it replaced, a rolled-back hub that still answers on its connections before it is stopped, a release asked for meanwhile, a committed hub that keeps dying and the one
-before told so, a hub that refuses its configuration at a start, after a crash, in a canary and in place of a release
-that would not start (`run/run.test.ts`).
+before told so, a hub that dies during a release and the next one told how it ended, a hub that refuses its configuration at a start, after a crash, in a canary and in place of a release
+that would not start (`run/run.test.ts`); what waits, and what is said again, to a hub that gets the port (`run/teller.test.ts`).
 `packages/e2e/tests/release.spec.ts` runs real keepers, hubs and nodes. A good release reaches the hub and the node
 with no dropped request and no lost session. A hub that will not start, a hub that dies after the switch, a node that
 does not start and a node whose resumed session dies are each rolled back (that session resumed on the release

@@ -45,6 +45,21 @@ test('what is written together is there whole or not at all, and the next writes
   } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('O-18 AC-4: an event is known by its kind and id; one older than the log goes back to may have been recorded', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-events-'));
+  const db = new Db(dir);
+  const raw = new DatabaseSync(path.join(dir, 'fleet.db'));
+  const [before, day1, day2] = ['2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z', '2026-01-03T00:00:00.000Z'];
+  try {
+    assert.equal(db.mayHold('release.failed', 'one', before), false, 'an empty log');
+    db.addEvent({ at: day1, kind: 'release.failed', data: { id: 'one' } });
+    db.addEvent({ at: day2, kind: 'x', data: {} });
+    assert.deepEqual([db.mayHold('release.failed', 'one', day1), db.mayHold('release.committed', 'one', day1), db.mayHold('release.failed', 'two', before)], [true, false, false]);
+    raw.exec('DELETE FROM events WHERE id = 1'); // as addEvent drops the oldest
+    assert.deepEqual([db.mayHold('release.failed', 'one', day1), db.mayHold('release.failed', 'two', '2026-01-04T00:00:00.000Z')], [true, false]);
+  } finally { raw.close(); db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('update changes a value in one step another hub on the file cannot come between; a value it cannot read stays', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-state-'));
   const db = new Db(dir);

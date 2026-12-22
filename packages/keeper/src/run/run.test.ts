@@ -249,7 +249,64 @@ test('hub: a committed release hears what it changes; when it keeps dying, the o
     await until('A runs again and knows why', () => w.told().includes('A:rolled-back:it kept dying after it went live'), 20_000);
     assert.equal(w.state.load().current, A);
     assert.equal(w.told().filter((l) => l.startsWith('A:rolled-back')).length, 1, 'told once');
+    // O-18 AC-3: each hub that got the port heard again how the releases before ended, but not that one given up was committed.
+    assert.ok(w.told().includes('B:again:committed'), w.told().join('\n'));
+    assert.deepEqual(w.told().filter((l) => /^A:(again|step:rolled)/.test(l)), ['A:step:rolled-back']);
     assert.equal(await get(k.port), 'HTTP 401');
+  } finally { await k.stop(); w.done(); }
+});
+
+test('O-18 AC-1: the running hub dies while a release is prepared; the next one hears its steps in order and that nothing was switched, and the one after hears the end again', async () => {
+  // B is ready only once A is gone, and A's second start only once B is: no hub has the port from A's death until B ended.
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, dieWhenAsked: true, readyOnceGone: { start: 2, name: 'B' }, nodes: [] }, [B]: { nodes: [] } });
+  const die = path.join(w.dir, 'shared', 'die');
+  /** Has the hub that runs end, and returns once the keeper has seen it. */
+  const end = async (nth: number) => {
+    fs.writeFileSync(die, '');
+    await until(`A to end (${nth})`, () => w.logs.filter((l) => /^hub aaaaaaaaaaaa .* restarting it$/.test(l)).length === nth);
+    fs.rmSync(die);
+  };
+  w.releases.prepare = async () => { await until('A hears it is prepared', () => w.told().includes('A:step:preparing')); await end(1); return ''; };
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const steps = () => w.told().filter((l) => /^A:(step|again)/.test(l));
+  const heard = ['A:step:preparing', 'A:step:starting', 'A:step:failed:the running hub died meanwhile; nothing was switched'];
+  try {
+    await k.start();
+    await until('the next A hears how it ended', () => steps().length === 3, 20_000);
+    assert.deepEqual(steps(), heard);
+    assert.equal(w.told().some((l) => l.startsWith('B:')), false, 'B never had the port');
+    assert.deepEqual(w.state.load(), { current: A, previous: null });
+    await end(2);
+    await until('the A after it hears the end again', () => steps().length === 4, 20_000);
+    assert.deepEqual(steps(), [...heard, 'A:again:failed']);
+  } finally { await k.stop(); w.done(); }
+});
+
+test('O-18 AC-2: a release\'s end no hub lived to write down is told also to the hub that runs once the current release is given up', async () => {
+  const P = 'none'; // the source checkout, which runs once A is given up
+  // B is ready once A is gone, and A's second start once B is. From then on A dies as it gets the port, before it hears more.
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, dieOnActive: 1, dieAtActives: [2, 3, 4], readyOnceGone: { start: 2, name: 'B' } }, [B]: { readyOnceGone: { start: 1, name: 'A' } }, [P]: { name: 'P', nodes: [] } });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const ends = () => w.told().filter((l) => l.startsWith('P:'));
+  try {
+    await k.start();
+    await until('P runs and heard both', () => ends().length >= 3, 30_000);
+    assert.deepEqual(ends(), ['P:again:failed', 'P:step:rolled-back', 'P:rolled-back:it kept dying after it went live'], 'B failed first, then A was given up');
+  } finally { await k.stop(); w.done(); }
+});
+
+test('O-18: two releases given up in a row are both told, and the first, tried again, hears in its canary nothing of its old commit', async () => {
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: [], failStarts: [2, 3, 4] }, [B]: { dieOnceCommitted: true, nodes: [] }, none: { name: 'P', releaseOnFirstActive: true, nodes: [] } });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, restartMs: 50, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  // The keeper goes back once, to the release before, and then to the source checkout.
+  try {
+    await k.start();
+    await until('the source checkout runs, and B fails its second canary', () => w.logs.some((l) => /release bbbbbbbbbbbb failed its canary/.test(l)), 30_000);
+    await until('the source checkout hears it', () => w.told().filter((l) => l === 'P:step:rolled-back').length === 3);
+    const since = w.told().slice(w.told().findIndex((l) => l.startsWith('P:')));
+    assert.deepEqual(since.slice(0, 4), ['P:step:rolled-back', 'P:rolled-back:it kept dying after it went live', 'P:step:rolled-back', 'P:rolled-back:it kept dying after it went live']);
+    assert.ok(since.includes('B:step:switched'), 'B had the port again');
+    assert.deepEqual(since.filter((l) => l.startsWith('B:') && l.includes('committed')), []);
   } finally { await k.stop(); w.done(); }
 });
 

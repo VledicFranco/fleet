@@ -1,6 +1,6 @@
 // What became of Fleet's releases, kept for Lysica (ADR-006, ADR-016): the release that is live with what it changed, and
-// the notes she has not been told yet. The release desk (releases.ts) writes a note when a release goes live, is taken
-// back or leaves a computer behind; teller.ts takes them once she can hear them. Both survive a restart,
+// the notes she has not been told yet. The release desk (releases.ts) writes a note when a release goes live, fails, is
+// taken back or leaves a computer behind; teller.ts takes them once she can hear them. Both survive a restart,
 // so a note is told once whichever hub has the port then, also when she was asleep or her computer away.
 import { ReleaseChanges } from '@fleet/protocol';
 import { tidyChanges, type ReleaseNote } from '../lysica/index.ts';
@@ -19,7 +19,7 @@ function readNote(v: unknown): ReleaseNote {
   const n = v as Record<string, unknown>;
   switch (n.kind) {
     case 'live': return { kind: 'live', release: str(n.release), previous: strOrNull(n.previous), changes: changesOrNull(n.changes) };
-    case 'back': return { kind: 'back', release: strOrNull(n.release), to: strOrNull(n.to), reason: str(n.reason) };
+    case 'back': return { kind: 'back', release: strOrNull(n.release), to: strOrNull(n.to), reason: str(n.reason), ...(n.failed === true ? { failed: true as const } : {}) };
     case 'behind': return { kind: 'behind', release: str(n.release), node: str(n.node), reason: str(n.reason) };
     default: throw new Error('not a note');
   }
@@ -80,6 +80,9 @@ export class ReleaseNews {
     this.state.set('live', { live: { release, changes } });
     if (live && release) this.add({ kind: 'live', release, previous: live.release, changes });
   }
+
+  /** `release` was asked for and never went live: `to` still runs. */
+  failed(release: string | null, to: string | null, reason: string): void { this.add({ kind: 'back', release, to, reason, failed: true }); }
 
   behind(release: string, node: string, reason: string): void { this.add({ kind: 'behind', release, node, reason }); }
 

@@ -49,7 +49,9 @@ test('a release taken back and a computer left behind say why; what is not known
     { kind: 'live', release: B, previous: null, changes: null },
     { kind: 'behind', release: B, node: 'alpha', reason: 'it exited\nbefore it was up' },
     { kind: 'back', release: B, to: null, reason: 'the new hub exited (exit code 3)' },
+    { kind: 'back', release: B, to: A, reason: 'npm ci\nfailed', failed: true },
   ]);
+  assert.match(t, /Release bbbbbbbbbbbb of Fleet did not go live, and aaaaaaaaaaaa still runs\. Why: npm ci failed/);
   assert.match(t, /before it ran the source checkout\. What it changes is not known here\./);
   assert.match(t, /Updating the computer alpha to release bbbbbbbbbbbb failed\. Why: it exited before it was up/);
   assert.match(t, /Release bbbbbbbbbbbb of Fleet was taken back, and the source checkout runs instead\. Why: the new hub exited \(exit code 3\)/);

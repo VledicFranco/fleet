@@ -412,3 +412,18 @@ test('A-17: the owner\'s prompt Lysica takes on the hub being replaced is theirs
     assert.equal(await sender(2), null, 'sent once, taken once already');
   } finally { try { if (fresh) await fresh.done(true); } finally { await old.done(); } }
 });
+
+test('O-18 AC-4: how a release ended, said again by the keeper, is recorded by one hub and left alone by the next on the same data', async () => {
+  const old = await world();
+  let opened: Awaited<ReturnType<typeof world>> | undefined;
+  try {
+    const next = opened = await world(old.dir);
+    const ended = { t: 'release.event', kind: 'failed', data: { release: 'b'.repeat(40), stage: 'start', error: 'x', id: 'one' } };
+    for (const w of [old, next]) {
+      const proc = Object.assign(new EventEmitter(), { send: () => true });
+      attachKeeper(w.hub, w.server, proc);
+      proc.emit('message', { t: 'release.again', at: new Date().toISOString(), ended });
+      assert.equal(next.db.recentEvents().filter((e) => e.kind === 'release.failed').length, 1);
+    }
+  } finally { try { await old.done(opened !== undefined); } finally { await opened?.done(); } }
+});

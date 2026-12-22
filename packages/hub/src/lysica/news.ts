@@ -1,4 +1,4 @@
-// What Fleet tells Lysica about its own releases (ADR-006): the note a new release that went live, one taken back, or a
+// What Fleet tells Lysica about its own releases (ADR-006): the note a new release that went live, one that failed or was taken back, or a
 // computer that stayed behind puts in her conversation as a prompt of Fleet's own (NOTE_FROM_FLEET). It holds commit subjects
 // of the owner's repository, each on one line and the list cut to a fixed size, never a body, a pull request or an
 // issue. Pure.
@@ -8,8 +8,12 @@ import { NOTE_OPENING, quotedInNote, RELEASE_SUBJECTS, type ReleaseChanges } fro
 export type ReleaseNote =
   /** The release passed its canary and is what the hub runs. */
   | { kind: 'live'; release: string; previous: string | null; changes: ReleaseChanges | null }
-  /** The release was taken back: the hub runs `to` (null: the source checkout). */
-  | { kind: 'back'; release: string | null; to: string | null; reason: string }
+  /**
+   * The release was taken back: the hub runs `to` (null: the source checkout). `failed`: it never went live, as it could
+   * not be built or started, or the running hub died meanwhile. No kind of its own: a hub from before could read none of
+   * the notes kept with it (ADR-016), and says of this one that it was taken back.
+   */
+  | { kind: 'back'; release: string | null; to: string | null; reason: string; failed?: true }
   /** The release is live on the hub, but this computer's update to it failed (it may run the one before, or not answer). */
   | { kind: 'behind'; release: string; node: string; reason: string };
 
@@ -42,7 +46,7 @@ function lines(n: ReleaseNote, room: number): string[] {
         ...(dropped ? [`It leaves out ${commits(dropped)} the release before had.`] : []),
       ];
     }
-    case 'back': return [`Release ${name(n.release)} of Fleet was taken back, and ${name(n.to)} runs instead. Why: ${quote(n.reason, REASON)}`];
+    case 'back': return [`Release ${name(n.release)} of Fleet ${n.failed ? `did not go live, and ${name(n.to)} still runs` : `was taken back, and ${name(n.to)} runs instead`}. Why: ${quote(n.reason, REASON)}`];
     case 'behind': return [`Updating the computer ${quote(n.node, 80)} to release ${name(n.release)} failed. Why: ${quote(n.reason, REASON)}`];
   }
 }

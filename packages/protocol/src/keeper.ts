@@ -74,6 +74,16 @@ export const ToKeeper = z.discriminatedUnion('t', [
 ]);
 export type ToKeeper = z.infer<typeof ToKeeper>;
 
+/** Hub: a step of a release, recorded as the event `release.<kind>`. One that ends it (failed, rolled-back) has an `id` in its data. */
+const ReleaseStep = z.object({ t: z.literal('release.event'), kind: z.string(), data: z.record(z.unknown()) });
+/**
+ * The release you run is final (it passed its canary); `previous` is what ran before. The hub then updates the nodes.
+ * Hub: `changes` is what it brings; absent when the keeper cannot tell (a checkout ran before) or is an older one. One
+ * that does not read counts as absent: the message still ends the canary and starts the rollout. `id`: this end's;
+ * absent when the release ran already, and from an older keeper.
+ */
+const Committed = z.object({ t: z.literal('committed'), release: z.string(), previous: z.string().nullable(), changes: ReleaseChanges.optional().catch(undefined), id: z.string().optional() });
+
 /** From the keeper to the process it runs. A `conn` message carries the accepted socket as its handle. */
 export const FromKeeper = z.discriminatedUnion('t', [
   /** Hub: a connection accepted on the public port, for you to serve. */
@@ -85,16 +95,15 @@ export const FromKeeper = z.discriminatedUnion('t', [
   z.object({ t: z.literal('health?'), id: z.number() }),
   /** Hub: the answer to `release`: accepted (with the commit it resolved to; `current` when it already runs it) or why not. */
   z.object({ t: z.literal('release.answer'), id: z.number(), ok: z.boolean(), release: z.string().optional(), current: z.boolean().optional(), status: z.number().optional(), error: z.string().optional() }),
-  /** Hub: a step of the release under way, recorded as the event `release.<kind>`. */
-  z.object({ t: z.literal('release.event'), kind: z.string(), data: z.record(z.unknown()) }),
+  ReleaseStep,
+  /**
+   * Hub: how a release before ended, and when (`at`), said to every hub that gets the port (O-18). Recorded only if no hub
+   * recorded it yet. A message of its own: a hub from before it drops it, where it would record the end a second time.
+   */
+  z.object({ t: z.literal('release.again'), at: z.string(), ended: z.discriminatedUnion('t', [ReleaseStep, Committed]) }),
   /** Node: the answer to `prepare`. */
   z.object({ t: z.literal('prepared'), id: z.number(), ok: z.boolean(), error: z.string().optional() }),
-  /**
-   * The release you run is final (it passed its canary); `previous` is what ran before. The hub then updates the nodes.
-   * Hub: `changes` is what it brings; absent when the keeper cannot tell (a checkout ran before) or is an older one. One
-   * that does not read counts as absent: the message still ends the canary and starts the rollout.
-   */
-  z.object({ t: z.literal('committed'), release: z.string(), previous: z.string().nullable(), changes: ReleaseChanges.optional().catch(undefined) }),
+  Committed,
   /**
    * Node: the answer to `switch`. `ok`: stop now, the keeper starts the release once you have exited. Otherwise
    * `error` says why not; `retry` when it is only not yet (the keeper is still watching this release's canary).

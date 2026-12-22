@@ -5,7 +5,7 @@
 // keeper rolled it back, or it could not update), and stops at the first failure. The owner may release again while
 // the nodes are moving; the supervisor may not. A hub replaced by a new one stops its rollout without a word, and picks
 // it up again if the new hub is rolled back (nodes already moved are skipped).
-import type { Actor, FleetEvent, HubInfo, NewFleetEvent, NodeInfo, ReleaseChanges, Rollout, RpcResults, SessionInfo } from '@fleet/protocol';
+import type { Actor, FleetEvent, FromKeeper, HubInfo, NewFleetEvent, NodeInfo, ReleaseChanges, Rollout, RpcResults, SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { NODE_DRAIN_MS, nodeUpdateWaitMs, rolloutPlan } from '../rules/index.ts';
 import type { ReleaseNews } from './news.ts';
@@ -19,7 +19,7 @@ export interface ReleaseHost {
   /** The id of the web UI build this hub serves (`@fleet/web`'s webBuildId), read each time; none in tests. */
   webBuild?(): string | null;
   /** What Lysica is to hear of each release. */
-  news: Pick<ReleaseNews, 'live' | 'back' | 'behind' | 'changesOf'>;
+  news: Pick<ReleaseNews, 'live' | 'back' | 'failed' | 'behind' | 'changesOf'>;
   setting(key: string): string | null;
   setSetting(key: string, value: string): void;
   nodes(): NodeInfo[];
@@ -28,6 +28,8 @@ export interface ReleaseHost {
   /** The owner typed into a session within the hub's typing window. */
   ownerTyping(): boolean;
   event(e: Omit<NewFleetEvent, 'at'>): FleetEvent;
+  /** An event of this kind with this `data.id` was recorded, or may have been: the log no longer goes back to `at`. */
+  recorded(kind: string, id: string, at: string): boolean;
   changed(info: HubInfo): void;
   onEvent(fn: (e: FleetEvent) => void): () => void;
 }
@@ -50,6 +52,8 @@ export class ReleaseDesk {
   private readonly interrupts = new Set<() => void>();
   /** The release whose rollout a stand-by interrupted, to pick up again if this hub becomes the active one again. */
   private interrupted: string | null = null;
+  /** This hub took the port a moment ago: until then its nodes may still be redialling it. */
+  private backBy = 0;
   /** Nodes that said they are restarting into a release (their update), and when; cleared when they link again. */
   private readonly restartingAt = new Map<string, number>();
 
@@ -107,20 +111,39 @@ export class ReleaseDesk {
   /** A step of a release the keeper runs (preparing, starting, switched, failed, rolled-back). */
   keeperEvent(kind: string, data: Record<string, unknown>): void {
     this.releasing = kind === 'preparing' || kind === 'starting' || kind === 'switched';
-    if (kind === 'rolled-back') this.host.news.back(text(data.release), text(data.to), text(data.reason) ?? 'its keeper did not say', data.atStart === true);
+    this.step(kind, data);
+  }
+
+  /** The event before the news: a throw here ends the hub, and the event is what must not be lost (O-18). */
+  private step(kind: string, data: Record<string, unknown>): void {
     this.host.event({ kind: `release.${kind}`, actor: 'system', data });
+    if (kind === 'rolled-back') this.host.news.back(text(data.release), text(data.to), text(data.reason) ?? 'its keeper did not say', data.atStart === true);
+    else if (kind === 'failed') this.host.news.failed(text(data.release), 'running' in data ? text(data.running) : this.release, text(data.error) ?? 'its keeper did not say');
     this.host.changed(this.info());
   }
 
+  /**
+   * How a release ended, said again as this hub got the port: taken only if the hub it was told to never recorded
+   * it. This hub may be in a canary of its own, so it says nothing of whether a release is under way. A `committed` is
+   * for the hub that runs that release: it moves the nodes to it.
+   */
+  again(ended: Extract<FromKeeper, { t: 'release.event' | 'committed' }>, at: string): void {
+    const kind = ended.t === 'committed' ? 'committed' : ended.kind;
+    const id = ended.t === 'committed' ? ended.id : text(ended.data.id);
+    if (!id || this.host.recorded(`release.${kind}`, id, at)) return;
+    if (ended.t === 'release.event') this.step(kind, ended.data);
+    else if (ended.release === this.release) this.committed(ended.release, ended.previous, ended.changes, id);
+  }
+
   /** This hub's release is final: move the nodes to it. */
-  committed(release: string, previous: string | null, changes?: ReleaseChanges): void {
+  committed(release: string, previous: string | null, changes?: ReleaseChanges, id?: string): void {
     this.releasing = false;
-    this.host.news.live(release, previous, changes);
     if (!this.announced) {
       this.announced = true;
-      this.host.event({ kind: 'release.committed', actor: 'system', data: { release, previous } });
+      this.host.event({ kind: 'release.committed', actor: 'system', data: { release, previous, ...(id ? { id } : {}) } });
     }
-    void this.rollOut(release);
+    this.host.news.live(release, previous, changes);
+    this.rollOutOnceBack(release, this.host.nodes().map((n) => n.id));
   }
 
   /** This hub was replaced (standby): its rollout stops here, silently; the new hub runs its own. */
@@ -135,16 +158,23 @@ export class ReleaseDesk {
    * the nodes it still had to move have redialled it (`graceMs` at most). Planned at once, it found them offline.
    */
   resume(graceMs = 0): void {
+    this.backBy = Date.now() + graceMs;
     const r = this.interrupted;
     if (!r) return;
+    // Without a rollout of it yet, this hub was replaced while it waited for them all.
+    const left = this.rollout?.release === r ? this.rollout.nodes.filter((n) => n.state === 'pending' || n.state === 'updating').map((n) => n.nodeId) : this.host.nodes().map((n) => n.id);
+    this.rollOutOnceBack(r, left);
+  }
+
+  /** Starts the rollout once these nodes are linked, or had their time to (`backBy`). Until then it counts as interrupted. */
+  private rollOutOnceBack(r: string, left: string[]): void {
     const gen = this.generation;
-    const left = (this.rollout?.release === r ? this.rollout.nodes : []).filter((n) => n.state === 'pending' || n.state === 'updating').map((n) => n.nodeId);
-    const until = Date.now() + graceMs;
+    this.interrupted = r;
     const go = () => {
       // Replaced again meanwhile: the rollout stays interrupted, for the next time this hub has the port.
       if (gen !== this.generation || this.interrupted !== r) return;
       const online = new Set(this.host.nodes().filter((n) => n.online).map((n) => n.id));
-      if (Date.now() < until && !left.every((id) => online.has(id))) { setTimeout(go, 100); return; }
+      if (Date.now() < this.backBy && !left.every((id) => online.has(id))) { setTimeout(go, 100); return; }
       this.interrupted = null;
       void this.rollOut(r);
     };

@@ -11,6 +11,7 @@ import { HUB_EXIT_REFUSED, type Actor, type FromKeeper, type ToKeeper } from '@f
 import type { Releases, StateFile } from '../releases/index.ts';
 import { afterCrashLoop, crashLoop, hubVerdict, label, restartDelay, startChain } from '../rules.ts';
 import { Child, describeExit } from './child.ts';
+import { Teller } from './teller.ts';
 
 export interface HubKeeperConfig {
   host: string;
@@ -27,6 +28,8 @@ export interface HubKeeperConfig {
   restartingMs?: number;
   /** How long a hub whose release is rolled back stands by before it is stopped. */
   letGoMs?: number;
+  /** How long before a hub that died is started again, in place of `restartDelay` (a test of a crash loop). */
+  restartMs?: number;
 }
 
 const READY_MS = 30_000;
@@ -38,8 +41,6 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** The hub started and refused its configuration (HUB_EXIT_REFUSED): no release would do better. */
 class ConfigRefused extends Error {}
-/** A committed release given up, as the hub that runs in its place is told of it. `atStart`: it may be said again at each start of the keeper. */
-interface GivenUp { release: string | null; reason: string; atStart?: boolean }
 type Answer = Omit<Extract<FromKeeper, { t: 'release.answer' }>, 't' | 'id'>;
 
 export class HubKeeper {
@@ -51,6 +52,7 @@ export class HubKeeper {
   /** A new hub that failed its canary, serving only until the old release is back: never restarted if it dies. */
   private fallback: Child | null = null;
   private readonly children = new Set<Child>();
+  private readonly teller = new Teller();
   private releasing = false;
   private stopping = false;
   private exits: number[] = [];
@@ -63,19 +65,18 @@ export class HubKeeper {
     for (const release of startChain(st.current, st.previous)) {
       if (this.stopping) return;
       if (release && !this.releases.ready(release)) { this.cfg.log(`release ${label(release)} is not on this computer; skipping it`); continue; }
-      const given: GivenUp | null = release === st.current ? null : { release: st.current, reason: 'fleet-keeper could not start it this time, and tries it again when it next starts itself', atStart: true };
+      // Said again at each start of the keeper.
+      const inPlace = () => { if (release !== st.current) this.gaveUp(st.current, release, 'fleet-keeper could not start it this time, and tries it again when it next starts itself', true); };
       try {
         const hub = await this.launch(release);
+        if (release !== st.current) this.cfg.log(`running ${label(release)} because ${label(st.current)} would not start`);
+        inPlace();
         this.activate(hub);
-        if (given) {
-          this.cfg.log(`running ${label(release)} because ${label(given.release)} would not start`);
-          wentBack(hub, given);
-        }
         return;
       } catch (e) {
         if (this.stopping) return;
         this.cfg.log(`hub ${label(release)} did not start: ${msg(e)}`);
-        if (e instanceof ConfigRefused) return this.restart(release, given);
+        if (e instanceof ConfigRefused) { inPlace(); return this.restart(release); }
       }
     }
     throw new Error('no release of the hub would start');
@@ -147,7 +148,13 @@ export class HubKeeper {
   private activate(child: Child): void {
     this.active = child;
     child.send({ t: 'active' });
+    this.teller.gotPort(child, this.state.load().current);
     this.cfg.log(`public port → ${child.name}`);
+  }
+
+  /** A committed release is given up: the next hub to get the port hears it, as a rollback like a canary's. */
+  private gaveUp(release: string | null, to: string | null, reason: string, atStart = false): void {
+    this.teller.step(null, 'rolled-back', { release, reason, to, atStart });
   }
 
   private onExit(child: Child, why: string): void {
@@ -163,24 +170,23 @@ export class HubKeeper {
     void this.restart(child.release);
   }
 
-  /** Starts `release` until it runs. `given`: the committed release it runs in place of; a crash loop here gives one up too. */
-  private async restart(release: string | null, given: GivenUp | null = null): Promise<void> {
+  /** Starts `release` until it runs, or until a crash loop gives it up: then the one before. */
+  private async restart(release: string | null): Promise<void> {
     for (let failures = 1; !this.stopping; failures++) {
       const st = this.state.load();
       if (release !== null && release === st.current && crashLoop(this.exits, Date.now())) {
         const back = afterCrashLoop(st.previous, (r) => this.releases.ready(r));
         this.cfg.log(`release ${label(release)} keeps dying: going back to ${label(back.run)}`);
         this.state.save(back.save);
-        given = { release, reason: 'it kept dying after it went live' };
+        this.gaveUp(release, back.run, 'it kept dying after it went live');
         release = back.run;
         this.exits = [];
       }
-      await sleep(restartDelay(failures));
+      await sleep(this.cfg.restartMs ?? restartDelay(failures));
       if (this.stopping) return;
       try {
         const hub = await this.launch(release);
         this.activate(hub);
-        if (given) wentBack(hub, given);
         return;
       } catch (e) {
         this.cfg.log(`hub ${label(release)} did not start: ${msg(e)}`);
@@ -223,17 +229,21 @@ export class HubKeeper {
   }
 
   private async canary(release: string): Promise<void> {
-    const tell = (kind: string, data: Record<string, unknown> = {}) => { this.active?.send({ t: 'release.event', kind, data: { release, ...data } }); };
+    const ran = this.active?.release ?? null;
+    const tell = (kind: string, data: Record<string, unknown> = {}) => this.teller.step(this.active, kind, { release, ...data });
+    /** `running`: the release that still does, for the hub that hears it may be another by then; with none up now, the one that did. */
+    const failed = (stage: string, error: string) => tell('failed', { running: this.active ? this.active.release : ran, stage, error });
     tell('preparing');
-    try { await this.releases.prepare(release); } catch (e) { tell('failed', { stage: 'prepare', error: msg(e) }); return; }
+    try { await this.releases.prepare(release); } catch (e) { failed('prepare', msg(e)); return; }
     if (this.stopping) return;
     tell('starting');
     let next: Child;
-    try { next = await this.launch(release); } catch (e) { tell('failed', { stage: 'start', error: msg(e) }); this.cfg.log(`release ${label(release)} did not start: ${msg(e)}`); return; }
+    try { next = await this.launch(release); } catch (e) { failed('start', msg(e)); this.cfg.log(`release ${label(release)} did not start: ${msg(e)}`); return; }
     const old = this.active;
     if (!old || this.stopping) {
-      // The active hub died meanwhile (it is being restarted) or the keeper is stopping: no switch now.
+      // The active hub died meanwhile (it is being restarted, and hears of this then) or the keeper is stopping: no switch now.
       this.cfg.log(`release ${label(release)} not switched to: no hub is active`);
+      if (!this.stopping) failed('start', 'the running hub died meanwhile; nothing was switched');
       await next.stop();
       return;
     }
@@ -241,7 +251,7 @@ export class HubKeeper {
     const before = await old.health();
     if (!before.ok || this.active !== old || this.stopping) {
       // Without the old hub's nodes the canary could not tell whether any came back: no switch.
-      tell('failed', { stage: 'start', error: `the running hub did not answer its health check (${before.detail || 'it was replaced meanwhile'})` });
+      failed('start', `the running hub did not answer its health check (${before.detail || 'it was replaced meanwhile'}); nothing was switched`);
       await next.stop();
       return;
     }
@@ -272,14 +282,19 @@ export class HubKeeper {
           try { await this.restart(old.release); } finally { this.fallback = null; }
           if (next.alive) next.send({ t: 'standby' });
         }
-        tell('rolled-back', { reason: verdict.reason, to: old.release });
+        // Not the old release if that kept dying too: then the one before it runs.
+        tell('rolled-back', { reason: verdict.reason, to: this.active ? this.active.release : old.release });
         // Not waited for: the release is over, and the fix for it may be asked for at once.
         this.letGo(next).catch((e) => this.cfg.log(`${next.name} could not be stopped: ${msg(e)}`));
         return;
       }
       this.state.save({ current: release, previous: old.release });
-      next.send({ t: 'committed', release, previous: old.release, changes: (await changes) ?? undefined });
-      this.cfg.log(`release ${label(release)} committed (${verdict.reason}); stopping ${old.name}`);
+      const brought = (await changes) ?? undefined;
+      // Not when it kept dying while git answered, and was given up.
+      if (this.state.load().current === release) {
+        this.teller.committed(this.active, { release, previous: old.release, changes: brought });
+        this.cfg.log(`release ${label(release)} committed (${verdict.reason}); stopping ${old.name}`);
+      }
       await old.stop();
     } finally {
       this.watching = null;
@@ -316,11 +331,6 @@ export class HubKeeper {
     });
     return Promise.race([died, waited]);
   }
-}
-
-/** Tells the hub running in its place that a release already committed was given up: to it, a rollback like a canary's. */
-function wentBack(hub: Child, { release, reason, atStart = false }: GivenUp): void {
-  hub.send({ t: 'release.event', kind: 'rolled-back', data: { release, reason, to: hub.release, atStart } });
 }
 
 /** A hub that serves: without a credential the API answers 401, and `/` is the web page. */

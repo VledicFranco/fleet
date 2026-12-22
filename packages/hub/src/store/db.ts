@@ -81,6 +81,13 @@ export class Db {
     return { id: Number(r.id), at: String(r.at), nodeId: (r.node_id as string) ?? null, sessionId: (r.session_id as string) ?? null, accountId: (r.account_id as string) ?? null, kind: String(r.kind), actor: (r.actor as FleetEvent['actor']) ?? null, data: JSON.parse(String(r.data)) };
   }
 
+  /** An event of `kind` with this `data.id` is kept, or may have been: the log dropped events newer than `at` (addEvent). */
+  mayHold(kind: string, id: string, at: string): boolean {
+    if (this.db.prepare("SELECT 1 FROM events WHERE kind = ? AND json_extract(data, '$.id') = ? LIMIT 1").get(kind, id)) return true;
+    const oldest = this.db.prepare('SELECT id, at FROM events ORDER BY id LIMIT 1').get() as Row | undefined;
+    return oldest !== undefined && Number(oldest.id) > 1 && String(oldest.at) > at;
+  }
+
   recentEvents(limit = 200): FleetEvent[] {
     return (this.db.prepare('SELECT * FROM events ORDER BY id DESC LIMIT ?').all(limit) as Row[]).map((r) => this.toEvent(r)).reverse();
   }

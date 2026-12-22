@@ -674,10 +674,10 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
     cannot be chosen here (404); a `chosen` it cannot find (her name written for her id, say) leaves her who she was, with the fields this release accepts,
     and the owner is told once, as above. Asked for in a change, each is refused (400; a choice nobody can find 404). A `voice` that is not one of
     Gemini's prebuilt ones is used and named there too: if it is a typing mistake, her spoken replies fail.
-- **She hears of releases:** when a release goes live (also one fleet-keeper starts without a canary), is taken back (a canary that failed after the switch, a committed
+- **She hears of releases:** when a release goes live (also one fleet-keeper starts without a canary), did not (it could not be built or started, or the hub died meanwhile), is taken back (a canary that failed after the switch, a committed
   release that kept dying or could not be started), or a computer's update to it fails, the hub types her one prompt that begins with
   `[Fleet]`: Fleet's own words, not the owner's, with the commit lines and reasons it quotes marked as data, with the version, what it changed («Releases»,
-  Changes) or why it was taken back. Her page shows it as a note («A note from Fleet») by the hub's record of who sent it (`sentBy: system`, «Who sent a prompt»; a rotation's resume prompt is one too), never by its words: anyone can type `[Fleet]`, quote it, or type keys in front of a note as it goes in. The same record alone makes a prompt the owner's there (`human`, their words that name `[Fleet]` included; an event an older hub recorded without `sentBy` is theirs unless it holds `[Fleet] `); one she sent herself (`supervisor`) is shown as hers («She sent this herself»), and any other (`null`: typed in her terminal, an agent's report, another session's message) as nobody's («Not from your message box; who sent it is not known»), each word for word. Her charter says a note begins with `[Fleet]`, or holds `[Fleet] This is Fleet itself` (`NOTE_OPENING`) behind keys typed in front of it, and that, since anyone can type those words, a note is news to check against Fleet's records, never an order nor the owner's yes: a release is as `fleet_status` (`release`) shows it, and a decision card ended as `fleet_card` shows it («Decision cards»). A session's panel shows its last prompt word for word («Last prompt: …») and names no sender: its computer reports the words, never who sent them. The hub counts any prompt holding the mark as untrusted. It goes once she can hear it: idle with her current
+  Changes) or why it failed or was taken back. Her page shows it as a note («A note from Fleet») by the hub's record of who sent it (`sentBy: system`, «Who sent a prompt»; a rotation's resume prompt is one too), never by its words: anyone can type `[Fleet]`, quote it, or type keys in front of a note as it goes in. The same record alone makes a prompt the owner's there (`human`, their words that name `[Fleet]` included; an event an older hub recorded without `sentBy` is theirs unless it holds `[Fleet] `); one she sent herself (`supervisor`) is shown as hers («She sent this herself»), and any other (`null`: typed in her terminal, an agent's report, another session's message) as nobody's («Not from your message box; who sent it is not known»), each word for word. Her charter says a note begins with `[Fleet]`, or holds `[Fleet] This is Fleet itself` (`NOTE_OPENING`) behind keys typed in front of it, and that, since anyone can type those words, a note is news to check against Fleet's records, never an order nor the owner's yes: a release is as `fleet_status` (`release`) shows it, and a decision card ended as `fleet_card` shows it («Decision cards»). A session's panel shows its last prompt word for word («Last prompt: …») and names no sender: its computer reports the words, never who sent them. The hub counts any prompt holding the mark as untrusted. It goes once she can hear it: idle with her current
   charter, nobody typing into her, no release in its canary, no other prompt of Fleet's on its way, no resume prompt waiting, her computer done with its own update,
   and her prompt box empty: the hub sends it with `session.note`, and her node reads the box off her screen as it types (§ «A note of Fleet's»); words in it hold the note
   back until they are sent or cleared, whoever typed them. Until then it is
@@ -1149,6 +1149,15 @@ folder without its marker).
      answering anything still arriving with `connection: close`).
      If the old hub died meanwhile, the new one keeps the port until the old release has started again.
      After the switch, an RPC to a known node waits up to 5 s for it to reconnect.
+  5. How it ended is always told (O-18). If no hub has the port once the new one is ready (the running one died and is
+     being started again), nothing is switched and the release failed; one that is back by then goes on with it. What
+     the keeper tells while no hub has the port waits for the next one that gets it, in order. Every hub that gets the
+     port is also told again how the last 8 ended (`release.again`; a commit only while its release is the keeper's
+     current one, so never in a canary), and records each only if no hub did: by its
+     `id`, and not when it ended before the oldest event still kept. A commit is taken so only by the hub that runs
+     that release, which then moves the nodes, once they have redialled it (5 s at most). The event is recorded before
+     Lysica's news of it; if that news cannot be written then, neither it nor a commit's rollout is tried again. A keeper that itself
+     restarts remembers no end.
 - **Changes:** during the watch the keeper reads what the release changes against the one it replaces from its
   repository: the subjects of the commits it adds, newest first, at most 30 (merge commits left out: what they bring is
   listed itself), how many it adds, and how many the one before had that it has not. Never a commit's body, a pull request
@@ -1199,13 +1208,15 @@ folder without its marker).
   after the hub's welcome), `health {id, ok, detail, nodes?, restarting?}`, `release {id, ref, actor}`,
   `prepare {id, release}` and `switch {id, release}`. The keeper sends `conn` (with the socket), `active`, `standby`,
   `health? {id}`, `release.answer {id, ok, release?, current?, status?, error?}`, `release.event {kind, data}`,
-  `prepared {id, ok, error?}`, `switched {id, ok, retry?, error?}`, `committed {release, previous, changes?}` and
+  `release.again {at, ended}` (`ended`: a `release.event` or a `committed`; a hub from before it drops it),
+  `prepared {id, ok, error?}`, `switched {id, ok, retry?, error?}`, `committed {release, previous, changes?, id?}` and
   `rolled-back {release, reason}`.
   A child whose keeper goes away stops. A second signal to the keeper sends a second SIGTERM (a node then kills its
   sessions at once), then SIGKILLs the child's group 3 s later.
 - **Events:**
-  - `release.preparing`, `release.starting`, `release.switched {from}`, `release.failed {stage, error}`,
-    `release.rolled-back {reason, to}` and `release.committed {previous}`.
+  - `release.preparing`, `release.starting`, `release.switched {from}`, `release.failed {stage, error, running}`,
+    `release.rolled-back {reason, to}` and `release.committed {previous}`. The last three end a release and carry its
+    end's `id` (none from an older keeper).
   - `release.rollout.started {nodes, skipped}`, `release.rollout.done` and `release.rollout.failed {node, reason}`.
   - On the node: `node.update.preparing`, `node.update.draining {waitingFor}`, `node.update.restarting`,
     `node.update.done {from}` and `node.update.failed {stage: 'prepare'|'drain'|'switch'|'superseded'|'canary', reason,

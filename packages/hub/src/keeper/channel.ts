@@ -132,7 +132,10 @@ export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess,
         hub.releases.keeperEvent(m.kind, m.data);
         break;
       case 'committed':
-        hub.releases.committed(m.release, m.previous, m.changes);
+        hub.releases.committed(m.release, m.previous, m.changes, m.id);
+        break;
+      case 'release.again':
+        hub.releases.again(m.ended, m.at);
         break;
       default:
         break;
