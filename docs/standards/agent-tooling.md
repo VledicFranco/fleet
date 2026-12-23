@@ -141,7 +141,8 @@ CI's verdicts (`<git common dir>/fleet-ci/`).
 - **Production is behind a lock for what is typed by hand:** `npm run k8s -- kubectl …` and `… helm …` read it, and run nothing that could
   change it until a person typed its name at a terminal ([`kubernetes.md`](kubernetes.md) «By hand»). You have no terminal: ask the owner,
   and never make yourself one. The lock stops accidents, not somebody who calls `kubectl` itself. To try a recipe that names production,
-  first change the namespace in it to an environment of your own; and use a stand-in command only once `command -v` shows that it is
+  first change the namespace in it to an environment of your own, and leave out its `prod allow` and `export FLEET_PROD_ALLOWED` lines
+  (they ask for a person, a test environment does not); and use a stand-in command only once `command -v` shows that it is
   the one that runs (in Git Bash a PATH entry is `/c/…`: one that begins with `C:/` is cut at the colon). To check a release: `prod look`.
 - **Docker** ([ADR-012](../decisions/ADR-012-fleet-in-docker-and-the-master-datastores.md)): the image builds only from a
   clone whose `.git` is a folder (`deploy/docker/Dockerfile:32`), which no worktree has, and the clone's checkout is not

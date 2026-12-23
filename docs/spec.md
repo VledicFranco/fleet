@@ -91,7 +91,7 @@ range is said in the log and its default holds. Where a typo must not lift a lim
     `FLEET_PG_PORT`: their loopback ports with `compose.master.dev.yml` (otherwise not published).
 - **The cluster's commands** (`tools/k8s/`, ADR-015; never read by Fleet's code)
   - `FLEET_BACKUP_DIR` (default unset): the folder `prod backup` copies production's data to when it is given none, and `prod release` and `prod deploy` before they change production; a whole path, outside any git repository, and on Windows at most 215 letters long. Unset, those two say that they took no backup (`docs/standards/kubernetes.md`, «Back up and restore»).
-  - `FLEET_PROD_ALLOWED` (default unset; never set by hand): a person's yes to changing production with `npm run k8s -- kubectl …` or `… helm …`, a random value that `prod allow` prints once they typed the namespace's name at a terminal. It holds in the shell that has it until 15 minutes after the last command it let through; the tool keeps its SHA-256 and that time in `~/.kube/fleet-prod-allowed/`. Without it those two only read production, no Secret of it (`docs/standards/kubernetes.md`, «By hand»).
+  - `FLEET_PROD_ALLOWED` (default unset; never set by hand): a person's yes to changing production with `npm run k8s -- kubectl …` or `… helm …`, a random value that `prod allow` prints once they typed the namespace's name at a terminal. It holds in the shell that has it until 15 minutes after the last command it let through (after its start, when Ctrl-C ended it); the tool keeps its SHA-256 and that time in `~/.kube/fleet-prod-allowed/`. Without it those two only read production, no Secret of it (`docs/standards/kubernetes.md`, «By hand»).
 
 ### Node data dir
 

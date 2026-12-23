@@ -31,12 +31,14 @@ test('a failure names the command without the pin, which holds the home folder',
 
 test('a pass-through command cannot undo the pin', () => {
   for (const a of ['--context', '--context=x', '--kubeconfig=/x', '--kube-context', '--server=https://x', '-s', '--token=x', '--cluster']) assert.throws(() => refuseOtherCluster(['kubectl', 'get', 'ns', a]), /only ever reach/, a);
-  for (const a of [['-n', '--', 'get', 'ns', '--context=x'], ['get', 'ns', '-Ashttps://x'], ['-Rshttps://x'], ['config', 'set', 'clusters.k3d-fleet.server', 'x']]) assert.throws(() => refuseOtherCluster(['kubectl', ...a]), /only ever reach/, a.join(' '));
+  for (const a of [['-n', '--', 'get', 'ns', '--context=x'], ['get', 'ns', '-Ashttps://x'], ['-Rshttps://x'], ['config', 'set', 'clusters.k3d-fleet.server', 'x'],
+    // The verb is taken out before the flags are read: the flag before it then has the -- as its value.
+    ['top', '-An', 'pod', '--', '--context=x'], ['-in', 'delete', '--', '--context=x'], ['-A', '--sort-by', 'get', '--', '--context=x']]) assert.throws(() => refuseOtherCluster(['kubectl', ...a]), /only ever reach/, a.join(' '));
   refuseOtherCluster(['kubectl', '-n', 'fleet-env-s', 'get', 'pods', '-ojson', '-lapp=postgres']);
   refuseOtherCluster(['kubectl', '-n', 'x', 'get', 'pods', '--show-labels']);
   refuseOtherCluster(['kubectl', 'exec', 'p', '--', 'curl', '-s', 'http://hub:7300']);
-  for (const flag of ['-it', '--container=hub']) refuseOtherCluster(['kubectl', 'exec', 'p', flag, '--', 'curl', '-s', 'http://hub:7300']);
-  for (const flag of ['-n', '-c', '-itn', '--namespace']) assert.throws(() => refuseOtherCluster(['kubectl', 'get', 'ns', flag, '--', '--context=x']), /only ever reach/, flag);
+  for (const flag of ['-it', '--container=hub', '-iq', '--command', '--privileged', '-nfleet-env-s']) refuseOtherCluster(['kubectl', 'exec', 'p', flag, '--', 'curl', '-s', 'http://hub:7300']);
+  for (const flag of ['-n', '-c', '-itn', '--namespace', '-w', '--conjured', '-iz', '--as']) assert.throws(() => refuseOtherCluster(['kubectl', 'get', 'ns', flag, '--', '--context=x']), /only ever reach/, flag);
 });
 
 test('a program reads an open file and writes to one, whole, and its failure is still said', () => {

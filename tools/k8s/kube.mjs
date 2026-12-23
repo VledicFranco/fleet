@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ownArgs } from './line.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 export const CLUSTER = 'fleet';
@@ -49,20 +50,12 @@ const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k
 export const kubectlPin = () => ['--kubeconfig', KUBECONFIG, '--context', CONTEXT];
 export const helmPin = () => ['--kubeconfig', KUBECONFIG, '--kube-context', CONTEXT];
 
-/** A flag that never has the next argument as its value: `-it`, or one written with its value. */
-const WHOLE = /^(-[it]+|--(stdin|tty|rm|quiet)|--[^=]+=.*)$/s;
-/** What kubectl or helm reads itself: after `--` it is a pod's own command, but only when that `--` is not itself a flag's value (`-n --`). */
-export function ownArgs(args) {
-  const dash = args.findIndex((a, i) => a === '--' && (!args[i - 1]?.startsWith('-') || WHOLE.test(args[i - 1])));
-  return dash === -1 ? args : args.slice(0, dash);
-}
-
 /**
  * A pass-through command may not undo the pin: the last such flag would win. `config` could rewrite where Fleet's context
  * points. What it may do on Fleet's cluster is asked after this (guard.mjs).
  */
-export function refuseOtherCluster(args) {
-  const own = ownArgs(args);
+export function refuseOtherCluster([tool, ...args]) {
+  const own = ownArgs(tool, args);
   // The short -s is --server, also behind other one-letter switches (-As); letters that take a value end such a group.
   const bad = own.find((a) => a === 'config' || /^--(kubeconfig|context|kube-context|cluster|server|kube-apiserver|token|kube-token|user)(=|$)/.test(a) || /^-[^-nolcLvk]*s/.test(a));
   if (bad) throw new Failure(`${bad}: these commands only ever reach Fleet's own cluster (a command for a pod goes after the pod's name and --)`);

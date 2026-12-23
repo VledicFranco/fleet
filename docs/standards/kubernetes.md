@@ -96,7 +96,9 @@ two databases on the same files destroy them (`cluster up` and `prod deploy` ref
 `rollout history`; helm's `list`, `status`, `get` and `history`. **Anything else that names production (its namespace,
 `values-prod.yaml`, its disk), or could reach it, is not run until a person allows it:** `exec`, `cp` and `port-forward` too, a Secret
 read out, `get --raw`, a command with no namespace, with all of them or with another than a test environment's, an object of the whole
-cluster (a namespace, a node), a file (`apply -f`: it can name anything), and a verb the tool does not know. The person does it once for a whole recipe, in a terminal, by typing `fleet-prod`:
+cluster (a namespace, a node), a file (`apply -f`: it can name anything), a chart or settings for helm other than this repository's with its `values-env.yaml`, and
+a verb the tool does not know. The same goes for a command it cannot read for certain: one with a flag before the verb that only the verb knows (`-i get …`), or a
+change with a flag the tool does not know. Put the verb first, and a flag's value after a `=`. The person does it once for a whole recipe, in a terminal, by typing `fleet-prod`:
 ```bash
 FLEET_PROD_ALLOWED=$(npm run -s k8s -- prod allow) && export FLEET_PROD_ALLOWED
 npm run k8s -- helm rollback fleet -n fleet-prod     # the last resort when a deploy went wrong
@@ -105,13 +107,16 @@ In PowerShell the first line is `$env:FLEET_PROD_ALLOWED = npm run -s k8s -- pro
 Bash's own window may not count as a terminal: use Windows Terminal.
 - **It holds for that shell,** and for what is started from it, so start no agent there. The variable holds a random value, of which the
   tool keeps only the hash (`~/.kube/fleet-prod-allowed/`).
-- **It ends 15 minutes after the last command it let through,** counted from that command's end, so a long step cuts no recipe in two.
-  To end it at once: `unset FLEET_PROD_ALLOWED`, or close the shell.
+- **It ends 15 minutes after the last command it let through,** counted from that command's end, so a long step cuts no recipe in two;
+  from its start when you stop it with Ctrl-C (a `port-forward` of over 15 minutes ends the yes). To end it at once: `unset FLEET_PROD_ALLOWED`, or close the shell.
 - **Without a terminal nobody can allow it:** a script or an agent gets a sentence that says all this. An agent asks the owner, who runs
   the command themselves.
 - **It stops accidents, not intent.** Bare `kubectl` with Fleet's kubeconfig, `docker exec` or a script that makes itself a terminal pass it
   by. It is there because on 2026-12-23 an agent tried a recipe of this page against a stand-in that was not found, and 14 commands reached
-  production. To try one: change the namespace in it first, to a test environment of your own.
+  production. To try one: change the namespace in it first, to a test environment of your own, and leave out its `prod allow` and
+  `export FLEET_PROD_ALLOWED` lines: they need a person whatever the namespace is, and in a test environment nothing asks for a yes.
+- **It reads a command by lists of flags,** those of kubectl 1.35 and 1.36 and helm 3.19 (`tools/k8s/line.mjs`). One a newer version adds is asked about in a change, unless
+  its value comes after a `=`; one of these that came to take its value in another way would be misread, and only helm's are checked against the tool by a test.
 - `prod release`, `deploy`, `status`, `look`, `logs`, `backup` and `secrets` do not ask: each has its own checks, and the grant they need is as before.
 
 ### Back up and restore
@@ -249,7 +254,7 @@ The same volumes serve both, so nothing is copied; only one of the two may run a
 | `the cluster exists and is another one` | It was made with other volumes or another port, e.g. to rehearse | What it says; the volumes stay |
 | `the cluster's data is in use by …` | Docker Compose runs production now | Leave it, or move («Moving from Docker Compose») |
 | `an earlier deploy was cut short` | helm was killed halfway, or runs in another terminal | The command it prints, once allowed («By hand»); the data stays |
-| `not run: it does more than read, …` | The command could change production, or may reach it for want of a namespace | In a test environment, `-n fleet-env-<name>`; on production, «By hand» |
+| `not run: it does more than read, …`, or `it may do more …` | The command could change production, or may reach it for want of a namespace, or a flag before its verb hides what it does | In a test environment, `-n fleet-env-<name>`; the verb first; on production, «By hand» |
 | `the backup failed, so production was not changed` | The folder's disk is away or full, or the hub or a datastore does not answer | What it says; `--even-without-backup` when the change is the cure |
 | A pod stays `ContainerCreating`, `hostPath type check failed` | The cluster was made without production's volumes | `docker inspect k3d-fleet-server-0` shows what is mounted; make the cluster again |
 
