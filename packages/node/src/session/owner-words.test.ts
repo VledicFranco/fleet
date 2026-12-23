@@ -138,6 +138,31 @@ test('F12: where the owner types into the box between a prompt of hers and its E
   assert.equal(works.written[0], bracketedPaste('run the tests'));
 });
 
+test('F12: a spawn\'s first prompt of hers behind which the owner typed before it went in, or that was not typed as they had, is said not sent, with why: so the hub tells a task at work again, and the timeline does not say it was sent', async (t) => {
+  const [behind, before] = [claude(t), claude(t)], first = (c: Claude) => c.events.filter((e) => e.kind.startsWith('session.initial-prompt')).map((e) => [e.kind, (e.data as { reason?: string }).reason ?? '']);
+  await Promise.all([behind.idle(), before.idle()]);
+  await Promise.all([
+    (async () => {
+      const sent = behind.s.promptWhenReady('run the tests', true);
+      await until(() => behind.written.length > 0);
+      await owner(behind, ' wait');
+      await sent;
+      assert.deepEqual([first(behind), behind.written], [[['session.initial-prompt.skipped', unsent(behind)[0]]], [bracketedPaste('run the tests'), ' wait']]);
+      assert.match(unsent(behind).join('|'), STANDS);
+    })(),
+    (async () => {
+      const sent = before.s.promptWhenReady('run the tests', true);
+      await sleep(100); // it is at its prompt, and the paste comes a moment later
+      await owner(before, HALF);
+      await sent;
+      const [[kind, why]] = first(before);
+      assert.deepEqual([kind, before.written], ['session.initial-prompt.skipped', [HALF]]);
+      assert.match(why, HAS_WORDS);
+    })(),
+  ]);
+  assert.deepEqual([behind.prompts, before.prompts], [[], []]);
+});
+
 test('F12: that a key was typed there is what the node goes by, not what the box shows as her Enter is due: none is pressed where the owner\'s words show later than 2 s, nor in the middle of a frame', async (t) => {
   const [late, frame] = [claude(t, { echoMs: 2600 }), claude(t, { echoMs: 60 })];
   await Promise.all([late, frame].map(async (c) => {

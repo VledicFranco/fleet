@@ -949,7 +949,7 @@ in `store/tasks.ts` (the hub's SQLite file).
   the owner holds no lease: closing its worker changes nothing. Every write names the statuses it may change, so a
   step that read a task before another decided it never brings it back.
 - **A worker that was never told its task.** Its computer gives the objective up where the worker was stopped or ended before that was seen taken, or was not idle within 5
-  minutes («A spawn's first prompt»), since it cannot tell a canceled task from one still at work. The hub can: it keeps on the task's record that the worker is still to be told (`brief_owed`: that session; not in
+  minutes, or where it did not go in («A spawn's first prompt»), since it cannot tell a canceled task from one still at work. The hub can: it keeps on the task's record that the worker is still to be told (`brief_owed`: that session; not in
   `TaskInfo`), and where that session runs while the task does, it sends the objective again at the first tick that finds it idle, as a note of Fleet's goes in: only into an empty prompt box (`session.note`, `wait: false`;
   for a task Lysica filed `by: 'supervisor'`, and no suggestion though she only observes the worker, as at its start). The timeline says `task.started` again
   once its computer took it, or might have. It waits, with the reason `its worker is not told the task yet: …`, while the owner types there, whoever filed the task, for what else a retry waits for, and for as long as
@@ -1663,7 +1663,7 @@ one joins it (a spawn's first prompt, typed again there, joins itself), though b
 **A spawn's first prompt** (a task's objective among them) belongs to the run it was given to. A handoff carries it on, as above. A stop for good (the owner's, the supervisor's, Fleet's own as its task ended), also one
 that fails, gives it up, and so does an end of its `claude` whose place no other takes (`/exit`, a crash, a start on the other account that failed): whatever is started in that session later, and however soon, is typed
 nothing of it. The event `session.initial-prompt.skipped` says so, with the reason `its session was stopped, or ended, before it went in` (`session never became idle` after 5 minutes); where it was pasted by then,
-`… before anything said that it was taken`. The hub then sends a task's objective again as long as that task is at work («Tasks», «A worker that was never told its task»); any other session's
+`… before anything said that it was taken`. So it does where the prompt was refused with nothing typed, or somebody typed behind it and nothing says that Claude has it (above), with that as its reason. The hub then sends a task's objective again as long as that task is at work («Tasks», «A worker that was never told its task»); any other session's
 first prompt is sent again by nobody, and its timeline says «First prompt was not sent». Only the node's memory holds it: a restart of the node before it went in loses it, and no event says so.
 
 **A note of Fleet's** (`session.note {sessionId, text}` → the same answer as `session.submit`): what the hub types by itself (release
