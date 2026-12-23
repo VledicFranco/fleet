@@ -479,7 +479,7 @@ that the question's frame holds is one host's name and the option that stops the
 - Test: `packages/hub/src/api/routes.test.ts` — an answer that says what was asked is for that question alone; one that does not is as it always was
 - Test: `packages/node/src/session/questions.test.ts` — an answer is typed only into the question it was given to, and once, unless its key was lost
 - Test: `packages/claude/src/connects.test.ts` — a website's name that does not stand whole on the screen is said to be so, never guessed: its line off the screen, cut, or under other words; what its option offers is told where that is whole
-- Test: `packages/claude/src/connects.test.ts` — no word of whoever chose the name reaches the card, however much of its dialog is on the screen: a second «Host:», a sign no host has, a line break, words behind it, each in the option too
+- Test: `packages/claude/src/connects.test.ts` — with the names tried here, no word of whoever chose them reaches the card, however much of its dialog is on the screen: a second «Host:», a sign no host has, a line break, words behind it, each in the option too
 - Test: `packages/node/src/session/connects.test.ts` — the card names the website and what the yes that stops the asking is for; the next website is another question, and a yes to the first is none to it
 - Test: `packages/node/src/session/side-by-side.test.ts` — two agents ask side by side: the card is the question whose dialog stands on the screen, and the other is asked after it
 - Test: `packages/hub/src/api/asks.test.ts` — A-3 AC-2: the hub takes Lysica's yes only to the question her fenced read showed her; a no, and the owner's answer, stay free

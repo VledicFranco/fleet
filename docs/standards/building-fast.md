@@ -52,13 +52,13 @@ someone who sells it) or **one team**; weak evidence says so. An arXiv number st
    brief, a reviewer's too (`/auto-review` has it), also names the agent's own worktree and scratch folder
    ([`agent-tooling.md`](agent-tooling.md) §5), how many cores it may use and when heavy runs may start (inside a workflow
    no message reaches it later), and says, to keep the ⛔ list, that a recipe that names production is never tried, not even
-   against a stand-in: change the name in it first.
+   against a stand-in: change the name in it first (how: the same section, «Production is behind a lock»).
    - Evidence, study: agents copied a pattern 96% of the time when all three files beside the change used it, 21% when
      one did. Against old code that did the opposite, a written rule won 59 of 60 times, a code example 38
      ([2610.38244](https://arxiv.org/html/2610.38244)). Here, on 2026-12-23, a reviewer tried production's restore recipe
-     against a stand-in `npm` that was not first on its PATH (Git Bash splits an entry like `C:/x` at the colon): it
-     reached production 14 times, without harm. On 2026-12-20 a brief that asked for a test under load and named no
-     ceiling brought the load to 84 on 32 threads, and another session's full run failed.
+     against a stand-in `npm` that was not first on its PATH: it reached production 14 times, without harm. On 2026-12-20
+     a brief that asked for a test under load and named no ceiling brought the load to 84 on 32 threads, and another
+     session's full run failed.
    - Wrong if: a review finds a broken pattern that the brief had named, or an agent whose brief named all this still
      deletes another's files or reaches production.
 

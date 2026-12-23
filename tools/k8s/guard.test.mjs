@@ -21,7 +21,7 @@ test('reading production is never asked about, wherever the namespace stands', (
     'kubectl -n fleet-prod top pod', 'kubectl -n fleet-prod events', 'kubectl -n fleet-prod rollout status deploy/hub', 'kubectl rollout history deploy/hub -n fleet-prod',
     'helm list -A', 'helm ls -n fleet-prod', 'helm status fleet -n fleet-prod', 'helm get values fleet -n fleet-prod', 'helm history fleet -n fleet-prod -o json', 'helm --debug list -n fleet-prod',
     'kubectl --request-timeout 5s get pods -n fleet-prod', 'kubectl --as somebody -v 6 get pods -n fleet-prod --show-labels', 'helm --burst-limit 10 list -n fleet-prod', 'helm repo list', 'helm dependency build deploy/helm/fleet', 'helm repo', 'kubectl rollout --help',
-    'kubectl version', 'kubectl explain pod.spec', 'helm template fleet deploy/helm/fleet -f deploy/helm/fleet/values-prod.yaml', 'kubectl', 'kubectl delete --help', 'helm uninstall -h', 'kubectl -h delete', 'kubectl -n fleet-prod delete pod hub-0 --force --help', 'kubectl exec hub-0 -n fleet-prod -ih -- ls',
+    'kubectl version', 'kubectl options', 'kubectl completion bash', 'helm env', 'helm completion bash', 'kubectl explain pod.spec', 'helm template fleet deploy/helm/fleet -f deploy/helm/fleet/values-prod.yaml', 'kubectl', 'kubectl delete --help', 'helm uninstall -h', 'kubectl -h delete', 'kubectl -n fleet-prod delete pod hub-0 --force --help', 'kubectl exec hub-0 -n fleet-prod -ih -- ls',
   ]) free(line);
 });
 
@@ -49,15 +49,15 @@ test('a -h that is the pod\'s own, a flag\'s value or taken back does not pass f
 test('which word is the verb is only believed where the tool itself would look for it', () => {
   // Before its verb the tool knows the root's flags alone: any other takes the next word, and a group of letters takes none.
   for (const line of ['-Rn delete get pods --all -n fleet-prod --wait=false', '--all events delete -n fleet-prod --wait=false', '--now events delete --all -n fleet-prod', '-i get run --image=busybox -n fleet-prod', '-i version delete pod hub-0 -n fleet-prod', '--overwrite events annotate --all x=y -n fleet-prod', '--show-labels get pods -n fleet-prod', 'rollout --watch status restart deploy/hub -n fleet-prod'])
-    asks(`kubectl ${line}`, /^it may do more than read \(`-.*` stands before its verb\), and names production$/);
-  asks('helm --wait list uninstall fleet -n fleet-prod --ignore-not-found', /^it may do more than read \(`--wait` stands before its verb\), and names production$/);
+    asks(`kubectl ${line}`, /^it may do more than read \(`-.*` stands before its verb\), and it names production$/);
+  asks('helm --wait list uninstall fleet -n fleet-prod --ignore-not-found', /^it may do more than read \(`--wait` stands before its verb\), and it names production$/);
   asks('kubectl -A events delete --all --wait=false', /names no namespace$/);
   asks('kubectl -Rn delete -A -f x.yaml', /in every namespace$/); // no word is left for a verb
   for (const line of ['-i get run x --image=y', '-Rn fleet-env-a delete pod x', 'create --tty secret ns x']) asks(`kubectl -n fleet-env-a ${line}`, /^what it does is not known here, with `-.*` before its verb$/);
   asks(['kubectl', '', 'delete', 'pod', 'hub-0', '-n', 'fleet-prod'], /names production$/);
   asks(['kubectl', '-', 'delete', 'pod', 'hub-0', '-n', 'fleet-prod'], /names production$/);
   // A value a flag has from the next word hides nothing: the verb after it is seen.
-  asks('kubectl --cache-dir get delete pod x -n fleet-prod', /^it does more than read, and names production$/);
+  asks('kubectl --cache-dir get delete pod x -n fleet-prod', /^it does more than read, and it names production$/);
   asks('kubectl -n fleet-env-a delete --cache-dir pods ns --all', /does not lie in a test environment/);
   asks('kubectl -n fleet-env-a delete pod x --all_namespaces=true', /in every namespace$/);
 });
@@ -88,14 +88,21 @@ test('what could reach production without naming it is asked about', () => {
   for (const line of ['apply -f x.yaml', 'delete -f x.yaml', 'create -f -', 'apply -k x', 'apply --filename=x.yaml', 'get -f x.yaml']) asks(`kubectl -n fleet-env-a ${line}`, /a file can name anything/);
   // A chart can name a namespace of its own, and so can settings under another name than production's.
   for (const line of ['install x ./my-chart', 'install -g my-chart', 'upgrade x my-chart --install', 'install x deploy/helm/fleet -f my-values.yaml', 'install x deploy/helm/fleet --values=deploy/helm/fleet/values-env.yaml,my-values.yaml', 'install x deploy/helm/fleet --post-renderer x', 'install x -- my-chart']) asks(`helm -n fleet-env-a ${line}`, /a chart, or a file of settings, can name anything/);
-  for (const line of ['kubectl -n fleet-env-a conjure pods', 'kubectl -n fleet-env-a drain x', 'kubectl -n fleet-env-a proxy', 'kubectl -n fleet-env-a get --raw /api/v1/secrets', 'helm conjure x -n fleet-env-a',
+  for (const line of ['kubectl -n fleet-env-a conjure pods', 'kubectl -n fleet-env-a drain x', 'kubectl -n fleet-env-a proxy', 'helm conjure x -n fleet-env-a',
     // A flag it does not know may have the next word as its value: which word is the verb is then a guess.
-    'kubectl -n fleet-env-a --conjured get delete pod x', 'kubectl -n fleet-env-a --as exec drain x', 'kubectl -n fleet-env-a delete --conjured pods ns x', 'kubectl -n fleet-env-a delete pod x --raw=/api/v1/nodes/x', 'kubectl -n fleet-env-a rollout --revision status restart deploy/x']) asks(line, /is not known here/);
+    'kubectl -n fleet-env-a --conjured get delete pod x', 'kubectl -n fleet-env-a --as exec drain x', 'kubectl -n fleet-env-a delete --conjured pods ns x', 'kubectl -n fleet-env-a rollout --revision status restart deploy/x']) asks(line, /is not known here/);
+});
+
+test('the reason is a true one: a command that may well only read is not said to do more', () => {
+  for (const line of ['kubectl auth can-i --list', 'kubectl cluster-info', 'helm plugin list']) asks(line, /^what it does is not known here, and it names no namespace$/);
+  asks('kubectl -n fleet-prod conjure pods', /^what it does is not known here, and it names production$/);
+  asks('kubectl get --raw /version', /^--raw can ask for anything, and it names no namespace$/);
+  for (const line of ['get --raw /version', 'get --raw=/api/v1/secrets', 'delete pod x --raw=/api/v1/nodes/x']) asks(`kubectl -n fleet-env-a ${line}`, /^--raw can ask for anything$/);
 });
 
 test('no Secret of production is read out unasked, however it is named', () => {
-  for (const line of ['get secret fleet-secrets -o yaml', 'get secrets', 'get Secret/fleet-secrets', 'get pods,secrets -o json', 'get secrets.v1. x', 'describe secret fleet-secrets', 'get -- secret x']) asks(`kubectl -n fleet-prod ${line}`, /reads out a Secret, and names production/);
-  asks('kubectl get secrets -A -o yaml', /reads out a Secret, and names no namespace/);
+  for (const line of ['get secret fleet-secrets -o yaml', 'get secrets', 'get Secret/fleet-secrets', 'get pods,secrets -o json', 'get secrets.v1. x', 'describe secret fleet-secrets', 'get -- secret x']) asks(`kubectl -n fleet-prod ${line}`, /reads out a Secret, and it names production/);
+  asks('kubectl get secrets -A -o yaml', /reads out a Secret, and it names no namespace/);
   asks('kubectl get secret x -n kube-system', /kube-system is not a test environment/);
   free('kubectl -n fleet-env-a get secret fleet-dev-secrets -o yaml');
 });
@@ -132,7 +139,7 @@ test('without a yes a change is not run, and the refusal says how a person gives
   const dir = folder(t);
   for (const [yes, why] of [[undefined, 'nobody allowed that in this shell'], ['', 'nobody allowed that in this shell'], ['0'.repeat(32), 'the yes this shell had is over'], ['../x', 'the yes this shell had is over']]) {
     const said = tries(dir, yes);
-    assert.ok(said.startsWith(`not run: it does more than read, and names production, and ${why}.`), said);
+    assert.ok(said.startsWith(`not run: it does more than read, and it names production, and ${why}.`), said);
     assert.ok(said.includes(HOW) && /kubernetes\.md, «By hand»/.test(said) && /An agent asks the owner/.test(said));
   }
   assert.ok(!fs.existsSync(dir), 'asking leaves nothing');

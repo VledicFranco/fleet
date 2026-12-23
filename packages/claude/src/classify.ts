@@ -1,4 +1,5 @@
-// Screen classifier: the ONLY screen-text logic in Fleet (RFC §6.3). It recognizes states that come
+// Screen classifier: the ONLY screen-text logic in Fleet (RFC §6.3), with box.ts beside it, which reads what stands in the prompt box,
+// and website.ts, which judges what this read of the sandbox's question. It recognizes states that come
 // before hooks fire (trust / onboarding / login gates) plus a few terminal states (limit, /usage
 // panel, permission dialog fallback). Strings come from Claude Code 2.1.341 (spike fixtures); those of the plan and web
 // dialogs are read out of the program (2.1.353).

@@ -112,9 +112,9 @@ Bash's own window may not count as a terminal: use Windows Terminal.
 - **Without a terminal nobody can allow it:** a script or an agent gets a sentence that says all this. An agent asks the owner, who runs
   the command themselves.
 - **It stops accidents, not intent.** Bare `kubectl` with Fleet's kubeconfig, `docker exec` or a script that makes itself a terminal pass it
-  by. It is there because on 2026-12-23 an agent tried a recipe of this page against a stand-in that was not found, and 14 commands reached
-  production. To try one: change the namespace in it first, to a test environment of your own, and leave out its `prod allow` and
-  `export FLEET_PROD_ALLOWED` lines: they need a person whatever the namespace is, and in a test environment nothing asks for a yes.
+  by. Why it is there: [`building-fast.md`](building-fast.md), step 5. To try a recipe of this page, change the namespace in it first, to a
+  test environment of your own, and leave out its `prod allow` and `export FLEET_PROD_ALLOWED` lines: they need a person whatever the
+  namespace is, and in a test environment nothing asks for a yes.
 - **It reads a command by lists of flags,** those of kubectl 1.35 and 1.36 and helm 3.19 (`tools/k8s/line.mjs`). One a newer version adds is asked about in a change, unless
   its value comes after a `=`; one of these that came to take its value in another way would be misread, and only helm's are checked against the tool by a test.
 - `prod release`, `deploy`, `status`, `look`, `logs`, `backup` and `secrets` do not ask: each has its own checks, and the grant they need is as before.
@@ -254,7 +254,7 @@ The same volumes serve both, so nothing is copied; only one of the two may run a
 | `the cluster exists and is another one` | It was made with other volumes or another port, e.g. to rehearse | What it says; the volumes stay |
 | `the cluster's data is in use by …` | Docker Compose runs production now | Leave it, or move («Moving from Docker Compose») |
 | `an earlier deploy was cut short` | helm was killed halfway, or runs in another terminal | The command it prints, once allowed («By hand»); the data stays |
-| `not run: it does more than read, …`, or `it may do more …` | The command could change production, or may reach it for want of a namespace, or a flag before its verb hides what it does | In a test environment, `-n fleet-env-<name>`; the verb first; on production, «By hand» |
+| `not run: it does more than read, …`, `it may do more …`, `what it does is not known here, …` or `--raw can ask for anything, …` | The command could change production, or may reach it for want of a namespace, or a flag before its verb hides what it does, or no list here has its verb | In a test environment, `-n fleet-env-<name>`; the verb first; on production, «By hand» |
 | `the backup failed, so production was not changed` | The folder's disk is away or full, or the hub or a datastore does not answer | What it says; `--even-without-backup` when the change is the cure |
 | A pod stays `ContainerCreating`, `hostPath type check failed` | The cluster was made without production's volumes | `docker inspect k3d-fleet-server-0` shows what is mounted; make the cluster again |
 

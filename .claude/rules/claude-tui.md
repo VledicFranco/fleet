@@ -7,7 +7,8 @@ paths:
 ---
 # Claude Code's screens, fake-claude and the terminal
 - `packages/claude/src/classify.ts` is the only screen-text logic in Fleet, with `box.ts` beside it, which reads what stands in the prompt box
-  that classify finds, by classify's own rules (imported, never copied). No regex over output elsewhere.
+  that classify finds, by classify's own rules (imported, never copied), and `website.ts`, which judges what classify read of the
+  sandbox's question. No regex over output elsewhere.
 - A new screen from real Claude Code: copy it **verbatim** into a fixture in `classify.test.ts` (from a real run, with
   personal details replaced by placeholders: `/home/me`, `someone@example.com`, `Etc/UTC`), teach `classifyScreen`,
   then draw it in fake-claude (`src/tui/render.mjs`, reached from `flows.mjs` or `input.mjs`) with a test in

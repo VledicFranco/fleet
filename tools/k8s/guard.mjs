@@ -21,7 +21,7 @@ const PRODUCTION = new RegExp(`${PROD}|values-prod|fleet-data`, 'i');
 
 const set = (words) => new Set(words.split(/\s+/));
 /** They ask no cluster for anything of a namespace's. */
-const NOWHERE = { kubectl: set('version explain api-resources api-versions help'), helm: set('version template lint show help repo search dependency package') };
+const NOWHERE = { kubectl: set('version explain api-resources api-versions help options completion'), helm: set('version template lint show help repo search dependency package env completion') };
 const READS = { kubectl: set('get describe logs top events rollout-status rollout-history'), helm: set('list ls status get history hist') };
 /** What may change a test environment unasked. A verb in none of these lists counts as a change to production. */
 const CHANGES = {
@@ -63,16 +63,21 @@ export function whyAsk(tool, args) {
   const file = tool === 'kubectl' && verb !== 'logs' && given('-f', '--filename', '-k', '--kustomize').length > 0;
   const reads = known && !file && !raw && READS[tool].has(verb === 'rollout' ? `rollout-${words[1]}` : verb);
   if (reads && !(tool === 'kubectl' && args.some((a) => a.split(',').some((x) => /^secrets?([./]|$)/i.test(x))))) return null;
-  const does = reads ? 'it reads out a Secret' : known ? 'it does more than read' : `it may do more than read (\`${stopped}\` stands before its verb)`;
+  const listed = CHANGES[tool].has(verb);
+  const does = reads ? 'it reads out a Secret'
+    : !known ? `it may do more than read (\`${stopped}\` stands before its verb)`
+    : raw ? '--raw can ask for anything'
+    : listed ? 'it does more than read' : 'what it does is not known here';
   const spaces = given('-n', '--namespace'), another = spaces.find((s) => !s.startsWith(PREFIX));
-  if (args.some((a) => PRODUCTION.test(a))) return `${does}, and names production`;
-  if (!spaces.length) return `${does}, and names no namespace`;
+  if (args.some((a) => PRODUCTION.test(a))) return `${does}, and it names production`;
+  if (!spaces.length) return `${does}, and it names no namespace`;
   if (given('-A', '--all-namespaces').length) return `${does}, in every namespace`;
   if (another !== undefined) return `${does}, and ${another || 'an empty name'} is not a test environment`;
   if (reads) return null;
   if (file) return 'a file can name anything in the cluster';
   if (!known) return `what it does is not known here, with \`${stopped}\` before its verb`;
-  if (raw || !CHANGES[tool].has(verb)) return `what \`${verb}\` does is not known here, so it counts as a change to production`;
+  if (raw) return '--raw can ask for anything';
+  if (!listed) return `what \`${verb}\` does is not known here, so it counts as a change to production`;
   if (unknown) return `\`${unknown}\` is not known here, nor whether the next word is its value (write that after a =)`;
   if (tool === 'helm') return !['install', 'upgrade'].includes(verb) || ownChart(words.at(-1), given) ? null : 'a chart, or a file of settings, can name anything in the cluster (this repository\'s chart with its values-env.yaml is not asked about)';
   return staysInside(words) ? null : 'it names what does not lie in a test environment, or a kind of object that is not known here';

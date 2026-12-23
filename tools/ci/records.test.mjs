@@ -65,7 +65,7 @@ test('a runner is known by what it is made of: another line in any of its files 
   const change = (f, how) => { const at = path.join(dir, f); const text = fs.readFileSync(at, 'utf8'); fs.writeFileSync(at, how(text)); const id = runnerOf(dir); fs.writeFileSync(at, text); return id; };
   assert.equal(change('ci/run.mjs', (t) => t.replaceAll('\n', '\r\n')), here, 'a checkout with CRLF files');
   assert.equal(change('ci/stack.test.mjs', (t) => `${t}//\n`), here);
-  for (const f of ['ci/run.mjs', 'ci/plan.mjs', 'ci/results.mjs', 'ci/Dockerfile', 'k8s/kube.mjs', 'k8s/snapshot.mjs']) assert.notEqual(change(f, (t) => `${t}#\n`), here, f);
+  for (const f of ['ci/run.mjs', 'ci/plan.mjs', 'ci/results.mjs', 'ci/Dockerfile', 'k8s/kube.mjs', 'k8s/line.mjs', 'k8s/snapshot.mjs']) assert.notEqual(change(f, (t) => `${t}#\n`), here, f);
   // Whatever the runner imports is among those files.
   const parts = new Set();
   const walk = (f) => { if (parts.has(f)) return; parts.add(f); for (const [, to] of fs.readFileSync(path.join(tools, f), 'utf8').matchAll(/^import .* from '(\.[^']+)'/gm)) walk(path.posix.join(path.posix.dirname(f), to)); };

@@ -8,7 +8,7 @@ import path from 'node:path';
 export const wasFull = (rec) => rec.steps.some((s) => s.name.startsWith('e2e') && !s.result.startsWith('skipped'));
 
 /** The files of a commit that make up the runner (run.mjs): all of tools/ci but its tests, and what that imports from tools/k8s. */
-export const RUNNER = /^tools\/(ci\/(?![^/]*\.test(kit)?\.mjs$)[^/]+\.mjs|ci\/Dockerfile|k8s\/(kube|snapshot)\.mjs)$/;
+export const RUNNER = /^tools\/(ci\/(?![^/]*\.test(kit)?\.mjs$)[^/]+\.mjs|ci\/Dockerfile|k8s\/(kube|line|snapshot)\.mjs)$/;
 /**
  * Which runner the folder `tools` holds: twelve digits of what those files say, whatever their line endings. A record
  * bears it, so stack.mjs can tell a verdict of main's runner from one that a branch's own runner gave its own branch.
