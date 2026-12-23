@@ -23,6 +23,7 @@ const STOPS = /^[\x1b\x03]+$/;
 export const stopsTurn = (keys: string): boolean => STOPS.test(keys);
 
 /**
+ * `state`: the one under a question that only its terminal shows (`ManagedSession.base`), as a turn goes on under that.
  * No hook tells that somebody stopped a turn (https://code.claude.com/docs/en/hooks, «Stop»: not on a user interrupt), so such a session is `busy`
  * until its next prompt: its turn is over once the key was typed, nothing went on after it and the screen does not say that it works. The
  * screen alone does not tell: a short one has no room for the spinner under a long list.

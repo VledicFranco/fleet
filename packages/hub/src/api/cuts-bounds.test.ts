@@ -115,12 +115,12 @@ test('a rotation that fails loses nothing: the work still waits, no line says it
   }, { state: 'spawning', node: { accounts, refuse: { 'session.handoff': 'could not copy the conversation' } } });
 });
 
-test('a session that comes back at a login or a folder\'s question goes on by itself once that is answered, however long it takes, and is never asked about twice', async () => {
-  for (const gate of ['login', 'trust'] as const) {
+test('a session that comes back at a login or a folder\'s question, or stands at one that only its terminal shows, goes on by itself once that is answered, however long it takes, and is never asked about twice', async () => {
+  for (const gate of [{ gate: 'login' }, { gate: 'trust' }, { gate: 'trust', otherFolder: true }, { gate: 'other' }] as const) {
     await run(async (w, n) => {
       cut(n);
       await until('the cut to be known', () => kept(w)?.phase === 'going');
-      n.session('gate', { gate });
+      n.session('gate', gate);
       await until('the gate', () => w.hub.sessions.get(ID)?.state === 'gate');
       late(w);
       await sleep(1200);

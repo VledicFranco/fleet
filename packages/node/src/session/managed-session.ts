@@ -235,7 +235,7 @@ export class ManagedSession {
    */
   get cut(): Cut | null {
     if (this.stopping && this.replacing) return this.cutByStop;
-    return cutOf(this.info.state, { killed: this.killRequested, workedAt: this.workedAt, stopKeyAt: this.typing.stopKeyAt, spinner: this.lastClass?.busy === true });
+    return cutOf(this.base.state, { killed: this.killRequested, workedAt: this.workedAt, stopKeyAt: this.typing.stopKeyAt, spinner: this.lastClass?.busy === true });
   }
 
   /** Records that the process could not be (re)started. */

@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { KEYS } from '@fleet/protocol';
 import { cutOf } from './cut.ts';
-import { ASKS, BOX, bash, runs, typed, until, type Typed } from './typed.testkit.ts';
+import { STANDS_MS } from './stands.ts';
+import { ASKS, BOX, bash, dialog, runs, typed, until, type Typed } from './typed.testkit.ts';
 
 const WORKS = `✻ Crunching… (3s · esc to interrupt)\r\n\r\n${BOX}`;
 const STOPPED = `⏺ Bash(sleep 60)\r\n  ⎿  Interrupted · What should Claude do instead?\r\n\r\n${BOX}`;
@@ -47,6 +48,20 @@ test('a session interrupted from the page or by a key in its terminal says it ha
   w.hook('UserPromptSubmit', { prompt: 'write it' });
   w.hook('PermissionRequest', ASKS);
   assert.equal(w.s.cut, 'question');
+});
+
+test('a turn at work under a question that only its terminal shows is cut as any other, also once its claude is being ended; a session between turns under one has nothing to cut', async (t) => {
+  for (const [works, cut] of [[true, 'turn'], [false, null]] as const) {
+    const w = typed(t), real = Date.now;
+    if (works) w.hook('UserPromptSubmit', { prompt: 'build it' });
+    w.draw(dialog('Which model?', 'Select a model'));
+    await until(() => w.s.lastClass?.menu === true);
+    Date.now = () => real() + STANDS_MS; // nobody answers it
+    try { w.draw(dialog('Which model?', 'Select a model')); await until(() => w.s.info.state === 'gate'); } finally { Date.now = real; }
+    assert.deepEqual([w.s.info.state, w.s.info.gate, w.s.base.state, w.s.cut], ['gate', 'other', works ? 'busy' : 'idle', cut]);
+    void w.s.stop({ replacing: true });
+    assert.equal(w.s.cut, cut);
+  }
 });
 
 test('what is cut is what was at work as the stop began: what a claude being ended draws or drops changes nothing, a turn that ends after all does', async (t) => {
