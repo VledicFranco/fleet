@@ -13,7 +13,7 @@ import {
 } from '../rules/index.ts';
 import { ACTIVE_TASKS, type TaskStore } from '../store/index.ts';
 import { TaskFolders } from './folders.ts';
-import { promptsAs, TaskPrompts } from './prompts.ts';
+import { promptsAs, TaskPrompts, wordsOf } from './prompts.ts';
 import { TaskWorkers } from './workers.ts';
 
 export interface TaskInput {
@@ -369,7 +369,8 @@ export class TaskRunner {
   /**
    * Sends the worker back after a failed check, under the same arbitration as any prompt: the owner typing in that
    * session wins (the retry waits for a later check), and a worker Lysica only observes gets a suggestion, not a prompt.
-   * So does a note of Fleet's on its way in, whose turn ends in that check; and so does what the session shows, for a task Lysica filed (A-23).
+   * So does a note of Fleet's on its way in, whose turn ends in that check; and so does what the session shows, for a task Lysica filed (A-23), and words
+   * that stand in its prompt box, whoever filed it: those only its computer sees (`wordsOf`).
    */
   private sendBack(t: TaskInfo, why: string): void {
     const s = t.sessionId ? this.hub.sessions.get(t.sessionId) : undefined;
@@ -396,7 +397,7 @@ export class TaskRunner {
     // not ended (the owner may cancel it, its deadline end it, while the computer answers): a later retry is said on its own.
     const said = () => { const now = this.store.get(t.id); if (now && !FINAL.includes(now.status)) this.announce({ ...now, attempts: again.attempts }, 'task.retried'); };
     const waitsStill = (why: string) => { this.store.update(t.id, { attempts: again.attempts, from: ['working'] }, { attempts: t.attempts, reason: `retry waits: ${why}` }, this.iso()); };
-    void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text: prompt, wait: false, ...(actor === 'supervisor' ? { by: 'supervisor' } : {}) }).then((r) => (r.reason ? waitsStill(r.reason) : said()), (e: unknown) => {
+    void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text: prompt, wait: false, ...wordsOf(actor) }).then((r) => (r.reason ? waitsStill(r.reason) : said()), (e: unknown) => {
       this.log(`task ${t.id}: could not send the retry (${e instanceof Error ? e.message : e}); checked again later`);
       if (e instanceof HttpError && e.unsent) waitsStill(e.message);
       else said();

@@ -14,6 +14,9 @@ const UNTOLD = 'its worker is not told the task yet';
 /** For whom Fleet prompts the task's worker: whoever filed it. */
 export const promptsAs = (t: Pick<TaskInfo, 'createdBy'>): 'supervisor' | 'human' => (t.createdBy === 'supervisor' ? 'supervisor' : 'human');
 
+/** What its computer is told of the words that Fleet types there for them, so that none go in with somebody else's: whose they are, Lysica's, or that they are Fleet's own (session.submit, session.note). */
+export const wordsOf = (actor: 'supervisor' | 'human'): { by: 'supervisor' } | { alone: true } => (actor === 'supervisor' ? { by: actor } : { alone: true });
+
 export class TaskPrompts {
   /** `announce` puts a `task.*` event on the timeline. */
   constructor(private readonly hub: Hub, private readonly store: TaskStore, private readonly now: () => number, private readonly log: (line: string) => void, private readonly announce: (t: TaskInfo, kind: string) => void) {}
@@ -49,7 +52,7 @@ export class TaskPrompts {
     if (!write({ status: 'working', briefOwed: null, reason: null, leaseUntil, checkedAt: iso() })) return;
     const again = (why: string) => { write({ briefOwed: s.id, reason: `${UNTOLD}: ${why}` }); };
     const said = () => { const now = this.store.get(t.id); if (now && !FINAL.includes(now.status)) this.announce(now, 'task.started'); };
-    void this.hub.rpc(t.nodeId, 'session.note', { sessionId: s.id, text, wait: false, ...(actor === 'supervisor' ? { by: actor } : {}) }).then((a) => {
+    void this.hub.rpc(t.nodeId, 'session.note', { sessionId: s.id, text, wait: false, ...wordsOf(actor) }).then((a) => {
       if (a.reason) again(a.reason);
       else if (a.cut || (!a.accepted && !a.queued && this.hub.sessions.get(s.id)?.state === 'exited')) again('it was moved or stopped as that went in'); else said();
     }, (e: unknown) => {

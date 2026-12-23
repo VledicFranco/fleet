@@ -140,16 +140,18 @@ export const RpcMethods = {
    * a task's retry), whose next send is judged again. A node before it drops the field and waits as for any.
    * `by`: whose words these are, where they are the supervisor's, a suggestion of hers that the owner accepts included: typed only into a prompt
    * box the node sees (A-23). An older node drops it, and types them where any prompt goes.
+   * `alone`: Fleet's own words for the worker of a task the owner filed: with nobody else's, as the supervisor's, though held to nothing else that hers
+   * are. Refused where the prompt box holds any, and no Enter once somebody typed there (`reason`). An older node drops it too.
    */
-  'session.submit': z.object({ sessionId: z.string(), text: z.string(), wait: z.boolean().optional(), by: z.literal('supervisor').optional() }),
+  'session.submit': z.object({ sessionId: z.string(), text: z.string(), wait: z.boolean().optional(), by: z.literal('supervisor').optional(), alone: z.boolean().optional() }),
   /**
    * A note of Fleet's own, typed as session.submit types a prompt, but only into the empty prompt box of an idle session, which the node
    * reads off the screen as it types: else it types nothing and answers why. A method of its own, not an option of session.submit: a node
    * of an older release answers «unknown method» and types nothing, where it would drop an option it does not know and type anyway.
-   * A task's brief that its worker was never told goes in so too. `wait` (false: keys that may still show are not waited for) and `by`, as in
-   * session.submit: a node from before them drops both, and types into an empty box alone all the same.
+   * A task's brief that its worker was never told goes in so too. `wait` (false: keys that may still show are not waited for), `by` and `alone`, as in
+   * session.submit: a node from before them drops them, and types into an empty box alone all the same.
    */
-  'session.note': z.object({ sessionId: z.string(), text: z.string(), wait: z.boolean().optional(), by: z.literal('supervisor').optional() }),
+  'session.note': z.object({ sessionId: z.string(), text: z.string(), wait: z.boolean().optional(), by: z.literal('supervisor').optional(), alone: z.boolean().optional() }),
   'session.interrupt': z.object({ sessionId: z.string() }),
   /** `asked`: the question the answer was given to. The node refuses it when the session asks something else by now, or nothing. */
   'session.answer': z.object({ sessionId: z.string(), choice: z.number().int().min(1).max(9), asked: PendingPermission.optional() }),
@@ -207,7 +209,7 @@ export interface RpcResults {
    * `queued`: not to be sent again. It was typed while Claude works, which reads it when it is done; or a question opened before its
    * Enter, which then waits for the answer, or its box shows the supervisor's words in shell mode, where it waits until they are cleared
    * (if it can never be pressed, the event `session.submit.undelivered` says so). `cut`: to be sent again. A handoff takes the claude that
-   * had it away, whether that one had taken it or not (a node before this field never says it). Neither: nothing says it was taken. `reason`: why Fleet pressed no further Enter, where somebody typed there behind the supervisor's words (F12), and nothing says that Claude has it; where
+   * had it away, whether that one had taken it or not (a node before this field never says it). Neither: nothing says it was taken. `reason`: why Fleet pressed no further Enter, where somebody typed there behind the supervisor's words or Fleet's own (F12), and nothing says that Claude has it; where
    * the node saw an Enter of theirs send both while Claude works, it is `queued`.
    */
   'session.submit': { accepted: boolean; queued?: true; cut?: true; reason?: string };

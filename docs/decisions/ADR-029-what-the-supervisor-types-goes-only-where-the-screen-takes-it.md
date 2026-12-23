@@ -29,7 +29,7 @@
    prompt's Enter, the Esc that stops a turn, an answer from a card. A call sent beside another, or beside a prompt on its way in, is
    refused at once. If the owner types meanwhile, hers is refused.
 4. **Words are hers whoever sends them:** a suggestion of hers that the owner accepts, a spawn's first prompt, and what Fleet sends
-   the worker of a task she filed. A suggestion stays pending and a retry waits, with no attempt spent.
+   the worker of a task she filed. A suggestion stays pending and a retry waits, with no attempt spent. What Fleet sends the worker of a task the owner filed is held to (g) alone.
 5. **At a trust question that is no start's, nobody's prompt is typed,** the owner's neither: its Enter would be the yes to a folder
    she may have chosen. At any trust question no answer to a card is typed either, whoever gives it: the card asks something else.
    Only Claude Code's own words make a question one of trust: no path, no call written out, and nothing under the title of a
@@ -74,7 +74,7 @@
   there, anyone's, what stands in it is nobody's known: those stop a turn, which can bring a message of the owner's back from Claude Code's queue (of ctrl-c not tried on a real one). So a ctrl-c of hers goes alone in its call.
   An Esc of hers behind words of hers that show, in a session at rest, stops no turn, and leaves them hers: she closes with it what a `/` opened.
   Up and down bring back what was sent there before, and are no keys of hers at the box: she could then neither send it nor take it away, and the owner had to open the terminal for it. The refusal sends her back until
-  those words are sent or cleared; Fleet clears nothing itself (f). Grey text is a hint where it begins with a letter, a digit or a quote, wrapped or not, and words where a sign comes first (`/compact`, `@src/a.ts`), with a caret or none.
+  those words are sent or cleared; Fleet clears nothing itself (f). What Fleet itself sends a task's worker, a retry or the brief it was never told, goes in with nobody's either where the owner filed the task: they left half a sentence there, and Fleet's Enter sent it. Grey text is a hint where it begins with a letter, a digit or a quote, wrapped or not, and words where a sign comes first (`/compact`, `@src/a.ts`), with a caret or none.
 - **h. A question that no hook tells of is told once it stood there 5 s with nobody typing** (F13, 2026-12-23), as `gate`, over the state that goes on
   under it: since rule 5 and (a) only the owner can answer it, so nobody else would ever hear of it. `/cd`'s and `/add-dir`'s is told as the trust gate with
   `otherFolder`, any other menu as `other`. The card for either only opens the terminal: the page's yes looks for the words of a start's question, which are not there,

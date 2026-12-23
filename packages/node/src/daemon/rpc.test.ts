@@ -38,6 +38,14 @@ test('session.submit waits for its turn unless the hub says `wait: false`; a hub
   assert.deepEqual(asked, [{ wait: false, hers: false }, { wait: true, hers: false }, { wait: true, hers: false }]);
 });
 
+test('what Fleet types into a task\'s worker for the owner (`alone`), a retry or a brief, is typed as that; a hub from before it does not say it', async () => {
+  const { dispatchRpc } = await import('./rpc.ts');
+  const asked: unknown[] = [];
+  const node = { session: () => ({ sealed: false, submit: async (_: string, only: unknown) => { asked.push(only); return { accepted: true }; } }) } as unknown as Parameters<typeof dispatchRpc>[0];
+  for (const method of ['session.submit', 'session.note'] as const) await dispatchRpc(node, method, { sessionId: 's1', text: 'go', wait: false, alone: true });
+  assert.deepEqual(asked, [{ wait: false, hers: false, alone: true }, { emptyBox: true, wait: false, hers: false, alone: true }]);
+});
+
 test('session.note goes only into an empty box; a task\'s brief says too that it is not to be waited for, and whose words it is (A-23)', async () => {
   const { dispatchRpc } = await import('./rpc.ts');
   const asked: unknown[] = [];

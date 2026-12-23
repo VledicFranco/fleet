@@ -214,11 +214,11 @@ export class NoteGuard {
    * their paste (a loaded machine draws them late), and gives whether they are in Claude Code's queue since: the box that showed them drawn
    * without them after the Enter (empty, or with its hint that a message is queued). Never where they did not show: a box drawn before their
    * paste is empty too. An idle session's Enter waits for nothing (it takes them, or the Enter is pressed again: typing.ts typeIn), but
-   * the supervisor's (`hers`) does, as long: only the box shows whether her words became a shell command (hers.ts), and it is looked at next.
+   * the supervisor's and Fleet's own (`alone`: hers.ts) do, as long: only the box shows whether her words became a shell command, and it is looked at next.
    * From then on they are typed no more (`typed`), and no Enter is pressed for them again: one would send what stands in the box by then.
    */
-  async queuing(pastedAt: number, hers = false): Promise<() => boolean> {
-    if (this.s.info().state !== 'busy' && !hers) return () => false;
+  async queuing(pastedAt: number, alone = false): Promise<() => boolean> {
+    if (this.s.info().state !== 'busy' && !alone) return () => false;
     const shown = await this.s.wait(() => this.box() === BOX_HAS_WORDS, pastedAt + ECHO_MS - Date.now());
     return () => shown && this.boxWithout();
   }

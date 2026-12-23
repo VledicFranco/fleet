@@ -5,8 +5,14 @@
 import { KEYS, supervisorKeysRefusal, supervisorPromptRefusal, supervisorWordsRefusal, type Asked, type SessionInfo, type Showing } from '@fleet/protocol';
 import { BOX_DRAWING, BOX_HAS_WORDS, BOX_NOT_DRAWN, BOX_QUEUED, BOX_UNSURE } from '@fleet/claude';
 import { sleep } from '../util.ts';
-import { ECHO_MS, type NoteGuard } from './note.ts';
+import { ECHO_MS, KEYS_MEANWHILE, type NoteGuard } from './note.ts';
 import { ANSWER_MS, MOVED, type Questions } from './questions.ts';
+
+/**
+ * Whose words go in with nobody else's: the supervisor's, held to all that this file says; or Fleet's own for the worker of a task the owner filed (`alone`: a retry,
+ * the brief it was never told), held to that alone. Any other prompt's are nobody's here.
+ */
+export type Whose = 'hers' | 'fleet';
 
 const UNTOLD = 'It asks for a permission Fleet had not told you of yet: read what it asks with fleet_last_message first, then decide';
 const UNDRAWN = 'It asks for a permission whose dialog is not on its screen: look at its screen, then try again';
@@ -41,11 +47,11 @@ export class Hers {
   /** Keys of hers wait to go in: any others are refused at once, as neither may be judged by a screen the other changes. */
   private waiting = false;
   private toldUnknown = false;
-  /** What stands in the prompt box is hers alone: her words went into an empty one, or behind her own, and nobody else typed there since. */
-  private own = false;
-  get alone(): boolean { return this.own; }
+  /** Whose alone what stands in the prompt box is: those words went into an empty one, or behind their own, and nobody else typed there since. */
+  private own: Whose | null = null;
+  get alone(): boolean { return this.own !== null; }
   /**
-   * What somebody's keys, typed into the box behind a prompt of hers since its paste, did with it (null: none came): it stands there with theirs; an Enter of
+   * What somebody's keys, typed into the box behind a prompt of hers (or of Fleet's own) since its paste, did with it (null: none came): it stands there with theirs; an Enter of
    * theirs sent both; more was typed after that Enter, so what stands there now is another text; or it was cleared before any Enter of theirs.
    */
   private theirs: 'joined' | 'sent' | 'went on' | 'cleared' | null = null;
@@ -57,9 +63,10 @@ export class Hers {
   constructor(private readonly s: HersSession) {}
 
   /** Another claude runs: nothing was typed into it. */
-  starts(): void { this.at = this.hersAt = this.setupAt = -Infinity; this.toldUnknown = this.own = false; this.theirs = null; }
+  starts(): void { this.at = this.hersAt = this.setupAt = -Infinity; this.toldUnknown = false; this.own = this.theirs = null; }
 
-  shows(): Showing {
+  /** What it shows; `words`: the box with some in it that are not of whoever asks, `by`. */
+  shows(by: Whose = 'hers'): Showing {
     const q = this.s.questions(), c = q.screen, { state } = this.s.info();
     if (state === 'exited') return 'ended';
     if (c?.trusts) return 'trust';
@@ -67,7 +74,7 @@ export class Hers {
     if (q.card || c?.permission || state === 'awaiting-permission') return 'permission';
     if (c?.gate) return 'setup';
     // (Something greyed there that Fleet does not know for a hint is not taken for words: a new hint of Claude Code's would hold back all that is hers.)
-    if (c?.box) return !this.own && this.s.notes.box() === BOX_HAS_WORDS ? 'words' : 'box';
+    if (c?.box) return this.own !== by && this.s.notes.box() === BOX_HAS_WORDS ? 'words' : 'box';
     return c?.shell ? 'shell' : state === 'spawning' ? 'starting' : c?.menu || c?.offer ? 'menu' : 'unknown';
   }
 
@@ -91,8 +98,11 @@ export class Hers {
   /** Throws why these words of hers are typed nowhere, if so. */
   mustBePrompt(text: string): void { const refused = supervisorWordsRefusal(text); if (refused) throw new Error(refused); }
 
-  /** Why no prompt of hers is typed now, or null. */
-  refusesPrompt(): string | null { const shows = this.shows(); return this.told(shows, supervisorPromptRefusal(shows)); }
+  /** Why no prompt of hers is typed now, or null; of Fleet's own (`fleet`), only for words of somebody else's that stand there. */
+  refusesPrompt(by: Whose = 'hers'): string | null {
+    const shows = this.shows(by);
+    return by === 'hers' ? this.told(shows, supervisorPromptRefusal(shows)) : shows === 'words' ? supervisorPromptRefusal(shows) : null;
+  }
 
   /** Refused because Fleet knows nothing of what its screen shows, or its box is in shell mode: the owner is told, once a start. */
   private told(shows: Showing, refused: string | null): string | null {
@@ -106,22 +116,22 @@ export class Hers {
     if (!keys || !(this.own || this.theirs === 'joined' || this.theirs === 'sent')) return;
     const box = this.s.notes.box();
     if (box === BOX_NOT_DRAWN && !this.s.notes.inShell()) return;
-    this.own = false;
+    this.own = null;
     if (this.theirs === 'sent') this.theirs = 'went on';
     else this.theirs = keys === KEYS['ctrl-c'] || (this.stood && EMPTY.includes(box)) ? 'cleared' : keys === KEYS.enter ? 'sent' : 'joined';
     this.stood ||= box === BOX_HAS_WORDS;
   }
 
-  /** A prompt of Fleet's is pasted into its box, in this very step: `hers`, the supervisor's. */
-  pasted(hers: boolean): void { this.own = hers; this.theirs = null; this.stood = false; }
+  /** A prompt of Fleet's is pasted into its box, in this very step: `hers`, the supervisor's, or Fleet's `own`. */
+  pasted(hers: boolean, own = false): void { this.own = hers ? 'hers' : own ? 'fleet' : null; this.theirs = null; this.stood = false; }
 
   private settlesIn(now: number): number { return Math.max(0, this.at + ECHO_MS - now); }
 
-  /** Until what was last typed there had time to show, and the screen was read since. Throws where the owner typed meanwhile: the hub looked at who types before this wait. */
-  async settled(): Promise<void> {
-    const since = Date.now();
+  /** Until what was last typed there had time to show, and the screen was read since. Throws where the owner typed meanwhile (for Fleet's own, anybody): the hub looked at who types before this wait. */
+  async settled(by: Whose = 'hers'): Promise<void> {
+    const since = Date.now(), hers = by === 'hers';
     do {
-      if (Date.now() - since > SETTLES_MS) throw new Error(BESIDE);
+      if (Date.now() - since > SETTLES_MS) throw new Error(hers ? BESIDE : KEYS_MEANWHILE);
       await sleep(this.settlesIn(Date.now()));
       await this.s.look();
       for (const end = Date.now() + DRAWN_MS; this.unclear() && Date.now() < end;) {
@@ -129,7 +139,7 @@ export class Hers {
         await this.s.look();
       }
       const input = this.s.notes.inputAt;
-      if (input >= since && input > this.hersAt) throw new Error(OWNERS);
+      if (input >= since && (!hers || input > this.hersAt)) throw new Error(hers ? OWNERS : KEYS_MEANWHILE);
     } while (this.settlesIn(Date.now()) > 0);
   }
 
@@ -153,11 +163,11 @@ export class Hers {
 
   /** (The session says that something was typed, `typed`, as it does of anyone's.) */
   private put(data: string): void {
-    const box = this.s.notes.box(), own = this.own || EMPTY.includes(box);
+    const box = this.s.notes.box(), was = this.own === 'hers', own = was || EMPTY.includes(box);
     // An Esc or a ctrl-c stops a turn, which can bring back words of the owner's (a message that waited in Claude Code's queue). An Esc behind words of hers at rest stops none: it closes what a `/` of hers opened.
-    const stops = data === KEYS['ctrl-c'] || (data === KEYS.esc && !(this.own && box === BOX_HAS_WORDS && this.atRest() && !this.s.notes.held()));
+    const stops = data === KEYS['ctrl-c'] || (data === KEYS.esc && !(was && box === BOX_HAS_WORDS && this.atRest() && !this.s.notes.held()));
     this.s.write(data);
-    if (!stops) this.own = own;
+    if (!stops) this.own = own ? 'hers' : null;
     this.hersAt = Date.now();
   }
 

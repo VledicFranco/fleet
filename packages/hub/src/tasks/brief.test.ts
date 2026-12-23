@@ -1,5 +1,6 @@
 // A task at work whose worker was never told it: stopped or ended before its first prompt went in, and started again by hand, or idle only after
 // its computer had waited five minutes. Its computer gives that prompt up, as it cannot tell a canceled task from a live one: the hub sends it again.
+// And whose words that brief, and a retry, go in with: nobody else's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
@@ -38,7 +39,7 @@ test('a worker stopped or ended before it was told its task, and started again b
     await w.stop(t.worker.id); // a turn of the owner's own that ends
     assert.deepEqual(did(w, t.id), ['working', 1, null], `${way}: that proves nothing of the task`);
     await ticks(w, 5);
-    assert.deepEqual(sent(w), [{ sessionId: t.worker.id, text: brief.objective, wait: false }], way);
+    assert.deepEqual(sent(w), [{ sessionId: t.worker.id, text: brief.objective, wait: false, alone: true }], way);
     now(t.worker, 'busy');
     await ticks(w, 180);
     now(t.worker, 'idle');
@@ -150,6 +151,24 @@ test('what Fleet types into a worker waits for the owner who types there also wh
   w.humans.clear();
   await w.stop(t.worker.id);
   assert.deepEqual([sent(w, 'session.submit').length, did(w, t.id)], [1, ['working', 2, 'file missing']]);
+});
+
+test('F12: nor does its retry go in with anybody\'s words, whoever filed the task: its computer is told whose they are, or that they are Fleet\'s own, and where it finds some, left in the box or typed behind the retry, the retry waits, no attempt spent, not said sent back', async () => {
+  const words = 'It has words in its prompt box that are not part of this', reason = 'somebody typed into its prompt box before anything said that it was taken';
+  for (const [by, whose] of [['human', { alone: true }], ['supervisor', { by: 'supervisor' }]] as const) {
+    const answers: Array<string | { reason: string }> = [words, { reason }];
+    const w = world({ check: () => missing, unprompted: () => answers.shift() ?? null }), t = await atWork(w, {}, by);
+    const stands = () => [...did(w, t.id), w.kinds().filter((k) => k === 'task.retried').length];
+    now(t.worker, 'idle');
+    t.worker.grant = 'drive';
+    for (const why of [words, reason]) {
+      await w.stop(t.worker.id);
+      assert.deepEqual(stands(), ['working', 1, `retry waits: ${why}`, 0], by);
+    }
+    await w.stop(t.worker.id);
+    assert.deepEqual(stands(), ['working', 2, 'file missing', 1], by);
+    assert.deepEqual(sent(w, 'session.submit').map(({ sessionId: _, text: __, ...how }) => how), Array(3).fill({ wait: false, ...whose }), by);
+  }
 });
 
 test('words left in the worker\'s prompt box hold its brief back, whoever filed the task, however long nobody types: its computer reads them there and types nothing, no attempt is spent, and it is told once they are gone', async () => {
