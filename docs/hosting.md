@@ -172,6 +172,22 @@ A new build changes the service worker, so the phone picks up the new version th
 home-screen **icon** is the exception on an iPhone, which keeps the one it got when the app was added: remove the app
 and add it again to see a new one. Chrome on Android picks up a new icon by itself, which can take a day and asks first.
 
+## 5. Back it up
+**Fleet in the cluster:** `npm run k8s -- prod backup <folder>`, while it runs, to a folder on another disk; with `FLEET_BACKUP_DIR`
+set, before every `prod release` and `prod deploy` too. What is in it, what is not, and how to restore:
+[`kubernetes.md`](standards/kubernetes.md), «Back up and restore». In Docker Compose: [its README](../deploy/docker/README.md), «Back up».
+
+**The hub of this guide** (section 2) must be stopped first: its databases, copied while it writes, can come out broken.
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File <home>\fleet-autostart\stop-fleet.ps1
+robocopy <home>\.fleet\hub D:\fleet-backups\$(Get-Date -Format yyyyMMdd-HHmm) /E /XF vault.key* /XD models
+Start-ScheduledTask Fleet
+```
+It holds the hub's tokens and all you wrote, in clear: keep it where only you can open it. The vault's key is not in it. It is in
+Windows' credential store (or in `vault.key`, with `FLEET_VAULT_KEY=file`), and the vault in the copy opens only with it: keep the
+values in your vault somewhere else too. To restore, copy the folder back while Fleet is stopped. ⛔ Never copy
+`<home>\.fleet\node`: it holds the accounts' Claude logins (P-3).
+
 ## When something is off
 | You see | Why | Do |
 |---|---|---|

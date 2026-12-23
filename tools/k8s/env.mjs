@@ -7,7 +7,7 @@ import { CHART, Failure, ROOT, git, helm, kubeJson, kubectl } from './kube.mjs';
 import { ENV_PORTS, ensureImages } from './cluster.mjs';
 import { imageKey, sendCommit, snapshot } from './snapshot.mjs';
 
-const PREFIX = 'fleet-env-';
+export const PREFIX = 'fleet-env-';
 const EXPIRES = 'fleet.local/expires';
 const CONFIG = 'fleet.local/config';
 const FROM = 'fleet.local/from';
@@ -66,8 +66,9 @@ export function gc() {
   return all;
 }
 
-export function inPod(ns, args, opts = {}) {
-  return kubectl(['-n', ns, 'exec', '-i', 'deploy/hub', '--', 'node', '--input-type=module', '-', ...args], { input: fs.readFileSync(path.join(ROOT, 'tools/k8s/in-pod.mjs')), show: true, ...opts });
+/** Runs one of this folder's scripts in the hub's pod. */
+export function inPod(ns, args, { script = 'in-pod.mjs', ...opts } = {}) {
+  return kubectl(['-n', ns, 'exec', '-i', 'deploy/hub', '--', 'node', '--input-type=module', '-', ...args], { input: fs.readFileSync(path.join(ROOT, 'tools/k8s', script)), show: true, ...opts });
 }
 
 /** Helm's word on the release in a namespace (`deployed`, `pending-upgrade`, …); null when there is none. */
@@ -140,11 +141,17 @@ function install(ns, { digests, stores, expires, from, config }) {
   kubectl(['annotate', '--overwrite', 'ns', ns, `${CONFIG}=${config}`]);
 }
 
-export function down(given, cwd) {
+/** The namespace of an environment that is there and this worktree's own. */
+export function ownEnv(given, cwd) {
   const ns = PREFIX + currentName(given, cwd);
   const found = namespaces().find((n) => n.metadata.name === ns);
   if (!found) throw new Failure(`no such environment: ${ns.slice(PREFIX.length)}`);
   refuseOthers(found, topOf(cwd));
+  return ns;
+}
+
+export function down(given, cwd) {
+  const ns = ownEnv(given, cwd);
   kubectl(['delete', 'ns', ns, '--wait=false']);
   console.log(`${ns.slice(PREFIX.length)}: removed`);
 }

@@ -1,8 +1,10 @@
 // The owner's live Fleet (namespace fleet-prod). Two ways to change it, both with a canary and a way back:
 //   release  Fleet's code: the keeper's canary (ADR-006), no pod restarts, nothing disconnected.
 //   deploy   the image or the chart: rehearsed first in a throwaway environment, then helm, rolled back if not ready.
+// Before either, a backup of its data (backup.mjs), when the owner has set a folder for them.
 import fs from 'node:fs';
 import path from 'node:path';
+import { NO_FOLDER, backup, backupFolder } from './backup.mjs';
 import { CHART, Failure, ROOT, git, helm, kubectl, kubeJson } from './kube.mjs';
 import { ensureImages, needProdData } from './cluster.mjs';
 import { down, helmStatus, imageFlags, inPod, up } from './env.mjs';
@@ -49,7 +51,19 @@ export function wayOn(history) {
   return good ? `rollback fleet ${good.revision}` : 'uninstall fleet';
 }
 
-export async function deploy({ cwd }) {
+/**
+ * A backup of production before it changes. No folder set: said, and nothing is copied. One that fails stops the change,
+ * unless the caller said to go on.
+ */
+export async function backupFirst({ goOn = false, env = process.env, take = (folder) => backup(PROD, folder), say = console.log } = {}) {
+  if (!env.FLEET_BACKUP_DIR) return void say(`no backup was taken first: ${NO_FOLDER}`);
+  try { await take(backupFolder(null, env)); } catch (e) {
+    if (!goOn) throw new Failure(`the backup failed, so production was not changed: ${e.message}. To go on without one: --even-without-backup`);
+    say(`the backup failed, and you said to go on without one: ${e.message}`);
+  }
+}
+
+export async function deploy({ cwd, goOn }) {
   if (git(['status', '--porcelain'], { cwd })) throw new Failure('production is deployed from a commit: commit first');
   const sha = git(['rev-parse', 'HEAD'], { cwd });
   if (git(['rev-parse', '--show-toplevel'], { cwd }) !== git(['rev-parse', '--show-toplevel'], { cwd: ROOT })) throw new Failure("run this command from the checkout it belongs to: the chart is that checkout's");
@@ -64,9 +78,14 @@ export async function deploy({ cwd }) {
   await up('rehearsal', { cwd, ttl: '30m', stores: true, image });
   down('rehearsal', cwd);
   needProdData(); // again: the build and the rehearsal took minutes
+  if (was) await backupFirst({ goOn });
+  else console.log('no backup was taken first: production does not run yet');
   helm(['upgrade', '--install', 'fleet', CHART, '-n', PROD, '-f', path.join(CHART, 'values-prod.yaml'), ...imageFlags(image), ...publicUrlFlags(kubeJson(['-n', PROD, 'get', 'secret', SECRET]).data), '--atomic', '--timeout', '3m'], { show: true });
   inPod(PROD, ['status']);
 }
 
-export const release = (ref = 'origin/main') => inPod(PROD, ['release', ref]);
+export async function release(ref = 'origin/main', { goOn, first = backupFirst, start = (r) => inPod(PROD, ['release', r]) } = {}) {
+  await first({ goOn });
+  start(ref);
+}
 export const status = () => { kubectl(['-n', PROD, 'get', 'pods'], { show: true }); inPod(PROD, ['status']); };

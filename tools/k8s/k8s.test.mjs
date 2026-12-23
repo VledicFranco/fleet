@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { CONTEXT, KUBECONFIG, ROOT, helmPin, kubectlPin, refuseOtherCluster } from './kube.mjs';
+import { CONTEXT, KUBECONFIG, ROOT, helmPin, kubectlPin, refuseOtherCluster, run } from './kube.mjs';
 import { ENV_PORTS, PROD_PORT, ensureVolume, madeWith, notAsAsked, prodVolumes } from './cluster.mjs';
 import { envName, freeSlot, isExpired, refuseOthers, ttlMs } from './env.mjs';
 import { chartReads, publicUrlFlags, settingsWrong, wayOn } from './prod.mjs';
@@ -30,6 +30,20 @@ test('a pass-through command cannot undo the pin', () => {
   refuseOtherCluster(['kubectl', '-n', 'fleet-env-s', 'get', 'pods', '-ojson', '-lapp=postgres']);
   refuseOtherCluster(['kubectl', '-n', 'x', 'get', 'pods', '--show-labels']);
   refuseOtherCluster(['kubectl', 'exec', 'p', '--', 'curl', '-s', 'http://hub:7300']);
+});
+
+test('a program reads an open file and writes to one, whole, and its failure is still said', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-run-test-')), bytes = Buffer.from(Array.from({ length: 200_000 }, (_, i) => i % 251));
+  try {
+    fs.writeFileSync(path.join(dir, 'in'), bytes);
+    const stdin = fs.openSync(path.join(dir, 'in'), 'r'), out = fs.openSync(path.join(dir, 'out'), 'wx');
+    try {
+      // It gives up by itself: given this process's own input instead of the file, it would wait for ever.
+      assert.equal(run(process.execPath, ['-e', 'setTimeout(() => process.exit(9), 10_000).unref(); process.stdin.pipe(process.stdout)'], { stdin, out }), '');
+      assert.throws(() => run(process.execPath, ['-e', 'console.error("no such database"); process.exit(3)'], { out }), /failed \(3\)\nno such database/);
+    } finally { fs.closeSync(stdin); fs.closeSync(out); }
+    assert.ok(fs.readFileSync(path.join(dir, 'out')).equals(bytes));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('names, times and ports', () => {

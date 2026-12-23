@@ -15,12 +15,15 @@ export const CHART = path.join(ROOT, 'deploy', 'helm', 'fleet');
 
 export class Failure extends Error {}
 
-/** Runs a program without a shell. Returns stdout; throws Failure with what it said. `show`: straight to the terminal. */
-export function run(cmd, args, { input, show = false, stdin = false, cwd = ROOT, env = process.env, binary = false } = {}) {
-  const r = spawnSync(cmd, args, { input, cwd, env, maxBuffer: 1 << 30, windowsHide: true, stdio: [input !== undefined ? 'pipe' : stdin ? 'inherit' : 'ignore', show ? 'inherit' : 'pipe', show ? 'inherit' : 'pipe'] });
+/**
+ * Runs a program without a shell. Returns stdout; throws Failure with what it said. `show`: straight to the terminal.
+ * `stdin`: true for this process's own, or an open file; `out`: an open file that gets stdout (a dump, however large).
+ */
+export function run(cmd, args, { input, show = false, stdin = false, out, cwd = ROOT, env = process.env, binary = false } = {}) {
+  const r = spawnSync(cmd, args, { input, cwd, env, maxBuffer: 1 << 30, windowsHide: true, stdio: [input !== undefined ? 'pipe' : stdin === true ? 'inherit' : stdin || 'ignore', out ?? (show ? 'inherit' : 'pipe'), show ? 'inherit' : 'pipe'] });
   if (r.error) throw new Failure(r.error.code === 'ENOENT' ? `${cmd} is not installed (docs/standards/kubernetes.md, «Setup»)` : `${cmd}: ${r.error.message}`);
   if (r.status !== 0) throw new Failure(`${cmd} ${args.slice(0, 6).join(' ')} … failed (${r.status ?? r.signal})\n${show ? '' : `${r.stderr}`.trim().slice(-3000)}`);
-  if (show) return '';
+  if (show || out !== undefined) return '';
   return binary ? r.stdout : r.stdout.toString('utf8');
 }
 

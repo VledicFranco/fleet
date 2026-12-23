@@ -22,6 +22,7 @@ npm run k8s -- env down          # or leave it: the cluster removes it after 8 h
 | MongoDB and Postgres too | `--stores` |
 | What it runs, its logs, a shell | `env status`, `env logs [--node]`, `env sh [--node]`; one command: `env sh -- <command>` |
 | Every environment and its address | `env ls` |
+| A copy of its data, or a backup's data in it | `env backup [name] --to <folder>`, `env restore [name] --from <backup>` («Back up and restore») |
 
 - **It runs your files.** The worktree becomes a commit on no branch (your checkout and index are not touched; ignored
   files such as `.env` are never in it), goes into the pods as a git bundle, and is **released through fleet-keeper's
@@ -46,6 +47,7 @@ The namespace `fleet-prod`: hub, one node (`docker`), MongoDB and Postgres. Its 
 | Fleet's code | `prod release` (or «Release» on the page) | The keeper canaries `origin/main`: the hub, then each node between turns; rolled back if it fails. No pod restarts, nothing disconnects ([ADR-006](../decisions/ADR-006-canary-releases-through-fleet-keeper.md)) |
 | The keeper, Node, Claude Code, the browser, the chart | `prod deploy`, from a commit on `origin/main` | An image is built from that commit. It and the chart run first in a throwaway environment; then helm replaces the pods (about 10 s without the page; sessions resume) and goes back to the version before if they are not ready in 3 min |
 | Nothing: look | `prod status`, `prod logs [--node]` | Read only, no grant needed |
+| Nothing: copy it | `prod backup [folder]` | Its data and secrets go to a folder of the owner's («Back up and restore») |
 
 By hand, the last resort: `npm run k8s -- helm rollback fleet -n fleet-prod`.
 
@@ -79,6 +81,62 @@ not there stops the hub.
 the databases. ⛔ Never `docker compose up` the `fleet-master` or `fleet-node` project while the cluster runs production:
 two databases on the same files destroy them (`cluster up` and `prod deploy` refuse the other way round; Compose has no such check).
 
+### Back up and restore
+```bash
+npm run k8s -- prod backup D:/fleet-backups      # while Fleet runs; nothing in it changes
+```
+**Set the folder once,** as `FLEET_BACKUP_DIR` in the environment these commands run in (on Windows,
+`setx FLEET_BACKUP_DIR D:\fleet-backups`, then a new terminal): on another disk, or a lost disk takes both, and outside any git
+repository, which is refused. From then on `prod release` and `prod deploy` take a backup first, and one that fails stops them
+(`--even-without-backup` goes on). Without it they say in one line that they took none. «Release» on the page takes none, and
+nothing takes one by the day yet.
+
+Each backup is a folder, `fleet-backup-<UTC time>`:
+- **In it:** `hub/`, with each SQLite database as it was at one moment (`VACUUM INTO`: the files of a running hub, copied as
+  they are, can come out broken) and the small files (tokens, persona, pictures, domains, schedules); `mongo.archive.gz` and
+  `postgres.dump`; `backup.json`, with the release it was taken from, every file's SHA-256 and every table's rows; `READ-ME.txt`.
+- **It counts only when it opens:** from the copy in your folder, every file is compared, every database checked and counted, and
+  every dump read to its end. One that fails is removed, and says why.
+- **The last 7 are kept.** An older one is removed only when Fleet can show that it made it and everything in it: a folder you
+  added a file to stays, and is named.
+- **It holds secrets in clear:** the hub's tokens, and all that you and your sessions wrote. Only your user of the computer may
+  open it (an access list on Windows, modes 0700 and 0600 elsewhere); on a disk that keeps no such rights it says so. A folder
+  that syncs to a cloud sends all of that there.
+- **Not in it, and yours to keep somewhere else:** the vault's key (below), and the file you gave `prod secrets`. Never in it:
+  anything of a node, whose volume holds the accounts' Claude logins (P-3); log them in again.
+
+**Keep the vault's key** once, in a terminal of your own, never through an agent (its transcript would hold it): without the key,
+the vault in a backup never opens. It prints 44 characters for your password manager; the key stays the same as long as the vault does.
+```bash
+MSYS_NO_PATHCONV=1 npm run k8s -- kubectl -n fleet-prod exec deploy/hub -- base64 /data/hub/vault.key
+```
+
+**See that a backup restores,** in a test environment, whose hub's data it replaces:
+```bash
+npm run k8s -- env up drill --stores
+npm run k8s -- env restore drill --from D:/fleet-backups/fleet-backup-20260101T000000Z   # --vault-key <file>: the vault too
+npm run k8s -- env down drill
+```
+With a backup of production in it, that environment is as private as production: take it down when you have looked. Leave the
+vault's key out unless the vault is what you check: with it, the plugins send their real keys to the stand-ins.
+
+**Restore production** by hand (the owner's: it replaces the live data, so no command does it). On a new computer, «Setup» first.
+Fleet must run the release `backup.json` names, or a newer one. In Git Bash, or any shell but PowerShell, whose pipes can break files:
+```bash
+export MSYS_NO_PATHCONV=1
+b=/d/fleet-backups/fleet-backup-20260101T000000Z
+k() { npm run -s k8s -- kubectl -n fleet-prod "$@"; }
+k exec deploy/hub -- mkdir -m 700 /data/restored
+tar -C "$b/hub" -cf - . | k exec -i deploy/hub -- tar -xf - -C /data/restored
+read -rs key         # paste the vault's key: nothing shows it
+printf %s "$key" | k exec -i deploy/hub -- sh -c 'umask 077; base64 -d > /data/restored/vault.key'
+k exec -i deploy/mongo -- sh -c 'mongorestore --archive --gzip --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' < "$b/mongo.archive.gz"
+k exec -i deploy/postgres -- pg_restore --clean --if-exists -U fleet -d fleet < "$b/postgres.dump"
+k exec deploy/hub -- sh -c 'mv /data/hub /data/hub.before && mv /data/restored /data/hub && kill 1'   # it starts again on it
+npm run k8s -- prod status       # half a minute later: the vault is open
+```
+What was there is in `/data/hub.before` until you remove it. A node that kept its own data reconnects by itself.
+
 ## Setup
 Once per computer: Docker, `kubectl`, `helm` and `k3d` (5.9 or newer) installed, then:
 ```bash
@@ -103,8 +161,9 @@ The same volumes serve both, so nothing is copied; only one of the two may run a
 ## What keeps it safe
 - **A test environment is walled off** (`deploy/helm/fleet/templates/policy.yaml`): it reaches itself, DNS and the
   public internet; not production, this computer, its LAN, its tailnet, another environment or the cluster's API. It
-  mounts nothing of this computer, holds no real secret, has a memory quota, and is removed by a job in the cluster when
-  its time is up (`tools/k8s/cleanup.yaml`; the cluster refuses that job any other namespace).
+  mounts nothing of this computer, holds no real secret (unless you restore production's backup in it), has a memory quota,
+  and is removed by a job in the cluster when its time is up (`tools/k8s/cleanup.yaml`; the cluster refuses that job any
+  other namespace).
 - **Production accepts no pod of another namespace,** and its databases only the hub. Its image is built from a commit on
   `origin/main` and deployed by digest: an environment's image holds an agent's unreviewed files and is never used.
 - **Every address is on `127.0.0.1`.** Never publish an environment through Tailscale: its page has no password.
@@ -120,7 +179,8 @@ The same volumes serve both, so nothing is copied; only one of the two may run a
 | `the cluster exists and is another one` | It was made with other volumes or another port, e.g. to rehearse | What it says; the volumes stay |
 | `the cluster's data is in use by …` | Docker Compose runs production now | Leave it, or move («Moving from Docker Compose») |
 | `an earlier deploy was cut short` | helm was killed halfway, or runs in another terminal | The command it prints; the data stays |
+| `the backup failed, so production was not changed` | The folder's disk is away or full, or the hub or a datastore does not answer | What it says; `--even-without-backup` when the change is the cure |
 | A pod stays `ContainerCreating`, `hostPath type check failed` | The cluster was made without production's volumes | `docker inspect k3d-fleet-server-0` shows what is mounted; make the cluster again |
 
-**Wrong if:** `env up` in a worktree with an uncommitted edit shows a page without that edit; or `curl` from a test
+**Wrong if:** a folder `prod backup` made does not restore into a new environment, or holds the vault's key; or `env up` in a worktree with an uncommitted edit shows a page without that edit; or `curl` from a test
 environment's pod gets an answer from production; or `npm run k8s -- kubectl --context <another> get ns` runs.

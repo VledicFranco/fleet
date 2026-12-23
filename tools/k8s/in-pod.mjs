@@ -54,6 +54,7 @@ async function status() {
   console.log(`hub        ${s.hub.release ?? 'the image\'s checkout'}${s.hub.releasing ? ' (releasing)' : ''}`);
   for (const n of s.nodes) console.log(`node       ${n.name}: ${n.online ? 'online' : 'offline'}, ${n.release ?? 'a checkout'}`);
   console.log(`accounts   ${s.accounts.length}, sessions ${s.sessions.length}`);
+  console.log(`vault      ${await api('GET', '/api/vault').then((v) => `open, ${v.secrets.length} secrets`, (e) => e.message)}`);
   console.log(`datastores ${JSON.stringify(await api('GET', '/api/datastores').catch((e) => e.message))}`);
 }
 

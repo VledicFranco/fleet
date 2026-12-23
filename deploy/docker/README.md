@@ -125,20 +125,35 @@ protects a copied `vault.db`, not a copied volume.
 
 ## Back up
 
-Stop what writes, copy the volumes, start again:
+**In the cluster** (the owner's master): `npm run k8s -- prod backup <folder>`, while Fleet runs
+([`kubernetes.md`](../../docs/standards/kubernetes.md), «Back up and restore»). What follows is for a master that runs here, in Compose.
+
+Stop the hub (its databases, copied while it writes, can come out broken), copy its data without the vault's key, start it again:
 
 ```bash
-docker compose -f deploy/docker/compose.master.yml --env-file deploy/docker/.env stop hub
-docker run --rm -v fleet-master_fleet-hub-data:/data:ro -v "$PWD":/backup debian:bookworm-slim \
-  tar -czf /backup/fleet-hub-data.tgz -C /data hub keeper/hub.json
-docker compose -f deploy/docker/compose.master.yml --env-file deploy/docker/.env start hub
-docker compose -p fleet-master exec mongo sh -c 'mongodump --archive --gzip -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' > mongo.archive.gz
-docker compose -p fleet-master exec postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc fleet' > fleet.pgdump
+export MSYS_NO_PATHCONV=1      # Git Bash on Windows: leave /data alone
+docker compose -p fleet-master stop hub
+test -z "$(docker ps -q --filter volume=fleet-master_fleet-hub-data)" && docker run --rm -v fleet-master_fleet-hub-data:/data:ro debian:bookworm-slim \
+  tar -C /data --exclude='vault.key*' --exclude=hub/models -czf - hub > fleet-hub-data.tgz
+docker compose -p fleet-master start hub
+docker compose -p fleet-master exec -T mongo sh -c 'mongodump --archive --gzip --db fleet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' > mongo.archive.gz
+docker compose -p fleet-master exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc fleet' > fleet.pgdump
 ```
 
-The archive holds the vault and its key, the hub's tokens: keep it where your secrets go. A node's
-volume is backed up the same way (`fleet-node_fleet-node-data`, folder `node`); its account logins can always be
-redone from the page instead.
+The `test` copies nothing while anything still has the volume open: the cluster does when production runs there, and `stop hub`
+does not stop it. The archive holds the hub's tokens and all you wrote, in clear: keep it where your secrets go. Keep the vault's
+key in another place, or the vault in the archive never opens. This prints it, for your eyes only:
+`docker run --rm -v fleet-master_fleet-hub-data:/data:ro debian:bookworm-slim base64 /data/hub/vault.key`.
+
+To put it back, stop the hub, then:
+
+```bash
+docker run --rm -i -v fleet-master_fleet-hub-data:/data debian:bookworm-slim sh -c 'mv /data/hub /data/hub.before && tar -C /data -xzf -' < fleet-hub-data.tgz
+read -rs key         # paste the vault's key: nothing shows it
+printf %s "$key" | docker run --rm -i -u 1000 -v fleet-master_fleet-hub-data:/data debian:bookworm-slim sh -c 'umask 077; base64 -d > /data/hub/vault.key'
+```
+
+⛔ Never copy a node's volume: it holds the accounts' Claude logins (P-3). Log them in again from the page.
 
 ## Security
 
