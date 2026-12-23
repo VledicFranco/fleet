@@ -34,7 +34,7 @@ export class MediaStore {
   /** Keeps a picture; throws `NotAPicture` for bytes that are not one (whatever `mimeType` claims) or are too large. */
   save(m: { mimeType: string; data: Buffer; kind: MediaKind; prompt?: string; parent?: string; actor?: string }): MediaInfo {
     const mime = pictureType(m.data);
-    if (!mime) throw new NotAPicture(`not a picture Lysica keeps (claimed ${baseType(m.mimeType) || 'nothing'}): only PNG, JPEG, WebP and GIF data`);
+    if (!mime) throw new NotAPicture(`not a picture (claimed ${baseType(m.mimeType) || 'nothing'}): only PNG, JPEG, WebP and GIF data is kept`);
     if (m.kind === 'upload' && m.data.length > MAX_PICTURE) throw new NotAPicture(`an uploaded picture is at most ${MAX_PICTURE >> 20} MiB`, 413);
     const ext = IMAGE_TYPES[mime];
     fs.mkdirSync(this.dir, { recursive: true });

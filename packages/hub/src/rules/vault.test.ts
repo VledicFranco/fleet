@@ -30,13 +30,13 @@ test('the profiles sessions have used: one per node and name, with a live holder
 test('a browser for the supervisor: isolated always; a named profile only one on record that the owner opened to agents', () => {
   const open = { nodeId: 'n1', name: 'wa', agents: true };
   const closed = { nodeId: 'n1', name: 'gmail', agents: false };
-  assert.equal(profileRefusal('supervisor', null, null), null, 'an isolated browser keeps nothing');
-  assert.equal(profileRefusal('supervisor', 'wa', open), null);
-  assert.equal(profileRefusal('supervisor', 'gmail', closed)?.status, 403);
-  assert.match(profileRefusal('supervisor', 'gmail', closed)!.error, /has not opened the browser profile gmail to agents/);
-  assert.equal(profileRefusal('supervisor', 'nope', null)?.status, 403, 'a profile the hub has no record of');
-  assert.equal(profileRefusal('system', 'gmail', closed)?.status, 403, 'only the owner bypasses it');
-  for (const [p, rec] of [['gmail', closed], ['nope', null], ['wa', open]] as const) assert.equal(profileRefusal('human', p, rec), null, 'the owner any');
+  assert.equal(profileRefusal('supervisor', null, null, 'Lysica'), null, 'an isolated browser keeps nothing');
+  assert.equal(profileRefusal('supervisor', 'wa', open, 'Lysica'), null);
+  assert.equal(profileRefusal('supervisor', 'gmail', closed, 'Lysica')?.status, 403);
+  assert.match(profileRefusal('supervisor', 'gmail', closed, 'Lysica')!.error, /has not opened the browser profile gmail to agents/);
+  assert.equal(profileRefusal('supervisor', 'nope', null, 'Lysica')?.status, 403, 'a profile the hub has no record of');
+  assert.equal(profileRefusal('system', 'gmail', closed, 'Lysica')?.status, 403, 'only the owner bypasses it');
+  for (const [p, rec] of [['gmail', closed], ['nope', null], ['wa', open]] as const) assert.equal(profileRefusal('human', p, rec, 'Lysica'), null, 'the owner any');
 });
 
 test('a grant: each secret exists (400); the supervisor only those open to agents (403); the owner any', () => {
@@ -80,18 +80,18 @@ test("a relaunch on a profile: the owner always; Lysica only one open to agents;
   const open = { nodeId: 'n1', name: 'wa', agents: true };
   const closed = { nodeId: 'n1', name: 'gmail', agents: false };
   for (const by of ['human', 'supervisor', null] as const) {
-    assert.equal(relaunchRefusal('human', by, 'gmail', closed), null, 'the owner may relaunch any');
-    assert.equal(relaunchRefusal('system', by, null, null), null, 'an isolated browser keeps nothing');
-    assert.equal(relaunchRefusal('supervisor', by, 'gmail', closed)?.status, 403, 'Lysica: closed, whoever chose it');
-    assert.equal(relaunchRefusal('supervisor', by, 'wa', open), null);
-    assert.equal(relaunchRefusal('system', by, 'wa', open), null, 'open: the hub may rotate it');
+    assert.equal(relaunchRefusal('human', by, 'gmail', closed, 'Lysica'), null, 'the owner may relaunch any');
+    assert.equal(relaunchRefusal('system', by, null, null, 'Lysica'), null, 'an isolated browser keeps nothing');
+    assert.equal(relaunchRefusal('supervisor', by, 'gmail', closed, 'Lysica')?.status, 403, 'Lysica: closed, whoever chose it');
+    assert.equal(relaunchRefusal('supervisor', by, 'wa', open, 'Lysica'), null);
+    assert.equal(relaunchRefusal('system', by, 'wa', open, 'Lysica'), null, 'open: the hub may rotate it');
   }
-  assert.equal(relaunchRefusal('system', 'human', 'gmail', closed), null, "the owner chose it: rotation keeps the owner's choice");
-  const lysicas = relaunchRefusal('system', 'supervisor', 'gmail', closed);
+  assert.equal(relaunchRefusal('system', 'human', 'gmail', closed, 'Lysica'), null, "the owner chose it: rotation keeps the owner's choice");
+  const lysicas = relaunchRefusal('system', 'supervisor', 'gmail', closed, 'Lysica');
   assert.equal(lysicas?.status, 403, 'Lysica chose it and the owner closed it: not started again there');
   assert.match(lysicas!.error, /Lysica chose this session's browser profile gmail, which the owner has not opened to agents/);
-  assert.equal(relaunchRefusal('system', null, 'gmail', closed)?.status, 403, 'no record of who chose it: fails closed');
-  assert.equal(relaunchRefusal('system', 'supervisor', 'gone', null)?.status, 403, 'no record of the profile');
+  assert.equal(relaunchRefusal('system', null, 'gmail', closed, 'Lysica')?.status, 403, 'no record of who chose it: fails closed');
+  assert.equal(relaunchRefusal('system', 'supervisor', 'gone', null, 'Lysica')?.status, 403, 'no record of the profile');
 });
 
 test('a supervisor relaunch of a session holding a secret closed to agents is refused; a deleted name is not held', () => {
@@ -103,4 +103,17 @@ test('a supervisor relaunch of a session holding a secret closed to agents is re
 
 test("the profile key the hub records by is the node's folder rule (one home, @fleet/protocol)", () => {
   assert.equal(profileKey('Work'), profileKey('work'));
+});
+
+test('V-10 AC-1: what is refused of a browser profile names her as the owner calls her', () => {
+  const closed = { nodeId: 'n1', name: 'gmail', agents: false };
+  for (const [refused, says] of [
+    [profileRefusal('supervisor', 'gmail', closed, 'Nova'), /to agents \(Nova may use a fresh browser: profile null\)$/],
+    [profileRefusal('supervisor', 'nope', null, 'Nova'), /opened to agents \(Nova may use a fresh browser: profile null\)$/],
+    [relaunchRefusal('supervisor', 'human', 'gmail', closed, 'Nova'), /\(Nova may use a fresh browser/],
+    [relaunchRefusal('system', 'supervisor', 'gmail', closed, 'Nova'), /^Nova chose this session's browser profile gmail/],
+  ] as const) {
+    assert.match(refused?.error ?? '', says);
+    assert.doesNotMatch(refused!.error, /Lysica/);
+  }
 });

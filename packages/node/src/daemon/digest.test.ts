@@ -86,9 +86,17 @@ test('a hub that is slow does not hold her up: after a moment she starts without
     d.heard({ t: 'digest', id: asked[0].id, text: 'WHERE SHE WAS' });
   } finally { console.error = error; }
   assert.equal(said.length, 1);
-  assert.match(said[0], /digest came too late .*Lysica started without it/, 'so the owner\'s log says why she asks again');
+  assert.match(said[0], /digest came too late .*the commander started without it/, 'so the owner\'s log says why she asks again');
   assert.doesNotMatch(said[0], /WHERE SHE WAS/, 'never its words');
   assert.ok(DIGEST_WAIT_MS < 3000, 'inside the relay\'s own limit, so its answer still gets through');
+});
+
+test('V-10 AC-1: this computer\'s log names no commander: only the hub knows who she is now', (c) => {
+  const { d } = desk();
+  const log = c.mock.method(console, 'error', () => {});
+  d.heard(welcome(true));
+  d.heard({ t: 'digest', id: 1, text: 'too late' });
+  assert.deepEqual(log.mock.calls.map((x) => x.arguments.join(' ')), [`[fleet-node] the hub's digest came too late (waited ${LONG} ms): the commander started without it`]);
 });
 
 /** Runs the hook's command as Claude Code does: the event on its input; what it printed. */

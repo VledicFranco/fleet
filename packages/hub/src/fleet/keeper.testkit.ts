@@ -29,6 +29,7 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
     stopRequested: new Set<string>(),
     news: new ReleaseNews({ get: (k) => kept.get(k) ?? null, set: (k, v) => { kept.set(k, structuredClone(v)); } }),
     humanIsActive: (_id: string) => false,
+    commander: (): string => 'nobody yet',
     relaunchFor: (_s: SessionInfo): Record<string, unknown> => ({}),
     handoffRefusal: (_s: SessionInfo): string | null => null,
     relaunched: (_s: SessionInfo, _launch: Record<string, unknown>): void => {},

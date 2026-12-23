@@ -11,14 +11,14 @@ import { LysicaKeeper } from '../fleet/index.ts';
 import { PersonaFile } from '../lysica/index.ts';
 import { sleep, world } from './world.testkit.ts';
 
-async function setup() {
+async function setup(more: { digest?: boolean } = {}) {
   const voices: Array<string | undefined> = [];
   const names: string[][] = [];
   const gemini = {
     speak: async (r: { voice?: string }) => { voices.push(r.voice); return { mimeType: 'audio/wav', data: Buffer.from('wav') }; },
     transcribe: async (r: { names?: string[] }) => { names.push(r.names ?? []); return 'hello'; },
   } as unknown as Gemini;
-  const w = await world(undefined, null, undefined, {}, { lysica: (hub, _d, dir) => ({ gemini, media: null, voice: 'Leda', keeper: null, persona: new PersonaFile(path.join(dir, 'persona.json'), hub, () => {}) }) });
+  const w = await world(undefined, null, undefined, {}, { lysica: (hub, _d, dir) => ({ gemini, media: null, voice: 'Leda', keeper: null, persona: new PersonaFile(path.join(dir, 'persona.json'), hub, () => {}) }), ...more });
   const base = `http://127.0.0.1:${(w.server.address() as { port: number }).port}`;
   const secrets = JSON.parse(fs.readFileSync(path.join(w.dir, 'secrets.json'), 'utf8')) as { apiToken: string; ownerToken: string };
   const call = async <T,>(method: string, p: string, body?: unknown, token = secrets.ownerToken) => {
@@ -74,6 +74,38 @@ test('V-10 AC-1 (hub half: spoken replies): her name and voice are used at once,
     fs.writeFileSync(t.file, '{"name":"Nova"}');
     await t.call('POST', '/api/lysica/transcribe', { mimeType: 'audio/webm', audio: 'AAAA' });
     assert.equal(t.names[0][0], 'Nova', 'the transcription knows how her name is spelled');
+  } finally { await t.done(); }
+});
+
+test('V-10 AC-1: what the hub answers says her name in force, in every refusal that names her, and follows a switch', async () => {
+  const t = await setup({ digest: true });
+  try {
+    const file = new PersonaFile(t.file, t.hub, () => {});
+    new LysicaKeeper(t.hub, { apiToken: 'tok', enabled: false, persona: () => file.read().persona });
+    const n = await t.node('idle', { accounts: [{ id: 'a2', status: 'ready' }] });
+    n.session('idle', { browser: { profile: 'gmail' } });
+    await n.heard();
+    const error = async (method: string, p: string, body?: unknown, token?: string) => (await t.call<{ error?: string }>(method, p, body, token)).data.error;
+    await t.call('POST', '/api/lysica/personas', { persona: { name: 'Nova' }, choose: true });
+    for (const name of ['Nova', 'Aurora']) {
+      if (name === 'Aurora') await t.call('POST', '/api/lysica/personas/choose', { id: 'aurora' });
+      const said = [
+        await error('GET', '/api/lysica/digest', undefined, t.apiToken),
+        (await t.call<{ keeper: { reason: string } }>('GET', '/api/lysica')).data.keeper.reason,
+        await error('POST', '/api/lysica', {}), await error('POST', '/api/lysica', { fresh: true }), await error('POST', '/api/lysica/sleep', {}),
+        await error('GET', '/api/lysica/media'),
+        await error('POST', '/api/sessions', { nodeId: 'n1', accountId: 'a2', cwd: '/w', browser: { profile: 'gmail' } }, t.apiToken),
+        t.hub.relaunchRefused(t.hub.sessions.get('s-n1')!, 'system')?.error,
+      ];
+      const notKept = `this hub does not keep ${name}`;
+      assert.deepEqual(said, [
+        `what Fleet keeps waits until ${name} runs again: every session of hers has ended or was replaced (her keeper says how it goes: GET /api/lysica)`,
+        notKept, notKept, notKept, notKept,
+        `${name}'s media is not configured: start the hub with GEMINI_API_KEY`,
+        `there is no browser profile gmail on that computer that the owner opened to agents (${name} may use a fresh browser: profile null)`,
+        `${name} chose this session's browser profile gmail, which the owner has not opened to agents: Fleet does not start it again there (the owner can hand it off)`,
+      ]);
+    }
   } finally { await t.done(); }
 });
 

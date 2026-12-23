@@ -63,3 +63,12 @@ test('a decision card her own session asked names her as she goes by, also while
   const restarting = decide({ online: new Set(['n']), sessions: [calm], everyone: [ended, calm], suggestions: new Map(), tasks: [], cards: [card('c1', 'her', 'Lysica')] });
   assert.deepEqual(restarting.filter((d) => d.kind === 'card').map((d) => d.who), ['Aurora']);
 });
+
+test('V-10 AC-1 (the page): a card of hers names her as she goes by also when the page has no session of hers; a worker called Lysica keeps its name', () => {
+  const card = (id: string, by: DecisionCard['by']) => ({
+    id, what: 'Deploy?', why: 'Its tests pass.', recommend: 'now', undo: 'One click puts it back.', options: [{ id: 'now', label: 'Put it online', cost: 'a minute' }],
+    asker: { kind: 'session', name: 'Lysica', sessionId: 'gone', nodeId: 'n' }, by, createdAt: '2026-01-01T00:00:00Z', until: '2026-01-08T00:00:00Z', state: 'open',
+  }) as unknown as DecisionCard;
+  const who = (by: DecisionCard['by']) => decide({ online: new Set(['n']), sessions: [], suggestions: new Map(), tasks: [], cards: [card('c1', by)] }).map((d) => d.who);
+  assert.deepEqual([who('supervisor'), who('human')], [['Aurora'], ['Lysica']]);
+});

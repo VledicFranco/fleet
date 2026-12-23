@@ -61,7 +61,7 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
       name: 'embedder',
       start: () => {
         if (feed) say(`memory on (${feed.embedder ? `words and meaning: ${feed.embedder.model}` : 'words only'})`);
-        if (!gemini) say('no GEMINI_API_KEY: Lysica works, without her studio and voice');
+        if (!gemini) say(`no GEMINI_API_KEY: ${hub.commander()} works, without her studio and voice`);
       },
       stop: () => local?.close(),
     }],

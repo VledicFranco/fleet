@@ -2,9 +2,9 @@
 // named Lysica that has not exited and is not retired, on a computer that is online), what she is doing in words (in her
 // panel, in the dock and under her face on the canvas; a decision card of hers counts as any session's does), whether she can take an order now, which reply is her newest and
 // which the owner has already seen (for the dot on her portrait in the dock), and what her drive switch really allows. She is the fleet's
-// one supervisor and the hub keeps her awake (ADR-008). Pure.
+// one supervisor and the hub keeps her awake (ADR-008). Pure but for her name in what the hub says of her (`named`).
 import type { DecisionCard, FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
-import { isHerSession, save, saved, type KeeperStatus, type LysicaStatus, type Reply } from '../data/index.ts';
+import { isHerSession, named, save, saved, type KeeperStatus, type LysicaStatus, type Reply } from '../data/index.ts';
 import { answerWaits, askedBy } from '../kit/index.ts';
 import { isNight } from './mood.ts';
 
@@ -62,7 +62,7 @@ export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | nu
   if (asks !== undefined) return { text: `Asks you: ${asks}`, tone: 'warn' };
   if (s.state === 'busy') return { text: o.commanding ? 'Commanding the fleet' : 'Thinking', tone: 'busy' };
   const waits = answerWaits(o.cards).get(s.id);
-  if (waits !== undefined) return { text: `Your answer waits: ${waits}`, tone: 'ok' };
+  if (waits !== undefined) return { text: `Your answer waits: ${named(waits)}`, tone: 'ok' };
   return { text: isNight(o.hour) ? 'Keeping watch under the moon' : 'Ready for orders', tone: 'ok' };
 }
 

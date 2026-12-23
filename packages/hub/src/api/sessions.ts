@@ -74,7 +74,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
       if (!vault.grants) throw new HttpError(503, 'the vault is not open');
     }
     const profile = wants.browser?.profile ?? null;
-    const closed = profileRefusal(c.actor, profile, profile === null ? null : hub.db.profiles.get(nodeId, profileKey(profile)));
+    const closed = profile === null ? null : profileRefusal(c.actor, profile, hub.db.profiles.get(nodeId, profileKey(profile)), hub.commander());
     if (closed) throw new HttpError(closed.status, closed.error);
     const lock = profile === null ? null : `${nodeId}\u0000${profileKey(profile)}`;
     const holder = profileHolder(hub.sessions.values(), nodeId, profile);

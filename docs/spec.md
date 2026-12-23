@@ -47,7 +47,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
   - `FLEET_HEARTBEAT_MS` (default 15000): the hub pings every node and browser socket this often and drops one that has not answered by the next ping.
   - `GEMINI_API_KEY`: the owner's Gemini key for Lysica's studio and voice (see «Lysica»). Unset: everything else works and those routes answer 503. `npm run hub` reads it from a gitignored `.env.local` at the repository root if the shell does not set it.
   - `FLEET_LYSICA_VOICE` (default `Leda`): the Gemini prebuilt voice Lysica speaks with. `FLEET_GEMINI_BASE_URL`: another Gemini endpoint (tests point it at a fake).
-  - `FLEET_LYSICA_PERSONA` (default `<data>/persona.json`): the file that holds which persona commands, and the owner's own (see «Lysica»). No file there: nobody chose, and the built-in Lysica commands until someone does.
+  - `FLEET_LYSICA_PERSONA` (default `<data>/persona.json`): the file that holds which persona commands, and the owner's own (see «Lysica»). No file in its folder: nobody chose, and the built-in Lysica commands until someone does; no folder either (its drive is not connected): a file that cannot be used.
   - `FLEET_MEMORY` (default on; `off` disables): the hub's memory (see «Memory»), in `<data>/memory.db`. `FLEET_MEMORY_EMBED` (default `local`): how search by meaning gets its vectors: `local` runs EmbeddingGemma in a child process of the hub (`packages/embed`; the model, about 320 MB, is downloaded once from Hugging Face into `<data>/models`, and no text leaves the computer; the model is pinned to one Hugging Face commit; the child sees only the OS basics, proxy and `HF_*` variables (none
   whose name holds TOKEN, KEY or SECRET) and `FLEET_EMBED_CACHE`, set by the hub, never the hub's tokens or keys; it stops after 5 idle minutes, and
   after a failed load it is not started again for 10 minutes); `gemini` sends prompts and replies to Gemini's embedding model (needs `GEMINI_API_KEY`; the owner's choice); `off` searches by words only. `FLEET_MEMORY_DIMS` (default 256; `local` takes 768, 512, 256 or 128): the vectors' size; changing the model or size rebuilds every vector. `FLEET_MEMORY_DAYS` (default 180): episodes older than this are deleted daily. `FLEET_MEMORY_MIN_SIMILARITY` (default: the model's own floor, 0.5 for the local model, else 0.55): the cosine floor for a match by meaning.
@@ -641,7 +641,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   replace those two layers of her charter) and `voice` (her spoken replies); what it leaves out, and its pictures, are its
   `base` built-in persona's (`lysica` when absent). Its `id` is lower-case letters, digits and dashes, never a built-in
   one's; at most 20 are saved. `chosen` names a built-in or a saved persona.
-  - **Nobody chose** (no file, a file without `chosen`, or `null`): the built-in Lysica commands, her charter unchanged, so a
+  - **Nobody chose** (no file in a folder that is there, a file without `chosen`, or `null`): the built-in Lysica commands, her charter unchanged, so a
     release changes nobody's commander; the page asks who commands before anything else, over the canvas (UX.md rule 3).
   - **The first V-10 file** (one persona's fields at the top of the file, `{"name": "Nova", …}`) reads as the saved
     persona `custom` over Lysica, chosen unless `chosen` says otherwise; the first change made through the hub moves it
@@ -665,16 +665,23 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
     workstreams and facts sign `lysica`, except an entry marked as outside. `GET /api/lysica`
     gives the persona's `name`, `voice` and `look`; the page says her name wherever it names her, and shows her look's
     pictures (`/<look>/`, «Her art»).
+  - **What the hub says of her outside the page** has the name in force too: its refusals, why she waits, its log, and the reasons its
+    events and the audit keep, each with the name of its day. Two sentences of the decision cards that say she does not run still
+    say Lysica (`packages/hub/src/cards/desk.ts`: `fleet_card_ask`'s 409, and a card's `untold`, which the page says with her name). A
+    computer's log says «the commander»: only the hub knows her name. Names Fleet finds things by never change: her session's (so
+    a card's `asker` in the audit), the kinds of events and audits, routes, settings, files and tools.
   - **A change reaches her between turns**, by the refresh above (the file is read at every step, no watcher); a new voice
     at the next spoken reply, without a restart.
   - **A file that cannot be used** (broken JSON, not UTF-8, over 256 KiB, a layer that is never configurable, two personas
-    with one id, more than 20, a shape that is not the one above) stops nothing: she keeps the last persona that could be read, across hub restarts and releases too, and
+    with one id, more than 20, a shape that is not the one above, or no file and no folder for it, as while its drive is not connected) stops nothing: she keeps the last persona that could be read, across hub restarts and releases too, and
     the owner is told once (event `lysica.persona.failed`), in the log and in `problem`; the page still lists who was
-    chosen and the owner's personas as last read.
+    chosen and the owner's personas as last read. Removing the file and leaving its folder is still the way back to nobody chose by hand; so
+    a drive whose empty folder stays when it goes (a mount point that holds the file itself) reads as that.
   - **A change mends it:** the file it replaces is first copied, as it is, to `<file>.unusable` beside it (over an
     earlier copy), and the audit entry names the copy (`keptAs`); the new file starts from who was chosen and the
     owner's personas as last read, so a change never loses them. One that cannot even be read (an I/O error, a folder in
-    its place, a drive that is not connected) is not replaced: the change answers 500.
+    its place, a drive that is not connected) is not replaced: the change answers 500. Only when nothing of the owner's was ever read from it does
+    their first change make the file's folder, that one alone.
   - **What this release cannot read in it** (a newer release may have written it, or it is a mistake) stays in the file as
     it is through every change, and is named in `problem`: a key it does not know, at the top or in a saved persona, is
     ignored; a saved persona it cannot read (over a built-in one it lacks, a longer text, a wrong id) is not listed, and

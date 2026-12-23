@@ -89,7 +89,7 @@ export interface Asks {
   sessions: SessionInfo[];
   /** Every session the page has, ended ones too: a card names its asker as it goes by now, her own by the commander's,
    * also while she restarts (required, so that no caller leaves it out). Right after a hub restarts, before the computers
-   * say what runs, the page has none: a card names its asker as it was asked. */
+   * say what runs, the page has none: a card names its asker as it was asked, one of hers by the commander's name. */
   everyone: readonly SessionInfo[];
   /** Lysica's waiting suggestions, by session. */
   suggestions: ReadonlyMap<string, number>;
@@ -177,12 +177,13 @@ export function decisions({ online, sessions, everyone, suggestions, tasks, acco
  * said so), and how it is undone. It is answered on the hub, whatever computer its asker is on. Every word is the asker's,
  * or quoted from outside, and drawn as plain text.
  */
-// Who asks: the session by the name it goes by now (her own by the commander's, as everywhere), else as it was asked.
+// Who asks: the session by the name it goes by now, else as it was asked; her own by the commander's, as everywhere, also when the page
+// has no session of hers: a card made with the supervisor's credential is hers (V-8).
 function fromCard(c: DecisionCard, sessions: readonly SessionInfo[]): Decision {
   const session = c.asker.kind === 'session' ? c.asker.sessionId : undefined;
   const asks = session ? sessions.find((x) => x.id === session) : undefined;
   return {
-    key: `card-${c.id}`, kind: 'card', who: c.asker.kind === 'session' ? (asks ? sessionName(asks) : c.asker.name) : 'Fleet',
+    key: `card-${c.id}`, kind: 'card', who: c.asker.kind === 'session' ? sessionName(asks ?? { role: c.by === 'supervisor' ? 'supervisor' : 'worker', name: c.asker.name }) : 'Fleet',
     what: c.what, why: c.why, effect: `Undo: ${c.undo}`, at: c.createdAt, until: c.until, ...(c.outside?.length ? { outside: c.outside } : {}),
     options: [
       ...c.options.map((o): Option => ({ answer: 'card', label: o.label, cost: o.cost, primary: o.id === c.recommend, recommended: o.id === c.recommend, card: { id: c.id, option: o.id }, testId: `card-option-${o.id}` })),

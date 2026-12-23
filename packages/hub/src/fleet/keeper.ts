@@ -104,6 +104,8 @@ export class LysicaKeeper {
 
   constructor(private readonly hub: Hub, private readonly o: KeeperOptions) {
     this.teller = new NewsTeller(hub);
+    // Her session keeps its own name (LYSICA_NAME). A name is said of what failed, too: not known, it is hers built in, never one more failure.
+    hub.commander = () => { try { return o.persona?.().name ?? LYSICA_NAME; } catch { return LYSICA_NAME; } };
     // Every handoff of Lysica (a rotation, the owner's, the keeper's move) brings what she is started with now.
     hub.relaunchFor = (s) => (isLysica(s) ? this.launch() : {});
     // ...recorded as what she runs with once that handoff succeeded (a refused one leaves her as she was).
@@ -113,10 +115,10 @@ export class LysicaKeeper {
     hub.submitRefusal = (s) => {
       if (this.refreshing?.id !== s.id) return null;
       if ((s.state === 'idle' && this.launchedNow(s.id)) || Date.now() - this.refreshing.at > REFRESH_MAX_MS) { this.refreshing = null; return null; }
-      return refreshing(this.name());
+      return refreshing(hub.commander());
     };
     // ...and none of her that the keeper would undo at once (asleep, retired), whoever asks for it.
-    hub.handoffRefusal = (s) => handoffRefusal(s, { asleep: hub.db.setting(LYSICA_ASLEEP) === 'true', retired: readList(hub.db.setting(LYSICA_RETIRED)), name: this.name() });
+    hub.handoffRefusal = (s) => handoffRefusal(s, { asleep: hub.db.setting(LYSICA_ASLEEP) === 'true', retired: readList(hub.db.setting(LYSICA_RETIRED)), name: hub.commander() });
   }
 
   start(): void {
@@ -321,7 +323,7 @@ export class LysicaKeeper {
         for (const s of plan.retire) {
           await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
           // Asleep is a stop, not a retirement: she wakes into the same conversation (lysica.rest), unlike a duplicate.
-          if (plan.why === 'duplicate') hub.audit('system', 'lysica.retire', refs(s), { reason: `another ${this.name()} is running`, keep: plan.keep?.id ?? null });
+          if (plan.why === 'duplicate') hub.audit('system', 'lysica.retire', refs(s), { reason: `another ${hub.commander()} is running`, keep: plan.keep?.id ?? null });
           else hub.audit('system', 'lysica.rest', refs(s), { reason: 'the owner put her to sleep' });
         }
         if (plan.why === 'asleep') { this.state = 'asleep'; this.reason = 'you put her to sleep'; }
@@ -391,9 +393,6 @@ export class LysicaKeeper {
   private launch(): Launch {
     return { appendSystemPrompt: lysicaCharter(this.o.persona?.()), mcp: { hubUrl: this.hub.cfg.publicUrl, apiToken: this.o.apiToken }, model: this.o.model ?? null };
   }
-
-  /** What the owner calls her; her session keeps its own name (LYSICA_NAME). */
-  private name(): string { return this.o.persona?.().name ?? LYSICA_NAME; }
 
   /** A hash of launch(): changes with her charter, this hub's URL or API token, or her model. */
   private fingerprint(launch: Relaunch = this.launch()): string {
@@ -480,7 +479,7 @@ export class LysicaKeeper {
     this.nextTryAt = Date.now() + keepBackoffMs(this.failures);
     this.lastError = error;
     this.state = 'waiting';
-    this.reason = act === 'stop' ? `could not stop a ${this.name()}; trying again soon` : 'could not wake her; trying again soon';
+    this.reason = act === 'stop' ? `could not stop a ${this.hub.commander()}; trying again soon` : 'could not wake her; trying again soon';
     this.hub.event({ kind: act === 'stop' ? 'lysica.stop.failed' : 'lysica.wake.failed', actor: 'system', data: { error, retryInMs: keepBackoffMs(this.failures) } });
   }
 }

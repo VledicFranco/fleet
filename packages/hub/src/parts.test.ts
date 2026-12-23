@@ -129,3 +129,28 @@ test('H-9: the digest lists the decision cards that wait for the owner, by card:
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('V-10 AC-1: the hub\'s start and its own answers name the commander the persona file chooses, read again each time', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-parts-'));
+  const db = new Db(dir);
+  const config = readHubEnv({ FLEET_HUB_DATA: dir, FLEET_VAULT_KEY: 'file', FLEET_MEMORY: 'off', FLEET_LYSICA_KEEP: 'off', FLEET_PLUGINS: 'off' }, false);
+  const hub = new Hub(db, config.hub);
+  const file = path.join(dir, 'persona.json');
+  fs.writeFileSync(file, '{"chosen": "aurora"}');
+  const { parts, more } = openParts(hub, config, 'token');
+  const log = t.mock.method(console, 'log', () => {});
+  try {
+    for (const f of more) f.start?.();
+    assert.deepEqual(log.mock.calls.map((c) => String(c.arguments[0])).filter((l) => l.includes('GEMINI')), ['[fleet-hub] no GEMINI_API_KEY: Aurora works, without her studio and voice']);
+    fs.writeFileSync(file, '{"chosen": "nova", "personas": [{"id": "nova", "name": "Nova"}]}');
+    assert.equal(hub.commander(), 'Nova');
+    fs.rmSync(file);
+    assert.equal(hub.commander(), 'Lysica', 'nobody chose');
+  } finally {
+    log.mock.restore();
+    hub.closeAll();
+    parts.vault.vault?.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

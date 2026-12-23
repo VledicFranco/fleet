@@ -7,6 +7,7 @@ import { typedKeys, type AccountInfo, type NodeInfo, type SessionInfo, type Flee
 import type { Db } from '../store/index.ts';
 import { SessionDomains } from '../domains/index.ts';
 import { HttpError } from '../errors.ts';
+import { LYSICA_NAME } from '../lysica/index.ts';
 import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal } from '../rules/index.ts';
 import { SupervisorBudget } from './budget.ts';
 import { AccountCaps } from './caps.ts';
@@ -47,11 +48,9 @@ export class Hub {
   readonly startedAt = Date.now();
   /** Sessions whose last exit was asked for (the node's session.exited says requested): not a crash. The keeper reads it. */
   readonly stopRequested = new Set<string>();
-  /**
-   * What a session is relaunched with on a handoff when the hub knows newer values than its first start (ADR-008): the
-   * keeper sets it for Lysica, so a rotation, the owner's handoff and the keeper's move all bring her current charter,
-   * MCP server and model.
-   */
+  /** What the owner calls the commander now (V-10; the keeper sets it from their persona file), for what the hub says of her. */
+  commander: () => string = () => LYSICA_NAME;
+  /** What a handoff relaunches a session with beyond its first start (ADR-008): the keeper's for Lysica, her current charter, MCP server and model. */
   relaunchFor: (s: SessionInfo) => Relaunch = () => ({});
   /** Why a handoff of this session would be undone at once (the keeper sets it for Lysica: asleep, retired), or null. */
   handoffRefusal: (s: SessionInfo) => string | null = () => null;
@@ -442,7 +441,7 @@ export class Hub {
   relaunchRefused(s: SessionInfo, actor: Actor): SpawnRefusal | null {
     const profile = s.browser?.profile ?? null;
     if (profile === null) return null;
-    return relaunchRefusal(actor, this.db.profiles.chosenBy(s.id), profile, this.db.profiles.get(s.nodeId, profileKey(profile)));
+    return relaunchRefusal(actor, this.db.profiles.chosenBy(s.id), profile, this.db.profiles.get(s.nodeId, profileKey(profile)), this.commander());
   }
 
   async handoff(sessionId: string, toAccountId: string | undefined, actor: Actor): Promise<SessionInfo> {

@@ -63,11 +63,12 @@ export interface ProfileRecord { nodeId: string; name: string; agents: boolean }
 /**
  * Whether `actor` may start a session with this browser: an isolated one (null) always; the owner any profile; the
  * supervisor only a profile the hub knows on that node and the owner opened to agents (a profile holds live logins).
+ * `her`: what the owner calls the supervisor now (V-10), here and below.
  */
-export function profileRefusal(actor: Actor, profile: string | null, record: ProfileRecord | null): SpawnRefusal | null {
+export function profileRefusal(actor: Actor, profile: string | null, record: ProfileRecord | null, her: string): SpawnRefusal | null {
   if (profile === null || actor === 'human') return null;
-  if (!record) return { status: 403, error: `there is no browser profile ${profile} on that computer that the owner opened to agents (Lysica may use a fresh browser: profile null)` };
-  if (!record.agents) return { status: 403, error: `the owner has not opened the browser profile ${record.name} to agents (Lysica may use a fresh browser: profile null)` };
+  if (!record) return { status: 403, error: `there is no browser profile ${profile} on that computer that the owner opened to agents (${her} may use a fresh browser: profile null)` };
+  if (!record.agents) return { status: 403, error: `the owner has not opened the browser profile ${record.name} to agents (${her} may use a fresh browser: profile null)` };
   return null;
 }
 
@@ -81,12 +82,12 @@ export type ProfileChooser = 'human' | 'supervisor';
  * no record of counts as the supervisor's (it fails closed). A live session is never stopped by this: it is only not
  * started again on that profile.
  */
-export function relaunchRefusal(actor: Actor, chosenBy: ProfileChooser | null, profile: string | null, record: ProfileRecord | null): SpawnRefusal | null {
+export function relaunchRefusal(actor: Actor, chosenBy: ProfileChooser | null, profile: string | null, record: ProfileRecord | null, her: string): SpawnRefusal | null {
   if (profile === null || actor === 'human') return null;
   if (actor === 'system' && chosenBy === 'human') return null;
-  const closed = profileRefusal('supervisor', profile, record);
+  const closed = profileRefusal('supervisor', profile, record, her);
   if (!closed || actor === 'supervisor') return closed;
-  return { status: 403, error: `Lysica chose this session's browser profile ${record?.name ?? profile}, which the owner has not opened to agents: Fleet does not start it again there (the owner can hand it off)` };
+  return { status: 403, error: `${her} chose this session's browser profile ${record?.name ?? profile}, which the owner has not opened to agents: Fleet does not start it again there (the owner can hand it off)` };
 }
 
 /**

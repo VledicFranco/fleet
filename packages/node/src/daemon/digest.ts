@@ -29,7 +29,7 @@ export class DigestDesk {
     else if (m.t === 'digest') {
       const give = this.waiting.get(m.id);
       if (give) give(m.text);
-      else if (m.text !== null) console.error(`[fleet-node] the hub's digest came too late (waited ${this.waitMs} ms): Lysica started without it`);
+      else if (m.text !== null) console.error(`[fleet-node] the hub's digest came too late (waited ${this.waitMs} ms): the commander started without it`);
     }
   }
 

@@ -71,7 +71,7 @@ export class Digest {
       hub.event({ kind: MEMORY_READ, actor: 'system', sessionId: s.id, nodeId, accountId: s.accountId, data: { floor: d.floor, digest: ask.source } });
       return d.text;
     } catch (e) {
-      console.error('[fleet-hub] no digest for Lysica\'s conversation (she starts without it):', e instanceof Error ? e.message : e);
+      console.error(`[fleet-hub] no digest for ${hub.commander()}'s conversation (she starts without it):`, e instanceof Error ? e.message : e);
       return null;
     }
   }

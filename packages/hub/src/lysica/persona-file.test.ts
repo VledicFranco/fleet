@@ -326,3 +326,46 @@ test('a file configured on a drive that is not connected: nobody chose, and a ch
     assert.equal(fs.existsSync(path.join(f.dir, 'drive')), false);
   } finally { f.done(); }
 });
+
+test('V-10 AC-1: her persona file on a drive that is not connected keeps her who she is, and the owner is told once; back, it is read again', () => {
+  const f = file();
+  try {
+    const away = path.join(f.dir, '..', 'unplugged');
+    const failed = () => f.said.filter(([, kind]) => kind === 'lysica.persona.failed');
+    f.p.save({ base: 'aurora', name: 'Nova', voice: 'Kore' }, 'human', { choose: true });
+    f.p.save({ name: 'Vega' }, 'human');
+    const audited = f.said.length;
+    fs.renameSync(f.dir, away);
+    for (let i = 0; i < 2; i++) {
+      const r = f.p.read();
+      assert.deepEqual([r.chosen, r.id, r.base, r.persona.name, r.saved.map((p) => p.id)], ['nova', 'nova', 'aurora', 'Nova', ['nova', 'vega']], `after ${i} restarts`);
+      assert.equal(r.problem, 'is not used: its folder is not there (a drive that is not connected?). The last one that could be read stays');
+      f.restart();
+    }
+    assert.deepEqual(failed().map(([actor, , d]) => [actor, d.error]), [['system', `her persona file ${f.p.read().problem}`]], 'one event, not one per read or per restart');
+    assert.match(f.logs[0], /^The persona file .* is not used: its folder is not there/);
+    // A change would make a file the drive's own then hides: refused as any file that cannot be read, nothing made.
+    for (const change of [() => f.p.choose('lysica', 'human'), () => f.p.save({ name: 'Mira' }, 'human'), () => f.p.remove('vega', 'human')]) {
+      assert.throws(change, (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT' && !!(e as NodeJS.ErrnoException).syscall);
+    }
+    assert.equal(fs.existsSync(f.dir), false);
+    fs.renameSync(away, f.dir);
+    assert.deepEqual([f.p.read().id, f.p.read().problem], ['nova', null]);
+    assert.equal(f.said.length, audited + 1, 'she never changed: only the event is on record');
+    fs.rmSync(f.at);
+    assert.deepEqual([f.p.read().id, f.p.read().chosen, f.p.read().problem], ['lysica', null, null], 'no file in a folder that is there: the owner\'s way back to the built-in one');
+  } finally { f.done(); }
+});
+
+test('V-10 AC-1: a folder that was never there is told too, and the owner\'s first choice makes it: there is nothing to lose', () => {
+  const f = file();
+  try {
+    const at = path.join(f.dir, 'hers', 'persona.json');
+    const p = f.open(at);
+    assert.deepEqual([p.read().id, p.read().chosen], ['lysica', null]);
+    assert.match(p.read().problem ?? '', /^is not used: its folder is not there .*\. The built-in persona is used$/);
+    assert.deepEqual(f.said.map(([, kind]) => kind), ['lysica.persona.failed']);
+    const chose = p.choose('aurora', 'human');
+    assert.deepEqual([chose.id, chose.problem, fs.readFileSync(at, 'utf8')], ['aurora', null, '{\n  "chosen": "aurora",\n  "personas": []\n}\n']);
+  } finally { f.done(); }
+});

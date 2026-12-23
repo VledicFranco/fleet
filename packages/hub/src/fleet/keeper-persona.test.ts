@@ -84,3 +84,19 @@ test('a release note and an edited persona at once: she becomes who she now is f
   assert.match(charter(t.calls[1]), /You are Nova,/);
   assert.deepEqual(t.hub.news.untold(), []);
 });
+
+test('V-10 AC-1: whatever the hub says of her has the name the owner gave her last, and saying it never fails', async () => {
+  let persona = (): Persona => ({});
+  const t = stub({ persona: () => persona(), failKill: true });
+  assert.equal(t.hub.commander(), 'Lysica', 'nobody chose: the built-in one');
+  persona = () => ({ name: 'Nova' });
+  assert.equal(t.hub.commander(), 'Nova');
+  const her = exitedLysica();
+  t.settings.set('lysica.asleep', 'true');
+  assert.equal(t.hub.handoffRefusal(her), 'Nova is asleep: wake her first');
+  t.hub.sessions.set('old', { ...her, state: 'idle' });
+  await t.keeper.settle();
+  assert.equal(t.keeper.status().reason, 'could not stop a Nova; trying again soon');
+  persona = () => { throw new Error('database is locked'); };
+  assert.equal(t.hub.commander(), 'Lysica', 'said of a failure, a name that cannot be read is not another one');
+});

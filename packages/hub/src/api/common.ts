@@ -122,7 +122,7 @@ export const supervisorsWords = (hub: Hub, c: Pick<Ctx, 'actor'>): Integrity | u
  */
 export function mustCountReads(hub: Hub): void {
   const live = liveSupervisors(hub);
-  if (!live.length) throw new HttpError(503, 'what Fleet keeps waits until Lysica runs again: every session of hers has ended or was replaced (her keeper says how it goes: GET /api/lysica)');
+  if (!live.length) throw new HttpError(503, `what Fleet keeps waits until ${hub.commander()} runs again: every session of hers has ended or was replaced (her keeper says how it goes: GET /api/lysica)`);
   if (!live.some((x) => vouched(hub, x))) throw new HttpError(503, 'what Fleet keeps waits until the hub knows the supervisor session (its computer is reconnecting)');
 }
 

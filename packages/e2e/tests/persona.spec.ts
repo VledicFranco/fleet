@@ -205,6 +205,25 @@ test('the owner keeps her persona file where they want (FLEET_LYSICA_PERSONA): t
   expect(fs.readFileSync(file, 'utf8')).toBe(left);
 });
 
+test('V-10 AC-1: while the drive her persona file is on is not connected she stays who the owner chose, and the page says why; back, it is as it was', async ({ page }) => {
+  const drive = path.join(fleet.dir, 'owner'), away = path.join(fleet.dir, 'unplugged');
+  const last = Math.max(...(await fleet.state()).events.map((e) => e.id));
+  const told = async () => (await fleet.state()).events.filter((e) => e.id > last && e.kind === 'lysica.persona.failed').length;
+  fs.renameSync(drive, away);
+  try {
+    expect(await personas()).toMatchObject({ chosen: 'aurora', inForce: 'aurora', problem: expect.stringContaining('its folder is not there') });
+    expect((await her()).name).toBe('Aurora');
+    expect((await fleet.api('POST', '/api/lysica/personas/choose', { id: 'lysica' })).status).toBe(500);
+    expect(fs.existsSync(drive)).toBe(false);
+    expect(await told(), 'once, however often it is read').toBe(1);
+    await login(page, fleet);
+    expect((await panel(page)).name).toBe('Aurora');
+    await page.getByTestId('lys-persona').click();
+    await expect(page.getByTestId('persona-problem')).toContainText('its folder is not there');
+  } finally { fs.renameSync(away, drive); }
+  expect(await personas()).toMatchObject({ chosen: 'aurora', inForce: 'aurora', problem: null });
+});
+
 test('a yes shows what it allows as it is: with Aurora commanding, a session\'s question keeps the word "Lysica" on its card and in the tray', async ({ page }) => {
   await fleet.ok('POST', '/api/lysica/personas/choose', { id: 'aurora' });
   // The test before restarted the hub: its computer is back first.

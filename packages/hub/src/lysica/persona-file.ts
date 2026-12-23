@@ -55,6 +55,15 @@ export interface PersonaRead {
  *  release's keys in them kept). */
 interface Draft { chosen?: unknown; personas: Array<Record<string, unknown>>; rest: Record<string, unknown> }
 
+/** The file is not there, and neither is the folder it is in: a drive that is not connected, never "nobody chose". */
+class NoFolder extends Error {
+  readonly code = 'ENOENT';
+  readonly syscall = 'stat';
+  constructor() { super('its folder is not there (a drive that is not connected?)'); }
+}
+/** Whether the last read found anything of the owner's: a choice, or a persona. */
+const holdsNothing = (k: Kept): boolean => !k.chosen && !k.saved?.length && !Object.keys(k.persona).length;
+
 /** What it needs of the hub: its state, whether it still may write it, and where an act is recorded. */
 export interface PersonaHub {
   readonly db: Pick<Db, 'state'>;
@@ -71,7 +80,7 @@ export class PersonaFile {
     this.last = hub.db.state('lysica.persona', kept);
   }
 
-  /** What the file says now. No file: nobody chose, and the built-in Lysica is in force. It never throws for the file. */
+  /** What the file says now. No file in its folder: nobody chose, and the built-in Lysica is in force. It never throws for the file. */
   read(): PersonaRead {
     const before = this.last.get(LAST) ?? { persona: {}, unusable: false };
     let out: PersonaRead;
@@ -185,7 +194,7 @@ export class PersonaFile {
     this.last.set(LAST, now);
   }
 
-  /** The file as it is now, parsed; undefined when there is none. Throws, in words for the owner, when it cannot be read. */
+  /** The file as it is now, parsed; undefined when there is none in its folder. Throws, in words for the owner, when it cannot be read. */
   private load(): unknown {
     let bytes: Buffer;
     try {
@@ -195,8 +204,9 @@ export class PersonaFile {
       if (st.size > MAX_BYTES) throw new Error(`it is larger than ${MAX_BYTES} bytes`);
       bytes = fs.readFileSync(this.file);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-      throw e;
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+      if (!fs.statSync(path.dirname(this.file), { throwIfNoEntry: false })?.isDirectory()) throw new NoFolder();
+      return undefined;
     }
     return JSON.parse(utf8(bytes));
   }
@@ -220,10 +230,13 @@ export class PersonaFile {
       held = this.load();
       if (held !== undefined) parsePersonas(held);
     } catch (e) {
-      // It could not even be read: nobody knows what it holds, so it is not replaced.
-      if ((e as NodeJS.ErrnoException).syscall) throw e;
-      usable = false;
-      aside = `${this.file}.unusable`;
+      // It could not even be read: nobody knows what it holds, so it is not replaced. But for the folder of a file nothing
+      // of the owner's was ever read from: their first change makes it (below), and there is nothing to lose.
+      if (!(e instanceof NoFolder && holdsNothing(prior))) {
+        if ((e as NodeJS.ErrnoException).syscall) throw e;
+        usable = false;
+        aside = `${this.file}.unusable`;
+      }
     }
     const d = usable ? draftOf(held) : draftOf(held, { chosen: was.chosen, entries: keptEntries(prior, was) });
     const start = structuredClone(d);

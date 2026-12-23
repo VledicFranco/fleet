@@ -25,8 +25,6 @@ export interface LysicaDeps {
 
 export const NO_LYSICA: LysicaDeps = { gemini: null, media: null, voice: 'Leda', keeper: null };
 
-const OFF: KeeperStatus = { enabled: false, state: 'waiting', reason: 'this hub does not keep Lysica', lastError: null, nextTryAt: null };
-
 const MAX_PROMPT = 8000;
 const MAX_SPEECH = 1500;
 const MAX_REFS = 6;
@@ -64,12 +62,13 @@ function sendBytes(c: Ctx, mime: string, data: Buffer, cacheable: boolean): null
 export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
   const retired = () => readList(hub.db.setting(LYSICA_RETIRED));
   const her = () => findLysica(hub.sessions.values(), (id) => hub.nodes.get(id)?.online === true, retired());
-  const media = () => need(deps.media, "Lysica's media");
   /** Who she is now: her name and voice, the pictures she wears (`look`), and the persona the owner chose (null: none yet). */
   const persona = () => {
     const p = deps.persona?.read();
     return { name: LYSICA_NAME, voice: deps.voice, ...p?.persona, look: p?.base ?? 'lysica', chosen: p?.chosen ?? null };
   };
+  const notKept = (name = persona().name) => `this hub does not keep ${name}`;
+  const media = (): MediaStore => deps.media ?? need<MediaStore>(null, `${persona().name}'s media`);
   /** Keeps a picture: bytes that are not one are the caller's fault (415) when uploaded, Gemini's (502) when painted. */
   const keep = (m: { mimeType: string; data: Buffer; kind: MediaKind; prompt?: string; parent?: string; actor: string }): MediaInfo => {
     try { return media().save(m); } catch (e) {
@@ -114,7 +113,7 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
     const session = her(), { name, voice, look, chosen } = persona();
     return {
       name, look, chosen, session, driveAll: hub.db.setting(DRIVE_ALL) === 'true',
-      gemini: !!deps.gemini, voice, keeper: deps.keeper?.status() ?? OFF,
+      gemini: !!deps.gemini, voice, keeper: deps.keeper?.status() ?? ({ enabled: false, state: 'waiting', reason: notKept(name), lastError: null, nextTryAt: null } satisfies KeeperStatus),
       asleep: hub.db.setting(LYSICA_ASLEEP) === 'true',
       retired: [...retired()],
       allReported: deps.keeper?.allReported() ?? true,
@@ -131,7 +130,7 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
   r.route('POST', '/api/lysica', async (c) => {
     const fresh = c.body.fresh === true;
     // Refusals first: a refused request changes nothing (not Sleep, not the audit).
-    if (fresh && !deps.keeper) throw new HttpError(503, 'this hub does not keep Lysica');
+    if (fresh && !deps.keeper) throw new HttpError(503, notKept());
     if (fresh && !deps.keeper!.allReported()) throw new HttpError(409, 'wait until every online computer has reported its sessions');
     // The owner's latest word wins: clear Sleep first, even if a failed stop left her running.
     const wasAsleep = hub.db.setting(LYSICA_ASLEEP) === 'true';
@@ -139,7 +138,7 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
     const live = her();
     if (wasAsleep || fresh || !live) hub.audit(c.actor, 'lysica.wake', live ? refs(live) : {}, { wasAsleep, fresh });
     if (live && !fresh) return live;
-    if (!deps.keeper) throw new HttpError(503, 'this hub does not keep Lysica');
+    if (!deps.keeper) throw new HttpError(503, notKept());
     const st = fresh ? await deps.keeper.startFresh() : await deps.keeper.wakeNow();
     const s = her();
     if (s) return s;
@@ -148,7 +147,7 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
 
   // The owner's off switch (ADR-008): she is stopped and stays down until they wake her (POST /api/lysica).
   r.route('POST', '/api/lysica/sleep', async (c) => {
-    if (!deps.keeper) throw new HttpError(503, 'this hub does not keep Lysica');
+    if (!deps.keeper) throw new HttpError(503, notKept());
     hub.db.setSetting(LYSICA_ASLEEP, 'true');
     hub.audit(c.actor, 'lysica.sleep', {}, {});
     return deps.keeper.settle();

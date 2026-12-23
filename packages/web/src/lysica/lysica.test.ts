@@ -7,6 +7,8 @@ import { NOTE_OPENING } from '@fleet/protocol/browser';
 import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, newestId, plainText, refusedEvent, safeImage, speechChunks, speechText, stillPending, threadFrom, withoutToasted, withSaid, withSent, withUnsent, type Pending, type ThreadItem } from './chat.ts';
 import { emptyLead, herSession, herStatus, historyView, newestReply, settleHistory, speechBaseline, speechStep, takesOrders, threadNote, type History, type Spoken } from './her.ts';
 import { stillOf } from './still.ts';
+import { newPage } from '../page.testkit.ts';
+import { commands } from '../commander.testkit.ts';
 import type { LysicaManifest } from '../data/index.ts';
 import { isNight, moodFor, pickMood, replyMood, stickerFor, HOLD_MS, SLEEP_AFTER_MS, type MoodInput } from './mood.ts';
 
@@ -451,4 +453,13 @@ test('her computer drops off and she comes back: a reply from the gap is not rea
     if (step.speak) said.push(r.lastId);
   }
   assert.deepEqual(said, [42]);
+});
+
+test('V-10 AC-1 (the page): why her answer waits is said in the name she goes by', async () => {
+  newPage();
+  await commands('aurora');
+  try {
+    const card = { id: 'c', what: 'Release tonight?', state: 'answered', told: 'waiting', untold: 'Lysica is not running', createdAt: '2026-01-01T00:00:00Z', asker: { kind: 'session', name: 'Lysica', sessionId: 'l', nodeId: 'n' } } as unknown as DecisionCard;
+    assert.equal(herStatus({ id: 'l', state: 'idle' } as SessionInfo, { hour: 12, cards: [card] }).text, 'Your answer waits: Aurora is not running');
+  } finally { await commands('lysica'); }
 });

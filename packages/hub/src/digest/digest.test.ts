@@ -22,7 +22,7 @@ function on(f: (w: { db: Db; memory: MemoryStore; hub: Hub; digest: Digest; ask:
   const db = new Db(dir);
   const memory = new MemoryStore(':memory:');
   const hub = {
-    db, handingOver: false, cfg: {},
+    db, handingOver: false, cfg: {}, commander: () => 'Lysica',
     sessions: new Map([['l1', lysica], ['w1', { ...lysica, id: 'w1', name: 'builder', role: 'worker' }], ['p1', { ...lysica, id: 'p1', name: 'planner' }]]),
     nodes: new Map([['n1', { id: 'n1', name: 'laptop', online: true }], ['n2', { id: 'n2', name: 'desktop', online: false }]]),
     accounts: new Map<string, AccountInfo>(),
@@ -257,6 +257,14 @@ test('she is never held up: on standby, or when the records cannot be read, the 
     assert.equal(ask(), null);
   } finally { console.error = error; }
   assert.match(String(said[0]), /database is locked/);
+}));
+
+test('V-10 AC-1: the log says by the name she goes by now whose conversation starts without a digest', (c) => on(({ hub, ask, db }) => {
+  hub.commander = () => 'Nova';
+  const log = c.mock.method(console, 'error', () => {});
+  db.pendingSuggestions = () => { throw new Error('database is locked'); };
+  assert.equal(ask(), null);
+  assert.deepEqual(log.mock.calls.map((x) => x.arguments.join(' ')), ['[fleet-hub] no digest for Nova\'s conversation (she starts without it): database is locked']);
 }));
 
 test('with memory off it still says what waits, and that what the owner said is not known', () => on(({ db, ask }) => {

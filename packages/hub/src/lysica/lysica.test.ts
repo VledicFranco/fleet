@@ -67,7 +67,7 @@ test('MediaStore keeps pictures by id, refuses other types, and never reads a pa
     const e = store.save({ mimeType: 'image/png; q=1', data: Buffer.from([0xff, 0xd8, 0xff, 0xe0]), kind: 'edit', parent: m.id });
     assert.equal(e.mime, 'image/jpeg', 'the bytes decide the type, not the claim');
     assert.deepEqual(store.list().map((x) => x.id).sort(), [m.id, e.id].sort());
-    assert.throws(() => store.save({ mimeType: 'text/html', data: Buffer.from('<script>'), kind: 'upload' }), /not a picture/);
+    assert.throws(() => store.save({ mimeType: 'text/html', data: Buffer.from('<script>'), kind: 'upload' }), /^Error: not a picture \(claimed text\/html\): only PNG, JPEG, WebP and GIF data is kept$/, 'V-10 AC-1: it names nobody');
     assert.throws(() => store.save({ mimeType: 'image/png', data: Buffer.from('plain text that only claims to be a picture'), kind: 'upload' }), NotAPicture);
     const huge = Buffer.concat([png, Buffer.alloc(MAX_PICTURE)]);
     assert.throws(() => store.save({ mimeType: 'image/png', data: huge, kind: 'upload' }), (e: unknown) => e instanceof NotAPicture && e.status === 413);
