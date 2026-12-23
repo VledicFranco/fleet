@@ -93,7 +93,7 @@ export class CardDesk {
     const same = askedAlready(all.map((k) => k.card), readCard(input, this.now()), this.now());
     if (same) {
       const k = all.find((x) => x.card.id === same.card.id)!;
-      if (k.card.told === 'lost') this.heardOf(k);
+      if (k.card.told === 'lost') this.heardOf(k, { ...k.card.asker, sessionId: her.id, nodeId: her.nodeId });
       return { ...k.card, already: true, differs: same.differs };
     }
     return this.create(input, 'supervisor', { kind: 'session', name: her.name, sessionId: her.id, nodeId: her.nodeId });
@@ -275,10 +275,10 @@ export class CardDesk {
     }
   }
 
-  /** Its asker knows how it ended. */
-  private heardOf(k: Kept): void {
+  /** Its asker knows how it ended: the session it was asked from, or the one of Lysica's that got it since. */
+  private heardOf(k: Kept, asker = k.card.asker): void {
     this.later.delete(k.card.id);
-    this.save(k, { told: 'told', untold: undefined });
+    this.save(k, { asker, told: 'told', untold: undefined });
     this.hub.audit('system', 'card.told', refs(k.card), { card: k.card.id, asker: k.card.asker.name });
   }
 

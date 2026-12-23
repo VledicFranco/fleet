@@ -259,3 +259,17 @@ test('V-8 AC-3: an answer given up on after three typings is given back when not
     } finally { w.done(); }
   }
 });
+
+test('V-8 AC-3: an answer given up on and given back after she was replaced was heard by the session she is now, on the card and in the audit log', async () => {
+  const w = hers();
+  try {
+    const { id } = w.cards.askAsLysica(asked);
+    w.note = async () => ({ accepted: false });
+    w.cards.answer(id, 'now', 'human');
+    for (let i = 0; i <= CARD_RULES.typings; i++) { await w.cards.tick(); w.clock.t += 5 * MIN; }
+    replaced(w);
+    const again = w.cards.askAsLysica(asked);
+    assert.deepEqual([again.id, again.told, again.asker.sessionId, w.cards.get(id).asker.sessionId], [id, 'told', 'l2', 'l2']);
+    assert.equal(w.db.auditEvents().find((e) => e.kind === 'audit.card.told')?.sessionId, 'l2');
+  } finally { w.done(); }
+});

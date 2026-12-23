@@ -47,7 +47,7 @@ test('H-9: fleet_card reads one card from the hub, by its id or as card:<id>, an
   assert.deepEqual(parts(r.content[0].text), {
     ours: {
       id: ID, options: ['now', 'later'], askedFor: 'Lysica', forYou: true, state: 'answered', until: card.until,
-      answer: { option: 'later', by: 'the owner', at: '2026-12-20T10:00:00.000Z' }, told: 'told',
+      answer: { option: 'later', by: 'the owner', at: '2026-12-20T10:00:00.000Z' },
     },
     theirs: [{ what: 'Release tonight?' }, { option: 'now', label: 'Put it online' }, { option: 'later', label: 'Wait for tonight' }],
   });
@@ -67,12 +67,6 @@ test('V-8 AC-1 AC-3: fleet_card_ask hands the hub the card as she wrote it and a
   assert.match(t.about('fleet_card_ask'), /answer covers only that card as first asked: differs names the fields/);
   const no = await tools(() => new Error('400: not a decision card: "undo" (how it is undone) is missing')).ask(mine);
   assert.deepEqual([no.isError, no.content[0].text], [true, '400: not a decision card: "undo" (how it is undone) is missing']);
-});
-
-test('V-8 AC-2: fleet_card says whether an answer was handed over before, so an old one never looks fresh to a new session', async () => {
-  for (const told of ['waiting', 'told', 'lost'] as const) assert.equal(parts((await tools(() => ({ ...card, told })).call({ id: ID })).content[0].text).ours.told, told);
-  const { told: _t, ...open } = card;
-  assert.equal('told' in parts((await tools(() => open).call({ id: ID })).content[0].text).ours, false);
 });
 
 test('H-9: a card the hub says was asked for another session reads forYou false, whatever name it was asked for; so does one from a hub that does not say', async () => {
