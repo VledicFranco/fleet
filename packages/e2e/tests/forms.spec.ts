@@ -111,7 +111,9 @@ test('a wrong tap takes no words: a first prompt is there again, after a reload 
   await page.reload();
   await page.getByTestId('new-session').click();
   await expect(page.getByTestId('ns-kept')).toContainText('No answer came back about xxx');
-  await expect(page.getByTestId('new-session-dialog')).not.toHaveClass(/arriving/); // on its way in it moves, and takes no tap
+  // On its way in it takes no tap, for a time by the clock, and it moves: that begins with its first drawn frame, on a busy computer later than the clock's end.
+  await expect(page.getByTestId('new-session-dialog')).not.toHaveClass(/arriving/);
+  await page.getByTestId('new-session-dialog').evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)));
   const over = page.getByTestId('ns-kept-over'), box = page.getByTestId('ns-prompt');
   expect(await over.evaluate((e) => e.scrollWidth <= e.clientWidth), 'its words fit in it').toBe(true);
   await box.scrollIntoViewIfNeeded();
