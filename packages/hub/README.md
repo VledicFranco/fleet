@@ -158,7 +158,7 @@ Her digest: its size at the edge, what gives way, words held back, each state in
 The owner's week: a moment counted once, weeks where they are, questions and acts, two hubs on one file (`measure/measure.test.ts`), theirs alone and there after a restart (`api/measure.test.ts`).
 What a restart and a release keep (`api/state.test.ts`; the door alone, `store/state.test.ts`).
 What sessions take, each node's last reading in memory only, and how long it holds, and an outside event's task that waits for room and then runs in the domain of its folder (`api/resources.test.ts`, `fleet/resources.test.ts`).
-The domains file taken, refused with its lines, and the example, `domains.example.json` (`domains/file.test.ts`), and refused before the hub writes or opens anything (`config.test.ts`); a folder's domain and the
+The domains file taken, refused with its lines, and the example, `domains.example.json` (`domains/file.test.ts`), and refused before the hub writes or opens anything (`config.test.ts`, which also has the hub's numbers, a mistyped one giving way to its default); a folder's domain and the
 warnings (`domains/match.test.ts`), also while a computer looks for a folder on a server that is off, or is slow over many (`domains/ask.test.ts`); a session's domain through handoffs, restarts, an edited file, a computer's new name and a
 release, taken back by the owner, what is warned of, and who may read the file's contents (`api/domains.test.ts`).
 The order the abilities start and stop in, and one that fails holding up no other (`api/feature.test.ts`); that `parts.ts` puts the event desk in with the webhook, the clock and the weather (`parts.test.ts`).

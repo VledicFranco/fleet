@@ -135,11 +135,12 @@ export function profileHolder(profile: string | null | undefined, sessions: Iter
 }
 
 /**
- * Why this computer may not start one more session with this role now, or null: its session cap, then the owner's memory
- * limit (resources/watch.ts). A hidden session (role `probe`: a usage check, a reader) is not counted by the cap, and what
+ * Why this computer may not start one more session with this role now, or null: a limit the owner wrote that cannot be read, its
+ * session cap, then the owner's memory limit (resources/watch.ts). A hidden session (role `probe`: a usage check, a reader) is not counted by the cap, and what
  * it takes is by the limit. For both a session that is between its two claudes (a handoff) has its place: it comes back.
  */
-export function roomRefusal(role: SessionInfo['role'], sessions: Iterable<{ place: unknown; info: SessionInfo }>, maxSessions: number, memory: { refusal(role: SessionInfo['role']): string | null }): string | null {
+export function roomRefusal(role: SessionInfo['role'], sessions: Iterable<{ place: unknown; info: SessionInfo }>, maxSessions: number, memory: { readonly unreadable: string | null; refusal(role: SessionInfo['role']): string | null }): string | null {
+  if (role === 'worker' && memory.unreadable) return memory.unreadable;
   const live = [...sessions].filter((s) => s.place && s.info.role !== 'probe').length;
   return live >= maxSessions ? `node session cap reached (${maxSessions})` : memory.refusal(role);
 }

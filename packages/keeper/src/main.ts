@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Releases, StateFile } from './releases/index.ts';
-import { unsupportedPlatform } from './rules.ts';
+import { keeperNumbers, unsupportedPlatform } from './rules.ts';
 import { HubKeeper, NodeKeeper } from './run/index.ts';
 
 const role = process.argv[2];
@@ -30,13 +30,13 @@ try {
 }
 const dataDir = path.resolve(env.FLEET_KEEPER_DATA ?? path.join(os.homedir(), '.fleet', 'keeper'));
 const releases = new Releases({ repo: path.resolve(env.FLEET_KEEPER_REPO ?? source), dir: path.join(dataDir, 'releases'), source, log });
-const watchMs = Math.max(500, Number(env.FLEET_KEEPER_WATCH_MS ?? 15_000));
+const { port, watchMs } = keeperNumbers(env, log);
 
 let keeper: HubKeeper | NodeKeeper;
 if (role === 'hub') {
   keeper = new HubKeeper({
     host: env.FLEET_HUB_HOST ?? '127.0.0.1',
-    port: Number(env.FLEET_HUB_PORT ?? 7300),
+    port,
     watchMs,
     releaseBranch: env.FLEET_RELEASE_BRANCH || 'origin/main',
     env,

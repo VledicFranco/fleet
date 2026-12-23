@@ -1,6 +1,6 @@
 // The rules of what a session takes (O-12; pure): which processes are its own, how much CPU they used between two
 // readings, and when the sessions together are past the owner's limit, with the words a refused start gets.
-import { LEFT_OVER, ROOM_OPENS } from '@fleet/protocol';
+import { LEFT_OVER, numberEnv, ROOM_OPENS } from '@fleet/protocol';
 import { treesOf } from '@fleet/terminal';
 import type { ProcUse } from './port.ts';
 
@@ -48,19 +48,34 @@ export function cpuPct(now: ProcUse[], before: ProcUse[], elapsedMs: number): nu
   return Math.round(((running + Math.max(0, ended)) / elapsedMs) * 100);
 }
 
-/** The owner's limit on the memory of all sessions together, or what is wrong with the one they wrote. */
+/** The owner's limit on the memory of all sessions together, or, with no figure, what is wrong with a limit they wrote: no new work starts then. */
 export interface MemoryLimit { mb: number | null; problem: string | null }
 
-// Every refusal below opens with one of ROOM_OPENS (@fleet/protocol room.ts), which says its kind to whoever reads it: the hub answers those words with a 409 and makes a task wait
+// Every refusal below but that of a session cap which cannot be read opens with one of ROOM_OPENS (@fleet/protocol room.ts), which says its kind to whoever reads it: the hub answers those words with a 409 and makes a task wait
 // (errors.ts noRoom), and gives a task's reason only the first sentence. So what is not Fleet's own words (a session's
 // name, the system's error) comes after it.
 
+const unreadable = (opens: string, what: string) => `${opens}: ${what}. No new work starts on this node until it is fixed`;
+
 /** FLEET_MAX_MEMORY_MB. Unset: no limit. One that cannot be read starts no new work: a typo never lifts a limit. */
 export function memoryLimitOf(raw: string | undefined): MemoryLimit {
-  const s = raw?.trim();
-  if (!s) return { mb: null, problem: null };
-  if (/^[1-9]\d*$/.test(s)) return { mb: Number(s), problem: null };
-  return { mb: null, problem: `${ROOM_OPENS.unreadable}: FLEET_MAX_MEMORY_MB=${s} is not a whole number of MB, 1 or more. No new work starts on this node until it is fixed` };
+  let problem: string | null = null;
+  const mb = numberEnv({ FLEET_MAX_MEMORY_MB: raw }, 'FLEET_MAX_MEMORY_MB', { min: 1, whole: true, unit: 'MB' }, (what) => { problem = unreadable(ROOM_OPENS.unreadable, what); });
+  return { mb: mb ?? null, problem };
+}
+
+/**
+ * Both limits of the node as the owner wrote them. FLEET_MAX_SESSIONS unset is 8. One that cannot be read starts no new work, as
+ * FLEET_MAX_MEMORY_MB does (the memory limit carries its problem, so every place that says why says this too), and 8 holds
+ * meanwhile for what that never refuses, Lysica. `problems`: what to say in the log.
+ */
+export function limitsOf(env: Readonly<Record<string, string | undefined>>): { maxSessions: number; memoryLimit: MemoryLimit; problems: string[] } {
+  const problems: string[] = [];
+  const maxSessions = numberEnv(env, 'FLEET_MAX_SESSIONS', { min: 0, max: 1000, whole: true }, (what) => problems.push(unreadable('node session cap unreadable', what))) ?? 8;
+  const memory = memoryLimitOf(env.FLEET_MAX_MEMORY_MB);
+  const memoryLimit = problems.length ? { mb: null, problem: problems[0] } : memory;
+  if (memory.problem) problems.push(memory.problem);
+  return { maxSessions, memoryLimit, problems };
 }
 
 const oneLine = (s: string, max: number) => s.replace(/\s+/g, ' ').trim().slice(0, max);

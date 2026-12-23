@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { afterCrashLoop, buildEnv, childEnv, crashLoop, startAgainAfterRefusal, hubVerdict, label, releasesToDelete, restartDelay, startChain, unsupportedPlatform, validRef } from './rules.ts';
+import { afterCrashLoop, buildEnv, childEnv, crashLoop, startAgainAfterRefusal, hubVerdict, keeperNumbers, label, releasesToDelete, restartDelay, startChain, unsupportedPlatform, validRef } from './rules.ts';
 
 test('refs: branches, tags, shas and HEAD~n reach git; options and ranges never do', () => {
   for (const ok of ['main', 'origin/main', 'v1.2.0', 'HEAD~1', 'a'.repeat(40), 'feat/x-y_z', 'HEAD']) assert.equal(validRef(ok), true, ok);
@@ -87,3 +87,14 @@ test('fleet-keeper refuses Windows at start, saying why and where to look; macOS
   assert.equal(unsupportedPlatform('linux'), null);
 });
 
+
+test('a watch or a port that makes no sense is said and its default holds: a typo never commits a release unwatched', () => {
+  const read = (env: Record<string, string>) => { const said: string[] = []; return [keeperNumbers(env, (l) => said.push(l)), ...said]; };
+  assert.deepEqual(read({}), [{ port: 7300, watchMs: 15_000 }]);
+  assert.deepEqual(read({ FLEET_HUB_PORT: '7310', FLEET_KEEPER_WATCH_MS: '1000' }), [{ port: 7310, watchMs: 1000 }]);
+  assert.deepEqual(read({ FLEET_HUB_PORT: '', FLEET_KEEPER_WATCH_MS: '' }), [{ port: 7300, watchMs: 15_000 }], 'an empty one is unset, not a watch of no time');
+  assert.deepEqual(read({ FLEET_HUB_PORT: '73OO', FLEET_KEEPER_WATCH_MS: '15s' }), [{ port: 7300, watchMs: 15_000 },
+    'FLEET_HUB_PORT=73OO is not a whole number from 0 to 65535: using the default', 'FLEET_KEEPER_WATCH_MS=15s is not a whole number of ms from 500 to 3600000: using the default']);
+  // Under half a second is no watch, and past what a timer can count it ends at once.
+  for (const ms of ['0', '499', '9999999999']) assert.deepEqual(read({ FLEET_KEEPER_WATCH_MS: ms })[0], { port: 7300, watchMs: 15_000 }, ms);
+});

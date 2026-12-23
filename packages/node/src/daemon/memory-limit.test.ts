@@ -2,7 +2,7 @@
 // stub operating system: past it a new worker is refused with the figures; Lysica (the supervisor) is started, revived
 // and handed over all the same, a running worker changes account, and a restarted node resumes every session it had. A
 // reader (ADR-017 §10) is started too, and counts. A burst of starts does not pass it together. The session cap is asked
-// by the same check.
+// by the same check, and one the owner wrote wrong lets no new work in.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AccountInfo, SpawnParams } from '@fleet/protocol';
 import type { PtyExit, PtyProcess } from '@fleet/terminal';
-import { memoryLimitOf, type ProcUse, type ResourceReader } from '../resources/index.ts';
+import { limitsOf, memoryLimitOf, type ProcUse, type ResourceReader } from '../resources/index.ts';
 import { Daemon } from './daemon.ts';
 
 const MB = 1024 * 1024;
@@ -54,7 +54,7 @@ function fixture(t: TestContext, limit?: string, maxSessions = 8) {
   fs.mkdirSync(work);
   const accounts = ['acc_1', 'acc_2'].map((id) => ({ id, nodeId: 'node_t', name: id, configDir: path.join(dir, id), status: 'ready', usage: null }) as AccountInfo);
   const pc = computer();
-  const daemon = (raw = limit) => new Daemon({ name: 't', dataDir: path.join(dir, 'data'), hubUrl: 'ws://127.0.0.1:1', nodeToken: 'x', roots: [work], claudeBin: process.execPath, maxSessions, version: '0', memoryLimit: memoryLimitOf(raw) }, pc.spawner, pc.reader);
+  const daemon = (raw = limit, limits = { maxSessions, memoryLimit: memoryLimitOf(raw) }) => new Daemon({ name: 't', dataDir: path.join(dir, 'data'), hubUrl: 'ws://127.0.0.1:1', nodeToken: 'x', roots: [work], claudeBin: process.execPath, version: '0', ...limits }, pc.spawner, pc.reader);
   const spawn = (d: Daemon, name: string, role: SpawnParams['role'] = 'worker') => d.spawn({ accountId: 'acc_1', cwd: work, role, name });
   /** One asked for right after a reading. */
   const start = async (d: Daemon, name: string, role?: SpawnParams['role']) => { await read(d); return spawn(d, name, role); };
@@ -259,6 +259,21 @@ test('at the session cap a spawn, a revive and the handoff of an exited worker a
     d.session(lysica.id).pty!.kill();
     await f.spawn(d, 'third');
     assert.equal((await d.handoff({ sessionId: lysica.id, toAccountId: 'acc_2' })).state, 'spawning', 'the owner reaches the fleet through her');
+  } finally { f.cleanup(); }
+});
+
+test('with a session cap that cannot be read no new work starts and the refusal says why; Lysica starts, and changes account', async (t) => {
+  const f = fixture(t);
+  try {
+    const d = f.ready(f.daemon(undefined, limitsOf({ FLEET_MAX_SESSIONS: '8x' })));
+    const unreadable = /^Error: node session cap unreadable: FLEET_MAX_SESSIONS=8x is not a whole number from 0 to 1000\. No new work starts on this node until it is fixed$/;
+    await assert.rejects(f.start(d, 'first'), unreadable);
+    assert.equal(d.sessions.size, 0);
+    const lysica = await f.start(d, 'Lysica', 'supervisor');
+    assert.equal((await d.handoff({ sessionId: lysica.id, toAccountId: 'acc_2' })).accountId, 'acc_2');
+    for (let i = 2; i <= 8; i++) await f.start(d, `more ${i}`, 'supervisor');
+    await assert.rejects(f.start(d, 'ninth', 'supervisor'), /^Error: node session cap reached \(8\)$/, 'the default holds meanwhile');
+    await assert.rejects(f.start(d, 'work'), unreadable, 'what is wrong, not the default that is full');
   } finally { f.cleanup(); }
 });
 

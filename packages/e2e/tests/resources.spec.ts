@@ -158,3 +158,18 @@ test('past the limit Lysica is started, and comes back when her process ends', a
   await expect.poll(async () => { const s = await lysica(); return s && s.pid !== pid ? s.state : null; }, { timeout: 60_000 }).toBe('idle');
   expect((await lysica())!.id).toBe(first.id);
 });
+
+test('a session cap written wrong starts no new work: the refusal, the map and the computers\' page say what to fix', async ({ page }) => {
+  await fleet.stopNode('alpha');
+  await fleet.startNode('alpha', { FLEET_MAX_MEMORY_MB: '', FLEET_MAX_SESSIONS: '8x' });
+  await fleet.waitFor((st) => st.nodes[0].online, 20_000, 'alpha back');
+  const wrong = 'node session cap unreadable: FLEET_MAX_SESSIONS=8x is not a whole number from 0 to 1000';
+  const cwd = path.join(fleet.root('alpha'), 'third');
+  fs.mkdirSync(cwd, { recursive: true });
+  const refused = await fleet.api<{ error: string }>('POST', '/api/sessions', { nodeId: await fleet.nodeId('alpha'), cwd, name: 'third' });
+  expect([refused.status, refused.data.error]).toEqual([409, `${wrong}. No new work starts on this node until it is fixed`]);
+  await login(page, fleet);
+  await expect(page.getByTestId('map-computer-alpha').getByTestId('zone-takes')).toHaveText('fix limit', { timeout: 30_000 });
+  await openPanel(page, 'computers');
+  await expect(page.getByTestId('computer-full')).toHaveText(`It starts no new worker: ${wrong}`);
+});

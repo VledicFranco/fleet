@@ -1,6 +1,7 @@
 // The supervisor's budget (V-4): how many workers it may have running at once, how many it may start in an hour, and
 // how many Gemini studio calls it may make in a day (ADR-005 leaves her spending to this). Pure: the counts come from
 // its own records and the starts in flight (fleet/budget.ts). Unset limits cap nothing; the owner is never limited.
+import { numberEnv } from '@fleet/protocol';
 
 /** The owner's limits on the supervisor; a limit left out caps nothing. */
 export interface SupervisorLimits {
@@ -54,10 +55,10 @@ export function budgetRefusal(spend: BudgetSpend, u: BudgetUsage, oldest: { star
  * limit; anything else is 0, with a warning, so a typo never lifts a limit the owner meant to set (fails closed).
  */
 export function limitFrom(name: string, raw: string | undefined, max: number): { limit?: number; warning?: string } {
-  if (raw === undefined || raw.trim() === '') return {};
-  const n = Number(raw);
-  if (Number.isInteger(n) && n >= 0 && n <= max) return { limit: n };
-  return { limit: 0, warning: `${name}=${raw} is not a whole number from 0 to ${max}: the supervisor is allowed none until it is fixed` };
+  const wrong: string[] = [];
+  const limit = numberEnv({ [name]: raw }, name, { min: 0, max, whole: true }, (what) => wrong.push(what));
+  if (wrong.length) return { limit: 0, warning: `${wrong[0]}: the supervisor is allowed none until it is fixed` };
+  return limit === undefined ? {} : { limit };
 }
 
 /**

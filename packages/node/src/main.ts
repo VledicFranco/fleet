@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Daemon } from './daemon/index.ts';
 import { KeeperChannel } from './keeper/index.ts';
-import { memoryLimitOf } from './resources/index.ts';
-import { NODE_EXIT_HELD, NODE_EXIT_REFUSED } from '@fleet/protocol';
+import { limitsOf } from './resources/index.ts';
+import { NODE_EXIT_HELD, NODE_EXIT_REFUSED, numberEnv } from '@fleet/protocol';
 import { DataDirInUse } from './store/index.ts';
 
 const env = process.env;
@@ -20,6 +20,7 @@ delete env.FLEET_KEEPER_CANARY;
 // Fleet's own tsconfig, which tsx read at the start (childEnv): a session's tsx must find its project's.
 if (underKeeper) delete env.TSX_TSCONFIG_PATH;
 const keeper = underKeeper ? new KeeperChannel(process, (to) => void stop(`restarting into release ${to.slice(0, 12)}`, 0)) : null;
+const { maxSessions, memoryLimit, problems } = limitsOf(env);
 const name = env.FLEET_NODE_NAME ?? os.hostname().split('.')[0];
 const cfg = {
   name,
@@ -28,17 +29,17 @@ const cfg = {
   nodeToken: env.FLEET_NODE_TOKEN ?? '',
   roots: (env.FLEET_ROOTS ?? os.homedir()).split(',').map((s) => s.trim()).filter(Boolean),
   claudeBin: env.FLEET_CLAUDE_BIN ?? 'claude',
-  maxSessions: Number(env.FLEET_MAX_SESSIONS ?? 8),
-  memoryLimit: memoryLimitOf(env.FLEET_MAX_MEMORY_MB),
+  maxSessions,
+  memoryLimit,
   accountTemplate: env.FLEET_ACCOUNT_TEMPLATE ?? null,
-  heartbeatMs: Math.max(100, Number(env.FLEET_HEARTBEAT_MS ?? 15_000)),
+  heartbeatMs: numberEnv(env, 'FLEET_HEARTBEAT_MS', { min: 100, max: 3_600_000, whole: true, unit: 'ms' }, (what) => console.error(`[fleet-node] ${what}: using the default`)) ?? 15_000,
   browser: env.FLEET_BROWSER?.trim() || null,
   version: '0.1.0',
   release,
   keeper,
   onTrial,
 };
-if (cfg.memoryLimit.problem) console.error(`[fleet-node] ${cfg.memoryLimit.problem}`);
+for (const p of problems) console.error(`[fleet-node] ${p}`);
 if (!cfg.nodeToken) { console.error('[fleet-node] FLEET_NODE_TOKEN is required (see the hub secrets file)'); process.exit(NODE_EXIT_REFUSED); }
 
 /** A graceful stop that takes longer than this (a stuck session) is finished with SIGKILL. */

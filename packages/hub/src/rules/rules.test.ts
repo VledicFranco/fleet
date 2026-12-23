@@ -89,7 +89,7 @@ test('a node\'s refusal maps to the status the API answers with', () => {
 
 test('a node without room for new work is a 409 to wait for, whatever the session names in its words say', () => {
   const reached = (name: string) => `node memory cap reached: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). The most: ${name} 2100 MB. Stop one to start another`;
-  const full = ['node session cap reached (8)', reached('fix node shutting down twice'), reached('no session abc'),
+  const full = ['node session cap reached (8)', 'node session cap unreadable: FLEET_MAX_SESSIONS=8x is not a whole number from 0 to 1000. No new work starts on this node until it is fixed', reached('fix node shutting down twice'), reached('no session abc'),
     'node memory cap held: its sessions take 3505 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB), but 1 just started and will grow, so they count as 7000 MB for now. Ask again in a minute',
     "node memory cap held: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). A short check of Fleet's own is running, and ends by itself. Ask again in a few minutes",
     "node memory cap reached: with a check of Fleet's own that did not end, its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). Restart that computer to end the check, or stop a session there",

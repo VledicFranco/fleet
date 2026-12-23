@@ -35,16 +35,19 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
 
 ### Configuration (environment variables)
 
+A number is read by one rule in every process (`packages/protocol/src/env.ts`): empty is unset, and one that is no number or outside its
+range is said in the log and its default holds. Where a typo must not lift a limit, it stops what is new instead; those say so below.
+
 - **Hub**
-  - `FLEET_HUB_PORT` (default 7300), `FLEET_HUB_HOST` (default 127.0.0.1), `FLEET_HUB_DATA`.
+  - `FLEET_HUB_PORT` (default 7300; 0: one the system chooses), `FLEET_HUB_HOST` (default 127.0.0.1), `FLEET_HUB_DATA`.
   - `FLEET_DOMAINS` (default `<FLEET_HUB_DATA>/domains.json`, which may be missing): the file that describes the owner's domains (see «Domains»). Set, the file must be there. A mistake in it stops the start.
   - `<FLEET_HUB_DATA>/time-place.json` (no variable; may be missing): the owner's time zone, schedules, place and weather thresholds (see «Time and weather»). Read again as it changes; a mistake in it never stops the hub.
   - `FLEET_NODE_TOKEN`, `FLEET_API_TOKEN` and `FLEET_OWNER_TOKEN`: generated into `secrets.json` if unset.
   - `FLEET_HUB_ALLOWED_HOSTS` (comma-separated, default none): more names a browser may call the hub by (see «Auth»), beyond any IP address, `localhost`, `*.ts.net` and the host of `FLEET_HUB_PUBLIC_URL`. A URL counts for its host, a Unicode name for its punycode; an entry naming no host is ignored with a warning at start.
   - `FLEET_ALLOWED_PERMISSION_MODES`: default `default,acceptEdits,plan,auto,dontAsk`.
   - `FLEET_MAX_SESSIONS_PER_ACCOUNT` (default unset: no cap per account; a whole number from 1 to 1000): how many worker and supervisor sessions one account may run at once (not exited; login and probe sessions do not count; starts the node has not answered yet do). A spawn, a revive or a handoff onto a full account is refused with 409 (`account <name> has reached its session cap (<n>)`); the hub's own pick (a spawn without an account, rotation, tasks, Lysica's keeper) skips full accounts. A rotation the cap blocked says so once in `rotation.unavailable` (`data.cap` is the cap; `data.reason` says it in words) and is tried once more when a place frees up on that node (a counted session exits, moves or is removed, or a start fails); a start that timed out or lost its link keeps its place 30 s, until its node can report it (one that makes a worktree: until 4 minutes after it was asked, or its session turns up). Each node's `FLEET_MAX_SESSIONS` still applies.
-  - `FLEET_HUB_PUBLIC_URL` (the URL supervisors' MCP servers call), `FLEET_ROTATE_RESUME_PROMPT` (default `continue`), `FLEET_HUMAN_ACTIVE_MS` (default 10000).
-  - `FLEET_HEARTBEAT_MS` (default 15000): the hub pings every node and browser socket this often and drops one that has not answered by the next ping.
+  - `FLEET_HUB_PUBLIC_URL` (the URL supervisors' MCP servers call), `FLEET_ROTATE_RESUME_PROMPT` (default `continue`), `FLEET_HUMAN_ACTIVE_MS` (default 10000; 0 to 86400000).
+  - `FLEET_HEARTBEAT_MS` (default 15000; 100 to 3600000): the hub pings every node and browser socket this often and drops one that has not answered by the next ping.
   - `GEMINI_API_KEY`: the owner's Gemini key for Lysica's studio and voice (see «Lysica»). Unset: everything else works and those routes answer 503. `npm run hub` reads it from a gitignored `.env.local` at the repository root if the shell does not set it.
   - `FLEET_LYSICA_VOICE` (default `Leda`): the Gemini prebuilt voice Lysica speaks with. `FLEET_GEMINI_BASE_URL`: another Gemini endpoint (tests point it at a fake).
   - `FLEET_LYSICA_PERSONA` (default `<data>/persona.json`): the file that holds which persona commands, and the owner's own (see «Lysica»). No file in its folder: nobody chose, and the built-in Lysica commands until someone does; no folder either (its drive is not connected): a file that cannot be used.
@@ -62,15 +65,16 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
 - **Node**
   - `FLEET_HUB_URL` (for example `ws://127.0.0.1:7300`), `FLEET_NODE_TOKEN`, `FLEET_NODE_NAME`, `FLEET_NODE_DATA`.
   - `FLEET_ROOTS`: comma-separated workdir roots; spawning is refused outside them.
-  - `FLEET_CLAUDE_BIN` (default `claude`; on Windows it must be Claude Code's `.exe`, or a name found as one on `PATH`: an npm `.cmd` or sh shim is refused, since cmd.exe would reparse the session's arguments), `FLEET_MAX_SESSIONS` (default 8), `FLEET_ACCOUNT_TEMPLATE` (a dir whose settings, CLAUDE.md, skills, agents, commands and output styles are copied into new accounts).
+  - `FLEET_CLAUDE_BIN` (default `claude`; on Windows it must be Claude Code's `.exe`, or a name found as one on `PATH`: an npm `.cmd` or sh shim is refused, since cmd.exe would reparse the session's arguments), `FLEET_ACCOUNT_TEMPLATE` (a dir whose settings, CLAUDE.md, skills, agents, commands and output styles are copied into new accounts).
+  - `FLEET_MAX_SESSIONS` (default 8; a whole number from 0 to 1000): how many sessions this node runs at once (see «What sessions take»). Any other value is said in the log and refuses new work until it is fixed; 8 holds meanwhile for Lysica, who is not new work.
   - `FLEET_MAX_MEMORY_MB` (default unset: no limit; a whole number of MB, 1 or more): the most memory this node's sessions may take together before it refuses new work (see «What sessions take»). Any other value is said in the log and refuses new work until it is fixed: a typo never lifts a limit.
-  - `FLEET_HEARTBEAT_MS` (default 15000): the node pings the hub this often; a link silent for two intervals is dropped and redialled.
+  - `FLEET_HEARTBEAT_MS` (default 15000; 100 to 3600000): the node pings the hub this often; a link silent for two intervals is dropped and redialled.
   - `FLEET_BROWSER`: the browser a session's `@playwright/mcp` runs (its `--browser`: `chrome`, `msedge`, `chromium`, `firefox`, `webkit`); unset, Playwright MCP's default (Chrome).
   - Set by the node in the environment of a session granted vault secrets (see «Vault»), never read by Fleet: `FLEET_VAULT_URL` (the hub's `/api/vault/session` base, built by the node from `FLEET_HUB_URL`, so a session on another computer reaches the hub its node does) and `FLEET_VAULT_TOKEN` (that session's vault token).
 - **Keeper** (`fleet-keeper hub` takes the hub's variables, `fleet-keeper node` the node's, and passes them on)
   - `FLEET_KEEPER_DATA` (default `~/.fleet/keeper`): `releases/<sha>/` and the state files (`hub.json`, `node-<name>.json`).
   - `FLEET_KEEPER_REPO` (default the checkout the keeper runs from): the git repository releases are built from.
-  - `FLEET_KEEPER_WATCH_MS` (default 15000, at least 500): how long a new hub or node must stay healthy before its release is committed.
+  - `FLEET_KEEPER_WATCH_MS` (default 15000; 500 to 3600000): how long a new hub or node must stay healthy before its release is committed.
   - `FLEET_RELEASE_BRANCH` (default `origin/main`): what a release defaults to, and the only commits the supervisor may release. The hub reads it too, to show it.
   - Set by the keeper for what it runs, and removed from the environment before any session starts: `FLEET_KEEPER=1` (talk to the keeper over the IPC channel), `FLEET_RELEASE` (the release's commit; empty for the source checkout), `TSX_TSCONFIG_PATH` (the release's own `tsconfig.json`, which tsx would otherwise find above the keeper's working folder, the checkout) and, for a node release in its canary, `FLEET_KEEPER_CANARY=1` (until it is committed, a resumed session whose process dies stays saved as it was, so a rollback resumes it).
 - **Docker** (`deploy/docker/`, ADR-012; read by the compose files and the image's entrypoint, never by Fleet's code)
@@ -1653,7 +1657,7 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 - The hub keeps each node's last reading in memory only: nothing in the database. It drops one when the link closes or
   after 2 minutes without another.
 - Each reading says in `node.refuses` why the node would refuse a new worker at that moment: the first sentence of the refusal (no
-  session's name is in it), or null. A limit that cannot be read is told this way, with `limitMb` null; one that cannot be measured is
+  session's name is in it), or null. A limit that cannot be read, `FLEET_MAX_SESSIONS` too, is told this way, with `limitMb` null; one that cannot be measured is
   not, as no reading is sent then. `fleet_status` shows it as `refusesWorkers`. Once a session of that reading has stopped, the hub leaves its memory out of `node.sessionsMb`, and the refusal too once what remains is within the limit, in
   `GET /api/resources` and for the tasks that wait, until the next reading; a limit that cannot be read goes on refusing. That sum gives no room by itself: the node is asked again for a waiting
   task, and its own check decides.
@@ -1681,6 +1685,8 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 - **One check for both limits.** `FLEET_MAX_SESSIONS` (`node session cap reached (8)`, 409) and this one are asked together, before
   a spawn, a revive and the handoff of a worker that is not running. The session cap counts every session that runs but usage checks and readers,
   and holds for Lysica's spawn and revive too, not for her handoff. A session between the two claudes of a handoff counts for both.
+  A `FLEET_MAX_SESSIONS` that cannot be read refuses what a `FLEET_MAX_MEMORY_MB` that cannot be read refuses, and nothing else: `node session
+  cap unreadable: FLEET_MAX_SESSIONS=8x is not a whole number from 0 to 1000. No new work starts on this node until it is fixed`.
 - **What just started holds a place.** A claude takes a few MB as it starts and hundreds later, so until a reading taken a minute after its
   start a session counts as what the older ones take on average, 700 MB at least, or as what it takes where that is more. Several starts
   asked for at once, by a spawn, a revive or a handoff, then pass only as far as there is room for them grown. Past the limit by that count alone, the refusal is `node memory
@@ -1690,9 +1696,9 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 - **A limit that cannot be measured is not lifted.** While readings fail the last one holds for 2 minutes (counted from the
   node's start if none ever worked); after that new work is refused with 409 `node memory cap not measurable: …`, which says
   what the system answered, until a reading works, the limit is unset or no session runs. What is never refused stays so.
-- Every one of these refusals starts with `node memory cap`, and the hub knows them (and `node session cap reached`) by that
+- Every one of these refusals starts with `node memory cap` or `node session cap`, and the hub knows them by that
   start alone: 409 whatever follows, since a session's name is free text. Which kind it is stands before the colon (`packages/protocol/src/room.ts`, `roomKind`):
-  `node memory cap reached`, `held`, `unreadable` or `not measurable`. The page goes by the kind: `reached` and `unreadable` mark the computer as needing the owner; `held` does not, as it is over in a minute or a few (what just started has grown, or a short check of Fleet's own has ended; one that did not end is `reached`, and the page says so); no computer is marked for `not measurable`, which comes with no reading: a refused start and a task that waits say it. A task meets them by waiting (see «Tasks»).
+  `node memory cap reached`, `held`, `unreadable` or `not measurable`. A refusal over the session cap has no kind: the page marks the computer for one that cannot be read, and shows its words as they are. Else the page goes by the kind: `reached` and `unreadable` mark the computer as needing the owner; `held` does not, as it is over in a minute or a few (what just started has grown, or a short check of Fleet's own has ended; one that did not end is `reached`, and the page says so); no computer is marked for `not measurable`, which comes with no reading: a refused start and a task that waits say it. A task meets them by waiting (see «Tasks»).
 
 **Node process** (`packages/node/src/main.ts`)
 - SIGINT, SIGTERM, SIGHUP (terminal closed): stop every session as above, keep them "running" in `state.json` so the

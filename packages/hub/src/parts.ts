@@ -8,7 +8,7 @@ import { MemoryStore } from '@fleet/memory';
 import { fileKeyStore, keychainKeyStore, KEYCHAIN_SERVICE, keyModeOf, openKey, Vault, VAULT_FILE } from '@fleet/vault';
 import type { EventDeps, Feature, Parts, PluginDeps, VaultDeps } from './api/index.ts';
 import { CardDesk } from './cards/index.ts';
-import { numberEnv, type HubEnv } from './config.ts';
+import { setting, type HubEnv } from './config.ts';
 import { Datastores } from './datastores/index.ts';
 import { Digest, waitingCards } from './digest/index.ts';
 import { EventDesk } from './events/index.ts';
@@ -46,7 +46,7 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
   return {
     parts: {
       lysica,
-      memory: { feed, minSimilarity: numberEnv(env, 'FLEET_MEMORY_MIN_SIMILARITY', 0, 1), digest },
+      memory: { feed, minSimilarity: setting(env, 'FLEET_MEMORY_MIN_SIMILARITY', { min: 0, max: 1 }), digest },
       // Tasks (RFC 002 A-4): briefs handed to workers, outcomes decided by their done-checks.
       tasks: new TaskRunner(hub, hub.db.tasks),
       vault,
@@ -78,14 +78,14 @@ function openMemory(hub: Hub, { env, dataDir }: HubEnv, gemini: Gemini | null): 
   const mode = env.FLEET_MEMORY_EMBED || 'local';
   if (!['local', 'gemini', 'off'].includes(mode)) complain(`FLEET_MEMORY_EMBED=${mode} is not local, gemini or off: memory searches by words only`);
   if (mode === 'gemini' && !gemini) complain('FLEET_MEMORY_EMBED=gemini needs GEMINI_API_KEY: memory searches by words only');
-  const dims = numberEnv(env, 'FLEET_MEMORY_DIMS', 1, 3072, true) ?? 256;
+  const dims = setting(env, 'FLEET_MEMORY_DIMS', { min: 1, max: 3072, whole: true }) ?? 256;
   if (env.FLEET_MEMORY === 'off') return { feed: null, local: null };
   let local: LocalEmbedder | null = null;
   if (mode === 'local') {
     try { local = localEmbedder({ cacheDir: path.join(dataDir, 'models'), dims, log: say }); } catch (e) { complain(`${e instanceof Error ? e.message : e}: memory searches by words only`); }
   }
   const embedder = local ?? (mode === 'gemini' && gemini ? geminiEmbedder(gemini, dims) : null);
-  const feed = new MemoryFeed(hub, new MemoryStore(path.join(dataDir, 'memory.db')), embedder, { retentionDays: numberEnv(env, 'FLEET_MEMORY_DAYS', 1, 36_500) ?? 180, tickMs: 10_000 });
+  const feed = new MemoryFeed(hub, new MemoryStore(path.join(dataDir, 'memory.db')), embedder, { retentionDays: setting(env, 'FLEET_MEMORY_DAYS', { min: 1, max: 36_500 }) ?? 180, tickMs: 10_000 });
   return { feed, local };
 }
 

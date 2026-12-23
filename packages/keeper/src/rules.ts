@@ -1,9 +1,9 @@
 // The keeper's decisions, as pure functions (ADR-006): which refs it accepts, what it tries to run at start, how long
 // it waits before restarting a process that died, when a release that keeps dying goes back and to what, whether a new
-// hub passed its canary, which release directories it may delete, and what environment a build and a release get.
+// hub passed its canary, which release directories it may delete, what environment a build and a release get, and the numbers in its own.
 import os from 'node:os';
 import path from 'node:path';
-import { CLAUDE_CREDENTIAL_ENV } from '@fleet/protocol';
+import { CLAUDE_CREDENTIAL_ENV, numberEnv, type NumberRule } from '@fleet/protocol';
 
 /** Which refs reach git: the channel's own rule, so the hub refuses the same ones before asking (protocol keeper.ts). */
 export { validRef } from '@fleet/protocol';
@@ -93,6 +93,18 @@ export function childEnv(env: NodeJS.ProcessEnv, release: string | null, root?: 
   out.FLEET_RELEASE = release ?? '';
   if (root) out.TSX_TSCONFIG_PATH = path.join(root, 'tsconfig.json');
   return out;
+}
+
+/**
+ * The numbers the keeper reads itself: the port it holds for the hub, and how long it watches a release before it commits it. One that
+ * makes no sense is said and its default holds: a watch that is no number would end at once, and commit whatever starts.
+ */
+export function keeperNumbers(env: NodeJS.ProcessEnv, log: (line: string) => void): { port: number; watchMs: number } {
+  const read = (name: string, rule: NumberRule) => numberEnv(env, name, rule, (what) => log(`${what}: using the default`));
+  return {
+    port: read('FLEET_HUB_PORT', { min: 0, max: 65_535, whole: true }) ?? 7300,
+    watchMs: read('FLEET_KEEPER_WATCH_MS', { min: 500, max: 3_600_000, whole: true, unit: 'ms' }) ?? 15_000,
+  };
 }
 
 /** What a hub says about itself when asked (`health?`). */

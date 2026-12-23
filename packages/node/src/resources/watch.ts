@@ -47,6 +47,9 @@ export class ResourceWatch {
     this.reader.rest();
   }
 
+  /** What is wrong with a limit the owner wrote (rules.ts limitsOf): it refuses new work however much room there is. */
+  get unreadable(): string | null { return this.limit.problem; }
+
   /**
    * Why a session with this role may not start now, or null. Only new work is refused: never the supervisor (the owner
    * reaches the fleet through her, and frees memory by asking her), nor a login or a usage check (short, and what makes an

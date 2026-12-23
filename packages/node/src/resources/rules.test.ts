@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { roomKind } from '@fleet/protocol';
 import type { ProcUse } from './port.ts';
-import { cpuPct, firstSentence, isLeftover, isYoung, memoryLimitOf, memoryOf, nextReadingIn, overLimit, sessionProcs, unmeasured } from './rules.ts';
+import { cpuPct, firstSentence, isLeftover, isYoung, limitsOf, memoryLimitOf, memoryOf, nextReadingIn, overLimit, sessionProcs, unmeasured } from './rules.ts';
 
 const MB = 1024 * 1024;
 const proc = (pid: number, ppid: number, over: Partial<ProcUse> = {}): ProcUse => ({ pid, ppid, pgid: pid, started: pid, memBytes: 10 * MB, cpuMs: 0, endedCpuMs: 0, ...over });
@@ -70,6 +70,16 @@ test('the limit: unset is none, and one that cannot be read starts no new work i
     const l = memoryLimitOf(bad);
     assert.equal(l.mb, null);
     assert.match(l.problem!, new RegExp(`^node memory cap unreadable: FLEET_MAX_MEMORY_MB=${bad} is not a whole number of MB`), 'the hub knows it by its start');
+  }
+});
+
+test('both limits as the owner wrote them: 8 sessions where none is set, and a session cap that cannot be read starts no new work either', () => {
+  assert.deepEqual(limitsOf({}), { maxSessions: 8, memoryLimit: { mb: null, problem: null }, problems: [] });
+  assert.deepEqual(limitsOf({ FLEET_MAX_SESSIONS: '0', FLEET_MAX_MEMORY_MB: '6000' }), { maxSessions: 0, memoryLimit: { mb: 6000, problem: null }, problems: [] });
+  for (const bad of ['8x', '-1', '2.5', '1001', 'none']) {
+    const cap = `node session cap unreadable: FLEET_MAX_SESSIONS=${bad} is not a whole number from 0 to 1000. No new work starts on this node until it is fixed`;
+    assert.deepEqual(limitsOf({ FLEET_MAX_SESSIONS: bad, FLEET_MAX_MEMORY_MB: '6000' }), { maxSessions: 8, memoryLimit: { mb: null, problem: cap }, problems: [cap] });
+    assert.deepEqual(limitsOf({ FLEET_MAX_SESSIONS: bad, FLEET_MAX_MEMORY_MB: '6GB' }).problems, [cap, memoryLimitOf('6GB').problem], 'both are said');
   }
 });
 
