@@ -205,6 +205,7 @@ button.mc-invite:focus-visible { outline: 2px solid var(--accent); outline-offse
 button.hud-count { cursor: pointer; }
 button.hud-count:hover { background: var(--glass-2); }
 button.hud-count:focus-visible { outline: 2px solid var(--accent); }
+.hud-quiet { font-size: 13px; color: var(--muted); }
 .hud-live { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .hud-live .dot { color: var(--warn); }
 .hud-live .dot-ok { color: var(--ok); }
@@ -221,12 +222,16 @@ button.hud-count:focus-visible { outline: 2px solid var(--accent); }
   .mission:not([data-shape='low']) .mission-foot { position: fixed; z-index: 23; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); max-width: 560px; max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); margin: 0 auto; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
   .mission:not([data-shape='low']) .mission-foot > * { pointer-events: auto; position: relative; inset: auto; transform: none; width: 100%; }
 }
-.mission-setup { position: fixed; z-index: 20; top: calc(72px + env(safe-area-inset-top)); left: 50%; width: min(640px, calc(100vw - 24px)); transform: translateX(-50%); }
+/* Never under the dock, nor under a closed sheet over it (`--foot`, Mission.tsx): on a short screen the step scrolls. */
+.mission-setup {
+  position: fixed; z-index: 20; top: calc(72px + env(safe-area-inset-top)); left: 50%; width: min(640px, calc(100vw - 24px)); transform: translateX(-50%);
+  max-height: calc(100dvh - 72px - var(--foot) - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain;
+  border-radius: var(--r-4); box-shadow: var(--lift);
+}
+.mission-setup .connect-computer { display: grid; gap: 8px; }
 .mission-setup .card { margin: 0; border-radius: var(--r-4); }
 @media (max-width: 1000px) {
   .mission .hud-controls { top: calc(68px + env(safe-area-inset-top)); bottom: auto; }
-  /* The first steps have that place: above the dock, then. */
-  .mission .mission-setup ~ .hud-controls { top: auto; bottom: calc(84px + env(safe-area-inset-bottom)); }
 }
 /* A phone on its side: the last line holds what needs the owner, the dock and the one button; the tray opens over it. */
 .mission[data-shape='low'] .hud-controls { top: auto; bottom: calc(14px + env(safe-area-inset-bottom)); }

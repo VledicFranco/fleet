@@ -5,13 +5,14 @@ import type { AccountInfo, NodeInfo } from '@fleet/protocol';
 import { errorText, post, ui } from '../data/index.ts';
 import { burst, Icon } from '../kit/index.ts';
 import { suggestAccountName } from '../accounts/index.ts';
+import { ConnectComputer } from '../computers/index.ts';
 
 export function NoComputers() {
   return (
     <section className="card onboarding" data-testid="no-computers">
       <h2><Icon name="computer" size={22} /> Connect a computer</h2>
       <p className="muted">Run the Fleet node on each computer that should run Claude Code. It dials out to this hub; nothing is opened to the network.</p>
-      <pre className="snippet">FLEET_HUB_URL={location.protocol === 'https:' ? 'wss' : 'ws'}://{location.host} FLEET_NODE_TOKEN=… npm run node</pre>
+      <ConnectComputer />
     </section>
   );
 }

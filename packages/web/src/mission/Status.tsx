@@ -16,10 +16,10 @@ export function Status({ counts, full, lost, connected, onNext }: { counts: Reco
           <ToneIcon tone={tone} size={18} label="" /><b>{n}</b><span className="sr">{TONE_WORDS[tone]}</span>
         </button>
       ))}
-      {!shown.length && !lost && !full && <span className="hud-count" title="No session is running and nothing waits"><ToneIcon tone="quiet" size={18} label="all quiet" /></span>}
+      {!shown.length && !lost && !full && <span className="hud-count hud-quiet" title="No session is running and nothing waits"><ToneIcon tone="quiet" size={18} label="" />All quiet</span>}
       <span className={`hud-live${lost ? ' hud-lost' : ''}`} role="status" data-testid="ws-status" title={lost ? 'The hub is out of reach: this is how it was' : 'Live'}>
         {lost
-          ? <><Icon name="clock" size={15} />{timeOfDay(lost)}<span className="sr"> is the last word from the hub; reconnecting</span></>
+          ? <><Icon name="clock" size={15} />as of {timeOfDay(lost)}<span className="sr">, the last word from the hub; reconnecting</span></>
           : <><i className={`dot${connected ? ' dot-ok' : ''}`} /><span className="sr">{connected ? 'live' : 'reconnecting'}</span></>}
       </span>
     </div>

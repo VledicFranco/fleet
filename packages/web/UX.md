@@ -98,6 +98,7 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
   what comes and goes until the owner drags, zooms, taps a far tile, goes to a card or walks to one with the keyboard.
   «Show everything» (`0`) frames it all and follows again. A panel that covers the canvas closes onto the view it opened
   over, and while it is open the camera's keys do nothing.
+- **What stands over it on a small screen.** A first step is never under the dock or the sheet: it scrolls, and takes the place of the camera's button.
 - **Moving about.** Drag or scroll to pan; pinch, or scroll with Ctrl or ⌘, to zoom: in to twice the size, out until
   everything is in view as tiles with a little around it, and no farther. The counts of the status line, the buttons and
   `Tab` reach everything without a drag.
@@ -186,7 +187,7 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 ## While the hub is out of reach
 
 Old state never passes for live. A connection silent for 15 s is checked, and has 5 s to answer. After 1.5 s without the
-hub the canvas goes grey, the status line shows the time of the last word from it in place of the green dot, and the dock
+hub the canvas goes grey, the status line shows the time of the last word from it («as of 11:51 PM») in place of the green dot, and the dock
 says «Out of reach». A panel that covers the canvas says it in its own bar, with the time, beside the other notes it
 shows there for the canvas; on a phone that note keeps its words, the others only their mark. Nothing turns or pulses:
 what is shown is old. What needs the hub is disabled in the tray, in the permission a panel asks, on

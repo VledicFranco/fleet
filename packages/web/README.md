@@ -90,7 +90,7 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
 - `mission`: the canvas. `scene.ts` and `layout.ts` (pure), and `moves.ts` ← `cards.tsx` (one card, drawn both as a name with its
   state and whole; the stylesheet shows the one for the distance), `Ties.tsx` (the line between a session and its account, for a look or a move) and `takes.tsx` (what a computer's sessions take, on its zone's head) ← `Canvas.tsx` (React Flow, `@xyflow/react`, and the
   camera) ← `Mission.tsx`, which lays the tray, the dock, the counts and the camera's buttons (`Status.tsx`) and the first steps
-  (`Setup.tsx`) over it.
+  (`Setup.tsx`) over it. On small screens: `packages/e2e/tests/mission-room.spec.ts`.
 - `measure`: when a page is looked at, told to the hub, and the week's line under the dock (H-12; [README](src/measure/README.md)).
 - `app`: `App.tsx` (the cookie, the keys, and which panel an address opens), `Panel.tsx` (its bar holds the notes the canvas
   can no longer show: a new build, Lysica's switch, the hub out of reach), `TopBar.tsx`. The canvas stays mounted under

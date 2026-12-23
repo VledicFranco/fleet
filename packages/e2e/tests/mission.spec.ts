@@ -474,7 +474,7 @@ test.describe('in use, one test after another on the same fleet', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.keyboard.press('Escape');
     expect(await turning(), 'what is shown is old: it does not move as if it were now').toBe(0);
-    await expect(page.getByTestId('ws-status')).toHaveText(/last word/, { timeout: 15_000 });
+    await expect(page.getByTestId('ws-status')).toHaveText(/^as of .*last word/, { timeout: 15_000 });
     await expect(page.getByTestId('fleet-map')).toHaveAttribute('data-lost', 'true');
     await expect(page.getByTestId('session-card-notes')).toBeAttached();
     await atRest(page);

@@ -2,7 +2,7 @@
 // must stay in reach wherever the canvas is: the state of everything in one line, what needs the owner (while no panel is
 // open), the line to talk to Lysica, and the camera. Every other page is a panel over it (app/Panel.tsx); the canvas makes
 // room for a narrow one.
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { useCommander, useLocal } from '../data/index.ts';
 import { answerWaits, askedBy, useActiveTasks, useFleet, useFull, useLost, useMedia, useSteady, useTick, type Tone } from '../kit/index.ts';
 import { Decisions, decisions, waitingCount } from '../decisions/index.ts';
@@ -129,9 +129,9 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
       <Canvas ref={canvas} zones={zones} placed={placed} shape={shape} face={face} herAccount={herAccount} ties={ties} seen={seen} onFar={setFar} covered={covered.current} lost={lost} arranging={arranging}
         onPlace={place} />
       <Status counts={counts} full={zones.some((z) => z.full)} lost={lost} connected={fleet.connected} onNext={next} />
-      {setup && cover === 'none' && <div ref={first} className="mission-setup">{setup}</div>}
-      {/* In the first steps the tray's sheet has the place they would have. */}
-      {!hidden && !(setup && tray && sheet) && (
+      {setup && cover === 'none' && <div ref={first} className="mission-setup" style={{ '--foot': `${now.bottom}px` } as CSSProperties}>{setup}</div>}
+      {/* On a small screen the first step takes their place, and nothing on the canvas is worth a closer look yet. */}
+      {!hidden && !(setup && small) && (
         <Controls onFit={fit} onZoom={(by) => canvas.current?.zoom(by)} arranging={arranging} arranged={arranged}
           onArrange={() => setArranging((v) => !v)} onReset={reset} />
       )}
