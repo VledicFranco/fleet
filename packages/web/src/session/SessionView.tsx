@@ -1,36 +1,21 @@
-// One session's page: what it asks (Asks.tsx), its live terminal, the composer (Composer.tsx) and key bar, the grant (what Lysica may do)
+// One session's page: what it asks (Asks.tsx), its live terminal, the composer (Composer.tsx) and key bar (KeyBar.tsx), the grant (what Lysica may do)
 // and account controls, its browser and granted secrets, and the session's events.
 import { useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { KEYS, promptRefusal, type KeyName } from '@fleet/protocol/browser';
-import { del, errorText, named, post, sessionName, wsManager } from '../data/index.ts';
+import { promptRefusal } from '@fleet/protocol/browser';
+import { del, errorText, named, post, sessionName } from '../data/index.ts';
 import { askedBy, baseName, browserLabel, canTake, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, moveFirst, SessionTakes, shortPath, StateBadge, stuckOnUsage, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
 import { Composer } from './Composer.tsx';
 import { Remove } from './Ended.tsx';
+import { KeyBar } from './KeyBar.tsx';
 import { useLoginDone } from './login.ts';
 import { TerminalPane } from './Terminal.tsx';
 import { timelineOf } from '../kit/index.ts';
 import { MODES } from '../new-session/index.ts';
 import { useHasBox } from './box.ts';
 import { LastAnswer } from './LastAnswer.tsx';
-
-/** The most used first: on a phone the bar scrolls, and what answers a question is in sight without that. */
-const KEY_BAR: { key: KeyName | '1' | '2' | '3'; label: string; testId: string }[] = [
-  { key: 'esc', label: 'Esc', testId: 'key-esc' },
-  { key: 'enter', label: 'Enter', testId: 'key-enter' },
-  { key: 'up', label: '↑', testId: 'key-up' },
-  { key: 'down', label: '↓', testId: 'key-down' },
-  { key: '1', label: '1', testId: 'key-1' },
-  { key: '2', label: '2', testId: 'key-2' },
-  { key: '3', label: '3', testId: 'key-3' },
-  { key: 'tab', label: 'Tab', testId: 'key-tab' },
-  { key: 'shift-tab', label: '⇧Tab', testId: 'key-shift-tab' },
-  { key: 'left', label: '←', testId: 'key-left' },
-  { key: 'right', label: '→', testId: 'key-right' },
-  { key: 'ctrl-c', label: 'Ctrl-C', testId: 'key-ctrl-c' },
-];
 
 export function SessionView({ id }: { id: string }) {
   const fleet = useFleet();
@@ -188,20 +173,6 @@ function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domai
         </div>)}
       </div>
       {error && <div className="error" data-testid="ctl-error">{error}</div>}
-    </div>
-  );
-}
-
-function KeyBar({ sessionId }: { sessionId: string }) {
-  const send = (key: string) => {
-    const data = key in KEYS ? KEYS[key as KeyName] : key;
-    wsManager.send({ t: 'input', sessionId, data });
-  };
-  return (
-    <div className="keybar" aria-label="Send a key to the session">
-      {KEY_BAR.map((k) => (
-        <button key={k.testId} className="btn btn-key" onClick={() => send(k.key)} data-testid={k.testId}>{k.label}</button>
-      ))}
     </div>
   );
 }

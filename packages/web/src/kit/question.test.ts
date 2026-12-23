@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { errorText, post, ui, wsManager as store } from '../data/index.ts';
-import { calls, draw, hub, newPage, put, wait, type Drawn } from '../page.testkit.ts';
+import { calls, draw, hub, hubSocket, newPage, put, wait, type Drawn } from '../page.testkit.ts';
 import { useQuestion } from './question.ts';
 import { AnswerButton } from './widgets.tsx';
 
@@ -77,22 +77,6 @@ test('no answer at all is said as that, and what the hub refuses in its own word
   } finally { put('fetch', was); }
 });
 
-test('an answer that nothing came back for is not said to have failed: it may have arrived', async () => {
-  const was = globalThis.fetch, p = await draw(view(first));
-  try {
-    await wait(500);
-    put('fetch', async () => { throw new TypeError('Failed to fetch'); });
-    await p.tap('yes');
-    assert.deepEqual([ui.get().toasts.at(-1)?.title, ui.get().toasts.at(-1)?.body], ['Your answer may not have arrived', 'Fleet is out of reach: nothing came back.']);
-    // Nor does the hub know, where it lost the session's computer over it or never heard back from it.
-    for (const [status, error] of [[503, 'node disconnected'], [504, 'node rpc session.answer timed out']] as const) {
-      put('fetch', async () => new Response(JSON.stringify({ error }), { status }));
-      await p.tap('yes');
-      assert.deepEqual([ui.get().toasts.at(-1)?.title, ui.get().toasts.at(-1)?.body], ['Your answer may not have arrived', error]);
-    }
-  } finally { put('fetch', was); await p.close(); }
-});
-
 test('an answer that is refused says why and can be given again; one that changes nothing can, after a while', async () => {
   hub.set('/api/sessions/s/answer', () => { throw new Error('its computer is away'); });
   const p = await draw(view(first));
@@ -110,4 +94,28 @@ test('an answer that is refused says why and can be given again; one that change
   await p.tap('yes');
   assert.equal(sent().length, 4);
   await p.close();
+});
+
+test('an answer whose reply was lost says nothing once its question goes, and that it is still asked when it stays', async () => {
+  const socket = hubSocket();
+  await wait(10);
+  store.start();
+  const p = await draw(view(first)), said = () => ui.get().toasts.filter((x) => /still asked/.test(x.body ?? '')).length;
+  try {
+    await socket.opens({});
+    await wait(500);
+    hub.set('/api/sessions/s/answer', () => { throw new TypeError('Failed to fetch'); });
+    await p.tap('yes');
+    await socket.gone();
+    await wait(1000);
+    await socket.opens({});
+    await p.show(view(null));
+    await wait(6000);
+    assert.equal(ui.get().toasts.filter((x) => /nothing came back/.test(x.body ?? '')).length + said(), 0);
+    await p.show(view(second));
+    await wait(1000);
+    await p.tap('yes');
+    await wait(6000);
+    assert.equal(said(), 1);
+  } finally { store.stop(); await p.close(); }
 });

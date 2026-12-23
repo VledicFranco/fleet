@@ -2,10 +2,10 @@
 // without leaving what the owner is looking at. Her portrait says how she is and opens the whole conversation. While
 // she cannot take an order it says why, with the one button that helps.
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { errorText, lysicaApi, notAnswered, ui, useCommander, useLocal } from '../data/index.ts';
+import { errorText, lysicaApi, notAnswered, ui, useCommander, useLocal, useOnItsWay } from '../data/index.ts';
 import { asksItsFolder, burst, Icon, lens, navigate, TrustButton, useFleet } from '../kit/index.ts';
 import { Portrait } from './Avatar.tsx';
-import { lastReplyId, plainText, threadFrom } from './chat.ts';
+import { lastReplyId, LINE, plainText, threadFrom } from './chat.ts';
 import { Composer } from './Composer.tsx';
 import { canWake, herStatus, markSeen, newestReply, seenReply, takesOrders } from './her.ts';
 import { recorder, speaker, tell, useSaid, useVoice } from './talk.ts';
@@ -21,6 +21,7 @@ export function Dock({ lost }: { lost: boolean }) {
   const [shown, setShown] = useState<{ id: number; at: number; text: string } | null>(null);
   /** The words on their way to her, and the answer of hers they answer: they stand in its place, and it comes back when she did not take them. */
   const [asked, setAsked] = useState<{ text: string; about: typeof shown } | null>(null);
+  const { looking } = useOnItsWay(LINE);
   const [busy, setBusy] = useState(false);
   const speaking = useSyncExternalStore(speaker.subscribe, speaker.getSpeaking);
   const recording = useSyncExternalStore(recorder.subscribe, recorder.getRecording);
@@ -49,10 +50,12 @@ export function Dock({ lost }: { lost: boolean }) {
     // What is answered was read. One that came while the owner was already speaking or writing was not: it stays.
     const about = shown && shown.at <= begun ? shown : null;
     setAsked({ text, about });
-    try { const told = await tell(sid, text); if (told) read(about); else setAsked(null); return told; } catch (e) { setAsked(null); throw e; }
+    try { const told = await tell(sid, text); if (told) read(about); if (told !== true) setAsked(null); return !!told; } catch (e) { setAsked(null); throw e; }
   };
   const dismiss = () => { read(shown); speaker.stop(); };
   const over = shown !== asked?.about ? shown : null;
+  // Those of a page before this one too, while it is not known whether she has them.
+  const going = asked?.text ?? looking.at(-1);
 
   return (
     <section className={`lys lys-dock tone-${st.tone}`} data-testid="lys-dock" data-state={s?.state ?? 'asleep'} aria-label={name} onPointerDown={() => speaker.unlock()}>
@@ -63,7 +66,7 @@ export function Dock({ lost }: { lost: boolean }) {
           <button className="icon-btn" onClick={dismiss} aria-label="Close her reply" title="Close" data-testid="lys-dock-dismiss"><Icon name="x" size={15} /></button>
         </div>
       )}
-      {!over && asked && <div className="lys-said lys-asked"><i className="lys-spinner" aria-hidden="true" /><span className="ellipsis">{asked.text}</span></div>}
+      {!over && going && <div className="lys-said lys-asked"><i className="lys-spinner" aria-hidden="true" /><span className="ellipsis">{going}</span></div>}
       <div ref={lens} className="lys-dock-row">
         <button className={`lys-dock-face tone-${st.tone}`} onClick={open} title={last ? plain(last.text).slice(0, 300) : 'Open the conversation'} aria-label={`${name}: ${st.text}. Open the conversation`} data-testid="lys-dock-open">
           <Portrait manifest={manifest} size={42} mood={st.tone === 'busy' ? 'thinking' : 'happy'} />{unread && <i className="lys-orb-dot" data-testid="lys-unread" />}

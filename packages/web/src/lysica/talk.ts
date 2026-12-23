@@ -2,8 +2,8 @@
 // never says a thing twice and never talks while the owner does, the microphone is never opened twice, and going from one to
 // the other does not cut either off. Her voice stops once neither is on screen, the microphone once its button is not.
 import { useEffect, useRef } from 'react';
-import { lysicaApi, ui, wsManager } from '../data/index.ts';
-import { speechChunks, speechText, unasked, type ThreadItem } from './chat.ts';
+import { lysicaApi, sendPrompt, ui, wsManager } from '../data/index.ts';
+import { LINE, speechChunks, speechText, unasked, type ThreadItem } from './chat.ts';
 import { herStatus, speechStep, takesOrders, type Spoken } from './her.ts';
 import { Recorder, Speaker } from './voice.ts';
 
@@ -23,18 +23,23 @@ export const useVoice = shared(() => speaker.stop());
 /** Without its button on screen nobody could tell that the microphone is open, or shut it. */
 export const useMicrophone = shared(() => recorder.cancel());
 
-/** Hands her the owner's words. False, and said why, when she cannot take them (words typed into a question would answer it) or did not. */
-export async function tell(sid: string | null, words: string): Promise<boolean> {
+/**
+ * Hands her the owner's words. False, and said why, when she cannot take them (words typed into a question would answer it) or did not. When
+ * the reply is lost it is known only once the page has the hub again whether she read them: until then they are on their way (sent.ts).
+ * `unrecorded`: she read them, and no event of hers will ever show them.
+ */
+export async function tell(sid: string | null, words: string): Promise<boolean | 'unrecorded'> {
   const s = wsManager.getState().sessions.find((x) => x.id === sid);
   if (!s || !takesOrders(s)) { ui.toast('warn', 'She cannot take an order now', herStatus(s ?? null, { hour: new Date().getHours(), cards: wsManager.getState().cards, fleet: wsManager.getState() }).text); return false; }
   // Sent now they would be lost, or come back after the owner has gone on writing.
   if (!wsManager.getState().connected) { ui.toast('warn', 'She is out of reach', 'This page has no connection to Fleet just now: nothing was sent.'); return false; }
   speaker.unlock();
   speaker.stop();
-  const r = await lysicaApi.say(s.id, words);
-  if (r.queued) ui.toast('ok', 'She will read it when she is done');
+  const r = await sendPrompt(LINE, s.id, words);
+  const asks = wsManager.getState().sessions.find((x) => x.id === s.id)?.state === 'awaiting-permission';
+  if (r.queued) ui.toast('ok', asks ? 'She will read it once you have answered her' : 'She will read it when she is done');
   else if (!r.accepted) ui.toast('warn', 'She did not take that up', 'Nothing says she read it. A command for Claude Code (/…) belongs in her terminal.');
-  return r.accepted || r.queued === true;
+  return r.unrecorded ? 'unrecorded' : r.accepted || r.queued === true;
 }
 
 /**

@@ -5,7 +5,7 @@ import { act, createElement, useSyncExternalStore } from 'react';
 import type { DecisionCard, PluginState, SessionInfo } from '@fleet/protocol';
 import { ui, wsManager as store } from '../data/index.ts';
 import { whenText } from '../kit/index.ts';
-import { calls, draw, hub, newPage, put, scrolls, seen, wait, type Drawn } from '../page.testkit.ts';
+import { calls, draw, hub, hubSocket, newPage, put, scrolls, seen, wait, type Drawn } from '../page.testkit.ts';
 import { Decisions, type PluginActs } from './index.ts';
 import { decide } from './decide.testkit.ts';
 
@@ -380,4 +380,37 @@ test('the command a permission is about is set apart from what is wanted with it
   await p.show(tray(true, { ...planning, pendingPermission: { ...planning.pendingPermission!, tool: 'the network', summary: 'files.example.com' } }));
   assert.deepEqual([p.text('decision-exact'), p.props('decision-exact').className, p.props('asked-lines').className], ['files.example.com', 'asked-for asked-site', 'asked-lines open']);
   await p.close();
+});
+
+test('an answer whose reply was lost: a card that goes was answered and nothing is said; one still asked after the hub is back says so, and takes an answer again', async () => {
+  const socket = hubSocket();
+  await wait(10);
+  store.start();
+  const s = session('api', 'npm test');
+  const p = await draw(tray(true, s));
+  const said = () => ui.get().toasts.filter((x) => /did not go through/.test(x.title)), before = said().length;
+  try {
+    await socket.opens({ sessions: [s] });
+    for (const counted of [true, false]) {
+      await wait(1000);
+      hub.set('/api/sessions/api/answer', () => { throw new TypeError('Failed to fetch'); });
+      const n = calls.length;
+      await p.tap('quick-approve');
+      await socket.gone();
+      await wait(1000);
+      assert.equal(calls.length > n, true);
+      assert.equal(said().length, before, 'not known yet, so not said');
+      await p.tap('quick-approve');
+      assert.equal(calls.filter((c) => c.path.endsWith('/answer')).length, counted ? 1 : 2, 'nor given twice');
+      await socket.opens({ sessions: [s] });
+      if (counted) await p.show(tray(true));
+      await wait(6000);
+      assert.equal(said().length, counted ? before : before + 1);
+      if (counted) await p.show(tray(true, session('api', 'npm run build', '2026-01-01T00:00:09Z')));
+    }
+    assert.match(said().at(-1)?.body ?? '', /still asked: answer again/);
+    hub.clear();
+    await p.tap('quick-approve');
+    assert.equal(calls.filter((c) => c.path.endsWith('/answer')).length, 3);
+  } finally { store.stop(); await p.close(); }
 });

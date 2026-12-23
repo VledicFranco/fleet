@@ -4,7 +4,7 @@
 // is out of reach none can be given: what is shown is old, and an answer would not arrive.
 import { useEffect, useRef, useState } from 'react';
 import type { RpcResults, SessionInfo, Suggestion } from '@fleet/protocol';
-import { del, errorText, named, notAnswered, post, ui } from '../data/index.ts';
+import { del, errorText, MOVES_MS, named, post, ui, whyNotAnswered, wsManager } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
 import { AnswerButton, asksItsFolder, gateIcon, Icon, navigate, sessionPath, shortPath, TrustButton, useLost, useQuestion, useSteady, type Stuck } from '../kit/index.ts';
 import { LoginLink } from './LoginLink.tsx';
@@ -21,6 +21,8 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link:
   const setup = useRef<HTMLDivElement>(null), brought = useRef<string | null>(null);
   // On a phone the key that brought it is under the terminal, and its buttons come above that. Once: the terminal may be drawn again.
   useEffect(() => { if (link && brought.current !== link) { brought.current = link; setup.current?.scrollIntoView({ block: 'nearest' }); } }, [link]);
+  /** How it is by then. */
+  const at = () => wsManager.getState().sessions.find((x) => x.id === s.id), atTrust = () => at()?.gate === 'trust';
   return (
     <>
       <AskedHere session={s.id} />
@@ -29,8 +31,8 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link:
           <div><Icon name="shield" /> <span className="grow min0"><b>Claude Code asks: do you trust this folder?</b> <code>{shortPath(s.cwd)}</code></span></div>
           <div className="muted small">Say yes only for code you know. It lets Claude Code read the folder and run its project settings.</div>
           <div className="answers">
-            <TrustButton key={s.id} answers={s.cwd} className="btn btn-primary" disabled={lost} yes={() => post(`${base}/trust`)} failed={failed} data-testid="trust-folder"><Icon name="check" /> Trust folder</TrustButton>
-            <AnswerButton answers={s.cwd} className="btn" disabled={lost} onClick={() => void run(() => del(base))} data-testid="trust-refuse">Stop the session</AnswerButton>
+            <TrustButton key={s.id} answers={s.cwd} className="btn btn-primary" disabled={lost} yes={() => post(`${base}/trust`)} failed={(e) => failed(e, atTrust)} data-testid="trust-folder"><Icon name="check" /> Trust folder</TrustButton>
+            <AnswerButton answers={s.cwd} className="btn" disabled={lost} onClick={() => void run(() => del(base), atTrust)} data-testid="trust-refuse">Stop the session</AnswerButton>
           </div>
         </div>
       )}
@@ -46,8 +48,8 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link:
           <div><Icon name="gauge" /> <b>Usage limit reached</b> on account {account}{s.limitHit?.message ? <>: {s.limitHit.message}</> : null}.</div>
           {stuck && <span className="small" data-testid="limit-stuck">{stuck.says}</span>}
           {(!stuck || stuck.logIn) && <div className="row gap wrap">
-            {!stuck && <AnswerButton answers={s.accountId} className="btn btn-primary" disabled={lost} onClick={() => void run(() => post(`${base}/handoff`, {}))} data-testid="limit-handoff"><Icon name="swap" /> Switch to another account and continue</AnswerButton>}
-            {stuck?.logIn && <AnswerButton answers={stuck.logIn.id} className="btn btn-primary" disabled={lost} onClick={() => void run(async () => navigate(sessionPath((await post<SessionInfo>(`/api/accounts/${encodeURIComponent(stuck.logIn!.id)}/login`)).id)), `«Log in to ${stuck.logIn!.name}» did not work`)} data-testid="limit-login"><Icon name="login" /> Log in to {stuck.logIn.name}</AnswerButton>}
+            {!stuck && <AnswerButton answers={s.accountId} className="btn btn-primary" disabled={lost} onClick={() => void run(() => post(`${base}/handoff`, {}), () => at()?.accountId === s.accountId, MOVES_MS)} data-testid="limit-handoff"><Icon name="swap" /> Switch to another account and continue</AnswerButton>}
+            {stuck?.logIn && <AnswerButton answers={stuck.logIn.id} className="btn btn-primary" disabled={lost} onClick={() => void logIn(stuck.logIn!)} data-testid="limit-login"><Icon name="login" /> Log in to {stuck.logIn.name}</AnswerButton>}
           </div>}
         </div>
       )}
@@ -57,10 +59,17 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link:
   );
 }
 
-/** `what`: what did not happen; without it, it was an answer. */
-const failed = (e: unknown, what = notAnswered(e)): void => ui.toast('err', what, errorText(e));
-async function run(fn: () => Promise<unknown>, what?: string): Promise<void> {
-  try { await fn(); } catch (e) { failed(e, what); }
+/** Says that an answer did not count, once that is known. `stands`: whether what it answers is still asked. */
+async function failed(e: unknown, stands: () => boolean, within?: number): Promise<void> {
+  const why = await whyNotAnswered(e, stands, within);
+  if (why !== null) ui.toast('err', 'Your answer did not go through', why);
+}
+async function run(fn: () => Promise<unknown>, stands: () => boolean, within?: number): Promise<void> {
+  try { await fn(); } catch (e) { await failed(e, stands, within); }
+}
+/** A login is no answer: one that did not open says that. */
+async function logIn(to: { id: string; name: string }): Promise<void> {
+  try { navigate(sessionPath((await post<SessionInfo>(`/api/accounts/${encodeURIComponent(to.id)}/login`)).id)); } catch (e) { ui.toast('err', `«Log in to ${to.name}» did not work`, errorText(e)); }
 }
 
 /** `s`: the session while it asks and its computer is there. */

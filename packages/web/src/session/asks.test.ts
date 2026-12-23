@@ -6,7 +6,7 @@ import { act, createElement } from 'react';
 import type { AccountInfo, SessionInfo, Suggestion } from '@fleet/protocol';
 import { ui, wsManager as store } from '../data/index.ts';
 import type { Stuck } from '../kit/index.ts';
-import { brought, calls, draw, hub, newPage, put, wait } from '../page.testkit.ts';
+import { brought, calls, draw, hub, hubSocket, newPage, put, wait } from '../page.testkit.ts';
 import { Asks } from './Asks.tsx';
 
 const session = (over: object) => ({ id: 's', name: 'api', cwd: '/w/api', accountId: 'a', role: 'worker', createdAt: '2026-01-01T00:00:00Z', ...over }) as unknown as SessionInfo;
@@ -140,7 +140,7 @@ test('a plan that holds Fleet\'s own sentence about a website: nothing of the pl
 });
 
 for (const [button, s] of [['trust-folder', session({ state: 'gate', gate: 'trust' })], ['trust-refuse', session({ state: 'gate', gate: 'trust' })], ['limit-handoff', session({ state: 'limited' })]] as const) {
-  test(`«${button}» that failed says so in the words of every answer: refused, or that nothing came back`, async () => {
+  test(`«${button}» that was refused says so in the words of every answer; one that nothing came back for is not said to have failed, for nobody can tell while the page has no hub`, async () => {
     const was = globalThis.fetch, p = await draw(view(s));
     const says = () => { const t = ui.get().toasts.at(-1); return [t?.title, t?.body]; };
     try {
@@ -149,8 +149,10 @@ for (const [button, s] of [['trust-folder', session({ state: 'gate', gate: 'trus
       await p.tap(button);
       assert.deepEqual(says(), ['Your answer did not go through', 'its computer is away']);
       put('fetch', async () => { throw new TypeError('Failed to fetch'); });
+      for (const { id } of ui.get().toasts) ui.dismiss(id);
       await p.tap(button);
-      assert.deepEqual(says(), ['Your answer may not have arrived', 'Fleet is out of reach: nothing came back.']);
+      await wait(30_000);
+      assert.deepEqual(ui.get().toasts, []);
     } finally { put('fetch', was); await p.close(); }
   });
 }
@@ -219,4 +221,24 @@ test('F13: a menu that no hook told of, and whether to trust another folder, say
     assert.deepEqual([p.text('trust-folder'), p.text('trust-refuse')], [null, null]);
     await p.close();
   }
+});
+
+test('trust that was given though its reply was lost is not told as failed; one still asked for is', async () => {
+  const socket = hubSocket(), trust = session({ state: 'gate', gate: 'trust' });
+  await wait(10);
+  store.start();
+  const p = await draw(view(trust)), said = () => ui.get().toasts.filter((x) => x.title === 'Your answer did not go through').map((x) => x.body);
+  try {
+    hub.set('/api/sessions/s/trust', () => { throw new TypeError('Failed to fetch'); });
+    for (const [after, told] of [[busy, []], [trust, ['No answer came back, and it is still asked: answer again.']]] as const) {
+      await socket.opens({ sessions: [trust] });
+      await wait(1000);
+      await p.tap('trust-folder');
+      await socket.gone();
+      await wait(1100);
+      await socket.opens({ sessions: [after] });
+      await wait(6000);
+      assert.deepEqual(said(), told);
+    }
+  } finally { store.stop(); await p.close(); }
 });

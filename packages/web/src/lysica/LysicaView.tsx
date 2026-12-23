@@ -6,11 +6,11 @@
 // she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck and a try can help.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DecisionCard, FleetState, SessionInfo } from '@fleet/protocol';
-import { ApiError, errorText, lysicaApi, named, notAnswered, ui, useCommander, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
+import { ApiError, errorText, lysicaApi, named, notAnswered, NotArrived, ui, useCommander, useLocal, useOnItsWay, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
 import { askedBy, asksItsFolder, Icon, PageLink, StateBadge, accountLabel, burst, navigate, stateWords, TrustButton, useFleet, useLost, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
-import { isPrompt, lastReplyId, newestId, refusedEvent, stillPending, threadFrom, unsent, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
+import { isPrompt, lastReplyId, LINE, newestId, refusedEvent, stillPending, threadFrom, UNHEARD, UNSENT, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
 import { Composer } from './Composer.tsx';
 import { canWake, DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
@@ -30,6 +30,9 @@ export function LysicaView() {
   const loads = useRef(0); // each history request is a new load (History.gen)
   const [pending, setPending] = useState<readonly Pending[]>([]);
   const sends = useRef(0); // each send's own id (Pending.id)
+  // What a page before this one sent, or her dock, while it is not known whether she has it.
+  const { looking } = useOnItsWay(LINE);
+  const others: Pending[] = looking.filter((text) => !pending.some((p) => p.text === text)).map((text, k) => ({ id: -1 - k, text, after: Infinity }));
   const [toasted, setToasted] = useState<readonly number[]>([]); // the hub's records of refusals said in a toast, which the thread says no more
   const [tab, setTab] = useState<'chat' | 'studio' | 'stickers'>('chat');
   const [voiceOn, setVoiceOn] = useLocal('lysica.voice', true);
@@ -91,7 +94,7 @@ export function LysicaView() {
     const drop = () => setPending((p) => withUnsent(p, mine.id));
     setLastTouch(Date.now());
     setPending((p) => withSent(p, mine));
-    try { const told = await tell(sid, text); if (!told) drop(); return told; } catch (e) {
+    try { const told = await tell(sid, text); if (!told || told === 'unrecorded') drop(); return !!told; } catch (e) {
       drop();
       const record = e instanceof ApiError ? refusedEvent(e.body) : null; // every caller toasts what it throws
       if (record !== null) setToasted((x) => [...x, record]);
@@ -99,7 +102,7 @@ export function LysicaView() {
     }
   };
   const fail = (what: string, why?: string) => ui.toast('err', what, why);
-  const send = (text: string) => void say(text).catch((e) => fail(unsent(e), errorText(e)));
+  const send = (text: string) => void say(text).catch((e) => fail(e instanceof NotArrived ? UNHEARD : UNSENT, errorText(e)));
   const workers = fleet.sessions.filter((x) => x.role === 'worker' && x.state !== 'exited');
   const asked = askedBy(fleet.cards);
   const hers = fleet.cards.filter((c) => c.state === 'open' && c.asker.sessionId === sid).length;
@@ -184,7 +187,7 @@ export function LysicaView() {
                     <button className="btn btn-small" onClick={() => navigate(`/session/${s.id}`)}>Open her terminal</button></>}
               </div>
             )}
-            {tab === 'chat' && <Thread key={s.id} items={withoutToasted(items, toasted)} pending={pending} session={s} history={shown.load} onRetry={() => setRetry((n) => n + 1)} manifest={manifest}
+            {tab === 'chat' && <Thread key={s.id} items={withoutToasted(items, toasted)} pending={[...others, ...pending]} session={s} history={shown.load} onRetry={() => setRetry((n) => n + 1)} manifest={manifest}
               hears={!!status?.gemini && Recorder.supported()} onResend={send} />}
             {tab === 'studio' && <Studio gemini={!!status?.gemini} onError={fail} />}
             {tab === 'stickers' && <StickerBook manifest={manifest} onSend={(t) => { setTab('chat'); send(t); }} />}

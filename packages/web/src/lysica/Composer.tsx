@@ -1,24 +1,37 @@
 // Talking to Lysica: type (Enter sends, Shift+Enter breaks a line), or tap the moon to speak (tap again, or let go of
 // Space, and what you said is transcribed and sent), attach a picture (it goes to her studio and she can look at it),
-// or send her a sticker. While she works, the stop button interrupts her turn. `compact` is the canvas's dock: one line,
-// the microphone and send.
+// or send her a sticker. While she works and nothing is written, the stop button stands in the place of Send and interrupts her
+// turn: with words in the line the button there sends them. `compact` is the canvas's dock: one line, the microphone and send.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { errorText, lysicaApi, named, ui, useDraft, type LysicaManifest } from '../data/index.ts';
+import { errorText, lysicaApi, named, NotArrived, ui, useDraft, useOnItsWay, type LysicaManifest } from '../data/index.ts';
 import { Icon } from '../kit/index.ts';
 import { ArtImage } from './Avatar.tsx';
-import { unsent, withSaid } from './chat.ts';
+import { LINE, UNHEARD, UNSENT, withSaid } from './chat.ts';
 import { recorder, useMicrophone } from './talk.ts';
 import { Recorder } from './voice.ts';
 import { useWriting } from './writing.ts';
 
 const LEFT_MS = 300;
+/** Longer than a slow second tap on Send, whose place it takes. */
+const STOP_RESTS_MS = 1000;
+
+/** It takes no press for a moment after it came: the finger that is there meant what stood there before. */
+function Stop({ compact, onStop }: { compact: boolean; onStop: () => void }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setOn(true), STOP_RESTS_MS); return () => clearTimeout(t); }, []);
+  return <button className="btn btn-small lys-stop" aria-disabled={!on || undefined} onClick={() => { if (on) onStop(); }} title="Interrupt her (Esc)" aria-label="Stop her" data-testid="lys-stop"><Icon name="stop" />{!compact && ' Stop'}</button>;
+}
 
 export function Composer({ compact = false, away = false, onSend, onStop, busy, disabled, voice, manifest, onError }: {
   /** `onSend` answers false when she could not take the words: they go back into the box. `begun`: when the owner began to say them. `disabled`: she cannot take any now. `away`: nor is she there. */
   compact?: boolean; away?: boolean; onSend: (text: string, begun: number) => Promise<boolean>; onStop: () => void; busy: boolean; disabled: boolean; voice: boolean;
   manifest: LysicaManifest | null; /** What did not happen, and why. */ onError: (what: string, why: string) => void;
 }) {
-  const [text, setText, putBack] = useDraft('lysica');
+  const [text, setText, putBack] = useDraft(LINE);
+  /** `own`: they are in the line again. */
+  const unheard = (own = true) => onError(UNHEARD, `No answer came back.${own ? ' It is back in the line.' : ''}`);
+  // What a page before this one sent her and never heard of.
+  useOnItsWay(LINE, (e) => (e instanceof NotArrived ? unheard() : onError(UNSENT, errorText(e))));
   // The one microphone: started in the dock, it is still on in her panel.
   const hearing = useSyncExternalStore(recorder.subscribe, recorder.getRecording);
   useMicrophone();
@@ -49,7 +62,10 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
   /** `own`: the owner's words, which come back to the box when she did not take them. A sticker is picked again. */
   const hand = async (words: string, begun: number, own = true) => {
     if (own) typed.current = begun; // where they are again if she does not take them
-    try { if (!(await onSend(words, begun)) && own) setText((t) => (t ? `${words}\n${t}` : words)); } catch (e) { if (own) putBack(words, e); onError(unsent(e), errorText(e)); }
+    try { if (!(await onSend(words, begun)) && own) putBack(words); } catch (e) {
+      if (own) putBack(words);
+      if (e instanceof NotArrived) unheard(own); else onError(UNSENT, errorText(e));
+    }
   };
   const send = async () => {
     const words = text.trim();
@@ -139,8 +155,8 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
         {!compact && manifest && manifest.stickers.length > 0 && (
           <button className={`icon-btn${stickers ? ' on' : ''}`} onClick={() => setStickers((v) => !v)} title="Send a sticker" aria-label="Stickers" data-testid="lys-stickers"><Icon name="sparkles" /></button>
         )}
-        {busy
-          ? <button className="btn btn-small lys-stop" onClick={onStop} title="Interrupt her (Esc)" aria-label="Stop her" data-testid="lys-stop"><Icon name="stop" />{!compact && ' Stop'}</button>
+        {busy && !text.trim()
+          ? <Stop compact={compact} onStop={onStop} />
           : <button className="btn btn-primary btn-small lys-send" onClick={() => void send()} disabled={disabled || !text.trim()} aria-label="Send" data-testid="lys-send"><Icon name="send" />{!compact && ' Send'}</button>}
       </div>
     </div>

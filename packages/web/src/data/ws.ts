@@ -1,7 +1,8 @@
 // Single browser WebSocket to the hub (/ws): keeps the FleetState store with the plugins' cards and the hub's decision cards, and routes terminal
 // output to attached viewers. Reconnects with backoff (at once when a hub hands over to a new release, 1012) and
 // re-attaches viewers on reconnect. A socket can die without a word (a phone that changed network, a computer that slept):
-// a quiet one is checked, so old state never passes for live.
+// a quiet one is checked, so old state never passes for live, and one that does not open in time is given up for a new one. Keys
+// typed in a terminal go over it too: once some may not have arrived, none follow them until the owner has looked.
 import type { BrowserToHub, DecisionCard, FleetState, HubToBrowser, PluginState, TermSnapshot } from '@fleet/protocol';
 import { decodeTermFrame } from '@fleet/protocol/browser';
 import { withPlugin } from './plugins.ts';
@@ -27,13 +28,21 @@ export interface StoreState extends FleetState {
   returns: number;
   /** While the hub is out of reach: when it last said something, so when what the page shows was true. */
   asOf: string | null;
+  /** The session some of whose keys, typed in its terminal, went nowhere: it takes no more until `goOn`, for what followed them would leave a hole in the line. */
+  keysLost: string | null;
 }
 
-const EMPTY: StoreState = { nodes: [], accounts: [], sessions: [], events: [], suggestions: [], plugins: [], cards: [], connected: false, loaded: false, greeted: false, returns: 0, asOf: null };
+const EMPTY: StoreState = { nodes: [], accounts: [], sessions: [], events: [], suggestions: [], plugins: [], cards: [], connected: false, loaded: false, greeted: false, returns: 0, asOf: null, keysLost: null };
 const MAX_EVENTS = 500;
 /** A socket silent for this long is asked for a word, which has CHECK_MS to come. */
 const QUIET_MS = 15_000;
 const CHECK_MS = 5000;
+/** How long a new socket has to open, at first and after some that did not: a network that went silent takes the attempt and never answers it. */
+const OPENS_MS = 4000, OPENS_LATE_MS = 8000;
+/** An attempt younger than this is new enough for a page that is looked at again: a phone says so two or three times at once. */
+const NEW_MS = 500;
+/** Keys sent this shortly before the socket closed may have been on their way still. */
+const ON_THE_WAY_MS = 1000;
 /**
  * What an ability of the hub greets a page with, after the fleet (ADR-017): a hub that answers again but says nothing of it
  * within this has none (an older release, or the ability switched off), and what the page had of it goes.
@@ -77,6 +86,11 @@ class WsManager {
   private attached = new Map<string, TermHandler>();
   private lostAuth: (() => void) | null = null;
   private heard = 0;
+  /** When the socket was begun, and what gives it up if it does not open. */
+  private begun = 0;
+  private opens: ReturnType<typeof setTimeout> | null = null;
+  /** The last keys that were typed: in which session, when, and whether the hub has said anything since. */
+  private typed: { sessionId: string; at: number; heard: boolean } | null = null;
   /** The question on its way, until anything at all comes back over the socket. */
   private asking: ReturnType<typeof setTimeout> | null = null;
   /** What this socket ever said: every hub greets, and one that says other things but no `pong` is an older release. */
@@ -125,6 +139,8 @@ class WsManager {
     window.removeEventListener('offline', this.gone);
     if (this.asking) clearTimeout(this.asking);
     this.asking = null;
+    clearTimeout(this.opens ?? undefined);
+    this.typed = null;
     const ws = this.ws;
     this.ws = null;
     if (ws) ws.close();
@@ -137,6 +153,23 @@ class WsManager {
       return true;
     }
     return false;
+  }
+
+  /** Keys the owner typed for a session's terminal. False when they went nowhere: then no more go before `goOn`, also once the hub is back. */
+  type(sessionId: string, data: string): boolean {
+    if (this.state.keysLost !== sessionId && this.send({ t: 'input', sessionId, data })) {
+      this.typed = { sessionId, at: Date.now(), heard: false };
+      this.check(CHECK_MS); // keys show at once: typed into a socket that has gone quiet, they are the first to miss it
+      return true;
+    }
+    if (this.state.keysLost !== sessionId) this.patch({ keysLost: sessionId });
+    return false;
+  }
+
+  /** The owner has looked at what arrived, or left that terminal. */
+  goOn(sessionId: string): void {
+    if (this.typed?.sessionId === sessionId) this.typed = null;
+    if (this.state.keysLost === sessionId) this.patch({ keysLost: null });
   }
 
   attach(sessionId: string, handler: TermHandler): void {
@@ -164,6 +197,8 @@ class WsManager {
     if (document.hidden) { this.away = Math.min(this.away, Date.now()); return; }
     if (Date.now() - this.away >= AWAY_MS) this.greetAgain();
     this.away = Infinity;
+    // One begun while the network was away may not hear that it is back for half a minute (TCP tries again ever more rarely).
+    if (this.ws && this.ws.readyState !== WebSocket.OPEN && Date.now() - this.begun >= NEW_MS) this.lost(this.ws, 1006);
     if (this.ws) { this.check(0); return; }
     if (this.timer) { clearTimeout(this.timer); this.timer = null; this.backoff = 1000; this.connect(); }
   };
@@ -189,6 +224,7 @@ class WsManager {
   /** The hub is there. */
   private said(): void {
     this.heard = Date.now();
+    if (this.typed) this.typed.heard = true;
     if (this.asking) clearTimeout(this.asking);
     this.asking = null;
   }
@@ -200,7 +236,11 @@ class WsManager {
     const ws = new WebSocket(`${proto}://${location.host}/ws`);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
+    this.begun = Date.now();
+    this.opens = setTimeout(() => this.lost(ws, 1006), Math.min(OPENS_LATE_MS, Math.max(OPENS_MS, this.backoff * 2)));
     ws.onopen = () => {
+      if (this.ws !== ws) return;
+      clearTimeout(this.opens ?? undefined);
       this.backoff = 1000;
       this.spoke = 'nothing';
       this.said();
@@ -231,11 +271,14 @@ class WsManager {
     this.asking = null;
     clearTimeout(this.dueBy ?? undefined); // the next one greets from the first word
     this.dueBy = null;
+    clearTimeout(this.opens ?? undefined);
     ws.close(); // already closed, or dead: then it ends on its own, and nothing listens to it any more
-    this.patch({ connected: false, asOf: this.state.asOf ?? (this.heard ? new Date(this.heard).toISOString() : null) });
+    const keys = this.typed && (!this.typed.heard || Date.now() - this.typed.at < ON_THE_WAY_MS) ? this.typed.sessionId : null;
+    this.typed = null;
+    this.patch({ connected: false, ...(keys ? { keysLost: keys } : {}), asOf: this.state.asOf ?? (this.heard ? new Date(this.heard).toISOString() : null) });
     if (this.stopped) return;
     // A rejected upgrade (expired cookie) looks like a plain close: check auth before retrying.
-    fetch('/api/me', { credentials: 'same-origin' })
+    fetch('/api/me', { credentials: 'same-origin', signal: AbortSignal.timeout(CHECK_MS) }) // unanswered, it would hold one of the browser's few connections
       .then((r) => { if (r.status === 401) this.lostAuth?.(); })
       .catch(() => undefined);
     // 1012: the hub was replaced by a new release, which is already waiting on the same address.
@@ -295,6 +338,7 @@ class WsManager {
           loaded: true,
           greeted: s.greeted,
           returns: s.returns,
+          keysLost: s.keysLost,
         });
         break;
       case 'node':

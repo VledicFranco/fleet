@@ -5,7 +5,6 @@
 // need: safe markdown blocks, a reply as plain lines, what goes with words that were said, speech text, speech chunks. Pure.
 import type { FleetEvent } from '@fleet/protocol';
 import { EVENTS_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords, RESTART_NOTE } from '@fleet/protocol/browser';
-import { unanswered } from '../data/index.ts';
 
 /** The node keeps a prompt's first 2000 and a reply's first 4000 characters in its hook events (node/session/signals.ts). */
 export const PROMPT_CAP = 2000;
@@ -184,8 +183,13 @@ export function refusedEvent(body: unknown): number | null {
   return typeof id === 'number' ? id : null;
 }
 
-/** What a toast says when sending her a message failed with `e`; the reason stands under it. */
-export const unsent = (e: unknown): string => (unanswered(e) ? 'Your message may not have arrived' : 'Your message was not sent');
+/** Whose words the one line to her holds, in the dock and in her panel (data `useDraft`, `sendPrompt`). */
+export const LINE = 'lysica';
+
+/** What a toast says when a message did not reach her; the reason stands under it. */
+export const UNSENT = 'Your message was not sent';
+/** The same when its reply was lost and nothing says that it arrived: what is not known is not said. */
+export const UNHEARD = 'Nothing says your message arrived';
 
 /** The newest reply's id, or 0. */
 export const lastReplyId = (items: ThreadItem[]): number => items.reduce((m, i) => (i.kind === 'her' ? Math.max(m, i.id) : m), 0);

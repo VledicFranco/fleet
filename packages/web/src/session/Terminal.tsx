@@ -2,7 +2,8 @@
 // in seq order. The PTY size is owned by the node: the view follows session.cols/rows, and "Fit"
 // asks the hub to resize the PTY to this viewport (this viewer becomes the driver). It opens at its end, where Claude writes
 // and asks, and stays there while more comes, unless the owner scrolled away from it. Every key typed in it is the
-// session's, Tab too: so Tab stops at its frame and goes on, Enter goes in and F6 comes out again.
+// session's, Tab too: so Tab stops at its frame and goes on, Enter goes in and F6 comes out again. Keys that went nowhere are
+// said over it, and none follow them until the owner has looked: a line with a hole in it is never sent on.
 import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -10,7 +11,8 @@ import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebglAddon } from '@xterm/addon-webgl';
 import type { TermSnapshot } from '@fleet/protocol';
 import { wsManager, type TermHandler } from '../data/index.ts';
-import { chunkInput } from '@fleet/protocol/browser';
+import { chunkInput, typedKeys } from '@fleet/protocol/browser';
+import { useFleet } from '../kit/index.ts';
 import { followEnd, lastLine } from './follow.ts';
 import { loginLink } from './link.ts';
 
@@ -45,6 +47,7 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin }: {
   const [error, setError] = useState<string | null>(null);
   const [attached, setAttached] = useState(false);
   const [blank, setBlank] = useState(false);
+  const { connected, keysLost } = useFleet(), missed = keysLost === sessionId;
   const login = useRef(onLogin);
   login.current = onLogin;
 
@@ -122,11 +125,15 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin }: {
       },
     };
     wsManager.attach(sessionId, handler);
-    const input = term.onData((data) => { for (const piece of chunkInput(data)) wsManager.send({ t: 'input', sessionId, data: piece }); });
+    const input = term.onData((data) => {
+      const typed = typedKeys(data) !== ''; // what xterm sends by itself is no key, and nothing misses it
+      for (const piece of chunkInput(data)) if (typed) wsManager.type(sessionId, piece); else wsManager.send({ t: 'input', sessionId, data: piece });
+    });
     const resized = term.onResize(expose);
 
     return () => {
       wsManager.detach(sessionId, handler);
+      wsManager.goOn(sessionId);
       input.dispose();
       resized.dispose();
       end.stop();
@@ -158,6 +165,9 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin }: {
     wsManager.send({ t: 'resize', sessionId, cols: c, rows: r });
   };
 
+  /** Into it, by the owner's own hand: what did not arrive has been looked at, once it can be. */
+  const enter = () => { if (connected) wsManager.goOn(sessionId); termRef.current?.focus(); };
+
   return (
     <div className="term-pane" hidden={ended && blank}>
       <div className="term-toolbar">
@@ -168,9 +178,16 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin }: {
       </div>
       {error && <div className="error" data-testid="terminal-error">{error}</div>}
       <div className="term-wrap" ref={frameRef} tabIndex={0} role="group" aria-label="The session's terminal: Enter to type in it, F6 to leave it" data-testid="terminal-frame"
-        onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); termRef.current?.focus(); } }}>
-        <div className="term-host" ref={hostRef} data-testid="terminal" onClick={() => termRef.current?.focus()} />
+        onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); enter(); } }}>
+        <div className="term-host" ref={hostRef} data-testid="terminal" onClick={enter} />
       </div>
+      {!ended && missed && (
+        <div className="error term-keys" role="alert" data-testid="terminal-error">
+          <span className="grow min0">{connected ? 'The last keys may not all have arrived, and none were sent after them: look at what stands there before you go on.'
+            : 'Fleet is out of reach: the last keys may not all have arrived, and none are sent now.'}</span>
+          {connected && <button className="btn btn-small" onClick={enter} data-testid="terminal-go-on">Go on typing</button>}
+        </div>
+      )}
     </div>
   );
 }

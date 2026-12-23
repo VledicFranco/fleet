@@ -249,10 +249,14 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   line would hold two letters, and under her none of it would be in sight.
 - **The folded sheet says all a yes needs**: what trusting a folder means stands there too, not only where the sheet opens.
 - An answer that was not taken says so («Your answer did not go through»), with the hub's reason under it, wherever it was given: in
-  the tray, a plugin's card and a connection to try again among them, on that card elsewhere, in a session's panel, to her folder in
-  the dock. Where nothing came back, or the hub lost the session's computer over it, nobody knows, and the page says no more than that: «Your answer
-  may not have arrived», and so of a message to her. A suggestion, and a question asked in a dialog, keep the reason, alone, where they stand. A login is no answer:
+  the tray, on that card elsewhere, in a session's panel, to her folder in the dock. One whose
+  reply was lost stands as given until the page has the hub again: gone by then, it counted, and nothing is said; else it is still asked.
+  Where the page cannot look for that, on a plugin's card and a connection to try again, it says no more than is known: «Your answer
+  may not have arrived». A suggestion, and a question asked in a dialog, keep the reason, alone, where they stand. A login is no answer:
   one that did not open says that. Neither is «Read now» of a connection that asks for nothing: «It was not read», or that it may not have been.
+- **Send sends.** While she works, Stop stands in the place of Send only when the line is empty, and takes no press for a
+  second after it came: the finger that is there meant Send.
+- **What was taken says so**, also behind a question («Sent. Claude reads it once you have answered what it asks.»).
 - **What comes never takes away what is being read.** Lysica's conversation opens at her newest answer, and at its end
   once the owner said something since. It follows what comes while the reader is at its end (within 80 px), or once they send
   something. An answer longer than the view is shown from its first line, also when the page opens at it.
@@ -321,7 +325,10 @@ says «Out of reach». A panel that covers the canvas says it in its own bar, wi
 shows there for the canvas; on a phone that note keeps its words, the others only their mark. Nothing turns or pulses:
 what is shown is old. What needs the hub is disabled in the tray, in the permission a panel asks, on
 the canvas's cards and in an opened one, and a plugin's own face is told so (`lost`): of its buttons only the links work.
-What was sent and got no answer says «Fleet is out of reach: nothing came back.», never the browser's own words.
+A click that got no answer says «Fleet is out of reach: nothing came back.», never the browser's own words. **Of a message
+whose reply was lost nothing is said that is not known**: it is looked for once the hub is back («Fleet looks whether this
+arrived»), and only one that nothing says was read is back in its box, before what was written since. **Keys that went
+nowhere** are said under the terminal, and none follow them until «Go on typing» or a tap on it, so that no command with a hole in it is run.
 Links and panels still open everywhere. A code that links a device is covered. The page reconnects by itself. A page opened while
 the hub is away says «Can't reach the hub» and tries again every 3 s.
 

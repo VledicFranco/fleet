@@ -1,6 +1,5 @@
 // UI-only state: which dialog is open, toasts, small persisted preferences, and what is written in each prompt box.
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { ApiError } from './api.ts';
 
 export type Dialog =
   | null
@@ -64,9 +63,6 @@ export function useLocal<T>(key: string, initial: T): [T, (v: T) => void] {
   return [v, setV];
 }
 
-/** A request the network cut short may have arrived, and a page being reloaded cuts its own: wait this long to undo. */
-const PUT_BACK_MS = 3000;
-
 /**
  * What is being written in one prompt box, kept in this browser so a reload into a new release does not lose it, and one for
  * whoever draws the box: the dock and her panel have the same. Stored as it changes, not in an effect: a box cleared as its
@@ -76,7 +72,6 @@ class Draft {
   private readonly drawn = new Set<() => void>();
   /** Null while nobody draws it: what is stored counts then (another tab may have written there since). */
   private text: string | null = null;
-  private pending: ReturnType<typeof setTimeout> | undefined;
   constructor(private readonly key: string) {}
 
   private stored(): string { try { return localStorage.getItem(this.key) ?? ''; } catch { return ''; } }
@@ -87,21 +82,15 @@ class Draft {
     return () => { this.drawn.delete(fn); if (!this.drawn.size) this.text = null; };
   };
   set = (next: string | ((now: string) => string)): void => {
-    clearTimeout(this.pending);
     const v = typeof next === 'function' ? next(this.get()) : next;
     if (this.drawn.size) this.text = v;
     try { if (v) localStorage.setItem(this.key, v); else localStorage.removeItem(this.key); } catch { /* private mode */ }
     for (const fn of this.drawn) fn();
   };
-  /**
-   * For a send that failed: the text returns, before what is in the box by then. Refused by the hub, at once; without an
-   * answer, after a moment that a page being reloaded never reaches (losing the text is safer than sending it twice), and
-   * not at all if the owner wrote or sent something meanwhile.
-   */
-  putBack = (sent: string, e: unknown): void => {
-    const back = () => this.set((t) => (t ? `${sent}\n${t}` : sent));
-    if (e instanceof ApiError) back(); else this.pending = setTimeout(back, PUT_BACK_MS);
-  };
+  /** Words that were not taken return, before what is in the box by then. One whose reply was lost comes here only once that is known (sent.ts). */
+  putBack = (sent: string): void => { this.set((t) => (t ? `${sent}\n${t}` : sent)); };
+  /** They were read after all: they go again, and what was written behind them stays. */
+  takeOut = (sent: string): void => { this.set((t) => (t === sent ? '' : t.startsWith(`${sent}\n`) ? t.slice(sent.length + 1) : t)); };
 }
 const drafts = new Map<string, Draft>();
 

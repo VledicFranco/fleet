@@ -455,3 +455,89 @@ test('she cannot wake: her dock and her page offer «Try now» only when a try c
   assert.deepEqual(await shows(none({ state: 'asleep', reason: null }, [account('depleted')])), ['Wake her', 'Wake her']);
   for (const p of [dock, page]) await p.close();
 });
+
+test('a message to her that a question of hers overtook is said to have been taken, and when she reads it', async () => {
+  remembers(10, 'All green.');
+  let answer = (_: object) => undefined as void;
+  hub.set('/api/sessions/l/prompt', () => new Promise((r) => { answer = r; }));
+  const p = await open();
+  await says({ t: 'session', session: { ...her, state: 'busy' } });
+  for (const [state, said] of [['busy', 'She will read it when she is done'], ['awaiting-permission', 'She will read it once you have answered her']]) {
+    await p.fire('lys-input', 'onChange', { target: { value: 'and the docs' } });
+    await p.tap('lys-send');
+    await says({ t: 'session', session: { ...her, state } });
+    await act(async () => { answer({ accepted: false, queued: true }); });
+    await wait(50);
+    assert.equal(ui.get().toasts.at(-1)?.title, said);
+  }
+  await p.close();
+});
+
+test('words she read whose record died with the hub do not stand as «sending…» for ever', async (t) => {
+  still(t);
+  remembers(10, 'All green.');
+  hub.set('/api/sessions/l/events', () => ({ events: [stop(10, 'All green.')] }));
+  await (await open()).close();
+  const p = await draw(createElement(LysicaView));
+  await wait(100);
+  hub.set('/api/sessions/l/prompt', () => { throw new TypeError('Failed to fetch'); });
+  await p.fire('lys-input', 'onChange', { target: { value: 'start the tests' } });
+  await p.tap('lys-send');
+  await act(async () => { socket.onclose({ code: 1006 }); });
+  await wait(2000);
+  assert.equal(p.text('lys-pending'), 'start the testssending…');
+  await act(async () => { socket.onopen(); });
+  await fleet([stop(10, 'All green.'), stop(12, 'They run.')]);
+  await says({ t: 'session', session: { ...her, lastPrompt: 'start the tests' } });
+  await wait(1000);
+  assert.deepEqual([p.text('lys-pending'), p.props('lys-input').value], [null, '']);
+  await p.close();
+});
+
+test('her dock and her panel, opened anew, show what the page before them sent her for as long as it is not known whether she has it', async (t) => {
+  still(t);
+  remembers(10, 'All green.');
+  hub.set('/api/sessions/l/events', () => ({ events: [stop(10, 'All green.')] }));
+  await (await open()).close();
+  localStorage.setItem('fleet.sending', JSON.stringify([{ id: '1', box: 'lysica', session: 'l', text: 'start the tests', after: 10, at: Date.now() }]));
+  const dock = await draw(createElement(Dock, { lost: false })), panel = await draw(createElement(LysicaView));
+  await wait(1000);
+  assert.deepEqual([dock.text('lys-dock')?.includes('start the tests'), panel.text('lys-pending')], [true, 'start the testssending…']);
+  await says({ t: 'event', event: { id: 12, at: '2026-01-01T00:00:00Z', kind: 'hook.UserPromptSubmit', sessionId: 'l', data: { prompt: 'start the tests' } } });
+  await wait(500);
+  assert.deepEqual([dock.text('lys-dock')?.includes('start the tests'), panel.text('lys-pending'), dock.props('lys-input').value], [false, null, '']);
+  for (const p of [dock, panel]) await p.close();
+});
+
+for (const [where, view] of [['dock', Dock], ['panel', LysicaView]] as const) {
+  test(`words to her whose reply was lost as the hub died are never said to be unsent once she read them, and are back in the line if she never got them (${where})`, async (t) => {
+    still(t);
+    remembers(10, 'All green.');
+    const events = (...more: object[]) => hub.set('/api/sessions/l/events', () => ({ events: [stop(10, 'All green.'), ...more] }));
+    events();
+    await (await open()).close();
+    const p = await draw(createElement(view as typeof Dock, { lost: false }));
+    await wait(100);
+    const said = () => ui.get().toasts.map((x) => x.title).filter((x) => /sent|arrived/.test(x));
+    for (const x of ui.get().toasts) ui.dismiss(x.id); // the same words said again would stand there once
+    const before = said().length, value = () => p.props('lys-input').value;
+    const asItDies = async (words: string) => {
+      hub.set('/api/sessions/l/prompt', () => { throw new TypeError('Failed to fetch'); });
+      await p.fire('lys-input', 'onChange', { target: { value: words } });
+      await p.tap('lys-send');
+      await act(async () => { socket.onclose({ code: 1006 }); });
+      await wait(4000);
+      assert.deepEqual([localStorage.getItem('fleet.draft.lysica'), said().length], [null, before], 'not known yet, so not said');
+    };
+    const back = async () => { await act(async () => { socket.onopen(); }); await fleet([stop(10, 'All green.')]); await wait(3500); };
+    await asItDies('start the tests');
+    events({ id: 11, at: '2026-01-01T00:00:00Z', kind: 'hook.UserPromptSubmit', sessionId: 'l', data: { prompt: 'start the tests' } });
+    await back();
+    assert.deepEqual([value(), said().length], ['', before]);
+    await asItDies('and the docs');
+    await back();
+    assert.deepEqual([value(), said().slice(before)], ['and the docs', ['Nothing says your message arrived']]);
+    await p.fire('lys-input', 'onChange', { target: { value: '' } });
+    await p.close();
+  });
+}

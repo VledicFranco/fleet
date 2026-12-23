@@ -5,7 +5,7 @@
 // What was answered stays a moment, taking no tap. A card that moved all the same takes none either, until it stood still
 // (kit, AnswerButton). The cards are built by decide.ts; this file draws them and sends the answer to the hub.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { answer, errorText, notAnswered, post, ui, type Press } from '../data/index.ts';
+import { answer, errorText, MOVES_MS, post, ui, unanswered, whyNotAnswered, type Press } from '../data/index.ts';
 import { AskedFor, Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, whenText, useSteady, YES_MS, AnswerButton, askedClass, isSite, type Fix } from '../kit/index.ts';
 import type { SessionInfo } from '@fleet/protocol';
 import { holdsUp, type Answer, type Decision, type Option } from './decide.ts';
@@ -129,18 +129,26 @@ export function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: bo
   /** The answer that was sent, marked until the card goes. */
   const [said, setSaid] = useState<Answer | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
+  /** What its answers answer. Each card has its own, so a chat that goes on beside a question does not hold that one up. */
+  const asks = `${d.key}\n${d.who}\n${d.what}`;
+  /** What stands here to be answered now; null once it is over, or its card is off the screen. */
+  const stands = useRef<string | null>(null);
+  useEffect(() => { stands.current = gone ? null : asks; return () => { stands.current = null; }; });
   const choose = async (o: Option) => {
     if (gone || busy) return;
     const ends = ENDS.has(o.answer);
+    const sent = () => { setSaid(o.answer); setChosen(o.card?.option ?? null); };
     setBusy(true);
     try {
       await send(d, o, plugins);
-      if (ends) { setSaid(o.answer); setChosen(o.card?.option ?? null); await new Promise((r) => setTimeout(r, o.answer === 'trust' ? YES_MS : SETTLE_MS)); }
-    } catch (e) { ui.toast('err', ends ? notAnswered(e) : `«${o.label}» did not work`, errorText(e)); } finally { setBusy(false); setSaid(null); setChosen(null); }
+      if (ends) { sent(); await new Promise((r) => setTimeout(r, o.answer === 'trust' ? YES_MS : SETTLE_MS)); }
+    } catch (e) {
+      if (ends && unanswered(e)) sent(); // it may count: it stands as given until that is known
+      const why = ends ? await whyNotAnswered(e, () => stands.current === asks, o.answer === 'handoff' ? MOVES_MS : undefined) : errorText(e);
+      if (why !== null) ui.toast('err', ends ? 'Your answer did not go through' : `«${o.label}» did not work`, why);
+    } finally { setBusy(false); setSaid(null); setChosen(null); }
   };
   const time = when(d), by = answerBy(d);
-  /** What its answers answer. Each card has its own, so a chat that goes on beside a question does not hold that one up. */
-  const asks = `${d.key}\n${d.who}\n${d.what}`;
   /** Which button was pressed: a decision card's options all answer alike. */
   const pressed = (o: Option) => said === o.answer && (!o.card || o.card.option === chosen);
   // Opening is the whole card's when it has answers of its own; alone it is a button.

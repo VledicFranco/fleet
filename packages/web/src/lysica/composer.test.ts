@@ -14,11 +14,12 @@ const manifest = { avatar: { size: 1, moods: {} }, stickers: [{ id: 'wave', file
 type Fate = 'taken' | 'not now' | 'refused';
 let sent: string[] = [], fate: Fate = 'taken';
 const onSend = async (words: string) => { sent.push(words); if (fate === 'refused') throw new ApiError(409, 'she is restarting', {}); return fate === 'taken'; };
-const line = (key: string, compact = false, voice = true, disabled = false) => createElement(Composer, { key, compact, busy: false, disabled, voice, manifest, onStop: () => undefined, onError: () => undefined, onSend });
+let stopped = 0;
+const line = (key: string, compact = false, voice = true, disabled = false, busy = false) => createElement(Composer, { key, compact, busy, disabled, voice, manifest, onStop: () => { stopped++; }, onError: () => undefined, onSend });
 const type = (p: Drawn, value: string) => p.fire('lys-input', 'onChange', { target: { value } });
 const box = (p: Drawn) => p.props('lys-input').value;
 const mic = (p: Drawn) => p.props('lys-mic')['aria-label'];
-beforeEach(() => { recorder.cancel(); newPage(); sent = []; fate = 'taken'; });
+beforeEach(() => { recorder.cancel(); newPage(); sent = []; stopped = 0; fate = 'taken'; });
 
 test('a sticker goes to her and leaves the draft, taken or not; words she did not take come back', async () => {
   const p = await draw(line('panel'));
@@ -220,3 +221,22 @@ test('a microphone that is open can be shut in her panel, also while the page do
   assert.deepEqual([recorder.recording, p.text('lys-mic')], [false, null], 'and without a voice there is none to open');
   await p.close();
 });
+
+for (const compact of [true, false]) {
+  test(`while she works, words in the line have a button that sends them, and the second tap on it does not stop her (${compact ? 'dock' : 'panel'})`, async () => {
+    const p = await draw(line('one', compact, true, false, true));
+    await wait(1100);
+    await type(p, 'also the lamps');
+    assert.deepEqual([p.text('lys-stop'), p.props('lys-send').disabled], [null, false]);
+    await p.tap('lys-send');
+    assert.deepEqual([sent, box(p)], [['also the lamps'], '']);
+    await wait(500);
+    await p.tap('lys-stop'); // it stands where Send stood
+    assert.equal(stopped, 0);
+    assert.equal(p.props('lys-stop')['aria-disabled'], true);
+    await wait(600);
+    await p.tap('lys-stop');
+    assert.equal(stopped, 1);
+    await p.close();
+  });
+}

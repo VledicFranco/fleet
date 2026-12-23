@@ -7,5 +7,5 @@ import { post, unanswered } from './api.ts';
 export const answer = (s: Pick<SessionInfo, 'id' | 'pendingPermission'>, choice: 1 | 2 | 3) =>
   post(`/api/sessions/${encodeURIComponent(s.id)}/answer`, { choice, ...(s.pendingPermission ? { asked: s.pendingPermission } : {}) });
 
-/** What a toast says of an answer that failed with `e`; the reason stands under it. */
+/** The same where the page cannot look whether it is still asked (a plugin's card, a connection to try again); the reason stands under it. */
 export const notAnswered = (e: unknown): string => (unanswered(e) ? 'Your answer may not have arrived' : 'Your answer did not go through');

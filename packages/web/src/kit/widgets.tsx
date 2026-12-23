@@ -110,12 +110,12 @@ export function AnswerButton({ answers, onClick, ...rest }: Omit<ComponentPropsW
   return <button {...rest} ref={ref} aria-disabled={held || rest['aria-disabled'] || undefined} onClick={() => { if (takes()) onClick(); }} />;
 }
 
-/** The yes to trusting a folder, given once: off from its press until what asks goes, for `YES_MS` where it does not, and on again at once where it was refused (`failed`: why). */
-export function TrustButton({ yes, failed, disabled, ...rest }: Omit<Parameters<typeof AnswerButton>[0], 'onClick'> & { yes: () => Promise<unknown>; failed: (e: unknown) => void }) {
+/** The yes to trusting a folder, given once: off from its press until what asks goes, for `YES_MS` where it does not, and on again as soon as it is known that it did not count (`failed` says why, once it knows). */
+export function TrustButton({ yes, failed, disabled, ...rest }: Omit<Parameters<typeof AnswerButton>[0], 'onClick'> & { yes: () => Promise<unknown>; failed: (e: unknown) => unknown }) {
   const [said, setSaid] = useState(false);
   const say = async () => {
     setSaid(true);
-    try { await yes(); await new Promise((r) => setTimeout(r, YES_MS)); } catch (e) { failed(e); } finally { setSaid(false); }
+    try { await yes(); await new Promise((r) => setTimeout(r, YES_MS)); } catch (e) { await failed(e); } finally { setSaid(false); }
   };
   return <AnswerButton {...rest} disabled={disabled || said} onClick={() => void say()} />;
 }

@@ -6,13 +6,17 @@ import assert from 'node:assert/strict';
 class Socket extends EventTarget {
   static readonly OPEN = 1;
   static all: Socket[] = [];
-  readyState = 1;
+  /** 0: a silent network takes each attempt, which neither opens nor fails. */
+  static begins = 1;
+  readyState = Socket.begins;
   sent: string[] = [];
+  /** The keys that went over it. */
+  keys = '';
   onopen: (() => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
   onclose: ((e: { code: number }) => void) | null = null;
   constructor() { super(); Socket.all.push(this); }
-  send(d: string): void { this.sent.push((JSON.parse(d) as { t: string }).t); }
+  send(d: string): void { const m = JSON.parse(d) as { t: string; data?: string }; this.sent.push(m.t); if (m.t === 'input') this.keys += m.data; }
   close(): void { this.readyState = 3; }
   say(m: object): void { this.onmessage?.({ data: JSON.stringify(m) }); }
 }
@@ -26,6 +30,7 @@ async function page(t: { after(f: () => void): void }) {
   mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_800_000_000_000 });
   const { wsManager } = await import('./ws.ts');
   Socket.all = [];
+  Socket.begins = 1;
   wsManager.start();
   t.after(() => { wsManager.stop(); mock.timers.reset(); });
   const open = (greets = true) => { const s = Socket.all.at(-1)!; s.onopen!(); if (greets) s.say(FLEET); return s; };
@@ -200,6 +205,7 @@ test('come back to after a minute or more, the page is told anew what waits: unt
   p.look();
   await p.wait(20_000);
   assert.equal(greeted(), false, 'nothing was told yet');
+  while (Socket.all.at(-1)!.readyState === 3) await p.wait(500); // the last attempt was given up: until there is a new one
   p.open().say({ t: 'pong' });
   assert.equal(greeted(), true);
 });
@@ -218,4 +224,68 @@ test('come back to where the hub is older and answers over http alone, the page 
   assert.deepEqual([p.wsManager.getState().connected, p.wsManager.getState().greeted], [true, false]);
   await p.wait(500);
   assert.equal(p.wsManager.getState().greeted, true);
+});
+
+test('an attempt to connect that a silent network took is given up after a few seconds, one on a slow network has longer', async (t) => {
+  const p = await page(t);
+  p.wsManager.stop();
+  Socket.all = [];
+  Socket.begins = 0;
+  p.wsManager.start();
+  const begun: number[] = [];
+  for (let at = 500, n = 1; at <= 40_000; at += 500) { await p.wait(500); if (Socket.all.length > n) { n = Socket.all.length; begun.push(at); } }
+  assert.ok(begun[0] <= 5500, `the second attempt after ${begun[0]} ms`);
+  assert.ok(begun.length >= 3, String(begun));
+  assert.ok(begun.at(-1)! - begun.at(-2)! >= 8000, `by now each has eight seconds: ${begun}`);
+});
+
+test('the owner looks at the page again, or the network is back: an attempt from before is given up at once for a new one, and live in a moment', async (t) => {
+  const p = await page(t);
+  p.open().onclose!({ code: 1006 });
+  Socket.begins = 0;
+  await p.wait(2000);
+  const n = Socket.all.length;
+  assert.equal(p.wsManager.getState().connected, false);
+  for (let i = 0; i < 3; i++) p.look();
+  assert.equal(Socket.all.length, n + 1, 'a phone says it two or three times at once: one attempt');
+  Socket.all.at(-1)!.readyState = 1;
+  p.open();
+  assert.equal(p.wsManager.getState().connected, true);
+});
+
+test('keys typed while the hub is away are refused and said to be, also once it is back, until the owner goes on: no line with a hole is ever sent', async (t) => {
+  const p = await page(t);
+  const s = p.open();
+  assert.equal(p.wsManager.type('s', 'echo '), true);
+  s.say({ t: 'hub', hub: null });
+  await p.wait(2000);
+  s.onclose!({ code: 1006 });
+  assert.equal(p.wsManager.getState().keysLost, null, 'the hub answered since: they arrived');
+  assert.equal(p.wsManager.type('s', 'the quick'), false);
+  assert.equal(p.wsManager.getState().keysLost, 's');
+  await p.wait(1500);
+  const back = p.open();
+  assert.equal(p.wsManager.type('s', ' fox\r'), false, 'the Enter after a hole would run what is left of it');
+  assert.deepEqual([back.keys, p.wsManager.getState().keysLost], ['', 's']);
+  assert.equal(p.wsManager.type('other', 'y'), true, 'another session has its own');
+  p.wsManager.goOn('s');
+  assert.equal(p.wsManager.type('s', 'x'), true);
+  assert.deepEqual([back.keys, p.wsManager.getState().keysLost], ['yx', null]);
+});
+
+test('keys on their way as the hub died count as lost, also where nobody hears it die', async (t) => {
+  const p = await page(t);
+  const s = p.open();
+  s.say({ t: 'pong' });
+  await p.wait(6000);
+  assert.equal(p.wsManager.type('s', 'abc'), true);
+  await p.wait(5500);
+  assert.deepEqual([p.wsManager.getState().connected, p.wsManager.getState().keysLost], [false, 's'], 'asked at once whether it is there, not after fifteen quiet seconds');
+  p.wsManager.goOn('s');
+  await p.wait(1500);
+  const next = p.open();
+  p.wsManager.type('s', 'def');
+  next.say({ t: 'hub', hub: null });
+  next.onclose!({ code: 1006 });
+  assert.equal(p.wsManager.getState().keysLost, 's', 'a word that came as they went says nothing of them');
 });
