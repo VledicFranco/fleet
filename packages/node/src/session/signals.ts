@@ -143,12 +143,21 @@ export function sealOutcome(o: HookOutcome): string | null {
 
 /** What a limit is told as whose own words Fleet does not know, or may not tell (a sealed session's). */
 export const NO_WORDS = 'Usage limit reached';
-/** What a session is limited by that was limited already: the limit it knows, in the better words of the two, or null where the message is of another one. */
-export const sameLimit = (known: string, message: string): string | null => (message === NO_WORDS ? known : known === NO_WORDS ? message : oneNotice(known, message));
+/** The limit it knows, in the better words of the two, or null where the message is of another one. */
+const sameLimit = (known: string, message: string): string | null => (message === NO_WORDS ? known : known === NO_WORDS ? message : oneNotice(known, message));
+/**
+ * What a session is limited by now that `message` says so. It is the limit it was told to have (`told`, gone once a prompt was taken) wherever the words can be of that one: that keeps its
+ * time, also as a claude that started again draws its conversation, and is no news to its account. `since`, of a hook alone: when this claude started. A hook tells of a
+ * turn that ended just now, so one that comes after a start is never the limit from before it.
+ */
+export function limitedBy(told: SessionInfo['limitHit'], message: string, at: string, since: string | null): { limitHit: { at: string; message: string }; news: boolean } {
+  const words = told && !(since !== null && told.at < since) ? sameLimit(told.message, message) : null;
+  return told && words !== null ? { limitHit: { ...told, message: words }, news: false } : { limitHit: { at, message }, news: true };
+}
 
 /**
  * What the classifier's reading of the screen means. Gates (trust, onboarding, login) come before hooks run; an idle
- * prompt box ends a gate or a start; a limit notice is new only if it is none of those the session already went on
+ * prompt box ends a gate or a start, unless the notice of the limit it is at stands above it; a limit notice is new only if it is none of those the session already went on
  * after (`past`), which stay on the screen or are scrolled to. A permission dialog is for questions.ts.
  */
 export function screenOutcome(info: SessionInfo, c: ScreenClass, past: Iterable<string>): { patch: Partial<SessionInfo>; limited: string | null } {
@@ -162,6 +171,7 @@ export function screenOutcome(info: SessionInfo, c: ScreenClass, past: Iterable<
     const { limit } = c, shows = (notice: string) => limit !== null && isNotice(limit, notice), now = info.limitHit?.message;
     if (now !== undefined && shows(now)) limited = st !== 'limited' ? now : limit === now ? null : limit; // (its words can be better read now: sameLimit)
     else if (![...past].some(shows)) limited = limit;
+    if (limited !== null && patch.state === 'idle') delete patch.state; // it is limited, and at no moment at rest: a prompt would go in
   }
   return { patch, limited };
 }

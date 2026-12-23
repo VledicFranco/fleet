@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
 import type { ScreenClass } from '@fleet/claude';
-import { canaryHealth, exitCodeOf, hookOutcome, restartBlocker, screenOutcome, sealOutcome } from './signals.ts';
+import { NO_WORDS, canaryHealth, exitCodeOf, hookOutcome, limitedBy, restartBlocker, screenOutcome, sealOutcome } from './signals.ts';
 
 const info = (over: Partial<SessionInfo> = {}) => ({ id: 's', state: 'idle', gate: null, limitHit: null, lastMessage: null, transcriptPath: null, ...over }) as SessionInfo;
 const screen = (over: Partial<ScreenClass> = {}) => ({ gate: null, box: false, menu: false, limit: null, permission: null, usagePanel: false, ...over }) as ScreenClass;
@@ -88,6 +88,20 @@ test('the screen: gates before hooks, the prompt box after, a new limit notice o
   assert.equal(screenOutcome(info({ state: 'busy' }), screen({ limit: 'weekly limit · resets 8am' }), ['weekly limit · resets 3am', 'weekly limit']).limited, 'weekly limit · resets 8am', 'another one is news');
   assert.equal(screenOutcome(info({ state: 'limited', limitHit: { at: 't', message: 'weekly limit' } }), screen({ limit: 'weekly limit' }), []).limited, null);
   assert.deepEqual(screenOutcome(info({ state: 'exited' }), screen({ gate: 'trust', limit: 'x' }), []), { patch: {}, limited: null });
+  const start = (past: string[], hit: string | null = null) => screenOutcome(info({ state: 'spawning', limitHit: hit === null ? null : { at: 't', message: hit } }), screen({ box: true, limit: 'weekly limit' }), past);
+  assert.deepEqual([start([], 'weekly limit'), start([])], [{ patch: {}, limited: 'weekly limit' }, { patch: {}, limited: 'weekly limit' }], 'a start that ends at a limit is not at rest first');
+  assert.deepEqual(start(['weekly limit']), { patch: { state: 'idle' }, limited: null }, 'at an old one it is');
+});
+
+test('a limit is told again only where it is another one: by its words, or by the hook of a turn that ended after this claude started', () => {
+  const said = "You've hit your session limit · resets 3am (UTC)", told = { at: '2026-01-01T10:00:00.000Z', message: said }, at = '2026-01-01T12:00:00.000Z';
+  const same = { limitHit: told, news: false }, news = (message: string) => ({ limitHit: { at, message }, news: true });
+  assert.deepEqual(limitedBy(null, said, at, null), news(said));
+  assert.deepEqual([limitedBy(told, said, at, null), limitedBy(told, NO_WORDS, at, null), limitedBy(told, said.slice(0, 30), at, null)], [same, same, same]);
+  assert.deepEqual(limitedBy({ ...told, message: NO_WORDS }, said, at, null), same, 'the fuller words are kept, and the time');
+  assert.deepEqual(limitedBy(told, said.replace('3am', '8am'), at, null), news(said.replace('3am', '8am')));
+  assert.deepEqual([limitedBy(told, said, at, '2026-01-01T09:00:00.000Z'), limitedBy(told, NO_WORDS, at, '2026-01-01T09:00:00.000Z')], [same, same], 'the hook of the turn whose notice was read first');
+  assert.deepEqual([limitedBy(told, said, at, '2026-01-01T11:00:00.000Z'), limitedBy(told, NO_WORDS, at, '2026-01-01T11:00:00.000Z')], [news(said), news(NO_WORDS)], 'a turn of a claude that started since');
 });
 
 test('a node restarts under a session only between its turns', () => {

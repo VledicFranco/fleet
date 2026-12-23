@@ -13,7 +13,7 @@ import type { Hers } from './hers.ts';
 import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
 import type { NoteGuard } from './note.ts';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
-import { NO_WORDS, exitCodeOf, hookOutcome, sameLimit, screenOutcome, sealOutcome } from './signals.ts';
+import { NO_WORDS, exitCodeOf, hookOutcome, limitedBy, screenOutcome, sealOutcome } from './signals.ts';
 import { Stands } from './stands.ts';
 import { TrustGate } from './trust.ts';
 import { Typing } from './typing.ts';
@@ -45,6 +45,8 @@ export class ManagedSession {
   pty: PtyProcess | null = null;
   /** When its claude last started, on the clock that never jumps (performance.now). */
   startedAt = 0;
+  /** The same as a time of day: what it was told to be limited by before that is no turn's of this claude. */
+  private since = '';
   private waiters = new Waiters();
   private classifyTimer: NodeJS.Timeout | null = null;
   /** What it asks, and what its screen shows of that. */
@@ -160,6 +162,7 @@ export class ManagedSession {
     }
     this.pty = p;
     this.startedAt = performance.now();
+    this.since = now();
     // What the old process asked and drew is nothing of the new one's: its menu would refuse the prompt that carries the work on.
     this.questions = new Questions();
     this.stands = new Stands();
@@ -288,7 +291,7 @@ export class ManagedSession {
     this.questions.hook(o, Date.now());
     const patch = this.withCard(o.patch ?? {});
     if (Object.keys(patch).length) this.set(patch);
-    if (o.limited !== null) this.markLimited(this.sealed ? NO_WORDS : o.limited);
+    if (o.limited !== null) this.markLimited(this.sealed ? NO_WORDS : o.limited, this.since);
     // What the screen says of a question may draw nothing new: look again, or nobody is shown it, or it is never over.
     if (this.lastClass?.menu || this.info.state === 'awaiting-permission') this.scheduleClassify();
     this.host.event(this, `hook.${String(p.hook_event_name)}`, o.data);
@@ -324,12 +327,12 @@ export class ManagedSession {
     if (u) this.host.usage(this, u);
   }
 
-  markLimited(message: string): void {
-    const { state, limitHit: told } = this.info, words = state === 'limited' && told ? sameLimit(told.message, message) : null;
-    if (told && words !== null) { if (words !== told.message) this.set({ limitHit: { ...told, message: words } }); return; } // told already
-    if (told) this.pastLimits.add(told.message);
-    this.set({ ...this.uncovered(), state: 'limited', limitHit: { at: now(), message }, pendingPermission: null });
-    this.host.limit(this, message);
+  markLimited(message: string, since: string | null = null): void {
+    const { state, limitHit: told } = this.info, { limitHit, news } = limitedBy(told, message, now(), since);
+    if (!news && state === 'limited' && told?.message === limitHit.message) return;
+    if (news && told) this.pastLimits.add(told.message);
+    this.set({ ...this.uncovered(), state: 'limited', limitHit, pendingPermission: null });
+    if (news) this.host.limit(this, message);
   }
 
   // ------------------------------------------------------------------ screen classification

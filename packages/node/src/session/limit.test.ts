@@ -2,6 +2,7 @@
 // screen drawn as Claude Code draws it (packages/claude/src/limit.test.ts reads one at every width). A second limit is told all the same.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import type { SessionInfo } from '@fleet/protocol';
 import { BOX, typed } from './typed.testkit.ts';
 
 /** `text` as Claude Code breaks it in a room of so many columns: at its words, the blank between two left at a line's end or, where that is full, at the next one's start. */
@@ -15,8 +16,8 @@ const notice = (said: string, cols: number) => `❯ do some work\r\n  ⎿ \u00a0
 const words = (hour: string) => `You've hit your session limit · resets ${hour} (UTC)`;
 const WIDTHS = [120, 60, 47, 45, 30, 100, 47, 120];
 
-function session(t: TestContext) {
-  const w = typed(t), told: string[] = [];
+function session(t: TestContext, saved?: Partial<SessionInfo>) {
+  const w = typed(t, false, saved), told: string[] = [];
   (w.s as unknown as { host: { limit(_: unknown, message: string): void } }).host.limit = (_, message) => { told.push(message); };
   /** Its screen is read now, not when its timer says so. */
   const look = () => (w.s as unknown as { classify(): Promise<void> }).classify();
@@ -141,11 +142,57 @@ test('the hook tells a limit in the words that the screen shows, so one limit is
   assert.deepEqual(w.is(), ['limited', 'Usage limit reached', [words('3am'), words('3am'), 'Usage limit reached']]);
 });
 
-test('a session that a late hook called at work is limited again by the notice that still stands there, no prompt having gone past it', async (t) => {
+test('a session that a late hook called at work is limited again by the notice that still stands there, no prompt having gone past it: by the same limit, with its time, which its account is not told again', async (t) => {
   const w = session(t);
   await w.at(120, '3am');
+  const { limitHit } = w.s.info;
   w.hook('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } });
   assert.equal(w.s.info.state, 'busy');
   await w.at(45, '3am');
-  assert.deepEqual([w.s.info.state, w.s.info.limitHit?.message], ['limited', words('3am')]);
+  assert.deepEqual([w.is(), w.s.info.limitHit], [['limited', words('3am'), [words('3am')]], limitHit]);
+  // The hook of the limit itself comes behind that one, in words Fleet does not know.
+  w.hook('PostToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } });
+  w.hook('StopFailure', { error: 'rate_limit' });
+  assert.deepEqual([w.is(), w.s.info.limitHit], [['limited', words('3am'), [words('3am')]], limitHit]);
+});
+
+/** A session that ran out an hour ago, as a node that starts again reads it. */
+const saved = (hour: string) => ({ state: 'limited', limitHit: { at: new Date(Date.now() - 3_600_000).toISOString(), message: words(hour) } }) satisfies Partial<SessionInfo>;
+
+test('a limit that a session had before a restart of the node keeps its time as the resumed conversation draws its notice, at any width, and its account is not told it again', async (t) => {
+  for (const cols of [120, 47]) {
+    const was = saved('3am'), w = session(t, was);
+    await w.at(cols, '3am');
+    await w.at(120, '3am');
+    assert.deepEqual([w.is(), w.s.info.limitHit], [['limited', words('3am'), []], was.limitHit], String(cols));
+    w.goOn();
+    await w.at(47, '3am');
+    assert.deepEqual(w.is(), ['busy', null, []], 'and once it went on, that notice is an old one');
+  }
+});
+
+test('one that it runs into after that restart is told, with a time of its own: from the screen where its words are others, and by the hook of the turn that ended, whatever its words', async (t) => {
+  const other = session(t, saved('3am'));
+  await other.at(120, '3am');
+  await other.at(120, '3am', '8am');
+  assert.deepEqual(other.is(), ['limited', words('8am'), [words('8am')]]);
+  for (const said of [words('3am'), undefined]) {
+    const was = saved('3am'), w = session(t, was);
+    await w.at(120, '3am');
+    w.hook('StopFailure', { error: 'rate_limit', last_assistant_message: said }); // (its prompt's hook was lost)
+    await w.at(47, '3am');
+    assert.equal(w.told.length, 1, 'told, once');
+    assert.ok(w.s.info.limitHit!.at > was.limitHit.at);
+  }
+});
+
+test('a session that starts again at its limit is never told to be at rest between the two: a prompt of Fleet\'s would go in', async (t) => {
+  const w = session(t);
+  await w.at(120, '3am');
+  await w.s.stop({ replacing: true });
+  w.events.length = 0;
+  w.s.start(true); // no hook of its start came yet
+  await w.at(120, '3am');
+  await w.look();
+  assert.deepEqual(w.events.filter((e) => e.kind === 'session.state').map((e) => e.data.to), ['spawning', 'limited']);
 });
