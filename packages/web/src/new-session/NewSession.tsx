@@ -4,9 +4,9 @@
 // and a git worktree of its own (N-7).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo, WorkdirItem } from '@fleet/protocol';
-import { draftOf, errorText, get, post, recentCwds, rememberCwd, ui, unanswered, useDraft, useSaved } from '../data/index.ts';
+import { draftOf, errorText, get, recentCwds, rememberCwd, ui, unanswered, useDraft, useSaved } from '../data/index.ts';
 import { baseName, browserProblem, COPY_GOES, Icon, Kbd, Modal, navigate, outOfUsage, relTime, shortPath, burstFrom, usageNow, useHere, vaultSpawnFields, WordsBack, worktreeProblem, type BrowserChoice } from '../kit/index.ts';
-import { keepUnsent, LOST, opensWithWords, started, WORDS } from './start.ts';
+import { keepUnsent, LOST, lostIn, namesOnTheirWay, opensWithWords, putInBox, started, WORDS, type Unsent } from './start.ts';
 import { useVaultChoices, VaultFields } from './VaultFields.tsx';
 
 export const MODELS: Array<{ value: string; label: string; hint: string }> = [
@@ -62,7 +62,8 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   const [withWords] = useState(opensWithWords);
   const [prompt, setPrompt] = useDraft(WORDS);
   /** The start they went with, if nobody answered that one: they may be read already. */
-  const [lost, setLost] = useDraft(LOST);
+  const [lostRaw, setLost] = useDraft(LOST);
+  const lost = lostIn(prompt, lostRaw);
   const [sending, setSending] = useState<string | null>(null);
   /** Nothing was written in it since it opened. */
   const [asLeft, setAsLeft] = useState(true);
@@ -74,6 +75,9 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   // Off every time too: remembered, the next session's work would land on a branch nobody asked for (UX rule 5).
   const [worktree, setWorktree] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** The name of the start whose request failed without an answer, while it is waited for. */
+  const [waits, setWaits] = useState('');
+  const [onTheirWay] = useState(namesOnTheirWay);
   const [error, setError] = useState<string | null>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -138,10 +142,10 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   const spent = accounts.filter((a) => a.nodeId === nodeId && a.status === 'depleted').map((a) => `${a.name} is ${outOfUsage(a)}`).join(', ');
   const derivedName = useMemo(() => {
     const base = baseName(cwd.trim()) || 'session';
-    const taken = new Set(sessions.filter((s) => s.state !== 'exited').map((s) => s.name));
+    const taken = new Set([...sessions.filter((s) => s.state !== 'exited').map((s) => s.name), ...onTheirWay]);
     if (!taken.has(base)) return base;
     for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
-  }, [cwd, sessions]);
+  }, [cwd, sessions, onTheirWay]);
   const selected = items.find((d) => d.path === cwd.trim());
   const sessionName = (id: string) => sessions.find((s) => s.id === id)?.name ?? id.slice(0, 8);
   /** A session needs an account that is logged in there: said with the way to add one before the folder, for the form may wait for it. */
@@ -153,8 +157,16 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
 
   const write = (words: string) => { setPrompt(words); setAsLeft(false); if (!words) setLost(''); };
   const startOver = () => {
+    const was: Unsent = { words: prompt, lost };
     write('');
-    ui.undoable('Started over', async () => { setPrompt((now) => (now ? `${prompt}\n${now}` : prompt)); setLost(lost); setAsLeft(true); });
+    ui.undoable('Started over', async () => {
+      const since = draftOf(WORDS).get();
+      // Another form's words are another session's.
+      if (since && !here.current) { keepUnsent(was); ui.toast('ok', 'Kept for your next New session'); return; }
+      putInBox(was);
+      if (since) setPrompt(`${was.words}\n${since}`);
+      setAsLeft(true);
+    });
   };
 
   const submit = async (e?: React.FormEvent) => {
@@ -167,14 +179,14 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
     setPrompt('');
     setLost('');
     try {
-      const body: Record<string, unknown> = { nodeId, cwd: cwd.trim(), permissionMode: mode, autoRotate, name: called };
+      const body: Parameters<typeof started>[0] = { nodeId, cwd: cwd.trim(), permissionMode: mode, autoRotate, name: called };
       if (accountId) body.accountId = accountId;
       const m = isCustom ? customModel.trim() : model;
       if (m) body.model = m;
       if (words.trim()) body.prompt = words;
       if (worktree) body.worktree = true;
       Object.assign(body, vaultSpawnFields(secrets, browser));
-      const s = await started(post<SessionInfo>('/api/sessions', body), nodeId, called);
+      const s = await started(body, () => setWaits(called));
       rememberCwd(nodeId, cwd.trim());
       if (isCustom) setModel(m);
       const go = () => navigate(`/session/${encodeURIComponent(s.id)}`);
@@ -183,13 +195,21 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
       ui.close();
       go();
     } catch (err) {
-      const doubt = unanswered(err);
-      if (here.current && !draftOf(WORDS).get()) { setPrompt(words); setLost(words && doubt ? called : ''); } else if (words) keepUnsent(words, doubt ? called : '');
-      if (here.current) { setError(doubt ? noAnswer(called) : errorText(err)); return; }
+      const doubt = unanswered(err), unsent: Unsent = { words, lost: words && doubt ? called : '' };
+      if (here.current) {
+        // «Start over» undone while these were on their way: that is another session's.
+        const since = draftOf(WORDS).get();
+        if (since) { keepUnsent({ words: since, lost: lostIn(since, draftOf(LOST).get()) }); setAsLeft(false); }
+        putInBox(unsent);
+        setError(doubt ? noAnswer(called) : errorText(err));
+        return;
+      }
+      if (words) keepUnsent(unsent);
       const why = doubt ? 'If it started, it is on the map.' : errorText(err).replace(/[^.!?]$/, '$&.');
       ui.toast('err', doubt ? `No answer about ${called}` : `${called} did not start`, words ? `${why} What you wrote is kept for your next New session.` : why);
     } finally {
       setSending(null);
+      setWaits('');
       setBusy(false);
     }
   };
@@ -304,7 +324,8 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
         {error && <div ref={errorRef} className="error" role="alert" data-testid="form-error">{error}</div>}
 
         <footer className="modal-foot form-foot" data-testid="ns-foot">
-          {blocked !== null ? <span className="foot-why hint-warn" role="status" data-testid="ns-why">{blocked}</span>
+          {waits ? <span className="foot-why" role="status" data-testid="ns-waits">No answer about {waits} yet. Keep this page open.</span>
+            : blocked !== null ? <span className="foot-why hint-warn" role="status" data-testid="ns-why">{blocked}</span>
             : <span className="foot-summary" title={cwd.trim()}>{name.trim() || derivedName} · {shortPath(cwd.trim()) || 'no folder'}</span>}
           <button type="button" className="btn" onClick={() => ui.close()}>Cancel</button>
           <button ref={submitRef} className="btn btn-primary btn-glow" type="submit" disabled={busy || !!blocked} data-testid="ns-submit">

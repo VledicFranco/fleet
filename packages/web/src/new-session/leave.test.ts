@@ -112,6 +112,52 @@ test('«Start over» takes no words either: Undo puts them back, before what was
   await p.close();
 });
 
+test('and Undo never joins them to another session\'s: with those in the box, or on their way, they wait for the next form', async () => {
+  const undo = () => act(async () => { await ui.get().toasts.find((t) => t.undo)!.undo!(); });
+  const refused = new Error('This computer runs as many sessions as it may.');
+  const both: Array<typeof answer> = [];
+  let p = await open();
+  for (const words of ['JOB A', 'JOB B']) {
+    await type(p, 'ns-prompt', words);
+    await start(p);
+    both.push(answer);
+    await p.close();
+    p = await open();
+  }
+  await p.close();
+  for (const ends of both) await ends(refused);
+  p = await open();
+  assert.equal(reads(p), 'JOB B');
+  await p.tap('ns-kept-over');
+  await p.close();
+  p = await open();
+  assert.equal(reads(p), 'JOB A');
+  await undo();
+  assert.equal(reads(p), 'JOB A');
+  assert.deepEqual(told().at(-1), ['ok', 'Kept for your next New session', undefined]);
+  await start(p);
+  await answer({ id: 's1', name: 'w' });
+  await p.close();
+  for (const t of ui.get().toasts) ui.dismiss(t.id);
+  // Written over, on its way, and refused: the form has the words of what was refused.
+  p = await open();
+  assert.equal(reads(p), 'JOB B');
+  await p.tap('ns-kept-over');
+  await type(p, 'ns-prompt', 'JOB C');
+  await start(p);
+  await undo();
+  assert.equal(reads(p), 'JOB C');
+  await answer(refused);
+  assert.deepEqual([reads(p), p.text('ns-kept')], ['JOB C', null]);
+  assert.match(p.text('form-error')!, /as many sessions/);
+  await start(p);
+  await answer({ id: 's2', name: 'w' });
+  await p.close();
+  p = await open();
+  assert.equal(reads(p), 'JOB B');
+  await p.close();
+});
+
 test('that the words are from last time is said until the owner writes, and nothing moves as it goes', async () => {
   let p = await open();
   await type(p, 'ns-prompt', WORDS);
@@ -201,6 +247,7 @@ test('a page loaded again while a session starts cuts its own request: the words
   await wait(2500); // longer than any page that is on its way out lives
   assert.deepEqual([stored(), reads(p), p.props('ns-submit').disabled, told()], ['', WORDS, true, []], 'shown as on their way, and kept nowhere');
   await p.close();
+  await wait(1000); // this one is not loaded again: the start ends, and is not on its way in the next test
 });
 
 test('with no answer the session is looked for: there, it started, wherever the owner is by then', async () => {
@@ -242,13 +289,67 @@ test('with no answer the session is looked for: there, it started, wherever the 
   } finally { wsManager.stop(); }
 });
 
+test('two starts of this page are never taken for each other: the second is proposed a name of its own, and of one name for both nothing is claimed', async () => {
+  const socket = hubSocket(), at = (id: string, name: string) => ({ id, nodeId: 'n1', name, cwd: '/w', state: 'busy' });
+  const asked = () => calls.filter((c) => c.path === '/api/sessions').map((c) => c.body.name);
+  const begin = async (words: string, name = '') => {
+    const p = await open({ sessions: wsManager.getState().sessions });
+    await type(p, 'ns-name', name);
+    await type(p, 'ns-prompt', words);
+    await start(p);
+    return { p, ends: answer };
+  };
+  await wait(10);
+  wsManager.start();
+  try {
+    await socket.opens({ sessions: [] });
+    // Its answer is the last to be seen, or the first; the name is the page's own, or one written twice.
+    for (const [name, first] of [['', false], ['', true], ['shop', false], ['shop', true]] as const) {
+      calls.length = 0;
+      const a = await begin('Delete the old price tables.', name);
+      await a.p.close(); // Back
+      const b = await begin('Fix the typo.', name), called = String(asked()[1]);
+      assert.deepEqual(asked(), name ? [name, name] : ['w', 'w-2']);
+      if (first) await a.ends(NOTHING());
+      await socket.says({ t: 'session', session: at(`b-${name}${first}`, called) });
+      await wait(1000);
+      assert.deepEqual(told(), [], 'the one that is there may be the other\'s');
+      await b.ends({ id: `b-${name}${first}`, name: called });
+      await b.p.close();
+      if (!first) await a.ends(NOTHING());
+      await wait(11_000);
+      assert.deepEqual(told(), [['err', `No answer about ${asked()[0]}`, 'If it started, it is on the map. What you wrote is kept for your next New session.']]);
+      const next = await open();
+      assert.equal(reads(next), 'Delete the old price tables.');
+      await type(next, 'ns-prompt', '');
+      await next.close();
+      ui.dismiss(ui.get().toasts[0].id);
+      await socket.says({ t: 'fleet', nodes: [], accounts: [], sessions: [], events: [], suggestions: [] });
+    }
+    // One nobody ever answered may still come: asked for once more it is what was asked for, and to other words it is not theirs.
+    for (const [words, comes, says] of [['Read the reports.', false, 'No answer about late'], ['Read the reports.', true, 'late started'], ['Send the prices.', true, 'No answer about late']] as const) {
+      const { p, ends } = await begin(words, 'late');
+      await p.close();
+      await ends(NOTHING());
+      if (comes) await socket.says({ t: 'session', session: at(`late for ${words}`, 'late') });
+      await wait(11_000);
+      assert.deepEqual(told().map((t) => t[1]), [says], words);
+      ui.dismiss(ui.get().toasts[0].id);
+    }
+  } finally { wsManager.stop(); }
+});
+
 test('nowhere to be seen, nothing is said that is not known, and the form says it over the words until they go', async () => {
   const says = /No answer came back about w: if it started, it is on the map/;
   let p = await open();
   await type(p, 'ns-prompt', WORDS);
   await start(p);
+  assert.equal(p.text('ns-waits'), null);
   await answer(NOTHING());
-  await wait(11_000);
+  await wait(1000);
+  assert.equal(p.text('ns-waits'), 'No answer about w yet. Keep this page open.');
+  await wait(10_000);
+  assert.equal(p.text('ns-waits'), null);
   assert.match(p.text('form-error')!, says);
   assert.deepEqual([reads(p), p.props('ns-submit').disabled], [WORDS, false]);
   await p.close();
@@ -266,11 +367,14 @@ test('nowhere to be seen, nothing is said that is not known, and the form says i
   p = await open();
   assert.match(p.text('ns-kept')!, says);
   assert.equal(reads(p), WORDS);
-  await type(p, 'ns-prompt', '');
-  await type(p, 'ns-prompt', 'Another one.');
-  await p.close();
-  p = await open();
-  assert.doesNotMatch(p.text('ns-kept')!, says, 'other words');
+  // Mended here and there they are the same; written over at once, without an empty box between, they are not.
+  for (const [now, same] of [[`Please ${WORDS.replace('three', 'four')} Today.`, true], ['Another one.', false]] as const) {
+    await type(p, 'ns-prompt', now);
+    await p.close();
+    p = await open();
+    assert.equal(reads(p), now);
+    assert.equal(says.test(p.text('ns-kept')!), same, now);
+  }
   await p.close();
 });
 

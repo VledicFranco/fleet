@@ -174,12 +174,17 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   with no account ready on the computer that is chosen, the way to add one stands before the folder.
 - **A wrong tap takes no words.** The first prompt of a session and what is written about a commander stay on this device
   until Start or until they are saved, however the form was closed. The form says that they are from last time until something
-  is written in it, with «Start over», which its toast undoes. No other form keeps what was typed in it, a secret least of all.
+  is written in it, with «Start over», which its toast undoes. In New session it never joins them to another session's: with
+  those in the form they wait for the next one, and a toast says so. No other form keeps what was typed in it, a secret least of
+  all.
 - **Words that were sent are not shown as unsent.** A page loaded again while a session starts forgets them, for they may be
   read already, and does not hear it if that start is refused. Those of a refused start come back into its form or, once that
   was left, into the next New session that opens empty, never into the one where another session is being written. When no
   answer comes the page looks for the session for 10 s (3 s where it was without the hub as it asked: it cannot tell which
-  are new); still not there, it says only that («No answer about shop»), and the form says so over the words.
+  are new). Its form says meanwhile, beside Start, to keep the page open: closed then, it loses the words. Still not there,
+  it says only that («No answer about shop»), and the form says so over the words while half of them are in it.
+- **Two starts of one page are never taken for each other.** A form opened while one is on its way proposes another name;
+  where the owner gives both one name, one of them that gets no answer is said to have none, and its words are kept.
 - **A form that was left takes its owner nowhere.** A session that started, a commander who was saved and an account that was
   added since are a toast, with «Open» where there is something to go to, and one that failed says why. What is open by then
   stays open.

@@ -106,7 +106,7 @@ test('a wrong tap takes no words: a first prompt is there again, after a reload 
   await expect(page.getByTestId('ns-prompt')).toHaveValue(WORDS);
   await expect(page.getByTestId('ns-kept')).toBeVisible();
   // As after a start nobody answered, of a session with a long name: said in full beside a whole button, and gone without moving the box.
-  await page.evaluate(() => localStorage.setItem('fleet.draft.new-session.lost', 'x'.repeat(64)));
+  await page.evaluate((words) => localStorage.setItem('fleet.draft.new-session.lost', JSON.stringify({ words, lost: 'x'.repeat(64) })), WORDS);
   await page.reload();
   await page.getByTestId('new-session').click();
   await expect(page.getByTestId('ns-kept')).toContainText('No answer came back about xxx');
@@ -139,9 +139,9 @@ test('a start that ends after the owner went on leaves them where they are, and 
   await login(page, fleet);
   let go = () => {};
   const held = new Promise<void>((r) => { go = r; });
-  const sent: unknown[] = [];
+  const sent: Array<{ prompt?: string; name?: string }> = [];
   await page.route('**/api/sessions', async (route) => {
-    if (route.request().method() === 'POST') { sent.push((route.request().postDataJSON() as { prompt?: string }).prompt); await held; }
+    if (route.request().method() === 'POST') { sent.push(route.request().postDataJSON() as (typeof sent)[number]); await held; }
     await route.continue();
   });
   await page.getByTestId('new-session').click();
@@ -152,6 +152,7 @@ test('a start that ends after the owner went on leaves them where they are, and 
   await expect(page.getByTestId('new-session-dialog')).toHaveCount(0);
   await page.getByTestId('new-session').click();
   await expect(page.getByTestId('ns-prompt')).toHaveValue('');
+  await expect(page.getByTestId('ns-name'), 'not the name of the one on its way').toHaveAttribute('placeholder', `${sent[0].name}-2`);
   await page.getByTestId('ns-prompt').fill(WORDS);
   go();
   const told = page.getByTestId('toast').filter({ hasText: 'started' });
@@ -162,7 +163,7 @@ test('a start that ends after the owner went on leaves them where they are, and 
   await told.getByTestId('toast-open').click();
   await page.waitForURL(/#\/session\//);
   await expect(page.getByTestId('new-session-dialog')).toHaveCount(0);
-  expect(sent).toEqual(['hello from the phone']);
+  expect(sent.map((s) => s.prompt)).toEqual(['hello from the phone']);
 });
 
 test('a start whose answer never came: found where it runs, and never there as unsent, not in a page loaded again either', async ({ page }) => {
