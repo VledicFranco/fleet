@@ -1,6 +1,6 @@
 // A dialog that is not all on the screen: its top is above it, or comes into view as the terminal gets another size. What little is seen of it must
 // neither give it to another question nor take it from its own.
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyScreen } from '@fleet/claude';
 import type { SessionInfo } from '@fleet/protocol';
@@ -11,6 +11,8 @@ import { answer, asks, bash, BOX, card, CONNECTS, menu, PAY, PLANNED, plans, RM,
 
 const paid = JSON.stringify(PAY.tool_input);
 
+// Side by side: each test has a session of its own and spends its time waiting.
+describe('a dialog that is not all on the screen', { concurrency: 8 }, () => {
 test('a dialog whose top comes into view only later, as in a terminal that grows, is still its question\'s', async (t) => {
   const long = Array.from({ length: 120 }, (_, i) => `echo "line ${i} of a file that is written as a heredoc"`).join('\n'), mail = { tool_name: 'mcp__mail__send', tool_input: { to: 'Ana', body: long } };
   const all: Array<[object, string]> = [[PLANNED, plans('Fill the table')], [bash(long), runs(`${long.split('\n').slice(0, 8).join('\n')}\n…`)], [mail, uses(`mail - Send (MCP)(to: "Ana", body: "${long.slice(0, 40).replaceAll('"', '\\"')}…")`)]];
@@ -216,7 +218,9 @@ test('A-23 changes none of the owner\'s answers: their no is typed at once also 
   await answer(w, 3);
   assert.deepEqual([w.written, Date.now() - since < 2000], [['1', '3'], true]);
 });
+});
 
+// On its own, after the others: it replaces a method that the sessions of every test in this file share.
 test('A-23 AC-6: an answer from a card and keys of the supervisor\'s are typed only once they waited and are looked at again: a dialog that came meanwhile, and can be another call\'s, takes neither', async (t) => {
   const { q, see, hook } = (() => {
     const q = new Questions(), T = Date.now(), hook = (ms: number, name: string, call: object) => q.hook(hookOutcome({ state: 'busy', limitHit: null } as SessionInfo, { hook_event_name: name, ...call })!, T + ms);

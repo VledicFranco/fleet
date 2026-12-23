@@ -1,6 +1,6 @@
 // The keepers' state machines against stand-in hub and node processes: each fake reads what to do from a
 // behavior.json beside its bin and counts its starts in a shared dir, so one test scripts a whole release.
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -10,6 +10,8 @@ import { HubKeeper } from './hub-keeper.ts';
 import { NodeKeeper } from './node-keeper.ts';
 import { A, B, counted, dial, get, sleep, until, world } from './run.testkit.ts';
 
+// Side by side: each test has a keeper, releases and a folder of its own, and spends its time waiting for their processes.
+describe('the keepers', { concurrency: 6 }, () => {
 test('a look counts its gap whole up to 100 ms, and past that all but what this process waited for a CPU', () => {
   assert.deepEqual([counted(60, 50), counted(200, 0), counted(450, 0), counted(450, 300), counted(450, 440)], [60, 200, 450, 150, 100]);
 });
@@ -449,5 +451,6 @@ test('node: a daemon that crashes long after a yes it did not act on is restarte
     assert.equal(w.started('B'), false, 'no canary of the release it was told yes for');
     assert.deepEqual(w.state.load(), { current: A, previous: null });
   } finally { await k.stop(); w.done(); }
+});
 });
 

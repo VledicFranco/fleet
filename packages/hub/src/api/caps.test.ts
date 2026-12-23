@@ -4,7 +4,7 @@
 // when a place frees up (and failed retries cannot set each other off), and with no cap nothing changes.
 // A stand-in node is given once the hub has taken its inventory; a test waits for what must happen (until, arrived,
 // heard), and a fixed sleep is only ever a window for what must not.
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
@@ -23,6 +23,8 @@ async function call(w: Awaited<ReturnType<typeof world>>, path: string, body: Re
   return { status: r.status, body: await r.json() as Record<string, unknown> };
 }
 
+// Side by side: each test has a hub, a port and a data folder of its own, and spends its time waiting.
+describe('the cap', { concurrency: 4 }, () => {
 test('an account at its cap: spawns on it are refused, the pick skips it, and so do a handoff to it and a revive on it', async () => {
   const w = await world(undefined, null, undefined, { maxSessionsPerAccount: 1 });
   try {
@@ -220,4 +222,5 @@ test('without a cap an account takes any number of sessions (the node keeps its 
     assert.equal(node.calls.filter((c) => c.method === 'session.spawn').length, 3);
     assert.deepEqual([...w.hub.fullAccounts()], []);
   } finally { await w.done(); }
+});
 });

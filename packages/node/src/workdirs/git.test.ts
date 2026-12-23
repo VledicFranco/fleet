@@ -4,7 +4,7 @@
 // exit code reaches the caller (`merge-base --is-ancestor` answers no with 1). No hook script can be planted where it looks.
 // On Windows what git started is read from every process, and a process that started before git never counts as its own,
 // and the wait for git to end starts once it was told to. Whether an error's words are git's own line is told (N-7).
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,6 +20,8 @@ async function inTemp(run: (top: string) => Promise<void>): Promise<void> {
   try { await run(top); } finally { fs.rmSync(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 }
 
+// Side by side: each test has a folder of its own and spends its time waiting for a git.
+describe('git', { concurrency: 4 }, () => {
 test('a git that fails while its work goes on is waited for, or said to be still writing', () => inTemp(async (top) => {
   const [a, b] = ['a', 'b'].map((n) => path.join(top, n));
   for (const d of [a, b]) { fs.mkdirSync(d); await git(d, ['init', '-q']); }
@@ -148,4 +150,5 @@ test('ending git on Windows: the caller\'s wait starts once git was told to end,
   assert.ok(slow.toldAt >= 350, `told after the slow reading, at ${slow.toldAt} ms`);
   assert.deepEqual((await run({ fails: true })).order, ['read 1', 'kill', 'told', 'rest'], 'a reading that fails: git alone, then the wait');
   assert.deepEqual((await run({ endsWhileRead: true })).order, ['read 1', 'rest', 'told'], 'it ended meanwhile: nothing is signalled, and the wait starts');
+});
 });

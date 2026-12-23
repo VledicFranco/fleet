@@ -1,12 +1,14 @@
 // No prompt sent through Fleet goes in as one with a note of Fleet's (session.submit beside session.note), nor with another prompt of Fleet's:
 // it waits for its turn, or is refused, and the owner's keys are never held for any. Against Claude Code as far as its prompt box goes (box.testkit.ts).
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bracketedPaste, KEYS, NOTE_FROM_FLEET } from '@fleet/protocol';
 import { IN_ITS_BOX, KEYS_MEANWHILE, ON_ITS_WAY, TURN_MS, type NoteGuard } from './note.ts';
 import { claude, NOTE } from './box.testkit.ts';
 import { ASKS, RM, until } from './typed.testkit.ts';
 
+// Side by side: each test has a session of its own and spends its time waiting.
+describe('a prompt beside a note, or beside another prompt', { concurrency: 8 }, () => {
 // ---------------------------------------------------------------- a prompt sent through Fleet never goes in with a note
 test('a prompt sent between a note\'s paste and its Enter waits for the note to be taken, and goes in alone after it: never one prompt with it', async (t) => {
   // The owner's message from her page, while the hub no longer waits for the note: the hub before it was replaced did, or its wait ran out.
@@ -413,4 +415,5 @@ test('the owner\'s keys are never held: one typed as a note is pasted goes in at
 test('each refusal of a prompt that waited for its turn says «already under way»: the hub of the release before, which a rollback brings back, answers those words with a 409 too', () => {
   // That hub's pattern (hub errors.ts nodeError, as main has it) knows none of these refusals by any other words.
   for (const why of [ON_ITS_WAY, IN_ITS_BOX, KEYS_MEANWHILE]) assert.match(why, /already under way/);
+});
 });

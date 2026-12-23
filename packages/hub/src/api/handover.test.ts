@@ -1,6 +1,6 @@
 // A real hub and server handing over to a new release (ADR-006): what reaches it late is sent on (1012), and right
 // after it takes the port it treats every session as typed in, since it cannot know whether the owner was typing.
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { WebSocket } from 'ws';
@@ -9,6 +9,8 @@ import { EventEmitter } from 'node:events';
 import { attachKeeper } from '../keeper/index.ts';
 import { arrived, owner, sleep, soon, until, world } from './world.testkit.ts';
 
+// Side by side: each test has a hub, a port and a data folder of its own, and spends its time waiting.
+describe('a hand-over', { concurrency: 6 }, () => {
 test('a node that reaches a hub already handing over is sent on with 1012, so it redials the new hub at once', async () => {
   const w = await world();
   try {
@@ -426,4 +428,5 @@ test('O-18 AC-4: how a release ended, said again by the keeper, is recorded by o
       assert.equal(next.db.recentEvents().filter((e) => e.kind === 'release.failed').length, 1);
     }
   } finally { try { await old.done(opened !== undefined); } finally { await opened?.done(); } }
+});
 });

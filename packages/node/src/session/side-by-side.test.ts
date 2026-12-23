@@ -1,5 +1,5 @@
 // Several questions of one session, as agents ask them side by side: whose dialog is on the screen, what the card says, and which key is typed.
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sleep } from '../util.ts';
 import { answer, asks, bash, BOX, card, CONNECTS, creates, dialog, longAgo, menu, PAY, PLANNED, plans, RM, runs, search, searches, tall, typed, type Typed, until, uses, whole } from './typed.testkit.ts';
@@ -7,6 +7,8 @@ import { answer, asks, bash, BOX, card, CONNECTS, creates, dialog, longAgo, menu
 const write = (file_path: string) => ({ tool_name: 'Write', tool_input: { file_path } });
 const planned = JSON.stringify(PLANNED.tool_input), paid = JSON.stringify(PAY.tool_input);
 
+// Side by side: each test has a session of its own and spends its time waiting.
+describe('several questions of one session', { concurrency: 6 }, () => {
 test('two agents ask side by side: the card is the question whose dialog stands on the screen, and the other is asked after it', async (t) => {
   for (const [first, second, a, b] of [[write('/w/secrets.env'), write('/w/notes.md'), creates('secrets.env', 'A=1'), creates('notes.md', 'hi')], [bash('npm test && rm -rf build'), bash('npm test'), runs('npm test && rm -rf build'), runs('npm test')]] as const) {
     const w = typed(t), of = (c: typeof first | typeof second) => Object.values(c.tool_input)[0];
@@ -350,7 +352,9 @@ test('a yes is the option that says it: to a plan it turns auto mode on only whe
   await assert.rejects(answer(w, 1), /^Error: It asks to choose, and no option there is a yes to this alone/);
   assert.deepEqual(w.written, []);
 });
+});
 
+// One after another: here a hook must come within the moment an answer waits for it, and other tests' work could hold it up.
 test('an answer given the moment a dialog comes waits for a hook that is still on its way: the dialog can be that call\'s', async (t) => {
   const pay = (amount: number) => ({ tool_name: 'mcp__bank__pay', tool_input: { to: 'Ana', note: 'Rent', amount } });
   for (const late of [true, false]) {
