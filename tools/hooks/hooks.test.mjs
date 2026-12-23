@@ -1,8 +1,9 @@
 // Tests for local CI and the git pre-push hook, in throwaway git repositories (never this checkout, never ~/.fleet).
 // The Claude Code hooks' tests are in agent-hooks.test.mjs.
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -76,7 +77,37 @@ test('pre-push: main takes only a fast-forward whose tree local CI passed', () =
   } finally { r.done(); }
 });
 
-test('ci-local: a run removes only its own worktree entry, never another whose folder this machine cannot see', () => {
+/** The local CI runs under way here, each with whether it has a process group of its own. A signal to this process ends them all, then it. */
+const live = new Map();
+for (const [sig, n] of [['SIGHUP', 1], ['SIGINT', 2], ['SIGTERM', 15]]) {
+  process.on(sig, () => {
+    // A detached run's whole group gets TERM; an attached one gets it unless the signal was a terminal's SIGINT, which reached it already.
+    for (const [p, detached] of live) if (detached || sig !== 'SIGINT') { try { process.kill(detached ? -p.pid : p.pid, 'SIGTERM'); } catch { /* gone */ } }
+    process.exit(128 + n);
+  });
+}
+/** Starts local CI in `cwd`, among the `live` until it ends (`exited`). */
+function startCi(cwd, args, { env = {}, detached = false, stdio = 'ignore', timeout } = {}) {
+  const p = spawn('bash', ['tools/ci-local.sh', ...args], { cwd, stdio, detached, timeout, env: { ...process.env, ...env } });
+  live.set(p, detached);
+  const exited = new Promise((res) => p.once('exit', () => { live.delete(p); res(); }));
+  return { p, exited };
+}
+/** Runs local CI without the browser suite in `cwd` to its end, two minutes at most: what it said. */
+async function ranCi(cwd, env) {
+  const { p } = startCi(cwd, ['--no-e2e'], { env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120_000 });
+  const said = { stdout: '', stderr: '' };
+  for (const k of ['stdout', 'stderr']) p[k].setEncoding('utf8').on('data', (d) => { said[k] += d; });
+  await new Promise((res) => p.once('close', res));
+  return said;
+}
+/** What names the processes of one test, and of no other test or run beside it. */
+const markerOf = (what) => `fleet-ci-test-${what}-${process.pid}-${crypto.randomUUID()}`;
+
+// Side by side: each test has a repository, processes and a marker of its own, and spends its time waiting for local CI's own waits (a
+// limit, TERM then KILL). Nothing here blocks for long: a `spawnSync` of local CI would stop the clock of every other test.
+describe('ci-local', { concurrency: 8 }, () => {
+test('ci-local: a run removes only its own worktree entry, never another whose folder this machine cannot see', async () => {
   const r = ciRepo('process.exit(1);\n');
   const gone = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hooks-test-gone-'));
   try {
@@ -84,7 +115,7 @@ test('ci-local: a run removes only its own worktree entry, never another whose f
     r.g('worktree', 'add', '-q', '--detach', path.join(gone, 'wt'));
     fs.rmSync(gone, { recursive: true, force: true });
     assert.match(r.g('worktree', 'list', '--porcelain'), /prunable/);
-    const run = spawnSync('bash', ['tools/ci-local.sh', '--no-e2e'], { cwd: r.dir, encoding: 'utf8', timeout: 120_000 });
+    const run = await ranCi(r.dir);
     assert.match(run.stdout, /local-ci: (fail|partial)/, run.stdout + run.stderr);
     const left = r.g('worktree', 'list').trim().split('\n');
     assert.equal(left.length, 2, `the other entry stays and the run's own is gone: ${left.join('\n')}`);
@@ -92,14 +123,14 @@ test('ci-local: a run removes only its own worktree entry, never another whose f
   } finally { r.done(); fs.rmSync(gone, { recursive: true, force: true }); }
 });
 
-test('ci-local: a run whose worktree lost its .git still drops its own entry, and only by its path', () => {
+test('ci-local: a run whose worktree lost its .git still drops its own entry, and only by its path', async () => {
   // The first `worktree remove` then fails ("validation failed"): the folder goes, then its entry, by its path.
   const r = ciRepo("import fs from 'node:fs';\nfs.rmSync('.git', { force: true });\nprocess.exit(1);\n");
   const gone = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hooks-test-gone-'));
   try {
     r.g('worktree', 'add', '-q', '--detach', path.join(gone, 'wt'));
     fs.rmSync(gone, { recursive: true, force: true });
-    const run = spawnSync('bash', ['tools/ci-local.sh', '--no-e2e'], { cwd: r.dir, encoding: 'utf8', timeout: 120_000 });
+    const run = await ranCi(r.dir);
     assert.match(run.stdout, /local-ci: (fail|partial)/, run.stdout + run.stderr);
     const left = r.g('worktree', 'list').trim().split('\n');
     assert.equal(left.length, 2, `the run's entry is gone and the other one stays: ${left.join('\n')}`);
@@ -108,13 +139,11 @@ test('ci-local: a run whose worktree lost its .git still drops its own entry, an
 });
 
 test('ci-local: an interrupted run ends the running step\'s processes and removes its worktree', async () => {
-  const marker = `fleet-ci-test-marker-${process.pid}-${Date.now()}`;
+  const marker = markerOf('interrupted');
   // The gates' self-test step starts a marked child and hangs, as a stuck e2e step would.
   const r = ciRepo(`// a step that hangs\nimport { spawn } from 'node:child_process';\nspawn(process.execPath, ['-e', 'setTimeout(() => {}, 300000)', '${marker}'], { stdio: 'ignore' });\nsetTimeout(() => {}, 300000);\n`);
   const alive = () => execFileSync('ps', ['-A', '-ww', '-o', 'command='], { encoding: 'utf8' }).split('\n').some((l) => l.includes(marker) && !l.startsWith('ps '));
-  const { spawn } = await import('node:child_process');
-  const ci = spawn('bash', ['tools/ci-local.sh'], { cwd: r.dir, stdio: 'ignore' });
-  const exited = new Promise((res) => ci.once('exit', res));
+  const { p: ci, exited } = startCi(r.dir, []);
   try {
     for (let i = 0; i < 600 && !alive(); i++) await new Promise((res) => setTimeout(res, 100));
     assert.ok(alive(), 'the step started');
@@ -131,11 +160,11 @@ test('ci-local: an interrupted run ends the running step\'s processes and remove
 });
 
 test('ci-local: a step past its time limit fails, even when it exits 0 on the TERM, and leaves nothing running', async () => {
-  const marker = `fleet-ci-test-limit-${process.pid}-${Date.now()}`;
+  const marker = markerOf('limit');
   // The gates' self-test step hangs, starts a marked child, and exits 0 when it is told to stop.
   const r = ciRepo(`// a step that hangs, then exits 0 on TERM\nimport { spawn } from 'node:child_process';\nspawn(process.execPath, ['-e', 'process.on("SIGTERM",()=>{});setTimeout(() => {}, 300000)', '${marker}'], { stdio: 'ignore' });\nprocess.on('SIGTERM', () => process.exit(0));\nsetTimeout(() => {}, 300000);\n`);
   try {
-    const res = spawnSync('bash', ['tools/ci-local.sh', '--no-e2e'], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, CI_LOCAL_TEST_LIMIT: '2' }, timeout: 120_000 });
+    const res = await ranCi(r.dir, { CI_LOCAL_TEST_LIMIT: '2' });
     assert.match(res.stdout, /gates: self-tests\s+fail \(time limit 2s\)/, res.stdout);
     const ps = execFileSync('ps', ['-A', '-ww', '-o', 'command='], { encoding: 'utf8' });
     assert.ok(!ps.split('\n').some((l) => l.includes(marker) && !l.startsWith('ps ')), 'the child that ignored TERM got KILL');
@@ -147,7 +176,7 @@ test('ci-local: a step past its time limit fails, even when it exits 0 on the TE
  * that ignores TERM; kills the runner the way `kill` says; and returns whether the step was ended with TERM, then KILL.
  */
 async function runnerDies(kill, { detached = false } = {}) {
-  const marker = `fleet-ci-test-orphan-${process.pid}-${Date.now()}`;
+  const marker = markerOf('orphan');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hooks-test-tmp-'));
   const r = ciRepo(`// a step that resists: its leader notes a TERM and keeps going; its child ignores TERM
 import fs from 'node:fs';
@@ -160,18 +189,8 @@ setTimeout(() => {}, 300000);
   const alive = () => execFileSync('ps', ['-A', '-ww', '-o', 'command='], { encoding: 'utf8' }).split('\n').some((l) => l.includes(marker) && !l.startsWith('ps '));
   // A limit far past the test's own waits bounds anything a failed test leaves running (two hanging steps: about two
   // minutes), and cannot be what passes it.
-  const env = { ...process.env, TMPDIR: tmp, CI_LOCAL_TEST_LIMIT: '60' };
-  const { spawn } = await import('node:child_process');
-  // Only the whole-group test needs the runner in a session of its own; then an interrupted test run takes it along.
-  const ci = spawn('bash', ['tools/ci-local.sh', '--no-e2e'], { cwd: r.dir, stdio: 'ignore', env, detached });
-  const exited = new Promise((res) => ci.once('exit', res));
-  // If this test process is signalled, the nested run goes with it: a detached runner's whole group gets TERM; an
-  // attached one gets TERM unless the signal was a terminal's SIGINT, which reached it already.
-  const onSignal = (sig) => {
-    if (ci.exitCode === null && ci.signalCode === null && (detached || sig !== 'SIGINT')) { try { process.kill(detached ? -ci.pid : ci.pid, 'SIGTERM'); } catch { /* gone */ } }
-    process.exit(128 + ({ SIGHUP: 1, SIGINT: 2, SIGTERM: 15 })[sig]);
-  };
-  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, onSignal);
+  // Only the whole-group test needs the runner in a session of its own; an interrupted test run takes it along (`live`).
+  const { p: ci, exited } = startCi(r.dir, ['--no-e2e'], { env: { TMPDIR: tmp, CI_LOCAL_TEST_LIMIT: '60' }, detached });
   const stepPid = () => { try { return Number(fs.readFileSync(path.join(tmp, 'step.pid'), 'utf8')); } catch { return 0; } };
   try {
     for (let i = 0; i < 600 && !(alive() && stepPid()); i++) await new Promise((res) => setTimeout(res, 100));
@@ -182,7 +201,6 @@ setTimeout(() => {}, 300000);
     return { ended: !alive(), termed: fs.existsSync(path.join(tmp, 'step.term')) };
   } finally {
     // Whatever happened above, nothing of the step outlives the test: its leader's pid is its group id.
-    for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.off(sig, onSignal);
     if (ci.exitCode === null && ci.signalCode === null) { try { process.kill(detached ? -ci.pid : ci.pid, 'SIGKILL'); } catch { /* gone */ } await exited; }
     const g = stepPid();
     if (g && alive()) { try { process.kill(-g, 'SIGKILL'); } catch { /* already ended */ } }
@@ -209,25 +227,26 @@ test('ci-local: TERM, then KILL during its own cleanup: the watchdog still ends 
   }), { ended: true, termed: true });
 });
 
-test('ci-local: the test limit can only shorten a step\'s limit, and never reaches a step', () => {
+test('ci-local: the test limit can only shorten a step\'s limit, and never reaches a step', async () => {
   const src = fs.readFileSync(path.join(ROOT, 'tools/ci-local.sh'), 'utf8');
   assert.match(src, /\[ "\$CI_LOCAL_TEST_LIMIT" -lt "\$limit" \]/, 'only a shorter limit is taken');
   // The stub fails if the variable reached the step, and passes at once otherwise.
   const r = ciRepo("// a quick step that checks its environment\nif (process.env.CI_LOCAL_TEST_LIMIT !== undefined) process.exit(3);\n");
   try {
     for (const value of ['5', 'abc', '00']) {
-      const res = spawnSync('bash', ['tools/ci-local.sh', '--no-e2e'], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, CI_LOCAL_TEST_LIMIT: value }, timeout: 120_000 });
+      const res = await ranCi(r.dir, { CI_LOCAL_TEST_LIMIT: value });
       assert.match(res.stdout, /gates: self-tests\s+pass/, `CI_LOCAL_TEST_LIMIT=${value}: ${res.stdout}`);
     }
   } finally { r.done(); }
 });
 
-test('ci-local: a step that ends in time but leaves a stubborn child passes, and the child is ended', () => {
-  const marker = `fleet-ci-test-stubborn-${process.pid}-${Date.now()}`;
-  // The leader exits 0 at once; its child ignores TERM. The limit (3 s) passes while the cleanup waits for that child.
+test('ci-local: a step that ends in time but leaves a stubborn child passes, and the child is ended', async () => {
+  const marker = markerOf('stubborn');
+  // The leader exits 0 after a second; its child ignores TERM. The limit (5 s: a busy computer may take two over that second) passes
+  // while the cleanup waits five more for that child.
   const r = ciRepo(`// a step that ends in time and leaves a child behind\nimport { spawn } from 'node:child_process';\nspawn(process.execPath, ['-e', 'process.on("SIGTERM",()=>{});setTimeout(() => {}, 60000)', '${marker}'], { stdio: 'ignore' });\nsetTimeout(() => process.exit(0), 1000);\n`);
   try {
-    const res = spawnSync('bash', ['tools/ci-local.sh', '--no-e2e'], { cwd: r.dir, encoding: 'utf8', env: { ...process.env, CI_LOCAL_TEST_LIMIT: '3' }, timeout: 120_000 });
+    const res = await ranCi(r.dir, { CI_LOCAL_TEST_LIMIT: '5' });
     assert.match(res.stdout, /gates: self-tests\s+pass/, res.stdout);
     const ps = execFileSync('ps', ['-A', '-ww', '-o', 'command='], { encoding: 'utf8' });
     assert.ok(!ps.split('\n').some((l) => l.includes(marker) && !l.startsWith('ps ')), 'the stubborn child got KILL');
@@ -235,14 +254,12 @@ test('ci-local: a step that ends in time but leaves a stubborn child passes, and
 });
 
 test('ci-local: a runner killed while it ends a step\'s leftovers still has them ended (the watchdog goes last)', async () => {
-  const marker = `fleet-ci-test-lastdog-${process.pid}-${Date.now()}`;
+  const marker = markerOf('lastdog');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hooks-test-tmp-'));
   // The leader exits 0 at once; its child notes the cleanup's TERM, ignores it, and stays.
   const r = ciRepo(`// a step that leaves a child that notes TERM and stays\nimport { spawn } from 'node:child_process';\nspawn(process.execPath, ['-e', 'process.on("SIGTERM",()=>{require("fs").writeFileSync(process.env.TMPDIR+"/child.term","yes")});setTimeout(() => {}, 60000)', '${marker}'], { stdio: 'ignore' });\nsetTimeout(() => process.exit(0), 500);\n`);
   const alive = () => execFileSync('ps', ['-A', '-ww', '-o', 'command='], { encoding: 'utf8' }).split('\n').some((l) => l.includes(marker) && !l.startsWith('ps '));
-  const { spawn } = await import('node:child_process');
-  const ci = spawn('bash', ['tools/ci-local.sh', '--no-e2e'], { cwd: r.dir, stdio: 'ignore', env: { ...process.env, TMPDIR: tmp, CI_LOCAL_TEST_LIMIT: '60' } });
-  const exited = new Promise((res) => ci.once('exit', res));
+  const { p: ci, exited } = startCi(r.dir, ['--no-e2e'], { env: { TMPDIR: tmp, CI_LOCAL_TEST_LIMIT: '60' } });
   try {
     // Once the child noted a TERM, the runner is inside its cleanup of the step: kill it there.
     for (let i = 0; i < 300 && !fs.existsSync(path.join(tmp, 'child.term')); i++) await new Promise((res) => setTimeout(res, 100));
@@ -257,4 +274,5 @@ test('ci-local: a runner killed while it ends a step\'s leftovers still has them
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 });
     r.done();
   }
+});
 });
