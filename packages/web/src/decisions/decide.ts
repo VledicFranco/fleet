@@ -53,6 +53,8 @@ export interface Decision {
   /** The permission that is asked for, word for word. */
   asked?: SessionInfo['pendingPermission'];
   sessionId?: string; taskId?: number; accountId?: string; connectionId?: string;
+  /** Out of usage where no account can take it on now: the owner can do something about it (`helps`), or it only waits. */
+  stuck?: 'helps' | 'waits';
   testId: string;
 }
 
@@ -79,8 +81,10 @@ const open = (to: string, label = 'Open'): Option => ({ answer: 'go', label, to,
  * expensive state), then what Fleet itself needs, then tasks and suggestions, then the owner's own news.
  */
 const RANK: Record<Decision['kind'], number> = { card: 0, permission: 1, limited: 2, trust: 3, gate: 4, account: 5, task: 6, suggestion: 7, connection: 8, plugin: 9 };
-/** Work waits for it, or Fleet itself does: it goes before what only tells the owner something. */
-export const holdsUp = (d: Decision): boolean => RANK[d.kind] < RANK.suggestion;
+/** What nothing the owner can answer now helps, perhaps for days, stands behind all that they can. */
+const rank = (d: Decision): number => (d.stuck === 'waits' ? RANK.plugin + 1 : RANK[d.kind]);
+/** Work waits for the owner's answer, or Fleet itself does: it goes before what only tells them something. */
+export const holdsUp = (d: Decision): boolean => rank(d) < RANK.suggestion;
 /** So one full inbox never hides another: the rest of a card's items are behind one line that opens it. */
 const PER_CARD = 3;
 
@@ -105,7 +109,7 @@ export interface Asks {
 }
 
 /** The order the tray shows them in: by kind, then the one with the nearest end, then the oldest. */
-const order = (a: Decision, b: Decision) => RANK[a.kind] - RANK[b.kind]
+const order = (a: Decision, b: Decision) => rank(a) - rank(b)
   || (a.until ?? '9').localeCompare(b.until ?? '9') || (a.at ?? '').localeCompare(b.at ?? '');
 
 export function decisions({ online, sessions, everyone, suggestions, tasks, accounts = [], logins = [], plugins = [], cards = [] }: Asks): Decision[] {
@@ -121,9 +125,13 @@ export function decisions({ online, sessions, everyone, suggestions, tasks, acco
     out.push({
       // Her session keeps the name Lysica whatever persona commands (ADR-023): her card says who asks by the name she goes by.
       key: `s-${s.id}:${why.kind}:${since}`, kind: why.kind, who: sessionName(s), what: why.text, at: since,
-      effect: answerable ? EFFECT[answerable] : stuck,
-      options: answerable ? [...SESSION_OPTIONS[answerable], open(sessionPath(s.id))] : [{ ...open(sessionPath(s.id)), primary: true }],
+      effect: answerable ? EFFECT[answerable] : stuck?.says ?? null,
+      options: answerable ? [...SESSION_OPTIONS[answerable], open(sessionPath(s.id))]
+        : stuck?.logIn ? [{ answer: 'login', label: `Log in to ${stuck.logIn.name}`, primary: true, testId: 'need-login' }, open(sessionPath(s.id))]
+          : stuck && !stuck.goOn ? [{ ...open('/accounts', 'Claude accounts'), primary: true, testId: 'need-accounts' }, open(sessionPath(s.id))]
+            : [{ ...open(sessionPath(s.id)), primary: true }],
       sessionId: s.id, testId: `need-${s.name}`, ...(answerable === 'permission' ? { asked: s.pendingPermission } : {}),
+      ...(stuck ? { stuck: stuck.goOn || stuck.logIn ? 'helps' : 'waits' } : {}), ...(stuck?.logIn ? { accountId: stuck.logIn.id } : {}),
     });
   }
   for (const a of accounts) {

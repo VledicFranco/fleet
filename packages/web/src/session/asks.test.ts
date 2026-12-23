@@ -3,8 +3,9 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
-import type { SessionInfo, Suggestion } from '@fleet/protocol';
+import type { AccountInfo, SessionInfo, Suggestion } from '@fleet/protocol';
 import { wsManager as store } from '../data/index.ts';
+import type { Stuck } from '../kit/index.ts';
 import { calls, draw, newPage, put, wait } from '../page.testkit.ts';
 import { Asks } from './Asks.tsx';
 
@@ -56,10 +57,19 @@ for (const [button, does] of [['suggestion-dismiss', 'dismiss'], ['suggestion-ac
   });
 }
 
-test('out of usage with no other account that has some: it says what helps, and offers no switch', async () => {
-  const p = await draw(createElement(Asks, { s: session({ state: 'limited' }), online: true, node: 'desk', account: 'main', stuck: 'No other account has usage left.', suggestions: [], asks: null }));
+test('out of usage with no other account that can take it on: it says what helps, offers no switch, and has the button for it', async () => {
+  const at = (stuck: Stuck) => createElement(Asks, { s: session({ state: 'limited' }), online: true, node: 'desk', account: 'main', stuck, suggestions: [], asks: null });
+  const offers = () => ['limit-handoff', 'limit-login'].filter((id) => p.text(id) !== null);
+  const p = await draw(at({ says: 'No other account has usage left.' }));
   assert.equal(p.text('limit-stuck'), 'No other account has usage left.');
-  assert.equal(p.text('limit-handoff'), null);
+  assert.deepEqual(offers(), []);
+  await p.show(at({ says: 'second is not logged in.', logIn: { id: 'b', name: 'second' } as AccountInfo }));
+  assert.deepEqual([offers(), p.text('limit-login')], [['limit-login'], ' Log in to second']);
+  await p.tap('limit-login');
+  assert.deepEqual(sent(), [], 'it has just come');
+  await wait(500);
+  await p.tap('limit-login');
+  assert.deepEqual(sent(), ['accounts/b/login']);
   await p.close();
 });
 

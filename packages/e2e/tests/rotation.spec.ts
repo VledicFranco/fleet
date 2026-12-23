@@ -285,6 +285,22 @@ test('no account left: the page says so and offers no switch, in the tray, on th
   await expect(page.getByTestId('new-session-dialog')).toContainText(/No account is ready on alpha\..*(personal|work) is out of usage/);
   await expect(page.getByTestId('new-session-dialog')).not.toContainText('A session needs a logged-in Claude account');
 
+  // One that only has to log in is what helps: it is named, and its login is one tap away.
+  const third = await fleet.ok<AccountInfo>('POST', '/api/accounts', { nodeId: personal.nodeId, name: 'third' });
+  await expect.poll(async () => (await fleet.account('third')).status, { timeout: 20_000 }).toBe('needs-login');
+  await openSession(page, fleet, worker);
+  await expect(page.getByTestId('limit-banner')).toContainText('third is not logged in to Claude.');
+  await expect(page.getByTestId('limit-login')).toHaveText(/Log in to third/);
+  await page.goto(`${fleet.url}/#/`);
+  await expect(page.getByTestId('lys-dock')).toContainText(/Out of usage.*third is not logged in/);
+  await expect(card).toContainText('third is not logged in to Claude.');
+  await card.getByTestId('need-login').click();
+  await expect.poll(async () => { const login = (await fleet.state()).sessions.find((s) => s.accountId === third.id && s.role === 'login'); return login !== undefined && page.url().endsWith(`#/session/${login.id}`); }).toBe(true);
+  const { id: login3 } = (await fleet.state()).sessions.find((s) => s.accountId === third.id && s.role === 'login')!;
+  await fleet.ok('DELETE', `/api/sessions/${login3}`);
+  await expect.poll(async () => (await fleet.state()).sessions.find((s) => s.id === login3)?.state ?? 'exited', { timeout: 20_000 }).toBe('exited');
+  await fleet.ok('DELETE', `/api/accounts/${third.id}`);
+
   // One has room again: the switch is there, and works.
   fleet.setFakeUsage(personal, { weekPct: 3, sessionPct: 1 });
   await fleet.ok('POST', `/api/accounts/${personal.id}/probe`);

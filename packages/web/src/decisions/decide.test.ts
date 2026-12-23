@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, DecisionCard, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { whenText } from '../kit/index.ts';
-import { waitingCount } from './decide.ts';
+import { holdsUp, waitingCount, type Decision } from './decide.ts';
 import { decide } from './decide.testkit.ts';
 
 const session = (name: string, state: SessionInfo['state'], more: Partial<SessionInfo> = {}): SessionInfo => ({
@@ -54,10 +54,29 @@ test('out of usage: «Switch account» is there only while another account of th
   const asks = (...accounts: AccountInfo[]) => { const [d] = decide({ online, sessions: [session('out', 'limited')], suggestions: new Map(), tasks: [], accounts }); return [d.options.map((o) => o.answer), d.effect]; };
   const spent = account('a', 'depleted', { usage: { weekPct: 100, weekResetsAt: at, observedAt: '', source: 'statusline' } });
   assert.deepEqual(asks(spent, account('b', 'ready')), [['handoff', 'go'], 'Switching continues the same conversation on another of your accounts.']);
-  const waits = [['go'], `No other account on its computer has usage left. Add one in Claude accounts, or tell it to go on once its own has some again (${whenText(at)}).`];
-  for (const other of [[], [account('b', 'depleted')], [account('b', 'needs-login')], [account('b', 'ready', { nodeId: 'm' })], [account('b', 'ready', { depletedUntil: at })]]) assert.deepEqual(asks(spent, ...other), waits, JSON.stringify(other));
-  assert.deepEqual(asks(account('a', 'depleted')), [['go'], 'No other account on its computer has usage left. Add one in Claude accounts, or tell it to go on once its own has some again.'], 'nobody said when');
-  assert.deepEqual(asks(account('a', 'ready')), [['go'], 'Its account has usage again: tell it to go on.']);
+  const go = `tell it to go on once its own has some again (${whenText(at)}).`;
+  for (const other of [account('b', 'depleted'), account('b', 'ready', { depletedUntil: at })]) assert.deepEqual(asks(spent, other), [['go', 'go'], `No other account on its computer has usage left. Add one in Claude accounts, or ${go}`], JSON.stringify(other));
+  for (const other of [[], [account('b', 'ready', { nodeId: 'm' })]]) assert.deepEqual(asks(spent, ...other), [['go', 'go'], `Its computer has no other account. Add one in Claude accounts, or ${go}`], JSON.stringify(other));
+  // One that only has to log in is what helps, and its login is one tap away.
+  assert.deepEqual(asks(spent, account('b', 'needs-login')), [['login', 'go'], `b is not logged in to Claude. Logged in, it can take this on if it has usage left. Or ${go}`]);
+  const of = (...accounts: AccountInfo[]) => decide({ online, sessions: [session('out', 'limited', { limitHit: { at: '2026-01-01T00:00:00Z', message: 'Claude usage limit reached.' } })], suggestions: new Map(), tasks: [], accounts })[0];
+  assert.deepEqual([of(spent, account('b', 'needs-login'))].map((d) => [d.accountId, d.options[0].label]), [['b', 'Log in to b']]);
+  assert.deepEqual(of(spent).options.map((o) => [o.label, o.to, o.primary ?? false]), [['Claude accounts', '/accounts', true], ['Open', '/session/id-out', false]]);
+  const read = of(account('a', 'ready', { usage: { weekPct: 3, observedAt: '2026-01-02T00:00:00Z', source: 'probe' } }));
+  assert.deepEqual([read.options.map((o) => o.label), read.effect], [['Open'], 'Its account has usage again: tell it to go on.']);
+});
+
+test('what holds up work goes before news, whatever its kind; a session out of usage that only waits stands behind all that can be answered', () => {
+  const kinds: Record<Decision['kind'], boolean> = { card: true, permission: true, limited: true, trust: true, gate: true, account: true, task: true, suggestion: false, connection: false, plugin: false };
+  assert.deepEqual(Object.keys(kinds).map((kind) => [kind, holdsUp({ kind } as Decision)]), Object.entries(kinds));
+  const sessions = [session('out', 'limited'), session('trust', 'gate', { gate: 'trust' }), session('nudge', 'idle')];
+  const all = (...accounts: AccountInfo[]) => decide({ online, sessions, suggestions: new Map([['id-nudge', 1]]), tasks: [task(3, 'suspended')], accounts, plugins: [plugin({ cards: [card([waiting('ana', '2026-01-01T09:00:00Z')])] })] });
+  const kindsOf = (d: Decision[]) => d.map((x) => x.kind);
+  const spent = account('a', 'depleted');
+  assert.deepEqual(kindsOf(all(spent)), ['trust', 'task', 'suggestion', 'plugin', 'limited'], 'for days, perhaps');
+  assert.equal(holdsUp(all(spent).at(-1)!), false);
+  for (const other of [account('b', 'ready'), account('b', 'needs-login')]) assert.equal(kindsOf(all(spent, other))[0], 'limited', `the owner can do something: ${other.status}`);
+  assert.equal(all(spent, account('b', 'needs-login')).filter(holdsUp).length, 4, 'and the account asks for itself too');
 });
 
 test('decisions: nothing waits, no cards; a login session at its own gate is not a decision', () => {
@@ -174,7 +193,7 @@ test('H-9 AC-1: a card of the hub\'s is first in the tray, says who asks, why, w
 test('H-9 AC-5: beside an open card the other kinds of «Needs you» are asked as before, and a session\'s card is not asked twice', () => {
   const perm = { tool: 'Write', summary: 'quick.txt' } as SessionInfo['pendingPermission'];
   const sessions = [session('builder', 'awaiting-permission', { pendingPermission: perm }), session('trust', 'gate', { gate: 'trust' }), session('out', 'limited'), session('nudge', 'idle')];
-  const base = { online, sessions, suggestions: new Map([['id-nudge', 1]]), tasks: [task(3, 'suspended')] };
+  const base = { online, sessions, suggestions: new Map([['id-nudge', 1]]), tasks: [task(3, 'suspended')], accounts: [account('a', 'depleted'), account('b', 'ready')] };
   const without = decide(base);
   const beside = decide({ ...base, cards: [decisionCard('c1')] });
   assert.deepEqual(beside.slice(1), without, 'every other card as it was, in its order, with its answers');

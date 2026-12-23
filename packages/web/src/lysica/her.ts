@@ -5,7 +5,7 @@
 // one supervisor and the hub keeps her awake (ADR-008). Pure but for her name in what the hub says of her (`named`).
 import type { AccountInfo, DecisionCard, FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
 import { isHerSession, named, save, saved, type KeeperStatus, type LysicaStatus, type Reply } from '../data/index.ts';
-import { answerWaits, askedBy, canTake, hasUsage, outOfUsage } from '../kit/index.ts';
+import { answerWaits, askedBy, hasUsage, outOfUsage, stuckOnUsage, usageAgain } from '../kit/index.ts';
 import { isNight } from './mood.ts';
 
 export const isLysica: (s: SessionInfo) => boolean = isHerSession;
@@ -25,11 +25,11 @@ export function canWake(nodes: readonly NodeInfo[], accounts: readonly AccountIn
   return accounts.some((a) => online.has(a.nodeId) && hasUsage(a, now));
 }
 
-/** Out of usage: until when, and that no other account can take her on, once the page knows the accounts. That one can is no promise: Fleet moves her, or says why not. */
+/** Out of usage: until when, and what keeps another account from taking her on, once the page knows the accounts. That one can is no promise: Fleet moves her, or says why not. */
 function usedUp(s: SessionInfo, accounts: readonly AccountInfo[] | undefined): string {
-  const own = accounts?.find((a) => a.id === s.accountId), out = outOfUsage(own, s.limitHit?.message);
-  if (own && hasUsage(own)) return 'Has usage again: tell her to go on in her terminal';
-  return `O${out.slice(1)}${accounts?.length && canTake(s, accounts).length === 0 ? ', no other account is free' : ''}`;
+  const own = accounts?.find((a) => a.id === s.accountId), again = usageAgain(s, own), stuck = accounts?.length ? stuckOnUsage(s, accounts) : null;
+  if (again) return `${again === 'known' ? 'Has' : 'May have'} usage again: tell her to go on in her terminal`;
+  return `O${outOfUsage(own, s.limitHit?.message).slice(1)}${!stuck ? '' : stuck.logIn ? `, ${stuck.logIn.name} is not logged in` : ', no other account is free'}`;
 }
 
 /** What the drive switch really allows (it is granted to the API token, which only Lysica holds). */
@@ -89,7 +89,7 @@ export function emptyLead(state: SessionState): { lead: string; rest: string } {
   switch (state) {
     case 'gate': return { lead: 'She is waiting for you.', rest: 'Once you answer Claude Code\'s screen, she is ready for orders.' };
     case 'awaiting-permission': return { lead: 'She is waiting for your permission.', rest: 'Approve or deny her request and she carries on.' };
-    case 'limited': return { lead: 'Her account is out of usage.', rest: 'She goes on when it has usage again, or on another of your accounts that has some.' };
+    case 'limited': return { lead: 'Her account ran out of usage.', rest: 'Tell her to go on in her terminal once it has some again: nothing starts her by itself.' };
     case 'spawning': case 'exited': return { lead: 'She is waking.', rest: 'Fleet starts her; she is ready in a moment.' };
     case 'busy': return { lead: 'She is thinking.', rest: ASK };
     case 'idle': return { lead: 'She is listening.', rest: ASK };

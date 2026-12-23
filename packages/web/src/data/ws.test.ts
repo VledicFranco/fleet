@@ -29,7 +29,7 @@ async function page(t: { after(f: () => void): void }) {
   wsManager.start();
   t.after(() => { wsManager.stop(); mock.timers.reset(); });
   const open = (greets = true) => { const s = Socket.all.at(-1)!; s.onopen!(); if (greets) s.say(FLEET); return s; };
-  return { asked, wsManager, open, sick: () => { hub = 502; }, look: () => document.dispatchEvent(new Event('visibilitychange')), wait: async (ms: number) => { for (let i = 0; i < ms; i += 500) { mock.timers.tick(500); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); } } };
+  return { asked, wsManager, open, sick: () => { hub = 502; }, look: (hidden = false) => { Object.assign(document, { hidden }); document.dispatchEvent(new Event('visibilitychange')); }, wait: async (ms: number) => { for (let i = 0; i < ms; i += 500) { mock.timers.tick(500); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); } } };
 }
 
 test('a socket that died without a word: looked at again, five seconds later the page says the hub is away, and dials anew', async (t) => {
@@ -158,4 +158,61 @@ test('H-9 AC-1: the page knows when the hub has said all it greets with: its plu
   assert.equal(seen.getState().greeted, false);
   await p.wait(500);
   assert.equal(seen.getState().greeted, true, 'a hub that has neither');
+});
+
+test('come back to after a minute or more, the page is told anew what waits: until the hub answered, over the same socket or, where that died, a new one', async (t) => {
+  const p = await page(t);
+  const seen = p.wsManager, greeted = () => seen.getState().greeted;
+  seen.stop();
+  seen.start();
+  const s = p.open();
+  assert.equal(greeted(), false);
+  s.say({ t: 'pong' });
+  assert.equal(greeted(), true, 'the hub answers in order: all its greeting came before that');
+  const away = async (ms: number) => { p.look(true); await p.wait(ms); p.look(); };
+  await away(30_000);
+  assert.equal(greeted(), true, 'a glance at something else');
+  s.say({ t: 'pong' });
+  await away(62_000);
+  assert.equal(greeted(), false);
+  s.say({ t: 'card', card: { id: 'c', what: 'of the night', state: 'open' } });
+  assert.equal(greeted(), false, 'one of the things it missed: more may come');
+  s.say({ t: 'pong' });
+  assert.equal(greeted(), true);
+  // The socket died in the pocket: that is found after five seconds, and the next one is a second later.
+  await away(62_000);
+  await p.wait(6500);
+  assert.equal(Socket.all.length, 3);
+  assert.deepEqual([seen.getState().connected, greeted()], [false, false]);
+  const next = p.open();
+  assert.equal(greeted(), false, 'its cards are still to come');
+  next.say({ t: 'plugins', plugins: [] });
+  next.say({ t: 'cards', cards: [] });
+  assert.equal(greeted(), true);
+  // It closed while nobody looked, and the hub stays away for longer than any answer takes.
+  p.look(true);
+  await p.wait(62_000);
+  next.readyState = 3;
+  next.onclose!({ code: 1006 });
+  p.look();
+  await p.wait(20_000);
+  assert.equal(greeted(), false, 'nothing was told yet');
+  p.open().say({ t: 'pong' });
+  assert.equal(greeted(), true);
+});
+
+test('come back to where the hub is older and answers over http alone, the page waits ten seconds at most', async (t) => {
+  const p = await page(t);
+  p.wsManager.stop();
+  p.wsManager.start();
+  p.open();
+  await p.wait(3000);
+  assert.equal(p.wsManager.getState().greeted, true);
+  p.look(true);
+  await p.wait(62_000);
+  p.look();
+  await p.wait(9500);
+  assert.deepEqual([p.wsManager.getState().connected, p.wsManager.getState().greeted], [true, false]);
+  await p.wait(500);
+  assert.equal(p.wsManager.getState().greeted, true);
 });

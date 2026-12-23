@@ -37,12 +37,20 @@ test('her status line: what she does, or what the keeper does while she is not r
   assert.deepEqual(["You've hit your limit · resets 3am (UTC)", "You've hit your weekly limit · resets Dec 16 at 10pm", 'Claude usage limit reached.'].map(limited), ['Out of usage · resets 3am (UTC)', 'Out of usage · resets Dec 16 at 10pm', 'Out of usage']);
   // Whether another account is free is said once the accounts are known; the hour is the owner's own where Fleet knows it.
   const back = new Date(Date.now() + 3_600_000).toISOString();
-  const at = (...accounts: Array<Partial<AccountInfo>>) => herStatus({ state: 'limited', nodeId: 'n', accountId: 'a', limitHit: { at: '', message: "You've hit your limit · resets 3am (UTC)" } } as SessionInfo, { ...noon, accounts: accounts.map((a) => ({ nodeId: 'n', ...a }) as AccountInfo) }).text;
+  const hit = { at: new Date(Date.now() - 7_200_000).toISOString(), message: "You've hit your limit · resets 3am (UTC)" };
+  const at = (...accounts: Array<Partial<AccountInfo>>) => herStatus({ state: 'limited', nodeId: 'n', accountId: 'a', limitHit: hit } as SessionInfo, { ...noon, accounts: accounts.map((a) => ({ nodeId: 'n', ...a }) as AccountInfo) }).text;
   const spent = { id: 'a', status: 'depleted' as const, usage: { sessionPct: 100, sessionResetsAt: back, observedAt: '', source: 'statusline' as const } };
   assert.equal(at(spent), `Out of usage until ${whenText(back)}, no other account is free`);
   assert.equal(at({ ...spent, usage: null }, { id: 'b', status: 'depleted' }), 'Out of usage · resets 3am (UTC), no other account is free');
   assert.equal(at(spent, { id: 'b', status: 'ready' }), `Out of usage until ${whenText(back)}`, 'Fleet moves her: nothing is promised, and nothing denied');
-  assert.equal(at({ id: 'a', status: 'ready' }), 'Has usage again: tell her to go on in her terminal');
+  assert.equal(at(spent, { id: 'b', name: 'second', status: 'needs-login' }), `Out of usage until ${whenText(back)}, second is not logged in`);
+  // Its computer calls it ready an hour after a limit whose end nobody told it: that it has usage again is said once that is known.
+  const ready = (usage: AccountInfo['usage']) => at({ id: 'a', status: 'ready', usage });
+  assert.equal(ready({ weekPct: 62, observedAt: hit.at, source: 'statusline' }), 'Out of usage · resets 3am (UTC), no other account is free');
+  assert.equal(ready({ weekPct: 100, weekResetsText: 'Jan 6 at 10pm (UTC)', observedAt: new Date().toISOString(), source: 'probe' }), 'Out of usage · resets Jan 6 at 10pm (UTC), no other account is free');
+  assert.equal(ready({ weekPct: 3, observedAt: new Date().toISOString(), source: 'probe' }), 'Has usage again: tell her to go on in her terminal');
+  hit.message = 'Claude usage limit reached.';
+  assert.equal(ready(null), 'May have usage again: tell her to go on in her terminal', 'nobody said when');
   for (const her of [s, null, { state: 'gate', gate: 'trust' } as SessionInfo]) assert.deepEqual(herStatus(her, { ...noon, keeper: waiting, lost: true }), { text: 'Out of reach', tone: 'rest' }, 'what was last known of her is old');
 });
 
@@ -89,7 +97,7 @@ test('her newest answer: the hub remembers the one a busy fleet pushed out of th
 test('an empty conversation says what she is doing: listening only when she is', () => {
   const leads: Record<SessionInfo['state'], string> = {
     idle: 'She is listening.', busy: 'She is thinking.', gate: 'She is waiting for you.',
-    'awaiting-permission': 'She is waiting for your permission.', limited: 'Her account is out of usage.',
+    'awaiting-permission': 'She is waiting for your permission.', limited: 'Her account ran out of usage.',
     spawning: 'She is waking.', exited: 'She is waking.',
   };
   for (const [state, lead] of Object.entries(leads)) {
@@ -97,6 +105,8 @@ test('an empty conversation says what she is doing: listening only when she is',
     assert.equal(e.lead, lead, state);
     // Says no direction: what it refers to sits above it for one state and below for another.
     assert.doesNotMatch(e.rest, /\b(above|below)\b/, state);
+    // As her status line has it: she waits for a word of the owner's.
+    assert.equal(/go on in her terminal/.test(e.rest), state === 'limited', state);
   }
 });
 

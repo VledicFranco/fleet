@@ -5,7 +5,7 @@ import { act, createElement, useSyncExternalStore } from 'react';
 import type { DecisionCard, PluginState, SessionInfo } from '@fleet/protocol';
 import { ui, wsManager as store } from '../data/index.ts';
 import { whenText } from '../kit/index.ts';
-import { calls, draw, hub, newPage, put, seen, wait } from '../page.testkit.ts';
+import { calls, draw, hub, newPage, put, scrolls, seen, wait, type Drawn } from '../page.testkit.ts';
 import { Decisions, type PluginActs } from './index.ts';
 import { decide } from './decide.testkit.ts';
 
@@ -52,29 +52,38 @@ const waiting = { id: 'c1', what: 'Put the new page online?', why: 'Its tests pa
 const clash = { id: 'calendar', info: { title: 'Calendar', icon: 'calendar', fields: [] }, instances: [{ id: 'j', title: 'Job', health: 'ok' }], cards: [{
   id: 'day', instance: 'j', title: 'Your day', tone: 'needs-you', at: '1', blocks: [{ type: 'list', items: [{ id: 'x', title: 'Two meetings at once', tone: 'needs-you', at: '1', actions: [{ id: 'fine', label: 'Fine' }] }] }] }] } as unknown as PluginState;
 const PLUGINS = { t: 'plugins', plugins: [clash] }, CARDS = { t: 'cards', cards: [waiting] };
+const fleet = (...sessions: SessionInfo[]) => ({ t: 'fleet', nodes: [], accounts: [], sessions, events: [], suggestions: [] });
+
+/** The tray over the page's own store: what the hub says, and a socket that opens, or says nothing more. */
+async function live(o: { sheet: boolean; open: boolean }, use: (p: Drawn, at: { opens(...first: object[]): Promise<void>; says(m: object): Promise<void>; sockets(): number }) => Promise<void>): Promise<void> {
+  let count = 0, now!: { onopen(): void; onmessage(e: { data: string }): void };
+  put('WebSocket', class { static OPEN = 1; readyState = 1; constructor() { count++; now = this as unknown as typeof now; } send() { /* a hub that listens */ } close() { this.readyState = 3; } });
+  const Page = () => {
+    const s = useSyncExternalStore(store.subscribe, store.getState);
+    const items = decide({ online: new Set(['n']), sessions: s.sessions, suggestions: new Map(), tasks: [], plugins: s.plugins, cards: s.cards });
+    return createElement(Decisions, { items, count: items.length, lost: !s.connected, greeted: s.greeted, ...o, onOpen: () => undefined, plugins: acts });
+  };
+  const says = (m: object) => act(async () => now.onmessage({ data: JSON.stringify(m) }));
+  const p = await draw(createElement(Page));
+  act(() => store.start());
+  try {
+    await use(p, { says, sockets: () => count, opens: async (...first) => { await act(async () => now.onopen()); for (const m of first) await says(m); } });
+  } finally { act(() => store.stop()); await p.close(); }
+}
+const away = async (ms: number) => { await seen(false); await wait(ms); await seen(true); };
+const PONG = { t: 'pong' };
+
 for (const [name, told] of [['the plugins, then the cards, as the hub does', [PLUGINS, CARDS]], ['the cards, then the plugins', [CARDS, PLUGINS]], ['the cards alone', [CARDS]]] as const) {
   test(`H-9 AC-1: a page that is told of ${name}, opens the sheet on a phone with the decision card, and what comes later waits behind what it shows`, async () => {
-    let hub!: { onopen(): void; onmessage(e: { data: string }): void };
-    put('WebSocket', class { static OPEN = 1; readyState = 1; constructor() { hub = this as unknown as typeof hub; } send() { /* a hub that listens */ } close() { /* gone */ } });
-    const Page = () => {
-      const s = useSyncExternalStore(store.subscribe, store.getState);
-      const items = decide({ online: new Set(['n']), sessions: s.sessions, suggestions: new Map(), tasks: [], plugins: s.plugins, cards: s.cards });
-      return createElement(Decisions, { items, count: items.length, lost: false, greeted: s.greeted, sheet: true, open: false, onOpen: () => undefined, plugins: acts });
-    };
-    const says = (m: object) => act(async () => hub.onmessage({ data: JSON.stringify(m) }));
-    const fleet = (...sessions: SessionInfo[]) => ({ t: 'fleet', nodes: [], accounts: [], sessions, events: [], suggestions: [] });
-    const p = await draw(createElement(Page));
-    store.start();
-    await act(async () => hub.onopen());
-    await says(fleet(session('api', 'npm test')));
-    assert.match(p.text('needs-you') ?? '', /npm test/);
-    for (const m of told) await says(m);
-    assert.match(p.text('needs-you') ?? '', /Put the new page online/);
-    await wait(3000);
-    await says({ t: 'card', card: { ...waiting, id: 'c0', what: 'An older one?', createdAt: '2025-12-31T00:00:00Z' } });
-    assert.match(p.text('needs-you') ?? '', /Put the new page online/, 'it is being read by now');
-    store.stop();
-    await p.close();
+    await live({ sheet: true, open: false }, async (p, { opens, says }) => {
+      await opens(fleet(session('api', 'npm test')));
+      assert.match(p.text('needs-you') ?? '', /npm test/);
+      for (const m of told) await says(m);
+      assert.match(p.text('needs-you') ?? '', /Put the new page online/);
+      await wait(3000);
+      await says({ t: 'card', card: { ...waiting, id: 'c0', what: 'An older one?', createdAt: '2025-12-31T00:00:00Z' } });
+      assert.match(p.text('needs-you') ?? '', /Put the new page online/, 'it is being read by now');
+    });
   });
 }
 
@@ -109,23 +118,94 @@ for (const open of [false, true]) {
   });
 }
 
-test('a page come back to after a while is as one just opened: what comes first is first, also when the hub tells of it a moment later', async () => {
-  const p = await draw(beside(false, [session('api', 'npm test')]));
-  const first = () => /npm test|Put the new page/.exec(p.text('needs-you') ?? '')?.[0];
-  const away = async (ms: number) => { await seen(false); await wait(ms); await seen(true); };
-  await wait(5000);
-  await away(20_000);
-  await p.show(beside(false, [session('api', 'npm test')], [waiting]));
-  assert.equal(first(), 'npm test', 'after a glance at something else they go on where they were');
-  await p.show(beside(false, [session('api', 'npm test')]));
-  await away(90_000);
-  assert.equal(first(), 'npm test');
-  await wait(1000);
-  await p.show(beside(false, [session('api', 'npm test')], [waiting]));
-  assert.equal(first(), 'Put the new page');
-  await wait(3000);
-  await p.show(beside(false, [session('api', 'npm test')], [waiting, { ...waiting, id: 'c0', what: 'An older one?', createdAt: '2025-12-31T00:00:00Z' }]));
-  assert.equal(first(), 'Put the new page', 'it is being read by now');
+for (const died of [false, true]) {
+  test(`a page come back to after a while is as one just opened: what comes first is first, ${died ? 'also where the old connection died without a word and the hub is found again six seconds later' : 'also when the hub tells of it a moment later'}`, async () => {
+    await live({ sheet: true, open: false }, async (p, { opens, says, sockets }) => {
+      const first = () => /npm test|Put the new page|An older one/.exec(p.text('needs-you') ?? '')?.[0], asks = session('api', 'npm test'), add = (id: string, more: object = {}) => says({ t: 'card', card: { ...waiting, id, ...more } });
+      await opens(fleet(asks), { t: 'plugins', plugins: [] }, { t: 'cards', cards: [] }, PONG);
+      await wait(5000);
+      await away(20_000);
+      await add('c1');
+      assert.equal(first(), 'npm test', 'after a glance at something else they go on where they were');
+      await says({ t: 'cards', cards: [] });
+      await says(PONG);
+      await away(90_000);
+      assert.equal(first(), 'npm test');
+      if (died) {
+        await wait(6100);
+        assert.equal(sockets(), 2);
+        await opens(fleet(asks), { t: 'plugins', plugins: [] }, CARDS, PONG);
+      } else { await wait(1000); await add('c1'); await says(PONG); }
+      assert.equal(first(), 'Put the new page');
+      await add('c0', { what: 'An older one?', createdAt: '2025-12-31T00:00:00Z' });
+      assert.equal(first(), 'Put the new page', 'all was told: it is being read by now');
+    });
+  });
+}
+
+const two = [session('api', 'npm test'), session('web', 'rm -rf build', '2026-01-01T00:00:02Z')];
+for (const [when, first, before] of [
+  ['come back to after a while', [PONG], async () => { await wait(5000); await away(90_000); }],
+  ['just opened', [], async () => undefined],
+] as const) {
+  for (const told of [true, false]) {
+    test(`two questions on a page ${when}, ${told ? 'that was told all' : 'still being told what waits'}: a second tap finds the answered one in its place, and answers nothing`, async () => {
+      for (const again of [100, 550, 750]) {
+        newPage();
+        await live({ sheet: true, open: false }, async (p, { opens, says }) => {
+          await opens(fleet(...two), ...first);
+          await before();
+          if (told) await says(PONG);
+          await wait(900);
+          const tap = async () => { await p.fire('needs-you', 'onPointerDown', { pointerType: 'touch' }); await p.fire('needs-you', 'onPointerLeave', { pointerType: 'touch' }); await p.tap('quick-approve'); };
+          await tap();
+          await says({ t: 'session', session: session('api', null) });
+          await wait(again);
+          assert.match(p.text('needs-you') ?? '', /npm test/, `${again} ms after the first`);
+          await tap();
+          assert.deepEqual(sent(), ['npm test'], `${again} ms after the first`);
+          await wait(1500);
+          await tap();
+          assert.deepEqual(sent(), ['npm test', 'rm -rf build']);
+        });
+      }
+    });
+  }
+}
+
+test('come back to with the sheet open, it stands at its top, and a card touched just before leaving keeps no place', async () => {
+  await live({ sheet: true, open: true }, async (p, { opens, says }) => {
+    await opens(fleet(session('api', 'npm test')), { t: 'plugins', plugins: [clash] }, { t: 'cards', cards: [] }, PONG);
+    await wait(1000);
+    await p.fire('needs-you', 'onPointerDown', { pointerType: 'touch' }); // the phone is locked under the finger: nothing says that it left
+    scrolls.length = 0;
+    await away(90_000);
+    assert.deepEqual(scrolls, [{ what: 'tray-list', top: 0 }]);
+    await says(CARDS);
+    await says(PONG);
+    assert.match(p.text('needs-you') ?? '', /Put the new page.*npm test.*Two meetings/s);
+    await says({ t: 'card', card: { ...waiting, id: 'c0', what: 'An older one?', createdAt: '2025-12-31T00:00:00Z' } });
+    assert.match(p.text('needs-you') ?? '', /Put the new page.*npm test.*An older one.*Two meetings/s, 'and what it shows by now is being read');
+  });
+});
+
+test('a mouse that rests on the tray after a click: no card comes under it, however long it rests; once it left, in 4 s', async () => {
+  const at = (...cards: DecisionCard[]) => { const items = decide({ online: new Set(['n']), sessions: [session('web', 'ls')], suggestions: new Map(), tasks: [], cards }); return createElement(Decisions, { items, count: items.length, lost: false, greeted: true, sheet: false, open: true, onOpen: () => undefined, plugins: acts }); };
+  const p = await draw(at());
+  const mouse = { pointerType: 'mouse' };
+  await p.fire('needs-you', 'onPointerEnter', mouse);
+  await p.fire('needs-you', 'onPointerDown', mouse);
+  // The button that had the focus is off, or gone: the focus goes elsewhere, the mouse does not.
+  await p.fire('needs-you', 'onFocus', { target: { matches: () => false } });
+  await p.fire('needs-you', 'onBlur', {});
+  await wait(10_000);
+  await p.show(at(waiting));
+  assert.match(p.text('needs-you') ?? '', /ls.*Put the new page/s);
+  await p.fire('needs-you', 'onPointerLeave', mouse);
+  await wait(3900);
+  assert.match(p.text('needs-you') ?? '', /ls.*Put the new page/s);
+  await wait(200);
+  assert.match(p.text('needs-you') ?? '', /Put the new page.*ls/s);
   await p.close();
 });
 

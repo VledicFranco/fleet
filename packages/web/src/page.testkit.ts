@@ -20,6 +20,9 @@ export const reading = (memMb: number, cpuPct: number | null, node: Partial<Node
   nodes: [{ nodeId: 'n1', at: '', tookMs: 1, node: { memMb: 9216, totalMb: 16384, cpuPct: 10, cores: 8, sessionsMb: memMb, limitMb: null, ...node }, sessions: [{ sessionId: 's1', memMb, cpuPct, procs: 2 }] }],
 });
 
+/** What the page scrolled by itself, by its class, and where to. */
+export const scrolls: Array<{ what: string | undefined; top: number | undefined }> = [];
+
 const LINE = 20;
 
 class Node {
@@ -64,7 +67,8 @@ class Node {
   removeAttribute(k: string) { delete this.attributes[k]; }
   addEventListener() { /* a tap calls the button's own handler */ }
   removeEventListener() { /* as above */ }
-  scrollTo() { /* a browser takes its time: the test says where it is by then (`lay`) */ }
+  /** A browser takes its time: the test says where it is by then (`lay`). */
+  scrollTo(to: { top?: number }) { scrolls.push({ what: this.attributes.class, top: to.top }); }
   focus() { /* nobody is at the keyboard */ }
   matches() { return false; }
   get textContent(): string { return this.words + this.nodeValue + this.childNodes.map((c) => c.textContent).join(''); }
@@ -151,6 +155,7 @@ export function newPage(): void {
   kept.clear();
   hub.clear();
   calls.length = 0;
+  scrolls.length = 0;
 }
 
 /** Lets `ms` go by in small steps, as a browser draws between its timers. */

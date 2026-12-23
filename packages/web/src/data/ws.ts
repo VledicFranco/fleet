@@ -20,7 +20,8 @@ export interface StoreState extends FleetState {
   plugins: PluginState[];
   /** The hub's decision cards (H-9): those that wait for the owner, and those answered whose asker has not heard yet. */
   cards: DecisionCard[];
-  /** True once the first hub said all it greets a page with (`Greeted`), or had GREETED_MS to: until then more is about to come. */
+  /** Whether the hub has said all that waits. False on a page just opened, until it said all it greets one with (`Greeted`) or had GREETED_MS to; and on one
+   * come back to from AWAY_MS or more away, until it answered since, on this socket or a new one. */
   greeted: boolean;
   /** While the hub is out of reach: when it last said something, so when what the page shows was true. */
   asOf: string | null;
@@ -36,6 +37,10 @@ const CHECK_MS = 5000;
  * within this has none (an older release, or the ability switched off), and what the page had of it goes.
  */
 const GREETED_MS = 3000;
+/** Away for longer than a glance at something else: what waits by then is another list. */
+const AWAY_MS = 60_000;
+/** How long a page come back to waits for a hub that answers but knows no `pong`. A dead socket is given up before that (CHECK_MS), and the next one greets. */
+const ANSWERS_MS = 10_000;
 type Greeted = 'plugins' | 'cards';
 const GREETINGS: readonly Greeted[] = ['plugins', 'cards'];
 /** Whether the page shows a decision card: it waits for the owner, or its asker is still to hear the answer. */
@@ -79,6 +84,8 @@ class WsManager {
   /** What the first hub has yet to greet this page with, and until when it may. */
   private readonly due = new Set<Greeted>(GREETINGS);
   private dueBy: ReturnType<typeof setTimeout> | null = null;
+  /** Since when nobody looks at the page. */
+  private away = Infinity;
 
   getState = (): StoreState => this.state;
 
@@ -152,7 +159,9 @@ class WsManager {
 
   /** The page is looked at again, or the network is back: whatever it shows is checked at once, or reconnected. */
   private back = (): void => {
-    if (document.hidden) return;
+    if (document.hidden) { this.away = Math.min(this.away, Date.now()); return; }
+    if (Date.now() - this.away >= AWAY_MS) this.greetAgain();
+    this.away = Infinity;
     if (this.ws) { this.check(0); return; }
     if (this.timer) { clearTimeout(this.timer); this.timer = null; this.backoff = 1000; this.connect(); }
   };
@@ -218,6 +227,8 @@ class WsManager {
     this.ws = null;
     if (this.asking) clearTimeout(this.asking);
     this.asking = null;
+    clearTimeout(this.dueBy ?? undefined); // the next one greets from the first word
+    this.dueBy = null;
     ws.close(); // already closed, or dead: then it ends on its own, and nothing listens to it any more
     this.patch({ connected: false, asOf: this.state.asOf ?? (this.heard ? new Date(this.heard).toISOString() : null) });
     if (this.stopped) return;
@@ -243,7 +254,16 @@ class WsManager {
     if (what) this.due.delete(what); else this.due.clear();
     if (this.due.size) return;
     clearTimeout(this.dueBy ?? undefined);
+    this.dueBy = null;
     this.patch({ greeted: true });
+  }
+
+  /** What waits is being told anew: what came meanwhile is on its way, or the socket died and the next one greets. */
+  private greetAgain(): void {
+    if (!this.state.greeted) return;
+    for (const what of GREETINGS) this.due.add(what);
+    if (this.ws?.readyState === WebSocket.OPEN) this.dueBy = setTimeout(() => this.greetedWith(), ANSWERS_MS);
+    this.patch({ greeted: false });
   }
 
   /** It follows in its own message. From a hub that has none it never does, and what the page had of it goes. */
@@ -328,6 +348,7 @@ class WsManager {
         break;
       case 'pong':
         this.spoke = 'pong';
+        this.greetedWith(); // all it had to say came before this, its greeting too (hub fleet/relay.ts)
         break;
       case 'error':
         console.warn('[fleet] hub error:', msg.message);

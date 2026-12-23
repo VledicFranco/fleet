@@ -57,7 +57,7 @@ export function SessionView({ id }: { id: string }) {
   const asks = promptRefusal(s);
   return (
     <div>
-      <Header s={s} online={online} suggestions={suggestions.length} cardAsks={askedBy(fleet.cards).get(s.id) ?? null} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} domain={domainShown(s, fleet.domains)} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})`, free: free.includes(a) }))} />
+      <Header s={s} online={online} suggestions={suggestions.length} cardAsks={askedBy(fleet.cards).get(s.id) ?? null} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} domain={domainShown(s, fleet.domains)} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})`, free: free.includes(a), spent: a.status === 'depleted' }))} />
 
       {!online && live && (
         <div className="banner" data-testid="session-offline">
@@ -103,7 +103,7 @@ function StopLysica({ busy, stop }: { busy: boolean; stop: () => void }) {
 /** A secret the session may read, by its name. */
 const secret = (n: string) => <span key={n} className="chip mono name" data-testid="session-secret">{n}</span>;
 
-function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domain, others }: { s: SessionInfo; online: boolean; suggestions: number; /** What it asks by a decision card (H-9). */ cardAsks: string | null; nodeName: string; accountName: string; domain: DomainShown | null; others: { id: string; label: string; /** It can take the session on now. */ free: boolean }[] }) {
+function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domain, others }: { s: SessionInfo; online: boolean; suggestions: number; /** What it asks by a decision card (H-9). */ cardAsks: string | null; nodeName: string; accountName: string; domain: DomainShown | null; others: { id: string; label: string; /** It can take the session on now. */ free: boolean; spent: boolean }[] }) {
   const [handoffTo, setHandoffTo] = useState(''), free = others.some((a) => a.free);
   const { accounts } = useFleet();
   /** The account it ran on before this one. */
@@ -172,7 +172,7 @@ function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domai
             <span className="control">
               <span><Icon name="user" size={13} /> Move to</span>
               <select value={handoffTo} onChange={(e) => setHandoffTo(e.target.value)} disabled={others.length === 0} data-testid="handoff-account">
-                <option value="">{free ? 'Most headroom' : others.length ? 'None has usage left' : 'No other account'}</option>
+                <option value="">{free ? 'Most headroom' : !others.length ? 'No other account' : others.every((a) => a.spent) ? 'None has usage left' : 'None is ready now'}</option>
                 {others.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
               </select>
               <button className="btn btn-small" disabled={busy || (handoffTo === '' && !free)}

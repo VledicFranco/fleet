@@ -43,38 +43,21 @@ const ENDS: ReadonlySet<Answer> = new Set<Answer>(['card', 'approve', 'deny', 't
 /** How long after the pointer, the finger or the keyboard left the tray its cards still keep their places. */
 const NEAR_MS = 4000;
 
-/** Whether the owner is at the tray. */
+/** Whether the owner is at the tray: a pointer rests on it, or it or the keyboard was there until a moment ago. */
 function useNear() {
   const [near, setNear] = useState(false);
-  const left = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const left = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), over = useRef(false);
   useEffect(() => () => clearTimeout(left.current), []);
   const now = (v: boolean) => { clearTimeout(left.current); setNear(v); };
-  return { near, come: () => now(true), gone: () => now(false), leave: () => { clearTimeout(left.current); left.current = setTimeout(() => setNear(false), NEAR_MS); } };
-}
-
-/** Away for longer than a glance at something else. */
-const AWAY_MS = 60_000;
-/** How long the hub may take to tell a page that is come back to what it missed (data/ws.ts, GREETED_MS). */
-const TOLD_MS = 3000;
-
-/** The page is come back to: for this moment it is as one just opened. `then`: as it is. */
-function useBack(then: () => void): boolean {
-  const [back, setBack] = useState(false), does = useRef(then);
-  does.current = then;
-  useEffect(() => {
-    let left = Infinity, timer: ReturnType<typeof setTimeout> | undefined;
-    const turn = () => {
-      if (document.hidden) { left = Date.now(); return; }
-      if (Date.now() - left < AWAY_MS) return;
-      does.current();
-      setBack(true);
-      clearTimeout(timer);
-      timer = setTimeout(() => setBack(false), TOLD_MS);
-    };
-    document.addEventListener('visibilitychange', turn);
-    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', turn); };
-  }, []);
-  return back;
+  const leave = () => { clearTimeout(left.current); if (!over.current) left.current = setTimeout(() => setNear(false), NEAR_MS); };
+  return {
+    near, leave, come: () => now(true),
+    // A finger that is lifted rests nowhere, and a phone locked under one may never say that it left.
+    enter: (e: { pointerType?: string }) => { over.current = e.pointerType !== 'touch'; now(true); },
+    exit: () => { over.current = false; leave(); },
+    /** Only a pointer that rests there still counts; `all`: nor does that, the tray itself is gone. */
+    forget: (all = false) => { if (all) over.current = false; now(over.current); },
+  };
 }
 
 /** Nothing is sent while the hub is out of reach; a page elsewhere, or a panel, still opens. */
@@ -83,32 +66,35 @@ const NEEDS_HUB = (a: Answer) => a !== 'link' && a !== 'go';
 /** Kept mounted for as long as the tray may show: only so does a question that comes right after the last answer find that answer's card still in its place. */
 export function Decisions({ items, count, lost, greeted, sheet, open, onOpen, plugins }: {
   items: Decision[]; count: number; lost: boolean;
-  /** False while the page is still being told what waits: no card keeps its place yet, so the first in the fixed order is the first shown. */
+  /** False while the page is being told what waits, as it opens or is come back to (data/ws.ts): no card has a place to keep, so the first in the fixed order is the first shown. */
   greeted: boolean;
   /** Drawn as a sheet at the foot of a phone: one at a time until it is opened. */
   sheet: boolean; open: boolean; onOpen: (v: boolean) => void; plugins: PluginActs;
 }) {
   // A card answered with the keyboard takes the focus with it as it goes: it goes on at the head of the tray.
   const head = useRef<HTMLButtonElement>(null), byKey = useRef(false);
-  const { near, come, leave, gone } = useNear();
+  const { near, come, enter, leave, exit, forget } = useNear();
   // What the sheet shows is being read. Beside the canvas the order is the fixed one until the owner comes to it.
-  // The last of what the hub tells comes in the same drawing as `greeted`: from the one after it, what stands there was seen.
-  const told = useRef(greeted);
-  useEffect(() => { told.current = greeted; }, [greeted]);
+  // The last of what the hub tells comes in the same drawing as `greeted`: from the one after it, what stands there was seen. So it was
+  // where the owner touched it before: the card they answer stays its moment, and the next does not come under a second tap.
+  const [read, setRead] = useState(greeted);
   const list = useRef<HTMLDivElement>(null);
-  const back = useBack(() => { gone(); list.current?.scrollTo({ top: 0 }); });
-  const rows = useSteady(items, (d) => d.key, !told.current || back ? 0 : sheet ? (open ? Infinity : 1) : open && near ? Infinity : 0, near ? undefined : holdsUp);
+  useEffect(() => {
+    setRead(greeted);
+    if (!greeted) { forget(); list.current?.scrollTo({ top: 0 }); }
+  }, [greeted]);
+  const rows = useSteady(items, (d) => d.key, !read ? 0 : sheet ? (open ? Infinity : 1) : open && near ? Infinity : 0, near ? undefined : holdsUp);
   const shown = open ? rows : sheet ? rows.slice(0, 1) : [];
   const places = shown.map((r) => `${r.key} ${r.gone}`).join('\n');
   useEffect(() => { if (byKey.current && document.activeElement === document.body) head.current?.focus(); }, [places]);
   // Gone from under the pointer or the focus, the tray is told of neither leaving.
   const there = rows.length > 0;
-  useEffect(() => { if (!there) { byKey.current = false; gone(); } }, [there]);
+  useEffect(() => { if (!there) { byKey.current = false; forget(true); } }, [there]);
   if (!there) return null;
   return (
     <section className={`tray${sheet ? ' tray-sheet' : ''}${open ? ' open' : ''}`} data-testid="needs-you" aria-label="Needs you"
-      onPointerEnter={come} onPointerDown={come} onPointerLeave={leave}
-      onFocus={(e) => { byKey.current = e.target.matches(':focus-visible'); if (byKey.current) come(); /* a button that was tapped keeps the focus long after the finger left */ }} onBlur={(e) => { if (e.relatedTarget) byKey.current = false; leave(); }}>
+      onPointerEnter={enter} onPointerDown={(e) => { enter(e); setRead(true); }} onPointerLeave={exit}
+      onFocus={(e) => { byKey.current = e.target.matches(':focus-visible'); if (byKey.current) { come(); setRead(true); } /* a button that was tapped keeps the focus long after the finger left */ }} onBlur={(e) => { if (e.relatedTarget) byKey.current = false; leave(); }}>
       <button ref={head} className="tray-head" onClick={() => onOpen(!open)} aria-expanded={open} data-testid="needs-you-toggle">
         <ToneIcon tone="needs-you" size={18} label="" /><b>{count}</b><span className="sr" role="status">{count === 1 ? 'thing needs you' : 'things need you'}</span>
         <span className="grow" />{(!sheet || items.length > 1 || rows[0].item.kind === 'card') && <Icon name={open ? (sheet ? 'down' : 'up') : sheet ? 'up' : 'down'} size={16} />}
@@ -153,11 +139,11 @@ export function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: bo
   /** Which button was pressed: a decision card's options all answer alike. */
   const pressed = (o: Option) => said === o.answer && (!o.card || o.card.option === chosen);
   // Opening is the whole card's when it has answers of its own; alone it is a button.
-  const answers = d.options.length > 1 ? d.options.filter((o) => o.answer !== 'go') : d.options;
-  const go = d.options.length > 1 ? d.options.find((o) => o.answer === 'go') : undefined;
+  const go = d.options.length > 1 ? d.options.findLast((o) => o.answer === 'go') : undefined;
+  const answers = d.options.filter((o) => o !== go);
   return (
     // With more than one thing to answer, the words are what an answer allows: shown whole.
-    <article className={`decision decision-${d.kind}${d.kind === 'card' || d.options.filter((o) => o.answer === 'press').length > 1 ? ' decision-asks' : ''}${gone || said ? ' gone' : ''}`} data-testid={gone ? undefined : d.testId} data-kind={d.kind} data-key={d.key}>
+    <article className={`decision decision-${d.kind}${d.kind === 'card' || d.options.filter((o) => o.answer === 'press').length > 1 ? ' decision-asks' : ''}${d.stuck ? ' decision-stuck' : ''}${gone || said ? ' gone' : ''}`} data-testid={gone ? undefined : d.testId} data-kind={d.kind} data-key={d.key}>
       <span className="decision-icon"><Glyph icon={d.icon ?? ICON[d.kind]} size={17} /></span>
       <div className="decision-body">
         <p className={`decision-what${d.what.length - (d.asked?.summary.length ?? 0) > LONG ? ' decision-long' : ''}`}><b>{d.who}</b> {by && <><time className="decision-by" dateTime={d.until}>{by}</time> </>}{(time || d.what) && <span title={d.what}>{time && <time>{time}</time>}<Asked d={d} /></span>}</p>

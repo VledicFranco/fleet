@@ -6,11 +6,11 @@ import { useState } from 'react';
 import type { SessionInfo, Suggestion } from '@fleet/protocol';
 import { del, errorText, named, post, ui } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
-import { AnswerButton, askedClass, askedText, Icon, shortPath, useLost, useQuestion, useSteady } from '../kit/index.ts';
+import { AnswerButton, askedClass, askedText, Icon, navigate, sessionPath, shortPath, useLost, useQuestion, useSteady, type Stuck } from '../kit/index.ts';
 import { LoginLink } from './LoginLink.tsx';
 
 export function Asks({ s, online, node, account, stuck, suggestions, asks, link = null }: {
-  s: SessionInfo; online: boolean; node: string; account: string; /** Out of usage, what helps while no other account can take it on; null while one can. */ stuck: string | null;
+  s: SessionInfo; online: boolean; node: string; account: string; /** Out of usage, what helps while no other account can take it on; null while one can. */ stuck: Stuck | null;
   suggestions: Suggestion[]; /** Why nothing can be sent to it now. */ asks: string | null;
   /** The page its login asks to open, as its terminal shows it. */ link?: string | null;
 }) {
@@ -39,10 +39,11 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link 
       {online && (s.state === 'limited' || s.limitHit) && (
         <div className="banner banner-needs" data-testid="limit-banner">
           <div><Icon name="gauge" /> <b>Usage limit reached</b> on account {account}{s.limitHit?.message ? <>: {s.limitHit.message}</> : null}.</div>
-          <div className="row gap wrap">
-            {stuck === null && <AnswerButton answers={s.accountId} className="btn btn-primary" disabled={lost} onClick={() => void run(() => post(`${base}/handoff`, {}))} data-testid="limit-handoff"><Icon name="swap" /> Switch to another account and continue</AnswerButton>}
-            {stuck !== null && <span className="small" data-testid="limit-stuck">{stuck}</span>}
-          </div>
+          {stuck && <span className="small" data-testid="limit-stuck">{stuck.says}</span>}
+          {(!stuck || stuck.logIn) && <div className="row gap wrap">
+            {!stuck && <AnswerButton answers={s.accountId} className="btn btn-primary" disabled={lost} onClick={() => void run(() => post(`${base}/handoff`, {}))} data-testid="limit-handoff"><Icon name="swap" /> Switch to another account and continue</AnswerButton>}
+            {stuck?.logIn && <AnswerButton answers={stuck.logIn.id} className="btn btn-primary" disabled={lost} onClick={() => void run(async () => navigate(sessionPath((await post<SessionInfo>(`/api/accounts/${encodeURIComponent(stuck.logIn!.id)}/login`)).id)))} data-testid="limit-login"><Icon name="login" /> Log in to {stuck.logIn.name}</AnswerButton>}
+          </div>}
         </div>
       )}
       <PermissionPanel key={s.id} s={online && s.state === 'awaiting-permission' ? s : null} />
