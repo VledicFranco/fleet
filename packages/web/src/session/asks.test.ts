@@ -4,9 +4,9 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import type { AccountInfo, SessionInfo, Suggestion } from '@fleet/protocol';
-import { wsManager as store } from '../data/index.ts';
+import { ui, wsManager as store } from '../data/index.ts';
 import type { Stuck } from '../kit/index.ts';
-import { calls, draw, newPage, put, wait } from '../page.testkit.ts';
+import { calls, draw, hub, newPage, put, wait } from '../page.testkit.ts';
 import { Asks } from './Asks.tsx';
 
 const session = (over: object) => ({ id: 's', name: 'api', cwd: '/w/api', accountId: 'a', role: 'worker', createdAt: '2026-01-01T00:00:00Z', ...over }) as unknown as SessionInfo;
@@ -95,6 +95,22 @@ test('a website it wants to reach is named, with what the yes that stops the ask
   assert.equal(p.props('perm-asked').className, 'asked-for asked-words', 'words, not a command');
   await p.close();
 });
+
+for (const [button, s] of [['trust-folder', session({ state: 'gate', gate: 'trust' })], ['trust-refuse', session({ state: 'gate', gate: 'trust' })], ['limit-handoff', session({ state: 'limited' })]] as const) {
+  test(`«${button}» that failed says so in the words of every answer: refused, or that nothing came back`, async () => {
+    const was = globalThis.fetch, p = await draw(view(s));
+    const says = () => { const t = ui.get().toasts.at(-1); return [t?.title, t?.body]; };
+    try {
+      await wait(500);
+      for (const path of ['', '/trust', '/handoff']) hub.set(`/api/sessions/s${path}`, () => { throw new Error('its computer is away'); });
+      await p.tap(button);
+      assert.deepEqual(says(), ['Your answer did not go through', 'its computer is away']);
+      put('fetch', async () => { throw new TypeError('Failed to fetch'); });
+      await p.tap(button);
+      assert.deepEqual(says(), ['Your answer may not have arrived', 'Fleet is out of reach: nothing came back.']);
+    } finally { put('fetch', was); await p.close(); }
+  });
+}
 
 test('what a session asks on a decision card stands first in its own panel, and with the hub away nothing there can be answered', async () => {
   let live!: { onopen(): void; onmessage(e: { data: string }): void; onclose(e: { code: number }): void };

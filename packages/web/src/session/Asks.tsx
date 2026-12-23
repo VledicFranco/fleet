@@ -4,7 +4,7 @@
 // is out of reach none can be given: what is shown is old, and an answer would not arrive.
 import { useState } from 'react';
 import type { SessionInfo, Suggestion } from '@fleet/protocol';
-import { del, errorText, named, post, ui } from '../data/index.ts';
+import { del, errorText, named, notAnswered, post, ui } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
 import { AnswerButton, Icon, navigate, sessionPath, shortPath, useLost, useQuestion, useSteady, type Stuck } from '../kit/index.ts';
 import { LoginLink } from './LoginLink.tsx';
@@ -53,7 +53,7 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link 
 }
 
 async function run(fn: () => Promise<unknown>): Promise<void> {
-  try { await fn(); } catch (e) { ui.toast('err', 'That did not work', errorText(e)); }
+  try { await fn(); } catch (e) { ui.toast('err', notAnswered(e), errorText(e)); }
 }
 
 /** `s`: the session while it asks and its computer is there. */

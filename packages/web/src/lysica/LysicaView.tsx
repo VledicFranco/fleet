@@ -5,7 +5,7 @@
 // she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck and a try can help.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DecisionCard, FleetState, SessionInfo } from '@fleet/protocol';
-import { ApiError, errorText, lysicaApi, named, ui, useCommander, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
+import { ApiError, errorText, lysicaApi, named, notAnswered, ui, useCommander, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { AnswerButton, askedBy, Icon, PageLink, StateBadge, accountLabel, burst, navigate, useFleet, useLost, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
 import { isPrompt, lastReplyId, newestId, refusedEvent, stillPending, threadFrom, unsent, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
@@ -168,7 +168,7 @@ export function LysicaView() {
                 <Icon name="shield" />
                 {s.gate === 'trust'
                   ? <><span>She is waiting at Claude Code's folder check for her base camp, <code>{s.cwd}</code>.</span>
-                    <AnswerButton answers={`let her into ${s.cwd}`} className="btn btn-primary btn-small" disabled={lost} onClick={() => void lysicaApi.trust(s.id).catch((e) => fail('She was not let in', errorText(e)))} data-testid="lys-trust">Let her in</AnswerButton></>
+                    <AnswerButton answers={`let her into ${s.cwd}`} className="btn btn-primary btn-small" disabled={lost} onClick={() => void lysicaApi.trust(s.id).catch((e) => fail(notAnswered(e), errorText(e)))} data-testid="lys-trust">Let her in</AnswerButton></>
                   : <><span>She needs you in her terminal ({s.gate ?? 'a question'}).</span>
                     <button className="btn btn-small" onClick={() => navigate(`/session/${s.id}`)}>Open her terminal</button></>}
               </div>

@@ -235,6 +235,10 @@ for (const [where, view, button] of [['dock', Dock, 'lys-dock-trust'], ['panel',
     await wait(400);
     await p.tap(button);
     assert.equal(trusted(), 1);
+    hub.set('/api/sessions/l/trust', () => { throw new Error('desk is away'); });
+    await p.tap(button);
+    assert.deepEqual(ui.get().toasts.filter((x) => x.body === 'desk is away').map((x) => x.title), ['Your answer did not go through'], 'in the words of every answer');
+    for (const t of ui.get().toasts) ui.dismiss(t.id);
     await p.close();
   });
 }
