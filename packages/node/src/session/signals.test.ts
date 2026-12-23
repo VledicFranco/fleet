@@ -40,6 +40,16 @@ test('a permission asks with all a yes would allow: the end of a long command, a
   assert.deepEqual([args({ body: 'x'.repeat(1e6) })![0][1].length, args(Object.fromEntries(Array.from({ length: 1001 }, (_, i) => [`k${i}`, i]))), args(null)], [10_000, undefined, []]);
 });
 
+test('a plan asks as the text it is, and with whatever else a yes to it would allow; where it has no text, with all it was given', () => {
+  const ask = (tool_input: unknown) => { const o = hookOutcome(info({ state: 'busy' }), { hook_event_name: 'PermissionRequest', tool_name: 'ExitPlanMode', tool_input })!; return [o.asked!.summary, o.asked!.brief]; };
+  // (As 2.1.341 gives it: where it keeps the plan is nothing that a yes allows.)
+  assert.deepEqual(ask({ plan: '# The plan\r\n\r\nWrite "one" file.\n', planFilePath: '/home/me/.claude/plans/a.md' }), ['# The plan\n\nWrite "one" file.', '{plan, planFilePath}']);
+  assert.deepEqual(ask({ plan: 'Test it', allowedPrompts: [{ tool: 'Bash', prompt: 'run the tests' }] }), ['Test it\n\nWith it: {"allowedPrompts":[{"tool":"Bash","prompt":"run the tests"}]}', '{plan, allowedPrompts}']);
+  assert.equal(ask({ plan: 'Push\u202e it' })[0], 'Push\\u{202e} it');
+  assert.match(ask({ plan: 'x'.repeat(4100) })[0]!, /^x{4000}… \(100 more characters/);
+  assert.deepEqual([{ plan: ' ' }, { plan: 7 }, {}, null].map((x) => ask(x)[0]), ['{"plan":" "}', '{"plan":7}', '', '']);
+});
+
 test('what is typed into a page is in no event and not in what is written down of the question: whoever answers sees it', () => {
   const p = { tool_name: 'mcp__playwright__browser_fill_form', tool_input: { element: 'Password field', text: 'hunter2-secret', fields: [{ name: 'pin', value: 'hunter2-secret' }], more: { 'hunter2-secret': 1 } } };
   const names = '{element, text, fields, more}';

@@ -159,9 +159,9 @@ test('a menu is read with its options and with what tells its question from anot
   assert.deepEqual(classifyScreen(QUESTION).options, ['A password Kept by us', 'A link by mail', 'Type something else', 'Chat about this']);
   assert.deepEqual([classifyScreen(PLAN).dialog.own, classifyScreen(FETCH).dialog.own.slice(0, 2)], [['', "Here is Claude's plan:"], ['', 'https://example.com/prices']], 'what is framed is somebody\'s');
   for (const [wide, narrow] of [[PLAN, PLAN_45], [FETCH, FETCH_45], [QUESTION, QUESTION_45]]) assert.equal(classifyScreen(wide).dialog.text, classifyScreen(narrow).dialog.text);
-  assert.deepEqual(classifyScreen(PERMISSION.split('\n').slice(4).join('\n')).dialog, { text: '', end: 'Doyouwanttocreateperm-test.txt?', asks: 'Doyouwanttocreateperm-test.txt?', tool: 'Write', own: [], said: [], file: 'perm-test.txt' }, 'its top is off the screen: only what it asks is its own');
+  assert.deepEqual(classifyScreen(PERMISSION.split('\n').slice(4).join('\n')).dialog, { text: '', end: 'Doyouwanttocreateperm-test.txt?', asks: 'Doyouwanttocreateperm-test.txt?', tool: 'Write', own: [], said: [], file: 'perm-test.txt', noCall: false }, 'its top is off the screen: only what it asks is its own');
   assert.equal(classifyScreen(PERMISSION.replace('create perm-test.txt?', 'make this edit to perm-\n test.txt?')).dialog.file, 'perm- test.txt');
-  assert.deepEqual([classifyScreen(IDLE).options, classifyScreen(IDLE).dialog], [[], { text: '', end: '', asks: '', tool: null, own: [], said: [], file: '' }]);
+  assert.deepEqual([classifyScreen(IDLE).options, classifyScreen(IDLE).dialog], [[], { text: '', end: '', asks: '', tool: null, own: [], said: [], file: '', noCall: false }]);
   // Whose it is says its question, else its title, so that one of the two can be reworded.
   const reworded = (s: string) => classifyScreen(s.replace(/ (?:Do|Would) you [^?]*\?/g, ' Is that fine?'));
   assert.deepEqual([PERMISSION, PLAN, FETCH, RUN('ls')].map((s) => [reworded(s).dialog.tool, reworded(s).permission]), [['Write', null], ['ExitPlanMode', null], ['WebFetch', null], ['Bash', null]]);

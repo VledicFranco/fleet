@@ -142,7 +142,7 @@ test('a question seen without its top and answered in the terminal is not the ca
     assert.ok(!cards.includes(long), next);
     // What the sandbox asks for that command can be answered.
     w.draw(CONNECTS);
-    await asks(w, 'Do you want to allow this connection?');
+    await asks(w, 'example.com');
     await answer(w, 3);
     assert.deepEqual(w.written, ['1', '3']);
   }

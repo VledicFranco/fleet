@@ -70,3 +70,9 @@ test('a permission answered, and the suggestion that takes its place: a second t
   assert.deepEqual(sent(), ['sessions/s/answer', 'suggestions/1/accept']);
   await p.close();
 });
+
+test('a website it wants to reach is named, with what the yes that stops the asking is for', async () => {
+  const p = await draw(view(session({ state: 'awaiting-permission', pendingPermission: { tool: 'the network', summary: 'files.example.com', always: 'Yes, and don\'t ask again for files.example.com', at: '1' } })));
+  assert.equal(p.text('perm-asked'), 'Wants to reach files.example.com\nThe yes that stops asking: «Yes, and don\'t ask again for files.example.com»');
+  await p.close();
+});

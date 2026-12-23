@@ -56,3 +56,51 @@ export const MENUS = { PERMISSION, PLAN, PLAN_45, FETCH, FETCH_45, QUESTION, QUE
 
 /** A dialog for a command, 80 columns wide. Not recorded, and its title is not in the program's strings as a whole: the real one may be drawn another way. */
 export const RUN = (command: string, description = 'Runs it', title = 'Bash command') => `${'─'.repeat(80)}\n ${title}\n\n   ${command.replaceAll('\n', '\n   ')}\n   ${description}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No`;
+
+/** A plan as it was drawn (2.1.341 on Linux, 120 columns, 40 lines; the same trial as below): no rule of the dialogs above it, its last option another one. */
+export const PLAN_DRAWN = `${'▔'.repeat(120)}
+   Ready to code?
+   Here is Claude's plan:
+
+  ${'╌'.repeat(116)}
+   The plan
+
+   Write one file.
+  ${'╌'.repeat(116)}
+${'\n'.repeat(30)}  ${'─'.repeat(116)}
+   Would you like to proceed?
+
+   ❯ 1. Yes, and use auto mode
+     2. Yes, manually approve edits
+     3. Tell Claude what to change
+        shift+tab to approve with this feedback
+
+   esc to cancel`;
+
+/** What the sandbox asks by itself, no call's (2.1.341 on Linux, 120 columns, its sandbox on; the trial of 2026-12-23): alone, and while another call waited behind it, which it counts beside its title. */
+export const CONNECTS = `${'─'.repeat(120)}
+ Network request outside of sandbox
+
+${'╌'.repeat(120)}
+ Host: beside.invalid
+${'╌'.repeat(120)}
+
+ Do you want to allow this connection?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for beside.invalid
+   3. No, and tell Claude what to do differently
+
+ enter to confirm · esc to cancel`;
+export const CONNECTS_2_OF_2 = CONNECTS.replace('sandbox\n', `sandbox${' '.repeat(78)}2 of 2\n`);
+/** The same for another host, on a terminal of `cols` columns: a word that is longer than a line goes on in the next one, set in as its own line is. How 2.1.341 breaks it was not seen. */
+export const connects = (host: string, cols = 120) => CONNECTS.replaceAll('beside.invalid', host).split('\n').flatMap((l) => {
+  if (/^[─╌]/.test(l)) return [l.slice(0, cols)];
+  const edge = /^[\s❯]*(?:\d\. )?/.exec(l)![0].length, out = [''];
+  for (const word of l.slice(edge).split(' ')) {
+    const last = out.at(-1)!, room = cols - edge;
+    if (last && last.length + 1 + word.length <= room) { out[out.length - 1] = `${last} ${word}`; continue; }
+    if (last) out.push('');
+    for (let rest = word; ; rest = rest.slice(room)) { out[out.length - 1] = rest.slice(0, room); if (rest.length <= room) break; out.push(''); }
+  }
+  return out.map((x, i) => (i ? ' '.repeat(edge) : l.slice(0, edge)) + x);
+}).join('\n');

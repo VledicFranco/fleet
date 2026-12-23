@@ -189,6 +189,41 @@ test('a prompt that begins with «plan» ends in the plan dialog: a yes goes on 
   } finally { await s.kill(); }
 });
 
+test('«reach …» asks whether its command may reach each website, as the sandbox does: drawn as it was seen, no hook tells of it, and a no goes on with the turn', async () => {
+  const configDir = tmp('fc-reach-');
+  const cwd = tmp('fc-reachcwd-');
+  seed(configDir, cwd);
+  const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settingsFor('reach'))] });
+  const asks = (host: string, count = '') => [
+    '─'.repeat(110), ` Network request outside of sandbox${count && count.padStart(74)}`, '', '╌'.repeat(110), ` Host: ${host}`, '╌'.repeat(110), '',
+    ' Do you want to allow this connection?', ' ❯ 1. Yes', `   2. Yes, and don't ask again for ${host}`, '   3. No, and tell Claude what to do differently', '', ' enter to confirm · esc to cancel',
+  ].join('\n');
+  const last = () => s.screen().trimEnd().split('\n').slice(-13).join('\n');
+  try {
+    await s.waitFor(MAIN);
+    await s.type('reach files.example.com other.example.com');
+    await s.type('\r');
+    await s.waitFor(/Host: files\.example\.com[^]*enter to confirm · esc to cancel/);
+    assert.equal(last(), asks('files.example.com', '1 of 2'));
+    await s.type('2');
+    await s.waitFor(/Host: other\.example\.com[^]*enter to confirm · esc to cancel/);
+    assert.equal(last(), asks('other.example.com', '2 of 2'));
+    await s.type('\x1b');
+    await s.waitFor(/⏺ Reached files\.example\.com, not other\.example\.com/);
+    await s.waitFor(MAIN);
+    // A website that was allowed for good is not asked about again.
+    await s.type('reach files.example.com other.example.com');
+    await s.type('\r');
+    await s.waitFor(/Host: other\.example\.com[^]*enter to confirm · esc to cancel/);
+    assert.equal(last(), asks('other.example.com'));
+    await s.type('1');
+    await s.waitFor(/⏺ Reached files\.example\.com, other\.example\.com/);
+    assert.deepEqual((await waitHook('reach', 'PreToolUse'))[0].body.tool_input, { command: 'curl -s https://files.example.com https://other.example.com' });
+    await waitHook('reach', 'Stop');
+    assert.deepEqual(['PermissionRequest', 'PostToolUse'].map((h) => hooksFor('reach', h).length), [0, 2]);
+  } finally { await s.kill(); }
+});
+
 test('«use ToolSearch» calls that tool as Claude Code does: its two hooks within the turn', async () => {
   const configDir = tmp('fc-use-');
   const cwd = tmp('fc-usecwd-');

@@ -36,8 +36,12 @@ const whole = (s: string): string => {
   return s.length > MAX_ASKED ? `${shown}… (${s.length - MAX_ASKED} more characters: read them in the terminal)` : shown;
 };
 
-/** What a yes would allow, for whoever answers. */
-const askedFor = (input: unknown): string => whole(inputOf(input, JSON.stringify));
+/** What a yes would allow, for whoever answers: a plan as its text, then whatever else was given with it. (Where it is kept is nothing that a yes allows.) */
+const askedFor = (tool: unknown, input: unknown): string => {
+  const { plan, planFilePath: _, ...more } = (tool === 'ExitPlanMode' && input ? input : {}) as Record<string, unknown>;
+  if (typeof plan !== 'string' || !plan.trim()) return whole(inputOf(input, JSON.stringify));
+  return whole(plan.replaceAll('\r\n', '\n').trim() + (Object.keys(more).length ? `\n\nWith it: ${JSON.stringify(more)}` : ''));
+};
 /** The same for the audit log, which keeps it. */
 const briefOf = (input: unknown): string => whole(inputOf(input, namesOnly));
 
@@ -87,13 +91,13 @@ export function hookOutcome(info: SessionInfo, p: Record<string, unknown>, hubRe
       break;
     case 'PermissionRequest':
       data.tool = p.tool_name; data.input = summarize(p.tool_input);
-      o.asked = { tool: String(p.tool_name ?? 'tool'), summary: askedFor(p.tool_input), brief: briefOf(p.tool_input) };
+      o.asked = { tool: String(p.tool_name ?? 'tool'), summary: askedFor(p.tool_name, p.tool_input), brief: briefOf(p.tool_input) };
       o.given = givenIn(p.tool_input);
       break;
     case 'PostToolUse':
     case 'PostToolUseFailure':
       data.tool = p.tool_name;
-      o.ran = { tool: String(p.tool_name ?? 'tool'), summary: askedFor(p.tool_input) };
+      o.ran = { tool: String(p.tool_name ?? 'tool'), summary: askedFor(p.tool_name, p.tool_input) };
       o.given = givenIn(p.tool_input);
       // Claude reads what failed and goes on, unless the failure is that somebody stopped it.
       if (p.is_interrupt !== true) o.patch = { state: 'busy' };

@@ -85,7 +85,7 @@ test('a plan whose hook came long before its dialog brings its question back: by
     a.see(100, BOX);
     a.see(6100, BOX);
     a.see(6200, plans(drawn));
-    assert.deepEqual([a.q.card?.summary, a.no(6200)], [JSON.stringify({ plan }), null], plan);
+    assert.deepEqual([a.q.card?.summary, a.no(6200)], [plan, null], plan);
   }
 });
 

@@ -50,7 +50,7 @@ and the tools that act answer with states, counts and identifiers only (`STATES_
 hub's provenance gate counts as steering nothing): a session's name and folder through `asIdentifier` (null: withheld), a
 worker's own branch (N-7) only in its node's form, `fleet/` and a slug, through the same guard (else null), the
 tool a question asks for through `askedTool`, a release's changes and rollout as counts and states, a suggestion by id. Among
-the session tools, a worker's words come only through `fleet_last_message` and `fleet_read_screen`: Fleet's JSON first, then
+the session tools, a worker's words (which website it wants to reach, too) come only through `fleet_last_message` and `fleet_read_screen`: Fleet's JSON first, then
 one JSON line each between two marks made for that answer, under a label that says they are data. Elsewhere they come
 labelled, not fenced, and counted all the same: `memory_search`'s hits hold a worker's replies word for word, and
 `fleet_workstream` marks an entry `outside`. `fleet_spawn`'s schema takes only a slug for `name` (`NAME_BY_SUPERVISOR`), so

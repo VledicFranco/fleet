@@ -60,7 +60,7 @@ when the two disagree, this package wins.
     that answer states, counts and identifiers only, which the hub's gate counts as steering nothing), `asIdentifier` with
     `NAME_SHOWN_MAX` and `FOLDER_SHOWN_MAX` (the one guard on a session's name and folder there, and on an account's name and purpose), `withheldFor` (which character it withholds), `NAME_BY_SUPERVISOR` (the
     only name the hub lets her give a session), and `MCP_HEADER` with `MCP_STATES_ONLY` (how her MCP server tells the hub it answers states only); and,
-    in `src/asks.ts`, `askedTool` (a question's tool as such an answer names it, by a closed list of Claude Code's own).
+    in `src/asks.ts`, `askedTool` (a question's tool as such an answer names it, by a closed list of Claude Code's own) and `NETWORK` (what stands for a tool where the sandbox asks about a website).
 - `@fleet/protocol/browser` (`src/browser.ts`): the zod-free part, for the browser bundle: `encodeTermFrame`,
   `decodeTermFrame` (binary terminal frames: kind, session id, `seq`, UTF-8 payload), `KEYS`, `keysToData`, `typedKeys` (what of a terminal's input somebody typed: what xterm sends by itself, focus,
   the mouse and its answers to the program, taken out), `bracketedPaste` (which takes out the escape characters that could end the paste early), `chunkInput`, the rule of a

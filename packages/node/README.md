@@ -60,7 +60,8 @@ on a dialog that can be its; nor any after a hook was lost, for as long. Agents 
 by side: the card is the question whose own words the dialog on the screen draws, judged anew at every look, and an answer is typed only into the dialog
 of the question it was given to, as the key of the option that says it (a no where the menu has it, else Esc; a yes only where there is one). That a
 question is the only one known is no proof: where the dialog speaks against it (another tool's, other values, the sandbox's own question about a
-connection), or does not tell which of several it is, none is typed. Then an account's status
+connection), or does not tell which of several it is, none is typed. That question of the sandbox's comes with no hook: its website is read off its dialog, or
+the card says that it cannot be read, and while it stands it is the card. A plan is asked about as its text. Then an account's status
 (`accounts/rules.ts`: logged in, depleted until its reset, recovered), and process hygiene: a stopped session takes
 everything it started with it, a crash strands nothing, one daemon per data dir (RFC O-7). What a session takes, and who the
 owner's memory limit refuses (`resources/rules.ts`, `resources/watch.ts`; O-12). A folder has one spelling

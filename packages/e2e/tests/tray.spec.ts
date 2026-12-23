@@ -1,7 +1,7 @@
 // The tray while the page moves under a finger (UX.md rule 2): the sheet on a phone shares the foot of the page with what
 // Lysica says, so her words push it up and closing them lets it down, and no tap that was on its way answers another question.
 import { test, expect } from '@playwright/test';
-import type { SessionInfo } from '@fleet/protocol';
+import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
 import { login } from '../src/ui.ts';
 
@@ -105,5 +105,42 @@ test('she asks in her own panel on a short phone: the question and its answers a
   await expect(yes).not.toHaveAttribute('aria-disabled', 'true');
   await yes.tap();
   await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.state === 'idle'), 20_000, 'and so is the long one');
+  await ctx.close();
+});
+
+test('a worker that wants to reach two websites asks for each by its name on a phone, and a plan reads as a plan', async ({ browser }) => {
+  const { id } = await fleet.session('site');
+  const ask = async (text: string, tool: string) => {
+    await fleet.ok('POST', `/api/sessions/${id}/prompt`, { text });
+    await fleet.waitFor((st) => st.sessions.some((s) => s.id === id && s.pendingPermission?.tool === tool), 20_000, text);
+  };
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  await login(page, fleet);
+  const card = page.getByTestId('needs-you').getByTestId('need-site'), yes = card.getByTestId('quick-approve');
+  const tap = async () => { await expect(yes).not.toHaveAttribute('aria-disabled', 'true'); await yes.tap(); };
+  await ask('reach files.example.com other.example.com', 'the network');
+  await expect(card).toContainText('Wants to reach files.example.com');
+  await page.screenshot({ path: test.info().outputPath('phone-website.png'), animations: 'disabled' });
+  await tap();
+  await expect(card).toContainText('Wants to reach other.example.com');
+  // In its own panel, beside the yes that stops the asking, what that one allows; and the audit log keeps it.
+  await page.goto(`${fleet.url}/#/session/${id}`);
+  const more = page.getByTestId('perm-2');
+  await expect(page.getByTestId('perm-asked')).toHaveText('Wants to reach other.example.com\nThe yes that stops asking: «Yes, and don\'t ask again for other.example.com»');
+  await expect(more).not.toHaveAttribute('aria-disabled', 'true');
+  await page.screenshot({ path: test.info().outputPath('phone-website-panel.png'), animations: 'disabled' });
+  await more.tap();
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === id && s.state === 'idle' && s.lastMessage === 'Reached files.example.com, other.example.com'), 20_000, 'both reached');
+  const answers = (await fleet.ok<{ events: FleetEvent[] }>('GET', '/api/audit?limit=100')).events.filter((e) => e.kind === 'audit.answer' && e.sessionId === id && (e.data as { permission: { tool: string } }).permission.tool === 'the network').map((e) => e.data as { choice: number; permission: { summary: string; always?: string } });
+  expect(answers.map((a) => [a.choice, a.permission.summary, a.permission.always]).sort()).toEqual([
+    [1, 'files.example.com', 'Yes, and don\'t ask again for files.example.com'], [2, 'other.example.com', 'Yes, and don\'t ask again for other.example.com'],
+  ]);
+  await page.goto(`${fleet.url}/#/`);
+  await ask('plan fill the table', 'ExitPlanMode');
+  await expect(card).toContainText('Wants to go ahead with its plan:\nfill the table');
+  await page.screenshot({ path: test.info().outputPath('phone-plan.png'), animations: 'disabled' });
+  await tap();
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === id && s.lastMessage === 'Plan approved'), 20_000, 'the plan goes on');
   await ctx.close();
 });

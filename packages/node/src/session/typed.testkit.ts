@@ -36,8 +36,10 @@ export const whole = (title: string, own: string, framed: string, question: stri
 const ONCE = ['Yes', 'Yes, and don’t ask again for: npm', 'No'];
 export const runs = (command: string, description = 'Runs it') => whole('Bash command', `${command}\n${description}`, '', 'Do you want to proceed?', ONCE);
 export const uses = (tool: string) => whole('Tool use', tool, '', 'Do you want to proceed?', ONCE);
-/** What the sandbox asks by itself: no hook tells of it. */
-export const CONNECTS = whole('Network request outside of sandbox', 'Host: example.com', '', 'Do you want to allow this connection?', ONCE);
+/** What the sandbox asks by itself, as 2.1.341 draws it: no hook tells of it. `count`: what waits beside it, such as «1 of 2». */
+export const connects = (host: string, count = '') => [rule, ` Network request outside of sandbox${count && count.padStart(25)}`, '', '╌'.repeat(60), ` Host: ${host}`, '╌'.repeat(60), '', ' Do you want to allow this connection?',
+  ' ❯ 1. Yes', `   2. Yes, and don't ask again for ${host}`, '   3. No, and tell Claude what to do differently', '', ' enter to confirm · esc to cancel'].join('\r\n');
+export const CONNECTS = connects('example.com');
 /** The end of a dialog that is taller than the screen: its question and what is below it, or more. */
 export const tall = (screen: string, lines = 7) => screen.split('\r\n').slice(-lines).join('\r\n');
 export const creates = (file: string, content: string) => whole('Create file', file, content, `Do you want to create ${file}?`, ['Yes', 'Yes, allow all edits during this session (shift+tab)', 'No']);

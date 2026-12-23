@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import type { SessionInfo, Suggestion } from '@fleet/protocol';
 import { del, errorText, named, post, ui } from '../data/index.ts';
-import { AnswerButton, Icon, shortPath, useQuestion, useSteady } from '../kit/index.ts';
+import { AnswerButton, askedText, Icon, shortPath, useQuestion, useSteady } from '../kit/index.ts';
 
 export function Asks({ s, online, node, account, others, suggestions, asks }: {
   s: SessionInfo; online: boolean; node: string; account: string; /** How many other accounts its computer has. */ others: number;
@@ -55,7 +55,7 @@ function PermissionPanel({ s }: { s: SessionInfo | null }) {
   return (
     <div className={`banner banner-needs${q.gone ? ' gone' : ''}`} data-testid={q.gone ? undefined : 'permission-panel'}>
       <div><Icon name="alert" /> <b>Claude wants permission</b>{q.asked ? <>: <code>{q.asked.tool}</code></> : null}</div>
-      {q.asked?.summary && <p className="asked-for">{q.asked.summary}</p>}
+      {q.asked?.summary && <p className="asked-for" data-testid="perm-asked">{askedText(q.asked)}</p>}
       <div className="row gap wrap">
         <AnswerButton className="btn btn-primary" {...q.press(1)} data-testid="perm-1"><Icon name="check" /> Approve</AnswerButton>
         <AnswerButton className="btn" {...q.press(2)} data-testid="perm-2">Approve and stop asking</AnswerButton>

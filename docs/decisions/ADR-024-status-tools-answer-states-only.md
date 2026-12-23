@@ -65,7 +65,8 @@ reached `main`, and built later as A-23: ADR-029.)
    which may come out only at a session's name and folder. A string field a schema gains later is planted until it is named
    there with a reason; a field added to a type set by hand is not.
 2. **States only.** A session is told by its ids, states and counts; the tool its question asks for only by Claude Code's own name,
-   as `an MCP tool` or as `a tool` (`askedTool`: a closed list, so a tool Claude Code adds later fails safe); its limit by its time.
+   as `an MCP tool`, as `the network` where the sandbox asks (Fleet's own words, never which website) or as `a tool` (`askedTool`: a
+   closed list, so a tool Claude Code adds later fails safe); its limit by its time.
    A release's rollout is each node's state, its changes `total` and `dropped`; a suggestion its id, session and time;
    `fleet_probe_usage`'s usage its figures and times.
 3. **Two fenced reads.** Among the session tools, a worker's words come only through `fleet_last_message` (its last prompt and

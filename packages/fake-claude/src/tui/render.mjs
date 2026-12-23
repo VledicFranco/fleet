@@ -90,7 +90,14 @@ function mainLines(W, rule) {
   } else if (S.permission) {
     const p = S.permission;
     const framed = (text) => [rule('╌'), L(text), rule('╌')];
-    const [asked, options] = p.plan === undefined
+    // The sandbox's own question, as 2.1.341 drew it (packages/claude/src/screens.testkit.ts): beside its title, at the right, which of how many it is.
+    const title = ' Network request outside of sandbox';
+    const [asked, options, footer = ' esc to cancel'] = p.host !== undefined
+      ? [
+        [L(`${title}${p.count && ` ${p.count}`.padStart(W - 1 - title.length)}`, COLOR.blue), L(), ...framed(` Host: ${p.host}`), L(), L(' Do you want to allow this connection?', COLOR.bold)],
+        ['Yes', `Yes, and don't ask again for ${p.host}`, 'No, and tell Claude what to do differently'], ' enter to confirm · esc to cancel',
+      ]
+      : p.plan === undefined
       ? [
         [L(' Create file', COLOR.blue), L(` ${p.file}`), ...framed('  1 ok'), L(` Do you want to create ${p.file}?`, COLOR.bold)],
         ['Yes', 'Yes, and switch to accept edits (auto-approve file edits) for this session (shift+tab)', 'No'],
@@ -99,7 +106,7 @@ function mainLines(W, rule) {
         [L(' Ready to code?', COLOR.blue), L(), L(" Here is Claude's plan:"), ...framed(` ${p.plan}`), L(), L(' Would you like to proceed?', COLOR.bold), L()],
         ['Yes, and use auto mode', 'Yes, manually approve edits', 'No, keep planning'],
       ];
-    bottom = [rule(), ...asked, ...options.map((t, i) => L(`${p.sel === i ? ' ❯ ' : '   '}${i + 1}. ${t}`, p.sel === i ? COLOR.blue : undefined)), L(), L(' esc to cancel', COLOR.gray)];
+    bottom = [rule(), ...asked, ...options.map((t, i) => L(`${p.sel === i ? ' ❯ ' : '   '}${i + 1}. ${t}`, p.sel === i ? COLOR.blue : undefined)), L(), L(footer, COLOR.gray)];
   } else {
     const inputLines = S.input.split('\n');
     bottom = [];

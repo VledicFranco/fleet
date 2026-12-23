@@ -135,6 +135,9 @@ test('what an answer allowed is audited by the question\'s brief: never the valu
   await asks({ tool: 'mcp__browser__type', summary: '{"text":"hunter2"}', brief: '(text)', at: 'now' });
   await asks({ tool: 'mcp__browser__type', summary: '{"text":"hunter2"}', brief: '' });
   await asks({ tool: 'Write', summary: 'b.txt' });
+  const website = { tool: 'the network', summary: 'files.example.com', always: 'Yes, and don\'t ask again for files.example.com', at: 'now' };
+  await asks(website);
+  assert.deepEqual(told.pop(), { choice: 1, permission: website }, 'which website, whole, and what the yes that stops the asking was for');
   assert.deepEqual(told, [
     { choice: 1, permission: { tool: 'mcp__browser__type', summary: '(text)', at: 'now' } },
     { choice: 1, permission: { tool: 'mcp__browser__type', summary: '' } },

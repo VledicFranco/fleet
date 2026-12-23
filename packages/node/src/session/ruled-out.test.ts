@@ -95,7 +95,10 @@ test('what the sandbox asks, answered on the card and its key lost, is read anew
     a.q.resized(T + ms - 100);
     a.see(ms, then);
     if (ms > 5200) a.see(ms + 200, CONNECTS);
-    assert.deepEqual([a.q.card?.summary, a.no(ms + 200)], ['Do you want to allow this connection?', ms > 5200 ? null : 'It asks for nothing now'], `${ms}`);
+    // (A yes that may still arrive was given to what was read of it then: the card says no more until it is asked anew.)
+    const read = first === CONNECTS || ms > 5200 ? /^example\.com$/ : /^a website whose name Fleet cannot read whole on its screen \(it offers «Yes, and don't ask again for example\.com»\)$/;
+    assert.match(a.q.card?.summary ?? '', read, `${ms}`);
+    assert.equal(a.no(ms + 200), ms > 5200 ? null : 'It asks for nothing now', `${ms}`);
   }
 });
 

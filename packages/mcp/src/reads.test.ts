@@ -117,6 +117,15 @@ test('A-3 AC-2: the permission question is told whole by fleet_last_message and 
   assert.doesNotMatch(late.content[0].text, /hello|browser/);
 });
 
+test('a worker that wants to reach a website: Lysica\'s status says that it asks for the network, and only her read of its question says which, and what a yes for good would allow', async () => {
+  const asked = { tool: 'the network', summary: 'files.example.com', always: 'Yes, and don\'t ask again for files.example.com', at: 'now' };
+  const read = tools([session({ state: 'awaiting-permission', pendingPermission: asked })], '');
+  const status = await read('fleet_status', {});
+  assert.deepEqual([JSON.parse(status).sessions[0].pendingPermission, status.includes('example.com')], [{ tool: 'the network', at: 'now' }, false]);
+  const said = parts(await read('fleet_last_message', { session: 'builder' }));
+  assert.deepEqual([said.said.asks, said.theirs, said.ours.includes('example.com')], [{ tool: 'the network', at: 'now' }, [{ asks: asked }], false]);
+});
+
 test('A-3 AC-2: fleet_last_message tells the question as the hub serves it to that read, the one her yes may answer; a hub from before it, the state\'s copy', async () => {
   const inState = { tool: 'Bash', summary: 'ls', at: 't1' };
   const run = async (asks: (path: string) => { status: number; data: unknown }) => {

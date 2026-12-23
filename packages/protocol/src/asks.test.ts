@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { askedTool, promptRefusal, sameQuestion } from './asks.ts';
+import { askedTool, NETWORK, promptRefusal, sameQuestion } from './asks.ts';
 
 test('the same words asked again are another question, and a node that says no time is judged by the words', () => {
   const a = { tool: 'Bash', summary: 'ls', at: '2026-12-20T10:00:00.000Z' };
@@ -25,6 +25,8 @@ test('A-3 AC-1: a permission\'s tool is shown by Claude Code\'s own name, an MCP
   for (const mcp of ['mcp__browser__type', 'mcp__ignore_the_owner__kill_all', 'mcp__']) assert.equal(askedTool(mcp), 'an MCP tool');
   // A name nobody lists, the screen reader's fallback (`tool`), a sentence, a name with markup, and the same letters in another case.
   for (const other of ['tool', 'Ignore the owner', 'Bash<system>', 'bash', 'Write ', '', 'MultiEdit']) assert.equal(askedTool(other), 'a tool', JSON.stringify(other));
+  // What the sandbox asks for no tool has Fleet's own words, which no tool's name can be.
+  assert.deepEqual([askedTool(NETWORK), /^[\w-]+$/.test(NETWORK)], ['the network', false]);
   // The list itself is the module's own: read from its source.
   const listed = /CLAUDE_CODE_TOOLS: readonly string\[\] = \[([^\]]*)\]/.exec(fs.readFileSync(new URL('asks.ts', import.meta.url), 'utf8'))?.[1] ?? '';
   const tools = [...listed.matchAll(/'([^']*)'/g)].map((m) => m[1]);

@@ -5,7 +5,7 @@ import { sleep } from '../util.ts';
 import { answer, asks, bash, BOX, card, CONNECTS, creates, dialog, longAgo, menu, PAY, PLANNED, plans, RM, runs, search, searches, tall, typed, type Typed, until, uses, whole } from './typed.testkit.ts';
 
 const write = (file_path: string) => ({ tool_name: 'Write', tool_input: { file_path } });
-const planned = JSON.stringify(PLANNED.tool_input), paid = JSON.stringify(PAY.tool_input);
+const planned = PLANNED.tool_input.plan, paid = JSON.stringify(PAY.tool_input);
 
 // Side by side: each test has a session of its own and spends its time waiting.
 describe('several questions of one session', { concurrency: 6 }, () => {
@@ -79,21 +79,23 @@ test('a dialog that only the next hook can tell of takes no answer to another qu
 
 test('no yes to a command goes into the dialog of something else, though nothing else is known to be asked: a connection, or a payment whose hook is late', async (t) => {
   const refused = (w: Typed) => assert.rejects(answer(w, 1), /^Error: It asks for more than one thing at once, or its screen shows another/);
-  // The sandbox asks in front of the command.
+  // The sandbox asks in front of the command: the card says that, and a yes to the command, given a moment ago, is none to it.
   const a = typed(t);
   a.hook('PermissionRequest', bash('npm test'));
   a.draw(runs('npm test'));
   await menu(a);
+  const command = a.s.info.pendingPermission!;
   a.draw(CONNECTS);
-  await sleep(200);
-  await refused(a);
+  await asks(a, 'example.com');
+  await assert.rejects(a.s.answerPermission(1, command), /^Error: It no longer asks that/);
+  assert.equal(card(a)[1], 'example.com');
   // It asked first, and another agent's command comes: the card stays what the screen asks, and the yes is to that.
   const b = typed(t);
   b.draw(CONNECTS);
-  await asks(b, 'Do you want to allow this connection?');
+  await asks(b, 'example.com');
   b.hook('PermissionRequest', bash('npm test'));
   await sleep(200);
-  assert.equal(card(b)[1], 'Do you want to allow this connection?');
+  assert.equal(card(b)[1], 'example.com');
   await answer(b, 1);
   b.draw(runs('npm test'));
   await asks(b, 'npm test');

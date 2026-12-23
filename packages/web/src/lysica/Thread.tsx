@@ -6,7 +6,7 @@
 import { Fragment, useEffect, useMemo, useRef } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { named, type LysicaManifest } from '../data/index.ts';
-import { AnswerButton, clockTime, Host, PageLink, saysHost, useQuestion } from '../kit/index.ts';
+import { AnswerButton, askedText, clockTime, Host, PageLink, saysHost, useQuestion } from '../kit/index.ts';
 import { ArtImage, Portrait } from './Avatar.tsx';
 import { blocks, isPrompt, type ActIcon, type Inline, type Pending, type ThreadItem } from './chat.ts';
 import { threadNote, type HistoryLoad } from './her.ts';
@@ -65,7 +65,7 @@ function Asks({ q }: { q: NonNullable<ReturnType<typeof useQuestion>> }) {
   return (
     <div className={`lys-ask${q.gone ? ' gone' : ''}`} data-testid={q.gone ? undefined : 'lys-permission'}>
       <div><b>{named('Lysica wants permission')}</b>{q.asked ? <> for <code>{q.asked.tool}</code></> : null}</div>
-      {q.asked?.summary && <p className="asked-for" data-testid="lys-asked">{q.asked.summary}</p>}
+      {q.asked?.summary && <p className="asked-for" data-testid="lys-asked">{askedText(q.asked)}</p>}
       <div className="row gap wrap">
         <AnswerButton className="btn btn-primary btn-small" {...q.press(1)} data-testid="lys-allow">Allow</AnswerButton>
         <AnswerButton className="btn btn-small" {...q.press(2)}>Allow and stop asking</AnswerButton>

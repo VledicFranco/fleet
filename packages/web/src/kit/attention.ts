@@ -4,6 +4,7 @@
 // sentence names the commander, by the name she goes by (`named`); what a session asks, its folder and Claude Code's words
 // are shown as they are: a yes shows what it allows exactly as it is.
 import type { DecisionCard, SessionInfo } from '@fleet/protocol';
+import { NETWORK } from '@fleet/protocol/browser';
 import { named } from '../data/index.ts';
 import { shortPath } from './format.ts';
 
@@ -13,13 +14,22 @@ const WORDS: Record<SessionInfo['state'], string> = {
 export const stateWords = (s: Pick<SessionInfo, 'state' | 'gate'>): string =>
   (s.state !== 'gate' ? WORDS[s.state] : s.gate === 'trust' ? 'asks about its folder' : s.gate === 'login' ? 'asks to log in' : WORDS.gate);
 
+type Asked = NonNullable<SessionInfo['pendingPermission']>;
+/** What a session asks to be allowed, whole and in plain words. */
+const wants = ({ tool, summary }: Asked): string =>
+  (tool === NETWORK ? `Wants to reach ${summary}` : tool === 'ExitPlanMode' ? `Wants to go ahead with its plan:\n${summary}` : `Wants to use ${tool}: ${summary}`);
+/** The same under a heading that names the tool, beside a button that stops the asking: of a website, what that one would allow. */
+export const askedText = (p: Asked): string =>
+  (p.tool === NETWORK ? `${wants(p)}\n${p.always ? `The yes that stops asking: «${p.always}»` : 'Fleet cannot read what the yes that stops asking would allow: see its terminal'}`
+    : p.tool === 'ExitPlanMode' ? wants(p) : p.summary);
+
 /**
  * Why a session needs the owner right now, or null. Nothing can be answered on a computer that is not `online`: until it is back its sessions ask for nothing.
  * `asks`: the question of a decision card it waits on (H-9, `askedBy`), answered in the tray: the session waits for it as long as the card is open.
  */
 export function attention(s: SessionInfo, suggestions: number, online: boolean, asks: string | null = null): { kind: 'permission' | 'trust' | 'gate' | 'limited' | 'card' | 'suggestion'; text: string } | null {
   if (!online) return null;
-  if (s.state === 'awaiting-permission') return { kind: 'permission', text: s.pendingPermission ? `Wants to use ${s.pendingPermission.tool}: ${s.pendingPermission.summary}` : 'Waiting for a permission answer' };
+  if (s.state === 'awaiting-permission') return { kind: 'permission', text: s.pendingPermission ? wants(s.pendingPermission) : 'Waiting for a permission answer' };
   if (s.state === 'limited') return { kind: 'limited', text: s.limitHit?.message ?? 'Usage limit reached on its account' };
   if (s.state === 'gate' && s.gate === 'trust') return { kind: 'trust', text: `Asks whether to trust ${shortPath(s.cwd)}` };
   if (s.state === 'gate' && s.role !== 'login') return { kind: 'gate', text: s.gate === 'login' ? 'Needs you to log in' : 'Waiting at a setup screen' };

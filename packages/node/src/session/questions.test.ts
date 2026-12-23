@@ -159,7 +159,7 @@ test('a dialog that speaks against the one that was answered ends it at once: wh
   a.see(100, runs('curl example.com'));
   a.q.answer(true, T + 200);
   a.see(300, CONNECTS);
-  assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + 300)], ['Do you want to allow this connection?', null]);
+  assert.deepEqual([a.says(), a.q.refusesAnswer(a.q.card!, T + 300)], ['example.com', null]);
 });
 
 test('one whose key was lost, its dialog cut and drawn lower for a while, is asked again, and first, once the very dialog it was answered on is back', () => {
@@ -369,7 +369,7 @@ test('a question that left is in nobody\'s way: the next one of its tool is aske
   c.see(6000, BOX);
   c.hook(7000, 'PermissionRequest', next);
   c.see(7100, plans('Empty the table'));
-  assert.deepEqual([c.says(), /keeps in mind/.test(c.q.refusesAnswer(c.q.card!, T + 7100) ?? '')], [JSON.stringify(next.tool_input), true]);
+  assert.deepEqual([c.says(), /keeps in mind/.test(c.q.refusesAnswer(c.q.card!, T + 7100) ?? '')], [next.tool_input.plan, true]);
   // Of a dialog taller than the screen only its question is read, which is every one's: it brings none back.
   const d = asked();
   d.hook(0, 'PermissionRequest', RM);

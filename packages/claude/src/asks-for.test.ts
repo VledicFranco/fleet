@@ -1,8 +1,8 @@
 // Whose question the open dialog is: which call it names, and how well.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { asksFor, hasAll, mayAskFor, sameDialog, classifyScreen } from './index.ts';
-import { PERMISSION, PLAN, FETCH, QUESTION, QUESTION_45, RUN } from './screens.testkit.ts';
+import { answerKey, asksFor, hasAll, mayAskFor, sameDialog, classifyScreen } from './index.ts';
+import { PERMISSION, PLAN, PLAN_DRAWN, FETCH, QUESTION, QUESTION_45, RUN } from './screens.testkit.ts';
 
 test('whose dialog it is: of another tool never, of its own by the words right under the title, as a whole, the longer where two fit', () => {
   const asks = (screen: string, tool: string, summary: string) => asksFor(classifyScreen(screen), { tool, summary });
@@ -155,6 +155,10 @@ test('a call that is written out on its dialog is the one that was given just th
 });
 
 test('a plan is known by all of it in its frame, the longer where two stand there', () => {
+  // As it was drawn, its card the plan's text (node signals.ts): the drawing has it without the marks of markdown, and no other one is taken for it.
+  const real = classifyScreen(PLAN_DRAWN), fitsDrawn = (plan: string) => asksFor(real, { tool: 'ExitPlanMode', summary: plan.trim(), args: [['plan', JSON.stringify(plan)], ['planFilePath', '"/w/a.md"']] })!;
+  assert.deepEqual([real.permission?.tool, hasAll(fitsDrawn('# The plan\n\nWrite one file.\n')), hasAll(fitsDrawn('# The plan\n\nWrite two files.\n'))], ['ExitPlanMode', true, false]);
+  assert.deepEqual([1, 2, 3].map((n) => answerKey(n, real.options)), ['2', '1', '\x1b'], 'its first yes turns auto mode on, and its no is Esc');
   const fits = (plan: string, json = JSON.stringify(plan)) => asksFor(classifyScreen(PLAN), { tool: 'ExitPlanMode', summary: JSON.stringify({ plan }), args: [['plan', json]] });
   const its = '1. Ask: Do you want to create the table?\n2. Fill it', long = `${its}\n${'x'.repeat(20_000)}`;
   assert.deepEqual([hasAll(fits(its)!), hasAll(fits('2. Fill it')!), fits(its)! > fits('2. Fill it')!], [true, true, true]);

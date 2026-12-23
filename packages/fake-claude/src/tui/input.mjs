@@ -68,7 +68,7 @@ function onMainKey(k) {
   if (S.agentView) { if (k.type === 'esc') { S.agentView = false; render(); } return; }
   if (S.permission) {
     const p = S.permission;
-    const choose = (i) => { S.mode = p.modes[i] ?? S.mode; p.resolve(i === 2 ? 'deny' : 'allow'); };
+    const choose = (i) => { S.mode = p.modes[i] ?? S.mode; p.resolve(['allow', 'always', 'deny'][i]); };
     if (k.type === 'up') { p.sel = Math.max(0, p.sel - 1); render(); }
     else if (k.type === 'down') { p.sel = Math.min(2, p.sel + 1); render(); }
     else if (k.type === 'char' && /^[123]$/.test(k.ch)) choose(Number(k.ch) - 1);

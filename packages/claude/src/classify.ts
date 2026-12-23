@@ -2,15 +2,15 @@
 // before hooks fire (trust / onboarding / login gates) plus a few terminal states (limit, /usage
 // panel, permission dialog fallback). Strings come from Claude Code 2.1.341 (spike fixtures); those of the plan and web
 // dialogs are read out of the program (2.1.353).
-import { KEYS, type GateKind } from '@fleet/protocol';
+import { KEYS, NETWORK, type GateKind } from '@fleet/protocol';
 
 /**
- * Which dialog this is. «text»: all above the options, set close, where its top is seen; «end»: as much of that as is on the screen, and «asks» the last
- * paragraph of it, its question. «tool»: whose it is, where its question or its title is one of a tool's own. «own»: the lines under its title, above what
- * it frames (a plan, a file's content: somebody's words) and above its question; «said»: the title, those and the question. «file»: the one its question
- * names.
+ * Which dialog this is. «text»: all above the options, set close, where its top is seen; «end»: as much of that as is on the screen (of the sandbox's both
+ * with the option that stops the asking), and «asks» its last paragraph, the question. «tool»: whose it is, where its question or title is one of a tool's own.
+ * «own»: the lines under its title, above what it frames (a plan, a file's content: somebody's words) and above its question; «said»: the title, those and the
+ * question. «file»: the one its question names. «noCall»: no call asks it, but the sandbox by itself.
  */
-export interface Dialog { text: string; end: string; asks: string; tool: string | null; own: string[]; said: string[]; file: string }
+export interface Dialog { text: string; end: string; asks: string; tool: string | null; own: string[]; said: string[]; file: string; noCall: boolean }
 
 export interface ScreenClass {
   gate: GateKind | null;
@@ -30,8 +30,8 @@ export interface ScreenClass {
    * one about a repository. The words of those are read out of the program (2.1.355, 2.1.357), never seen drawn, and they may number no option (then no `menu`).
    */
   trusts: boolean;
-  /** What that menu asks to be allowed, where its words are known; of «tool» where neither they nor its title say of which. */
-  permission: { tool: string; summary: string } | null;
+  /** What that menu asks to be allowed, where its words are known; of «tool» where neither they nor its title say of which; of NETWORK (`connection`). */
+  permission: { tool: string; summary: string; always?: string } | null;
   limit: string | null;
   usagePanel: boolean;
 }
@@ -62,6 +62,23 @@ const aboutTrust = (s: string): boolean => /\bNo,\s+stay\s+put\b/.test(s) || (/\
  * itself, not Claude Code's own words. In 2.1.112's published source every tool's permission has one of these titles or of TITLES, but «Enter plan mode?», where nobody else has words.
  */
 const ANYONES = /^(?:Tool use|Use skill|Read file|Monitor|Network request outside of sandbox)\b/;
+/** The sandbox's question, its title set close, and as far as a narrow terminal leaves that on one line. */
+const CONNECTION = 'Do you want to allow this connection?', SANDBOX = 'Networkrequestoutsideofsandbox', NETWORK_TITLE = /^Network\b/;
+/** Which website it asks about, of the lines `above` it on a terminal `wide`: what stands behind «Host:», on one line or several, down to the end of its frame.
+ *  Where that cannot be read whole the summary says so. `always`: the option that stops the asking (`more`) in its own words, which name the website too. */
+function connection(above: readonly string[], more: string | undefined, wide: number): NonNullable<ScreenClass['permission']> {
+  const rest = above.slice(above.findLastIndex((l) => /^\s*Host:/.test(l))), over = rest.findIndex((l) => /^\s*(?:╌|$)/.test(l));
+  const lines = rest.slice(0, over < 0 ? undefined : over);
+  // (A line that ends before the terminal does, but for a margin, was not broken inside the name: what stands under it is something else. A host's name has no
+  // other sign in it, and one that does could be read as another: a letter of another alphabet comes as `xn--…`.)
+  const whole = lines.every((l, i) => i === lines.length - 1 || l.trimEnd().length >= wide - 4 || /^\s*Host:\s*$/.test(l));
+  const host = whole ? /^Host:\s*([A-Za-z0-9._:[\]%-]+)$/.exec(lines.map((l) => l.trim()).join(''))?.[1] : undefined;
+  // Where a narrow terminal broke the option inside a name, only that name, read above, says how it goes on.
+  const [, lead, what = ''] = /^(.*\bfor:? )(.+)$/.exec(more ?? '') ?? [];
+  const always = !/\s/.test(what) ? more : what.replace(/\s+/g, '') === host ? lead + host : undefined;
+  const unread = `a website whose name Fleet cannot read whole on its screen${always ? ` (it offers «${always}»)` : ''}`;
+  return { tool: NETWORK, summary: host ?? unread, ...(always ? { always } : {}) };
+}
 /** What of these lines Claude Code can have said itself: not a call written out (`Search(pattern: …)`, down to the next blank line), nor a path, which holds the words of whoever named it. */
 const itsOwn = (lines: readonly string[]): string => lines.map((l) => l.trim()).join('\n').replace(/^[\p{L}\p{N}_]+\((?:.+\n)*.*/gmu, '').replace(/\S*[\\/]\S*/g, '');
 
@@ -102,10 +119,12 @@ export function classifyScreen(text: string): ScreenClass {
   const head = place.slice(0, Math.max(first, 0)).map((l) => l.replace(/│/g, ' ').trim());
   while (head.at(-1) === '') head.pop();
   const asked = head.findLastIndex((l) => !l || /^[─━╌]/.test(l)) + 1, title = from ? head.findIndex((l) => l) : -1;
+  if (NETWORK_TITLE.test(head[title] ?? '')) head[title] = head[title].replace(/\s+\d+ of \d+$/, ''); // («1 of 2»: how many wait, no part of the question)
   const framed = head.findIndex((l) => l.startsWith('╌')), own = title < 0 ? [] : head.slice(title + 1, framed < 0 ? asked : Math.min(framed, asked));
   const said = title < 0 ? [] : [...(title < asked ? [head[title]] : []), ...own, ...head.slice(asked)];
   const titled = title < 0 ? '' : head.slice(title).join(' '); // its title and what follows: a narrow screen breaks a title into lines too
 
+  const more = options.find((o) => YES_AND_MORE.test(o));
   let permission: ScreenClass['permission'] = null, file = '', tool = TITLES.find(([t]) => t.test(titled))?.[1] ?? null;
   // Claude Code's own words in it ask to trust a folder: then its last line, which can be that folder's name, asks for no permission. (Under the title of a
   // permission none are: what is written there is the call's.)
@@ -116,6 +135,8 @@ export function classifyScreen(text: string): ScreenClass {
     const verb = pm[2] ?? 'plan';
     tool = verb === 'plan' ? 'ExitPlanMode' : verb === 'create' || verb === 'overwrite' ? 'Write' : verb.startsWith('make') || verb === 'edit' ? 'Edit' : verb.endsWith('fetch') ? 'WebFetch' : tool;
     permission = { tool: tool ?? 'tool', summary: pm[1] };
+    const wide = Math.max(0, ...lines.filter((l) => /^\s*[─━╌]{10,}/.test(l)).map((l) => l.trimEnd().length)) || Infinity;
+    if (pm[1] === CONNECTION && (title < 0 || NETWORK_TITLE.test(titled))) permission = connection(place.slice(0, asked), more, wide);
     file = /(?:create|overwrite|edit(?: to)?) (.+)\?$/.exec(pm[1])?.[1] ?? '';
   }
 
@@ -145,6 +166,10 @@ export function classifyScreen(text: string): ScreenClass {
   const busy = (/^[^\s\w⏺●❯─━]/.test(spinner) && INTERRUPT.test(spinner)) || (drawn && INTERRUPT.test(below.join('\n')));
   const box = drawn && !gate && !menu && !usagePanel;
 
+  // By its title, by as much of its question as there is, or, on a screen too short for that, by its last line, which no call's dialog was seen with (2.1.341).
+  const question = close(head.slice(asked).join('')), short = !drawn && !head.length && close(lines.slice(-8).join('')).endsWith('entertoconfirm·esctocancel');
+  const words = close(head.join('') + (((short || permission?.tool === NETWORK) && more) || ''));
+  const noCall = short || (from > 0 && words.startsWith(SANDBOX)) || (/connection\?$/.test(question) && close(CONNECTION).endsWith(question));
   return {
     gate,
     box,
@@ -152,7 +177,7 @@ export function classifyScreen(text: string): ScreenClass {
     busy,
     menu,
     options,
-    dialog: { text: from ? close(head.join('')) : '', end: close(head.join('')), asks: close(head.slice(asked).join('')), tool, own, said, file },
+    dialog: { text: from ? words : '', end: words, asks: question, tool, own, said, file, noCall },
     trusts,
     permission,
     limit,
@@ -224,11 +249,9 @@ export function sameCall(a: AskedCall, b: AskedCall): boolean {
   const does = (c: AskedCall) => JSON.stringify(SHELL.test(c.tool) ? (c.args ?? []).filter(([k]) => k !== 'description') : [c.values ?? [], c.args ?? []]);
   return a.tool === b.tool && a.summary === b.summary && does(a) === does(b);
 }
-/** What the call is about as it was given: the card's summary writes out what prints as nothing, and stops after 4,000 characters. */
-const subject = (call: AskedCall): string => ['file_path', 'command', 'url', 'path', 'pattern'].map((k) => valueOf(call, k)).find((v) => v !== undefined) ?? call.summary;
-
-/** What the sandbox asks by itself, for no call: by its title, or by as much of its question as there is. */
-const forNoCall = ({ text, asks }: Dialog): boolean => text.startsWith('Networkrequestoutsideofsandbox') || /connection\?$/.test(asks) && 'Doyouwanttoallowthisconnection?'.endsWith(asks);
+/** What the call is about as it was given: the card's summary writes out what prints as nothing, and is cut. (A plan is known by all of it alone: `planIn`.) */
+const subject = (call: AskedCall): string => ['file_path', 'command', 'url', 'path', 'pattern'].map((k) => valueOf(call, k)).find((v) => v !== undefined)
+  ?? (call.tool === 'ExitPlanMode' ? JSON.stringify(call.args ?? []) : call.summary);
 
 /**
  * How well the open dialog says that it asks for this call. Null: it speaks against that. 0: it cannot tell, because its top is off the screen, say. Above
@@ -243,7 +266,7 @@ export function asksFor(c: Pick<ScreenClass, 'dialog'>, call: AskedCall): number
   const described = plain(valueOf(call, 'description') ?? ''), mine = (l: string) => { const x = plain(l); return x !== '' && (described.startsWith(x) || (x.length > 1 && x.endsWith('…') && described.startsWith(x.slice(0, -1)))); };
   const ends = (s: string) => { let read = ''; return s === '' ? -1 : own.findIndex((l, i) => { const next = own.slice(i + 1).find((x) => close(x)) ?? ''; return ((read += close(l)) === s || read === `$${s}`) && !(CUT.test(close(next)) && !mine(next)); }); };
   const stand = (s: string) => ends(s) >= 0;
-  if (forNoCall(c.dialog)) return null;
+  if (c.dialog.noCall) return null;
   if (!tool && !said.length) return 0;
   if (!tool && !OWN_DIALOG.test(call.tool)) return byWords(said, call);
   if (tool && ON_FILES.test(tool)) {
@@ -334,7 +357,7 @@ export function mayAskFor(c: Pick<ScreenClass, 'dialog'>, call: AskedCall): bool
   const { tool } = call, summary = subject(call), { said } = c.dialog, words = close(summary), [server, name] = parts(tool);
   // (A command can look like a call itself.)
   const lines = said.map(close), others = SHELL.test(tool) ? said.filter((_, i) => !words.includes(lines[i].replace(/^\$/, ''))) : said;
-  if ((c.dialog.tool && c.dialog.tool !== tool) || forNoCall(c.dialog) || CALL.test(others.join('\n'))) return false;
+  if ((c.dialog.tool && c.dialog.tool !== tool) || c.dialog.noCall || CALL.test(others.join('\n'))) return false;
   const pieces = (sign: RegExp, s = said.join(' ')) => s.split(sign).filter(Boolean);
   if (server) return names(said, server);
   if (others.join('').includes('(MCP)')) return false;

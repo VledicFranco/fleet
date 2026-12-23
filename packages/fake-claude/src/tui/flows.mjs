@@ -1,5 +1,5 @@
 // What happens between screens: onboarding, login and trust lead to the main screen; a prompt runs a turn (echo,
-// a file write behind a permission dialog, a plan behind its own, a limit notice when usage is spent), and exit fires SessionEnd.
+// a file write behind a permission dialog, a plan behind its own, a website behind the sandbox's, a limit notice when usage is spent), and exit fires SessionEnd.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -42,12 +42,12 @@ function busyWait(ms) {
   });
 }
 
-/** Opens a question in the place of the prompt box; resolves with 'allow' or 'deny'. `modes`: what an option switches to. */
+/** Opens a question in the place of the prompt box; resolves with 'allow', 'always' (its second yes) or 'deny'. `modes`: what an option switches to. No call: no hook tells of it. */
 async function ask(question, tool_name, tool_input) {
   S.busy = false;
   const pending = new Promise((resolve) => { S.permission = { ...question, sel: 0, resolve }; });
   render();
-  await fireHook('PermissionRequest', { tool_name, tool_input });
+  if (tool_name) await fireHook('PermissionRequest', { tool_name, tool_input });
   const decision = await pending;
   S.permission = null;
   S.busy = true;
@@ -62,6 +62,20 @@ async function doPlan(plan) {
   if (await ask({ plan, modes: ['auto', 'default'] }, call.tool_name, call.tool_input) === 'deny') return null;
   await fireHook('PostToolUse', call);
   return 'Plan approved';
+}
+
+/** A command in the sandbox that wants to reach websites: each is asked about by the sandbox itself, the ones allowed for good no more. A no fails that one, and the turn goes on. */
+async function doReach(hosts) {
+  const call = { tool_name: 'Bash', tool_input: { command: `curl -s ${hosts.map((h) => `https://${h}`).join(' ')}` } };
+  await fireHook('PreToolUse', call);
+  const asked = hosts.filter((h) => !S.hosts.has(h)), refused = new Set();
+  for (const [i, host] of asked.entries()) {
+    const said = await ask({ host, count: asked.length > 1 ? `${i + 1} of ${asked.length}` : '', modes: [] });
+    if (said === 'always') S.hosts.add(host);
+    if (said === 'deny') refused.add(host);
+  }
+  await fireHook('PostToolUse', call);
+  return `Reached ${hosts.map((h) => (refused.has(h) ? `not ${h}` : h)).join(', ')}`;
 }
 
 async function doCreate(file) {
@@ -121,6 +135,7 @@ async function runTurn(text) {
   const example = opts.sealed ? inShape(text) : null;
   const create = opts.sealed ? null : /create (?:a )?file (?:named )?([\w.\-\/]+)/i.exec(text);
   const plan = opts.sealed ? null : /^plan (.+)/i.exec(text);
+  const reach = opts.sealed ? null : /^reach ([\w.:[\]-]+(?: [\w.:[\]-]+)*)$/.exec(text);
   const slp = /^sleep (\d+)/i.exec(text);
   const tool = opts.sealed ? null : /^use (\w+)$/.exec(text);
   const envName = /^env ([A-Z_][A-Z0-9_]*)$/.exec(text);
@@ -130,6 +145,7 @@ async function runTurn(text) {
   if (r === 'interrupted') answer = '[interrupted]';
   else if (example !== null) answer = example;
   else if (plan) answer = await doPlan(plan[1]);
+  else if (reach) answer = await doReach(reach[1].split(' '));
   else if (create) answer = await doCreate(create[1]);
   else if (tool) answer = await doUse(tool[1]);
   else if (envName) answer = `env ${envName[1]}=${process.env[envName[1]] ?? '(unset)'}`;

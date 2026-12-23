@@ -6,6 +6,12 @@ import type { SessionInfo } from './model.ts';
 /** A permission that is asked for. `at`, when it was asked, tells it from the same words asked again. */
 export type Asked = NonNullable<SessionInfo['pendingPermission']>;
 
+/**
+ * The `tool` of a permission that no tool asks for: the sandbox's own question whether what a command runs may reach a website, which is the `summary`.
+ * Two words, as no tool's name can be, so that none passes for it.
+ */
+export const NETWORK = 'the network';
+
 /** One question, not two with the same words. A node of an older release says no time: then the words decide. */
 export const sameQuestion = (a: Asked | null | undefined, b: Asked | null | undefined): boolean =>
   !!a && !!b && a.tool === b.tool && a.summary === b.summary && (a.at === undefined || b.at === undefined || a.at === b.at);
@@ -36,9 +42,10 @@ const CLAUDE_CODE_TOOLS: readonly string[] = [
 ];
 
 /**
- * A permission's tool as a states-only answer shows it: one of Claude Code's own by its name, an MCP tool as `an MCP tool`
- * (its server's and its own name are a repository's words), anything else as `a tool`. A tool Claude Code adds later fails
+ * A permission's tool as a states-only answer shows it: one of Claude Code's own by its name, the sandbox's question as
+ * `the network` (Fleet's own words: never which website), an MCP tool as `an MCP tool` (its server's and its own name are
+ * a repository's words), anything else as `a tool`. A tool Claude Code adds later fails
  * safe. The whole name stands in the question `fleet_last_message` tells, fenced.
  */
 export const askedTool = (tool: string): string =>
-  (CLAUDE_CODE_TOOLS.includes(tool) ? tool : tool.startsWith('mcp__') ? 'an MCP tool' : 'a tool');
+  (tool === NETWORK || CLAUDE_CODE_TOOLS.includes(tool) ? tool : tool.startsWith('mcp__') ? 'an MCP tool' : 'a tool');

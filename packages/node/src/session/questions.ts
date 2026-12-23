@@ -2,7 +2,7 @@
 // turn ended beside it, and the dialog it was seen with. Agents ask side by side and Claude Code shows one dialog at a time, so which question stands on
 // the screen is worked out here, and all else follows from it: the card, whether an answer may be typed, whether a prompt may, and when a question is
 // over. Pure: hooks, screens, typed answers and the time are passed in.
-import { keysCanAnswer, promptRefusal, sameQuestion, type Asked, type SessionInfo } from '@fleet/protocol';
+import { keysCanAnswer, NETWORK, promptRefusal, sameQuestion, type Asked, type SessionInfo } from '@fleet/protocol';
 import { answerKey, asksFor, hasAll, mayAskFor, retitled, sameCall, sameDialog, type Given, type ScreenClass } from '@fleet/claude';
 import type { HookOutcome } from './signals.ts';
 
@@ -239,9 +239,12 @@ export class Questions {
     if (q) {
       if (q.boxSince || (q.keyedAt !== null && now - q.keyedAt >= ANSWER_MS)) this.anew(q, now);
       this.shown = q; q.goneAt = null; q.passed = q.unsure = false;
+      // The website the sandbox asks about, read whole only now (what stands for one that is not has spaces in it): whoever read the card without it has not read this.
+      if (q.read && !q.answered && c.permission?.tool === NETWORK && !c.permission.summary.includes(' ') && c.permission.summary !== q.asked.summary) { this.anew(q, now); q.asked = { ...c.permission, at: q.asked.at, seenAt: q.asked.seenAt }; }
     }
-    // No hook told of it (yet). Not beside one that did: that card says more than this one could.
-    else if (c.permission && !this.asking.length) {
+    // No hook told of it (yet). Not beside one that did: that card says more than this one could. (Of what the sandbox asks no hook ever tells, and its
+    // dialog says all of it: while that stands nothing else can be answered, so it is what the owner is asked. Not twice: one that was read already is this one, in doubt.)
+    else if (c.permission && !this.asking.some((x) => x.read || c.permission!.tool !== NETWORK)) {
       this.shown = { asked: { ...c.permission, at: new Date(now).toISOString() }, given: {}, read: true, answered: null, keyedAt: null, boxSince: false, unsure: false, maybeAt: null, ended: false, dialog: c.dialog, drawn: c.dialog, passed: false, goneAt: null };
       this.all.push(this.shown);
       this.told = true;
@@ -335,7 +338,7 @@ export class Questions {
     if (!no && q.keyedAt !== null && now - q.keyedAt < ANSWER_MS) return KEYED;
     if (now - this.lostAt < REMEMBERED_MS) return LOST;
     if (this.screen?.menu && this.kept) return KEPT;
-    return (this.screen?.menu ? this.told && q === this.shown : this.asking.length === 1) ? null : WHICH;
+    return (this.screen?.menu ? this.told && q === this.shown : this.asking.length === 1 && !this.screen?.dialog.noCall) ? null : WHICH;
   }
 
   /** The same for one that is typed now, having waited (`settlesIn`): a yes that would have to wait again, as what stands there came only meanwhile, is refused. */
