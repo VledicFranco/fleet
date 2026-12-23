@@ -1,6 +1,7 @@
 // The owner's week (H-12): a page kept visible for a known time and then hidden is counted by the hub to within a second, once
 // for two pages, also when the hub was away meanwhile, and all of it is there after the hub restarts; a question of Claude
-// Code's counts as asked and answered; and the canvas says this week's numbers beside last week's in one line, on a phone too.
+// Code's counts as asked and answered; and the canvas says this week's numbers beside last week's in one line, on a phone too,
+// clear of the canvas's «React Flow» mark.
 import { test, expect, type Page } from '@playwright/test';
 import type { Measured } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
@@ -105,9 +106,11 @@ test('H-12 AC-3: the canvas says this week\'s numbers beside last week\'s in one
     expect.soft(await line.getByTestId('week-acts').innerText(), `${width}x${height}`).toBe(width > 700 ? '423 (423) commander acts, no card' : '423 (423) no card');
     const at = await line.evaluate((e) => {
       const b = e.getBoundingClientRect(), dock = document.querySelector('.lys-dock-row')!.getBoundingClientRect();
-      return { cut: e.scrollWidth - e.clientWidth, lines: new Set([...e.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width).map((r) => Math.round(r.top))).size, inside: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, clear: b.top >= dock.bottom - 0.5 };
+      const mark = document.querySelector('.react-flow__attribution a')!, m = mark.getBoundingClientRect(), over = (r: DOMRect) => m.left < r.right && m.right > r.left && m.top < r.bottom && m.bottom > r.top;
+      return { cut: e.scrollWidth - e.clientWidth, lines: new Set([...e.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width).map((r) => Math.round(r.top))).size, inside: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, clear: b.top >= dock.bottom - 0.5,
+        mark: (mark as HTMLElement).innerText, markSeen: m.left >= -1 && m.bottom <= innerHeight + 1 && mark.checkVisibility(), overMark: over(b) || over(dock) };
     });
-    expect.soft(at, `${width}x${height}`).toEqual({ cut: 0, lines: 1, inside: true, clear: true });
+    expect.soft(at, `${width}x${height}`).toEqual({ cut: 0, lines: 1, inside: true, clear: true, mark: 'React Flow', markSeen: true, overMark: false });
   }
   await openPanel(page, 'list');
   await expect(line).toHaveCount(0);

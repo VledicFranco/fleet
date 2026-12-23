@@ -8,7 +8,8 @@ import { isHers } from './rules.ts';
 /** The asker's words on one line, unable to close their own quotes, as a note quotes them. */
 const said = (text: string, max: number): string => quotedInNote(clip(oneLine(text), max).replaceAll('«', '"').replaceAll('»', '"'));
 
-/** The note. The session heard it only if it took every word of it (desk.ts): its opening and the card's id anybody can type. */
+/** The note. The session heard it only if it took every word of it (desk.ts): its opening and the card's id anybody can type. Lysica's page
+ * reads the chosen option's label from it for the note's folded line (web lysica/chat.ts). */
 export function endNote(c: DecisionCard): string {
   const chosen = c.options.find((o) => o.id === c.answer?.option);
   if (isHers(c)) return herNote(c, chosen);

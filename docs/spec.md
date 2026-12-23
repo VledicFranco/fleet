@@ -1068,7 +1068,7 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
     three typings anew, unless a session of hers it was typed into before took it.
   - **Her prompt** says the answer first, in Fleet's words: `The owner's answer, given on <time>: option «<id>».`, then the question and that option's label
     as quotes from her card. The hub marks that prompt's event with `ownerAnswer: {card, option}` when she took it alone and whole («Who sent a prompt»): its own record,
-    which no words and no node can write, only for a card the owner's credential answered. Her page says so («A note from Fleet: your answer to a card»).
+    which no words and no node can write, only for a card the owner's credential answered. Her page says so, and which, by the option's label as the note quotes it («From Fleet: you chose «…»»; «A note from Fleet: your answer to a card» when the note was cut before it).
     `sentBy` stays `system`, and the gate counts the prompt as `untrusted` as every note, since it quotes the card.
 - **The answer:** the first one counts, kept with who and when (`answer {option, by, at}`); the same one again changes nothing, another
   is refused (409). Nobody answered by `until`: `expired`, and the asker is told that silence is no yes. Its session removed, or ended

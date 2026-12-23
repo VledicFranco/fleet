@@ -15,6 +15,8 @@
 .mission-canvas .react-flow__handle { opacity: 0; pointer-events: none; min-width: 0; min-height: 0; width: 1px; height: 1px; border: 0; }
 .mission-canvas .react-flow__attribution { background: none; opacity: .3; font-size: 9px; line-height: 10px; padding: 0 4px; bottom: 0; left: 0; right: auto; }
 .mission-canvas .react-flow__attribution a { color: var(--muted); }
+/* On a phone the owner's week takes the whole foot (measure.css): the mark stands upright in the margin beside the dock. */
+@media (max-width: 700px) { .mission-canvas .react-flow__attribution { writing-mode: vertical-rl; transform: rotate(180deg); line-height: 11px; padding: 4px 0; bottom: calc(14px + env(safe-area-inset-bottom)); } }
 /* On a tall screen a line comes in from the side, at the zone's name (Canvas.tsx, line). */
 [data-shape='tall'] .zone > :is(.react-flow__handle-left, .react-flow__handle-right) { top: 28px; }
 .mission-edge.edge-working .react-flow__edge-path { stroke: rgba(140, 150, 255, .6); }

@@ -181,7 +181,8 @@
 .act-spawn i, .act-order i { color: var(--lys-gold); }
 .act-paint i, .act-look i { color: var(--lys-rose); }
 .act-stop i { color: var(--err); }
-.lys-note { align-self: center; font-size: 12px; padding: 5px 12px; border-radius: 999px; background: rgba(255, 255, 255, .05); color: var(--muted); }
+.lys-note { align-self: center; max-width: 100%; font-size: 12px; padding: 5px 12px; border-radius: 999px; background: rgba(255, 255, 255, .05); color: var(--muted); }
+.lys-note summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lys-note[open] { border-radius: var(--r-2); } .lys-told { margin: 6px 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lys-note.warn { color: var(--warn); } .lys-note.err { color: var(--err); background: rgba(255, 107, 107, .08); }
 /* On a short screen the line to her, which is off while she asks, leaves its place to the question; not while the owner writes in it, or while it hears them, for the microphone is shut there. */
@@ -255,7 +256,7 @@
 /* ---- the dock: one line to talk to her from the canvas (lysica/Dock.tsx) ---- */
 .lys-dock { position: fixed; z-index: 23; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); width: min(560px, calc(100vw - 340px)); margin: 0; transform: translateX(-50%); display: flex; flex: none; flex-direction: column; align-items: stretch; gap: 8px; }
 .lys-dock-row { display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 7px 8px; border-radius: var(--r-4); border: 1px solid transparent; }
-.lys-dock-row:has(textarea:focus) { outline: 2px solid rgba(94, 242, 214, .7); outline-offset: 1px; }
+.lys-dock-row:has(textarea:focus) { outline: 2px solid rgba(94, 242, 214, .7); outline-offset: -1px; } /* 1 px beyond it: under it is the owner's week (measure.css) */
 .lys-dock-face { position: relative; flex: none; width: 44px; height: 44px; padding: 1px; border: 0; border-radius: 50%; background: none; cursor: pointer; }
 .lys-dock-face .lys-portrait { box-shadow: 0 0 0 2px rgba(94, 242, 214, .4); }
 .lys-dock-face.tone-busy .lys-portrait, .lys-dock-face.tone-speak .lys-portrait { box-shadow: 0 0 0 2px var(--lys-violet); }

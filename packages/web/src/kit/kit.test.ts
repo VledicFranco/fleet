@@ -87,6 +87,16 @@ test('a prompt that was typed and never sent says so, and why, and so does one r
   for (const kind of ['event.kept', 'audit.event.triage']) assert.notEqual(eventText(event(kind)), kind, 'what happened outside has words too (ADR-020)');
 });
 
+test('a decision about an event says what was decided and where it came from; the owner\'s own schedule is not something from outside (ADR-020)', () => {
+  const says = (data: Record<string, unknown>) => { const e = event('audit.event.triage', { event: 1, ...data }); return [eventText(e), eventDetail(e)]; };
+  assert.deepEqual(says({ source: 'clock.plants', outcome: 'noted' }), ['Decided about a schedule of yours: noted', 'plants']);
+  assert.deepEqual(says({ source: 'webhook.ci', outcome: 'started', ref: 'task:12' }), ['Decided about something from outside: work started', 'webhook.ci, task:12']);
+  assert.deepEqual(['ignored', 'attached', 'carded'].map((outcome) => says({ source: 'weather.heat', outcome })[0].split(': ')[1]), ['ignored', 'added to a workstream', 'you are asked']);
+  assert.deepEqual(says({ source: 'clock.plants', outcome: 'toString' }), ['Decided about a schedule of yours', 'plants'], 'an outcome this page does not know');
+  assert.equal(eventText(event('event.kept', { event: 1, source: 'clock.plants' })), 'A schedule of yours came due and waits for Lysica');
+  assert.equal(eventText(event('event.kept', { event: 1, source: 'clockwork.x' })), 'Something from outside waits for Lysica');
+});
+
 test('releases read as steps: the short commit, the reason it failed, a restart for an update is no alarm', () => {
   const sha = '0123456789abcdef0123456789abcdef01234567';
   assert.equal(eventText(event('release.switched', { release: sha })), 'Switched to the new hub; watching it');

@@ -142,7 +142,7 @@ export function Thread({ items, pending, session, history, manifest, onRetry, on
         );
         if (r.kind === 'note' || r.kind === 'hers' || r.kind === 'unsigned') return (
           <details key={r.id} className="lys-note" data-testid={`lys-${r.kind}`}>
-            <summary>{SENT_BY[r.kind]}{r.kind === 'note' && r.answer && ': your answer to a card'}</summary>
+            <summary>{r.kind === 'note' && r.answer ? `From Fleet: you chose «${r.answer}»` : SENT_BY[r.kind]}{r.kind === 'note' && r.answer === '' && ': your answer to a card'}</summary>
             <p className="lys-told">{r.text}</p>
             {r.cut && <p className="muted small">… the rest is in <PageLink to={`/session/${encodeURIComponent(session.id)}`}>her terminal</PageLink></p>}
           </details>

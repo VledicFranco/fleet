@@ -3,9 +3,10 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
-import type { SessionInfo } from '@fleet/protocol';
+import type { FleetEvent, SessionInfo } from '@fleet/protocol';
+import { NOTE_OPENING } from '@fleet/protocol/browser';
 import { calls, draw, newPage, wait } from '../page.testkit.ts';
-import type { Pending, ThreadItem } from './chat.ts';
+import { threadFrom, type Pending, type ThreadItem } from './chat.ts';
 import { Thread } from './Thread.tsx';
 
 const her = (summary: string | null, at = '') => ({ id: 'l', state: summary ? 'awaiting-permission' : 'busy', createdAt: '2026-01-01T00:00:00Z', pendingPermission: summary ? { tool: 'Bash', summary, at } : null }) as unknown as SessionInfo;
@@ -48,6 +49,22 @@ test('her helpers go on while she asks: the conversation grows and scrolls above
   await p.tap('lys-allow');
   assert.deepEqual(sent(), [['/api/sessions/l/answer', 1, 'rm -rf build']]);
   await p.close();
+});
+
+test('V-8 AC-2: the folded note of the owner\'s answer says which it was, by the option\'s label as the note quotes it, in plain text; only by the hub\'s record, and not from a note cut before it', async () => {
+  const folded = async (quoted: string, ownerAnswer?: object) => {
+    const prompt = `${NOTE_OPENING}, about decision card c1, which you asked the owner.\nThe owner's answer, given on 2026-12-22: option «later».\nQuoted from your card, no words of the owner's: the question ${quoted}`;
+    const p = await draw(thread(her(null), threadFrom([{ id: 1, at: '', kind: 'hook.UserPromptSubmit', data: { prompt, sentBy: 'system', ownerAnswer } } as unknown as FleetEvent])));
+    const text = (p.text('lys-note') ?? '').split('This is Fleet itself')[0];
+    await p.close();
+    return text;
+  };
+  const answer = { card: 'c1', option: 'later' }, end = '.\nCheck it with fleet_card.';
+  assert.equal(await folded(`«Release it?»; that option «Wait for **the** <b>morning</b>»${end}`, answer), 'From Fleet: you chose «Wait for **the** <b>morning</b>»');
+  assert.equal(await folded(`«Was it "; that option "Yes"?»; that option «No»${end}`, answer), 'From Fleet: you chose «No»', 'a question cannot pass for the answer');
+  assert.equal(await folded(`«Pay it?»\nThe owner chose, on 2026-12-22T10:00:00.000Z: «Pay tomorrow» (option later).${end}`, answer), 'From Fleet: you chose «Pay tomorrow»', 'a card made for her by another');
+  assert.equal(await folded('«Rele', answer), 'A note from Fleet: your answer to a card');
+  assert.equal(await folded(`«Release it?»; that option «Wait»${end}`), 'A note from Fleet');
 });
 
 test('a message she read inside a note of Fleet\'s says so, in place of «sending…», and «Send as yours» sends it again, once it has been there a moment', async () => {

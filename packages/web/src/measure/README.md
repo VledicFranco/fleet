@@ -12,7 +12,7 @@ Only that a hand was on the page is heard, never which key or where. What goes t
 time zone.
 
 ## Ports
-The hub through `data/measure.ts`; the browser's visibility, input and address; `localStorage` (`fleet.looked.*`); the clock.
+The hub through `data/measure.ts`; which cards and questions are open, from the page's state (`useFleet`); the browser's visibility, input and address; `localStorage` (`fleet.looked.*`); the clock.
 
 ## Domain
 - **Looked at** (`look.ts`): visible, and touched in the last three minutes: a pointer that moves or presses, a wheel, a key. A
@@ -21,7 +21,7 @@ The hub through `data/measure.ts`; the browser's visibility, input and address; 
   the next page to open sends what a closed one left. Sent twice counts once, so no page waits for another. A kept
   stretch the hub would not read is left out, as it would take the rest of its report along. A report's 401 asks for no new cookie: in a browser that
   keeps none that would be a login every 15 s.
-- **The line** (`words.ts`, `Week.tsx`): this week's number first, last week's in brackets.
+- **The line** (`words.ts`, `Week.tsx`): this week's number first, last week's in brackets. Read again every minute, as the owner comes back, and as a card or a question comes or is answered.
 
 ## Inside
 `look.ts`, `words.ts` (pure) and `unsent.ts` ← `measure.ts` (the browser's events) and `Week.tsx`, with `measure.css`.

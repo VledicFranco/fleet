@@ -2,10 +2,10 @@
 // says this week beside last week.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement } from 'react';
-import type { Looked, Measured } from '@fleet/protocol';
+import { act, createElement } from 'react';
+import type { DecisionCard, Looked, Measured } from '@fleet/protocol';
 import { calls, draw, happens, hub, newPage, put, seen, wait } from '../page.testkit.ts';
-import { onUnauthorized } from '../data/index.ts';
+import { onUnauthorized, wsManager } from '../data/index.ts';
 import { measure, Week } from './index.ts';
 import { Look, TOUCHED_MS } from './look.ts';
 import { timeText } from './words.ts';
@@ -125,7 +125,7 @@ test('H-12 AC-3: this week\'s numbers stand beside last week\'s in one line, rea
   await seen(true);
   await wait(10);
   assert.deepEqual(['looked', 'asked', 'answered', 'acts'].map((x) => p.text(`week-${x}`)), ['1h 12m (last 2h 5m) looking at Fleet', '8 (12) asked', '7 (11) answered', '23 (9) commander acts, no card']);
-  assert.match(String(p.props('week').title), /^This week, and last week in brackets: 1h 12m \(2h 5m\) looking at Fleet, 8 \(12\) asked of you, .*23 \(9\) acts of your commander without a card: what may follow from a card you answered is left out, what you told it in words is not$/);
+  assert.match(String(p.props('week').title), /^This week, and last week in brackets: 1h 12m \(2h 5m\) looking at Fleet, 8 \(12\) asked of you, .*23 \(9\) acts of your commander without a card\. What you asked for in words counts; what may come from your answer to a card does not$/);
   hub.set('/api/measure', () => numbers(4380));
   await wait(MIN);
   assert.equal(p.text('week-looked'), '1h 13m (last 2h 5m) looking at Fleet');
@@ -133,6 +133,37 @@ test('H-12 AC-3: this week\'s numbers stand beside last week\'s in one line, rea
   await wait(MIN);
   assert.equal(p.text('week-looked'), '1h 13m (last 2h 5m) looking at Fleet');
   await p.close();
+});
+
+test('H-12 AC-3: a card that comes or is answered is in the line at once, not at the next minute, and nothing else the hub says asks for the numbers', async () => {
+  let says = (_: object): void => undefined;
+  put('WebSocket', class {
+    onmessage = (_: { data: string }) => undefined as void;
+    constructor() { says = (msg) => { this.onmessage({ data: JSON.stringify(msg) }); }; }
+    close() { /* closed */ }
+  });
+  const hears = (msg: object) => act(async () => says(msg));
+  const card = (state: DecisionCard['state'], told?: string) => ({ t: 'card', card: { id: 'c1', state, told } });
+  const reads = () => calls.filter((c) => c.path === '/api/measure').length;
+  const week = { from: '2026-12-21', seconds: 0, pages: {}, asked: 0, answered: 0, acts: 0, uncarded: 0 };
+  hub.set('/api/measure', () => ({ week, before: week }));
+  wsManager.start();
+  const p = await draw(createElement(Week));
+  try {
+    await hears({ t: 'fleet', nodes: [], accounts: [], sessions: [], suggestions: [], hub: null, events: [] });
+    await hears({ t: 'cards', cards: [] });
+    assert.equal(reads(), 1);
+    hub.set('/api/measure', () => ({ week: { ...week, asked: 1 }, before: week }));
+    await hears(card('open'));
+    assert.equal(p.text('week-asked'), '1 (0) asked');
+    hub.set('/api/measure', () => ({ week: { ...week, asked: 1, answered: 1 }, before: week }));
+    await hears(card('answered', 'waiting'));
+    assert.equal(p.text('week-answered'), '1 (0) answered');
+    assert.equal(reads(), 3);
+    await hears(card('answered', 'told'));
+    await hears({ t: 'event', event: { id: 1, at: '', kind: 'audit.card.told', actor: 'system', data: {} } });
+    assert.equal(reads(), 3, 'its asker heard: no number changed');
+  } finally { await p.close(); wsManager.stop(); }
 });
 
 test('H-12 AC-3: time is said in whole minutes, and long times in hours', () => {

@@ -16,7 +16,7 @@ export type ThreadItem =
   | { kind: 'act'; id: number; at: string; tool: string; label: string; icon: ActIcon; detail: string }
   | { kind: 'ask'; id: number; at: string; tool: string; detail: string }
   /** What Fleet itself told her, by the hub's record (a release, that a card of hers ended, a rotation's resume prompt). */
-  | { kind: 'note'; id: number; at: string; text: string; cut?: boolean; /** It brought her the owner's answer to a decision card, by the hub's record. */ answer?: true }
+  | { kind: 'note'; id: number; at: string; text: string; cut?: boolean; /** It brought her the owner's answer to a decision card, by the hub's record: the chosen option's label, '' when the note was cut before it. */ answer?: string }
   /** What she sent into her own session with her own credential, by the hub's record. */
   | { kind: 'hers'; id: number; at: string; text: string; cut?: boolean }
   /** What nobody is recorded to have sent through Fleet (keys typed in her terminal, an agent's report, another session's message), word for word. */
@@ -68,6 +68,9 @@ export function actOf(tool: string): { label: string; icon: ActIcon } {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
+/** The chosen option's label as either of the hub's notes quotes it (hub cards/words.ts), whose quotes hold no « or » of their own. The card's words, not Fleet's. */
+const chosenIn = (note: string): string => /(?:»; that option |^The owner chose, on \S+: )«([^»]*)»/m.exec(note)?.[1] ?? '';
+
 /**
  * A prompt she took, by whom the hub's record says sent it (its event's `sentBy`, hub fleet/prompts.ts), never by what its words
  * claim: the owner's credential (`human`), Fleet itself (`system`, a note), hers (`supervisor`), or nobody through Fleet (`null`,
@@ -76,7 +79,7 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
  */
 function promptItem(e: FleetEvent, prompt: string, sentBy: unknown, answer: unknown): ThreadItem {
   const at = { id: e.id, at: e.at, ...(prompt.length >= PROMPT_CAP ? { cut: true } : {}) };
-  if (sentBy === 'system') return { kind: 'note', ...at, text: prompt.startsWith(NOTE_FROM_FLEET) ? prompt.slice(NOTE_FROM_FLEET.length) : prompt, ...(answer ? { answer: true } : {}) };
+  if (sentBy === 'system') return { kind: 'note', ...at, text: prompt.startsWith(NOTE_FROM_FLEET) ? prompt.slice(NOTE_FROM_FLEET.length) : prompt, ...(answer ? { answer: chosenIn(prompt) } : {}) };
   if (sentBy === 'human' || (sentBy === undefined && !prompt.includes(NOTE_FROM_FLEET))) return { kind: 'you', id: e.id, at: e.at, text: prompt };
   return { kind: sentBy === 'supervisor' ? 'hers' : 'unsigned', ...at, text: prompt };
 }

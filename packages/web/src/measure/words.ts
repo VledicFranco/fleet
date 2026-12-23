@@ -13,5 +13,5 @@ export const figures = ({ week, before }: Measured): Figure[] => [
   { is: 'looked', now: timeText(week.seconds), before: timeText(before.seconds), wide: 'looking at Fleet', what: 'looking at Fleet' },
   { is: 'asked', now: String(week.asked), before: String(before.asked), word: 'asked', what: 'asked of you' },
   { is: 'answered', now: String(week.answered), before: String(before.answered), word: 'answered', what: 'answered' },
-  { is: 'acts', now: String(week.uncarded), before: String(before.uncarded), wide: 'commander acts,', word: 'no card', what: 'acts of your commander without a card: what may follow from a card you answered is left out, what you told it in words is not' },
+  { is: 'acts', now: String(week.uncarded), before: String(before.uncarded), wide: 'commander acts,', word: 'no card', what: 'acts of your commander without a card. What you asked for in words counts; what may come from your answer to a card does not' },
 ];

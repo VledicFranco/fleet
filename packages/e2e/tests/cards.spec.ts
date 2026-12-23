@@ -182,7 +182,7 @@ test('H-9 AC-4: a card asked for Lysica\'s own session shows her waiting for the
   await expect(page.getByTestId('lys-face-status')).not.toContainText('Asks you');
   expect((await prompts(lysica.id)).filter((p) => p.includes(made.id))).toHaveLength(1);
   await openPanel(page, 'lysica');
-  await expect(page.getByTestId('lys-note').filter({ hasText: made.id })).toContainText('A note from Fleet');
+  await expect(page.getByTestId('lys-note').filter({ hasText: made.id }).locator('summary')).toHaveText('From Fleet: you chose «Wait for tonight»');
   await expect(page.getByTestId('lys-you').filter({ hasText: made.id })).toHaveCount(0);
 
   // What her charter has her check a note against: the hub's record, read through her own MCP server with her token. A card
@@ -230,7 +230,7 @@ test('V-8 AC-1 AC-2 AC-3: Lysica asks through her card tool, asking again gives 
     const { events } = await fleet.ok<{ events: Array<{ kind: string; data: Record<string, unknown> }> }>('GET', `/api/sessions/${lysica.id}/events?limit=500`);
     expect(events.find((e) => e.kind === 'hook.UserPromptSubmit' && e.data.prompt === heard[0])?.data).toMatchObject({ sentBy: 'system', ownerAnswer: { card: first.id, option: 'later' } });
     await openPanel(page, 'lysica');
-    await expect(page.getByTestId('lys-note').filter({ hasText: first.id }).locator('summary')).toHaveText('A note from Fleet: your answer to a card');
+    await expect(page.getByTestId('lys-note').filter({ hasText: first.id }).locator('summary')).toHaveText('From Fleet: you chose «Wait for tonight»');
     expect((await mcp.call('fleet_card', { id: first.id })).content[0].text).toMatch(/"forYou": true,[\s\S]*"option": "later",\s*"by": "the owner"/);
     await page.screenshot({ path: test.info().outputPath('her-card-answered.png'), animations: 'disabled' });
   } finally { await mcp.close(); }

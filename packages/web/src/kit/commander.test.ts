@@ -2,14 +2,16 @@
 // Fleet does not know, keeps its words, the word "Lysica" in them too (UX.md: a yes shows what it allows as it is).
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createElement } from 'react';
 import type { AccountInfo, FleetEvent, SessionInfo } from '@fleet/protocol';
 import { sessionName } from '../data/index.ts';
-import { newPage } from '../page.testkit.ts';
+import { draw, newPage } from '../page.testkit.ts';
 import { commands } from '../commander.testkit.ts';
 import { attention } from './attention.ts';
 import { momentToast } from './events.ts';
 import { taskReasonText } from './tasks.ts';
 import { profileSwitchText } from './vault.ts';
+import { EventList } from './widgets.tsx';
 
 beforeEach(async () => { newPage(); await commands('aurora'); });
 afterEach(() => commands('lysica'));
@@ -50,4 +52,16 @@ test('a toast says her session by the name she goes by, another session and an a
   assert.equal(momentToast(ev('node.disconnected', { data: { name: 'beta' } }), sessions, accounts)?.title, 'beta went offline');
   assert.equal(momentToast(ev('node.disconnected', { data: { name: 'beta', update: true } }), sessions, accounts), null);
   assert.equal(momentToast(ev('session.state'), sessions, accounts), null);
+});
+
+test('an event of her own session that she did herself names her once; the owner\'s there, and hers in another session, name both', async () => {
+  const names: Record<string, string> = { her: 'Aurora', notes: 'Lysica-notes' };
+  const line = async (actor: string, sessionId: string) => {
+    const e = { id: 1, at: '2026-01-01T00:00:00Z', kind: 'audit.card.create', actor, sessionId, data: {} } as unknown as FleetEvent;
+    const p = await draw(createElement(EventList, { events: [e], sessionName: (id) => names[id], testId: 'events' }));
+    const text = p.text('events') ?? '';
+    await p.close();
+    return /^A decision card asks you(.*?)\d/.exec(text)?.[1];
+  };
+  assert.deepEqual([await line('supervisor', 'her'), await line('human', 'her'), await line('supervisor', 'notes'), await line('system', 'her')], ['Aurora', 'Aurorayou', 'Lysica-notesAurora', 'Aurora']);
 });
