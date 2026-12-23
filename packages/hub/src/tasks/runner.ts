@@ -55,11 +55,15 @@ export class TaskRunner {
   private readonly full = new Map<string, string>();
   /** One writer per folder: asked before a worker starts here, and by the routes that start or remove a session. */
   readonly folders: TaskFolders;
-  /** The tasks' workers: told by the prompt route that the owner wrote in one. */
+  /** The tasks' workers: told by the routes that the owner wrote in one, or that one is stopped by hand. */
   readonly workers: TaskWorkers;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
-  private readonly onEvent = (ev: FleetEvent) => { this.folders.settled(ev); if (ev.kind === 'hook.Stop' && ev.sessionId) void this.stopped(ev.sessionId); };
+  private readonly onEvent = (ev: FleetEvent) => {
+    this.folders.settled(ev);
+    if (ev.kind === 'hook.Stop' && ev.sessionId) void this.stopped(ev.sessionId);
+    if (ev.kind === 'session.exited' && ev.sessionId && ev.nodeId) this.workers.ended(ev.sessionId, ev.nodeId);
+  };
   private readonly onTyped = (sessionId: string) => { this.workers.ownerWrote(sessionId); };
 
   constructor(private readonly hub: Hub, readonly store: TaskStore, private readonly o: TaskRunnerOptions = {}) {

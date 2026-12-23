@@ -254,7 +254,7 @@ test('A-24 AC-1, AC-4: the worker of a solved task ends by itself and keeps its 
     const { events } = await fleet.ok<{ events: Array<{ kind: string; actor: string | null; sessionId: string | null; data: Record<string, unknown> }> }>('GET', '/api/audit');
     return events.filter((e) => e.kind === 'audit.kill' && e.sessionId === first.id).map((e) => [e.actor, e.data.failed ?? e.data.reason]);
   };
-  await expect.poll(stops, { timeout: 15_000, message: 'written down at the hub\'s next tick' }).toEqual([['system', 'its task is solved']]);
+  await expect.poll(stops, { timeout: 15_000, message: 'written down as it ends' }).toEqual([['system', 'its task is solved']]);
   const second = await solved('SECOND.md');
   expect(second.id).not.toBe(first.id);
   await expect.poll(async () => (await fleet.session(second.name)).state, { timeout: 30_000 }).toBe('exited');

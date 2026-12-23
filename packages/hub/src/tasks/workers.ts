@@ -18,7 +18,10 @@ const STOP_MS = 9_500;
 /** Why Fleet stopped a worker, as the owner reads it on the timeline. */
 const ENDED: Partial<Record<TaskStatus, string>> = { solved: 'its task is solved', residual: 'its task ended unsolved', canceled: 'its task was canceled' };
 
-/** The stop this hub last asked for: when, what it last heard against one, whether its computer said it is done, and whether one it said that of was not. */
+/**
+ * The stop this hub last asked for: when (or when somebody else's came after it, `stoppedByHand`), what it last heard against one,
+ * whether its computer said it is done, and whether one it said that of was not.
+ */
 interface Ask { at: number; why: string | null; done: boolean; vain: boolean }
 
 const said = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -46,6 +49,31 @@ export class TaskWorkers {
     try { this.store.ownerWrote(Number(task), sessionId); } catch (e) { this.log(`task ${task}: it could not be written down that the owner wrote in its worker (${said(e)})`); }
   }
 
+  /**
+   * This session ended, as its computer says: a stop owed of it is settled now, not at the next tick, as the owner may have it running
+   * again by then. A hub handing over leaves that to the next one, as its ticks do.
+   */
+  ended(sessionId: string, nodeId: string): void {
+    if (this.hub.handingOver) return;
+    this.owing(sessionId, (t) => { if (t.nodeId === nodeId) this.hasEnded(t, sessionId); });
+  }
+
+  /** The owner or Lysica has this session stopped: if it ends, that is told as theirs alone. Fleet asks for no stop while theirs is under way. */
+  stoppedByHand(sessionId: string): void {
+    this.owing(sessionId, (t) => {
+      this.store.stopAsked(t.id, sessionId, false);
+      this.asks.set(t.id, Object.assign(this.asks.get(t.id) ?? { why: null, done: false, vain: false }, { at: this.now() }));
+    });
+  }
+
+  /** Does this with the task that owes a stop of the session, if one does. */
+  private owing(sessionId: string, act: (t: OwedStop) => void): void {
+    try {
+      const t = this.store.owed().find((x) => x.sessionId === sessionId);
+      if (t) act(t);
+    } catch (e) { this.log(`the stop of ${sessionId}: ${said(e)}`); }
+  }
+
   /** Asks for every stop still owed whose computer can be asked now, and settles those that are over. */
   stopOwed(): void {
     for (const t of this.store.owed()) {
@@ -57,27 +85,36 @@ export class TaskWorkers {
     const id = t.sessionId ?? this.running(t)?.id ?? null;
     const last = this.asks.get(t.id);
     const recent = last !== undefined && this.now() - last.at < STOP_MS;
-    const theirs = t.ownerWrote === null || t.ownerWrote === id;
     const told = Boolean(this.hub.nodes.get(t.nodeId)?.online) && this.hub.reported.has(t.nodeId); // what runs there is known
-    // Ended: by Fleet, where a stop that may have done it was asked for. Where the owner wrote meanwhile, only by the first one: after one
-    // that did nothing it was theirs, and they closed it.
-    if (told && id !== null && !this.runs(id)) { this.over(t, id, t.asked && (!theirs || last?.why === null)); return; }
+    if (told && id !== null && !this.runs(id)) { this.hasEnded(t, id); return; }
     if (recent) return; // a stop is under way that may still end it, theirs or not
-    if (theirs) { this.over(t, id, false); return; }
+    if (this.theirs(t, id)) { this.over(t, id, false); return; }
     if (!told) return;
     // It ended before a worker of it was known. One that a start with a lost answer left shows within a lease, as while the task ran.
     if (id !== null) this.ask(t, id);
     else if (this.now() - Date.parse(t.finishedAt ?? t.updatedAt) >= TASK_LIMITS.leaseMs) this.over(t, id, false);
   }
 
-  /** Has its computer stop the session. What came of it shows at a later tick: its computer's answer can be there before the session's own end. */
+  /** Where the owner wrote, or nobody noted whether they did. */
+  private theirs(t: OwedStop, id: string | null): boolean { return t.ownerWrote === null || t.ownerWrote === id; }
+
+  /**
+   * It ended: by Fleet, where a stop that may have done it was asked for. Where the owner wrote meanwhile, only by the first one: after
+   * one that did nothing it was theirs, and they closed it.
+   */
+  private hasEnded(t: OwedStop, id: string): void { this.over(t, id, t.asked && (!this.theirs(t, id) || this.asks.get(t.id)?.why === null)); }
+
+  /** Has its computer stop the session. The answer can be there before the session's own end: that is then told by itself, or shows at a later tick. */
   private ask(t: OwedStop, id: string): void {
     const a = this.asks.get(t.id) ?? { at: 0, why: null, done: false, vain: false };
     this.asks.set(t.id, a);
     if (a.done) { a.vain = true; this.failed(t, id, 'its computer says it stopped, and it still runs'); }
     Object.assign(a, { at: this.now(), done: false });
     this.store.stopAsked(t.id, id, !a.vain);
-    this.hub.rpc(t.nodeId, 'session.kill', { sessionId: id }, STOP_MS).then(() => { a.done = true; }, (e: unknown) => {
+    this.hub.rpc(t.nodeId, 'session.kill', { sessionId: id }, STOP_MS).then(() => {
+      a.done = true;
+      if (!this.runs(id)) this.ended(id, t.nodeId);
+    }, (e: unknown) => {
       if (e instanceof HttpError && e.unsent) this.store.stopAsked(t.id, id, false); // its computer refused or was not asked; without an answer it may have done it
       this.failed(t, id, said(e));
     }).catch((e: unknown) => this.log(`task ${t.id}: ${said(e)}`)); // the store went away (shutting down)

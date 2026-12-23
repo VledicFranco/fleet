@@ -52,9 +52,10 @@ test('task routes: Lysica files a task (audited, gated), anyone reads it, only t
 
 /**
  * On a real hub with a stand-in computer: a task `filedBy` files is at work, `meanwhile` happens, `canceledBy` cancels it
- * and the runner ticks. Whether its computer was asked to stop its worker, and what the timeline then says of that.
+ * and the runner ticks; `then` happens before the worker ends. Whether its computer was asked to stop its worker, and what the timeline then says of that.
  */
-async function canceledTask(filedBy: 'owner' | 'supervisor', canceledBy: 'owner' | 'supervisor', meanwhile: (post: (as: 'owner' | 'supervisor', path: string, body?: object) => Promise<Record<string, unknown>>) => Promise<unknown> = async () => {}) {
+type Send = (as: 'owner' | 'supervisor', path: string, body?: object, method?: string) => Promise<Record<string, unknown>>;
+async function canceledTask(filedBy: 'owner' | 'supervisor', canceledBy: 'owner' | 'supervisor', meanwhile: (post: Send) => Promise<unknown> = async () => {}, then: (post: Send) => Promise<unknown> = async () => {}) {
   const w = await world(undefined, null, undefined, {}, { tasks: true });
   try {
     w.tasks!.start(); // its own timer is an hour away; it hears the owner's keys
@@ -62,9 +63,9 @@ async function canceledTask(filedBy: 'owner' | 'supervisor', canceledBy: 'owner'
     const at = (state: SessionInfo['state']): SessionInfo => ({ id: 's-task', nodeId: 'n1', accountId: 'a1', name: 'task-1', cwd: '/w/a', role: 'worker', state, createdAt: t, updatedAt: t, cols: 80, rows: 24, autoRotate: true, grant: 'observe' });
     const node = await w.node('exited', { accounts: [{ id: 'a1', status: 'ready' }], results: { 'workdirs.resolve': { cwd: '/w/a' }, 'session.spawn': at('idle') } });
     const { base, cookie } = await owner(w);
-    const post = async (as: 'owner' | 'supervisor', path: string, body: object = {}) => {
+    const post: Send = async (as, path, body = {}, method = 'POST') => {
       const who: Record<string, string> = as === 'owner' ? { cookie, origin: `http://${base}` } : { authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` };
-      const r = await fetch(`http://${base}${path}`, { method: 'POST', headers: { ...who, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const r = await fetch(`http://${base}${path}`, { method, headers: { ...who, 'content-type': 'application/json' }, body: JSON.stringify(body) });
       assert.ok(r.ok, `${path}: ${r.status}`);
       return await r.json() as Record<string, unknown>;
     };
@@ -75,7 +76,9 @@ async function canceledTask(filedBy: 'owner' | 'supervisor', canceledBy: 'owner'
     await post(canceledBy, '/api/tasks/1/cancel');
     await w.tasks!.tick();
     await node.heard();
+    await then(post);
     const kills = node.calls.filter((c) => c.method === 'session.kill').map((c) => c.params.sessionId);
+    node.send({ t: 'event', event: { at: t, nodeId: 'n1', sessionId: 's-task', accountId: 'a1', kind: 'session.exited', actor: 'system', data: { exitCode: 0, requested: true } } });
     node.send({ t: 'session', session: at('exited') });
     await node.heard();
     await w.tasks!.tick();
@@ -87,6 +90,14 @@ async function canceledTask(filedBy: 'owner' | 'supervisor', canceledBy: 'owner'
 
 test('A-24 AC-1: the cancel route has the hub stop the worker, and the timeline says who did it and why', async () => {
   assert.deepEqual(await canceledTask('owner', 'owner'), { kills: ['s-task'], told: [['system', 's-task', 'its task was canceled']] });
+});
+
+test('A-24 AC-1: a worker the owner or Lysica stops themself after Fleet asked is told as theirs alone', async () => {
+  for (const [as, actor] of [['owner', 'human'], ['supervisor', 'supervisor']] as const) {
+    const drives: (post: Send) => Promise<unknown> = (post) => post('owner', '/api/lysica/drive', { drive: true });
+    const own = await canceledTask('owner', 'owner', drives, (post) => post(as, '/api/sessions/s-task', undefined, 'DELETE'));
+    assert.deepEqual(own, { kills: ['s-task', 's-task'], told: [[actor, 's-task', undefined]] });
+  }
 });
 
 test('A-24 AC-2: a prompt of the owner\'s or their keys in the worker\'s session keep it running; a prompt of Lysica\'s does not, accepted by them or sent where she may drive', async () => {

@@ -30,7 +30,7 @@ export interface NewTask {
 export type TaskPatch = Partial<Pick<TaskInfo, 'status' | 'sessionId' | 'accountId' | 'attempts' | 'leaseUntil' | 'reason' | 'verified' | 'finishedAt' | 'cwd' | 'startedAt' | 'checkedAt' | 'suggestionId' | 'startLost'> & { stopOwed: boolean; ownerWrote: '' }>;
 
 /**
- * An ended task whose worker is still to be stopped. `asked`: a stop was asked for that may end it, or did. `ownerWrote`: the
+ * An ended task whose worker is still to be stopped. `asked`: Fleet's last stop may end it, or did. `ownerWrote`: the
  * session of it the owner wrote in, '' for none, null where nobody noted it: a release before A-24 started its worker.
  */
 export type OwedStop = TaskInfo & { asked: boolean; ownerWrote: string | null };
@@ -94,8 +94,9 @@ export class TaskStore {
   }
 
   /**
-   * The stop owed is asked for in this session (`may`: it may end it), or is known to have done nothing: whichever hub sees the
-   * session end then knows whether Fleet ended it. A worker whose start was never answered is on the record from here on.
+   * The stop owed is asked for in this session (`may`: it may end it), or is known to have done nothing, or somebody else's came
+   * after it: whichever hub sees the session end then knows whether Fleet ended it. A worker whose start was never answered is on
+   * the record from here on.
    */
   stopAsked(id: number, sessionId: string, may: boolean): void {
     this.db.prepare('UPDATE tasks SET stop_owed = ?, session_id = coalesce(session_id, ?) WHERE id = ? AND stop_owed > 0').run(may ? 2 : 1, sessionId, id);

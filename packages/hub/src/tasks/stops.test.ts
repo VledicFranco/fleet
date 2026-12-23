@@ -157,6 +157,83 @@ test('A-24 AC-1: the timeline says how a worker ended: by a stop that may have e
   assert.equal(f.store.get(task.id)!.sessionId, 'late');
 });
 
+/** Its computer says that a session ended: up to 40 ms before the session itself reads as ended. */
+const exits = (w: World, id: string, nodeId = 'n1') => { w.hub.bus.emit('event', { kind: 'session.exited', sessionId: id, nodeId, data: {} }); };
+
+test('A-24 AC-1: a session started again or handed to another account right after its stop worked is not stopped again, and its end is told once', async () => {
+  const stopped = (id: string) => [['system', id, 'its task is solved']];
+  let answer: (how: 'runs') => void = () => {};
+  const ways: Array<[string, Parameters<typeof world>[0], (w: World, id: string) => unknown]> = [
+    ['the stop is answered and the session is exited', {}, (w, id) => { assert.equal(w.sessions.get(id)!.state, 'exited'); }],
+    ['the end is told, and the stop never answered', { stops: () => new Promise(() => undefined) }, exits],
+    ['the end is told before the stop is answered', { stops: () => new Promise((r) => { answer = r; }) }, exits],
+  ];
+  for (const [way, o, end] of ways) {
+    const w = world({ check: () => found, ...o });
+    const t = await atWork(w);
+    await w.stop(t.worker);
+    await after(w, 5, () => false);
+    assert.deepEqual(asked(w), [t.worker], way);
+    await end(w, t.worker);
+    assert.deepEqual([told(w), w.store.owed()], [stopped(t.worker), []], `${way}: settled at once`);
+    Object.assign(w.sessions.get(t.worker)!, { state: 'busy', accountId: 'a2' });
+    answer('runs');
+    await after(w, 60, () => false);
+    assert.deepEqual([asked(w).length, told(w), w.sessions.get(t.worker)!.state], [1, stopped(t.worker), 'busy'], way);
+  }
+
+  // It ended by itself before a stop was asked for, and runs again: it is the owner's, and Fleet stopped nothing.
+  const own = world({ check: () => found });
+  const u = await atWork(own);
+  await own.stop(u.worker);
+  exits(own, u.worker);
+  await after(own, 60, () => false);
+  assert.deepEqual([asked(own), told(own), own.store.owed()], [[], [], []]);
+
+  // Not settled by another computer's word, nor by a hub that is handing over: the next one finds the session ended, and tells it.
+  const w = world({ check: () => found, stops: () => new Promise(() => undefined) });
+  const v = await atWork(w);
+  await w.stop(v.worker);
+  await after(w, 5, () => false);
+  exits(w, v.worker, 'n2');
+  Object.assign(w.hub, { handingOver: true });
+  exits(w, v.worker);
+  assert.deepEqual([w.store.owed().map((x) => x.id), told(w)], [[v.id], []]);
+  Object.assign(w.hub, { handingOver: false });
+  w.sessions.get(v.worker)!.state = 'exited';
+  await after(w, 5, () => false, w.nextHub(w.runner));
+  assert.deepEqual([w.store.owed(), told(w)], [[], stopped(v.worker)]);
+});
+
+test('A-24 AC-1: a session somebody stopped themself after Fleet asked is not told as stopped by Fleet; none is asked for meanwhile, and again if it did not end', async () => {
+  const w = world({ check: () => found, stops: () => new HttpError(504, 'no answer in time') });
+  const t = await atWork(w);
+  await w.stop(t.worker);
+  await after(w, 5, () => false);
+  w.runner.workers.stoppedByHand(t.worker);
+  exits(w, t.worker);
+  assert.deepEqual([told(w), w.store.owed()], [[['system', t.worker, 'failed: no answer in time']], []]);
+
+  // Also where the next hub sees the end.
+  const n = world({ check: () => found, stops: () => new Promise(() => undefined) });
+  const u = await atWork(n);
+  await n.stop(u.worker);
+  await after(n, 5, () => false);
+  n.runner.workers.stoppedByHand(u.worker);
+  n.sessions.get(u.worker)!.state = 'exited';
+  await after(n, 5, () => false, n.nextHub(n.runner));
+  assert.deepEqual([told(n), n.store.owed()], [[], []]);
+
+  // Theirs came before Fleet asked, and did nothing: Fleet asks once theirs had its time, and that stop is told as its own.
+  const f = world({ check: () => found });
+  const v = await atWork(f);
+  await f.stop(v.worker);
+  f.runner.workers.stoppedByHand(v.worker);
+  assert.equal(await after(f, 5, () => asked(f).length > 0), null, 'theirs is under way');
+  assert.ok(await after(f, 25, ended(f, v.worker)));
+  assert.deepEqual(told(f), [['system', v.worker, 'its task is solved']]);
+});
+
 test('A-24 AC-1: a worker its computer lists and this hub cannot read is running: its stop is asked for, and stays owed', async () => {
   const w = world({ check: () => found });
   const t = await atWork(w);

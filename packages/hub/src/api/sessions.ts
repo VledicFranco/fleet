@@ -147,6 +147,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
   r.route('DELETE', '/api/sessions/:id', async (c) => {
     const s = mustSession(hub, c.params[0]);
     guard(hub, c, s, 'act', 'kill');
+    tasks?.workers.stoppedByHand(s.id); // before it is: its end is told before the answer
     // Told once it happened: a computer that did not answer stopped nothing, as far as anyone knows.
     try {
       const r = await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
