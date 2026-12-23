@@ -1,7 +1,8 @@
 // On a 360 px phone, what a session's panel and the list show of what somebody named stays on the screen and whole (UX.md,
 // cut text): the Move-to menu beside a long account, a long browser profile's and secrets' chips, the terminal's title, what
 // the timeline says of a long prompt, Continue login for a long account, and the banners of a folder to trust and of an
-// account out of usage. A menu is the one thing that cuts, by itself, and its list shows each account whole (UX.md).
+// account out of usage. A menu is the one thing that cuts, by itself, and its list shows each account whole (UX.md). Then
+// what a phone's screen has room for: who asks first in the list.
 import { test, expect, type Locator } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -121,4 +122,31 @@ test('a session\'s panel and the list keep what somebody named on a phone\'s scr
     return { char: node.data[i], beside: node.parentElement === d && texts[at].parentElement === d && (node === texts[at] || texts[at].nextSibling === node) };
   }, MINE);
   expect(next.beside, `«${next.char}» in the banner's sentence beside the account, in no box of its own`).toBe(true);
+});
+
+test('the list on a phone: who asks you stands first and says what for, and no line of a row holds only its time', async ({ page }) => {
+  const account = await fleet.loggedInAccount('alpha', 'main');
+  const asks = await fleet.readyWorker('alpha', 'shop', { accountId: account.id });
+  await fleet.readyWorker('alpha', 'later', { accountId: account.id });
+  await fleet.ok('POST', '/api/cards', {
+    sessionId: asks.id, what: 'Put the new page online?', why: 'Its tests pass.', recommend: 'now', undo: 'One click puts the old page back.',
+    options: [{ id: 'now', label: 'Put it online', cost: 'a minute offline' }, { id: 'later', label: 'Wait', cost: 'nothing' }],
+  });
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/list`);
+  const row = page.getByTestId('session-row-shop');
+  await expect(row.getByTestId('state-badge')).toHaveText('asks you');
+  await expect(row.getByTestId('row-wants')).toHaveText('Asks you: Put the new page online?');
+  // Both rest, and the other did something last.
+  const order = await page.locator('.session-row').evaluateAll((all) => all.map((e) => e.getAttribute('data-testid')));
+  expect(order.filter((id) => id === 'session-row-shop' || id === 'session-row-later')).toEqual(['session-row-shop', 'session-row-later']);
+  await expect(page.getByTestId('session-row-later').getByTestId('session-takes')).toBeVisible({ timeout: 20_000 });
+  for (const width of [390, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const alone = await page.locator('.session-row .meta').evaluateAll((all) => all.filter((meta) => {
+      const at = (e: Element) => e.getBoundingClientRect(), last = meta.querySelector('.meta-last')!.lastElementChild!, time = at(last);
+      return ![...meta.querySelectorAll('span')].some((e) => !e.contains(last) && at(e).width > 0 && at(e).top < time.bottom && at(e).bottom > time.top);
+    }).map((meta) => meta.textContent));
+    expect(alone, `rows whose time has a line of its own at ${width} px`).toEqual([]);
+  }
 });

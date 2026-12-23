@@ -96,7 +96,6 @@ section { margin-bottom: 22px; }
 .dot-ok { color: var(--ok); }
 .dot-off { color: #555b6b; box-shadow: none; }
 .badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; background: var(--glass-2); color: var(--muted); border: 1px solid var(--box); }
-.badge-warn { color: #1b1203; background: var(--warn); }
 /* One of the six states with its words (kit/tone.tsx, ToneBadge): the shape has its colour, the words only where they ask. */
 .badge[data-tone='needs-you'] { color: var(--warn); background: rgba(242, 184, 75, .15); }
 .badge[data-tone='broken'] { color: #ff8b8b; background: rgba(255, 107, 107, .15); }
@@ -177,7 +176,8 @@ section { margin-bottom: 22px; }
 .session-title { font-size: 15px; letter-spacing: -.01em; }
 .session-title .icon { vertical-align: -2px; margin-right: 7px; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 13px; font-size: 12px; color: var(--muted); }
-.meta > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.meta > span, .meta-last > span { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.meta > .meta-last { display: contents; }
 /* A row of chips (the secrets) moves a chip to the next line before it breaks one; its icon stays beside the first. */
 .meta > .chips { flex-wrap: wrap; row-gap: 4px; }
 .meta > .chips > .lead { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
@@ -192,6 +192,8 @@ section { margin-bottom: 22px; }
 
 /* A group with one thing in it: an account, a computer, a release, a task; and the lines of what happened, in the list. */
 :is(.account, .node, .release-bar, .task-row), .list-view .events { margin-bottom: 8px; padding: 12px var(--inset); border: 1px solid var(--box); border-radius: var(--r-3); background: var(--glass); }
+/* Each its own group, and not a line of one list. */
+:is(.account, .node, .release-bar) { margin-bottom: var(--gap); }
 .node { display: flex; gap: 11px; align-items: flex-start; }
 .node > .grow { min-width: 0; }
 .release-bar { display: flex; flex-direction: column; gap: 10px; }
@@ -307,6 +309,9 @@ section { margin-bottom: 22px; }
   .composer-wrap { position: sticky; z-index: 2; bottom: -12px; }
 }
 @container panel (max-width: 640px) {
+  /* The time goes to the next line with what stands before it, never by itself. */
+  .meta > .meta-last { display: inline-flex; gap: 13px; }
+  .meta-last > .grow { display: none; }
   .controls { width: 100%; }
   .composer .kbd { display: none; }
   .table, .table tbody, .table tr, .table td { display: block; width: 100%; }

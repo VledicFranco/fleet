@@ -15,6 +15,8 @@ const URGENCY: readonly Tone[] = ['needs-you', 'broken', 'working', 'done', 'unk
 
 /** A tone from a newer hub that this page does not know is drawn as not known. */
 export const asTone = (t: string | undefined): Tone => (t !== undefined && (URGENCY as readonly string[]).includes(t) ? t as Tone : 'unknown');
+/** Its place in a list that has the most urgent first: 0 is what needs the owner. */
+export const urgencyOf = (t: Tone): number => URGENCY.indexOf(asTone(t));
 export const worstTone = (tones: Iterable<Tone>): Tone => { const all = new Set(tones); return URGENCY.find((t) => all.has(t)) ?? 'quiet'; };
 
 /** `online`: its computer answers. One that does not says nothing true about its sessions. `asks`: as `attention`'s. */

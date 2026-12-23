@@ -1,4 +1,4 @@
-// The list's last events: what comes from outside and only waits for Lysica takes no place there; what she decided does. Each says
+// The list: what needs the owner first, in its own words. Its last events: what comes from outside and only waits for Lysica takes no place there; what she decided does. Each says
 // whose session it was in, but what she did in her own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,6 +14,30 @@ put('WebSocket', class {
   onmessage = (_: { data: string }) => undefined as void;
   constructor() { says = (msg) => { this.onmessage({ data: JSON.stringify(msg) }); }; }
   close() { /* closed */ }
+});
+
+test('what needs the owner is first, whatever it does besides, and says what it wants; then what works, then the rest, the newest first', async () => {
+  newPage();
+  hub.set('/api/tasks', () => ({ tasks: [] }));
+  const at = (m: number) => `2026-01-01T00:0${m}:00Z`;
+  const s = (id: string, state: string, minute: number, more: object = {}) => ({ id, name: id, role: 'worker', state, nodeId: 'n', accountId: 'a', cwd: `/w/${id}`, updatedAt: at(minute), createdAt: at(0), lastMessage: `${id} has finished`, ...more });
+  const sessions = [s('rests', 'idle', 9), s('works', 'busy', 1), s('told', 'idle', 0), s('away', 'busy', 8, { nodeId: 'gone' }), s('card', 'idle', 2), s('asks', 'awaiting-permission', 0, { pendingPermission: { tool: 'Bash', summary: 'npm test' } }), s('older', 'idle', 3)];
+  const card = { id: 'c', what: 'Publish it?', why: 'It is ready.', undo: 'One click.', recommend: 'a', options: [{ id: 'a', label: 'Publish', cost: 'nothing' }, { id: 'b', label: 'Wait', cost: 'nothing' }],
+    asker: { kind: 'session', name: 'card', sessionId: 'card', nodeId: 'n' }, by: 'human', createdAt: at(0), until: at(9), state: 'open' };
+  wsManager.start();
+  await act(async () => says({ t: 'fleet', nodes: [{ id: 'n', name: 'desk', online: true, sessions: [], roots: [] }, { id: 'gone', name: 'far', online: false, sessions: [], roots: [] }], accounts: [], sessions, suggestions: [{ id: 1, sessionId: 'told', text: 'go on', status: 'pending', createdAt: at(1) }], hub: null, events: [] }));
+  await act(async () => says({ t: 'cards', cards: [card] }));
+  const p = await draw(createElement(ListView));
+  const list = p.text('list-view') ?? '';
+  assert.deepEqual(sessions.map((x) => x.id).sort((a, b) => list.indexOf(a) - list.indexOf(b)), ['asks', 'card', 'told', 'works', 'away', 'rests', 'older']);
+  const row = (id: string) => p.text(`session-row-${id}`) ?? '';
+  for (const [id, wants] of [['asks', 'Wants to use Bash: npm test'], ['card', 'Asks you: Publish it?'], ['told', '1 suggestion from Lysica waiting']]) {
+    assert.ok(row(id).includes(wants), row(id));
+    assert.ok(!row(id).includes('has finished'), 'the last answer gives way to it');
+  }
+  assert.match(row('rests'), /idle.*rests has finished/s);
+  await p.close();
+  wsManager.stop();
 });
 
 test('a burst of events from outside pushes nothing out of the last events; a decision about one is there', async () => {

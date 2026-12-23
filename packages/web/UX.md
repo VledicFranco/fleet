@@ -140,6 +140,11 @@ Single letters are off as rule 7 says, and while a dialog is open. `Tab` reaches
 camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in `app/Panel.tsx`, `Space` in
 `lysica/Composer.tsx`.
 
+## Panels, rows and forms
+
+- **In the list what needs the owner is first**, the most urgent state before the others and then the newest, and its row
+  says what it wants in place of its last answer. A row's time never has a line of its own.
+
 ## Words other people or a model wrote
 
 - A title, a message or a name from outside is plain text: never markup, and nothing in it becomes a link or a button. A
