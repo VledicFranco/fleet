@@ -10,6 +10,10 @@
 //     with the same pattern again;
 //   - each file ends with its own summary, with a test in it or a suite its source skips (a file cut short sends none);
 //   - this process gets to its last line: its exit code is 1 until then.
+// Not seen, here as with `node --test`: a test that starts its own file again with this process's output inherited, and
+// then calls process.exit(0). The second one's summary bears the same file's name and is the only one that comes. No test
+// here does that; one that starts its own file must not hand it its output.
+// Stopped by a signal (SIGINT, SIGTERM, SIGHUP), it ends the files it runs before it ends itself, and is red.
 // A red test is said as it ends (✘), the whole of it in its file's turn. Local CI says in the environment where to write
 // which files were red (FLEET_TESTS_REPORT). The files start in the order of their paths, as with `node --test`. Not the
 // longest first: that starts the busiest files together, and the unit tests then took 62 and 100 s, three timing tests
@@ -52,9 +56,12 @@ const summaries = new Map();
 /** The files with a suite that is skipped: node does not count the tests in it, so such a file may end with none. */
 const skips = new Set();
 let tests = 0;
+/** Ends the files it runs: node sends each its SIGTERM, and this process ends once they have. A second signal ends it at once. */
+const stop = new AbortController();
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(sig, () => { problems.push(`stopped by ${sig}: not every test ran`); stop.abort(); });
 const rel = (f) => slashed(path.relative(process.cwd(), path.resolve(f)));
 if (files.length) {
-  const events = run({ files, timeout, concurrency: Number(o['test-concurrency']) || true, execArgv: [...o.import, new URL('./unit-guard.mjs', import.meta.url).href].flatMap((m) => ['--import', m]) });
+  const events = run({ files, timeout, signal: stop.signal, concurrency: Number(o['test-concurrency']) || true, execArgv: [...o.import, new URL('./unit-guard.mjs', import.meta.url).href].flatMap((m) => ['--import', m]) });
   // Said as a test ends, unlike test:pass and test:fail, which wait for the files started before it.
   events.on('test:complete', (t) => {
     if (!t.file) return;

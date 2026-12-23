@@ -31,14 +31,15 @@ time limit, without `GH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, 
      and a pattern that finds no file runs nothing; both exited 0 (Node 24.24, 2026-12-23). So every test file git tracks
      must run, and each must end with its own count of its tests, at least one (or a suite its source skips). A red test
      is said as it ends (`✘`), its whole story in its file's turn. Some files, as the script runs them:
-     `npm test -- --some=<file>`.
-   - In nine files whose tests mostly wait, they wait side by side (`describe(…, { concurrency: n })`): `beside-note`,
-     `note`, `side-by-side` and `topless` (the node's sessions), its `workdirs/git`, the hub's `caps` and `handover`, the
-     keeper's `run`, and `tools/hooks/hooks.test.mjs`. Each test there has a session, a hub, a repository or a run of its
-     own. Two kinds stay after that block, one after another: a test that turns on which of two things a few ms apart
-     comes first, and one that changes what its whole file shares (a class's method, `process.env`, the clock), which the
-     tests beside it would run into. Before another file gets such a block, break the product in the ways its tests catch:
-     the same tests must go red with the block and without it.
+     `npm test -- --some=<file>`. Stopped by a signal, it ends the files it runs first, and is red. One way to vanish it
+     does not see: a test that starts its own file again, lets that one write to the same output, and then calls
+     `process.exit(0)`: the second one's count bears the same file's name, and no other comes. No test does that today.
+   - Files whose tests mostly wait let them wait side by side (`describe(…, { concurrency: n })`; which:
+     `git grep -nE "^describe\(.*concurrency:" -- '*.test.ts' '*.test.mjs'`). Each test there has a session, a hub, a
+     repository or a run of its own. Two kinds stay after that block, one after another: a test that turns on which of
+     two things a few ms apart comes first, and one that changes what its whole file shares (a class's method,
+     `process.env`, the clock), which the tests beside it would run into. Before another file gets such a block, break the
+     product in the ways its tests catch: the same tests must go red with the block and without it.
    - A test file fails when its process still runs 10 s after its last test is over (`tools/ci/unit-guard.mjs`). A test
      is over once its own cleanup is, whether that passed, threw or timed out. The failure says what holds the process
      and names the last test that ran. The test that left it open may be an earlier one. A child process the file still

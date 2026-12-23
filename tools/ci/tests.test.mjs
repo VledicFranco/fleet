@@ -3,19 +3,25 @@
 // On fixtures in throwaway repositories, run as the scripts run them; the two scripts' own files are only listed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, tempRepo } from '../hooks/temp-repo.testkit.mjs';
 
-/** Runs tests.mjs on `files` (name to lines), all tracked but those in `untracked`, one at a time unless told. */
-function ran(files, { patterns = ['t/*.test.mjs'], env = {}, atOnce = 1, untracked = [] } = {}) {
+/** A throwaway repository with tests.mjs and `files` (name to lines). */
+function fixture(files) {
   const r = tempRepo();
+  fs.mkdirSync(path.join(r.dir, 't'));
+  for (const f of ['tests.mjs', 'unit-guard.mjs']) fs.copyFileSync(path.join(ROOT, 'tools/ci', f), path.join(r.dir, f));
+  for (const [name, lines] of Object.entries(files)) fs.writeFileSync(path.join(r.dir, 't', name), ["import { describe, test } from 'node:test';", "import fs from 'node:fs';", 'const wait = (ms) => new Promise((r) => setTimeout(r, ms));', ...lines].join('\n'));
+  r.g('add', '.');
+  return r;
+}
+
+/** Runs tests.mjs on `files`, all tracked but those in `untracked`, one at a time unless told. */
+function ran(files, { patterns = ['t/*.test.mjs'], env = {}, atOnce = 1, untracked = [] } = {}) {
+  const r = fixture(files);
   try {
-    fs.mkdirSync(path.join(r.dir, 't'));
-    for (const f of ['tests.mjs', 'unit-guard.mjs']) fs.copyFileSync(path.join(ROOT, 'tools/ci', f), path.join(r.dir, f));
-    for (const [name, lines] of Object.entries(files)) fs.writeFileSync(path.join(r.dir, 't', name), ["import { describe, test } from 'node:test';", "import fs from 'node:fs';", 'const wait = (ms) => new Promise((r) => setTimeout(r, ms));', ...lines].join('\n'));
-    r.g('add', '.');
     for (const f of untracked) r.g('rm', '-q', '--cached', `t/${f}`);
     const clean = { ...process.env, NO_COLOR: '1', FLEET_TESTS_REPORT: 'report.json', ...env };
     delete clean.NODE_TEST_CONTEXT; // set by the runner of this file
@@ -46,6 +52,29 @@ test('tests that vanish turn the run red, though node counts no failure: a proce
   assert.match(out, /^✘ t\/side\.test\.mjs ended without saying how its tests went/m);
   assert.match(out, /^✘ t\/empty\.test\.mjs has no test$/m);
   assert.doesNotMatch(out, /✘ t\/a\.test/);
+});
+
+test('stopped by a signal of its own, it ends its files with it and is red', { skip: process.platform === 'win32' && 'Windows ends a process outright: it gets no signal to act on' }, async () => {
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+    const r = fixture({ 'hangs.test.mjs': ["test('hangs', async () => { fs.writeFileSync('pid', String(process.pid)); await wait(60_000); });"], 'late.test.mjs': ["fs.writeFileSync('late', '');", ...OK] });
+    let file = 0;
+    try {
+      const env = { ...process.env, NO_COLOR: '1' };
+      delete env.NODE_TEST_CONTEXT;
+      const p = spawn(process.execPath, ['tests.mjs', '--test-timeout=60000', '--test-concurrency=1', 't/*.test.mjs'], { cwd: r.dir, env, stdio: ['ignore', 'pipe', 'inherit'] });
+      let out = '';
+      p.stdout.on('data', (d) => { out += d; });
+      const ended = new Promise((done) => p.on('close', (code, by) => done({ code, by })));
+      const pid = () => { try { return Number(fs.readFileSync(path.join(r.dir, 'pid'), 'utf8')); } catch { return 0; } };
+      while (!(file = pid()) && p.exitCode === null) await new Promise((done) => setTimeout(done, 20));
+      p.kill(signal);
+      assert.deepEqual(await ended, { code: 1, by: null }, out);
+      assert.throws(() => process.kill(file, 0), { code: 'ESRCH' }, `${signal}: the file it was running is still there`);
+      file = 0;
+      assert.match(out, new RegExp(`^✘ stopped by ${signal}: not every test ran$`, 'm'));
+      assert.equal(fs.existsSync(path.join(r.dir, 'late')), false, 'and it starts no other');
+    } finally { if (file) process.kill(file, 'SIGKILL'); r.done(); }
+  }
 });
 
 test('files that vanish turn the run red: a pattern that finds none, a test file git tracks that no pattern finds, a list git cannot give in CI', () => {
