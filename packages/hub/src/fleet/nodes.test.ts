@@ -139,3 +139,29 @@ test('an RPC failure says whether the node may have acted: offline never sent it
   a.close(1006);
   await assert.rejects(lost, (e: { status?: number; unsent?: boolean }) => e.status === 503 && e.unsent === false);
 });
+
+test('a message the hub fails on ends its link with 4500: nothing more is taken from it but answers, and a failed hello is not welcomed', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const said: string[] = [];
+  const failing = new Set(['session.removed']);
+  const take = (what: string) => { said.push(what); if (failing.has(what)) throw new Error('disk full'); };
+  const links = new NodeLinks({ hello: () => take('hello'), message: (_n, m) => take(m.t), frame: () => take('frame'), closed: () => take('closed') }, 60_000, (n) => n);
+  const a = new FakeWs();
+  a.close = (code: number) => { a.readyState = 2; a.closed = code; }; // as a real socket: closing, with what was on its way still to come
+  links.accept(a as unknown as WebSocket);
+  a.say(hello);
+  const kill = links.rpc('n1', 'session.kill', { sessionId: 'k' }, 60_000);
+  a.say({ t: 'session.removed', sessionId: 's' });
+  assert.equal(a.closed, 4500);
+  a.say({ t: 'inventory', accounts: [], sessions: [] });
+  a.emit('message', Buffer.from([1, 2]), true);
+  a.say({ t: 'rpc.result', id: a.sent.find((m) => typeof m.id === 'number')!.id, ok: true, result: { ok: true } });
+  assert.deepEqual(await kill, { ok: true }, 'what it did is not told as failed');
+  failing.add('closed').add('hello');
+  a.emit('close');
+  assert.deepEqual(said, ['hello', 'session.removed', 'closed']);
+  const b = new FakeWs();
+  links.accept(b as unknown as WebSocket);
+  b.say(hello);
+  assert.deepEqual([b.closed, b.sent], [4500, []]);
+});

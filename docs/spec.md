@@ -1250,6 +1250,10 @@ How long the owner looked at Fleet, what was asked of them and what the supervis
     at a time (`packages/hub/src/fleet/intake.ts`): one that cannot be read is left out, the others are taken, and the computer counts as
     having reported. What is left out is still on the list, so what the hub knew of it stays as last read, and only what a computer no
     longer lists is taken for removed. A `hello` whose `protocol` is not the hub's own (`PROTOCOL_VERSION`) is logged once; its link stays.
+11. **What cannot be kept.** When the hub fails on a message of a node, its `hello` included (a full disk, a database another program
+    holds), it stays up, logs what is lost and closes that link with one more code, 4500: the node redials after 5 s (one of an older
+    release after its backoff) and its inventory says what it has now. A failed `hello` gets no `welcome`, and nothing more is taken from
+    such a link but answers: the event that failed is lost, and so are those on their way behind it. The same failure of one computer is logged once until a `hello` of it is kept.
 
 ## Releases (ADR-006)
 

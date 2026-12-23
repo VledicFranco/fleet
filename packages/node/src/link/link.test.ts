@@ -12,6 +12,7 @@ test('a link handed over to a new hub (1012) redials at once without growing the
   assert.deepEqual(redial(1001, 500), { delay: 500, backoff: 1000 });
   assert.deepEqual(redial(1006, 8000), { delay: 8000, backoff: 10_000 });
   assert.deepEqual(redial(4409, 500), { delay: 10_000, backoff: 10_000 }, 'another daemon with this id: the longest wait');
+  assert.deepEqual(redial(4500, 500), { delay: 5_000, backoff: 10_000 }, 'a hub that cannot write: each dial costs it more than half a second');
 });
 
 test('events the node could not send are on disk a moment later, with no stop, and sent by its next start, once, oldest first', async () => {

@@ -1,8 +1,10 @@
 // What reaches the hub over its links, on the real hub and its database: a message, or a part of one, that this version cannot read costs
-// itself alone, and the log says which kind and which fields, never what stood in them.
+// itself alone, and the log says which kind and which fields, never what stood in them; and a database that takes no writes costs the link
+// of the computer it failed for, never the hub.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import type { DatabaseSync } from 'node:sqlite';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION, type SessionInfo } from '@fleet/protocol';
 import { owner, until, world } from './world.testkit.ts';
@@ -13,6 +15,8 @@ function logged(t: TestContext): string[] {
   t.mock.method(console, 'error', (...a: unknown[]) => { lines.push(a.join(' ')); });
   return lines;
 }
+/** As on a full disk: from now on SQLite itself refuses every write, and reads go on. */
+const writes = (w: Awaited<ReturnType<typeof world>>, on: boolean) => (w.db as unknown as { db: DatabaseSync }).db.exec(`PRAGMA query_only = ${on ? 0 : 1}`);
 const at = '2026-12-22T10:00:00.000Z';
 const session = (id: string, state: string): Record<string, unknown> => ({ id, nodeId: 'n1', accountId: 'a1', name: id, cwd: '/w', role: 'worker', state, createdAt: at, updatedAt: at, cols: 80, rows: 24, autoRotate: true, grant: 'observe' });
 const states = (all: Iterable<SessionInfo>) => Object.fromEntries([...all].map((s) => [s.id, s.state]));
@@ -101,6 +105,50 @@ test('what a page sends that this hub cannot read is logged too, and its socket 
       '[fleet-hub] a page sent what this version cannot read, so it is left out: input (data)',
       '[fleet-hub] a page sent what this version cannot read, so it is left out: something that is not JSON',
     ]);
+    page.close();
+  } finally { await w.done(); }
+});
+
+test('a database that takes no writes ends the link of the computer it failed for, its hello included, and never the hub; once it takes them again, the computer is back with all it has', async (t) => {
+  const lines = logged(t);
+  const w = await world();
+  try {
+    const n = await w.node('idle');
+    const { base, cookie } = await owner(w);
+    const answers = async () => (await fetch(`http://${base}/api/fleet`, { headers: { cookie } })).status;
+    const page = new WebSocket(`ws://${base}/ws`, { headers: { cookie, origin: `http://${base}` } });
+    const seen: boolean[] = [];
+    page.on('message', (m) => { const x = JSON.parse(String(m)) as { t: string; node?: { online: boolean } }; if (x.t === 'node') seen.push(x.node!.online); });
+    await once(page, 'open');
+
+    writes(w, false);
+    n.send({ t: 'event', event: { at, kind: 'hook.Stop', sessionId: 's-n1', data: { lastMessage: 'secret' } } });
+    await n.left();
+    assert.equal(await answers(), 200);
+    await until('the page to hear that it is offline', () => seen.at(-1) === false);
+
+    for (let k = 0; k < 2; k++) {
+      const again = new WebSocket(`ws://${base}/ws/node`, { headers: { authorization: 'Bearer node-token' } });
+      again.on('open', () => again.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, nodeId: 'n1', name: 'n1', hostname: 'h', os: 'test', version: '0', claudeVersion: null, roots: [] })));
+      assert.equal((await once(again, 'close'))[0], 4500, 'told to dial again');
+      await n.left();
+    }
+    assert.equal(await answers(), 200);
+    const why = 'attempt to write a readonly database';
+    assert.deepEqual(lines, [
+      `[fleet-hub] computer "n1": its event "hook.Stop" could not be kept and is lost (${why}). Its link is closed (4500); it dials again and says what it has now`,
+      `[fleet-hub] computer "n1": that it went offline could not be recorded (${why})`,
+      `[fleet-hub] computer "n1": its hello could not be kept (${why}). Its link is closed (4500); it dials again and says what it has now`,
+    ], 'each once, however often it dials');
+
+    writes(w, true);
+    const back = await w.node('busy');
+    assert.deepEqual([w.hub.nodes.get('n1')?.online, w.hub.reported.has('n1'), states(w.hub.sessions.values())], [true, true, { 's-n1': 'busy' }]);
+    writes(w, false);
+    back.send({ t: 'event', event: { at, kind: 'hook.Stop', sessionId: 's-n1', data: {} } });
+    await back.left();
+    assert.equal(lines.length, 5, 'a computer that was back is news again');
+    writes(w, true);
     page.close();
   } finally { await w.done(); }
 });

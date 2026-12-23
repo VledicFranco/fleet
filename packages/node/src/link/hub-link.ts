@@ -14,14 +14,18 @@ export interface HubLinkHandlers {
 const MAX_BACKOFF = 10_000;
 /** 1012 (service restart): another hub took the port and is waiting for this node now. */
 const HANDED_OVER = 1012;
+/** The hub could not write what this node sent (a full disk, a database another program holds for a while), and how long to leave it: each try can hold the whole hub up. */
+const NOT_KEPT = 4500;
+const NOT_KEPT_MS = 5_000;
 
 /**
  * When to redial after a close with `code`, and the backoff after that: at once (50 ms) when handed over to a new hub,
- * without growing the backoff; the longest wait after 4409 (another daemon has this node id); else the backoff, doubled.
+ * without growing the backoff; the longest wait after 4409 (another daemon has this node id); 5 s after a hub that could
+ * not keep what this node sent; else the backoff, doubled.
  */
 export function redial(code: number, backoff: number): { delay: number; backoff: number } {
   if (code === HANDED_OVER) return { delay: 50, backoff };
-  const delay = code === 4409 ? MAX_BACKOFF : backoff;
+  const delay = code === 4409 ? MAX_BACKOFF : code === NOT_KEPT ? NOT_KEPT_MS : backoff;
   return { delay, backoff: Math.min(delay * 2, MAX_BACKOFF) };
 }
 

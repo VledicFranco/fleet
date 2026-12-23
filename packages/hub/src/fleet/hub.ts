@@ -295,9 +295,10 @@ export class Hub {
     // Handed over to the hub that replaced this one: not offline. The database is shared with that hub, which records
     // the node as linked; writing here would undo it.
     if (this.standingBy) return;
+    if (n) this.broadcast({ t: 'node', node: this.nodes.get(n.id)! }); // first: the pages hear of it also when it cannot be written
     // The supervisor's workers there count as last seen from now, for two days at most if it never comes back (V-4).
     this.budget.offline(nodeId);
-    if (n) { this.db.saveNode(this.nodes.get(n.id)!); this.broadcast({ t: 'node', node: this.nodes.get(n.id)! }); }
+    if (n) this.db.saveNode(this.nodes.get(n.id)!);
     const release = this.releases.updating(nodeId);
     this.event({ kind: 'node.disconnected', nodeId, actor: 'system', data: { name: n?.name, ...(release ? { update: true, reason: `restarting into release ${release.slice(0, 12)}` } : {}) } });
   }

@@ -5,10 +5,11 @@
 // across a reconnect; they fail with 503 when the node's last link closes, or 504 at their deadline. Handing over to a
 // new hub (ADR-006), each link closes with 1012 once its node's RPCs have their answers (a few seconds at most). Right
 // after the public port is routed to this hub, an RPC to a node that is still redialling waits for it a few seconds first.
+// What the hub fails to keep of a message (a full disk, a database another program holds) ends that link with 4500, never the hub.
 import type { WebSocket } from 'ws';
 import type { HubToNode, RpcMethod, RpcParams, RpcResults } from '@fleet/protocol';
 import { HttpError, nodeError } from '../errors.ts';
-import { Intake, type FromNode } from './intake.ts';
+import { computer, Intake, type FromNode } from './intake.ts';
 import { guardSocket } from './sockets.ts';
 
 interface NodeConn {
@@ -42,6 +43,8 @@ export class NodeLinks {
   private graceUntil = 0;
   private readonly helloWaiters = new Map<string, Set<() => void>>();
   private readonly intake = new Intake();
+  /** What was logged of each computer whose messages could not be kept, since its last hello that was: said once, though it dials again and again. */
+  private readonly failing = new Map<string, Set<string>>();
   /** Bumped by each hand-over and each return to service: a hand-over still draining stops when it changes. */
   private handOvers = 0;
 
@@ -53,11 +56,21 @@ export class NodeLinks {
   accept(ws: WebSocket): void {
     guardSocket(ws, 'node', this.heartbeatMs);
     let conn: NodeConn | null = null;
+    /** The hub failed on a message of it: it is closing, and its computer says all it has on the next one. */
+    let failed = false;
+    const kept = (nodeId: string, what: string, keep: () => void): boolean => {
+      try { keep(); return true; } catch (e) {
+        failed = true;
+        this.failed(nodeId, what, e, '. Its link is closed (4500); it dials again and says what it has now');
+        ws.close(4500, 'the hub could not keep what this computer sent: its log says why');
+        return false;
+      }
+    };
     const helloTimer = setTimeout(() => { if (!conn) ws.close(4401, 'hello timeout'); }, 5000);
     ws.on('message', (data, isBinary) => {
-      // A link replaced by a newer one reports nothing more (a late inventory on it would be out of date); an answer on
-      // it still settles its call (ids are unique).
-      const current = !!conn && this.conns.get(conn.nodeId) === conn;
+      // A link replaced by a newer one, or one that failed, reports nothing more (a late inventory on it would be out of
+      // date); an answer on it still settles its call (ids are unique).
+      const current = !!conn && !failed && this.conns.get(conn.nodeId) === conn;
       if (isBinary) { if (current) this.events.frame(data as Buffer); return; }
       const msg = this.intake.take(conn && this.nameOf(conn.nodeId), data.toString());
       if (!msg) return;
@@ -70,7 +83,8 @@ export class NodeLinks {
         if (old) old.ws.close(4409, 'replaced by a new connection');
         conn = { ws, nodeId: msg.nodeId };
         this.conns.set(msg.nodeId, conn);
-        this.events.hello(msg);
+        if (!kept(msg.nodeId, 'its hello could not be kept', () => this.events.hello(msg))) return;
+        this.failing.delete(msg.nodeId);
         ws.send(JSON.stringify({ t: 'welcome', hubVersion: '0.1.0', release: this.release, digest: true } satisfies HubToNode));
         for (const wake of this.helloWaiters.get(msg.nodeId) ?? []) wake();
         this.helloWaiters.delete(msg.nodeId);
@@ -86,7 +100,8 @@ export class NodeLinks {
         try { p.taken?.(msg.result); p.resolve(msg.result); } catch (e) { p.reject(e as Error); }
         return;
       }
-      if (current) this.events.message(conn.nodeId, msg);
+      const { nodeId } = conn;
+      if (current) kept(nodeId, msg.t === 'event' ? `its event ${JSON.stringify(msg.event.kind.slice(0, 80))} could not be kept and is lost` : `its ${msg.t} could not be kept`, () => this.events.message(nodeId, msg));
     });
     ws.on('close', () => {
       clearTimeout(helloTimer);
@@ -96,8 +111,17 @@ export class NodeLinks {
       const waiting = this.pending.get(conn.nodeId);
       this.pending.delete(conn.nodeId);
       for (const p of waiting?.values() ?? []) { clearTimeout(p.timer); p.reject(new HttpError(503, 'node disconnected')); }
-      this.events.closed(conn.nodeId);
+      try { this.events.closed(conn.nodeId); } catch (e) { this.failed(conn.nodeId, 'that it went offline could not be recorded', e); }
     });
+  }
+
+  /** Logs what the hub could not keep of a computer, with where in the code unless it is the database that says no. */
+  private failed(nodeId: string, what: string, e: unknown, then = ''): void {
+    const line = `[fleet-hub] ${computer(this.nameOf(nodeId))}: ${what} (${e instanceof Error ? e.message : String(e)})${then}`;
+    const said = this.failing.get(nodeId) ?? new Set();
+    if (said.has(line)) return;
+    this.failing.set(nodeId, said.add(line));
+    if ((e as { code?: unknown } | null)?.code === 'ERR_SQLITE_ERROR') console.error(line); else console.error(line, e);
   }
 
   /** Sends a message on the node's link; false when the node is offline. */
