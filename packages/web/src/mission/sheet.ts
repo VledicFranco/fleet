@@ -1,5 +1,6 @@
-// How much of a phone's canvas the closed sheet of what needs the owner takes: what the canvas brings into view stands clear
-// of it. Measured, for the sheet is as high as its first question. It counts in steps, and only grows for as long as something
+// How much of the canvas's foot what stands there takes, where that is not always the same: what the canvas brings into view
+// stands clear of it. The closed sheet of what needs the owner, on a phone, and the dock while it says why she cannot wake.
+// The sheet: measured, for it is as high as its first question. It counts in steps, and only grows for as long as something
 // waits, so that the canvas does not move with every question. An open sheet moves nothing: it is there for a moment.
 import { useLayoutEffect, useState, type RefObject } from 'react';
 
@@ -12,13 +13,18 @@ export const sheetRoom = (before: number, high: number): number => Math.max(befo
 /** `free`: what the page's bars leave of the screen's height. */
 export const sheetWithin = (took: number, free: number): number => Math.min(took, Math.max(0, free - LEAST));
 
+/** What stands at the canvas's foot under this selector, while it is asked for. Looked for after every drawing: it comes and goes on its own. */
+function useStanding(foot: RefObject<HTMLElement>, asked: boolean, selector: string): HTMLElement | null {
+  const [it, setIt] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => setIt((asked ? foot.current?.querySelector<HTMLElement>(selector) : null) ?? null));
+  return it;
+}
+
 /** `waits`: something is in it, on show or under a panel; `closed`: it is on show, and closed; `bars`: what the page's other controls take of the height. */
 export function useSheet(foot: RefObject<HTMLElement>, waits: boolean, closed: boolean, bars: number): number {
   const [now, set] = useState({ took: 0, screen: window.innerHeight });
   useLayoutEffect(() => { if (!waits) set((was) => ({ ...was, took: 0 })); }, [waits]);
-  const [sheet, setSheet] = useState<HTMLElement | null>(null);
-  // Looked for after every drawing: it comes and goes on its own (Decisions.tsx).
-  useLayoutEffect(() => setSheet((closed ? foot.current?.querySelector<HTMLElement>('[data-testid="needs-you"]') : null) ?? null));
+  const sheet = useStanding(foot, closed, '[data-testid="needs-you"]');
   useLayoutEffect(() => {
     if (!sheet) return;
     const read = () => set((was) => {
@@ -32,4 +38,25 @@ export function useSheet(foot: RefObject<HTMLElement>, waits: boolean, closed: b
     return () => { watch.disconnect(); window.removeEventListener('resize', read); };
   }, [sheet]);
   return sheetWithin(now.took, now.screen - bars);
+}
+
+/** The dock's row as it mostly is (lysica.css, .lys-dock-row). */
+const ROW = 60;
+
+/**
+ * How much higher the dock is than its row mostly is, while it says why she cannot wake (`says`), which it says whole. Not what an
+ * answer of hers over it or a long line in it take: those are there for a moment.
+ */
+export function useDockMore(foot: RefObject<HTMLElement>, says: boolean): number {
+  const [more, setMore] = useState(0);
+  const row = useStanding(foot, says, '.lys-dock-row');
+  useLayoutEffect(() => {
+    if (!row) return setMore(0);
+    const read = () => setMore(Math.max(0, row.offsetHeight - ROW));
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(row);
+    return () => watch.disconnect();
+  }, [row]);
+  return more;
 }

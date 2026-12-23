@@ -9,9 +9,10 @@ import { login } from '../src/ui.ts';
 
 const PHONE = { width: 390, height: 844 }, SMALL = { width: 360, height: 640 }, SIDE = { width: 844, height: 390 }, DESK = { width: 1440, height: 900 };
 type Size = typeof PHONE;
-const open = async (browser: Browser, fleet: Fleet, viewport: Size): Promise<Page> => {
+/** `serviceWorkers`: blocked where a test routes requests, which a page the service worker has taken can slip past (README, «Boundary»). */
+const open = async (browser: Browser, fleet: Fleet, viewport: Size, serviceWorkers: 'allow' | 'block' = 'allow'): Promise<Page> => {
   const touch = viewport.width < 1000;
-  const page = await (await browser.newContext({ reducedMotion: 'reduce', viewport, ...(touch ? { hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : {}) })).newPage();
+  const page = await (await browser.newContext({ reducedMotion: 'reduce', serviceWorkers, viewport, ...(touch ? { hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : {}) })).newPage();
   await login(page, fleet);
   return page;
 };
@@ -41,6 +42,30 @@ test.describe('the first steps', () => {
       await page.context().close();
     });
   }
+
+  test('while the dock says at length why she cannot wake, a first step ends above it, upright and on its side', async ({ browser }) => {
+    const reason = 'no account on the-computer-with-the-long-name-in-the-kitchen has headroom for her, and every other computer went offline a while ago; she resumes when one does, or start her afresh';
+    const status = await fleet.ok<object>('GET', '/api/lysica');
+    for (const size of [SMALL, SIDE]) {
+      const page = await open(browser, fleet, size, 'block');
+      await page.route('**/api/lysica', (route) => route.fulfill({ json: { ...status, keeper: { enabled: true, state: 'waiting', reason, lastError: null, nextTryAt: null } } }));
+      await page.reload();
+      await expect(page.getByTestId('lys-dock-status')).toHaveText(`Can't wake yet: ${reason}`);
+      await expect(page.getByTestId('persona-pick-aurora')).toBeVisible();
+      const below = async () => { const [step, dock] = [(await page.locator('.mission-setup').boundingBox())!, (await page.locator('.lys-dock-row').boundingBox())!]; return Math.round(dock.y - step.y - step.height); };
+      await expect.poll(below, { message: `from the step to the dock at ${size.width}` }).toBeGreaterThanOrEqual(8);
+      for (const id of ['persona-pick-lysica', 'persona-pick-aurora', 'persona-make']) expect.soft(await reached(page, id), id).toBe(true);
+      await shot(page, `choose-asleep-${size.width}`);
+      if (size === SMALL) {
+        // A window made narrower: the same words take more lines, and nothing else on the map changes.
+        await page.setViewportSize({ width: 480, height: 640 });
+        await expect.poll(below).toBeGreaterThanOrEqual(8);
+        await page.setViewportSize(SMALL);
+        await expect.poll(below, { message: 'from the step to the dock once the window is narrower' }).toBeGreaterThanOrEqual(8);
+      }
+      await page.context().close();
+    }
+  });
 
   test('then a computer: the command to run on it whole, and where its token comes from', async ({ browser }) => {
     await fleet.ok('POST', '/api/lysica/personas/choose', { id: 'lysica' });

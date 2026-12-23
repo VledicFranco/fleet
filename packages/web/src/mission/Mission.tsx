@@ -17,7 +17,7 @@ import { countTones, liveOf, onAccount, sceneOf, tiesOf } from './scene.ts';
 import { usePlaces } from './places.ts';
 import { NoComputers, Onboarding } from './Setup.tsx';
 import { bring, OpenTask } from './ask.ts';
-import { useSheet } from './sheet.ts';
+import { useDockMore, useSheet } from './sheet.ts';
 import { Controls, Status } from './Status.tsx';
 
 /** What the page's own controls cover, in pixels: the stylesheet draws them to it (mission.css, app.css). */
@@ -133,11 +133,12 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const open = small ? sheetOpen : trayOpen;
   // On a low screen a sheet would take what is left of the canvas: there the tray is its count until it is opened.
   const sheet = small && !low;
-  const sheetHigh = useSheet(foot, asking && sheet, tray && sheet && !open, BAR + DOCK);
+  const dockHigh = DOCK + useDockMore(foot, dock && !live.her && status?.keeper.state === 'waiting');
+  const sheetHigh = useSheet(foot, asking && sheet, tray && sheet && !open, BAR + dockHigh);
   const now: Pick<Room, 'top' | 'right' | 'bottom' | 'left'> = {
     top: BAR + (setup ? firstHeight + EDGE : 0), left: EDGE,
     right: cover === 'side' && !small ? SIDE_PANEL : tray && !small && open ? TRAY : EDGE,
-    bottom: (dock ? DOCK : EDGE) + (tray ? sheetHigh : 0),
+    bottom: (dock ? dockHigh : EDGE) + (tray ? sheetHigh : 0),
   };
   // Under a panel that covers it all the canvas keeps its view: it is where the owner left it when they come back.
   const covered = useRef(now);
