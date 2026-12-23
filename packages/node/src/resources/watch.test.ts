@@ -10,6 +10,10 @@ import { ResourceWatch, type ResourceHost } from './watch.ts';
 
 const MB = 1024 * 1024;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Waits for what a test needs, not for a fixed time: a busy computer takes longer. */
+async function until(cond: () => boolean, what: string): Promise<void> {
+  for (const end = performance.now() + 10_000; !cond(); await sleep(10)) if (performance.now() > end) assert.fail(`not within 10 s: ${what}`);
+}
 const proc = (pid: number, ppid: number, memMb: number): ProcUse => ({ pid, ppid, pgid: pid, started: 1, memBytes: memMb * MB, cpuMs: 0, endedCpuMs: 0 });
 
 /** A reader a test drives: `answer` is what the next question gets, and the counts say what was asked. */
@@ -232,13 +236,11 @@ test('a question that fails is said once, sends nothing, and the next one is ask
   const w = new ResourceWatch(f.reader, h, undefined, 30);
   try {
     w.start();
-    await sleep(200);
-    assert.ok(f.asked.processes > 1);
+    await until(() => f.asked.processes > 1, 'it asks again after a failure');
     assert.equal(sent.length, 0, 'never a reading of zero');
     assert.deepEqual(said, ['[fleet-node] cannot read what the sessions take: no ps here']);
     broken = false;
-    await sleep(100);
-    assert.ok(sent.length > 0);
+    await until(() => sent.length > 0, 'the next question is asked and its answer sent');
   } finally { w.stop(); console.error = error; }
 });
 

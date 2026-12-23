@@ -77,6 +77,9 @@ export async function world(shared?: string, release: string | null = null, vaul
     const left = () => until(`the hub to see ${nodeId} gone`, () => !hub.nodes.get(nodeId)?.online);
     const t = new Date().toISOString();
     const info = (st: SessionInfo['state']): SessionInfo => ({ id: `s-${nodeId}`, nodeId, accountId: 'a2', name: 'w', cwd: '/w', role: 'worker', state: st, createdAt: t, updatedAt: t, cols: 80, rows: 24, autoRotate: true, grant: 'observe' });
+    // As a computer answers these: with the session, starting again on the account it was moved to. The hub records what it is given.
+    const relaunched = (method?: string, p?: Record<string, unknown>) => (method === 'session.handoff' || method === 'session.revive'
+      ? { ...info('spawning'), ...(typeof p?.toAccountId === 'string' ? { accountId: p.toAccountId } : {}) } : undefined);
     ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, nodeId, name: nodeId, hostname: 'h', os: 'test', version: '0', claudeVersion: null, roots: [], ...o.hello })));
     const accounts = (o.accounts ?? []).map((a) => ({ nodeId, name: a.id, configDir: `/c/${a.id}`, ...a }));
     ws.on('message', (raw) => {
@@ -97,7 +100,7 @@ export async function world(shared?: string, release: string | null = null, vaul
         calls.push({ method: m.method ?? '', params: m.params ?? {} });
         if (o.hold?.includes(m.method ?? '')) { held.push({ method: m.method ?? '', id: m.id ?? 0 }); return; }
         const refusal = o.refuse?.[m.method ?? ''];
-        const answer = refusal ? { t: 'rpc.result', id: m.id, ok: false, ...(typeof refusal === 'string' ? { error: refusal } : refusal) } : { t: 'rpc.result', id: m.id, ok: true, result: o.results?.[m.method ?? ''] ?? { accepted: true } };
+        const answer = refusal ? { t: 'rpc.result', id: m.id, ok: false, ...(typeof refusal === 'string' ? { error: refusal } : refusal) } : { t: 'rpc.result', id: m.id, ok: true, result: o.results?.[m.method ?? ''] ?? relaunched(m.method, m.params) ?? { accepted: true } };
         if (o.delayMs) setTimeout(() => ws.send(JSON.stringify(answer)), o.delayMs); else ws.send(JSON.stringify(answer));
       }
     });
