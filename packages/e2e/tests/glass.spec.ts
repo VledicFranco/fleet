@@ -155,7 +155,7 @@ test('on a phone what the prompt box covers is blurred: the keys that scroll und
     for (let i = 4; i < px.length; i += 4) most = Math.max(most, Math.abs(px[i] - px[i - 4]));
     return most;
   }, (await page.screenshot({ clip, animations: 'disabled' })).toString('base64'));
-  expect(edge, 'the sharpest edge in the box, of 255').toBeLessThan(6);
+  expect(edge, 'the sharpest edge in the box, of 255').toBeLessThan(5);
   await ctx.close();
 });
 

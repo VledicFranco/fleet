@@ -114,10 +114,11 @@ test('a session\'s panel and the list keep what somebody named on a phone\'s scr
   await expect.poll(sideways, { message: 'how far the panel scrolls sideways at the trust question' }).toBeLessThanOrEqual(1);
   await whole('the folder to trust', panel.getByTestId('gate-banner').locator('code'), 'any');
   // As far from what is under it as from what is over it.
-  await expect.poll(() => panel.getByTestId('gate-banner').evaluate((e) => {
+  expect(await panel.getByTestId('gate-banner').evaluate(async (e) => {
+    await Promise.all([e, e.previousElementSibling!].flatMap((x) => x.getAnimations()).map((a) => a.finished));
     const b = e.getBoundingClientRect(), next = [...document.querySelectorAll('.session-main .term-pane, .session-main .card')].map((x) => x.getBoundingClientRect()).filter((r) => r.height).map((r) => r.top);
     return Math.round(Math.min(...next) - b.bottom) - Math.round(b.top - e.previousElementSibling!.getBoundingClientRect().bottom);
-  }), { message: 'the space under the question less the space over it, once it has come in' }).toBe(0);
+  }), 'the space under the question less the space over it, once it has come in').toBe(0);
 
   // The account whose usage ran out.
   fleet.setFakeUsage(mine, { weekPct: 100, sessionPct: 100 });
