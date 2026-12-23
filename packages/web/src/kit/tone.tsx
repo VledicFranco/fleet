@@ -25,8 +25,12 @@ export function sessionTone(s: SessionInfo, suggestions: number, online: boolean
   return s.state === 'busy' || s.state === 'spawning' ? 'working' : 'quiet';
 }
 
-/** What a session is doing, as far as it is known. */
-export const sessionWords = (s: SessionInfo, tone: Tone): string => (tone === 'unknown' ? TONE_WORDS.unknown : stateWords(s));
+/**
+ * What a session is doing, as far as it is known. `why`: why it needs the owner (`attention`). One that waits on a decision
+ * card or has a suggestion is idle, or at work, besides: that word beside the sign of «needs you» would say it is not needed.
+ */
+export const sessionWords = (s: SessionInfo, tone: Tone, why: ReturnType<typeof attention> = null): string =>
+  (tone === 'unknown' ? TONE_WORDS.unknown : why?.kind === 'card' ? 'asks you' : why?.kind === 'suggestion' ? 'has a suggestion' : stateWords(s));
 
 /** An account out of usage comes back on its own: only a login is the owner's, on a computer that is there for it. */
 export const accountTone = (a: AccountInfo, online: boolean): Tone => (!online || a.status === 'unknown' ? 'unknown' : a.status === 'needs-login' ? 'needs-you' : 'quiet');

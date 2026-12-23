@@ -1,8 +1,9 @@
-// The UI kit every view shares: pure formatting, events in plain words, the attention rule, routing and store hooks,
+// The UI kit every view shares: pure formatting, events in plain words and which of them a session's timeline says, the attention rule, routing and store hooks,
 // the six states everything is in, what of the plugins waits or is wrong, the host a link goes to, what to show when something cannot be drawn,
 // the one rule for what asks (a tap answers only what stood still), the question a panel asks, icons, small widgets, the particle field, the vault's rules, the browsers that keep logins and their switch, a session's domain in words, how much of an account is used and a session's own worktree (its Remove). Views import it from here, never a file behind it.
 export * from './format.ts';
 export * from './events.ts';
+export { timelineOf } from './timeline.ts';
 export * from './attention.ts';
 export * from './host.tsx';
 // Not freshPage: it is for the tests of route.ts alone.

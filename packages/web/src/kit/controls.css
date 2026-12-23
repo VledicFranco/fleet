@@ -29,6 +29,16 @@ a.btn:hover { text-decoration: none; }
 .btn-quiet { background: transparent; color: var(--muted); }
 .btn-small { padding: 4px 12px; font-size: 12px; }
 .btn-big { padding: 11px 22px; font-size: 14px; }
+/* The answers to what a session asks: yes and no side by side under the thumb, and the one that also stops it asking under
+   them, quiet and as wide as its words, for it gives away more than this one call. */
+.answers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.answers > .btn { min-height: max(36px, var(--press)); white-space: normal; }
+.answers > .btn:nth-child(3) { grid-column: 1 / -1; justify-self: start; background: transparent; color: var(--muted); }
+.answers > .btn:nth-child(3):hover:not(:disabled) { background: var(--glass-2); color: var(--text); }
+@container panel (min-width: 561px) {
+  .answers { grid-template-columns: repeat(3, max-content); }
+  .answers > .btn:nth-child(3) { grid-column: auto; }
+}
 .btn-key { min-width: 46px; font-family: var(--mono); font-size: 12px; padding: 7px 12px; }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 34px; height: 34px; padding: 0; border-radius: 999px; background: transparent; border: 1px solid transparent; color: var(--muted); cursor: pointer; transition: color .15s, background .15s, opacity .2s; }
 .icon-btn:hover { color: var(--text); background: var(--glass-2); }

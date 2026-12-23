@@ -99,7 +99,7 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   `Blocks.tsx`), the form that connects an account, drawn from the fields the plugin declares, and the owner's accounts by domain, a
   plugin's and those used in a browser (`place.ts`, pure: where each is shown and how one in a browser stands; E-5).
 - `decisions`: the tray. `decide.ts` (pure) builds its cards, the hub's decision cards first (H-9, `StoreState.cards` from the `cards` and `card`
-  messages), and `Decisions.tsx` sends their answers (a decision card's to the owner-only `POST /api/cards/:id/answer`); a plugin's buttons are
+  messages), and `Decisions.tsx` sends their answers (a decision card's to the owner-only `POST /api/cards/:id/answer`); `AskedHere` draws the ones a session asked for that session's own panel, which covers the tray; a plugin's buttons are
   handed to it, so it knows nothing of `plugins`.
 - `lysica`: her conversation, the dock on the canvas and her face, with one voice and one microphone between them (`talk.ts`). Her
   status line (`her.ts` `herStatus`, in the dock, under her face and on her page) counts a decision card of hers as the map
@@ -116,11 +116,12 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
 form, and an opened card whose list moves or changes; `plugins/accounts.test.ts` and `vault/profiles.test.ts`: the owner's accounts, and what is asked and said when a browser with some in it is opened to Lysica, closed, or its account removed; `mission/scene.test.ts` and `mission/layout.test.ts`: what is on the canvas, that nothing overlaps and nothing moves, and that a tie crosses no card where Fleet placed the zones;
 `mission/ties.test.ts` and `mission/moves.test.ts`: which account a session's card says and what an account's says of its usage, and for how long a move shows;
 `kit/takes.test.ts` and `mission/takes.test.ts`: what sessions take, in words, following each reading, and nothing where it is not known;
+`kit/timeline.test.ts`: a session's timeline says each thing once;
 `mission/domains.test.ts`: a session's domain on its card, under the pointer over it and on its row, and nothing of domains without them;
 `measure/measure.test.ts`: when a page counts as looked at, what is kept while the hub is away, and the week's line;
 `data/data.test.ts`: reconnect delays, when a page is stale, a reveal without a password, a 401 asking for a new cookie,
 whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's place, the domains, when a new or restarted page has been greeted); what a second tap, a busy fleet or a half-typed line does over time, on a page without a browser
-(`page.testkit.ts`, which also lets a test import the canvas's cards, whose plugin faces import stylesheets: `kit/moved.test.ts`, `kit/route.test.ts` (the history as the page walks it), `decisions/tray.test.ts`, `session/asks.test.ts`, `session/composer.test.ts` (words that a move to another account cut are back in the box), `kit/question.test.ts`, `list/ListView.test.ts`, `new-session/NewSession.test.ts` (a refused start brought into view), and `thread`, `dock` (her panel's messages on their way among them) and `composer.test.ts` in
+(`page.testkit.ts`, which also lets a test import the canvas's cards, whose plugin faces import stylesheets: `kit/moved.test.ts`, `kit/route.test.ts` (the history as the page walks it), `decisions/tray.test.ts`, `decisions/asked-here.test.ts`, `session/asks.test.ts`, `session/composer.test.ts` (words that a move to another account cut are back in the box), `kit/question.test.ts`, `list/ListView.test.ts`, `new-session/NewSession.test.ts` (a refused start brought into view), and `thread`, `dock` (her panel's messages on their way among them) and `composer.test.ts` in
 `lysica/`); with another commander chosen through
 `commander.testkit.ts`, Fleet's own words say her name and follow a switch while what they quote keeps its words, the word
 "Lysica" in it too and her session, which keeps the name Lysica, is shown by hers (`words.test.ts` in `decisions/`, `mission/`, `list/`, `vault/`,

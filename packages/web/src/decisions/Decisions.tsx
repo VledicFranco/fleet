@@ -93,7 +93,8 @@ export function Decisions({ items, count, lost, greeted, sheet, open, onOpen, pl
 
 const when = (d: Decision): string => (d.kind === 'plugin' ? spanText(d.at, d.until) : '');
 
-function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: boolean; lost: boolean; plugins: PluginActs }) {
+/** One card: in the tray, and in the panel of the session that asks (AskedHere.tsx). */
+export function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: boolean; lost: boolean; plugins: PluginActs }) {
   const [busy, setBusy] = useState(false);
   /** The answer that was sent, marked until the card goes. */
   const [said, setSaid] = useState<Answer | null>(null);
@@ -117,7 +118,7 @@ function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: boolean; 
   const go = d.options.length > 1 ? d.options.find((o) => o.answer === 'go') : undefined;
   return (
     // With more than one thing to answer, the words are what an answer allows: shown whole.
-    <article className={`decision decision-${d.kind}${d.kind === 'card' || d.options.filter((o) => o.answer === 'press').length > 1 ? ' decision-asks' : ''}${gone || said ? ' gone' : ''}`} data-testid={gone ? undefined : d.testId} data-kind={d.kind}>
+    <article className={`decision decision-${d.kind}${d.kind === 'card' || d.options.filter((o) => o.answer === 'press').length > 1 ? ' decision-asks' : ''}${gone || said ? ' gone' : ''}`} data-testid={gone ? undefined : d.testId} data-kind={d.kind} data-key={d.key}>
       <span className="decision-icon"><Glyph icon={d.icon ?? ICON[d.kind]} size={17} /></span>
       <div className="decision-body">
         <p className="decision-what"><b>{d.who}</b> {(time || d.what) && <span title={d.what}>{time && <time>{time}</time>}{d.what}</span>}</p>

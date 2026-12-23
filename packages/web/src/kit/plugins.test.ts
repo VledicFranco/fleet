@@ -3,11 +3,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, PluginInstance, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
+import { attention } from './attention.ts';
 import { spanText, whenText } from './format.ts';
 import { hostOf, saysHost, shortHost } from './host.tsx';
 import { cardTone, silent, troubleOf, waits } from './plugins.ts';
 import { cardPath, connectionPath, connectPath, parseRoute, sessionPath } from './route.ts';
-import { accountTone, asTone, sessionTone, sessionWords, taskTone, worstTone } from './tone.tsx';
+import { accountTone, asTone, sessionTone, sessionWords, taskTone, worstTone, type Tone } from './tone.tsx';
 
 const instance = (health: string, more: object = {}) => ({ id: 'c1', title: 'Work', health, detail: null, ...more }) as unknown as PluginInstance;
 const plugin = (health: string, cards: object[] = [], info: object | null = { oauth: true, multiple: true }) => ({ id: 'slack', info, instances: [instance(health)], cards }) as unknown as PluginState;
@@ -33,6 +34,9 @@ test('what a session is doing is said in plain words, never the protocol\'s', ()
   const says = (state: string, gate?: string) => sessionWords({ state, gate } as unknown as SessionInfo, 'needs-you');
   assert.deepEqual([says('gate', 'trust'), says('gate', 'login'), says('gate', 'other'), says('limited'), says('awaiting-permission')], ['asks about its folder', 'asks to log in', 'at a setup screen', 'out of usage', 'needs approval']);
   assert.equal(sessionWords({ state: 'idle' } as unknown as SessionInfo, 'unknown'), 'not known');
+  const waits = (state: string, suggestions: number, asks: string | null, tone: Tone = 'needs-you') => { const s = { state, role: 'worker' } as unknown as SessionInfo; return sessionWords(s, tone, attention(s, suggestions, true, asks)); };
+  assert.deepEqual([waits('idle', 0, 'Publish it?'), waits('busy', 0, 'Publish it?'), waits('idle', 1, null), waits('awaiting-permission', 1, 'Publish it?'), waits('idle', 1, 'Publish it?', 'unknown')],
+    ['asks you', 'asks you', 'has a suggestion', 'needs approval', 'not known'], 'one that waits on the owner besides what it is doing says that, and what its own screen asks comes first');
 });
 
 test('a link says the host it really goes to, with the end that says whose it is, and only when its words do not', () => {
