@@ -2,9 +2,10 @@
 // its way to something else, and a suggestion that was answered does not hand its place to the next under a second tap.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement } from 'react';
+import { act, createElement } from 'react';
 import type { SessionInfo, Suggestion } from '@fleet/protocol';
-import { calls, draw, newPage, wait } from '../page.testkit.ts';
+import { wsManager as store } from '../data/index.ts';
+import { calls, draw, newPage, put, wait } from '../page.testkit.ts';
 import { Asks } from './Asks.tsx';
 
 const session = (over: object) => ({ id: 's', name: 'api', cwd: '/w/api', accountId: 'a', role: 'worker', createdAt: '2026-01-01T00:00:00Z', ...over }) as unknown as SessionInfo;
@@ -75,4 +76,29 @@ test('a website it wants to reach is named, with what the yes that stops the ask
   const p = await draw(view(session({ state: 'awaiting-permission', pendingPermission: { tool: 'the network', summary: 'files.example.com', always: 'Yes, and don\'t ask again for files.example.com', at: '1' } })));
   assert.equal(p.text('perm-asked'), 'Wants to reach files.example.com\nThe yes that stops asking: «Yes, and don\'t ask again for files.example.com»');
   await p.close();
+});
+
+test('what a session asks on a decision card stands first in its own panel, and with the hub away nothing there can be answered', async () => {
+  let live!: { onopen(): void; onmessage(e: { data: string }): void; onclose(e: { code: number }): void };
+  put('WebSocket', class { static OPEN = 1; readyState = 1; constructor() { live = this as unknown as typeof live; } send() { /* a hub that listens */ } close() { /* gone */ } });
+  const says = (m: object) => act(async () => live.onmessage({ data: JSON.stringify(m) }));
+  await wait(10); // the page's clock starts at 0, which reads as never
+  store.start();
+  const p = await draw(createElement('div', { 'data-testid': 'all' }, view(session({ state: 'gate', gate: 'trust' }), suggestion(1))));
+  try {
+    await act(async () => live.onopen());
+    await says({ t: 'fleet', nodes: [], accounts: [], sessions: [busy], events: [], suggestions: [] });
+    assert.equal(p.text('asked-here'), null);
+    await says({ t: 'cards', cards: [{ id: 'c', what: 'Put the new page online?', why: 'Its tests pass.', undo: 'One click.', recommend: 'now', options: [{ id: 'now', label: 'Put it online', cost: 'a minute' }, { id: 'later', label: 'Wait', cost: 'nothing' }], asker: { kind: 'session', name: 'api', sessionId: 's', nodeId: 'n' }, by: 'human', createdAt: '2026-01-01T00:00:00Z', until: '2026-01-08T00:00:00Z', state: 'open' }] });
+    const all = p.text('all')!;
+    assert.ok(all.indexOf('Put the new page online?') >= 0 && all.indexOf('Put the new page online?') < all.indexOf('do you trust this folder'), all);
+    await wait(1000);
+    const off = () => ['card-option-now', 'trust-folder', 'trust-refuse', 'suggestion-accept', 'suggestion-dismiss'].map((id) => p.props(id).disabled ?? false);
+    assert.deepEqual(off(), [false, false, false, false, false]);
+    await act(async () => live.onclose({ code: 1006 }));
+    await wait(1600);
+    assert.deepEqual(off(), [true, true, true, true, true]);
+    await p.show(createElement('div', null, view(session({ state: 'limited' }))));
+    assert.equal(p.props('limit-handoff').disabled, true);
+  } finally { store.stop(); await p.close(); }
 });

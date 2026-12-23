@@ -164,6 +164,9 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - **A dialog that asks about what cannot be undone starts on «Cancel»**, any other on its yes. A key still held from the
   button that opened it presses neither.
 - **A setting is a row** in a narrow panel: what it is at the left, what it is set to at the right edge.
+- **What a session asks stands first in its own panel**, over its terminal: its decision cards as in the tray, then its
+  folder, its account, its permission. Yes and no stand side by side, and what allows more than was asked comes third and
+  quiet (`.answers`). While the hub is out of reach none of it can be answered, there or anywhere.
 - On a computer a session's page is as high as its panel, and the column at its side scrolls by itself, with one scroll bar.
 - What the prompt box covers on a phone is blurred, so its words are never read over the keys'. The page fades under the bar.
 - **What is chosen keeps its colour under the pointer**: a hover answers only on what can still be chosen.

@@ -52,7 +52,7 @@ export function SessionView({ id }: { id: string }) {
 
       {!online && s.state !== 'exited' && (
         <div className="banner" data-testid="session-offline">
-          <div><ToneIcon tone="unknown" label="" /> <b>{node?.name ?? 'Its computer'} is offline.</b> This is how the session was; it can be answered again when its computer is back.</div>
+          <div><ToneIcon tone="unknown" label="" /> <span className="grow min0"><b>{node?.name ?? 'Its computer'} is offline.</b> This is how it was.</span></div>
         </div>
       )}
       <Asks s={s} online={online} node={node?.name ?? 'this computer'} account={account?.name ?? s.accountId} others={others.length} suggestions={suggestions} asks={asks} />

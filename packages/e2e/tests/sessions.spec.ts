@@ -132,6 +132,8 @@ test('permission dialog: panel appears, words sent meanwhile never answer it, Ap
   await page.getByTestId('composer-send').click();
   await expect(page.getByTestId('permission-panel')).toBeVisible();
   await expect(page.getByTestId('permission-panel')).toContainText('approved.txt');
+  // Yes and no stand first, in every place that asks; what allows more than was asked comes last.
+  await expect(page.getByTestId('permission-panel').getByRole('button')).toHaveText([/^\s*Approve$/, 'Deny', 'Approve and stop asking']);
   await expectScreen(page, /Do you want to create approved\.txt\?/);
   await page.screenshot({ path: test.info().outputPath('05-permission.png') });
   // Claude Code drops what is typed into its question, and the Enter after it takes the marked «Yes».
