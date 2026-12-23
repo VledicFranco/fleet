@@ -21,7 +21,7 @@
 .panel-side { width: 440px; }
 .panel-wide { width: min(1240px, calc(100vw - 100px)); top: 12px; }
 .panel-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 50px; padding: 12px var(--inset) 4px; }
-.panel-bar h1 { margin: 0 auto 0 0; min-width: 0; overflow: hidden; white-space: nowrap; display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+.panel-bar h1 { flex: 1; margin: 0; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
 .panel-bar h1 .icon { color: var(--muted); }
 .panel-notes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .panel-notes:empty { display: none; }
@@ -74,7 +74,6 @@
   .panel-body { padding-bottom: 24px; }
   .nav-items { width: 250px; }
   .hud .nav-items .icon-btn { display: flex; justify-content: flex-start; width: 100%; height: 46px; gap: 12px; padding: 0 12px; color: var(--text); text-decoration: none; }
-  .nav-items .nav-shortcuts { display: none; }
   .hud .menu > summary { width: 40px; height: 36px; }
 }
 @media (pointer: coarse) {

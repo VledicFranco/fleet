@@ -130,7 +130,7 @@ is not known, whatever is in it. A state the page does not know, from a newer hu
 | `.` | the next thing that needs you |
 | `0`, `+`, `−` | show everything, nearer, farther |
 | `F`, `Esc` | back to the canvas; `Esc` also closes a dialog, and in the line to Lysica stops her turn |
-| `Y` `E` `P` `C` `M` `V` `L` | Lysica, everything as a list, Plugins, Claude accounts, Computers, Vault, Audit log |
+| `Y` `E` `P` `C` `M` `V` `L` | Lysica, Everything, Plugins, Claude accounts, Computers, Vault, Audit log |
 | `A` | add a Claude account |
 | `⌘↵` or `Ctrl ↵` | send a prompt, start a session |
 | `Enter`, then `F6` | go into a session's terminal, where every other key is the session's, and leave it. `Tab` goes past it. |
@@ -142,6 +142,10 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 
 ## Panels, rows and forms
 
+- **A page has one name**, in the menu, as its title and in the list of keys; a session's page has the session's, which wraps
+  and stays in sight while the page scrolls. A phone's menu leaves the list of keys out.
+- **Back finds a page where it was left**; one that was closed opens at its top. The page that opens takes the focus, and the
+  last to close gives it back to what opened the first.
 - **In the list what needs the owner is first**, the most urgent state before the others and then the newest, and its row
   says what it wants in place of its last answer. A row's time never has a line of its own.
 - What happened says when as the owner would («1:06 AM», «yesterday 9:30 AM»), the exact moment under the pointer. The audit

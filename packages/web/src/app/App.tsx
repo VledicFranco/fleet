@@ -2,7 +2,7 @@
 // that is always there (mission/) with the top bar over it, the page the address names in a panel over both, keyboard
 // shortcuts and the global dialogs. It owns the hub socket's life (started once the page holds its cookie).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, authAfterFailedCheck, errorText, get, loadSaved, named, onUnauthorized, pluginsApi, wsManager, ui, useCommander, useUi } from '../data/index.ts';
+import { api, authAfterFailedCheck, errorText, get, loadSaved, named, onUnauthorized, pluginsApi, sessionName, wsManager, ui, useCommander, useUi } from '../data/index.ts';
 import { closePanel, ConfirmDialog, Kbd, Logo, Modal, navigate, Safe, Toasts, useBackCloses, useFleet, useMedia, useRoute, ParticleField, burst, momentToast, type IconName, type Route } from '../kit/index.ts';
 import { AccountsPanel, AddAccountDialog } from '../accounts/index.ts';
 import { AuditView } from '../audit/index.ts';
@@ -121,13 +121,16 @@ function useFleetMoments(): void {
   }, [fleet.loaded, fleet.events, fleet.accounts, fleet.sessions]);
 }
 
-interface Page { title: string; icon: IconName; size: 'side' | 'wide'; key: string; body: ReactNode }
+interface Page { title: string; titleId?: string; icon: IconName; size: 'side' | 'wide'; key: string; body: ReactNode }
 
 /** The page the address names: what it is called, how much room it needs, and what is in it. */
 function pageOf(route: Route, fleet: ReturnType<typeof useFleet>): Page | null {
   switch (route.name) {
     case 'fleet': return null;
-    case 'session': return { title: 'Session', icon: 'terminal', size: 'wide', key: route.id, body: <SessionView id={route.id} /> };
+    case 'session': {
+      const s = fleet.sessions.find((x) => x.id === route.id);
+      return { title: s ? sessionName(s) : 'Session', titleId: 'session-name', icon: 'terminal', size: 'wide', key: route.id, body: <SessionView id={route.id} /> };
+    }
     case 'lysica': return { title: named('Lysica'), icon: 'moon', size: 'wide', key: 'lysica', body: <LysicaView /> };
     case 'list': return { title: 'Everything', icon: 'list', size: 'wide', key: 'list', body: <ListView /> };
     case 'vault': return { title: 'Vault', icon: 'key', size: 'wide', key: 'vault', body: <VaultView /> };
@@ -193,7 +196,7 @@ function Shell() {
         </Safe>
         <TopBar route={route} notes={modal ? null : <Notes />} />
       </div>
-      {page && <div {...under(dialog !== null)}><Panel key={page.key} title={page.title} icon={page.icon} size={page.size} modal={modal} notes={modal ? <><LostNote /><Notes /></> : null}>
+      {page && <div {...under(dialog !== null)}><Panel key={page.key} id={page.key} title={page.title} titleId={page.titleId} icon={page.icon} size={page.size} modal={modal} notes={modal ? <><LostNote /><Notes /></> : null}>
         <Safe name={`the page «${page.title}»`} instead={(again) => <Undrawn what={`«${page.title}»`} again={again} />}>{page.body}</Safe>
       </Panel></div>}
       {dialog?.kind === 'new-session' && <NewSessionDialog nodes={fleet.nodes} accounts={fleet.accounts} sessions={fleet.sessions} initialNodeId={dialog.nodeId} initialProfile={dialog.profile} />}

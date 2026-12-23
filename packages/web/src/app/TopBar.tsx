@@ -1,5 +1,5 @@
 // The page's few fixed controls at the top: the mark (back to the canvas), every panel as an icon with its name under
-// the pointer (on a phone behind one menu, with the names), and «New session». Beside them, only when they are true, the
+// the pointer (on a phone behind one menu, with the names and without the keyboard's keys), and «New session». Beside them, only when they are true, the
 // notes: a newer Fleet to load, and Lysica's drive over every worker. They are never out of reach: a panel that covers
 // this bar shows them in its own, and with them that the hub is out of reach, which the status line under it says.
 import { useRef, type ReactNode } from 'react';
@@ -10,10 +10,10 @@ import { DriveWarning } from '../lysica/index.ts';
 type Page = Exclude<Route['name'], 'fleet' | 'session' | 'card'>;
 const PAGES: ReadonlyArray<{ name: Page; icon: IconName; label: string; key: string }> = [
   { name: 'lysica', icon: 'moon', label: 'Lysica', key: 'Y' },
-  { name: 'list', icon: 'list', label: 'Everything as a list', key: 'E' },
+  { name: 'list', icon: 'list', label: 'Everything', key: 'E' },
   { name: 'plugins', icon: 'plug', label: 'Plugins', key: 'P' },
   { name: 'accounts', icon: 'user', label: 'Claude accounts', key: 'C' },
-  { name: 'computers', icon: 'computer', label: 'Computers and releases', key: 'M' },
+  { name: 'computers', icon: 'computer', label: 'Computers', key: 'M' },
   { name: 'vault', icon: 'key', label: 'Vault', key: 'V' },
   { name: 'audit', icon: 'shield', label: 'Audit log', key: 'L' },
 ];
@@ -52,9 +52,6 @@ export function TopBar({ route, notes }: { route: Route; notes: ReactNode }) {
       <Icon name={p.icon} size={18} />{small && <span>{named(p.label)}</span>}
     </PageLink>
   ));
-  const shortcuts = (
-    <button className="icon-btn nav-shortcuts" onClick={() => { close(); ui.open({ kind: 'shortcuts' }); }} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Icon name="keyboard" size={18} />{small && <span>Shortcuts</span>}</button>
-  );
   return (
     <header className="topbar">
       <PageLink className="hud hud-mark" to="/" onClick={toCanvas} aria-label="Fleet: back to the canvas" data-testid="nav-fleet"><Logo size={18} /></PageLink>
@@ -62,9 +59,11 @@ export function TopBar({ route, notes }: { route: Route; notes: ReactNode }) {
         {small ? (
           <details className="menu" ref={menu} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) close(); }} onKeyDown={onKeyDown}>
             <summary className="icon-btn" aria-label="Menu" data-testid="nav-menu"><Icon name="menu" size={19} /></summary>
-            <div className="menu-items nav-items">{links}{shortcuts}</div>
+            <div className="menu-items nav-items">{links}</div>
           </details>
-        ) : <>{links}{shortcuts}</>}
+        ) : (
+          <>{links}<button className="icon-btn" onClick={() => ui.open({ kind: 'shortcuts' })} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><Icon name="keyboard" size={18} /></button></>
+        )}
         <button className="btn btn-primary btn-new" onClick={() => ui.open({ kind: 'new-session' })} data-testid="new-session" aria-label="New session" title="New session (N)"><Icon name="plus" size={18} /></button>
       </nav>
       {notes && <div className="hud-notes">{notes}</div>}

@@ -56,7 +56,7 @@ export async function expectBrowserMatchesServer(page: Page, fleet: Fleet, sessi
 }
 
 /**
- * How a text is drawn in what holds it (its card, else the panel's body), once scrolled into view: on how many lines, how far
+ * How a text is drawn in what holds it (its card, else the panel's body or its bar), once scrolled into view: on how many lines, how far
  * past that box's inner right edge (the text's or its own box's, a menu or a button being a box; a scrollbar is not inner),
  * and how far a line of it reaches below a box that hides or scrolls, from the text's own box up to that one. A name cut with
  * «…» stays on one line, one cut sideways is drawn past its box, one cut at its foot (a short height, a clamp, a scroll box
@@ -65,7 +65,7 @@ export async function expectBrowserMatchesServer(page: Page, fleet: Fleet, sessi
  */
 export function drawnIn(el: Locator): Promise<{ lines: number; past: number; hidden: number }> {
   return el.evaluate((e) => {
-    const card = e.closest('.card') ?? e.closest('.panel-body')!;
+    const card = e.closest('.card') ?? e.closest('.panel-body') ?? e.closest('.panel-bar')!;
     // A box that hides (the owner cannot scroll it) that the scroll into view moves is one that cut the text: kept, and put back.
     const shut: Array<[Element, number, number]> = [];
     for (let b = e.parentElement; b && b !== card.parentElement; b = b.parentElement) {

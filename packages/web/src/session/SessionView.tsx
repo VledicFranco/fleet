@@ -116,7 +116,8 @@ function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domai
     <div className="card session-header">
       <div className="row between wrap gap">
         <div className="min0">
-          <h2 className="row gap wrap"><span className="name" data-testid="session-name">{sessionName(s)}</span> <StateBadge s={s} suggestions={suggestions} online={online} asks={cardAsks} />{s.role !== 'worker' && <span className="chip">{s.role}</span>}</h2>
+          {/* Its name is the panel's (app/App.tsx), in sight wherever this page is scrolled. */}
+          <div className="row gap wrap"><StateBadge s={s} suggestions={suggestions} online={online} asks={cardAsks} />{s.role !== 'worker' && <span className="chip">{s.role}</span>}</div>
           <div className="meta">
             <span title={s.cwd}><Icon name="folder" size={13} /><code>{shortPath(s.cwd)}</code></span>
             {s.worktree && <span title={`A git worktree of its own, on ${nodeName}, from commit ${s.worktree.base.slice(0, 8)} of ${s.worktree.repo}. Removing the session removes it ${COPY_GOES}`} data-testid="session-branch"><Icon name="git" size={13} /><code>{s.worktree.branch}</code></span>}

@@ -240,7 +240,7 @@ section { margin-bottom: 22px; }
 .session-set > summary { width: max-content; list-style: none; }
 .session-set > summary::-webkit-details-marker { display: none; }
 .session-set[open] > summary { margin-bottom: 10px; }
-.session-header h2 { font-size: 19px; margin-bottom: 8px; letter-spacing: -.02em; }
+.session-header .meta { margin-top: 8px; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
 /* A control wraps onto a second line on a phone, and its menu is never wider than it: a long account name is cut by the menu
    itself, and read whole in its list. */

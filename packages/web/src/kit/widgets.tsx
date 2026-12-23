@@ -111,6 +111,8 @@ export function AnswerButton({ answers, onClick, ...rest }: Omit<ComponentPropsW
 }
 
 // ---------------------------------------------------------------- dialog + toasts
+/** What the last one could not give the focus back to, for another page took its place: that one gives it back. */
+let owed: HTMLElement | null = null;
 /** What opens over the page takes the focus, unless something in it already did, and gives it back as it closes. */
 export function useHeldFocus(box: RefObject<HTMLElement>): void {
   // Read as it is first drawn: a field in it that takes the focus on its own does so before any effect runs.
@@ -119,13 +121,15 @@ export function useHeldFocus(box: RefObject<HTMLElement>): void {
     const now = document.activeElement as HTMLElement | null;
     const inside = !!box.current?.contains(now);
     if (!inside) box.current?.focus({ preventScroll: true });
-    const before = inside || now === document.body ? opener : now;
+    const before = !inside && now !== document.body ? now : opener?.isConnected ? opener : owed ?? opener;
+    owed = null;
     return () => {
       // Who went on to something else meanwhile keeps it.
       if (document.activeElement && document.activeElement !== document.body) return;
       // The button that opened it may be gone with what it did: then the panel it stood in.
       const back = before?.isConnected && before !== document.body ? before : document.querySelector<HTMLElement>('[role="dialog"]');
       back?.focus({ preventScroll: true });
+      if (back !== document.activeElement) owed = back;
     };
   }, []);
 }

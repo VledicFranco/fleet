@@ -228,6 +228,51 @@ test('everything as a list: the same sessions in rows with their terminals, and 
   await expect(page.getByTestId('list-view')).toBeVisible();
 });
 
+test('Back from a session finds the list where it was left, and closing it gives the keyboard back to what opened it', async ({ page }) => {
+  await login(page, fleet);
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.getByTestId('nav-list').press('Enter');
+  const body = page.getByTestId('panel').locator('.panel-body'), row = page.getByTestId('session-row-zeta').getByRole('button', { name: 'Open zeta' });
+  await expect(page.getByTestId('panel')).toBeFocused();
+  await row.evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  const at = await body.evaluate((e) => e.scrollTop);
+  expect(at, 'the list scrolled down').toBeGreaterThan(20);
+  await row.press('Enter');
+  await expect(page.getByTestId('panel')).toHaveAccessibleName('zeta');
+  await expect(page.getByTestId('panel')).toBeFocused();
+  expect(await body.evaluate((e) => e.scrollTop), 'the session from its top').toBe(0);
+  await page.goBack();
+  await expect(page.getByTestId('list-view')).toBeVisible();
+  await expect(page.getByTestId('panel')).toBeFocused();
+  await expect.poll(() => body.evaluate((e) => Math.round(e.scrollTop)), { message: 'how far down the list is' }).toBe(Math.round(at));
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('nav-list')).toBeFocused();
+  // Closed, and opened anew: from its top.
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('list-view')).toBeVisible();
+  expect(await body.evaluate((e) => e.scrollTop)).toBe(0);
+});
+
+test('a page has one name: in the menu, as its title and in the list of keys, which a phone does not offer', async ({ page }) => {
+  await login(page, fleet);
+  const names: string[] = [];
+  const links = page.locator('nav .icon-btn[data-testid^="nav-"]:not([data-testid="nav-menu"])');
+  for (const l of await links.all()) names.push((await l.getAttribute('aria-label'))!);
+  expect(names).toEqual(['Lysica', 'Everything', 'Plugins', 'Claude accounts', 'Computers', 'Vault', 'Audit log']);
+  await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+  for (const n of names) await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' }).getByText(n, { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [i, n] of names.entries()) {
+    await page.getByTestId('nav-menu').click();
+    if (i === 0) expect(await page.locator('nav .nav-items > *').allTextContents()).toEqual(names);
+    await links.nth(i).click();
+    await expect(page.getByTestId('panel')).toHaveAccessibleName(n);
+    await page.getByTestId('back-to-fleet').click();
+    await expect(page.getByTestId('panel')).toHaveCount(0);
+  }
+});
+
 test('session page on a computer and on a phone (screenshots for review)', async ({ page }) => {
   const s = await fleet.session('zeta');
   await openSession(page, fleet, s.id);

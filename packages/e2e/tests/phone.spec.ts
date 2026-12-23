@@ -64,11 +64,16 @@ test('a session\'s panel and the list keep what somebody named on a phone\'s scr
   // Their key stays beside the first, never alone on a line above it.
   const key = (await panel.getByTestId('session-secrets').locator('svg').first().boundingBox())!, first = (await panel.getByTestId('session-secret').first().boundingBox())!;
   expect([key.y >= first.y - 1, key.y + key.height <= first.y + first.height + 1], `the key ${JSON.stringify(key)} beside its first secret ${JSON.stringify(first)}`).toEqual([true, true]);
-  // The terminal's title has a line of its own: beside its lights, its size and «attaching…» it was squeezed a few letters wide.
-  const title = panel.locator('.term-title');
-  await expect(title).toHaveText(`${FOLDER} — ${NAME}`);
-  await whole('the terminal\'s title', title, 'any');
-  expect(await title.evaluate((e) => e.getBoundingClientRect().width), 'the terminal title\'s width').toBeGreaterThanOrEqual(200);
+  // Its name is the panel's title, whole, and stays in sight down at the terminal, which on a phone does not say it again.
+  const name = panel.getByTestId('session-name');
+  await expect(name).toHaveText(NAME);
+  await expect(panel).toHaveAccessibleName(NAME);
+  await whole('the session\'s name', name);
+  expect(await name.evaluate((e) => e.getBoundingClientRect().width), 'the width of the session\'s name').toBeGreaterThanOrEqual(200);
+  await expect(panel.locator('.term-title')).toBeHidden();
+  await panel.getByTestId('fit-terminal').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  expect(await body.evaluate((e) => e.scrollTop), 'the panel scrolled down to the terminal').toBeGreaterThan(100);
+  await expect(name).toBeInViewport({ ratio: 1 });
   // Its button stays at the right, «attaching…» or not.
   const atRight = () => panel.getByTestId('fit-terminal').evaluate((b) => {
     const bar = b.parentElement!, st = getComputedStyle(bar);
