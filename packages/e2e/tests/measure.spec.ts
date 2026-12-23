@@ -104,13 +104,14 @@ test('H-12 AC-3: the canvas says this week\'s numbers beside last week\'s in one
     await page.reload();
     await expect(line.getByTestId('week-looked')).toContainText('9h 59m (last 9h 59m)');
     expect.soft(await line.getByTestId('week-acts').innerText(), `${width}x${height}`).toBe(width > 700 ? '423 (423) commander acts, no card' : '423 (423) no card');
+    if (width > 1000) expect.soft(await line.innerText(), 'whole where there is room').toContain('(last 9h 59m)');
     const at = await line.evaluate((e) => {
       const b = e.getBoundingClientRect(), dock = document.querySelector('.lys-dock-row')!.getBoundingClientRect();
       const mark = document.querySelector('.react-flow__attribution a')!, m = mark.getBoundingClientRect(), over = (r: DOMRect) => m.left < r.right && m.right > r.left && m.top < r.bottom && m.bottom > r.top;
-      return { cut: e.scrollWidth - e.clientWidth, lines: new Set([...e.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width).map((r) => Math.round(r.top))).size, inside: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, clear: b.top >= dock.bottom - 0.5,
+      return { cut: e.scrollWidth - e.clientWidth, small: parseFloat(getComputedStyle(e).fontSize) < 9, lines: new Set([...e.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width).map((r) => Math.round(r.top))).size, inside: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, clear: b.top >= dock.bottom - 0.5,
         mark: (mark as HTMLElement).innerText, markSeen: m.left >= -1 && m.bottom <= innerHeight + 1 && mark.checkVisibility(), overMark: over(b) || over(dock) };
     });
-    expect.soft(at, `${width}x${height}`).toEqual({ cut: 0, lines: 1, inside: true, clear: true, mark: 'React Flow', markSeen: true, overMark: false });
+    expect.soft(at, `${width}x${height}`).toEqual({ cut: 0, small: false, lines: 1, inside: true, clear: true, mark: 'React Flow', markSeen: true, overMark: false });
   }
   await openPanel(page, 'list');
   await expect(line).toHaveCount(0);

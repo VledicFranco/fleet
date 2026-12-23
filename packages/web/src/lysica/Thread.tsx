@@ -66,7 +66,7 @@ function Asks({ q }: { q: NonNullable<ReturnType<typeof useQuestion>> }) {
     <div className={`lys-ask${q.gone ? ' gone' : ''}`} data-testid={q.gone ? undefined : 'lys-permission'}>
       <div><b>{named('Lysica wants permission')}</b>{q.asked ? <> for <code>{q.asked.tool}</code></> : null}</div>
       {q.asked?.summary && <p className="asked-for" data-testid="lys-asked">{q.asked.summary}</p>}
-      <div className="row gap">
+      <div className="row gap wrap">
         <AnswerButton className="btn btn-primary btn-small" {...q.press(1)} data-testid="lys-allow">Allow</AnswerButton>
         <AnswerButton className="btn btn-small" {...q.press(2)}>Allow and stop asking</AnswerButton>
         <AnswerButton className="btn btn-danger btn-small" {...q.press(3)}>Deny</AnswerButton>

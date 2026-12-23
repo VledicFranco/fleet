@@ -119,6 +119,9 @@ One after another: 505 s (2026-12-18).
 - **Windows always runs this way:** the tests for the PTY, process cleanup and the `claude` lookup need a POSIX system.
 - **The image** (`tools/ci/Dockerfile`) is Playwright's, with Node 24 and this lockfile's `node_modules`; its tag is a hash of
   what it is made from, so it is built only when a dependency changes (a few minutes, once). That replaces `npm ci`.
+  It draws the page in **DejaVu Sans** (`fonts-dejavu-core`), as GitHub's computer does: 15% wider than Segoe UI, Arial or
+  Roboto. Playwright's image alone falls back to letters about as wide as Arial's, and four layouts that broke in wider ones
+  passed here and were red only on GitHub (2026-12-22). `fc-match sans-serif` in the image says which font it is.
 - **Each container** gets the clone's `.git` read-only and no variable of yours, checks the commit out itself, and runs as
   a user who is not root (root writes through a read-only file, and a test proves shared dependencies are read-only).
   Its `/tmp` is in memory: on disk, one lane's 1 GB copy stalled the others' SQLite writes and their timeouts failed.

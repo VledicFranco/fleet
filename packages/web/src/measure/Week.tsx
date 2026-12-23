@@ -1,13 +1,26 @@
 // This week's numbers beside last week's, in one line (H-12, AC-3): read as the owner opens the canvas or comes back to it,
 // every minute it stays open, and as a card or a question comes or is answered. What stands in <i> a phone leaves out. From a
 // hub that does not say, nothing: no zero that nobody counted.
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Measured } from '@fleet/protocol';
 import { measureApi } from '../data/index.ts';
 import { useFleet } from '../kit/index.ts';
 import { figures } from './words.ts';
 
 const EVERY_MS = 60_000;
+
+/**
+ * Letters wider than most (a computer's own font, or larger text) make the line longer than its place. Its numbers are
+ * never cut: first «last» goes (one bracket reads like the others), then every letter is a little smaller, until it fits.
+ */
+function fit(line: HTMLElement | null) {
+  if (!line) return;
+  const over = () => line.scrollWidth > line.clientWidth;
+  line.removeAttribute('data-tight');
+  line.style.setProperty('--fit', '1');
+  if (over()) line.setAttribute('data-tight', '');
+  for (let size = 98; over() && size >= 60; size -= 2) line.style.setProperty('--fit', String(size / 100));
+}
 
 export function Week() {
   const [m, setM] = useState<Measured | null>(null);
@@ -24,13 +37,20 @@ export function Week() {
     document.addEventListener('visibilitychange', read);
     return () => { gone = true; clearInterval(timer); document.removeEventListener('visibilitychange', read); };
   }, [waits]);
+  const line = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => fit(line.current), [m]);
+  useEffect(() => {
+    const again = () => fit(line.current);
+    addEventListener('resize', again);
+    return () => removeEventListener('resize', again);
+  }, []);
   if (!m?.week) return null;
   const all = figures(m);
   return (
-    <p className="week" data-testid="week" title={`This week, and last week in brackets: ${all.map((f) => `${f.now} (${f.before}) ${f.what}`).join(', ')}`}>
+    <p ref={line} className="week" data-testid="week" title={`This week, and last week in brackets: ${all.map((f) => `${f.now} (${f.before}) ${f.what}`).join(', ')}`}>
       <i>This week</i>
       {all.map((f, i) => (
-        <span key={f.is} data-testid={`week-${f.is}`}><b>{f.now}</b> ({i === 0 && 'last '}{f.before}){f.wide && <i> {f.wide}</i>}{f.word && ` ${f.word}`}</span>
+        <span key={f.is} data-testid={`week-${f.is}`}><b>{f.now}</b> ({i === 0 && <em>last </em>}{f.before}){f.wide && <i> {f.wide}</i>}{f.word && ` ${f.word}`}</span>
       ))}
     </p>
   );

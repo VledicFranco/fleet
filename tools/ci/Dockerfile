@@ -11,9 +11,11 @@ FROM mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=helm /usr/bin/helm /usr/local/bin/helm
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+# fonts-dejavu-core: the page's letters here are DejaVu Sans, as on GitHub's computer and many a Linux desktop: 15% wider
+# than Segoe UI, Arial or Roboto. A layout that only holds with narrow letters is red here, not after the push.
 RUN ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
- && apt-get update -qq && apt-get install -y -qq --no-install-recommends build-essential python3 procps >/dev/null \
+ && apt-get update -qq && apt-get install -y -qq --no-install-recommends build-essential python3 procps fonts-dejavu-core >/dev/null \
  && rm -rf /var/lib/apt/lists/* \
  && install -d -o pwuser -g pwuser /w
 # Not root: root writes through a read-only file, and a test proves shared dependencies are read-only (ADR-011).

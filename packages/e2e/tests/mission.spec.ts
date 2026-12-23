@@ -104,6 +104,7 @@ test.describe('at every size it opens in', () => {
         return { hud, zones, scrolls: root.scrollWidth > innerWidth || root.scrollHeight > innerHeight, w: innerWidth, h: innerHeight };
       });
       expect(seen.scrolls, 'the page itself never scrolls').toBe(false);
+      expect(await page.getByTestId('invite-plugins').locator('.btn').evaluateAll((all) => all.filter((b) => b.scrollWidth > b.clientWidth || b.getBoundingClientRect().right > b.parentElement!.getBoundingClientRect().right + 1).map((b) => b.textContent)), 'a name cut, or a button out of its card').toEqual([]);
       expect(seen.zones.length).toBeGreaterThanOrEqual(4); // her, two computers, the machine
       for (const z of seen.zones) {
         expect(z.x, 'in from the left').toBeGreaterThanOrEqual(-1);

@@ -91,6 +91,8 @@ test('she asks in her own panel on a short phone: the question and its answers a
   await expect(box).toBeVisible();
   await expect.poll(() => inSight('lys-allow')).toBeGreaterThan(0.95);
   expect(await inSight('lys-asked')).toBeGreaterThan(0.95);
+  // Every answer, none cut in its button: whatever the letters, a row that is too long goes on in a second one.
+  expect(await box.evaluate((e) => [...e.querySelectorAll('.btn')].map((b) => [b.scrollWidth > b.clientWidth, b.getBoundingClientRect().bottom <= Math.min(e.getBoundingClientRect().bottom, innerHeight)]))).toEqual(Array(3).fill([false, true]));
   await page.screenshot({ path: test.info().outputPath('phone-she-asks.png'), animations: 'disabled' });
   await expect(yes).not.toHaveAttribute('aria-disabled', 'true');
   await yes.tap();

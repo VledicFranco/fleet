@@ -43,6 +43,10 @@
 .zone-tone-unknown { border: 1px dashed var(--line-2); }
 .zone-head { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 12px 0 16px; }
 .zone-title { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+/* One line, as high as the head: where the name and how many things the zone holds do not both fit, the count goes to a second
+   one, out of sight, before a letter of the name is cut. The cards it counts stand right under it. */
+.zone-name { display: flex; flex-wrap: wrap; align-items: center; column-gap: 9px; min-width: 0; height: 56px; line-height: 56px; overflow: hidden; }
+.zone-name .count { line-height: 1.45; }
 .zone-title b { font-size: 16px; font-weight: 650; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .zone-title .icon { color: var(--muted); }
 .zone-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: var(--r-1); }
@@ -159,10 +163,11 @@ button.mc-invite:focus-visible { outline: 2px solid var(--accent); outline-offse
 .mc-invite b { font-size: 14px; font-weight: 600; }
 [data-distance='mid'] .mc-invite b { font-size: 21px; }
 .mc-invite-plugins { gap: 14px; }
-.mc-picks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+/* Two as wide, unless a name needs more than its half: in wide letters too both fit the card. */
+.mc-picks { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(max-content, 1fr); gap: 8px; width: 100%; }
 /* Large enough for a mouse from mid-way too; a finger opens the card there (below). */
-.mc-picks .btn { z-index: 2; justify-content: flex-start; min-height: 60px; border-radius: var(--r-2); }
-[data-distance='mid'] .mc-picks .btn { font-size: 17px; padding: 6px 8px; }
+.mc-picks .btn { z-index: 2; justify-content: flex-start; min-height: 60px; padding-inline: 10px; border-radius: var(--r-2); }
+[data-distance='mid'] .mc-picks .btn { font-size: 17px; padding: 6px 4px; gap: 4px; }
 @media (pointer: coarse) {
   .mc-near .btn { min-height: 54px; padding: 6px 14px; }
   .mc-near { padding: 8px 12px; }

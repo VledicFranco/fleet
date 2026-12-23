@@ -56,7 +56,7 @@ const ZoneView = memo(function ZoneView({ data, id }: NodeProps<ZoneNode>) {
     <section className={`zone zone-${zone.kind} zone-tone-${zone.tone}`} aria-label={zone.title} data-tone={zone.tone} data-testid={zone.node ? `map-computer-${zone.node.name}` : `zone-${zone.kind}`}>
       <Handle id={side} type="target" position={side} isConnectable={false} />
       <header className="zone-head">
-        <button className="zone-title" onClick={() => navigate(open)} title={zone.node ? `${zone.node.hostname}, Claude Code ${zone.node.claudeVersion ?? '?'}` : undefined}><Icon name={ZONE_ICON[zone.kind]} size={18} /><b>{zone.title}</b>{cards.length > 0 && <span className="count">{cards.length}</span>}</button>
+        <button className="zone-title" onClick={() => navigate(open)} title={zone.node ? `${zone.node.hostname}, Claude Code ${zone.node.claudeVersion ?? '?'}` : undefined}><Icon name={ZONE_ICON[zone.kind]} size={18} /><span className="zone-name"><b>{zone.title}</b>{cards.length > 0 && <span className="count">{cards.length}</span>}</span></button>
         {zone.node && !zone.node.online && <span className="mc-word">offline</span>}
         {zone.node?.online && <ZoneTakes id={zone.node.id} />}
         <ToneIcon tone={zone.tone} size={17} label={says} />

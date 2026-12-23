@@ -1,8 +1,11 @@
-/* The owner's week (H-12): one quiet line in the 14 px under the dock, at the foot of the canvas, on ground of its own. */
-.week { position: fixed; z-index: 21; left: 50%; bottom: env(safe-area-inset-bottom); transform: translateX(-50%); max-width: 100vw; display: flex; gap: 10px; margin: 0; padding: 0 8px; overflow: hidden; font-size: 11px; line-height: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); background: var(--bg); border-radius: var(--r-1); }
+/* The owner's week (H-12): one quiet line in the 14 px under the dock, at the foot of the canvas, on ground of its own. Never over
+   the canvas's mark in the corner (52 px). In wide letters it gives way in `Week.tsx`: «last» goes first (`data-tight`), then the
+   letters are smaller (`--fit`). */
+.week { position: fixed; z-index: 21; left: 50%; bottom: env(safe-area-inset-bottom); transform: translateX(-50%); max-width: calc(100vw - 2 * 52px); display: flex; gap: 10px; margin: 0; padding: 0 8px; overflow: hidden; font-size: calc(var(--fit, 1) * 11px); line-height: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); background: var(--bg); border-radius: var(--r-1); }
 .week b { color: var(--text); font-weight: 600; }
-.week i { font-style: normal; }
+.week :is(i, em) { font-style: normal; }
+.week[data-tight] em { display: none; }
 @media (max-width: 700px) {
-  .week { gap: 5px; padding: 0 2px; font-size: min(11px, 2.8vw); letter-spacing: -.01em; }
+  .week { max-width: 100vw; gap: 5px; padding: 0 2px; font-size: calc(var(--fit, 1) * min(11px, 2.8vw)); letter-spacing: -.01em; }
   .week i { display: none; }
 }

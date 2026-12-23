@@ -296,21 +296,33 @@
 @container panel (max-width: 560px) {
   .panel-body > .lys .lys-stage { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-items: start; gap: 6px 12px; max-height: none; overflow: hidden; }
   .panel-body > .lys .lys-stage .ava { --size: 64px !important; grid-row: 1 / span 2; margin: 0; }
-  /* The button that changes who commands stands in the corner where the moon was, over her state when that is long,
-     never under her name: a phone's stage is no taller for it (nor her state cut shorter), so what she asks keeps its
-     room below. */
+  /* The button that changes who commands stands in the corner where the moon was, beside her name and above her state,
+     however long either is: a phone's stage is no taller for it, so what she asks keeps its room below. */
   .lys-stage .lys-name { position: static; margin: 0; align-self: end; padding-right: 50px; }
   .lys-stage .lys-status { align-self: start; }
-  .lys-stage .lys-persona { position: absolute; z-index: 2; top: 8px; right: 10px; margin: 0; }
+  .lys-stage .lys-name .lys-persona { position: absolute; z-index: 2; top: 4px; right: 6px; margin: 0; }
   .lys-stage .lys-persona-text { display: none; }
   .lys-stage > :is(.lys-controls, .lys-drive, .lys-voice-hint) { grid-column: 1 / -1; justify-self: center; }
   .lys-stage .lys-moon { display: none; }
+  /* The stage's three buttons in one row, in wide letters too, and her question's in as few as they need. */
+  .lys-controls .pill { padding-inline: 10px; }
+  .lys-ask .row { gap: 6px; }
+  .lys-ask .btn { padding-inline: 9px; }
   .lys-tabs { padding: 4px 8px; }
   /* The words have a line of their own, the buttons the one under it. */
   .lys-inputrow { flex-wrap: wrap; }
   .lys-inputrow textarea { order: -1; flex: 1 0 100%; max-height: 110px; }
   .lys-inputrow .lys-mic { margin-right: auto; }
 }
+/* A short phone, while she asks: the question and its answers stay whole in sight as long as there is room at all. The
+   conversation above them gives way first, then what her switch says under its name. */
+@media (max-height: 800px) { @container panel (max-width: 560px) {
+  .lys-ask { max-height: none; }
+  .lys-panel:has(.lys-ask) .lys-thread { padding-block: 0; }
+  .lys:has(.lys-ask) .lys-drive small { display: none; }
+} }
+/* The narrowest phones: the words are enough. */
+@container panel (max-width: 300px) { .lys-controls .icon { display: none; } }
 /* A phone on its side: she stands beside the conversation, small, and what is under her scrolls. */
 @media (max-height: 480px) and (min-aspect-ratio: 1/1) {
   .panel-body:has(> .lys) { padding: 6px var(--inset) 8px; }
