@@ -3,7 +3,7 @@
 // needs before node-ical parses it and spreads out what repeats, so nothing a stranger wrote reaches that library's log.
 import ical, { type VEvent } from 'node-ical';
 import { AuthNeeded, NeedsSetup, plain, ref } from '@fleet/plugin-kit';
-import { addDays, zoneExists } from '../zone.ts';
+import { zoneExists } from '../zone.ts';
 import { refusal } from './google-login.ts';
 import { eventOf, fineOf, timed, wholeDays, windowOf, type Cal, type CalEvent, type Ctx, type Window } from './model.ts';
 

@@ -56,7 +56,6 @@ const Approval = z.object({
   calendar: z.string(), title: z.string(), status: z.enum(['waiting', 'refused', 'once']), at: z.string(),
   args: z.record(z.string(), z.union([z.string(), z.number()])), requestState: z.string(), ask: Ask, before: Before.optional(),
 });
-type Approval = z.infer<typeof Approval>;
 const approvals = (ctx: Ctx) => ctx.state('approvals', (v) => Approval.parse(v));
 
 /** A new login may be another account, so what Google asked in the one before is forgotten. A calendar the owner closed stays closed. */

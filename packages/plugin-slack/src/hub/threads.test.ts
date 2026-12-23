@@ -3,8 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RetryAfter } from '@fleet/plugin-kit';
 import slack from './index.ts';
-import { cardOf, DAY, fails, host, later, NOBODY, NOT_ALL, refresh, texts } from './round.testkit.ts';
-import { ME, no, NOW, Workspace } from './workspace.testkit.ts';
+import { cardOf, fails, host, later, NOBODY, NOT_ALL, refresh, texts } from './round.testkit.ts';
+import { ME, no, Workspace } from './workspace.testkit.ts';
 
 test('threads that do not fit in a round are said, and not forgotten when Slack cuts it short', async () => {
   const w = new Workspace(), h = host(w), ana = w.person('U0ANA', 'Ana'), c = w.room('channel', 'C0PLAN', { name: 'plan' });

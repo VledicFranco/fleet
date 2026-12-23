@@ -7,7 +7,7 @@ import { classifyScreen } from '@fleet/claude';
 import type { SessionInfo } from '@fleet/protocol';
 import { Questions } from './questions.ts';
 import { hookOutcome } from './signals.ts';
-import { bash, BOX, CONNECTS, creates, plans, rule, runs, tall, uses, whole } from './typed.testkit.ts';
+import { BOX, CONNECTS, creates, plans, rule, runs, tall, uses, whole } from './typed.testkit.ts';
 
 /** The same numbers for the same seed, so that a failure can be run again. */
 const numbers = (seed: number) => () => {

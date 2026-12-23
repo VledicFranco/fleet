@@ -7,15 +7,12 @@ import { CLAUDE_CREDENTIAL_ENV } from '@fleet/protocol';
 export const hookRelayScript = fileURLToPath(new URL('../relay/hook-relay.mjs', import.meta.url));
 export const statuslineRelayScript = fileURLToPath(new URL('../relay/statusline-relay.mjs', import.meta.url));
 
-/** Variables that would silently change which account a worker uses (P-3) or confuse nesting, Fleet's own Gemini
- *  key, which belongs to the hub alone (ADR-005), and a vault grant, which belongs to one session (ADR-010: the node
- *  passes it in `extra` for the session it was granted to): a session never inherits them from the node's shell. */
 /**
  * Never inherited by a session: Claude credentials (P-3), Claude Code's own nesting markers, and Fleet's own secrets.
  * A session runs the owner's prompts and whatever a page or a file tells it, so it must not hold the node's or the
  * hub's credentials (FLEET_NODE_TOKEN would let it connect as the node; FLEET_API_TOKEN act as the supervisor, whose
  * MCP server gets that token in its own config instead), the owner's tokens (and FLEET_HUB_PASSWORD, unused since ADR-013 but perhaps still set by an old .env), the datastores' URLs (they
- * carry passwords), or another session's vault grant (its own is added back by the node).
+ * carry passwords), Fleet's Gemini key (the hub's alone: ADR-005), or another session's vault grant (its own is added back by the node, ADR-010).
  */
 export const STRIPPED_ENV = [
   ...CLAUDE_CREDENTIAL_ENV, 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT', 'GEMINI_API_KEY',

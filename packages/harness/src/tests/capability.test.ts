@@ -440,7 +440,7 @@ test('a name is never read off an object nobody wrote it on: a call, a capabilit
   assert.equal(integrityOf(LOWERED, 'notes'), 'untrusted');
   for (const call of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) assert.equal(integrityOf(LOWERED, call), 'record', call);
   // a capability named like one: no backend is found on Object's prototype
-  const { events, deps: d } = deps();
+  const { deps: d } = deps();
   const denial = (p: Effect.Effect<unknown, unknown>): Promise<string> =>
     Effect.runPromise(Effect.match(p, { onSuccess: () => 'ran', onFailure: (e) => (e instanceof CapabilityDenied ? e.denial : 'threw') }));
   for (const name of ['constructor', 'toString', '__proto__']) {

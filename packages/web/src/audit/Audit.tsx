@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FleetEvent } from '@fleet/protocol';
 import { errorText, get, named, sessionName, useCommander } from '../data/index.ts';
-import { compactData, eventText, Icon, PageLink, useFleet } from '../kit/index.ts';
+import { compactData, eventText, PageLink, useFleet } from '../kit/index.ts';
 
 type Who = 'all' | 'human' | 'supervisor' | 'system';
 

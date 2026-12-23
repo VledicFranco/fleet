@@ -46,9 +46,7 @@ if (opts.mcp != null) {
   mcpLine = m && m.mcpServers ? `MCP servers: ${Object.keys(m.mcpServers).join(', ')}` : 'MCP servers: (invalid config)';
 }
 
-// Resume: the transcript must exist in this config dir (that is what a handoff copies).
-
 const COLOR = { orange: '\x1b[38;2;215;119;87m', gray: '\x1b[38;5;245m', dim: '\x1b[38;5;240m', red: '\x1b[38;2;255;107;128m', yellow: '\x1b[38;2;255;193;7m', blue: '\x1b[38;2;177;185;249m', bold: '\x1b[1m', reset: '\x1b[0m' };
 const MODES = ['default', 'acceptEdits', 'plan', 'auto'];
 
-export { VERSION, LIMIT_MSG, argv, configDir, FILES, log, sleep, readJson, writeJson, fileOrJson, opts, sessionId, cwd, transcriptPath, settings, modelId, modelDisplay, DELAY, PCT_PER_PROMPT, mcpLine, COLOR, MODES };
+export { VERSION, LIMIT_MSG, argv, configDir, FILES, log, sleep, readJson, writeJson, opts, sessionId, cwd, transcriptPath, settings, modelId, modelDisplay, DELAY, PCT_PER_PROMPT, mcpLine, COLOR, MODES };

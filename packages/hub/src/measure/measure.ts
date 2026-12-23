@@ -18,7 +18,6 @@ type Count = keyof typeof NONE;
 const Day = z.array(z.tuple([z.string(), z.array(z.tuple([z.number(), z.number()]))]));
 /** The questions a session put to the owner since it last went on, by when each was asked, with the week it counts in. `hers`: the last answer that went through was the supervisor's. */
 const Questions = z.array(z.looseObject({ at: z.string(), week: z.string(), hers: z.boolean().optional() }));
-type Questions = z.infer<typeof Questions>;
 
 /** A page can be out of the hub's reach for long; what it says of before that, or of a time to come, is a clock that is wrong. */
 const OLDEST_MS = 60 * 86_400_000, AHEAD_MS = 5 * 60_000;

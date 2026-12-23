@@ -1,6 +1,5 @@
 // What a real claude sends out: hooks (HTTP or command, as the generated --settings ask) and the statusline JSON,
 // including rate_limits once a turn has run. This is how the node learns the session's state and usage.
-import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { settings, sessionId, transcriptPath, cwd, opts, VERSION, modelId, modelDisplay, log } from './config.mjs';
 import { S, readUsage } from './state.mjs';
