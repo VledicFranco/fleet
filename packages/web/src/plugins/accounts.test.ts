@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import type { ConnectionInfo, FleetState, PluginState } from '@fleet/protocol';
-import { calls, draw, hub, newPage, wait } from '../page.testkit.ts';
+import { calls, draw, hub, newPage, put, wait } from '../page.testkit.ts';
 import { ui, wsManager } from '../data/index.ts';
 import { Connections } from './Connections.tsx';
 import { accountsIn, type BrowserAccount } from '../kit/index.ts';
@@ -56,6 +56,19 @@ test('E-5 AC-3: the page lists a plugin\'s account and one in a browser together
   assert.match(p.text('accounts-of-home') ?? '', /^Home(?!.*The bank).*FamilyChat\. /);
   assert.equal(p.text('connection-twice'), null, 'one of a plugin is there once, as the socket has it');
   await p.close();
+});
+
+test('a connection tried again from its own page says of a failure what the tray says: refused, or that nothing came back', async () => {
+  const p = await page([], { edit: 'c1' }), was = globalThis.fetch;
+  const says = () => { const t = ui.get().toasts.at(-1); return [t?.title, t?.body]; };
+  try {
+    hub.set('/api/plugins/connections/c1/again', () => { throw new Error('it is switched off'); });
+    await p.tap('connection-again');
+    assert.deepEqual(says(), ['Your answer did not go through', 'it is switched off']);
+    put('fetch', async () => { throw new TypeError('Failed to fetch'); });
+    await p.tap('connection-again');
+    assert.deepEqual(says(), ['Your answer may not have arrived', 'Fleet is out of reach: nothing came back.']);
+  } finally { put('fetch', was); await p.close(); }
 });
 
 test('E-5 AC-1: the form asks for all it needs, fixes the domain to that of the accounts already in that browser, and sends no more than the owner wrote', async () => {

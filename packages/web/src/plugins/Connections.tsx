@@ -122,7 +122,7 @@ function Settings({ plugin, instance: i }: { plugin: PluginState; instance: Plug
           <ToneIcon tone={t?.tone ?? 'quiet'} label={t ? '' : 'reads'} />
           <div className="grow min0"><b>{i.title}</b><p className="muted small">{t?.says ?? (i.at ? `Read ${relTime(i.at)}` : 'Not read yet')}{i.nextAt && !t ? `, again ${relTime(i.nextAt)}` : ''}</p></div>
           {t?.fix === 'login' && <button className="btn btn-primary btn-small" disabled={busy} onClick={() => void change(() => mend(i.id, 'login'))}>{t.label}</button>}
-          {plugin.info && i.enabled && t?.fix !== 'login' && <button className="btn btn-small" disabled={busy} onClick={() => void change(() => pluginsApi.again(i.id))} data-testid="connection-again"><Icon name="refresh" size={14} /> {t?.tone === 'needs-you' && t.fix === 'again' ? t.label : 'Read now'}</button>}
+          {plugin.info && i.enabled && t?.fix !== 'login' && <button className="btn btn-small" disabled={busy} onClick={() => void change(() => mend(i.id, 'again'))} data-testid="connection-again"><Icon name="refresh" size={14} /> {t?.tone === 'needs-you' && t.fix === 'again' ? t.label : 'Read now'}</button>}
         </div>
         {plugin.info && <>
           <div className="field">
