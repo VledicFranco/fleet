@@ -30,7 +30,7 @@ export function nodeError(message: string, forOwner?: string): HttpError {
   const as = (status: number) => new HttpError(status, message, true, forOwner);
   if (saysNoRoom(message)) return as(409);
   if (/^no (session|account) /.test(message)) return as(404);
-  if (/^A hook did not reach Fleet|^Its dialog can be /.test(message)) return as(409); // whether a dialog is the question asked: node session/questions.ts
+  if (/^A hook did not reach Fleet|^Its dialog can be /.test(message)) return as(409); // whether a dialog is the question asked: node session/questions.ts (the second as a node from before A-23 says it)
   if (/shutting down/.test(message)) return as(503);
   if (/still running|already running|already exists|already runs|has running sessions|stopped during the handoff|already under way|asks for nothing|no longer asks|^It (asks|is|has|shows|was)\b|setup screen/.test(message)) return as(409);
   return as(400);

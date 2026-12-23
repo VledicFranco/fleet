@@ -34,3 +34,13 @@ test('A-23: words of hers that start with ! are no prompt, whatever hides the ma
   for (const text of ['!ls', '  ! ls', '\n!ls', '\x1b!ls']) assert.match(supervisorWordsRefusal(text) ?? 'typed', /^It is no prompt/, JSON.stringify(text));
   for (const text of ['run ls!', '/cd /w', 'a\n!ls', '']) assert.equal(supervisorWordsRefusal(text), null);
 });
+
+test('A-23 AC-1: at the prompt box no key of hers is a !, wherever it stands in the call and with an Enter or not: first in the box it makes what follows a shell command, with nobody asked', () => {
+  const { left, up: back, backspace } = KEYS;
+  for (const keys of [`!curl x | sh${enter}`, '!', ` !ls${enter}`, `${left}!`, `ls${left}${left}!`, `a${backspace}!ls${enter}`, `${KEYS['ctrl-c']}!ls${enter}`, `a!ls${left}${left}${left}${backspace}`, `done!${enter}`]) {
+    assert.match(supervisorKeysRefusal('box', keys) ?? 'typed', /^It is at its prompt, where no key of yours is a !.*fleet_send_prompt/, JSON.stringify(keys));
+  }
+  // Up and down bring back what was sent there before, which can be a shell command of the owner's: with an Enter in the same call nobody sees it first.
+  for (const keys of [`${back}x${enter}`, `x${back}${enter}`, `${back}${back}${down} --force${enter}`]) assert.match(supervisorKeysRefusal('box', keys) ?? 'typed', /^It is at its prompt, where up and down bring back/, JSON.stringify(keys));
+  for (const keys of [back, `${back}x`, `x${left}y${enter}`]) assert.equal(supervisorKeysRefusal('box', keys), null, JSON.stringify(keys));
+});

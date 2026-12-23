@@ -20,12 +20,14 @@ const ELSEWHERE = {
 const ONE_ANSWER = 'It asks to choose: send only up or down, then at most one enter or digit, as the last key; what follows would go to whatever it asks next';
 const ENTER_LAST = 'It is at its prompt: send text and named keys, with enter only as the last key, as what follows it would go to whatever it opens; send several lines with fleet_send_prompt';
 const ENTER_ALONE = 'It is at its prompt, where an enter goes only with text of yours before it in the same call: alone it sends what somebody else left there, or answers what opens there in that moment';
+const NO_SHELL = 'It is at its prompt, where no key of yours is a !: first in the prompt box it makes Claude Code run what follows as a shell command, with nobody asked. Words with a ! in them go with fleet_send_prompt';
+const BROUGHT_BACK = 'It is at its prompt, where up and down bring back what was sent there before, a shell command too: send those without enter, then look at its screen';
 const SHELL = 'It is no prompt: Claude Code runs words that start with ! as a shell command, with nobody asked. Ask the session to run it instead';
 
 /** Up and down, then at most one enter or digit. */
 const ONE = /^(?:\x1b\[[AB])*[\r\d]?$/;
 /** Text and the named keys (keys.ts) but esc and enter. An enter in another encoding is no named key. */
-const TYPED = /^(?:[^\p{Cc}]|[\t\x7f\x03\x04\x0c]|\x1b\[[ABCDZ])*$/u, NO_TEXT = /\x1b\[[ABCDZ]|[\p{Cc}\s]/gu;
+const TYPED = /^(?:[^\p{Cc}]|[\t\x7f\x03\x04\x0c]|\x1b\[[ABCDZ])*$/u, NO_TEXT = /\x1b\[[ABCDZ]|[\p{Cc}\s]/gu, BRINGS_BACK = /\x1b\[[AB]/;
 
 /** Why these keys of hers are not typed where it shows this, or null. Esc alone, the no, is always taken. */
 export function supervisorKeysRefusal(shows: Showing, data: string): string | null {
@@ -34,7 +36,10 @@ export function supervisorKeysRefusal(shows: Showing, data: string): string | nu
   if (shows !== 'box') return ELSEWHERE[shows];
   const enters = data.endsWith(KEYS.enter), typed = enters ? data.slice(0, -1) : data;
   if (!TYPED.test(typed)) return ENTER_LAST;
-  return enters && typed.replace(NO_TEXT, '') === '' ? ENTER_ALONE : null;
+  // Wherever it stands in the call: moves and deletions, in this one or the next, can put it first in the box.
+  if (typed.includes('!')) return NO_SHELL;
+  if (!enters) return null;
+  return typed.replace(NO_TEXT, '') === '' ? ENTER_ALONE : BRINGS_BACK.test(typed) ? BROUGHT_BACK : null;
 }
 
 /** Why words of hers are no prompt, whatever a session shows, or null: pasted into an empty box, they would run as a command (Claude Code's shell mode). */

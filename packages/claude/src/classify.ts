@@ -52,8 +52,9 @@ const close = (s: string): string => s.replace(/[\s│─━╌\p{Cc}\p{Cf}]+/gu
 
 /** The lines of the trust screen, of older releases too. Two of them make it one: a phone may show only its top or its end. */
 const TRUST = [/^[\s│]*Accessing workspace:/m, /Quick safety check:/, /Do you trust the files in this folder/, /Yes, I trust this folder/, /^[\s│❯]*(?:\d\.\s*)?No, exit\b/m];
-/** An option of a yes-or-no question, marked, numbered or not; and what such a question says where it is about trust («No, stay put»: the no of `/cd`). */
-const YES_NO = /^[\s│]*❯\s*(?:\d+\.\s*)?(?:Yes|No)\b/, OF_TRUST = /\btrust|\bNo, stay put\b/i;
+/** An option of a yes-or-no question, marked, numbered or not; and whether words ask to trust a folder («No, stay put»: the no of `/cd`), not another thing. */
+const YES_NO = /^[\s│]*❯\s*(?:\d+\.\s*)?(?:Yes|No)\b/;
+const aboutTrust = (s: string): boolean => /\bNo,\s+stay\s+put\b/.test(s) || (/\btrust/i.test(s) && /\b(?:folder|director(?:y|ies)|workspace)\b/i.test(s));
 
 export function classifyScreen(text: string): ScreenClass {
   const lines = text.split('\n');
@@ -95,7 +96,11 @@ export function classifyScreen(text: string): ScreenClass {
   const said = title < 0 ? [] : [...(title < asked ? [head[title]] : []), ...own, ...head.slice(asked)];
 
   let permission: ScreenClass['permission'] = null, file = '', tool = TITLES.find(([t]) => t.test(head[title] ?? ''))?.[1] ?? null;
-  const pm = /^Yes\b/.test(options[0] ?? '') ? head.slice(asked).join(' ').match(ASKS) : null;
+  // Its title and its own lines ask to trust a folder: then its last line, which can be that folder's name, asks for no permission. (Not under the title of
+  // a tool: what is written there is the call's.)
+  const yesNo = !quoted && YES_NO.test(place[marked] ?? ''), fixed = title < 0 || tool || /^Tool use\b/.test(head[title]) ? [] : head.slice(title, framed < 0 ? undefined : framed);
+  const ofTrust = yesNo && aboutTrust(fixed.join('\n'));
+  const pm = !ofTrust && /^Yes\b/.test(options[0] ?? '') ? head.slice(asked).join(' ').match(ASKS) : null;
   if (pm) {
     const verb = pm[2] ?? 'plan';
     tool = verb === 'plan' ? 'ExitPlanMode' : verb === 'create' || verb === 'overwrite' ? 'Write' : verb.startsWith('make') || verb === 'edit' ? 'Edit' : verb.endsWith('fetch') ? 'WebFetch' : tool;
@@ -112,7 +117,7 @@ export function classifyScreen(text: string): ScreenClass {
     else if (/Choose the text style/.test(asks)) gate = 'onboarding';
   }
 
-  const trusts = gate === 'trust' || (!permission && !quoted && YES_NO.test(place[marked] ?? '') && OF_TRUST.test(asks));
+  const trusts = gate === 'trust' || (!permission && yesNo && aboutTrust(asks));
 
   let limit: string | null = null;
   if (!usagePanel) {

@@ -469,7 +469,8 @@ yes always says it: the hub takes it, by an answer or by keys, only to the quest
 question with it. The owner's `asked` is optional (`packages/protocol/src/messages.ts#PendingPermission.optional()`), and
 without it the node answers whatever stands (`packages/node/src/session/managed-session.ts#answerPermission`). Which one
 stands is worked out from hooks that most often come before their dialog. Where the same call is asked again and its dialog
-comes first, that dialog is a question of its own (ADR-029, which names what stays open).
+comes first, that dialog takes no answer given to the first one, nor one given to another call that waits (ADR-029, which names what
+stays open).
 - Mitigation: which question stands is worked out from hooks and the screen (`packages/node/src/session/questions.ts#sameQuestion`); the hub refuses a yes of Lysica's to a question no read showed her (`packages/hub/src/rules/asked.ts#blindRefusal`, `packages/hub/src/api/shown.ts#ShownQuestions`), and her tool may name the question she read (`at`), and is then refused when the session asks something else (`packages/mcp/src/tools.ts#fleet_answer_permission`).
 - Test: `packages/hub/src/api/routes.test.ts` — an answer that says what was asked is for that question alone; one that does not is as it always was
 - Test: `packages/node/src/session/questions.test.ts` — an answer is typed only into the question it was given to, and once, unless its key was lost
@@ -477,6 +478,7 @@ comes first, that dialog is a question of its own (ADR-029, which names what sta
 - Test: `packages/hub/src/api/asks.test.ts` — A-3 AC-2: the hub takes Lysica's yes only to the question her fenced read showed her; a no, and the owner's answer, stay free
 - Test: `packages/hub/src/api/asks.test.ts` — A-3 AC-2: at a permission, Lysica's keys are taken as her yes is: Enter, 1 or raw text only once her fenced read showed her the question; Esc alone always; the owner's keys stay free
 - Test: `packages/node/src/session/same-call.test.ts` — A-23 AC-6: while the same call asks again and its hook has not come, its dialog takes no answer given to the first, however that one ended
+- Test: `packages/node/src/session/same-call.test.ts` — A-23 AC-6: while the same call asks again and its hook has not come, its dialog takes no answer given to another call that waits, where it could be that one's too, however the first one ended
 - Test: `packages/node/src/session/hers.test.ts` — A-23 AC-3: at a permission the node types only up or down and one answer of hers, and only for the question a read showed her
 
 **(b) The seven open findings of review round 11.** Five HIGH and two MEDIUM, in the body of commit `daa184f4`, each a
@@ -510,6 +512,8 @@ to be seen, and a computer with an older Fleet until it is updated.
 - Mitigation: the switch is owner-only and audited, and never reaches a supervisor, login or probe session; the owner typing wins (`packages/hub/src/rules/arbitration.ts#DRIVE_ALL`).
 - Mitigation: what is hers is typed only where the screen takes it (`packages/protocol/src/hers.ts#supervisorKeysRefusal`, `packages/node/src/session/hers.ts#refusesKeys`), and a yes to trust belongs to one start (`packages/node/src/session/trust.ts#TrustGate`).
 - Test: `packages/node/src/session/hers.test.ts` — A-23 AC-1: at a start's question whether to trust the folder the node types none of the supervisor's keys but Esc, and no prompt of hers, also where it is drawn while the session works
+- Test: `packages/node/src/session/hers.test.ts` — A-23 AC-1: no answer to a card is a yes to a folder, whoever gives it: while that question stands, none is typed, and the permission that waits beside it is answered once its own dialog stands there
+- Test: `packages/node/src/session/hers.test.ts` — A-23 AC-1: no key of hers is a ! at the prompt box, whatever stands before it, and nothing of hers goes in while that is in shell mode
 - Test: `packages/node/src/session/hers.test.ts` — A-23 AC-2: a login and the text style take one answer of the supervisor's at a time, of two sent together too, and no prompt
 - Test: `packages/node/src/session/trust.test.ts` — A-23 AC-4: a handoff's yes ends with its start: at the prompt box, as a prompt is taken, with its Enter, and at the next start
 - Test: `packages/hub/src/api/lysica.test.ts` — the drive switch is the owner's, persists and is audited

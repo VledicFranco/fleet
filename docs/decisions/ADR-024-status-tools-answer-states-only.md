@@ -32,7 +32,7 @@ before it goes to `main`. This whole decision is undone by reverting the commit 
    the gate such a yes comes to the owner.
 
 (Point 5, which kept every key, prompt and handoff of hers away from the screens a session starts at, was taken out before this
-reached `main`: ADR-007, «Her keys and answers where no read is asked for».)
+reached `main`, and built later as A-23: ADR-029.)
 
 7. **Where H-9 met A-3** (decision cards came on 2026-12-21, after the yes): `fleet_card` gives a card's question, its options' labels
    and an asking session's name the guard withholds only inside the fence, no longer among Fleet's own words, and tells the option
@@ -105,7 +105,7 @@ reached `main`: ADR-007, «Her keys and answers where no read is asked for».)
    current conversation only (`packages/hub/src/api/shown.ts`); when it is forgotten, so that she reads it again, is listed in
    [`docs/spec.md`](../spec.md) (`POST /api/sessions/:id/answer`). Her no is always taken, and nothing of the owner's is held
    to it. It is a record that her MCP fetched the words, not proof that the model read them. Everywhere else her keys, prompts and
-   handoffs go as before A-3 (ADR-007, «Her keys and answers where no read is asked for»).
+   handoffs went as before A-3, until ADR-029 said where they go (superseded by it, 2026-12-22).
 
 ## Alternatives rejected
 - **Folders out of the status, names kept:** a name is its folder's unless given one, so that hides nothing; and a folder is what she

@@ -235,8 +235,8 @@ export class ManagedSession {
   write(data: string, opts: { human?: boolean } = {}): void {
     if (!this.pty) throw new Error('session is not running');
     const typed = opts.human ? typedKeys(data) : ''; // what xterm sends by itself (focus, the mouse) is no key typed there
-    this.notes.keys(typed !== '');
-    this.keyed(typed);
+    if (typed || !opts.human) this.hers.typed(Date.now()); // an Esc or an answer of Fleet's too: what it opens may not show yet
+    this.notes.keys(typed !== ''); this.keyed(typed);
     this.pty.write(data); // at once, the owner's too, also while a prompt of Fleet's goes in: never held (docs/spec.md «Submitting a prompt»)
   }
 
@@ -255,7 +255,7 @@ export class ManagedSession {
     // Judged against the card the caller saw: a dialog that takes its place meanwhile is another one's.
     asked ??= this.info.pendingPermission ?? undefined;
     await this.settled();
-    const refused = this.info.state === 'awaiting-permission' ? this.questions.refusesAnswer(asked, Date.now()) : 'It asks for nothing now';
+    const refused = this.info.state === 'awaiting-permission' ? this.questions.refusesAnswer(asked, Date.now(), choice === 3) : 'It asks for nothing now';
     if (refused) throw new Error(refused);
     this.write(answerKeys(choice, this.lastClass?.options ?? []));
     this.questions.answer(choice !== 3, Date.now());
@@ -332,7 +332,7 @@ export class ManagedSession {
     // chunk; without paste markers it would treat the whole thing as a paste and turn the Enter into a newline.
     this.given = true;
     if (note) this.notes.pasted(sent);
-    const typed = this.notes.typed(), pastedAt = Date.now(), enter = () => { p.write(KEYS.enter); if (hers) this.hers.typed(Date.now()); };
+    const typed = this.notes.typed(), pastedAt = Date.now(), enter = () => { p.write(KEYS.enter); this.hers.typed(Date.now()); };
     p.write(bracketedPaste(text));
     try {
       await sleep(250);

@@ -2,7 +2,7 @@
 // and writes down every key typed into it: trust is kept per account, so the new account asks again, and the node answers yes
 // there only for a session it saw get past that question on the account it left (at its prompt). One still starting, at an
 // earlier gate, at the question, or stopped or exited before its prompt, waits for the owner; so does one that this run of the
-// node has not seen past it.
+// node has not seen past it. The last test is of another start through the Daemon: a worker the supervisor gives its first prompt.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -209,4 +209,20 @@ test('A-23 AC-4: after a restart of the node a session carries trust once it is 
   await until(() => carried.written.length > 0);
   assert.deepEqual(carried.written, [KEYS.down]);
   assert.deepEqual(await f.typedIn(await f.handedAsked(unseen.id, again)), [], 'nobody saw it past the question here: the yes is the owner\'s');
+});
+
+test('A-23 AC-1: the first prompt of a worker the supervisor starts waits for its prompt box though the session says it is idle; the owner\'s goes in as before', async (t) => {
+  const f = fixture(t);
+  for (const by of ['supervisor', undefined] as const) {
+    const s = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: by ?? 'owner', prompt: 'build it', by });
+    const c = f.claudes.at(-1)!;
+    f.d.session(s.id).handleHook({ hook_event_name: 'SessionStart' });
+    c.draw('a screen Fleet does not know');
+    assert.equal(f.d.session(s.id).info.state, 'idle');
+    await sleep(900);
+    assert.equal(c.written.length > 0, by === undefined, `${by ?? 'the owner'}: ${JSON.stringify(c.written)}`);
+    c.draw(BOX);
+    await until(() => c.written.length > 0);
+    assert.match(c.written[0], /build it/);
+  }
 });

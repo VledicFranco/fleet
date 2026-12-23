@@ -206,7 +206,7 @@ test('A-3 AC-2: a yes of the supervisor\'s, by an answer or by keys, is taken on
   assert.equal(blindRefusal('supervisor', false, { ...asks, summary: 'ls' }, waiting), blind);
   assert.equal(blindRefusal('supervisor', false, { tool: 'Bash', summary: 'rm -rf ~/build' }, waiting), null, 'a node of an older release says no time: the words decide');
   assert.deepEqual([blindRefusal('supervisor', true, undefined, waiting), blindRefusal('human', false, undefined, waiting), blindRefusal('system', false, undefined, waiting)], [null, null, null]);
-  // One the hub holds no words of was never in her status: as before A-3, the node decides.
+  // One the hub holds no words of no read can show: this rule says nothing of it, and keysRefusal and answerRefusal take no yes of hers to it (A-23).
   assert.deepEqual([undefined, asks].map((shown) => blindRefusal('supervisor', false, shown, { pendingPermission: null })), [null, null]);
 });
 

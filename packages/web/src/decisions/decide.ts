@@ -114,7 +114,7 @@ export function decisions({ online, sessions, everyone, suggestions, tasks, acco
     if (!why) continue;
     const answerable = why.kind === 'permission' || why.kind === 'trust' || why.kind === 'limited' ? why.kind : null;
     // When it began to wait: what is last heard of it moves with everything on its screen. A node of an older release says neither.
-    const since = (why.kind === 'permission' ? s.pendingPermission?.at : undefined) ?? s.stateAt ?? s.createdAt;
+    const since = (why.kind === 'permission' ? s.pendingPermission?.seenAt ?? s.pendingPermission?.at : undefined) ?? s.stateAt ?? s.createdAt;
     out.push({
       // Her session keeps the name Lysica whatever persona commands (ADR-023): her card says who asks by the name she goes by.
       key: `s-${s.id}:${why.kind}:${since}`, kind: why.kind, who: sessionName(s), what: why.text, at: since,

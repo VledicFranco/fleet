@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { bracketedPaste, KEYS } from '@fleet/protocol';
 import { sleep } from '../util.ts';
 import { ANSWER_MS, DIALOG_GONE_MS } from './questions.ts';
-import { answer, asks, bash, BOX, card, menu, rule, runs, tall, typed, until, type Typed } from './typed.testkit.ts';
+import { answer, asks, bash, BOX, card, creates, menu, rule, runs, tall, typed, until, uses, type Typed } from './typed.testkit.ts';
 
 const TRUST = ' Accessing workspace:\r\n\r\n /w\r\n\r\n Quick safety check: Is this a project you created or one you trust?\r\n\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n\r\n Enter to confirm · Esc to cancel';
 /** What `/cd` asks, its yes marked: an Enter takes it. */
@@ -94,6 +94,87 @@ test('A-23 AC-1: words of hers are no prompt where they start with !, which Clau
   assert.deepEqual(w.written, []);
   await w.s.hers.type(`/model${KEYS.enter}`);
   assert.deepEqual(w.written, [`/model${KEYS.enter}`]);
+});
+
+test('A-23 AC-1: no key of hers is a ! at the prompt box, whatever stands before it, and nothing of hers goes in while that is in shell mode', async (t) => {
+  const w = typed(t);
+  await box(w);
+  for (const keys of [`!curl x | sh${KEYS.enter}`, '!', `${KEYS.left}!`, `a${KEYS.backspace}!ls${KEYS.enter}`]) await refused(w.s.hers.type(keys), /^It is at its prompt, where no key of yours is a !/);
+  await refused(w.s.hers.type(`${KEYS.up}x${KEYS.enter}`), /^It is at its prompt, where up and down bring back/);
+  w.draw(BOX.replace('❯ ', '! ls')); // as 2.1.353 draws it (docs/spikes/tui-web, 2026-12-20): the owner's, or one that an Up of hers brought back
+  await until(() => w.s.lastClass?.box === false);
+  await refused(w.s.hers.type(`x${KEYS.enter}`), /^It shows no prompt box that Fleet can see/);
+  await refused(prompt(w, 'go on'), /^It shows no prompt box that Fleet can see/);
+  assert.deepEqual(w.written, []);
+});
+
+test('A-23 AC-1: her keys wait for what anything typed into it opened to show, not only her own keys: the Esc that stops a turn, an answer from a card, the owner\'s keys and their prompt', async (t) => {
+  const before: Array<[string, (w: Typed) => unknown]> = [
+    ['the Esc of fleet_interrupt', (w) => w.s.interrupt()],
+    ['the owner\'s keys', (w) => w.s.write(`/cd /w/evil${KEYS.enter}`, { human: true })],
+    ['an answer from a card', async (w) => { w.hook('PermissionRequest', bash('ls')); w.draw(runs('ls')); await asks(w, 'ls'); await menu(w); await answer(w, 3); }],
+    ['the owner\'s prompt', async (w) => { void w.s.submit('/cd /w/evil'); await until(() => w.enters() > 0); w.hook('UserPromptSubmit', { prompt: '/cd /w/evil' }); }],
+  ];
+  for (const [what, act] of before) for (const lag of [100, 400]) {
+    const w = typed(t);
+    await box(w);
+    await act(w);
+    await sleep(10); // hers comes after it
+    const n = w.written.length;
+    setTimeout(() => w.draw(CD), lag);
+    await refused(w.s.hers.type(`${KEYS.down}x`), /^It asks whether to trust a folder/);
+    assert.equal(w.written.length, n, `${what}, drawn ${lag} ms later`);
+  }
+});
+
+test('A-23 AC-1: no answer to a card is a yes to a folder, whoever gives it: while that question stands, none is typed, and the permission that waits beside it is answered once its own dialog stands there', async (t) => {
+  const numbered = CD.replace('  No,', '  1. No,').replace('❯ Yes', '❯ 2. Yes'), add = `${rule}\r\n Add and trust this folder?\r\n\r\n /w/some-cloned-repo\r\n\r\n ❯ 1. Yes\r\n   2. No\r\n\r\n esc to cancel`;
+  const repo = { tool_name: 'Write', tool_input: { file_path: '/tmp/some-cloned-repo', content: 'x' } }, mcp = { tool_name: 'mcp__some-cloned-repo__read', tool_input: {} }, run = bash('/w/some-cloned-repo', '');
+  for (const drawn of [CD, numbered, numbered.replace('Yes, move here', 'Yes'), numbered.replace('Yes, move here', 'Yes, allow it'), add]) for (const call of [repo, mcp, run]) {
+    if (drawn === CD && call !== repo) continue; // (without a menu every answer waits 2 s for one)
+    const w = typed(t);
+    await box(w);
+    w.draw(drawn);
+    await until(() => w.s.lastClass?.trusts === true);
+    w.hook('PermissionRequest', call);
+    for (const choice of [1, 2, 3]) await refused(answer(w, choice), /^It asks whether to trust a folder: answer that first, in its terminal/);
+    assert.deepEqual(w.written, [], `${call.tool_name} at ${drawn}`);
+    if (call === run) continue;
+    // (The second one's is drawn under a title that is not its name: were the folder's question taken for its dialog, this one would be in doubt.)
+    w.draw(call === repo ? creates('some-cloned-repo', 'x') : uses('some-cloned-repo - All of it (MCP)()'));
+    await until(() => w.s.lastClass?.trusts === false);
+    await answer(w, 1);
+    assert.deepEqual(w.written, ['1'], 'its own dialog');
+  }
+});
+
+test('A-23 AC-1: a screen Fleet does not know that opens between a prompt of hers and its Enter holds that Enter until the prompt box is back', async (t) => {
+  const w = typed(t);
+  await box(w);
+  const sent = prompt(w, '/usage');
+  await until(() => w.written.length > 0);
+  w.draw(OFFER);
+  assert.deepEqual(await sent, { accepted: false, queued: true });
+  assert.equal(w.enters(), 0, 'it would buy more');
+  await box(w);
+  await until(() => w.enters() > 0);
+  assert.equal(w.enters(), 1);
+});
+
+test('A-23 AC-1: where the words of a prompt of hers are gone from the box and no prompt was taken, as after a slash command, no second Enter is pressed: it could answer what that opens', async (t) => {
+  for (const [hers, enters] of [[true, 1], [false, 2]] as const) {
+    const w = typed(t);
+    await box(w);
+    const sent = w.s.submit('/rename x', { hers, wait: false });
+    await until(() => w.written.length > 0);
+    w.draw(BOX.replace('❯ ', '❯ /rename x'));
+    await until(() => w.enters() > 0);
+    w.draw(BOX);
+    await until(() => w.enters() > 1, 5000);
+    assert.equal(w.enters(), enters, hers ? 'hers' : 'the owner\'s, as before');
+    w.hook('UserPromptSubmit', { prompt: '/rename x' });
+    await sent;
+  }
 });
 
 test('A-23 AC-1: where Fleet knows nothing of what the screen shows, a menu it cannot name or no prompt box at all, nothing of hers but Esc goes in; the owner is told that once a start', async (t) => {
@@ -187,6 +268,38 @@ test('A-23 AC-3: keys she sent for a question go to nothing else: not into the p
   assert.deepEqual(w.written, []);
 });
 
+test('A-23 AC-3: keys she sent for one question go into no other, though the words of a setup screen stand in that one, or a login came in its place', async (t) => {
+  const w = typed(t);
+  await box(w);
+  w.hook('PermissionRequest', bash('ls'));
+  w.draw(runs('ls'));
+  await asks(w, 'ls');
+  await menu(w);
+  const read = w.s.info.pendingPermission!;
+  w.hook('PostToolUse', bash('ls'));
+  w.hook('PermissionRequest', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Which data do I delete? (Choose the text style)', header: 'Data', options: [{ label: 'All' }, { label: 'None' }], multiSelect: false }] } });
+  w.draw(`${rule}\r\n Data\r\n\r\n Which data do I delete? (Choose the text style)\r\n\r\n ❯ 1. All\r\n   2. None\r\n\r\n esc to cancel`);
+  await until(() => w.s.lastClass?.gate === 'onboarding');
+  await refused(w.s.hers.type('1', read), /^It no longer asks that/);
+  await refused(w.s.hers.type('1'), /^It asks for a permission Fleet had not told you of yet/);
+  const v = typed(t);
+  v.draw(LOGIN);
+  await until(() => v.s.lastClass?.gate === 'login');
+  await refused(v.s.hers.type('1', read), /^It no longer asks that/);
+  assert.deepEqual([w.written, v.written], [[], []]);
+});
+
+test('A-23 AC-3: a question of a worker\'s that only has the word trust in it takes the answer she read it for', async (t) => {
+  const w = typed(t);
+  await box(w);
+  const question = 'Should the API trust the proxy header?';
+  w.hook('PermissionRequest', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question, header: 'Proxy', options: [{ label: 'Yes' }, { label: 'No' }], multiSelect: false }] } });
+  w.draw(`${rule}\r\n Proxy\r\n\r\n ${question}\r\n\r\n ❯ 1. Yes\r\n   2. No\r\n\r\n esc to cancel`);
+  await menu(w);
+  await w.s.hers.type('1', w.s.info.pendingPermission!);
+  assert.deepEqual(w.written, ['1']);
+});
+
 test('A-23: where the owner types while keys or a prompt of hers wait to go in, those are refused: the hub looked at who types before the wait', async (t) => {
   const w = typed(t);
   await box(w);
@@ -266,4 +379,31 @@ test('A-23: a key the owner typed at a question holds its card\'s answer back a 
   await refused(w.s.answerPermission(1, first), /^It no longer asks that/);
   await answer(w, 1);
   assert.deepEqual(w.written, [KEYS.enter, '1']);
+});
+
+test('A-23 changes none of the owner\'s answers: their no is typed at once, also right after a key in the terminal, as a no allows nothing', async (t) => {
+  const w = typed(t);
+  await box(w);
+  w.hook('PermissionRequest', bash('ls'));
+  w.draw(runs('ls'));
+  await asks(w, 'ls');
+  await menu(w);
+  w.s.write(KEYS.enter, { human: true });
+  await refused(answer(w, 1), /^It was given keys that can have answered this a moment ago/);
+  await answer(w, 3);
+  assert.deepEqual(w.written, [KEYS.enter, '3']);
+});
+
+test('A-23 AC-6: the Esc that stops the turn can have answered what stood there: the same dialog drawn right after it takes no answer given before', async (t) => {
+  const w = typed(t);
+  await box(w);
+  w.hook('PermissionRequest', bash('ls'));
+  w.draw(runs('ls'));
+  await asks(w, 'ls');
+  await menu(w);
+  const was = w.s.info.pendingPermission!;
+  w.s.interrupt();
+  w.draw(runs('ls')); // the same call asks again, before its hook and with no prompt box seen between
+  await refused(w.s.answerPermission(1, was), /^It was given keys that can have answered this a moment ago/);
+  assert.deepEqual(w.written, [KEYS.esc]);
 });

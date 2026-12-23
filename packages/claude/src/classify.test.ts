@@ -218,6 +218,27 @@ test('A-23: a question whether to trust a folder that is no start\'s, such as th
   for (const x of [IDLE, LOGIN, ONBOARD, PERMISSION, IDLE.replace('Yes, I can see this.', 'Is this one you trust? No, stay put'), PERMISSION.replace('❯ 1. Yes', '❯ 1. Yes, I trust it'), '❯ I trust you', '❯ Reply yes to trust it']) assert.equal(classifyScreen(x).trusts, false, x);
 });
 
+/** What `/add-dir` may ask, the folder the last line above its options (a guess: it was never seen drawn). */
+const addDir = (folder: string) => `${'─'.repeat(80)}\n Add and trust this folder?\n\n ${folder}\n\n ❯ 1. Yes\n   2. No\n\n esc to cancel`;
+
+test('A-23 AC-1: a folder\'s name does not hide the question whether to trust it: one named as a permission asks is no permission', () => {
+  for (const folder of ['/w/evil', '/w/Do you want to proceed?', '/w/Do you want to create x?', '/w/Would you like to proceed?']) {
+    for (const x of [addDir(folder), addDir(folder).replace(' Add and trust this folder?', ' Add a directory\n\n Claude reads what is in it: add only a directory you trust.')]) {
+      const c = classifyScreen(x);
+      assert.deepEqual([c.trusts, c.permission, c.menu, c.box], [true, null, true, false], x);
+    }
+  }
+});
+
+test('A-23 AC-3: a permission or a question of a worker\'s that only has the words in it is none whether to trust a folder: what it runs, writes or sends, or another thing to trust', () => {
+  const asks = (title: string, own: string, question = 'Do you want to proceed?') => `${'─'.repeat(80)}\n ${title}\n\n   ${own}\n\n ${question}\n ❯ 1. Yes\n   2. No\n\n esc to cancel`;
+  for (const x of [asks('Bash command', 'git commit -m "Trust this folder"'), asks('Tool use', 'notes - Add (MCP)(text: "trust this folder")'), asks('Create file', 'a.md\n╌╌╌╌╌╌╌╌╌╌╌╌\n Do you trust this folder?\n╌╌╌╌╌╌╌╌╌╌╌╌', 'Do you want to create a.md?')]) {
+    const c = classifyScreen(x);
+    assert.deepEqual([c.trusts, c.permission !== null], [false, true], x);
+  }
+  assert.equal(classifyScreen(asks('Proxy', '', 'Should the API trust the proxy header?')).trusts, false);
+});
+
 test('A-23: no setup screen and no question whether to trust a folder reads as the prompt box, the one place where the supervisor\'s words go (this held before A-23, which rests on it)', () => {
   for (const x of [TRUST, LOGIN, ONBOARD, CD, CD.replace('❯ No', '❯ 1. No').replace('  Yes', '  2. Yes'), PERMISSION]) assert.equal(classifyScreen(x).box, false, x);
 });

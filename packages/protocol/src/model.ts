@@ -116,7 +116,7 @@ export type SupervisorGrant = z.infer<typeof SupervisorGrant>;
  */
 export const PendingPermission = z.object({
   tool: z.string(), summary: z.string(), brief: z.string().optional(), at: z.string().optional(),
-  /** When its dialog was first read, where Fleet told of that before its hook came, then under this as `at`: one dialog, for who counts them. No answer is judged by it. */
+  /** When it was first asked, where that was told under this as `at` before it got a later one (its hook came after its dialog, or it is asked anew in its place: A-23): one question, for who counts them and says since when it waits. No answer is judged by it. */
   seenAt: z.string().optional(),
 });
 

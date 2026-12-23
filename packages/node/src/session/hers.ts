@@ -1,6 +1,6 @@
 // What of the supervisor's (Lysica's) may be typed into a session now (A-23, ADR-029): the table of @fleet/protocol's hers.ts read with the screen as it is,
 // and what only the node can tell: which question stands there, whether keys of hers answered this setup screen a moment ago, and whether what was last typed
-// for her had time to show. Her keys go in one call at a time, each judged once the one before it shows, in the same step as they are written: two sent
+// there, by anyone, had time to show. Her keys go in one call at a time, each judged once the one before it shows, in the same step as they are written: two sent
 // together would else both be judged by the screen before the first. Told by what it needs of its session (HersSession).
 import { KEYS, supervisorKeysRefusal, supervisorPromptRefusal, supervisorWordsRefusal, type Asked, type SessionInfo, type Showing } from '@fleet/protocol';
 import { sleep } from '../util.ts';
@@ -31,8 +31,9 @@ export interface HersSession {
 }
 
 export class Hers {
-  /** When something was last typed for her, and when keys of hers last answered a setup screen. */
+  /** When something that can open something was last typed there (keys of anyone's, an Esc or an answer of Fleet's, a prompt's Enter), when keys of hers were, and when those last answered a setup screen. */
   private at = -Infinity;
+  private hersAt = -Infinity;
   private setupAt = -Infinity;
   /** Keys of hers wait to go in: any others are refused at once, as neither may be judged by a screen the other changes. */
   private waiting = false;
@@ -40,15 +41,16 @@ export class Hers {
 
   constructor(private readonly s: HersSession) {}
 
-  /** Another claude runs: nothing of hers was typed into it. */
-  starts(): void { this.at = this.setupAt = -Infinity; this.toldUnknown = false; }
+  /** Another claude runs: nothing was typed into it. */
+  starts(): void { this.at = this.hersAt = this.setupAt = -Infinity; this.toldUnknown = false; }
 
   shows(): Showing {
     const q = this.s.questions(), c = q.screen, { state } = this.s.info();
     if (state === 'exited') return 'ended';
     if (c?.trusts) return 'trust';
-    if (c?.gate) return 'setup';
+    // (Before a setup screen: what a hook told of is a question of the worker's, whose words can be those of one.)
     if (q.card || c?.permission || state === 'awaiting-permission') return 'permission';
+    if (c?.gate) return 'setup';
     return c?.box ? 'box' : state === 'spawning' ? 'starting' : c?.menu ? 'menu' : 'unknown';
   }
 
@@ -64,8 +66,8 @@ export class Hers {
     const q = this.s.questions();
     if (shows === 'permission') return !asked ? UNTOLD : q.screen?.menu ? q.refusesAnswer(asked, now) : UNDRAWN;
     if (shows === 'trust') return null;
+    if (asked) return MOVED; // they were for a question that is over: in its prompt box they would send what somebody left there, and at a login choose
     if (shows === 'setup') return now - this.setupAt < ANSWER_MS ? ONCE : null;
-    if (asked) return MOVED; // they were for a question that is over: in its prompt box they would send what somebody left there
     return shows === 'box' ? this.s.notes.held() : null;
   }
 
@@ -81,29 +83,30 @@ export class Hers {
     return refused;
   }
 
-  /** Something was typed for her: keys, or the Enter of a prompt. */
+  /** Something that can open something is typed there, whoever's. */
   typed(now: number): void { this.at = now; }
 
   private settlesIn(now: number): number { return Math.max(0, this.at + ECHO_MS - now); }
 
-  /** Until what was last typed for her had time to show, and the screen was read since. Throws where the owner typed meanwhile: the hub looked at who types before this wait. */
+  /** Until what was last typed there had time to show, and the screen was read since. Throws where the owner typed meanwhile: the hub looked at who types before this wait. */
   async settled(): Promise<void> {
     const since = Date.now();
     do {
       if (Date.now() - since > SETTLES_MS) throw new Error(BESIDE);
       await sleep(this.settlesIn(Date.now()));
       await this.s.look();
-      if (this.shows() !== 'unknown') continue;
-      await this.s.wait(() => this.shows() !== 'unknown', DRAWN_MS);
-      await this.s.look();
+      if (this.shows() === 'unknown') {
+        await this.s.wait(() => this.shows() !== 'unknown', DRAWN_MS);
+        await this.s.look();
+      }
+      const input = this.s.notes.inputAt;
+      if (input >= since && input > this.hersAt) throw new Error(OWNERS);
     } while (this.settlesIn(Date.now()) > 0);
-    const input = this.s.notes.inputAt;
-    if (input >= since && input > this.at) throw new Error(OWNERS);
   }
 
   /** Types her keys, or throws why not. Esc alone, the no, goes at once. */
   async type(data: string, asked?: Asked): Promise<void> {
-    if (data === KEYS.esc) { this.s.write(data); this.typed(Date.now()); return; }
+    if (data === KEYS.esc) { this.put(data); return; }
     if (this.waiting) throw new Error(BESIDE);
     this.waiting = true;
     try {
@@ -112,8 +115,10 @@ export class Hers {
       if (refused) throw new Error(refused);
       // From the look at the screen to here nothing waits.
       if (this.shows() === 'setup' && /[\r\d]$/.test(data)) this.setupAt = Date.now();
-      this.s.write(data);
-      this.typed(Date.now());
+      this.put(data);
     } finally { this.waiting = false; }
   }
+
+  /** (The session says that something was typed, `typed`, as it does of anyone's.) */
+  private put(data: string): void { this.s.write(data); this.hersAt = Date.now(); }
 }

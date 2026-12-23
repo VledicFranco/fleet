@@ -161,6 +161,7 @@ test('A-23 AC-1: whether to trust a folder is not hers to answer, though she dri
   await page.getByTestId('panel').getByTestId('trust-folder').click();
   await fleet.waitFor((st) => st.sessions.some((x) => x.id === w.id && x.state === 'idle'), 15_000, 'the owner\'s yes');
   await humanWindowPassed();
+  expect((await call('fleet_keys', { session: 'newcomer', keys: ['!ls', 'enter'] })).text, 'a shell command, which nobody would be asked about').toMatch(/^409: It is at its prompt, where no key of yours is a !/);
   expect(JSON.parse((await call('fleet_send_prompt', { session: 'newcomer', text: 'summarize the repo' })).text).accepted).toBe(true);
 });
 

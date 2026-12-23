@@ -64,6 +64,17 @@ test('A-23 AC-1 and AC-2: a prompt of hers goes only to a session at its prompt 
   });
 });
 
+test('A-23 AC-1: at a prompt the hub sends on no key of hers that is a !, which would make a shell command of what follows, whatever its node says; the owner\'s go', async () => {
+  await each([undefined, true], async ({ post }) => {
+    for (const at of BOX) for (const keys of [['!touch pwned', 'enter'], ['!'], ['left', '!'], ['ls', 'left', 'left', '!'], ['a', 'backspace', '!ls', 'enter']]) {
+      const r = await post('supervisor', at, 'keys', { keys });
+      assert.deepEqual([r.status, r.asked], [409, []], keys.join());
+      assert.match(r.error, /^It is at its prompt, where no key of yours is a !/);
+      assert.equal((await post('owner', at, 'keys', { keys })).status, 200);
+    }
+  });
+});
+
 test('A-23 AC-1 and AC-2: the first prompt of a worker she starts goes to its computer as hers, so it waits there for the prompt box; one that would run as a command starts nothing; the owner\'s are as before', async () => {
   await each([true], async ({ w, n, base, cookie }) => {
     const spawn = async (as: 'owner' | 'supervisor', prompt?: string) => {
@@ -127,7 +138,7 @@ test('A-23: every refusal of the node\'s to keys and words of hers reaches her a
   const { nodeError } = await import('../errors.ts');
   const { supervisorKeysRefusal, supervisorPromptRefusal, supervisorWordsRefusal } = await import('@fleet/protocol');
   const shows = ['box', 'permission', 'setup', 'trust', 'starting', 'ended', 'menu', 'unknown'] as const;
-  const said = [...shows.flatMap((s) => [supervisorKeysRefusal(s, '\r\r'), supervisorKeysRefusal(s, '\r'), supervisorPromptRefusal(s)]), supervisorWordsRefusal('!ls'),
-    'It was given your answer to a setup screen a moment ago', 'It has the owner\'s keys: they typed in it', 'It has keys or a prompt of yours on the way in', 'It was given keys that can have answered this a moment ago', 'It no longer asks that: look at what it asks now'];
+  const said = [...shows.flatMap((s) => [supervisorKeysRefusal(s, '\r\r'), supervisorKeysRefusal(s, '\r'), supervisorKeysRefusal(s, '!'), supervisorKeysRefusal(s, '\x1b[Ax\r'), supervisorPromptRefusal(s)]), supervisorWordsRefusal('!ls'),
+    'It was given your answer to a setup screen a moment ago', 'It has the owner\'s keys: they typed in it', 'It has keys or a prompt of yours on the way in', 'It was given keys that can have answered this a moment ago', 'It no longer asks that: look at what it asks now', 'It asks in a dialog that can be that of a call asked before'];
   for (const m of said) if (m !== null) assert.equal(nodeError(m).status, 409, m);
 });

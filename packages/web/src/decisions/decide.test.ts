@@ -123,6 +123,14 @@ test('a session keeps its card and its place while it waits, however much is hea
   assert.notEqual(keys(asks('2026-01-01T00:00:03Z', '2026-01-01T00:00:03Z'))[0], first[0], 'the same words asked again are another card');
 });
 
+test('A-23: a question that is asked anew in its place, as after a key in the terminal, keeps its card, its place and since when it waits', () => {
+  const asks = (more: object) => session('ask', 'awaiting-permission', { pendingPermission: { tool: 'Bash', summary: 'ls', ...more } });
+  const other = session('other', 'awaiting-permission', { stateAt: '2026-01-01T00:00:02Z' });
+  const [was, now] = [{ at: '2026-01-01T00:00:01Z' }, { at: '2026-01-01T00:00:09Z', seenAt: '2026-01-01T00:00:01Z' }].map((more) => decide({ ...none, sessions: [other, asks(more)] }));
+  assert.deepEqual(now.map((d) => [d.key, d.at]), was.map((d) => [d.key, d.at]));
+  assert.deepEqual([now[0].who, now[0].asked?.at], ['ask', '2026-01-01T00:00:09Z'], 'and its answer names the time it is asked with now');
+});
+
 /** A decision card of the hub's (H-9). */
 const decisionCard = (id: string, over: Partial<DecisionCard> = {}): DecisionCard => ({
   id, what: `Question ${id}?`, why: 'Its tests pass.', recommend: 'now', undo: 'One click puts the old page back.',
