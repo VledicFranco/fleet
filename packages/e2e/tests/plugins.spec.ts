@@ -352,6 +352,21 @@ test('on a phone every card opens in full, and nothing is wider than the screen'
   // A phone cannot scan its own screen: linking it starts at the code to type.
   await page.goto(`${fleet.url}/#/plugins/new/whatsapp`);
   await expect(page.getByTestId('pf-how')).toHaveValue('code');
+  // A form opens at its first field, however far down the list its button was; Back finds the list where it was left.
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto(`${fleet.url}/#/plugins`);
+  const down = () => page.locator('.panel-body').evaluate((e) => Math.round(e.scrollTop));
+  const connect = page.getByTestId('connect-whatsapp');
+  await connect.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  const list = await down();
+  expect(list, 'the button is further down than the screen').toBeGreaterThan(40);
+  await expect(page.locator('.panel-over.arriving')).toHaveCount(0);
+  await connect.tap();
+  await expect(page.getByTestId('pf-title')).toBeInViewport({ ratio: 1 });
+  expect(await down()).toBe(0);
+  await page.goBack();
+  await expect(connect).toBeInViewport();
+  expect(await down()).toBe(list);
   await ctx.close();
 });
 

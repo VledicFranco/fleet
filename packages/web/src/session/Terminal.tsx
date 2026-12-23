@@ -11,6 +11,7 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import type { TermSnapshot } from '@fleet/protocol';
 import { wsManager, type TermHandler } from '../data/index.ts';
 import { chunkInput } from '@fleet/protocol/browser';
+import { followEnd, lastLine } from './follow.ts';
 import { loginLink } from './link.ts';
 
 declare global {
@@ -26,35 +27,6 @@ function screenRows(term: Terminal): string[] {
 const screenText = (term: Terminal): string => screenRows(term).join('\n').replace(/\n+$/, '');
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-
-/** The last line of the screen that holds anything, from 0; -1 when nothing does. */
-function lastLine(term: Terminal): number {
-  const buf = term.buffer.active;
-  let at = term.rows - 1;
-  while (at >= 0 && !buf.getLine(buf.baseY + at)?.translateToString(true).trim()) at--;
-  return at;
-}
-
-/**
- * Keeps the frame at the end of what is written: a screen is often higher than its frame, and Claude Code leaves blank rows
- * under its prompt. Who scrolled away from there stays where they are.
- */
-function followEnd(term: Terminal, frame: HTMLElement): { follow: () => void; stop: () => void } {
-  const screen = term.element?.querySelector<HTMLElement>('.xterm-screen');
-  let end = 0, height = -1, follows = true;
-  // Only in a frame of the size it was left at: as that changes, the browser moves what is in it, not the owner.
-  const look = () => { if (frame.clientHeight === height) follows = frame.scrollTop >= Math.min(end, frame.scrollHeight - height) - 8; };
-  const follow = () => {
-    look();
-    height = frame.clientHeight;
-    end = Math.max(0, ((lastLine(term) + 1) * (screen?.offsetHeight ?? 0)) / term.rows - height);
-    if (follows) frame.scrollTop = end;
-  };
-  const sized = new ResizeObserver(follow);
-  for (const el of [frame, screen]) if (el) sized.observe(el);
-  frame.addEventListener('scroll', look, { passive: true });
-  return { follow, stop: () => { sized.disconnect(); frame.removeEventListener('scroll', look); } };
-}
 
 export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin }: {
   sessionId: string; cols: number; rows: number; title?: string; /** Nothing more comes: with nothing in it, it is not shown. */ ended: boolean;

@@ -8,7 +8,7 @@ import type { DecisionCard, SessionInfo } from '@fleet/protocol';
 import { ApiError, errorText, lysicaApi, named, ui, useCommander, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { AnswerButton, askedBy, Icon, PageLink, StateBadge, accountLabel, burst, navigate, useFleet, useLost, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
-import { isPrompt, lastReplyId, newestId, refusedEvent, stillPending, threadFrom, UNSENT, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
+import { isPrompt, lastReplyId, newestId, refusedEvent, stillPending, threadFrom, unsent, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
 import { Composer } from './Composer.tsx';
 import { canWake, DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
@@ -97,7 +97,7 @@ export function LysicaView() {
     }
   };
   const fail = (what: string, why?: string) => ui.toast('err', what, why);
-  const send = (text: string) => void say(text).catch((e) => fail(UNSENT, errorText(e)));
+  const send = (text: string) => void say(text).catch((e) => fail(unsent(e), errorText(e)));
   const workers = fleet.sessions.filter((x) => x.role === 'worker' && x.state !== 'exited');
   const asked = askedBy(fleet.cards);
   const account = fleet.accounts.find((a) => a.id === s?.accountId);

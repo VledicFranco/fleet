@@ -47,3 +47,7 @@ button.last-prompt { display: block; width: 100%; min-height: var(--press); padd
   .keybar { gap: 4px; }
   .btn-key { min-width: 44px; padding-inline: 8px; }
 }
+@media (max-width: 380px) {
+  .keybar { gap: 2px; }
+  .btn-key { padding-inline: 4px; }
+}

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { errorText, lysicaApi, named, ui, useDraft, type LysicaManifest } from '../data/index.ts';
 import { Icon } from '../kit/index.ts';
 import { ArtImage } from './Avatar.tsx';
-import { UNSENT, withSaid } from './chat.ts';
+import { unsent, withSaid } from './chat.ts';
 import { recorder, useMicrophone } from './talk.ts';
 import { Recorder } from './voice.ts';
 import { useWriting } from './writing.ts';
@@ -49,7 +49,7 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
   /** `own`: the owner's words, which come back to the box when she did not take them. A sticker is picked again. */
   const hand = async (words: string, begun: number, own = true) => {
     if (own) typed.current = begun; // where they are again if she does not take them
-    try { if (!(await onSend(words, begun)) && own) setText((t) => (t ? `${words}\n${t}` : words)); } catch (e) { if (own) putBack(words, e); onError(UNSENT, errorText(e)); }
+    try { if (!(await onSend(words, begun)) && own) setText((t) => (t ? `${words}\n${t}` : words)); } catch (e) { if (own) putBack(words, e); onError(unsent(e), errorText(e)); }
   };
   const send = async () => {
     const words = text.trim();

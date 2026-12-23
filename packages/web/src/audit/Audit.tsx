@@ -10,6 +10,9 @@ type Who = 'all' | 'human' | 'supervisor' | 'system';
 /** Who acted, in the owner's words: the API token is always Lysica, the fleet's one supervisor (ADR-008). */
 const actorLabel = (a: string): string => (a === 'human' ? 'you' : a === 'supervisor' ? named('Lysica') : a === 'system' ? 'Fleet' : a);
 
+/** Fleet's own name of what was done: beside the words, and on a phone before the details (app.css, .audit). */
+const nameOf = (e: FleetEvent): string => e.kind.replace(/^audit\./, '');
+
 export function AuditView() {
   const fleet = useFleet();
   const [events, setEvents] = useState<FleetEvent[] | null>(null);
@@ -52,11 +55,11 @@ export function AuditView() {
             <tr key={e.id} data-testid="audit-row" data-actor={e.actor ?? 'system'} data-kind={e.kind}>
               <td className="muted small nowrap">{new Date(e.at).toLocaleString()}</td>
               <td><span className={`chip actor-${e.actor ?? 'system'}`} data-testid="audit-actor">{actorLabel(e.actor ?? 'system')}</span></td>
-              <td><b>{named(eventText(e))}</b> <span className="muted small mono" data-testid="audit-kind">{e.kind.replace(/^audit\./, '')}</span></td>
+              <td><b>{named(eventText(e))}</b> <span className="muted small mono" data-testid="audit-kind">{nameOf(e)}</span></td>
               <td className={e.sessionId ? undefined : 'audit-none'}>
                 {e.sessionId ? <PageLink to={`/session/${encodeURIComponent(e.sessionId)}`}>{names.get(e.sessionId) ?? e.sessionId.slice(0, 8)}</PageLink> : '\u00a0'}
               </td>
-              <td className="muted small">{compactData(e.data)}</td>
+              <td className="muted small" data-kind={nameOf(e)}>{compactData(e.data)}</td>
             </tr>
           ))}
           {events && !error && rows.length === 0 && <tr><td colSpan={5} className="muted">Nothing here yet.</td></tr>}

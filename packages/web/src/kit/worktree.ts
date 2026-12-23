@@ -18,7 +18,8 @@ export function worktreeProblem(on: boolean, node: Pick<NodeInfo, 'name' | 'work
 /** What goes unlooked-at with a copy (the owner's rule, ADR-025; the six names are the node's, workdirs/worktree-rules.ts). */
 const REBUILT = 'Folders that git ignores and one command rebuilds (node_modules, dist and the like) go too, with anything put in them by hand.';
 
-/** When a removed session's copy goes with it, and with what: said the same wherever the page says it goes. */
+/** When a removed session's copy goes with it, and with what, in full: the tooltip of whatever says that
+ *  it goes. New session says the least of it in sight once a copy is asked for, for a phone has no tooltip. */
 export const COPY_GOES = `only when git shows nothing uncommitted in it and its work is in the main checkout's branch. ${REBUILT} Otherwise it stays, and Fleet says where and why.`;
 
 /** The Remove button's title for a session in a worktree of its own; undefined for any other. */

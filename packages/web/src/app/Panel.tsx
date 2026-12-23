@@ -5,9 +5,9 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } fr
 import { ui } from '../data/index.ts';
 import { closePanel, Icon, parseRoute, useArriving, useHeldFocus, type IconName } from '../kit/index.ts';
 
-/** How far down a page was when another took its place: Back shows it there again. One that was closed opens at its top. */
+/** How far down a page was when another took its place: Back shows it there again. One that was closed opens at its top, and so does a form. */
 const leftAt = new Map<string, number>();
-function useKeptPlace(body: RefObject<HTMLElement>, id: string): void {
+function useKeptPlace(body: RefObject<HTMLElement>, id: string, form: boolean): void {
   useLayoutEffect(() => {
     const e = body.current!, at = leftAt.get(id) ?? 0;
     // What comes a moment after the page (the audit log) makes the room for it, unless the owner went on by then.
@@ -17,16 +17,16 @@ function useKeptPlace(body: RefObject<HTMLElement>, id: string): void {
     for (const on of ['wheel', 'pointerdown', 'keydown']) e.addEventListener(on, stop, { once: true, passive: true });
     return () => {
       stop();
-      if (parseRoute(location.hash).name === 'fleet') leftAt.clear(); else leftAt.set(id, e.scrollTop);
+      if (parseRoute(location.hash).name === 'fleet') leftAt.clear(); else if (!form) leftAt.set(id, e.scrollTop);
     };
   }, []);
 }
 
 /** `id`: the page it is, whatever its title says by now. `titleId`: the test id of a title that names what the owner made. */
-export function Panel({ id, title, titleId, icon, size, modal, notes, children }: { id: string; title: string; titleId?: string; icon: IconName; size: 'side' | 'wide'; modal: boolean; notes: ReactNode; children: ReactNode }) {
+export function Panel({ id, title, titleId, icon, size, form = false, modal, notes, children }: { id: string; title: string; titleId?: string; icon: IconName; size: 'side' | 'wide'; form?: boolean; modal: boolean; notes: ReactNode; children: ReactNode }) {
   const box = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null);
   useHeldFocus(box);
-  useKeptPlace(body, id);
+  useKeptPlace(body, id, form);
   const arriving = useArriving(id);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

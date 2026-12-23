@@ -96,16 +96,17 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
 | Near | above 0.8 | everything. A card's buttons are there only here, where each is at least 24 px high for a mouse and 40 for a finger; the card itself opens from any distance but far. |
 
 - **The camera** frames everything when the page opens, in the room the fixed controls, the tray and a side panel leave.
-  Framing never goes below the zoom at which names can be read (0.46): what does not fit is one drag away, and in a window
-  taller than wide, where it is below, the first look then takes the whole width (up to 0.7). It follows
-  what comes and goes until the owner drags, zooms, taps a far tile, goes to a card or walks to one with the keyboard.
+  Framing never goes below the zoom at which names can be read (0.46): what does not fit is one drag away. In a window
+  taller than wide the first look takes the whole width (up to 0.7), unless all of it fits with names less than a
+  tenth smaller. It follows what comes and goes until the owner drags, zooms, taps a far tile, goes to a card or walks to one with the keyboard.
   «Show everything» (`0`) frames it all and follows again; where the first look leaves something out, the next press shows
-  all of it as tiles, with names of up to two lines, and one more goes back. A panel that covers the canvas closes onto the view it opened
-  over, and while it is open the camera's keys do nothing.
+  all of it: as it is where its names can be read then, else as tiles, with names of up to two lines. One more goes back.
+  A panel that covers the canvas closes onto the view it opened over, and while it is open the camera's keys do nothing.
 - **What stands over it on a small screen.** What the camera brings into view is clear of the closed sheet, as high as its
   question makes it, and at least 160 px are left for it; it does not move with each question, only for a higher one. An open
   sheet moves nothing. The dock is higher while it says why she cannot wake, and so is the room kept for it. A first step is
-  never under the dock or the sheet: it scrolls, and takes the place of the camera's button.
+  never under the dock or the sheet: it scrolls, and takes the place of the camera's button; on a phone on its side it leaves out
+  why, for what to press.
 - **A task that waits for the owner** says «waits for your yes», and is answered in the tray alone: its card opens the tray
   there, with the keyboard on the question and not on an answer. Any other task opens its session, or the list.
 - **Moving about.** Drag or scroll to pan; pinch, or scroll with Ctrl or ⌘, to zoom: in to twice the size, out until
@@ -154,12 +155,12 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 
 - **A page has one name**, in the menu, as its title and in the list of keys; a session's page has the session's, which wraps
   and stays in sight while the page scrolls. A phone's menu leaves the list of keys out.
-- **Back finds a page where it was left**; one that was closed opens at its top. The page that opens takes the focus, and the
+- **Back finds a page where it was left**; one that was closed opens at its top, and so does a form, each time. The page that opens takes the focus, and the
   last to close gives it back to what opened the first.
 - **In the list what needs the owner is first**, the most urgent state before the others and then the newest, and its row
   says what it wants in place of its last answer. A row's time never has a line of its own.
 - What happened says when as the owner would («1:06 AM», «yesterday 9:30 AM»), the exact moment under the pointer. The audit
-  log keeps the exact moment in sight; on a phone it is what was done and by whom, to which session and when, then the details.
+  log keeps the exact moment in sight; on a phone it is what was done and by whom, to which session and when, then the details, which begin with Fleet's own name for it.
 - **«Nothing here yet» is said only once it was read**, never while it loads or after it failed. What has no value is left
   empty, without a dash.
 - A form selects its first field only where there is a pointer: under a finger the keyboard would cover the form.
@@ -172,15 +173,18 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   folder, its account, its permission. Yes and no stand side by side, and what allows more than was asked comes third and
   quiet (`.answers`). While the hub is out of reach none of it can be answered, there or anywhere.
 - On a computer a session's page is as high as its panel, and the column at its side scrolls by itself, with one scroll bar. Its
-  terminal takes the room that the keys and the prompt box leave, so both are in sight with it.
+  terminal takes the room that the keys and the prompt box leave, so both are in sight with it. While it asks something in a
+  low window the terminal is no lower than 240 px, and the page scrolls: the question and its answers come first.
 - **A terminal opens at its end**, where Claude writes and asks, and stays there as more comes and as its window changes, until
   the owner scrolls away from it. «Fit to window» measures what is in sight, so on a phone it makes lines a phone's width.
-  The keys under it stand in the order they are used: on a phone what answers a question (Esc, Enter, ↑, ↓, 1, 2, 3) is in
-  sight without scrolling the bar.
+  The keys under it stand in the order they are used: on a phone, from 360 px wide, what answers a question (Esc,
+  Enter, ↑, ↓, 1, 2, 3) is in sight without scrolling the bar.
 - **A session that ended is quiet**: no keys, nothing to set, no prompt box unless words were left in it. What it said and did
   is there, with what can still be done with it, and its terminal only when something is left on that.
-- What a session was told last is two lines under its last answer, and a tap opens the rest.
-- What the prompt box covers on a phone is blurred, so its words are never read over the keys'. The page fades under the bar.
+- What a session was told last is two lines under its last answer, and where they cut it a tap opens the rest. A last answer
+  too long for its place is faded where it goes on.
+- What the prompt box covers on a phone is blurred, so its words are never read over the keys'. At every width the page fades
+  under the bar.
 - **What is chosen keeps its colour under the pointer**: a hover answers only on what can still be chosen.
 - Where the keyboard is has one look, a line of 2 px in the accent, on whatever has no mark of its own.
 - **A phone on its side keeps what is read and pressed clear of the camera and the corners** (`safe-area-inset`), in a panel and
@@ -192,14 +196,17 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 
 - **The question is the loudest line of a card.** Who asks stands over it, small, with «Answer by 17:40» where it ends within
   two days; then why, what others wrote, how it is undone, and each answer with «Costs: …». A question of over 100 letters is
-  read, not seen at a glance, and keeps the size of the words around it. A command is set as a terminal sets it, broken at the
-  line's end and never at a dash: in the tray, in a session's panel and in hers alike (`.asked-for`).
+  read, not seen at a glance, and keeps the size of the words around it. A command is set as a terminal sets it, broken where the
+  line is full and not sooner because of a dash: in the tray, in a session's panel and in hers alike (`.asked-for`).
 - **The folded sheet says all a yes needs**: what trusting a folder means stands there too, not only where the sheet opens.
-- An answer that did not arrive says so («Your answer did not go through»), with the hub's reason under it.
+- An answer that was not taken says so («Your answer did not go through»), with the hub's reason under it. Where nothing came
+  back nobody knows, and the page says no more than that: «Your answer may not have arrived», and so of a message to her.
 - **What comes never takes away what is being read.** Lysica's conversation opens at its end and follows what comes while the
   reader is there (within 80 px), or once they send something; an answer longer than the view is shown from its first line.
-  For who reads further up nothing moves: «New» over the foot of the conversation goes to what came.
-- **Her state is said as it is known.** Out of usage: until when, where Claude Code says it, and no other account is promised.
+  For who reads further up nothing moves: «New» over the foot of the conversation goes to what came. A sticker or a picture that
+  comes after its words moves nobody from the end, or from the first line of a long answer.
+- **Her state is said as it is known.** Out of usage: until when, where Claude Code says it, with the zone it says it in, for
+  that is her computer's and not always the owner's; and no other account is promised.
   The hub out of reach: «Out of reach» on her page as in the dock, and what needs the hub is off. She cannot wake: the dock says
   why in full, her page once, and «Try now» is there only while an account with usage left is on a computer that is online.
 - Who a commander is, is said to the owner in a few words, not in those written to her; one the owner made keeps their own. On a
@@ -276,7 +283,9 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
 - What has the focus shows a ring, and scrolls clear of what stays in place over it.
 - **What a yes allows is never cut**: an approval shows the whole command, its lines as they are, what cannot be seen in it
   made visible, and its answers come after it. One of over 4,000 characters says how many are missing. Where a phone has no
-  room for all of it, the words scroll by themselves, faded where they go on, and **the answers never leave the screen**.
+  room for all of it, the words scroll by themselves, faded where they go on, and **the answers never leave the screen**: in the
+  folded sheet, in a session's own panel as it opens, and in hers. The opened tray is a list: there each question is whole, and
+  the list scrolls. In a window lower than any phone held upright the panel scrolls to them too.
 - **Every page holds in letters 15% wider than Segoe UI, Arial or Roboto**, as a Linux desktop's or somebody's own font has
   them, and local CI draws in such a font (`docs/standards/local-ci.md`). A row goes on in a second line, or its least
   important word gives way whole: the count beside a computer's name before a letter of the name, and on a short phone,

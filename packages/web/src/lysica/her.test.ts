@@ -31,9 +31,9 @@ test('her status line: what she does, or what the keeper does while she is not r
   assert.equal(herStatus(null, { ...noon, keeper: waiting, reasoned: true }).text, "Can't wake yet", 'her page says why under it');
   assert.equal(herStatus(null, { ...noon, keeper: { ...waiting, enabled: false, reason: null } }).tone, 'rest');
   assert.deepEqual(herStatus(null, { ...noon, keeper: { ...waiting, state: 'asleep' } }), { text: 'Asleep: you put her to sleep', tone: 'rest' });
-  // Out of usage: until when, where Claude Code says it, and no promise of another account, which there may not be.
+  // Out of usage: until when, where Claude Code says it, with the zone that hour is in, and no promise of another account, which there may not be.
   const limited = (message: string) => herStatus({ state: 'limited', limitHit: { at: '', message } } as SessionInfo, noon).text;
-  assert.deepEqual(["You've hit your limit · resets 3am (UTC)", "You've hit your weekly limit · resets Dec 16 at 10pm", 'Claude usage limit reached.'].map(limited), ['Out of usage · resets 3am', 'Out of usage · resets Dec 16 at 10pm', 'Out of usage']);
+  assert.deepEqual(["You've hit your limit · resets 3am (UTC)", "You've hit your weekly limit · resets Dec 16 at 10pm", 'Claude usage limit reached.'].map(limited), ['Out of usage · resets 3am (UTC)', 'Out of usage · resets Dec 16 at 10pm', 'Out of usage']);
   for (const her of [s, null, { state: 'gate', gate: 'trust' } as SessionInfo]) assert.deepEqual(herStatus(her, { ...noon, keeper: waiting, lost: true }), { text: 'Out of reach', tone: 'rest' }, 'what was last known of her is old');
 });
 
@@ -95,6 +95,7 @@ test('an empty thread is called empty only once her history has loaded; loading 
   assert.equal(threadNote('loading', true, 'idle')?.lead, 'Loading her conversation…');
   assert.equal(threadNote('failed', true, 'idle')?.retry, true);
   assert.equal(threadNote('failed', false, 'idle')?.lead, 'Her earlier conversation did not load.', 'said even above words that came since');
+  assert.deepEqual([false, true].map((lost) => threadNote('failed', false, 'idle', lost)?.rest), ['She still hears you.', ''], 'not while the hub is out of reach');
   assert.deepEqual(threadNote('loaded', true, 'idle'), { ...emptyLead('idle'), tip: true, retry: false });
   assert.equal(threadNote('loaded', true, 'gate')?.tip, false, 'no "try asking" while she is held');
   for (const h of ['loading', 'loaded'] as const) assert.equal(threadNote(h, false, 'idle'), null, 'a thread with words shows no note');

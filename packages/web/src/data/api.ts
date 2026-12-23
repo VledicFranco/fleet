@@ -13,6 +13,8 @@ export class ApiError extends Error {
 
 /** Nobody answered: the network, the hub's computer or its proxy. Whether what was asked was done is not known. */
 const NO_ANSWER = 'Fleet is out of reach: nothing came back.';
+/** Whether a request failed that way: who says so must not say that it was not done. */
+export const noAnswer = (e: unknown): boolean => e instanceof Error && e.message === NO_ANSWER;
 
 let unauthorizedHandler: (() => void) | null = null;
 /** Called on any 401 from a non-login endpoint (the cookie expired or was cleared): the page asks for a new one. */

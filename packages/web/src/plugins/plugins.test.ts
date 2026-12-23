@@ -3,7 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { ConfigField, PluginCard, PluginInstance, PluginState } from '@fleet/protocol';
+import { ui } from '../data/index.ts';
 import { calls, draw, newPage, wait } from '../page.testkit.ts';
+import { press } from './act.ts';
 import { ActButton } from './ActButton.tsx';
 import { Blocks, qrPath } from './Blocks.tsx';
 import { firstSentence } from './Connections.tsx';
@@ -44,6 +46,17 @@ test('a kept account: its secret is never shown, stays when left empty, and an e
   assert.equal(missing(FIELDS, v, kept), null);
   assert.deepEqual(valuesToSend(FIELDS, v, kept), { how: 'login', days: 7, risk: true });
   assert.deepEqual(valuesToSend(FIELDS, { ...v, days: '' }, kept), { how: 'login', days: null, risk: true });
+});
+
+test('what a plugin asks about before it does it cannot be undone: its question is one that starts on «Cancel», and only its yes does it', async () => {
+  newPage();
+  await press({ plugin: 'slack', instance: 'i', card: 'c', item: 'm', action: 'leave' } as never, 'Leave', 'You leave this channel for good.');
+  const asked = ui.get().dialog;
+  assert.ok(asked?.kind === 'confirm');
+  assert.deepEqual([asked.danger, asked.confirmLabel, calls.length], [true, 'Leave', 0]);
+  await asked.onConfirm();
+  assert.equal(calls.length, 1);
+  ui.close();
 });
 
 test('a QR code is drawn as runs of squares', () => {

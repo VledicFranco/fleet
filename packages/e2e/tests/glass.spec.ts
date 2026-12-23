@@ -159,6 +159,24 @@ test('on a phone what the prompt box covers is blurred: the keys that scroll und
   await ctx.close();
 });
 
+test('a session\'s page fades under its bar at every width, in the colour of its panel; and who asked for less motion gets no transition at all, which would leave Safari a stale colour', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await login(page, fleet);
+  await expect(page.locator('.mc b').first()).toBeAttached();
+  // Not one of a moment either: with that a name on the canvas is drawn in the colour of before, black on the night.
+  expect(await page.evaluate(() => [...new Set([...document.querySelectorAll('*')].map((e) => { const s = getComputedStyle(e); return `${s.transitionProperty} ${s.transitionDuration}`; }))])).toEqual(['none 0s']);
+  await page.goto(`${fleet.url}/#/session/${(await fleet.session('api')).id}`);
+  await expect(page.locator('.composer-wrap')).toBeVisible();
+  for (const [width, height] of [[390, 844], [768, 700], [820, 1180], [1280, 720]]) {
+    await page.setViewportSize({ width, height });
+    const fade = await page.locator('.panel-bar').evaluate((bar) => {
+      const f = getComputedStyle(bar, '::after'), at = bar.getBoundingClientRect(), panel = bar.parentElement!;
+      return { high: f.height, from: f.backgroundImage.match(/\d+, \d+, \d+/)?.[0], ground: getComputedStyle(panel).backgroundColor.match(/\d+, \d+, \d+/)?.[0], top: f.top === `${Math.round(at.height)}px` || Math.abs(parseFloat(f.top) - at.height) < 2 };
+    });
+    expect(fade, `at ${width} px`).toEqual({ high: '10px', from: fade.ground, ground: fade.ground, top: true });
+  }
+});
+
 test('on a phone the open menu lies over the notes beside it, and a panel is solid', async ({ browser }) => {
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();

@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent } from '@fleet/protocol';
 import { NOTE_OPENING } from '@fleet/protocol/browser';
-import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, newestId, plainText, refusedEvent, safeImage, speechChunks, speechText, stillPending, threadFrom, withoutToasted, withSaid, withSent, withUnsent, type Pending, type ThreadItem } from './chat.ts';
+import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, newestId, plainText, refusedEvent, safeImage, speechChunks, speechText, stillPending, threadFrom, unsent, withoutToasted, withSaid, withSent, withUnsent, type Pending, type ThreadItem } from './chat.ts';
 import { stillOf } from './still.ts';
-import type { LysicaManifest } from '../data/index.ts';
+import { post, type LysicaManifest } from '../data/index.ts';
 import { isNight, moodFor, pickMood, replyMood, stickerFor, HOLD_MS, SLEEP_AFTER_MS, type MoodInput } from './mood.ts';
 
 const ev = (id: number, kind: string, data: Record<string, unknown>) => ({ id, kind, data, at: `2026-12-12T00:00:${String(id).padStart(2, '0')}Z`, sessionId: 'l' }) as FleetEvent;
@@ -186,6 +186,13 @@ test('a refusal the page toasted is not said again in its thread: the hub\'s rec
   assert.equal(withoutToasted(t, []), t, 'another page toasted nothing');
   // The hub names the record it wrote; one it refused before writing any (a permission asked), or a hub that names none, hides nothing.
   assert.deepEqual([refusedEvent({ error: why, refusedEvent: 4 }), refusedEvent({ error: 'It asks for a permission: answer that first' }), refusedEvent('502 Bad Gateway'), refusedEvent(null)], [4, null, null, null]);
+});
+
+test('a message nothing came back for may have arrived, and its toast does not say that it was not sent', async () => {
+  const was = globalThis.fetch;
+  Object.assign(globalThis, { fetch: async () => { throw new TypeError('Load failed'); } });
+  try { assert.equal(await post('/api/sessions/l/prompt').catch(unsent), 'Your message may not have arrived'); } finally { globalThis.fetch = was; }
+  assert.equal(unsent(new Error('It asks for a permission: answer that first')), 'Your message was not sent');
 });
 
 test('the thread: prompts, her acts and replies, and a message of the owner\'s refused with nothing typed, in event order, once each', () => {

@@ -233,6 +233,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
             <span>
               <b>Work in a separate copy of the repository</b>
               <small title={`Removing the session removes it ${COPY_GOES}`}>A git worktree on a new branch, from the last commit. It goes with the session once its work is in the main branch; until then it stays, and Fleet says where.</small>
+              {worktree && <small data-testid="ns-worktree-more">The folder must be in a git repository. What one command rebuilds, such as node_modules, goes with the copy, with anything put in there by hand.</small>}
             </span>
           </label>
         )}

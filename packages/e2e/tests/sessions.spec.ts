@@ -214,7 +214,20 @@ test('Claude\'s last answer beside the terminal is set as Lysica\'s replies are:
     }), `at ${width} px`).toEqual({ bold: true, lines: 2, quoted: '2px', cell: '"File: "', link: 'inline-block', past: 0 });
     await answer.scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath(`answer-${width}.png`), animations: 'disabled' });
+    // It goes on: faded where it does, and at its end no letter lies in the fade.
+    expect(await answer.evaluate((e) => {
+      e.scrollTop = e.scrollHeight;
+      const fade = Number(/100% - ([\d.]+)px/.exec(getComputedStyle(e).maskImage)?.[1] ?? NaN), end = document.createRange();
+      end.selectNodeContents(e);
+      return e.getBoundingClientRect().bottom - end.getBoundingClientRect().bottom >= fade;
+    }), `the end of it at ${width} px`).toBe(true);
   }
+  // What it was told takes a tap only where two lines do not hold it.
+  const told = page.getByTestId('session-last-prompt');
+  expect(await told.evaluate((e) => e.tagName), 'eight lines of it').toBe('BUTTON');
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'Put the new page online, then look at it on a phone too, please.' });
+  await expect(told).toContainText('Put the new page online', { timeout: 20_000 });
+  await expect.poll(() => told.evaluate((e) => [e.tagName, e.scrollHeight <= e.clientHeight + 1])).toEqual(['DIV', true]);
   await fleet.ok('DELETE', `/api/sessions/${s.id}`);
 });
 
@@ -261,11 +274,14 @@ test('a session opens where it is: the end of its terminal and the prompt box in
   await expect.poll(async () => (await fleet.session('w1')).cols, { message: 'the columns a phone has room for' }).toBeLessThanOrEqual(60);
   await expectBrowserMatchesServer(page, fleet, s.id);
   await expect.poll(() => frame.evaluate((e) => e.scrollWidth - e.clientWidth), { message: 'how far the terminal scrolls sideways once it fits' }).toBeLessThanOrEqual(1);
-  // What answers a question is on the bar without scrolling it.
+  // What answers a question is on the bar without scrolling it, each as wide as a finger.
   const bar = page.locator('.keybar');
-  await bar.scrollIntoViewIfNeeded();
-  const right = (await bar.boundingBox())!;
-  for (const key of ['esc', 'enter', 'up', 'down', '1', '2', '3']) { const b = (await page.getByTestId(`key-${key}`).boundingBox())!; expect(b.x + b.width, `${key} on the bar`).toBeLessThanOrEqual(right.x + right.width + 1); }
+  for (const [width, height] of [[390, 844], [360, 640]]) {
+    await page.setViewportSize({ width, height });
+    await bar.scrollIntoViewIfNeeded();
+    const right = (await bar.boundingBox())!;
+    for (const key of ['esc', 'enter', 'up', 'down', '1', '2', '3']) { const b = (await page.getByTestId(`key-${key}`).boundingBox())!; expect(b.x + b.width, `${key} on the bar at ${width} px`).toBeLessThanOrEqual(right.x + right.width + 1); expect(b.width, key).toBeGreaterThanOrEqual(44); }
+  }
 });
 
 test('kill and forget', async ({ page }) => {
@@ -307,7 +323,9 @@ test('N-7 AC-1, AC-2, AC-4: off by default; two sessions in one repository get t
   await page.getByTestId('ns-cwd').fill(repo);
   await page.getByTestId('ns-cwd').press('Escape');
   await expect(page.getByTestId('ns-worktree')).not.toBeChecked();
+  await expect(page.getByTestId('ns-worktree-more')).toHaveCount(0);
   await page.getByTestId('ns-worktree').check();
+  await expect(page.getByTestId('ns-worktree-more'), 'what it takes and what goes with it, in sight').toContainText(/must be in a git repository\. .*node_modules.*by hand/);
   await page.getByTestId('ns-name').fill('wt1');
   await page.screenshot({ path: test.info().outputPath('10-worktree-dialog.png'), animations: 'disabled' });
   await page.getByTestId('ns-submit').click();

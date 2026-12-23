@@ -109,6 +109,49 @@ test('on a small phone the folded sheet says what is asked louder than who asks,
   await ctx.close();
 });
 
+/** Of what scrolls by itself, once read to its end: how high its fade is, and what is left under its last line. */
+const atItsEnd = (e: Element) => {
+  const end = document.createRange();
+  end.selectNodeContents(e);
+  const mask = getComputedStyle(e).maskImage;
+  return { fade: Number(/100% - ([\d.]+)px/.exec(mask)?.[1] ?? NaN), under: e.getBoundingClientRect().bottom - end.getBoundingClientRect().bottom };
+};
+
+test('a worker asks about a file whose path is as long as the screen: on a short phone yes and no stay in sight, in the folded sheet and in its own panel, and the path scrolls over them to its end', async ({ browser }) => {
+  const s = await fleet.session('notes'), file = `${'packages/checkout-and-payments/'.repeat(25)}price.ts`;
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${file}` });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 20_000, 'it asks');
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  await login(page, fleet);
+  /** What a finger on its middle and near its edges would not touch, of these. */
+  const covered = (ids: string[]) => page.evaluate((all) => all.filter((id) => {
+    const e = document.querySelector(`[data-testid="${id}"]`)!, b = e.getBoundingClientRect();
+    return ![b.top + 3, (b.top + b.bottom) / 2, b.bottom - 3].every((y) => e.contains(document.elementFromPoint(b.x + b.width / 2, y)));
+  }), ids);
+  const asked = page.getByTestId('needs-you').getByTestId('decision-exact');
+  for (const height of [640, 780]) {
+    await page.setViewportSize({ width: 360, height });
+    await page.goto(`${fleet.url}/#/`);
+    await expect(asked).toContainText('packages/checkout');
+    await expect.poll(() => covered(['quick-approve', 'quick-deny']), { message: `in the sheet at 360x${height}` }).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath(`long-path-sheet-${height}.png`), animations: 'disabled' });
+    await page.goto(`${fleet.url}/#/session/${s.id}`);
+    const inPanel = page.getByTestId('permission-panel').locator('.asked-for');
+    await expect(inPanel).toContainText('packages/checkout');
+    await expect.poll(() => covered(['perm-1', 'perm-3', 'perm-2']), { message: `in its panel at 360x${height}, with nothing scrolled` }).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath(`long-path-panel-${height}.png`), animations: 'disabled' });
+    if (height !== 640) continue;
+    expect(await inPanel.evaluate((e) => [e.scrollTop, e.scrollHeight > e.clientHeight + 40]), 'from its beginning').toEqual([0, true]);
+    await inPanel.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+    const ends = await inPanel.evaluate(atItsEnd);
+    expect(ends.under).toBeGreaterThanOrEqual(ends.fade);
+  }
+  await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && !x.pendingPermission), 20_000, 'refused');
+  await ctx.close();
+});
+
 test('she asks in her own panel on a short phone: the question and its answers are whole in sight, a long one opens at its beginning and scrolls over answers that stay, and the line to her comes back', async ({ browser }) => {
   const her = await fleet.session('Lysica');
   const asks = async (text: string) => {
@@ -149,7 +192,8 @@ test('she asks in her own panel on a short phone: the question and its answers a
   }
   await page.screenshot({ path: test.info().outputPath('phone-she-asks-long.png'), animations: 'disabled' });
   await words.evaluate((e) => { e.scrollTop = e.scrollHeight; });
-  expect(await words.evaluate((e) => { const end = document.createRange(); end.selectNodeContents(e); return e.getBoundingClientRect().bottom - end.getBoundingClientRect().bottom; }), 'read to its end, no letter lies in the fade').toBeGreaterThan(10);
+  const ends = await words.evaluate(atItsEnd);
+  expect(ends.under, `read to its end, no letter lies in the fade of ${ends.fade} px`).toBeGreaterThanOrEqual(ends.fade);
   // The keyboard comes to them as the eye does: yes, no, and last the one that gives away more.
   await yes.focus();
   for (const next of ['lys-deny', 'lys-allow-always']) { await page.keyboard.press('Tab'); await expect(page.getByTestId(next)).toBeFocused(); }

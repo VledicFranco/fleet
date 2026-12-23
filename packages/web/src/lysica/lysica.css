@@ -141,7 +141,8 @@
 .lys-tabs button { background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; padding: 7px 16px; border-radius: 999px; cursor: pointer; }
 .lys-tabs button:hover { color: var(--text); background: rgba(185, 163, 227, .08); }
 .lys-tabs button.on { color: var(--lys-silver); background: rgba(139, 108, 255, .28); }
-.lys-thread { flex: 1; padding-block: var(--inset) 8px; display: flex; flex-direction: column; gap: 12px; }
+.lys-thread { flex: 1; padding-block: var(--inset) 8px; display: flex; flex-direction: column; }
+.lys-lines { flex: 1 0 auto; display: flex; flex-direction: column; gap: 12px; }
 /* What scrolls goes out of sight softly at its top, within the padding: at rest nothing fades. Not under the note kept there. */
 .lys-thread:not(:has(.lys-history-note)) { -webkit-mask-image: linear-gradient(transparent, #000 12px); mask-image: linear-gradient(transparent, #000 12px); }
 /* Over the foot of the conversation, for who reads further up while something came. */
@@ -164,7 +165,7 @@
 .rich blockquote { margin: 6px 0; padding: 2px 0 2px 10px; border-left: 2px solid var(--line-2); color: var(--muted); }
 .lys-table { margin: 6px 0; border-collapse: collapse; font-size: 13px; line-height: 1.4; }
 .lys-table :is(th, td) { padding: 5px 14px 5px 0; text-align: left; vertical-align: top; }
-.lys-table th { font-weight: 500; color: var(--muted); }
+.lys-table th { font-weight: 500; color: var(--muted); overflow-wrap: normal; }
 .lys-table tbody tr { border-top: 1px solid var(--line); }
 .rich pre { margin: 6px 0; padding: 10px; border-radius: var(--r-2); background: rgba(6, 5, 20, .7); overflow-x: auto; }
 .rich code { font-family: var(--mono); font-size: 12px; }
@@ -199,11 +200,9 @@
 .lys-note.warn { color: var(--warn); } .lys-note.err { color: var(--err); background: rgba(255, 107, 107, .08); }
 /* On a short screen the line to her, which is off while she asks, leaves its place to the question; not while the owner writes in it, or while it hears them, for the microphone is shut there. */
 @media (max-height: 800px) { .lys-panel:has(.lys-ask) .lys-composer:not(:has(.hearing, .lys-mic.busy, textarea:enabled)) { display: none; } }
-/* Under the conversation. What is asked is never cut: a long one scrolls by itself, and its answers never leave the screen. */
+/* Under the conversation. What is asked is never cut: a long one scrolls by itself (app.css, .asked-for), and its answers never leave the screen. */
 .lys-ask { flex: 0 1 auto; min-height: 0; max-height: 60%; overflow: hidden; margin: 0 14px 10px; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--r-2); border: 1px solid var(--box); background: rgba(242, 184, 75, .08); }
-.lys-ask > * { flex: none; }
-/* Faded where it goes on, so that nobody answers half a command; the fade lies on nothing once it is at its end. */
-.lys-ask .asked-for { flex: 0 1 auto; min-height: calc(1lh + 12px); margin-bottom: -6px; padding-bottom: 12px; overflow-y: auto; overscroll-behavior: contain; -webkit-mask: linear-gradient(#000 calc(100% - 22px), transparent); mask: linear-gradient(#000 calc(100% - 22px), transparent); }
+.lys-ask > :not(.asked-for) { flex: none; }
 .lys-typing { display: flex; align-items: center; gap: 8px; color: var(--lys-lilac); font-size: 12.5px; }
 .lys-typing > i { width: 5px; height: 5px; border-radius: 50%; background: var(--lys-teal); animation: lys-dot 1.2s ease-in-out infinite; }
 .lys-typing > i:nth-of-type(2) { animation-delay: .15s; } .lys-typing > i:nth-of-type(3) { animation-delay: .3s; }

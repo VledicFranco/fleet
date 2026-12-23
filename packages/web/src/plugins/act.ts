@@ -38,7 +38,7 @@ export async function press(p: Press, label: string, confirm?: string): Promise<
       if (undo) ui.undoable(message ?? `${label}: done`, () => pluginsApi.undo(undo)); else if (message) ui.toast('ok', message);
     } finally { mark(of, null); }
   };
-  if (confirm) { ui.open({ kind: 'confirm', title: `${label}?`, body: confirm, confirmLabel: label, onConfirm: run }); return; }
+  if (confirm) { ui.open({ kind: 'confirm', danger: true, title: `${label}?`, body: confirm, confirmLabel: label, onConfirm: run }); return; }
   try { await run(); } catch (e) { ui.toast('err', 'That did not work', errorText(e)); }
 }
 

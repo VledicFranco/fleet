@@ -412,7 +412,8 @@ test.describe('in use, one test after another on the same fleet', () => {
         for (const ms of [150, 350, 500]) { await page.waitForTimeout(ms); await page.touchscreen.tap(x, y); }
         await page.waitForTimeout(1500);
         expect((await fleet.state()).sessions.filter((s) => s.pendingPermission).length, 'the two that were not read still ask').toBe(2);
-        // The list is shorter now: a tap may have fallen on its head, which folds it.
+        // The list is shorter now: a tap may have fallen beside it, on a card of the canvas, or on its head, which folds it.
+        if (await page.getByTestId('panel').count()) await page.getByTestId('back-to-fleet').tap();
         if ((await page.getByTestId('needs-you-toggle').getAttribute('aria-expanded')) !== 'true') await page.getByTestId('needs-you-toggle').tap();
       }
       if (left) await expect(tray.locator('.decision')).toHaveCount(left);

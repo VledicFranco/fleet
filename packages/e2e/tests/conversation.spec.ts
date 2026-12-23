@@ -21,8 +21,8 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await fleet?.stop(); });
 
-/** Her page on a phone, with an earlier conversation of ten questions and answers. */
-async function phone(browser: Browser, size: { width: number; height: number }): Promise<Page> {
+/** Her page on a phone, with an earlier conversation of ten questions and answers. `first`: before it is opened. */
+async function phone(browser: Browser, size: { width: number; height: number }, first?: (page: Page) => Promise<void>): Promise<Page> {
   const ctx = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: size, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   await login(page, fleet);
@@ -37,12 +37,38 @@ async function phone(browser: Browser, size: { width: number; height: number }):
     ]).flat());
     await route.fulfill({ status: res.status(), json: body });
   });
+  if (first) { await first(page); await page.reload(); }
   await page.goto(`${fleet.url}/#/lysica`);
   await expect(page.getByTestId('lys-thread')).toHaveAttribute('data-history', 'loaded');
   return page;
 }
 const says = (text: string) => fleet.ok('POST', `/api/sessions/${her}/prompt`, { text });
 const stands = (page: Page) => page.getByTestId('lys-thread').evaluate((e) => ({ top: Math.round(e.scrollTop), left: Math.round(e.scrollHeight - e.clientHeight - e.scrollTop) }));
+
+test('it opens at its very end also when its last answer has a sticker, which comes after the words; a table\'s heads are whole words', async ({ browser }) => {
+  await says('thanks');
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === 'Echo: thanks'), 20_000, 'her answer');
+  let art = () => undefined as void;
+  const page = await phone(browser, { width: 390, height: 844 }, async (p) => {
+    const late = new Promise<void>((r) => { art = r; });
+    await p.route('**/manifest.json', async (route) => { await late; await route.continue(); });
+  });
+  await expect(page.getByTestId('lys-her').last()).toContainText('Echo: thanks');
+  await expect.poll(async () => (await stands(page)).left).toBeLessThan(3);
+  art();
+  await expect(page.locator('.lys-msg.her').last().locator('img').last()).toBeVisible();
+  await page.waitForFunction(() => [...document.images].every((i) => i.complete));
+  await expect.poll(async () => (await stands(page)).left, 'under its end once the sticker is there').toBeLessThan(3);
+  await expect(page.locator('.lys-msg.her').last().locator('time')).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath('phone-sticker.png'), animations: 'disabled' });
+  await says('done\n\n| File | Lines | Why |\n|---|---|---|\n| the-importer-of-the-new-price-list/read-every-price-of-the-spring.ts | 214 | It reads each price, and says which it could not |');
+  await expect(page.locator('.lys-table')).toBeVisible({ timeout: 20_000 });
+  for (const width of [1440, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.locator('.lys-table th').evaluateAll((all) => all.map((e) => { const r = document.createRange(); r.selectNodeContents(e); return [e.textContent, new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size]; })), `at ${width} px`).toEqual([['File', 1], ['Lines', 1], ['Why', 1]]);
+  }
+  await page.context().close();
+});
 
 test('reading back in her conversation, an answer that comes moves nothing: «New» says it came and goes there; at its end the conversation follows, a long answer from its first line', async ({ browser }) => {
   const page = await phone(browser, { width: 390, height: 844 });

@@ -60,7 +60,7 @@ function PermissionPanel({ s }: { s: SessionInfo | null }) {
   const q = useQuestion(s);
   if (!q) return null;
   return (
-    <div className={`banner banner-needs${q.gone ? ' gone' : ''}`} data-testid={q.gone ? undefined : 'permission-panel'}>
+    <div className={`banner banner-needs permission${q.gone ? ' gone' : ''}`} data-testid={q.gone ? undefined : 'permission-panel'}>
       <div><Icon name="alert" /> <span className="grow min0"><b>Claude wants permission</b>{q.asked ? <> for <code>{q.asked.tool}</code></> : null}</span></div>
       {q.asked?.summary && <p className="asked-for" data-testid="perm-asked">{askedText(q.asked)}</p>}
       <div className="answers">

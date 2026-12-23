@@ -110,6 +110,7 @@ input[type='checkbox']:focus-visible { outline: 2px solid var(--accent); }
 .switch-row { flex-direction: row; align-items: center; gap: 12px; padding: 12px var(--inset); border: 1px solid var(--box); border-radius: var(--r-3); background: var(--glass); cursor: pointer; }
 .switch-row b { display: block; color: var(--text); font-size: 13px; }
 .switch-row small { font-size: 12px; }
+.switch-row small + small { display: block; margin-top: 4px; }
 .switch-row.switch-inline { display: inline-flex; gap: 8px; padding: 0; border: 0; background: none; }
 .callout { display: flex; align-items: center; gap: 12px; padding: 12px var(--inset); border-radius: var(--r-3); border: 1px solid var(--box); background: rgba(242, 184, 75, .12); font-size: 13px; }
 .callout > span:not(.tone) { flex: 1; min-width: 0; overflow-wrap: anywhere; }

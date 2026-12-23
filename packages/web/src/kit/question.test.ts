@@ -77,6 +77,16 @@ test('no answer at all is said as that, and what the hub refuses in its own word
   } finally { put('fetch', was); }
 });
 
+test('an answer that nothing came back for is not said to have failed: it may have arrived', async () => {
+  const was = globalThis.fetch, p = await draw(view(first));
+  try {
+    await wait(500);
+    put('fetch', async () => { throw new TypeError('Failed to fetch'); });
+    await p.tap('yes');
+    assert.deepEqual([ui.get().toasts.at(-1)?.title, ui.get().toasts.at(-1)?.body], ['Your answer may not have arrived', 'Fleet is out of reach: nothing came back.']);
+  } finally { put('fetch', was); await p.close(); }
+});
+
 test('an answer that is refused says why and can be given again; one that changes nothing can, after a while', async () => {
   hub.set('/api/sessions/s/answer', () => { throw new Error('its computer is away'); });
   const p = await draw(view(first));

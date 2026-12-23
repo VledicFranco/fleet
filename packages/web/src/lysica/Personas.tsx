@@ -45,7 +45,7 @@ export function ChooseCommander() {
   return (
     <section className="card onboarding" data-testid="choose-commander">
       <h2><Icon name="moon" size={22} /> Choose your commander</h2>
-      <p className="muted">She runs your fleet for you: she starts your agents, keeps an eye on them and talks with you. You can change her, or make your own, at any time.</p>
+      <p className="muted onboarding-why">She runs your fleet for you: she starts your agents, keeps an eye on them and talks with you. You can change her, or make your own, at any time.</p>
       <div className="persona-picks">
         {c.personas.map((p) => (
           <button key={p.id} className="persona-pick" disabled={!!busy} onClick={() => void pick(p)} data-testid={`persona-pick-${p.id}`}>

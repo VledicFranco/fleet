@@ -133,9 +133,11 @@ const Camera = forwardRef<CanvasHandle, { placed: Placed; shape: Shape; room: Ro
   const opened = useRef(false);
   /** Where the last press of nearer or farther is going: the next one, before it is there, goes on from that and not from half-way. */
   const aim = useRef({ zoom: 0, until: 0 });
-  /** All of it as tiles, in place of the first look. */
+  /** All of it, in place of a first look that leaves something out: as it is where its names can be read then, else as tiles. */
   const afar = useRef(false);
-  const frame = (duration: number) => void flow.setViewport(viewOf(placed.bounds, room, afar.current ? TILES : { fill: shape === 'tall' }), { duration: still() ? 0 : duration });
+  const first = () => viewOf(placed.bounds, room, { fill: shape === 'tall' });
+  const all = () => { const v = viewOf(placed.bounds, room); return v.whole ? v : viewOf(placed.bounds, room, TILES); };
+  const frame = (duration: number) => void flow.setViewport(afar.current ? all() : first(), { duration: still() ? 0 : duration });
   const { x, y, w, h } = placed.bounds;
   const drawn = useRef(shape);
   useLayoutEffect(() => {
@@ -149,7 +151,7 @@ const Camera = forwardRef<CanvasHandle, { placed: Placed; shape: Shape; room: Ro
 
   useImperativeHandle(ref, () => ({
     fit: () => {
-      afar.current = !moved.current && !afar.current && !viewOf(placed.bounds, room).whole;
+      afar.current = !moved.current && !afar.current && !first().whole;
       moved.current = false;
       frame(320);
     },

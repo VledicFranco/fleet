@@ -25,8 +25,9 @@ export function canWake(nodes: readonly NodeInfo[], accounts: readonly AccountIn
   return accounts.some((a) => a.status === 'ready' && online.has(a.nodeId) && (!a.depletedUntil || Date.parse(a.depletedUntil) <= now));
 }
 
-/** «resets 3am», when Claude Code's words of the limit say it («You've hit your limit · resets 3am (UTC)»). */
-const resets = (said: string | undefined): string => /\bresets [^()\n]*[^()\s.]/.exec(said ?? '')?.[0] ?? '';
+/** «resets 3am (UTC)», when Claude Code's words of the limit say it («You've hit your limit · resets 3am (UTC)»). With its zone, which is
+ *  her computer's: without it an owner in another would wait for the wrong hour. */
+const resets = (said: string | undefined): string => /\bresets [^()\n]*[^()\s.](?: \([^()\n]+\))?/.exec(said ?? '')?.[0] ?? '';
 
 /** What the drive switch really allows (it is granted to the API token, which only Lysica holds). */
 export const DRIVE_ALL_TITLE = 'When on, Lysica acts on every worker session as if you had granted her drive: '
@@ -141,9 +142,10 @@ export function settleHistory(h: History | null, sid: string, gen: number, resul
 
 /** The note a thread shows, or none: while her history loads and nothing is there yet it says so (never a confident
  *  "empty"); a failed load is said even above words that came since (earlier ones are missing), with a retry; once
- *  loaded and still empty, her state's line (emptyLead) with a tip only when she is idle. */
-export function threadNote(history: HistoryLoad, empty: boolean, state: SessionState): { lead: string; rest: string; tip: boolean; retry: boolean } | null {
-  if (history === 'failed') return { lead: 'Her earlier conversation did not load.', rest: 'She still hears you.', tip: false, retry: true };
+ *  loaded and still empty, her state's line (emptyLead) with a tip only when she is idle. `lost`: the hub is out of reach, so nothing
+ *  sent now would reach her. */
+export function threadNote(history: HistoryLoad, empty: boolean, state: SessionState, lost = false): { lead: string; rest: string; tip: boolean; retry: boolean } | null {
+  if (history === 'failed') return { lead: 'Her earlier conversation did not load.', rest: lost ? '' : 'She still hears you.', tip: false, retry: true };
   if (!empty) return null;
   if (history === 'loading') return { lead: 'Loading her conversation…', rest: '', tip: false, retry: false };
   return { ...emptyLead(state), tip: state === 'idle', retry: false };

@@ -4,7 +4,7 @@
 // is (build.ts), the plugins' accounts and buttons (plugins.ts), the owner's accounts as one list (connections.ts), the answer to a permission (answer.ts), and what the page keeps on the hub across devices and
 // redeploys (saved.ts), and what each session takes (resources.ts).
 export * from './api.ts';
-export { answer } from './answer.ts';
+export { answer, notAnswered } from './answer.ts';
 export * from './vault.ts';
 export * from './build.ts';
 export * from './ws.ts';

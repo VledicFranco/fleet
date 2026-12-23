@@ -168,7 +168,7 @@ test('the list on a phone: who asks you stands first and says what for, and no l
   }
 });
 
-test('the audit log on a phone: what was done, by whom, to which session and when each have room, and Fleet\'s own name for it stays on a wide screen', async ({ page }) => {
+test('the audit log on a phone: what was done, by whom, to which session and when each have room, and Fleet\'s own name for it begins the details', async ({ page }) => {
   const account = await fleet.loggedInAccount('alpha', 'books');
   const s = await fleet.readyWorker('alpha', 'storefront', { accountId: account.id });
   const card = await fleet.ok<{ id: string }>('POST', '/api/cards', {
@@ -185,6 +185,10 @@ test('the audit log on a phone: what was done, by whom, to which session and whe
   for (const width of [390, 360]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(row.getByTestId('audit-kind')).toBeHidden();
+    expect(await row.locator('td').last().evaluate((e) => getComputedStyle(e, '::before').content), 'Fleet\'s own name for it').toMatch(/^"card\.create"? /);
+    // One that was about no session has its time at the left, and no empty half before it.
+    const alone = page.locator('[data-testid="audit-row"]:has(.audit-none)').first();
+    expect(await alone.evaluate((e) => Math.round(e.querySelector('td')!.getBoundingClientRect().left - e.querySelector('td:last-child')!.getBoundingClientRect().left)), `at ${width} px`).toBe(0);
     const cells = await row.locator('td').evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return { says: e.textContent!, left: Math.round(r.left), right: Math.round(r.right), width: r.width }; }));
     const [when, who, what, session, details] = cells;
     for (const c of [when, what, session, details]) expect(c.width, `«${c.says}» at ${width} px`).toBeGreaterThanOrEqual(60);

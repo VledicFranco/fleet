@@ -214,16 +214,20 @@ export function farthest(box: Box, room: Room): number {
 
 /** No nearer than this for the width's sake: a tablet has room for more than two columns of large letters. */
 const WIDEST = 0.7;
+/** Everything in view is worth names a tenth smaller than the width would give, and no more. */
+const NEARLY = 0.9;
 
 /**
  * The view that shows `box` whole in the room the page's own controls leave. When it would be too small to read names,
  * it stays readable and starts at the top, in the middle: the rest is one drag away. `fill`: on a tall screen, where the
- * rest is below, it then takes the width there is, for larger names. `whole`: nothing is left out.
+ * rest is below, it takes the width there is, for larger names, unless all of it fits nearly as large. `whole`: nothing is
+ * left out.
  */
 export function viewOf(box: Box, room: Room, o: { min?: number; max?: number; fill?: boolean } = {}): { x: number; y: number; zoom: number; whole: boolean } {
   const { w, h } = roomIn(room);
   const fits = Math.min(w / box.w, h / box.h);
-  const least = o.min ?? (o.fill && fits < READABLE ? Math.max(READABLE, Math.min(WIDEST, w / box.w)) : READABLE);
+  const wide = Math.min(WIDEST, w / box.w);
+  const least = o.min ?? (o.fill && fits < NEARLY * wide ? Math.max(READABLE, wide) : READABLE);
   const zoom = Math.min(o.max ?? 1.1, Math.max(least, fits));
   const spareX = w - box.w * zoom, spareY = h - box.h * zoom;
   return { whole: zoom <= fits, zoom, x: room.left + spareX / 2 - box.x * zoom, y: room.top + Math.max(0, spareY / 2) - box.y * zoom };

@@ -1,7 +1,8 @@
-// The owner's day as a timeline: the hours, every account's meetings side by side where they overlap, where now is, and
-// what comes after. On the canvas it is the next few hours in a fixed box; opened it is the whole day and its lines with
-// their buttons; where the next hours are empty, the canvas says what comes after them instead. An account that could not be
-// read is marked, so an empty hour never passes for a free one.
+// The owner's day as a timeline: the hours, every account's meetings, where now is, and what comes after. Two stand side by
+// side where they would lie on each other as they are drawn: they overlap, or the first is so short that its name takes
+// more height than its time. On the canvas it is the next few hours in a fixed box; opened it is the whole day and its lines
+// with their buttons; where the next hours are empty, the canvas says what comes after them instead. An account that could
+// not be read is marked, so an empty hour never passes for a free one.
 import type { CSSProperties, ReactNode } from 'react';
 import type { FaceProps } from '@fleet/plugin-kit/web';
 import type { CardAction, CardItem } from '@fleet/protocol';

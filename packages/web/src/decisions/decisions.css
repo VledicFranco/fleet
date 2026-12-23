@@ -70,6 +70,12 @@
 .tray-sheet:not(.open) .decision-card .decision-body > * { flex: none; }
 .tray-sheet:not(.open) .decision-card .decision-outside { flex: 0 1 auto; min-height: 3.6em; }
 .tray-sheet:not(.open) .decision-undo { grid-column: 1 / -1; margin-top: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* A permission's too: only the command or the file scrolls (app.css, .asked-for), under who asks and what for. */
+.tray-sheet:not(.open) .decision-permission { flex: 0 1 auto; min-height: 0; grid-template-rows: minmax(4em, 1fr) max-content; }
+.tray-sheet:not(.open) .decision-permission .decision-body { align-self: stretch; }
+.tray-sheet:not(.open) .decision-permission :is(.decision-what, .decision-what > span) { display: flex; flex-direction: column; min-height: 0; }
+.tray-sheet:not(.open) .decision-permission .decision-what::before { content: none; }
+.tray-sheet:not(.open) .decision-permission .decision-what > b { padding-right: 84px; }
 @media (pointer: coarse) {
   .decision-go { margin: -9px -9px 0 0; }
 }

@@ -224,6 +224,17 @@ test('two computers on one side fill four rows each, so both can be read from th
   for (const sizes of [[7], [7, 7], [7]]) assert.deepEqual(arrange(fleet(...sizes), 'wide', memory), arrange(fleet(...sizes), 'wide', new Map()), sizes.join());
 });
 
+test('over a folder to trust a phone opens on names no smaller than a shorter phone does: it takes the width there is, and the rest is one drag away; all of it is worth names a tenth smaller', () => {
+  // One session, five plugins and the engine room, over a sheet of three lines and its button.
+  const { bounds } = arrange([{ id: 'desk', side: 'east', cards: cards('s', 1) }, { id: 'life', side: 'west', cards: cards('p', 5) }, { id: 'system', side: 'south', cards: cards('a', 2) }], 'tall', new Map());
+  const first = (width: number, height: number) => viewOf(bounds, { width, height, top: 64, right: 20, bottom: 88 + 192, left: 20 }, { fill: true });
+  assert.ok(first(390, 844).zoom >= first(360, 640).zoom, `${first(390, 844).zoom} and ${first(360, 640).zoom}`);
+  assert.ok(Math.abs(bounds.w * first(390, 844).zoom - 350) < 0.01 && !first(390, 844).whole);
+  // Two computers and nothing that waits, on the short phone: names of 91 % of what the width gives.
+  const quiet = viewOf({ x: -310, y: -116, w: 620, h: 1042 }, { width: 360, height: 640, top: 64, right: 20, bottom: 88, left: 20 }, { fill: true });
+  assert.ok(quiet.whole && quiet.zoom > 0.46, `${quiet.zoom}`);
+});
+
 test('what a phone cannot show whole takes the width there is; what fits is not blown up for it, and a tablet not past what two columns need', () => {
   const phone = { width: 390, height: 844, top: 64, right: 20, bottom: 88, left: 20 };
   const tall = viewOf({ x: -310, y: -116, w: 620, h: 3000 }, phone, { fill: true });

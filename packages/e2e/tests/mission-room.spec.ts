@@ -54,6 +54,8 @@ test.describe('the first steps', () => {
       await expect(page.getByTestId('persona-pick-aurora')).toBeVisible();
       const below = async () => { const [step, dock] = [(await page.locator('.mission-setup').boundingBox())!, (await page.locator('.lys-dock-row').boundingBox())!]; return Math.round(dock.y - step.y - step.height); };
       await expect.poll(below, { message: `from the step to the dock at ${size.width}` }).toBeGreaterThanOrEqual(8);
+      // On its side there is room for what to press, and why goes first.
+      await expect(page.locator('.onboarding-why')).toBeVisible({ visible: size !== SIDE });
       for (const id of ['persona-pick-lysica', 'persona-pick-aurora', 'persona-make']) expect.soft(await reached(page, id), id).toBe(true);
       await shot(page, `choose-asleep-${size.width}`);
       if (size === SMALL) {

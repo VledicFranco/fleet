@@ -106,7 +106,7 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   status line (`her.ts` `herStatus`, in the dock, under her face and on her page) counts a decision card of hers as the map
   counts a worker's. Who she is (V-10) is chosen in `Personas.tsx`, over `data/persona.ts`: the first step that asks, and the
   dialog that chooses, makes or changes a persona.
-- `session` owns the xterm.js terminal (`Terminal.tsx`), which the keyboard enters with Enter and leaves with F6, and what a
+- `session` owns the xterm.js terminal (`Terminal.tsx`; `follow.ts` keeps it at its end), which the keyboard enters with Enter and leaves with F6, and what a
   session asks above it (`Asks.tsx`), what Claude said last beside it (`LastAnswer.tsx`), whether its prompt box has a use
   (`box.ts`: not once it ended), the page a login asks to open
   (`link.ts` reads it from the terminal, `LoginLink.tsx` offers it), and the end of a login (`login.ts`). `list` is the canvas as rows, with the finished sessions and the

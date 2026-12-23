@@ -3,7 +3,7 @@
 // the sticker code picks for a reply (never the model, mood.ts). Markdown is rendered from blocks (chat.ts) into
 // elements: no HTML from a reply ever reaches the page. What she writes may repeat what others wrote to her, so a link
 // says the host it goes to unless its own words are that address.
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { named, type LysicaManifest } from '../data/index.ts';
 import { AnswerButton, askedText, Host, Icon, PageLink, saysHost, useLost, useQuestion, whenText } from '../kit/index.ts';
@@ -108,22 +108,44 @@ const GLIDE_MS = 800;
  * Where the conversation stands. It opens at its end and follows what comes for as long as the reader is there, or once they send
  * something (`mine`: the newest send of this page); an answer longer than the view is shown from its first line. Somebody
  * reading further up is left where they are, and `fresh` says that something came: `go` takes them to it.
+ * It is as high as it is only once its pictures and stickers are there, which come after the words: where it stood it is held.
  */
 function useReading(items: ThreadItem[], history: HistoryLoad, mine: number, rest: string) {
-  const box = useRef<HTMLDivElement>(null), at = useRef(new Map<number, HTMLElement>());
+  const box = useRef<HTMLDivElement>(null), lines = useRef<HTMLDivElement>(null), at = useRef(new Map<number, HTMLElement>());
   const was = useRef<{ history: HistoryLoad; newest: number; mine: number; height: number; view: number } | null>(null);
   const glide = useRef<{ to: number | null; until: number } | null>(null);
+  /** What the last move went to, and how far down that was; null: nothing is held in place. */
+  const stood = useRef<{ to: number | null; top: number } | null>(null);
   const [fresh, setFresh] = useState<{ to: number | null } | null>(null);
   const newest = items.reduce((m, i) => Math.max(m, i.id), 0);
   /** To the first line of the answer `id`, or to the end when that shows all of it. */
   const go = (id: number | null, opening = false) => {
     const b = box.current!, answer = id === null ? undefined : at.current.get(id), end = b.scrollHeight - b.clientHeight;
     const smooth = !opening && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const top = answer ? Math.min(end, answer.offsetTop - b.offsetTop - 14) : end;
     glide.current = smooth ? { to: id, until: Date.now() + GLIDE_MS } : null;
+    stood.current = { to: id, top };
     setFresh(null);
-    b.scrollTo({ top: answer ? Math.min(end, answer.offsetTop - b.offsetTop - 14) : end, behavior: smooth ? 'smooth' : 'instant' });
+    if (smooth || Math.abs(b.scrollTop - top) >= 1) b.scrollTo({ top, behavior: smooth ? 'smooth' : 'instant' });
+  };
+  const grew = useRef(() => undefined as void);
+  grew.current = () => {
+    const b = box.current!, then = was.current, held = stood.current;
+    if (!then || (then.height === b.scrollHeight && then.view === b.clientHeight)) return;
+    was.current = { ...then, height: b.scrollHeight, view: b.clientHeight };
+    if (!held) return;
+    if (glide.current && Date.now() < glide.current.until) go(glide.current.to);
+    else if (Math.abs(b.scrollTop - held.top) <= 2) go(held.to, true);
+    else if (then.height - b.scrollTop - then.view <= NEAR_PX) go(null, true);
   };
   useEffect(() => {
+    const watch = new ResizeObserver(() => grew.current());
+    watch.observe(box.current!);
+    watch.observe(lines.current!);
+    return () => watch.disconnect();
+  }, []);
+  // Before the page is drawn, so that what came is gone to as what it is and not as mere growth.
+  useLayoutEffect(() => {
     const b = box.current!, then = was.current;
     const came = then ? items.filter((i) => i.id > then.newest) : [];
     const answer = came.find((i) => i.kind === 'her')?.id ?? null;
@@ -136,10 +158,17 @@ function useReading(items: ThreadItem[], history: HistoryLoad, mine: number, res
     was.current = { history, newest, mine: Math.max(mine, then?.mine ?? 0), height: b.scrollHeight, view: b.clientHeight };
   }, [items.length, newest, history, mine, rest]);
   return {
-    box, fresh, go: () => go(fresh?.to ?? null),
+    box, lines, fresh, go: () => go(fresh?.to ?? null),
     /** The reader's own hand ends a move that is under way. */
     hold: () => { glide.current = null; },
-    scrolled: () => { const b = box.current!; if (fresh && b.scrollHeight - b.scrollTop - b.clientHeight <= NEAR_PX) setFresh(null); },
+    /** A note the reader opens grows under their finger: they read it from its beginning. */
+    pressed: () => { glide.current = stood.current = null; },
+    scrolled: () => {
+      const b = box.current!;
+      if (b.scrollHeight - b.scrollTop - b.clientHeight > NEAR_PX) return;
+      if (fresh) setFresh(null);
+      stood.current ??= { to: null, top: b.scrollTop };
+    },
     row: (id: number) => (e: HTMLElement | null) => { if (e) at.current.set(id, e); else at.current.delete(id); },
   };
 }
@@ -169,14 +198,15 @@ export function Thread({ items, pending, session, history, manifest, hears = fal
   const lost = useLost() !== null; // nothing turns while the hub is out of reach
   const busy = !lost && (session.state === 'busy' || session.state === 'spawning');
   const isEmpty = list.length + pending.length === 0;
-  const note = threadNote(history, isEmpty, session.state);
+  const note = threadNote(history, isEmpty, session.state, lost);
   const q = useQuestion(session.state === 'awaiting-permission' ? session : null);
   const last = list.at(-1), doing = last?.kind === 'trail' ? last.acts.at(-1)! : null;
   const reading = useReading(items, history, pending.reduce((m, p) => Math.max(m, p.id), 0), `${session.state} ${q?.key ?? ''}`);
 
   return (
     <>
-    <div ref={reading.box} className="lys-thread" data-testid="lys-thread" data-history={history} onScroll={reading.scrolled} onWheel={reading.hold} onTouchMove={reading.hold} onPointerDown={reading.hold}>
+    <div ref={reading.box} className="lys-thread" data-testid="lys-thread" data-history={history} onScroll={reading.scrolled} onWheel={reading.hold} onTouchMove={reading.hold} onPointerDown={reading.hold} onClick={reading.pressed}>
+    <div ref={reading.lines} className="lys-lines">
       {note && (
         <div className={isEmpty ? 'lys-empty' : 'lys-empty lys-history-note'} data-testid="lys-empty">
           {isEmpty && <Portrait manifest={manifest} size={64} mood="happy" />}
@@ -232,6 +262,7 @@ export function Thread({ items, pending, session, history, manifest, hears = fal
           <span>{doing ? `${doing.label}…` : named('Lysica is thinking')}</span><i /><i /><i />
         </div>
       )}
+    </div>
     </div>
     {reading.fresh && <button className="btn btn-small lys-new" onClick={reading.go} aria-label="Go to what is new" data-testid="lys-new"><Icon name="down" size={14} /> New</button>}
     {q && <Asks key={q.key} q={q} />}

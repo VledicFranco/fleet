@@ -5,7 +5,7 @@
 // that moved all the same takes none either, until it stood still (kit, AnswerButton). The cards are built by decide.ts;
 // this file draws them and sends the answer to the hub.
 import { useEffect, useRef, useState } from 'react';
-import { answer, errorText, post, ui, type Press } from '../data/index.ts';
+import { answer, errorText, notAnswered, post, ui, type Press } from '../data/index.ts';
 import { Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, whenText, useSteady, AnswerButton, type Fix } from '../kit/index.ts';
 import type { SessionInfo } from '@fleet/protocol';
 import type { Answer, Decision, Option } from './decide.ts';
@@ -118,7 +118,7 @@ export function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: bo
     try {
       await send(d, o, plugins);
       if (ends) { setSaid(o.answer); setChosen(o.card?.option ?? null); await new Promise((r) => setTimeout(r, SETTLE_MS)); }
-    } catch (e) { ui.toast('err', ends ? 'Your answer did not go through' : `«${o.label}» did not work`, errorText(e)); } finally { setBusy(false); setSaid(null); setChosen(null); }
+    } catch (e) { ui.toast('err', ends ? notAnswered(e) : `«${o.label}» did not work`, errorText(e)); } finally { setBusy(false); setSaid(null); setChosen(null); }
   };
   const time = when(d), by = answerBy(d);
   /** What its answers answer. Each card has its own, so a chat that goes on beside a question does not hold that one up. */

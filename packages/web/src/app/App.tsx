@@ -121,7 +121,8 @@ function useFleetMoments(): void {
   }, [fleet.loaded, fleet.events, fleet.accounts, fleet.sessions]);
 }
 
-interface Page { title: string; titleId?: string; icon: IconName; size: 'side' | 'wide'; key: string; body: ReactNode }
+/** `form`: it is filled in from its beginning, so it opens at its top every time. */
+interface Page { title: string; titleId?: string; icon: IconName; size: 'side' | 'wide'; key: string; body: ReactNode; form?: boolean }
 
 /** The page the address names: what it is called, how much room it needs, and what is in it. */
 function pageOf(route: Route, fleet: ReturnType<typeof useFleet>): Page | null {
@@ -137,7 +138,10 @@ function pageOf(route: Route, fleet: ReturnType<typeof useFleet>): Page | null {
     case 'audit': return { title: 'Audit log', icon: 'shield', size: 'wide', key: 'audit', body: <AuditView /> };
     case 'accounts': return { title: 'Claude accounts', icon: 'user', size: 'side', key: 'accounts', body: <AccountsPanel nodes={fleet.nodes} accounts={fleet.accounts} sessions={fleet.sessions} /> };
     case 'computers': return { title: 'Computers', icon: 'computer', size: 'side', key: 'computers', body: <ComputersPanel nodes={fleet.nodes} hub={fleet.hub ?? null} /> };
-    case 'plugins': return { title: 'Plugins', icon: 'plug', size: 'side', key: 'plugins', body: <Connections connect={route.connect} edit={route.edit} /> };
+    case 'plugins': {
+      const of = route.connect ?? route.edit; // its form is a page of its own: Back finds the list where it was left
+      return { title: 'Plugins', icon: 'plug', size: 'side', key: of ? `plugins/${of}` : 'plugins', form: !!of, body: <Connections connect={route.connect} edit={route.edit} /> };
+    }
     case 'card': return {
       title: fleet.plugins.find((p) => p.id === route.plugin)?.info?.title ?? 'Card', icon: 'board', size: 'side', key: `${route.plugin}/${route.instance}/${route.card}`,
       body: <CardPanel plugin={route.plugin} instance={route.instance} card={route.card} />,
@@ -196,7 +200,7 @@ function Shell() {
         </Safe>
         <TopBar route={route} notes={modal ? null : <Notes />} />
       </div>
-      {page && <div {...under(dialog !== null)}><Panel key={page.key} id={page.key} title={page.title} titleId={page.titleId} icon={page.icon} size={page.size} modal={modal} notes={modal ? <><LostNote /><Notes /></> : null}>
+      {page && <div {...under(dialog !== null)}><Panel key={page.key} id={page.key} title={page.title} titleId={page.titleId} icon={page.icon} size={page.size} form={page.form} modal={modal} notes={modal ? <><LostNote /><Notes /></> : null}>
         <Safe name={`the page «${page.title}»`} instead={(again) => <Undrawn what={`«${page.title}»`} again={again} />}>{page.body}</Safe>
       </Panel></div>}
       {dialog?.kind === 'new-session' && <NewSessionDialog nodes={fleet.nodes} accounts={fleet.accounts} sessions={fleet.sessions} initialNodeId={dialog.nodeId} initialProfile={dialog.profile} />}

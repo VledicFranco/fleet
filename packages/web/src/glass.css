@@ -32,8 +32,10 @@
 /* Glass is a layer of its own, so its open menu needs the bar over the notes that come after it. */
 .hud:has(.menu[open]) { z-index: 1; }
 /* What scrolls in a panel or the tray goes out of sight softly, with no line: within the padding, so at rest nothing fades.
-   Not around the prompt box: a mask there takes its blur away. */
+   Not around the prompt box: a mask there takes its blur away, so on a session's page the fade is the bar's, in the panel's own colour. */
 .panel-body:not(:has(.composer-wrap)) { -webkit-mask-image: linear-gradient(transparent, #000 10px); mask-image: linear-gradient(transparent, #000 10px); }
+.panel-over:has(.composer-wrap) .panel-bar { position: relative; z-index: 4; }
+.panel-over:has(.composer-wrap) .panel-bar::after { content: ''; position: absolute; inset: 100% 1px auto; height: 10px; background: linear-gradient(rgb(var(--tint)), transparent); pointer-events: none; }
 .tray-list { -webkit-mask-image: linear-gradient(#000 calc(100% - 8px), transparent); mask-image: linear-gradient(#000 calc(100% - 8px), transparent); }
 
 /* The one glass in a panel: a narrow session's prompt box with what it says under it, which the terminal's words scroll under. */
@@ -46,10 +48,8 @@
 
 /* On a phone a panel is the whole screen: there is nothing behind it to see. */
 @media (max-width: 700px) {
-  .panel-over.panel-over { background: rgb(14, 16, 24); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+  .panel-over.panel-over { --tint: 14, 16, 24; background: rgb(var(--tint)); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
   .panel-over.panel-over::before { content: none; }
-  .panel-over:has(.composer-wrap) .panel-bar { position: relative; z-index: 4; }
-  .panel-over:has(.composer-wrap) .panel-bar::after { content: ''; position: absolute; inset: 100% 0 auto; height: 10px; background: linear-gradient(rgb(14, 16, 24), transparent); pointer-events: none; }
 }
 /* Who asked their device for less see-through, or for more contrast, gets solid ground; so does a browser without blur. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {

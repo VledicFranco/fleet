@@ -2,7 +2,7 @@
 // (UX.md rule 2): an answered question stays a moment, dimmed and off, and what comes next waits for that.
 import { useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { answer, errorText, ui } from '../data/index.ts';
+import { answer, errorText, notAnswered, ui } from '../data/index.ts';
 import { SETTLE_MS, useSteady } from './moved.ts';
 import { useLost } from './route.ts';
 
@@ -32,7 +32,7 @@ export function useQuestion(s: SessionInfo | null): Question | null {
     const { key } = row;
     setSaid(key);
     // Why it was not taken is said as the tray says it: beside a long question it would be out of sight.
-    try { await answer(row.item, choice); await new Promise((r) => setTimeout(r, SETTLE_MS)); } catch (e) { ui.toast('err', 'Your answer did not go through', errorText(e)); }
+    try { await answer(row.item, choice); await new Promise((r) => setTimeout(r, SETTLE_MS)); } catch (e) { ui.toast('err', notAnswered(e), errorText(e)); }
     setSaid((x) => (x === key ? null : x));
   };
   return {
