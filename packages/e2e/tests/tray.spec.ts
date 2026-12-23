@@ -110,7 +110,8 @@ test('on a small phone the folded sheet says what is asked louder than who asks,
 });
 
 /** What is wrong with how a command stands in `root`: one that is not whole is cut through the middle of a line, the words under it
-    count what is missing, and they and the answers, each clear of the next, take a finger. Whole, it has neither. */
+    count what is missing, and they and the answers, each clear of the next, take a finger. Whole, it has neither. It is as bright as any
+    words of the page. Nothing there to look at is no answer: it throws, with what the page shows in its place. */
 const wrong = (page: Page, root: string, answers: string[]): Promise<string[]> => page.evaluate(([root, ...answers]) => {
   const at = document.querySelector(root), box = at?.querySelector<HTMLElement>('.asked-lines');
   if (!at || !box) throw new Error(`${at ? 'no command in ' : ''}${root} is ${at ? 'drawn' : 'gone'}; the page says: ${document.body.innerText.slice(0, 300)}`);
@@ -119,6 +120,7 @@ const wrong = (page: Page, root: string, answers: string[]): Promise<string[]> =
   const by = (e: Element) => { const b = e.getBoundingClientRect(); return [b.top + 3, (b.top + b.bottom) / 2, b.bottom - 3].every((y) => e.contains(document.elementFromPoint(b.left + Math.min(b.width / 2, 40), y))); };
   // Where the drawing itself ends: the mask's last stop, as the browser has it.
   const cut = Number(/([\d.]+)px\)$/.exec(getComputedStyle(box).maskImage)?.[1] ?? NaN) / line;
+  if (getComputedStyle(box.firstElementChild!).color !== getComputedStyle(document.body).color) bad.push(`its letters are ${getComputedStyle(box.firstElementChild!).color}`);
   if (missing !== !!more) bad.push(`${box.scrollHeight - box.clientHeight} px missing, and it says ${more?.textContent}`);
   if (missing && !(Math.abs(cut % 1 - .6) < .03 && cut * line < box.clientHeight + 3)) bad.push(`cut after ${cut} lines of ${box.clientHeight / line}`);
   if (missing && Number(/^\d+/.exec(more?.textContent ?? '')?.[0]) + Math.floor(cut) !== Math.round(box.scrollHeight / line)) bad.push(`${more?.textContent} after ${cut}`);
@@ -181,6 +183,10 @@ test('a worker asks about a file whose path is as long as the screen: on a short
     await page.screenshot({ path: test.info().outputPath(`long-path-opened-${root === sheet ? 'sheet' : 'panel'}.png`), animations: 'disabled' });
     const no = at.getByTestId(root === sheet ? 'quick-deny' : 'perm-3');
     await no.scrollIntoViewIfNeeded();
+    if (root === sheet) {
+      const [head, list] = [(await page.getByTestId('needs-you-toggle').boundingBox())!, (await at.locator('.tray-list').boundingBox())!];
+      expect(list.y, 'no line of it goes under the count').toBeGreaterThanOrEqual(head.y + head.height - 1);
+    }
     expect(await covered([root === sheet ? 'quick-deny' : 'perm-3'])).toEqual([]);
   }
   // The open sheet, and a laptop's tray.
@@ -196,12 +202,6 @@ test('a worker asks about a file whose path is as long as the screen: on a short
   await ctx.close();
 });
 
-test('the least room a folded sheet has, a long name in it and seven lines of hers over the dock: no answer lies over what it allows, and all of it is reached', async ({ browser }) => {
-  const s = await fleet.readyWorker('alpha', 'the-very-long-name-of-a-session-that-rewrites-the-importer-of-the-new-price-list'), her = await fleet.session('Lysica');
-  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${'packages/checkout-and-payments/'.repeat(8)}price.ts` });
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 20_000, 'it asks');
-  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 320, height: 454 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
-  const page = await ctx.newPage();
 test('the window\'s height changes, as a phone\'s address bar does it, just as the hub tells of the session that asks: the map and the tray stay', async ({ browser }) => {
   const { id } = await fleet.session('notes');
   await fleet.ok('POST', `/api/sessions/${id}/prompt`, { text: 'create file bar.txt' });
@@ -232,6 +232,12 @@ test('the window\'s height changes, as a phone\'s address bar does it, just as t
   await ctx.close();
 });
 
+test('the least room a folded sheet has, a long name in it and seven lines of hers over the dock: no answer lies over what it allows, and all of it is reached', async ({ browser }) => {
+  const s = await fleet.readyWorker('alpha', 'the-very-long-name-of-a-session-that-rewrites-the-importer-of-the-new-price-list'), her = await fleet.session('Lysica');
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${'packages/checkout-and-payments/'.repeat(8)}price.ts` });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 20_000, 'it asks');
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 320, height: 454 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
   await login(page, fleet);
   await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree\nfour\nfive\nsix\nseven' });
   await expect(page.getByTestId('lys-dock-last')).toContainText('seven', { timeout: 20_000 });
@@ -280,7 +286,7 @@ test('she asks in her own panel on a short phone: the question and its answers a
   await yes.tap();
   await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.state === 'idle'), 20_000, 'allowed, and done');
   await expect(page.getByTestId('lys-input')).toBeVisible();
-  await asks(`create file ${'deeper/'.repeat(60)}hers-2.txt`);
+  await asks(`create file ${'deeper/'.repeat(200)}hers-2.txt`);
   await expect(box).toBeVisible();
   const words = box.getByTestId('asked-lines');
   // Nothing is scrolled here: what answers her is in sight as it comes, whatever she asks.
@@ -292,6 +298,14 @@ test('she asks in her own panel on a short phone: the question and its answers a
     expect(await wrong(page, '[data-testid="lys-permission"]', ['lys-allow', 'lys-deny']), `${width}x${height}`).toEqual([]);
   }
   await page.screenshot({ path: test.info().outputPath('phone-she-asks-long.png'), animations: 'disabled' });
+  // Two apps on one phone's screen: wider than high, and no wider than a phone.
+  for (const [width, height] of [[360, 340], [412, 400]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => wrong(page, '[data-testid="lys-permission"]', ['lys-allow', 'lys-deny']), { message: `${width}x${height}` }).toEqual([]);
+    expect(await words.evaluate((e) => e.clientWidth), 'a command has a phone\'s width for its lines').toBeGreaterThan(240);
+    await page.screenshot({ path: test.info().outputPath(`phone-she-asks-low-${width}.png`), animations: 'disabled' });
+  }
+  await page.setViewportSize({ width: 375, height: 553 });
   await words.evaluate((e) => { e.scrollTop = e.scrollHeight; });
   await expect(box.getByTestId('asked-more'), 'read to its end').toHaveText(/^\d+ lines? above$/);
   // The keyboard comes to them as the eye does: yes, no, and last the one that gives away more.
@@ -302,6 +316,19 @@ test('she asks in her own panel on a short phone: the question and its answers a
     await page.setViewportSize({ width, height: 640 });
     expect(await page.locator('.lys-controls .pill').evaluateAll((b) => new Set(b.map((x) => Math.round(x.getBoundingClientRect().top))).size), `her three buttons in one row at ${width}`).toBe(1);
   }
+  await page.setViewportSize({ width: 375, height: 553 });
+  // A tap on the words shows all of it, and yes is under its end, where a scroll of the owner's reaches it (a script scrolls what no finger can).
+  await box.getByTestId('asked-more').tap();
+  await expect(box.getByTestId('asked-more')).toHaveCount(0);
+  expect(await words.evaluate((e) => e.scrollHeight - e.clientHeight), 'nothing of it is hidden').toBeLessThanOrEqual(1);
+  expect(await inSight('lys-allow'), 'too long for the screen').toBeLessThan(0.5);
+  await words.hover({ position: { x: 20, y: 20 } });
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(() => inSight('lys-allow'), { message: 'scrolled to' }).toBeGreaterThan(0.95);
+  await expect.poll(() => wrong(page, '[data-testid="lys-permission"]', ['lys-allow']), { message: 'opened, and scrolled to its answers' }).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath('phone-she-asks-opened.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 1366, height: 600 });
+  await expect.poll(() => box.evaluate((e) => [e.scrollHeight - e.clientHeight <= 1, e.clientHeight > .6 * e.closest('.lys-panel')!.clientHeight]), { message: 'on a laptop it takes the conversation\'s place, and nothing scrolls' }).toEqual([true, true]);
   await page.setViewportSize({ width: 375, height: 553 });
   await expect(yes).not.toHaveAttribute('aria-disabled', 'true');
   await yes.tap();

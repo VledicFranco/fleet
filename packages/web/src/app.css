@@ -269,7 +269,7 @@ section { margin-bottom: 22px; }
 .asked-for:has(> .open) { flex: none; min-height: auto; }
 .asked-lines:focus { outline: none; }
 /* As high as a press must be, over the last lines and not under itself, where the answers are; it takes 22 px. */
-.asked-more { position: relative; flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; height: var(--press); margin: calc(22px - var(--press)) 0 0 -4px; padding: calc(var(--press) - 22px) 14px 0 4px; border: 0; background: none; color: var(--accent-2); font: inherit; font-weight: 600; cursor: pointer; }
+.asked-more { position: relative; flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; height: var(--press); margin: calc(22px - var(--press)) 0 0 -4px; padding: calc(var(--press) - 22px) 14px 0 4px; border: 0; background: none; color: var(--accent-2); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .asked-more:hover { color: var(--text); }
 /* In a session's panel: what its bar, its card, the answers, the prompt box and, in one column, the keys leave of the screen, and never less than five lines. */
 .permission .asked-lines:not(.open) { max-height: max(5lh, 100vh - var(--rest, 520px)); max-height: max(5lh, 100dvh - var(--rest, 520px)); }
