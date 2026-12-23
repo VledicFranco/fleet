@@ -108,10 +108,12 @@ test('H-12 AC-3: the canvas says this week\'s numbers beside last week\'s in one
   // Weeks as full as one gets.
   const full = { ...week, seconds: 35_940, asked: 138, answered: 127, acts: 512, uncarded: 423 };
   await page.route('**/api/measure', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: { week: full, before: full } }) : r.continue()));
+  await page.reload();
   for (const [width, height] of [[1440, 900], [1001, 700], [800, 1100], [390, 844], [360, 780], [844, 390]]) {
     await page.setViewportSize({ width, height });
-    await page.reload();
-    await expect(line.getByTestId('week-looked')).toContainText('9h 59m (last 9h 59m)');
+    // The line fits itself as the window's size changes, which the page hears of with its next frame.
+    await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+    await expect(line.getByTestId('week-looked')).toHaveText(/^9h 59m \((last )?9h 59m\)/, { useInnerText: true });
     expect.soft(await line.getByTestId('week-acts').innerText(), `${width}x${height}`).toBe(width > 700 ? '423 (423) commander acts, no card' : '423 (423) no card');
     if (width > 1000) expect.soft(await line.innerText(), 'whole where there is room').toContain('(last 9h 59m)');
     const at = await line.evaluate((e) => {
