@@ -1,6 +1,8 @@
 // The tray while the page moves under a finger (UX.md rule 2): the sheet on a phone shares the foot of the page with what
 // Lysica says, so her words push it up and closing them lets it down, and no tap that was on its way answers another question.
 import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
 import { login } from '../src/ui.ts';
@@ -67,6 +69,43 @@ test('her words move the open sheet while a finger is on its way to it, and so d
   await yes.first().tap();
   for (const s of asking(await fleet.waitFor((st) => asking(st).length === 2, 20_000, 'one of them answered'))) await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 1 });
   await fleet.waitFor((st) => asking(st).length === 0, 20_000, 'all answered');
+  await ctx.close();
+});
+
+test('on a small phone the folded sheet says what is asked louder than who asks, and beside the button what a yes to a folder means, and the map keeps its room', async ({ browser }) => {
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  await login(page, fleet);
+  const tray = page.getByTestId('needs-you');
+  /** The card's words by how large they are drawn, whether its name stands over its question, and the room the map has over the sheet. */
+  const drawn = () => tray.evaluate((e) => {
+    const who = e.querySelector('.decision-what > b')!, what = e.querySelector('.decision-what > span')!, size = (x: Element) => parseFloat(getComputedStyle(x).fontSize);
+    return { louder: size(what) > size(who) && Number(getComputedStyle(what).fontWeight) > Number(getComputedStyle(who).fontWeight), over: who.getBoundingClientRect().bottom <= what.getBoundingClientRect().top + 1,
+      sheet: Math.round(e.getBoundingClientRect().height), map: Math.round(e.getBoundingClientRect().top - document.querySelector('.hud')!.getBoundingClientRect().bottom) };
+  });
+  // A folder nobody said yes to.
+  const cwd = path.join(fleet.root('alpha'), 'orders-repo');
+  fs.mkdirSync(cwd);
+  await fleet.ok('POST', '/api/sessions', { nodeId: await fleet.nodeId('alpha'), cwd, name: 'orders' });
+  await expect(tray.getByTestId('need-orders')).toContainText('Asks whether to trust');
+  await expect(tray.getByText('Say yes only for code you know.')).toBeVisible();
+  await expect(tray.getByText('Say yes only for code you know.')).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath('phone-folder.png'), animations: 'disabled' });
+  const folder = await drawn();
+  expect([folder.louder, folder.over]).toEqual([true, true]);
+  expect(folder.map, 'what the map keeps over it').toBeGreaterThan(160);
+  await tray.getByTestId('quick-trust').tap();
+  await fleet.waitFor((st) => st.sessions.some((s) => s.name === 'orders' && s.state === 'idle'), 20_000, 'let in');
+  await expect(tray).toHaveCount(0);
+  // A decision card of ordinary size takes no more of the screen than it did when its name and its question ran on in one line.
+  const card = await fleet.ok<{ id: string }>('POST', '/api/cards', { what: 'Put the new shop page online tonight?', why: 'Its tests pass.', recommend: 'now', undo: 'One click puts the old page back.', until: new Date(Date.now() + 3_600_000).toISOString(),
+    options: [{ id: 'now', label: 'Put it online', cost: 'a minute offline' }, { id: 'later', label: 'Wait for tomorrow', cost: 'one more night of lost orders' }] });
+  await expect(tray.getByTestId('decision-card')).toContainText('Answer by');
+  await page.screenshot({ path: test.info().outputPath('phone-card.png'), animations: 'disabled' });
+  const asked = await drawn();
+  expect([asked.louder, asked.over]).toEqual([true, true]);
+  expect(asked.sheet).toBeLessThanOrEqual(246);
+  await fleet.ok('POST', `/api/cards/${card.id}/answer`, { option: 'later' });
   await ctx.close();
 });
 

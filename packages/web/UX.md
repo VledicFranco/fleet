@@ -173,6 +173,15 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - What Claude said is set in the page's own letters; the terminal's are the terminal's.
 - A folder in the list of folders is named whole; on a phone where it is stands under its name.
 
+## What asks, and what Lysica says
+
+- **The question is the loudest line of a card.** Who asks stands over it, small, with «Answer by 17:40» where it ends within
+  two days; then why, what others wrote, how it is undone, and each answer with «Costs: …». A question of over 100 letters is
+  read, not seen at a glance, and keeps the size of the words around it. A command is set as a terminal sets it, broken at the
+  line's end and never at a dash.
+- **The folded sheet says all a yes needs**: what trusting a folder means stands there too, not only where the sheet opens.
+- An answer that did not arrive says so («Your answer did not go through»), with the hub's reason under it.
+
 ## Words other people or a model wrote
 
 - A title, a message or a name from outside is plain text: never markup, and nothing in it becomes a link or a button. A

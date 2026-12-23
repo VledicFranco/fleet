@@ -65,8 +65,8 @@ test('H-9 AC-1 AC-2 AC-4: a card made through the API is in the tray first, answ
   const tray = page.getByTestId('needs-you');
   const shown = tray.getByTestId('decision-card');
   await expect(shown).toContainText('Put the new page online?');
-  for (const said of ['builder', 'Its tests pass.', 'a minute offline', 'nothing', 'Undo: One click puts the old page back.']) await expect(shown).toContainText(said);
-  await expect(shown.getByRole('button', { name: 'Put it online Recommended a minute offline', exact: true })).toBeVisible();
+  for (const said of ['builder', 'Its tests pass.', 'Costs: a minute offline', 'Costs: nothing', 'Undo: One click puts the old page back.']) await expect(shown).toContainText(said);
+  await expect(shown.getByRole('button', { name: 'Put it online Recommended Costs: a minute offline', exact: true })).toBeVisible();
   // AC-4: the session that asked waits on the map.
   const onMap = page.getByTestId('session-card-builder');
   await expect(onMap).toHaveAttribute('data-tone', 'needs-you');

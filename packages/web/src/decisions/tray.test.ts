@@ -3,8 +3,9 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement, useSyncExternalStore } from 'react';
 import type { DecisionCard, PluginState, SessionInfo } from '@fleet/protocol';
-import { wsManager as store } from '../data/index.ts';
-import { calls, draw, newPage, put, wait } from '../page.testkit.ts';
+import { ui, wsManager as store } from '../data/index.ts';
+import { whenText } from '../kit/index.ts';
+import { calls, draw, hub, newPage, put, wait } from '../page.testkit.ts';
 import { Decisions, type PluginActs } from './index.ts';
 import { decide } from './decide.testkit.ts';
 
@@ -155,11 +156,40 @@ test('H-9 AC-2: a tap on a decision card\'s option answers that card through the
   const p = await draw(view([card]));
   await wait(500);
   const text = p.text('decision-card') ?? '';
-  for (const said of ['builder', 'Put the new page online?', 'Its tests pass.', 'a customer', 'Please hurry', 'Put it online', 'a minute offline', 'Put it online Recommended', 'Wait', 'nothing', 'Undo: One click puts the old page back.']) assert.ok(text.includes(said), said);
+  for (const said of ['builder', 'Put the new page online?', 'Its tests pass.', 'a customer', 'Please hurry', 'Put it online', 'Costs: a minute offline', 'Put it online Recommended', 'Wait', 'Costs: nothing', 'Undo: One click puts the old page back.']) assert.ok(text.includes(said), said);
   assert.equal(text.match(/recommended/gi)?.length, 1, 'said once, on the option itself, for the eye and for a screen reader alike');
   assert.match(p.text('needs-you') ?? '', /Put the new page online\?.*npm test/s, 'before the permission beside it');
   await p.fire('needs-you', 'onPointerEnter');
   await p.tap('card-option-later');
   assert.deepEqual(calls.map((c) => [c.path, c.body]), [['/api/cards/c1/answer', { option: 'later' }]]);
+  await p.close();
+});
+
+test('a card that ends within two days says until when it can be answered, one that waits longer says nothing of it; an answer that did not arrive is said to be that', async () => {
+  const HOUR = 3_600_000, at = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const card = (id: string, until: string): DecisionCard => ({
+    id, what: 'Book the table?', why: 'It is held until then.', recommend: 'yes', undo: 'By phone.', options: [{ id: 'yes', label: 'Book it', cost: 'nothing now' }, { id: 'no', label: 'Let it go', cost: 'the table' }],
+    asker: { kind: 'session', name: 'trip', sessionId: 'trip', nodeId: 'n' }, by: 'human', createdAt: '1970-01-01T00:00:00Z', until, state: 'open',
+  }) as DecisionCard;
+  const view = (c: DecisionCard) => createElement(Decisions, { items: decide({ online: new Set(['n']), sessions: [], suggestions: new Map(), tasks: [], cards: [c] }), count: 1, lost: false, greeted: true, sheet: false, open: true, onOpen: () => undefined, plugins: acts });
+  const soon = at(3 * HOUR);
+  const p = await draw(view(card('c1', soon)));
+  assert.ok(p.text('decision-card')?.includes(`trip Answer by ${whenText(soon)} Book the table?`), p.text('decision-card') ?? '');
+  hub.set('/api/cards/c1/answer', () => { throw new Error('it was answered already: «Let it go»'); });
+  await wait(500);
+  await p.tap('card-option-yes');
+  await wait(50);
+  assert.deepEqual(ui.get().toasts.map((x) => [x.title, x.body]), [['Your answer did not go through', 'it was answered already: «Let it go»']]);
+  await p.close();
+  const later = await draw(view(card('c2', at(7 * 24 * HOUR))));
+  assert.doesNotMatch(later.text('decision-card') ?? '', /Answer by/);
+  await later.close();
+});
+
+test('the command a permission is about is set apart from what is wanted with it, and is what the session asked, letter for letter', async () => {
+  const command = 'npm run size -- --limit 900kB  && echo "two  spaces"';
+  const p = await draw(tray(true, session('api', command)));
+  assert.equal(p.text('decision-exact'), command);
+  assert.ok(p.text('needs-you')?.includes(`api Wants to use Bash: ${command}`), p.text('needs-you') ?? '');
   await p.close();
 });

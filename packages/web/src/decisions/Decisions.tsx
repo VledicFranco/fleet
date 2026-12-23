@@ -6,7 +6,7 @@
 // this file draws them and sends the answer to the hub.
 import { useEffect, useRef, useState } from 'react';
 import { answer, errorText, post, ui, type Press } from '../data/index.ts';
-import { Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, useSteady, AnswerButton, type Fix } from '../kit/index.ts';
+import { Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, whenText, useSteady, AnswerButton, type Fix } from '../kit/index.ts';
 import type { SessionInfo } from '@fleet/protocol';
 import type { Answer, Decision, Option } from './decide.ts';
 
@@ -91,7 +91,19 @@ export function Decisions({ items, count, lost, greeted, sheet, open, onOpen, pl
   );
 }
 
+/** A question that ends within two days says until when it can be answered: then it goes, and nobody's answer is no yes. */
+const SOON_MS = 2 * 86_400_000;
+const answerBy = (d: Decision): string => (d.kind === 'card' && d.until && Date.parse(d.until) - Date.now() < SOON_MS ? `Answer by ${whenText(d.until)}` : '');
 const when = (d: Decision): string => (d.kind === 'plugin' ? spanText(d.at, d.until) : '');
+
+/** A longer question is read, not seen at a glance: it keeps the size of the words around it, so that the answers keep their room. */
+const LONG = 100;
+
+/** What is asked. The command or the file a permission is about is set as one, word for word, under what is wanted with it. */
+function Asked({ d }: { d: Decision }) {
+  const exact = d.asked?.summary;
+  return exact && d.what.endsWith(exact) ? <>{d.what.slice(0, -exact.length)}<code className="decision-exact" data-testid="decision-exact">{exact}</code></> : <>{d.what}</>;
+}
 
 /** One card: in the tray, and in the panel of the session that asks (AskedHere.tsx). */
 export function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: boolean; lost: boolean; plugins: PluginActs }) {
@@ -106,9 +118,9 @@ export function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: bo
     try {
       await send(d, o, plugins);
       if (ends) { setSaid(o.answer); setChosen(o.card?.option ?? null); await new Promise((r) => setTimeout(r, SETTLE_MS)); }
-    } catch (e) { ui.toast('err', 'That did not work', errorText(e)); } finally { setBusy(false); setSaid(null); setChosen(null); }
+    } catch (e) { ui.toast('err', ends ? 'Your answer did not go through' : `«${o.label}» did not work`, errorText(e)); } finally { setBusy(false); setSaid(null); setChosen(null); }
   };
-  const time = when(d);
+  const time = when(d), by = answerBy(d);
   /** What its answers answer. Each card has its own, so a chat that goes on beside a question does not hold that one up. */
   const asks = `${d.key}\n${d.who}\n${d.what}`;
   /** Which button was pressed: a decision card's options all answer alike. */
@@ -121,7 +133,7 @@ export function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: bo
     <article className={`decision decision-${d.kind}${d.kind === 'card' || d.options.filter((o) => o.answer === 'press').length > 1 ? ' decision-asks' : ''}${gone || said ? ' gone' : ''}`} data-testid={gone ? undefined : d.testId} data-kind={d.kind} data-key={d.key}>
       <span className="decision-icon"><Glyph icon={d.icon ?? ICON[d.kind]} size={17} /></span>
       <div className="decision-body">
-        <p className="decision-what"><b>{d.who}</b> {(time || d.what) && <span title={d.what}>{time && <time>{time}</time>}{d.what}</span>}</p>
+        <p className={`decision-what${d.what.length - (d.asked?.summary.length ?? 0) > LONG ? ' decision-long' : ''}`}><b>{d.who}</b> {by && <><time className="decision-by" dateTime={d.until}>{by}</time> </>}{(time || d.what) && <span title={d.what}>{time && <time>{time}</time>}<Asked d={d} /></span>}</p>
         {d.gist && <p className="decision-gist"><Icon name="sparkles" size={12} /><span className="sr">Written by a model: </span>{d.gist}</p>}
         {d.why && <p className="decision-why">{d.why}</p>}
         {d.outside?.map((o, i) => <blockquote key={i} className="decision-outside" data-testid="decision-outside"><span className="sr">Quoted, written by </span><cite>{o.from}</cite>{o.text}</blockquote>)}
@@ -136,7 +148,7 @@ export function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: bo
           {answers.map((o, i) => (
             <AnswerButton key={`${o.answer}:${o.testId}:${i}`} answers={asks} className={`btn btn-small${o.primary ? ' btn-primary' : ''}`} disabled={busy || gone || (lost && NEEDS_HUB(o.answer))} onClick={() => void choose(o)} data-testid={o.testId}>
               {pressed(o) ? <Icon name="check" size={13} /> : o.icon && <Glyph icon={o.icon} size={13} />}{o.recommended ? <span>{o.label} <small className="decision-rec">Recommended</small></span> : o.label}{o.href && <Host href={o.href} />}
-              {o.cost && <small className="decision-cost">{o.cost}</small>}
+              {o.cost && <small className="decision-cost">Costs: {o.cost}</small>}
             </AnswerButton>
           ))}
         </div>
