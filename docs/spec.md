@@ -1337,7 +1337,9 @@ folder without its marker).
   3. Watch for `FLEET_KEEPER_WATCH_MS`: the new hub must stay alive and then have every node the old hub had (they
      get 10 s more to reconnect, 150 s if each one missing told either hub it is restarting into a release of its
      own). If the new hub dies before the rollback, connections go to the old one meanwhile, which serves them as
-     on standby, itself (no 307; each response closes its connection; a WebSocket gets 1012 and redials). A rotation under way keeps
+     on standby, itself (no 307; each response closes its connection; a WebSocket gets 1012 and redials). One the keeper
+     had given to the new hub and it had not taken is closed as it ends, unanswered, so whoever opened it can ask again
+     (so with any hub that dies, in a release or not). A rotation under way keeps
      its resume prompt in the hub's database until it is sent: whichever hub has the port sends it once the session
      is idle on its new account (within 3 minutes of the handoff). Meanwhile no hub starts another rotation of it;
      once that time is up, a session still limited (its handoff failed) is rotated again. A hub on standby starts no

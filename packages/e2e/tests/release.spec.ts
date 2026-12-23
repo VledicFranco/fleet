@@ -184,11 +184,15 @@ test('a hub release that will not start changes nothing, and the running hub nev
 });
 
 test('O-10 AC-3: a hub release that dies after the switch is rolled back to the hub it replaced', async () => {
-  // Seen once under a full local CI run's load (1 of about 60 runs; 8 runs of this spec alone passed): no rolled-back
-  // within 60 s, the logs gone with the container. The hub died on a timer, 300 ms after it had the port; a loaded machine
-  // can fire that after the canary's watch (2 s here) found it healthy and committed it. It now dies as it reads 'active',
-  // before it can read the canary's first health question, which comes after that on the same channel. The keeper tells
-  // every end, also when no hub has the port (O-18); the test names the end it got, and a failure prints the logs.
+  // Red twice under a full local CI run's load, with no end seen within 60 s. The second time (2026-12-23) the logs were
+  // kept: the keeper had rolled back, and the poll below had no answer. A connection the keeper gave the new hub after it
+  // had died, and before the keeper heard so, stayed open for good, and this test's request on it waited with it: it fits
+  // all that log says, and widening that moment makes this test fail just so. The keeper now closes such a connection
+  // (child.ts), so the request fails and is asked again. The first time the logs were lost: it may have been this, or the
+  // hub's death, then on a timer 300 ms after it had the port, coming after the canary's watch (2 s here) had committed it.
+  // So it dies as it reads 'active', before it can read the canary's first health question, which comes after that on the
+  // same channel. The keeper tells every end, also when no hub has the port (O-18); the test names the end it got, and a
+  // failure prints the logs.
   const flaky = repo.commit('flaky-hub', 'packages/hub/src/main.ts',
     (t) => `${t}\nprocess.on('message', (m: unknown) => { if ((m as { t?: string } | null)?.t === 'active') process.exit(3); });\n`,
     'a hub that dies once it has the port');

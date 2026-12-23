@@ -120,6 +120,7 @@ export class HubKeeper {
   /**
    * A connection on the public port goes to the active hub. If that is a new hub that just died in its watch, the hub
    * it replaced (still up, on standby until the rollback) serves it. With neither, it is closed and the client retries.
+   * So it is when the hub given it ends before it took it (child.ts): the keeper hears of a death a moment after it.
    */
   private route(socket: net.Socket): void {
     socket.on('error', () => socket.destroy());

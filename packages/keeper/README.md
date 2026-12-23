@@ -19,8 +19,8 @@ still there and takes over again. Level 1 ([`architecture.md`](../../docs/standa
 
 ## Boundary
 It never reads a credential, never opens the hub's data, and never parses a request: a connection on the public port
-is handed, unread, to the hub that is active (`pauseOnConnect`). It runs git with prompts off (`fetch`, `rev-parse`,
-`archive` on its repository; `ls-remote` from outside it, at the URL each remote had when the keeper started:
+is handed, unread, to the hub that is active (`pauseOnConnect`), and closed if that hub ends before it took it. It runs
+git with prompts off (`fetch`, `rev-parse`, `archive` on its repository; `ls-remote` from outside it, at the URL each remote had when the keeper started:
 `pinRemotes`), `npm ci` when a release's dependencies are new, and the web
 UI's build. A release's workspace links must be relative and inside it (`linksLeavingRelease`): dependencies whose
 links are absolute are not cloned, and an `npm ci` that makes them fails the build. npm links workspaces with absolute
@@ -79,7 +79,7 @@ throwaway git repository, what one changes against another, a moved local `origi
 (`releases/releases.test.ts`); build tools without credentials and without leftovers (`releases/procs.test.ts`); the
 keepers' state machines against stand-in hubs and nodes: a rollback whose hub then dies, a switch with a non-zero
 exit, a rolled-back node that needs several starts, a node refused (exit 2) or held up (exit 3), a forced stop, a stop while the first hub loads, a switch asked
-during a canary, a dying hub whose connections go to the one it replaced, a rolled-back hub that still answers on its connections before it is stopped, a release asked for meanwhile, a committed hub that keeps dying and the one
+during a canary, a dying hub whose connections go to the one it replaced, connections closed when the hub given them dies or is killed before it took them, a rolled-back hub that still answers on its connections before it is stopped, a release asked for meanwhile, a committed hub that keeps dying and the one
 before told so, a hub that dies during a release and the next one told how it ended, a hub that refuses its configuration at a start, after a crash, in a canary and in place of a release
 that would not start (`run/run.test.ts`); what waits, and what is said again, to a hub that gets the port (`run/teller.test.ts`); a message of the process it runs that it cannot read (`run/child.test.ts`).
 `packages/e2e/tests/release.spec.ts` runs real keepers, hubs and nodes. A good release reaches the hub and the node

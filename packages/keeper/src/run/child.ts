@@ -1,7 +1,8 @@
 // One hub or node process the keeper runs from a release (ADR-006), with the IPC channel between them. It covers the
 // process's messages (checked against ToKeeper, one that cannot be read logged), a health question with a deadline,
-// waiting for one message, and a stop that ends it. It runs in its own process group, so a Ctrl-C in the keeper's
-// terminal reaches only the keeper, which stops it in order.
+// waiting for one message, a stop that ends it, and the connections given to it: one it had not taken when it ended is
+// closed. It runs in its own process group, so a Ctrl-C in the keeper's terminal reaches only the keeper, which stops
+// it in order.
 import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import type net from 'node:net';
@@ -16,6 +17,21 @@ export function describeExit(e: ChildExit): string {
   return e.signal ? `killed by ${e.signal}` : `exit code ${e.code}`;
 }
 
+/**
+ * Closes the connection that was on its way to `proc`, which has ended. Node sends one at a time and holds the keeper's
+ * copy open until the process says it took it (closed sooner, macOS may end the connection under it). A process that
+ * ended first never says so, and Node then keeps the copy, and so the connection, open for good. No public API reaches
+ * it: the socket has given it up, and `disconnect()` waits for the same answer. So this does what Node does with the
+ * answer (closePendingHandle in its lib/internal/child_process.js, 24.24 and 26). A Node that keeps it elsewhere turns
+ * the two tests «connections given to …» in run.test.ts red.
+ */
+function closeOnItsWay(proc: ChildProcess): void {
+  const p = proc as unknown as { _pendingMessage?: { handle?: { close?(): void } } | null };
+  if (!p._pendingMessage) return;
+  p._pendingMessage.handle?.close?.();
+  p._pendingMessage = null;
+}
+
 export class Child {
   readonly proc: ChildProcess;
   readonly exited: Promise<ChildExit>;
@@ -23,6 +39,8 @@ export class Child {
   private nextId = 1;
   private readonly answers = new Map<number, (m: Msg<'health'>) => void>();
   private readonly listeners = new Set<(m: ToKeeper) => void>();
+  /** Connections Node has not sent yet: each waits until the process has taken the one before. */
+  private readonly unsent = new Set<net.Socket>();
 
   constructor(readonly role: Role, readonly release: string | null, root: string, env: NodeJS.ProcessEnv, log: (line: string) => void) {
     const bin = path.join(root, 'packages', role, 'bin', `fleet-${role}.mjs`);
@@ -34,7 +52,7 @@ export class Child {
     });
     this.exited = new Promise((resolve) => {
       let settled = false;
-      const done = (e: ChildExit) => { if (settled) return; settled = true; this.exit = e; resolve(e); };
+      const done = (e: ChildExit) => { if (settled) return; settled = true; this.exit = e; this.closeUntaken(); resolve(e); };
       this.proc.once('exit', (code, signal) => done({ code, signal }));
       this.proc.once('error', () => done({ code: -1, signal: null }));
     });
@@ -55,16 +73,28 @@ export class Child {
 
   onMessage(fn: (m: ToKeeper) => void): void { this.listeners.add(fn); }
 
-  /** Sends a message (and a socket); false if the process is gone, in which case the socket is destroyed. */
+  /**
+   * Sends a message (and a socket); false if the process is gone, in which case the socket is destroyed. True does not say
+   * the process took the socket: one it had not taken when it ended is closed then.
+   */
   send(m: FromKeeper, socket?: net.Socket): boolean {
     if (!this.alive || !this.proc.connected) { socket?.destroy(); return false; }
+    if (socket) this.unsent.add(socket);
+    const sent = (err: Error | null) => { if (!socket) return; this.unsent.delete(socket); if (err) socket.destroy(); };
     try {
-      this.proc.send(m, socket, (err) => { if (err) socket?.destroy(); });
+      this.proc.send(m, socket, sent);
       return true;
-    } catch {
-      socket?.destroy();
+    } catch (e) {
+      sent(e as Error);
       return false;
     }
+  }
+
+  /** The process has ended: whoever opened a connection it never took hears so now, and can ask again. */
+  private closeUntaken(): void {
+    closeOnItsWay(this.proc);
+    for (const socket of this.unsent) socket.destroy();
+    this.unsent.clear();
   }
 
   /** The first message of kind `t`. Rejects if the process exits first or `timeoutMs` passes. */

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { HUB_EXIT_REFUSED, NODE_EXIT_HELD, NODE_EXIT_REFUSED } from '@fleet/protocol';
@@ -27,10 +28,12 @@ const nth = count(b.name + '-starts');
 if (b.refuses?.includes(nth)) process.exit(${HUB_EXIT_REFUSED});
 fs.writeFileSync(path.join(b.shared, b.name + '-pid'), String(process.pid));
 if (nth === 1) fs.writeFileSync(path.join(b.shared, b.name + '-first-pid'), String(process.pid));
+const asked = () => fs.existsSync(path.join(b.shared, 'die'));
 const gone = (name) => { try { process.kill(Number(fs.readFileSync(path.join(b.shared, name + '-pid'), 'utf8')), 0); return false; } catch { return true; } };
 if (b.failStart || b.failStarts?.includes(nth)) process.exit(4);
 const t0 = Date.now();
-const server = http.createServer((req, res) => { if (req.url === '/api/me') { res.writeHead(401); res.end('{}'); return; } res.writeHead(200, { 'content-type': 'text/html' }); res.end('<p>'); });
+const server = http.createServer((req, res) => { if (req.url === '/cut') { req.socket.destroy(); return; } if (req.url === '/api/me') { res.writeHead(401); res.end('{}'); return; } res.writeHead(200, { 'content-type': 'text/html' }); res.end('<p>'); });
+server.keepAliveTimeout = 60_000; // a test's kept connection outlasts any wait between two requests
 const listen = () => server.listen(0, '127.0.0.1', () => process.send({ t: 'ready', port: server.address().port }));
 // readyOnceGone: at that start it is ready only once that hub's first start has begun and ended, however long that takes.
 if (b.readyOnceGone?.start === nth) { const t = setInterval(() => { const first = b.readyOnceGone.name + '-first'; if (fs.existsSync(path.join(b.shared, first + '-pid')) && gone(first)) { clearInterval(t); listen(); } }, 10); }
@@ -62,7 +65,9 @@ process.on('message', (m, h) => {
     if (b.releaseOnFirstActive && n === 1) setTimeout(() => process.send({ t: 'release', id: 1, ref: 'main', actor: 'human' }), 100);
     if (b.dieOnActive === n) setTimeout(() => process.exit(7), 200);
     if (b.dieAtActives?.includes(n)) process.exit(8);
-    if (b.dieWhenAsked) setInterval(() => { if (fs.existsSync(path.join(b.shared, 'die'))) process.exit(9); }, 10);
+    if (b.dieWhenAsked) setInterval(() => { if (asked()) process.exit(9); }, 10);
+    // Stuck from then on, it takes none of the connections it is given, until it dies as asked or is killed.
+    if (b.stuckOnActive === n) { while (!asked()) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10); process.exit(3); }
     // Dying slowly: its channel closes first, the process ends a second later (the moment before a rollback).
     if (b.dyingOnActive && n === 1) setTimeout(() => { process.removeAllListeners('disconnect'); process.disconnect(); setTimeout(() => process.exit(3), 1000); }, 200);
   }
@@ -149,3 +154,13 @@ export const get =(port: number) => new Promise<string>((resolve) => {
   req.on('error', (e) => resolve(`error: ${e.message}`));
   req.on('timeout', () => req.destroy(new Error('timeout')));
 });
+
+/** A connection to `port` that the keeper has given to a hub: what came on it so far, and whether it has ended. */
+export async function dial(port: number) {
+  const socket = net.connect(port, '127.0.0.1').unref(); // one left open for ever fails its test and does not hold up the run
+  const c = { got: '', ended: false, ask: (path = '/api/me') => { socket.write(`GET ${path} HTTP/1.1\r\nhost: x\r\n\r\n`); }, close: () => { socket.destroy(); } };
+  socket.on('data', (d) => { c.got += d; }).on('error', () => undefined).on('close', () => { c.ended = true; });
+  await new Promise((r) => socket.once('connect', r).once('close', r));
+  await sleep(20); // the keeper runs in this process: its turn to accept it and send it on
+  return c;
+}

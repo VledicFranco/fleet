@@ -8,7 +8,7 @@ import path from 'node:path';
 import { NODE_EXIT_HELD, NODE_EXIT_REFUSED } from '@fleet/protocol';
 import { HubKeeper } from './hub-keeper.ts';
 import { NodeKeeper } from './node-keeper.ts';
-import { A, B, counted, get, sleep, until, world } from './run.testkit.ts';
+import { A, B, counted, dial, get, sleep, until, world } from './run.testkit.ts';
 
 test('a look counts its gap whole up to 100 ms, and past that all but what this process waited for a CPU', () => {
   assert.deepEqual([counted(60, 50), counted(200, 0), counted(450, 0), counted(450, 300), counted(450, 440)], [60, 200, 450, 150, 100]);
@@ -227,6 +227,49 @@ test('hub: while a new hub that died in its watch is rolled back, the hub it rep
     assert.deepEqual(answers, Array(5).fill('HTTP 401'), 'B is dying: A answers, nothing is refused');
     await until('rolled back to A', () => w.logs.some((l) => /failed its canary: the new hub exited/.test(l)));
     assert.equal(await get(k.port), 'HTTP 401');
+  } finally { await k.stop(); w.done(); }
+});
+
+// Red when Node renames or drops what child.ts closes for it (_pendingMessage): the first connection then stays open.
+test('hub: connections given to a new hub that dies before it takes them end with it; those the hub before took go on', async () => {
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: [] }, [B]: { stuckOnActive: 1 } });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 5000, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  try {
+    await k.start();
+    const [taken, cut] = [await dial(k.port), await dial(k.port)];
+    const answers = () => taken.got.split('HTTP/1.1 401').length - 1;
+    taken.ask();
+    await until('A answers on it', () => answers() === 1);
+    await until('B has the port', () => w.logs.some((l) => /public port → hub bbbbbbbbbbbb/.test(l)));
+    const lost: Awaited<ReturnType<typeof dial>>[] = [];
+    for (let i = 0; i < 5; i++) lost.push(await dial(k.port));
+    lost[1].ask();
+    assert.deepEqual(lost.map((c) => c.ended), Array(5).fill(false), 'B lives, and has taken none');
+    fs.writeFileSync(path.join(w.dir, 'shared', 'die'), '');
+    await until('B failed its canary', () => w.logs.some((l) => /failed its canary: the new hub exited \(exit code 3\)/.test(l)));
+    await until('all five to end', () => lost.every((c) => c.ended), 2000).catch(() => undefined);
+    assert.deepEqual(lost.map((c) => c.ended), Array(5).fill(true), 'none is left open for ever');
+    taken.ask();
+    await until('A answers on it again', () => answers() === 2);
+    cut.ask('/cut');
+    await until('one A closes to end', () => cut.ended);
+    assert.equal(taken.ended, false);
+    taken.close();
+    assert.equal(await get(k.port), 'HTTP 401');
+  } finally { await k.stop(); w.done(); }
+});
+
+test('hub: connections given to a hub that is killed before it takes them end with it, not once another runs', async () => {
+  const w = world('hub', { [A]: { stuckOnActive: 1 } });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, restartMs: 3000, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  try {
+    await k.start();
+    const lost: Awaited<ReturnType<typeof dial>>[] = [];
+    for (let i = 0; i < 5; i++) lost.push(await dial(k.port));
+    process.kill(Number(fs.readFileSync(path.join(w.dir, 'shared', 'A-pid'), 'utf8')), 'SIGKILL');
+    await until('all five to end', () => lost.every((c) => c.ended), 2000).catch(() => undefined);
+    assert.deepEqual(lost.map((c) => c.ended), Array(5).fill(true), 'none is left open for ever');
+    assert.equal(w.logs.filter((l) => /public port → hub aaaaaaaaaaaa/.test(l)).length, 1, 'no other hub runs yet');
   } finally { await k.stop(); w.done(); }
 });
 
