@@ -4,8 +4,9 @@
 // and a git worktree of its own (N-7).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo, WorkdirItem } from '@fleet/protocol';
-import { errorText, get, post, recentCwds, rememberCwd, ui, useDraft, useSaved } from '../data/index.ts';
-import { baseName, browserProblem, COPY_GOES, Icon, Kbd, Modal, navigate, outOfUsage, relTime, shortPath, burstFrom, usageNow, vaultSpawnFields, WordsBack, worktreeProblem, type BrowserChoice } from '../kit/index.ts';
+import { draftOf, errorText, get, post, recentCwds, rememberCwd, ui, unanswered, useDraft, useSaved } from '../data/index.ts';
+import { baseName, browserProblem, COPY_GOES, Icon, Kbd, Modal, navigate, outOfUsage, relTime, shortPath, burstFrom, usageNow, useHere, vaultSpawnFields, WordsBack, worktreeProblem, type BrowserChoice } from '../kit/index.ts';
+import { keepUnsent, LOST, opensWithWords, started, WORDS } from './start.ts';
 import { useVaultChoices, VaultFields } from './VaultFields.tsx';
 
 export const MODELS: Array<{ value: string; label: string; hint: string }> = [
@@ -22,6 +23,9 @@ export const MODES: Array<{ value: string; label: string }> = [
   { value: 'auto', label: 'Auto (Claude decides what is safe)' },
   { value: 'dontAsk', label: 'Never ask (deny what is not pre-approved)' },
 ];
+
+/** Said of a start nobody answered. */
+const noAnswer = (name: string) => `No answer came back about ${name}: if it started, it is on the map. Look there before you start it again.`;
 
 interface Option { path: string; name: string; sub: string; git: boolean; tag?: 'recent' | 'root'; mtime?: number }
 
@@ -55,9 +59,13 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   const [autoRotate, setAutoRotate] = useSaved('ns.autoRotate', true);
   // Kept as every prompt box's text is: a wrong tap closes the form and takes no words. While they are on their way they are
   // only shown here, so a form opened meanwhile for the next session begins empty.
-  const [prompt, setPrompt] = useDraft('new-session');
+  const [withWords] = useState(opensWithWords);
+  const [prompt, setPrompt] = useDraft(WORDS);
+  /** The start they went with, if nobody answered that one: they may be read already. */
+  const [lost, setLost] = useDraft(LOST);
   const [sending, setSending] = useState<string | null>(null);
-  const [again, setAgain] = useState(prompt !== '');
+  /** Nothing was written in it since it opened. */
+  const [asLeft, setAsLeft] = useState(true);
   // Secrets and the browser start empty every time: a grant is decided per session, never remembered (UX rule 12). A browser
   // the owner just asked for, to log in to an account there (E-5), is that decision.
   const [secrets, setSecrets] = useState<string[]>([]);
@@ -72,9 +80,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   // On a phone the form is longer than the screen, and what refused the start would open below it.
   useEffect(() => { if (error) errorRef.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
   const cwdRef = useRef<HTMLInputElement>(null);
-  /** This very form is still open: a start can take as long as a copy of the repository does. */
-  const here = useRef(false);
-  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  const here = useHere();
 
   /** Another computer has other accounts and folders. */
   const setNodeId = (id: string) => {
@@ -138,12 +144,18 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   }, [cwd, sessions]);
   const selected = items.find((d) => d.path === cwd.trim());
   const sessionName = (id: string) => sessions.find((s) => s.id === id)?.name ?? id.slice(0, 8);
-  /** A session needs an account that is logged in there: said with the way to add one before the first field, for the form may wait for it. */
+  /** A session needs an account that is logged in there: said with the way to add one before the folder, for the form may wait for it. */
   const noAccount = node?.online && ready.length === 0 ? `No account is ready on ${node.name}.` : null;
   /** Why it cannot start: said beside Start, which is always in sight. */
   const blocked = !node ? 'No computer is connected.' : !node.online ? `${node.name} is offline.` : noAccount !== null ? noAccount : !cwd.trim() ? 'Choose a folder.'
     : isCustom && !customModel.trim() ? 'Write the model\'s id, or pick one above.'
     : browserProblem(browser, vaultChoices.profiles, nodeId, sessionName) ?? worktreeProblem(worktree, node);
+
+  const write = (words: string) => { setPrompt(words); setAsLeft(false); if (!words) setLost(''); };
+  const startOver = () => {
+    write('');
+    ui.undoable('Started over', async () => { setPrompt((now) => (now ? `${prompt}\n${now}` : prompt)); setLost(lost); setAsLeft(true); });
+  };
 
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -153,6 +165,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
     const words = prompt, called = name.trim() || derivedName;
     setSending(words);
     setPrompt('');
+    setLost('');
     try {
       const body: Record<string, unknown> = { nodeId, cwd: cwd.trim(), permissionMode: mode, autoRotate, name: called };
       if (accountId) body.accountId = accountId;
@@ -161,7 +174,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
       if (words.trim()) body.prompt = words;
       if (worktree) body.worktree = true;
       Object.assign(body, vaultSpawnFields(secrets, browser));
-      const s = await post<SessionInfo>('/api/sessions', body);
+      const s = await started(post<SessionInfo>('/api/sessions', body), nodeId, called);
       rememberCwd(nodeId, cwd.trim());
       if (isCustom) setModel(m);
       const go = () => navigate(`/session/${encodeURIComponent(s.id)}`);
@@ -170,8 +183,11 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
       ui.close();
       go();
     } catch (err) {
-      if (words) setPrompt((now) => (now ? `${words}\n${now}` : words));
-      if (here.current) setError(errorText(err)); else ui.toast('err', `${called} did not start`, errorText(err));
+      const doubt = unanswered(err);
+      if (here.current && !draftOf(WORDS).get()) { setPrompt(words); setLost(words && doubt ? called : ''); } else if (words) keepUnsent(words, doubt ? called : '');
+      if (here.current) { setError(doubt ? noAnswer(called) : errorText(err)); return; }
+      const why = doubt ? 'If it started, it is on the map.' : errorText(err).replace(/[^.!?]$/, '$&.');
+      ui.toast('err', doubt ? `No answer about ${called}` : `${called} did not start`, words ? `${why} What you wrote is kept for your next New session.` : why);
     } finally {
       setSending(null);
       setBusy(false);
@@ -231,8 +247,8 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
 
         <div className="field">
           <label className="field-label" htmlFor="ns-prompt">First prompt <span className="optional">optional</span></label>
-          {again && !busy && <WordsBack onOver={() => { setPrompt(''); setAgain(false); }} testId="ns-kept" />}
-          <textarea id="ns-prompt" rows={3} value={sending ?? prompt} readOnly={busy} onChange={(e) => setPrompt(e.target.value)} placeholder="What should Claude do? Leave empty to just open the session." data-testid="ns-prompt" />
+          {withWords && <WordsBack shown={asLeft && !busy} says={lost ? noAnswer(lost) : undefined} onOver={startOver} testId="ns-kept" />}
+          <textarea id="ns-prompt" rows={3} value={sending ?? prompt} readOnly={busy} onChange={(e) => write(e.target.value)} placeholder="What should Claude do? Leave empty to just open the session." data-testid="ns-prompt" />
         </div>
 
         <div className="field">

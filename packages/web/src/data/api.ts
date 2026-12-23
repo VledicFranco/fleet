@@ -16,6 +16,15 @@ const NO_ANSWER = 'Fleet is out of reach: nothing came back.';
 /** Whether a request failed that way: who says so must not say that it was not done. */
 export const noAnswer = (e: unknown): boolean => e instanceof Error && e.message === NO_ANSWER;
 
+/**
+ * Whether a request failed with nobody saying what became of it, so that what it asked may be done all the same: no answer, a proxy's in
+ * the hub's place, or the hub's that it lost the session's computer over it (hub errors.ts: any other refusal of a computer's did nothing).
+ */
+export function unanswered(e: unknown): boolean {
+  if (!(e instanceof ApiError)) return true;
+  return e.status === 504 || ((e.status === 502 || e.status === 503) && (e.message === NO_ANSWER || e.message === 'node disconnected'));
+}
+
 let unauthorizedHandler: (() => void) | null = null;
 /** Called on any 401 from a non-login endpoint (the cookie expired or was cleared): the page asks for a new one. */
 export function onUnauthorized(fn: (() => void) | null): void {

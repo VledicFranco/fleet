@@ -105,9 +105,14 @@ class Draft {
 }
 const drafts = new Map<string, Draft>();
 
-/** The draft of one box: its text, how to change it, and how to put back what could not be sent. */
-export function useDraft(box: string): [string, Draft['set'], Draft['putBack']] {
+export function draftOf(box: string): Draft {
   let draft = drafts.get(box);
   if (!draft) drafts.set(box, draft = new Draft(`fleet.draft.${box}`));
+  return draft;
+}
+
+/** The draft of one box: its text, how to change it, and how to put back what was not taken. */
+export function useDraft(box: string): [string, Draft['set'], Draft['putBack']] {
+  const draft = draftOf(box);
   return [useSyncExternalStore(draft.subscribe, draft.get), draft.set, draft.putBack];
 }

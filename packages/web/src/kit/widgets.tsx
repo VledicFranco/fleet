@@ -134,15 +134,30 @@ export function useHeldFocus(box: RefObject<HTMLElement>): void {
   }, []);
 }
 
-/** A dialog over everything, outside the page it was opened from: what is behind it is out of reach meanwhile (app/App.tsx). */
-/** Over the words a form was left with the last time, which are back in it: that they are, and the way to be without them. */
-export const WordsBack = ({ onOver, testId }: { onOver: () => void; testId: string }) => (
-  <div className="words-back" data-testid={testId}>
-    <span>What you wrote last time is still here.</span>
-    <button type="button" className="btn btn-small" onClick={onOver} data-testid={`${testId}-over`}>Start over</button>
-  </div>
-);
+/**
+ * Over the words a form was left with the last time, which are back in it: that they are, and the way to be without them. Once
+ * the owner writes there (`shown`) it is no longer so: it goes, and its place stays, so that nothing moves under who writes.
+ */
+export function WordsBack({ shown, says = 'What you wrote last time is still here.', onOver, testId }: { shown: boolean; says?: string; onOver: () => void; testId: string }) {
+  // Hidden, it is as high as it was.
+  const said = useRef(says);
+  if (shown) said.current = says;
+  return (
+    <div className="words-back" style={shown ? undefined : { visibility: 'hidden' }} data-testid={shown ? testId : undefined}>
+      <span>{said.current}</span>
+      <button type="button" className="btn btn-small" onClick={onOver} data-testid={shown ? `${testId}-over` : undefined}>Start over</button>
+    </div>
+  );
+}
 
+/** Whether what asks is still on the page: what ends after the owner left a form closes nothing they opened since and goes nowhere. */
+export function useHere(): { readonly current: boolean } {
+  const here = useRef(false);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  return here;
+}
+
+/** A dialog over everything, outside the page it was opened from: what is behind it is out of reach meanwhile (app/App.tsx). */
 export function Modal({ title, icon, onClose, children, wide, testId }: { title: string; icon?: IconName; onClose: () => void; children: ReactNode; wide?: boolean; testId?: string }) {
   const box = useRef<HTMLDivElement>(null);
   useHeldFocus(box);

@@ -37,7 +37,7 @@ export const canChoose = (c: Commander, p: PersonaChoice): boolean => !unreadabl
 /** Who an undo goes back to once `id` is chosen: null when nobody chose, or the page cannot choose that one again. */
 export const undoTo = (c: Commander, id: string): string | null =>
   (c.chosen !== id && c.personas.some((p) => p.id === c.chosen && !unreadable(p)) ? c.chosen : null);
-const take = (info: PersonasInfo): PersonasInfo => { state = commanderOf(info); setCommanderName(state.name); emit(); return info; };
+const take = <T extends PersonasInfo>(info: T): T => { state = commanderOf(info); setCommanderName(state.name); emit(); return info; };
 const enc = encodeURIComponent;
 /** How soon a first read that failed is tried again. */
 const RETRY_MS = 3000;

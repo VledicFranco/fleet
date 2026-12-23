@@ -171,12 +171,18 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - A form selects its first field only where there is a pointer: under a finger the keyboard would cover the form.
 - **A long form keeps its main button in sight**: its foot stays at the bottom of the screen and the fields fade under it
   (`.form-foot`). What has the focus, or is refused, comes to rest above it. New session says there, too, why it cannot start;
-  with no account ready, the way to add one stands before its first field.
+  with no account ready on the computer that is chosen, the way to add one stands before the folder.
 - **A wrong tap takes no words.** The first prompt of a session and what is written about a commander stay on this device
-  until they are sent or saved, however the form was closed. The form says that they are from last time, with «Start over».
-  No other form keeps what was typed in it, a secret least of all.
-- **What ends after the owner went on takes them nowhere.** A session whose form was left while it started is a toast with
-  «Open», and one that did not start says why.
+  until Start or until they are saved, however the form was closed. The form says that they are from last time until something
+  is written in it, with «Start over», which its toast undoes. No other form keeps what was typed in it, a secret least of all.
+- **Words that were sent are not shown as unsent.** A page loaded again while a session starts forgets them, for they may be
+  read already, and does not hear it if that start is refused. Those of a refused start come back into its form or, once that
+  was left, into the next New session that opens empty, never into the one where another session is being written. When no
+  answer comes the page looks for the session for 10 s (3 s where it was without the hub as it asked: it cannot tell which
+  are new); still not there, it says only that («No answer about shop»), and the form says so over the words.
+- **A form that was left takes its owner nowhere.** A session that started, a commander who was saved and an account that was
+  added since are a toast, with «Open» where there is something to go to, and one that failed says why. What is open by then
+  stays open.
 - **A dialog that asks about what cannot be undone starts on «Cancel»**, any other on its yes. A key still held from the
   button that opened it presses neither.
 - **A setting is a row** in a narrow panel: what it is at the left, what it is set to at the right edge.

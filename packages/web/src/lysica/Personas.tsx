@@ -3,8 +3,8 @@
 // persona wears its built-in persona's pictures (its look). A choice is undone from its toast; a change and a removal too.
 import { useEffect, useRef, useState } from 'react';
 import type { PersonaChoice } from '@fleet/protocol';
-import { canChoose, errorText, personas, ui, undoTo, unreadable, useCommander, useDraft, type PersonaDraft } from '../data/index.ts';
-import { burst, burstFrom, Icon, Modal, WordsBack } from '../kit/index.ts';
+import { canChoose, draftOf, errorText, personas, ui, unanswered, undoTo, unreadable, useCommander, useDraft, type PersonaDraft } from '../data/index.ts';
+import { burst, burstFrom, Icon, Modal, useHere, WordsBack } from '../kit/index.ts';
 import { Portrait } from './Avatar.tsx';
 import { useManifest } from './useLysica.ts';
 
@@ -116,26 +116,52 @@ export function PersonasDialog({ edit }: { edit?: string }) {
 
 /**
  * What is written in one field and not saved: kept as a prompt box's words are, so that a tap beside the form takes nothing.
- * `saved`: what it says without that. A field that was only emptied reads as saved the next time.
+ * `saved`: what it says without that. A field that was only emptied reads as saved the next time. `lines`: it holds several.
  */
-function useKept(box: string, saved = ''): { value: string; set: (v: string) => void; /** It opened with words that were never saved. */ kept: boolean; over: () => void } {
+function useKept(box: string, saved = '', lines = false): Kept {
   const [draft, setDraft] = useDraft(box);
-  const [value, setValue] = useState(draft || saved);
   const [kept] = useState(draft !== '');
-  const set = (v: string) => { setValue(v); setDraft(v === saved ? '' : v); };
-  return { value, set, kept, over: () => set(saved) };
+  const [emptied, setEmptied] = useState(false);
+  const value = draft || (emptied ? '' : saved);
+  const set = (v: string) => { setEmptied(v === ''); setDraft(v === saved ? '' : v); };
+  return {
+    value, set, kept,
+    over: () => {
+      set(saved);
+      return () => { if (value === '') setEmptied(true); if (value && value !== saved) setDraft((now) => (now && lines ? `${value}\n${now}` : value)); };
+    },
+    taken: () => setDraft((now) => (now === value ? '' : now)),
+  };
 }
+interface Kept {
+  value: string;
+  set: (v: string) => void;
+  /** It opened with words that were never saved. */
+  kept: boolean;
+  /** Shows what is saved again. Gives back how to undo that, with what was written since after it where there is room for both. */
+  over: () => () => void;
+  /** What it says is saved now: only what was written since is not. */
+  taken: () => void;
+}
+const FIELDS = ['base', 'name', 'identity', 'style', 'voice'] as const;
 
 /** A persona of the owner's: the built-in one it starts from (its pictures, and every field left empty), and its own name,
  *  who she is, how she speaks and her voice. */
 function PersonaForm({ saved, builtIns, onBack }: { saved: PersonaChoice | null; builtIns: PersonaChoice[]; onBack: () => void }) {
   const box = `persona.${saved?.id ?? 'new'}`;
   const start = useKept(`${box}.base`, saved?.base ?? builtIns[0]?.id ?? 'lysica'), base = start.value;
-  const name = useKept(`${box}.name`, saved?.own.name), identity = useKept(`${box}.identity`, saved?.own.identity);
-  const style = useKept(`${box}.style`, saved?.own.style), voice = useKept(`${box}.voice`, saved?.own.voice);
+  const name = useKept(`${box}.name`, saved?.own.name), identity = useKept(`${box}.identity`, saved?.own.identity, true);
+  const style = useKept(`${box}.style`, saved?.own.style, true), voice = useKept(`${box}.voice`, saved?.own.voice);
   const fields = [start, name, identity, style, voice];
-  const [again, setAgain] = useState(fields.some((f) => f.kept));
-  const startOver = () => { for (const f of fields) f.over(); setAgain(false); };
+  /** Nothing was written in it since it opened. */
+  const [asLeft, setAsLeft] = useState(true);
+  const write = (f: Kept, v: string) => { f.set(v); setAsLeft(false); };
+  const startOver = () => {
+    const back = fields.map((f) => f.over());
+    setAsLeft(false);
+    ui.undoable('Started over', async () => { for (const undo of back) undo(); setAsLeft(true); });
+  };
+  const here = useHere();
   const [now, setNow] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -151,24 +177,29 @@ function PersonaForm({ saved, builtIns, onBack }: { saved: PersonaChoice | null;
     if (style.value.trim()) draft.style = style.value.trim();
     if (voice.value.trim()) draft.voice = voice.value.trim();
     try {
-      await personas.save(draft, saved ? { id: saved.id } : { choose: now });
-      for (const f of fields) f.over();
-      burstFrom(submitRef.current);
+      const made = await personas.save(draft, saved ? { id: saved.id } : { choose: now });
+      for (const f of fields) f.taken();
+      // Her id comes from her name: one of that name may have been removed with words about her never saved.
+      if ('id' in made) for (const f of FIELDS) draftOf(`persona.${made.id}.${f}`).set('');
+      if (here.current) burstFrom(submitRef.current);
       // Changed, she can be put back as she was; new, she is removed from the list.
       if (saved) ui.undoable(`Saved ${draft.name}`, () => personas.save({ base: saved.base, ...saved.own }, { id: saved.id }));
       else ui.toast('ok', now ? `${draft.name} commands your fleet now` : `Saved ${draft.name}`);
-      onBack();
-    } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
+      if (here.current) onBack();
+    } catch (err) {
+      if (here.current) setError(errorText(err));
+      else ui.toast('err', unanswered(err) ? `No answer about ${draft.name}` : `${draft.name} was not saved`, errorText(err));
+    } finally { setBusy(false); }
   };
   return (
     <Modal title={saved ? `Change ${saved.name}` : 'Make your own commander'} icon="moon" onClose={() => ui.close()} testId="persona-form" wide>
       <form className="form" onSubmit={submit} data-testid="persona-fields">
-        {again && <WordsBack onOver={startOver} testId="persona-kept" />}
+        {fields.some((f) => f.kept) && <WordsBack shown={asLeft && !busy} onOver={startOver} testId="persona-kept" />}
         <div className="field">
           <span className="field-label">Starts from</span>
           <div className="persona-bases" role="radiogroup" aria-label="Starts from">
             {builtIns.map((b) => (
-              <button type="button" key={b.id} role="radio" aria-checked={base === b.id} className={`persona-base${base === b.id ? ' on' : ''}`} onClick={() => start.set(b.id)} data-testid={`persona-base-${b.id}`}>
+              <button type="button" key={b.id} role="radio" aria-checked={base === b.id} className={`persona-base${base === b.id ? ' on' : ''}`} onClick={() => write(start, b.id)} data-testid={`persona-base-${b.id}`}>
                 <LookPortrait look={b.look} size={44} /><span>{b.name}</span>
               </button>
             ))}
@@ -177,20 +208,20 @@ function PersonaForm({ saved, builtIns, onBack }: { saved: PersonaChoice | null;
         </div>
         <div className="field">
           <label className="field-label" htmlFor="persona-name">Name</label>
-          <input id="persona-name" value={name.value} autoFocus maxLength={40} placeholder={from?.name === 'Lysica' ? 'Nova' : 'Vega'} onChange={(e) => name.set(e.target.value)} data-testid="persona-name" />
+          <input id="persona-name" value={name.value} autoFocus maxLength={40} placeholder={from?.name === 'Lysica' ? 'Nova' : 'Vega'} onChange={(e) => write(name, e.target.value)} data-testid="persona-name" />
         </div>
         <div className="field">
           <label className="field-label" htmlFor="persona-identity">Who she is <span className="optional">optional</span></label>
-          <textarea id="persona-identity" rows={3} maxLength={4000} value={identity.value} placeholder={from?.identity} onChange={(e) => identity.set(e.target.value)} data-testid="persona-identity" />
+          <textarea id="persona-identity" rows={3} maxLength={4000} value={identity.value} placeholder={from?.identity} onChange={(e) => write(identity, e.target.value)} data-testid="persona-identity" />
         </div>
         <div className="field">
           <label className="field-label" htmlFor="persona-style">How she speaks <span className="optional">optional</span></label>
-          <textarea id="persona-style" rows={3} maxLength={4000} value={style.value} placeholder={from?.style} onChange={(e) => style.set(e.target.value)} data-testid="persona-style" />
+          <textarea id="persona-style" rows={3} maxLength={4000} value={style.value} placeholder={from?.style} onChange={(e) => write(style, e.target.value)} data-testid="persona-style" />
           <span className="field-hint">Her rules of safety, scope and truth are Fleet's: nothing here changes them.</span>
         </div>
         <div className="field">
           <label className="field-label" htmlFor="persona-voice">Voice <span className="optional">optional</span></label>
-          <input id="persona-voice" maxLength={40} value={voice.value} placeholder={from?.voice} autoComplete="off" spellCheck={false} onChange={(e) => voice.set(e.target.value)} data-testid="persona-voice" />
+          <input id="persona-voice" maxLength={40} value={voice.value} placeholder={from?.voice} autoComplete="off" spellCheck={false} onChange={(e) => write(voice, e.target.value)} data-testid="persona-voice" />
           <span className="field-hint">A Gemini prebuilt voice, such as Kore, Puck or Sulafat.</span>
         </div>
         {!saved && (

@@ -3,8 +3,8 @@
 //   2. log in another subscription — creates an isolated profile and opens Claude Code's own login.
 import { useEffect, useMemo, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { errorText, post, ui } from '../data/index.ts';
-import { Icon, Modal, navigate, burst } from '../kit/index.ts';
+import { errorText, post, ui, unanswered } from '../data/index.ts';
+import { Icon, Modal, navigate, burst, useHere } from '../kit/index.ts';
 
 const isDefaultDir = (a: AccountInfo) => Boolean(a.adopted) && /\/\.claude\/?$/.test(a.configDir);
 
@@ -32,22 +32,28 @@ export function AddAccountDialog({ nodes, accounts, initialNodeId }: { nodes: No
   const hasDefault = accounts.some((a) => a.nodeId === nodeId && isDefaultDir(a));
   useEffect(() => { setError(null); }, [nodeId, name]);
 
+  const here = useHere();
   const run = async (key: string, fn: () => Promise<void>) => {
     setBusy(key);
     setError(null);
-    try { await fn(); } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
+    try { await fn(); } catch (e) {
+      if (here.current) setError(errorText(e));
+      else ui.toast('err', unanswered(e) ? `No answer about ${finalName}` : `${finalName}: that did not work`, errorText(e));
+    } finally { setBusy(null); }
   };
   const adopt = (dir: string, key: string) => run(key, async () => {
     const a = await post<AccountInfo>('/api/accounts', { nodeId, name: finalName, adoptConfigDir: dir });
-    ui.close();
+    if (here.current) ui.close();
     if (a.status === 'ready') { burst(); ui.toast('ok', `${a.name} is ready`, a.email ?? undefined); }
     else ui.toast('warn', `${a.name} was added but is not logged in`, 'Use “Log in” on its card.');
   });
   const createAndLogin = () => run('login', async () => {
     const a = await post<AccountInfo>('/api/accounts', { nodeId, name: finalName });
     const s = await post<SessionInfo>(`/api/accounts/${encodeURIComponent(a.id)}/login`);
+    const go = () => navigate(`/session/${encodeURIComponent(s.id)}`);
+    if (!here.current) { ui.made(`${a.name} can be logged in now`, go); return; }
     ui.close();
-    navigate(`/session/${encodeURIComponent(s.id)}`);
+    go();
   });
 
   const disabled = !!busy || !nodeId || !node?.online || nameTaken;

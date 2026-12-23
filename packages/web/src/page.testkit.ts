@@ -148,13 +148,22 @@ export function withoutStylesheets(): void {
 
 /** What the page asked the hub, oldest first. */
 export const calls: Array<{ at: number; path: string; body: Record<string, unknown> }> = [];
-/** What the hub answers by path; anything else gets `{}`. A thrown error is a refusal in the hub's words, with what its `body` holds besides. */
+/** What the hub answers by path; anything else gets `{}`. A thrown error is a refusal in the hub's words, with what its `body` holds besides; a TypeError is no answer at all, as a browser's fetch throws it. */
 export const hub = new Map<string, (body: Record<string, unknown>) => unknown>();
 put('fetch', async (url: string, init?: { body?: string }) => {
   const path = url.split('?')[0], body = JSON.parse(init?.body ?? '{}') as Record<string, unknown>;
   calls.push({ at: Date.now(), path, body });
-  try { return new Response(JSON.stringify((await hub.get(path)?.(body)) ?? {})); } catch (e) { return new Response(JSON.stringify({ ...(e as { body?: object }).body, error: (e as Error).message }), { status: 409 }); }
+  try { return new Response(JSON.stringify((await hub.get(path)?.(body)) ?? {})); } catch (e) { if (e instanceof TypeError) throw e; return new Response(JSON.stringify({ ...(e as { body?: object }).body, error: (e as Error).message }), { status: 409 }); }
 });
+
+/** The hub's socket, for who starts the store (`wsManager.start`): it opens and greets with this fleet, says something, or is gone. */
+export function hubSocket(): { opens(fleet: object): Promise<void>; says(message: object): Promise<void>; gone(): Promise<void> } {
+  interface At { onopen(): void; onmessage(e: { data: string }): void; onclose(e: { code: number }): void }
+  let at!: At;
+  put('WebSocket', class { static OPEN = 1; readyState = 1; constructor() { at = this as unknown as At; } send() { /* a hub that listens */ } close() { /* gone */ } });
+  const says = (message: object) => act(async () => { at.onmessage({ data: JSON.stringify(message) }); });
+  return { says, gone: () => act(async () => { at.onclose({ code: 1006 }); }), opens: async (fleet) => { await act(async () => { at.onopen(); }); await says({ t: 'fleet', nodes: [], accounts: [], sessions: [], events: [], suggestions: [], ...fleet }); } };
+}
 
 /** A new page at time 0, with nothing kept and nothing asked. */
 export function newPage(): void {

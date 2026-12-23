@@ -49,6 +49,28 @@ test('a vault reveal sends no password; a 401 anywhere asks for a new cookie, an
   }
 });
 
+test('who asks for something is not told that it was not done when nobody said so', async () => {
+  const { ApiError, api, unanswered } = await import('./api.ts');
+  const realFetch = globalThis.fetch;
+  let answer = (): Response => { throw new TypeError('Failed to fetch'); };
+  Object.assign(globalThis, { fetch: async () => answer() });
+  const asked = () => api('POST', '/api/sessions', {}).then(() => null, (e: unknown) => e);
+  try {
+    assert.equal(unanswered(await asked()), true, 'the network');
+    for (const [status, body, is] of [
+      [502, 'Bad Gateway', true], [503, '', true], [504, '<html>', true],
+      [504, { error: 'node rpc session.spawn timed out' }, true], [503, { error: 'node disconnected' }, true],
+      [503, { error: 'node mini is offline' }, false], [503, { error: 'the vault is not open' }, false],
+      [409, { error: 'node session cap reached' }, false], [400, { error: 'no such folder' }, false], [401, {}, false], [500, {}, false],
+    ] as const) {
+      answer = () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+      const e = await asked();
+      assert.ok(e instanceof ApiError);
+      assert.equal(unanswered(e), is, `${status} ${JSON.stringify(body)}`);
+    }
+  } finally { Object.assign(globalThis, { fetch: realFetch }); }
+});
+
 test('saved state: the hub\'s value wins, except one this browser could not send yet; one the hub never had is sent', async () => {
   const store = new Map<string, string>([['fleet.ns.model', '"mine"'], ['fleet.ns.mode', '"old"'], ['fleet.ns.node', '"n1"'], ['fleet.unsent', '["ns.model"]']]);
   const g = globalThis as Record<string, unknown>;

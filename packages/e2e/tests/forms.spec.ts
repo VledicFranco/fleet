@@ -26,12 +26,17 @@ async function vault(page: Page): Promise<void> {
   await expect(page.getByTestId('vault-row-SHOP_KEY')).toBeVisible();
   await page.waitForTimeout(500); // what just opened takes no tap
 }
-/** Two taps on one place, as a finger that hits twice. */
-async function twice(page: Page, testId: string, apart = 80): Promise<void> {
+/**
+ * Two taps on one place, as a finger that hits twice, the second once `came` shows what the first brought. The page's own clock
+ * stands still from one to the other: on a busy computer they would else be further apart than a double tap is.
+ */
+async function twice(page: Page, testId: string, came: () => Promise<void>): Promise<void> {
   const b = (await page.getByTestId(testId).first().boundingBox())!, at = [b.x + b.width / 2, b.y + b.height / 2] as const;
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
   await page.touchscreen.tap(...at);
-  await page.waitForTimeout(apart);
+  await came();
   await page.touchscreen.tap(...at);
+  await page.clock.resume();
 }
 
 test('with no account New session says so where it opens, with the way to add one, and beside Start', async ({ page }) => {
@@ -64,17 +69,19 @@ test('a login from the phone alone: the way to its page is in sight as soon as i
 
 test('a double tap on what opens a dialog leaves it open, and one on «Reveal» shows the secret and leaves it shown', async ({ page }) => {
   await ready();
+  await page.clock.install();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']); // so that a tap on «Copy» would be told
   await login(page, fleet);
   await vault(page);
   const reveal = page.getByTestId('vault-reveal-dialog');
-  await twice(page, 'vault-reveal');
+  await twice(page, 'vault-reveal', () => expect(reveal).toBeVisible());
   await page.waitForTimeout(600);
   await expect(reveal).toBeVisible();
   // Twice on «Reveal»: the secret is shown, and stays.
-  await twice(page, 'vault-reveal-submit');
+  await twice(page, 'vault-reveal-submit', () => expect(reveal.getByTestId('vault-reveal-value')).toBeVisible());
   await page.waitForTimeout(600);
   await expect(reveal.getByTestId('vault-reveal-value')).toHaveValue('not-a-secret');
-  await expect(page.getByTestId('toast')).toHaveCount(0);
+  expect(await page.getByTestId('toast').count(), 'asked once: a toast goes by itself').toBe(0);
   await page.touchscreen.tap(180, 6); // beside it
   await expect(reveal).toHaveCount(0);
 });
@@ -92,6 +99,24 @@ test('a wrong tap takes no words: a first prompt is there again, after a reload 
   await expect(page.getByTestId('ns-kept')).toBeVisible();
   await page.getByTestId('ns-prompt').scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath('03-words-back.png'), animations: 'disabled' });
+  await page.getByTestId('ns-kept-over').tap();
+  await expect(page.getByTestId('ns-prompt')).toHaveValue('');
+  await page.screenshot({ path: test.info().outputPath('03-started-over.png'), animations: 'disabled' });
+  await page.getByTestId('toast-undo').tap();
+  await expect(page.getByTestId('ns-prompt')).toHaveValue(WORDS);
+  await expect(page.getByTestId('ns-kept')).toBeVisible();
+  // As after a start nobody answered, of a session with a long name: said in full beside a whole button, and gone without moving the box.
+  await page.evaluate(() => localStorage.setItem('fleet.draft.new-session.lost', 'x'.repeat(64)));
+  await page.reload();
+  await page.getByTestId('new-session').click();
+  await expect(page.getByTestId('ns-kept')).toContainText('No answer came back about xxx');
+  const over = page.getByTestId('ns-kept-over'), box = page.getByTestId('ns-prompt');
+  expect(await over.evaluate((e) => e.scrollWidth <= e.clientWidth), 'its words fit in it').toBe(true);
+  await box.scrollIntoViewIfNeeded();
+  const at = (await box.boundingBox())!.y;
+  await over.tap();
+  await expect(page.getByTestId('ns-kept')).toHaveCount(0);
+  expect((await box.boundingBox())!.y).toBe(at);
 });
 
 test('the page loaded again with a dialog open: one Back leaves the panel under it', async ({ page }) => {
@@ -137,4 +162,44 @@ test('a start that ends after the owner went on leaves them where they are, and 
   await page.waitForURL(/#\/session\//);
   await expect(page.getByTestId('new-session-dialog')).toHaveCount(0);
   expect(sent).toEqual(['hello from the phone']);
+});
+
+test('a start whose answer never came: found where it runs, and never there as unsent, not in a page loaded again either', async ({ page }) => {
+  await ready();
+  await login(page, fleet);
+  let go = () => {}, taken = () => {}, cut = () => {}, lose = false;
+  const held = new Promise<void>((r) => { go = r; }), took = new Promise<void>((r) => { taken = r; }), left = new Promise<void>((r) => { cut = r; });
+  await page.route('**/api/sessions', async (route) => {
+    if (route.request().method() !== 'POST') { await route.continue(); return; }
+    const answer = await route.fetch(); // the hub has it
+    taken();
+    if (lose) { await left; await route.abort('connectionreset'); return; }
+    await held;
+    await route.fulfill({ response: answer }).catch(() => undefined); // to a page that is gone
+  });
+  const form = async () => { await page.getByTestId('new-session').click(); await expect(page.getByTestId('ns-prompt')).toBeVisible(); };
+  await form();
+  await page.getByTestId('ns-name').fill('reloaded');
+  await page.getByTestId('ns-prompt').fill(WORDS);
+  await page.getByTestId('ns-submit').click();
+  await took;
+  await expect(page.getByTestId('ns-submit')).toHaveText(/Starting/);
+  await page.reload();
+  await form();
+  await expect(page.getByTestId('ns-prompt')).toHaveValue('');
+  await expect(page.getByTestId('ns-kept')).toHaveCount(0);
+  go();
+  lose = true;
+  await page.getByTestId('ns-name').fill('answerless');
+  await page.getByTestId('ns-prompt').fill('hello from the phone');
+  await page.getByTestId('ns-submit').click();
+  await page.goBack();
+  await expect(page.getByTestId('new-session-dialog')).toHaveCount(0);
+  cut();
+  await expect(page.getByTestId('toast').filter({ hasText: 'answerless started' })).toBeVisible();
+  await form();
+  await expect(page.getByTestId('ns-prompt')).toHaveValue('');
+  await expect(page.getByTestId('ns-kept')).toHaveCount(0);
+  const { sessions } = await fleet.state();
+  expect(sessions.filter((s) => s.name === 'reloaded' || s.name === 'answerless').map((s) => s.name).sort()).toEqual(['answerless', 'reloaded']);
 });
