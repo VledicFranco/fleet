@@ -248,6 +248,25 @@ test('F12: an Enter of hers that was held for a question is not said lost where 
   assert.deepEqual(c.prompts, ['a report', 'run the migration please']);
 });
 
+test('F12: nor where another prompt is sent while Fleet still looks for what became of it: that one waits its turn, or is refused, and its words are not taken for hers', async (t) => {
+  await Promise.all([[0, false], [1000, false], [2500, false], [1000, true]].map(async ([ms, hers]) => {
+    const c = claude(t, { queue: true, echoMs: 60 }), what = `${hers ? 'hers' : 'the page\'s'}, ${ms} ms later`;
+    await c.idle();
+    c.turn('a report');
+    c.whenPasted(() => c.asks(bash('ls')));
+    assert.deepEqual(await prompt(c, 'run the migration'), { accepted: false, queued: true });
+    await until(() => c.s.lastClass?.menu === true);
+    const sent = new Promise<void>((done) => c.whenAnswered(() => setTimeout(() => { c.s.write(' please', { human: true }); setTimeout(() => { c.s.write(KEYS.enter, { human: true }); done(); }, 40); }, 20)));
+    await owner(c, '1');
+    await sent;
+    await sleep(ms as number);
+    if (hers) await refused(prompt(c, 'and lint'), /already under way/);
+    else await c.s.submit('and lint');
+    await sleep(4500); // longer than Fleet looks for what became of either
+    assert.deepEqual([unsent(c), c.queued()], [[], ['run the migration please', ...(hers ? [] : ['and lint'])]], what);
+  }));
+});
+
 test('F12: a key that the owner typed at a dialog went to that dialog: the Enter of her words behind it, held meanwhile, is pressed as the box is back', async (t) => {
   const c = claude(t);
   await c.idle();

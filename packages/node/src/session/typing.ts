@@ -180,7 +180,8 @@ export class Typing {
       if (open && here) {
         // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
         // or a new Claude Code could stop every prompt.)
-        void this.holdEnter(p, () => { if (mixed()) void left(); else enter(); }).finally(this.notes.typed(true));
+        let looks: Promise<unknown> | null = null; // it is on its way until that is told: the next one's paste would make their keys forgotten, and its words be read as hers
+        void this.holdEnter(p, () => { if (mixed()) looks = left(); else enter(); }).then(() => looks).finally(this.notes.typed(true));
         return { accepted: false, queued: true };
       }
       if (this.s.moved(p)) return { accepted: false, cut: true }; // no Enter for a claude that is stopped: its sender is told to send them again
