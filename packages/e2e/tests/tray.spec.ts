@@ -72,6 +72,37 @@ test('her words move the open sheet while a finger is on its way to it, and so d
   await ctx.close();
 });
 
+test('a phone that is turned while something waits keeps its map and its tray, before and after the session that asks was open', async ({ browser }) => {
+  const s = await fleet.session('api');
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'create file turned.txt' });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 20_000, 'it asks');
+  for (const [width, height] of [[360, 640], [390, 844]]) {
+    const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+    const page = await ctx.newPage(), tray = page.getByTestId('needs-you'), failed: string[] = [];
+    page.on('console', (m) => { if (m.text().includes('could not be drawn')) failed.push(m.text().slice(0, 200)); });
+    await login(page, fleet);
+    const turn = async (when: string) => {
+      await expect(tray.getByTestId('need-api')).toBeVisible();
+      for (let i = 0; i < 6; i++) {
+        const side = i % 2 === 0;
+        await page.setViewportSize(side ? { width: height, height: width } : { width, height });
+        await expect.poll(async () => failed[0] ?? await page.evaluate(() => document.querySelector('[data-testid="fleet-map"]')?.getAttribute('data-shape')), { message: `${when}, ${width}x${height} turned ${i + 1} times` }).toBe(side ? 'low' : 'tall');
+        await expect(tray).toBeVisible();
+      }
+      await expect(tray.getByTestId('quick-approve')).toBeInViewport({ ratio: 1 });
+    };
+    await turn('as it opens');
+    await page.goto(`${fleet.url}/#/session/${s.id}`);
+    await expect(page.getByTestId('permission-panel')).toBeVisible();
+    await page.goto(`${fleet.url}/#/`);
+    await turn('back from its session');
+    expect(failed).toEqual([]);
+    await ctx.close();
+  }
+  await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && !x.pendingPermission), 20_000, 'refused');
+});
+
 test('on a small phone the folded sheet says what is asked louder than who asks, and beside the button what a yes to a folder means, and the map keeps its room', async ({ browser }) => {
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
