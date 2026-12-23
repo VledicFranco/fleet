@@ -59,9 +59,8 @@ export const del = <T = unknown>(path: string) => api<T>('DELETE', path);
 export const put = <T = unknown>(path: string, body: unknown) => api<T>('PUT', path, body);
 
 /**
- * What went wrong, in words; the hub's own words name the commander as "Lysica", said here with her name. Known limit: a
- * name an error quotes (a session's, a folder's) that holds the word "Lysica" is said with hers too; the hub's errors that
- * name her are its own sentences and quote nothing (api/common.ts, api/lysica.ts). The cure is the hub saying her name itself.
+ * What went wrong, in words. The hub says the commander's own name; an older one says "Lysica", said here with hers. Known
+ * limit: a name an error quotes (a session's, a folder's) that holds the word "Lysica" is said with hers too.
  */
 export function errorText(e: unknown): string {
   return named(e instanceof Error ? e.message : String(e));

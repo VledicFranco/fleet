@@ -447,7 +447,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   `{floor}` event on every running supervisor session when `GET /api/memory/facts` (or a `replaces` that returns the old
   fact) serves them, so forgetting a fact later changes nothing (the hub refuses to serve them to the supervisor, 503,
   while no running supervisor session but one the keeper replaced is on a computer that is online and has reported in, so a read is not served uncounted;
-  its `error` says which: none of those runs (`…until Lysica runs again…`), or their computer is reconnecting;
+  its `error` says which: none of those runs (`…until <her name> runs again…`), or their computer is reconnecting;
   the digest counts the same way, as the least trusted words in it, never under `model`: «Her working memory»;
   the gaps that remain are in ADR-007 «The gate's known gaps»); fleet
   tools that only act, whose answers carry ids, states, usage numbers and reset times only (`fleet_spawn`, `fleet_handoff`,
