@@ -1,5 +1,6 @@
 /* What the owner presses, types in and turns on, once for every view and every plugin. Flat fills with no line around them,
-   as Apple draws them: a button is a capsule a shade lighter than its ground, the one main action has the colour. */
+   as Apple draws them: a button is a capsule a shade lighter than its ground, the one main action has the colour. That colour
+   begins at the outer edge (`border-box`): from inside the clear border it starts again there, as a thin line. */
 
 /* ---- buttons ---- */
 .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: var(--glass-2); color: var(--text); border: 1px solid var(--box); border-radius: 999px; padding: 7px 16px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; transition: background .15s, transform .12s var(--ease), opacity .2s; }
@@ -8,15 +9,16 @@
 a.btn:hover { text-decoration: none; }
 .btn:hover:not(:disabled) { background: var(--glass-3); }
 .btn:active:not(:disabled) { transform: scale(.97); }
-.btn:focus-visible, .icon-btn:focus-visible, .pill:focus-visible, .choice:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Where the keyboard is, on whatever has no mark of its own. */
+:where(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 /* Pressed, and not answered yet. */
 .btn[aria-busy] { cursor: progress; color: transparent; }
 .btn[aria-busy] > * { visibility: hidden; }
 .btn[aria-busy]::before { content: ''; position: absolute; inset: 0; margin: auto; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: var(--accent); animation: turn .8s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
-.btn-primary { background: var(--grad); color: #1c0e08; font-weight: 650; }
-.btn-primary:hover:not(:disabled) { background: var(--grad); filter: brightness(1.08); }
+.btn-primary { background: var(--grad) border-box; color: #1c0e08; font-weight: 650; }
+.btn-primary:hover:not(:disabled) { background: var(--grad) border-box; filter: brightness(1.08); }
 /* Off, it is as quiet as any other: a dimmed colour looks like mud. */
 .btn-primary:disabled:not([aria-busy]) { background: var(--glass-2); color: var(--text); }
 .btn-glow::after { content: ''; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, .45) 50%, transparent 65%); transform: translateX(-120%); pointer-events: none; }
@@ -47,7 +49,7 @@ a.btn:hover { text-decoration: none; }
 .icon-btn.close:hover { background: var(--glass-3); }
 /* It came, changed or moved just now, and takes no tap for half a second (kit/moved.ts): a shade dimmer, eased both ways. */
 [aria-disabled='true'] { opacity: .7; cursor: default; }
-.link-btn { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; align-self: flex-start; }
+.link-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; align-self: flex-start; }
 .link-btn:hover { color: var(--text); }
 /* Where a link goes (kit/host.tsx): never cut again by what it stands in. */
 .host { font-size: 11px; font-weight: 500; opacity: .9; white-space: nowrap; }
@@ -88,8 +90,8 @@ label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color:
 .optional { font-weight: 400; margin-left: 4px; }
 .pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--box); background: var(--glass-2); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; transition: background .15s, color .15s; }
-.pill:hover:not(:disabled) { background: var(--glass-3); }
-.pill.on { color: #1c0e08; background: var(--grad); font-weight: 650; }
+.pill:hover:not(:disabled, .on) { background: var(--glass-3); }
+.pill.on { color: #1c0e08; background: var(--grad) border-box; font-weight: 650; }
 .pill:disabled { opacity: .4; cursor: not-allowed; }
 
 /* ---- on and off: a switch acts at once, a box says yes to what stands beside it ---- */
@@ -97,14 +99,14 @@ input[type='checkbox'] { margin: 0; }
 input.switch { appearance: none; -webkit-appearance: none; flex: none; width: 46px; height: 24px; padding: 0; border-radius: 999px; background: rgba(255, 255, 255, .17); position: relative; cursor: pointer; transition: background .2s; }
 input.switch::after { content: ''; position: absolute; top: 1px; left: 1px; width: 27px; height: 20px; border-radius: 999px; background: #fff; transition: transform .2s var(--ease), background .2s, box-shadow .2s; }
 input.switch:hover:not(:checked, :disabled) { background: rgba(255, 255, 255, .24); }
-input.switch:checked { background: var(--grad); }
+input.switch:checked { background: var(--grad) border-box; }
 input.switch:checked::after { transform: translateX(15px); }
 /* Under the finger the knob is a drop of glass. */
 input.switch:active:not(:disabled)::after { background: rgba(255, 255, 255, .5); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .7); }
 input[type='checkbox']:not(.switch) { appearance: none; -webkit-appearance: none; flex: none; width: 20px; height: 20px; padding: 0; border-radius: var(--r-1); background: rgba(255, 255, 255, .17) center / 14px no-repeat; cursor: pointer; }
 input[type='checkbox']:not(.switch):checked { background-color: var(--accent); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%231c0e08' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.8 7.4 2.8 2.8 5.6-6'/%3E%3C/svg%3E"); }
 input[type='checkbox']:disabled { opacity: .5; cursor: default; }
-input[type='checkbox']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type='checkbox']:focus-visible { outline: 2px solid var(--accent); }
 .switch-row { flex-direction: row; align-items: center; gap: 12px; padding: 12px var(--inset); border: 1px solid var(--box); border-radius: var(--r-3); background: var(--glass); cursor: pointer; }
 .switch-row b { display: block; color: var(--text); font-size: 13px; }
 .switch-row small { font-size: 12px; }

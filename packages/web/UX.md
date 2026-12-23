@@ -157,6 +157,11 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - **A setting is a row** in a narrow panel: what it is at the left, what it is set to at the right edge.
 - On a computer a session's page is as high as its panel, and the column at its side scrolls by itself, with one scroll bar.
 - What the prompt box covers on a phone is blurred, so its words are never read over the keys'. The page fades under the bar.
+- **What is chosen keeps its colour under the pointer**: a hover answers only on what can still be chosen.
+- Where the keyboard is has one look, a line of 2 px in the accent, on whatever has no mark of its own.
+- **A phone on its side keeps what is read and pressed clear of the camera and the corners** (`safe-area-inset`), in a panel and
+  in a dialog too.
+- What Claude said is set in the page's own letters; the terminal's are the terminal's.
 - A folder in the list of folders is named whole; on a phone where it is stands under its name.
 
 ## Words other people or a model wrote

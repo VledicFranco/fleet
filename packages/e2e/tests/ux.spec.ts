@@ -29,6 +29,10 @@ test('first run: the page invites you to connect an account, and New session exp
   await expect(page.getByTestId('onboarding')).toContainText('Connect your first Claude account');
   await expect(page.getByTestId('onboard-adopt')).toBeVisible();
   await picture(page, '01-first-run.png', { fullPage: true, animations: 'disabled' });
+  // On a phone its words have the width a panel gives them.
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.getByTestId('onboarding').evaluate((e) => parseFloat(getComputedStyle(e).paddingLeft)), 'the space beside the first words').toBe(16);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.keyboard.press('n');
   await expect(page.getByTestId('new-session-dialog')).toBeVisible();
   await expect(page.getByTestId('ns-no-account')).toContainText('No account is ready on alpha');
@@ -247,6 +251,15 @@ test('Back from a session finds the list where it was left, and closing it gives
   await expect.poll(() => body.evaluate((e) => Math.round(e.scrollTop)), { message: 'how far down the list is' }).toBe(Math.round(at));
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('nav-list')).toBeFocused();
+  // Where the keyboard is has one look, on what is no button too: the browser's own is a thin line.
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('panel')).toBeFocused();
+  await page.locator('.panel-over').evaluate((e) => e.querySelector('.events')!.setAttribute('tabindex', '0'));
+  await page.keyboard.press('Shift+Tab');
+  const mark = await page.locator('.panel-over .events').evaluate((e) => { (e as HTMLElement).focus(); const st = getComputedStyle(e); return [st.outlineStyle, st.outlineWidth]; });
+  expect(mark).toEqual(['solid', '2px']);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('nav-list')).toBeFocused();
   // Closed, and opened anew: from its top.
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('list-view')).toBeVisible();
@@ -278,6 +291,8 @@ test('session page on a computer and on a phone (screenshots for review)', async
   await openSession(page, fleet, s.id);
   await expectScreen(page, /Created quick\.txt/);
   await picture(page, '09-session.png');
+  // What Claude said is set as words are, not as a terminal's.
+  expect(await page.getByTestId('session-last-message').evaluate((e) => getComputedStyle(e).fontFamily === getComputedStyle(document.body).fontFamily), 'the last answer in the page\'s own letters').toBe(true);
   // The column at the side ends where the panel does, and what happened has one scroll bar, not one inside another.
   const side = await page.locator('.session-side').evaluate((e) => {
     const body = e.closest('.panel-body')!, events = e.querySelector('.events')!;

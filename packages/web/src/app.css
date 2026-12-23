@@ -123,7 +123,7 @@ section { margin-bottom: 22px; }
 @keyframes pop { from { opacity: 0; transform: translateY(-4px) scale(.99); } to { opacity: 1; transform: none; } }
 
 /* ---- dialogs and toasts ---- */
-.overlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-start; justify-content: center; padding: 9vh 16px 24px; overflow: auto; background: rgba(4, 5, 9, .5); animation: dim .18s ease both; }
+.overlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-start; justify-content: center; padding: 9vh max(16px, env(safe-area-inset-right)) 24px max(16px, env(safe-area-inset-left)); overflow: auto; background: rgba(4, 5, 9, .5); animation: dim .18s ease both; }
 /* Its colour, not its opacity: while that moves, the glass on it would see nothing of the page behind. */
 @keyframes dim { from { background-color: transparent; } }
 .modal { width: 100%; max-width: 520px; border: 1px solid transparent; border-radius: var(--r-4); padding: 20px; animation: modal-in .24s var(--ease) both; }
@@ -249,7 +249,7 @@ section { margin-bottom: 22px; }
 .control > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .control select { min-width: 0; max-width: 100%; padding: 4px 28px 4px 12px; border-radius: 999px; background-color: var(--glass-2); font-size: 12px; }
 .control select:hover:not(:disabled) { background-color: var(--glass-3); }
-.banner { position: relative; border-radius: var(--radius); padding: 14px 16px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; border: 1px dashed var(--line-2); background: var(--glass); animation: rise .3s var(--ease) both; }
+.banner { position: relative; border-radius: var(--radius); padding: 14px 16px; margin-bottom: var(--gap); display: flex; flex-direction: column; gap: 10px; border: 1px dashed var(--line-2); background: var(--glass); animation: rise .3s var(--ease) both; }
 .banner > div:first-child { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 /* What a banner says breaks inside a name that has no break of its own (a folder, an account, a tool, a computer), so it
    never pushes the panel sideways; a button keeps its words on one line (`.btn`, nowrap). */
@@ -265,7 +265,10 @@ section { margin-bottom: 22px; }
 .session-main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--gap); }
 .session-term { min-width: 0; }
 .session-side .card { margin-bottom: var(--gap); }
-.last-message-full { white-space: pre-wrap; margin: 0; max-height: 260px; overflow: auto; font-size: 12.5px; }
+.last-message-full { margin: 0; max-height: 260px; overflow: auto; overflow-wrap: anywhere; font: inherit; font-size: 13px; }
+pre.last-message-full { white-space: pre-wrap; }
+.last-message-full :is(p, ul, ol) { margin: 0 0 6px; }
+.last-message-full pre { overflow-x: auto; }
 .last-message-full:empty { display: none; }
 .last-prompt { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .keybar { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
@@ -277,7 +280,7 @@ section { margin-bottom: 22px; }
 
 /* ---- tables (audit) ---- */
 .table { width: 100%; border-collapse: collapse; }
-.table th, .table td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.table th, .table td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .table th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .table tbody tr { transition: background .15s; }
 .table tbody tr:hover { background: rgba(255, 255, 255, .03); }
@@ -365,7 +368,8 @@ section { margin-bottom: 22px; }
   .last-message-full { max-height: 30dvh; }
   .keybar { flex-wrap: nowrap; overflow-x: auto; margin: 10px 0; padding-bottom: 2px; }
   .btn-key { flex: none; padding: 9px 10px; }
-  .overlay { padding: 12px 8px; }
+  .overlay { padding: 12px max(8px, env(safe-area-inset-right)) 12px max(8px, env(safe-area-inset-left)); }
+  .onboarding { padding: 20px 16px; }
   .modal { padding: 16px; }
   .shortcuts { grid-template-columns: 1fr; }
   .fields-3, .fields-2 { grid-template-columns: 1fr; }

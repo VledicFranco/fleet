@@ -113,6 +113,11 @@ test('a session\'s panel and the list keep what somebody named on a phone\'s scr
   await expect(panel.getByTestId('gate-banner')).toContainText(TRUST);
   await expect.poll(sideways, { message: 'how far the panel scrolls sideways at the trust question' }).toBeLessThanOrEqual(1);
   await whole('the folder to trust', panel.getByTestId('gate-banner').locator('code'), 'any');
+  // As far from what is under it as from what is over it.
+  await expect.poll(() => panel.getByTestId('gate-banner').evaluate((e) => {
+    const b = e.getBoundingClientRect(), next = [...document.querySelectorAll('.session-main .term-pane, .session-main .card')].map((x) => x.getBoundingClientRect()).filter((r) => r.height).map((r) => r.top);
+    return Math.round(Math.min(...next) - b.bottom) - Math.round(b.top - e.previousElementSibling!.getBoundingClientRect().bottom);
+  }), { message: 'the space under the question less the space over it, once it has come in' }).toBe(0);
 
   // The account whose usage ran out.
   fleet.setFakeUsage(mine, { weekPct: 100, sessionPct: 100 });
@@ -173,6 +178,9 @@ test('the audit log on a phone: what was done, by whom, to which session and whe
   await page.goto(`${fleet.url}/#/audit`);
   const row = page.locator('[data-testid="audit-row"][data-kind="audit.card.create"]').filter({ hasText: 'storefront' });
   await expect(row.getByTestId('audit-kind')).toBeVisible();
+  // On a wide screen the cells of a row stand on one middle, however many lines each has.
+  const middles = await row.locator('.chip, [data-testid="audit-kind"]').first().evaluate((chip) => [chip, chip.closest('tr')!].map((e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; }));
+  expect(Math.abs(middles[0] - middles[1]), 'how far who did it stands from the middle of its row').toBeLessThanOrEqual(2);
   for (const width of [390, 360]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(row.getByTestId('audit-kind')).toBeHidden();
@@ -185,6 +193,28 @@ test('the audit log on a phone: what was done, by whom, to which session and whe
     expect(details.says, 'the question before the card\'s id').toMatch(new RegExp(`^what=Put the new page online\\?.*${card.id}`));
   }
   expect(await page.getByTestId('panel').locator('.panel-body').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('a phone on its side: nothing of a dialog or a panel is under the camera or the rounded corners, and a quiet button keeps its words on one line', async ({ page }) => {
+  await login(page, fleet);
+  await page.setViewportSize({ width: 844, height: 390 });
+  const device = await page.context().newCDPSession(page);
+  await device.send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { left: 47, right: 47, bottom: 21 } } as never);
+  const inside = (what: string, el: Locator) => expect(async () => { const b = (await el.boundingBox())!; expect([b.x >= 47, b.x + b.width <= 844 - 47], `${what}: ${JSON.stringify(b)}`).toEqual([true, true]); }).toPass({ timeout: 5_000 });
+  await page.keyboard.press('n');
+  await inside('New session', page.getByTestId('new-session-dialog'));
+  await page.keyboard.press('Escape');
+  for (const name of ['audit', 'accounts']) {
+    await page.goto(`${fleet.url}/#/${name}`);
+    const panel = page.getByTestId('panel');
+    await inside(`the title of ${name}`, panel.locator('h1'));
+    await inside(`the close button of ${name}`, panel.getByTestId('back-to-fleet'));
+    await inside(`what ${name} holds`, panel.locator('.card, .account').first());
+  }
+  // A quiet button beside long words, as a card's «Opens in Settings» is.
+  const quiet = page.getByTestId('panel').locator('.quiet-lent');
+  await page.locator('.panel-body').evaluate((e) => e.insertAdjacentHTML('afterbegin', `<div class="row gap"><span>${'words that go on and on '.repeat(12)}</span><button class="link-btn quiet-lent">Opens in Settings</button></div>`));
+  expect((await drawnIn(quiet)).lines).toBe(1);
 });
 
 test('the hub away: a phone says since when, in words, and what failed for it stands under that, never over it', async ({ page }) => {

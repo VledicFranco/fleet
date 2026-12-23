@@ -79,6 +79,13 @@ test('what floats over the canvas is glass, the canvas and what is in a panel ar
   const inside = await faint(page, '.panel-over');
   expect(inside.faint, 'words in a panel').toEqual([]);
   expect(inside.read).toBeGreaterThan(4);
+  // What is chosen stays readable under the pointer, and its colour, as the main button's, begins at its outer edge.
+  await openPanel(page, 'audit');
+  const chosen = page.locator('.panel-over .pill.on');
+  await chosen.hover();
+  await expect.poll(() => chosen.evaluate((e) => getComputedStyle(e).backgroundImage)).toContain('gradient');
+  expect((await faint(page, '.panel-over .pills')).faint, 'the chosen one under the pointer').toEqual([]);
+  expect(await page.locator('.panel-over .pill.on, nav .btn-primary').evaluateAll((all) => all.map((e) => getComputedStyle(e).backgroundOrigin))).not.toContain('padding-box');
   expect(await behind(page, '.panel-over .card, .panel-over .btn, .panel-over .hud-note')).not.toContain('glass');
   await page.screenshot({ path: test.info().outputPath('glass-panel.png'), animations: 'disabled' });
 });
