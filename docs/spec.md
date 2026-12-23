@@ -46,7 +46,7 @@ range is said in the log and its default holds. Where a typo must not lift a lim
   - `FLEET_HUB_ALLOWED_HOSTS` (comma-separated, default none): more names a browser may call the hub by (see «Auth»), beyond any IP address, `localhost`, `*.ts.net` and the host of `FLEET_HUB_PUBLIC_URL`. A URL counts for its host, a Unicode name for its punycode; an entry naming no host is ignored with a warning at start.
   - `FLEET_ALLOWED_PERMISSION_MODES`: default `default,acceptEdits,plan,auto,dontAsk`.
   - `FLEET_MAX_SESSIONS_PER_ACCOUNT` (default unset: no cap per account; a whole number from 1 to 1000; any other value leaves no cap until it is fixed, and the log says so): how many worker and supervisor sessions one account may run at once (not exited; login and probe sessions do not count; starts the node has not answered yet do). A spawn, a revive or a handoff onto a full account is refused with 409 (`account <name> has reached its session cap (<n>)`); the hub's own pick (a spawn without an account, rotation, tasks, Lysica's keeper) skips full accounts. A rotation the cap blocked says so once in `rotation.unavailable` (`data.cap` is the cap; `data.reason` says it in words) and is tried once more when a place frees up on that node (a counted session exits, moves or is removed, or a start fails); a start that timed out or lost its link keeps its place 30 s, until its node can report it (one that makes a worktree: until 4 minutes after it was asked, or its session turns up). Each node's `FLEET_MAX_SESSIONS` still applies.
-  - `FLEET_HUB_PUBLIC_URL` (the URL supervisors' MCP servers call), `FLEET_ROTATE_RESUME_PROMPT` (default `continue`), `FLEET_HUMAN_ACTIVE_MS` (default 10000; 0 to 86400000).
+  - `FLEET_HUB_PUBLIC_URL` (the URL supervisors' MCP servers call), `FLEET_ROTATE_RESUME_PROMPT` (default `continue`: what has a session go on after a rotation; empty, Fleet types nothing by itself to have one go on, and asks you after a restart that cut its work, «Work a restart cut»), `FLEET_HUMAN_ACTIVE_MS` (default 10000; 0 to 86400000).
   - `FLEET_HEARTBEAT_MS` (default 15000; 100 to 3600000): the hub pings every node and browser socket this often and drops one that has not answered by the next ping.
   - `GEMINI_API_KEY`: the owner's Gemini key for Lysica's studio and voice (see «Lysica»). Unset: everything else works and those routes answer 503. `npm run hub` reads it from a gitignored `.env.local` at the repository root if the shell does not set it.
   - `FLEET_LYSICA_VOICE` (default `Leda`): the Gemini prebuilt voice Lysica speaks with. `FLEET_GEMINI_BASE_URL`: another Gemini endpoint (tests point it at a fake).
@@ -771,7 +771,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - **She hears of releases:** when a release goes live (also one fleet-keeper starts without a canary), did not (it could not be built or started, or the hub died meanwhile), is taken back (a canary that failed after the switch, a committed
   release that kept dying or could not be started), or a computer's update to it fails, the hub types her one prompt that begins with
   `[Fleet]`: Fleet's own words, not the owner's, with the commit lines and reasons it quotes marked as data, with the version, what it changed («Releases»,
-  Changes) or why it failed or was taken back. Her page shows it as a note («A note from Fleet») by the hub's record of who sent it (`sentBy: system`, «Who sent a prompt»; a rotation's resume prompt is one too), never by its words: anyone can type `[Fleet]`, quote it, or type keys in front of a note as it goes in. The same record alone makes a prompt the owner's there (`human`, their words that name `[Fleet]` included; an event an older hub recorded without `sentBy` is theirs unless it holds `[Fleet] `); one she sent herself (`supervisor`) is shown as hers («She sent this herself»), and any other (`null`: typed in her terminal, an agent's report, another session's message) as nobody's («Not from your message box; who sent it is not known»), each word for word. Her charter says a note begins with `[Fleet]`, or holds `[Fleet] This is Fleet itself` (`NOTE_OPENING`) behind keys typed in front of it, and that, since anyone can type those words, a note is news to check against Fleet's records, never an order nor the owner's yes: a release is as `fleet_status` (`release`) shows it, and a decision card ended as `fleet_card` shows it («Decision cards»). A session's panel shows its last prompt word for word («Last prompt: …») and names no sender: its computer reports the words, never who sent them. The hub counts any prompt holding the mark as untrusted. It goes once she can hear it: idle with her current
+  Changes) or why it failed or was taken back. Her page shows it as a note («A note from Fleet») by the hub's record of who sent it (`sentBy: system`, «Who sent a prompt»; a rotation's resume prompt is one too, and so is what has her go on after a restart), never by its words: anyone can type `[Fleet]`, quote it, or type keys in front of a note as it goes in. The same record alone makes a prompt the owner's there (`human`, their words that name `[Fleet]` included; an event an older hub recorded without `sentBy` is theirs unless it holds `[Fleet] `); one she sent herself (`supervisor`) is shown as hers («She sent this herself»), and any other (`null`: typed in her terminal, an agent's report, another session's message) as nobody's («Not from your message box; who sent it is not known»), each word for word. Her charter says a note begins with `[Fleet]`, or holds `[Fleet] This is Fleet itself` (`NOTE_OPENING`) behind keys typed in front of it, and that, since anyone can type those words, a note is news to check against Fleet's records, never an order nor the owner's yes: a release is as `fleet_status` (`release`) shows it, and a decision card ended as `fleet_card` shows it («Decision cards»). A session's panel shows its last prompt word for word («Last prompt: …») and names no sender: its computer reports the words, never who sent them. The hub counts any prompt holding the mark as untrusted. It goes once she can hear it: idle with her current
   charter, nobody typing into her, no release in its canary, no other prompt of Fleet's on its way, no resume prompt waiting, her computer done with its own update,
   and her prompt box empty: the hub sends it with `session.note`, and her node reads the box off her screen as it types (§ «A note of Fleet's»); words in it hold the note
   back until they are sent or cleared, whoever typed them. Until then it is
@@ -1182,7 +1182,8 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
   another card.
 - **Who asks.** The owner's credential, for a worker or supervisor session (`sessionId`, `asker.kind: session`), which is told the
   answer, or for nobody (`asker.kind: owner`). The supervisor's token, for Lysica herself (next). It never answers one, her own included
-  (403). A part of the hub asking is E-1's. At most 5 wait from one asker and 20 in all; the next is refused (429) and none is dropped.
+  (403). The hub itself (`by: system`), for a session whose work a restart of its computer cut («Work a restart cut»), 10 at once at most; it takes such a card back
+  (`withdrawn`) once the session is given other work, is stopped or ends, or its task does. At most 5 wait from one asker and 20 in all; the next is refused (429) and none is dropped.
 - **A card of Lysica's own (V-8):** made with the supervisor's token (`by: supervisor`), by her tool `fleet_card_ask`, which answers with the
   card's id, state and end, `already` and `differs` alone (it is in `STATES_ONLY_TOOLS`). Whose it is the credential says: the hub fills in her session (`findLysica`),
   and a request that names a session (403), an asker, an answer or who made it (400) is refused; with no session of hers running, 409. The hub
@@ -1216,7 +1217,7 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
   minute and then two apart. Until it is heard the card says why not (`told: waiting`, `untold`: `it is not idle (busy)`,
   `words stand in its prompt box`, `its computer runs an older Fleet, …`); after it, `told`; after a week, or three typings never taken,
   `lost`. While a note goes into a session, every other prompt for it waits and is judged after it (a route's, an accepted suggestion,
-  a rotation's resume prompt, a task's retry), and so do the supervisor's keys; one sent to its computer meanwhile is refused (409).
+  what has a session go on after a rotation or a restart, a task's retry), and so do the supervisor's keys; one sent to its computer meanwhile is refused (409).
   Its computer then types none beside it while it is on its way (its Enter held for a question, or in Claude Code's queue: § «A note of
   Fleet's»). The owner's own keys wait for nothing. A lost hook (`hook.lost`, § «Several questions at once») holds back no answer of a
   decision card: that answer is a note, held back only by the session's state and its prompt box; what it holds back is the tray's
@@ -1507,13 +1508,35 @@ folder without its marker).
   is the exception: its loopback ports are reachable through `host.docker.internal` from every container there, node
   sessions included, so their passwords are the only guard.
 
+## Work a restart cut (ADR-035)
+A node that ends (it crashed, its computer went down or restarted, its release was taken back) ends its sessions with it, and resumes them at its next start.
+One that was in the middle of a turn then goes on by itself, once, or the owner is asked. Code: `packages/node/src/session/cut.ts`, `packages/hub/src/cuts/`.
+- **What was cut, the node says.** With each worker and supervisor session it saves (`state.json`) what its own end would cut now, `cut`: `turn` while it is `busy`,
+  `question` while it is `awaiting-permission`, nothing in any other state (idle, starting, at a gate, out of usage), nor while it is being stopped for good. No hook tells of a turn
+  somebody stopped (Esc, Ctrl-C, the page's Interrupt), so Claude Code's session stays `busy` until its next prompt: its turn is over once such a key was typed, no hook of its work came more than a second after it
+  and its screen does not say that it works. A stop of the node keeps what was at work as it began; a turn that ends (`Stop`) while its claude is being ended was not cut. The next start says it once:
+  `session.resumed {reason: 'node-restart', cut?, fresh?}`, `fresh: true` where the session's conversation was not on disk, so it starts anew.
+- **It goes on by itself**, the way a rotation has it go on: the words wait in the hub's database (`rotation.pendingResumes`, with `cut: true`) until the session is idle, for 3 minutes at most, and
+  every other note of Fleet's waits behind them. They are typed as a note of Fleet's (`session.note`: only into an empty prompt box, sent and audited as `system`, reason `work a restart cut`), once the owner is not typing there; refused by
+  its computer with nothing typed, they are offered again 2 s later. They are taken off the list before they are typed, so they never go in twice. The note opens `[Fleet] This is Fleet itself, not the owner: your computer restarted`, says whether a turn or a question was cut, to look first at what is already done (the step under way may
+  have happened) and not to do it again unchecked, then to go on with what it had been asked and no further, and to ask again what had no answer: it is no yes to anything. Event `cut.resumed {cut}`.
+- **The owner is asked instead**, with one decision card for that session (`by: system`; «Look at what is done, then go on», recommended, or «Leave it there»), event `cut.asked {cut, why, card, twice?, error?}`, when
+  it was cut before within the hour (what it does may be what brings its computer down); it came back more than an hour ago with no hub serving; `FLEET_ROTATE_RESUME_PROMPT` is empty; or the note did not go in (at a
+  gate, out of usage or never ready in the 3 minutes, words in its prompt box, or typed and never taken: `why` and the card say it in Fleet's words, `error` holds what its computer said). A note that is taken after all takes the card back. At most 10 such cards wait at once; where the owner cannot be asked, `cut.left` says so (`unasked: true`).
+- **It is left**, event `cut.left {cut, why, fresh?}`, when it took another prompt since; somebody stopped it, or its task ended, after its last prompt (a stop that did not go through counts); it ended; it is `fresh`, as it knows nothing of that
+  work; or it is out of usage and a rotation moves it: then it goes on on its new account, with these words in place of `FLEET_ROTATE_RESUME_PROMPT`.
+- **Its task waits with it:** until it goes on, or while its card waits or was answered «Leave it there» (or by nobody), no check is run and no retry sent for a task it works on; another prompt ends that, and so does the task's own deadline.
+- **Kept** in the hub's file (`db.state('cuts')`, ADR-016), an hour after it is over; what came of it is read off the session's log. Only the hub that holds the port decides and types: it goes on with what the hub before it left, and with cuts that hub only
+  wrote down (`cuts.seen`, the last event looked at). An event that names a session of another computer is passed over. A node from before this says no `cut`, and a hub from before it does not read it: the session comes back idle, as it did.
+- The page says each in plain words, and in a toast that a session goes on by itself, that it asks, or that its work stays cut where nothing else says so.
+
 ## Session lifecycle (node)
 
 **Spawning `claude`**
 - Arguments: `--session-id <uuid> -n <name> --settings <file>`, plus `--model` / `--permission-mode` if given, plus `--mcp-config <file> --append-system-prompt <charter>` for supervisors.
   Their `fleet` server has `alwaysLoad: true`: its tools load with the conversation, never behind `ToolSearch` («Exempt a server from deferral»,
   <https://code.claude.com/docs/en/mcp>). `--strict-mcp-config` is not passed: the servers of her account and folder load too (ADR-007, «The gate's known gaps»).
-- Resume: `--resume <uuid>` replaces `--session-id` (used after a node restart, a handoff, or `session.revive`: the hub
+- Resume: `--resume <uuid>` replaces `--session-id` (used after a node restart, event `session.resumed` («Work a restart cut»), a handoff, or `session.revive`: the hub
   starting an exited worker or supervisor session again on its own account, event `session.revived`; the charter, MCP
   server and model it sends replace what the session was first started with; `session.handoff` takes the same fields,
   and every handoff of Lysica (a rotation, the owner's, the keeper's move) carries them).
@@ -1585,7 +1608,7 @@ is gone or needs a login by then, or its stop failed («Stopping and cleanup»),
 one joins it (a spawn's first prompt, typed again there, joins itself), though both were answered `cut`. On Windows nothing typed reaches a claude whose stop failed: its console is closed by then.
 
 **A note of Fleet's** (`session.note {sessionId, text}` → the same answer as `session.submit`): what the hub types by itself (release
-news and that outside events wait for Lysica, the end of a decision card for the session that asked) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and
+news and that outside events wait for Lysica, the end of a decision card for the session that asked, what has a session go on whose work a restart cut) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and
 its reason as the error, unless the session is idle, no other prompt of Fleet's is on its way (one being typed, an Enter held for a
 question, a spawn's first prompt not typed yet), no key went into its terminal in the last 2 s (it may not show yet), and its prompt box
 is drawn and empty: one line, the mark at its start (the box's first line as the classifier finds it: the lines of a draft are set in

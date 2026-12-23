@@ -3,10 +3,11 @@
 // An unreadable file stops the node with a plain message rather than starting it empty and overwriting the real state.
 import fs from 'node:fs';
 import type { AccountInfo, SessionInfo } from '@fleet/protocol';
-import type { LaunchExtras } from '../session/index.ts';
+import type { Cut, LaunchExtras } from '../session/index.ts';
 import { randomId, writeJsonAtomic } from '../util.ts';
 
-export interface PersistedSession { info: SessionInfo; extras?: LaunchExtras }
+/** `cut`: what the end of this run cuts of its work, if it ends now (session/cut.ts); absent: nothing, or a release that did not save it. */
+export interface PersistedSession { info: SessionInfo; extras?: LaunchExtras; cut?: Cut }
 export interface PersistedState { nodeId: string; accounts: AccountInfo[]; sessions: PersistedSession[] }
 
 export function loadState(file: string): PersistedState {

@@ -13,7 +13,11 @@ const EVENT_TEXT: Record<string, string> = {
   'account.depleted': 'Account ran out of usage',
   'account.recovered': 'Account has headroom again',
   'session.started': 'Session started',
-  'session.resumed': 'Session resumed',
+  'session.resumed': 'Came back after its computer restarted',
+  // Work a restart cut (ADR-035): what became of it.
+  'cut.resumed': 'Goes on by itself with the work the restart cut',
+  'cut.asked': 'Asks you whether to go on with the work a restart cut',
+  'cut.left': 'Does not go on by itself with the work a restart cut',
   'session.exited': 'Session ended',
   'session.handoff': 'Moved to another account',
   'session.trust.auto': 'Folder trusted',
@@ -51,7 +55,7 @@ const EVENT_TEXT: Record<string, string> = {
   // Decision cards (H-9): who asked hears how a card ended as a note of Fleet's.
   'audit.card.create': 'A decision card asks you',
   'audit.card.answer': 'Answered a decision card',
-  'audit.card.withdraw': 'A decision card was withdrawn: whoever asked it is gone',
+  'audit.card.withdraw': 'A decision card was taken back',
   'card.expired': 'A decision card ended unanswered',
   'audit.card.told': 'Whoever asked a decision card heard how it ended',
   'card.untold': 'Whoever asked a decision card has not heard how it ended yet',
@@ -158,7 +162,7 @@ const EVENT_TEXT: Record<string, string> = {
   'node.update.failed': 'Computer stayed on its release',
 };
 const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
-  'session.submit.undelivered': 'warn', 'session.screen.unknown': 'warn',
+  'session.submit.undelivered': 'warn', 'session.screen.unknown': 'warn', 'cut.resumed': 'ok', 'cut.asked': 'warn',
   'account.depleted': 'warn', 'rotation.complete': 'ok', 'rotation.failed': 'err', 'rotation.unavailable': 'warn',
   'node.disconnected': 'warn', 'node.connected': 'ok', 'account.recovered': 'ok', 'hook.StopFailure': 'err', 'hook.PermissionRequest': 'warn',
   'audit.suggestion.unknown': 'warn', 'audit.suggestion.undelivered': 'warn', 'audit.suggestion.withdrawn': 'warn', 'audit.suggestion.delivered': 'ok',
@@ -175,13 +179,24 @@ export function rotationToastDetail(e: FleetEvent): string {
     : 'No other account on that computer has headroom.';
 }
 
-/** What the page says in a toast when an event comes: a session that switched accounts or ran out of usage, an account out
- *  of usage, a computer gone (not for an update); nothing for any other. Her session by the name she goes by. */
+/** What a restart of its computer cut of a session's work (`data.cut`), or undefined: nothing, or a kind this page does not know. */
+const CUT: Record<string, string> = { turn: 'Its computer restarted in the middle of its turn', question: 'Its computer restarted while a question of its waited for an answer' };
+const cutText = (e: FleetEvent): string | undefined => (typeof e.data.cut === 'string' && Object.hasOwn(CUT, e.data.cut) ? CUT[e.data.cut] : undefined);
+/** Work that stays cut and that nothing else tells the owner of: no card asks, and nobody decided it. */
+const staysCut = (e: FleetEvent): boolean => e.kind === 'cut.left' && (e.data.fresh === true || e.data.unasked === true);
+
+/** What the page says in a toast when an event comes: a session that switched accounts or ran out of usage, one whose work a restart
+ *  cut (that it goes on, asks, or stays so), an account out of usage, a computer gone (not for an update); nothing for any other. Her
+ *  session by the name she goes by. */
 export function momentToast(e: FleetEvent, sessions: readonly SessionInfo[], accounts: readonly AccountInfo[]): { tone: 'ok' | 'warn'; title: string; body?: string } | null {
   const session = () => { const s = sessions.find((x) => x.id === e.sessionId); return s ? sessionName(s) : 'A session'; };
   const account = (id: unknown) => accounts.find((a) => a.id === id)?.name ?? 'An account';
   if (e.kind === 'rotation.complete') return { tone: 'ok', title: `${session()} switched accounts and kept going`, body: typeof e.data.to === 'string' ? `Now on ${account(e.data.to)}` : undefined };
   if (e.kind === 'rotation.unavailable' || e.kind === 'rotation.failed') return { tone: 'warn', title: `${session()} is out of usage`, body: rotationToastDetail(e) };
+  const cut = cutText(e) ?? 'Its computer restarted', why = String(e.data.why ?? '');
+  if (e.kind === 'cut.resumed') return { tone: 'ok', title: `${session()} goes on by itself`, body: `${cut}.${e.data.cut === 'question' ? ' It asks again if it still needs one.' : ''}` };
+  if (e.kind === 'cut.asked') return { tone: 'warn', title: `Should ${session()} go on?`, body: why };
+  if (staysCut(e)) return { tone: 'warn', title: `${session()} does not go on by itself`, body: `${cut}: ${why}` };
   if (e.kind === 'account.depleted') return { tone: 'warn', title: `${account(e.accountId)} ran out of usage` };
   if (e.kind === 'node.disconnected' && e.data.update !== true) return { tone: 'warn', title: `${String(e.data.name ?? 'A computer')} went offline` };
   return null;
@@ -201,6 +216,7 @@ export function eventText(e: FleetEvent): string {
     const outcome = String(e.data.outcome);
     return `${scheduleOf(e) ? 'Decided about a schedule of yours' : EVENT_TEXT[e.kind]}${Object.hasOwn(DECIDED, outcome) ? `: ${DECIDED[outcome]}` : ''}`;
   }
+  if (e.kind === 'session.resumed') return cutText(e) ?? EVENT_TEXT[e.kind];
   if (e.kind === 'session.state') return `State: ${String(e.data.from ?? '?')} → ${String(e.data.to ?? '?')}`;
   if (e.kind === 'audit.suggestion.unknown' && e.data.withdrawn) return `${EVENT_TEXT[e.kind]}; its task had ended`;
   if (e.kind === 'audit.suggestion.delivered') {
@@ -226,6 +242,7 @@ export function eventTone(e: FleetEvent): 'ok' | 'warn' | 'err' | 'plain' {
   if (e.kind === 'audit.spawn' && e.data.failed) return 'warn';
   if (e.kind === 'audit.forget' && e.data.failed) return 'warn';
   if (e.kind === 'session.worktree') return e.data.fate === 'removed' ? 'ok' : 'warn';
+  if (staysCut(e) || (e.kind === 'session.resumed' && cutText(e))) return 'warn';
   if (e.kind === 'audit.prompt' && e.data.refused) return 'warn';
   if (e.kind === 'node.disconnected' && e.data.update === true) return 'plain'; // its update, not an alarm (ADR-006)
   if (e.kind === 'plugin.health') return e.data.health === 'ok' ? 'ok' : e.data.health === 'auth' ? 'warn' : 'err';
@@ -237,7 +254,8 @@ export function eventDetail(e: FleetEvent): string {
   if (copy) return copy.command ? `${copy.says} ${copy.command}` : copy.says;
   const d = e.data;
   if (e.kind === 'audit.event.triage') return [scheduleOf(e) ?? d.source, d.ref].filter(Boolean).join(', ');
-  const pick = d.text ?? d.prompt ?? d.lastMessage ?? d.message ?? d.reason ?? d.error ?? d.refused ?? d.tool ?? d.name ?? d.grant ?? d.cwd ?? d.domain
+  if (e.kind === 'session.resumed') return ''; // its reason is a code, which the sentence says in words
+  const pick = (e.kind.startsWith('cut.') || e.kind === 'audit.card.withdraw' ? d.why : undefined) ?? d.text ?? d.prompt ?? d.lastMessage ?? d.message ?? d.reason ?? d.error ?? d.refused ?? d.tool ?? d.name ?? d.grant ?? d.cwd ?? d.domain
     ?? (typeof d.release === 'string' ? d.release.slice(0, 12) : undefined) ?? d.ref ?? d.plugin ?? d.failed;
   if (pick === undefined || pick === null || pick === '') return '';
   const s = typeof pick === 'string' ? (pick.startsWith('/') ? shortPath(pick) : pick) : JSON.stringify(pick);

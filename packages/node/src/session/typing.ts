@@ -5,6 +5,7 @@ import type { Asked, RpcResults } from '@fleet/protocol';
 import { bracketedPaste, KEYS, pasteable, typedKeys } from '@fleet/protocol';
 import type { PtyProcess } from '@fleet/terminal';
 import { sleep } from '../util.ts';
+import { stopsTurn } from './cut.ts';
 import { typeFirst } from './first-prompt.ts';
 import { pressWhenFree } from './held-enter.ts';
 import { Hers } from './hers.ts';
@@ -36,6 +37,8 @@ export class Typing {
   readonly hers: Hers;
   /** A sealed session was given its text: from then on its screen shows other people's words, and only hooks count. */
   given = false;
+  /** When a key that stops a turn was last typed into it, whoever did (cut.ts). */
+  stopKeyAt = 0;
 
   constructor(private readonly s: TypingSession) {
     this.notes = new NoteGuard(s);
@@ -49,6 +52,7 @@ export class Typing {
     const typed = opts.human ? typedKeys(data) : ''; // what xterm sends by itself (focus, the mouse) is no key typed there
     if (typed || !opts.human) this.hers.typed(Date.now()); // an Esc or an answer of Fleet's too: what it opens may not show yet
     this.notes.keys(typed !== ''); this.keyed(typed);
+    if (stopsTurn(data)) this.stopKeyAt = Date.now();
     p.write(data); // at once, the owner's too, also while a prompt of Fleet's goes in: never held (docs/spec.md «Submitting a prompt»)
   }
 

@@ -114,6 +114,12 @@ export class CardDesk {
     return card;
   }
 
+  /** Takes back a card the hub itself asked, once its answer is of no use any more; one that ended stays as it ended. */
+  takeBack(id: string, why: string): void {
+    const k = this.serving() ? this.state.get(id) : null;
+    if (k?.card.state === 'open') this.withdraw(k, why);
+  }
+
   // ================================================================== reading and answering
   /** What waits for the owner, the oldest first. */
   open(): DecisionCard[] { return this.all().map((k) => k.card).filter((c) => c.state === 'open'); }

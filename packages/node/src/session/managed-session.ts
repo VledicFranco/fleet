@@ -8,6 +8,7 @@ import type { Asked, RpcResults, SessionInfo, Usage } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
 import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret } from '../util.ts';
+import { cutOf, type Cut } from './cut.ts';
 import type { Hers } from './hers.ts';
 import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
 import type { NoteGuard } from './note.ts';
@@ -58,6 +59,9 @@ export class ManagedSession {
   /** Set when the process is being replaced (handoff, node shutdown) so exit doesn't mark the session exited. */
   private replacing = false;
   private disposed = false;
+  /** When a hook last said that its turn goes on, and what the stop that replaces its claude cut, from the moment it began (`cut`). */
+  private workedAt = 0;
+  private cutByStop: Cut | null = null;
   /** What this claude has started, as of the daemon's last process scan (pid + command line). */
   knownTree: ProcInfo[] = [];
   /** Whether a note of Fleet's may go in now (note.ts), and what of the supervisor's may be typed into it (hers.ts). */
@@ -140,6 +144,7 @@ export class ManagedSession {
     this.stopping = false;
     this.stopPromise = null;
     this.replacing = false;
+    this.cutByStop = null;
     let p: PtyProcess;
     try {
       p = this.host.spawner({ file: claudeFile, args, cwd: this.info.cwd, env, cols: this.info.cols, rows: this.info.rows });
@@ -185,8 +190,10 @@ export class ManagedSession {
       if (!opts.replacing) this.replacing = false;
       return this.stopPromise;
     }
+    this.cutByStop = opts.replacing ? this.cut : null;
     this.stopping = true;
     this.replacing = !!opts.replacing;
+    if (!opts.replacing) this.host.changed(this); // saved now: should the node die before it is over, nothing goes on
     this.waiters.notify(); // an Enter that is still held never comes (held-enter.ts)
     this.stopPromise = stopPty(p).catch(() => p.exit).then((exit) => {
       if (exit) return;
@@ -210,6 +217,15 @@ export class ManagedSession {
 
   /** True once stop() was called without replacing (the owner, or the supervisor, ended the session). */
   get killRequested(): boolean { return this.stopping && !this.replacing; }
+
+  /**
+   * What the node's end would cut of its work now (cut.ts). Once its claude is being ended for that, what was at work as the stop began: a
+   * claude that goes away closes its dialog and its turn, which says nothing of the work.
+   */
+  get cut(): Cut | null {
+    if (this.stopping && this.replacing) return this.cutByStop;
+    return cutOf(this.info.state, { killed: this.killRequested, workedAt: this.workedAt, stopKeyAt: this.typing.stopKeyAt, spinner: this.lastClass?.busy === true });
+  }
 
   /** Records that the process could not be (re)started. */
   failed(reason: string, error: string): void {
@@ -257,6 +273,8 @@ export class ManagedSession {
     const o = hookOutcome(this.info, p, this.host.hubReadsWhole());
     if (!o) return;
     if (this.extras.sealed) this.answer = sealOutcome(o) ?? this.answer;
+    if (o.patch?.state === 'busy') this.workedAt = Date.now();
+    if (p.hook_event_name === 'Stop' && this.cutByStop === 'turn') this.cutByStop = null; // it had just finished
     if (o.promptTaken) { this.notes.took(typeof p.prompt === 'string' ? p.prompt : ''); this.trust.passed(); }
     if (o.clearedLimit !== null) this.clearedLimitMessage = o.clearedLimit;
     this.questions.hook(o, Date.now());

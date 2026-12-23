@@ -55,6 +55,17 @@ test('a toast says her session by the name she goes by, another session and an a
   assert.equal(momentToast(ev('session.state'), sessions, accounts), null);
 });
 
+test('a toast says that a session goes on by itself after a restart, that it asks, or that its work stays where nobody else says so; nothing for one that came back with nothing cut', () => {
+  const sessions = [session({ id: 'her', name: 'Lysica', role: 'supervisor' }), session({ id: 'w', name: 'builder' })];
+  const said = (kind: string, sessionId: string, data: object) => momentToast({ id: 1, at: '2026-01-01T00:00:00Z', kind, actor: 'system', sessionId, data } as unknown as FleetEvent, sessions, []);
+  assert.deepEqual(said('cut.resumed', 'her', { cut: 'turn' }), { tone: 'ok', title: 'Aurora goes on by itself', body: 'Its computer restarted in the middle of its turn.' });
+  assert.deepEqual(said('cut.resumed', 'w', { cut: 'question' }), { tone: 'ok', title: 'builder goes on by itself', body: 'Its computer restarted while a question of its waited for an answer. It asks again if it still needs one.' });
+  assert.deepEqual(said('cut.asked', 'w', { cut: 'turn', why: 'It was cut twice within an hour.' }), { tone: 'warn', title: 'Should builder go on?', body: 'It was cut twice within an hour.' });
+  assert.deepEqual(said('cut.left', 'w', { cut: 'turn', why: 'its conversation was not there', fresh: true }), { tone: 'warn', title: 'builder does not go on by itself', body: 'Its computer restarted in the middle of its turn: its conversation was not there' });
+  assert.equal(said('cut.left', 'w', { cut: 'turn', why: 'You could not be asked', unasked: true })?.tone, 'warn');
+  assert.deepEqual([said('cut.left', 'w', { cut: 'turn', why: 'its task has ended' }), said('session.resumed', 'w', { cut: 'turn' }), said('session.resumed', 'w', { reason: 'node-restart' })], [null, null, null]);
+});
+
 test('an event of her own session that she did herself names her once; the owner\'s there, and hers in another session, one with her name too, name both', async () => {
   const names: Record<string, string> = { her: 'Aurora', notes: 'Lysica-notes', twin: 'Aurora' };
   const line = async (actor: string, sessionId: string) => {

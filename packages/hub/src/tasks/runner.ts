@@ -20,7 +20,8 @@ export interface TaskInput {
   accountId?: unknown; model?: unknown; deadlineMinutes?: unknown; maxAttempts?: unknown;
 }
 
-export interface TaskRunnerOptions { tickMs?: number; now?: () => number; log?: (line: string) => void }
+/** `held`: whether what becomes of a session's work, cut by a restart of its computer, is still open (cuts/). */
+export interface TaskRunnerOptions { tickMs?: number; now?: () => number; log?: (line: string) => void; held?: (sessionId: string) => boolean }
 
 const RUNNING: readonly TaskStatus[] = ['working', 'verifying'];
 
@@ -199,7 +200,8 @@ export class TaskRunner {
     const session = t.sessionId ? this.hub.sessions.get(t.sessionId) ?? null : null;
     const node = this.hub.nodes.get(t.nodeId);
     // Its worker listed and not read (Hub.unread) is no worker gone: the task is held as while its computer has not reported.
-    const nodeReady = Boolean(node?.online && this.hub.reported.has(t.nodeId) && !(t.sessionId && this.hub.unread.has(t.sessionId)));
+    // The same for one whose work a restart cut, until it goes on or the owner said: a retry would start it again, and cost an attempt.
+    const nodeReady = Boolean(node?.online && this.hub.reported.has(t.nodeId) && !(t.sessionId && (this.hub.unread.has(t.sessionId) || this.o.held?.(t.sessionId))));
     if (t.suggestionId !== null && !this.retryPending(t)) { this.retryDecided(t); return; } // the worker's next stop decides
     switch (leaseStep(t, { session, nodeReady }, this.now())) {
       case 'deadline': this.finish(t, 'residual', { reason: deadlineReason(t) }); return;
@@ -296,7 +298,7 @@ export class TaskRunner {
   /** A session stopped (Claude Code's Stop hook): if it holds a working task, its claim is checked now. */
   private async stopped(sessionId: string): Promise<void> {
     const t = this.store.bySession(sessionId);
-    if (t?.status !== 'working') return;
+    if (t?.status !== 'working' || this.o.held?.(sessionId)) return;
     if (t.suggestionId !== null && !this.retryPending(t) && this.retryDecided(t)) return; // the owner dismissed its retry
     await this.verify(this.store.get(t.id) ?? t);
   }

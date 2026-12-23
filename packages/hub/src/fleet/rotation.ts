@@ -1,16 +1,22 @@
 // Rotation (P-5): when a session's account runs out, the hub moves it to the account with the most headroom on its node
 // and sends the prompt that carries its work on once it is idle there. Rotations that reach a hub on standby are kept
 // for a rollback; a resume prompt is kept in the database, so the hub that replaces this one sends it; a rotation the
-// per-account session cap blocked (caps.ts, H-3) is tried once more when a place frees up. The hub (hub.ts) owns the
-// registry and the node calls; this file decides when a session is rotated and carries the rotation out.
+// per-account session cap blocked (caps.ts, H-3) is tried once more when a place frees up. The prompt that has a session go
+// on whose work a restart of its computer cut waits here too, in the same list and by the same rules (cuts/ says when there is
+// one, and types it). The hub (hub.ts) owns the registry and the node calls; this file decides when a session is rotated and
+// carries the rotation out.
 import type { AccountInfo, Actor, FleetEvent, NewFleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { pickAccount, type SpawnRefusal } from '../rules/index.ts';
 import type { AccountCaps } from './caps.ts';
 
-/** After a rotation's handoff, how long its resume prompt waits for the session to be idle on its new account. */
+/** After a rotation's handoff or a restart, how long a resume prompt waits for the session to be idle again. */
 const RESUME_MS = 180_000;
-/** Rotations whose resume prompt is not sent yet, kept in the database: the hub that replaces this one sends them. */
+/** Resume prompts not sent yet, by session, kept in the database: the hub that replaces this one sends them. */
 const PENDING_RESUMES = 'rotation.pendingResumes';
+/** `cut`: a restart cut its work (cuts/). A hub from before that sends it as a rotation's: the words are the same. */
+interface PendingResume { text: string; until: number; cut?: true }
+/** What came of waiting to send one: null, another does it (a loop of this hub, or the hub that replaced it); none waits any more; it was never idle in time. */
+export type Unsent = null | 'gone' | 'late';
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** What rotation needs of the hub. */
@@ -28,6 +34,7 @@ export interface RotationHost {
   handoff(sessionId: string, toAccountId: string | undefined, actor: Actor): Promise<SessionInfo>;
   relaunchRefused(s: SessionInfo, actor: Actor): SpawnRefusal | null;
   submitRefusal(s: SessionInfo): string | null;
+  humanIsActive(sessionId: string): boolean;
   /** Types a prompt of the hub's own. */
   submit(s: SessionInfo, text: string): Promise<{ accepted: boolean }>;
   audit(actor: Actor, action: string, refs: { sessionId?: string | null; nodeId?: string | null }, data?: Record<string, unknown>): void;
@@ -36,8 +43,8 @@ export interface RotationHost {
 
 export class Rotation {
   private readonly rotating = new Set<string>();
-  /** Sessions whose resume prompt a loop of this hub is sending (sendResume runs once per session). */
-  private readonly resuming = new Set<string>();
+  /** Sessions whose resume prompt a loop of this hub is sending: one loop per session after a rotation, one after a cut. */
+  private readonly resuming = { rotated: new Set<string>(), cut: new Set<string>() };
   /** Sessions that ran out while this hub was on standby: rotated if it gets the port back (a rollback). */
   private readonly missed = new Set<string>();
 
@@ -72,9 +79,10 @@ export class Rotation {
     for (const id of this.h.caps.unblock(nodeId, (s) => this.h.pickAccount(nodeId, [s.accountId]) !== null)) void this.rotate(id);
   }
 
-  /** Sends the resume prompts of rotations a hub before this one started (a release, a crash restart). */
+  /** Sends the resume prompts of rotations a hub before this one started (a release, a crash restart). Those of cut work are cuts/'s to send. */
   resumePending(): void {
-    for (const id of Object.keys(this.pending())) {
+    for (const [id, p] of Object.entries(this.pending())) {
+      if (p.cut) continue;
       void this.sendResume(id).catch((e) => this.h.event({ kind: 'rotation.failed', sessionId: id, actor: 'system', data: { error: `resume: ${e instanceof Error ? e.message : String(e)}` } }));
     }
   }
@@ -89,7 +97,7 @@ export class Rotation {
     // An entry past its time is a rotation long over, whose prompt was never sent: it holds nothing up. Once its time
     // is up the session is looked at again: still limited, that handoff failed, and this hub rotates it.
     const pending = this.pending()[sessionId];
-    if (pending && Date.now() <= pending.until) {
+    if (pending && !pending.cut && Date.now() <= pending.until) {
       setTimeout(() => {
         const s = h.sessions.get(sessionId);
         if (s?.state === 'limited' && s.autoRotate) void this.rotate(sessionId);
@@ -110,7 +118,9 @@ export class Rotation {
       }
       h.caps.placed(sessionId);
       // Recorded before the handoff: if a new release of the hub takes over meanwhile, that hub sends the prompt.
-      const prompt = h.resumePrompt();
+      // One that comes back from a restart out of usage goes on once it is moved: with the words that tell it of the restart.
+      const cut = this.pending()[sessionId];
+      const prompt = cut?.cut ? cut.text : h.resumePrompt();
       if (prompt) this.queueResume(sessionId, prompt);
       try {
         await h.handoff(sessionId, target.id, 'system');
@@ -130,11 +140,12 @@ export class Rotation {
   }
 
   /** Records (or with null forgets) the prompt that carries a rotated session's work on. */
-  queueResume(sessionId: string, text: string | null): void {
-    const all = this.pending();
-    if (text) all[sessionId] = { text, until: Date.now() + RESUME_MS };
-    else delete all[sessionId];
-    this.h.db.setSetting(PENDING_RESUMES, JSON.stringify(all));
+  queueResume(sessionId: string, text: string | null): void { this.keep(sessionId, text ? { text, until: Date.now() + RESUME_MS } : null); }
+
+  /** Records the prompt that has a session go on whose work a restart cut (`until`: one put back keeps its time), or with null forgets it, never a rotation's. */
+  queueCut(sessionId: string, text: string | null, until = Date.now() + RESUME_MS): void {
+    if (text !== null) this.keep(sessionId, { text, until, cut: true });
+    else if (this.pending()[sessionId]?.cut) this.keep(sessionId, null);
   }
 
   /**
@@ -143,36 +154,54 @@ export class Rotation {
    */
   async sendResume(sessionId: string): Promise<boolean | null> {
     const h = this.h;
-    if (this.resuming.has(sessionId)) return null;
-    this.resuming.add(sessionId);
+    const r = await this.whenIdle(sessionId, false, async (s, { text }) => {
+      const { accepted } = await h.submit(s, text);
+      h.audit('system', 'prompt', { sessionId, nodeId: s.nodeId }, { text, reason: 'auto-rotate resume', accepted });
+      return accepted;
+    });
+    return typeof r === 'string' ? false : r;
+  }
+
+  /** The same for a session whose work a restart cut, once the owner is not typing there either: `type` types the words, once, and what it gives is given back. */
+  sendCut<T>(sessionId: string, type: (s: SessionInfo, p: { text: string; until: number }) => Promise<T>): Promise<T | Unsent> { return this.whenIdle(sessionId, true, type); }
+
+  /** Waits for the session, and takes its prompt off the list before it is typed: a hub that dies meanwhile never types it twice. */
+  private async whenIdle<T>(sessionId: string, cut: boolean, type: (s: SessionInfo, p: PendingResume) => Promise<T>): Promise<T | Unsent> {
+    const h = this.h, under = cut ? this.resuming.cut : this.resuming.rotated;
+    if (under.has(sessionId)) return null;
+    under.add(sessionId);
     try {
       for (;;) {
         const p = this.pending()[sessionId];
-        if (!p) return false;
+        if (!p || (p.cut ?? false) !== cut) return 'gone';
         if (h.standingBy()) return null;
-        if (Date.now() > p.until) { this.queueResume(sessionId, null); return false; }
+        if (Date.now() > p.until) { this.keep(sessionId, null); return 'late'; }
         const s = h.sessions.get(sessionId);
         // A session restarting (Lysica taking her current charter) is waited for: the prompt goes once she is back.
-        if (s?.state === 'idle' && h.nodes.get(s.nodeId)?.online && !h.submitRefusal(s)) {
-          this.queueResume(sessionId, null);
-          const r = await h.submit(s, p.text);
-          h.audit('system', 'prompt', { sessionId, nodeId: s.nodeId }, { text: p.text, reason: 'auto-rotate resume', accepted: r.accepted });
-          return r.accepted;
+        if (s?.state === 'idle' && h.nodes.get(s.nodeId)?.online && !h.submitRefusal(s) && !(cut && h.humanIsActive(sessionId))) {
+          this.keep(sessionId, null);
+          return await type(s, p);
         }
         await sleep(500);
       }
     } finally {
-      this.resuming.delete(sessionId);
+      under.delete(sessionId);
     }
   }
 
-  /** A rotation's resume prompt still waits to be sent to this session (here, or by the hub that replaces this one). */
+  /** A resume prompt still waits to be sent to this session (here, or by the hub that replaces this one). */
   hasPendingResume(sessionId: string): boolean {
     const p = this.pending()[sessionId];
-    return this.resuming.has(sessionId) || (p !== undefined && Date.now() <= p.until);
+    return this.resuming.rotated.has(sessionId) || this.resuming.cut.has(sessionId) || (p !== undefined && Date.now() <= p.until);
   }
 
-  private pending(): Record<string, { text: string; until: number }> {
-    try { return JSON.parse(this.h.db.setting(PENDING_RESUMES) ?? '{}') as Record<string, { text: string; until: number }>; } catch { return {}; }
+  private keep(sessionId: string, p: PendingResume | null): void {
+    const all = this.pending();
+    if (p) all[sessionId] = p; else delete all[sessionId];
+    this.h.db.setSetting(PENDING_RESUMES, JSON.stringify(all));
+  }
+
+  private pending(): Record<string, PendingResume> {
+    try { return JSON.parse(this.h.db.setting(PENDING_RESUMES) ?? '{}') as Record<string, PendingResume>; } catch { return {}; }
   }
 }

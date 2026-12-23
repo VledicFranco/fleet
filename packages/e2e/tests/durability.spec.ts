@@ -106,3 +106,41 @@ test('crash: node killed with SIGKILL -> its claude children do not linger; rest
   const ev = await fleet.ok<{ events: Array<{ kind: string; data: Record<string, unknown> }> }>('GET', `/api/sessions/${s.id}/events?limit=300`);
   expect(ev.events.filter((e) => e.kind === 'session.resumed').length).toBeGreaterThanOrEqual(2);
 });
+
+test('a restart in the middle of a turn, or of a question, is taken up again by the session itself, once and said so; cut twice within the hour, it asks the owner', async ({ page }) => {
+  const turn = await fleet.readyWorker('beta', 'mid-turn'), asks = await fleet.readyWorker('beta', 'mid-question');
+  const log = async (id: string) => (await fleet.ok<{ events: Array<{ kind: string; data: Record<string, unknown> }> }>('GET', `/api/sessions/${id}/events?limit=300`)).events;
+  /** The notes that it was cut, as Claude Code took them. */
+  const told = async (id: string) => (await log(id)).filter((e) => e.kind === 'hook.UserPromptSubmit' && /^\[Fleet\] This is Fleet itself, not the owner: your computer restarted/.test(String(e.data.prompt))).map((e) => String(e.data.prompt));
+  const crash = async (busy: () => Promise<unknown>) => {
+    await busy();
+    await new Promise((r) => setTimeout(r, 1000)); // the node writes down what each session does a moment after it changed
+    await fleet.stopNode('beta', 'SIGKILL');
+    await fleet.startNode('beta');
+  };
+  const works = async (id: string, name: string) => { await fleet.ok('POST', `/api/sessions/${id}/prompt`, { text: 'sleep 600000' }); await expect.poll(async () => (await fleet.session(name)).state).toBe('busy'); };
+  await login(page, fleet);
+  await crash(async () => {
+    await works(turn.id, 'mid-turn');
+    await fleet.ok('POST', `/api/sessions/${asks.id}/prompt`, { text: 'create file cut.txt' });
+    await expect.poll(async () => (await fleet.session('mid-question')).state).toBe('awaiting-permission');
+  });
+  await expect.poll(async () => [(await told(turn.id)).length, (await told(asks.id)).length], { timeout: 30_000 }).toEqual([1, 1]);
+  expect([(await told(turn.id))[0], (await told(asks.id))[0]].map((n) => /in the middle of your turn|while a question of yours waited/.exec(n)?.[0])).toEqual(['in the middle of your turn', 'while a question of yours waited']);
+  await expect(page.getByTestId('toast').filter({ hasText: 'mid-turn goes on by itself' })).toBeVisible();
+  for (const name of ['mid-turn', 'mid-question']) await expect.poll(async () => { const x = await fleet.session(name); return `${x.state}|${x.lastMessage}`; }, { timeout: 20_000 }).toMatch(/^idle\|Echo: \[Fleet\] This is Fleet itself/);
+  // The one between turns as the computer went down is told nothing.
+  const survivor = await fleet.session('survivor');
+  expect([await told(survivor.id), (await log(survivor.id)).filter((e) => e.kind.startsWith('cut.'))]).toEqual([[], []]);
+
+  await crash(() => works(turn.id, 'mid-turn'));
+  const card = page.getByTestId('needs-you').getByTestId('decision-card').filter({ hasText: '«mid-turn» was cut twice within an hour by a restart of its computer. Should it go on?' });
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await expect.poll(async () => (await fleet.session('mid-turn')).state, { timeout: 20_000 }).toBe('idle');
+  expect([(await told(turn.id)).length, (await fleet.session('mid-turn')).lastPrompt]).toEqual([1, 'sleep 600000']);
+  await card.getByTestId('card-option-go-on').click();
+  await expect.poll(async () => (await fleet.session('mid-turn')).lastPrompt, { timeout: 20_000 }).toContain('Look at what is done, then go on');
+  await openSession(page, fleet, turn.id);
+  const events = page.getByTestId('session-events');
+  for (const said of ['Its computer restarted in the middle of its turn', 'Goes on by itself with the work the restart cut', 'Asks you whether to go on with the work a restart cut']) await expect(events).toContainText(said);
+});

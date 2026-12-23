@@ -9,6 +9,7 @@ import { fileKeyStore, keychainKeyStore, KEYCHAIN_SERVICE, keyModeOf, openKey, V
 import type { EventDeps, Feature, Parts, PluginDeps, VaultDeps } from './api/index.ts';
 import { CardDesk } from './cards/index.ts';
 import { setting, type HubEnv } from './config.ts';
+import { Cuts } from './cuts/index.ts';
 import { Datastores } from './datastores/index.ts';
 import { Digest, waitingCards } from './digest/index.ts';
 import { EventDesk, EventTeller } from './events/index.ts';
@@ -39,6 +40,8 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
   const plugins = openPlugins(hub, c, vault);
   // What is asked of the owner (H-9): kept in the hub's file, told to every page, and its answer to whoever asked.
   const cards = new CardDesk(hub);
+  // What has a session go on whose work a restart of its computer cut, or asks the owner (ADR-035).
+  const cuts = new Cuts(hub, cards);
   // What Lysica needs to go on when Claude Code starts her conversation (A-17): her computer asks for it, or her tool does.
   // What the owner's tray shows is in it: the decision cards, and of the plugins the board's lines that ask the owner.
   const digest = new Digest(hub, feed?.store ?? null, { cards: { unanswered: () => waitingCards(cards.open()) }, plugins: () => plugins.host?.state() ?? [] });
@@ -48,7 +51,7 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
       lysica,
       memory: { feed, minSimilarity: setting(env, 'FLEET_MEMORY_MIN_SIMILARITY', { min: 0, max: 1 }), digest },
       // Tasks (RFC 002 A-4): briefs handed to workers, outcomes decided by their done-checks.
-      tasks: new TaskRunner(hub, hub.db.tasks),
+      tasks: new TaskRunner(hub, hub.db.tasks, { held: (id) => cuts.holds(id) }),
       vault,
       // The master's MongoDB and Postgres with pgvector (ADR-012), when configured: opened in the background, their health
       // at GET /api/datastores. One that is down never stops the hub; their URLs are never logged.
@@ -56,6 +59,7 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
       plugins,
       events: openEvents(hub, c, vault, cards),
       cards,
+      cuts,
     },
     more: [{
       name: 'embedder',

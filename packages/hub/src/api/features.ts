@@ -3,6 +3,7 @@
 // its routes answer so.
 import type { CardDesk } from '../cards/index.ts';
 import { BrowserAccounts, Connections, without } from '../connections/index.ts';
+import type { Cuts } from '../cuts/index.ts';
 import type { Digest } from '../digest/index.ts';
 import type { Hub, LysicaKeeper } from '../fleet/index.ts';
 import { Measure } from '../measure/index.ts';
@@ -48,10 +49,12 @@ export interface Parts {
   events?: EventDeps;
   /** What is asked of the owner (H-9); null: this hub runs without them, and their routes say so. */
   cards?: CardDesk | null;
+  /** What has a session go on whose work a restart of its computer cut (ADR-035); null: nothing does. */
+  cuts?: Cuts | null;
 }
 
 export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
-  const { memory = { feed: null }, tasks = null, vault = NO_VAULT, plugins = NO_PLUGINS, events = NO_EVENTS, cards = null } = parts;
+  const { memory = { feed: null }, tasks = null, vault = NO_VAULT, plugins = NO_PLUGINS, events = NO_EVENTS, cards = null, cuts = null } = parts;
   const lysica: NonNullable<Parts['lysica']> = parts.lysica ?? NO_LYSICA;
   const datastores: NonNullable<Parts['datastores']> = parts.datastores ?? NO_DATASTORES;
   let unfollow = (): void => {};
@@ -88,6 +91,8 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'datastores', routes: (r) => datastoreRoutes(r, datastores), start: () => datastores.start?.(), close: () => datastores.close?.() },
     // Only on the hub that holds the port: it ends cards and tells their askers, which two hubs must never both do.
     { name: 'decision cards', routes: (r) => cardRoutes(r, cards), serve: () => cards?.serve(), standby: () => cards?.standby() },
+    // After the desk its questions go over. Two hubs must never both have a session go on.
+    { name: 'work a restart cut', serve: () => cuts?.serve(), standby: () => cuts?.standby() },
     // Sources run, and Lysica is told of what waits, only on the hub that holds the port. Before the plugins: whatever one may offer some day finds the door open.
     { name: 'outside events', routes: (r) => { eventRoutes(r, events.desk); webhookRoutes(r, hub, events.webhooks); }, serve: () => { events.desk?.serve(); events.teller?.serve(); }, standby: () => { events.teller?.standby(); events.desk?.standby(); } },
     // Only on the hub that holds the port: never two readers on one account (feature.ts).

@@ -160,8 +160,9 @@ export class Daemon implements RpcTarget {
       this.resumed.add(s.id);
       if (this.cfg.onTrial) this.held.set(s.id, ps);
       try {
-        this.startSession(s);
-        this.emit(s, 'session.resumed', { reason: 'node-restart' });
+        const kept = this.startSession(s);
+        // What its last run's end cut: the hub has it go on (docs/spec.md «Work a restart cut»). `fresh`: it knows nothing of that work.
+        this.emit(s, 'session.resumed', { reason: 'node-restart', ...(ps.cut ? { cut: ps.cut, ...(kept ? {} : { fresh: true }) } : {}) });
       } catch (e) {
         const error = e instanceof Error ? e.message : String(e);
         console.error(`[fleet-node] could not resume session ${s.info.name}: ${error}`);
@@ -331,10 +332,11 @@ export class Daemon implements RpcTarget {
     return s;
   }
 
-  /** Throws (and leaves the session not running) if the process cannot be started. */
-  private startSession(s: ManagedSession): void {
-    const acc = this.accounts.must(s.info.accountId);
-    s.start(fs.existsSync(ownTranscript(s.info, acc.configDir)));
+  /** Throws (and leaves the session not running) if the process cannot be started. Gives whether its conversation was there to be resumed. */
+  private startSession(s: ManagedSession): boolean {
+    const kept = fs.existsSync(ownTranscript(s.info, this.accounts.must(s.info.accountId).configDir));
+    s.start(kept);
+    return kept;
   }
 
   /** Sessions as profile holders: running, or between the stop and the restart of a handoff. */

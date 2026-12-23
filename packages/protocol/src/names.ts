@@ -3,7 +3,8 @@
 
 /**
  * How a prompt the hub itself writes into a session begins: to Lysica, a release that went live or was taken back, or that
- * outside events wait; to the session that asked by a decision card, how the owner answered it. Her charter tells her what it means. Anyone can type it,
+ * outside events wait; to the session that asked by a decision card, how the owner answered it; to one whose work a restart of its
+ * computer cut, to go on. Her charter tells her what it means. Anyone can type it,
  * so it makes nobody's words Fleet's: the page shows a prompt as Fleet's only by the hub's record of who sent it (`sentBy`),
  * and the hub counts a prompt holding the mark anywhere as untrusted (hub rules/supervisor-gate.ts).
  */

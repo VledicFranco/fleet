@@ -92,7 +92,7 @@ export class Hub {
   private readonly caps: AccountCaps;
   /** What the supervisor may still spend (V-4): routes and the task runner hold a place before they start or call. */
   readonly budget: SupervisorBudget;
-  private readonly rotation: Rotation;
+  readonly rotation: Rotation;
   /** The sessions and accounts as last reported, kept across restarts (recall.ts). */
   private readonly recall: Recall;
   /** Which of the owner's domains each worker is in (A-14, domains/). */
@@ -118,7 +118,7 @@ export class Hub {
       pickAccount: (nodeId, exclude) => this.pickAccount(nodeId, exclude),
       handoff: (id, to, actor) => this.handoff(id, to, actor),
       relaunchRefused: (s, actor) => this.relaunchRefused(s, actor),
-      submitRefusal: (s) => (this.telling.has(s.id) ? NOTE_FIRST : this.submitRefusal(s)),
+      submitRefusal: (s) => (this.telling.has(s.id) ? NOTE_FIRST : this.submitRefusal(s)), humanIsActive: (id) => this.humanIsActive(id),
       submit: (s, text) => this.prompts.submit(s, text, 'system'),
       audit: (actor, action, refs, data) => this.audit(actor, action, refs, data),
       event: (e) => this.event(e),

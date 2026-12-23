@@ -42,6 +42,19 @@ test('events are sentences with a tone and one detail', () => {
   assert.equal(eventDetail(event('audit.spawn', { cwd: '/home/me/repo' })), '~/repo');
 });
 
+test('a session whose computer restarted says what was cut of its work and what became of it, in words and never in a code', () => {
+  const said = (kind: string, data: Record<string, unknown> = {}) => { const e = event(kind, data); return [eventText(e), eventTone(e), eventDetail(e)]; };
+  const back = { reason: 'node-restart' };
+  assert.deepEqual([said('session.resumed', { ...back, cut: 'turn' }), said('session.resumed', { ...back, cut: 'question' }), said('session.resumed', back), said('session.resumed', { ...back, cut: 'something new' })], [
+    ['Its computer restarted in the middle of its turn', 'warn', ''], ['Its computer restarted while a question of its waited for an answer', 'warn', ''], ['Came back after its computer restarted', 'plain', ''], ['Came back after its computer restarted', 'plain', ''],
+  ]);
+  assert.deepEqual([said('cut.resumed', { cut: 'turn' }), said('cut.asked', { cut: 'turn', why: 'It was cut twice.', card: 'c1' }), said('cut.left', { cut: 'turn', why: 'its task has ended' })], [
+    ['Goes on by itself with the work the restart cut', 'ok', ''], ['Asks you whether to go on with the work a restart cut', 'warn', 'It was cut twice.'], ['Does not go on by itself with the work a restart cut', 'plain', 'its task has ended'],
+  ]);
+  assert.deepEqual([eventTone(event('cut.left', { fresh: true })), eventTone(event('cut.left', { unasked: true }))], ['warn', 'warn'], 'where nobody else says so, the owner should see it');
+  assert.deepEqual(said('audit.card.withdraw', { card: 'c1', why: 'the session was given something to do' }), ['A decision card was taken back', 'warn', 'the session was given something to do']);
+});
+
 test('A-3: the read of her tools from an older Fleet, said once a conversation, says what ends it and shows no route: her computer takes the release by itself, and only one that runs from a checkout asks the owner to update it', () => {
   const read = event('fleet.read.unfiltered', { route: 'GET /api/fleet' });
   assert.deepEqual([eventText(read), eventDetail(read)], ['Lysica\'s tools are from an older Fleet until her computer takes this release, so this conversation of hers counts as having read outside text', '']);
