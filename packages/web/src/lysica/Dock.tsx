@@ -34,7 +34,7 @@ export function Dock({ lost }: { lost: boolean }) {
   });
   useEffect(() => { setShown(null); setAsked(null); }, [sid]);
 
-  const st = herStatus(s, { keeper: status?.keeper ?? null, lost, speaking, recording, hour: new Date().getHours(), cards: fleet.cards });
+  const st = herStatus(s, { keeper: status?.keeper ?? null, lost, speaking, recording, hour: new Date().getHours(), cards: fleet.cards, accounts: fleet.accounts });
   const working = s?.state === 'busy' || s?.state === 'spawning';
   const asleep = !s && status?.keeper.state === 'asleep';
   const stuck = !s && status?.keeper.state === 'waiting';

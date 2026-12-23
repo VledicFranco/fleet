@@ -4,10 +4,11 @@ import { useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { KEYS, promptRefusal, type KeyName } from '@fleet/protocol/browser';
 import { del, errorText, named, post, sessionName, wsManager } from '../data/index.ts';
-import { askedBy, baseName, browserLabel, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, removeTitle, SessionTakes, shortPath, StateBadge, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
+import { askedBy, baseName, browserLabel, canTake, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, SessionTakes, shortPath, StateBadge, stuckOnUsage, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
 import { Composer } from './Composer.tsx';
+import { Remove } from './Ended.tsx';
 import { useLoginDone } from './login.ts';
 import { TerminalPane } from './Terminal.tsx';
 import { timelineOf } from '../kit/index.ts';
@@ -47,7 +48,7 @@ export function SessionView({ id }: { id: string }) {
   }
   const node = fleet.nodes.find((n) => n.id === s.nodeId);
   const account = fleet.accounts.find((a) => a.id === s.accountId);
-  const others = fleet.accounts.filter((a) => a.nodeId === s.nodeId && a.id !== s.accountId);
+  const others = fleet.accounts.filter((a) => a.nodeId === s.nodeId && a.id !== s.accountId), free = canTake(s, fleet.accounts);
   const suggestions = fleet.suggestions.filter((x) => x.sessionId === s.id);
   const events = timelineOf(fleet.events.filter((e) => e.sessionId === s.id)).slice(-60).reverse();
   const online = node?.online ?? false;
@@ -56,20 +57,24 @@ export function SessionView({ id }: { id: string }) {
   const asks = promptRefusal(s);
   return (
     <div>
-      <Header s={s} online={online} suggestions={suggestions.length} cardAsks={askedBy(fleet.cards).get(s.id) ?? null} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} domain={domainShown(s, fleet.domains)} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})` }))} />
+      <Header s={s} online={online} suggestions={suggestions.length} cardAsks={askedBy(fleet.cards).get(s.id) ?? null} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} domain={domainShown(s, fleet.domains)} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})`, free: free.includes(a) }))} />
 
       {!online && live && (
         <div className="banner" data-testid="session-offline">
           <div><ToneIcon tone="unknown" label="" /> <span className="grow min0"><b>{node?.name ?? 'Its computer'} is offline.</b> This is how it was.</span></div>
         </div>
       )}
-      <Asks s={s} online={online} node={node?.name ?? 'this computer'} account={account?.name ?? s.accountId} others={others.length} suggestions={suggestions} asks={asks} link={link} />
+      <Asks s={s} online={online} node={node?.name ?? 'this computer'} account={account?.name ?? s.accountId} stuck={stuckOnUsage(s, fleet.accounts)} suggestions={suggestions} asks={asks} link={link} />
 
       <div className="session-main">
         <div className="session-term">
           <TerminalPane sessionId={s.id} cols={s.cols} rows={s.rows} title={`${baseName(s.cwd)} — ${sessionName(s)}`} ended={!live} onLogin={s.role === 'login' ? setLink : undefined} />
-          {live && <KeyBar sessionId={s.id} />}
-          {box && <Composer key={s.id} s={s} asks={asks} />}
+          {(live || box) && (
+            <div className="session-foot">
+              {live && <KeyBar sessionId={s.id} />}
+              {box && <Composer key={s.id} s={s} asks={asks} />}
+            </div>
+          )}
         </div>
         <aside className="session-side">
           <LastAnswer key={s.id} s={s} />
@@ -98,8 +103,8 @@ function StopLysica({ busy, stop }: { busy: boolean; stop: () => void }) {
 /** A secret the session may read, by its name. */
 const secret = (n: string) => <span key={n} className="chip mono name" data-testid="session-secret">{n}</span>;
 
-function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domain, others }: { s: SessionInfo; online: boolean; suggestions: number; /** What it asks by a decision card (H-9). */ cardAsks: string | null; nodeName: string; accountName: string; domain: DomainShown | null; others: { id: string; label: string }[] }) {
-  const [handoffTo, setHandoffTo] = useState('');
+function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domain, others }: { s: SessionInfo; online: boolean; suggestions: number; /** What it asks by a decision card (H-9). */ cardAsks: string | null; nodeName: string; accountName: string; domain: DomainShown | null; others: { id: string; label: string; /** It can take the session on now. */ free: boolean }[] }) {
+  const [handoffTo, setHandoffTo] = useState(''), free = others.some((a) => a.free);
   const { accounts } = useFleet();
   /** The account it ran on before this one. */
   const from = s.previousAccounts?.at(-1);
@@ -167,10 +172,10 @@ function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domai
             <span className="control">
               <span><Icon name="user" size={13} /> Move to</span>
               <select value={handoffTo} onChange={(e) => setHandoffTo(e.target.value)} disabled={others.length === 0} data-testid="handoff-account">
-                <option value="">{others.length ? 'Most headroom' : 'No other account'}</option>
+                <option value="">{free ? 'Most headroom' : others.length ? 'None has usage left' : 'No other account'}</option>
                 {others.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
               </select>
-              <button className="btn btn-small" disabled={busy || others.length === 0}
+              <button className="btn btn-small" disabled={busy || (handoffTo === '' && !free)}
                 onClick={() => void go(() => post(`${base}/handoff`, handoffTo ? { accountId: handoffTo } : {}))} data-testid="handoff-submit">Move</button>
             </span>
           )}
@@ -178,7 +183,7 @@ function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domai
             ? <StopLysica busy={busy} stop={() => void go(() => del(base))} />
             : <button className="btn btn-small btn-danger" disabled={busy} onClick={() => void go(() => del(base))} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>)}
           {s.state === 'exited' && (
-            <button className="btn btn-small" disabled={busy} onClick={() => void go(async () => { await forgetSession(s.id); closePanel(); })} title={removeTitle(s)} data-testid="forget-session"><Icon name="trash" size={13} /> Remove from list</button>
+            <Remove s={s} busy={busy} onRemove={() => void go(async () => { await forgetSession(s.id); closePanel(); })} />
           )}
         </div>)}
       </div>

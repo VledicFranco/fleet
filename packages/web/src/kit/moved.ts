@@ -120,21 +120,23 @@ export interface Steady<T> { item: T; key: string; /** It is over: drawn as it w
 /**
  * A list whose rows stay where the owner saw them first: what is new comes after what is there, and what is over stays a
  * moment. `keep`: how many are on show and so keep their place; the rest, and all of them while it is 0, stand in the order given.
+ * `first`: what goes before all the others, wherever those stood; among themselves both keep their places.
  */
-export function steady<T>(before: ReadonlyArray<Steady<T>>, items: readonly T[], keyOf: (x: T) => string, keep: number): Array<Steady<T>> {
+export function steady<T>(before: ReadonlyArray<Steady<T>>, items: readonly T[], keyOf: (x: T) => string, keep: number, first?: (x: T) => boolean): Array<Steady<T>> {
   const now = new Map(items.map((x) => [keyOf(x), x]));
   // Nothing on show keeps its place any more: what is over goes where it stood among the others.
   const held = before.slice(0, keep).map((r): Steady<T> => { const item = now.get(r.key); return item === undefined ? { ...r, gone: true } : { item, key: r.key, gone: false }; });
   const has = new Set(held.map((r) => r.key));
-  return [...held, ...items.filter((x) => !has.has(keyOf(x))).map((item) => ({ item, key: keyOf(item), gone: false }))];
+  const rows = [...held, ...items.filter((x) => !has.has(keyOf(x))).map((item) => ({ item, key: keyOf(item), gone: false }))];
+  return first ? [...rows.filter((r) => first(r.item)), ...rows.filter((r) => !first(r.item))] : rows;
 }
 
 /** `steady` over time. */
-export function useSteady<T>(items: readonly T[], keyOf: (x: T) => string, keep: number): Array<Steady<T>> {
+export function useSteady<T>(items: readonly T[], keyOf: (x: T) => string, keep: number, first?: (x: T) => boolean): Array<Steady<T>> {
   const [, again] = useState(0);
   const last = useRef<Array<Steady<T>>>([]), ends = useRef(new Map<string, number>());
   const at = Date.now();
-  const rows = steady(last.current, items, keyOf, keep).filter((r) => {
+  const rows = steady(last.current, items, keyOf, keep, first).filter((r) => {
     const end = ends.current.get(r.key);
     if (r.gone && end === undefined) ends.current.set(r.key, at + GONE_MS);
     if (r.gone && (end === undefined || end > at)) return true;

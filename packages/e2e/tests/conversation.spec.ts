@@ -62,10 +62,12 @@ test('it opens at its very end also when its last answer has a sticker, which co
   await expect(page.locator('.lys-msg.her').last().locator('time')).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: test.info().outputPath('phone-sticker.png'), animations: 'disabled' });
   await says('done\n\n| File | Lines | Why |\n|---|---|---|\n| the-importer-of-the-new-price-list/read-every-price-of-the-spring.ts | 214 | It reads each price, and says which it could not |');
-  await expect(page.locator('.lys-table')).toBeVisible({ timeout: 20_000 });
+  // In her answer: what was asked holds the same table.
+  const heads = page.getByTestId('lys-her').last().locator('.lys-table th');
+  await expect(heads).toHaveCount(3, { timeout: 20_000 });
   for (const width of [1440, 1024]) {
     await page.setViewportSize({ width, height: 900 });
-    expect(await page.locator('.lys-table th').evaluateAll((all) => all.map((e) => { const r = document.createRange(); r.selectNodeContents(e); return [e.textContent, new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size]; })), `at ${width} px`).toEqual([['File', 1], ['Lines', 1], ['Why', 1]]);
+    expect(await heads.evaluateAll((all) => all.map((e) => { const r = document.createRange(); r.selectNodeContents(e); return [e.textContent, new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size]; })), `at ${width} px`).toEqual([['File', 1], ['Lines', 1], ['Why', 1]]);
   }
   await page.context().close();
 });
@@ -153,5 +155,24 @@ test('on the smallest phone Send stays at the right end of her line, also with t
   expect((await row()).under, 'the whole line is in her panel').toBeLessThanOrEqual(0);
   expect((await page.getByTestId('lys-stickerbar').boundingBox())!.height, 'a row of stickers is in sight').toBeGreaterThan(70);
   await page.screenshot({ path: test.info().outputPath('phone-stickers.png'), animations: 'disabled' });
+  await page.context().close();
+});
+
+test('it opens at the first line of her newest answer when that is longer than the view, on a phone and a wide screen; at its end once the owner said something since', async ({ browser }) => {
+  await says(`Report\n\n${'She goes on about the shelves and the lamps. '.repeat(120)}`);
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && !!s.lastMessage?.startsWith('Echo: Report')), 20_000, 'her long answer');
+  const page = await phone(browser, { width: 390, height: 844 });
+  const starts = () => page.getByTestId('lys-her').last().evaluate((e) => Math.round(e.getBoundingClientRect().top - e.closest('[data-testid="lys-thread"]')!.getBoundingClientRect().top));
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.reload();
+    await expect(page.getByTestId('lys-thread')).toHaveAttribute('data-history', 'loaded');
+    await expect(page.getByTestId('lys-her').last()).toContainText('Report');
+    await page.waitForFunction(() => [...document.images].every((i) => i.complete));
+    await expect.poll(starts, { message: `where its first line stands at ${width} px` }).toBeGreaterThanOrEqual(0);
+    expect(await starts()).toBeLessThan(60);
+    expect((await stands(page)).left, 'it is longer than the view').toBeGreaterThan(40);
+  }
+  await page.screenshot({ path: test.info().outputPath('opens-at-her-answer.png'), animations: 'disabled' });
   await page.context().close();
 });

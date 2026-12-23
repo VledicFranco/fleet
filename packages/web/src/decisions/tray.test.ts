@@ -5,7 +5,7 @@ import { act, createElement, useSyncExternalStore } from 'react';
 import type { DecisionCard, PluginState, SessionInfo } from '@fleet/protocol';
 import { ui, wsManager as store } from '../data/index.ts';
 import { whenText } from '../kit/index.ts';
-import { calls, draw, hub, newPage, put, wait } from '../page.testkit.ts';
+import { calls, draw, hub, newPage, put, seen, wait } from '../page.testkit.ts';
 import { Decisions, type PluginActs } from './index.ts';
 import { decide } from './decide.testkit.ts';
 
@@ -77,6 +77,57 @@ for (const [name, told] of [['the plugins, then the cards, as the hub does', [PL
     await p.close();
   });
 }
+
+/** The sheet on a phone with one piece of the calendar's news, and what waits besides. `open`: opened to all of them. */
+const beside = (open: boolean, sessions: SessionInfo[], cards: DecisionCard[] = []) => {
+  const items = decide({ online: new Set(['n']), sessions, suggestions: new Map(), tasks: [], plugins: [clash], cards });
+  return createElement(Decisions, { items, count: items.length, lost: false, greeted: true, sheet: true, open, onOpen: () => undefined, plugins: acts });
+};
+for (const open of [false, true]) {
+  test(`a decision passes news that nobody touches, with the sheet ${open ? 'open' : 'folded'}; under a finger, and 4 s after, the news keeps its place`, async () => {
+    const p = await draw(beside(open, []));
+    await wait(5000);
+    const first = () => /Two meetings|npm test|Put the new page/.exec(p.text('needs-you') ?? '')?.[0];
+    assert.equal(first(), 'Two meetings');
+    await p.show(beside(open, [session('api', 'npm test')]));
+    assert.equal(first(), 'npm test', 'it lay there untouched');
+    await p.show(beside(open, []));
+    await wait(1000);
+    // A tap: the finger comes and goes, and the button it was on keeps the focus.
+    await p.fire('needs-you', 'onPointerDown');
+    await p.fire('needs-you', 'onPointerLeave');
+    await p.fire('needs-you', 'onFocus', { target: { matches: () => false } });
+    await wait(1000);
+    await p.show(beside(open, [session('api', 'npm test')]));
+    assert.equal(first(), 'Two meetings', 'a second tap may be on its way');
+    await wait(3500);
+    assert.equal(first(), 'npm test', 'once they let it be');
+    // One decision gives its place to no other.
+    await p.show(beside(open, [session('api', 'npm test')], [waiting]));
+    assert.equal(first(), 'npm test');
+    await p.close();
+  });
+}
+
+test('a page come back to after a while is as one just opened: what comes first is first, also when the hub tells of it a moment later', async () => {
+  const p = await draw(beside(false, [session('api', 'npm test')]));
+  const first = () => /npm test|Put the new page/.exec(p.text('needs-you') ?? '')?.[0];
+  const away = async (ms: number) => { await seen(false); await wait(ms); await seen(true); };
+  await wait(5000);
+  await away(20_000);
+  await p.show(beside(false, [session('api', 'npm test')], [waiting]));
+  assert.equal(first(), 'npm test', 'after a glance at something else they go on where they were');
+  await p.show(beside(false, [session('api', 'npm test')]));
+  await away(90_000);
+  assert.equal(first(), 'npm test');
+  await wait(1000);
+  await p.show(beside(false, [session('api', 'npm test')], [waiting]));
+  assert.equal(first(), 'Put the new page');
+  await wait(3000);
+  await p.show(beside(false, [session('api', 'npm test')], [waiting, { ...waiting, id: 'c0', what: 'An older one?', createdAt: '2025-12-31T00:00:00Z' }]));
+  assert.equal(first(), 'Put the new page', 'it is being read by now');
+  await p.close();
+});
 
 test('a tray that went from under the pointer forgets that the owner was there: what comes next stands in the fixed order', async () => {
   const p = await draw(tray(false, session('api', 'npm test')));

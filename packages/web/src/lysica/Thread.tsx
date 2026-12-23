@@ -105,12 +105,12 @@ const NEAR_PX = 80;
 const GLIDE_MS = 800;
 
 /**
- * Where the conversation stands. It opens at its end and follows what comes for as long as the reader is there, or once they send
+ * Where the conversation stands. It opens at her newest answer (`answer`; null: at its end) and follows what comes for as long as the reader is there, or once they send
  * something (`mine`: the newest send of this page); an answer longer than the view is shown from its first line. Somebody
  * reading further up is left where they are, and `fresh` says that something came: `go` takes them to it.
  * It is as high as it is only once its pictures and stickers are there, which come after the words: where it stood it is held.
  */
-function useReading(items: ThreadItem[], history: HistoryLoad, mine: number, rest: string) {
+function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | null, mine: number, rest: string) {
   const box = useRef<HTMLDivElement>(null), lines = useRef<HTMLDivElement>(null), at = useRef(new Map<number, HTMLElement>());
   const was = useRef<{ history: HistoryLoad; newest: number; mine: number; height: number; view: number } | null>(null);
   const glide = useRef<{ to: number | null; until: number } | null>(null);
@@ -148,13 +148,13 @@ function useReading(items: ThreadItem[], history: HistoryLoad, mine: number, res
   useLayoutEffect(() => {
     const b = box.current!, then = was.current;
     const came = then ? items.filter((i) => i.id > then.newest) : [];
-    const answer = came.find((i) => i.kind === 'her')?.id ?? null;
+    const now = came.find((i) => i.kind === 'her')?.id ?? null;
     if (items.length === 0 && mine === 0) { /* what an empty one says is read from its beginning */ }
-    else if (!then || then.history !== history) go(null, true);
+    else if (!then || then.history !== history) go(answer, true);
     else if (mine > then.mine) go(null);
-    else if (glide.current && Date.now() < glide.current.until) go(answer ?? glide.current.to);
-    else if (then.height - b.scrollTop - then.view <= NEAR_PX) go(answer);
-    else if (came.some((i) => i.kind !== 'act' && i.kind !== 'you')) setFresh((f) => f ?? { to: answer });
+    else if (glide.current && Date.now() < glide.current.until) go(now ?? glide.current.to);
+    else if (then.height - b.scrollTop - then.view <= NEAR_PX) go(now);
+    else if (came.some((i) => i.kind !== 'act' && i.kind !== 'you')) setFresh((f) => f ?? { to: now });
     was.current = { history, newest, mine: Math.max(mine, then?.mine ?? 0), height: b.scrollHeight, view: b.clientHeight };
   }, [items.length, newest, history, mine, rest]);
   return {
@@ -171,6 +171,12 @@ function useReading(items: ThreadItem[], history: HistoryLoad, mine: number, res
     },
     row: (id: number) => (e: HTMLElement | null) => { if (e) at.current.set(id, e); else at.current.delete(id); },
   };
+}
+
+/** What she said last, unless the owner said something since: then that is where they left off. */
+function newestAnswer(items: ThreadItem[], pending: readonly Pending[]): number | null {
+  const last = items.findLast((i) => i.kind === 'her' || i.kind === 'you');
+  return last?.kind === 'her' && pending.length === 0 ? last.id : null;
 }
 
 export function Thread({ items, pending, session, history, manifest, hears = false, onRetry, onResend }: {
@@ -201,7 +207,7 @@ export function Thread({ items, pending, session, history, manifest, hears = fal
   const note = threadNote(history, isEmpty, session.state, lost);
   const q = useQuestion(session.state === 'awaiting-permission' ? session : null);
   const last = list.at(-1), doing = last?.kind === 'trail' ? last.acts.at(-1)! : null;
-  const reading = useReading(items, history, pending.reduce((m, p) => Math.max(m, p.id), 0), `${session.state} ${q?.key ?? ''}`);
+  const reading = useReading(items, history, newestAnswer(items, pending), pending.reduce((m, p) => Math.max(m, p.id), 0), `${session.state} ${q?.key ?? ''}`);
 
   return (
     <>

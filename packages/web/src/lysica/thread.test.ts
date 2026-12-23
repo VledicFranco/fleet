@@ -161,6 +161,33 @@ test('what comes after the words, a sticker or a picture, moves nobody from wher
   await p.close();
 });
 
+test('it opens at her newest answer: from its first line when that is longer than the view, also once its sticker is there or more came after it; at its end once the owner said something since', async () => {
+  const idle = { ...her(null), state: 'idle' } as SessionInfo;
+  const said: ThreadItem[] = [{ kind: 'you', id: 1, at: '', text: 'What did you find?' }, { kind: 'her', id: 2, at: '', text: 'A long report.' }];
+  /** Where it goes as her history arrives, in a view of 400 on 1600, and once a sticker made that 1800. */
+  const opens = async (items: ThreadItem[], pending: Pending[] = []) => {
+    const went: number[] = [];
+    const view = (history: 'loading' | 'loaded') => createElement(Thread, { items: history === 'loaded' ? items : [], pending: history === 'loaded' ? pending : [], session: idle, history, manifest: null, onRetry: () => undefined, onResend: () => undefined });
+    const p = await draw(view('loading'));
+    await p.lay('lys-thread', { clientHeight: 400, scrollHeight: 1600, scrollTo(this: { scrollTop: number }, o: { top: number }) { went.push(o.top); this.scrollTop = o.top; } } as never);
+    went.length = 0;
+    await p.show(view('loaded'));
+    const top = went.at(-1)!;
+    await wait(1000);
+    await p.lay('lys-thread', { scrollHeight: 1800 });
+    const then = went.at(-1)!;
+    await p.close();
+    return [top, then];
+  };
+  const [top, then] = await opens(said);
+  assert.ok(top < 400, `its first line, not the end at 1200: ${top}`);
+  assert.equal(then, top, 'a sticker that comes under it moves nobody');
+  const act: ThreadItem = { kind: 'act', id: 3, at: '', icon: 'read', label: 'Read', tool: 'Read', detail: '' }, note: ThreadItem = { kind: 'note', id: 4, at: '', text: 'This is Fleet itself: news.' };
+  assert.equal((await opens([...said, act, note]))[0], top, 'what she did and what Fleet told her since is not what the owner came for');
+  assert.deepEqual(await opens([...said, { kind: 'you', id: 5, at: '', text: 'Do the second.' }]), [1200, 1400]);
+  assert.deepEqual(await opens(said, [{ id: 1, text: 'Do the second.', after: 2 }]), [1200, 1400], 'and while it is on its way to her');
+});
+
 test('what an empty conversation says is read from its beginning', async () => {
   const went: number[] = [];
   const p = await draw(thread({ ...her(null), state: 'busy' } as SessionInfo));

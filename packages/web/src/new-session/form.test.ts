@@ -4,12 +4,36 @@ import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import type { AccountInfo, NodeInfo } from '@fleet/protocol';
 import { calls, draw, hub, newPage, put } from '../page.testkit.ts';
+import { whenText } from '../kit/index.ts';
 import { NewSessionDialog } from './index.ts';
 
 interface El { attributes: Record<string, string>; nodeName: string; textContent: string; ownerDocument: unknown; all(): El[] }
 const page = document as unknown as { body: El; createElement(name: string): object; querySelector: unknown };
 const nodes = [{ id: 'n1', name: 'mini', online: true, roots: ['/w'] }] as unknown as NodeInfo[];
 const accounts = [{ id: 'a1', nodeId: 'n1', name: 'one', status: 'ready' }] as unknown as AccountInfo[];
+
+test('no account of that computer is ready: it says why, that each is used up and until when, and «logged-in» only where a login is what is missing', async () => {
+  newPage();
+  const make = page.createElement;
+  page.body.ownerDocument = page;
+  page.querySelector = () => null;
+  page.createElement = (name) => Object.assign(make(name), { options: [], select: () => undefined, contains: () => true, scrollIntoView: () => undefined });
+  for (const path of ['/api/workdirs', '/api/vault', '/api/vault/profiles']) hub.set(path, () => ({ items: [], dirs: [], secrets: [], profiles: [] }));
+  const back = new Date(Date.now() + 3_600_000).toISOString();
+  const says = async (...all: Array<Partial<AccountInfo>>) => {
+    const p = await draw(createElement(NewSessionDialog, { nodes, accounts: all.map((a, i) => ({ id: `a${i}`, nodeId: 'n1', ...a }) as AccountInfo), sessions: [] }));
+    const text = page.body.all().find((e) => e.nodeName === 'FORM')!.textContent;
+    await p.close();
+    return text;
+  };
+  try {
+    const none = 'A session needs a logged-in Claude account.';
+    const spent = await says({ name: 'one', status: 'depleted', usage: { sessionPct: 100, sessionResetsAt: back, observedAt: '', source: 'statusline' } }, { name: 'two', status: 'depleted', depletedReason: "You've hit your limit · resets 3am (UTC)" }, { name: 'three', status: 'needs-login' });
+    assert.ok(spent.includes(`one is out of usage until ${whenText(back)}, two is out of usage · resets 3am (UTC).`), spent);
+    assert.ok(!spent.includes(none));
+    assert.ok((await says({ name: 'three', status: 'needs-login' })).includes(none));
+  } finally { page.createElement = make; }
+});
 
 test('«Other…» asks for the id before it can start, and remembers it once a session started with it; on a phone the folder is not selected as the form opens', async () => {
   newPage();

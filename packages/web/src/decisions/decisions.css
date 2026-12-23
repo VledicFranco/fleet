@@ -60,6 +60,8 @@
 .tray-sheet:not(.open) .decision:not(.decision-plugin, .decision-connection, .decision-account) .decision-what::before { height: 17px; }
 /* A yes to a folder is a yes to what trust means: that is said beside the button, not only where the sheet opens. */
 .tray-sheet:not(.open) .decision-trust .decision-body .small { display: block; }
+/* Out of usage with no account to switch to: what helps is all the card has to say. */
+.tray-sheet:not(.open) .decision-limited:not(:has(.decision-go)) .decision-body .small { display: block; }
 /* On a phone of ordinary height a decision card's answers and how they are undone stay in sight: what somebody outside wrote
    gives way first, then the words above them scroll, faded where they go on (the fade lies on nothing once they are at their
    end). Where the sheet has less room than that needs (a very short screen, a reply of hers over the dock), a long card scrolls as

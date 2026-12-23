@@ -42,12 +42,13 @@ button.last-prompt { display: block; width: 100%; min-height: var(--press); padd
   .control > span > .icon { flex: none; }
 }
 @media (max-width: 700px) {
-  .term-wrap { height: 42vh; height: 42dvh; overflow-x: auto; }
+  /* With an answer of a line or two over it, all of the page is in sight on a phone of 844. */
+  .term-wrap { height: 36vh; height: 36dvh; overflow-x: auto; }
   /* The seven that answer a question, in one hand's width: 6 × 44, Enter and what is between them. */
   .keybar { gap: 4px; }
   .btn-key { min-width: 44px; padding-inline: 8px; }
 }
 @media (max-width: 380px) {
-  .keybar { gap: 2px; }
+  .session-foot > .keybar { gap: 2px; padding-inline: 1px; }
   .btn-key { padding-inline: 4px; }
 }

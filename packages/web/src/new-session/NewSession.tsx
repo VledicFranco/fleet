@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo, WorkdirItem } from '@fleet/protocol';
 import { errorText, get, post, recentCwds, rememberCwd, ui, useSaved } from '../data/index.ts';
-import { baseName, browserProblem, COPY_GOES, Icon, Kbd, Modal, navigate, relTime, shortPath, burstFrom, usageNow, vaultSpawnFields, worktreeProblem, type BrowserChoice } from '../kit/index.ts';
+import { baseName, browserProblem, COPY_GOES, Icon, Kbd, Modal, navigate, outOfUsage, relTime, shortPath, burstFrom, usageNow, vaultSpawnFields, worktreeProblem, type BrowserChoice } from '../kit/index.ts';
 import { useVaultChoices, VaultFields } from './VaultFields.tsx';
 
 export const MODELS: Array<{ value: string; label: string; hint: string }> = [
@@ -110,6 +110,8 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   };
 
   const ready = accounts.filter((a) => a.nodeId === nodeId && a.status === 'ready');
+  /** Logged in and used up: another login is not what it lacks. */
+  const spent = accounts.filter((a) => a.nodeId === nodeId && a.status === 'depleted').map((a) => `${a.name} is ${outOfUsage(a)}`).join(', ');
   const derivedName = useMemo(() => {
     const base = baseName(cwd.trim()) || 'session';
     const taken = new Set(sessions.filter((s) => s.state !== 'exited').map((s) => s.name));
@@ -249,7 +251,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
         {blocked === 'no-account' && (
           <div className="callout" data-testid="ns-no-account">
             <Icon name="user" />
-            <span><b>No account is ready on {node?.name}.</b> A session needs a logged-in Claude account.</span>
+            <span><b>No account is ready on {node?.name}.</b> {spent ? `${spent}.` : 'A session needs a logged-in Claude account.'}</span>
             <button type="button" className="btn btn-primary btn-small" onClick={() => ui.open({ kind: 'add-account', nodeId })} data-testid="ns-add-account">Add an account</button>
           </div>
         )}

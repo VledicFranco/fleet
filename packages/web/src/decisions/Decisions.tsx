@@ -1,14 +1,14 @@
 // The tray of what needs the owner (UX.md rule 2): it stays over the canvas wherever that is panned, and steps aside
 // while any panel is open (the status line keeps the count in view). Each thing is one card, answered in one tap where it
 // stands. On a phone it is a sheet above the dock that shows the first one and opens to all of them. A card the owner may be
-// about to answer keeps its place: what is new waits behind it, and what was answered stays a moment, taking no tap. One
-// that moved all the same takes none either, until it stood still (kit, AnswerButton). The cards are built by decide.ts;
-// this file draws them and sends the answer to the hub.
+// about to answer keeps its place, and what is new waits behind it; only what holds up work passes news that nobody touches.
+// What was answered stays a moment, taking no tap. A card that moved all the same takes none either, until it stood still
+// (kit, AnswerButton). The cards are built by decide.ts; this file draws them and sends the answer to the hub.
 import { useEffect, useRef, useState } from 'react';
 import { answer, errorText, notAnswered, post, ui, type Press } from '../data/index.ts';
 import { Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, whenText, useSteady, AnswerButton, askedClass, type Fix } from '../kit/index.ts';
 import type { SessionInfo } from '@fleet/protocol';
-import type { Answer, Decision, Option } from './decide.ts';
+import { holdsUp, type Answer, type Decision, type Option } from './decide.ts';
 
 const ICON: Record<Decision['kind'], string> = { card: 'target', permission: 'alert', trust: 'shield', gate: 'login', limited: 'gauge', account: 'user', suggestion: 'bot', task: 'check', connection: 'plug', plugin: 'bell' };
 
@@ -52,6 +52,31 @@ function useNear() {
   return { near, come: () => now(true), gone: () => now(false), leave: () => { clearTimeout(left.current); left.current = setTimeout(() => setNear(false), NEAR_MS); } };
 }
 
+/** Away for longer than a glance at something else. */
+const AWAY_MS = 60_000;
+/** How long the hub may take to tell a page that is come back to what it missed (data/ws.ts, GREETED_MS). */
+const TOLD_MS = 3000;
+
+/** The page is come back to: for this moment it is as one just opened. `then`: as it is. */
+function useBack(then: () => void): boolean {
+  const [back, setBack] = useState(false), does = useRef(then);
+  does.current = then;
+  useEffect(() => {
+    let left = Infinity, timer: ReturnType<typeof setTimeout> | undefined;
+    const turn = () => {
+      if (document.hidden) { left = Date.now(); return; }
+      if (Date.now() - left < AWAY_MS) return;
+      does.current();
+      setBack(true);
+      clearTimeout(timer);
+      timer = setTimeout(() => setBack(false), TOLD_MS);
+    };
+    document.addEventListener('visibilitychange', turn);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', turn); };
+  }, []);
+  return back;
+}
+
 /** Nothing is sent while the hub is out of reach; a page elsewhere, or a panel, still opens. */
 const NEEDS_HUB = (a: Answer) => a !== 'link' && a !== 'go';
 
@@ -70,7 +95,9 @@ export function Decisions({ items, count, lost, greeted, sheet, open, onOpen, pl
   // The last of what the hub tells comes in the same drawing as `greeted`: from the one after it, what stands there was seen.
   const told = useRef(greeted);
   useEffect(() => { told.current = greeted; }, [greeted]);
-  const rows = useSteady(items, (d) => d.key, !told.current ? 0 : sheet ? (open ? Infinity : 1) : open && near ? Infinity : 0);
+  const list = useRef<HTMLDivElement>(null);
+  const back = useBack(() => { gone(); list.current?.scrollTo({ top: 0 }); });
+  const rows = useSteady(items, (d) => d.key, !told.current || back ? 0 : sheet ? (open ? Infinity : 1) : open && near ? Infinity : 0, near ? undefined : holdsUp);
   const shown = open ? rows : sheet ? rows.slice(0, 1) : [];
   const places = shown.map((r) => `${r.key} ${r.gone}`).join('\n');
   useEffect(() => { if (byKey.current && document.activeElement === document.body) head.current?.focus(); }, [places]);
@@ -81,12 +108,12 @@ export function Decisions({ items, count, lost, greeted, sheet, open, onOpen, pl
   return (
     <section className={`tray${sheet ? ' tray-sheet' : ''}${open ? ' open' : ''}`} data-testid="needs-you" aria-label="Needs you"
       onPointerEnter={come} onPointerDown={come} onPointerLeave={leave}
-      onFocus={(e) => { byKey.current = e.target.matches(':focus-visible'); come(); }} onBlur={(e) => { if (e.relatedTarget) byKey.current = false; leave(); }}>
+      onFocus={(e) => { byKey.current = e.target.matches(':focus-visible'); if (byKey.current) come(); /* a button that was tapped keeps the focus long after the finger left */ }} onBlur={(e) => { if (e.relatedTarget) byKey.current = false; leave(); }}>
       <button ref={head} className="tray-head" onClick={() => onOpen(!open)} aria-expanded={open} data-testid="needs-you-toggle">
         <ToneIcon tone="needs-you" size={18} label="" /><b>{count}</b><span className="sr" role="status">{count === 1 ? 'thing needs you' : 'things need you'}</span>
         <span className="grow" />{(!sheet || items.length > 1 || rows[0].item.kind === 'card') && <Icon name={open ? (sheet ? 'down' : 'up') : sheet ? 'up' : 'down'} size={16} />}
       </button>
-      {shown.length > 0 && <div className="tray-list">{shown.map((r) => <DecisionCard key={r.key} d={r.item} gone={r.gone} lost={lost} plugins={plugins} />)}</div>}
+      {shown.length > 0 && <div ref={list} className="tray-list">{shown.map((r) => <DecisionCard key={r.key} d={r.item} gone={r.gone} lost={lost} plugins={plugins} />)}</div>}
     </section>
   );
 }

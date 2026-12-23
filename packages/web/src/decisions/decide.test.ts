@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, DecisionCard, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
+import { whenText } from '../kit/index.ts';
 import { waitingCount } from './decide.ts';
 import { decide } from './decide.testkit.ts';
 
@@ -12,6 +13,8 @@ const task = (id: number, status: TaskInfo['status'], sessionId: string | null =
   id, objective: `objective ${id}`, status, sessionId, cwd: '/home/me/notes', attempts: 1, maxAttempts: 3, updatedAt: '2026-01-01T00:00:00Z',
 } as unknown as TaskInfo);
 
+const account = (id: string, status: AccountInfo['status'], more: Partial<AccountInfo> = {}): AccountInfo => ({ id, name: id, nodeId: 'n', status, ...more } as unknown as AccountInfo);
+
 const online = new Set(['n']);
 
 test('decisions: one card per thing that waits, blocked agents first, each answer named by its outcome', () => {
@@ -21,6 +24,7 @@ test('decisions: one card per thing that waits, blocked agents first, each answe
       session('ask', 'awaiting-permission', { pendingPermission: perm }), session('setup', 'gate', { gate: 'other' })],
     suggestions: new Map([['id-nudge', 2]]),
     tasks: [task(1, 'working'), task(2, 'suspended', 'id-idle'), task(3, 'suspended')],
+    accounts: [account('a', 'depleted'), account('b', 'ready')],
   });
   assert.deepEqual(out.map((d) => [d.kind, d.who]), [
     ['permission', 'ask'], ['limited', 'out'], ['trust', 'trust'], ['gate', 'setup'], ['task', 'Task'], ['task', 'Task'], ['suggestion', 'nudge'],
@@ -43,6 +47,17 @@ test('decisions: one card per thing that waits, blocked agents first, each answe
   assert.equal(out[0].testId, 'need-ask');
   assert.deepEqual([out[0].asked, out[1].asked], [perm, undefined], 'an answer says which question it is for');
   assert.match(out.find((d) => d.kind === 'task')!.effect!, /^In ~\/notes, try 1\/3\. /);
+});
+
+test('out of usage: «Switch account» is there only while another account of that computer can take the session; else the card says what helps, and when', () => {
+  const at = new Date(Date.now() + 3_600_000).toISOString();
+  const asks = (...accounts: AccountInfo[]) => { const [d] = decide({ online, sessions: [session('out', 'limited')], suggestions: new Map(), tasks: [], accounts }); return [d.options.map((o) => o.answer), d.effect]; };
+  const spent = account('a', 'depleted', { usage: { weekPct: 100, weekResetsAt: at, observedAt: '', source: 'statusline' } });
+  assert.deepEqual(asks(spent, account('b', 'ready')), [['handoff', 'go'], 'Switching continues the same conversation on another of your accounts.']);
+  const waits = [['go'], `No other account on its computer has usage left. Add one in Claude accounts, or tell it to go on once its own has some again (${whenText(at)}).`];
+  for (const other of [[], [account('b', 'depleted')], [account('b', 'needs-login')], [account('b', 'ready', { nodeId: 'm' })], [account('b', 'ready', { depletedUntil: at })]]) assert.deepEqual(asks(spent, ...other), waits, JSON.stringify(other));
+  assert.deepEqual(asks(account('a', 'depleted')), [['go'], 'No other account on its computer has usage left. Add one in Claude accounts, or tell it to go on once its own has some again.'], 'nobody said when');
+  assert.deepEqual(asks(account('a', 'ready')), [['go'], 'Its account has usage again: tell it to go on.']);
 });
 
 test('decisions: nothing waits, no cards; a login session at its own gate is not a decision', () => {

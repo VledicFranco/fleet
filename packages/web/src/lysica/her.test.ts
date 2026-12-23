@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, DecisionCard, FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { canWake, emptyLead, herSession, herStatus, historyView, newestReply, settleHistory, speechBaseline, speechStep, takesOrders, threadNote, type History, type Spoken } from './her.ts';
+import { whenText } from '../kit/index.ts';
 import { newPage } from '../page.testkit.ts';
 import { commands } from '../commander.testkit.ts';
 
@@ -34,6 +35,14 @@ test('her status line: what she does, or what the keeper does while she is not r
   // Out of usage: until when, where Claude Code says it, with the zone that hour is in, and no promise of another account, which there may not be.
   const limited = (message: string) => herStatus({ state: 'limited', limitHit: { at: '', message } } as SessionInfo, noon).text;
   assert.deepEqual(["You've hit your limit · resets 3am (UTC)", "You've hit your weekly limit · resets Dec 16 at 10pm", 'Claude usage limit reached.'].map(limited), ['Out of usage · resets 3am (UTC)', 'Out of usage · resets Dec 16 at 10pm', 'Out of usage']);
+  // Whether another account is free is said once the accounts are known; the hour is the owner's own where Fleet knows it.
+  const back = new Date(Date.now() + 3_600_000).toISOString();
+  const at = (...accounts: Array<Partial<AccountInfo>>) => herStatus({ state: 'limited', nodeId: 'n', accountId: 'a', limitHit: { at: '', message: "You've hit your limit · resets 3am (UTC)" } } as SessionInfo, { ...noon, accounts: accounts.map((a) => ({ nodeId: 'n', ...a }) as AccountInfo) }).text;
+  const spent = { id: 'a', status: 'depleted' as const, usage: { sessionPct: 100, sessionResetsAt: back, observedAt: '', source: 'statusline' as const } };
+  assert.equal(at(spent), `Out of usage until ${whenText(back)}, no other account is free`);
+  assert.equal(at({ ...spent, usage: null }, { id: 'b', status: 'depleted' }), 'Out of usage · resets 3am (UTC), no other account is free');
+  assert.equal(at(spent, { id: 'b', status: 'ready' }), `Out of usage until ${whenText(back)}`, 'Fleet moves her: nothing is promised, and nothing denied');
+  assert.equal(at({ id: 'a', status: 'ready' }), 'Has usage again: tell her to go on in her terminal');
   for (const her of [s, null, { state: 'gate', gate: 'trust' } as SessionInfo]) assert.deepEqual(herStatus(her, { ...noon, keeper: waiting, lost: true }), { text: 'Out of reach', tone: 'rest' }, 'what was last known of her is old');
 });
 

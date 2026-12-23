@@ -82,7 +82,7 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
 - `kit`: the shared pieces (every measure and control of the look, `tokens.css` and `controls.css`; format, events, attention, the six states and their badge, the plugins' rules, the host of a
   link, the boundary round what may fail to draw, when what asks takes no tap (a button that came, changed or
   moved: `moved.ts`, worn by `AnswerButton`) and what keeps its place in a list, the question a panel asks
-  (`question.ts`), routing, icons, widgets (`AnswerButton`, `PageLink` for a link to a page of Fleet, a dialog, and how a dialog or a panel holds the keyboard), particles, the bend at the rim of a small bar of glass (`lens.ts`), the vault's
+  (`question.ts`), routing, icons, widgets (`AnswerButton`, `PageLink` for a link to a page of Fleet, a dialog, and how a dialog or a panel holds the keyboard), particles, the bend at the rim of a small bar of glass (`lens.ts`), which account can take a session on and until when one is used up (`usage.ts`, the rule of the hub's own pick), the vault's
   name and spawn rules, the browsers that keep logins (`browsers.ts`: the owner's accounts in one, the session that has it, and its switch, for
   the Vault and the Plugins page), a session's domain, `DomainTag`, which its card, its row and its panel show beside its account, and
   `sessionAbout`, what the pointer shows over its card or its row, and a session's own git worktree: the one Remove both
@@ -107,7 +107,7 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   counts a worker's. Who she is (V-10) is chosen in `Personas.tsx`, over `data/persona.ts`: the first step that asks, and the
   dialog that chooses, makes or changes a persona.
 - `session` owns the xterm.js terminal (`Terminal.tsx`; `follow.ts` keeps it at its end), which the keyboard enters with Enter and leaves with F6, and what a
-  session asks above it (`Asks.tsx`), what Claude said last beside it (`LastAnswer.tsx`), whether its prompt box has a use
+  session asks above it (`Asks.tsx`), what Claude said last beside it (`LastAnswer.tsx`), the way off the list once it ended (`Ended.tsx`), whether its prompt box has a use
   (`box.ts`: not once it ended), the page a login asks to open
   (`link.ts` reads it from the terminal, `LoginLink.tsx` offers it), and the end of a login (`login.ts`). `list` is the canvas as rows, with the finished sessions and the
   running tasks (`Tasks.tsx`; RFC 002 A-4).
@@ -118,13 +118,14 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
 `accounts/accounts.test.ts`: a new account's name, and no figure of usage that is over, `lysica/lysica.test.ts`, `lysica/voice.test.ts`: the microphone is never left open, `decisions/decide.test.ts` (the hub's decision cards first, the other kinds as before), `plugins/plugins.test.ts`: a connection's
 form, and an opened card whose list moves or changes; `plugins/accounts.test.ts` and `vault/profiles.test.ts`: the owner's accounts, and what is asked and said when a browser with some in it is opened to Lysica, closed, or its account removed; `mission/scene.test.ts` and `mission/layout.test.ts`: what is on the canvas, that nothing overlaps and nothing moves, and that a tie crosses no card where Fleet placed the zones;
 `mission/ties.test.ts` and `mission/moves.test.ts`: which account a session's card says and what an account's says of its usage, and for how long a move shows;
+`kit/usage.test.ts`: which account can take a session on, and until when one is used up, never a guess told as known;
 `kit/takes.test.ts` and `mission/takes.test.ts`: what sessions take, in words, following each reading, and nothing where it is not known;
 `kit/timeline.test.ts`: a session's timeline says each thing once;
 `mission/domains.test.ts`: a session's domain on its card, under the pointer over it and on its row, and nothing of domains without them; `mission/sheet.test.ts`: the room kept for a phone's sheet;
 `measure/measure.test.ts`: when a page counts as looked at, what is kept while the hub is away, and the week's line;
 `data/data.test.ts`: reconnect delays, when a page is stale, a reveal without a password, a 401 asking for a new cookie,
 whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's place, the domains, when a new or restarted page has been greeted); what a second tap, a busy fleet or a half-typed line does over time, on a page without a browser
-(`page.testkit.ts`, which also lets a test import the canvas's cards, whose plugin faces import stylesheets: `kit/moved.test.ts`, `kit/route.test.ts` (the history as the page walks it), `decisions/tray.test.ts`, `decisions/asked-here.test.ts`, `session/asks.test.ts`, `session/composer.test.ts` (words that a move to another account cut are back in the box), `session/last-answer.test.ts`, `session/link.test.ts` (which addresses are a login's), `kit/question.test.ts`, `list/ListView.test.ts`, `new-session/NewSession.test.ts` (a refused start brought into view), `new-session/form.test.ts` (what it remembers), `audit/audit.test.ts`, and `thread`, `dock` (her panel's messages on their way among them) and `composer.test.ts` in
+(`page.testkit.ts`, which also lets a test import the canvas's cards, whose plugin faces import stylesheets: `kit/moved.test.ts`, `kit/route.test.ts` (the history as the page walks it), `decisions/tray.test.ts`, `decisions/asked-here.test.ts`, `session/asks.test.ts`, `session/composer.test.ts` (words that a move to another account cut are back in the box), `session/ended.test.ts`, `session/last-answer.test.ts`, `session/link.test.ts` (which addresses are a login's), `kit/question.test.ts`, `list/ListView.test.ts`, `new-session/NewSession.test.ts` (a refused start brought into view), `new-session/form.test.ts` (what it remembers, and why it cannot start), `audit/audit.test.ts`, and `thread`, `dock` (her panel's messages on their way among them) and `composer.test.ts` in
 `lysica/`); with another commander chosen through
 `commander.testkit.ts`, Fleet's own words say her name and follow a switch while what they quote keeps its words, the word
 "Lysica" in it too and her session, which keeps the name Lysica, is shown by hers (`words.test.ts` in `decisions/`, `mission/`, `list/`, `vault/`,

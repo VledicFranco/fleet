@@ -9,8 +9,8 @@ import { AskedHere } from '../decisions/index.ts';
 import { AnswerButton, askedClass, askedText, Icon, shortPath, useLost, useQuestion, useSteady } from '../kit/index.ts';
 import { LoginLink } from './LoginLink.tsx';
 
-export function Asks({ s, online, node, account, others, suggestions, asks, link = null }: {
-  s: SessionInfo; online: boolean; node: string; account: string; /** How many other accounts its computer has. */ others: number;
+export function Asks({ s, online, node, account, stuck, suggestions, asks, link = null }: {
+  s: SessionInfo; online: boolean; node: string; account: string; /** Out of usage, what helps while no other account can take it on; null while one can. */ stuck: string | null;
   suggestions: Suggestion[]; /** Why nothing can be sent to it now. */ asks: string | null;
   /** The page its login asks to open, as its terminal shows it. */ link?: string | null;
 }) {
@@ -40,8 +40,8 @@ export function Asks({ s, online, node, account, others, suggestions, asks, link
         <div className="banner banner-needs" data-testid="limit-banner">
           <div><Icon name="gauge" /> <b>Usage limit reached</b> on account {account}{s.limitHit?.message ? <>: {s.limitHit.message}</> : null}.</div>
           <div className="row gap wrap">
-            <AnswerButton answers={s.accountId} className="btn btn-primary" disabled={lost || others === 0} onClick={() => void run(() => post(`${base}/handoff`, {}))} data-testid="limit-handoff"><Icon name="swap" /> Switch to another account and continue</AnswerButton>
-            {others === 0 && <span className="muted small">No other account on {node} yet. Add one in Claude accounts.</span>}
+            {stuck === null && <AnswerButton answers={s.accountId} className="btn btn-primary" disabled={lost} onClick={() => void run(() => post(`${base}/handoff`, {}))} data-testid="limit-handoff"><Icon name="swap" /> Switch to another account and continue</AnswerButton>}
+            {stuck !== null && <span className="small" data-testid="limit-stuck">{stuck}</span>}
           </div>
         </div>
       )}

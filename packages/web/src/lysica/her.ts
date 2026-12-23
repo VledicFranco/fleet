@@ -5,7 +5,7 @@
 // one supervisor and the hub keeps her awake (ADR-008). Pure but for her name in what the hub says of her (`named`).
 import type { AccountInfo, DecisionCard, FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
 import { isHerSession, named, save, saved, type KeeperStatus, type LysicaStatus, type Reply } from '../data/index.ts';
-import { answerWaits, askedBy } from '../kit/index.ts';
+import { answerWaits, askedBy, canTake, hasUsage, outOfUsage } from '../kit/index.ts';
 import { isNight } from './mood.ts';
 
 export const isLysica: (s: SessionInfo) => boolean = isHerSession;
@@ -22,12 +22,15 @@ export const takesOrders = (s: SessionInfo): boolean => s.state === 'idle' || s.
 /** Whether trying to wake her now can help: an account with usage left on a computer that is online (the hub's pickAccount). */
 export function canWake(nodes: readonly NodeInfo[], accounts: readonly AccountInfo[], now = Date.now()): boolean {
   const online = new Set(nodes.filter((n) => n.online).map((n) => n.id));
-  return accounts.some((a) => a.status === 'ready' && online.has(a.nodeId) && (!a.depletedUntil || Date.parse(a.depletedUntil) <= now));
+  return accounts.some((a) => online.has(a.nodeId) && hasUsage(a, now));
 }
 
-/** «resets 3am (UTC)», when Claude Code's words of the limit say it («You've hit your limit · resets 3am (UTC)»). With its zone, which is
- *  her computer's: without it an owner in another would wait for the wrong hour. */
-const resets = (said: string | undefined): string => /\bresets [^()\n]*[^()\s.](?: \([^()\n]+\))?/.exec(said ?? '')?.[0] ?? '';
+/** Out of usage: until when, and that no other account can take her on, once the page knows the accounts. That one can is no promise: Fleet moves her, or says why not. */
+function usedUp(s: SessionInfo, accounts: readonly AccountInfo[] | undefined): string {
+  const own = accounts?.find((a) => a.id === s.accountId), out = outOfUsage(own, s.limitHit?.message);
+  if (own && hasUsage(own)) return 'Has usage again: tell her to go on in her terminal';
+  return `O${out.slice(1)}${accounts?.length && canTake(s, accounts).length === 0 ? ', no other account is free' : ''}`;
+}
 
 /** What the drive switch really allows (it is granted to the API token, which only Lysica holds). */
 export const DRIVE_ALL_TITLE = 'When on, Lysica acts on every worker session as if you had granted her drive: '
@@ -53,7 +56,7 @@ export type Tone = 'ok' | 'busy' | 'speak' | 'listen' | 'warn' | 'rest';
  * her yet says why in place of her idle line, as on a worker's card. `lost`: the hub is out of reach, so nothing known of her
  * is still true. `reasoned`: why she cannot wake stands under it (her page).
  */
-export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | null; lost?: boolean; reasoned?: boolean; commanding?: boolean; speaking?: boolean; recording?: boolean; hour: number; cards: readonly DecisionCard[] }): { text: string; tone: Tone } {
+export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | null; lost?: boolean; reasoned?: boolean; commanding?: boolean; speaking?: boolean; recording?: boolean; hour: number; cards: readonly DecisionCard[]; /** The owner's, once known. */ accounts?: readonly AccountInfo[] }): { text: string; tone: Tone } {
   if (o.lost) return { text: 'Out of reach', tone: 'rest' };
   if (!s) {
     const k = o.keeper;
@@ -67,7 +70,7 @@ export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | nu
   switch (s.state) {
     case 'awaiting-permission': return { text: 'Waiting for your permission', tone: 'warn' };
     case 'gate': return { text: s.gate === 'trust' ? 'Asks to enter her base camp' : 'Needs you in her terminal', tone: 'warn' };
-    case 'limited': return { text: ['Out of usage', resets(s.limitHit?.message)].filter(Boolean).join(' · '), tone: 'warn' };
+    case 'limited': return { text: usedUp(s, o.accounts), tone: 'warn' };
     case 'spawning': case 'exited': return { text: 'Waking up', tone: 'busy' }; // Fleet starts her again
   }
   const asks = askedBy(o.cards).get(s.id);

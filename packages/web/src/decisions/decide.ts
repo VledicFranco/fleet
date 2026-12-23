@@ -6,7 +6,7 @@
 // depends on it): the view runs the answers.
 import type { AccountInfo, CardAction, DecisionCard, OutsideWords, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { sessionName, type Press } from '../data/index.ts';
-import { accountTone, attention, cardPath, sessionPath, shortPath, taskTone, troubleOf, waits, type Fix, type Waits } from '../kit/index.ts';
+import { accountTone, attention, cardPath, sessionPath, shortPath, stuckOnUsage, taskTone, troubleOf, waits, type Fix, type Waits } from '../kit/index.ts';
 
 /** What an answer does; the view maps each to one hub call. `go` only opens a panel, `link` a page elsewhere. */
 export type Answer = 'card' | 'approve' | 'deny' | 'trust' | 'handoff' | 'confirm' | 'reject' | 'login' | 'press' | 'mend' | 'link' | 'go';
@@ -79,6 +79,8 @@ const open = (to: string, label = 'Open'): Option => ({ answer: 'go', label, to,
  * expensive state), then what Fleet itself needs, then tasks and suggestions, then the owner's own news.
  */
 const RANK: Record<Decision['kind'], number> = { card: 0, permission: 1, limited: 2, trust: 3, gate: 4, account: 5, task: 6, suggestion: 7, connection: 8, plugin: 9 };
+/** Work waits for it, or Fleet itself does: it goes before what only tells the owner something. */
+export const holdsUp = (d: Decision): boolean => RANK[d.kind] < RANK.suggestion;
 /** So one full inbox never hides another: the rest of a card's items are behind one line that opens it. */
 const PER_CARD = 3;
 
@@ -112,13 +114,14 @@ export function decisions({ online, sessions, everyone, suggestions, tasks, acco
     // A session's own decision card is in the tray as itself (above): here only what it asks on its screen.
     const why = attention(s, suggestions.get(s.id) ?? 0, online.has(s.nodeId));
     if (!why) continue;
-    const answerable = why.kind === 'permission' || why.kind === 'trust' || why.kind === 'limited' ? why.kind : null;
+    const stuck = why.kind === 'limited' ? stuckOnUsage(s, accounts) : null;
+    const answerable = why.kind === 'permission' || why.kind === 'trust' || (why.kind === 'limited' && stuck === null) ? why.kind : null;
     // When it began to wait: what is last heard of it moves with everything on its screen. A node of an older release says neither.
     const since = (why.kind === 'permission' ? s.pendingPermission?.seenAt ?? s.pendingPermission?.at : undefined) ?? s.stateAt ?? s.createdAt;
     out.push({
       // Her session keeps the name Lysica whatever persona commands (ADR-023): her card says who asks by the name she goes by.
       key: `s-${s.id}:${why.kind}:${since}`, kind: why.kind, who: sessionName(s), what: why.text, at: since,
-      effect: answerable ? EFFECT[answerable] : null,
+      effect: answerable ? EFFECT[answerable] : stuck,
       options: answerable ? [...SESSION_OPTIONS[answerable], open(sessionPath(s.id))] : [{ ...open(sessionPath(s.id)), primary: true }],
       sessionId: s.id, testId: `need-${s.name}`, ...(answerable === 'permission' ? { asked: s.pendingPermission } : {}),
     });

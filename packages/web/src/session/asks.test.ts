@@ -12,7 +12,7 @@ const session = (over: object) => ({ id: 's', name: 'api', cwd: '/w/api', accoun
 const busy = session({ state: 'busy' }), idle = session({ state: 'idle' });
 const asking = session({ state: 'awaiting-permission', pendingPermission: { tool: 'Bash', summary: 'npm test', at: '1' } });
 const suggestion = (id: number, status = 'pending') => ({ id, sessionId: 's', text: `step ${id}`, status, createdAt: '' }) as unknown as Suggestion;
-const view = (s: SessionInfo, ...suggestions: Suggestion[]) => createElement(Asks, { s, online: true, node: 'desk', account: 'main', others: 1, suggestions, asks: null });
+const view = (s: SessionInfo, ...suggestions: Suggestion[]) => createElement(Asks, { s, online: true, node: 'desk', account: 'main', stuck: null, suggestions, asks: null });
 const sent = () => calls.map((c) => c.path.replace('/api/', ''));
 beforeEach(newPage);
 
@@ -55,6 +55,13 @@ for (const [button, does] of [['suggestion-dismiss', 'dismiss'], ['suggestion-ac
     await p.close();
   });
 }
+
+test('out of usage with no other account that has some: it says what helps, and offers no switch', async () => {
+  const p = await draw(createElement(Asks, { s: session({ state: 'limited' }), online: true, node: 'desk', account: 'main', stuck: 'No other account has usage left.', suggestions: [], asks: null }));
+  assert.equal(p.text('limit-stuck'), 'No other account has usage left.');
+  assert.equal(p.text('limit-handoff'), null);
+  await p.close();
+});
 
 test('a permission answered, and the suggestion that takes its place: a second tap sends nothing', async () => {
   const p = await draw(view(asking, suggestion(1)));
@@ -106,7 +113,7 @@ test('what a session asks on a decision card stands first in its own panel, and 
 
 test('the page a login asks to open has its buttons while its terminal shows it; where nothing can be copied, the address is shown whole', async () => {
   const s = session({ state: 'gate', gate: 'login', role: 'login' }), href = 'https://claude.ai/oauth/authorize?a=1';
-  const at = (link: string | null) => createElement(Asks, { s, online: true, node: 'desk', account: 'main', others: 0, suggestions: [], asks: null, link });
+  const at = (link: string | null) => createElement(Asks, { s, online: true, node: 'desk', account: 'main', stuck: null, suggestions: [], asks: null, link });
   const p = await draw(at(null));
   let selected = 0;
   put('getSelection', () => ({ selectAllChildren: () => { selected++; } }));

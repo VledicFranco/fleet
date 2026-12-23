@@ -261,6 +261,12 @@ test('a session opens where it is: the end of its terminal and the prompt box in
   await page.screenshot({ path: test.info().outputPath('07-wide.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   await ends();
+  // As it opens, on a small phone too: the keys and the prompt box are both in sight, and none of the page lies over them.
+  const free = () => page.locator('.keybar .btn-key, [data-testid="composer"]').evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return x > innerWidth - 16 || (e.contains(document.elementFromPoint(x, y)) && r.bottom <= innerHeight) ? '' : e.getAttribute('data-testid'); }).filter(Boolean));
+  for (const [width, height] of [[360, 640], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(free, { message: `what cannot be tapped at ${width} × ${height}` }).toEqual([]);
+  }
   const frame = page.getByTestId('terminal-frame');
   // More comes: it stays at the end. Who scrolled away from there stays where they are.
   const say = async (text: string) => { await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text }); await expectScreen(page, new RegExp(`Echo: ${text}`)); };
@@ -281,6 +287,27 @@ test('a session opens where it is: the end of its terminal and the prompt box in
     await bar.scrollIntoViewIfNeeded();
     const right = (await bar.boundingBox())!;
     for (const key of ['esc', 'enter', 'up', 'down', '1', '2', '3']) { const b = (await page.getByTestId(`key-${key}`).boundingBox())!; expect(b.x + b.width, `${key} on the bar at ${width} px`).toBeLessThanOrEqual(right.x + right.width + 1); expect(b.width, key).toBeGreaterThanOrEqual(44); }
+  }
+});
+
+test('Stop pressed twice stops a session and takes nothing off the list: «Remove from list» comes elsewhere, and takes no press for a second', async ({ page }) => {
+  await login(page, fleet);
+  for (const width of [390, 1440]) {
+    const s = await fleet.readyWorker('alpha', `twice-${width}`);
+    await page.setViewportSize({ width, height: 900 });
+    await openSession(page, fleet, s.id);
+    if (width < 700) await page.getByTestId('session-settings').click();
+    const stop = (await page.getByTestId('kill-session').boundingBox())!;
+    await page.getByTestId('kill-session').click();
+    const remove = page.getByTestId('forget-session');
+    await remove.waitFor();
+    const box = (await remove.boundingBox())!, x = stop.x + stop.width / 2, y = stop.y + stop.height / 2;
+    expect(x > box.x && x < box.x + box.width && y > box.y && y < box.y + box.height, `under the pointer at ${width} px`).toBe(false);
+    await remove.click({ force: true });
+    await page.waitForTimeout(1200);
+    expect((await fleet.session(`twice-${width}`)).state).toBe('exited');
+    await remove.click();
+    await expect.poll(async () => (await fleet.state()).sessions.some((o) => o.id === s.id)).toBe(false);
   }
 });
 

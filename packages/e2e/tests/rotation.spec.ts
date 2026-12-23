@@ -4,7 +4,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
 import { login, openPanel, openSession, expectScreen } from '../src/ui.ts';
-import type { AccountInfo } from '@fleet/protocol';
+import type { AccountInfo, SessionInfo } from '@fleet/protocol';
 
 let fleet: Fleet;
 let personal: AccountInfo;
@@ -249,4 +249,47 @@ test('H-14 AC-2: a move made while the owner sees the map from far, where no car
   await expect(page.getByTestId('tie')).toHaveCount(0);
   await expect(said).toHaveCount(0);
   await page.context().close();
+});
+
+test('no account left: the page says so and offers no switch, in the tray, on the session, under Lysica and in New session; once one has room again it offers it', async ({ page }) => {
+  // Lysica on the account that stays longest, and she and the worker are told something once nothing is left.
+  const { id: her } = await fleet.ok<SessionInfo>('POST', '/api/lysica', {});
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && (s.gate === 'trust' || s.state === 'idle')), 30_000, 'Lysica at her gate');
+  if ((await fleet.session('Lysica')).gate === 'trust') await fleet.ok('POST', `/api/sessions/${her}/trust`);
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle'), 30_000, 'Lysica ready');
+  const worker = (await fleet.session('placed-after-depletion')).id;
+  for (const a of [personal, work]) { fleet.setFakeUsage(a, { weekPct: 100, sessionPct: 100 }); await fleet.ok('POST', `/api/accounts/${a.id}/probe`); }
+  for (const a of ['personal', 'work']) await expect.poll(async () => (await fleet.account(a)).status, { message: a }).toBe('depleted');
+  for (const id of [her, worker]) await fleet.ok('POST', `/api/sessions/${id}/prompt`, { text: 'go on, please' });
+  await fleet.waitFor((st) => [her, worker].every((id) => st.sessions.some((s) => s.id === id && s.state === 'limited')), 30_000, 'both out of usage');
+
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/`);
+  const card = page.getByTestId('needs-you').locator('.decision').filter({ hasText: 'placed-after-depletion' });
+  await expect(card).toContainText('No other account on its computer has usage left.');
+  await expect(card.getByTestId('quick-handoff')).toHaveCount(0);
+  await expect(page.getByTestId('lys-dock')).toContainText(/Out of usage.*no other account is free/);
+  await page.screenshot({ path: test.info().outputPath('none-left.png'), animations: 'disabled' });
+  // On a phone the folded sheet says it too, without a tap.
+  await page.setViewportSize({ width: 360, height: 640 });
+  await expect(page.getByTestId('needs-you-toggle')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByTestId('needs-you').getByText('No other account on its computer has usage left.')).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath('none-left-phone.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openSession(page, fleet, worker);
+  await expect(page.getByTestId('limit-banner')).toContainText('No other account on its computer has usage left.');
+  await expect(page.getByTestId('limit-handoff')).toHaveCount(0);
+  await expect(page.getByTestId('handoff-submit')).toBeDisabled();
+  await page.goto(`${fleet.url}/#/`);
+  await page.getByTestId('new-session').click();
+  await expect(page.getByTestId('new-session-dialog')).toContainText(/No account is ready on alpha\..*(personal|work) is out of usage/);
+  await expect(page.getByTestId('new-session-dialog')).not.toContainText('A session needs a logged-in Claude account');
+
+  // One has room again: the switch is there, and works.
+  fleet.setFakeUsage(personal, { weekPct: 3, sessionPct: 1 });
+  await fleet.ok('POST', `/api/accounts/${personal.id}/probe`);
+  expect((await fleet.account('personal')).status).toBe('ready');
+  await page.goto(`${fleet.url}/#/`);
+  if ((await fleet.session('placed-after-depletion')).accountId !== personal.id) await card.getByTestId('quick-handoff').click();
+  await expect.poll(async () => (await fleet.session('placed-after-depletion')).accountId, { timeout: 20_000 }).toBe(personal.id);
 });

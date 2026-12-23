@@ -1,6 +1,6 @@
 // The UI kit every view shares: pure formatting, events in plain words and which of them a session's timeline says, the attention rule, routing and store hooks,
 // the six states everything is in, what of the plugins waits or is wrong, the host a link goes to, what to show when something cannot be drawn,
-// the one rule for what asks (a tap answers only what stood still), the question a panel asks, icons, small widgets, the particle field, the vault's rules, the browsers that keep logins and their switch, a session's domain in words, how much of an account is used and a session's own worktree (its Remove). Views import it from here, never a file behind it.
+// the one rule for what asks (a tap answers only what stood still), the question a panel asks, icons, small widgets, the particle field, the vault's rules, the browsers that keep logins and their switch, how much of an account is used and which one can take a session on, a session's domain in words and a session's own worktree (its Remove). Views import it from here, never a file behind it.
 export * from './format.ts';
 export * from './events.ts';
 export { timelineOf } from './timeline.ts';
@@ -20,8 +20,8 @@ export { lens } from './lens.ts';
 export { taskReasonText, taskStatusText } from './tasks.ts';
 export * from './vault.ts';
 export { accountsIn, addToOpen, closedText, closeToHer, holderOf, inBrowser, listed, openToHer, type BrowserAccount, type BrowserAt } from './browsers.ts';
+export { canTake, hasUsage, outOfUsage, stuckOnUsage, usageBack, usageLine, usageNow } from './usage.ts';
 export { domainShown, DomainTag, sessionAbout, type DomainShown } from './domains.tsx';
 export { COPY_GOES, forgetSession, removeTitle, worktreeProblem } from './worktree.ts';
 export { useActiveTasks } from './useTasks.ts';
-export { usageLine, usageNow } from './usage.ts';
 export { ComputerTakes, SessionTakes, TAKES_ABOUT, useFull } from './takes.tsx';

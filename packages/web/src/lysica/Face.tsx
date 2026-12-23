@@ -14,7 +14,7 @@ export function LysicaFace() {
   const fleet = useFleet();
   const { s, status } = useLysica();
   const { name } = useCommander();
-  const st = herStatus(s, { keeper: status?.keeper ?? null, hour: new Date().getHours(), cards: fleet.cards });
+  const st = herStatus(s, { keeper: status?.keeper ?? null, hour: new Date().getHours(), cards: fleet.cards, accounts: fleet.accounts });
   return (
     <button className={`lys-face tone-${st.tone}`} onClick={() => navigate('/lysica')} title={`${name}: ${st.text}`} aria-label={`${name}: ${st.text}. Open the conversation`} data-testid="lys-face">
       <Portrait manifest={manifest} size={132} mood={st.tone === 'busy' ? 'thinking' : 'happy'} />

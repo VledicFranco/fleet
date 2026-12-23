@@ -324,8 +324,9 @@ section { margin-bottom: 22px; }
   .session-side .card { margin-bottom: 0; }
   .session-answer { order: -1; }
   .session-answer.none { display: none; }
-  /* Its place is counted from the panel's padding, which the terminal under it runs through. */
-  .composer-wrap { position: sticky; z-index: 2; bottom: -12px; }
+  /* The keys and the prompt box, one piece that stays in sight. Its place is counted from the panel's padding, which the terminal under it runs through. */
+  .session-foot { position: sticky; z-index: 2; bottom: -12px; margin-top: 12px; }
+  .session-foot > .keybar { margin: 0; padding: 8px 8px 0; }
 }
 @container panel (max-width: 640px) {
   /* The time goes to the next line with what stands before it, never by itself. */
@@ -374,7 +375,7 @@ section { margin-bottom: 22px; }
   .combo-sub:empty { display: none; }
   .session-header { padding: 12px 16px; }
   .last-message-full { max-height: 30dvh; }
-  .keybar { flex-wrap: nowrap; overflow-x: auto; margin: 10px 0; padding-bottom: 2px; }
+  .keybar { flex-wrap: nowrap; overflow-x: auto; }
   .btn-key { flex: none; padding: 9px 10px; }
   .overlay { padding: 12px max(8px, env(safe-area-inset-right)) 12px max(8px, env(safe-area-inset-left)); }
   .onboarding { padding: 20px 16px; }

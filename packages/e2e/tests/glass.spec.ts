@@ -111,7 +111,7 @@ test('with less transparency or more contrast asked for, nothing is see-through,
   // A narrow session's prompt box, which its terminal scrolls under, is glass of its own.
   await page.setViewportSize({ width: 900, height: 900 });
   await page.goto(`${fleet.url}/#/session/${(await fleet.session('api')).id}`);
-  const box = ['.panel-over', '.composer-wrap'];
+  const box = ['.panel-over', '.session-foot'];
   await expect(page.locator(box[1])).toBeVisible();
   await solid('more contrast', box);
   await device.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
@@ -123,27 +123,26 @@ test('with less transparency or more contrast asked for, nothing is see-through,
   await page.setViewportSize({ width: 900, height: 560 });
   const under = await page.evaluate(() => document.querySelector('.term-pane')!.getBoundingClientRect().bottom - document.querySelector('[data-testid="composer-waits"]')!.getBoundingClientRect().top);
   expect(under, 'the terminal runs on under what is said below the box').toBeGreaterThan(8);
-  const prompt = await faint(page, '.composer-wrap');
+  const prompt = await faint(page, '.session-foot');
   expect(prompt.faint, 'words in the prompt box').toEqual([]);
   expect(prompt.read, 'the placeholder and the message').toBeGreaterThan(1);
 });
 
-test('on a phone what the prompt box covers is blurred: the keys that scroll under it leave no edge to read its words over', async ({ browser }) => {
+test('on a phone what the keys and the prompt box cover is blurred: the terminal that scrolls under them leaves no edge to read their words over', async ({ browser }) => {
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/session/${(await fleet.session('api')).id}`);
-  const box = page.locator('.composer-wrap'), keys = page.locator('.keybar');
+  const box = page.locator('.session-foot'), term = page.getByTestId('terminal-frame');
   await expect(box).toBeVisible();
-  // White keys, and none of the box's own words: what is left of an edge is what comes through.
-  await page.addStyleTag({ content: '.btn-key { background: #fff !important; color: #000 !important; } .composer-wrap > * { visibility: hidden !important; }' });
+  // White blocks as wide as a key in the terminal, and nothing of the foot's own: what is left of an edge is what comes through.
+  await page.addStyleTag({ content: '[data-testid="terminal-frame"] { background: repeating-linear-gradient(90deg, #fff 0 44px, #000 44px 48px) !important; } [data-testid="terminal-frame"] > *, .session-foot > * { visibility: hidden !important; }' });
   await page.locator('.panel-body').evaluate((e) => {
-    const [k, b] = ['.keybar', '.composer-wrap'].map((css) => e.querySelector(css)!.getBoundingClientRect());
-    e.scrollTop += k.top + k.height / 2 - (b.top + b.height / 2);
+    const middle = (css: string) => { const r = e.querySelector(css)!.getBoundingClientRect(); return r.top + r.height / 2; };
+    for (let i = 0; i < 2; i++) e.scrollTop += middle('[data-testid="terminal-frame"]') - middle('.session-foot'); // the first one brings the foot to its place
   });
-  const at = async () => { const [k, b] = [(await keys.boundingBox())!, (await box.boundingBox())!]; return { over: Math.round(k.y + k.height / 2 - (b.y + b.height / 2)), clip: { x: b.x + 20, y: b.y + b.height / 2 - 6, width: b.width - 40, height: 12 } }; };
-  const { over, clip } = await at();
-  expect(Math.abs(over), 'the keys lie under the middle of the box').toBeLessThan(12);
+  const t = (await term.boundingBox())!, b = (await box.boundingBox())!, clip = { x: b.x + 20, y: b.y + b.height / 2 - 6, width: b.width - 40, height: 12 };
+  expect(t.y < clip.y && t.y + t.height > clip.y + clip.height, 'the terminal lies under the middle of the box').toBe(true);
   const edge = await page.evaluate(async (shot) => {
     const img = new Image();
     img.src = `data:image/png;base64,${shot}`;
@@ -166,7 +165,7 @@ test('a session\'s page fades under its bar at every width, in the colour of its
   // Not one of a moment either: with that a name on the canvas is drawn in the colour of before, black on the night.
   expect(await page.evaluate(() => [...new Set([...document.querySelectorAll('*')].map((e) => { const s = getComputedStyle(e); return `${s.transitionProperty} ${s.transitionDuration}`; }))])).toEqual(['none 0s']);
   await page.goto(`${fleet.url}/#/session/${(await fleet.session('api')).id}`);
-  await expect(page.locator('.composer-wrap')).toBeVisible();
+  await expect(page.locator('.session-foot')).toBeVisible();
   for (const [width, height] of [[390, 844], [768, 700], [820, 1180], [1280, 720]]) {
     await page.setViewportSize({ width, height });
     const fade = await page.locator('.panel-bar').evaluate((bar) => {
