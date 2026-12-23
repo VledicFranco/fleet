@@ -27,8 +27,7 @@
 .decision:not(.decision-plugin, .decision-connection, .decision-account) .decision-long > span { font-size: 13px; }
 .decision-what > b:has(+ .decision-by) { margin-right: 6px; }
 .decision-what > .decision-by { margin: 0; white-space: nowrap; }
-/* As a terminal breaks it: at the end of the line, never at a dash, which would read as another word. */
-.decision-exact { display: block; font: 400 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-all; }
+.decision-what .asked-for { display: block; }
 /* A decision card's: why now, and what somebody outside wrote, set apart with who wrote it. */
 .decision-why { color: var(--muted); overflow-wrap: anywhere; }
 .decision-outside { margin: 2px 0; padding: 4px 8px; border-left: 2px solid var(--line-2); color: var(--muted); font-size: 12px; white-space: pre-line; overflow-wrap: anywhere; max-height: 7.5em; overflow: auto; }

@@ -254,8 +254,9 @@ section { margin-bottom: 22px; }
 /* What a banner says breaks inside a name that has no break of its own (a folder, an account, a tool, a computer), so it
    never pushes the panel sideways; a button keeps its words on one line (`.btn`, nowrap). */
 .banner { overflow-wrap: anywhere; }
-/* What a yes allows: all of it, its lines as they are. */
-.asked-for { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* What a yes allows, wherever it is asked: all of it, its lines as they are, and broken as a terminal breaks it: at the end of
+   the line, never at a dash, which would read as another word. */
+.asked-for { margin: 0; font: 400 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-all; }
 /* A question or a card that was answered, or is over by itself (kit/moved.ts): it keeps its place a moment and takes no tap.
    The animation it came with would hold it at full strength. */
 .gone { opacity: .5; animation: none; }

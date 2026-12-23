@@ -192,7 +192,7 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - **The question is the loudest line of a card.** Who asks stands over it, small, with «Answer by 17:40» where it ends within
   two days; then why, what others wrote, how it is undone, and each answer with «Costs: …». A question of over 100 letters is
   read, not seen at a glance, and keeps the size of the words around it. A command is set as a terminal sets it, broken at the
-  line's end and never at a dash.
+  line's end and never at a dash: in the tray, in a session's panel and in hers alike (`.asked-for`).
 - **The folded sheet says all a yes needs**: what trusting a folder means stands there too, not only where the sheet opens.
 - An answer that did not arrive says so («Your answer did not go through»), with the hub's reason under it.
 - **What comes never takes away what is being read.** Lysica's conversation opens at its end and follows what comes while the

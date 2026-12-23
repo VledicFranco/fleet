@@ -102,7 +102,7 @@ const LONG = 100;
 /** What is asked. The command or the file a permission is about is set as one, word for word, under what is wanted with it. */
 function Asked({ d }: { d: Decision }) {
   const exact = d.asked?.summary;
-  return exact && d.what.endsWith(exact) ? <>{d.what.slice(0, -exact.length)}<code className="decision-exact" data-testid="decision-exact">{exact}</code></> : <>{d.what}</>;
+  return exact && d.what.endsWith(exact) ? <>{d.what.slice(0, -exact.length)}<code className="asked-for" data-testid="decision-exact">{exact}</code></> : <>{d.what}</>;
 }
 
 /** One card: in the tray, and in the panel of the session that asks (AskedHere.tsx). */
