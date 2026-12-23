@@ -56,7 +56,7 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 ### UC-6 · Routines and reminders · nothing yet
 - «Check this every Monday, and tell me only if it is off.» → silence, or one card.
 - **Today:** a schedule can tell Lysica that its time has come (E-3); no work starts by itself and a task does not repeat.
-  How it will: ADR-033. **Missing:** N-14, A-12, A-13.
+  How it will: ADR-033. **Missing:** A-12, A-13.
 - **Passes when** `[free]` with the clock moved four weeks the routine ran four times, one of them due while the hub was
   down, and a run that fails its check raises one card.
 

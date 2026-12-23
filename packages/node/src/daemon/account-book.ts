@@ -96,7 +96,7 @@ export class AccountBook {
     try {
       const a = await this.refresh(s.info.accountId);
       this.host.emit(s, a.status === 'needs-login' ? 'account.login.incomplete' : 'account.login.complete', { email: a.email });
-      if (a.status !== 'needs-login') { await sleep(800); await s.stop(); }
+      if (a.status !== 'needs-login') { await sleep(800); await this.end(s); }
     } catch (e) {
       this.host.emit(s, 'account.login.error', { error: e instanceof Error ? e.message : String(e) });
     } finally { this.finishing.delete(s.id); }
@@ -117,9 +117,9 @@ export class AccountBook {
    * node, whatever the account: the hub may have stopped waiting for one that still runs, and the memory limit lets each in.
    */
   async read(id: string, text: string, model?: string): Promise<{ answer: string }> {
-    // On Windows a stop does not end `claude` yet (node-pty refuses signals there; pull request #248 fixes it), so each reading would
-    // leave one running with other people's words on its screen. Refused before anything starts: the hub asks the next computer.
-    if (this.platform === 'win32') throw new Error('this computer runs Windows, where Fleet cannot end a reader yet: another computer has to read it');
+    // On Windows, which is not a supported computer yet (docs/hosting.md), a stop was only tried with processes of a test's own, never with a
+    // `claude` that holds other people's words on its screen. Refused before anything starts: the hub asks the next computer.
+    if (this.platform === 'win32') throw new Error('this computer runs Windows, where Fleet starts no reader: another computer has to read it');
     if (this.reading) throw new Error('a reader is already running on this computer');
     this.reading = true;
     try {
@@ -136,7 +136,12 @@ export class AccountBook {
     fs.mkdirSync(dir, { recursive: true });
     const info = await this.host.spawn({ accountId: id, cwd: dir, cwdTrusted: fs.realpathSync(dir), role: 'probe', name: `${what}-${a.name}`, ...o });
     const s = this.host.session(info.id);
-    try { return await use(s); } finally { await s.stop(); after?.(s); }
+    try { return await use(s); } finally { await this.end(s); after?.(s); }
+  }
+
+  /** Ends a session of Fleet's own. One that did not end changes nothing of what it was for: the log names it, and the memory limit counts it. */
+  private async end(s: ManagedSession): Promise<void> {
+    await s.stop().catch((e: Error) => { console.error(`[fleet-node] ${s.info.name}: ${e.message}`); });
   }
 
   applyUsage(id: string, u: Usage): AccountInfo {

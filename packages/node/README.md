@@ -33,8 +33,10 @@ make it say anything) and the folders git named go in `ownerError`, for the owne
 session's vault grant (ADR-010) goes into that session's environment alone and into `state.json` (mode 0600) for resumes,
 never into its `SessionInfo`, an event, a log or its command line; a browser profile outlives its sessions.
 A reader is given other people's words: neither they nor its answer are in an event, its `SessionInfo` or its preview, its terminal is streamed to nobody, every
-`session.*` call on it but the one that ends it is refused (`daemon/rpc.ts`), and its transcript is deleted. On Windows there is
-none: a stop does not end `claude` there yet, so `account.read` is refused before anything starts and the hub asks the next computer.
+`session.*` call on it but the one that ends it is refused (`daemon/rpc.ts`), and its transcript is deleted. On Windows, which
+is not a supported computer yet, there is none: `account.read` is refused before anything starts and the hub asks the next computer.
+A stop that left `claude` running is an error, for whoever asked for it: `ManagedSession.stop` rejects, `session.kill` and a handoff answer it,
+and no second `claude` of that session is started.
 Of a tool call an event holds the file, the command or the address; of a tool Fleet does not know, the names of its arguments alone
 (a value can be a password typed into a page). Only the question itself, `pendingPermission.summary`, says all that a yes allows;
 its `brief` is what the audit log may keep. `state.json` keeps no question and no preview of the screen, which shows such values too.
@@ -95,7 +97,8 @@ what state.json keeps, never a question nor a preview, and a session that died o
 a vault grant and a browser through the daemon with a stub PTY: that session's environment alone, never SessionInfo or
 an event, a revive and a restart keep them, one live session per profile, forget keeps the profile
 (`daemon/vault-browser.test.ts`); a revive and a handoff start the supervisor with the `fleet` server and token the hub sends now, keep its own
-when it sends none, and renew a session's record on trial with its new account (`daemon/restart.test.ts`); which session's trust in its folder a handoff carries, and that a prompt sent meanwhile is refused, one it cut is not said to be in, and a worker's first one is typed on the new account (`daemon/handoff.test.ts`); who the hub is asked for as a conversation starts, and that no hub, an old or a slow one never holds her up, through the hook's own command
+when it sends none, and renew a session's record on trial with its new account (`daemon/restart.test.ts`); which session's trust in its folder a handoff carries, and that a prompt sent meanwhile is refused, one it cut is not said to be in, and a worker's first one is typed on the new account (`daemon/handoff.test.ts`); a stop that failed answered as such, tried again, its late end shown,
+and no session moved to another account past it, and on every system a real process that ignores the hang-up ended and shown so (`daemon/stop.test.ts`); who the hub is asked for as a conversation starts, and that no hub, an old or a slow one never holds her up, through the hook's own command
 (`daemon/digest.test.ts`); the reader: launched with no tool, MCP server or grant, its words in no event, opened by
 nobody, its transcript deleted and no other, one at a time on a computer, none started on Windows (`daemon/reader.test.ts`);
 the memory limit and the session cap, one written wrong too, who they refuse and who they never do (`daemon/memory-limit.test.ts`); that the process says so (`main.test.ts`); what a

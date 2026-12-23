@@ -13,8 +13,9 @@
 - **Nothing stops a worker when its task ends.** Run with the hub's test kit at `d86f45fe`: after `solved` the worker sat idle
   and the next task in its folder got 409; after the deadline, and 48 hours after a cancel, it was still busy. No
   `session.kill` was sent.
-- **On Windows a stop ends nothing.** `stopPty` sends signals, which node-pty refuses there (`packages/terminal/src/pty.ts:49,70`).
-  Measured twice on 2026-12-22 with a child process: after about 6 s it answered `{exitCode: -1, signal: 9}`, the process alive.
+- **On Windows a stop ended nothing** when this was decided: `stopPty` sent signals, which node-pty refuses there. Measured twice on
+  2026-12-22 with a child process: after about 6 s it answered `{exitCode: -1, signal: 9}`, the process alive. Since N-14 it ends the process, and
+  a stop that did not says so (`packages/terminal/src/winstop.ts`).
 - **A failed check means two things.** «The file lacks the words» can be the finding the owner wants to hear; «no file» is a
   run that broke, for example because the computer restarted in mid-turn. Both end as `check_failed`: the reason is dropped
   (`packages/hub/src/tasks/runner.ts`, `move`).

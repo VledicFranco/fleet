@@ -53,7 +53,7 @@ export class ManagedSession {
     look: () => this.classify(), lookSoon: () => this.scheduleClassify(), over: () => this.stopping || this.disposed, moved: (p) => this.handingOff || (this.pty !== null && this.pty !== p),
     wait: (until, ms) => this.waiters.wait(until, ms), changed: () => this.waiters.notify(), event: (kind, data) => this.host.event(this, kind, data) });
   private stopping = false;
-  private outlived: PtyProcess | null = null; // the claude whose stop is over: on Windows it runs on (`place`)
+  private outlived: PtyProcess | null = null; // the claude whose stop failed: it runs on (`place`)
   private stopPromise: Promise<void> | null = null;
   /** Set when the process is being replaced (handoff, node shutdown) so exit doesn't mark the session exited. */
   private replacing = false;
@@ -175,7 +175,8 @@ export class ManagedSession {
   /**
    * Stops the process and everything it started. Idempotent: a second call joins the stop under way.
    * A kill always wins over a replace (handoff, node shutdown) already in progress, never the other way
-   * round, so a session the owner stopped is never brought back by a concurrent handoff.
+   * round, so a session the owner stopped is never brought back by a concurrent handoff. Rejects when the process still
+   * runs once the stop is over: the session stays as it is, and another stop tries again.
    */
   stop(opts: { replacing?: boolean } = {}): Promise<void> {
     const p = this.pty;
@@ -187,15 +188,20 @@ export class ManagedSession {
     this.stopping = true;
     this.replacing = !!opts.replacing;
     this.waiters.notify(); // an Enter that is still held never comes (held-enter.ts)
-    const over = () => { this.outlived = p; };
-    this.stopPromise = stopPty(p).then(over, over);
+    this.stopPromise = stopPty(p).catch(() => p.exit).then((exit) => {
+      if (exit) return;
+      this.outlived = p;
+      this.stopPromise = null;
+      if (this.handingOff) this.replacing = false; // nothing takes its place now: if it ends after all, that is shown
+      throw new Error(`the stop failed: its claude is still running on this computer (process ${p.pid})`);
+    });
     return this.stopPromise;
   }
 
   /**
    * What the memory limit counts (O-12): its claude, or its place between the two claudes of a handoff (pid -1: none),
    * since it comes back whatever started meanwhile. Null for one that exited, also while it is handed over. A hidden one
-   * (a usage check, a reader) gives no name: nobody sees it in a list of sessions. `outlived`: its stop is over, and it runs on.
+   * (a usage check, a reader) gives no name: nobody sees it in a list of sessions. `outlived`: its stop failed, and it runs on.
    */
   get place(): { id: string; name: string | null; pid: number; startedAt: number; outlived: boolean } | null {
     if (!this.pty && !(this.handingOff && this.info.state !== 'exited')) return null;

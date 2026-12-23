@@ -118,7 +118,7 @@ test('a full computer still reads for a plugin, and a worker has room for it onl
   } finally { f.cleanup(); }
 });
 
-test('O-12 AC-2: a check that outlives its stop, as every one does on Windows, or that never ends, is the owner\'s to act on; while it can still end by itself, or its stop is under way, it is waited for', { timeout: 60_000 }, async (t) => {
+test('O-12 AC-2: a check that outlives its stop, or that never ends, is the owner\'s to act on; while it can still end by itself, or its stop is under way, it is waited for', { timeout: 60_000 }, async (t) => {
   const f = fixture(t, '1500');
   try {
     const d = f.ready(f.daemon());
@@ -127,12 +127,12 @@ test('O-12 AC-2: a check that outlives its stop, as every one does on Windows, o
     await f.start(d, 'build');
     const one = await check();
     assert.equal(says(), 'node memory cap held');
-    // As node-pty on Windows: a stop is asked for, and nothing happens.
+    // A stop is asked for, and nothing happens.
     const end = one.pty!.kill.bind(one.pty);
     one.pty!.kill = () => {};
     const stopped = one.stop();
     assert.equal(says(), 'node memory cap held', 'its stop is under way');
-    await stopped;
+    await assert.rejects(stopped, /^Error: the stop failed: its claude is still running/);
     assert.match(d.resources.refusal('worker') ?? '', /^node memory cap reached: with a check of Fleet's own that did not end, its sessions take 2000 MB/);
     end();
     assert.equal(says(), '', 'gone after all');

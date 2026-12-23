@@ -210,15 +210,17 @@ export class Daemon implements RpcTarget {
 
   /**
    * Last resort (a second signal, or a shutdown that hangs): SIGKILL every session's process group now,
-   * synchronously. Persisted state still says "running", so the next start resumes the sessions.
+   * synchronously. Persisted state still says "running", so the next start resumes the sessions. On Windows nothing is killed
+   * here: each console closes with this process, and Windows ends what runs in it; many ended in one moment can crash this
+   * process before it has written that state (winstop.ts).
    */
   forceKill(): void {
     this.shuttingDown = true;
     void this.worktrees.end();
     for (const s of this.sessions.values()) {
       const p = s.pty;
-      if (!p) continue;
-      if (process.platform !== 'win32') { try { process.kill(-p.pid, 'SIGKILL'); } catch { /* not a group */ } }
+      if (!p || process.platform === 'win32') continue;
+      try { process.kill(-p.pid, 'SIGKILL'); } catch { /* not a group */ }
       p.kill('SIGKILL');
     }
     safely('persist', () => this.flushPersist());

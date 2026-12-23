@@ -20,7 +20,8 @@
   active task as the making is, and the wait for git to end counted from when it was told; then decision card N-7-OD,
   the owner's two open questions, in «Consequences»; then no task filed where a worktree is being removed, and the hub's
   own refusals beside a task told twice, neither with git's folders for the supervisor; then the settings
-  a repository may bring, decision 10 (2026-12-22): first a list of those that name a command, now one of those that do not)
+  a repository may bring, decision 10 (2026-12-22): first a list of those that name a command, now one of those that do not;
+  then a stop on Windows, which ends claude since N-14 (2026-12-23), in «Consequences»)
 - **Decided by:** the owner (AC-3 of #216, and rule (b), by their «yes» to the say-back); the guards, the answer's shape
   and the event by the agent that planned the port and its two critics, and the reviews that amended it.
 
@@ -235,8 +236,8 @@
   start failed and in which folder, not why; the owner reads why in the form or on the timeline.
 - A worktree with a link where deleting could pass through it stays, with the link named (on Windows any link in it but
   inside the six folders).
-- On Windows a Stop does not end claude yet, so a session stopped there is never exited and cannot be removed; its
-  worktree goes only once its claude ends by itself (`/exit`), as any session there is removed today.
+- A session whose stop failed is not exited and cannot be removed: its worktree goes only once its claude has ended. Until
+  N-14 that was every stop on Windows.
 - A Remove can take up to 45 s while git reads a slow disk.
 - Claude Code writes `.claude/settings.local.json` on a «Yes, and don't ask again» and adds
   `**/.claude/settings.local.json` to the global git excludes the first time; since v2.1.211 it writes the file at the

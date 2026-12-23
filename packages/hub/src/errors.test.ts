@@ -20,3 +20,9 @@ test('each reason a node gives not to type an answer, a prompt or keys is a 409,
   for (const name of ['ON_ITS_WAY', 'IN_ITS_BOX', 'KEYS_MEANWHILE', 'NOTHING', 'WHICH', 'LOST', 'KEPT', 'MENU_OPEN', 'NO_SUCH_YES.1', 'NO_SUCH_YES.2', 'UNTOLD', 'BESIDE']) assert.ok(all[name]?.includes(' '), `${name} is read from the node's source`);
   assert.deepEqual(Object.entries(all).filter(([, words]) => nodeError(words).status !== 409), []);
 });
+
+test('N-14 AC-3: a stop that failed, and a handoff that could not go on for it, is a 409 too: the session still runs', () => {
+  const source = fs.readFileSync(path.resolve(import.meta.dirname, '../../node/src/session/managed-session.ts'), 'utf8');
+  const words = /`(the stop failed: [^$`]+)\$/.exec(source)?.[1] ?? assert.fail('the sentence is read from the node\'s source');
+  assert.deepEqual([`${words}7)`, `handoff failed: ${words}7)`].map((w) => nodeError(w).status), [409, 409]);
+});

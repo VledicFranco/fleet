@@ -1300,7 +1300,8 @@ How long the owner looked at Fleet, what was asked of them and what the supervis
    hooks say when it answered or ran out. Neither the text nor the answer is in an event, the session's record or its preview, every
    `session.*` RPC on it is refused but `session.kill`, and `term.sub` streams nothing of it. A full computer starts one all the same
    («What sessions take»). A node from before it answers `unknown method`;
-   one on Windows refuses it before it starts anything, since a stop does not end `claude` there yet.
+   one on Windows refuses it before it starts anything: it is not a supported computer yet (`docs/hosting.md`), and its stop («Stopping and
+   cleanup») was only tried with processes of a test's own, never with a `claude` that holds other people's words.
 10. **What cannot be read** is left out and logged, and the link goes on. Versions differ every day: a release moves the hub first,
     and never a Windows computer. Each receiver logs the kind of the message and the fields that are wrong, each once until its process
     starts again (in fleet-keeper, until it starts what it runs again), never what stood in them (`DropLog`, `packages/protocol/src/droplog.ts`): the hub of a computer, a page and
@@ -1694,8 +1695,8 @@ as with any prompt of Fleet's. A node from before it answers `unknown method` an
      inside the roots, links resolved): a hand-edited `state.json` deletes nothing;
   2. another session on that node runs in it;
   3. the session's own claude still runs (the pid of its last claude alive, with the session id on its command line;
-     on Windows, where no command line is read, alive is enough. A stop does not end claude there yet (item 9 of «Node <->
-     hub»), so a session stopped there is not exited, and the node refuses to forget it until its claude ends by itself);
+     on Windows, where no command line is read, alive is enough. A session whose stop failed («Stopping and cleanup») is
+     not exited, and the node refuses to forget it until its claude has ended);
   4. a setting its repository itself defines is not on Fleet's list (above), before git is asked anything else of it; or `git
      status` shows changes not committed or new files (the reason counts them);
   5. git ignores anything there but whole folders, at any depth, that one command rebuilds: `node_modules`, `.venv`,
@@ -1795,6 +1796,18 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   descendant seen before the stop and again before a SIGKILL, including ones that moved to their own process group:
   SIGTERM, then SIGKILL after 1 s. A remembered process is signalled only if the same pid still runs the same command
   line. Fleet never signals its own process, its ancestors or its own process group.
+- **On Windows**, which has no signals, a stop closes the session's console instead (`packages/terminal/src/winstop.ts`). Windows itself
+  then tells each process that has that console, `claude` and what it started that kept it, as a SIGHUP would: one at a time, the newest
+  first, each with 5 s before Windows ends it and tells the next. After the same 4 s `claude` alone is ended by its pid, which is its own
+  for as long as node-pty holds the process open; a process beside it that ignored the hang-up can have used up those 4 s, and then its
+  SessionEnd hooks do not run. What left the console (started detached, or with a console of its own) is not ended: `terminateTree` does
+  nothing there. Stops asked for together begin 150 ms apart, since two processes that end in one moment can crash the node inside
+  node-pty. Before Windows 11 24H2 (build 26100), where closing a console holds up the whole node until all in it have ended, `claude` is
+  ended at once instead: those hooks never run, and what shares its console lives on.
+- **A stop that is over while `claude` still runs has failed.** `session.kill` is answered with 409 `the stop failed: its claude is still running
+  on this computer (process 4242)`; the session stays in the state it was in (so a restart of the node brings it back), and another stop tries again. A handoff then starts nothing on
+  the other account and changes nothing: 409 `handoff failed: the stop failed: …`. If that `claude` ends later, the session is shown `exited`
+  then. For a login, a usage check or a reader the node's log says it, and what was asked of it is answered as ever.
 - When `claude` exits by itself (`/exit`, a crash), its process group and the processes the last scan saw are ended
   the same way: the session is over and nothing can reach them.
 - Stop is idempotent. A kill (owner or supervisor) always wins over a handoff or node shutdown already under way: the
@@ -1838,8 +1851,8 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   2100 MB, web 1400 MB, api 900 MB. Stop one to start another`. New work is a worker's spawn, and the revive or handoff of
   a worker that is not running. A hidden session (a usage check, a reader) is in the total and not among the named, since `fleet_status`
   does not show it. Where the limit holds without those that can still end by themselves the refusal names none and says to wait: `node memory cap held: … (FLEET_MAX_MEMORY_MB). A short check of Fleet's own is
-  running, and ends by itself. Ask again in a few minutes`. One no longer ends by itself once its stop is over and it runs on (on Windows a stop does not end `claude`
-  yet), or once it is 240 s old, longer than any lasts. Where that passes the limit, nobody waits for it: `node memory cap reached: with a check of
+  running, and ends by itself. Ask again in a few minutes`. One no longer ends by itself once its stop failed and it runs on,
+  or once it is 240 s old, longer than any lasts. Where that passes the limit, nobody waits for it: `node memory cap reached: with a check of
   Fleet's own that did not end, its sessions take … (FLEET_MAX_MEMORY_MB). Restart that computer to end the check, or stop a session there` (the last part only where that makes room: such checks alone are within the limit).
 - **Never refused by it:** Lysica (her spawn, revive and handoff: the owner frees memory by asking her), a session
   resumed when the node starts (a restart or a release must bring back all it had), the handoff of a running session
@@ -1875,7 +1888,8 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 **Node process** (`packages/node/src/main.ts`)
 - SIGINT, SIGTERM, SIGHUP (terminal closed): stop every session as above, keep them "running" in `state.json` so the
   next start resumes them, release the lock, exit 0. A second signal, or a stop still running after 20 s, SIGKILLs
-  every session's process group at once and exits.
+  every session's process group at once and exits. On Windows it kills none and exits: each session's console closes with the node, and Windows
+  ends what runs in it, as above.
 - An uncaught exception takes the same graceful path and exits 1. An unhandled promise rejection is logged and the
   node keeps running.
 - After a crash or SIGKILL of the previous daemon, before resuming anything: a `claude` from the last run that is still

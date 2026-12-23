@@ -26,7 +26,7 @@ Exit 0 (`lane: autonomous`) only when all of these hold for `origin/main..HEAD`;
   and the MCP server's `main.ts`, the hub's `config.ts` and `parts.ts` (bind address, data dir, roots, limits, wiring, which
   tools the supervisor gets); what holds the plugins (the hub's `plugins/`, `@fleet/plugin-kit`, the node's
   `daemon/reader.ts`: ADR-017); `@fleet/mcp`'s `tools.ts` and `plugins.ts`; `@fleet/claude`'s `launch.ts` and `cli.ts`; the node's `accounts/dirs.ts`; `@fleet/terminal`'s
-  `proctree.ts` (which processes Fleet may signal), and so the node's `workdirs/git.ts` (the same for the git it ends:
+  `proctree.ts` and `winstop.ts` (which processes Fleet may signal, and on Windows end), and so the node's `workdirs/git.ts` (the same for the git it ends:
   its process group, on Windows only the exact pids git started; and git run with no hook script and none of Fleet's or
   Claude's variables), `workdirs/worktree-rules.ts` (the owner's rule for what a removal deletes with a session's
   own worktree: the six rebuildable names and the verdict; N-7, ADR-025) and `workdirs/repo-settings.ts` (which

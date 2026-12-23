@@ -105,7 +105,8 @@ export class Restarts {
     const wasRunning = s.pty !== null;
     // The new account asks again whether to trust the folder: this start may say yes there only for a session seen past that question on this one (A-23).
     const trusted = s.trust.past && s.lastClass?.gate !== 'trust';
-    await s.stop({ replacing: true });
+    // One that did not end stays where it is: two of one session would write into the same work (N-14).
+    await s.stop({ replacing: true }).catch((e: Error) => { throw new Error(`handoff failed: ${e.message}`); });
     // Nothing waits between here and the start, so of several asked for at once each counts the ones before it.
     // A running one is replaced, and Lysica is let through: the owner reaches the fleet through her.
     const full = !wasRunning && s.info.role === 'worker' ? this.host.noRoom(s.info.role) : null;

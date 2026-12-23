@@ -435,7 +435,7 @@ export class LysicaKeeper {
     try {
       await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
     } catch (e) {
-      // Refused before the node acted: she runs on as she was. Otherwise (a timeout, a link lost) she may be going down,
+      // The node refused it, or its stop failed (N-14): she runs on. Otherwise (a timeout, a link lost) she may be going down,
       // so prompts stay held until she is back or the 3-minute cap.
       if (e instanceof HttpError && e.unsent) this.refreshing = null;
       throw e;

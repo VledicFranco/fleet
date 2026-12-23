@@ -62,7 +62,7 @@ export class Worktrees {
   /** Each repository's last write: the next one waits for it. */
   private readonly queues = new Map<string, Promise<unknown>>();
   private removing: Removal[] = [];
-  /** The last claude of each session that runs in a worktree of its own (on Windows a stop does not end it yet). */
+  /** The last claude of each session that runs in a worktree of its own (it can outlive a stop that failed). */
   private readonly pids = new Map<string, number>();
 
   constructor(private readonly host: WorktreesHost) {}

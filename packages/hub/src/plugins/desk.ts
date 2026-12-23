@@ -17,7 +17,7 @@ const CALL_MS = 205_000, LEAST_MS = 30_000;
 export interface Readers {
   /**
    * Every computer that is here now, with the account a reader would use there (null: none can). `windows`: a node there refuses to
-   * read, since it cannot end the session yet (pull request #248), so it is not asked.
+   * read (the node's daemon/account-book.ts says why), so it is not asked.
    */
   candidates(): Array<{ nodeId: string; accountId: string | null; windows?: boolean }>;
   ask(nodeId: string, q: { accountId: string; text: string; model: string }, timeoutMs: number): Promise<{ answer: string }>;

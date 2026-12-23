@@ -98,7 +98,7 @@ test('stopPty escalates to SIGKILL when the leader ignores SIGHUP', { skip: proc
   try {
     const { got: exit, ms } = await took(() => stopPty(p, 500));
     assert.ok(ms < 5000, `bounded: 5 s at most, its grace being 0.5 s (${ms} ms)`);
-    assert.equal(exit.signal, 9);
+    assert.equal(exit?.signal, 9);
     assert.deepEqual(running(pids), []);
   } finally { cleanup(pids); }
 });
@@ -108,7 +108,7 @@ test('stopPty on a process that already exited returns at once', async () => {
   for (let i = 0; i < 100 && !p.exit; i++) await sleep(20);
   assert.equal(p.exit?.exitCode, 3);
   const { got, ms } = await took(() => stopPty(p));
-  assert.equal(got.exitCode, 3);
+  assert.equal(got?.exitCode, 3);
   assert.ok(ms < 1500, `at once, not after its grace of 4 s (${ms} ms)`);
 });
 

@@ -5,9 +5,10 @@ or the internet. On Windows, a logon task runs a small supervisor that starts th
 restarts them if either exits. On the phone, Chrome installs the page as an app (`docs/spec.md`: «The web UI is an
 installable app»).
 
-**Windows is outside v1's scope.** The hub and the node run on Windows, but the node's process cleanup does nothing there (`packages/terminal/src/proctree.ts`). Stopping a
-session, or the node, does not end what `claude` started in it (a dev server, an MCP server), and a restarted node does
-not clean up after the previous run either. Check for such leftovers yourself. Making Windows supported is an owner
+**Windows is outside v1's scope.** The hub and the node run on Windows, and stopping a session, or the node, ends its `claude` there and what
+shares its console (`packages/terminal/src/winstop.ts`), but not what was started in it detached or with a console of its own (a dev server,
+say): the node's process cleanup does nothing there (`packages/terminal/src/proctree.ts`), and a restarted node does not clean up after the
+previous run either. Before Windows 11 24H2 a stopped session leaves what shares its console too. Check for such leftovers yourself. Making Windows supported is an owner
 decision (an ADR); this guide does not make it.
 
 ```
