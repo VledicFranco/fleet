@@ -122,6 +122,16 @@ test('what comes never takes away what is being read: up in the conversation it 
   await p.close();
 });
 
+test('what an empty conversation says is read from its beginning', async () => {
+  const went: number[] = [];
+  const p = await draw(thread({ ...her(null), state: 'busy' } as SessionInfo));
+  await p.lay('lys-thread', { clientHeight: 100, scrollHeight: 300, scrollTop: 0, scrollTo: (o: { top: number }) => { went.push(o.top); } } as never);
+  await p.show(thread({ ...her(null), state: 'idle' } as SessionInfo));
+  assert.deepEqual(went, []);
+  assert.match(p.text('lys-tip') ?? '', /^Try: «[^»]+»\.$/, 'nothing about the moon where she cannot be spoken to');
+  await p.close();
+});
+
 test('an answer longer than the view is shown from its first line, also while her turn ends right after it', async () => {
   const idle = { ...her(null), state: 'idle' } as SessionInfo, busy = her(null);
   const items: ThreadItem[] = [{ kind: 'you', id: 1, at: '', text: 'Where are we?' }];

@@ -183,6 +183,9 @@ export function refusedEvent(body: unknown): number | null {
   return typeof id === 'number' ? id : null;
 }
 
+/** What a toast says when a message did not reach her; the reason stands under it. */
+export const UNSENT = 'Your message was not sent';
+
 /** The newest reply's id, or 0. */
 export const lastReplyId = (items: ThreadItem[]): number => items.reduce((m, i) => (i.kind === 'her' ? Math.max(m, i.id) : m), 0);
 

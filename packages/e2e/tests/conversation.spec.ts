@@ -1,5 +1,5 @@
 // Lysica on a phone (UX.md «What asks, and what Lysica says»): what comes never takes away what is being read, a long answer is
-// shown from its beginning, the width is for the words, and why she cannot wake is said whole.
+// shown from its beginning, the width is for the words, why she cannot wake is said whole, and Send never leaves the screen.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import type { SessionInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
@@ -111,5 +111,21 @@ test('she cannot wake: on the smallest phone the dock says why in full beside «
   const lines = await page.getByTestId('lys-waking').locator('h2').evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).fontSize)));
   expect(lines, 'the title is one line').toBeLessThan(2);
   await page.screenshot({ path: test.info().outputPath('phone-cannot-wake.png'), animations: 'disabled' });
+  await page.context().close();
+});
+
+test('on the smallest phone Send stays at the right end of her line, also with the stickers open and with no microphone beside it', async ({ browser }) => {
+  const page = await phone(browser, { width: 360, height: 640 });
+  const row = async () => {
+    const [panel, line, send] = await Promise.all([page.locator('.lys-panel'), page.locator('.lys-inputrow'), page.getByTestId('lys-send')].map(async (l) => (await l.boundingBox())!));
+    return { under: Math.round(line.y + line.height - (panel.y + panel.height)), right: Math.round(line.x + line.width - (send.x + send.width)) };
+  };
+  await expect(page.locator('.lys-mic')).toHaveCount(0); // this hub has no voice
+  expect((await row()).right, 'beside the line\'s own edge').toBeLessThan(10);
+  await page.getByTestId('lys-stickers').tap();
+  await expect(page.getByTestId('lys-stickerbar')).toBeVisible();
+  expect((await row()).under, 'the whole line is in her panel').toBeLessThanOrEqual(0);
+  expect((await page.getByTestId('lys-stickerbar').boundingBox())!.height, 'a row of stickers is in sight').toBeGreaterThan(70);
+  await page.screenshot({ path: test.info().outputPath('phone-stickers.png'), animations: 'disabled' });
   await page.context().close();
 });

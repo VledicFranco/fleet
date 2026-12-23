@@ -281,7 +281,7 @@ test('a message refused with nothing typed is said once on her panel that sent i
   await wait(50);
   // The hub's record of it, which reaches every page, this one too.
   await says({ t: 'event', event: { id: 12, at: '2026-01-01T00:00:00Z', kind: 'audit.prompt', sessionId: 'l', actor: 'human', data: { text: 'and the docs', refused: why, waitedMs: 40 } } });
-  assert.equal(ui.get().toasts.filter((x) => x.title === why).length, 1, 'said in its toast');
+  assert.equal(ui.get().toasts.filter((x) => x.title === 'Your message was not sent' && x.body === why).length, 1, 'said in its toast, with why under it');
   assert.doesNotMatch(p.text('lys-thread') ?? '', /was not sent/, 'and not again in her conversation');
   // Refused again by the hub before it wrote any record (the answer names none); the same words refused from the phone, written down, still show.
   hub.set('/api/sessions/l/prompt', () => { throw new Error(why); });
@@ -382,6 +382,10 @@ test('she cannot wake: her dock and her page offer «Try now» only when a try c
   assert.deepEqual([dock.text('lys-dock-status'), page.text('lys-status'), page.text('lys-keeper-reason')], ["Can't wake yet: no account on desk has headroom for her", "Can't wake yet", 'no account on desk has headroom for her']);
   assert.notEqual(page.text('lys-fresh-btn'), null, 'her conversation is still the owner\'s to give up');
   assert.deepEqual(await shows(none({}, [account('ready')])), ['Try now', 'Try now']);
+  hub.set('/api/lysica', () => { throw new Error('desk did not answer'); });
+  await dock.tap('lys-dock-wake');
+  await wait(50);
+  assert.deepEqual(ui.get().toasts.filter((x) => x.body === 'desk did not answer').map((x) => x.title), ['She could not be woken']);
   assert.deepEqual(await shows(none({ state: 'asleep', reason: null }, [account('depleted')])), ['Wake her', 'Wake her']);
   for (const p of [dock, page]) await p.close();
 });

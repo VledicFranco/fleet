@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { errorText, lysicaApi, named, ui, useDraft, type LysicaManifest } from '../data/index.ts';
 import { Icon } from '../kit/index.ts';
 import { ArtImage } from './Avatar.tsx';
-import { withSaid } from './chat.ts';
+import { UNSENT, withSaid } from './chat.ts';
 import { recorder, useMicrophone } from './talk.ts';
 import { Recorder } from './voice.ts';
 import { useWriting } from './writing.ts';
@@ -16,7 +16,7 @@ const LEFT_MS = 300;
 export function Composer({ compact = false, away = false, onSend, onStop, busy, disabled, voice, manifest, onError }: {
   /** `onSend` answers false when she could not take the words: they go back into the box. `begun`: when the owner began to say them. `disabled`: she cannot take any now. `away`: nor is she there. */
   compact?: boolean; away?: boolean; onSend: (text: string, begun: number) => Promise<boolean>; onStop: () => void; busy: boolean; disabled: boolean; voice: boolean;
-  manifest: LysicaManifest | null; onError: (e: string) => void;
+  manifest: LysicaManifest | null; /** What did not happen, and why. */ onError: (what: string, why: string) => void;
 }) {
   const [text, setText, putBack] = useDraft('lysica');
   // The one microphone: started in the dock, it is still on in her panel.
@@ -49,7 +49,7 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
   /** `own`: the owner's words, which come back to the box when she did not take them. A sticker is picked again. */
   const hand = async (words: string, begun: number, own = true) => {
     if (own) typed.current = begun; // where they are again if she does not take them
-    try { if (!(await onSend(words, begun)) && own) setText((t) => (t ? `${words}\n${t}` : words)); } catch (e) { if (own) putBack(words, e); onError(errorText(e)); }
+    try { if (!(await onSend(words, begun)) && own) setText((t) => (t ? `${words}\n${t}` : words)); } catch (e) { if (own) putBack(words, e); onError(UNSENT, errorText(e)); }
   };
   const send = async () => {
     const words = text.trim();
@@ -68,12 +68,12 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
       let words = said;
       setText((now) => { const all = withSaid(text, now, said); words = all.words; return all.stays; });
       await hand(words, begun);
-    } catch (e) { onError(`I could not hear that: ${errorText(e)}`); } finally { setTranscribing(false); }
+    } catch (e) { onError('She did not hear that', errorText(e)); } finally { setTranscribing(false); }
   };
 
   const toggleMic = async () => {
     if (recorder.recording || recorder.opening) { await finishVoice(await recorder.stop()); return; }
-    try { await recorder.start((b) => void finishVoice(b)); } catch (e) { onError(`The microphone did not open: ${errorText(e)}`); }
+    try { await recorder.start((b) => void finishVoice(b)); } catch (e) { onError('The microphone did not open', errorText(e)); }
   };
 
   // A microphone that is open can be shut here, also while the hub has not said yet that there is a voice.
@@ -104,7 +104,7 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
       const p = await lysicaApi.upload(f, f.name);
       setText((t) => `${t ? `${t}\n` : ''}${p.markdown}\n`);
       box.current?.focus();
-    } catch (e) { onError(errorText(e)); } finally { setUploading(false); if (file.current) file.current.value = ''; }
+    } catch (e) { onError('The picture was not added', errorText(e)); } finally { setUploading(false); if (file.current) file.current.value = ''; }
   };
 
   // On the canvas her state stands in the place of a line that takes nothing.

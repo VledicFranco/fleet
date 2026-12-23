@@ -8,7 +8,7 @@ import type { DecisionCard, SessionInfo } from '@fleet/protocol';
 import { ApiError, errorText, lysicaApi, named, ui, useCommander, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { AnswerButton, askedBy, Icon, PageLink, StateBadge, accountLabel, burst, navigate, useFleet, useLost, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
-import { isPrompt, lastReplyId, newestId, refusedEvent, stillPending, threadFrom, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
+import { isPrompt, lastReplyId, newestId, refusedEvent, stillPending, threadFrom, UNSENT, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
 import { Composer } from './Composer.tsx';
 import { canWake, DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
@@ -16,6 +16,7 @@ import { isNight, moodFor } from './mood.ts';
 import { Thread } from './Thread.tsx';
 import { useLysica, useManifest } from './useLysica.ts';
 import { recorder, speaker, tell, useSaid, useVoice } from './talk.ts';
+import { Recorder } from './voice.ts';
 
 export function LysicaView() {
   const fleet = useFleet();
@@ -95,7 +96,8 @@ export function LysicaView() {
       throw e;
     }
   };
-  const fail = (e: string) => ui.toast('err', e);
+  const fail = (what: string, why?: string) => ui.toast('err', what, why);
+  const send = (text: string) => void say(text).catch((e) => fail(UNSENT, errorText(e)));
   const workers = fleet.sessions.filter((x) => x.role === 'worker' && x.state !== 'exited');
   const asked = askedBy(fleet.cards);
   const account = fleet.accounts.find((a) => a.id === s?.accountId);
@@ -132,7 +134,7 @@ export function LysicaView() {
               const want = e.target.checked;
               const drive = (v: boolean) => setStatus((st) => (st ? { ...st, driveAll: v } : st));
               drive(want);
-              try { drive((await lysicaApi.setDrive(want)).driveAll); } catch (err) { drive(!want); fail(errorText(err)); }
+              try { drive((await lysicaApi.setDrive(want)).driveAll); } catch (err) { drive(!want); fail('The switch stays as it was', errorText(err)); }
             }} data-testid="lys-drive" />
             <span><b>{name} drives every worker</b><small className="muted">{status?.driveAll
               ? 'On: she can prompt, answer, type in, stop, kill and move any worker.'
@@ -166,20 +168,20 @@ export function LysicaView() {
                 <Icon name="shield" />
                 {s.gate === 'trust'
                   ? <><span>She is waiting at Claude Code's folder check for her base camp, <code>{s.cwd}</code>.</span>
-                    <AnswerButton answers={`let her into ${s.cwd}`} className="btn btn-primary btn-small" disabled={lost} onClick={() => void lysicaApi.trust(s.id).catch((e) => fail(errorText(e)))} data-testid="lys-trust">Let her in</AnswerButton></>
+                    <AnswerButton answers={`let her into ${s.cwd}`} className="btn btn-primary btn-small" disabled={lost} onClick={() => void lysicaApi.trust(s.id).catch((e) => fail('She was not let in', errorText(e)))} data-testid="lys-trust">Let her in</AnswerButton></>
                   : <><span>She needs you in her terminal ({s.gate ?? 'a question'}).</span>
                     <button className="btn btn-small" onClick={() => navigate(`/session/${s.id}`)}>Open her terminal</button></>}
               </div>
             )}
             {tab === 'chat' && <Thread key={s.id} items={withoutToasted(items, toasted)} pending={pending} session={s} history={shown.load} onRetry={() => setRetry((n) => n + 1)} manifest={manifest}
-              onResend={(t) => void say(t).catch((e) => fail(errorText(e)))} />}
+              hears={!!status?.gemini && Recorder.supported()} onResend={send} />}
             {tab === 'studio' && <Studio gemini={!!status?.gemini} onError={fail} />}
-            {tab === 'stickers' && <StickerBook manifest={manifest} onSend={(t) => { setTab('chat'); void say(t).catch((e) => fail(errorText(e))); }} />}
+            {tab === 'stickers' && <StickerBook manifest={manifest} onSend={(t) => { setTab('chat'); send(t); }} />}
           </>
         )}
         {/* Not in either of the two: whoever is speaking or writing to her goes on when she is started again meanwhile. */}
         {tab === 'chat' && (
-          <Composer onSend={say} onStop={() => { if (s) void lysicaApi.interrupt(s.id).catch((e) => fail(errorText(e))); }} busy={busy} disabled={!s || lost || !takesOrders(s)} away={!s}
+          <Composer onSend={say} onStop={() => { if (s) void lysicaApi.interrupt(s.id).catch((e) => fail('She was not stopped', errorText(e))); }} busy={busy} disabled={!s || lost || !takesOrders(s)} away={!s}
             voice={!!status?.gemini} manifest={manifest} onError={fail} />
         )}
       </section>

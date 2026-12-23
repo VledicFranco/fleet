@@ -127,7 +127,8 @@ function useReading(items: ThreadItem[], history: HistoryLoad, mine: number, res
     const b = box.current!, then = was.current;
     const came = then ? items.filter((i) => i.id > then.newest) : [];
     const answer = came.find((i) => i.kind === 'her')?.id ?? null;
-    if (!then || then.history !== history) go(null, true);
+    if (items.length === 0 && mine === 0) { /* what an empty one says is read from its beginning */ }
+    else if (!then || then.history !== history) go(null, true);
     else if (mine > then.mine) go(null);
     else if (glide.current && Date.now() < glide.current.until) go(answer ?? glide.current.to);
     else if (then.height - b.scrollTop - then.view <= NEAR_PX) go(answer);
@@ -143,12 +144,12 @@ function useReading(items: ThreadItem[], history: HistoryLoad, mine: number, res
   };
 }
 
-export function Thread({ items, pending, session, history, manifest, onRetry, onResend }: {
+export function Thread({ items, pending, session, history, manifest, hears = false, onRetry, onResend }: {
   /**
    * `history`: whether her earlier conversation has arrived (before that an empty thread is not an empty conversation). `pending`: what
-   * the owner sent and she has not taken as theirs; `onResend` sends one she read inside a note of Fleet's again, in its place.
+   * the owner sent and she has not taken as theirs; `onResend` sends one she read inside a note of Fleet's again, in its place. `hears`: she can be spoken to from here.
    */
-  items: ThreadItem[]; pending: readonly Pending[]; session: SessionInfo; history: HistoryLoad; manifest: LysicaManifest | null; onRetry: () => void; onResend: (text: string) => void;
+  items: ThreadItem[]; pending: readonly Pending[]; session: SessionInfo; history: HistoryLoad; manifest: LysicaManifest | null; hears?: boolean; onRetry: () => void; onResend: (text: string) => void;
 }) {
   const available = useMemo(() => new Set((manifest?.stickers ?? []).map((s) => s.id)), [manifest]);
   const list = useMemo(() => rows(items), [items]);
@@ -181,7 +182,7 @@ export function Thread({ items, pending, session, history, manifest, onRetry, on
           {isEmpty && <Portrait manifest={manifest} size={64} mood="happy" />}
           <p><b>{note.lead}</b> {note.rest}</p>
           {note.retry && <button className="btn btn-small" onClick={onRetry} data-testid="lys-history-retry">Try again</button>}
-          {note.tip && <p className="muted small">Try: “Start a worker in my notes repo that summarizes this week's commits”, or hold the moon button and just talk.</p>}
+          {note.tip && <p className="muted small" data-testid="lys-tip">Try: «Start a worker in my notes repo that summarizes this week's commits»{hears && ', or tap the moon and just talk'}.</p>}
         </div>
       )}
       {list.map((r) => {
