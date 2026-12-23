@@ -224,5 +224,6 @@ test('A-23 AC-1: the first prompt of a worker the supervisor starts waits for it
     c.draw(BOX);
     await until(() => c.written.length > 0);
     assert.match(c.written[0], /build it/);
+    f.d.session(s.id).handleHook({ hook_event_name: 'UserPromptSubmit', prompt: 'build it' }); // taken: else its wait for this hook outlives the test
   }
 });

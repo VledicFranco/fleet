@@ -91,6 +91,8 @@
   - a question that opens by itself between the node's look and the key, a few milliseconds;
   - a question drawn later than 2 s after what opened it: text of hers with its Enter goes to it. A bare Enter goes nowhere;
   - a repeated call whose hook never comes, or comes more than 5 s after its dialog: another call it could be takes an answer there;
+  - a call asked for the first time, whose dialog is taller than the terminal and whose hook comes more than 250 ms after it: that dialog can
+    take the yes given to another call that waits, where that one's own was not drawn yet, or only without its top too. It could before this rule;
   - a menu that no hook tells of and that has a setup screen's words in it, such as a form of an MCP server's, takes one answer of hers;
   - an older node, until it is updated: it types her keys at a prompt without a look, still keeps an unused yes, and has none of (f):
     there only the hub's look at her words holds;

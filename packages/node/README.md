@@ -126,7 +126,7 @@ updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`), 
 
 ## Observability
 Everything that happens is an event sent to the hub (queued while the link is down, or the hub has not welcomed this node on it): session states, hooks, a prompt whose held Enter
-could never be pressed (`session.submit.undelivered`), a screen Fleet knows nothing of, which held back what was the supervisor's (`session.screen.unknown`, once a start),
+could never be pressed (`session.submit.undelivered`), a screen Fleet knows nothing of, or a box in shell mode, which held back what was the supervisor's (`session.screen.unknown`, once a start),
 handoffs, account depletion and recovery, leftovers reaped (`session.orphan.reaped`), what became of a removed session's
 worktree (`session.worktree`, once for each, however it went), an update's steps (`node.update.*`). What each session and the computer take goes up every 10 s as `resources`, with how long the reading took. The process logs to stderr with
 a `[fleet-node]` prefix; what the hub or fleet-keeper sends that it cannot read, once, by its kind and field.

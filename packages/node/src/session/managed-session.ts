@@ -349,14 +349,12 @@ export class ManagedSession {
       await this.waiters.wait(() => { behind ||= take.others() && this.notes.boxWithout(); return settled() || queued(); }, 4000);
       const inQueue = !settled() && queued();
       if (inQueue) { typed(); await this.waiters.wait(settled, entered + 4000 - Date.now()); }
-      const swallowed = () => !inQueue && !settled() && this.pty === p && this.info.state === 'idle';
+      const swallowed = () => (hers || !inQueue) && !settled() && this.pty === p && this.info.state === 'idle';
       if (swallowed()) await this.classify();
-      if (swallowed() && this.enterIsSafe() && !(hers && this.notes.boxWithout())) {
-        // Still idle, no UserPromptSubmit: confirm once more. In an empty prompt box an Enter is a no-op; in what the first one opened
-        // (/resume) it would take the marked entry (so none is pressed for the supervisor where her words are gone from the box).
-        this.host.event(this, 'session.submit.retry', {});
-        take.entered();
-        enter();
+      if (swallowed() && this.enterIsSafe()) {
+        // Still idle, no UserPromptSubmit: confirm once more. In an empty prompt box an Enter is a no-op; in what the first one opened (/resume) it
+        // would take the marked entry (so none is pressed for the supervisor where her words are gone from the box: only the hook, which can be late, is waited for).
+        if (!inQueue && !(hers && this.notes.boxWithout())) { this.host.event(this, 'session.submit.retry', {}); take.entered(); enter(); }
         await this.waiters.wait(settled, 6000);
       }
       if (taken()) return { accepted: true };

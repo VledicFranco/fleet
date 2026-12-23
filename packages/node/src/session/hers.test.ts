@@ -177,6 +177,20 @@ test('A-23 AC-1: where the words of a prompt of hers are gone from the box and n
   }
 });
 
+test('A-23 AC-1: her prompt whose UserPromptSubmit comes more than 4 s after its Enter is told as taken, though no second Enter is pressed where her words are gone from the box, seen there before or not', async (t) => {
+  await Promise.all([true, false].map(async (shown) => {
+    const w = typed(t);
+    await box(w);
+    const sent = prompt(w, 'build it');
+    await until(() => w.written.length > 0);
+    if (shown) w.draw(BOX.replace('❯ ', '❯ build it'));
+    await until(() => w.enters() > 0);
+    w.draw(BOX);
+    setTimeout(() => w.hook('UserPromptSubmit', { prompt: 'build it' }), 5000);
+    assert.deepEqual([await sent, w.enters()], [{ accepted: true }, 1], shown ? 'her words were seen in the box' : 'they never were');
+  }));
+});
+
 test('A-23 AC-1: where Fleet knows nothing of what the screen shows, a menu it cannot name or no prompt box at all, nothing of hers but Esc goes in; the owner is told that once a start', async (t) => {
   const w = typed(t);
   const told = () => w.events.filter((e) => e.kind === 'session.screen.unknown').length;

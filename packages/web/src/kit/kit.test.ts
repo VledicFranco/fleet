@@ -78,6 +78,9 @@ test('a delivered suggestion reads as delivered only when Claude took it', async
 test('a prompt that was typed and never sent says so, and why, and so does one refused with nothing typed; a press taken back has words too', () => {
   const e = event('session.submit.undelivered', { reason: 'its claude stopped before the question was answered' });
   assert.deepEqual([eventText(e), eventTone(e), eventDetail(e)], ['A prompt was typed but not sent', 'warn', 'its claude stopped before the question was answered']);
+  const held = event('session.screen.unknown');
+  assert.match(eventText(held), /no prompt box that Fleet knows, or one in shell mode.* in shell mode stay there, unsent, until they are cleared$/, 'A-23: Fleet does know a box in shell mode, where what Lysica sent stays until it is cleared');
+  assert.equal(eventTone(held), 'warn');
   const refused = event('audit.prompt', { text: 'Book the window seats', refused: 'another prompt of Fleet\'s is already under way into it' });
   assert.deepEqual([eventText(refused), eventTone(refused), eventDetail(refused)], ['A prompt was refused: nothing was typed', 'warn', 'Book the window seats'], 'refused with nothing typed is no prompt sent');
   assert.equal(eventText(event('audit.plugin.undo')), 'Took back a press on a card');

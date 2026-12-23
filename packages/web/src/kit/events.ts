@@ -21,7 +21,7 @@ const EVENT_TEXT: Record<string, string> = {
   'session.initial-prompt.skipped': 'First prompt was not sent',
   'session.submit.retry': 'Prompt confirmed again',
   'session.submit.undelivered': 'A prompt was typed but not sent',
-  'session.screen.unknown': 'Fleet does not know what its screen shows: what Lysica sends is held back until its prompt box is seen',
+  'session.screen.unknown': 'It shows no prompt box that Fleet knows, or one in shell mode: what Lysica sends is held back until its prompt box is seen, and words of hers in shell mode stay there, unsent, until they are cleared',
   'rotation.complete': 'Switched accounts and continued',
   'rotation.failed': 'Could not switch accounts',
   'rotation.unavailable': 'No other account has headroom',

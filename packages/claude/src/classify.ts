@@ -104,11 +104,12 @@ export function classifyScreen(text: string): ScreenClass {
   const asked = head.findLastIndex((l) => !l || /^[─━╌]/.test(l)) + 1, title = from ? head.findIndex((l) => l) : -1;
   const framed = head.findIndex((l) => l.startsWith('╌')), own = title < 0 ? [] : head.slice(title + 1, framed < 0 ? asked : Math.min(framed, asked));
   const said = title < 0 ? [] : [...(title < asked ? [head[title]] : []), ...own, ...head.slice(asked)];
+  const titled = title < 0 ? '' : head.slice(title).join(' '); // its title and what follows: a narrow screen breaks a title into lines too
 
-  let permission: ScreenClass['permission'] = null, file = '', tool = TITLES.find(([t]) => t.test(head[title] ?? ''))?.[1] ?? null;
+  let permission: ScreenClass['permission'] = null, file = '', tool = TITLES.find(([t]) => t.test(titled))?.[1] ?? null;
   // Claude Code's own words in it ask to trust a folder: then its last line, which can be that folder's name, asks for no permission. (Under the title of a
   // permission none are: what is written there is the call's.)
-  const asksYesNo = !quoted && !tool && !ANYONES.test(head[title] ?? '') && YES_NO.test(place[marked] ?? '');
+  const asksYesNo = !quoted && !tool && !ANYONES.test(titled) && YES_NO.test(place[marked] ?? '');
   const ofTrust = asksYesNo && title >= 0 && aboutTrust(itsOwn(head.slice(title, framed < 0 ? undefined : framed)));
   const pm = !ofTrust && /^Yes\b/.test(options[0] ?? '') ? head.slice(asked).join(' ').match(ASKS) : null;
   if (pm) {

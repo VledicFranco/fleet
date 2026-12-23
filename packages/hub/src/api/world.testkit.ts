@@ -77,9 +77,18 @@ export async function world(shared?: string, release: string | null = null, vaul
     const left = () => until(`the hub to see ${nodeId} gone`, () => !hub.nodes.get(nodeId)?.online);
     const t = new Date().toISOString();
     const info = (st: SessionInfo['state']): SessionInfo => ({ id: `s-${nodeId}`, nodeId, accountId: 'a2', name: 'w', cwd: '/w', role: 'worker', state: st, createdAt: t, updatedAt: t, cols: 80, rows: 24, autoRotate: true, grant: 'observe' });
-    // As a computer answers these: with the session, starting again on the account it was moved to. The hub records what it is given.
-    const relaunched = (method?: string, p?: Record<string, unknown>) => (method === 'session.handoff' || method === 'session.revive'
-      ? { ...info('spawning'), ...(typeof p?.toAccountId === 'string' ? { accountId: p.toAccountId } : {}) } : undefined);
+    /** Each session as this node last sent it: alone, in an inventory or as an answer. */
+    const last = new Map<string, SessionInfo>();
+    const say = (m: Record<string, unknown>) => {
+      for (const s of [m.session, m.result, ...(Array.isArray(m.sessions) ? m.sessions : [])] as Array<SessionInfo | null | undefined>) if (s?.id && s.state) last.set(s.id, s);
+      ws.send(JSON.stringify(m));
+    };
+    // As a computer answers a handoff and a revive: with the session asked for, starting again on the account it was moved to, or that it has none. The hub records what it is given.
+    const relaunched = (method: string, p: Record<string, unknown>) => {
+      if (method !== 'session.handoff' && method !== 'session.revive') return undefined;
+      const s = last.get(String(p.sessionId));
+      return s ? { ok: true, result: { ...s, state: 'spawning', ...(typeof p.toAccountId === 'string' ? { accountId: p.toAccountId } : {}) } } : { ok: false, error: `no session ${String(p.sessionId)}` };
+    };
     ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, nodeId, name: nodeId, hostname: 'h', os: 'test', version: '0', claudeVersion: null, roots: [], guardsTrust: true, ...o.hello })));
     const accounts = (o.accounts ?? []).map((a) => ({ nodeId, name: a.id, configDir: `/c/${a.id}`, ...a }));
     ws.on('message', (raw) => {
@@ -88,9 +97,9 @@ export async function world(shared?: string, release: string | null = null, vaul
         welcomed = true;
         const inventory = async () => {
           await o.before?.();
-          ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [info(state)] }));
+          say({ t: 'inventory', accounts, sessions: [info(state)] });
           await heard();
-          resolve({ calls, held, told, heard, left, welcome: m, session: (st, extra = {}) => ws.send(JSON.stringify({ t: 'session', session: { ...info(st), ...extra } })), send: (x) => ws.send(JSON.stringify(x)),
+          resolve({ calls, held, told, heard, left, welcome: m, session: (st, extra = {}) => say({ t: 'session', session: { ...info(st), ...extra } }), send: say,
             forget: () => ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [] })),
             removed: () => ws.send(JSON.stringify({ t: 'session.removed', sessionId: `s-${nodeId}` })), close: () => ws.close() });
         };
@@ -100,8 +109,9 @@ export async function world(shared?: string, release: string | null = null, vaul
         calls.push({ method: m.method ?? '', params: m.params ?? {} });
         if (o.hold?.includes(m.method ?? '')) { held.push({ method: m.method ?? '', id: m.id ?? 0 }); return; }
         const refusal = o.refuse?.[m.method ?? ''];
-        const answer = refusal ? { t: 'rpc.result', id: m.id, ok: false, ...(typeof refusal === 'string' ? { error: refusal } : refusal) } : { t: 'rpc.result', id: m.id, ok: true, result: o.results?.[m.method ?? ''] ?? relaunched(m.method, m.params) ?? { accepted: true } };
-        if (o.delayMs) setTimeout(() => ws.send(JSON.stringify(answer)), o.delayMs); else ws.send(JSON.stringify(answer));
+        const result = o.results?.[m.method ?? ''];
+        const answer = { t: 'rpc.result', id: m.id, ...(refusal ? { ok: false, ...(typeof refusal === 'string' ? { error: refusal } : refusal) } : (result === undefined && relaunched(m.method ?? '', m.params ?? {})) || { ok: true, result: result ?? { accepted: true } }) };
+        if (o.delayMs) setTimeout(() => say(answer), o.delayMs); else say(answer);
       }
     });
     ws.on('error', () => undefined);

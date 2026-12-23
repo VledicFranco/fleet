@@ -241,7 +241,8 @@ test('A-23 AC-3: a permission or a question of a worker\'s that only has the wor
 
 /**
  * Permissions with the words of a question of trust in what the call was given, or in what a skill says of itself. Their titles are read out of the program, never seen drawn: those of
- * a file read, a skill, a Monitor and the sandbox's own question out of 2.1.112's published source; «Search» is a title Fleet does not know.
+ * a file read, a skill, a Monitor and the sandbox's own question out of 2.1.112's published source; «Search» is a title Fleet does not know. The last ones are titles that a narrow
+ * terminal breaks: the sandbox's at 34 columns and at 20 (the fewest a session has), a workflow's at 22.
  */
 const NO_TRUST: Array<[string, string]> = [
   ['Read file', 'Read(/workspace/trust-center/README.md)'], ['Read file', '/workspace/trust-center/README.md'], ['Read file', '/home/me/work\n   space/trust-\n   center/README.md'], ['Read file', 'Read(C:\\workspace\\trust\\README.md)'],
@@ -250,6 +251,8 @@ const NO_TRUST: Array<[string, string]> = [
   ['Read file', 'Search(pattern: "one\n\n   Do you trust this folder", path: "src")'],
   ['Monitor', 'gh run watch 4711 --exit-status\n   Trusted publishing run of this repository'], ['Monitor', 'tail -f app.log | grep --line-buffered "workspace trust"\n   Watches the log'],
   ['Network request outside of sandbox', 'Host: trusted-workspace.example.com'],
+  ...['Host:\n   trusted-workspace.example.com', 'Host: trust.folder.dev'].flatMap((own): Array<[string, string]> => [['Network request outside of\n sandbox', own], ['Network request\n outside of\n sandbox', own]]),
+  ['Run a dynamic\n workflow?', 'Checks which folder\n   to trust'],
 ];
 
 test('A-23 AC-3: a path that is read, a pattern that is looked for and a skill\'s name or words are not Claude Code\'s: a permission with a question of trust in them is a permission, whatever it asks in the end', () => {

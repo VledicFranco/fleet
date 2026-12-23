@@ -28,6 +28,14 @@ test('a prompt to an observe-only session comes back as a suggestion, a driven o
   assert.deepEqual(calls[0], ['POST', '/api/sessions/s1/prompt', { text: 'hi' }]);
 });
 
+test('A-23: of a prompt that is typed and not taken yet it says where it stands: the session reads it when it is done, or it stays unsent, as in a box in shell mode', async () => {
+  const { tools, server } = fakeServer();
+  registerFleetTools(server as never, stubClient([], () => ({ status: 200, data: { accepted: false, queued: true } })));
+  const told = JSON.parse((await tools.get('fleet_send_prompt')!({ session: 'builder', text: 'hi' })).content[0].text) as Record<string, unknown>;
+  assert.deepEqual([told.accepted, told.queued], [false, true]);
+  assert.match(String(told.note), /do not send it again.* working reads it when it is done.* in a prompt box in shell mode, it stays there, unsent, until that is answered or cleared$/);
+});
+
 test('a refused call is a tool error with the hub\'s words, never a throw', async () => {
   const { tools, server } = fakeServer();
   const client = stubClient([], () => ({ status: 200, data: {} }));
