@@ -1915,8 +1915,8 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 - **On Windows each terminal has a copy of node-pty's native part to itself** while its process runs (`packages/terminal/src/winnative.ts`).
   In the one list that node-pty 1.1.0 keeps for all of them, two processes that ended in one moment crashed the node, whether stopped or ended by
   themselves. The copies (`conpty.1.node`, …) are written beside the original in `node_modules` as they are needed, and stay there; where one cannot
-  be written, that session does not start, and the refusal says why. Each is loaded by its whole path once that very file was found the same as
-  the original, byte for byte.
+  be written, that session does not start, and the refusal says why. Each is loaded by its whole path, once that very file was found the same as
+  the original, byte for byte, or was just written from it.
 - **A stop that is over while `claude` still runs has failed.** `session.kill` is answered with 409 `the stop failed: its claude is still running
   on this computer (process 4242)`; the session stays in the state it was in (so a restart of the node brings it back), and another stop tries again. A handoff then starts nothing on
   the other account and changes nothing: 409 `handoff failed: the stop failed: …`. If that `claude` ends later, the session is shown `exited`

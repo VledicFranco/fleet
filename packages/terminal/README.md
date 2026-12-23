@@ -25,7 +25,7 @@ the port types, never those libraries.
 `PtySpawner` is the port: the node gets `nodePtySpawner`, a test can hand in a fake. The process table is read from
 `ps`; on Windows the cleanup helpers do nothing. There node-pty takes no signal, and its insides are used, which is
 why its version is pinned: how it ends a process (`winstop.ts`, `WindowsPty`), and how it loads its native part, so that each terminal gets a copy of
-its own (`winnative.ts`, `Native`; written beside the original in `node_modules`, compared with it, and loaded by its whole path). An upgrade that moves them fails `winstop.test.ts` or
+its own (`winnative.ts`, `Native`; beside the original in `node_modules`, found the same as it or written from it, and loaded by its whole path). An upgrade that moves them fails `winstop.test.ts` or
 `winnative.test.ts`, on Linux too. On Windows the adapter builds the command line itself (`winargs.ts`,
 every argument quoted the C runtime's way, a NUL refused) instead of trusting node-pty's quoting, so free text such as
 a session name stays one argument.
