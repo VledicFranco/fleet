@@ -95,9 +95,11 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
 | Near | above 0.8 | everything. A card's buttons are there only here, where each is at least 24 px high for a mouse and 40 for a finger; the card itself opens from any distance but far. |
 
 - **The camera** frames everything when the page opens, in the room the fixed controls, the tray and a side panel leave.
-  Framing never goes below the zoom at which names can be read (0.46): what does not fit is one drag away. It follows
+  Framing never goes below the zoom at which names can be read (0.46): what does not fit is one drag away, and in a window
+  taller than wide, where it is below, the first look then takes the whole width (up to 0.7). It follows
   what comes and goes until the owner drags, zooms, taps a far tile, goes to a card or walks to one with the keyboard.
-  «Show everything» (`0`) frames it all and follows again. A panel that covers the canvas closes onto the view it opened
+  «Show everything» (`0`) frames it all and follows again; where the first look leaves something out, the next press shows
+  all of it as tiles, with names of up to two lines, and one more goes back. A panel that covers the canvas closes onto the view it opened
   over, and while it is open the camera's keys do nothing.
 - **What stands over it on a small screen.** A first step is never under the dock or the sheet: it scrolls, and takes the place of the camera's button.
 - **Moving about.** Drag or scroll to pan; pinch, or scroll with Ctrl or ⌘, to zoom: in to twice the size, out until

@@ -1,7 +1,8 @@
 // The canvas (ADR-017, UX.md rule 13): the zones and cards of scene.ts where layout.ts put them, drawn with React Flow
 // over the whole screen. It pans and zooms without an end, and shows more the nearer the owner is: zones as tiles, then
 // names and states, then everything. The camera frames it all when the page opens and follows it until the owner moves it,
-// by a drag, a pinch, a key or a tap on a tile; then it is theirs, until they ask for «Show everything».
+// by a drag, a pinch, a key or a tap on a tile; then it is theirs, until they ask for «Show everything». Where everything
+// is too much to be read at once, that button goes from the first look to all of it as tiles, and back.
 import { createContext, forwardRef, memo, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Handle, Position, ReactFlow, useReactFlow, useViewportStore, type Edge, type Node, type NodeHandle, type NodeProps, type NodeTypes } from '@xyflow/react';
 import { Icon, navigate, TONE_WORDS, ToneIcon, type IconName } from '../kit/index.ts';
@@ -77,6 +78,8 @@ const CardNodeView = memo(function CardNodeView({ data }: NodeProps<CardNode>) {
 // Defined once, outside every component: a new object here would make React Flow mount every node again.
 const NODE_TYPES: NodeTypes = { lysica: LysicaView, zone: ZoneView, card: CardNodeView };
 const MAX_ZOOM = 2;
+/** All of it as tiles. No smaller than this: over a high sheet, or with a large fleet, they would be specks; the fingers go farther. */
+const TILES = { min: 0.16, max: 0.34 };
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const shallow = (a: object, b: object): boolean => {
@@ -113,7 +116,7 @@ function useNodes(zones: Zone[], placed: Placed, shape: Shape, face: ReactNode, 
 }
 
 export interface CanvasHandle {
-  /** Frames everything, and follows it again. */
+  /** Frames everything, and follows it again. Pressed over a first look that leaves some of it out: all of it, as tiles. */
   fit(): void;
   /** Brings one card to the middle, near enough to read all of it, or a whole zone, near enough to read its names. */
   show(id: string): void;
@@ -130,12 +133,14 @@ const Camera = forwardRef<CanvasHandle, { placed: Placed; shape: Shape; room: Ro
   const opened = useRef(false);
   /** Where the last press of nearer or farther is going: the next one, before it is there, goes on from that and not from half-way. */
   const aim = useRef({ zoom: 0, until: 0 });
-  const frame = (duration: number) => void flow.setViewport(viewOf(placed.bounds, room), { duration: still() ? 0 : duration });
+  /** All of it as tiles, in place of the first look. */
+  const afar = useRef(false);
+  const frame = (duration: number) => void flow.setViewport(viewOf(placed.bounds, room, afar.current ? TILES : { fill: shape === 'tall' }), { duration: still() ? 0 : duration });
   const { x, y, w, h } = placed.bounds;
   const drawn = useRef(shape);
   useLayoutEffect(() => {
     // The screen was turned: every zone has another place now, and what the owner had in view is not there any more.
-    if (drawn.current !== shape) moved.current = false;
+    if (drawn.current !== shape) moved.current = afar.current = false;
     drawn.current = shape;
     if (moved.current || !room.width) return;
     frame(opened.current ? 320 : 0);
@@ -143,7 +148,11 @@ const Camera = forwardRef<CanvasHandle, { placed: Placed; shape: Shape; room: Ro
   }, [x, y, w, h, room, shape]);
 
   useImperativeHandle(ref, () => ({
-    fit: () => { moved.current = false; frame(320); },
+    fit: () => {
+      afar.current = !moved.current && !afar.current && !viewOf(placed.bounds, room).whole;
+      moved.current = false;
+      frame(320);
+    },
     show: (id) => {
       const box = boxOf(placed, id);
       if (!box) return;

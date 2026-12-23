@@ -68,16 +68,18 @@
 .zone-far { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 18px 8px; overflow: hidden; border: 0; border-radius: inherit; background: rgb(15, 17, 26); color: var(--text); font: inherit; cursor: pointer; }
 .zone-far:focus-visible { outline: 4px solid var(--accent); }
 .zone-far-mark { display: inline-flex; align-items: center; gap: 18px; color: var(--muted); }
-.zone-far b { flex: none; max-width: 100%; font-size: 46px; line-height: 1.1; letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zone-far b { flex: none; max-width: 100%; font-size: 46px; line-height: 1.1; letter-spacing: -.02em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .zone-dots { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
 .zone-dots small { font-size: 30px; line-height: 1; color: var(--muted); }
 /* A low one, as of one card: its name beside its mark, or there would be no room for it. */
 .zone { container-type: size; }
 @container (max-height: 240px) {
   .zone-far { flex-flow: row wrap; align-content: center; gap: 10px 16px; }
+  .zone-far-mark { gap: 8px; }
   .zone-far-mark .icon { width: 56px; height: 56px; }
   .zone-far-mark .tone svg { width: 40px; height: 40px; }
-  .zone-far b { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 130px); }
+  .zone-far b { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 72px); font-size: 36px; }
+  .zone-far-mark:has(.tone) + b { max-width: calc(100% - 120px); }
   .zone-dots { width: 100%; }
 }
 [data-distance='far'] .zone-far { display: flex; }

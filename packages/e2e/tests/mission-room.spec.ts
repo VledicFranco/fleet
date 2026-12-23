@@ -49,3 +49,36 @@ test.describe('the first steps', () => {
     await page.context().close();
   });
 });
+
+test.describe('with a fleet', () => {
+  let fleet: Fleet;
+  const LONG = 'kitchen-laptop';
+  test.beforeAll(async () => {
+    fleet = await Fleet.start({ nodes: ['alpha', LONG] });
+    await fleet.loggedInAccount('alpha', 'main');
+    await fleet.loggedInAccount(LONG, 'spare');
+    for (const name of ['one', 'two', 'three', 'four', 'five', 'six']) await fleet.readyWorker('alpha', name);
+    await fleet.readyWorker(LONG, 'seven');
+  });
+  test.afterAll(async () => { await fleet?.stop(); });
+
+  const zones = (page: Page) => page.locator('.zone').evaluateAll((all) => all.map((e) => { const b = e.getBoundingClientRect(); return { top: b.top, foot: b.bottom, left: b.left, right: b.right }; }));
+  const distance = (page: Page) => page.getByTestId('fleet-map').getAttribute('data-distance');
+
+  test('«Show everything» on a phone: from the first look to all of it as tiles, their names whole, and back', async ({ browser }) => {
+    const page = await open(browser, fleet, SMALL), fit = page.getByTestId('map-fit'), dock = (await page.locator('.lys-dock').boundingBox())!;
+    const camera = () => page.locator('.react-flow__viewport').getAttribute('style');
+    await expect(page.getByTestId('session-card-seven')).toBeAttached();
+    await expect.poll(async () => Math.max(...(await zones(page)).map((z) => z.foot)), { message: 'more than a phone shows at once' }).toBeGreaterThan(dock.y);
+    const first = await camera(), wide = await zones(page);
+    expect(Math.max(...wide.map((z) => z.right)) - Math.min(...wide.map((z) => z.left)), 'the first look takes the width there is').toBeGreaterThan(300);
+    await fit.tap();
+    await expect.poll(() => distance(page)).toBe('far');
+    for (const z of await zones(page)) { expect(z.top).toBeGreaterThan(0); expect(z.foot, 'all of it above the dock').toBeLessThanOrEqual(dock.y); }
+    expect(await page.locator('.zone-far b').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).map((e) => e.textContent)), 'a name that is cut').toEqual([]);
+    await shot(page, 'all-of-it');
+    await fit.tap();
+    await expect.poll(camera).toBe(first);
+    await page.context().close();
+  });
+});

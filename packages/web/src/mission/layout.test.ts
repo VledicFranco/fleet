@@ -215,11 +215,22 @@ test('two computers on one side fill four rows each, so both can be read from th
     const p = arrange(fleet(a, b), 'wide', new Map());
     nothingOverlaps(p, `${a} and ${b}`);
     assert.ok(Math.max(...high(p)) <= 4);
-    const { zoom } = viewOf(p.bounds, desk);
-    assert.ok(zoom >= 0.55, `${a} and ${b}: ${zoom}`);
+    const { zoom, whole } = viewOf(p.bounds, desk);
+    assert.ok(whole && zoom >= 0.55, `${a} and ${b}: ${zoom}`);
   }
   assert.deepEqual(high(arrange(fleet(7), 'wide', new Map())), [6]);
   // A second one comes, and goes again: the first takes the form it would have had, and keeps nothing of the other.
   const memory: Memory = new Map();
   for (const sizes of [[7], [7, 7], [7]]) assert.deepEqual(arrange(fleet(...sizes), 'wide', memory), arrange(fleet(...sizes), 'wide', new Map()), sizes.join());
+});
+
+test('what a phone cannot show whole takes the width there is; what fits is not blown up for it, and a tablet not past what two columns need', () => {
+  const phone = { width: 390, height: 844, top: 64, right: 20, bottom: 88, left: 20 };
+  const tall = viewOf({ x: -310, y: -116, w: 620, h: 3000 }, phone, { fill: true });
+  assert.ok(tall.zoom > 0.55 && Math.abs(620 * tall.zoom - 350) < 0.01 && !tall.whole, `${tall.zoom}`);
+  assert.equal(Math.round(-116 * tall.zoom + tall.y), 64, 'it starts with her');
+  const small = { x: -310, y: -116, w: 620, h: 1300 };
+  assert.deepEqual(viewOf(small, phone, { fill: true }), viewOf(small, phone));
+  assert.equal(viewOf(small, phone).whole, true);
+  assert.equal(viewOf({ x: -310, y: -116, w: 620, h: 3000 }, { ...phone, width: 820, height: 1180 }, { fill: true }).zoom, 0.7);
 });
