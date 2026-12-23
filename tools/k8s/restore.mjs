@@ -27,9 +27,10 @@ export async function restore(ns, { from, keyFile }, kube = kubectl) {
   const inHub = (...args) => JSON.parse(inPod(ns, args, { script: 'backup-in-pod.mjs', show: false, kube }));
   const sh = (script, input) => kube(['-n', ns, 'exec', ...(input ? ['-i'] : []), pod, '--', 'sh', '-c', script], { input });
   const stores = storesFor(ns, dir, list, kube);
-  let replaces = false, release;
+  let brings = false, replaces = false, release;
   try {
     sh(`rm -rf ${ARRIVES} && mkdir -m 700 ${ARRIVES}`);
+    brings = true;
     for (const f of ['hub', LIST]) kube(['-n', ns, 'cp', f, `${pod}:${ARRIVES}/${f}`], { cwd: dir });
     if (key) sh(`umask 077; cat > ${ARRIVES}/hub/vault.key`, key);
     // All of it is checked before any of it is replaced: a hub's data and its datastores belong together.
@@ -40,7 +41,7 @@ export async function restore(ns, { from, keyFile }, kube = kubectl) {
     ({ release } = inHub('swap', ARRIVES)); // and with it the folder is gone
   } catch (e) {
     let left = ''; // what arrived holds the backup's secrets, and the vault's key
-    try { sh(`rm -rf ${ARRIVES}`); } catch { left = `. ${ARRIVES} is still in the hub's pod, with what is in the backup: remove it`; }
+    try { sh(`rm -rf ${ARRIVES}`); } catch { if (brings) left = `. ${ARRIVES} is still in the hub's pod, with what arrived of the backup: remove it`; }
     throw new Failure(`${replaces ? '' : 'nothing was replaced: '}${e.message}${left}`);
   }
   // The hub has the old files open until it ends. The container starts again in the same pod, whose data stays.

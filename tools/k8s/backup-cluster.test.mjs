@@ -124,6 +124,9 @@ test('a restore that ends early leaves nothing of the backup in the pod, and say
   const gone = fleet(dir, 'gone', { breaks: (what) => { if (what === 'checks postgres') throw new Error('unsupported version'); } });
   const kube = (args, o) => { if (args.at(-1) === 'rm -rf /data/restored') throw new Error('the pod is gone'); return gone.kube(args, o); };
   await assert.rejects(restore(TO, { from }, kube), /nothing was replaced: [^]*unsupported version[^]*\/data\/restored is still in the hub's pod/);
+  // A pod that never answered: nothing of the backup arrived, so nobody is sent to look for it.
+  const never = (args, o) => { if (args.at(-1).startsWith('rm -rf /data/restored')) throw new Error('the pod does not answer'); return gone.kube(args, o); };
+  await assert.rejects(restore(TO, { from }, never), (e) => e.message === 'nothing was replaced: the pod does not answer');
 });
 
 test('a backup from before Postgres\'s users were in one still restores: its dump goes back, and no users are looked for', async (t) => {
