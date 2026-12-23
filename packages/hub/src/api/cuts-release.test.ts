@@ -2,8 +2,8 @@
 // written once, whatever that is; what a computer tells again is no other cut.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ID, log, notes, run, takes, typed, type World } from './cuts.testkit.ts';
-import { sleep, until } from './world.testkit.ts';
+import { cut, cutWorld, ID, kept, log, notes, run, takes, typed, type World } from './cuts.testkit.ts';
+import { closeAll, sleep, until } from './world.testkit.ts';
 
 /** `f` runs with this hub's cuts not serving; then they serve, and what that wrote is given: how often the last event looked at, and the rows of the log and of the hub's file. */
 const servedAfter = (w: World, f: () => void) => {
@@ -59,4 +59,35 @@ test('two cuts that a computer which was killed tells again, both of them, chang
     told(500_000);
     await until('that one to be asked about', () => log(w, 'cut.asked').length === 2);
   });
+});
+
+test('a release that comes as the note is being typed types it no second time and asks nobody; where the word of it comes late, the card goes once it is there', async () => {
+  for (const handedMs of [60_000, 0]) {
+    const old = await cutWorld();
+    let next: World | undefined;
+    try {
+      const n1 = await old.node('idle', { hold: ['session.note'] });
+      cut(n1);
+      await until('the note to be on its way', () => n1.held.length === 1);
+      old.cuts!.standby();
+      old.hub.standby();
+      next = await cutWorld(old.dir, {}, { cuts: { handedMs } });
+      next.hub.activate();
+      if (handedMs === 0) await until('the owner to be asked', () => next!.cards!.open().length === 1);
+      else await sleep(1500);
+      const asked = handedMs === 0 ? 1 : 0;
+      assert.equal(log(next, 'cut.asked').length, asked);
+      // Its computer tells the old hub that it is in, on the link that waited for that alone, and the new one of the prompt.
+      n1.send({ t: 'rpc.result', id: n1.held[0].id, ok: true, result: { accepted: true } });
+      await n1.left();
+      await sleep(100);
+      assert.deepEqual([kept(next)?.phase, log(next, 'cut.resumed').length], [asked ? 'asked' : 'going', 0], 'the old hub decides nothing any more');
+      const n2 = await next.node('idle');
+      takes(n2, notes(n1)[0]);
+      await until('it to go on', () => log(next!, 'cut.resumed').length === 1);
+      await sleep(700);
+      assert.deepEqual([typed(n1) + typed(n2), next.cards!.open(), log(next, 'cut.resumed').length, log(next, 'cut.asked').length], [1, [], 1, asked]);
+      n2.close();
+    } finally { await closeAll(() => old.done(next !== undefined), () => next?.done()); }
+  }
 });

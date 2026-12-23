@@ -24,6 +24,8 @@ const STOPS = ['audit.kill'], TASK_ENDS = ['task.solved', 'task.residual', 'task
 const TELLING = new Set([...PROMPT, ...STOPS, ...TASK_ENDS, ...EXITS]);
 /** What its computer refused, with nothing typed (words stand in its prompt box, say), is offered again this soon. */
 const REFUSED_MS = 2_000;
+/** A note that the hub before this one took off the list is on its way in, or in: so long after it serves this hub waits for the word of that (a computer types for 12 s at most) before it asks the owner. */
+const HANDED_MS = 15_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -45,11 +47,12 @@ const noteFor = (k: Kept): string => goOnNote(k.cut, k.since);
 /** The prompt holds every word of the note for this cut (its opening anybody can type). */
 const tookNote = (k: Kept, prompt: string): boolean => promptWords(prompt).includes(promptWords(noteFor(k)));
 
-export interface CutsOptions { tickMs?: number }
+export interface CutsOptions { tickMs?: number; handedMs?: number }
 
 export class Cuts {
   private readonly state: FeatureState<Kept>;
   private timer: NodeJS.Timeout | null = null;
+  private servedAt = 0;
   /** Sessions a loop of this hub has go on, and those of them whose note is being typed right now. */
   private readonly going = new Set<string>();
   private readonly typing = new Set<string>();
@@ -66,6 +69,7 @@ export class Cuts {
   /** This hub has the port: it takes up what the hub before it left, and listens. */
   serve(): void {
     if (this.timer) return;
+    this.servedAt = Date.now();
     this.timer = setInterval(() => this.tick(), this.o.tickMs ?? 5_000).unref();
     this.hub.bus.on('event', this.onEvent);
     this.tick();
@@ -190,6 +194,7 @@ export class Cuts {
           await sleep(REFUSED_MS);
           continue;
         }
+        if (r === 'gone' && Date.now() - this.servedAt < (this.o.handedMs ?? HANDED_MS)) { await sleep(500); continue; }
         const how = r !== 'late' ? 'unsure' : refused === undefined ? 'late' : 'refused';
         return this.ask(id, k, { why: notInWhy(how, hub.sessions.get(id)), twice: false, error: typeof r === 'object' ? r.error : refused });
       }

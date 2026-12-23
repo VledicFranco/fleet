@@ -205,7 +205,7 @@ test('a release of the hub meanwhile neither loses it nor says it twice: the hub
     const n1 = await old.node('spawning');
     cut(n1);
     await until('the cut to be known', () => kept(old)?.phase === 'going');
-    next = await cutWorld(old.dir);
+    next = await cutWorld(old.dir, {}, { cuts: { handedMs: 300 } });
     old.cuts!.standby();
     old.hub.standby();
     n1.close();
