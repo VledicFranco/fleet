@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AccountInfo } from '@fleet/protocol';
 
-export const TEMPLATE_ENTRIES = ['settings.json', 'CLAUDE.md', 'skills', 'agents', 'commands', 'output-styles'];
+const TEMPLATE_ENTRIES = ['settings.json', 'CLAUDE.md', 'skills', 'agents', 'commands', 'output-styles'];
 
 export interface AccountDirInput { dataDir: string; id: string; adoptConfigDir?: string; template?: string | null; existing: AccountInfo[] }
 

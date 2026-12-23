@@ -24,7 +24,7 @@ const givenIn = (input: unknown): Given => {
 const namesOnly = (o: object): string => `{${Object.keys(o).join(', ')}}`;
 
 /** Its short form, for an event. */
-export const summarize = (input: unknown): string => { const s = inputOf(input, namesOnly); return s.length > 200 ? `${s.slice(0, 199)}…` : s; };
+const summarize = (input: unknown): string => { const s = inputOf(input, namesOnly); return s.length > 200 ? `${s.slice(0, 199)}…` : s; };
 
 /** What prints as nothing, or turns the line round: a command must read as it runs. */
 const UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;

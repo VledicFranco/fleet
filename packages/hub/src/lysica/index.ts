@@ -3,7 +3,7 @@
 // session, what keeps her awake (the pure plan; fleet/keeper.ts carries it out), what Fleet tells her of its releases, and
 // the store of her pictures. The routes that use them are api/lysica.ts and api/persona.ts; Gemini itself is
 // @fleet/gemini, handed in by main.ts.
-export { AURORA, BUILT_INS, filled, isBuiltIn, LAYERS, LYSICA_NAME, layer, lysicaCharter, PersonaRefused, type BuiltIn, type Layer } from './persona.ts';
+export { AURORA, BUILT_INS, filled, isBuiltIn, LAYERS, LYSICA_NAME, layer, lysicaCharter, PersonaRefused } from './persona.ts';
 export { PersonaFile, type PersonaRead } from './persona-file.ts';
 export { findLysica } from './session.ts';
 export { releaseNews, tidyChanges, type ReleaseNote } from './news.ts';

@@ -10,7 +10,7 @@ export { useFleet, parseRoute, sessionPath, connectPath, connectionPath, cardPat
 export * from './tone.tsx';
 export * from './plugins.ts';
 export { Safe } from './safe.tsx';
-export { SETTLE_MS, steady, useArriving, useMoved, useSteady, type Steady } from './moved.ts';
+export { SETTLE_MS, useArriving, useMoved, useSteady } from './moved.ts';
 export { useQuestion } from './question.ts';
 export * from './icons.tsx';
 export * from './widgets.tsx';
@@ -19,6 +19,6 @@ export { lens } from './lens.ts';
 export { taskReasonText, taskStatusText } from './tasks.ts';
 export * from './vault.ts';
 export { domainShown, DomainTag, sessionAbout, type DomainShown } from './domains.tsx';
-export { COPY_GOES, forgetSession, removeTitle, worktreeProblem, worktreeToast } from './worktree.ts';
+export { COPY_GOES, forgetSession, removeTitle, worktreeProblem } from './worktree.ts';
 export { useActiveTasks } from './useTasks.ts';
 export { ComputerTakes, SessionTakes, TAKES_ABOUT, useFull } from './takes.tsx';

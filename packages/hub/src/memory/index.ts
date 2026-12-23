@@ -2,4 +2,4 @@
 // vectors coming and prunes old episodes, and the Gemini embedder adapter. The store and search are @fleet/memory; the
 // routes are api/memory.ts.
 export { episodeOfEvent } from './episodes.ts';
-export { MemoryFeed, geminiEmbedder, type MemoryConfig } from './feed.ts';
+export { MemoryFeed, geminiEmbedder } from './feed.ts';

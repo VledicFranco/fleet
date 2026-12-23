@@ -20,9 +20,8 @@ answered in one tap, and whoever asked hears the answer (H-9). Level 4
   `/ws/node` (nodes). Under `fleet-keeper` (`FLEET_KEEPER=1`, with an IPC channel) it does not listen on the public port:
   it serves the sockets the keeper passes it, listens on a private `127.0.0.1` port for the keeper's probe, and speaks
   the keeper channel (`@fleet/protocol`'s `keeper.ts`).
-- `@fleet/hub` (`src/index.ts`), for tests and tooling: `Hub`, `createServer`, `Auth`, `loadSecrets`, `Db`, `HttpError`,
-  `LysicaKeeper`, Lysica's parts (`lysicaCharter`, `findLysica`, `planKeep`, `MediaStore`, `LYSICA_NAME`, `LysicaDeps`) and
-  the rules (`pickAccount`, `arbitrate`, `waitPredicate`, `waitTimeout`, `rolloutPlan`).
+- `@fleet/hub` (`src/index.ts`), for tests and tooling: `Hub`, `createServer`, `Auth`, `loadSecrets`, `Db` and
+  `TaskRunner`.
 
 ## Boundary
 The hub never runs `claude` and never sees a Claude credential (P-3): it holds only its own secrets

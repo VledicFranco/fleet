@@ -2,4 +2,4 @@
 // daemon (SessionHost), its launch extras, and the state machine's pure rules.
 export { ManagedSession, type SessionHost } from './managed-session.ts';
 export type { LaunchExtras, ResolvedLaunch, VaultGrant } from './launch.ts';
-export { hookOutcome, screenOutcome, summarize, restartBlocker, canaryHealth, type HookOutcome, type ResumedSession } from './signals.ts';
+export { restartBlocker, canaryHealth, type HookOutcome, type ResumedSession } from './signals.ts';

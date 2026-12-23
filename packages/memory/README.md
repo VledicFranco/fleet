@@ -22,9 +22,8 @@ Three layers, kept apart:
 - `search(store, embedder | null, query, options)` → `{ mode: 'hybrid' | 'words' | 'newest', hits }`; `options.only` is one of `ONLY`
   (`facts`, `episodes`, `owner`: what the owner said to Lysica).
 - `createIndexer({ store, embedder, batch?, now?, log? })` → `{ tick() }`.
-- Types and words: `Embedder` (the port), `Episode`, `Fact`, `Hit`, `Integrity` (`untrusted < model < principal <
-  record`, the lattice of `@fleet/harness`), `EPISODE_KINDS`, `FACT_KINDS`, `MemoryRefused` with `REFUSALS`, `redact`,
-  `words`, `fragments`, `rrf`, `cosine`, `FACT_LIMITS`, `SEARCH_DEFAULTS`.
+- Types and words: `Embedder` (the port), `Episode`, `Fact` (each with its integrity, `untrusted < model < principal <
+  record`, the lattice of `@fleet/harness`), `FACT_KINDS`, `MemoryRefused` with its `reason`, `redact`, `rrf`, `cosine`.
 
 ## Boundary
 Reads and writes one SQLite file the caller names (the hub: `<hub data>/memory.db`). Never reads `~/.claude`, a

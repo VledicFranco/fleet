@@ -11,7 +11,7 @@ through `@napi-rs/keyring`, and imports only `@fleet/protocol` (the name rule). 
 - `new Vault(dir, key)`: opens `<dir>/vault.db` (WAL) under a 32-byte master key. `list()` → `VaultEntry[]` (never a
   value), `entry(name)`, `put(name, value, {note?, agents?})` → `VaultEntry`, `get(name)` → value or `null`,
   `delete(name)` → whether there was one, `close()`.
-- `VaultRefused` with `reason` one of `REFUSALS` (`bad_name`, `empty`, `claude_credential`, `tampered`, `wrong_key`).
+- `VaultRefused` with its `reason` (`bad_name`, `empty`, `claude_credential`, `tampered`, `wrong_key`).
 - Key stores: `KeyStore` (the port), `keychainKeyStore(service, account)`, `fileKeyStore(path)`;
   `openKey({mode, keychain, file, vaultExists?})` → `{key, source: 'keychain' | 'file', reason}`; `keyModeOf(FLEET_VAULT_KEY)`;
   `KEYCHAIN_SERVICE` (`fleet-vault`); `VAULT_FILE` (`vault.db`).
