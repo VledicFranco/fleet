@@ -332,9 +332,11 @@ section { margin-bottom: 22px; }
 @media (max-width: 1000px) {
   /* The foot is the tray's and the dock's. */
   .toasts { left: 12px; bottom: auto; top: calc(64px + env(safe-area-inset-top)); }
+  /* Under the note there, which may say why it did not work. */
+  body:has(.hud-note) .toasts { top: calc(118px + env(safe-area-inset-top)); }
 }
 @media (max-height: 480px) and (min-aspect-ratio: 1/1) {
-  .toasts { left: auto; right: 12px; }
+  .toasts, body:has(.hud-note) .toasts { left: auto; right: 12px; top: calc(64px + env(safe-area-inset-top)); }
 }
 @media (max-width: 700px) {
   /* A folder's name is whole, and where it is stands under it. */

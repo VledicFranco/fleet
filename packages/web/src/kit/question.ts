@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { answer, errorText, ui } from '../data/index.ts';
 import { SETTLE_MS, useSteady } from './moved.ts';
+import { useLost } from './route.ts';
 
 export interface Question {
   /** Another key, another question: what is drawn for one is never scrolled to where the last one was left. */
@@ -22,6 +23,8 @@ const keyOf = (s: SessionInfo): string => `${s.id} ${s.stateAt ?? s.createdAt} $
 export function useQuestion(s: SessionInfo | null): Question | null {
   const row = useSteady(s === null ? [] : [s], keyOf, 1)[0];
   const [said, setSaid] = useState<string | null>(null);
+  // As in the tray: what is shown is old, and an answer to it would not arrive.
+  const lost = useLost() !== null;
   if (!row) return null;
   const gone = row.gone || said === row.key;
   const say = async (choice: 1 | 2 | 3) => {
@@ -29,11 +32,11 @@ export function useQuestion(s: SessionInfo | null): Question | null {
     const { key } = row;
     setSaid(key);
     // Why it was not taken is said as the tray says it: beside a long question it would be out of sight.
-    try { await answer(row.item, choice); await new Promise((r) => setTimeout(r, SETTLE_MS)); } catch (e) { ui.toast('err', 'That did not work', errorText(e)); }
+    try { await answer(row.item, choice); await new Promise((r) => setTimeout(r, SETTLE_MS)); } catch (e) { ui.toast('err', 'Your answer did not go through', errorText(e)); }
     setSaid((x) => (x === key ? null : x));
   };
   return {
     key: row.key, asked: row.item.pendingPermission, gone,
-    press: (choice) => ({ answers: row.key, disabled: gone, onClick: () => void say(choice) }),
+    press: (choice) => ({ answers: row.key, disabled: gone || lost, onClick: () => void say(choice) }),
   };
 }

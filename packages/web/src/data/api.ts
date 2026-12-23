@@ -11,6 +11,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Nobody answered: the network, the hub's computer or its proxy. Whether what was asked was done is not known. */
+const NO_ANSWER = 'Fleet is out of reach: nothing came back.';
+
 let unauthorizedHandler: (() => void) | null = null;
 /** Called on any 401 from a non-login endpoint (the cookie expired or was cleared): the page asks for a new one. */
 export function onUnauthorized(fn: (() => void) | null): void {
@@ -25,14 +28,15 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
     credentials: 'same-origin',
     headers: body === undefined ? {} : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  }).catch((e: unknown) => { throw e instanceof TypeError ? new Error(NO_ANSWER, { cause: e }) : e; });
   const text = await res.text();
   let data: unknown = null;
   if (text) {
     try { data = JSON.parse(text); } catch { data = text; }
   }
   if (!res.ok) {
-    const msg = data && typeof data === 'object' && 'error' in data ? String((data as { error: unknown }).error) : `${res.status} ${res.statusText}`;
+    const msg = data && typeof data === 'object' && 'error' in data ? String((data as { error: unknown }).error)
+      : res.status >= 502 && res.status <= 504 ? NO_ANSWER : `${res.status} ${res.statusText}`;
     if (res.status === 401 && !background && path !== '/api/login' && path !== '/api/me') unauthorizedHandler?.();
     throw new ApiError(res.status, msg, data);
   }

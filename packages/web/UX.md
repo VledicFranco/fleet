@@ -172,8 +172,10 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 Old state never passes for live. A connection silent for 15 s is checked, and has 5 s to answer. After 1.5 s without the
 hub the canvas goes grey, the status line shows the time of the last word from it in place of the green dot, and the dock
 says «Out of reach». A panel that covers the canvas says it in its own bar, with the time, beside the other notes it
-shows there for the canvas. Nothing turns or pulses: what is shown is old. What needs the hub is disabled in the tray, on
+shows there for the canvas; on a phone that note keeps its words, the others only their mark. Nothing turns or pulses:
+what is shown is old. What needs the hub is disabled in the tray, in the permission a panel asks, on
 the canvas's cards and in an opened one, and a plugin's own face is told so (`lost`): of its buttons only the links work.
+What was sent and got no answer says «Fleet is out of reach: nothing came back.», never the browser's own words.
 Links and panels still open everywhere. A code that links a device is covered. The page reconnects by itself. A page opened while
 the hub is away says «Can't reach the hub» and tries again every 3 s.
 
@@ -213,7 +215,7 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
 - A name somebody made up wraps in a panel. On a card, where it has no room, it is cut with «…» and read whole in its
   tooltip and opened. A menu (a `select`) is the one control that cuts its own line, being drawn by the browser: it is
   never wider than its place, and its list shows each name whole.
-- A toast stands where nothing is pressed: at the left of the foot, and up to 1000 px under the top bar. One that says what
+- A toast stands where nothing is pressed: at the left of the foot, and up to 1000 px under the top bar, and under the notes there. One that says what
   went wrong stays 12 s, the others 5, and any of them as long as it takes to read (60 ms a letter, 30 s at most). On a phone it covers «Show everything» for that long.
 
 ## Glass

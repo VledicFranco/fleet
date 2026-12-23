@@ -2,7 +2,7 @@
 // cut text): the Move-to menu beside a long account, a long browser profile's and secrets' chips, the terminal's title, what
 // the timeline says of a long prompt, Continue login for a long account, and the banners of a folder to trust and of an
 // account out of usage. A menu is the one thing that cuts, by itself, and its list shows each account whole (UX.md). Then
-// what a phone's screen has room for: who asks first in the list.
+// what a phone's screen has room for: who asks first in the list, and, with the hub away, since when beside why.
 import { test, expect, type Locator } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -149,4 +149,34 @@ test('the list on a phone: who asks you stands first and says what for, and no l
     }).map((meta) => meta.textContent));
     expect(alone, `rows whose time has a line of its own at ${width} px`).toEqual([]);
   }
+});
+
+test('the hub away: a phone says since when, in words, and what failed for it stands under that, never over it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const account = await fleet.loggedInAccount('alpha', 'desk');
+  const s = await fleet.readyWorker('alpha', 'till', { accountId: account.id });
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'create file a.txt' });
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/session/${s.id}`);
+  await expect(page.getByTestId('perm-1')).toBeEnabled({ timeout: 15_000 });
+  await fleet.stopHub();
+  try {
+    const note = page.getByTestId('panel-lost');
+    await expect(note).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('perm-1')).toBeDisabled();
+    // In another panel, opened while it is away, too.
+    await page.evaluate(() => { location.hash = '#/accounts'; });
+    await expect(note).toBeVisible();
+    await page.getByTestId('account-menu-desk').click();
+    await page.getByTestId('account-probe-desk').click();
+    const toast = page.getByTestId('toast').filter({ hasText: 'that did not work' });
+    await expect(toast).toContainText('Fleet is out of reach: nothing came back.');
+    for (const [width, height] of [[390, 844], [360, 640], [844, 390]]) {
+      await page.setViewportSize({ width, height });
+      await expect(note, `${width}x${height}`).toBeInViewport({ ratio: 1 });
+      await expect(note.locator('.hud-note-text')).toBeInViewport({ ratio: 1 });
+      const a = (await note.boundingBox())!, b = (await toast.boundingBox())!;
+      expect(a.y + a.height <= b.y || b.y + b.height <= a.y || a.x + a.width <= b.x || b.x + b.width <= a.x, `the note ${JSON.stringify(a)} and the toast ${JSON.stringify(b)} apart at ${width}x${height}`).toBe(true);
+    }
+  } finally { await fleet.startHub(); }
 });

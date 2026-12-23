@@ -66,8 +66,9 @@
 }
 @media (max-width: 700px) {
   /* Beside Lysica's face there is room for the mark and the button; the words are for whoever hears the page. */
+  .hud-notes { left: calc(8px + env(safe-area-inset-left)); }
   .hud-note { padding-left: 10px; }
-  .hud-note-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .hud-note:not(.hud-note-lost) .hud-note-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .topbar { padding-right: calc(8px + env(safe-area-inset-right)); padding-left: calc(8px + env(safe-area-inset-left)); }
   .panel-over { max-width: none; border: 0; }
   .panel-body { padding-bottom: 24px; }

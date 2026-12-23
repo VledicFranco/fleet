@@ -210,13 +210,15 @@ export function useTick(ms = 15000): void {
   }, [ms]);
 }
 
+/** Whether that moment has passed for the page: what is drawn only then (another panel) knows it from the start. */
+let away = false;
 /** When what the page shows was last true, once the hub has been out of reach for a moment (a release hands over in less). */
 export function useLost(): string | null {
   const { connected, loaded, asOf } = useFleet();
-  const [lost, setLost] = useState(false);
+  const [lost, setLost] = useState(() => away && !connected);
   useEffect(() => {
-    if (connected) { setLost(false); return; }
-    const t = setTimeout(() => setLost(true), 1500);
+    if (connected) { away = false; setLost(false); return; }
+    const t = setTimeout(() => { away = true; setLost(true); }, 1500);
     return () => clearTimeout(t);
   }, [connected]);
   return lost && loaded ? asOf : null;
