@@ -4,7 +4,7 @@
 // record of who sent it, and a session's panel shows a last prompt word for word, never as Fleet's by what it says; the
 // session waits on the map while its card is open, Lysica's own too, and she reads how it ended from the hub with her own
 // tool (fleet_card), as her charter has her check a note; Claude Code's own questions («Needs you») are answered beside one
-// as before.
+// as before. A folded note in her conversation says its whole line on a phone.
 import { test, expect } from '@playwright/test';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -234,4 +234,28 @@ test('V-8 AC-1 AC-2 AC-3: Lysica asks through her card tool, asking again gives 
     expect((await mcp.call('fleet_card', { id: first.id })).content[0].text).toMatch(/"forYou": true,[\s\S]*"option": "later",\s*"by": "the owner"/);
     await page.screenshot({ path: test.info().outputPath('her-card-answered.png'), animations: 'disabled' });
   } finally { await mcp.close(); }
+});
+
+test('V-8 AC-2: a folded note in her conversation says its whole line, on a phone too: an option\'s label of forty letters, and that nobody knows who sent a prompt', async ({ page }) => {
+  const labels = ['Wait for the morning and then release it', 'M'.repeat(CARD_LIMITS.label)];
+  await login(page, fleet);
+  await page.route(`**/api/sessions/${lysica.id}/events*`, async (route) => {
+    const res = await route.fetch();
+    const body = (await res.json()) as { events: object[] };
+    const took = (id: number, data: object) => ({ id, kind: 'hook.UserPromptSubmit', at: '2026-01-01T00:00:00Z', sessionId: lysica.id, data });
+    body.events.unshift(took(-2, { prompt: 'typed in her terminal', sentBy: null }), ...labels.map((label, i) => took(i - 1, {
+      prompt: `[Fleet] This is Fleet itself.\nQuoted from your card, no words of the owner's: the question «Release it?»; that option «${label}».`, sentBy: 'system', ownerAnswer: { card: 'c', option: 'later' },
+    })));
+    await route.fulfill({ status: res.status(), json: body });
+  });
+  await openPanel(page, 'lysica');
+  const lines = page.locator('[data-testid="lys-unsigned"] summary, [data-testid="lys-note"] summary');
+  const said = ['Not from your message box; who sent it is not known', ...labels.map((label) => `From Fleet: you chose «${label}»`)];
+  await expect(lines.filter({ hasText: said[2] })).toHaveCount(1);
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 780 });
+    const at = await lines.evaluateAll((all) => all.map((e) => ({ says: e.textContent, cut: Math.max(0, e.scrollWidth - e.clientWidth), inside: e.getBoundingClientRect().left >= 0 && e.getBoundingClientRect().right <= innerWidth })));
+    for (const says of said) expect.soft(at, `${width}`).toContainEqual({ says, cut: 0, inside: true });
+  }
+  await page.screenshot({ path: test.info().outputPath('folded-notes.png'), animations: 'disabled' });
 });

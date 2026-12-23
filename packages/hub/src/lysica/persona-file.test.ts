@@ -369,3 +369,20 @@ test('V-10 AC-1: a folder that was never there is told too, and the owner\'s fir
     assert.deepEqual([chose.id, chose.problem, fs.readFileSync(at, 'utf8')], ['aurora', null, '{\n  "chosen": "aurora",\n  "personas": []\n}\n']);
   } finally { f.done(); }
 });
+
+test('V-10 AC-1: a folder that comes back between the look and the write is not written over: that change fails, and the next one reads its file', (t) => {
+  const f = file();
+  try {
+    const dir = path.join(f.dir, 'drive'), at = path.join(dir, 'persona.json');
+    const hers = JSON.stringify({ chosen: 'nova', personas: [{ id: 'nova', base: 'aurora', name: 'Nova' }] });
+    const p = f.open(at), mkdir = fs.mkdirSync;
+    t.mock.method(fs, 'mkdirSync', (...a: Parameters<typeof mkdir>) => { // the drive is connected at that very moment
+      if (a[0] === dir && !fs.existsSync(dir)) { mkdir(dir); fs.writeFileSync(at, hers); }
+      return mkdir(...a);
+    });
+    assert.throws(() => p.choose('aurora', 'human'), (e: unknown) => (e as NodeJS.ErrnoException).code === 'EEXIST' && !!(e as NodeJS.ErrnoException).syscall);
+    assert.deepEqual([fs.readFileSync(at, 'utf8'), fs.readdirSync(dir), f.said.map(([, kind]) => kind)], [hers, ['persona.json'], ['lysica.persona.failed']], 'nothing written, and no change on record');
+    assert.equal(p.read().id, 'nova');
+    assert.deepEqual([p.choose('aurora', 'human').id, p.read().saved.map((s) => s.id)], ['aurora', ['nova']]);
+  } finally { f.done(); }
+});

@@ -103,7 +103,9 @@ export class CardDesk {
     const now = this.now();
     const { money: _refused, ...asked } = readCard(input, now);
     const open = this.all().map((k) => this.settle(k).card).filter((c) => c.state === 'open');
-    const full = fullRefusal(open, asker);
+    // Told by the name the owner calls her now (V-10); the card and the audit keep her session's.
+    const hers = asker.sessionId !== undefined && asker.sessionId === this.lysica()?.id;
+    const full = fullRefusal(open, hers ? { ...asker, name: this.hub.commander() } : asker);
     if (full) throw new HttpError(429, full);
     const card: DecisionCard = { id: crypto.randomUUID(), ...asked, asker, by, createdAt: new Date(now).toISOString(), state: 'open' };
     this.state.set(card.id, { card, typed: 0 });

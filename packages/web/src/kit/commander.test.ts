@@ -54,14 +54,14 @@ test('a toast says her session by the name she goes by, another session and an a
   assert.equal(momentToast(ev('session.state'), sessions, accounts), null);
 });
 
-test('an event of her own session that she did herself names her once; the owner\'s there, and hers in another session, name both', async () => {
-  const names: Record<string, string> = { her: 'Aurora', notes: 'Lysica-notes' };
+test('an event of her own session that she did herself names her once; the owner\'s there, and hers in another session, one with her name too, name both', async () => {
+  const names: Record<string, string> = { her: 'Aurora', notes: 'Lysica-notes', twin: 'Aurora' };
   const line = async (actor: string, sessionId: string) => {
     const e = { id: 1, at: '2026-01-01T00:00:00Z', kind: 'audit.card.create', actor, sessionId, data: {} } as unknown as FleetEvent;
-    const p = await draw(createElement(EventList, { events: [e], sessionName: (id) => names[id], testId: 'events' }));
+    const p = await draw(createElement(EventList, { events: [e], sessionName: (id) => names[id], isHers: (id) => id === 'her', testId: 'events' }));
     const text = p.text('events') ?? '';
     await p.close();
     return /^A decision card asks you(.*?)\d/.exec(text)?.[1];
   };
-  assert.deepEqual([await line('supervisor', 'her'), await line('human', 'her'), await line('supervisor', 'notes'), await line('system', 'her')], ['Aurora', 'Aurorayou', 'Lysica-notesAurora', 'Aurora']);
+  assert.deepEqual([await line('supervisor', 'her'), await line('human', 'her'), await line('supervisor', 'notes'), await line('supervisor', 'twin'), await line('system', 'her')], ['Aurora', 'Aurorayou', 'Lysica-notesAurora', 'AuroraAurora', 'Aurora']);
 });

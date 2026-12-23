@@ -66,6 +66,25 @@ test('V-10 AC-1: a card that nobody of hers is there to ask, or to hear the answ
   } finally { w.done(); }
 });
 
+test('V-10 AC-1: her sixth card is refused by the name the owner calls her now, also one asked for her; the cards and the audit keep her session\'s name, a worker\'s refusal its own', () => {
+  const w = hers();
+  try {
+    const five = (ask: (what: string) => unknown) => { for (let i = 0; i < CARD_RULES.openPerAsker; i++) ask(`Question ${i}?`); };
+    const full = (name: string) => [429, `5 cards from ${name} wait for the owner already: ask again when one is answered`];
+    five((what) => w.cards.askAsLysica(other({ what })));
+    for (const name of ['Nova', 'Aurora']) { // the second chosen while they wait
+      w.hub.commander = () => name;
+      assert.deepEqual(refused(() => w.cards.askAsLysica(asked)), full(name));
+      assert.deepEqual(refused(() => w.cards.ask(asked, 'human', her.id)), full(name));
+    }
+    assert.deepEqual([...new Set(w.cards.open().map((c) => c.asker.name))], ['Lysica']);
+    assert.deepEqual([...new Set(w.db.auditEvents().map((e) => e.data.asker))], ['Lysica']);
+    w.session({ id: 'w', name: 'Lysica' });
+    five((what) => w.cards.ask(other({ what }), 'human', 'w'));
+    assert.deepEqual(refused(() => w.cards.ask(asked, 'human', 'w')), full('Lysica'));
+  } finally { w.done(); }
+});
+
 test('V-8 AC-2: her next prompt gives the owner\'s answer first, by the option\'s id alone; her card\'s own words only as quotes, and nothing somebody outside wrote', async () => {
   const w = hers();
   try {

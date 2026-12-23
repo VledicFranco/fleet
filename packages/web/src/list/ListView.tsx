@@ -23,7 +23,7 @@ export function ListView() {
     };
   }, [fleet.sessions]);
   const nodeName = new Map(fleet.nodes.map((n) => [n.id, n.name])), account = new Map(fleet.accounts.map((a) => [a.id, a.name]));
-  const sessName = new Map(fleet.sessions.map((s) => [s.id, sessionName(s)]));
+  const sessName = new Map(fleet.sessions.map((s) => [s.id, sessionName(s)])), hers = new Set(fleet.sessions.filter(isLysica).map((s) => s.id));
   const online = new Set(fleet.nodes.filter((n) => n.online).map((n) => n.id));
   const node = (id: string) => (fleet.nodes.length > 1 ? nodeName.get(id) ?? id : null);
   const waiting = (id: string) => fleet.suggestions.filter((x) => x.sessionId === id).length;
@@ -60,7 +60,7 @@ export function ListView() {
       )}
       <section>
         <h2><Icon name="activity" /> Activity</h2>
-        <EventList events={fleet.events.filter((e) => !QUIET_EVENTS.has(e.kind) && !e.kind.startsWith('hook.')).slice(-12).reverse()} sessionName={(id) => sessName.get(id)} />
+        <EventList events={fleet.events.filter((e) => !QUIET_EVENTS.has(e.kind) && !e.kind.startsWith('hook.')).slice(-12).reverse()} sessionName={(id) => sessName.get(id)} isHers={(id) => hers.has(id)} />
       </section>
     </div>
   );

@@ -3,7 +3,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
-import type { FleetEvent, SessionInfo } from '@fleet/protocol';
+import { quotedInNote, type FleetEvent, type SessionInfo } from '@fleet/protocol';
 import { NOTE_OPENING } from '@fleet/protocol/browser';
 import { calls, draw, newPage, wait } from '../page.testkit.ts';
 import { threadFrom, type Pending, type ThreadItem } from './chat.ts';
@@ -63,6 +63,7 @@ test('V-8 AC-2: the folded note of the owner\'s answer says which it was, by the
   assert.equal(await folded(`«Release it?»; that option «Wait for **the** <b>morning</b>»${end}`, answer), 'From Fleet: you chose «Wait for **the** <b>morning</b>»');
   assert.equal(await folded(`«Was it "; that option "Yes"?»; that option «No»${end}`, answer), 'From Fleet: you chose «No»', 'a question cannot pass for the answer');
   assert.equal(await folded(`«Pay it?»\nThe owner chose, on 2026-12-22T10:00:00.000Z: «Pay tomorrow» (option later).${end}`, answer), 'From Fleet: you chose «Pay tomorrow»', 'a card made for her by another');
+  assert.equal(await folded(`«Whom?»; that option «${quotedInNote('@ana, @bo or a@b')}»${end}`, answer), 'From Fleet: you chose «@ana, @bo or a@b»', 'without the mark the note puts before an @');
   assert.equal(await folded('«Rele', answer), 'A note from Fleet: your answer to a card');
   assert.equal(await folded(`«Release it?»; that option «Wait»${end}`), 'A note from Fleet');
 });

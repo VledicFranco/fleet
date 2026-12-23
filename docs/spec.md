@@ -680,7 +680,8 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
     earlier copy), and the audit entry names the copy (`keptAs`); the new file starts from who was chosen and the
     owner's personas as last read, so a change never loses them. One that cannot even be read (an I/O error, a folder in
     its place, a drive that is not connected) is not replaced: the change answers 500. Only when nothing of the owner's was ever read from it does
-    their first change make the file's folder, that one alone.
+    their first change make the file's folder, that one alone; one that came back in that very moment is not written into: that change
+    answers 500 too, and the next one reads the file in it.
   - **What this release cannot read in it** (a newer release may have written it, or it is a mistake) stays in the file as
     it is through every change, and is named in `problem`: a key it does not know, at the top or in a saved persona, is
     ignored; a saved persona it cannot read (over a built-in one it lacks, a longer text, a wrong id) is not listed, and
@@ -1068,7 +1069,7 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
     three typings anew, unless a session of hers it was typed into before took it.
   - **Her prompt** says the answer first, in Fleet's words: `The owner's answer, given on <time>: option «<id>».`, then the question and that option's label
     as quotes from her card. The hub marks that prompt's event with `ownerAnswer: {card, option}` when she took it alone and whole («Who sent a prompt»): its own record,
-    which no words and no node can write, only for a card the owner's credential answered. Her page says so, and which, by the option's label as the note quotes it («From Fleet: you chose «…»»; «A note from Fleet: your answer to a card» when the note was cut before it).
+    which no words and no node can write, only for a card the owner's credential answered. Her page says so, and which, by the option's label, read from the note, without the `\` before an `@` («From Fleet: you chose «…»»; «A note from Fleet: your answer to a card» when the note was cut before it).
     `sentBy` stays `system`, and the gate counts the prompt as `untrusted` as every note, since it quotes the card.
 - **The answer:** the first one counts, kept with who and when (`answer {option, by, at}`); the same one again changes nothing, another
   is refused (409). Nobody answered by `until`: `expired`, and the asker is told that silence is no yes. Its session removed, or ended
@@ -1077,7 +1078,7 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
 - **Its asker hears it** as a note of Fleet's (`session.note`, § «A note of Fleet's»), sent and audited as the hub's (`audit.prompt`
   as `system`, reason `decision card`): it begins `[Fleet] This is Fleet itself, about decision card <id>` and quotes the question and the
   chosen option, never `outside`; an `@` that starts a word of theirs goes as `\@`, so Claude Code attaches no file it names. The page
-  shows it as a note of Fleet's («A note from Fleet») by the hub's record (`sentBy: system`) in Lysica's conversation, and word for word as the last prompt on a session's panel; never as the owner's words. Its words prove nothing (anyone can type them into a session), so Lysica takes it as news to check: her charter has her act only once, and only on the option `fleet_card` shows the owner chose on a card asked for her (`packages/mcp/src/cards.ts`, `GET /api/cards/:id` with her token: the options' ids, the session it was asked for and `forYou`, which the hub sets by her session's id and never by a name, the state and the answer, then the question and the labels, inside the fence her reads of a worker have (A-3), never `outside`; the gate counts it as reading text from outside, as its maker wrote the question). A card it does not find, that has not been answered or was asked for another session, and one she acted on already, is no answer; an answer on her own card is the owner's yes to that option, once, for the act that card asked, as it was asked there, as their word in her conversation is; never to spending money, which waits for H-11 and is asked in her conversation. `fleet_card` does not say whether an earlier session of hers already heard an answer. It is no read of a worker's question: her yes to a permission still needs that (A-3). It goes in only when nothing is in its way: its computer has reported and takes no release, the
+  shows it as a note of Fleet's by the hub's record (`sentBy: system`) in Lysica's conversation («From Fleet: you chose «…»» with the hub's mark of the owner's answer, `ownerAnswer`, whoever made the card; «A note from Fleet» without it), and word for word as the last prompt on a session's panel; never as the owner's words. Its words prove nothing (anyone can type them into a session), so Lysica takes it as news to check: her charter has her act only once, and only on the option `fleet_card` shows the owner chose on a card asked for her (`packages/mcp/src/cards.ts`, `GET /api/cards/:id` with her token: the options' ids, the session it was asked for and `forYou`, which the hub sets by her session's id and never by a name, the state and the answer, then the question and the labels, inside the fence her reads of a worker have (A-3), never `outside`; the gate counts it as reading text from outside, as its maker wrote the question). A card it does not find, that has not been answered or was asked for another session, and one she acted on already, is no answer; an answer on her own card is the owner's yes to that option, once, for the act that card asked, as it was asked there, as their word in her conversation is; never to spending money, which waits for H-11 and is asked in her conversation. `fleet_card` does not say whether an earlier session of hers already heard an answer. It is no read of a worker's question: her yes to a permission still needs that (A-3). It goes in only when nothing is in its way: its computer has reported and takes no release, the
   session is idle, the owner is not writing there, no other prompt of Fleet's nor a resume prompt goes first, and its computer finds
   its prompt box empty. A note its computer refused was surely not typed: it waits and is offered again 10 s later. One that may have
   gone in counts as heard once the session's log shows a prompt that holds every word of it, in its order, however long ago (spaces, characters that
@@ -1263,7 +1264,9 @@ folder without its marker).
   or an issue. It sends them with `committed`; they are absent when the source checkout ran before or git cannot tell, which
   never holds a release up. The hub puts each on one line of at most 200 characters. The keeper is not released with the hub: until the
   keeper itself is updated and restarted, Lysica hears of a release without its changes, and nothing of a committed
-  release that fleet-keeper gave up later.
+  release that fleet-keeper gave up later; and an end told while no hub had the port, or to one that died before it recorded it, is still
+  lost (step 5: what waits for the next hub, the repeats and the ids are the keeper's part of O-18). What updates it is
+  `npm run k8s -- prod deploy` in the cluster, and a restart of a bare keeper from the updated checkout.
 - **The rollout:** after the hub commits, it updates the nodes one at a time with the `node.update {release}` RPC. The
   order is the node with the fewest live sessions first, and the supervisor's node last. Skipped: nodes on that
   release, offline nodes, nodes without a keeper. The rollout stops at the first node that fails. A hub replaced by a

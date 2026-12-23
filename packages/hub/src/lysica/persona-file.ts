@@ -226,13 +226,15 @@ export class PersonaFile {
     let held: unknown;
     let usable = true;
     let aside: string | null = null;
+    let noFolder = false;
     try {
       held = this.load();
       if (held !== undefined) parsePersonas(held);
     } catch (e) {
       // It could not even be read: nobody knows what it holds, so it is not replaced. But for the folder of a file nothing
       // of the owner's was ever read from: their first change makes it (below), and there is nothing to lose.
-      if (!(e instanceof NoFolder && holdsNothing(prior))) {
+      noFolder = e instanceof NoFolder && holdsNothing(prior);
+      if (!noFolder) {
         if ((e as NodeJS.ErrnoException).syscall) throw e;
         usable = false;
         aside = `${this.file}.unusable`;
@@ -246,8 +248,9 @@ export class PersonaFile {
     const doc = parsePersonas(out);
     const text = `${JSON.stringify(out, null, 2)}\n`;
     if (Buffer.byteLength(text) > MAX_BYTES) throw new PersonaRefused(`the file would be larger than ${MAX_BYTES} bytes`);
-    // Its own folder only: a file configured on a drive that is not connected never makes that drive's folders.
-    try { fs.mkdirSync(path.dirname(this.file)); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e; }
+    // Its own folder only: a file configured on a drive that is not connected never makes that drive's folders. One that came
+    // back since the look may hold a file nobody read: this throws (EEXIST), and the next change reads it.
+    if (noFolder) fs.mkdirSync(path.dirname(this.file));
     const tmp = `${this.file}.${process.pid}.tmp`;
     try {
       fs.writeFileSync(tmp, text, { mode: 0o600, flush: true });

@@ -15,8 +15,9 @@ keys (A10), every session can reach the owner's other credentials on its compute
 page can send whatever credential it holds to any host (T-33). The owner accepted eleven
 risks on 2026-12-22, each until its task ships (ADR-026): nothing stops ten of them today, and the code stops the eleventh,
 T-19 (b), though no test in a real page proves it yet. ADR-028 accepts one more, T-5 (b), a forged answer to a card of
-Lysica's, until the free cookie can answer no card. [Open risks](#open-risks) lists what nothing stops and no decision
-accepts: now none. [Before an outside login or money](#before-an-outside-login-or-money) lists what changes that.
+Lysica's, until a credential got without the owner's enrolled device can answer no card (O-2's AC-5). [Open risks](#open-risks)
+lists what nothing stops and no decision accepts: now none. [Before an outside login or
+money](#before-an-outside-login-or-money) lists what changes that.
 
 How to read it: code is cited as `path#anchor` (a symbol or string the file holds), a test by its file and its exact
 title, a decision by its ADR, the part of it that decides, and who accepted it. A claim that something is missing cites,
@@ -285,10 +286,11 @@ owner's yes in the conversation for destroying, publishing and spending too
 session and answer it. What V-8 adds: she writes the question herself, so a session steered by outside words needs only the
 tap, and a real question of hers can be answered by someone else before the owner sees it. «Not spending» limits what a
 card's yes covers, not what a holder of the cookie can get: a prompt gets that. ADR-013 is
-older than what V-8 adds and does not weigh it; the owner accepts that apart, until the cookie can answer no card.
-TM-2 takes the tap from the cookie (O-2's AC-5), and TM-1 asks the owner's device before a money card counts, or a rule on
-money, people, the irreversible or an outside login (H-11). Once A-2 turns held writes into cards, the same tap would also free
-the very act that was held.
+older than what V-8 adds and does not weigh it; the owner accepts that apart, until a credential got without the owner's
+enrolled device can answer no card (O-2's AC-5, a part of TM-2). The hub refuses a card marked `money: true`
+(`packages/hub/src/cards/rules.ts#card.data.money`); one that moves money without the mark is stopped by her charter alone. TM-1
+asks the owner's device before a money card counts, or a rule on money, people, the irreversible or an outside login (H-11).
+Once A-2 turns held writes into cards, the same tap would also free the very act that was held.
 - Accepted by: [ADR-028 §1](../decisions/ADR-028-a-forged-answer-to-lysicas-card-is-accepted-for-now.md) (the owner)
 - Gap: O-2, H-11
 - Planned: A-2
@@ -685,7 +687,7 @@ The decisions that accept a risk this document names, without restating them:
 - [ADR-020](../decisions/ADR-020-one-door-for-what-happens-outside.md), [ADR-021](../decisions/ADR-021-a-domain-is-the-owners-configuration.md), [ADR-022](../decisions/ADR-022-lysica-starts-with-a-digest-of-fleets-records.md): events reach Lysica with no gate between, so no outside webhook is connected until A-2 is enforced; a domain is a label; her digest quotes only words written before outside text (T-3, T-7, T-9, T-10, T-25, T-26).
 - [ADR-025](../decisions/ADR-025-removing-a-session-removes-its-worktree-only-when-nothing-would-be-lost.md): what no look of Fleet's can see while git removes a worktree (T-34).
 - [ADR-026](../decisions/ADR-026-the-owner-accepts-eleven-known-risks.md): eleven cases, each until its task ships (T-2, T-4, T-19, T-20, T-26, T-27, T-29, T-32, T-33). They are T-2 (b), T-4 (b), (c) and (e), T-19 (b), T-20 (b), T-26 (b), T-27 (b), T-29 (b), T-32 (b) and T-33 (b).
-- [ADR-028](../decisions/ADR-028-a-forged-answer-to-lysicas-card-is-accepted-for-now.md): a forged answer to a card of Lysica's own, until the free cookie can answer no card (T-5). It is T-5 (b).
+- [ADR-028](../decisions/ADR-028-a-forged-answer-to-lysicas-card-is-accepted-for-now.md): a forged answer to a card of Lysica's own, until a credential got without the owner's enrolled device can answer no card (O-2's AC-5) (T-5). It is T-5 (b).
 
 ## Open risks
 The cases nothing mitigates and no decision accepts: none. The twelve once listed here are ADR-026's and ADR-028's. A new one is listed here as

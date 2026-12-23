@@ -18,6 +18,14 @@ const told = () => calls.filter((c) => c.path === '/api/measure' && c.body.looke
 /** How long that is, each moment once. */
 const looked = () => new Set(told().flat().flatMap(([, from, to]) => Array.from({ length: Number(to) - Number(from) }, (_, i) => Number(from) + i))).size;
 const goTo = (hash: string) => { put('location', { ...location, hash }); return happens('hashchange'); };
+/** What the hub says to the page. */
+let says = (_: object): void => undefined;
+const hears = (msg: object) => act(async () => says(msg));
+put('WebSocket', class {
+  onmessage = (_: { data: string }) => undefined as void;
+  constructor() { says = (msg) => { this.onmessage({ data: JSON.stringify(msg) }); }; }
+  close() { /* closed */ }
+});
 
 test('H-12 AC-1: a page counts while it is visible and was touched in the last three minutes, each of Fleet\'s pages for itself', () => {
   const all: Array<[string, number, number]> = [];
@@ -136,13 +144,6 @@ test('H-12 AC-3: this week\'s numbers stand beside last week\'s in one line, rea
 });
 
 test('H-12 AC-3: a card that comes or is answered is in the line at once, not at the next minute, and nothing else the hub says asks for the numbers', async () => {
-  let says = (_: object): void => undefined;
-  put('WebSocket', class {
-    onmessage = (_: { data: string }) => undefined as void;
-    constructor() { says = (msg) => { this.onmessage({ data: JSON.stringify(msg) }); }; }
-    close() { /* closed */ }
-  });
-  const hears = (msg: object) => act(async () => says(msg));
   const card = (state: DecisionCard['state'], told?: string) => ({ t: 'card', card: { id: 'c1', state, told } });
   const reads = () => calls.filter((c) => c.path === '/api/measure').length;
   const week = { from: '2026-12-21', seconds: 0, pages: {}, asked: 0, answered: 0, acts: 0, uncarded: 0 };
@@ -163,6 +164,21 @@ test('H-12 AC-3: a card that comes or is answered is in the line at once, not at
     await hears(card('answered', 'told'));
     await hears({ t: 'event', event: { id: 1, at: '', kind: 'audit.card.told', actor: 'system', data: {} } });
     assert.equal(reads(), 3, 'its asker heard: no number changed');
+  } finally { await p.close(); wsManager.stop(); }
+});
+
+test('H-12 AC-3: a question of Claude Code\'s that comes or is answered is in the line at once too, also whether to trust a folder', async () => {
+  const reads = () => calls.filter((c) => c.path === '/api/measure').length;
+  const session = (more: object) => ({ id: 's1', name: 's1', role: 'worker', nodeId: 'n', state: 'busy', pendingPermission: null, gate: null, ...more });
+  const after = async (more: object) => { await hears({ t: 'session', session: session(more) }); return reads(); };
+  wsManager.start();
+  const p = await draw(createElement(Week));
+  try {
+    await hears({ t: 'fleet', nodes: [], accounts: [], sessions: [session({})], suggestions: [], hub: null, events: [] });
+    assert.equal(reads(), 1);
+    assert.deepEqual([await after({ state: 'awaiting-permission', pendingPermission: { tool: 'Bash', summary: 'ls', at: '1' } }), await after({})], [2, 3]);
+    assert.deepEqual([await after({ state: 'gate', gate: 'trust' }), await after({ state: 'idle' })], [4, 5]);
+    assert.deepEqual([await after({ state: 'gate', gate: 'onboarding' }), await after({ state: 'idle' })], [5, 5], 'a setup screen is no question the hub counts');
   } finally { await p.close(); wsManager.stop(); }
 });
 

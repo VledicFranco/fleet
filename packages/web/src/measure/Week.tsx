@@ -12,8 +12,8 @@ const EVERY_MS = 60_000;
 export function Week() {
   const [m, setM] = useState<Measured | null>(null);
   const { cards, sessions } = useFleet();
-  /** The decision cards and Claude Code's questions that are open, as the page hears of them. */
-  const waits = [...cards.filter((c) => c.state === 'open').map((c) => c.id), ...sessions.flatMap((s) => (s.pendingPermission ? [`${s.id} ${s.pendingPermission.at}`] : []))].join();
+  /** The decision cards and Claude Code's questions that are open, whether to trust a folder among them, as the page hears of them. */
+  const waits = [...cards.filter((c) => c.state === 'open').map((c) => c.id), ...sessions.flatMap((s) => (s.pendingPermission ? [`${s.id} ${s.pendingPermission.at}`] : s.gate === 'trust' ? [`${s.id} trust`] : []))].join();
   useEffect(() => {
     let gone = false;
     const read = () => {

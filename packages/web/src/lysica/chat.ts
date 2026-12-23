@@ -68,8 +68,9 @@ export function actOf(tool: string): { label: string; icon: ActIcon } {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-/** The chosen option's label as either of the hub's notes quotes it (hub cards/words.ts), whose quotes hold no « or » of their own. The card's words, not Fleet's. */
-const chosenIn = (note: string): string => /(?:»; that option |^The owner chose, on \S+: )«([^»]*)»/m.exec(note)?.[1] ?? '';
+/** The chosen option's label as either of the hub's notes quotes it (hub cards/words.ts), whose quotes hold no « or » of their own,
+ * without the mark they put before an @ that starts a word (`quotedInNote`). The card's words, not Fleet's. */
+const chosenIn = (note: string): string => (/(?:»; that option |^The owner chose, on \S+: )«([^»]*)»/m.exec(note)?.[1] ?? '').replace(/(^|\s)\\@(?=\S)/g, '$1@');
 
 /**
  * A prompt she took, by whom the hub's record says sent it (its event's `sentBy`, hub fleet/prompts.ts), never by what its words

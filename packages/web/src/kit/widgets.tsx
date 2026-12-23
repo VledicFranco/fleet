@@ -53,10 +53,12 @@ export function CopyCommand({ command }: { command: string }) {
   );
 }
 
-export function EventList({ events, sessionName, testId }: { events: FleetEvent[]; sessionName?: (id: string) => string | undefined; testId?: string }) {
+/** `isHers`: whether a session is the commander's own. Asked by its id: a worker may have her name. */
+export function EventList({ events, sessionName, isHers, testId }: { events: FleetEvent[]; sessionName?: (id: string) => string | undefined; isHers?: (id: string) => boolean; testId?: string }) {
   /** Whose event it is, in a list of several sessions'; a removed one with a copy of its own by that copy's name. */
   const whose = (e: FleetEvent) => (e.sessionId && sessionName ? sessionName(e.sessionId) || copyLine(e)?.session : undefined);
-  const who = (e: FleetEvent) => (e.actor === 'human' ? 'you' : e.actor === 'supervisor' ? named('Lysica') : e.actor);
+  /** What she did in her own session names her once. */
+  const inHerOwn = (e: FleetEvent) => e.actor === 'supervisor' && !!e.sessionId && !!isHers?.(e.sessionId);
   const detail = (e: FleetEvent) => {
     const copy = copyLine(e);
     if (copy?.command) return <><span className="ev-detail">{copy.says}</span><CopyCommand command={copy.command} /></>;
@@ -69,9 +71,8 @@ export function EventList({ events, sessionName, testId }: { events: FleetEvent[
           <i className="ev-dot" />
           <span className="ev-body">
             <b>{named(eventText(e))}</b>
-            {/* What she did in her own session names her once. */}
-            {whose(e) && !(e.actor === 'supervisor' && whose(e) === who(e)) ? <span className="chip">{whose(e)}</span> : null}
-            {e.actor && e.actor !== 'system' ? <span className={`chip actor-${e.actor}`}>{who(e)}</span> : null}
+            {whose(e) && !inHerOwn(e) ? <span className="chip">{whose(e)}</span> : null}
+            {e.actor && e.actor !== 'system' ? <span className={`chip actor-${e.actor}`}>{e.actor === 'human' ? 'you' : e.actor === 'supervisor' ? named('Lysica') : e.actor}</span> : null}
             {detail(e)}
           </span>
           <time className="ev-time">{clockTime(e.at)}</time>
