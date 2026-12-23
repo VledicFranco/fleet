@@ -17,7 +17,7 @@ const acts: PluginActs = { press: async () => undefined, mend: async () => undef
 const tray = (sheet: boolean, ...sessions: SessionInfo[]) => withChat(sheet, [], ...sessions);
 const withChat = (sheet: boolean, plugins: PluginState[], ...sessions: SessionInfo[]) => {
   const items = decide({ online: new Set(['n']), sessions, suggestions: new Map(), tasks: [], plugins });
-  return createElement(Decisions, { items, count: items.length, lost: false, greeted: true, sheet, open: !sheet, onOpen: () => undefined, plugins: acts });
+  return createElement(Decisions, { items, count: items.length, lost: false, greeted: true, returns: 0, sheet, open: !sheet, onOpen: () => undefined, plugins: acts });
 };
 const sent = () => calls.map((c) => (c.body.asked as { summary: string }).summary);
 beforeEach(newPage);
@@ -61,7 +61,7 @@ async function live(o: { sheet: boolean; open: boolean }, use: (p: Drawn, at: { 
   const Page = () => {
     const s = useSyncExternalStore(store.subscribe, store.getState);
     const items = decide({ online: new Set(['n']), sessions: s.sessions, suggestions: new Map(), tasks: [], plugins: s.plugins, cards: s.cards });
-    return createElement(Decisions, { items, count: items.length, lost: !s.connected, greeted: s.greeted, ...o, onOpen: () => undefined, plugins: acts });
+    return createElement(Decisions, { items, count: items.length, lost: !s.connected, greeted: s.greeted, returns: s.returns, ...o, onOpen: () => undefined, plugins: acts });
   };
   const says = (m: object) => act(async () => now.onmessage({ data: JSON.stringify(m) }));
   const p = await draw(createElement(Page));
@@ -90,7 +90,7 @@ for (const [name, told] of [['the plugins, then the cards, as the hub does', [PL
 /** The sheet on a phone with one piece of the calendar's news, and what waits besides. `open`: opened to all of them. */
 const beside = (open: boolean, sessions: SessionInfo[], cards: DecisionCard[] = []) => {
   const items = decide({ online: new Set(['n']), sessions, suggestions: new Map(), tasks: [], plugins: [clash], cards });
-  return createElement(Decisions, { items, count: items.length, lost: false, greeted: true, sheet: true, open, onOpen: () => undefined, plugins: acts });
+  return createElement(Decisions, { items, count: items.length, lost: false, greeted: true, returns: 0, sheet: true, open, onOpen: () => undefined, plugins: acts });
 };
 for (const open of [false, true]) {
   test(`a decision passes news that nobody touches, with the sheet ${open ? 'open' : 'folded'}; under a finger, and 4 s after, the news keeps its place`, async () => {
@@ -173,6 +173,44 @@ for (const [when, first, before] of [
   }
 }
 
+test('two questions answered with the keyboard on a page come back to: the answered one stays in its place, and a second press answers nothing', async () => {
+  await live({ sheet: true, open: false }, async (p, { opens, says }) => {
+    await opens(fleet(...two), PONG);
+    await wait(5000);
+    await away(90_000);
+    await p.fire('needs-you', 'onFocus', { target: { matches: () => true } });
+    await wait(500);
+    await p.tap('quick-approve');
+    await says({ t: 'session', session: session('api', null) });
+    await wait(550);
+    assert.match(p.text('needs-you') ?? '', /npm test/);
+    await p.tap('quick-approve');
+    assert.deepEqual(sent(), ['npm test']);
+    await wait(1500);
+    await p.tap('quick-approve');
+    assert.deepEqual(sent(), ['npm test', 'rm -rf build']);
+  });
+});
+
+test('a page come back to while the hub is out of reach, touched, and come back to once more: what comes first is first again, on the folded sheet and the open one', async () => {
+  for (const open of [false, true]) {
+    newPage();
+    await live({ sheet: true, open }, async (p, { opens }) => {
+      const asks = session('api', 'npm test'), first = () => /npm test|Put the new page/.exec(p.text('needs-you') ?? '')?.[0];
+      await opens(fleet(asks), { t: 'plugins', plugins: [] }, { t: 'cards', cards: [] }, PONG);
+      await wait(5000);
+      await away(90_000);
+      await wait(6100); // the old connection died without a word, and nothing answers
+      await p.fire('needs-you', 'onPointerDown', { pointerType: 'touch' });
+      scrolls.length = 0;
+      await away(90_000);
+      assert.deepEqual(scrolls, [{ what: 'tray-list', top: 0 }]);
+      await opens(fleet(asks), { t: 'plugins', plugins: [] }, CARDS, PONG);
+      assert.equal(first(), 'Put the new page', open ? 'open' : 'folded');
+    });
+  }
+});
+
 test('come back to with the sheet open, it stands at its top, and a card touched just before leaving keeps no place', async () => {
   await live({ sheet: true, open: true }, async (p, { opens, says }) => {
     await opens(fleet(session('api', 'npm test')), { t: 'plugins', plugins: [clash] }, { t: 'cards', cards: [] }, PONG);
@@ -190,7 +228,7 @@ test('come back to with the sheet open, it stands at its top, and a card touched
 });
 
 test('a mouse that rests on the tray after a click: no card comes under it, however long it rests; once it left, in 4 s', async () => {
-  const at = (...cards: DecisionCard[]) => { const items = decide({ online: new Set(['n']), sessions: [session('web', 'ls')], suggestions: new Map(), tasks: [], cards }); return createElement(Decisions, { items, count: items.length, lost: false, greeted: true, sheet: false, open: true, onOpen: () => undefined, plugins: acts }); };
+  const at = (...cards: DecisionCard[]) => { const items = decide({ online: new Set(['n']), sessions: [session('web', 'ls')], suggestions: new Map(), tasks: [], cards }); return createElement(Decisions, { items, count: items.length, lost: false, greeted: true, returns: 0, sheet: false, open: true, onOpen: () => undefined, plugins: acts }); };
   const p = await draw(at());
   const mouse = { pointerType: 'mouse' };
   await p.fire('needs-you', 'onPointerEnter', mouse);
@@ -282,7 +320,7 @@ test('H-9 AC-2: a tap on a decision card\'s option answers that card through the
   } as DecisionCard;
   const view = (cards: DecisionCard[]) => {
     const items = decide({ online: new Set(['n']), sessions: [session('api', 'npm test')], suggestions: new Map(), tasks: [], cards });
-    return createElement(Decisions, { items, count: items.length, lost: false, greeted: true, sheet: false, open: true, onOpen: () => undefined, plugins: acts });
+    return createElement(Decisions, { items, count: items.length, lost: false, greeted: true, returns: 0, sheet: false, open: true, onOpen: () => undefined, plugins: acts });
   };
   const p = await draw(view([card]));
   await wait(500);
@@ -302,7 +340,7 @@ test('a card that ends within two days says until when it can be answered, one t
     id, what: 'Book the table?', why: 'It is held until then.', recommend: 'yes', undo: 'By phone.', options: [{ id: 'yes', label: 'Book it', cost: 'nothing now' }, { id: 'no', label: 'Let it go', cost: 'the table' }],
     asker: { kind: 'session', name: 'trip', sessionId: 'trip', nodeId: 'n' }, by: 'human', createdAt: '1970-01-01T00:00:00Z', until, state: 'open',
   }) as DecisionCard;
-  const view = (c: DecisionCard) => createElement(Decisions, { items: decide({ online: new Set(['n']), sessions: [], suggestions: new Map(), tasks: [], cards: [c] }), count: 1, lost: false, greeted: true, sheet: false, open: true, onOpen: () => undefined, plugins: acts });
+  const view = (c: DecisionCard) => createElement(Decisions, { items: decide({ online: new Set(['n']), sessions: [], suggestions: new Map(), tasks: [], cards: [c] }), count: 1, lost: false, greeted: true, returns: 0, sheet: false, open: true, onOpen: () => undefined, plugins: acts });
   const soon = at(3 * HOUR);
   const p = await draw(view(card('c1', soon)));
   assert.ok(p.text('decision-card')?.includes(`trip Answer by ${whenText(soon)} Book the table?`), p.text('decision-card') ?? '');

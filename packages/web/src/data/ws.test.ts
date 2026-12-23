@@ -179,6 +179,9 @@ test('come back to after a minute or more, the page is told anew what waits: unt
   assert.equal(greeted(), false, 'one of the things it missed: more may come');
   s.say({ t: 'pong' });
   assert.equal(greeted(), true);
+  await away(20_000);
+  assert.equal(greeted(), true, 'a glance after a long time away is a glance');
+  s.say({ t: 'pong' });
   // The socket died in the pocket: that is found after five seconds, and the next one is a second later.
   await away(62_000);
   await p.wait(6500);

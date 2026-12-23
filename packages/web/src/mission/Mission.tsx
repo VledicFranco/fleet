@@ -157,7 +157,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
           onArrange={() => setArranging((v) => !v)} onReset={reset} />
       )}
       <div ref={foot} className="mission-foot">
-        {cover === 'none' && <Decisions items={inTray} count={waiting - (inDock ? 1 : 0)} lost={lost !== null} greeted={fleet.greeted} sheet={sheet} open={open} onOpen={small ? setSheetOpen : setTrayOpen} plugins={{ press, mend, openLink }} />}
+        {cover === 'none' && <Decisions items={inTray} count={waiting - (inDock ? 1 : 0)} lost={lost !== null} greeted={fleet.greeted} returns={fleet.returns} sheet={sheet} open={open} onOpen={small ? setSheetOpen : setTrayOpen} plugins={{ press, mend, openLink }} />}
         {dock && <Dock lost={lost !== null} />}
       </div>
       {cover === 'none' && !setup && <Week />}

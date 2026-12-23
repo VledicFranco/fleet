@@ -23,11 +23,13 @@ export interface StoreState extends FleetState {
   /** Whether the hub has said all that waits. False on a page just opened, until it said all it greets one with (`Greeted`) or had GREETED_MS to; and on one
    * come back to from AWAY_MS or more away, until it answered since, on this socket or a new one. */
   greeted: boolean;
+  /** How often it was come back to so. While the hub is out of reach `greeted` stays false from one time to the next. */
+  returns: number;
   /** While the hub is out of reach: when it last said something, so when what the page shows was true. */
   asOf: string | null;
 }
 
-const EMPTY: StoreState = { nodes: [], accounts: [], sessions: [], events: [], suggestions: [], plugins: [], cards: [], connected: false, loaded: false, greeted: false, asOf: null };
+const EMPTY: StoreState = { nodes: [], accounts: [], sessions: [], events: [], suggestions: [], plugins: [], cards: [], connected: false, loaded: false, greeted: false, returns: 0, asOf: null };
 const MAX_EVENTS = 500;
 /** A socket silent for this long is asked for a word, which has CHECK_MS to come. */
 const QUIET_MS = 15_000;
@@ -260,10 +262,10 @@ class WsManager {
 
   /** What waits is being told anew: what came meanwhile is on its way, or the socket died and the next one greets. */
   private greetAgain(): void {
-    if (!this.state.greeted) return;
     for (const what of GREETINGS) this.due.add(what);
-    if (this.ws?.readyState === WebSocket.OPEN) this.dueBy = setTimeout(() => this.greetedWith(), ANSWERS_MS);
-    this.patch({ greeted: false });
+    clearTimeout(this.dueBy ?? undefined);
+    this.dueBy = this.ws?.readyState === WebSocket.OPEN ? setTimeout(() => this.greetedWith(), ANSWERS_MS) : null;
+    this.patch({ greeted: false, returns: this.state.returns + 1 });
   }
 
   /** It follows in its own message. From a hub that has none it never does, and what the page had of it goes. */
@@ -292,6 +294,7 @@ class WsManager {
           connected: true,
           loaded: true,
           greeted: s.greeted,
+          returns: s.returns,
         });
         break;
       case 'node':

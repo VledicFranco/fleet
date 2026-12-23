@@ -64,10 +64,12 @@ function useNear() {
 const NEEDS_HUB = (a: Answer) => a !== 'link' && a !== 'go';
 
 /** Kept mounted for as long as the tray may show: only so does a question that comes right after the last answer find that answer's card still in its place. */
-export function Decisions({ items, count, lost, greeted, sheet, open, onOpen, plugins }: {
+export function Decisions({ items, count, lost, greeted, returns, sheet, open, onOpen, plugins }: {
   items: Decision[]; count: number; lost: boolean;
   /** False while the page is being told what waits, as it opens or is come back to (data/ws.ts): no card has a place to keep, so the first in the fixed order is the first shown. */
   greeted: boolean;
+  /** Changes each time it is come back to so (data/ws.ts), also before what waited the last time was told: what was read then is old. */
+  returns: number;
   /** Drawn as a sheet at the foot of a phone: one at a time until it is opened. */
   sheet: boolean; open: boolean; onOpen: (v: boolean) => void; plugins: PluginActs;
 }) {
@@ -82,7 +84,7 @@ export function Decisions({ items, count, lost, greeted, sheet, open, onOpen, pl
   useEffect(() => {
     setRead(greeted);
     if (!greeted) { forget(); list.current?.scrollTo({ top: 0 }); }
-  }, [greeted]);
+  }, [greeted, returns]);
   const rows = useSteady(items, (d) => d.key, !read ? 0 : sheet ? (open ? Infinity : 1) : open && near ? Infinity : 0, near ? undefined : holdsUp);
   const shown = open ? rows : sheet ? rows.slice(0, 1) : [];
   const places = shown.map((r) => `${r.key} ${r.gone}`).join('\n');

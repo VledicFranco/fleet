@@ -46,7 +46,7 @@ a page or the canvas that throws by a word about it (`kit/safe.tsx`): the rest o
 
 ## Ports
 `data/` is the port to the hub: `api.ts` (REST, cookie auth, 401 handling), `ws.ts` (the one WebSocket: fleet state, the
-plugins' cards, the hub's decision cards (gone with a hub that greets without them), whether the hub has said all that waits (`greeted`: on a new page both of these, or 3 s; on one come back to after a minute, its next answer), terminal streams, reconnect and re-attach; at once when a new release of the hub takes over, 1012; one that
+plugins' cards, the hub's decision cards (gone with a hub that greets without them), whether the hub has said all that waits (`greeted`: on a new page both of these, or 3 s; on one come back to after a minute, its next answer; `returns` counts those times), terminal streams, reconnect and re-attach; at once when a new release of the hub takes over, 1012; one that
 has gone quiet is checked, and while the hub is away `asOf` says when the state was last true), `lysica.ts` (her routes, her
 speech as audio bytes, the art manifest), `plugins.ts` (connecting, changing and removing a plugin's accounts, logins, a
 card's buttons), `connections.ts` (the owner's accounts as one list, and those in a browser added, changed and removed; E-5), `vault.ts` (the vault and browser profiles: names and notes, one value at a time, on a deliberate Reveal;
