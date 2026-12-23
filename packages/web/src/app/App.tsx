@@ -107,10 +107,10 @@ function useFleetMoments(): void {
     }
     for (const e of fleet.events) {
       if (e.id <= lastEvent.current) continue;
-      const told = momentToast(e, fleet.sessions, fleet.accounts);
+      const told = momentToast(e, fleet.sessions, fleet.accounts, fleet);
       if (!told) continue;
       if (e.kind === 'rotation.complete') burst();
-      ui.toast(told.tone, told.title, told.body);
+      ui.toast(told.tone, told.title, told.body, told.key);
     }
     lastEvent.current = Math.max(lastEvent.current, maxId);
     for (const a of fleet.accounts) {

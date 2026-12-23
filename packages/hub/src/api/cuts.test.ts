@@ -3,29 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { goOnNote } from '../cuts/index.ts';
-import { closeAll, sleep, until, world } from './world.testkit.ts';
-
-type World = Awaited<ReturnType<typeof world>>;
-type Node = Awaited<ReturnType<World['node']>>;
-const ID = 's-n1', PENDING = 'rotation.pendingResumes';
-const cutWorld = (dir?: string, cfg = {}, more = {}) => world(dir, null, undefined, cfg, { cards: {}, cuts: true, ...more });
-/** What the stand-in's session or its computer says, `ms` ago. */
-const says = (n: Node, kind: string, data: Record<string, unknown> = {}, sessionId = ID, ms = 0) => n.send({ t: 'event', event: { at: new Date(Date.now() - ms).toISOString(), kind, sessionId, data } });
-const cut = (n: Node, what: 'turn' | 'question' = 'turn', more: Record<string, unknown> = {}, ms = 0) => says(n, 'session.resumed', { reason: 'node-restart', cut: what, ...more }, ID, ms);
-const notes = (n: Node) => n.calls.filter((c) => c.method === 'session.note').map((c) => String(c.params.text));
-const log = (w: World, kind: string) => w.db.sessionEvents(ID, 500).filter((e) => e.kind === kind).map((e) => e.data);
-/** Everything Fleet typed into the session, whichever way. */
-const typed = (n: Node) => n.calls.filter((c) => /^session\.(note|submit|input|interrupt)$/.test(c.method)).length;
-const kept = (w: World) => w.db.state('cuts', (v) => v as { phase: string; card?: string }).get(ID);
-/** The time its note may wait is over. */
-const late = (w: World) => { const all = JSON.parse(w.db.setting(PENDING) ?? '{}') as Record<string, { until: number }>; all[ID].until = Date.now() - 1; w.db.setSetting(PENDING, JSON.stringify(all)); };
-/** Cut once and sent on: the next cut is one too many. */
-const cutOnce = async (w: World, n: Node) => { cut(n); await until('it to go on', () => log(w, 'cut.resumed').length === 1); says(n, 'hook.UserPromptSubmit', { prompt: notes(n)[0] }); await n.heard(); };
-async function run(f: (w: World, n: Node) => Promise<void>, o: { state?: 'idle' | 'busy' | 'spawning'; cfg?: object; more?: object; node?: object } = {}): Promise<void> {
-  const w = await cutWorld(undefined, o.cfg, o.more);
-  let n: Node | undefined;
-  try { n = await w.node(o.state ?? 'idle', o.node); await f(w, n); } finally { await closeAll(() => n?.close(), () => w.done()); }
-}
+import { cut, cutOnce, cutWorld, ID, kept, late, log, notes, PENDING, run, says, typed, type Node, type World } from './cuts.testkit.ts';
+import { closeAll, sleep, until } from './world.testkit.ts';
 
 test('a session whose turn or question a restart cut is told once to look at what is done and go on, as soon as it is idle, by the system and into an empty box', async () => {
   for (const what of ['turn', 'question'] as const) {
@@ -176,11 +155,9 @@ test('it waits while the owner types there and while words stand in its box, tri
   await run(async (w, n) => {
     cut(n, 'question');
     await until('the cut to be known', () => kept(w)?.phase === 'going');
-    n.session('gate', { gate: 'trust' });
-    await until('the gate', () => w.hub.sessions.get(ID)?.state === 'gate');
     late(w);
     await until('the card', () => w.cards!.open().length === 1);
-    assert.equal(w.cards!.open()[0].why, 'A question of its waited for an answer, which is lost. Fleet could not have it go on by itself: it waits at a question of Claude Code\'s own (trust).');
+    assert.equal(w.cards!.open()[0].why, 'A question of its waited for an answer, which is lost. Fleet could not have it go on by itself: it was not ready for a prompt (spawning).');
     assert.equal(typed(n), 0);
   }, { state: 'spawning' });
   await run(async (w, n) => {
@@ -210,14 +187,14 @@ test('the owner who had Fleet type nothing by itself is asked instead, for ten s
     await until('ten cards', () => w.cards!.open().length === 10);
     cut(n);
     await until('it to be said', () => log(w, 'cut.left').length === 1);
-    assert.match(String(log(w, 'cut.left')[0].why), /^You had Fleet type nothing by itself .* You could not be asked: 10 sessions whose work was cut wait for you already$/);
-    assert.deepEqual([log(w, 'cut.left')[0].unasked, typed(n), w.cuts!.holds(ID), w.cards!.open().length], [true, 0, false, 10]);
+    assert.match(String(log(w, 'cut.left')[0].why), /^You had Fleet type nothing by itself .* You could not be asked yet: 10 sessions whose work was cut wait for you already$/);
+    assert.deepEqual([log(w, 'cut.left')[0].unasked, typed(n), w.cuts!.holds(ID), w.cards!.open().length], [true, 0, true, 10]);
   }, { cfg: { rotateResumePrompt: '' } });
   await run(async (w, n) => {
     for (let i = 0; i < 20; i++) w.cards!.ask({ what: `Question ${i}?`, why: 'x', options: [{ id: 'a', label: 'a', cost: 'x' }, { id: 'b', label: 'b', cost: 'x' }], recommend: 'a', undo: 'x' }, 'human', more(w, `x${i}`));
     cut(n);
     await until('it to be said', () => log(w, 'cut.left').length === 1);
-    assert.match(String(log(w, 'cut.left')[0].why), /You could not be asked: 20 cards wait for the owner already/);
+    assert.match(String(log(w, 'cut.left')[0].why), /You could not be asked yet: 20 cards wait for the owner already/);
   }, { cfg: { rotateResumePrompt: '' } });
 });
 
@@ -264,10 +241,9 @@ test('one that comes back out of usage goes on once it is moved to another accou
     await until('it to be moved', () => n.calls.some((c) => c.method === 'session.handoff'));
     n.session('idle', { accountId: 'a2' });
     await until('it to go on', () => log(w, 'rotation.complete').length === 1);
-    assert.deepEqual(n.calls.filter((c) => c.method === 'session.submit').map((c) => c.params.text), [goOnNote('turn')], 'as every rotation has it go on');
+    await until('it to be told', () => log(w, 'cut.resumed').length === 1);
     await sleep(700);
-    assert.deepEqual([notes(n), w.cards!.open(), log(w, 'cut.asked')], [[], [], []]);
-    assert.match(String(log(w, 'cut.left')[0].why), /goes on once it is moved/);
+    assert.deepEqual([notes(n), typed(n), w.cards!.open(), log(w, 'cut.asked'), log(w, 'cut.left')], [[goOnNote('turn')], 1, [], [], []], 'once, and by nothing else');
   }, { state: 'spawning', node: { accounts: [{ id: 'a1', status: 'depleted' }, { id: 'a2', status: 'ready' }] } });
 });
 

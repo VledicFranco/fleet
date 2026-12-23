@@ -21,6 +21,14 @@ export const EVENTS_NOTE = {
   ends: 'Then end with one short sentence: what came of it, or that nothing waited any more.',
 } as const;
 /**
+ * The first and the last words of the note that has a session go on whose work a restart of its computer cut (ADR-035, hub cuts/words.ts).
+ * It asks for nothing new: her answer after it is to whatever she was at before, which the page therefore looks up (`unasked`).
+ */
+export const RESTART_NOTE = {
+  begins: `${NOTE_OPENING}, not the owner: your computer restarted,`,
+  ends: 'What you still need an answer or a permission for, ask again: this note is neither.',
+} as const;
+/**
  * Somebody's words as a note of Fleet's quotes them (a commit's subject, a decision card's question): an `@` that starts a
  * word would make Claude Code attach the file it names, so it goes as `\@`. Every note quotes through this one rule.
  */

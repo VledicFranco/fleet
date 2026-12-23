@@ -133,6 +133,7 @@ token included; on a bare install the node runs as the owner's user, and what a 
 - Mitigation: what it says a restart cut has the hub type only words of Fleet's own, and only into a session of that computer (`packages/hub/src/cuts/cuts.ts#s.nodeId !== e.nodeId`); the cards it can cause leave half the places to every other question (`packages/hub/src/cuts/rules.ts#ASKED_AT_ONCE`).
 - Test: `packages/e2e/tests/platform.spec.ts` — a node with the wrong enrollment token is rejected and never joins
 - Test: `packages/hub/src/api/cuts.test.ts` — nobody stopped by the owner, whose task ended, that knows nothing of its work or has other work is told anything, nor one another computer speaks of
+- Test: `packages/hub/src/api/cuts-bounds.test.ts` — a computer whose clock is hours off starts nothing a third time: each cut is timed by its clock and by the hub's
 - Test: `packages/hub/src/api/vault.test.ts` — a session token answers 503, not a value, while its session's computer has not reported in
 - Accepted by: [ADR-012 Consequences, «A session has the node's full rights»](../decisions/ADR-012-fleet-in-docker-and-the-master-datastores.md) (the owner)
 

@@ -161,8 +161,8 @@ export class Daemon implements RpcTarget {
       if (this.cfg.onTrial) this.held.set(s.id, ps);
       try {
         const kept = this.startSession(s);
-        // What its last run's end cut: the hub has it go on (docs/spec.md «Work a restart cut»). `fresh`: it knows nothing of that work.
-        this.emit(s, 'session.resumed', { reason: 'node-restart', ...(ps.cut ? { cut: ps.cut, ...(kept ? {} : { fresh: true }) } : {}) });
+        // What its last run's end cut: the hub has it go on (docs/spec.md «Work a restart cut»). `cutAt`: when it was last seen at work; `fresh`: it knows nothing of that work.
+        this.emit(s, 'session.resumed', { reason: 'node-restart', ...(ps.cut ? { cut: ps.cut, cutAt: ps.info.updatedAt, ...(kept ? {} : { fresh: true }) } : {}) });
       } catch (e) {
         const error = e instanceof Error ? e.message : String(e);
         console.error(`[fleet-node] could not resume session ${s.info.name}: ${error}`);

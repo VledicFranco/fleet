@@ -29,7 +29,9 @@ function node(dir: string) {
   const events: Array<{ kind: string; sessionId?: string | null; data: Record<string, unknown> }> = [];
   (d as unknown as { send: (m: NodeToHub) => void }).send = (m) => { if (m.t === 'event') events.push(m.event); };
   d.accounts.refresh = async (id) => d.accounts.must(id); // `claude auth status` of a claude that is none
-  return { d, resumed: () => Object.fromEntries(events.filter((e) => e.kind === 'session.resumed').map((e) => [d.session(e.sessionId!).info.name, e.data])) };
+  /** What it says of each as it resumes it; `cutAt`, when it was last seen at work, by itself. */
+  const said = (part: (data: Record<string, unknown>) => unknown) => Object.fromEntries(events.filter((e) => e.kind === 'session.resumed').map((e) => [d.session(e.sessionId!).info.name, part(e.data)]));
+  return { d, resumed: () => said(({ cutAt: _, ...data }) => data), cutAt: () => said((data) => data.cutAt) };
 }
 
 test('a node that starts again says of each session it resumes whether its turn or a question was cut, once, and of one without its conversation that it is gone', async () => {
@@ -56,7 +58,9 @@ test('a node that starts again says of each session it resumes whether its turn 
     await first.d.shutdown();
     assert.deepEqual(loadState(file).sessions.map((s) => [s.info.name, s.cut]), [['works', 'turn'], ['asks', 'question'], ['done', undefined], ['new', 'turn']]);
 
+    const saved = Object.fromEntries(loadState(file).sessions.map((s) => [s.info.name, s.info.updatedAt]));
     await second.d.start();
+    assert.deepEqual(second.cutAt(), { works: saved.works, asks: saved.asks, done: undefined, new: saved.new }, 'when each was last seen at work');
     const again = { reason: 'node-restart' };
     assert.deepEqual(second.resumed(), { works: { ...again, cut: 'turn' }, asks: { ...again, cut: 'question' }, done: again, new: { ...again, cut: 'turn', fresh: true } });
     await second.d.shutdown();

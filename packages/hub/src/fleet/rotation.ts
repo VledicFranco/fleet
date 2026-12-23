@@ -3,7 +3,7 @@
 // for a rollback; a resume prompt is kept in the database, so the hub that replaces this one sends it; a rotation the
 // per-account session cap blocked (caps.ts, H-3) is tried once more when a place frees up. The prompt that has a session go
 // on whose work a restart of its computer cut waits here too, in the same list and by the same rules (cuts/ says when there is
-// one, and types it). The hub (hub.ts) owns the registry and the node calls; this file decides when a session is rotated and
+// one, and types it): a session it waits for is moved to another account and told nothing else. The hub (hub.ts) owns the registry and the node calls; this file decides when a session is rotated and
 // carries the rotation out.
 import type { AccountInfo, Actor, FleetEvent, NewFleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { pickAccount, type SpawnRefusal } from '../rules/index.ts';
@@ -11,9 +11,11 @@ import type { AccountCaps } from './caps.ts';
 
 /** After a rotation's handoff or a restart, how long a resume prompt waits for the session to be idle again. */
 const RESUME_MS = 180_000;
+/** That time does not run for a cut session that waits for the owner or an account: it is written anew this often. */
+const RENEW_MS = 30_000;
 /** Resume prompts not sent yet, by session, kept in the database: the hub that replaces this one sends them. */
 const PENDING_RESUMES = 'rotation.pendingResumes';
-/** `cut`: a restart cut its work (cuts/). A hub from before that sends it as a rotation's: the words are the same. */
+/** `cut`: a restart cut its work (cuts/). A hub from before that sends it as a rotation's prompt. */
 interface PendingResume { text: string; until: number; cut?: true }
 /** What came of waiting to send one: null, another does it (a loop of this hub, or the hub that replaced it); none waits any more; it was never idle in time. */
 export type Unsent = null | 'gone' | 'late';
@@ -47,6 +49,8 @@ export class Rotation {
   private readonly resuming = { rotated: new Set<string>(), cut: new Set<string>() };
   /** Sessions that ran out while this hub was on standby: rotated if it gets the port back (a rollback). */
   private readonly missed = new Set<string>();
+  /** What a rotation would have this session go on with is work a restart cut, and whether it does is said by cuts/, which sets this: the session is moved and told nothing. */
+  cutHeld: (sessionId: string) => boolean = () => false;
 
   constructor(private readonly h: RotationHost) {}
 
@@ -118,9 +122,7 @@ export class Rotation {
       }
       h.caps.placed(sessionId);
       // Recorded before the handoff: if a new release of the hub takes over meanwhile, that hub sends the prompt.
-      // One that comes back from a restart out of usage goes on once it is moved: with the words that tell it of the restart.
-      const cut = this.pending()[sessionId];
-      const prompt = cut?.cut ? cut.text : h.resumePrompt();
+      const prompt = this.cutHeld(sessionId) ? '' : h.resumePrompt();
       if (prompt) this.queueResume(sessionId, prompt);
       try {
         await h.handoff(sessionId, target.id, 'system');
@@ -139,8 +141,11 @@ export class Rotation {
     }
   }
 
-  /** Records (or with null forgets) the prompt that carries a rotated session's work on. */
-  queueResume(sessionId: string, text: string | null): void { this.keep(sessionId, text ? { text, until: Date.now() + RESUME_MS } : null); }
+  /** Records the prompt that carries a rotated session's work on, or with null forgets it, never what a cut session waits for. */
+  queueResume(sessionId: string, text: string | null): void {
+    if (text) this.keep(sessionId, { text, until: Date.now() + RESUME_MS });
+    else if (!this.pending()[sessionId]?.cut) this.keep(sessionId, null);
+  }
 
   /** Records the prompt that has a session go on whose work a restart cut (`until`: one put back keeps its time), or with null forgets it, never a rotation's. */
   queueCut(sessionId: string, text: string | null, until = Date.now() + RESUME_MS): void {
@@ -165,7 +170,10 @@ export class Rotation {
   /** The same for a session whose work a restart cut, once the owner is not typing there either: `type` types the words, once, and what it gives is given back. */
   sendCut<T>(sessionId: string, type: (s: SessionInfo, p: { text: string; until: number }) => Promise<T>): Promise<T | Unsent> { return this.whenIdle(sessionId, true, type); }
 
-  /** Waits for the session, and takes its prompt off the list before it is typed: a hub that dies meanwhile never types it twice. */
+  /**
+   * Waits for the session, and takes its prompt off the list before it is typed: a hub that dies meanwhile never types it twice. A cut session
+   * at a gate (a login, its folder) or out of usage asks the owner for that itself, or waits for an account: its own time runs once that is over.
+   */
   private async whenIdle<T>(sessionId: string, cut: boolean, type: (s: SessionInfo, p: PendingResume) => Promise<T>): Promise<T | Unsent> {
     const h = this.h, under = cut ? this.resuming.cut : this.resuming.rotated;
     if (under.has(sessionId)) return null;
@@ -175,8 +183,12 @@ export class Rotation {
         const p = this.pending()[sessionId];
         if (!p || (p.cut ?? false) !== cut) return 'gone';
         if (h.standingBy()) return null;
-        if (Date.now() > p.until) { this.keep(sessionId, null); return 'late'; }
+        // The computer said of the cut only once this waited: whether that work goes on is no rotation's to say.
+        if (!cut && this.cutHeld(sessionId)) { this.keep(sessionId, null); return 'gone'; }
         const s = h.sessions.get(sessionId);
+        if (cut && (s?.state === 'gate' || s?.state === 'limited')) {
+          if (p.until < Date.now() + RESUME_MS - RENEW_MS) this.keep(sessionId, { ...p, until: Date.now() + RESUME_MS });
+        } else if (Date.now() > p.until) { this.keep(sessionId, null); return 'late'; }
         // A session restarting (Lysica taking her current charter) is waited for: the prompt goes once she is back.
         if (s?.state === 'idle' && h.nodes.get(s.nodeId)?.online && !h.submitRefusal(s) && !(cut && h.humanIsActive(sessionId))) {
           this.keep(sessionId, null);

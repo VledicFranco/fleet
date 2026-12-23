@@ -17,7 +17,7 @@ export type Dialog =
   | { kind: 'confirm'; title: string; body: string; confirmLabel: string; danger?: boolean; onConfirm: () => Promise<unknown> | void };
 
 export type ToastTone = 'ok' | 'warn' | 'err' | 'info';
-export interface Toast { id: number; tone: ToastTone; title: string; body?: string; /** Takes back what it tells of. */ undo?: () => Promise<unknown> }
+export interface Toast { id: number; tone: ToastTone; title: string; body?: string; /** Takes back what it tells of. */ undo?: () => Promise<unknown>; /** It takes the place of one with the same key. */ key?: string }
 
 interface UiState { dialog: Dialog; toasts: Toast[] }
 
@@ -30,7 +30,7 @@ const READ_MS = 60;
 function add(t: Omit<Toast, 'id'>, ms: number): void {
   const id = nextToast++;
   // Said again, it stands there once: a pile of the same would lie over what it is about.
-  const others = state.toasts.filter((x) => x.undo || x.title !== t.title || x.body !== t.body);
+  const others = state.toasts.filter((x) => (x.undo || x.title !== t.title || x.body !== t.body) && (t.key === undefined || x.key !== t.key));
   set({ toasts: [...others.slice(-3), { id, ...t }] });
   setTimeout(() => ui.dismiss(id), ms);
 }
@@ -41,8 +41,8 @@ export const ui = {
   open(dialog: Dialog) { set({ dialog }); },
   close() { set({ dialog: null }); },
   /** It stays as long as it takes to read; what went wrong stays longer, for there is something to do. */
-  toast(tone: ToastTone, title: string, body?: string) {
-    add({ tone, title, body }, Math.min(30_000, Math.max(tone === 'err' ? 12_000 : 5200, (title.length + (body?.length ?? 0)) * READ_MS)));
+  toast(tone: ToastTone, title: string, body?: string, key?: string) {
+    add({ tone, title, body, key }, Math.min(30_000, Math.max(tone === 'err' ? 12_000 : 5200, (title.length + (body?.length ?? 0)) * READ_MS)));
   },
   /** Something was done that can be taken back, while the toast stands. */
   undoable(title: string, undo: () => Promise<unknown>) { add({ tone: 'ok', title, undo }, 8000); },

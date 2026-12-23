@@ -114,7 +114,8 @@ Nodes restart without losing conversations (sessions resume with `--resume`); th
 time and rebuilds its view from the nodes.
 
 Stopping a node (Ctrl-C, SIGTERM, or closing its terminal) stops every `claude` and everything it started,
-and the sessions resume on the next start. Press Ctrl-C twice to stop at once. Stopping a session does the same
+and the sessions resume on the next start. One that was at work then goes on by itself, once, which uses its
+account as any work does; cut again within an hour, it asks you first. Press Ctrl-C twice to stop at once. Stopping a session does the same
 for that session. If a node crashed, it ends whatever its last run left behind before resuming. Only one node
 runs per data dir.
 

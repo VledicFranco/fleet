@@ -36,6 +36,7 @@ test('nothing on a computer that is away can be answered: it asks for nothing', 
 
 test('events are sentences with a tone and one detail', () => {
   assert.equal(eventText(event('rotation.complete')), 'Switched accounts and continued');
+  assert.equal(eventText(event('rotation.complete', { resumed: false })), 'Switched accounts', 'nothing had it go on');
   assert.equal(eventText(event('session.state', { from: 'idle', to: 'busy' })), 'State: idle → busy');
   assert.equal(eventText(event('something.new')), 'something.new');
   assert.equal(eventTone(event('rotation.failed')), 'err');
@@ -46,7 +47,7 @@ test('a session whose computer restarted says what was cut of its work and what 
   const said = (kind: string, data: Record<string, unknown> = {}) => { const e = event(kind, data); return [eventText(e), eventTone(e), eventDetail(e)]; };
   const back = { reason: 'node-restart' };
   assert.deepEqual([said('session.resumed', { ...back, cut: 'turn' }), said('session.resumed', { ...back, cut: 'question' }), said('session.resumed', back), said('session.resumed', { ...back, cut: 'something new' })], [
-    ['Its computer restarted in the middle of its turn', 'warn', ''], ['Its computer restarted while a question of its waited for an answer', 'warn', ''], ['Came back after its computer restarted', 'plain', ''], ['Came back after its computer restarted', 'plain', ''],
+    ['Its computer restarted in the middle of its turn', 'warn', ''], ['Its computer restarted while a question of its waited for an answer', 'warn', ''], ['Came back after Fleet restarted on its computer', 'plain', ''], ['Came back after Fleet restarted on its computer', 'plain', ''],
   ]);
   assert.deepEqual([said('cut.resumed', { cut: 'turn' }), said('cut.asked', { cut: 'turn', why: 'It was cut twice.', card: 'c1' }), said('cut.left', { cut: 'turn', why: 'its task has ended' })], [
     ['Goes on by itself with the work the restart cut', 'ok', ''], ['Asks you whether to go on with the work a restart cut', 'warn', 'It was cut twice.'], ['Does not go on by itself with the work a restart cut', 'plain', 'its task has ended'],

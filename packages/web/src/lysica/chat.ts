@@ -4,7 +4,7 @@
 // Fleet never parses transcripts; the hooks already say all of it. Also the text helpers the thread, the dock and her voice
 // need: safe markdown blocks, a reply as plain lines, what goes with words that were said, speech text, speech chunks. Pure.
 import type { FleetEvent } from '@fleet/protocol';
-import { EVENTS_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords } from '@fleet/protocol/browser';
+import { EVENTS_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords, RESTART_NOTE } from '@fleet/protocol/browser';
 import { noAnswer } from '../data/index.ts';
 
 /** The node keeps a prompt's first 2000 and a reply's first 4000 characters in its hook events (node/session/signals.ts). */
@@ -190,13 +190,17 @@ export const unsent = (e: unknown): string => (noAnswer(e) ? 'Your message may n
 /** The newest reply's id, or 0. */
 export const lastReplyId = (items: ThreadItem[]): number => items.reduce((m, i) => (i.kind === 'her' ? Math.max(m, i.id) : m), 0);
 
+/** Whether she took this note of Fleet's, by the hub's record of who sent it and whole, so with nothing of the owner's behind it. */
+const isNote = (i: ThreadItem, note: { begins: string; ends: string }): boolean =>
+  i.kind === 'note' && `${NOTE_FROM_FLEET}${i.text}`.startsWith(note.begins) && i.text.trimEnd().endsWith(note.ends);
+
 /**
- * Whether nobody asked for this reply: what she took last before it is Fleet's note that outside events wait (E-12), by the hub's
- * record of who sent it and whole, so with nothing of the owner's behind it. It stands in her conversation, marked unread, and is not said.
+ * Whether nobody asked for this reply: what she took last before it is Fleet's note that outside events wait (E-12). After the note that
+ * a restart of her computer cut her turn, it is what that turn was on. It stands in her conversation, marked unread, and is not said.
  */
 export function unasked(items: readonly ThreadItem[], reply: number): boolean {
-  const asked = items.findLast((i) => i.id < reply && isPrompt(i));
-  return asked?.kind === 'note' && `${NOTE_FROM_FLEET}${asked.text}`.startsWith(EVENTS_NOTE.begins) && asked.text.trimEnd().endsWith(EVENTS_NOTE.ends);
+  const asked = items.findLast((i) => i.id < reply && isPrompt(i) && !isNote(i, RESTART_NOTE));
+  return asked !== undefined && isNote(asked, EVENTS_NOTE);
 }
 
 // ---------------------------------------------------------------- safe markdown

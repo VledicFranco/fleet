@@ -1,7 +1,7 @@
 // Fleet events in the owner's words: a sentence per event kind, a tone (ok, warn, err) and the one detail worth
 // showing, and the toast the page says when one comes. Pure but for her name, which a toast says of her session
 // (`sessionName`); EventList (widgets.tsx) draws them, App says the toasts.
-import type { AccountInfo, FleetEvent, SessionInfo } from '@fleet/protocol';
+import type { AccountInfo, FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { sessionName } from '../data/index.ts';
 import { shortPath } from './format.ts';
 import { copyLine } from './worktree.ts';
@@ -13,7 +13,7 @@ const EVENT_TEXT: Record<string, string> = {
   'account.depleted': 'Account ran out of usage',
   'account.recovered': 'Account has headroom again',
   'session.started': 'Session started',
-  'session.resumed': 'Came back after its computer restarted',
+  'session.resumed': 'Came back after Fleet restarted on its computer',
   // Work a restart cut (ADR-035): what became of it.
   'cut.resumed': 'Goes on by itself with the work the restart cut',
   'cut.asked': 'Asks you whether to go on with the work a restart cut',
@@ -185,17 +185,26 @@ const cutText = (e: FleetEvent): string | undefined => (typeof e.data.cut === 's
 /** Work that stays cut and that nothing else tells the owner of: no card asks, and nobody decided it. */
 const staysCut = (e: FleetEvent): boolean => e.kind === 'cut.left' && (e.data.fresh === true || e.data.unasked === true);
 
+/** Sessions of one computer that go on within so long of each other are said in one toast. */
+const TOGETHER_MS = 60_000;
+/** How many sessions of the computer this one is on went on by themselves by now, since a moment before. */
+const wentOn = (e: FleetEvent, events: readonly FleetEvent[]): number => new Set(events
+  .filter((x) => x.kind === e.kind && x.nodeId === e.nodeId && x.id <= e.id && Date.parse(e.at) - Date.parse(x.at) < TOGETHER_MS).map((x) => x.sessionId)).size;
+
 /** What the page says in a toast when an event comes: a session that switched accounts or ran out of usage, one whose work a restart
- *  cut (that it goes on, asks, or stays so), an account out of usage, a computer gone (not for an update); nothing for any other. Her
- *  session by the name she goes by. */
-export function momentToast(e: FleetEvent, sessions: readonly SessionInfo[], accounts: readonly AccountInfo[]): { tone: 'ok' | 'warn'; title: string; body?: string } | null {
+ *  cut (that it goes on, or stays so; where it asks, its card in the tray says it), an account out of usage, a computer gone (not for an update); nothing for any other. Her
+ *  session by the name she goes by. A toast with a `key` takes the place of the one before it. */
+export function momentToast(e: FleetEvent, sessions: readonly SessionInfo[], accounts: readonly AccountInfo[], page: { nodes: readonly NodeInfo[]; events: readonly FleetEvent[] } = { nodes: [], events: [] }): { tone: 'ok' | 'warn'; title: string; body?: string; key?: string } | null {
   const session = () => { const s = sessions.find((x) => x.id === e.sessionId); return s ? sessionName(s) : 'A session'; };
   const account = (id: unknown) => accounts.find((a) => a.id === id)?.name ?? 'An account';
-  if (e.kind === 'rotation.complete') return { tone: 'ok', title: `${session()} switched accounts and kept going`, body: typeof e.data.to === 'string' ? `Now on ${account(e.data.to)}` : undefined };
+  if (e.kind === 'rotation.complete') return { tone: 'ok', title: `${session()} switched accounts${e.data.resumed === false ? '' : ' and kept going'}`, body: typeof e.data.to === 'string' ? `Now on ${account(e.data.to)}` : undefined };
   if (e.kind === 'rotation.unavailable' || e.kind === 'rotation.failed') return { tone: 'warn', title: `${session()} is out of usage`, body: rotationToastDetail(e) };
   const cut = cutText(e) ?? 'Its computer restarted', why = String(e.data.why ?? '');
-  if (e.kind === 'cut.resumed') return { tone: 'ok', title: `${session()} goes on by itself`, body: `${cut}.${e.data.cut === 'question' ? ' It asks again if it still needs one.' : ''}` };
-  if (e.kind === 'cut.asked') return { tone: 'warn', title: `Should ${session()} go on?`, body: why };
+  if (e.kind === 'cut.resumed') {
+    const many = wentOn(e, page.events), computer = page.nodes.find((n) => n.id === e.nodeId)?.name ?? 'a computer', key = e.nodeId ? { key: `cut.resumed ${e.nodeId}` } : {};
+    if (many > 1) return { tone: 'ok', title: `${many} sessions on ${computer} go on by themselves`, body: 'Its restart had cut their work.', ...key };
+    return { tone: 'ok', title: `${session()} goes on by itself`, body: `${cut}.${e.data.cut === 'question' ? ' It asks again if it still needs one.' : ''}`, ...key };
+  }
   if (staysCut(e)) return { tone: 'warn', title: `${session()} does not go on by itself`, body: `${cut}: ${why}` };
   if (e.kind === 'account.depleted') return { tone: 'warn', title: `${account(e.accountId)} ran out of usage` };
   if (e.kind === 'node.disconnected' && e.data.update !== true) return { tone: 'warn', title: `${String(e.data.name ?? 'A computer')} went offline` };
@@ -217,6 +226,7 @@ export function eventText(e: FleetEvent): string {
     return `${scheduleOf(e) ? 'Decided about a schedule of yours' : EVENT_TEXT[e.kind]}${Object.hasOwn(DECIDED, outcome) ? `: ${DECIDED[outcome]}` : ''}`;
   }
   if (e.kind === 'session.resumed') return cutText(e) ?? EVENT_TEXT[e.kind];
+  if (e.kind === 'rotation.complete' && e.data.resumed === false) return 'Switched accounts'; // and waits there: for the owner, say, after a restart cut its work twice
   if (e.kind === 'session.state') return `State: ${String(e.data.from ?? '?')} → ${String(e.data.to ?? '?')}`;
   if (e.kind === 'audit.suggestion.unknown' && e.data.withdrawn) return `${EVENT_TEXT[e.kind]}; its task had ended`;
   if (e.kind === 'audit.suggestion.delivered') {

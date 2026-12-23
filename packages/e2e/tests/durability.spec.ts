@@ -127,7 +127,7 @@ test('a restart in the middle of a turn, or of a question, is taken up again by 
   });
   await expect.poll(async () => [(await told(turn.id)).length, (await told(asks.id)).length], { timeout: 30_000 }).toEqual([1, 1]);
   expect([(await told(turn.id))[0], (await told(asks.id))[0]].map((n) => /in the middle of your turn|while a question of yours waited/.exec(n)?.[0])).toEqual(['in the middle of your turn', 'while a question of yours waited']);
-  await expect(page.getByTestId('toast').filter({ hasText: 'mid-turn goes on by itself' })).toBeVisible();
+  await expect(page.getByTestId('toast').filter({ hasText: /go(es)? on by (itself|themselves)/ })).toHaveText(/2 sessions on beta go on by themselves/); // one for both
   for (const name of ['mid-turn', 'mid-question']) await expect.poll(async () => { const x = await fleet.session(name); return `${x.state}|${x.lastMessage}`; }, { timeout: 20_000 }).toMatch(/^idle\|Echo: \[Fleet\] This is Fleet itself/);
   // The one between turns as the computer went down is told nothing.
   const survivor = await fleet.session('survivor');
