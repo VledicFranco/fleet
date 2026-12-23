@@ -14,8 +14,9 @@ plugins' tokens included (T-12). Fleet already keeps one login that could write 
 keys (A10), every session can reach the owner's other credentials on its computer (T-29), and a session steered by a
 page can send whatever credential it holds to any host (T-33). The owner accepted eleven
 risks on 2026-12-22, each until its task ships (ADR-026): nothing stops ten of them today, and the code stops the eleventh,
-T-19 (b), though no test in a real page proves it yet. [Open risks](#open-risks) lists what no decision accepts: now, none.
-[Before an outside login or money](#before-an-outside-login-or-money) lists what changes that.
+T-19 (b), though no test in a real page proves it yet. [Open risks](#open-risks) lists what no decision accepts: now one,
+T-5 (b), a forged answer to a card of Lysica's. [Before an outside login or money](#before-an-outside-login-or-money) lists
+what changes that.
 
 How to read it: code is cited as `path#anchor` (a symbol or string the file holds), a test by its file and its exact
 title, a decision by its ADR, the part of it that decides, and who accepted it. A claim that something is missing cites,
@@ -78,7 +79,7 @@ its row names.
 |---|---|---|---|---|
 | `vpn` | anyone's packets to the hub's port | the hub binds 127.0.0.1 by default (`packages/hub/src/config.ts#FLEET_HUB_HOST`), and so does the keeper (`packages/keeper/src/main.ts#FLEET_HUB_HOST`); Docker publishes on 127.0.0.1 (`deploy/docker/compose.master.yml#FLEET_BIND`), k3d too (`tools/k8s/cluster.mjs#prodPort`); `tailscale serve`. Loopback is no wall between the users of one computer | ADR-013; [`docs/hosting.md`](../hosting.md) §1 | T-1, T-4, T-5 |
 | `api` | the page's REST calls and `/ws` | `packages/hub/src/auth/browser.ts#browserRefusal` (DNS rebinding, another origin, a form); the cookie (`packages/hub/src/auth/auth.ts#cookieValid`); `/ws` (`packages/hub/src/auth/auth.ts#browserWsAllowed`); no framing, and a script policy against injected scripts (`packages/hub/src/api/http.ts#content-security-policy`) | spec «Auth», «REST API», «Browser WebSocket» | T-5, T-6, T-16, T-19 |
-| `supervisor` | the REST API with the API token, from the `fleet_*` tools (`packages/mcp/src/client.ts#FleetClient`) | actor `supervisor` (`packages/hub/src/auth/auth.ts#apiTokenForSupervisor`); owner-only routes (`packages/hub/src/api/server.ts#humanOnly`); arbitration (`packages/hub/src/rules/arbitration.ts#arbitrate`) through `packages/hub/src/api/common.ts#guard`; the gate in shadow (`packages/hub/src/rules/supervisor-gate.ts#conversationTaint`); her yes taken only to a question a read showed her (`packages/hub/src/rules/asked.ts#blindRefusal`); her status tools answering states only (`packages/protocol/src/supervisor.ts#STATES_ONLY_TOOLS`); a decision card made for herself alone and never answered by her (`packages/hub/src/cards/desk.ts#askAsLysica`) | spec «Arbitration», «Lysica», «Decision cards» | T-3, T-5, T-15, T-19, T-20, T-22, T-23, T-28 |
+| `supervisor` | the REST API with the API token, from the `fleet_*` tools (`packages/mcp/src/client.ts#FleetClient`) | actor `supervisor` (`packages/hub/src/auth/auth.ts#apiTokenForSupervisor`); owner-only routes (`packages/hub/src/api/server.ts#humanOnly`); arbitration (`packages/hub/src/rules/arbitration.ts#arbitrate`) through `packages/hub/src/api/common.ts#guard`; the gate in shadow (`packages/hub/src/rules/supervisor-gate.ts#conversationTaint`); her yes taken only to a question a read showed her (`packages/hub/src/rules/asked.ts#blindRefusal`); her status tools answering states only (`packages/protocol/src/supervisor.ts#STATES_ONLY_TOOLS`); a decision card made for herself alone and never answered by her (`packages/hub/src/cards/desk.ts#askAsLysica`) | spec «Arbitration», «Lysica», «Decision cards» | T-3, T-5, T-15, T-16, T-19, T-20, T-22, T-23, T-28 |
 | `protocol` | node↔hub messages and RPCs on `/ws/node` | the shared token at the upgrade (`packages/hub/src/api/server.ts#checkNodeToken`); the `nodeId` the hello names (`packages/hub/src/fleet/nodes.ts#msg.nodeId`), which the hub writes on each event the link sends, never checking that the session the event names is that node's (T-2); every RPC schema-parsed on the node (`packages/node/src/daemon/rpc.ts#dispatchRpc`) | spec «Node <-> hub» | T-1, T-2, T-27, T-34 |
 | `claude` | node↔claude: environment, arguments, hooks, screens | the environment stripped (`packages/claude/src/launch.ts#STRIPPED_ENV`); arguments (`packages/claude/src/launch.ts#buildClaudeArgs`); a per-session hook secret checked by a loopback receiver (`packages/node/src/hooks/receiver.ts#startHookReceiver`); the folder inside the roots (`packages/node/src/workdirs/cwd.ts#resolveCwd`); for a session's own worktree, what a repository's settings may name (`packages/node/src/workdirs/repo-settings.ts#HARMLESS`) | spec «Session lifecycle» | T-4, T-17, T-20, T-22, T-29, T-33, T-34 |
 | `session-vault` | a session's shell↔the hub's vault: its vault token on `GET /api/vault/session/:name` | `credential: 'vault-session'` on that one route (`packages/hub/src/api/vault.ts#'vault-session'`); the token kept only as its hash, reading only the names granted to its session (`packages/hub/src/vault/grants.ts#hashToken`), and nothing while its computer has not reported in (`packages/hub/src/vault/grants.ts#reported`) | ADR-010 §3; spec «Vault» | T-2, T-4, T-14, T-33 |
@@ -283,14 +284,11 @@ owner's yes in the conversation for destroying, publishing and spending too
 (`packages/hub/src/lysica/persona.ts#outward-facing`). And at `17c7017a`, before V-8, the cookie could already make a card for her
 session and answer it. What V-8 adds: she writes the question herself, so a session steered by outside words needs only the
 tap, and a real question of hers can be answered by someone else before the owner sees it. «Not spending» limits what a
-card's yes covers, not what a holder of the cookie can get: a prompt gets that. What V-8 adds is put to the owner with the
-push that brings V-8 to `main`: until they answer, nobody accepted it here.
+card's yes covers, not what a holder of the cookie can get: a prompt gets that. No decision accepts what V-8 adds: ADR-013 is
+older and does not weigh it. The owner is asked with the push that brings V-8 to `main`.
 TM-2 takes the tap from the cookie (O-2, whose AC-5 does not name answering a card yet), and TM-1 asks the owner's device
 before a money card or a standing rule counts (H-11). Once A-2 turns held writes into cards, the same tap would also free
 the very act that was held.
-- Mitigation: a card that says it moves money is refused, hers too (`packages/hub/src/cards/rules.ts#card.data.money`); her own credential answers none (`packages/hub/src/api/server.ts#humanOnly`); her charter holds a yes to the one act its card asked, once, and never to spending (`packages/hub/src/lysica/persona.ts#forYou`).
-- Test: `packages/hub/src/cards/hers.test.ts` — V-8 AC-1: a card asked with the supervisor's credential is Lysica's, by her session and not by what the request says; one that moves money is refused
-- Test: `packages/hub/src/cards/hers.test.ts` — V-8 AC-2: only the owner answers: neither she nor the hub can, and an unanswered card tells her so without an answer of the owner's
 - Gap: O-2, H-11
 - Planned: A-2
 
@@ -404,12 +402,15 @@ is to keep it out of every event, log and screen (TM-9) and to keep the session 
 - Accepted by: [ADR-010 §7 and Consequences](../decisions/ADR-010-a-local-vault-and-session-browsers.md) (the owner)
 
 ### T-16 One kind of credential taken for another
-The API token as the owner, a header promoting it, a vault or webhook credential opening another route. Nothing rotates
-or revokes a token: the cookie lives 30 days, and only a new cookie secret in `secrets.json` revokes it.
-- Mitigation: no header changes the actor (`packages/hub/src/auth/auth.ts#cookieValid`); an owner-only route takes the actor credential only (`packages/hub/src/api/router.ts#humanOnly`); each other credential opens its one route (`packages/hub/src/api/server.ts#vaultSession`).
+The API token as the owner (on a card of Lysica's own too), a header promoting it, a vault or webhook credential opening
+another route. Nothing rotates or revokes a token: the cookie lives 30 days, and only a new cookie secret in
+`secrets.json` revokes it.
+- Mitigation: no header changes the actor (`packages/hub/src/auth/auth.ts#cookieValid`); an owner-only route takes the actor credential only (`packages/hub/src/api/router.ts#humanOnly`); each other credential opens its one route (`packages/hub/src/api/server.ts#vaultSession`); a card made with the API token is Lysica's whatever the request says, and that token answers none (`packages/hub/src/api/cards.ts#askAsLysica`, `packages/hub/src/api/server.ts#humanOnly`).
 - Test: `packages/hub/src/auth/auth.test.ts` — the token decides the actor: the API token cannot claim to be the owner
 - Test: `packages/hub/src/api/routes.test.ts` — the owner-only routes are exactly these
 - Test: `packages/hub/src/api/events.test.ts` — a signature opens its own route and no other, and a Fleet credential does not open that one
+- Test: `packages/hub/src/cards/hers.test.ts` — V-8 AC-1: a card asked with the supervisor's credential is Lysica's, by her session and not by what the request says; one that moves money is refused
+- Test: `packages/hub/src/cards/hers.test.ts` — V-8 AC-2: only the owner answers: neither she nor the hub can, and an unanswered card tells her so without an answer of the owner's
 - Planned: O-2
 
 ### T-17 A Claude credential is read, stored or forwarded (P-3)
@@ -685,9 +686,12 @@ The decisions that accept a risk this document names, without restating them:
 - [ADR-026](../decisions/ADR-026-the-owner-accepts-eleven-known-risks.md): eleven cases, each until its task ships (T-2, T-4, T-19, T-20, T-26, T-27, T-29, T-32, T-33). They are T-2 (b), T-4 (b), (c) and (e), T-19 (b), T-20 (b), T-26 (b), T-27 (b), T-29 (b), T-32 (b) and T-33 (b).
 
 ## Open risks
-The cases nothing mitigates and no decision accepts: none. The eleven once listed here are ADR-026's. A new one is listed here as
+The cases nothing mitigates and no decision accepts: one. The eleven once listed here are ADR-026's. A new one is listed here as
 `- **T-n (x)** …` and fails AC-2 (`tools/docs/threat-model.test.mjs`) until the owner decides it: accepted until the task
 that closes it ships, or left open, and whatever needs it then waits.
+- **T-5 (b)** a forged answer to a decision card: whoever holds the free cookie can answer a question Lysica herself asked, before
+  the owner sees it (V-8). To decide with the push that brings V-8 to `main`: accepted until O-2 ships, or a card of hers
+  takes more than the cookie first.
 
 ## Before an outside login or money
 **What already holds today:** Fleet keeps one credential that could write as the owner, WhatsApp's linked-device keys,
