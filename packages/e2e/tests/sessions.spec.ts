@@ -1,7 +1,7 @@
 // The core loop through the browser: account onboarding in the web terminal, spawning a session, the
 // real TUI rendered by xterm.js == the node's headless screen, typing, composer, permissions, late join,
 // resize, kill; a session in a git worktree of its own (N-7).
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -178,6 +178,56 @@ test('late join: a second browser attaching mid-session sees the identical scree
   await ctx2.close();
 });
 
+/** How many px of the last line of a terminal that holds anything lie outside its frame, under it and over it. */
+const lastLine = (page: Page) => page.evaluate(() => {
+  const t = (window as unknown as { __fleetTerm: { screen(): string; rows: number } }).__fleetTerm;
+  const frame = document.querySelector('[data-testid="terminal-frame"]')!.getBoundingClientRect(), grid = document.querySelector('.xterm-screen')!.getBoundingClientRect();
+  const row = grid.height / t.rows, ends = grid.top + t.screen().split('\n').length * row;
+  const out = (px: number) => (px > 1 ? Math.round(px) : 0);
+  return { under: out(ends - frame.bottom), over: out(frame.top - (ends - row)) };
+});
+
+test('a session opens where it is: the end of its terminal and the prompt box in sight on a wide screen, and on a phone, where Fit makes it as narrow as the phone', async ({ page }) => {
+  // As a wide and high window left it: more rows than any frame below holds.
+  await page.setViewportSize({ width: 1440, height: 1300 });
+  await login(page, fleet);
+  const s = await fleet.session('w1');
+  await openSession(page, fleet, s.id);
+  await expectScreen(page, /Echo: seen by both/);
+  await page.getByTestId('fit-terminal').click();
+  await expect.poll(async () => (await fleet.session('w1')).rows).toBeGreaterThan(40);
+  await expectBrowserMatchesServer(page, fleet, s.id);
+  for (let i = 1; i <= 6; i++) { await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `line ${i}` }); await expectScreen(page, new RegExp(`Echo: line ${i}`)); }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${fleet.url}/#/`);
+  await openSession(page, fleet, s.id);
+  await expectScreen(page, /Echo: line 6/);
+  const ends = () => expect.poll(() => lastLine(page), { message: 'the last line of the terminal in its frame' }).toEqual({ under: 0, over: 0 });
+  await ends();
+  await expect(page.getByTestId('composer')).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath('07-wide.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await ends();
+  const frame = page.getByTestId('terminal-frame');
+  // More comes: it stays at the end. Who scrolled away from there stays where they are.
+  const say = async (text: string) => { await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text }); await expectScreen(page, new RegExp(`Echo: ${text}`)); };
+  await say('and more');
+  await ends();
+  await expect.poll(() => frame.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeGreaterThan(40);
+  await frame.evaluate((e) => { e.scrollTop = 0; });
+  await say('and again');
+  expect(await frame.evaluate((e) => e.scrollTop), 'who scrolled up').toBe(0);
+  await page.getByTestId('fit-terminal').click();
+  await expect.poll(async () => (await fleet.session('w1')).cols, { message: 'the columns a phone has room for' }).toBeLessThanOrEqual(60);
+  await expectBrowserMatchesServer(page, fleet, s.id);
+  await expect.poll(() => frame.evaluate((e) => e.scrollWidth - e.clientWidth), { message: 'how far the terminal scrolls sideways once it fits' }).toBeLessThanOrEqual(1);
+  // What answers a question is on the bar without scrolling it.
+  const bar = page.locator('.keybar');
+  await bar.scrollIntoViewIfNeeded();
+  const right = (await bar.boundingBox())!;
+  for (const key of ['esc', 'enter', 'up', 'down', '1', '2', '3']) { const b = (await page.getByTestId(`key-${key}`).boundingBox())!; expect(b.x + b.width, `${key} on the bar`).toBeLessThanOrEqual(right.x + right.width + 1); }
+});
+
 test('kill and forget', async ({ page }) => {
   await login(page, fleet);
   const s = await fleet.session('w1');
@@ -185,6 +235,13 @@ test('kill and forget', async ({ page }) => {
   page.on('dialog', (d) => void d.accept());
   await page.getByTestId('kill-session').click();
   await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveText(/exited/, { timeout: 20_000 });
+  // It ended: nothing is typed into it or set on it any more, and a terminal that holds nothing takes no room.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const gone of ['composer', 'key-enter', 'grant-select', 'autorotate-toggle', 'handoff-account', 'session-settings']) await expect(page.getByTestId(gone), gone).toHaveCount(0);
+  await expect(page.getByTestId('terminal')).toBeHidden();
+  await expect(page.getByTestId('session-last-message')).toContainText('Echo: and again');
+  await expect(page.getByTestId('session-events')).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('08-ended.png') });
   await page.getByTestId('forget-session').click();
   await expect.poll(async () => (await fleet.state()).sessions.some((x) => x.id === s.id)).toBe(false);
 });

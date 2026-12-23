@@ -1,6 +1,7 @@
 // Live xterm.js view of one session. Hydrates from the hub's snapshot, then applies streamed frames
 // in seq order. The PTY size is owned by the node: the view follows session.cols/rows, and "Fit"
-// asks the hub to resize the PTY to this viewport (this viewer becomes the driver). Every key typed in it is the
+// asks the hub to resize the PTY to this viewport (this viewer becomes the driver). It opens at its end, where Claude writes
+// and asks, and stays there while more comes, unless the owner scrolled away from it. Every key typed in it is the
 // session's, Tab too: so Tab stops at its frame and goes on, Enter goes in and F6 comes out again.
 import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
@@ -26,17 +27,47 @@ function screenText(term: Terminal): string {
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-export function TerminalPane({ sessionId, cols, rows, title }: { sessionId: string; cols: number; rows: number; title?: string }) {
+/** The last line of the screen that holds anything, from 0; -1 when nothing does. */
+function lastLine(term: Terminal): number {
+  const buf = term.buffer.active;
+  let at = term.rows - 1;
+  while (at >= 0 && !buf.getLine(buf.baseY + at)?.translateToString(true).trim()) at--;
+  return at;
+}
+
+/**
+ * Keeps the frame at the end of what is written: a screen is often higher than its frame, and Claude Code leaves blank rows
+ * under its prompt. Who scrolled away from there stays where they are.
+ */
+function followEnd(term: Terminal, frame: HTMLElement): { follow: () => void; stop: () => void } {
+  const screen = term.element?.querySelector<HTMLElement>('.xterm-screen');
+  let end = 0, height = -1, follows = true;
+  // Only in a frame of the size it was left at: as that changes, the browser moves what is in it, not the owner.
+  const look = () => { if (frame.clientHeight === height) follows = frame.scrollTop >= Math.min(end, frame.scrollHeight - height) - 8; };
+  const follow = () => {
+    look();
+    height = frame.clientHeight;
+    end = Math.max(0, ((lastLine(term) + 1) * (screen?.offsetHeight ?? 0)) / term.rows - height);
+    if (follows) frame.scrollTop = end;
+  };
+  const sized = new ResizeObserver(follow);
+  for (const el of [frame, screen]) if (el) sized.observe(el);
+  frame.addEventListener('scroll', look, { passive: true });
+  return { follow, stop: () => { sized.disconnect(); frame.removeEventListener('scroll', look); } };
+}
+
+export function TerminalPane({ sessionId, cols, rows, title, ended }: { sessionId: string; cols: number; rows: number; title?: string; /** Nothing more comes: with nothing in it, it is not shown. */ ended: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attached, setAttached] = useState(false);
+  const [blank, setBlank] = useState(false);
 
   useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
+    const host = hostRef.current, frame = frameRef.current;
+    if (!host || !frame) return;
     // Born at the session's own size, so the snapshot does not resize (and reflow) a default 80×24 grid.
     const term = new Terminal({
       ...(cols > 0 && rows > 0 ? { cols, rows } : {}),
@@ -74,6 +105,11 @@ export function TerminalPane({ sessionId, cols, rows, title }: { sessionId: stri
       window.__fleetTerm = { screen: () => screenText(term), cols: term.cols, rows: term.rows, sessionId };
     };
     expose();
+    const end = followEnd(term, frame);
+    const written = () => {
+      end.follow();
+      setBlank(term.buffer.active.baseY === 0 && lastLine(term) < 0);
+    };
 
     let lastSeq = -1;
     let hydrated = false;
@@ -82,10 +118,10 @@ export function TerminalPane({ sessionId, cols, rows, title }: { sessionId: stri
       onSnapshot(s: TermSnapshot) {
         term.reset();
         if (s.cols !== term.cols || s.rows !== term.rows) term.resize(s.cols, s.rows);
-        term.write(s.data);
+        term.write(s.data, written);
         lastSeq = s.seq;
         hydrated = true;
-        for (const f of pending) if (f.seq > lastSeq) { lastSeq = f.seq; term.write(f.data); }
+        for (const f of pending) if (f.seq > lastSeq) { lastSeq = f.seq; term.write(f.data, written); }
         pending = [];
         setError(null);
         setAttached(true);
@@ -95,7 +131,7 @@ export function TerminalPane({ sessionId, cols, rows, title }: { sessionId: stri
         if (!hydrated) { pending.push({ seq, data }); return; }
         if (seq <= lastSeq) return;
         lastSeq = seq;
-        term.write(data);
+        term.write(data, written);
       },
       onError(message) {
         setError(message);
@@ -109,6 +145,7 @@ export function TerminalPane({ sessionId, cols, rows, title }: { sessionId: stri
       wsManager.detach(sessionId, handler);
       input.dispose();
       resized.dispose();
+      end.stop();
       term.dispose();
       termRef.current = null;
       fitRef.current = null;
@@ -123,8 +160,12 @@ export function TerminalPane({ sessionId, cols, rows, title }: { sessionId: stri
   }, [cols, rows]);
 
   const fitToView = () => {
-    const term = termRef.current;
+    const term = termRef.current, host = hostRef.current, frame = frameRef.current;
+    if (!host || !frame) return;
+    // Measured at what is in sight: the host is as wide as the grid it holds, and would propose that again.
+    host.style.width = `${frame.clientWidth}px`;
     const dims = fitRef.current?.proposeDimensions();
+    host.style.width = '';
     if (!term || !dims || !dims.cols || !dims.rows) return;
     const c = clamp(dims.cols, 20, 500);
     const r = clamp(dims.rows, 5, 200);
@@ -133,7 +174,7 @@ export function TerminalPane({ sessionId, cols, rows, title }: { sessionId: stri
   };
 
   return (
-    <div className="term-pane">
+    <div className="term-pane" hidden={ended && blank}>
       <div className="term-toolbar">
         <span className="term-lights" aria-hidden="true"><i /><i /><i /></span>
         <span className="term-title" title={title}>{title ?? 'claude'}</span>

@@ -167,7 +167,15 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - **What a session asks stands first in its own panel**, over its terminal: its decision cards as in the tray, then its
   folder, its account, its permission. Yes and no stand side by side, and what allows more than was asked comes third and
   quiet (`.answers`). While the hub is out of reach none of it can be answered, there or anywhere.
-- On a computer a session's page is as high as its panel, and the column at its side scrolls by itself, with one scroll bar.
+- On a computer a session's page is as high as its panel, and the column at its side scrolls by itself, with one scroll bar. Its
+  terminal takes the room that the keys and the prompt box leave, so both are in sight with it.
+- **A terminal opens at its end**, where Claude writes and asks, and stays there as more comes and as its window changes, until
+  the owner scrolls away from it. «Fit to window» measures what is in sight, so on a phone it makes lines a phone's width.
+  The keys under it stand in the order they are used: on a phone what answers a question (Esc, Enter, ↑, ↓, 1, 2, 3) is in
+  sight without scrolling the bar.
+- **A session that ended is quiet**: no keys, nothing to set, no prompt box unless words were left in it. What it said and did
+  is there, with what can still be done with it, and its terminal only when something is left on that.
+- What a session was told last is two lines under its last answer, and a tap opens the rest.
 - What the prompt box covers on a phone is blurred, so its words are never read over the keys'. The page fades under the bar.
 - **What is chosen keeps its colour under the pointer**: a hover answers only on what can still be chosen.
 - Where the keyboard is has one look, a line of 2 px in the accent, on whatever has no mark of its own.
