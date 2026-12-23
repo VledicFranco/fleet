@@ -248,7 +248,8 @@ A session whose turn or question a restart of its computer cut goes on by itself
   (rule 2): in the tray, on the session's own page, over its terminal, and «Asks you: …» on the map. Lysica's page, her conversation,
   says «Asks you: …» as well, and leaves the answer to the tray. No toast repeats it.
 - **It stays cut: a toast only where nothing else tells the owner**: the session came back without its conversation, or they could not be
-  asked yet. Where it was given other work, was stopped or had its task end, only its timeline says so, as it says each of the others.
+  asked yet. Where it is left for any other reason (other work, a stop, its end or its task's, another session in Lysica's place), only its
+  timeline says so, as it says each of the others.
 - What has Lysica go on is «A note from Fleet» in her conversation. Her answer after it is to what the cut turn was on: was that outside
   events, it is neither spoken nor laid over the line to her (rule 10).
 
