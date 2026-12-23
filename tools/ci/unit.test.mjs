@@ -16,6 +16,8 @@ const { scripts } = JSON.parse(fs.readFileSync(new URL('../../package.json', imp
 const guard = fs.readFileSync(new URL('./unit-guard.mjs', import.meta.url), 'utf8');
 const ciLocal = fs.readFileSync(new URL('../ci-local.sh', import.meta.url), 'utf8');
 const WAIT = /^const LINGER_MS = 10_000;$/m;
+/** What both scripts run, which loads the guard into every file's process. */
+const TESTS = fs.readFileSync(new URL('./tests.mjs', import.meta.url), 'utf8');
 const TEST_FILE = new RegExp(/^const TEST_FILE = \/(.+)\/;$/m.exec(guard)?.[1] ?? '(?!)');
 
 /** How long after it started every process of a run started here ends by itself, whatever becomes of this one. */
@@ -61,14 +63,16 @@ test('every unit and tools test has a time limit of its own, far under its step\
       assert.equal(step?.run, run, `${runner} runs its ${name} step with ${run}`);
       assert.ok(limitMs <= (step.limit * 1000) / 4, `${run}: a hung test fails within a quarter of the step's own limit in ${runner} (${step.limit} s)`);
     }
-    assert.match(script, /--import \.\/tools\/ci\/unit-guard\.mjs --test /, `${run}: each file's process loads the guard`);
+    assert.match(script, /(^|&& )node tools\/ci\/tests\.mjs --test-timeout=/, `${run} runs its files through tools/ci/tests.mjs, last: nothing after it can turn its red green`);
     // The guard arms only in a process whose main module is a test file: every file the script names is one.
-    const files = /--test [^"]*"([^"]+)"$/.exec(script)?.[1];
+    const files = /tests\.mjs [^"]*"([^"]+)"$/.exec(script)?.[1];
     assert.ok(files, `${run} names its files last, in one quoted pattern: ${script}`);
     assert.match(files.replaceAll('*', 'a'), TEST_FILE, `${run}: the guard arms in every file of ${files}`);
     // It ends a file at once, but under load it lost a file's last results on their way to the runner, with no failure.
     assert.doesNotMatch(script, /--test-force-exit/);
   }
+  assert.match(TESTS, /execArgv: \[\.\.\.o\.import, new URL\('\.\/unit-guard\.mjs', import\.meta\.url\)\.href\]\.flatMap/, 'each file\'s process loads the guard');
+  assert.doesNotMatch(TESTS, /forceExit|isolation/, 'and never ends at once with results on their way, nor shares a process');
 });
 
 test('a test that never ends fails by its name, a file a test left open ends and says what holds it, and only then', async () => {
@@ -249,10 +253,11 @@ test('a test that never ends fails by its name, a file a test left open ends and
       ],
     };
     for (const [name, lines] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), lines.join('\n'));
-    fs.writeFileSync(path.join(dir, 'guard.mjs'), guard.replace(WAIT, 'const LINGER_MS = 1000;'));
+    fs.writeFileSync(path.join(dir, 'unit-guard.mjs'), guard.replace(WAIT, 'const LINGER_MS = 1000;'));
+    fs.writeFileSync(path.join(dir, 'tests.mjs'), TESTS);
     fs.writeFileSync(path.join(dir, 'helper.mjs'), "process.send('ready', () => process.disconnect());");
     // Every file at once, whatever the host's number of CPUs: the time bound below measures the guard, not the host.
-    const args = ['--import', './guard.mjs', '--test', '--test-timeout=3000', `--test-concurrency=${Object.keys(files).length}`, '--test-reporter=spec', ...Object.keys(files)];
+    const args = ['tests.mjs', '--test-timeout=3000', `--test-concurrency=${Object.keys(files).length}`, '*.test.mjs'];
     const t0 = Date.now();
     const { code, out } = await runner(args, dir, 60_000);
     const took = Date.now() - t0;

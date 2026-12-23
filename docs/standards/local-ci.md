@@ -26,6 +26,12 @@ time limit, without `GH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, 
    - `npm run test:tools` gives each test 75 s. That is about four times its slowest passing test in the 149 runs
      recorded (19 s). It is no more than a quarter of its step's limit in either runner: a quarter of 300 s one step
      after another, an eighth of 600 s in containers.
+   - `tools/ci/tests.mjs` runs the files of both and is red when tests vanish, which `node --test` alone is not: a test
+     that calls `process.exit(0)` drops every test of its file that had not ended (all of a `describe` run side by side),
+     and a pattern that finds no file runs nothing; both exited 0 (Node 24.24, 2026-12-23). So every test file git tracks
+     must run, and each must end with its own count of its tests, at least one (or a suite its source skips). A red test
+     is said as it ends (`✘`), its whole story in its file's turn. Some files, as the script runs them:
+     `npm test -- --some=<file>`.
    - A test file fails when its process still runs 10 s after its last test is over (`tools/ci/unit-guard.mjs`). A test
      is over once its own cleanup is, whether that passed, threw or timed out. The failure says what holds the process
      and names the last test that ran. The test that left it open may be an earlier one. A child process the file still

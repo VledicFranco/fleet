@@ -15,8 +15,8 @@
   ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --import tsx --import ./tools/ci/unit-guard.mjs --test --test-timeout=180000 \"packages/*/src/**/*.test.ts\"",
-    "test:tools": "node tools/gates/run-gates.mjs --selftest && node --import ./tools/ci/unit-guard.mjs --test --test-timeout=75000 \"tools/**/*.test.mjs\"",
+    "test": "node tools/ci/tests.mjs --test-timeout=180000 --import tsx \"packages/*/src/**/*.test.ts\"",
+    "test:tools": "node tools/gates/run-gates.mjs --selftest && node tools/ci/tests.mjs --test-timeout=75000 \"tools/**/*.test.mjs\"",
     "gates": "node tools/gates/run-gates.mjs",
     "verify": "npm run typecheck && npm test && npm run test:tools && npm run gates",
     "ci": "bash tools/ci-local.sh",
