@@ -189,9 +189,9 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - **Pressed once, a start starts at most one session, and only that one is taken for it.** The page gives it an id, which the hub
   starts once however often the browser sends it, and which the session carries («A start sent twice», `docs/spec.md`). Another
   session of its name, the commander's or another start's, is never said to be it: with one on the map, what is said of a start nobody
-  answered says that it is another. Start pressed again is another start: the form has said by then to look at the map first. A
-  start that never reached the hub, or whose refusal was lost on the way, starts nothing, and the page cannot tell it from one
-  that is still to begin.
+  answered says that it is another. Start pressed again is another start: the form has said by then to look at the map first. With
+  the same words it asks for the same job, and the first one's session is not called another. A start that never reached the hub,
+  or whose refusal was lost on the way, starts nothing, and the page cannot tell it from one that is still to begin.
 - **A form that was left takes its owner nowhere.** A session that started, a commander who was saved and an account that was
   added since are a toast, with «Open» where there is something to go to, and one that failed says why. What is open by then
   stays open.

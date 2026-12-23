@@ -57,8 +57,14 @@ const waiting = draftOf('new-session.unsent');
 const all = (): Unsent[] => read(waiting.get(), []);
 const keep = (these: Unsent[]): void => waiting.set(these.length ? JSON.stringify(these) : '');
 const box = (): Unsent => ({ words: draftOf(WORDS).get(), doubts: read<Doubt[]>(draftOf(LOST).get(), []) });
-/** Whether the map, which draws no ended session, has one of the newest one's name that is of none of these starts, as its id says; one without an id says nothing. */
-export const another = (these: Doubt[]): boolean => wsManager.getState().sessions.some((s) => s.state !== 'exited' && s.name === these.at(-1)?.name && s.spawnId !== undefined && !these.some((d) => d.id === s.spawnId));
+/**
+ * Whether the map, which draws no ended session, has one of the newest one's name that does another job, as its id says; one
+ * without an id says nothing. An earlier press with the same words asked for the same job.
+ */
+export function another(these: Doubt[]): boolean {
+  const last = these.at(-1), same = these.filter((d) => d.words === last?.words).map((d) => d.id);
+  return wsManager.getState().sessions.some((s) => s.state !== 'exited' && s.name === last?.name && s.spawnId !== undefined && !same.includes(s.spawnId));
+}
 
 export function putInBox({ words, doubts }: Unsent): void {
   draftOf(WORDS).set(words);

@@ -317,6 +317,32 @@ test('where the map has another session of its name, it is said that it is anoth
   await p.close();
 }));
 
+test('mended between two presses that nobody answered, the first one\'s session is another job, in the form and in the toast', () => listening(async (socket) => {
+  await socket.opens({ sessions: [] });
+  for (const away of [false, true]) {
+    const p = await open();
+    for (const euros of [40, 400]) {
+      await type(p, 'ns-prompt', `Pay the bill of ${euros} euros.`);
+      await start(p);
+      if (euros === 40) { await answer(NOTHING()); await wait(11_000); }
+    }
+    if (away) await p.close();
+    await socket.says({ t: 'session', session: at('forty', { spawnId: starts().at(-2)!.spawnId }) });
+    assert.deepEqual(told(), [['ok', 'w started', undefined]]);
+    await answer(NOTHING());
+    await wait(11_000);
+    if (away) assert.deepEqual(told().at(-1), NO_ANSWER('w', true));
+    else assert.equal(p.text('form-error'), NOBODY_KNOWS('w', true));
+    if (!away) await p.close();
+    const next = await open();
+    assert.deepEqual([reads(next), next.text('ns-kept')], ['Pay the bill of 400 euros.', `${NOBODY_KNOWS('w', true)}Start over`], 'as the next form says');
+    await type(next, 'ns-prompt', '');
+    await next.close();
+    dismissAll();
+    await socket.says({ t: 'fleet', nodes: [], accounts: [], events: [], suggestions: [], sessions: [] });
+  }
+}));
+
 test('one of its name that has ended is not on the map: no other is spoken of', () => listening(async (socket) => {
   // Yesterday's, from the folder whose name is proposed again today.
   await socket.opens({ sessions: [at('old', { spawnId: 'old', state: 'exited' })] });
