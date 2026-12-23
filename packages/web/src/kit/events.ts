@@ -88,6 +88,7 @@ const EVENT_TEXT: Record<string, string> = {
   'lysica.waiting': 'Lysica is waiting to wake',
   'lysica.wake.failed': 'Lysica could not wake',
   'lysica.news.failed': 'Could not tell Lysica about a release',
+  'lysica.events.failed': 'Could not tell Lysica that something from outside waits',
   'audit.lysica.persona': 'Changed who the commander is',
   'lysica.persona.failed': 'Could not use Lysica\'s persona file',
   'session.revived': 'Session started again',

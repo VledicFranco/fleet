@@ -4,7 +4,7 @@
 // Fleet never parses transcripts; the hooks already say all of it. Also the text helpers the thread, the dock and her voice
 // need: safe markdown blocks, a reply as plain lines, what goes with words that were said, speech text, speech chunks. Pure.
 import type { FleetEvent } from '@fleet/protocol';
-import { NOTE_FROM_FLEET, promptMadeOf, promptWords } from '@fleet/protocol/browser';
+import { EVENTS_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords } from '@fleet/protocol/browser';
 
 /** The node keeps a prompt's first 2000 and a reply's first 4000 characters in its hook events (node/session/signals.ts). */
 export const PROMPT_CAP = 2000;
@@ -15,7 +15,7 @@ export type ThreadItem =
   | { kind: 'her'; id: number; at: string; text: string; cut?: boolean }
   | { kind: 'act'; id: number; at: string; tool: string; label: string; icon: ActIcon; detail: string }
   | { kind: 'ask'; id: number; at: string; tool: string; detail: string }
-  /** What Fleet itself told her, by the hub's record (a release, that a card of hers ended, a rotation's resume prompt). */
+  /** What Fleet itself told her, by the hub's record (a release, that a card of hers ended, that outside events wait, a rotation's resume prompt). */
   | { kind: 'note'; id: number; at: string; text: string; cut?: boolean; /** It brought her the owner's answer to a decision card, by the hub's record: the chosen option's label, '' when the note was cut before it. */ answer?: string }
   /** What she sent into her own session with her own credential, by the hub's record. */
   | { kind: 'hers'; id: number; at: string; text: string; cut?: boolean }
@@ -39,6 +39,7 @@ const ACTS: Record<string, [string, ActIcon]> = {
   fleet_probe_usage: ['Checked usage', 'fleet'],
   fleet_kill: ['Stopped a worker', 'stop'],
   fleet_release: ['Released Fleet', 'fleet'],
+  fleet_events: ['Looked at what came from outside', 'read'], fleet_event_triage: ['Settled something from outside', 'order'],
   fleet_card_ask: ['Asked you on a card', 'order'], fleet_card: ['Read a decision card', 'read'],
   fleet_workstreams: ['Looked over the work', 'fleet'], fleet_workstream: ['Looked at a workstream', 'read'],
   fleet_workstream_open: ['Opened a workstream', 'order'], fleet_workstream_add: ['Noted what happened', 'order'],
@@ -184,6 +185,15 @@ export function refusedEvent(body: unknown): number | null {
 
 /** The newest reply's id, or 0. */
 export const lastReplyId = (items: ThreadItem[]): number => items.reduce((m, i) => (i.kind === 'her' ? Math.max(m, i.id) : m), 0);
+
+/**
+ * Whether nobody asked for this reply: what she took last before it is Fleet's note that outside events wait (E-12), by the hub's
+ * record of who sent it and whole, so with nothing of the owner's behind it. It stands in her conversation, marked unread, and is not said.
+ */
+export function unasked(items: readonly ThreadItem[], reply: number): boolean {
+  const asked = items.findLast((i) => i.id < reply && isPrompt(i));
+  return asked?.kind === 'note' && `${NOTE_FROM_FLEET}${asked.text}`.startsWith(EVENTS_NOTE.begins) && asked.text.trimEnd().endsWith(EVENTS_NOTE.ends);
+}
 
 // ---------------------------------------------------------------- safe markdown
 export type Inline = { t: 'text' | 'b' | 'i' | 'code'; v: string } | { t: 'link'; v: string; href: string };

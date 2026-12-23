@@ -118,7 +118,9 @@ on a hub already replaced. Its routes are `api/workstreams.ts`.
 
 `events/` (ADR-020), on `workstreams/`, since an event goes only to a workstream that is there and open: `port.ts` what a source implements,
 `rules.ts` what may be kept and who may decide, pure, `desk.ts` keeps what the sources bring, once and bounded, and records what is
-decided, an event carded to a decision card only to one `cards/` keeps and that waits for the owner (`cardState`, wired in `parts.ts`); its records are `store/outside.ts`. `webhook/`, on `events/`: the signed webhook, the first source (`signature.ts`,
+decided, an event carded to a decision card only to one `cards/` keeps and that waits for the owner (`cardState`, wired in `parts.ts`); its records are `store/outside.ts`.
+`telling.ts` tells Lysica that some wait (E-12, ADR-032), with `fleet/`'s `note.ts`: one note, between her turns and after what the owner is writing to her (a page says so,
+`POST /api/lysica/writing`), and whether she had it is read off her session's log (`Db.turnsSince`); `words.ts` is the note, pure, made of sources and counts and never handed an event. `webhook/`, on `events/`: the signed webhook, the first source (`signature.ts`,
 pure, and `source.ts`). Their routes are `api/events.ts` and `api/webhooks.ts`. `time-place/` (E-3), on `events/` too: the owner's file (`file.ts`), when a schedule is due
 through the changes of a zone's clock (`when.ts`, pure) and the source `clock` (`clock.ts`); whether a forecast is past a threshold (`crossing.ts`, pure), who is asked for it
 (`open-meteo.ts`) and the source `weather` (`weather.ts`). It has no routes.
@@ -132,7 +134,7 @@ and what of the answer is believed) ← `connection.ts` (the life of one, and th
 ## Verification
 `npm --workspace @fleet/hub test`: credentials and actors (`auth/auth.test.ts`), the rules and node-error mapping
 (`rules/rules.test.ts`), handing node links over without dropping a call in flight and the release desk's owner switch
-(`fleet/fleet.test.ts`), decision cards (`cards/cards.test.ts` what a card must be and how it ends, `cards/hers.test.ts` Lysica's own, `cards/telling.test.ts` who hears it and when, through `fleet/note.ts`; on a real server `api/cards.test.ts`; in the digest `parts.test.ts`), outside events (`events/rules.test.ts`, `events/desk.test.ts`; the signature and its refusals `webhook/webhook.test.ts`; on a real
+(`fleet/fleet.test.ts`), decision cards (`cards/cards.test.ts` what a card must be and how it ends, `cards/hers.test.ts` Lysica's own, `cards/telling.test.ts` who hears it and when, through `fleet/note.ts`; on a real server `api/cards.test.ts`; in the digest `parts.test.ts`), outside events (`events/rules.test.ts`, `events/desk.test.ts`; who tells Lysica that some wait, `events/telling.test.ts` on `events/telling.testkit.ts`; the signature and its refusals `webhook/webhook.test.ts`; on a real
 server `api/events.test.ts`; the clock and the weather, on a clock the test moves and a stand-in forecast, never the network: `time-place/*.test.ts`, on `time-place/bench.testkit.ts`; with a webhook that reaches a hub replaced by a release: 503, never a 307), Lysica's charter and picture store (`lysica/lysica.test.ts`), what keeps her awake
 (`lysica/keep.test.ts`, `fleet/keeper.test.ts`; across a release, `fleet/keeper-release.test.ts`; told of a release once, `fleet/keeper-news.test.ts`, in `lysica/news.test.ts`'s words; its stand-in hub
 `fleet/keeper.testkit.ts`) and routes (`api/lysica.test.ts`),
@@ -177,7 +179,7 @@ Every event nodes report and every audited write is in SQLite (`/api/audit`, `/a
 browsers; the vault's are `audit.vault.*` by name; a session joining a domain is one `session.domain`, and the owner taking that back `audit.domain`; the plugins' are `audit.plugin.*` by name, never with a setting's value or
 a word that was read, and `plugin.health` says when a connection needs the owner, fails or works again; a release's steps are
 `release.*` events and the owner's or supervisor's request is `audit.release`; a decision card's are `audit.card.*` (create, answer, withdraw, told,
-lost) and the events `card.expired` and `card.untold`, never with what somebody outside wrote. The process logs with a `[fleet-hub]` prefix:
+lost) and the events `card.expired` and `card.untold`, never with what somebody outside wrote; `lysica.events.failed` when Lysica could not be told that outside events wait. The process logs with a `[fleet-hub]` prefix:
 where the vault key lives (never the key), what is wrong with the persona file (once; also the event `lysica.persona.failed`), a datastore going up or down (never its URL), socket errors, dropped peers, failed
 requests (a 500 is a hub bug and is logged with its stack), and a plugin's connection by its id, with counts and an error's
 name, never its message.

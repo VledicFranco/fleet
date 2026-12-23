@@ -3,13 +3,13 @@
 // provenance gate: whoever decides an event has just read it. What she does about it passes it, and the gate only records for now (A-2).
 import { EVENT_LIMITS, EventState, EventTriage } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import type { EventDesk } from '../events/index.ts';
+import type { EventDesk, EventTeller } from '../events/index.ts';
 import type { WebhookSource } from '../webhook/index.ts';
 import type { Ctx, Router } from './router.ts';
 
-/** The desk the sources bring to, and the one source that is a route; null on a hub that runs without them (a test). */
-export interface EventDeps { desk: EventDesk | null; webhooks: WebhookSource | null }
-export const NO_EVENTS: EventDeps = { desk: null, webhooks: null };
+/** The desk the sources bring to, the one source that is a route, and who tells Lysica that something waits (E-12); null on a hub that runs without them (a test). */
+export interface EventDeps { desk: EventDesk | null; webhooks: WebhookSource | null; teller: EventTeller | null }
+export const NO_EVENTS: EventDeps = { desk: null, webhooks: null, teller: null };
 
 export function eventRoutes(r: Router, desk: EventDesk | null): void {
   const need = (): EventDesk => { if (!desk) throw new HttpError(503, 'this hub takes no outside events'); return desk; };

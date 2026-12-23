@@ -3,7 +3,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { ApiError, type LysicaManifest } from '../data/index.ts';
-import { draw, happens, hub, microphone, newPage, wait, type Drawn } from '../page.testkit.ts';
+import { calls, draw, happens, hub, microphone, newPage, seen, wait, type Drawn } from '../page.testkit.ts';
 import { Composer } from './Composer.tsx';
 import { recorder, speaker } from './talk.ts';
 
@@ -51,6 +51,70 @@ test('what is typed while her page writes down what was said stays, and what she
     await type(p, '');
     await p.close();
   }
+});
+
+/** How often the page told the hub, since this was last asked, that the owner writes to her. */
+const told = () => calls.splice(0).filter((c) => c.path === '/api/lysica/writing').length;
+
+test('E-12 AC-3: while the owner writes to her, the page says so to the hub at once and again before it forgets, once for all her boxes; a draft left lying or out of sight holds nothing', async () => {
+  const p = await draw(createElement('div', null, line('dock', true), line('panel')));
+  await wait(60_000);
+  assert.equal(told(), 0, 'nothing is written');
+  await type(p, 'l');
+  assert.equal(told(), 1, 'the first letter');
+  for (const words of ['lo', 'loo', 'look']) { await type(p, words); await wait(1000); }
+  assert.equal(told(), 0, 'no request for each letter');
+  await wait(60_000);
+  const often = told();
+  assert.ok(often >= 14 && often <= 16, `said every few seconds while they think about it: ${often} in a minute`);
+  await seen(false);
+  await wait(30_000);
+  assert.equal(told(), 0, 'they turned to something else');
+  await seen(true);
+  await wait(10_000);
+  assert.ok(told() > 0);
+  await wait(120_000);
+  told();
+  await wait(60_000);
+  assert.equal(told(), 0, 'left lying');
+  await type(p, 'look at the shop');
+  assert.equal(told(), 1);
+  await p.tap('lys-send');
+  await wait(60_000);
+  assert.deepEqual([told(), box(p)], [0, ''], 'sent');
+  await type(p, 'later');
+  await p.close();
+  told();
+  const q = await draw(line('dock', true));
+  await wait(60_000);
+  assert.equal(told(), 0, 'a draft from before is not being written');
+  await type(q, '');
+  await wait(60_000);
+  assert.equal(told(), 0, 'nor is one that is wiped');
+  await q.close();
+});
+
+test('E-12 AC-3: while the owner speaks to her, and until what they said was written down and sent, the page says so too; a hub that cannot hear it bothers nobody', async () => {
+  let heard = (_: { text: string }) => undefined as void;
+  hub.set('/api/lysica/transcribe', () => new Promise<{ text: string }>((r) => { heard = r; }));
+  hub.set('/api/lysica/writing', () => { throw new Error('no such route: an older hub'); });
+  const p = await draw(line('dock', true));
+  await p.tap('lys-mic');
+  assert.equal(told(), 1);
+  await seen(false);
+  await wait(20_000);
+  assert.ok(told() >= 4, 'the microphone is on, whatever page is looked at');
+  await seen(true);
+  await p.tap('lys-mic');
+  await wait(20_000);
+  assert.ok(told() >= 4, 'it is being written down');
+  heard({ text: 'fix the build' });
+  await wait(50);
+  assert.deepEqual(sent, ['fix the build']);
+  told();
+  await wait(60_000);
+  assert.equal(told(), 0);
+  await p.close();
 });
 
 test('the microphone started in the dock shows as on in her panel, and is shut once its button is off the screen', async () => {

@@ -1,7 +1,7 @@
 // A note of Fleet's own, typed into a session as a prompt (it begins with NOTE_FROM_FLEET): when nothing is in its way, and
-// what became of it. Lysica hears of releases so (teller.ts). Whether words nobody sent stand in its prompt box, where the note
-// would be pasted behind them and go in with them in their name, the node reads off the screen as it types (`session.note`):
-// the hub does not guess it from keys. It goes through the hub's record of who sent what (prompts.ts) as the hub's own (`system`): a
+// what became of it. Lysica hears of releases so (teller.ts), and that outside events wait (events/telling.ts). Whether words
+// nobody sent stand in its prompt box, where the note would be pasted behind them and go in with them in their name, the node
+// reads off the screen as it types (`session.note`): the hub does not guess it from keys. It goes through the hub's record of who sent what (prompts.ts) as the hub's own (`system`): a
 // prompt she takes of its words, alone or with a message sent through a route meanwhile, has a sender and leaves nothing waiting; what it
 // quotes keeps it untrusted all the same, by its mark `[Fleet]` (rules/supervisor-gate.ts).
 import type { SessionInfo } from '@fleet/protocol';

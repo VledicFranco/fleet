@@ -11,7 +11,7 @@ import { CardDesk } from './cards/index.ts';
 import { setting, type HubEnv } from './config.ts';
 import { Datastores } from './datastores/index.ts';
 import { Digest, waitingCards } from './digest/index.ts';
-import { EventDesk } from './events/index.ts';
+import { EventDesk, EventTeller } from './events/index.ts';
 import { LysicaKeeper, type Hub } from './fleet/index.ts';
 import { MediaStore, PersonaFile } from './lysica/index.ts';
 import { geminiEmbedder, MemoryFeed } from './memory/index.ts';
@@ -121,7 +121,7 @@ function openEvents(hub: Hub, { dataDir }: HubEnv, { vault }: VaultDeps, cards: 
   const webhooks = new WebhookSource(vault);
   const timePlace = new TimePlaceFile(path.join(dataDir, TIME_PLACE_FILE));
   const sources = [webhooks, new ClockSource(timePlace, hub.db), new WeatherSource(timePlace, hub.db, openMeteo())];
-  return { desk: new EventDesk(hub, sources, { cardState: (id) => cards.stateOf(id) }), webhooks };
+  return { desk: new EventDesk(hub, sources, { cardState: (id) => cards.stateOf(id) }), webhooks, teller: new EventTeller(hub) };
 }
 
 /** The plugins (ADR-017): their secrets and the keys that seal what they keep are in the vault, so without it none connects. */

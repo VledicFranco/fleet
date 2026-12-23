@@ -68,7 +68,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'page state', routes: (r) => stateRoutes(r, hub) },
     // Before whatever acts as it starts (H-12).
     { name: 'measure', routes: (r) => measureRoutes(r, measure), start: () => measure.start(), serve: () => measure.serve(), standby: () => measure.standby(), stop: () => measure.stop() },
-    { name: 'lysica', routes: (r) => lysicaRoutes(r, hub, lysica), start: () => lysica.run?.start(), stop: () => lysica.run?.stop() },
+    { name: 'lysica', routes: (r) => lysicaRoutes(r, hub, lysica, events.teller), start: () => lysica.run?.start(), stop: () => lysica.run?.stop() },
     { name: 'persona', routes: (r) => personaRoutes(r, hub, lysica) },
     { name: 'memory', routes: (r) => memoryRoutes(r, hub, memory.feed, memory.minSimilarity), start: () => memory.feed?.start(), stop: () => memory.feed?.stop(), close: () => memory.feed?.store.close() },
     // Lysica's digest (A-17): her computer asks for it over its link (parts.ts sets `hub.digestFor`), her tool here.
@@ -82,8 +82,8 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'datastores', routes: (r) => datastoreRoutes(r, datastores), start: () => datastores.start?.(), close: () => datastores.close?.() },
     // Only on the hub that holds the port: it ends cards and tells their askers, which two hubs must never both do.
     { name: 'decision cards', routes: (r) => cardRoutes(r, cards), serve: () => cards?.serve(), standby: () => cards?.standby() },
-    // Sources run only on the hub that holds the port. Before the plugins: whatever one may offer some day finds the door open.
-    { name: 'outside events', routes: (r) => { eventRoutes(r, events.desk); webhookRoutes(r, hub, events.webhooks); }, serve: () => events.desk?.serve(), standby: () => events.desk?.standby() },
+    // Sources run, and Lysica is told of what waits, only on the hub that holds the port. Before the plugins: whatever one may offer some day finds the door open.
+    { name: 'outside events', routes: (r) => { eventRoutes(r, events.desk); webhookRoutes(r, hub, events.webhooks); }, serve: () => { events.desk?.serve(); events.teller?.serve(); }, standby: () => { events.teller?.standby(); events.desk?.standby(); } },
     // Only on the hub that holds the port: never two readers on one account (feature.ts).
     { name: 'plugins', routes: (r) => pluginRoutes(r, hub, plugins), serve: () => plugins.host?.serve(), standby: (fatal) => { void plugins.host?.standby(fatal); }, close: () => plugins.host?.closed() },
   ];

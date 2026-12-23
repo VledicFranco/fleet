@@ -17,9 +17,10 @@ test('the event desk is there with the webhook source behind it: a sender in the
   const config = readHubEnv({ FLEET_HUB_DATA: dir, FLEET_VAULT_KEY: 'file', FLEET_MEMORY: 'off', FLEET_LYSICA_KEEP: 'off', FLEET_PLUGINS: 'off' }, false);
   const hub = new Hub(db, config.hub);
   const { parts } = openParts(hub, config, 'token');
-  const { desk, webhooks } = parts.events;
+  const { desk, webhooks, teller } = parts.events;
   try {
     assert.ok(desk && webhooks);
+    assert.ok(teller, 'and who tells Lysica that one waits (E-12)');
     const key = crypto.randomBytes(32), body = Buffer.from('{"type":"build.failed"}'), at = String(Math.floor(Date.now() / 1000));
     parts.vault.vault!.put('webhook.ci', `whsec_${key.toString('base64')}`, { agents: false });
     desk.serve();

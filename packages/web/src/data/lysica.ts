@@ -3,7 +3,7 @@
 // voice, and the art manifest of each look (static files the hub serves under /<look>/: /lysica/, /aurora/). Who she is
 // (her name, her look, the persona chosen) is persona.ts. Views never fetch; they call these.
 import type { FleetEvent, RpcResults, SessionInfo } from '@fleet/protocol';
-import { ApiError, get, post } from './api.ts';
+import { api, ApiError, get, post } from './api.ts';
 
 /** What the hub's keeper is doing about her (ADR-008): awake, waking her now, or waiting for something (reason). */
 export interface KeeperStatus { enabled: boolean; state: 'awake' | 'waking' | 'waiting' | 'asleep'; reason: string | null; lastError: string | null; nextTryAt: string | null }
@@ -57,6 +57,8 @@ export const lysicaApi = {
   startFresh: () => post<SessionInfo>('/api/lysica', { fresh: true }),
   /** The owner's off switch: she stops and stays down until woken. */
   sleep: () => post<KeeperStatus>('/api/lysica/sleep', {}),
+  /** The owner is writing or speaking to her on this page now (lysica/writing.ts). Sent again by itself: its 401 asks for no new cookie. */
+  writing: () => api('POST', '/api/lysica/writing', {}, undefined, true),
   setDrive: (drive: boolean) => post<{ driveAll: boolean }>('/api/lysica/drive', { drive }),
   say: (sessionId: string, text: string) => post<RpcResults['session.submit']>(`/api/sessions/${enc(sessionId)}/prompt`, { text }),
   trust: (sessionId: string) => post(`/api/sessions/${enc(sessionId)}/trust`),

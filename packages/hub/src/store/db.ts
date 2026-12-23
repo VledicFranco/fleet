@@ -107,6 +107,17 @@ export class Db {
     return (this.db.prepare("SELECT json_extract(data, '$.prompt') AS prompt FROM events WHERE session_id = ? AND kind = 'hook.UserPromptSubmit' AND instr(json_extract(data, '$.prompt'), ?) > 0").all(sessionId, words) as Row[]).map((r) => String(r.prompt));
   }
 
+  /**
+   * What this session's turns did since it took a prompt that holds `words`, oldest first: each such prompt, and every end of a turn
+   * after the first of them, done (`hook.Stop`) or broken off (`hook.StopFailure`). Empty: it took none (events/telling.ts).
+   */
+  turnsSince(sessionId: string, words: string): Array<{ kind: string; prompt: string | null }> {
+    const holds = "kind = 'hook.UserPromptSubmit' AND instr(json_extract(data, '$.prompt'), ?) > 0";
+    return (this.db.prepare(`SELECT kind, json_extract(data, '$.prompt') AS prompt FROM events WHERE session_id = ?
+      AND id >= (SELECT MIN(id) FROM events WHERE session_id = ? AND ${holds}) AND ((${holds}) OR kind IN ('hook.Stop', 'hook.StopFailure')) ORDER BY id`)
+      .all(sessionId, sessionId, words, words) as Row[]).map((r) => ({ kind: String(r.kind), prompt: r.prompt === null ? null : String(r.prompt) }));
+  }
+
   auditEvents(limit = 200): FleetEvent[] {
     return (this.db.prepare("SELECT * FROM events WHERE kind LIKE 'audit.%' ORDER BY id DESC LIMIT ?").all(limit) as Row[]).map((r) => this.toEvent(r));
   }

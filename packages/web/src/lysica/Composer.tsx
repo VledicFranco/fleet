@@ -9,6 +9,7 @@ import { ArtImage } from './Avatar.tsx';
 import { withSaid } from './chat.ts';
 import { recorder, useMicrophone } from './talk.ts';
 import { Recorder } from './voice.ts';
+import { useWriting } from './writing.ts';
 
 const LEFT_MS = 300;
 
@@ -24,6 +25,7 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
   /** When what is in the box was begun. A draft from before the box was on screen: before anything that is on it. */
   const typed = useRef(0);
   const [transcribing, setTranscribing] = useState(false);
+  useWriting(text, hearing || transcribing);
   const [stickers, setStickers] = useState(false);
   const [uploading, setUploading] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);

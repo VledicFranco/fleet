@@ -200,6 +200,7 @@ GET    /api/lysica                      -> {name, look, chosen: string|null, ses
 POST   /api/lysica (human only) {fresh?} -> SessionInfo (the live one, or the keeper tries now: wakes her if asleep, skips its back-off; fresh: true retires her sessions and starts a new conversation) | 409 {error: why she cannot wake}
 POST   /api/lysica/sleep (human only) -> keeper status (the owner's off switch: she stops and stays down until POST /api/lysica)
 POST   /api/lysica/drive {drive:boolean} (human only) -> {driveAll}
+POST   /api/lysica/writing (human only) -> {ok: true}  (the owner writes or speaks to her on a page now: for 10 s Fleet's note about outside events waits, and nothing else does; not audited; «Outside events»)
 POST   /api/lysica/images {prompt, aspectRatio?, size?, refs?: id[]} -> Picture  (Gemini paints; refs are picture ids)
 POST   /api/lysica/images/:id/edit {change, refs?} -> Picture  (one change to picture :id)
 POST   /api/lysica/look {ids: id[], question}      -> {text}
@@ -735,7 +736,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   conversation from her session's hook events (`hook.UserPromptSubmit`, `hook.PreToolUse`, `hook.Stop`), with a message of the
   owner's that was refused with nothing typed (`audit.prompt` with `refused`, the reason, and `waitedMs`, how long its sender waited for it) shown as not sent, and why: the page that sent it may have
   been gone by then, and its toast was all that said so; on her page that sent it, its toast says it, and the conversation not again (the record the 409 names, `refusedEvent`, and no other: one refused before any record names none). Her replies are
-  spoken through `/api/lysica/speech` (sentence by sentence); the owner's voice is recorded in the browser and turned
+  spoken through `/api/lysica/speech` (sentence by sentence), but for one to Fleet's note that outside events wait («Outside events»); the owner's voice is recorded in the browser and turned
   into text by `/api/lysica/transcribe`, then sent as a prompt. Browsers open the microphone only on https or
   localhost: from another computer over plain http the page shows the mic disabled and says why.
 - **Her art** is static, one look per built-in persona, built by `scripts/looks/build.py` into
@@ -1004,7 +1005,21 @@ source), `packages/hub/src/time-place/` (the clock and the weather), routes in `
   gate counts it as outside text. `fleet_event_triage` answers with ids and states, so it counts as acting only.
   `fleet_status` has `eventsWaiting`, or there `unknown: <the status code>` (`unknown: no answer` when the hub did not answer) when it could
   not say, never the failure's text (A-3: the status counts as states only), and her digest lists those that wait by id and
-  source («Her working memory»). An event never becomes a prompt, and nothing wakes her for one yet (E-2).
+  source («Her working memory»). An event never becomes a prompt; that one waits does (next). No rule acts on one without her yet (E-2).
+- **She is told that events wait** (E-12, ADR-032; `packages/hub/src/events/telling.ts`): a note of Fleet's (`session.note`, § «A note of Fleet's»), sent and audited
+  as the hub's (`audit.prompt` as `system`, reason `outside events`). It says how many wait, the newest one's id, and how many of each source (eight by
+  name, the rest counted): never a kind, which is its sender's own word, nor anything else of an event.
+  - **When:** 30 s after the first event she was not told of arrived, so within a minute if nothing is in the way: she has been idle for 15 s, nothing
+    keeps a note of Fleet's from going in, and the owner is not writing to her. Their page says that they are (`POST /api/lysica/writing`) at once and every 4 s while
+    the microphone is on or what was said is being written down and sent, and while words that changed in the last 2 minutes stand in a box of hers (the dock, her panel, her session's page)
+    on a page that is looked at. The hub goes by it for 10 s, and takes it as said when it starts to serve.
+  - **Once:** no second note until an event newer than the last note's waits. Kept in `db.state('events.told')` by her session, so a restart, a release and a
+    rotation repeat nothing; a session that takes her place is told once of all that waits.
+  - **Whether she had it** is read off her session's log: a prompt that holds the whole note, and then a turn that ended or was interrupted. One she never took, or whose turn an error
+    broke off (`hook.StopFailure`), is typed again after 1 minute and after 5 more, then given up. One her computer refused was not typed, and is offered again 10 s later.
+    `lysica.events.failed` `{error, again}` says so: `again: true` for a refusal, once while its reason is the same; `again: false` when it is given up.
+  - **Her answer to it** is in her conversation, marked unread; the page neither reads it out nor lays it over the canvas. It knows the note by the hub's record of who sent
+    it and its first and last words (`EVENTS_NOTE`): a prompt that took the owner's words in too is answered aloud.
 
 ### Time and weather (E-3)
 A time that comes and a forecast that crosses a threshold are outside events, from the sources `clock` and `weather`. The owner sets
@@ -1404,7 +1419,7 @@ did there; where it is recognised later, that Enter sends what they typed there 
 shell mode, then type there and leave it).
 
 **A note of Fleet's** (`session.note {sessionId, text}` → the same answer as `session.submit`): what the hub types by itself (release
-news for Lysica, the end of a decision card for the session that asked) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and
+news and that outside events wait for Lysica, the end of a decision card for the session that asked) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and
 its reason as the error, unless the session is idle, no other prompt of Fleet's is on its way (one being typed, an Enter held for a
 question, a spawn's first prompt not typed yet), no key went into its terminal in the last 2 s (it may not show yet), and its prompt box
 is drawn and empty: one line, the mark at its start (the box's first line as the classifier finds it: the lines of a draft are set in

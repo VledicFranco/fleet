@@ -137,7 +137,9 @@
    (`TriagedEvent`), so it counts as a tool that only acts. They are Fleet's own tools, beside the plugins' (ADR-017 §8). A
    sender has no level, as a plugin's connection has: adding it opens its words to her, always between the marks.
 9. **An event never becomes a prompt.** `fleet_status` gains the count that waits. That is all: she learns of an event when
-   she next looks. Waking her, and rules that act, are E-2.
+   she next looks. Waking her, and rules that act, are E-2. *Amended 2026-12-22 by [ADR-032](ADR-032-lysica-is-told-that-outside-events-wait.md):*
+   an event still never becomes a prompt, and that some wait does: Fleet tells her how many and from which source, once for each that is new, between
+   turns, never with a word of one.
 
 The other routes, for the owner and Lysica alike: `GET /api/events?state=&source=&limit=` (`OutsideEventList`: those that
 wait unless `state` names another, at most 50, and `limit=0` for the count alone), `GET /api/events/:id`
@@ -159,7 +161,8 @@ wait unless `state` names another, at most 50, and `limit=0` for the count alone
   (A-2) every decision would wait for the owner. Triage changes only the event's own row. What she does about it (a task, a
   prompt) passes the gate, which holds nothing until then (see the Consequences).
 - **Telling Lysica by a prompt the moment one arrives:** text from outside would choose when she works. E-2 decides that
-  with limits.
+  with limits. *Since E-12 (2026-12-22, [ADR-032](ADR-032-lysica-is-told-that-outside-events-wait.md)):* she is told that some wait, with limits, and
+  not at the moment one arrives.
 
 ## Consequences
 - **How far ADR-017 holds here.** It ends «Wrong if: … a message written by someone else ever causes a write nobody asked
@@ -167,7 +170,8 @@ wait unless `state` names another, at most 50, and `limit=0` for the count alone
   within her limits, because the owner asked for it in their goal list of 2026-12-20 («Start a bug fix as soon as someone
   reports»).
 - A new source is a folder and one element of a list. E-2 gets records it can match: a source, a kind, a domain, a payload.
-- **Until E-2, an event can wait for hours.** Nothing on the page shows the queue either: the owner asks Lysica.
+- **Until E-2, an event can wait for hours.** Nothing on the page shows the queue either: the owner asks Lysica. *Since E-12
+  (2026-12-22):* she is told within a minute, while she is awake, idle and not being written to.
 - **Until A-2, no gate stands between an event's words and Lysica's tools.** The provenance gate only records what it would
   have held, and the call goes ahead (`shadowGate`, `packages/hub/src/api/common.ts`). A stranger's text that persuades her can
   lead to whatever she may do: start a worker, prompt one she drives, ignore this event or another. What stands against it is

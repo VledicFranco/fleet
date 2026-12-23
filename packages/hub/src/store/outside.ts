@@ -56,6 +56,12 @@ export class OutsideStore {
     return new Map(rows.map((r) => [String(r.source), { waiting: Number(r.n), brought: Number(r.brought) }]));
   }
 
+  /** Of those that wait and came after the event `id`: the newest, and when the first of them arrived; null when there is none. */
+  waitingAfter(id: number): { newest: number; since: string } | null {
+    const r = this.db.prepare("SELECT MAX(id) AS newest, MIN(received_at) AS since FROM outside_events WHERE state = 'waiting' AND id > ?").get(id) as Row;
+    return r.newest === null ? null : { newest: Number(r.newest), since: String(r.since) };
+  }
+
   get(id: number): WholeOutsideEvent | null {
     const r = this.db.prepare('SELECT * FROM outside_events WHERE id = ?').get(id) as Row | undefined;
     return r ? { ...toEvent(r), ...(r.payload === null ? {} : { payload: JSON.parse(String(r.payload)) as Record<string, unknown> }) } : null;

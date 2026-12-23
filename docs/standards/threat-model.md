@@ -321,7 +321,8 @@ A webhook's secret is a vault entry; one open to agents could let Lysica forge a
 - Test: `packages/hub/src/webhook/webhook.test.ts` — a vault entry webhook.<origin> is a sender; one open to agents, changed outside or with no such secret is not, and says why
 
 ### T-9 A flood of events or large bodies
-- Mitigation: 100 waiting per source and 500 in all, with one mark (ADR-020 §6); a 1 MiB body cap, and a larger one read only with a credential (`packages/hub/src/api/server.ts#MAX_MEDIA_BODY`); a cap on WebSocket messages (`packages/hub/src/api/server.ts#maxPayload`).
+- Mitigation: 100 waiting per source and 500 in all, with one mark (ADR-020 §6); a 1 MiB body cap, and a larger one read only with a credential (`packages/hub/src/api/server.ts#MAX_MEDIA_BODY`); a cap on WebSocket messages (`packages/hub/src/api/server.ts#maxPayload`). Arriving events also choose when Lysica is told of them, on the owner's tokens: one note for all that waits, once, none while she works or the owner writes to her (ADR-032).
+- Test: `packages/hub/src/events/telling.test.ts` — E-12 AC-2: told once: silent until a newer event waits, through a decision, her other turns and a restart of the hub
 - Test: `packages/hub/src/api/events.test.ts` — a body past 64 KiB is 413 for any name, signed or not; one that is no object is 400 only once its signature is right
 - Test: `packages/hub/src/api/events.test.ts` — a body that never ends is cut once it is past 1 MiB, whoever sends it
 - Test: `packages/hub/src/events/desk.test.ts` — all sources together never have more than 500 waiting, marks aside
@@ -329,7 +330,8 @@ A webhook's secret is a vault entry; one open to agents could let Lysica forge a
 - Accepted by: [ADR-020 Consequences](../decisions/ADR-020-one-door-for-what-happens-outside.md) (the owner)
 
 ### T-10 Outside words reach Lysica unmarked, or get into the log or the memory
-- Mitigation: secrets redacted and invisible characters removed before an event is kept (`packages/hub/src/events/rules.ts#redact(visible(s))`); words fenced in her tool (`packages/mcp/src/events.ts#fleet_events`).
+- Mitigation: secrets redacted and invisible characters removed before an event is kept (`packages/hub/src/events/rules.ts#redact(visible(s))`); words fenced in her tool (`packages/mcp/src/events.ts#fleet_events`); Fleet's note that events wait is made of sources and counts alone, without the kind, which is a sender's word (`packages/hub/src/events/words.ts#waitingNote`).
+- Test: `packages/hub/src/events/telling.test.ts` — E-12 AC-1: no word of an event is in the note, whatever field its sender put it in, its kind too
 - Test: `packages/hub/src/events/desk.test.ts` — nothing shaped like a secret and nothing invisible is stored, in any field
 - Test: `packages/hub/src/rules/supervisor-gate.test.ts` — outside events: reading them counts as outside text, deciding one steers nothing (ADR-020)
 - Test: `packages/e2e/tests/events.spec.ts` — E-1 AC-5: a signed webhook reaches Lysica as fenced text, is decided once and is in the audit log

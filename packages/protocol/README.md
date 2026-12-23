@@ -61,7 +61,7 @@ when the two disagree, this package wins.
   the mouse and its answers to the program, taken out), `bracketedPaste` (which takes out the escape characters that could end the paste early), `chunkInput`, the rule of a
   vault or profile name (`VAULT_NAME`, `profileKey`), the form of a session's own branch (`WORKTREE_BRANCH`: the node makes it,
   removes a worktree only on one, and her status shows no other), and a note of Fleet's: how it opens (`NOTE_FROM_FLEET`, `NOTE_OPENING`; a mark
-  anyone can type, so the page shows a prompt as Fleet's only by the hub's record, `sentBy`) and how it quotes anyone's words (`quotedInNote`); what a session waits for (`promptRefusal`, `sameQuestion`, `askedTool`); and how a prompt it
+  anyone can type, so the page shows a prompt as Fleet's only by the hub's record, `sentBy`), how it quotes anyone's words (`quotedInNote`), and the first and last words of the one that outside events wait (`EVENTS_NOTE`); what a session waits for (`promptRefusal`, `sameQuestion`, `askedTool`); and how a prompt it
   took is read (`src/prompts.ts`), one rule for the hub, which tells by it who sent a prompt, and the page, which tells by it
   which of the owner's messages arrived: `promptWords` (its words alone, without the marks Claude Code puts around a long paste
   and what prints as nothing), `promptMadeOf` (which of the prompts sent it is, one per line, the longest first, each once;

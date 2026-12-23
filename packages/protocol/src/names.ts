@@ -2,14 +2,23 @@
 // and the words a note from Fleet itself begins with. Zod-free: the browser bundle uses it.
 
 /**
- * How a prompt the hub itself writes into a session begins: to Lysica, a release that went live or was taken back; to the
- * session that asked by a decision card, how the owner answered it. Her charter tells her what it means. Anyone can type it,
+ * How a prompt the hub itself writes into a session begins: to Lysica, a release that went live or was taken back, or that
+ * outside events wait; to the session that asked by a decision card, how the owner answered it. Her charter tells her what it means. Anyone can type it,
  * so it makes nobody's words Fleet's: the page shows a prompt as Fleet's only by the hub's record of who sent it (`sentBy`),
  * and the hub counts a prompt holding the mark anywhere as untrusted (hub rules/supervisor-gate.ts).
  */
 export const NOTE_FROM_FLEET = '[Fleet] ';
 /** How every note of Fleet's opens, mark included. Her charter names it, as keys typed in front of a note as it went in may stand before it. */
 export const NOTE_OPENING = `${NOTE_FROM_FLEET}This is Fleet itself`;
+/**
+ * The first and the last words of the note that outside events wait (E-12, hub events/words.ts). Nobody asked for her answer
+ * to it, so the page neither reads that out nor lays it over the canvas (web lysica/chat.ts `unasked`): it knows the note by
+ * these words where the hub's record says Fleet sent it. With a message of the owner's behind it, a prompt does not end so.
+ */
+export const EVENTS_NOTE = {
+  begins: `${NOTE_OPENING}, not the owner: something happened outside Fleet and waits for you.`,
+  ends: 'Then end with one short sentence: what came of it, or that nothing waited any more.',
+} as const;
 /**
  * Somebody's words as a note of Fleet's quotes them (a commit's subject, a decision card's question): an `@` that starts a
  * word would make Claude Code attach the file it names, so it goes as `\@`. Every note quotes through this one rule.

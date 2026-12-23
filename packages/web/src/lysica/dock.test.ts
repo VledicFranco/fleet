@@ -3,6 +3,7 @@
 import { beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
+import { EVENTS_NOTE, NOTE_OPENING } from '@fleet/protocol/browser';
 import { saved, ui, wsManager } from '../data/index.ts';
 import { calls, draw, hub, microphone, newPage, put, wait } from '../page.testkit.ts';
 import { Dock } from './Dock.tsx';
@@ -295,4 +296,44 @@ test('a message refused with nothing typed is said once on her panel that sent i
   await wait(50);
   assert.match(q.text('lys-thread') ?? '', /Your message «and the docs» was not sent: another prompt of Fleet's is already under way/);
   await q.close();
+});
+
+test('E-12: her answer to Fleet\'s note about outside events is not read out nor laid over the canvas, and takes nothing from what the owner asked: it is in her conversation, marked unread', async () => {
+  const aloud = mock.method(speaker, 'say', async () => undefined);
+  const note = `${EVENTS_NOTE.begins}\n1 outside event waits, up to event 7: 1 from webhook.ci.\n${EVENTS_NOTE.ends}`;
+  const took = (id: number, prompt: string, sentBy: string) => says({ t: 'event', event: { id, at: '2026-01-01T00:00:00Z', kind: 'hook.UserPromptSubmit', sessionId: 'l', data: { prompt, sentBy } } });
+  hub.set('/api/sessions/l/prompt', () => ({ queued: true, accepted: false }));
+  remembers(140, 'All green.');
+  const p = await open();
+  await wait(50);
+  await says({ t: 'event', event: stop(150, 'Two workers.') });
+  await took(151, note, 'system');
+  await p.fire('lys-input', 'onChange', { target: { value: 'and the docs?' } });
+  await p.tap('lys-send');
+  await says({ t: 'event', event: stop(152, 'A build failed; I noted it.') });
+  assert.deepEqual([aloud.mock.callCount(), p.text('lys-dock-last')], [1, null], 'what the owner asked still stands there, on its way');
+  assert.notEqual(p.text('lys-unread'), null);
+  assert.equal(p.props('lys-dock-open').title, 'A build failed; I noted it.');
+  await took(153, 'and the docs?', 'human');
+  await says({ t: 'event', event: stop(154, 'The docs are done.') });
+  assert.deepEqual([aloud.mock.callCount(), p.text('lys-dock-last')], [2, 'The docs are done.']);
+  // A note of Fleet's about anything else, one that took the owner's words in with it, and the same words from anybody else are answered aloud.
+  let id = 160;
+  for (const [prompt, by] of [[`${NOTE_OPENING}, not the owner: news.`, 'system'], [`${note}\nand the shop?`, 'system'], [note, 'human']] as const) {
+    await took(id++, prompt, by);
+    await says({ t: 'event', event: stop(id++, `Answer ${id}.`) });
+    assert.equal(p.text('lys-dock-last'), `Answer ${id}.`);
+  }
+  assert.equal(aloud.mock.callCount(), 5);
+  await p.close();
+  // In her panel nothing is said either, and it stands in the conversation.
+  hub.set('/api/sessions/l/events', () => ({ events: [stop(id - 1, 'The last answer.')] }));
+  const q = await draw(createElement(LysicaView));
+  await wait(50);
+  await took(170, note, 'system');
+  await says({ t: 'event', event: stop(171, 'Nothing waited any more.') });
+  assert.equal(aloud.mock.callCount(), 5);
+  assert.match(q.text('lys-thread') ?? '', /Nothing waited any more\./);
+  await q.close();
+  aloud.mock.restore();
 });

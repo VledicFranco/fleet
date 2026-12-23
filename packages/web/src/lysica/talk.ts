@@ -3,7 +3,7 @@
 // the other does not cut either off. Her voice stops once neither is on screen, the microphone once its button is not.
 import { useEffect, useRef } from 'react';
 import { lysicaApi, ui, wsManager } from '../data/index.ts';
-import { speechChunks, speechText, type ThreadItem } from './chat.ts';
+import { speechChunks, speechText, unasked, type ThreadItem } from './chat.ts';
 import { herStatus, speechStep, takesOrders, type Spoken } from './her.ts';
 import { Recorder, Speaker } from './voice.ts';
 
@@ -39,7 +39,8 @@ export async function tell(sid: string | null, words: string): Promise<boolean> 
 
 /**
  * She says each new reply, never one that was already there: `from` is the last of those, taken once for each `key`
- * (her.ts, speechStep). `onNew` runs for a reply as it arrives, spoken or not.
+ * (her.ts, speechStep). `onNew` runs for a reply as it arrives, spoken or not. One nobody asked for (chat.ts, unasked) does neither:
+ * the owner may be in the middle of something else, and what needs them comes as a card.
  */
 export function useSaid(items: ThreadItem[], lastId: number, o: { key: string | null; from: number | null; aloud: boolean; onNew: (text: string) => void }): void {
   const spoken = useRef<Spoken | null>(null);
@@ -48,7 +49,7 @@ export function useSaid(items: ThreadItem[], lastId: number, o: { key: string | 
     spoken.current = step.next;
     if (!step.speak) return;
     const reply = items.find((i) => i.id === lastId);
-    if (reply?.kind !== 'her') return;
+    if (reply?.kind !== 'her' || unasked(items, lastId)) return;
     o.onNew(reply.text);
     if (o.aloud && !recorder.recording) void speaker.say(speechChunks(speechText(reply.text)));
   }, [lastId, o.key, o.from]);

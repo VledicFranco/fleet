@@ -5,6 +5,7 @@
 import type { Gemini, Media } from '@fleet/gemini';
 import { ASPECT_RATIOS, GeminiError, type AspectRatio, type ImageSize } from '@fleet/gemini';
 import { HttpError } from '../errors.ts';
+import type { EventTeller } from '../events/index.ts';
 import { LYSICA_ASLEEP, LYSICA_RETIRED, type Hub, type KeeperStatus, type LysicaKeeper } from '../fleet/index.ts';
 import { AUDIO_TYPES, IMAGE_TYPES, LYSICA_NAME, NotAPicture, baseType, findLysica, readList, type MediaInfo, type MediaKind, type MediaStore, type PersonaFile } from '../lysica/index.ts';
 import { geminiBilled } from '../rules/index.ts';
@@ -59,7 +60,8 @@ function sendBytes(c: Ctx, mime: string, data: Buffer, cacheable: boolean): null
   return null;
 }
 
-export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
+/** `teller`: whose notes to her wait while the owner writes (E-12); null in tests that build the routes alone. */
+export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps, teller: Pick<EventTeller, 'ownerWrites'> | null = null): void {
   const retired = () => readList(hub.db.setting(LYSICA_RETIRED));
   const her = () => findLysica(hub.sessions.values(), (id) => hub.nodes.get(id)?.online === true, retired());
   /** Who she is now: her name and voice, the pictures she wears (`look`), and the persona the owner chose (null: none yet). */
@@ -159,6 +161,9 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps): void {
     hub.audit(c.actor, 'lysica.drive', {}, { driveAll: drive });
     return { driveAll: drive };
   }, true);
+
+  // A page says so every few seconds while the owner writes or speaks to her there. It holds back Fleet's notes about outside events, and nothing else.
+  r.route('POST', '/api/lysica/writing', () => { teller?.ownerWrites(); return { ok: true }; }, true);
 
   r.route('POST', '/api/lysica/images', async (c) => {
     return studio(c, async (pay) => {
