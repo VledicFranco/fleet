@@ -72,9 +72,9 @@ gone). Never `--force`, never a prune.
 
 ## The verdict
 Recorded per **tree** in `<git dir>/fleet-ci/<tree>.json` (verdict, commit, `origin/main` at the time, each step's
-result and seconds, a red one's files, node version, platform). An amend or rebase that lands on the same tree keeps it;
-any change to the tree needs a new run. `tools/hooks/pre-push` refuses a push to `main` without a `pass` record for the
-tree pushed, once the owner has installed it (`sh tools/hooks/install.sh`). `git push --no-verify` still bypasses the
+result and seconds, a red one's files, node version, platform, and in containers which runner made it). An amend or
+rebase that lands on the same tree keeps it; any change to the tree needs a new run. `tools/hooks/pre-push` refuses a
+push to `main` without a `pass` record for the tree pushed, once the owner has installed it (`sh tools/hooks/install.sh`). `git push --no-verify` still bypasses the
 hook: that breaks Law 7, and it shows (no record for that tree).
 
 In containers, a green run without the browser suite (`partial`) replaces neither the `pass` nor the `fail` of a run of
@@ -211,15 +211,29 @@ of them for 6 pushes. So whoever lands work stacks what is finished: `node tools
   stop a run, since it would hide the next one and cost a second run.
 - **Main moved while it waited** for its turn: it stacks again on the new one, and then runs.
 - **The runner is main's,** whatever the stack changes in `tools/ci`: a new runner that drops tests must not pass itself.
-  When the stack changes local CI, the command says so, and its own runner has to be green as well before the push. For
-  a change to `tools/ci/tests.mjs` or the two scripts, compare the names of the tests that ran, not their number.
+  So a green run these files already have counts only when main's runner made it: each record bears a hash of its
+  runner's files (`RUNNER` in `tools/ci/records.mjs`), and one without it, or with another, is run again in full. That is
+  the case for a branch that changes local CI and had its own full run, which was by its own runner.
+  When the stack changes local CI, the command says so, and its own runner has to be green as well before the push: run
+  it after the stack, not before, or it costs one run more. For a change to `tools/ci/tests.mjs` or the two scripts,
+  compare the names of the tests that ran, not their number. Not checked: `--status` and the `pre-push` hook take the
+  last full run's word, whichever runner made it, so land a change to local CI through a stack; and a runner that lies
+  about its own files is believed.
 - **Green:** it leaves a branch `stack-<commit>` and prints the push, by commit, behind `--status` for that commit. It
-  never pushes. **Red:** it names the red files, and there is nothing to push.
+  never pushes. **Red:** it names what is red, and there is nothing to push. **Nothing verified** (the run lost its turn,
+  or broke): it says that, and exits 2.
+- **Red before:** when a full run of these very files was red, it says when and in what, before it runs them again and
+  next to the green: a red that comes and goes with nothing changed is a race, in a test or in what it tests, and a
+  second run only hides it.
+- **Killed outright,** it leaves its worktree, a whole checkout in the temporary folder (`fleet-ci-stack-…`). The next
+  stack removes it once it is six hours old, by its own path. Sooner, by hand: `git worktree remove <its path>`, as for
+  `ci-local.sh`'s own (above).
 - **`--search`** runs only what was red, on `main` and with each commit of the stack added, side by side under one turn.
   It names the first commit from which all are red; with `main` red too, nobody. A red that does not come back, or comes
   and goes, is **unsteady**: it says so, records it and stops, because a second try would be a retry that hides it. It
   drops no branch and stacks nothing again: that is yours to decide. It cannot search a red with no test and no check to
-  run again («every test ran, once»).
+  run again («every test ran, once»): it says so beside its answer, with what that red names, and exits 1, since that
+  is then not the whole answer; when nothing else was red, it says only that.
 - Wrong if: over 20 landings, `runs.jsonl` has more than 1.5 full runs for each push to `main`, or `--search` once names
   a branch that did not bring the red.
 

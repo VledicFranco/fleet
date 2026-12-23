@@ -146,10 +146,15 @@ export function lanes({ specs, count, seconds, sourceOf, e2e = true }) {
 }
 
 /**
+ * The red steps of a record that nothing can run again alone: that every test ran once, the list of the tests, and
+ * whatever a later runner adds.
+ */
+export const leftOut = (steps) => steps.filter((s) => s.result.startsWith('fail') && !s.files?.some((f) => f.endsWith('.spec.ts')) && !CHECKS.some((c) => c.name === s.name));
+
+/**
  * What was red in `steps` (a record's), as the checks of one lane that runs it again on a commit whose files are
  * `tracked` (run.mjs --again, for stack.mjs's search): the red files where a step names them, else its whole check. A file
- * this commit does not have cannot be red here, so it is left out. `left`: the red steps nothing here can run again (that
- * every test ran once, the list of the tests).
+ * this commit does not have cannot be red here, so it is left out. `left`: the red steps `leftOut` names.
  */
 export function again(steps, tracked) {
   const has = new Set(tracked);
@@ -165,7 +170,7 @@ export function again(steps, tracked) {
   const shard = red.filter((s) => s.files?.some((f) => f.endsWith('.spec.ts')));
   const specs = [...new Set(shard.flatMap((s) => s.files))].filter((f) => has.has(f));
   if (specs.length) checks.push({ name: 'web build', limit: 300, run: 'npm run build:web', quiet: true }, { name: `e2e: ${specs.map((f) => f.split('/').pop().replace('.spec.ts', '')).join(', ')}`, limit: 1800, report: '/tmp/e2e.json', run: browser(specs) });
-  return { checks, left: red.filter((s) => !shard.includes(s) && !CHECKS.some((c) => c.name === s.name)).map((s) => s.name) };
+  return { checks, left: leftOut(steps).map((s) => s.name) };
 }
 
 /** Runs older than this are dead: no lane's time limits add up to it. */

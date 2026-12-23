@@ -18,13 +18,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Failure, git, run } from '../k8s/kube.mjs';
 import { snapshot } from '../k8s/snapshot.mjs';
 import { image } from './image.mjs';
 import { again, DEAD_MS, lanes, specFiles, startedAt } from './plan.mjs';
 import { afterShards, laneResults, laneScript, peakOf, redFiles, redLines, reportOf, said, verdictOf } from './results.mjs';
-import { dropOldLogs, keep, logRun, recordOf } from './records.mjs';
+import { dropOldLogs, keep, logRun, recordOf, runnerOf } from './records.mjs';
 import { begin, cpuWeight, dockerTurn, lostTurn, turnName } from './turn.mjs';
 
 const { values: o, positionals: [ref] } = parseArgs({ allowPositionals: true, options: {
@@ -33,6 +34,8 @@ const { values: o, positionals: [ref] } = parseArgs({ allowPositionals: true, op
 const cwd = git(['rev-parse', '--show-toplevel'], { cwd: process.cwd() });
 const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd });
 const records = path.join(common, 'fleet-ci');
+/** Which runner this is, for the record: taken now, as these files may be edited while it runs. */
+const runner = runnerOf(fileURLToPath(new URL('..', import.meta.url)));
 const nonce = crypto.randomBytes(8).toString('hex');
 /** This run's name, given as its checks begin (turn.mjs begin), and the ref that keeps its commit from then on. */
 let id = null;
@@ -130,11 +133,14 @@ async function main() {
     plan = new Map([...plan].filter(([n]) => n === o.only || ((n.startsWith('e2e-') || n === 'list') && specs.some((f) => f.endsWith(`/${o.only}.spec.ts`)))));
     if (!plan.size) throw new Failure(`no lane or spec is called ${o.only} (static, unit, tools, list, or a file of packages/e2e/tests)`);
   }
+  let left = [];
   if (o.again) {
-    const { checks, left } = again(recordOf(records, git(['rev-parse', `${o.again}^{tree}`], { cwd }))?.steps ?? [], tracked);
+    let checks;
+    ({ checks, left } = again(recordOf(records, git(['rev-parse', `${o.again}^{tree}`], { cwd }))?.steps ?? [], tracked));
     if (!checks.length && left.length) throw new Failure(`nothing of what was red can run again alone: ${left.join(', ')}`);
     // With nothing left to run (the red tests are not in this commit yet), it is green.
     plan = new Map(checks.length ? [['again', checks]] : []);
+    if (left.length) console.log(`local-ci: not run again, since nothing can run it alone: ${left.join(', ')}`);
   }
   // A folder of its own: a second run of the same tree leaves the first one's logs, a red one's above all.
   const logs = path.join(records, 'logs', `${tree.slice(0, 12)}-${nonce.slice(0, 6)}`);
@@ -163,7 +169,7 @@ async function main() {
   const load = bad && await beside();
   if (load) console.log(`local-ci: ${load}`);
   /** The part of local CI this was, if not all of it or all but the browser suite: it records no verdict of the tree. */
-  const part = o.only ?? (o.again && 'what was red');
+  const part = o.only ?? (o.again && (left.length ? 'what was red and can run again' : 'what was red'));
   const verdict = part ? (bad ? 'fail' : 'pass') : verdictOf(steps, { e2e });
   const at = new Date().toISOString();
   logRun(records, { at, tree, commit: sha, what, from: path.basename(cwd), kind: o.only ? `only ${o.only}` : o.again ? 'again' : o.quick ? 'quick' : 'full', verdict, waited, seconds: took,
@@ -173,7 +179,7 @@ async function main() {
     return bad ? 1 : 0;
   }
   const main = spawnSync('git', ['rev-parse', '-q', '--verify', 'origin/main'], { cwd, encoding: 'utf8' }).stdout.trim() || 'unknown';
-  const stands = keep(records, { tree, commit: sha, main, verdict, what, at, node: `container ${tag}`, platform: 'linux container', seconds: took, steps });
+  const stands = keep(records, { tree, commit: sha, main, verdict, what, at, runner, node: `container ${tag}`, platform: 'linux container', seconds: took, steps });
   console.log(`local-ci: ${verdict} for ${what} (tree ${tree.slice(0, 7)}) in ${took}s; logs in ${logs}`);
   if (stands.at !== at) console.log(`local-ci: this tree keeps the ${stands.verdict} of its full run (${stands.at}): only another full run replaces it`);
   return verdict === 'pass' ? 0 : 1;

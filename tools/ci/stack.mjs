@@ -14,7 +14,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Failure, git, run } from '../k8s/kube.mjs';
 import { image } from './image.mjs';
-import { logRun, recordOf } from './records.mjs';
+import { DEAD_MS, leftOut } from './plan.mjs';
+import { logRun, recordOf, redBefore, redOf, RUNNER, runnerOf } from './records.mjs';
 import { dockerTurn, takeTurn, turnName } from './turn.mjs';
 
 /** More would start more containers at once than a full run does, when a red one is searched. */
@@ -30,7 +31,7 @@ const short = (sha) => sha.slice(0, 7);
 export function guilty(reds) {
   if (reds[0]) return { at: 0 };
   const at = reds.indexOf(true);
-  if (at < 0) return { at: null, why: 'nothing is red this time, on any of them' };
+  if (at < 0) return { at: null, why: 'it is red on none of them this time' };
   if (reds.slice(at).includes(false)) return { at: null, why: 'it is red on some and green again with more on top' };
   return { at };
 }
@@ -58,6 +59,36 @@ const ci = (script, args, { cwd, env = {}, show = true }) => new Promise((resolv
   p.on('error', reject);
   p.on('close', (code) => resolve({ code, out }));
 });
+
+/**
+ * Brings origin/main up to date and returns its commit. Another session of this clone that fetches in the same moment
+ * makes git refuse («cannot lock ref»), so it tries again for ten seconds: a stack may have waited hours by now. No
+ * longer: it may have the turn, and an origin that does not answer takes its time at each try.
+ */
+async function fetched(cwd) {
+  for (const began = Date.now(); ;) {
+    try {
+      git(['fetch', '-q', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main'], { cwd });
+      return git(['rev-parse', 'origin/main'], { cwd });
+    } catch (e) { if (Date.now() - began > 10_000) throw e; }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
+/** A stack older than this is dead: it waits at most two hours for its turn, and its run is dead after DEAD_MS. */
+const STACK_MS = 2 * DEAD_MS;
+/**
+ * Removes what a stack killed outright left: its worktree, a whole checkout. Only those git lists for this clone, by the
+ * time in their folder's name, each by its own path and never with a prune (ADR-014). One git refuses stays.
+ */
+function sweep(cwd) {
+  for (const l of git(['worktree', 'list', '--porcelain'], { cwd }).split('\n')) {
+    const [, wt, at] = /^worktree (.*[\\/]fleet-ci-stack-([0-9a-z]+)-[^\\/]+[\\/]stack)$/.exec(l) ?? [];
+    if (!wt || !(Date.now() - parseInt(at, 36) > STACK_MS)) continue;
+    if (spawnSync('git', ['worktree', 'remove', '--force', wt], { cwd, stdio: 'ignore' }).status !== 0) continue;
+    try { fs.rmSync(path.dirname(wt), { recursive: true, force: true, maxRetries: 5 }); } catch { /* something has it open: a folder with next to nothing in it */ }
+  }
+}
 
 /** The branches as asked, each with its commit and the message main gets; throws with everything that is missing. */
 function wanted(names, cwd, record) {
@@ -107,64 +138,83 @@ function build(wt, base, branches, say) {
   return { tip: must('rev-parse', 'HEAD'), on };
 }
 
-/** Stacks the branches, runs everything once and says what to push. 0 when the stack is green, else 1. */
+/** Stacks the branches, runs everything once and says what to push. 0 when the stack is green, 1 when it is not, 2 when nothing was verified. */
 export async function stack(names, { cwd, say }) {
   if (names.length > MOST) throw new Failure(`at most ${MOST} branches in one stack`);
-  const { record, tree, withTurn } = clone(cwd, say);
-  const fetched = () => { git(['fetch', '-q', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main'], { cwd }); return git(['rev-parse', 'origin/main'], { cwd }); };
-  let base = fetched();
+  const { dir, record, tree, withTurn } = clone(cwd, say);
+  sweep(cwd);
+  let base = await fetched(cwd);
   const branches = wanted(names, cwd, record);
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-ci-stack-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `fleet-ci-stack-${Date.now().toString(36)}-`));
   const wt = path.join(tmp, 'stack');
   const drop = () => { spawnSync('git', ['worktree', 'remove', '--force', wt], { cwd, stdio: 'ignore' }); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); };
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { drop(); process.exit(130); });
   try {
     git([...NO_HOOKS, 'worktree', 'add', '-q', '--detach', wt, base], { cwd });
-    /** main's own runner judges the stack: one that a branch of it changes would judge itself. */
-    const runner = () => {
-      const dir = path.join(tmp, short(base));
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir);
+    /** main's tools, whose runner judges the stack: one that a branch of it changes would judge itself. */
+    const tools = () => {
+      const at = path.join(tmp, short(base));
+      if (!fs.existsSync(at)) {
+        fs.mkdirSync(at);
         run('git', ['archive', '--format=tar', '-o', path.join(tmp, 'tools.tar'), base, '--', 'tools'], { cwd });
-        run('tar', ['-xf', '../tools.tar'], { cwd: dir });
+        run('tar', ['-xf', '../tools.tar'], { cwd: at });
       }
-      return path.join(dir, 'tools', 'ci', 'run.mjs');
+      return path.join(at, 'tools');
     };
+    const runner = () => path.join(tools(), 'ci', 'run.mjs');
+    const nothing = () => { say('nothing was verified (the lines above say why): run the same command again'); return 2; };
     let built = build(wt, base, branches, say);
     const listed = () => built.on.map((b) => `  ${short(b.sha)} ${b.name}: ${b.message.split('\n')[0]}`).join('\n');
     if (!built.on.length) { say('nothing is left to stack'); return 1; }
-    say(`stacked on main (${short(base)}):\n${listed()}`);
-    if (record(built.tip)?.verdict !== 'pass') {
+    /** The last red full run of these very files, before this command's own. */
+    let before;
+    const stacked = () => {
+      say(`stacked on main (${short(base)}):\n${listed()}`);
+      before = redBefore(dir, tree(built.tip));
+      if (before && record(built.tip)?.verdict === 'fail') say(`these very files were red at ${before.at} in ${before.red.join(', ')}. A second run can only hide that: node tools/ci/stack.mjs --search ${built.tip} looks for the branch that brought it`);
+    };
+    stacked();
+    // A green run stands only when main's runner made it. A branch's own full run is by the runner of the branch.
+    const old = record(built.tip);
+    const judged = old?.verdict === 'pass' && old.runner === runnerOf(tools());
+    if (old?.verdict === 'pass' && !judged) say('these files have a green run, but not by main\'s runner, which runs them now');
+    if (!judged) {
       // Early stop: branches that are green alone go red together in the gates and the types first. Found here, in less
       // than a minute and with no turn, they never cost a full run. A tree a quick run has passed has passed these.
-      if (record(built.tip)?.verdict !== 'partial' && (await ci(runner(), [built.tip, '--only', 'static'], { cwd })).code !== 0) {
+      const early = old?.verdict === 'partial' ? 0 : (await ci(runner(), [built.tip, '--only', 'static'], { cwd })).code;
+      if (early === 1) {
         say('red before the full run, so there was none: fix what the lines above name, or stack without the branch that brought it');
         return 1;
       }
+      if (early !== 0) return nothing();
+      let had;
       const code = await withTurn(built.tip, `a stack of ${built.on.length} (${built.on.map((b) => b.name).join(', ')})`, async (env) => {
-        const now = fetched();
+        const now = await fetched(cwd);
         if (now !== base) {
           say(`main moved to ${short(now)} meanwhile: stacking again`);
           base = now;
           built = build(wt, base, branches, say);
           if (!built.on.length) return 1;
-          say(`stacked on main (${short(base)}):\n${listed()}`);
+          stacked();
         }
+        had = record(built.tip)?.at;
         return (await ci(runner(), [built.tip], { cwd, env })).code;
       });
       if (!built.on.length) { say('nothing is left to stack'); return 1; }
       const rec = record(built.tip);
-      if (code !== 0 || rec?.verdict !== 'pass') {
-        const files = (rec?.steps ?? []).flatMap((s) => s.files ?? []);
-        say(`the stack is red${files.length ? ` in ${[...new Set(files)].join(', ')}` : ''}; nothing to push. Which branch brought it: node tools/ci/stack.mjs --search ${built.tip}`);
+      // It lost its turn, or broke: it left no verdict of its own, and one from an earlier run is not its word.
+      if ((code !== 0 && code !== 1) || !rec || rec.at === had) return nothing();
+      if (code !== 0 || rec.verdict !== 'pass') {
+        say(`the stack is red in ${redOf(rec.steps).join(', ')}; nothing to push. Which branch brought it: node tools/ci/stack.mjs --search ${built.tip}`);
         return 1;
       }
     }
     const branch = `stack-${short(built.tip)}`;
     git(['branch', '-f', branch, built.tip], { cwd });
     say(`green: ${branch}\n${listed()}`);
+    if (before) say(`but these very files were red at ${before.at} in ${before.red.join(', ')}, and nothing in them changed since: that is a race in the test or in what it tests (.claude/rules/e2e.md). Find it before the push`);
     const scripts = (sha) => { const s = JSON.parse(git(['show', `${sha}:package.json`], { cwd })).scripts ?? {}; return [s.test, s['test:tools']].join('\n'); };
-    const own = git(['diff', '--name-only', base, built.tip, '--', 'tools/ci', 'tools/ci-local.sh'], { cwd }).split('\n').filter(Boolean).concat(scripts(base) === scripts(built.tip) ? [] : 'package.json, its test scripts');
+    const own = git(['diff', '--name-only', base, built.tip, '--', 'tools'], { cwd }).split('\n').filter((f) => RUNNER.test(f) || f === 'tools/ci-local.sh').concat(scripts(base) === scripts(built.tip) ? [] : 'package.json, its test scripts');
     if (own.length) say(`it changes local CI itself (${own.join(', ')}), and main's runner judged it: before the push, run its own too, in a worktree of ${branch}: bash tools/ci-local.sh`);
     // By its commit, never by the branch's name: a branch can move, and --status answers for this tree alone.
     say(`to push, once that is granted:\n  bash tools/ci-local.sh --status ${built.tip} && git push origin ${built.tip}:refs/heads/main`);
@@ -175,12 +225,17 @@ export async function stack(names, { cwd, say }) {
 /**
  * Runs what was red on `tip` again, on main and with each commit of the stack added, side by side under one turn, and
  * names the commit that brought it. It drops nothing and runs nothing twice: a red that does not come back is unsteady,
- * and a second try would only hide that. 0 when it could name one, or main.
+ * and a second try would only hide that. A red that nothing can run again (plan.mjs leftOut) it says beside any answer.
+ * 0 when it could name one, or main, for all that was red.
  */
 export async function search(ref, { cwd, say, runner = fileURLToPath(new URL('./run.mjs', import.meta.url)) }) {
   const { dir, tree, record, withTurn } = clone(cwd, say);
   const tip = git(['rev-parse', '--verify', '-q', `${ref}^{commit}`], { cwd });
   if (record(tip)?.verdict !== 'fail') throw new Failure(`${short(tip)} has no red run to search`);
+  const { steps } = record(tip);
+  const left = leftOut(steps);
+  const unsearched = left.map((s) => `${s.name}: ${s.result}`).join('; ');
+  if (left.length === steps.filter((s) => s.result.startsWith('fail')).length) throw new Failure(`nothing of what was red can run again alone: ${unsearched}. Compare what it names with what each branch changes`);
   const base = git(['merge-base', 'origin/main', tip], { cwd });
   const commits = [base, ...git(['rev-list', '--reverse', '--first-parent', `${base}..${tip}`], { cwd }).split('\n').filter(Boolean)];
   if (commits.length < 2 || commits.length > MOST + 1) throw new Failure(`${short(tip)} has ${commits.length - 1} commits on main: a stack has 1 to ${MOST}`);
@@ -191,11 +246,12 @@ export async function search(ref, { cwd, say, runner = fileURLToPath(new URL('./
   if (odd) throw new Failure(`one of the runs verified nothing, so there is no answer:\n${odd.out.trim()}`);
   runs.forEach((r, i) => say(`${r.code ? 'red  ' : 'green'} ${i ? `with ${short(commits[i])} «${subject(commits[i])}»` : `main (${short(base)})`}`));
   const { at, why } = guilty(runs.map((r) => r.code === 1));
-  logRun(dir, { at: new Date().toISOString(), tree: tree(tip), commit: tip, kind: 'search', verdict: at === null ? 'unsteady' : at ? commits[at] : 'main', red: record(tip).steps.filter((s) => s.files).map(({ name, files }) => ({ name, files })) });
-  if (at === null) say(`unsteady: ${why}. That is a bug of the test or of what it tests, and no branch is to blame yet: find the race (.claude/rules/e2e.md), do not just run it again`);
+  logRun(dir, { at: new Date().toISOString(), tree: tree(tip), commit: tip, kind: 'search', verdict: at === null ? 'unsteady' : at ? commits[at] : 'main', red: steps.filter((s) => s.files).map(({ name, files }) => ({ name, files })), left: left.map((s) => s.name) });
+  if (at === null) say(`unsteady${left.length ? ', in what could run again' : ''}: ${why}. That is a bug of the test or of what it tests, and no branch is to blame for it yet: find the race (.claude/rules/e2e.md), do not just run it again`);
   else if (!at) say('main is red without any of them');
   else say(`it came with ${short(commits[at])} «${subject(commits[at])}»${at > 1 ? ', alone or together with one before it' : ''}. Stack the others without it, and without what builds on it`);
-  return at === null ? 1 : 0;
+  if (left.length) say(`not searched, since nothing can run it again alone, and it is still red: ${unsearched}. Compare what it names with what each branch changes`);
+  return at === null || left.length ? 1 : 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

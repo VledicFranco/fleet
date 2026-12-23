@@ -4,6 +4,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { dockerRepo, NO_STAND_IN } from './docker.testkit.mjs';
 import { guilty } from './stack.mjs';
@@ -154,6 +155,100 @@ test('main\'s own runner judges the stack: one that a branch changes, to pass wi
   } finally { r.done(); }
 });
 
+test('a green run by a branch\'s own runner never stands for main\'s: one that no longer runs the unit tests cannot pass itself, before the stack or after main\'s was red', { skip: NO_STAND_IN }, async () => {
+  const r = made();
+  try {
+    const plan = r.g('show', 'main:tools/ci/plan.mjs').replace(/^ {2}\{ lane: 'unit'.*\n/m, '');
+    assert.doesNotMatch(plan, /'npm test'/);
+    /** A full run in the branch's own checkout, with its own runner, as `bash tools/ci-local.sh` makes it there. */
+    const own = async (name) => { r.g('checkout', '-q', name); const x = await r.run(path.join(r.dir, 'tools/ci/run.mjs'), []); r.g('checkout', '-q', 'main'); return x; };
+    const at = await r.branch('drops', [{ 'tools/ci/plan.mjs': plan, 'red/x': 'packages/hub/src/x.test.ts' }], { quick: false });
+    for (const main of [1, 2]) {
+      assert.equal((await own('drops')).code, 0);
+      assert.equal(r.record(at).verdict, 'pass', 'its own runner sees nothing wrong');
+      const { code, out } = await r.stack(['drops']);
+      assert.equal(code, 1, out);
+      assert.match(out, /^stack: these files have a green run, but not by main's runner, which runs them now$/m);
+      assert.match(out, /^stack: the stack is red in packages\/hub\/src\/x\.test\.ts; /m);
+      assert.equal(r.pushed(out), undefined);
+      assert.equal(r.count('full'), 2 * main);
+    }
+  } finally { r.done(); }
+});
+
+test('a run that verified nothing is no red stack: it says so, offers no search, and leaves the worktree clean', { skip: NO_STAND_IN }, async () => {
+  const r = made();
+  try {
+    await r.branch('one', [{ one: '1' }]);
+    const { code, out } = await r.stack(['one'], { STAND_IN_RUNNING: 'false' });
+    assert.equal(code, 2, out);
+    assert.match(out, /^local-ci: this run lost its turn/m);
+    assert.match(out, /^stack: nothing was verified \(the lines above say why\): run the same command again$/m);
+    assert.doesNotMatch(out, /is red|--search/);
+    assert.equal(r.worktrees(), 1);
+    // A runner that breaks ends as a red one does (1), and leaves no verdict.
+    r.commit({ 'tools/ci/run.mjs': 'process.exit(1);\n' });
+    r.g('push', '-q', 'origin', 'main');
+    await r.branch('two', [{ two: '1' }]);
+    const broken = await r.stack(['two']);
+    assert.equal(broken.code, 2, broken.out);
+    assert.doesNotMatch(broken.out, /is red|--search/);
+  } finally { r.done(); }
+});
+
+test('files that were red in a full run before: it says when and where, before it runs them again and beside every green since', { skip: NO_STAND_IN }, async () => {
+  const r = made();
+  try {
+    await r.branch('one', [{ one: '1', 'red/x': `${A} once` }]);
+    await r.branch('two', [{ two: '1' }]);
+    const red = await r.stack(['one', 'two']);
+    assert.equal(red.code, 1, red.out);
+    assert.doesNotMatch(red.out, /these very files/);
+    const again = await r.stack(['one', 'two']);
+    assert.equal(again.code, 0, again.out);
+    assert.match(again.out, /^stack: these very files were red at \S+ in packages\/e2e\/tests\/a\.spec\.ts\. A second run can only hide that: node tools\/ci\/stack\.mjs --search [0-9a-f]{40} looks for the branch that brought it$/m);
+    const beside = /^stack: but these very files were red at \S+ in packages\/e2e\/tests\/a\.spec\.ts, and nothing in them changed since: that is a race/m;
+    assert.match(again.out, beside);
+    const third = await r.stack(['one', 'two']);
+    assert.equal(r.count('full'), 2, 'its verdict stands');
+    assert.match(third.out, beside);
+    assert.doesNotMatch(third.out, /--search/, 'its last run is green: there is no red to search');
+  } finally { r.done(); }
+});
+
+test('a stack killed outright leaves its worktree: the next stack removes it, by its own path, once it is too old to be alive, and no other', { skip: NO_STAND_IN }, async () => {
+  const r = made();
+  const HOUR = 3_600_000;
+  const left = (name) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), name)); r.g('worktree', 'add', '-q', '--detach', path.join(dir, 'stack'), 'main'); return dir; };
+  const stackOf = (hours) => left(`fleet-ci-stack-${(Date.now() - hours * HOUR).toString(36)}-`);
+  const dead = [stackOf(7), stackOf(100)];
+  const kept = [stackOf(5), left('fleet-ci-other-'), left('fleet-ci-stack-')];
+  try {
+    fs.rmSync(dead[1], { recursive: true }); // its folder went already, its entry did not
+    await r.stack(['nowhere']);
+    assert.deepEqual([...dead, ...kept].map((d) => fs.existsSync(d)), [false, false, true, true, true]);
+    assert.equal(r.worktrees(), 1 + kept.length);
+  } finally { r.done(); for (const d of [...dead, ...kept]) fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+test('a fetch that another session\'s fetch gets in the way of is tried again', { skip: NO_STAND_IN }, async () => {
+  const r = made();
+  try {
+    const theirs = await r.branch('theirs', [{ theirs: '1' }], { quick: false });
+    await r.branch('one', [{ one: '1' }]);
+    // To the origin by its path: this clone does not hear of it until it fetches.
+    r.g('push', '-q', r.origin, 'theirs:main');
+    const seen = path.join(r.dir, '.git', 'refused');
+    fs.writeFileSync(seen, '');
+    fs.mkdirSync(path.join(r.dir, '.git', 'hooks'), { recursive: true });
+    fs.writeFileSync(path.join(r.dir, '.git', 'hooks', 'reference-transaction'), `#!/bin/sh\n[ "$1" = prepared ] || exit 0\ngrep -q refs/remotes/origin/main || exit 0\n[ "$(wc -l < '${seen}')" -ge 2 ] && exit 0\necho no >> '${seen}'\nexit 1\n`, { mode: 0o755 });
+    const { code, out } = await r.stack(['one']);
+    assert.equal(fs.readFileSync(seen, 'utf8'), 'no\nno\n');
+    assert.equal(code, 0, out);
+    assert.equal(r.g('rev-parse', `${r.pushed(out)}^`).trim(), theirs);
+  } finally { r.done(); }
+});
+
 test('main that moves while the stack waits for its turn: it is stacked again, on the new main, before the one full run', { skip: NO_STAND_IN }, async () => {
   const r = made();
   try {
@@ -217,10 +312,41 @@ test('a red that does not come back is unsteady: nobody is named, nothing runs a
     await r.branch('one', [{ one: '1', 'red/x': `${A} once` }]);
     const s = await searched(r, ['one']);
     assert.equal(s.code, 1, s.out);
-    assert.match(s.out, /^stack: unsteady: nothing is red this time/m);
+    assert.match(s.out, /^stack: unsteady: it is red on none of them this time\. /m);
     assert.deepEqual([s.last.verdict, s.last.red.map((x) => x.files)], ['unsteady', [['packages/e2e/tests/a.spec.ts']]]);
     assert.deepEqual([r.count('full'), r.count('again')], [1, 2]);
     assert.equal((await r.stack(['--search', 'origin/main'])).code, 2, 'a commit with no red run has nothing to search');
+  } finally { r.done(); }
+});
+
+test('a red that nothing can run again (a browser test that ran nowhere) is named in every answer of the search, which then is not the whole answer', { skip: NO_STAND_IN }, async () => {
+  const r = made();
+  try {
+    await r.branch('one', [{ one: '1', 'red/x': `${A} once` }]);
+    await r.branch('two', [{ two: '1', 'red/y': 'tests/b.spec.ts gone' }]);
+    await r.branch('three', [{ three: '1', 'red/z': A }]);
+    const guard = /^stack: not searched, since nothing can run it again alone, and it is still red: e2e: every test ran, once: fail \(b\.spec\.ts ran 0 of 1: missing :3\)\. /m;
+    const s = await searched(r, ['one', 'two']);
+    assert.match(s.red, /^stack: the stack is red in packages\/e2e\/tests\/a\.spec\.ts, e2e: every test ran, once; /m);
+    assert.equal(s.code, 1, s.out);
+    assert.match(s.out, /^stack: unsteady, in what could run again: it is red on none of them this time\. /m);
+    assert.match(s.out, guard);
+    assert.deepEqual([s.last.verdict, s.last.left], ['unsteady', ['e2e: every test ran, once']]);
+    const named = await searched(r, ['two', 'three']);
+    assert.equal(named.code, 1, named.out);
+    assert.match(named.out, /^stack: it came with [0-9a-f]{7} «three does 1»/m);
+    assert.match(named.out, guard);
+    // By hand, the runner says it too.
+    const again = await r.run('run.mjs', [named.tip, '--again', named.tip]);
+    assert.match(again.out, /^local-ci: not run again, since nothing can run it alone: e2e: every test ran, once$/m);
+    // With nothing else red there is nothing to run: said at once, for no turn.
+    const turns = () => r.docker().filter((l) => l.turn).length;
+    const only = await r.stack(['two']);
+    const before = turns();
+    const none = await r.stack(['--search', /--search ([0-9a-f]{40})$/m.exec(only.out)[1]]);
+    assert.equal(none.code, 2, none.out);
+    assert.match(none.out, /^stack: nothing of what was red can run again alone: e2e: every test ran, once: fail /m);
+    assert.equal(turns(), before);
   } finally { r.done(); }
 });
 });

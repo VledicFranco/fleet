@@ -2,7 +2,7 @@
 // a stand-in, first on the PATH. A lane's container there runs nothing: it answers each check as the commit it was given
 // says, red when a line of a file under the commit's `red/` names a test file the check runs, or its command.
 // `<name> if <path>...` is red only in a commit that also has those paths; `<name> once`, only the first time any lane
-// runs it. No real Docker, no real test.
+// runs it; `<spec> gone`: its tests are in the list and in no shard's report. No real Docker, no real test.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,7 +20,7 @@ const args = process.argv.slice(2);
 const log = (o) => fs.appendFileSync(process.env.STAND_IN_LOG, JSON.stringify(o) + '\\n');
 const name = args[args.indexOf('--name') + 1];
 if (args[0] === 'ps' || args[0] === 'image' || args[0] === 'rm') { if (args[0] === 'rm') log({ rm: args.slice(2) }); process.exit(0); }
-if (args[0] === 'inspect') { console.log('true'); process.exit(0); }
+if (args[0] === 'inspect') { console.log(process.env.STAND_IN_RUNNING ?? 'true'); process.exit(0); }
 if (args[0] !== 'run') { console.error('not stood in for: ' + args.join(' ')); process.exit(1); }
 if (args.at(-1) === 'hostname; exec cat') { log({ turn: name }); if (process.env.STAND_IN_ON_TURN) require('node:child_process').execSync(process.env.STAND_IN_ON_TURN); console.log('turn-box'); process.stdin.resume(); process.stdin.on('end', () => process.exit(0)); }
 else {
@@ -30,7 +30,9 @@ else {
     const git = (...a) => execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
     const files = git('ls-tree', '-r', '--name-only', sha).split('\\n').filter(Boolean);
     const before = fs.readFileSync(process.env.STAND_IN_LOG, 'utf8');
-    const red = files.filter((f) => f.startsWith('red/')).flatMap((f) => git('show', sha + ':' + f).split('\\n').filter(Boolean)).map((l) => /^(.*?)(?: (if|once)(?: (.*))?)?$/.exec(l))
+    const lines = files.filter((f) => f.startsWith('red/')).flatMap((f) => git('show', sha + ':' + f).split('\\n').filter(Boolean)).map((l) => /^(.*?)(?: (if|once|gone)(?: (.*))?)?$/.exec(l));
+    const gone = lines.filter(([, , when]) => when === 'gone').map(([, t]) => 'packages/e2e/' + t);
+    const red = lines.filter(([, , when]) => when !== 'gone')
       .filter(([, t, when, paths]) => (when === 'if' ? paths.split(' ').every((p) => files.includes(p)) : when !== 'once' || !before.includes('"hit":"' + t + '"'))).map(([, t]) => t);
     log({ lane: name.replace(/^fleet-ci-run-[0-9a-z]+-[0-9a-z]+-/, ''), sha, shares: args.includes('--cpu-shares'), label: args[args.indexOf('--label') + 1], script });
     for (const m of script.matchAll(/^printf '\\\\n@@(\\w+) start (\\d+)\\\\n'; (.*)$/gm)) {
@@ -39,7 +41,7 @@ else {
       const some = [...rest.matchAll(/--some=(\\S+?)(?=[ '])/g)].map((x) => x[1]);
       const hit = [...new Set(red)].filter((r) => (own && r.includes('.test.') ? r.startsWith(own) && (!some.length || some.includes(r)) : rest.includes(r)));
       const specs = [...rest.matchAll(/ tests\\/([\\w-]+\\.spec\\.ts)/g)].map((x) => 'packages/e2e/tests/' + x[1]);
-      const listed = rest.includes('--list') ? files.filter((f) => f.startsWith('packages/e2e/tests/') && f.endsWith('.spec.ts')) : specs;
+      const listed = rest.includes('--list') ? files.filter((f) => f.startsWith('packages/e2e/tests/') && f.endsWith('.spec.ts')) : specs.filter((f) => !gone.includes(f));
       const report = rest.includes('/tmp/tests-report.json') ? { red: hit.filter((r) => r.includes('.test.')) }
         : { tests: Object.fromEntries(listed.map((f) => [f, ['3:' + f]])), seconds: Object.fromEntries(listed.map((f) => [f + ':3', 1])), serial: [], skipped: {}, red: hit.filter((r) => r.includes('.spec.')).map((r) => 'packages/e2e/' + r) };
       for (const h of hit) log({ hit: h });
@@ -53,7 +55,8 @@ else {
 
 /**
  * `red`: what is red in the first commit. `commit(files)` adds one where the repository stands and returns it; `run(script,
- * args)` runs a tools/ci script of this checkout there. `STAND_IN_ON_TURN`, a command, runs as a run gets its turn.
+ * args)` runs a tools/ci script of this checkout there, or the one at an absolute path. `STAND_IN_ON_TURN`, a command,
+ * runs as a run gets its turn; `STAND_IN_RUNNING=false`: every turn is lost by the time a run looks.
  */
 export function dockerRepo(red = []) {
   const r = tempRepo();
@@ -77,7 +80,7 @@ export function dockerRepo(red = []) {
   delete env.FLEET_CI_NO_WAIT;
   // Not waited on: the tests of a file run side by side.
   const run = (script, args, more = {}) => new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, [fileURLToPath(new URL(`./${script}`, import.meta.url)), ...args], { cwd: r.dir, env: { ...env, ...more }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 });
+    const p = spawn(process.execPath, [path.resolve(here, script), ...args], { cwd: r.dir, env: { ...env, ...more }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 60_000 });
     let out = '';
     for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { out += d; });
     p.on('error', reject);

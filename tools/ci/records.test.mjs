@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { dropOldLogs, keep, LOGS_MS, logRun, recordOf } from './records.mjs';
+import { fileURLToPath } from 'node:url';
+import { dropOldLogs, keep, LOGS_MS, logRun, recordOf, redBefore, RUNNER, runnerOf } from './records.mjs';
 
 const within = (fn) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-ci-records-test-')); try { return fn(dir); } finally { fs.rmSync(dir, { recursive: true, force: true }); } };
 const unit = (result) => ({ name: 'unit tests', result, seconds: 1 });
@@ -35,6 +36,42 @@ test('every run leaves a line of its own, also two of the same tree', () => with
   logRun(dir, { tree: 't', verdict: 'fail' });
   logRun(dir, { tree: 't', verdict: 'pass', red: [] });
   assert.deepEqual(fs.readFileSync(path.join(dir, 'runs.jsonl'), 'utf8').trim().split('\n').map(JSON.parse), [{ tree: 't', verdict: 'fail' }, { tree: 't', verdict: 'pass', red: [] }]);
+}));
+
+test('the last red full run of a tree is found, by its record or, once a green one replaced that, by its line; a quick run\'s red is not one', () => within((dir) => {
+  assert.equal(redBefore(dir, 't'), null, 'no run at all');
+  const red = { name: 'e2e: sessions', result: 'fail', files: ['s.spec.ts'] };
+  fs.writeFileSync(path.join(dir, 'runs.jsonl'), 'cut off {"tree":"t"\n');
+  logRun(dir, { tree: 't', at: '1', kind: 'quick', verdict: 'fail', red: [red] });
+  logRun(dir, { tree: 'other', at: '2', kind: 'full', verdict: 'fail', red: [red] });
+  logRun(dir, { tree: 't', at: '3', kind: 'full', verdict: 'pass', red: [] });
+  keep(dir, quick('fail'));
+  assert.equal(redBefore(dir, 't'), null);
+  // A runner older than runs.jsonl leaves the record alone.
+  keep(dir, { ...whole('fail'), steps: [unit('pass'), { ...shard('fail'), files: ['s.spec.ts'] }, { name: 'typecheck', result: 'fail (time limit 600s)' }] });
+  assert.deepEqual(redBefore(dir, 't'), { at: 'whole', red: ['s.spec.ts', 'typecheck'] });
+  logRun(dir, { tree: 't', at: '4', kind: 'full', verdict: 'fail', red: [red, red] });
+  keep(dir, whole());
+  assert.deepEqual(redBefore(dir, 't'), { at: '4', red: ['s.spec.ts'] });
+}));
+
+test('a runner is known by what it is made of: another line in any of its files is another runner, line endings and tests are not', () => within((dir) => {
+  const tools = fileURLToPath(new URL('..', import.meta.url));
+  fs.cpSync(path.join(tools, 'ci'), path.join(dir, 'ci'), { recursive: true });
+  fs.cpSync(path.join(tools, 'k8s'), path.join(dir, 'k8s'), { recursive: true });
+  const here = runnerOf(tools);
+  assert.match(here, /^[0-9a-f]{12}$/);
+  assert.equal(runnerOf(dir), here);
+  const change = (f, how) => { const at = path.join(dir, f); const text = fs.readFileSync(at, 'utf8'); fs.writeFileSync(at, how(text)); const id = runnerOf(dir); fs.writeFileSync(at, text); return id; };
+  assert.equal(change('ci/run.mjs', (t) => t.replaceAll('\n', '\r\n')), here, 'a checkout with CRLF files');
+  assert.equal(change('ci/stack.test.mjs', (t) => `${t}//\n`), here);
+  for (const f of ['ci/run.mjs', 'ci/plan.mjs', 'ci/results.mjs', 'ci/Dockerfile', 'k8s/kube.mjs', 'k8s/snapshot.mjs']) assert.notEqual(change(f, (t) => `${t}#\n`), here, f);
+  // Whatever the runner imports is among those files.
+  const parts = new Set();
+  const walk = (f) => { if (parts.has(f)) return; parts.add(f); for (const [, to] of fs.readFileSync(path.join(tools, f), 'utf8').matchAll(/^import .* from '(\.[^']+)'/gm)) walk(path.posix.join(path.posix.dirname(f), to)); };
+  walk('ci/run.mjs');
+  assert.ok(parts.size > 6, [...parts].join(' '));
+  assert.deepEqual([...parts].filter((f) => !RUNNER.test(`tools/${f}`)), []);
 }));
 
 test('logs go after two weeks, and nothing else in the folder', () => within((dir) => {
