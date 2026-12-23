@@ -181,6 +181,11 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   line's end and never at a dash.
 - **The folded sheet says all a yes needs**: what trusting a folder means stands there too, not only where the sheet opens.
 - An answer that did not arrive says so («Your answer did not go through»), with the hub's reason under it.
+- **What comes never takes away what is being read.** Lysica's conversation opens at its end and follows what comes while the
+  reader is there (within 80 px), or once they send something; an answer longer than the view is shown from its first line.
+  For who reads further up nothing moves: «New» over the foot of the conversation goes to what came.
+- What she was about to do when Claude Code asked is told as a question, never as done. A time has no seconds, and its day when
+  that is not today. On a phone the width is for her words: no portrait beside each of them.
 
 ## Words other people or a model wrote
 

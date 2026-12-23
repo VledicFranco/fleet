@@ -3,10 +3,10 @@
 // the sticker code picks for a reply (never the model, mood.ts). Markdown is rendered from blocks (chat.ts) into
 // elements: no HTML from a reply ever reaches the page. What she writes may repeat what others wrote to her, so a link
 // says the host it goes to unless its own words are that address.
-import { Fragment, useEffect, useMemo, useRef } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { named, type LysicaManifest } from '../data/index.ts';
-import { AnswerButton, askedText, clockTime, Host, PageLink, saysHost, useQuestion } from '../kit/index.ts';
+import { AnswerButton, askedText, Host, Icon, PageLink, saysHost, useQuestion, whenText } from '../kit/index.ts';
 import { ArtImage, Portrait } from './Avatar.tsx';
 import { blocks, isPrompt, type ActIcon, type Inline, type Pending, type ThreadItem } from './chat.ts';
 import { threadNote, type HistoryLoad } from './her.ts';
@@ -60,17 +60,26 @@ export function Rich({ text, manifest }: { text: string; manifest: LysicaManifes
   })}</>;
 }
 
-/** Consecutive acts become one trail. */
+/** Consecutive acts become one trail. What she was about to do when Claude Code asked for it is no act: the line that says she asked
+ *  says it, for she may never have done it. */
 type Row = { kind: 'trail'; id: number; acts: Extract<ThreadItem, { kind: 'act' }>[] } | Exclude<ThreadItem, { kind: 'act' }>;
-function rows(items: ThreadItem[]): Row[] {
+export function rows(items: ThreadItem[]): Row[] {
   const out: Row[] = [];
   for (const it of items) {
     const last = out.at(-1);
+    if (it.kind === 'ask' && last?.kind === 'trail') {
+      const at = last.acts.findLastIndex((a) => a.tool === it.tool && a.detail === it.detail);
+      if (at >= 0) last.acts.splice(at, 1);
+      if (last.acts.length === 0) out.pop();
+    }
     if (it.kind === 'act') { if (last?.kind === 'trail') last.acts.push(it); else out.push({ kind: 'trail', id: it.id, acts: [it] }); }
     else out.push(it);
   }
   return out;
 }
+
+/** When it was said, as the owner would say it, with the exact moment under the pointer. */
+const Said = ({ at }: { at: string }) => <time title={at && new Date(at).toLocaleString()}>{whenText(at)}</time>;
 
 /**
  * What she asks to use, whole, and the owner's answers. It stands under the conversation, not
@@ -90,6 +99,50 @@ function Asks({ q }: { q: NonNullable<ReturnType<typeof useQuestion>> }) {
   );
 }
 
+/** How near its end the conversation still follows what comes. */
+const NEAR_PX = 80;
+/** How long a smooth move goes on: until then the page is not where it is going. */
+const GLIDE_MS = 800;
+
+/**
+ * Where the conversation stands. It opens at its end and follows what comes for as long as the reader is there, or once they send
+ * something (`mine`: the newest send of this page); an answer longer than the view is shown from its first line. Somebody
+ * reading further up is left where they are, and `fresh` says that something came: `go` takes them to it.
+ */
+function useReading(items: ThreadItem[], history: HistoryLoad, mine: number, rest: string) {
+  const box = useRef<HTMLDivElement>(null), at = useRef(new Map<number, HTMLElement>());
+  const was = useRef<{ history: HistoryLoad; newest: number; mine: number; height: number; view: number } | null>(null);
+  const glide = useRef<{ to: number | null; until: number } | null>(null);
+  const [fresh, setFresh] = useState<{ to: number | null } | null>(null);
+  const newest = items.reduce((m, i) => Math.max(m, i.id), 0);
+  /** To the first line of the answer `id`, or to the end when that shows all of it. */
+  const go = (id: number | null, opening = false) => {
+    const b = box.current!, answer = id === null ? undefined : at.current.get(id), end = b.scrollHeight - b.clientHeight;
+    const smooth = !opening && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    glide.current = smooth ? { to: id, until: Date.now() + GLIDE_MS } : null;
+    setFresh(null);
+    b.scrollTo({ top: answer ? Math.min(end, answer.offsetTop - b.offsetTop - 14) : end, behavior: smooth ? 'smooth' : 'instant' });
+  };
+  useEffect(() => {
+    const b = box.current!, then = was.current;
+    const came = then ? items.filter((i) => i.id > then.newest) : [];
+    const answer = came.find((i) => i.kind === 'her')?.id ?? null;
+    if (!then || then.history !== history) go(null, true);
+    else if (mine > then.mine) go(null);
+    else if (glide.current && Date.now() < glide.current.until) go(answer ?? glide.current.to);
+    else if (then.height - b.scrollTop - then.view <= NEAR_PX) go(answer);
+    else if (came.some((i) => i.kind !== 'act' && i.kind !== 'you')) setFresh((f) => f ?? { to: answer });
+    was.current = { history, newest, mine: Math.max(mine, then?.mine ?? 0), height: b.scrollHeight, view: b.clientHeight };
+  }, [items.length, newest, history, mine, rest]);
+  return {
+    box, fresh, go: () => go(fresh?.to ?? null),
+    /** The reader's own hand ends a move that is under way. */
+    hold: () => { glide.current = null; },
+    scrolled: () => { const b = box.current!; if (fresh && b.scrollHeight - b.scrollTop - b.clientHeight <= NEAR_PX) setFresh(null); },
+    row: (id: number) => (e: HTMLElement | null) => { if (e) at.current.set(id, e); else at.current.delete(id); },
+  };
+}
+
 export function Thread({ items, pending, session, history, manifest, onRetry, onResend }: {
   /**
    * `history`: whether her earlier conversation has arrived (before that an empty thread is not an empty conversation). `pending`: what
@@ -97,7 +150,6 @@ export function Thread({ items, pending, session, history, manifest, onRetry, on
    */
   items: ThreadItem[]; pending: readonly Pending[]; session: SessionInfo; history: HistoryLoad; manifest: LysicaManifest | null; onRetry: () => void; onResend: (text: string) => void;
 }) {
-  const box = useRef<HTMLDivElement>(null);
   const available = useMemo(() => new Set((manifest?.stickers ?? []).map((s) => s.id)), [manifest]);
   const list = useMemo(() => rows(items), [items]);
   // Stickers for her replies, decided once per thread from what each reply answers.
@@ -117,14 +169,12 @@ export function Thread({ items, pending, session, history, manifest, onRetry, on
   const isEmpty = list.length + pending.length === 0;
   const note = threadNote(history, isEmpty, session.state);
   const q = useQuestion(session.state === 'awaiting-permission' ? session : null);
-  const lastAct = [...items].reverse().find((i) => i.kind === 'act' || i.kind === 'her' || i.kind === 'you');
-  useEffect(() => {
-    box.current!.scrollTo({ top: box.current!.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-  }, [items.length, pending.length, busy, session.state, q?.key]);
+  const last = list.at(-1), doing = last?.kind === 'trail' ? last.acts.at(-1)! : null;
+  const reading = useReading(items, history, pending.reduce((m, p) => Math.max(m, p.id), 0), `${session.state} ${q?.key ?? ''}`);
 
   return (
     <>
-    <div ref={box} className="lys-thread" data-testid="lys-thread" data-history={history}>
+    <div ref={reading.box} className="lys-thread" data-testid="lys-thread" data-history={history} onScroll={reading.scrolled} onWheel={reading.hold} onTouchMove={reading.hold} onPointerDown={reading.hold}>
       {note && (
         <div className={isEmpty ? 'lys-empty' : 'lys-empty lys-history-note'} data-testid="lys-empty">
           {isEmpty && <Portrait manifest={manifest} size={64} mood="happy" />}
@@ -142,16 +192,16 @@ export function Thread({ items, pending, session, history, manifest, onRetry, on
         if (r.kind === 'you') return (
           <div key={r.id} className="lys-msg you" data-testid="lys-you">
             <div className="lys-bubble"><Rich text={r.text} manifest={manifest} /></div>
-            <time>{clockTime(r.at)}</time>
+            <Said at={r.at} />
           </div>
         );
         if (r.kind === 'her') return (
-          <div key={r.id} className="lys-msg her" data-testid="lys-her">
+          <div key={r.id} ref={reading.row(r.id)} className="lys-msg her" data-testid="lys-her">
             <Portrait manifest={manifest} size={34} />
             <div className="lys-col">
               <div className="lys-bubble"><Rich text={r.text} manifest={manifest} />{r.cut && <p className="muted small" data-testid="lys-cut">… her reply goes on in <PageLink to={`/session/${encodeURIComponent(session.id)}`}>her terminal</PageLink></p>}</div>
               {stickers.has(r.id) && <Sticker manifest={manifest} id={stickers.get(r.id)!} lively />}
-              <time>{clockTime(r.at)}</time>
+              <Said at={r.at} />
             </div>
           </div>
         );
@@ -177,10 +227,11 @@ export function Thread({ items, pending, session, history, manifest, onRetry, on
       {busy && (
         <div className="lys-typing" data-testid="lys-typing">
           <Portrait manifest={manifest} size={26} mood="thinking" />
-          <span>{lastAct?.kind === 'act' ? `${lastAct.label}…` : named('Lysica is thinking')}</span><i /><i /><i />
+          <span>{doing ? `${doing.label}…` : named('Lysica is thinking')}</span><i /><i /><i />
         </div>
       )}
     </div>
+    {reading.fresh && <button className="btn btn-small lys-new" onClick={reading.go} aria-label="Go to what is new" data-testid="lys-new"><Icon name="down" size={14} /> New</button>}
     {q && <Asks key={q.key} q={q} />}
     </>
   );

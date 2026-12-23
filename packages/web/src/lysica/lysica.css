@@ -142,6 +142,11 @@
 .lys-tabs button:hover { color: var(--text); background: rgba(185, 163, 227, .08); }
 .lys-tabs button.on { color: var(--lys-silver); background: rgba(139, 108, 255, .28); }
 .lys-thread { flex: 1; padding-block: var(--inset) 8px; display: flex; flex-direction: column; gap: 12px; }
+/* What scrolls goes out of sight softly at its top, within the padding: at rest nothing fades. Not under the note kept there. */
+.lys-thread:not(:has(.lys-history-note)) { -webkit-mask-image: linear-gradient(transparent, #000 12px); mask-image: linear-gradient(transparent, #000 12px); }
+/* Over the foot of the conversation, for who reads further up while something came. */
+.lys-new { flex: none; z-index: 1; align-self: flex-end; margin: calc(-1 * max(28px, var(--press)) - 8px) 14px 8px; min-height: max(28px, var(--press)); color: var(--lys-silver); background: rgb(66, 52, 140); box-shadow: 0 8px 20px -8px #000; }
+.lys-new:hover:not(:disabled) { background: rgb(80, 64, 164); }
 .lys-empty { margin: auto; max-width: 460px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--lys-silver); }
 .lys-msg { display: flex; gap: 10px; align-items: flex-end; max-width: 86%; animation: lys-msg-in .34s var(--ease) both; }
 .lys-msg time { font-size: 11px; color: var(--muted); }
@@ -180,10 +185,10 @@
 .lys-sticker { width: 150px; height: 150px; object-fit: contain; filter: drop-shadow(0 8px 14px rgba(6, 5, 26, .55)); animation: lys-sticker-in .55s cubic-bezier(.34, 1.56, .64, 1) both; }
 @keyframes lys-sticker-in { from { transform: scale(.3) rotate(-12deg); opacity: 0; } to { transform: none; opacity: 1; } }
 .lys-trail { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 44px; animation: lys-msg-in .3s var(--ease) both; }
-.lys-act { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; color: var(--lys-silver);
+.lys-act { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; white-space: nowrap; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; color: var(--lys-silver);
   background: rgba(94, 242, 214, .07); border: 1px solid var(--box); }
 .lys-act i { font-style: normal; color: var(--lys-teal); }
-.lys-act small { color: var(--muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lys-act small { min-width: 0; color: var(--muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .act-spawn, .act-order { background: rgba(255, 212, 121, .12); }
 .act-spawn i, .act-order i { color: var(--lys-gold); }
 .act-paint i, .act-look i { color: var(--lys-rose); }
@@ -323,6 +328,9 @@
   .lys-table tr { padding: 6px 0; }
   .lys-table td { padding: 0; }
   .lys-table td::before { content: attr(data-label); color: var(--muted); }
+  /* A phone's width is for the words: who speaks is said by the side and the colour, and her portrait stands over them. */
+  .lys-msg.her > .lys-portrait { display: none; }
+  .lys-trail { padding-left: 0; }
   /* The words have a line of their own, the buttons the one under it. */
   .lys-inputrow { flex-wrap: wrap; }
   .lys-inputrow textarea { order: -1; flex: 1 0 100%; max-height: 110px; }

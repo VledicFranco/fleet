@@ -1,0 +1,90 @@
+// Her conversation as it is read, on a phone (UX.md «What asks, and what Lysica says»): what comes never takes away what is being
+// read, a long answer is shown from its beginning, and the width is for the words.
+import { test, expect, type Browser, type Page } from '@playwright/test';
+import type { SessionInfo } from '@fleet/protocol';
+import { Fleet } from '../src/harness.ts';
+import { login } from '../src/ui.ts';
+
+// It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
+test.use({ serviceWorkers: 'block' });
+
+let fleet: Fleet;
+let her: string;
+test.beforeAll(async () => {
+  fleet = await Fleet.start({ nodes: ['alpha'] });
+  await fleet.loggedInAccount('alpha', 'main');
+  her = (await fleet.ok<SessionInfo>('POST', '/api/lysica', {})).id;
+  const until = (is: (s: SessionInfo) => boolean, what: string) => fleet.waitFor((st) => st.sessions.some((s) => s.id === her && is(s)), 30_000, what);
+  await until((s) => s.gate === 'trust' || s.state === 'idle', 'Lysica at her gate');
+  if ((await fleet.session('Lysica')).gate === 'trust') await fleet.ok('POST', `/api/sessions/${her}/trust`);
+  await until((s) => s.state === 'idle', 'Lysica ready');
+});
+test.afterAll(async () => { await fleet?.stop(); });
+
+/** Her page on a phone, with an earlier conversation of ten questions and answers. */
+async function phone(browser: Browser, size: { width: number; height: number }): Promise<Page> {
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: size, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  await login(page, fleet);
+  await page.route('**/api/sessions/*/events*', async (route) => {
+    const res = await route.fetch();
+    const body = (await res.json()) as { events: object[] };
+    const at = '2026-01-01T09:30:15Z', sessionId = her;
+    body.events.unshift(...Array.from({ length: 10 }, (_, k) => [
+      { id: k / 100, kind: 'hook.UserPromptSubmit', at, sessionId, data: { prompt: `Question ${k}?`, sentBy: 'human' } },
+      { id: k / 100 + 0.001, kind: 'hook.PreToolUse', at, sessionId, data: { tool: 'Bash', input: 'git log --oneline' } },
+      { id: k / 100 + 0.002, kind: 'hook.Stop', at, sessionId, data: { lastMessage: `Answer ${k}: ${'so many words that they go on over the width of a phone, '.repeat(4)}` } },
+    ]).flat());
+    await route.fulfill({ status: res.status(), json: body });
+  });
+  await page.goto(`${fleet.url}/#/lysica`);
+  await expect(page.getByTestId('lys-thread')).toHaveAttribute('data-history', 'loaded');
+  return page;
+}
+const says = (text: string) => fleet.ok('POST', `/api/sessions/${her}/prompt`, { text });
+const stands = (page: Page) => page.getByTestId('lys-thread').evaluate((e) => ({ top: Math.round(e.scrollTop), left: Math.round(e.scrollHeight - e.clientHeight - e.scrollTop) }));
+
+test('reading back in her conversation, an answer that comes moves nothing: «New» says it came and goes there; at its end the conversation follows, a long answer from its first line', async ({ browser }) => {
+  const page = await phone(browser, { width: 390, height: 844 });
+  await expect.poll(async () => (await stands(page)).left, 'it opens at its end').toBeLessThan(3);
+  await page.getByTestId('lys-thread').evaluate((e) => { e.scrollTop = 300; });
+  await says('is it green?');
+  await expect(page.getByTestId('lys-new')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('lys-thread')).toContainText('Echo: is it green?');
+  await expect(page.getByTestId('lys-status')).toHaveAttribute('data-state', 'idle');
+  expect((await stands(page)).top).toBe(300);
+  await page.screenshot({ path: test.info().outputPath('phone-new.png'), animations: 'disabled' });
+  await page.getByTestId('lys-new').tap();
+  await expect(page.getByTestId('lys-her').last()).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('lys-new')).toHaveCount(0);
+  await expect.poll(async () => (await stands(page)).left).toBeLessThan(3);
+  // An answer longer than what she has to show it in.
+  await says(Array.from({ length: 30 }, (_, k) => `${k + 1}. a line of a long answer`).join('\n'));
+  await expect(page.getByTestId('lys-her').last()).toContainText('Echo: 1. a line', { timeout: 20_000 });
+  await expect(page.getByTestId('lys-status')).toHaveAttribute('data-state', 'idle');
+  await page.waitForTimeout(600);
+  const first = await page.getByTestId('lys-her').last().evaluate((e) => { const b = e.closest('.lys-thread')!.getBoundingClientRect(), r = e.getBoundingClientRect(); return { below: Math.round(r.top - b.top), taller: r.height > b.height }; });
+  expect(first.taller).toBe(true);
+  expect(first.below, 'its first line, under the soft edge').toBeGreaterThan(10);
+  expect(first.below).toBeLessThan(40);
+  await page.screenshot({ path: test.info().outputPath('phone-long-answer.png'), animations: 'disabled' });
+  await page.context().close();
+});
+
+test('on a phone her words have at least 80 % of the conversation, a chip its words on one line, and a time has no seconds', async ({ browser }) => {
+  for (const size of [{ width: 390, height: 844 }, { width: 360, height: 640 }]) {
+    const page = await phone(browser, size);
+    const drawn = await page.getByTestId('lys-thread').evaluate((e) => {
+      const room = e.clientWidth - 2 * parseFloat(getComputedStyle(e).paddingLeft);
+      return {
+        share: Math.min(...[...e.querySelectorAll('.lys-msg.her .lys-bubble')].slice(0, 10).map((b) => b.getBoundingClientRect().width / room)),
+        chips: Math.max(...[...e.querySelectorAll('.lys-act')].map((c) => c.getBoundingClientRect().height)),
+        times: [...e.querySelectorAll('time')].map((t) => t.textContent ?? '').filter((t) => /:\d\d:\d\d/.test(t)),
+      };
+    });
+    expect(drawn.share, `at ${size.width} px`).toBeGreaterThanOrEqual(0.8);
+    expect(drawn.chips).toBeLessThan(32);
+    expect(drawn.times).toEqual([]);
+    await page.context().close();
+  }
+});

@@ -6,8 +6,8 @@ import { createElement } from 'react';
 import { quotedInNote, type FleetEvent, type SessionInfo } from '@fleet/protocol';
 import { NOTE_OPENING } from '@fleet/protocol/browser';
 import { calls, draw, newPage, wait } from '../page.testkit.ts';
-import { threadFrom, type Pending, type ThreadItem } from './chat.ts';
-import { Thread } from './Thread.tsx';
+import { actOf, threadFrom, type Pending, type ThreadItem } from './chat.ts';
+import { rows, Thread } from './Thread.tsx';
 
 const her = (summary: string | null, at = '') => ({ id: 'l', state: summary ? 'awaiting-permission' : 'busy', createdAt: '2026-01-01T00:00:00Z', pendingPermission: summary ? { tool: 'Bash', summary, at } : null }) as unknown as SessionInfo;
 const resent: string[] = [];
@@ -85,5 +85,74 @@ test('a website she wants to reach is named, with what the yes that stops the as
   const asks = { ...her('files.example.com', '1'), pendingPermission: { tool: 'the network', summary: 'files.example.com', always: 'Yes, and don\'t ask again for files.example.com', at: '1' } };
   const p = await draw(thread(asks));
   assert.equal(p.text('lys-asked'), 'Wants to reach files.example.com\nThe yes that stops asking: «Yes, and don\'t ask again for files.example.com»');
+  await p.close();
+});
+
+test('what comes never takes away what is being read: up in the conversation it stays, and «New» goes to it; at its end it follows', async () => {
+  const said = (n: number): ThreadItem[] => Array.from({ length: n }, (_, k): ThreadItem => ({ kind: 'her', id: k + 1, at: '', text: `answer ${k + 1}` }));
+  const idle = { ...her(null), state: 'idle' } as SessionInfo;
+  const went: number[] = [];
+  const p = await draw(thread(idle, said(3)));
+  // A view of 400 over 900 of conversation; where a move goes is where it stands from then on.
+  const lay = (where: object) => p.lay('lys-thread', { clientHeight: 400, scrollTo: (o: { top: number }) => { went.push(o.top); }, ...where } as never);
+  await lay({ scrollHeight: 900, scrollTop: 500 });
+  await wait(1000);
+  await p.show(thread({ ...idle, state: 'busy' } as SessionInfo, said(3)));
+  assert.deepEqual(went.splice(0), [500], 'at its end it follows');
+  await wait(1000);
+  await lay({ scrollTop: 100 });
+  await lay({ scrollHeight: 1100 });
+  await p.show(thread(idle, said(4)));
+  await p.show(thread(idle, said(5)));
+  assert.deepEqual(went.splice(0), [], 'read further up, it stays');
+  assert.equal(p.text('lys-new')?.trim(), 'New');
+  await p.tap('lys-new');
+  assert.equal(went.splice(0).length, 1, 'and goes there when asked');
+  assert.equal(p.text('lys-new'), null);
+  await wait(1000);
+  // Near its end (within 80 px) is at its end.
+  await lay({ scrollHeight: 1100, scrollTop: 630 });
+  await p.show(thread({ ...idle, state: 'busy' } as SessionInfo, said(5)));
+  assert.deepEqual(went.splice(0), [700]);
+  // What the owner sends from here is where they want to be.
+  await wait(1000);
+  await lay({ scrollTop: 0 });
+  await p.show(thread(idle, said(5), [{ id: 1, text: 'and now?', after: 5 }]));
+  assert.deepEqual(went.splice(0), [700]);
+  await p.close();
+});
+
+test('an answer longer than the view is shown from its first line, also while her turn ends right after it', async () => {
+  const idle = { ...her(null), state: 'idle' } as SessionInfo, busy = her(null);
+  const items: ThreadItem[] = [{ kind: 'you', id: 1, at: '', text: 'Where are we?' }];
+  const went: number[] = [];
+  const p = await draw(thread(busy, items));
+  await p.lay('lys-thread', { clientHeight: 400, scrollHeight: 400, scrollTop: 0, scrollTo: (o: { top: number }) => { went.push(o.top); } } as never);
+  await wait(1000);
+  await p.show(thread(busy, items));
+  await p.lay('lys-thread', { scrollHeight: 1600 });
+  const long: ThreadItem[] = [...items, { kind: 'her', id: 2, at: '', text: 'It goes on and on.' }];
+  await p.show(thread(busy, long));
+  await p.show(thread(idle, long));
+  assert.equal(went.length, 2);
+  assert.equal(new Set(went).size, 1, 'the same place');
+  assert.ok(went[0] < 400, `its first line, not the end at 1200: ${went[0]}`);
+  await p.close();
+});
+
+test('what she was about to do when Claude Code asked for it is no act of hers: the line that she asked says it', () => {
+  const act = (id: number, tool: string, detail: string): ThreadItem => ({ kind: 'act', id, at: '', tool, ...actOf(tool), detail });
+  const ask = (id: number, tool: string, detail: string): ThreadItem => ({ kind: 'ask', id, at: '', tool, detail });
+  const drawn = (...items: ThreadItem[]) => rows(items).map((r) => (r.kind === 'trail' ? r.acts.map((a) => `${a.label} ${a.detail}`) : r.kind));
+  assert.deepEqual(drawn(act(1, 'Read', 'a.md'), act(2, 'Write', 'b.md'), ask(3, 'Write', 'b.md')), [['Read a file a.md'], 'ask']);
+  assert.deepEqual(drawn(act(1, 'Write', 'b.md'), ask(2, 'Write', 'b.md')), ['ask'], 'no empty trail is left');
+  assert.deepEqual(drawn(act(1, 'Write', 'a.md'), act(2, 'Bash', 'npm test'), ask(3, 'Write', 'b.md')), [['Wrote a file a.md', 'Ran a command npm test'], 'ask'], 'another file was written');
+});
+
+test('when something was said is told without seconds, and with its day when that is not today', async () => {
+  const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const p = await draw(thread(her(null), [{ kind: 'you', id: 1, at: at(-1000), text: 'now' }, { kind: 'her', id: 2, at: at(-1000 - 3 * 86_400_000), text: 'then' }]));
+  assert.match(p.text('lys-you') ?? '', /^now(?:\w+ )?\d{1,2}[:.]\d{2}(?!:)\D*$/);
+  assert.match(p.text('lys-her') ?? '', /then\p{L}+\.? \d{1,2}[:.]\d{2}(?!:)/u);
   await p.close();
 });
