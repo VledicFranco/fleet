@@ -31,7 +31,13 @@ export class Measure {
   private readonly answers: Answers;
   private serving = false;
 
-  constructor(private readonly hub: Pick<Hub, 'db' | 'bus' | 'sessions'>, private readonly now: () => number = Date.now) { this.answers = new Answers(hub); }
+  private readonly now: () => number;
+
+  /** `waits`: whether a card's asker has still to hear its answer; without decision cards none has. */
+  constructor(private readonly hub: Pick<Hub, 'db' | 'bus' | 'sessions'>, o: { now?: () => number; waits?: (card: string) => boolean } = {}) {
+    this.now = o.now ?? Date.now;
+    this.answers = new Answers(hub, o.waits ?? (() => false));
+  }
 
   private get days() { return this.hub.db.state('measure.days', (v) => Day.parse(v)); }
   private get weeks() { return this.hub.db.state('measure.weeks', (v) => Counts.parse(v)); }
@@ -48,7 +54,7 @@ export class Measure {
     if (e.kind === 'audit.card.create') this.count(this.week, 'asked');
     if (e.kind === 'audit.card.answer') this.count(this.week, 'answered');
     // Whether to trust a folder is a question of Claude Code's too. Fleet answers some itself, so it counts when the owner did.
-    if (e.kind === 'audit.trust' && e.actor === 'human') { this.count(this.week, 'asked'); this.count(this.week, 'answered'); }
+    if (e.kind === 'audit.trust' && e.actor === 'human') { this.count(this.week, 'asked'); this.count(this.week, 'answered'); this.held(e.sessionId); }
     // As it is written down: an answer that comes while it runs did not lead to it.
     const uncarded = isAct(e) && !this.answers.any();
     if (!TOLD_AFTER.has(e.kind)) { if (isAct(e)) this.acted(uncarded); return; }
@@ -111,14 +117,22 @@ export class Measure {
     const week = this.week;
     this.questions.set(id, [...(this.questions.get(id) ?? []), { at, week }]);
     this.count(week, 'asked', 1, false);
-    if (this.hub.sessions.get(id)?.role === 'supervisor') this.answers.asked(id);
+    this.held(id);
+  }
+
+  /** A question in the supervisor's own session: what she does after it is not without a card. */
+  private held(id: string | null | undefined): void {
+    if (id && this.hub.sessions.get(id)?.role === 'supervisor') this.answers.asked(id);
   }
 
   /** Nobody but the owner and the supervisor answers. One she answered did not need the owner: it is taken back. */
   private over(id: string, state: SessionInfo['state']): void {
     for (const q of this.questions.get(id) ?? []) {
       if (q.hers) this.count(q.week, 'asked', -1, false);
-      else if (state === 'busy' || state === 'idle') this.count(this.week, 'answered', 1, false);
+      else if (state === 'busy' || state === 'idle') {
+        this.count(this.week, 'answered', 1, false);
+        if (state === 'busy') this.held(id); // again: another turn can have ended while it was open
+      }
     }
     this.questions.delete(id);
   }

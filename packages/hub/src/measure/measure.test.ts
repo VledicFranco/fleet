@@ -23,7 +23,9 @@ function desk(t: TestContext) {
   const clock = { now: NOON };
   const open = () => {
     const bus = new EventEmitter(), sessions = new Map<string, SessionInfo>();
-    const measure = new Measure({ db, bus, sessions } as unknown as Hub, () => clock.now);
+    /** The cards whose asker has not heard the owner's answer yet, by their desk. */
+    const waiting = new Set<string>();
+    const measure = new Measure({ db, bus, sessions } as unknown as Hub, { now: () => clock.now, waits: (id) => waiting.has(id) });
     measure.start();
     measure.serve();
     const heard = (actor: FleetEvent['actor'], kind: string, data: Record<string, unknown> = {}, sessionId: string | null = null) => { const e: FleetEvent = { id: 1, at: '', kind, actor, sessionId, nodeId: null, accountId: null, data }; bus.emit('event', e); return e; };
@@ -41,7 +43,7 @@ function desk(t: TestContext) {
     const stop = (id = 'l1') => heard('system', 'hook.Stop', {}, id);
     /** Whether an act of hers now counts as one without a card. */
     const alone = () => { const was = measure.read().week; heard('supervisor', 'audit.spawn'); const now = measure.read().week; assert.equal(now.acts, was.acts + 1); return now.uncarded - was.uncarded === 1; };
-    return { bus, sessions, measure, heard, ended, did, session, counts, db, lysica, prompt, stop, alone };
+    return { bus, sessions, measure, heard, ended, did, session, counts, db, waiting, lysica, prompt, stop, alone };
   };
   /** The hub's process ends, and another opens the same file. */
   const restart = () => { db.close(); db = new Db(dir); return open(); };
@@ -131,12 +133,14 @@ test('H-12 AC-2: an answer holds from the owner\'s tap, before her note brings i
   a.heard('human', 'audit.card.answer', { card: 'n1' });
   assert.equal(a.alone(), true, 'a worker\'s, and one asked for nobody');
   a.heard('human', 'audit.card.answer', { card: 'c1' }, 'l1');
+  a.waiting.add('c1');
   assert.equal(a.alone(), false, 'her own tool reads it');
   a.stop();
   a.prompt('human');
   assert.equal(a.alone(), false, 'she has not been told');
   a.stop();
   a.prompt('system'); // the note and a message as one: no mark
+  a.waiting.delete('c1');
   a.heard('system', 'audit.card.told', { card: 'c1' }, 'l1');
   assert.equal(a.alone(), false);
   a.stop();
@@ -209,6 +213,41 @@ test('H-12 AC-2 AC-6: what she does after a question the owner answered in her o
   a.stop();
   a.prompt('human');
   assert.equal(a.alone(), true);
+});
+
+test('H-12 AC-2: an answer whose telling could not be written down holds until her next turn stopped and the prompt after it, not for good', (t) => {
+  const a = desk(t).open();
+  a.lysica();
+  a.waiting.add('c1');
+  a.heard('human', 'audit.card.answer', { card: 'c1' }, 'l1');
+  a.waiting.delete('c1');
+  const said = t.mock.method(console, 'error', () => undefined), full = t.mock.method(a.db, 'state', () => { throw new Error('disk full'); });
+  a.prompt('system', answer);
+  a.heard('system', 'audit.card.told', { card: 'c1' }, 'l1');
+  full.mock.restore();
+  assert.equal(said.mock.callCount(), 2);
+  assert.equal(a.alone(), false);
+  a.stop();
+  a.prompt('human');
+  assert.equal(a.alone(), true);
+});
+
+test('H-12 AC-2 AC-6: a question of hers holds again once the owner answered it, though a turn ended while it was open; a folder\'s trust they gave her session holds too', (t) => {
+  const a = desk(t).open();
+  a.lysica('l1', 'awaiting-permission');
+  a.bus.emit('changed');
+  a.stop(); // an agent of hers asks beside it
+  a.prompt('human');
+  a.lysica('l1', 'busy');
+  a.bus.emit('changed');
+  assert.equal(a.alone(), false);
+  a.stop();
+  a.prompt('human');
+  assert.equal(a.alone(), true);
+  a.heard('human', 'audit.trust', {}, 's1');
+  assert.equal(a.alone(), true, 'a worker\'s');
+  a.heard('human', 'audit.trust', {}, 'l1');
+  assert.equal(a.alone(), false);
 });
 
 test('H-12 AC-2: a week counted before acts without a card were told apart has none known to be, and goes on from there', (t) => {

@@ -13,7 +13,7 @@ It reads the hub's events and its registry and changes nothing but its own numbe
 they go nowhere else. A page says which of Fleet's pages, from when to when: never what was on it, a session's id or a key.
 
 ## Ports
-The hub's bus (`event`, `changed`, `typed`), how an act went (`fleet/outcome.ts`), registry and file (`db.state`: `measure.days`, `measure.weeks`, `measure.questions`, `measure.answers`, `measure.zone`), and the clock.
+The hub's bus (`event`, `changed`, `typed`), how an act went (`fleet/outcome.ts`), registry, the cards that wait to be heard (`waits`, given by `api/features.ts`) and file (`db.state`: `measure.days`, `measure.weeks`, `measure.questions`, `measure.answers`, `measure.zone`), and the clock.
 
 ## Domain
 - **A moment counts once.** Stretches are kept, not sums: their union is the time, so two pages at once, or one report sent
@@ -29,7 +29,7 @@ The hub's bus (`event`, `changed`, `typed`), how an act went (`fleet/outcome.ts`
 - **An act without a card** (`uncarded`) is one written down while she had no answer of the owner's to act on (`answers.ts`). The mark on her
   prompt (`ownerAnswer`, V-8) is not enough alone: she can read the answer before her note comes, a note taken with another prompt has no
   mark, and a background agent reports back as a prompt nobody sent. So an answer holds from the owner's tap until the turn that took it stopped and
-  the owner or Fleet sent her the next prompt, and every act meanwhile is left out: rather too low than too high. What it still misses is in the spec.
+  the owner or Fleet sent her the next prompt, and every act meanwhile is left out. That a card was told is also read off the desk at each stop of hers (`waits`), so an answer told while no hub counted does not hold for good: rather too low than too high. What it still misses is in the spec.
 
 ## Inside
 `rules.ts` (weeks, stretches, what an act is; pure) and `answers.ts` (the owner's answers she may still act on) ← `measure.ts` (what is heard and kept). In memory is only which answers are under way.

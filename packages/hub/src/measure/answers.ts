@@ -9,14 +9,15 @@ type Stage = 'answered' | 'taken' | 'stopped';
 const readStage = (v: unknown): Stage => (v === 'answered' || v === 'stopped' ? v : 'taken');
 
 export class Answers {
-  constructor(private readonly hub: Pick<Hub, 'db' | 'sessions'>) {}
+  /** `waits`: whether this card's asker has still to hear the owner's answer, by the desk that keeps it (cards/). */
+  constructor(private readonly hub: Pick<Hub, 'db' | 'sessions'>, private readonly waits: (card: string) => boolean) {}
 
   private get file() { return this.hub.db.state('measure.answers', readStage); }
 
   /** One whose record does not read counts too. */
   any(): boolean { return this.file.count() > 0; }
 
-  /** Claude Code asked the owner something in her own session: what she does once it is answered follows from that. */
+  /** Claude Code asks the owner something in her own session, or they answered it: what she does then follows from that. */
   asked(sessionId: string): void { this.file.set(`question:${sessionId}`, 'taken'); }
 
   hear(e: FleetEvent): void {
@@ -28,7 +29,7 @@ export class Answers {
       // Her note went in, also with other words beside it, which leaves its prompt without the mark.
       case 'audit.card.told': case 'audit.card.lost': this.file.update(card, (was) => (was === 'answered' ? 'taken' : was)); break;
       case 'hook.UserPromptSubmit': if (role === 'supervisor') this.prompted(e.data); break;
-      case 'hook.Stop': if (role === 'supervisor') this.move('taken', 'stopped'); break;
+      case 'hook.Stop': if (role === 'supervisor') this.stopped(); break;
       default:
     }
   }
@@ -42,6 +43,15 @@ export class Answers {
     if (sentBy === 'human' || sentBy === 'system') this.move('stopped', null);
     const card = (ownerAnswer as { card?: unknown } | undefined)?.card;
     if (typeof card === 'string') this.file.set(card, 'taken');
+  }
+
+  /**
+   * Her turn stopped. An answer she was not seen to hear is over with it too once its card waits for that no more: it was told while
+   * nobody here heard so (a hub of an older release, one that died, a write that failed), and would hold every act of hers for good.
+   */
+  private stopped(): void {
+    for (const [key, stage] of this.file.all()) if (stage === 'answered' && !this.waits(key)) this.file.set(key, 'taken');
+    this.move('taken', 'stopped');
   }
 
   private move(from: Stage, to: Stage | null): void {

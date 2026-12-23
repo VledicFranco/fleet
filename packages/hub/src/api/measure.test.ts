@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import type { AskedCard, Measured } from '@fleet/protocol';
 import { Measure } from '../measure/index.ts';
+import { hubFeatures } from './features.ts';
 import { arrived, owner, sleep, until, world } from './world.testkit.ts';
 
 const cards = {};
@@ -47,28 +48,29 @@ test('H-12 AC-2 AC-6: a page\'s report, a card, a question of Claude Code\'s and
   } finally { await r.done(true); }
 });
 
-test('H-12 AC-2 AC-6: a card of Lysica\'s own is asked once and answered once, however often she asks, the owner taps or the hub restarts; what she does for the answer is not without a card', async (t) => {
-  const run = async (dir?: string) => {
-    const w = await world(dir, null, undefined, { humanActiveMs: 0 }, { cards }), measure = new Measure(w.hub);
-    measure.start();
-    measure.serve();
-    const n = await w.node('idle');
-    n.session('idle', { role: 'supervisor', name: 'Lysica' });
-    await n.heard();
-    const { base, cookie } = await owner(w);
-    const { apiToken } = JSON.parse(fs.readFileSync(`${w.dir}/secrets.json`, 'utf8')) as { apiToken: string };
-    const post = async <T,>(headers: Record<string, string>, path: string, body: unknown) => (await fetch(`http://${base}${path}`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json() as Promise<T>;
-    return {
-      w, n,
-      hers: () => post<AskedCard>({ authorization: `Bearer ${apiToken}` }, '/api/cards', asked),
-      tap: (id: string) => post({ cookie }, `/api/cards/${id}/answer`, { option: 'now' }),
-      hook: async (kind: string, data: object = {}) => { n.send({ t: 'event', event: { at: new Date().toISOString(), kind, sessionId: 's-n1', actor: null, data } }); await n.heard(); },
-      act: () => w.hub.audit('supervisor', 'spawn', {}),
-      counts: () => { const { asked, answered, acts, uncarded } = measure.read().week; return [asked, answered, acts, uncarded]; },
-      end: async (keep: boolean) => { measure.standby(); measure.stop(); n.close(); await w.done(keep); },
-    };
+/** A hub with Lysica's session in `state`, and the owner's week as the hub runs it; `measured` false: a hub of a release from before it. */
+async function lysicas(dir?: string, state: 'idle' | 'busy' = 'idle', measured = true) {
+  const w = await world(dir, null, undefined, { humanActiveMs: 0 }, { cards }), measure = hubFeatures(w.hub, { cards: w.cards }).find((f) => f.name === 'measure')!;
+  if (measured) { measure.start?.(); measure.serve?.(); }
+  const n = await w.node('idle');
+  n.session(state, { role: 'supervisor', name: 'Lysica' });
+  await n.heard();
+  const { base, cookie } = await owner(w);
+  const { apiToken } = JSON.parse(fs.readFileSync(`${w.dir}/secrets.json`, 'utf8')) as { apiToken: string };
+  const post = async <T,>(headers: Record<string, string>, path: string, body: unknown) => (await fetch(`http://${base}${path}`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json() as Promise<T>;
+  return {
+    w, n,
+    hers: () => post<AskedCard>({ authorization: `Bearer ${apiToken}` }, '/api/cards', asked),
+    tap: (id: string) => post({ cookie }, `/api/cards/${id}/answer`, { option: 'now' }),
+    hook: async (kind: string, data: object = {}) => { n.send({ t: 'event', event: { at: new Date().toISOString(), kind, sessionId: 's-n1', actor: null, data } }); await n.heard(); },
+    act: () => w.hub.audit('supervisor', 'spawn', {}),
+    counts: () => { const { asked, answered, acts, uncarded } = new Measure(w.hub).read().week; return [asked, answered, acts, uncarded]; },
+    end: async (keep: boolean) => { if (measured) { measure.standby?.(false); measure.stop?.(); } n.close(); await w.done(keep); },
   };
-  const a = await run();
+}
+
+test('H-12 AC-2 AC-6: a card of Lysica\'s own is asked once and answered once, however often she asks, the owner taps or the hub restarts; what she does for the answer is not without a card', async (t) => {
+  const a = await lysicas();
   t.after(() => fs.rmSync(a.w.dir, { recursive: true, force: true }));
   let id = '';
   try {
@@ -77,7 +79,7 @@ test('H-12 AC-2 AC-6: a card of Lysica\'s own is asked once and answered once, h
     assert.equal((await a.hers()).id, id);
     assert.deepEqual(a.counts(), [1, 0, 1, 1]);
   } finally { await a.end(true); }
-  const b = await run(a.w.dir);
+  const b = await lysicas(a.w.dir);
   try {
     assert.equal((await b.hers()).id, id);
     assert.deepEqual(b.counts(), [1, 0, 1, 1]);
@@ -89,7 +91,7 @@ test('H-12 AC-2 AC-6: a card of Lysica\'s own is asked once and answered once, h
     b.act();
     assert.deepEqual(b.counts(), [1, 1, 2, 1]);
   } finally { await b.end(true); }
-  const c = await run(a.w.dir); // in the middle of her turn
+  const c = await lysicas(a.w.dir); // in the middle of her turn
   try {
     await c.tap(id);
     c.act();
@@ -100,6 +102,35 @@ test('H-12 AC-2 AC-6: a card of Lysica\'s own is asked once and answered once, h
     c.act();
     assert.deepEqual(c.counts(), [1, 1, 4, 2]);
   } finally { await c.end(true); }
+});
+
+test('H-12 AC-2: a card told by a hub that does not count, between two that do, holds her acts only until her next turn stopped and the prompt after it', async (t) => {
+  const a = await lysicas(undefined, 'busy'); // she cannot hear it yet
+  t.after(() => fs.rmSync(a.w.dir, { recursive: true, force: true }));
+  let id = '';
+  try {
+    ({ id } = await a.hers());
+    await a.tap(id);
+    a.act();
+    await a.hook('hook.Stop');
+    await a.hook('hook.UserPromptSubmit', { prompt: 'x' });
+    assert.deepEqual([a.counts(), a.w.cards!.get(id).told], [[1, 1, 1, 0], 'waiting']);
+  } finally { await a.end(true); }
+  const old = await lysicas(a.w.dir, 'idle', false);
+  try {
+    await old.w.cards!.tick();
+    await until('the card to be told', () => old.w.cards!.get(id).told === 'told');
+  } finally { await old.end(true); }
+  const b = await lysicas(a.w.dir);
+  const says = async (prompt: string) => { await b.w.hub.prompts.submit(b.w.hub.sessions.get('s-n1')!, prompt, 'human'); await b.hook('hook.UserPromptSubmit', { prompt }); };
+  try {
+    b.act();
+    assert.deepEqual(b.counts(), [1, 1, 2, 0], 'she may be at it');
+    await b.hook('hook.Stop');
+    await says('and now the garden');
+    b.act();
+    assert.deepEqual(b.counts(), [1, 1, 3, 1]);
+  } finally { await b.end(true); }
 });
 
 test('H-12 AC-6 AC-2: what a computer refuses of the supervisor\'s is no act, and the question the owner then answers in its terminal is theirs', async (t) => {

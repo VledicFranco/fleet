@@ -57,7 +57,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
   // follows the hub from its start, and a hub that takes the port (a rollback too) starts it empty.
   const shown = new ShownQuestions();
   let unfollowShown = (): void => {};
-  const measure = new Measure(hub);
+  const measure = new Measure(hub, { waits: (id) => cards?.shown().some((c) => c.id === id) ?? false });
   return [
     { name: 'fleet', routes: (r) => fleetRoutes(r, hub, shown) },
     { name: 'sessions', routes: (r) => sessionRoutes(r, hub, shown, tasks, vault), start: () => { unfollowShown = shown.follow(hub.bus, (id) => hub.sessions.get(id)); }, serve: () => shown.clear(), stop: () => unfollowShown() },
