@@ -78,3 +78,18 @@ test('the words under it say how much more there is, follow its box and its scro
   assert.equal(p.text('asked-more'), null);
   await p.close();
 });
+
+test('where it is cut on an empty line, which looks like its end, the words say all the same how much comes: one blank line in it, or forty', async () => {
+  put('getComputedStyle', () => ({ lineHeight: `${LINE}px` }));
+  const copies = (n: number) => Array.from({ length: n }, (_, i) => `cp build/page-${i + 1}.html site/`).join('\n');
+  for (const [command, view, says] of [
+    [`${copies(4)}\n\nrsync -a --delete site/ shop@example.com:/var/www/\nrm -rf ~/old-backups`, 87, '3 more lines'],
+    [`npm test${'\n'.repeat(46)}rm -rf ~/old-backups`, 377, '26 more lines'],
+  ] as const) {
+    const all = command.split('\n'), p = await draw(createElement(AskedFor, { text: command }));
+    await p.lay('asked-lines', { scrollHeight: Math.round(all.length * LINE), clientHeight: view, scrollTop: 0 });
+    assert.equal(p.text('asked-more'), says);
+    assert.equal(all[all.length - Number.parseInt(says, 10)], '', 'the line it is cut through is an empty one');
+    await p.close();
+  }
+});
