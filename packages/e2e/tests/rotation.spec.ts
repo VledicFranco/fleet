@@ -160,9 +160,29 @@ for (const s of SCREENS) {
     const byFrom = (a: { from: string }, b: { from: string }) => a.from.localeCompare(b.from);
     await expect.poll(async () => (await drawn(page)).sort(byFrom)).toEqual(ties.sort(byFrom));
     await page.screenshot({ path: test.info().outputPath('look.png') });
-    // No line stays that nobody asks for: with a mouse once it is elsewhere, after a tap in 12 s.
-    if (s.touch) await page.clock.runFor(13_000); else await page.mouse.move(5, s.height / 2);
+    // No line stays that nobody asks for: with a mouse once it is elsewhere, after a tap in 12 s or by one on the empty map.
+    if (!s.touch) await page.mouse.move(5, s.height / 2);
+    else if (s.width < 1000) await page.clock.runFor(13_000);
+    else {
+      const [x, y] = await page.evaluate(() => {
+        for (let y = innerHeight - 1; y > 0; y -= 10) for (let x = 5; x < innerWidth; x += 10) if (document.elementFromPoint(x, y)?.matches('.react-flow__pane')) return [x, y];
+        throw new Error('no empty place on the map');
+      });
+      // With the clock stopped, or the 12 s would end the look without it.
+      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+      await expect(page.getByTestId('tie')).toHaveCount(ties.length);
+      await page.touchscreen.tap(x, y);
+    }
     await expect(page.getByTestId('tie')).toHaveCount(0);
+    if (!s.touch) {
+      // The keyboard's focus is a look too, for as long as it is there.
+      await page.getByTestId('account-card-personal').getByTestId('card-open').focus();
+      await page.keyboard.press('Tab');
+      await expect(account).toBeFocused();
+      await expect.poll(async () => (await drawn(page)).sort(byFrom)).toEqual(ties);
+      await page.keyboard.press('Tab');
+      await expect(page.getByTestId('tie')).toHaveCount(0);
+    }
     await page.context().close();
   });
 }
@@ -197,5 +217,30 @@ test('H-14 AC-2: with motion the new tie draws itself once', async ({ browser })
   await expect.poll(() => drawing('moved')).toEqual([[['tie-drawn', 'finished', 1]]]);
   expect(await drawing('left'), 'the old one stands').toEqual([[]]);
   await page.screenshot({ path: test.info().outputPath('move-desktop.png') });
+  await page.context().close();
+});
+
+test('H-14 AC-2: a move made while the owner sees the map from far, where no card is drawn, shows for 12 s once they come nearer', async ({ browser }) => {
+  await expect.poll(async () => (await fleet.session('auto-picked')).state, { timeout: 20_000 }).toBe('idle');
+  const page = await mapOn(browser, { width: 1440, height: 900 });
+  const { id, name } = await fleet.session('auto-picked');
+  const said = page.getByTestId(`session-card-${name}`).getByTestId('moved').filter({ visible: true });
+  const go = async (key: string, to: string) => {
+    for (let i = 0; i < 10 && (await map(page).getAttribute('data-distance')) !== to; i++) { await page.keyboard.press(key); await page.clock.runFor(50); }
+    await expect(map(page)).toHaveAttribute('data-distance', to);
+  };
+  await go('-', 'far');
+  await fleet.ok('POST', `/api/sessions/${id}/handoff`, { accountId: personal.id });
+  await expect(page.getByTestId('tie'), 'the page knows of it, and shows none of it').toHaveCount(2);
+  await expect(page.getByTestId('tie').filter({ visible: true })).toHaveCount(0);
+  await expect(said).toHaveCount(0);
+  await page.clock.runFor(60_000);
+  await go('+', 'mid');
+  await expect(said).toHaveText('work→personal');
+  await expect(page.getByTestId('tie').filter({ visible: true })).toHaveCount(2);
+  await page.screenshot({ path: test.info().outputPath('move-from-far.png') });
+  await page.clock.runFor(13_000);
+  await expect(page.getByTestId('tie')).toHaveCount(0);
+  await expect(said).toHaveCount(0);
   await page.context().close();
 });

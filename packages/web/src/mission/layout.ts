@@ -162,21 +162,24 @@ export function boxOf(placed: Placed, id: string): Box | null {
 const TIE = { side: 8, gap: CARD.gap / 2, lane: 14, hers: -22, bend: 10 } as const;
 
 /**
- * The corners of the line between a session (or Lysica) and an account: always in the gaps between the cards, so it hides
- * none and crosses none. Out of the session to its left, down the edge of its zone, along the accounts' zone and down the gap
- * beside the account. So those of one computer share their way, and part only at their ends. Only where the owner put zones
- * over one another may one pass behind a card.
+ * The corners of the line between a session (or Lysica) and an account, in the gaps between the cards. Out of the session to its
+ * left, down the edge of its zone, along the accounts' zone and down the gap beside the account. So those of one computer share
+ * their way, and part only at their ends. With the zones where `arrange` puts them it crosses no card. Where the owner put them it
+ * still goes round the cards of its own two zones, unless these overlap, but not round a third zone or Lysica: it passes behind.
  */
 export function tieCorners(placed: Placed, shape: Shape, tie: { from: string; to: string }): Array<[number, number]> | null {
   const from = boxOf(placed, tie.from), to = boxOf(placed, tie.to), there = zoneOf(placed, tie.to), here = zoneOf(placed, tie.from) ?? from;
   if (!from || !to || !there || !here) return null;
-  const lane = shape === 'low' ? Math.min(...placed.zones.map((z) => z.y)) - TIE.lane : here.y > there.y + there.h ? there.y + there.h + TIE.lane : there.y - TIE.lane;
+  const lane = shape === 'low' ? placed.bounds.y - TIE.lane : here.y > there.y + there.h ? there.y + there.h + TIE.lane : there.y - TIE.lane;
   const first = (card: Box, zone: Box) => card.x - zone.x <= FRAME.side;
   const beside = to.x - (first(to, there) ? TIE.side : TIE.gap), middle = to.y + to.h / 2;
   const end: Array<[number, number]> = [[beside, lane], [beside, middle], [to.x, middle]];
-  if (here === from) return [[TIE.hers, lane > 0 ? from.y + from.h : from.y], [TIE.hers, lane], ...end];
-  const edge = here.x + TIE.side, y = from.y + from.h / 2, above = from.y - TIE.gap;
-  return [[from.x, y], ...(first(from, here) ? [[edge, y]] : [[from.x - TIE.gap, y], [from.x - TIE.gap, above], [edge, above]]) as Array<[number, number]>, [edge, lane], ...end];
+  // Level with it, as the owner may put them side by side: it leaves by the side the account is on.
+  const level = lane > here.y && lane < here.y + here.h, right = level && beside > here.x + here.w;
+  const hers: Array<[number, number]> = level ? [[right ? from.x + from.w : from.x, lane]] : [[TIE.hers, lane > 0 ? from.y + from.h : from.y], [TIE.hers, lane]];
+  if (here === from) return [...hers, ...end];
+  const edge = right ? here.x + here.w - TIE.side : here.x + TIE.side, y = from.y + from.h / 2, above = from.y - TIE.gap;
+  return [[from.x, y], ...(first(from, here) && !right ? [[edge, y]] : [[from.x - TIE.gap, y], [from.x - TIE.gap, above], [edge, above]]) as Array<[number, number]>, [edge, lane], ...end];
 }
 
 /** The line through `corners`, each of them round. */

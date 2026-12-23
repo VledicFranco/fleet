@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo, WorkdirItem } from '@fleet/protocol';
 import { errorText, get, post, recentCwds, rememberCwd, ui, useSaved } from '../data/index.ts';
-import { baseName, browserProblem, COPY_GOES, Icon, Kbd, Modal, navigate, relTime, shortPath, burstFrom, vaultSpawnFields, worktreeProblem, type BrowserChoice } from '../kit/index.ts';
+import { baseName, browserProblem, COPY_GOES, Icon, Kbd, Modal, navigate, relTime, shortPath, burstFrom, usageNow, vaultSpawnFields, worktreeProblem, type BrowserChoice } from '../kit/index.ts';
 import { useVaultChoices, VaultFields } from './VaultFields.tsx';
 
 export const MODELS: Array<{ value: string; label: string; hint: string }> = [
@@ -201,7 +201,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: {
           <label>Account
             <select value={accountId} onChange={(e) => setAccountId(e.target.value)} data-testid="ns-account">
               <option value="">Automatic: the one with most headroom</option>
-              {ready.map((a) => <option key={a.id} value={a.id}>{a.name}{typeof a.usage?.weekPct === 'number' ? ` · week ${Math.round(a.usage.weekPct)}% used` : ''}</option>)}
+              {ready.map((a) => { const { week } = usageNow(a, Date.now()); return <option key={a.id} value={a.id}>{a.name}{week === null ? '' : ` · week ${Math.round(week)}% used`}</option>; })}
             </select>
           </label>
           <label>Permissions

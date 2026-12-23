@@ -6,10 +6,9 @@
 import { memo, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { errorText, named, post, ui, useCommander } from '../data/index.ts';
-import { attention, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionFolder, sessionPath, SessionTakes, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, useLost, useTick, type Tone } from '../kit/index.ts';
+import { attention, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionFolder, sessionPath, SessionTakes, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, usageLine, usageNow, useLost, useTick, type Tone } from '../kit/index.ts';
 import { Body, mend } from '../plugins/index.ts';
 import type { Card, OnAccount } from './scene.ts';
-import { usageLine, usageNow } from './usage.ts';
 
 /** Opens the login of an account in a session of its own. */
 export async function logInAccount(id: string): Promise<void> {

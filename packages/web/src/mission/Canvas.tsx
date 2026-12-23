@@ -187,8 +187,10 @@ export interface CanvasProps {
   /** The account Lysica runs on, said under her face as on a session's card. */
   herAccount: OnAccount | null;
   ties: readonly Tie[];
-  /** The owner can see the canvas: no other tab, and no panel, is over it. */
+  /** The owner can see the cards: no other tab, and no panel, is over them, and they are not far away. */
   seen: boolean;
+  /** Whether the owner is so far away that zones are tiles, without cards or ties. */
+  onFar(far: boolean): void;
   /** The page's own controls over the canvas: what they cover is kept free when everything is framed. */
   covered: Pick<Room, 'top' | 'right' | 'bottom' | 'left'>;
   /** When what is shown was last true, or null while it is live. */
@@ -197,7 +199,7 @@ export interface CanvasProps {
   onPlace(zone: string, at: { x: number; y: number }): void;
 }
 
-export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas({ zones, placed, shape, face, herAccount, ties, seen, covered, lost, arranging, onPlace }, ref) {
+export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas({ zones, placed, shape, face, herAccount, ties, seen, onFar, covered, lost, arranging, onPlace }, ref) {
   const wrapper = useRef<HTMLDivElement>(null);
   const camera = useRef<CanvasHandle>(null);
   const hold = useMemo<CanvasHandle>(() => ({ fit: () => camera.current?.fit(), show: (id) => camera.current?.show(id), zoom: (by) => camera.current?.zoom(by) }), []);
@@ -207,8 +209,9 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas({ zo
   const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
   // React Flow says nothing of a drag whose zone went away under it: it is over.
   if (drag && !placed.zones.some((z) => z.id === drag.id)) setDrag(null);
-  // Only the stylesheet reacts to it: a zoom draws no card again.
+  // The stylesheet reacts to it, and what waits for the owner to see a card: a zoom draws no card again.
   const [near, setNear] = useState<Distance>('mid');
+  useLayoutEffect(() => onFar(near === 'far'), [near, onFar]);
   useLayoutEffect(() => {
     const el = wrapper.current!;
     const read = () => setSize((s) => (s.width === el.clientWidth && s.height === el.clientHeight ? s : { width: el.clientWidth, height: el.clientHeight }));

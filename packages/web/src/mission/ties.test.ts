@@ -6,7 +6,7 @@ import { createElement } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo, Usage } from '@fleet/protocol';
 import { draw, newPage, wait, withoutStylesheets } from '../page.testkit.ts';
 import { onAccount, sceneOf, type Card } from './scene.ts';
-import { usageLine, usageNow } from './usage.ts';
+import { usageLine, usageNow } from '../kit/index.ts';
 
 withoutStylesheets();
 const { CardView } = await import('./cards.tsx');
@@ -54,6 +54,20 @@ test('H-14 AC-1: an account never says a figure that is over, nor a zero nobody 
   assert.match(p.text('account-card-a') ?? '', /^a5 h 90% used/);
   await wait(90_000);
   assert.match(p.text('account-card-a') ?? '', /^aWeek 40% used/);
+  await p.close();
+});
+
+test('H-14 AC-1: a figure read after the last reset that is known is said, until its own window is over', async () => {
+  const HOUR = 3_600_000, says = (usage: Partial<Usage>, hours: number) => usageLine(account('a', 'laptop', usage), hours * HOUR);
+  // The statusline said the five hours start again at 1 h; the account idled, and its usage was checked at 3 h, which reads no time of a reset.
+  const checked: Partial<Usage> = { source: 'probe', observedAt: after(3 * HOUR), sessionPct: 85, weekPct: 41 };
+  const older = { ...checked, sessionResetsAt: after(HOUR), weekResetsAt: after(2 * HOUR) };
+  for (const [node, usage] of [['this node', checked], ['one from before, which leaves the old times beside it', older]] as const) {
+    assert.deepEqual([3, 7.9, 8, 170.9, 171].map((h) => says(usage, h)), ['5 h 85% used', '5 h 85% used', 'Week 41% used', 'Week 41% used', 'not measured'], node);
+  }
+  assert.equal(says({ ...older, source: 'statusline' }, 3), 'not measured', 'a statusline says each figure with its reset: that one is of the window before');
+  const p = await draw(createElement(CardView, { card: cardsOf([account('a', 'laptop', { ...checked, observedAt: after(0) })])[0] }));
+  assert.match(p.text('account-card-a') ?? '', /^a5 h 85% used.*5 h85%/);
   await p.close();
 });
 

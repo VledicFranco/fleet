@@ -63,7 +63,8 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
   const full = useFull();
   // A panel on a small screen takes all of it.
   const hidden = cover === 'all' || (cover === 'side' && small);
-  const shown = usePageShown(), seen = shown && !hidden;
+  const [far, setFar] = useState(false);
+  const shown = usePageShown(), seen = shown && !hidden && !far;
   const moves = useMoves(sessions, seen);
   const zones = useMemo(() => sceneOf({ nodes, accounts, hub: hub ?? null, plugins, tasks, suggestions, domains, ...asks, ...live, full, moves, compact: shape !== 'wide' }), [nodes, accounts, hub, plugins, tasks, suggestions, domains, asks, live, full, moves, shape]);
   const ties = useMemo(() => tiesOf(zones, live.her, moves), [zones, live.her, moves]);
@@ -125,7 +126,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
   if (!fleet.loaded) return <div className="center muted" role="status">Loading…</div>;
   return (
     <div className={`mission cover-${cover}`} data-shape={shape} data-lost={lost !== null}>
-      <Canvas ref={canvas} zones={zones} placed={placed} shape={shape} face={face} herAccount={herAccount} ties={ties} seen={seen} covered={covered.current} lost={lost} arranging={arranging}
+      <Canvas ref={canvas} zones={zones} placed={placed} shape={shape} face={face} herAccount={herAccount} ties={ties} seen={seen} onFar={setFar} covered={covered.current} lost={lost} arranging={arranging}
         onPlace={place} />
       <Status counts={counts} full={zones.some((z) => z.full)} lost={lost} connected={fleet.connected} onNext={next} />
       {setup && cover === 'none' && <div ref={first} className="mission-setup">{setup}</div>}

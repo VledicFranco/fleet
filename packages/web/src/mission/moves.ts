@@ -1,7 +1,7 @@
 // A session that moves to another account, and for how long the map shows it (H-14; UX.md, «Which account it spends»). The
 // page compares each session's account with the one it last had, so nothing is missed while the hub was out of reach, and
-// what it only learns as it opens is no move. What just happened stands for 12 s of looking, not of time: a phone taken out
-// of a pocket still shows it.
+// what it only learns as it opens is no move. What just happened stands for 12 s of looking at the map, not of time: a phone taken
+// out of a pocket still shows it, and so does a map seen from far, once the owner comes near enough to see its cards.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 
@@ -46,7 +46,7 @@ export function useUntilLooked(what: unknown, seen: boolean, over: () => void): 
   }, [what, seen]);
 }
 
-/** The moves the map shows now. `seen`: the owner can see the map. */
+/** The moves the map shows now. `seen`: the owner can see the map's cards. */
 export function useMoves(sessions: readonly SessionInfo[], seen: boolean): readonly Move[] {
   const had = useRef(new Map<string, string>());
   const [moves, setMoves] = useState<readonly Move[]>([]);

@@ -4,12 +4,13 @@
 import { useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { del, errorText, post, ui } from '../data/index.ts';
-import { accountTone, Icon, Meter, navigate, relTime, shortPath, ToneBadge } from '../kit/index.ts';
+import { accountTone, Icon, Meter, navigate, relTime, shortPath, ToneBadge, usageNow, useTick } from '../kit/index.ts';
 
 const LABEL: Record<AccountInfo['status'], string> = { unknown: 'checking', 'needs-login': 'needs login', ready: 'ready', depleted: 'out of usage' };
 
 export function AccountsPanel({ nodes, accounts, sessions }: { nodes: NodeInfo[]; accounts: AccountInfo[]; sessions: SessionInfo[] }) {
   const on = new Map(nodes.map((n) => [n.id, n]));
+  useTick(30_000);
   return (
     <section data-testid="accounts-panel">
       {accounts.length === 0 && <p className="muted small">No accounts yet. Add the one you already use, or log in another subscription.</p>}
@@ -53,8 +54,9 @@ function AccountRow({ a, online, node, running }: { a: AccountInfo; online: bool
     });
   };
   const needsLogin = a.status === 'needs-login' || a.status === 'unknown';
+  const used = usageNow(a, Date.now());
   const foot = [
-    a.status === 'depleted' && a.depletedUntil ? `back ${relTime(a.depletedUntil)}` : a.usage?.weekResetsText ? `resets ${a.usage.weekResetsText}` : null,
+    a.status === 'depleted' && a.depletedUntil ? `back ${relTime(a.depletedUntil)}` : used.week !== null && a.usage?.weekResetsText ? `resets ${a.usage.weekResetsText}` : null,
     running > 0 ? `${running} session${running === 1 ? '' : 's'}` : null,
   ].filter(Boolean).join(' · ');
   return (
@@ -90,8 +92,8 @@ function AccountRow({ a, online, node, running }: { a: AccountInfo; online: bool
       </div>
       {!needsLogin && (
         <div className="meters">
-          <Meter label="Week" pct={a.usage?.weekPct} testId="account-week" />
-          <Meter label="5 hours" pct={a.usage?.sessionPct} testId="account-session" />
+          <Meter label="Week" pct={used.week} testId="account-week" />
+          <Meter label="5 hours" pct={used.fiveHours} testId="account-session" />
         </div>
       )}
       {foot && <div className="muted small" title={a.usage ? `Usage checked ${relTime(a.usage.observedAt)}` : undefined}>{foot}</div>}

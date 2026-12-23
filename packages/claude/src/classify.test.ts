@@ -1,7 +1,7 @@
 // Fixtures are verbatim screen reads from real Claude Code 2.1.341 (docs/spikes/tui-web, 2026-12-10).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answerKey, classifyScreen, parseUsagePanel, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, projectSlug, usageFromStatusline, mergeUsage } from './index.ts';
+import { answerKey, classifyScreen, parseUsagePanel, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, projectSlug, usageFromProbe, usageFromStatusline, mergeUsage } from './index.ts';
 import { PERMISSION, PLAN, PLAN_45, FETCH, FETCH_45, QUESTION, QUESTION_45, MENUS, RUN } from './screens.testkit.ts';
 
 const TRUST = `────────────────────────────────────────────────────────────────────────────────
@@ -234,5 +234,15 @@ test('usage from statusline + merge', () => {
   const m = mergeUsage({ observedAt: 'a', source: 'probe', sessionPct: 3, weekPct: 10 }, u);
   assert.equal(m.sessionPct, 3);
   assert.equal(m.weekPct, 15);
+});
+
+test('H-14 AC-1: a reading made after a window started again keeps nothing of the window before; one made within it keeps when it ends', () => {
+  const at = (hour: number) => new Date(Date.UTC(2026, 0, 1, hour)), sec = (hour: number) => at(hour).getTime() / 1000;
+  const seen = usageFromStatusline({ rate_limits: { five_hour: { used_percentage: 90, resets_at: sec(1) }, seven_day: { used_percentage: 38, resets_at: sec(48) } } }, at(0))!;
+  const probe = (hour: number, sessionPct: number | null) => mergeUsage(seen, usageFromProbe({ sessionPct, sessionResetsText: null, weekPct: 41, weekResetsText: 'Jan 3' }, at(hour)));
+  assert.deepEqual(probe(3, 85), { observedAt: at(3).toISOString(), source: 'probe', sessionPct: 85, weekPct: 41, weekResetsAt: at(48).toISOString(), weekResetsText: 'Jan 3' });
+  assert.equal(probe(0.5, 95).sessionResetsAt, at(1).toISOString(), 'the same five hours: they end when the statusline said');
+  assert.equal(probe(3, null).sessionPct, undefined, 'not read, and over');
+  assert.equal(probe(0.5, null).sessionPct, 90, 'not read, and still so');
 });
 

@@ -102,10 +102,15 @@ test('where the owner put a zone it stays, the others make room, and it grows aw
   assert.deepEqual([z.get('life')!.x + z.get('life')!.w, z.get('life')!.y], [-400, -900], 'a zone west of her is held by its near corner');
 });
 
-test('H-14 AC-1: a tie runs from the edge of its session, or of Lysica, to the edge of its account, and crosses no card and not her, whatever the fleet and the screen', () => {
+/** What a line through these corners passes over. */
+const over = (corners: Array<[number, number]>, all: Iterable<readonly [string, Box]>): string[] => [...all].filter(([, b]) => corners.slice(1).some(([bx, by], i) => {
+  const [ax, ay] = corners[i];
+  return Math.min(ax, bx) < b.x + b.w - 1 && Math.max(ax, bx) > b.x + 1 && Math.min(ay, by) < b.y + b.h - 1 && Math.max(ay, by) > b.y + 1;
+})).map(([id]) => id);
+
+test('H-14 AC-1: a tie runs from the edge of its session, or of Lysica, to the edge of its account, and crosses no card and not her, whatever the fleet and the screen, with the zones where Fleet puts them', () => {
   let seed = 23, ties = 0;
   const upTo = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
-  const crosses = ([ax, ay]: [number, number], [bx, by]: [number, number], b: Box) => Math.min(ax, bx) < b.x + b.w - 1 && Math.max(ax, bx) > b.x + 1 && Math.min(ay, by) < b.y + b.h - 1 && Math.max(ay, by) > b.y + 1;
   for (const shape of ['wide', 'tall', 'low'] as const) for (let k = 0; k < 150; k++) {
     const some = (prefix: string, n: number, tall = false) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, rows: tall && shape === 'wide' ? 1 + upTo(3) : 1 }));
     const zones: ZoneIn[] = [
@@ -122,14 +127,41 @@ test('H-14 AC-1: a tie runs from the edge of its session, or of Lysica, to the e
       for (let i = 1; i < corners.length; i++) {
         const [a, b] = [corners[i - 1], corners[i]];
         assert.ok(a[0] === b[0] || a[1] === b[1], `${what}: straight`);
-        for (const [id, card] of all) assert.ok(!crosses(a, b, card), `${what}: over ${id}`);
       }
+      assert.deepEqual(over(corners, all), [], what);
       const [x, y] = corners[0], last = corners.at(-1)!;
       assert.ok(from === 'lysica' ? x > box.x && x < box.x + box.w && (y === box.y || y === box.y + box.h) : x === box.x && y === box.y + box.h / 2, `${what}: where it starts`);
       assert.deepEqual(last, [end.x, end.y + end.h / 2], `${what}: where it ends`);
     }
   }
   assert.ok(ties > 5000, `${ties} ties`);
+});
+
+test('H-14 AC-1: with a computer where the owner put it, beside the engine room at any height, above or below it, its ties still cross no card, and hers not her', () => {
+  const seen = { beside: 0, above: 0, below: 0 };
+  for (const [sessions, accounts] of [[1, 1], [5, 3], [8, 2], [14, 9]]) for (const x of [-2000, -640, 420, 1500]) for (let y = -1200; y <= 1500; y += 50) {
+    const p = arrange([{ id: 'pc', side: 'east', cards: cards('s', sessions) }, { id: 'machine', side: 'south', cards: cards('a', accounts) }], 'wide', new Map(), { pc: { x, y } });
+    const [pc, machine] = p.zones, all = absolute(p);
+    if (overlap(pc, machine)) continue;
+    seen[pc.y > machine.y + machine.h ? 'below' : pc.y + pc.h < machine.y ? 'above' : 'beside']++;
+    for (let a = 0; a < accounts; a++) {
+      for (let s = 0; s < sessions; s++) assert.deepEqual(over(tieCorners(p, 'wide', { from: `s${s}`, to: `a${a}` })!, all), [], `${sessions} sessions at ${x},${y}: s${s} to a${a}`);
+      assert.deepEqual(over(tieCorners(p, 'wide', { from: 'lysica', to: `a${a}` })!, [['lysica', p.lysica]]), [], `from her to a${a}, at ${x},${y}`);
+    }
+  }
+  assert.ok(Math.min(...Object.values(seen)) > 50, JSON.stringify(seen));
+  // The engine room level with her, on either side: hers leaves by that side.
+  for (const x of [-900, 400]) {
+    const p = arrange([{ id: 'machine', side: 'south', cards: cards('a', 3) }], 'wide', new Map(), { machine: { x, y: -60 } });
+    assert.deepEqual(over(tieCorners(p, 'wide', { from: 'lysica', to: 'a0' })!, [...absolute(p), ['lysica', p.lysica]]), [], `the engine room at ${x}`);
+  }
+});
+
+test('H-14 AC-1: a tie to a computer below the engine room runs along the engine room\'s foot, not round its head', () => {
+  const p = arrange([{ id: 'pc', side: 'east', cards: cards('s', 2) }, { id: 'machine', side: 'south', cards: cards('a', 3) }], 'wide', new Map(), { pc: { x: 0, y: 900 } });
+  const machine = p.zones[1], corners = tieCorners(p, 'wide', { from: 's0', to: 'a0' })!;
+  assert.deepEqual(corners.filter(([, y]) => y > machine.y + machine.h && y < 900).map(([, y]) => y), [machine.y + machine.h + 14, machine.y + machine.h + 14]);
+  assert.ok(corners.every(([, y]) => y > machine.y), 'never over its head');
 });
 
 test('H-14 AC-1: a tie is one line through its corners, and there is none to what has no place', () => {

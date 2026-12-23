@@ -26,6 +26,15 @@ test('usage: 100 % depletes once; only a probe with headroom recovers', () => {
   assert.deepEqual([back.account.status, back.event?.kind, back.account.depletedUntil], ['ready', 'account.recovered', null]);
 });
 
+test('H-14 AC-1: a reading after the reset goes by itself: the full window before it neither depletes the account again nor says when it is back', () => {
+  const full: Usage = { sessionPct: 100, sessionResetsAt: '2026-01-01T05:00:00.000Z', weekPct: 40, observedAt: '2026-01-01T04:00:00.000Z', source: 'statusline' };
+  const back = acc({ usage: full }), now = new Date('2026-01-01T09:00:00.000Z');
+  const read = (u: Partial<Usage>) => afterUsage(back, { observedAt: now.toISOString(), source: 'probe', ...u }, now).account;
+  assert.equal(read({ weekPct: 41 }).status, 'ready', 'its five hours were not read, and those of before are over');
+  const again = read({ weekPct: 41, sessionPct: 100 });
+  assert.deepEqual([again.status, again.depletedUntil], ['depleted', '2026-01-01T10:00:00.000Z'], 'for an hour, not until a time that has passed');
+});
+
 test('a limit notice depletes until the reset; the reset passing recovers it', () => {
   const now = new Date('2026-01-01T00:00:00Z');
   const a = afterLimit(acc({ usage: usage(90) }), 'weekly limit', now);

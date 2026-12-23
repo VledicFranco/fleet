@@ -51,17 +51,21 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
 - **Which account it spends** (H-14). At rest it is said in words, and no line is drawn: with twenty sessions a line each is a
   tangle nobody reads. A session's card names its account, from mid-way too, and so do the words under Lysica's face. An
   account's card says the fuller of its two limits («Week 38% used», «5 h 95% used»), or «out of usage», «needs a login» or
-  «not measured». A figure that is over is not said: its window has started again, or the account was out of usage and is back.
+  «not measured». A figure that is over is not said, nor on the accounts page or in New session: its window has started again, or
+  the account was out of usage and is back. A check of `/usage` reads no time of the reset: where nothing else said it, a
+  figure stands until five hours, or seven days, after the account's last reading.
   Where two computers have an account of the same name, the cards of both say whose they are («on laptop»).
   - **A look** draws the ties: one line from the account to each session on it, with a ring round both ends. The pointer that
     stays on a card for 150 ms is a look, and so are the keyboard's focus and a tap. A tap also opens the card's page: the tie is
     there on return, for 12 s of looking or until a tap elsewhere on the map.
   - **A move** to another account shows by itself: the new tie draws once, the old one is dotted, and the card says «work →
     personal», from near in the place of its folder and domain. So it is read on a phone too, where the accounts may be out of
-    view. After 12 s of looking it is over; a move made while the page was in a pocket or under a panel waits for the owner. The
+    view. After 12 s of looking at the map it is over, also where its card was out of view; a move made while the page was in a
+    pocket, under a panel or seen from far, where no card is drawn, waits until the owner is there or comes nearer. The
     page compares each session's account with the one it last had, so it knows of no move from before it was opened.
-  - The lines run in the gaps between the cards, never over one, and those of one computer share their way. They are neutral,
-    for a colour here means a state. That they show only for what is looked at is as in [Nomad's
+  - The lines run in the gaps between the cards, and those of one computer share their way. With the zones where Fleet puts them
+    none passes a card; once the owner has moved one, a line may pass behind Lysica or behind a zone that stands in its way. They
+    are neutral, for a colour here means a state. That they show only for what is looked at is as in [Nomad's
     topology](https://developer.hashicorp.com/nomad/docs/monitor/cluster-topology). From far there are none.
 - **What it takes.** A session's memory and CPU stand on the top line of its card, in its row and on its page; CPU is in %
   of one core. On a card what the session asks takes that place: the owner acts on that first. A computer's zone says what

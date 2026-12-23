@@ -65,7 +65,7 @@ name in the owner's file once there are domains, «No domain» for the built-in 
 and nothing without domains), what a session or a computer takes in words (`kit/takes.tsx`), which of the plugins' items wait and the one button that mends a connection (`kit/plugins.ts`), events
 in plain words (`kit/events.ts`, releases, updates and every event of a decision card included), all that waits for the owner as decision cards
 (`decisions/decide.ts`), what is on the canvas (`mission/scene.ts`: zones of cards, each with its state, and which session is tied to which account), how much of an account
-is used, never by a figure that is over (`mission/usage.ts`), which session just moved to another account (`mission/moves.ts`, H-14), and where it all stands
+is used, never by a figure that is over (`kit/usage.ts`: its card, the accounts page and New session), which session just moved to another account (`mission/moves.ts`, H-14), and where it all stands
 (`mission/layout.ts`, in three shapes: wide, tall, and low for a phone on its side. Until the owner looks elsewhere or
 presses «Show everything» a card keeps its slot and a zone its largest size, so a session that starts or ends moves
 something else only when its zone outgrows that size; then the holes of what ended are closed), what Fleet runs and the «Release» button with its
@@ -86,7 +86,7 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   name and spawn rules, a session's domain, `DomainTag`, which its card, its row and its panel show beside its account, and
   `sessionAbout`, what the pointer shows over its card or its row, and a session's own git worktree: the one Remove both
   buttons call, what it says became of the copy, and the line that stays (`worktree.ts`, N-7), with the command to remove one by hand and its button (`CopyCommand`), and what a session or a computer takes (`takes.tsx`, O-12)).
-- `mission`: the canvas. `scene.ts`, `usage.ts` and `layout.ts` (pure), and `moves.ts` ← `cards.tsx` (one card, drawn both as a name with its
+- `mission`: the canvas. `scene.ts` and `layout.ts` (pure), and `moves.ts` ← `cards.tsx` (one card, drawn both as a name with its
   state and whole; the stylesheet shows the one for the distance), `Ties.tsx` (the line between a session and its account, for a look or a move) and `takes.tsx` (what a computer's sessions take, on its zone's head) ← `Canvas.tsx` (React Flow, `@xyflow/react`, and the
   camera) ← `Mission.tsx`, which lays the tray, the dock, the counts and the camera's buttons (`Status.tsx`) and the first steps
   (`Setup.tsx`) over it.
@@ -110,8 +110,8 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
 ## Verification
 `npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`: no event the hub's code logs for a decision card shows as its raw name, `kit/plugins.test.ts`, `kit/vault.test.ts`, `kit/format.test.ts`,
 `kit/worktree.test.ts`: a Remove that always says what became of a session's own worktree, in a toast that stays long enough and a line that says all of it with the command to copy, and a New session that never means the shared folder instead,
-`accounts/accounts.test.ts`, `lysica/lysica.test.ts`, `lysica/voice.test.ts`: the microphone is never left open, `decisions/decide.test.ts` (the hub's decision cards first, the other kinds as before), `plugins/plugins.test.ts`: a connection's
-form, and an opened card whose list moves or changes; `mission/scene.test.ts` and `mission/layout.test.ts`: what is on the canvas, that nothing overlaps and nothing moves, and that a tie crosses no card;
+`accounts/accounts.test.ts`: a new account's name, and no figure of usage that is over, `lysica/lysica.test.ts`, `lysica/voice.test.ts`: the microphone is never left open, `decisions/decide.test.ts` (the hub's decision cards first, the other kinds as before), `plugins/plugins.test.ts`: a connection's
+form, and an opened card whose list moves or changes; `mission/scene.test.ts` and `mission/layout.test.ts`: what is on the canvas, that nothing overlaps and nothing moves, and that a tie crosses no card where Fleet placed the zones;
 `mission/ties.test.ts` and `mission/moves.test.ts`: which account a session's card says and what an account's says of its usage, and for how long a move shows;
 `kit/takes.test.ts` and `mission/takes.test.ts`: what sessions take, in words, following each reading, and nothing where it is not known;
 `mission/domains.test.ts`: a session's domain on its card, under the pointer over it and on its row, and nothing of domains without them;
@@ -126,7 +126,7 @@ whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's pl
 Chrome's criteria and the build id the hub reads (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
 (`sw.test.ts`: the cached shell on a hung or 502 response, also for the content-named bundle, no timeout outside the shell, the API untouched). The views are verified in a real browser by the e2e suite
 (`packages/e2e/tests/mission.spec.ts`: the canvas and its camera in eight window sizes, that everything is large enough to
-press, how panels close, a computer and the hub away; `measure.spec.ts`: a page looked at for a known time, in the hub's total; `resources.spec.ts`: what sessions take, on the map, in the list and in the panels, on a phone too; `tray.spec.ts`: a tap on a sheet that her words moved; `glass.spec.ts`: what is glass and what is not, that words on it read over something bright, and solid ground for who asks for it; `rotation.spec.ts`: the ties between sessions and accounts in four window sizes, and a move; `cards.spec.ts`: a decision card answered in the tray and heard by its session; `domains.spec.ts`: a session's domain on its card, row and panel, which name of a card's line gives way first, with or without domains, a letter and a whole «…» of each it cuts, every card's line as it is seen, and what the pointer shows over a row, and a session's own names (its name, folder, account and domain) whole and wrapping inside their cards on a phone, in its panel and in the list; `plugins.spec.ts`, `sessions.spec.ts`, `ux.spec.ts`,
+press, how panels close, a computer and the hub away; `measure.spec.ts`: a page looked at for a known time, in the hub's total; `resources.spec.ts`: what sessions take, on the map, in the list and in the panels, on a phone too; `tray.spec.ts`: a tap on a sheet that her words moved; `glass.spec.ts`: what is glass and what is not, that words on it read over something bright, and solid ground for who asks for it; `rotation.spec.ts`: the ties between sessions and accounts in four window sizes, and a move, from far too; `cards.spec.ts`: a decision card answered in the tray and heard by its session; `domains.spec.ts`: a session's domain on its card, row and panel, which name of a card's line gives way first, with or without domains, a letter and a whole «…» of each it cuts, every card's line as it is seen, and what the pointer shows over a row, and a session's own names (its name, folder, account and domain) whole and wrapping inside their cards on a phone, in its panel and in the list; `plugins.spec.ts`, `sessions.spec.ts`, `ux.spec.ts`,
 `lysica.spec.ts`, `vault.spec.ts`, …), which also takes screenshots for review.
 
 ## Observability
