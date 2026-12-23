@@ -70,7 +70,7 @@ test('her words move the open sheet while a finger is on its way to it, and so d
   await ctx.close();
 });
 
-test('she asks in her own panel on a short phone: the question and its answers are whole in sight, a long one opens at its beginning, and the line to her comes back', async ({ browser }) => {
+test('she asks in her own panel on a short phone: the question and its answers are whole in sight, a long one opens at its beginning and scrolls over answers that stay, and the line to her comes back', async ({ browser }) => {
   const her = await fleet.session('Lysica');
   const asks = async (text: string) => {
     await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text });
@@ -100,8 +100,26 @@ test('she asks in her own panel on a short phone: the question and its answers a
   await expect(page.getByTestId('lys-input')).toBeVisible();
   await asks(`create file ${'deeper/'.repeat(60)}hers-2.txt`);
   await expect(box).toBeVisible();
-  expect(await box.evaluate((e) => [e.scrollTop, e.scrollHeight > e.clientHeight]), 'too long for the screen, from its beginning').toEqual([0, true]);
-  await yes.scrollIntoViewIfNeeded();
+  const words = page.getByTestId('lys-asked');
+  // Nothing is scrolled here: what answers her is in sight as it comes, whatever she asks.
+  for (const [width, height] of [[360, 640], [375, 553]]) {
+    await page.setViewportSize({ width, height });
+    expect(await words.evaluate((e) => [e.scrollTop, e.scrollHeight > e.clientHeight + 40]), 'too long for the screen, from its beginning').toEqual([0, true]);
+    expect(await box.evaluate((e) => e.scrollHeight - e.clientHeight), 'only its words scroll').toBeLessThan(2);
+    for (const answer of ['lys-allow', 'lys-deny', 'lys-allow-always']) expect(await inSight(answer), `${answer} at ${width}x${height}`).toBeGreaterThan(0.95);
+  }
+  await page.screenshot({ path: test.info().outputPath('phone-she-asks-long.png'), animations: 'disabled' });
+  await words.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+  expect(await words.evaluate((e) => { const end = document.createRange(); end.selectNodeContents(e); return e.getBoundingClientRect().bottom - end.getBoundingClientRect().bottom; }), 'read to its end, no letter lies in the fade').toBeGreaterThan(10);
+  // The keyboard comes to them as the eye does: yes, no, and last the one that gives away more.
+  await yes.focus();
+  for (const next of ['lys-deny', 'lys-allow-always']) { await page.keyboard.press('Tab'); await expect(page.getByTestId(next)).toBeFocused(); }
+  // And what stands over them takes no second row for one button.
+  for (const width of [334, 345, 355]) {
+    await page.setViewportSize({ width, height: 640 });
+    expect(await page.locator('.lys-controls .pill').evaluateAll((b) => new Set(b.map((x) => Math.round(x.getBoundingClientRect().top))).size), `her three buttons in one row at ${width}`).toBe(1);
+  }
+  await page.setViewportSize({ width: 375, height: 553 });
   await expect(yes).not.toHaveAttribute('aria-disabled', 'true');
   await yes.tap();
   await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.state === 'idle'), 20_000, 'and so is the long one');

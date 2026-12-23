@@ -185,8 +185,11 @@
 .lys-note.warn { color: var(--warn); } .lys-note.err { color: var(--err); background: rgba(255, 107, 107, .08); }
 /* On a short screen the line to her, which is off while she asks, leaves its place to the question; not while the owner writes in it, or while it hears them, for the microphone is shut there. */
 @media (max-height: 800px) { .lys-panel:has(.lys-ask) .lys-composer:not(:has(.hearing, .lys-mic.busy, textarea:enabled)) { display: none; } }
-/* Under the conversation. What is asked is never cut: a long one scrolls in here, and its answers come after it. */
-.lys-ask { flex: 0 1 auto; max-height: 60%; overflow-y: auto; margin: 0 14px 10px; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--r-2); border: 1px solid var(--box); background: rgba(242, 184, 75, .08); }
+/* Under the conversation. What is asked is never cut: a long one scrolls by itself, and its answers never leave the screen. */
+.lys-ask { flex: 0 1 auto; min-height: 0; max-height: 60%; overflow: hidden; margin: 0 14px 10px; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--r-2); border: 1px solid var(--box); background: rgba(242, 184, 75, .08); }
+.lys-ask > * { flex: none; }
+/* Faded where it goes on, so that nobody answers half a command; the fade lies on nothing once it is at its end. */
+.lys-ask .asked-for { flex: 0 1 auto; min-height: calc(1lh + 12px); margin-bottom: -6px; padding-bottom: 12px; overflow-y: auto; overscroll-behavior: contain; -webkit-mask: linear-gradient(#000 calc(100% - 22px), transparent); mask: linear-gradient(#000 calc(100% - 22px), transparent); }
 .lys-typing { display: flex; align-items: center; gap: 8px; color: var(--lys-lilac); font-size: 12.5px; }
 .lys-typing > i { width: 5px; height: 5px; border-radius: 50%; background: var(--lys-teal); animation: lys-dot 1.2s ease-in-out infinite; }
 .lys-typing > i:nth-of-type(2) { animation-delay: .15s; } .lys-typing > i:nth-of-type(3) { animation-delay: .3s; }
@@ -303,25 +306,23 @@
   .lys-stage .lys-persona-text { display: none; }
   .lys-stage > :is(.lys-controls, .lys-drive, .lys-voice-hint) { grid-column: 1 / -1; justify-self: center; }
   .lys-stage .lys-moon { display: none; }
-  /* The stage's three buttons in one row, in wide letters too, and her question's in as few as they need. */
+  /* The stage's three buttons in one row, in wide letters too. */
   .lys-controls .pill { padding-inline: 10px; }
-  .lys-ask .row { gap: 6px; }
-  .lys-ask .btn { padding-inline: 9px; }
   .lys-tabs { padding: 4px 8px; }
   /* The words have a line of their own, the buttons the one under it. */
   .lys-inputrow { flex-wrap: wrap; }
   .lys-inputrow textarea { order: -1; flex: 1 0 100%; max-height: 110px; }
   .lys-inputrow .lys-mic { margin-right: auto; }
 }
-/* A short phone, while she asks: the question and its answers stay whole in sight as long as there is room at all. The
-   conversation above them gives way first, then what her switch says under its name. */
+/* A short phone, while she asks: the line to her, the words under her switch and the space around the conversation go at once;
+   the conversation shrinks next, down to nothing; only then do the question's own words scroll. Its answers never do. */
 @media (max-height: 800px) { @container panel (max-width: 560px) {
   .lys-ask { max-height: none; }
   .lys-panel:has(.lys-ask) .lys-thread { padding-block: 0; }
   .lys:has(.lys-ask) .lys-drive small { display: none; }
 } }
 /* The narrowest phones: the words are enough. */
-@container panel (max-width: 300px) { .lys-controls .icon { display: none; } }
+@container panel (max-width: 326px) { .lys-controls .icon { display: none; } }
 /* A phone on its side: she stands beside the conversation, small, and what is under her scrolls. */
 @media (max-height: 480px) and (min-aspect-ratio: 1/1) {
   .panel-body:has(> .lys) { padding: 6px var(--inset) 8px; }

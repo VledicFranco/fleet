@@ -73,7 +73,7 @@ const ASK = 'Ask her to start work on any of your computers, check on your agent
 export function emptyLead(state: SessionState): { lead: string; rest: string } {
   switch (state) {
     case 'gate': return { lead: 'She is waiting for you.', rest: 'Once you answer Claude Code\'s screen, she is ready for orders.' };
-    case 'awaiting-permission': return { lead: 'She is waiting for your permission.', rest: 'Allow or deny her request and she carries on.' };
+    case 'awaiting-permission': return { lead: 'She is waiting for your permission.', rest: 'Approve or deny her request and she carries on.' };
     case 'limited': return { lead: 'Her account is out of usage.', rest: 'Fleet moves her to an account with headroom, or she waits for it.' };
     case 'spawning': case 'exited': return { lead: 'She is waking.', rest: 'Fleet starts her; she is ready in a moment.' };
     case 'busy': return { lead: 'She is thinking.', rest: ASK };

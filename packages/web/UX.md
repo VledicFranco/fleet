@@ -231,7 +231,8 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
   owner chose it (2026-12-22). Who asks their device for more contrast gets the edge back, on every box.
 - What has the focus shows a ring, and scrolls clear of what stays in place over it.
 - **What a yes allows is never cut**: an approval shows the whole command, its lines as they are, what cannot be seen in it
-  made visible, and its answers come after it. One of over 4,000 characters says how many are missing.
+  made visible, and its answers come after it. One of over 4,000 characters says how many are missing. Where a phone has no
+  room for all of it, the words scroll by themselves, faded where they go on, and **the answers never leave the screen**.
 - **Every page holds in letters 15% wider than Segoe UI, Arial or Roboto**, as a Linux desktop's or somebody's own font has
   them, and local CI draws in such a font (`docs/standards/local-ci.md`). A row goes on in a second line, or its least
   important word gives way whole: the count beside a computer's name before a letter of the name, and on a short phone,
