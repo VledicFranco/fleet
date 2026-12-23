@@ -23,6 +23,7 @@ export const goOnNote = (cut: Cut, since: number | null = null): string => [
 const LEFT: Record<LeftWhy, string> = {
   prompted: 'it was given something to do already',
   stopped: 'somebody had stopped it',
+  replaced: 'another session took its place',
   task: 'its task has ended',
   ended: 'it ended',
   fresh: 'its conversation was not there to be resumed, so it starts anew and knows nothing of that work',

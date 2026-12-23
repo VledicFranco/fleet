@@ -7,10 +7,10 @@
 // only between `serve` and `standby` (api/feature.ts): two hubs of a release never both have it go on.
 import { NOTE_OPENING, promptWords, type FleetEvent, type SessionInfo } from '@fleet/protocol';
 import type { CardDesk } from '../cards/index.ts';
-import { replacedSessions, typeNote, type Hub } from '../fleet/index.ts';
-import { findLysica } from '../lysica/index.ts';
+import { LYSICA_ASLEEP, replacedSessions, typeNote, type Hub } from '../fleet/index.ts';
+import { findLysica, isLysica } from '../lysica/index.ts';
 import type { FeatureState } from '../store/index.ts';
-import { ASKED_AT_ONCE, cutIn, KEPT_MS, verdict, type CutWork, type LeftWhy } from './rules.ts';
+import { ASKED_AT_ONCE, cutIn, KEPT_MS, verdict, type CutWork, type LeftWhy, type OverWhy } from './rules.ts';
 import { askedWhy, GO, goOnCard, goOnNote, leftWhy, notInWhy } from './words.ts';
 
 /** The last event of the log that was looked at: a cut that a hub on trial, or one going away, wrote down is found by the hub that serves. */
@@ -171,6 +171,7 @@ export class Cuts {
     try {
       for (;;) {
         const r = await hub.rotation.sendCut(id, async (s, p) => {
+          if (this.putAway(id)) return 'away' as const; // since it was looked at last
           this.typing.add(id);
           try { return { ...(await typeNote(hub, s, p.text, 'work a restart cut')), ...p }; } finally { this.typing.delete(id); }
         });
@@ -219,10 +220,19 @@ export class Cuts {
   }
 
   /** What ended its work since its last prompt: somebody's stop, also one that did not go through (its computer was going away), its task's end, or, since it came back, its own. */
-  private overSince(id: string, k: Kept): 'stopped' | 'task' | 'ended' | null {
-    const { db } = this.hub, prompt = db.lastOf(id, PROMPT)?.id ?? 0;
+  private overSince(id: string, k: Kept): OverWhy | null {
+    const { db } = this.hub, away = this.putAway(id);
+    if (away) return away;
+    const prompt = db.lastOf(id, PROMPT)?.id ?? 0;
     const after = (kinds: string[], since: number): boolean => db.lastOf(id, kinds, undefined, since) !== null;
     return after(STOPS, prompt) ? 'stopped' : after(TASK_ENDS, prompt) ? 'task' : after(EXITS, Math.max(prompt, k.event)) ? 'ended' : null;
+  }
+
+  /** Lysica's session that her keeper stops as soon as it runs (fleet/keeper.ts): the owner put her to sleep, or another took her place. Its log does not say so. */
+  private putAway(id: string): 'stopped' | 'replaced' | null {
+    const { hub } = this, s = hub.sessions.get(id);
+    if (!s || !isLysica(s)) return null;
+    return hub.db.setting(LYSICA_ASLEEP) === 'true' ? 'stopped' : replacedSessions(hub).has(id) ? 'replaced' : null;
   }
 
   /** The option the owner chose on a card; null: none, or the card is kept no more. */

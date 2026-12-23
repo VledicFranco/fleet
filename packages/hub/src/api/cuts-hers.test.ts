@@ -1,0 +1,53 @@
+// Work a restart cut of Lysica's own session (ADR-035, ADR-008): her keeper stops her where the owner put her to sleep or another took her
+// place, and starts her again in the same conversation where she ended. With the real keeper on a real hub.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { LYSICA_ASLEEP, LYSICA_RETIRED, LYSICA_SUPERSEDING, LysicaKeeper } from '../fleet/index.ts';
+import { cut, cutTwice, ID, kept, log, notes, run, says, takes, typed, type Node, type World } from './cuts.testkit.ts';
+import { sleep, until } from './world.testkit.ts';
+
+const HOUR = 3_600_000;
+/** The stand-in's session is hers. */
+const hers = async (w: World, n: Node, state: 'idle' | 'spawning' = 'idle') => {
+  n.session(state, { role: 'supervisor', name: 'Lysica' });
+  await until('her session', () => w.hub.sessions.get(ID)?.role === 'supervisor');
+};
+const keeperOf = (w: World, persona = () => ({})) => new LysicaKeeper(w.hub, { apiToken: 't', enabled: true, tickMs: HOUR, bootGraceMs: 0, refreshQuietMs: 0, persona });
+const methods = (n: Node) => n.calls.map((c) => c.method);
+
+test('Lysica put to sleep, replaced or retired while her computer was away takes no note as she comes back: her keeper stops her, and her work is left', async () => {
+  for (const [key, value, why] of [[LYSICA_ASLEEP, 'true', 'somebody had stopped it'], [LYSICA_RETIRED, JSON.stringify([ID]), 'another session took its place'], [LYSICA_SUPERSEDING, JSON.stringify([{ id: ID, nodeId: 'n1' }]), 'another session took its place']]) {
+    await run(async (w, n) => {
+      await hers(w, n);
+      w.db.setSetting(key, value);
+      const keeper = keeperOf(w);
+      keeper.start();
+      try {
+        cut(n);
+        await until('it to be left', () => log(w, 'cut.left').length === 1);
+        await until('her to be stopped', () => methods(n).includes('session.kill'));
+        await sleep(700);
+        assert.deepEqual([log(w, 'cut.left').map((d) => d.why), typed(n), log(w, 'cut.resumed'), w.cards!.open()], [[why], 0, [], []], key);
+      } finally { keeper.stop(); }
+    });
+  }
+});
+
+test('put to sleep while her note waits or while her card does, she takes neither, also where her computer does not stop her', async () => {
+  await run(async (w, n) => {
+    await hers(w, n, 'spawning');
+    cut(n);
+    await until('the cut to be known', () => kept(w)?.phase === 'going');
+    w.db.setSetting(LYSICA_ASLEEP, 'true');
+    n.session('idle', { role: 'supervisor', name: 'Lysica' });
+    await until('it to be left', () => log(w, 'cut.left').length === 1);
+    assert.deepEqual([log(w, 'cut.left')[0].why, typed(n), w.hub.hasPendingResume(ID)], ['somebody had stopped it', 0, false]);
+  }, { state: 'spawning' });
+  await run(async (w, n) => {
+    await hers(w, n);
+    const card = await cutTwice(w, n);
+    w.db.setSetting(LYSICA_ASLEEP, 'true');
+    w.cuts!.tick();
+    assert.deepEqual([w.cards!.get(card.id).state, w.cards!.get(card.id).withdrawn?.why, w.cuts!.holds(ID)], ['withdrawn', 'somebody had stopped it', false]);
+  });
+});

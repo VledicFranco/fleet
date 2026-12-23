@@ -35,13 +35,14 @@ export interface Seen extends Pick<CutWork, 'cut' | 'fresh'> {
   before: { at: number; heard: number } | null;
   /** It took a prompt since it came back. */
   prompted: boolean;
-  /** Somebody stopped it, or its task ended, since its last prompt before the cut. */
-  over: 'stopped' | 'task' | 'ended' | null;
+  /** Somebody stopped it, or its task ended, since its last prompt before the cut; or it is a session of Lysica's that another replaced. */
+  over: OverWhy | null;
   /** The owner lets Fleet type what has a session go on (FLEET_ROTATE_RESUME_PROMPT is not empty). */
   types: boolean;
 }
 /** Why it does not go on, and why the owner is asked. */
-export type LeftWhy = 'prompted' | 'stopped' | 'task' | 'ended' | 'fresh';
+export type OverWhy = 'stopped' | 'replaced' | 'task' | 'ended';
+export type LeftWhy = 'prompted' | 'fresh' | OverWhy;
 export type AskedWhy = 'twice' | 'long-ago' | 'switched-off';
 export type Verdict = { does: 'goes-on' } | { does: 'asks'; why: AskedWhy } | { does: 'leaves'; why: LeftWhy };
 
