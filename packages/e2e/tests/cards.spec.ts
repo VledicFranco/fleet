@@ -15,6 +15,9 @@ import { Fleet, FLEET_ROOT, humanWindowPassed } from '../src/harness.ts';
 import { login, openPanel, openSession } from '../src/ui.ts';
 import { CARD_LIMITS, type DecisionCard, type SessionInfo } from '@fleet/protocol';
 
+// It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
+test.use({ serviceWorkers: 'block' });
+
 let fleet: Fleet;
 let worker: SessionInfo;
 let lysica: SessionInfo;
