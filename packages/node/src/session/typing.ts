@@ -156,7 +156,7 @@ export class Typing {
         void this.holdEnter(p, enter).finally(this.notes.typed(true));
         return { accepted: false, queued: true };
       }
-      if (this.s.moved(p)) return { accepted: false }; // no Enter for a claude that is stopped: whoever sent the words keeps them
+      if (this.s.moved(p)) return { accepted: false, cut: true }; // no Enter for a claude that is stopped: its sender is told to send them again
       const entered = take.entered();
       enter();
       let behind = false; // seen behind another prompt that took its turn: its box drawn without its words while it waits
@@ -171,7 +171,8 @@ export class Typing {
         if (!inQueue && !(hers && this.notes.boxWithout())) { this.s.event('session.submit.retry', {}); take.entered(); enter(); }
         await this.s.wait(settled, 6000);
       }
-      if (taken() || this.s.moved(p)) return { accepted: !this.s.moved(p) }; // what a handoff takes away is not said to be in
+      if (this.s.moved(p)) return { accepted: false, cut: true }; // taken or not: what a handoff takes away is not said to be in
+      if (taken()) return { accepted: true };
       // Typed while it works, or behind another prompt that took its turn, its box seen without its words then or now (its Enter
       // went into no dialog): it stands in Claude Code's own queue, also when a question of that turn came meanwhile.
       const other = working || inQueue || behind || (take.others() && (await this.s.look(), this.notes.boxWithout()));

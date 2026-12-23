@@ -36,6 +36,14 @@ test('A-23: of a prompt that is typed and not taken yet it says where it stands:
   assert.match(String(told.note), /do not send it again.* working reads it when it is done.* in a prompt box in shell mode, it stays there, unsent, until that is answered or cleared$/);
 });
 
+test('of a prompt whose claude a move to another account stopped it says to send it again, though that claude may have taken it', async () => {
+  const { tools, server } = fakeServer();
+  registerFleetTools(server as never, stubClient([], () => ({ status: 200, data: { accepted: false, cut: true } })));
+  const told = JSON.parse((await tools.get('fleet_send_prompt')!({ session: 'builder', text: 'hi' })).content[0].text) as Record<string, unknown>;
+  assert.equal(told.accepted, false);
+  assert.match(String(told.note), /moves to another account.*send it again once it is idle there/);
+});
+
 test('a refused call is a tool error with the hub\'s words, never a throw', async () => {
   const { tools, server } = fakeServer();
   const client = stubClient([], () => ({ status: 200, data: {} }));

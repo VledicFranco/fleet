@@ -1,9 +1,10 @@
-// The box under a session's terminal, on the page of Lysica's own session: what is written there is written to her.
+// The box under a session's terminal: on the page of Lysica's own session, what is written there is written to her; and what becomes
+// of the owner's words where Claude did not take them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { calls, draw, newPage } from '../page.testkit.ts';
+import { calls, draw, hub, newPage, wait } from '../page.testkit.ts';
 import { Composer } from './Composer.tsx';
 
 const session = (role: string, name: string) => ({ id: name, name, role, state: 'idle', cwd: '/w', nodeId: 'n', accountId: 'a', createdAt: '2026-01-01T00:00:00Z' }) as unknown as SessionInfo;
@@ -16,4 +17,50 @@ test('E-12 AC-3: the box on her own session\'s page tells the hub that the owner
     assert.equal(calls.filter((c) => c.path === '/api/lysica/writing').length, told, s.name);
     await p.close();
   }
+});
+
+test('words that a move to another account took away with its claude are back in the box, before what was written meanwhile, and stay there though that claude had taken them', async () => {
+  newPage();
+  const s = session('worker', 'api'), took = { ...s, lastPrompt: 'do the thing' };
+  const box = (of: SessionInfo) => createElement(Composer, { s: of, asks: null });
+  let answer = (_: object) => {};
+  hub.set('/api/sessions/api/prompt', () => new Promise((is) => { answer = is; }));
+  const p = await draw(box(s));
+  const send = async (words: string) => { await p.fire('composer', 'onChange', { target: { value: words } }); await p.tap('composer-send'); };
+  await send('do the thing');
+  assert.equal(p.props('composer').value, '');
+  await p.fire('composer', 'onChange', { target: { value: 'and then this' } });
+  answer({ accepted: false, cut: true });
+  await wait(50);
+  await p.show(box(took)); // that it took them can be heard after the answer, or before it
+  assert.equal(p.props('composer').value, 'do the thing\nand then this');
+  assert.match(p.text('composer-sent')!, /moving to another account.*back in the box: send it again once it has moved/);
+  await p.tap('composer-send');
+  answer({ accepted: true });
+  await wait(50);
+  assert.deepEqual([p.props('composer').value, p.text('composer-sent')], ['', null], 'sent again, and in');
+  await send('do the thing');
+  answer({ accepted: false, cut: true });
+  await wait(50);
+  assert.deepEqual([p.props('composer').value, p.text('composer-sent') !== null], ['do the thing', true], 'taken before the answer');
+  await p.fire('composer', 'onChange', { target: { value: '' } });
+  assert.equal(p.text('composer-sent'), null, 'the owner wants it no more: nothing is left to say');
+  // Any other that is not confirmed may still be read: it does not come back, to be sent twice, and nothing is left to say once it was.
+  for (const [how, said] of [[{ queued: true }, /reads it when it is done/], [{}, /nothing says Claude took it/]] as const) {
+    await p.show(box(s));
+    await send('do the thing');
+    answer({ accepted: false, ...how });
+    await wait(50);
+    assert.equal(p.props('composer').value, '');
+    assert.match(p.text('composer-sent')!, said);
+    await p.show(box(took));
+    assert.equal(p.text('composer-sent'), null);
+  }
+  // A login's code is no prompt: it is not kept.
+  await p.show(box({ ...s, state: 'gate', gate: 'login' }));
+  await send('the code');
+  answer({ accepted: false, cut: true });
+  await wait(50);
+  assert.deepEqual([p.props('composer').value, p.text('composer-sent')], ['', null]);
+  await p.close();
 });

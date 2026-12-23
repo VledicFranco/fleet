@@ -313,24 +313,24 @@ test('a prompt sent while a handoff is under way is refused with nothing typed, 
   await assert.rejects(s.submit('do the thing'), MOVING);
 });
 
-test('a prompt on its way in as a handoff begins is never said to be taken or queued: its turn or its place in the queue ends with the claude that had it', async (t) => {
+test('a prompt on its way in as a handoff begins is said to be cut, never taken or queued: its turn or its place in the queue ends with the claude that had it', async (t) => {
   const f = fixture(t);
   let sent!: Promise<unknown>;
   const pasted = async (s: ManagedSession, first: Claude) => { sent = s.submit('do the thing'); await until(() => first.written.length > 0); };
   // Pasted, its Enter not pressed yet: none is pressed any more, whether the handoff waits for the screen or was over before that Enter was due.
   const waits = await f.handedAtOnce('waits', pasted);
-  assert.deepEqual(await sent, { accepted: false });
+  assert.deepEqual(await sent, { accepted: false, cut: true });
   waits.first.draw(BOX);
   await waits.moved;
   const atBox = await f.worker('at its box', BOX, 'idle'), left = f.claudes.at(-1)!;
   await pasted(atBox, left);
   await f.d.handoff({ sessionId: atBox.id, toAccountId: 'acc_2' });
-  assert.deepEqual(await sent, { accepted: false });
+  assert.deepEqual(await sent, { accepted: false, cut: true });
   assert.deepEqual([waits.first, left, f.claudes.at(-1)!].map((c) => [c.written.length, c.written.includes(KEYS.enter)]), [[1, false], [1, false], [0, false]]);
   // Its Enter pressed, and taken while the handoff waits for the screen: that ends the wait, and the turn is cut.
   const entered = await f.handedAtOnce('entered', async (s, first) => { await pasted(s, first); await until(() => first.written.includes(KEYS.enter)); });
   entered.s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt: 'do the thing' });
-  assert.deepEqual(await sent, { accepted: false });
+  assert.deepEqual(await sent, { accepted: false, cut: true });
   await entered.moved;
   assert.deepEqual([entered.s.info.accountId, entered.s.trust.given], ['acc_2', true], 'it took a prompt: past the question');
   // A question of its start opens over it: no Enter is held for a claude that is being stopped, and runs on for a moment.
@@ -338,7 +338,7 @@ test('a prompt on its way in as a handoff begins is never said to be taken or qu
   let end = asked.first.end;
   asked.first.end = () => {};
   asked.first.draw(TRUST);
-  assert.deepEqual(await sent, { accepted: false });
+  assert.deepEqual(await sent, { accepted: false, cut: true });
   end();
   await asked.moved;
   // In the queue of one at work: said at once, not once its wait to be taken ran out.
@@ -351,7 +351,7 @@ test('a prompt on its way in as a handoff begins is never said to be taken or qu
   await until(() => first.written.includes(KEYS.enter));
   first.draw(BOX);
   const at = Date.now(), moved = f.d.handoff({ sessionId: s.id, toAccountId: 'acc_2' });
-  assert.deepEqual(await sent, { accepted: false });
+  assert.deepEqual(await sent, { accepted: false, cut: true });
   assert.ok(Date.now() - at < 2000);
   end();
   await moved;

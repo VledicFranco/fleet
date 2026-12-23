@@ -203,11 +203,11 @@ export interface RpcResults {
   /**
    * `queued`: not to be sent again. It was typed while Claude works, which reads it when it is done; or a question opened before its
    * Enter, which then waits for the answer, or its box shows the supervisor's words in shell mode, where it waits until they are cleared
-   * (if it can never be pressed, the event `session.submit.undelivered` says so). Neither: nothing says it was taken, or a handoff stopped
-   * the claude that had it.
+   * (if it can never be pressed, the event `session.submit.undelivered` says so). `cut`: to be sent again. A handoff takes the claude that
+   * had it away, whether that one had taken it or not (a node before this field never says it). Neither: nothing says it was taken.
    */
-  'session.submit': { accepted: boolean; queued?: true };
-  'session.note': { accepted: boolean; queued?: true };
+  'session.submit': { accepted: boolean; queued?: true; cut?: true };
+  'session.note': { accepted: boolean; queued?: true; cut?: true };
   'session.interrupt': { ok: true };
   'session.answer': { ok: true };
   'session.resize': { ok: true };

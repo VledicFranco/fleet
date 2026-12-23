@@ -85,7 +85,7 @@ fenced and apart), `cards.ts` (asking by a decision card, and reading one: Fleet
 `reads.test.ts` and `states-only.test.ts` share (a server that collects tools, a stub hub client); the other tests bring their own.
 
 ## Verification
-`npm --workspace @fleet/mcp test` (`tools.test.ts`): the tool set, `fleet_release`'s request, `fleet_wait`'s ceiling, suggestion versus accepted, refusals as tool errors,
+`npm --workspace @fleet/mcp test` (`tools.test.ts`): the tool set, `fleet_release`'s request, `fleet_wait`'s ceiling, suggestion versus accepted, a prompt to be sent again, refusals as tool errors,
 probe sessions hidden, what sessions take (and a hub that cannot say), the status tools' answers as ids, states and counts with names and folders guarded, `fleet_probe_usage`'s figures and times, the client's bearer token, states-only header and error text, the vault tools' routes and `fleet_spawn`'s secrets,
 browser, slug-only name and worktree (refused before anything starts on a Fleet that predates worktrees, or a git that cannot make one); `studio.test.ts`: references and `saveTo` refused
 before anything leaves the machine or is painted, the real extension, never overwriting; `plugins.test.ts`, through the real

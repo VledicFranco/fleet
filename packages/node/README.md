@@ -97,7 +97,7 @@ what state.json keeps, never a question nor a preview, and a session that died o
 a vault grant and a browser through the daemon with a stub PTY: that session's environment alone, never SessionInfo or
 an event, a revive and a restart keep them, one live session per profile, forget keeps the profile
 (`daemon/vault-browser.test.ts`); a revive and a handoff start the supervisor with the `fleet` server and token the hub sends now, keep its own
-when it sends none, and renew a session's record on trial with its new account (`daemon/restart.test.ts`); which session's trust in its folder a handoff carries, and that a prompt sent meanwhile is refused, one it cut is not said to be in, and a worker's first one is typed on the new account (`daemon/handoff.test.ts`); a stop that failed answered as such, tried again, its late end shown,
+when it sends none, and renew a session's record on trial with its new account (`daemon/restart.test.ts`); which session's trust in its folder a handoff carries, and that a prompt sent meanwhile is refused, one it cut is said to be cut, and a worker's first one is typed on the new account (`daemon/handoff.test.ts`); a stop that failed answered as such, tried again, its late end shown,
 and no session moved to another account past it, and on every system a real process that ignores the hang-up ended and shown so (`daemon/stop.test.ts`); who the hub is asked for as a conversation starts, and that no hub, an old or a slow one never holds her up, through the hook's own command
 (`daemon/digest.test.ts`); the reader: launched with no tool, MCP server or grant, its words in no event, opened by
 nobody, its transcript deleted and no other, one at a time on a computer, none started on Windows (`daemon/reader.test.ts`);
