@@ -50,11 +50,6 @@ export function isAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; }
 }
 
-/** Full command line of a live process, or null. */
-export async function commandOf(pid: number): Promise<string | null> {
-  return (await processTable()).get(pid)?.command ?? null;
-}
-
 const signal = (pid: number, sig: NodeJS.Signals) => { try { process.kill(pid, sig); } catch { /* gone */ } };
 
 export interface TerminateOptions {

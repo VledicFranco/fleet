@@ -12,7 +12,7 @@ through `@napi-rs/keyring`, and imports only `@fleet/protocol` (the name rule). 
   value), `entry(name)`, `put(name, value, {note?, agents?})` → `VaultEntry`, `get(name)` → value or `null`,
   `delete(name)` → whether there was one, `close()`.
 - `VaultRefused` with `reason` one of `REFUSALS` (`bad_name`, `empty`, `claude_credential`, `tampered`, `wrong_key`).
-- Key stores: `KeyStore` (the port), `keychainKeyStore(service, account)`, `fileKeyStore(path)`, `memoryKeyStore()`;
+- Key stores: `KeyStore` (the port), `keychainKeyStore(service, account)`, `fileKeyStore(path)`;
   `openKey({mode, keychain, file, vaultExists?})` → `{key, source: 'keychain' | 'file', reason}`; `keyModeOf(FLEET_VAULT_KEY)`;
   `KEYCHAIN_SERVICE` (`fleet-vault`); `VAULT_FILE` (`vault.db`).
 - The cipher, for tests and the hub's own checks: `seal(key, name, value, agents?)` → `{nonce, ct}`, `open(key, name, nonce, ct, agents?)`.
@@ -26,7 +26,7 @@ calls a network, never logs: values and keys leave only as return values.
 - `KeyStore` (`kind`, `load()` → 32 bytes or `null`, `save(key)`): where the master key lives. The keychain store loads
   `@napi-rs/keyring` lazily and treats any failure (no module, no keychain service, a locked store) as "no keychain";
   the file store writes `vault.key` with mode 0600 through a temporary file and a rename (on Windows a file mode means
-  nothing: the file is as private as its folder, and the hub says so); the memory store is for tests.
+  nothing: the file is as private as its folder, and the hub says so).
 - The master key itself is an argument of `Vault`, so the store runs in a test with a key made there.
 
 ## Domain

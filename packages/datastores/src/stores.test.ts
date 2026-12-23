@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { DatastoreError } from './errors.ts';
-import { cosineSimilarity } from './math.ts';
 import { openMongo, type MongoHandle } from './mongo.ts';
 import type { Metric } from './sql.ts';
 import { openVectorStore, type VectorItem, type VectorStore } from './vector-store.ts';
@@ -27,12 +26,13 @@ const vec = () => Array.from({ length: DIMS }, rand);
 const ITEMS: VectorItem[] = Array.from({ length: 300 }, (_, i) => ({ id: `i${i}`, embedding: vec(), metadata: { group: i % 3 === 0 ? 'a' : 'b', n: i } }));
 const QUERIES = Array.from({ length: 5 }, vec);
 
+const dot = (a: readonly number[], b: readonly number[]) => a.reduce((s, x, i) => s + x * b[i], 0);
 /** Brute force in JS: the true order, by the metric's distance. */
 function truth(metric: Metric, q: number[]): string[] {
   const dist = (e: number[]) => {
-    if (metric === 'cosine') return 1 - cosineSimilarity(q, e);
+    if (metric === 'cosine') return 1 - dot(q, e) / Math.sqrt(dot(q, q) * dot(e, e));
     if (metric === 'l2') return Math.hypot(...e.map((x, i) => x - q[i]));
-    return -e.reduce((s, x, i) => s + x * q[i], 0);
+    return -dot(e, q);
   };
   return [...ITEMS].sort((a, b) => dist(a.embedding) - dist(b.embedding)).map((x) => x.id);
 }

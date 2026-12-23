@@ -18,7 +18,7 @@ ADR-017). Under `fleet-keeper` it updates itself when the hub asks, between its 
   `keeper.ts`): `up` once the hub welcomes it, `prepare` and `switch` for an update, answers to `health?`.
 - `@fleet/node` (`src/index.ts`), for tests and tooling: `Daemon`, `ManagedSession`, the session state machine
   (`hookOutcome`, `screenOutcome`), the account rules (`statusAfterAuth`, `afterUsage`, `afterLimit`, `resetPassed`)
-  and the workdir listing (`listWorkdirItems`, `listWorkdirs`, `resolveCwd`).
+  and the workdir listing (`listWorkdirItems`, `resolveCwd`).
 
 ## Boundary
 P-3 and P-4 hold here: every worker is the real `claude` in a PTY, its environment stripped of

@@ -1,5 +1,5 @@
 // Where the vault's master key lives (ADR-010): the OS keychain through @napi-rs/keyring (DPAPI on Windows, Keychain on
-// macOS, Secret Service on Linux), a 0600 key file, or memory (tests); and openKey, which picks one the way
+// macOS, Secret Service on Linux) or a 0600 key file; and openKey, which picks one the way
 // FLEET_VAULT_KEY says and reports why. A stored key of the wrong size is refused, never replaced: replacing it would
 // make every secret written under it unreadable.
 import crypto from 'node:crypto';
@@ -21,7 +21,7 @@ export class KeyStoreUnavailable extends Error {
 
 /** The port: where a master key is kept. `load` gives the key or null when there is none, and throws when unusable. */
 export interface KeyStore {
-  readonly kind: 'keychain' | 'file' | 'memory';
+  readonly kind: 'keychain' | 'file';
   load(): Buffer | null;
   save(key: Buffer): void;
 }
@@ -94,12 +94,6 @@ export function fileKeyStore(file: string): KeyStore {
   };
 }
 
-/** A key kept in memory, for tests. */
-export function memoryKeyStore(initial: Buffer | null = null): KeyStore {
-  let key = initial;
-  return { kind: 'memory', load: () => key, save: (k) => { key = Buffer.from(k); } };
-}
-
 export type KeyMode = 'keychain' | 'file';
 
 /** FLEET_VAULT_KEY: `file`, or `keychain` (the default; anything else falls back to it and says so). */
@@ -109,7 +103,7 @@ export function keyModeOf(v: string | undefined): { mode: KeyMode; warning: stri
   return { mode: 'keychain', warning: `FLEET_VAULT_KEY=${v} is not keychain or file: using keychain` };
 }
 
-export interface OpenedKey { key: Buffer; source: 'keychain' | 'file' | 'memory'; reason: string }
+export interface OpenedKey { key: Buffer; source: 'keychain' | 'file'; reason: string }
 
 /**
  * The master key, the way `mode` says. keychain: the keychain's key; with none there, an existing key file is kept (the

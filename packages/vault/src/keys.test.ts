@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileKeyStore, keychainKeyStore, keyModeOf, memoryKeyStore, openKey, type KeyStore, type KeyringModule } from './index.ts';
+import { fileKeyStore, keychainKeyStore, keyModeOf, openKey, type KeyStore, type KeyringModule } from './index.ts';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-vault-keys-'));
 
@@ -86,7 +86,7 @@ test('openKey: keychain by default, the file when there is none (with the reason
 
     // A keychain that accepts a write and gives back something else stops here, rather than splitting the vault.
     const liar: KeyStore = { kind: 'keychain', load: () => null, save: () => undefined };
-    assert.throws(() => openKey({ mode: 'keychain', keychain: liar, file: memoryKeyStore() }), /did not keep/);
+    assert.throws(() => openKey({ mode: 'keychain', keychain: liar, file: fileKeyStore(path.join(dir, 'none.key')) }), /did not keep/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

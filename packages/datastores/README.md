@@ -42,7 +42,7 @@ kind adapter: it wraps two outside servers and imports no other Fleet package. D
   `<scheme>://<redacted>`; the URL's user and password, raw and percent-encoded, become `<redacted>`, as do `user`/`password` given as query parameters). The user name is masked wherever it appears, as a word or
   inside one: with the compose files' default user `fleet`, every `fleet` in an error's text (a database name, a path)
   reads `<redacted>`. `parseStoreUrl`.
-- Pure helpers: `reciprocalRankFusion(lists, k?)`, `cosineSimilarity(a, b)`, `normalize(v)`, `scoreOf(metric, d)`,
+- Pure helpers: `reciprocalRankFusion(lists, k?)`, `scoreOf(metric, d)`,
   and the limits `NAME_RE`, `MAX_DIMENSIONS` (16,000), `MAX_INDEXED_DIMENSIONS` (2,000), `MAX_K` (1,000).
 
 ## Boundary
@@ -67,13 +67,13 @@ the one transaction. `scoreOf` per metric, `pgReason` (a SQLSTATE's class decide
 `reciprocalRankFusion` (1/(k + rank) summed, ties by first appearance), and the redactor.
 
 ## Inside
-Leaf files, in one direction: `errors.ts` ← `url.ts`, `math.ts`, `fusion.ts`, `sql.ts` ← `vector-store.ts` (the `pg`
+Leaf files, in one direction: `errors.ts` ← `url.ts`, `fusion.ts`, `sql.ts` ← `vector-store.ts` (the `pg`
 pool, the catalog lookups, transactions), `mongo.ts` ← `index.ts`.
 
 ## Verification
 `npm --workspace @fleet/datastores test`. `pure.test.ts` always runs: URL parsing and redaction, name and option
 refusals (injections included), the DDL and search SQL per metric and index, search settings, dimension and id
-checks, SQLSTATE reasons, rank fusion, the vector helpers. `stores.test.ts` runs against real servers when
+checks, SQLSTATE reasons, rank fusion. `stores.test.ts` runs against real servers when
 `FLEET_TEST_PG_URL` (Postgres with pgvector, e.g. the `pgvector/pgvector:pg17` image) and `FLEET_TEST_MONGO_URL`
 (e.g. `mongo:8`) are set, and its tests say they are skipped otherwise: exact search equals brute force and HNSW agrees
 on the top hit under each metric, and k = 100 returns 100; IVFFlat after `reindex` returns k with one probe and is exact

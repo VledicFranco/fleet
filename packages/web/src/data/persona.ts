@@ -67,6 +67,3 @@ export const personas = {
 export function useCommander(): Commander {
   return useSyncExternalStore(personas.subscribe, personas.get);
 }
-
-/** The commander's name where no view renders it (labels built outside React). */
-export const commanderName = (): string => state.name;

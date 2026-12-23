@@ -3,4 +3,4 @@
 export { Daemon, type DaemonConfig } from './daemon/index.ts';
 export { ManagedSession, hookOutcome, screenOutcome, type SessionHost, type LaunchExtras } from './session/index.ts';
 export { statusAfterAuth, afterUsage, afterLimit, resetPassed } from './accounts/index.ts';
-export { listWorkdirItems, listWorkdirs, resolveCwd } from './workdirs/index.ts';
+export { listWorkdirItems, resolveCwd } from './workdirs/index.ts';

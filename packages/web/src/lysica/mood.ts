@@ -4,7 +4,6 @@
 import type { SessionState } from '@fleet/protocol';
 
 export type Mood = 'idle' | 'listening' | 'thinking' | 'happy' | 'proud' | 'surprised' | 'sorry' | 'sleepy' | 'determined' | 'love' | 'celebrate' | 'witch';
-export const MOODS: readonly Mood[] = ['idle', 'listening', 'thinking', 'happy', 'proud', 'surprised', 'sorry', 'sleepy', 'determined', 'love', 'celebrate', 'witch'];
 
 /** How long a reply's mood holds before she settles, and how long without the owner before she dozes (Credi: alive.ts). */
 export const HOLD_MS = 7000;

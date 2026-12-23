@@ -1,10 +1,9 @@
-// The package's pure parts, with no server: URL parsing and redaction, the input rules, the SQL built from them,
-// reciprocal rank fusion and the vector helpers.
+// The package's pure parts, with no server: URL parsing and redaction, the input rules, the SQL built from them, and
+// reciprocal rank fusion.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatastoreError, pgReason } from './errors.ts';
 import { reciprocalRankFusion } from './fusion.ts';
-import { cosineSimilarity, normalize } from './math.ts';
 import {
   checkCollectionOptions, checkEmbedding, checkFilter, checkIds, checkName, checkSearch, createCollectionSql, hasIterativeScan, scoreOf,
   dropLeftoversSql, reindexSql, searchSql, tableOf, textSearchSql, upsertSql,
@@ -144,13 +143,4 @@ test('a Postgres error\'s code decides its reason: connection, auth and socket t
   for (const c of ['08006', '28P01', '3D000', '57P01', 'ECONNREFUSED', 'ETIMEDOUT', 'EPIPE', 'EPERM', 'EBUSY', undefined]) assert.equal(pgReason(c), 'unreachable', String(c));
   assert.equal(pgReason('42P01'), 'no_collection');
   for (const c of ['22P02', '23505', '42601', '57014']) assert.equal(pgReason(c), 'failed', c);
-});
-
-test('cosine similarity and normalize', () => {
-  assert.equal(cosineSimilarity([1, 0], [0, 1]), 0);
-  assert.ok(Math.abs(cosineSimilarity([1, 1], [2, 2]) - 1) < 1e-12);
-  assert.equal(cosineSimilarity([0, 0], [1, 1]), 0);
-  assert.throws(() => cosineSimilarity([1], [1, 2]), RangeError);
-  assert.deepEqual(normalize([3, 4]), [0.6, 0.8]);
-  assert.deepEqual(normalize([0, 0]), [0, 0]);
 });

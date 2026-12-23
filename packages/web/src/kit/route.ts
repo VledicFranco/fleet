@@ -15,7 +15,6 @@ export type Route =
   | { name: 'card'; plugin: string; instance: string | null; card: string }
   /** The plugins and their connections; `connect`: the form for a new account of that plugin, `edit`: that connection's. */
   | { name: 'plugins'; connect: string | null; edit: string | null };
-export type PanelName = Exclude<Route['name'], 'fleet'>;
 
 const PLAIN = ['list', 'lysica', 'audit', 'vault', 'accounts', 'computers'] as const;
 const NONE = '-';

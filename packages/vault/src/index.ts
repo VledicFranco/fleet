@@ -3,6 +3,6 @@
 export { Vault, VAULT_FILE } from './vault.ts';
 export { REFUSALS, VaultRefused, seal, open, KEY_BYTES, type Refusal, type Sealed } from './crypto.ts';
 export {
-  KEYCHAIN_SERVICE, KeyStoreUnavailable, keychainKeyStore, fileKeyStore, memoryKeyStore, keyModeOf, openKey,
+  KEYCHAIN_SERVICE, KeyStoreUnavailable, keychainKeyStore, fileKeyStore, keyModeOf, openKey,
   type KeyStore, type KeyMode, type KeyringModule, type OpenedKey,
 } from './keys.ts';

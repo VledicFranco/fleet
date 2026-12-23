@@ -28,7 +28,3 @@ export function listWorkdirItems(roots: string[], query = '', limit = 300): Work
     .sort((a, b) => (q ? rank(a) - rank(b) : Number(b.root) - Number(a.root)) || Number(b.git) - Number(a.git) || b.mtime - a.mtime || a.path.localeCompare(b.path))
     .slice(0, limit);
 }
-
-export function listWorkdirs(roots: string[], query = '', limit = 300): string[] {
-  return listWorkdirItems(roots, query, limit).map((d) => d.path);
-}
