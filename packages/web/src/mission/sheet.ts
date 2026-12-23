@@ -13,12 +13,19 @@ export const sheetRoom = (before: number, high: number): number => Math.max(befo
 /** `free`: what the page's bars leave of the screen's height. */
 export const sheetWithin = (took: number, free: number): number => Math.min(took, Math.max(0, free - LEAST));
 
-/** What stands at the canvas's foot under this selector, while it is asked for. Looked for after every drawing: it comes and goes on its own. */
-function useStanding(foot: RefObject<HTMLElement>, asked: boolean, selector: string): HTMLElement | null {
-  const [it, setIt] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => setIt((asked ? foot.current?.querySelector<HTMLElement>(selector) : null) ?? null));
+/**
+ * What `read` finds on the page, looked for after every drawing. It is set only when it is another: while some other change of the page
+ * still waits, React draws again for the same value too, and the page would go round until React gives it up (its error 185: no canvas, no tray).
+ */
+export function useDrawn<T extends HTMLElement | number | null>(read: () => T, before: T): T {
+  const [it, setIt] = useState(before);
+  useLayoutEffect(() => { const now = read(); if (now !== it) setIt(now); });
   return it;
 }
+
+/** What stands at the canvas's foot under this selector, while it is asked for: it comes and goes on its own. */
+const useStanding = (foot: RefObject<HTMLElement>, asked: boolean, selector: string) =>
+  useDrawn<HTMLElement | null>(() => (asked ? foot.current?.querySelector<HTMLElement>(selector) : null) ?? null, null);
 
 /** `waits`: something is in it, on show or under a panel; `closed`: it is on show, and closed; `bars`: what the page's other controls take of the height. */
 export function useSheet(foot: RefObject<HTMLElement>, waits: boolean, closed: boolean, bars: number): number {

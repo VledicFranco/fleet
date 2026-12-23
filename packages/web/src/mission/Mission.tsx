@@ -17,7 +17,7 @@ import { countTones, liveOf, onAccount, sceneOf, tiesOf } from './scene.ts';
 import { usePlaces } from './places.ts';
 import { NoComputers, Onboarding } from './Setup.tsx';
 import { bring, OpenTask } from './ask.ts';
-import { useDockMore, useSheet } from './sheet.ts';
+import { useDockMore, useDrawn, useSheet } from './sheet.ts';
 import { Controls, Status } from './Status.tsx';
 
 /** What the page's own controls cover, in pixels: the stylesheet draws them to it (mission.css, app.css). */
@@ -50,8 +50,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const [sheetOpen, setSheetOpen] = useState(false);
   const face = useMemo(() => <LysicaFace />, []);
   const first = useRef<HTMLDivElement>(null);
-  const [firstHeight, setFirstHeight] = useState(0);
-  useLayoutEffect(() => setFirstHeight(first.current?.offsetHeight ?? 0));
+  const firstHeight = useDrawn<number>(() => first.current?.offsetHeight ?? 0, 0);
 
   const { sessions, suggestions: waits, accounts, nodes, hub, plugins, domains, cards } = fleet;
   const suggestions = useMemo(() => {

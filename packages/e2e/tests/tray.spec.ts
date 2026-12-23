@@ -112,7 +112,9 @@ test('on a small phone the folded sheet says what is asked louder than who asks,
 /** What is wrong with how a command stands in `root`: one that is not whole is cut through the middle of a line, the words under it
     count what is missing, and they and the answers, each clear of the next, take a finger. Whole, it has neither. */
 const wrong = (page: Page, root: string, answers: string[]): Promise<string[]> => page.evaluate(([root, ...answers]) => {
-  const at = document.querySelector(root)!, box = at.querySelector<HTMLElement>('.asked-lines')!, more = at.querySelector('.asked-more');
+  const at = document.querySelector(root), box = at?.querySelector<HTMLElement>('.asked-lines');
+  if (!at || !box) throw new Error(`${at ? 'no command in ' : ''}${root} is ${at ? 'drawn' : 'gone'}; the page says: ${document.body.innerText.slice(0, 300)}`);
+  const more = at.querySelector('.asked-more');
   const line = parseFloat(getComputedStyle(box).lineHeight), missing = box.scrollHeight - box.clientHeight > 1, bad: string[] = [];
   const by = (e: Element) => { const b = e.getBoundingClientRect(); return [b.top + 3, (b.top + b.bottom) / 2, b.bottom - 3].every((y) => e.contains(document.elementFromPoint(b.left + Math.min(b.width / 2, 40), y))); };
   // Where the drawing itself ends: the mask's last stop, as the browser has it.
@@ -200,6 +202,36 @@ test('the least room a folded sheet has, a long name in it and seven lines of he
   await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 20_000, 'it asks');
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 320, height: 454 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
+test('the window\'s height changes, as a phone\'s address bar does it, just as the hub tells of the session that asks: the map and the tray stay', async ({ browser }) => {
+  const { id } = await fleet.session('notes');
+  await fleet.ok('POST', `/api/sessions/${id}/prompt`, { text: 'create file bar.txt' });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === id && x.pendingPermission), 20_000, 'it asks');
+  const s = await fleet.session('notes');
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width: 390, height: 801 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  let tell!: (session: SessionInfo) => void;
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const hub = ws.connectToServer();
+    tell = (session) => ws.send(JSON.stringify({ t: 'session', session }));
+    ws.onMessage((m) => hub.send(m));
+    hub.onMessage((m) => ws.send(m));
+  });
+  await login(page, fleet);
+  const command = page.getByTestId('needs-you').getByTestId('asked-lines');
+  await expect(command).toContainText('bar.txt');
+  // A question of another length each time: the sheet grows and shrinks with it. React gave the page up (its error 185) within 2 to 41 of these.
+  for (let i = 0; i < 45; i++) {
+    await page.setViewportSize({ width: 390, height: 801 + (i % 2) * 3 });
+    tell({ ...s, pendingPermission: { ...s.pendingPermission!, summary: Array.from({ length: [2, 3, 8, 17, 40][i % 5] }, (_, n) => `npm run step-${n}`).join('\n') } });
+    await page.waitForTimeout(30);
+    expect(await command.count(), `the tray after ${i + 1} changes; the page says: ${(await page.locator('body').innerText()).slice(0, 200)}`).toBe(1);
+  }
+  await expect(command, 'the last of them is there').toContainText('step-39');
+  await fleet.ok('POST', `/api/sessions/${id}/answer`, { choice: 3 });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === id && !x.pendingPermission), 20_000, 'refused');
+  await ctx.close();
+});
+
   await login(page, fleet);
   await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree\nfour\nfive\nsix\nseven' });
   await expect(page.getByTestId('lys-dock-last')).toContainText('seven', { timeout: 20_000 });
