@@ -2,15 +2,15 @@
 // her legion of workers and the owner's switches; the conversation, her studio and her sticker book are on the right.
 // She is a Claude Code session (role supervisor, name Lysica) on one of the owner's accounts; this page talks to her
 // through that session's prompt route and reads her through its hook events. The hub keeps her awake (ADR-008): while
-// she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck.
+// she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck and a try can help.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DecisionCard, SessionInfo } from '@fleet/protocol';
 import { ApiError, errorText, lysicaApi, named, ui, useCommander, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
-import { AnswerButton, askedBy, Icon, PageLink, StateBadge, accountLabel, burst, navigate, useFleet, useTick } from '../kit/index.ts';
+import { AnswerButton, askedBy, Icon, PageLink, StateBadge, accountLabel, burst, navigate, useFleet, useLost, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
 import { isPrompt, lastReplyId, newestId, refusedEvent, stillPending, threadFrom, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
 import { Composer } from './Composer.tsx';
-import { DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
+import { canWake, DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
 import { isNight, moodFor } from './mood.ts';
 import { Thread } from './Thread.tsx';
@@ -36,6 +36,7 @@ export function LysicaView() {
   const recording = useSyncExternalStore(recorder.subscribe, recorder.getRecording);
   const { s, status, setStatus } = useLysica();
   const { name } = useCommander();
+  const lost = useLost() !== null;
   const sid = s?.id ?? null;
   useEffect(() => {
     if (!sid) return;
@@ -108,7 +109,7 @@ export function LysicaView() {
         <Avatar manifest={manifest} mood={mood} speaker={speaker} recorder={recorder} size={320} testId="lys-avatar" />
         <div className="lys-name"><h1 data-testid="lys-name">{name}</h1><span>Commander of your fleet</span>
           <button className="pill lys-persona" onClick={() => ui.open({ kind: 'personas' })} title="Choose another commander, or make your own" aria-label="Change who commands" data-testid="lys-persona"><Icon name="user" /><span className="lys-persona-text">Change</span></button></div>
-        <StatusLine s={s} keeper={status?.keeper ?? null} commanding={commanding} speaking={speaking} recording={recording} cards={fleet.cards} />
+        <StatusLine s={s} keeper={status?.keeper ?? null} lost={lost} commanding={commanding} speaking={speaking} recording={recording} cards={fleet.cards} />
         {s && (
           <div className="lys-controls">
             <button className={`pill${voiceOn ? ' on' : ''}`} onClick={() => { speaker.unlock(); if (voiceOn) speaker.stop(); setVoiceOn(!voiceOn); }} disabled={!status?.gemini}
@@ -121,12 +122,12 @@ export function LysicaView() {
               kind: 'confirm', title: `Put ${name} to sleep?`, confirmLabel: 'Put her to sleep',
               body: 'Fleet keeps her awake. Put to sleep, she stops now and stays down until you wake her; her workers keep running.',
               onConfirm: () => lysicaApi.sleep(),
-            })} title="Stop her until you wake her" data-testid="lys-sleep"><Icon name="stop" /> Sleep</button>
+            })} disabled={lost} title="Stop her until you wake her" data-testid="lys-sleep"><Icon name="stop" /> Sleep</button>
           </div>
         )}
         {status && (
           <label className="switch-row lys-drive" title={named(DRIVE_ALL_TITLE)}>
-            <input type="checkbox" className="switch" checked={!!status?.driveAll} onChange={async (e) => {
+            <input type="checkbox" className="switch" checked={!!status?.driveAll} disabled={lost} onChange={async (e) => {
               // Optimistic: the switch moves under the owner's finger; the hub's answer (or an error) settles it.
               const want = e.target.checked;
               const drive = (v: boolean) => setStatus((st) => (st ? { ...st, driveAll: v } : st));
@@ -151,7 +152,7 @@ export function LysicaView() {
       </section>
 
       <section className="lys-panel">
-        {!s ? <Waking manifest={manifest} keeper={status?.keeper ?? null} allReported={status?.allReported ?? false} /> : (
+        {!s ? <Waking manifest={manifest} keeper={status?.keeper ?? null} allReported={status?.allReported ?? false} lost={lost} able={canWake(fleet.nodes, fleet.accounts)} /> : (
           <>
             <nav className="lys-tabs" role="tablist">
               {(['chat', 'studio', 'stickers'] as const).map((t) => (
@@ -165,7 +166,7 @@ export function LysicaView() {
                 <Icon name="shield" />
                 {s.gate === 'trust'
                   ? <><span>She is waiting at Claude Code's folder check for her base camp, <code>{s.cwd}</code>.</span>
-                    <AnswerButton answers={`let her into ${s.cwd}`} className="btn btn-primary btn-small" onClick={() => void lysicaApi.trust(s.id).catch((e) => fail(errorText(e)))} data-testid="lys-trust">Let her in</AnswerButton></>
+                    <AnswerButton answers={`let her into ${s.cwd}`} className="btn btn-primary btn-small" disabled={lost} onClick={() => void lysicaApi.trust(s.id).catch((e) => fail(errorText(e)))} data-testid="lys-trust">Let her in</AnswerButton></>
                   : <><span>She needs you in her terminal ({s.gate ?? 'a question'}).</span>
                     <button className="btn btn-small" onClick={() => navigate(`/session/${s.id}`)}>Open her terminal</button></>}
               </div>
@@ -178,7 +179,7 @@ export function LysicaView() {
         )}
         {/* Not in either of the two: whoever is speaking or writing to her goes on when she is started again meanwhile. */}
         {tab === 'chat' && (
-          <Composer onSend={say} onStop={() => { if (s) void lysicaApi.interrupt(s.id).catch((e) => fail(errorText(e))); }} busy={busy} disabled={!s || !takesOrders(s)} away={!s}
+          <Composer onSend={say} onStop={() => { if (s) void lysicaApi.interrupt(s.id).catch((e) => fail(errorText(e))); }} busy={busy} disabled={!s || lost || !takesOrders(s)} away={!s}
             voice={!!status?.gemini} manifest={manifest} onError={fail} />
         )}
       </section>
@@ -186,14 +187,14 @@ export function LysicaView() {
   );
 }
 
-function StatusLine({ s, keeper, commanding, speaking, recording, cards }: { s: SessionInfo | null; keeper: KeeperStatus | null; commanding: boolean; speaking: boolean; recording: boolean; cards: readonly DecisionCard[] }) {
-  const { text, tone } = herStatus(s, { keeper, commanding, speaking, recording, hour: new Date().getHours(), cards });
+function StatusLine({ s, keeper, lost, commanding, speaking, recording, cards }: { s: SessionInfo | null; keeper: KeeperStatus | null; lost: boolean; commanding: boolean; speaking: boolean; recording: boolean; cards: readonly DecisionCard[] }) {
+  const { text, tone } = herStatus(s, { keeper, lost, reasoned: true, commanding, speaking, recording, hour: new Date().getHours(), cards });
   return <p className={`lys-status tone-${tone}`} role="status" data-testid="lys-status" data-state={s?.state ?? 'asleep'}><i className="dot" />{text}</p>;
 }
 
-/** While she is not running: what the keeper is doing, "Try now" when it is waiting or failed, and "Start her afresh"
- *  when she keeps failing (her conversation is the owner's to give up). */
-function Waking({ manifest, keeper, allReported }: { manifest: LysicaManifest | null; keeper: KeeperStatus | null; allReported: boolean }) {
+/** While she is not running: what the keeper is doing, "Try now" when it is waiting or failed and a try can help (`able`), and
+ *  "Start her afresh" when she keeps failing (her conversation is the owner's to give up). */
+function Waking({ manifest, keeper, allReported, lost, able }: { manifest: LysicaManifest | null; keeper: KeeperStatus | null; allReported: boolean; lost: boolean; able: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const stuck = keeper?.state === 'waiting';
@@ -220,12 +221,12 @@ function Waking({ manifest, keeper, allReported }: { manifest: LysicaManifest | 
         : <p className="lys-waking-line"><i className="lys-spinner" aria-hidden="true" /> Fleet keeps her awake: she starts on the account with the most headroom and follows your accounts as they run out.</p>}
       <p className="muted small">She commands your Claude Code agents for you: starts workers on any of your computers, keeps an eye on them, answers what
         they ask and moves them when an account runs out. She can paint and look at pictures, search the web, and talk with you out loud.</p>
-      {(stuck || asleep || error) && (
-        <button className="btn btn-primary btn-glow btn-big" onClick={() => void tryNow()} disabled={busy} data-testid="lys-wake-btn">
+      {(asleep || ((stuck || error) && able)) && (
+        <button className="btn btn-primary btn-glow btn-big" onClick={() => void tryNow()} disabled={busy || lost} data-testid="lys-wake-btn">
           <Icon name="sparkles" /> {busy ? 'Waking her…' : asleep ? 'Wake her' : 'Try now'}
         </button>
       )}
-      {failing && <button className="btn" onClick={afresh} disabled={busy} data-testid="lys-fresh-btn"><Icon name="refresh" /> Start her afresh</button>}
+      {failing && <button className="btn" onClick={afresh} disabled={busy || lost} data-testid="lys-fresh-btn"><Icon name="refresh" /> Start her afresh</button>}
       {error && <div className="error" data-testid="lys-wake-error">{error}</div>}
     </div>
   );

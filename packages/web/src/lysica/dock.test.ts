@@ -1,6 +1,6 @@
 // The dock's mark for an answer nobody has seen: it holds however busy the fleet is, and goes once the answer was read. Also what her dock
 // and her panel do as she is started again or asks, and the owner's messages on their way in her panel.
-import { beforeEach, mock, test } from 'node:test';
+import { beforeEach, mock, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import { EVENTS_NOTE, NOTE_OPENING } from '@fleet/protocol/browser';
@@ -336,4 +336,52 @@ test('E-12: her answer to Fleet\'s note about outside events is not read out nor
   assert.match(q.text('lys-thread') ?? '', /Nothing waited any more\./);
   await q.close();
   aloud.mock.restore();
+});
+
+/** For a test longer than the time between two blinks of hers: a reader who asked for less motion sees none. */
+const still = (t: TestContext) => {
+  const was = matchMedia;
+  put('matchMedia', (q: string) => ({ ...was(q), matches: q.includes('reduced-motion') }));
+  t.after(() => put('matchMedia', was));
+};
+
+test('the hub is out of reach: her panel says so as her dock does, and what needs the hub takes no tap', async (t) => {
+  still(t);
+  remembers(10, 'All green.');
+  hub.set('/api/sessions/l/events', () => ({ events: [] }));
+  await (await open()).close();
+  const p = await draw(createElement(LysicaView));
+  await wait(50);
+  await fleet(); // the page's last word from the hub, once its clock has begun
+  const off = () => ['lys-sleep', 'lys-drive', 'lys-input'].map((id) => !!p.props(id).disabled);
+  assert.deepEqual([p.text('lys-status') === 'Out of reach', off()], [false, [false, false, false]]);
+  await act(async () => { socket.onclose({ code: 1006 }); });
+  await wait(1000);
+  assert.deepEqual(off(), [false, false, false], 'a release hands over in less');
+  await wait(600);
+  assert.deepEqual([p.text('lys-status'), off()], ['Out of reach', [true, true, true]]);
+  await act(async () => { socket.onopen(); });
+  await says({ t: 'session', session: { ...her, state: 'gate', gate: 'trust', cwd: '/w/base' } });
+  await wait(1000);
+  await act(async () => { socket.onclose({ code: 1006 }); });
+  await wait(1600);
+  await p.tap('lys-trust');
+  assert.equal(calls.filter((c) => c.path.endsWith('/trust')).length, 0);
+  await p.close();
+});
+
+test('she cannot wake: her dock and her page offer «Try now» only when a try can help; asleep, «Wake her» is always there', async (t) => {
+  still(t);
+  const account = (status: string) => ({ id: 'a', nodeId: 'n', name: 'main', status });
+  const none = (keeper: object, accounts: object[]) => { hub.set('/api/lysica', () => ({ session: null, gemini: true, retired: [], allReported: true, keeper: { enabled: true, lastError: null, nextTryAt: null, reason: 'no account on desk has headroom for her', state: 'waiting', ...keeper } })); return { t: 'fleet', nodes: [{ id: 'n', name: 'desk', online: true }], accounts, sessions: [], events: [], suggestions: [], hub: null }; };
+  hub.set('/api/sessions/l/events', () => ({ events: [] }));
+  none({}, []);
+  const dock = await open(), page = await draw(createElement(LysicaView));
+  const shows = async (msg: object) => { await says(msg); await wait(4100); return [dock.text('lys-dock-wake')?.trim() ?? null, page.text('lys-wake-btn')?.trim() ?? null]; };
+  assert.deepEqual(await shows(none({}, [account('depleted')])), [null, null]);
+  assert.deepEqual([dock.text('lys-dock-status'), page.text('lys-status'), page.text('lys-keeper-reason')], ["Can't wake yet: no account on desk has headroom for her", "Can't wake yet", 'no account on desk has headroom for her']);
+  assert.notEqual(page.text('lys-fresh-btn'), null, 'her conversation is still the owner\'s to give up');
+  assert.deepEqual(await shows(none({}, [account('ready')])), ['Try now', 'Try now']);
+  assert.deepEqual(await shows(none({ state: 'asleep', reason: null }, [account('depleted')])), ['Wake her', 'Wake her']);
+  for (const p of [dock, page]) await p.close();
 });

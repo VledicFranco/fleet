@@ -7,7 +7,7 @@ import { AnswerButton, burst, Icon, lens, navigate, useFleet } from '../kit/inde
 import { Portrait } from './Avatar.tsx';
 import { lastReplyId, plainText, threadFrom } from './chat.ts';
 import { Composer } from './Composer.tsx';
-import { herStatus, markSeen, newestReply, seenReply, takesOrders } from './her.ts';
+import { canWake, herStatus, markSeen, newestReply, seenReply, takesOrders } from './her.ts';
 import { recorder, speaker, tell, useSaid, useVoice } from './talk.ts';
 import { useLysica, useManifest } from './useLysica.ts';
 
@@ -34,9 +34,10 @@ export function Dock({ lost }: { lost: boolean }) {
   });
   useEffect(() => { setShown(null); setAsked(null); }, [sid]);
 
-  const st = herStatus(s, { keeper: status?.keeper ?? null, speaking, recording, hour: new Date().getHours(), cards: fleet.cards });
+  const st = herStatus(s, { keeper: status?.keeper ?? null, lost, speaking, recording, hour: new Date().getHours(), cards: fleet.cards });
   const working = s?.state === 'busy' || s?.state === 'spawning';
-  const stuck = !s && (status?.keeper.state === 'waiting' || status?.keeper.state === 'asleep');
+  const asleep = !s && status?.keeper.state === 'asleep';
+  const stuck = !s && status?.keeper.state === 'waiting';
   const canTalk = !!s && !lost && takesOrders(s);
   const last = newestReply(items.findLast((i) => i.kind === 'her') ?? null, status, sid);
   const unread = last !== null && last.id > seenReply() && shown?.id !== last.id;
@@ -67,9 +68,9 @@ export function Dock({ lost }: { lost: boolean }) {
         <button className={`lys-dock-face tone-${st.tone}`} onClick={open} title={last ? plain(last.text).slice(0, 300) : 'Open the conversation'} aria-label={`${name}: ${st.text}. Open the conversation`} data-testid="lys-dock-open">
           <Portrait manifest={manifest} size={42} mood={st.tone === 'busy' ? 'thinking' : 'happy'} />{unread && <i className="lys-orb-dot" data-testid="lys-unread" />}
         </button>
-        <span className={canTalk && !recording ? 'sr' : 'lys-dock-status'} role="status" data-testid="lys-dock-status">{lost ? 'Out of reach' : st.text}</span>
+        <span className={canTalk && !recording ? 'sr' : `lys-dock-status${stuck ? ' whole' : ''}`} role="status" data-testid="lys-dock-status">{st.text}</span>
         {s?.state === 'gate' && s.gate === 'trust' && <AnswerButton answers={`let her into ${s.cwd}`} className="btn btn-primary btn-small" disabled={busy || lost} title={`Her base camp: ${s.cwd}`} onClick={() => run(() => lysicaApi.trust(s.id))} data-testid="lys-dock-trust"><Icon name="shield" size={14} /> Let her in</AnswerButton>}
-        {stuck && <button className="btn btn-primary btn-small" disabled={busy || lost} title={status?.keeper.lastError ?? undefined} onClick={() => run(() => lysicaApi.wake())} data-testid="lys-dock-wake"><Icon name="sparkles" size={14} /> {status?.keeper.state === 'asleep' ? 'Wake her' : 'Try now'}</button>}
+        {(asleep || (stuck && canWake(fleet.nodes, fleet.accounts))) && <button className="btn btn-primary btn-small" disabled={busy || lost} title={status?.keeper.lastError ?? undefined} onClick={() => run(() => lysicaApi.wake())} data-testid="lys-dock-wake"><Icon name="sparkles" size={14} /> {asleep ? 'Wake her' : 'Try now'}</button>}
         {/* Whoever is speaking or writing to her ends it here, also when she has come to a question, is started again or the hub is gone meanwhile (Composer.tsx). */}
         <Composer compact onSend={say} onStop={() => { if (s) void lysicaApi.interrupt(s.id).catch((e) => ui.toast('err', errorText(e))); }} busy={working} disabled={!canTalk} voice={!!status?.gemini} manifest={manifest} onError={(e) => ui.toast('err', e)} />
       </div>

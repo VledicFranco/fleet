@@ -3,7 +3,7 @@
 // panel, in the dock and under her face on the canvas; a decision card of hers counts as any session's does), whether she can take an order now, which reply is her newest and
 // which the owner has already seen (for the dot on her portrait in the dock), and what her drive switch really allows. She is the fleet's
 // one supervisor and the hub keeps her awake (ADR-008). Pure but for her name in what the hub says of her (`named`).
-import type { DecisionCard, FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
+import type { AccountInfo, DecisionCard, FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
 import { isHerSession, named, save, saved, type KeeperStatus, type LysicaStatus, type Reply } from '../data/index.ts';
 import { answerWaits, askedBy } from '../kit/index.ts';
 import { isNight } from './mood.ts';
@@ -18,6 +18,15 @@ export function herSession(sessions: SessionInfo[], nodes: NodeInfo[], retired: 
 
 /** Whether words sent to her now reach her: not while she starts, stands at a question (they would answer it), or is out of usage. */
 export const takesOrders = (s: SessionInfo): boolean => s.state === 'idle' || s.state === 'busy';
+
+/** Whether trying to wake her now can help: an account with usage left on a computer that is online (the hub's pickAccount). */
+export function canWake(nodes: readonly NodeInfo[], accounts: readonly AccountInfo[], now = Date.now()): boolean {
+  const online = new Set(nodes.filter((n) => n.online).map((n) => n.id));
+  return accounts.some((a) => a.status === 'ready' && online.has(a.nodeId) && (!a.depletedUntil || Date.parse(a.depletedUntil) <= now));
+}
+
+/** «resets 3am», when Claude Code's words of the limit say it («You've hit your limit · resets 3am (UTC)»). */
+const resets = (said: string | undefined): string => /\bresets [^()\n]*[^()\s.]/.exec(said ?? '')?.[0] ?? '';
 
 /** What the drive switch really allows (it is granted to the API token, which only Lysica holds). */
 export const DRIVE_ALL_TITLE = 'When on, Lysica acts on every worker session as if you had granted her drive: '
@@ -40,13 +49,15 @@ export type Tone = 'ok' | 'busy' | 'speak' | 'listen' | 'warn' | 'rest';
  * being woken, so "resting" only ever means "on her way" or "waiting for something the owner can fix". `cards`: the hub's
  * decision cards (H-9). One she asked waits for the owner as a worker's does on the map (kit `attention`), once nothing
  * keeps her from taking an order (that is said first: the dock says why she cannot); the owner's answer that has not reached
- * her yet says why in place of her idle line, as on a worker's card.
+ * her yet says why in place of her idle line, as on a worker's card. `lost`: the hub is out of reach, so nothing known of her
+ * is still true. `reasoned`: why she cannot wake stands under it (her page).
  */
-export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | null; commanding?: boolean; speaking?: boolean; recording?: boolean; hour: number; cards: readonly DecisionCard[] }): { text: string; tone: Tone } {
+export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | null; lost?: boolean; reasoned?: boolean; commanding?: boolean; speaking?: boolean; recording?: boolean; hour: number; cards: readonly DecisionCard[] }): { text: string; tone: Tone } {
+  if (o.lost) return { text: 'Out of reach', tone: 'rest' };
   if (!s) {
     const k = o.keeper;
     if (k && k.state === 'asleep') return { text: 'Asleep: you put her to sleep', tone: 'rest' };
-    if (k && k.state === 'waiting' && k.reason) return { text: `Can't wake yet: ${k.reason}`, tone: 'warn' };
+    if (k && k.state === 'waiting' && k.reason) return { text: `Can't wake yet${o.reasoned ? '' : `: ${k.reason}`}`, tone: 'warn' };
     if (k && !k.enabled) return { text: 'Not kept awake on this hub', tone: 'rest' };
     return { text: 'Waking up', tone: 'busy' };
   }
@@ -55,7 +66,7 @@ export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | nu
   switch (s.state) {
     case 'awaiting-permission': return { text: 'Waiting for your permission', tone: 'warn' };
     case 'gate': return { text: s.gate === 'trust' ? 'Asks to enter her base camp' : 'Needs you in her terminal', tone: 'warn' };
-    case 'limited': return { text: 'Out of usage: moving to another account', tone: 'warn' };
+    case 'limited': return { text: ['Out of usage', resets(s.limitHit?.message)].filter(Boolean).join(' · '), tone: 'warn' };
     case 'spawning': case 'exited': return { text: 'Waking up', tone: 'busy' }; // Fleet starts her again
   }
   const asks = askedBy(o.cards).get(s.id);
@@ -74,7 +85,7 @@ export function emptyLead(state: SessionState): { lead: string; rest: string } {
   switch (state) {
     case 'gate': return { lead: 'She is waiting for you.', rest: 'Once you answer Claude Code\'s screen, she is ready for orders.' };
     case 'awaiting-permission': return { lead: 'She is waiting for your permission.', rest: 'Approve or deny her request and she carries on.' };
-    case 'limited': return { lead: 'Her account is out of usage.', rest: 'Fleet moves her to an account with headroom, or she waits for it.' };
+    case 'limited': return { lead: 'Her account is out of usage.', rest: 'She goes on when it has usage again, or on another of your accounts that has some.' };
     case 'spawning': case 'exited': return { lead: 'She is waking.', rest: 'Fleet starts her; she is ready in a moment.' };
     case 'busy': return { lead: 'She is thinking.', rest: ASK };
     case 'idle': return { lead: 'She is listening.', rest: ASK };

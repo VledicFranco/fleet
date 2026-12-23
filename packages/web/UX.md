@@ -184,6 +184,9 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - **What comes never takes away what is being read.** Lysica's conversation opens at its end and follows what comes while the
   reader is there (within 80 px), or once they send something; an answer longer than the view is shown from its first line.
   For who reads further up nothing moves: «New» over the foot of the conversation goes to what came.
+- **Her state is said as it is known.** Out of usage: until when, where Claude Code says it, and no other account is promised.
+  The hub out of reach: «Out of reach» on her page as in the dock, and what needs the hub is off. She cannot wake: the dock says
+  why in full, her page once, and «Try now» is there only while an account with usage left is on a computer that is online.
 - What she was about to do when Claude Code asked is told as a question, never as done. A time has no seconds, and its day when
   that is not today. On a phone the width is for her words: no portrait beside each of them.
 

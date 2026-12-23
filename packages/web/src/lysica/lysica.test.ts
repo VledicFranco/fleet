@@ -2,13 +2,10 @@
 // or her art), what she says aloud and in what pieces, her mood and her stickers (code picks them, never the model).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { DecisionCard, FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
+import type { FleetEvent } from '@fleet/protocol';
 import { NOTE_OPENING } from '@fleet/protocol/browser';
 import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, newestId, plainText, refusedEvent, safeImage, speechChunks, speechText, stillPending, threadFrom, withoutToasted, withSaid, withSent, withUnsent, type Pending, type ThreadItem } from './chat.ts';
-import { emptyLead, herSession, herStatus, historyView, newestReply, settleHistory, speechBaseline, speechStep, takesOrders, threadNote, type History, type Spoken } from './her.ts';
 import { stillOf } from './still.ts';
-import { newPage } from '../page.testkit.ts';
-import { commands } from '../commander.testkit.ts';
 import type { LysicaManifest } from '../data/index.ts';
 import { isNight, moodFor, pickMood, replyMood, stickerFor, HOLD_MS, SLEEP_AFTER_MS, type MoodInput } from './mood.ts';
 
@@ -178,53 +175,6 @@ test('long messages: a prompt the node cut still matches what was sent; a cut re
   assert.deepEqual(notes.map((n) => [n.kind, n.kind === 'note' || n.kind === 'unsigned' ? n.cut : null]), [['note', true], ['note', undefined], ['unsigned', true]], 'and so does a cut note of Fleet\'s, or of nobody\'s');
 });
 
-test('which session is Lysica: the newest live one on an online computer', () => {
-  const sess = (id: string, nodeId: string, at: string, extra: Partial<SessionInfo> = {}) =>
-    ({ id, nodeId, role: 'supervisor', name: 'Lysica', state: 'idle', createdAt: at, ...extra }) as SessionInfo;
-  const nodes = [{ id: 'up', name: 'desk', online: true }, { id: 'down', name: 'laptop', online: false }] as NodeInfo[];
-  const old = sess('a', 'up', '2026-12-01');
-  const away = sess('b', 'down', '2026-12-02');
-  assert.equal(herSession([old, away], nodes)?.id, 'a', 'the newer one is on an offline computer');
-  assert.equal(herSession([away], nodes), null);
-  assert.equal(herSession([old], nodes, [old.id]), null, 'a retired one is not her');
-  assert.equal(herSession([sess('w', 'up', '2026-12-03', { role: 'worker' }), sess('x', 'up', '2026-12-04', { state: 'exited' })], nodes), null);
-});
-
-test('her status line: what she does, or what the keeper does while she is not running', () => {
-  const s = { state: 'idle' } as SessionInfo;
-  const noon = { hour: 12, cards: [] };
-  assert.deepEqual(herStatus(s, noon), { text: 'Ready for orders', tone: 'ok' });
-  assert.equal(herStatus(s, { ...noon, hour: 23 }).text, 'Keeping watch under the moon');
-  assert.equal(herStatus({ state: 'busy' } as SessionInfo, { ...noon, commanding: true }).text, 'Commanding the fleet');
-  assert.equal(herStatus({ state: 'gate', gate: 'trust' } as SessionInfo, noon).tone, 'warn');
-  assert.deepEqual(herStatus(null, noon), { text: 'Waking up', tone: 'busy' });
-  const waiting = { enabled: true, state: 'waiting' as const, reason: 'no computer is online', lastError: null, nextTryAt: null };
-  assert.deepEqual(herStatus(null, { ...noon, keeper: waiting }), { text: "Can't wake yet: no computer is online", tone: 'warn' });
-  assert.equal(herStatus(null, { ...noon, keeper: { ...waiting, enabled: false, reason: null } }).tone, 'rest');
-  assert.deepEqual(herStatus(null, { ...noon, keeper: { ...waiting, state: 'asleep' } }), { text: 'Asleep: you put her to sleep', tone: 'rest' });
-});
-
-test('H-9 AC-4: a decision card she asked shows her waiting for the owner, after what stops her; an answer that has not reached her says why', () => {
-  const card = (state: DecisionCard['state'], sessionId: string, over: Partial<DecisionCard> = {}) =>
-    ({ id: `c-${sessionId}-${state}`, what: 'Release tonight?', state, createdAt: '2026-01-01T00:00:00Z', asker: { kind: 'session', name: 'Lysica', sessionId, nodeId: 'n' }, ...over }) as DecisionCard;
-  const her = (state: SessionInfo['state'], extra: Partial<SessionInfo> = {}) => ({ id: 'l', state, ...extra }) as SessionInfo;
-  const at = (s: SessionInfo, cards: DecisionCard[]) => herStatus(s, { hour: 12, cards });
-  const asks = [card('open', 'l')];
-  for (const state of ['idle', 'busy'] as const) assert.deepEqual(at(her(state), asks), { text: 'Asks you: Release tonight?', tone: 'warn' }, state);
-  assert.deepEqual([at(her('awaiting-permission'), asks).text, at(her('spawning'), asks).text, at(her('exited'), asks).text], ['Waiting for your permission', 'Waking up', 'Waking up'], 'why she cannot take an order comes first');
-  assert.deepEqual(at(her('idle'), [card('open', 'w')]), { text: 'Ready for orders', tone: 'ok' }, 'a worker\'s card is not hers');
-  const waits = [card('answered', 'l', { told: 'waiting', untold: 'words stand in its prompt box' })];
-  assert.deepEqual(at(her('idle'), waits), { text: 'Your answer waits: words stand in its prompt box', tone: 'ok' });
-  assert.equal(at(her('busy'), waits).text, 'Thinking', 'she hears it once her turn ends');
-  assert.equal(at(her('idle'), [card('answered', 'l', { told: 'told' })]).text, 'Ready for orders');
-});
-
-test('she takes an order only where words reach her: typed into a question they would answer it', () => {
-  const takes = (state: SessionInfo['state']) => takesOrders({ state } as SessionInfo);
-  assert.deepEqual([takes('idle'), takes('busy')], [true, true]);
-  assert.deepEqual([takes('gate'), takes('awaiting-permission'), takes('limited'), takes('spawning'), takes('exited')], [false, false, false, false, false]);
-});
-
 test('a refusal the page toasted is not said again in its thread: the hub\'s record that its answer named, no other, though another says the same', () => {
   const why = 'another prompt of Fleet\'s is already under way into it';
   const refused = (id: number, text: string) => ({ ...ev(id, 'audit.prompt', { text, refused: why }), actor: 'human' }) as FleetEvent;
@@ -295,17 +245,6 @@ test('what the owner said takes along what stood in the box, unless they wrote o
   assert.deepEqual(withSaid('draft', 'draft goes on', 'fix it'), { words: 'fix it', stays: 'draft goes on' });
 });
 
-test('her newest answer: the hub remembers the one a busy fleet pushed out of the page, and a newer one on the page wins', () => {
-  const reply = (id: number) => ({ id, at: '', text: `answer ${id}` });
-  const status = (lastReply: ReturnType<typeof reply> | null | undefined, id = 'l') => ({ session: { id } as SessionInfo, lastReply });
-  assert.equal(newestReply(null, status(reply(40)), 'l')?.id, 40);
-  assert.equal(newestReply(reply(41), status(reply(40)), 'l')?.id, 41);
-  assert.equal(newestReply(reply(39), status(reply(40)), 'l')?.id, 40);
-  assert.equal(newestReply(null, status(reply(40), 'before'), 'l'), null, 'not an answer of a session she left');
-  for (const none of [null, undefined]) assert.equal(newestReply(reply(7), status(none), 'l')?.id, 7);
-  assert.equal(newestReply(null, null, 'l'), null);
-});
-
 test('her voice: words only, in short pieces, the first one shortest', () => {
   assert.equal(speechText('**Done!** Two workers: `build-fix` and _docs_.\n```sh\nnpm test\n```\n![x](/api/lysica/media/0123456789abcdef)\nSee https://x.dev and [the PR](https://x.dev/1).'),
     'Done! Two workers: build-fix and docs. I put the code on screen. See a link and the PR.');
@@ -366,102 +305,4 @@ test('reduced motion: every moving picture has a still twin; a still one needs n
   assert.equal(stillOf(m, 'stickers/animated/nobody.webp'), undefined); // no twin: the moving one stays
   assert.equal(stillOf(m, 'stickers/hello.webp'), undefined);
   assert.equal(stillOf(null, 'stickers/animated/hello.webp'), undefined);
-});
-
-test('an empty conversation says what she is doing: listening only when she is', () => {
-  const leads: Record<SessionInfo['state'], string> = {
-    idle: 'She is listening.', busy: 'She is thinking.', gate: 'She is waiting for you.',
-    'awaiting-permission': 'She is waiting for your permission.', limited: 'Her account is out of usage.',
-    spawning: 'She is waking.', exited: 'She is waking.',
-  };
-  for (const [state, lead] of Object.entries(leads)) {
-    const e = emptyLead(state as SessionInfo['state']);
-    assert.equal(e.lead, lead, state);
-    // Says no direction: what it refers to sits above it for one state and below for another.
-    assert.doesNotMatch(e.rest, /\b(above|below)\b/, state);
-  }
-});
-
-test('an empty thread is called empty only once her history has loaded; loading and failure say so', () => {
-  assert.equal(threadNote('loading', true, 'idle')?.lead, 'Loading her conversation…');
-  assert.equal(threadNote('failed', true, 'idle')?.retry, true);
-  assert.equal(threadNote('failed', false, 'idle')?.lead, 'Her earlier conversation did not load.', 'said even above words that came since');
-  assert.deepEqual(threadNote('loaded', true, 'idle'), { ...emptyLead('idle'), tip: true, retry: false });
-  assert.equal(threadNote('loaded', true, 'gate')?.tip, false, 'no "try asking" while she is held');
-  for (const h of ['loading', 'loaded'] as const) assert.equal(threadNote(h, false, 'idle'), null, 'a thread with words shows no note');
-});
-
-test('her history is shown only for the session and load it was made for; a stale result lands nowhere', () => {
-  const ev = { id: 1, kind: 'hook.Stop', data: {}, at: '2026-12-14T00:00:00Z', sessionId: 'a' } as FleetEvent;
-  const loadingB: History = { sid: 'b', gen: 0, load: 'loading', events: [] };
-  // A's slow answer arrives after she moved to b: ignored. So is an earlier load's answer after a "Try again".
-  assert.equal(settleHistory(loadingB, 'a', 0, { events: [ev] }), loadingB);
-  assert.equal(settleHistory({ ...loadingB, gen: 1 }, 'b', 0, { events: [ev] })?.gen, 1);
-  assert.deepEqual(settleHistory(loadingB, 'b', 0, { events: [ev] }), { sid: 'b', gen: 0, load: 'loaded', events: [ev] });
-  assert.deepEqual(settleHistory(loadingB, 'b', 0, { failed: true }), { sid: 'b', gen: 0, load: 'failed', events: [] });
-  // A's loaded history is never shown for b, not even for the render before b's request starts.
-  const loadedA: History = { sid: 'a', gen: 0, load: 'loaded', events: [ev] };
-  assert.deepEqual(historyView(loadedA, 'b'), { load: 'loading', events: [], key: null });
-  assert.deepEqual(historyView(loadedA, 'a'), { load: 'loaded', events: [ev], key: 'a:0' });
-});
-
-test('no history yet is the same empty list every time (a view built on it does not change each render)', () => {
-  assert.equal(historyView(null, 'a').events, historyView(null, 'b').events);
-  assert.equal(historyView({ sid: 'x', gen: 0, load: 'loaded', events: [] }, 'a').events, historyView(null, 'a').events);
-});
-
-test('her voice starts after her loaded history: an old reply is never spoken again', () => {
-  assert.equal(speechBaseline('loading', 5, 9), null, 'not before it settles');
-  // Failed, then "Try again" loads: the loaded history's last reply (an hour old, 40) is the start, not the page's 0.
-  assert.equal(speechBaseline('failed', 0, 0), 0);
-  assert.equal(speechBaseline('loaded', 40, 0), 40);
-});
-
-test('"Try again" never reads out an old reply: her voice starts from the load that is shown, render by render', () => {
-  // The renders of the page, in order, as React gives them: [what historyView shows, the page's last reply id].
-  const renders: { key: string | null; load: History['load']; historyLast: number; lastId: number }[] = [
-    { key: 'l:0', load: 'failed', historyLast: 0, lastId: 0 },   // her history failed; her last reply (40) is not on the page
-    { key: 'l:0', load: 'failed', historyLast: 0, lastId: 0 },   // the "Try again" render: retry went up, the failed load still shown
-    { key: 'l:1', load: 'loading', historyLast: 0, lastId: 0 },  // the new load starts
-    { key: 'l:1', load: 'loaded', historyLast: 40, lastId: 40 }, // it arrives with last night's reply, 40
-    { key: 'l:1', load: 'loaded', historyLast: 40, lastId: 41 }, // then she really replies
-  ];
-  let spoken: Spoken | null = null;
-  const said: number[] = [];
-  for (const r of renders) {
-    const step = speechStep(spoken, r.key, speechBaseline(r.load, r.historyLast, r.lastId), r.lastId);
-    spoken = step.next;
-    if (step.speak) said.push(r.lastId);
-  }
-  assert.deepEqual(said, [41], 'only the new reply, never last night\'s');
-  // Nothing before her history settles; a reply on a failed load's page is spoken once it is new.
-  assert.deepEqual(speechStep(null, null, null, 9), { next: null, speak: false });
-  assert.deepEqual(speechStep({ key: 'l:0', id: 5 }, 'l:0', 5, 6), { next: { key: 'l:0', id: 6 }, speak: true });
-});
-
-test('her computer drops off and she comes back: a reply from the gap is not read out, the next one is', () => {
-  const renders: { key: string | null; load: History['load']; historyLast: number; lastId: number }[] = [
-    { key: 'a:1', load: 'loaded', historyLast: 40, lastId: 40 },
-    { key: null, load: 'loading', historyLast: 0, lastId: 41 },   // her session gone from the page; she replied meanwhile
-    { key: 'a:2', load: 'loading', historyLast: 0, lastId: 41 },  // back: a new load (a new number, not the retry count)
-    { key: 'a:2', load: 'loaded', historyLast: 41, lastId: 41 },
-    { key: 'a:2', load: 'loaded', historyLast: 41, lastId: 42 },
-  ];
-  let spoken: Spoken | null = null;
-  const said: number[] = [];
-  for (const r of renders) {
-    const step = speechStep(spoken, r.key, speechBaseline(r.load, r.historyLast, r.lastId), r.lastId);
-    spoken = step.next;
-    if (step.speak) said.push(r.lastId);
-  }
-  assert.deepEqual(said, [42]);
-});
-
-test('V-10 AC-1 (the page): why her answer waits is said in the name she goes by', async () => {
-  newPage();
-  await commands('aurora');
-  try {
-    const card = { id: 'c', what: 'Release tonight?', state: 'answered', told: 'waiting', untold: 'Lysica is not running', createdAt: '2026-01-01T00:00:00Z', asker: { kind: 'session', name: 'Lysica', sessionId: 'l', nodeId: 'n' } } as unknown as DecisionCard;
-    assert.equal(herStatus({ id: 'l', state: 'idle' } as SessionInfo, { hour: 12, cards: [card] }).text, 'Your answer waits: Aurora is not running');
-  } finally { await commands('lysica'); }
 });

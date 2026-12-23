@@ -6,7 +6,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { named, type LysicaManifest } from '../data/index.ts';
-import { AnswerButton, askedText, Host, Icon, PageLink, saysHost, useQuestion, whenText } from '../kit/index.ts';
+import { AnswerButton, askedText, Host, Icon, PageLink, saysHost, useLost, useQuestion, whenText } from '../kit/index.ts';
 import { ArtImage, Portrait } from './Avatar.tsx';
 import { blocks, isPrompt, type ActIcon, type Inline, type Pending, type ThreadItem } from './chat.ts';
 import { threadNote, type HistoryLoad } from './her.ts';
@@ -165,7 +165,8 @@ export function Thread({ items, pending, session, history, manifest, onRetry, on
     }
     return out;
   }, [items, available]);
-  const busy = session.state === 'busy' || session.state === 'spawning';
+  const lost = useLost() !== null; // nothing turns while the hub is out of reach
+  const busy = !lost && (session.state === 'busy' || session.state === 'spawning');
   const isEmpty = list.length + pending.length === 0;
   const note = threadNote(history, isEmpty, session.state);
   const q = useQuestion(session.state === 'awaiting-permission' ? session : null);

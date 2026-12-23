@@ -1,5 +1,5 @@
-// Her conversation as it is read, on a phone (UX.md «What asks, and what Lysica says»): what comes never takes away what is being
-// read, a long answer is shown from its beginning, and the width is for the words.
+// Lysica on a phone (UX.md «What asks, and what Lysica says»): what comes never takes away what is being read, a long answer is
+// shown from its beginning, the width is for the words, and why she cannot wake is said whole.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import type { SessionInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
@@ -87,4 +87,29 @@ test('on a phone her words have at least 80 % of the conversation, a chip its wo
     expect(drawn.times).toEqual([]);
     await page.context().close();
   }
+});
+
+test('she cannot wake: on the smallest phone the dock says why in full beside «Try now», and her page says it once, under a title of one line', async ({ browser }) => {
+  const reason = 'every account on alpha with headroom is at its session cap; she resumes when a place frees up, or start her afresh';
+  const page = await phone(browser, { width: 360, height: 640 });
+  await page.route('**/api/lysica', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ json: { ...((await res.json()) as object), session: null, retired: [her], keeper: { enabled: true, state: 'waiting', reason, lastError: null, nextTryAt: null } } });
+  });
+  await page.goto(`${fleet.url}/#/`);
+  await page.reload();
+  const why = page.getByTestId('lys-dock-status');
+  await expect(why).toHaveText(`Can't wake yet: ${reason}`);
+  await expect(page.getByTestId('lys-dock-wake')).toBeVisible();
+  expect(await why.evaluate((e) => e.scrollHeight - e.clientHeight), 'none of it is cut').toBeLessThan(2);
+  const dock = (await page.getByTestId('lys-dock').boundingBox())!;
+  expect(dock.y + dock.height).toBeLessThanOrEqual(640);
+  await page.screenshot({ path: test.info().outputPath('phone-cannot-wake-dock.png'), animations: 'disabled' });
+  await page.goto(`${fleet.url}/#/lysica`);
+  await expect(page.getByTestId('lys-status')).toHaveText("Can't wake yet");
+  await expect(page.getByTestId('lys-keeper-reason')).toHaveText(reason);
+  const lines = await page.getByTestId('lys-waking').locator('h2').evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).fontSize)));
+  expect(lines, 'the title is one line').toBeLessThan(2);
+  await page.screenshot({ path: test.info().outputPath('phone-cannot-wake.png'), animations: 'disabled' });
+  await page.context().close();
 });
