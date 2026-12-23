@@ -204,3 +204,22 @@ test('as far as one can go everything is in view as tiles, however large the fle
   }
   assert.ok(farthest({ x: 0, y: 0, w: 900, h: 700 }, { ...room, width: 2560, height: 1440 }) > 0.3, 'a small fleet never becomes a speck');
 });
+
+test('two computers on one side fill four rows each, so both can be read from the first look; one alone fills six', () => {
+  const desk = { width: 1440, height: 900, top: 64, right: 368, bottom: 88, left: 20 };
+  const fleet = (...sizes: number[]): ZoneIn[] => [
+    ...sizes.map((n, i): ZoneIn => ({ id: `pc${i}`, side: 'east', cards: cards(`pc${i}-`, n) })), FLEET[3], { id: 'system', side: 'south', cards: cards('acc', 3) },
+  ];
+  const high = (p: Placed) => p.zones.filter((z) => z.side === 'east').map((z) => new Set(z.cards.map((c) => c.y)).size);
+  for (const [a, b] of [[7, 7], [12, 2], [12, 12], [10, 3]]) {
+    const p = arrange(fleet(a, b), 'wide', new Map());
+    nothingOverlaps(p, `${a} and ${b}`);
+    assert.ok(Math.max(...high(p)) <= 4);
+    const { zoom } = viewOf(p.bounds, desk);
+    assert.ok(zoom >= 0.55, `${a} and ${b}: ${zoom}`);
+  }
+  assert.deepEqual(high(arrange(fleet(7), 'wide', new Map())), [6]);
+  // A second one comes, and goes again: the first takes the form it would have had, and keeps nothing of the other.
+  const memory: Memory = new Map();
+  for (const sizes of [[7], [7, 7], [7]]) assert.deepEqual(arrange(fleet(...sizes), 'wide', memory), arrange(fleet(...sizes), 'wide', new Map()), sizes.join());
+});

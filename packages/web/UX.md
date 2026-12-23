@@ -77,8 +77,9 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
   largest size it has had. When one outgrows that size, comes or goes, its side is centred again. What ended leaves a
   hole; the holes are closed, and the sizes forgotten, when the owner looks elsewhere (a panel opens, the tab is hidden)
   or presses «Show everything».
-- **Growth.** East and west fill six rows and then grow away from Lysica; north and south fill two, or as many as their
-  tallest card. A card is one, two or three rows high (`s`, `m`, `l`).
+- **Growth.** East and west fill six rows and then grow away from Lysica, four where two zones or more share the side: one
+  under the other, two computers of six rows are too high to be read at a glance. North and south fill two, or as many as
+  their tallest card. A card is one, two or three rows high (`s`, `m`, `l`).
 - **A window taller than wide** (a phone, a tablet upright) has the same zones under her in two columns: her board and
   «Life» left, the computers right, the engine room below both. Her lines run down between the columns and turn off to
   each zone's name.

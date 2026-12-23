@@ -24,7 +24,7 @@ export interface PlacedZone extends Box { id: string; side: Side; cards: Array<B
 export interface Placed { lysica: Box; zones: PlacedZone[]; bounds: Box }
 
 interface Slot { col: number; row: number; rows: number }
-interface Kept { slots: Map<string, Slot>; cols: number; rows: number }
+interface Kept { slots: Map<string, Slot>; cols: number; rows: number; flow: Flow }
 /** What a zone remembers from one drawing to the next: whose slot is whose, and how large it has been. */
 export type Memory = Map<string, Kept>;
 /** Where the owner put a zone: its top corner nearest to Lysica's side, so it grows away from her. */
@@ -32,16 +32,20 @@ export type Origins = Record<string, { x: number; y: number }>;
 
 /** A zone fills `rows` downwards and then grows sideways, or fills `cols` across and then grows down. */
 type Flow = { rows: number } | { cols: number };
-const flowOf = (side: Side, shape: Shape): Flow => {
+/** `beside`: how many zones that side holds. Two computers of six rows each, one under the other, are too high to read: there each fills four. */
+const flowOf = (side: Side, shape: Shape, beside: number): Flow => {
   if (shape === 'low') return { rows: 3 };
   if (shape === 'tall') return { cols: side === 'south' ? 2 : 1 };
-  return { rows: side === 'east' || side === 'west' ? 6 : 2 };
+  return { rows: side === 'north' || side === 'south' ? 2 : beside > 1 ? 4 : 6 };
 };
+const sameFlow = (a: Flow, b: Flow): boolean => ('rows' in a && 'rows' in b ? a.rows === b.rows : 'cols' in a && 'cols' in b && a.cols === b.cols);
 
 const height = (rows: number) => rows * CARD.h + (rows - 1) * CARD.gap;
 const width = (cols: number) => cols * CARD.w + (cols - 1) * CARD.gap;
 
-function seat(zone: ZoneIn, flow: Flow, before: Kept | undefined): Kept {
+function seat(zone: ZoneIn, flow: Flow, kept: Kept | undefined): Kept {
+  // Another computer came, or went: the zone has another form now, and what it was in the old one says nothing.
+  const before = kept && sameFlow(kept.flow, flow) ? kept : undefined;
   const tallest = Math.max(1, ...zone.cards.map((c) => c.rows));
   const maxRows = 'rows' in flow ? Math.max(flow.rows, tallest) : Infinity;
   const maxCols = 'cols' in flow ? flow.cols : Infinity;
@@ -65,7 +69,7 @@ function seat(zone: ZoneIn, flow: Flow, before: Kept | undefined): Kept {
   }
   const all = [...slots.values()];
   return {
-    slots,
+    slots, flow,
     cols: Math.max(1, before?.cols ?? 0, ...all.map((s) => s.col + 1)),
     rows: Math.max(1, before?.rows ?? 0, ...all.map((s) => s.row + s.rows)),
   };
@@ -86,7 +90,7 @@ export function arrange(given: ZoneIn[], shape: Shape, memory: Memory, origins: 
   const lysica: Box = { x: -LYSICA.w / 2, y: -LYSICA.h / 2, w: LYSICA.w, h: LYSICA.h };
   for (const id of memory.keys()) if (!zones.some((z) => z.id === id)) memory.delete(id);
   const sized = zones.map((zone) => {
-    const kept = seat(zone, flowOf(zone.side, shape), memory.get(zone.id));
+    const kept = seat(zone, flowOf(zone.side, shape, zones.filter((z) => z.side === zone.side).length), memory.get(zone.id));
     memory.set(zone.id, kept);
     return { zone, kept, w: width(kept.cols) + 2 * FRAME.side, h: FRAME.top + height(kept.rows) + FRAME.bottom };
   });
