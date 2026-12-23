@@ -56,6 +56,12 @@ test('a session\'s panel and the list keep what somebody named on a phone\'s scr
   await panel.getByTestId('session-settings').click();
   await expect(panel.getByTestId('handoff-account')).toBeVisible();
   await expect.poll(sideways, { message: 'how far the session\'s panel scrolls sideways' }).toBeLessThanOrEqual(1);
+  // A setting a row: what it is at the left, what it is set to at the right, and its button there too when it has a line of its own.
+  const rows = await panel.locator('.control').evaluateAll((all) => all.map((e) => { const [box, first, last] = [e, e.firstElementChild!, e.lastElementChild!].map((x) => x.getBoundingClientRect()); return [first.left, last.right, box.bottom].map(Math.round); }));
+  expect(rows).toHaveLength(3);
+  expect(new Set(rows.map(([left]) => left)).size, `the left edges of the settings: ${JSON.stringify(rows)}`).toBe(1);
+  expect(new Set(rows.map(([, right]) => right)).size, `their right edges: ${JSON.stringify(rows)}`).toBe(1);
+  expect((await panel.getByTestId('kill-session').boundingBox())!.y - rows[2][2], 'the space between the last of them and Stop').toBeGreaterThanOrEqual(7);
   await expect(panel.getByTestId('session-browser').locator('.chip')).toHaveText(`browser: ${PROFILE}`);
   await whole('the browser profile', panel.getByTestId('session-browser').locator('.chip'));
   // A long secret wraps; a short one moves to the next line whole, never broken into a narrow column.

@@ -154,6 +154,9 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   (`.form-foot`). What has the focus, or is refused, comes to rest above it.
 - **A dialog that asks about what cannot be undone starts on «Cancel»**, any other on its yes. A key still held from the
   button that opened it presses neither.
+- **A setting is a row** in a narrow panel: what it is at the left, what it is set to at the right edge.
+- On a computer a session's page is as high as its panel, and the column at its side scrolls by itself, with one scroll bar.
+- What the prompt box covers on a phone is blurred, so its words are never read over the keys'. The page fades under the bar.
 - A folder in the list of folders is named whole; on a phone where it is stands under its name.
 
 ## Words other people or a model wrote

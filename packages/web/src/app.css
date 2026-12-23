@@ -181,6 +181,7 @@ section { margin-bottom: 22px; }
 /* A row of chips (the secrets) moves a chip to the next line before it breaks one; its icon stays beside the first. */
 .meta > .chips { flex-wrap: wrap; row-gap: 4px; }
 .meta > .chips > .lead { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.meta .chip { margin-left: 0; }
 .meta b, .meta code { color: var(--text); }
 .meta code { overflow-wrap: anywhere; }
 .last-message { font-size: 13px; white-space: pre-wrap; max-height: 4.4em; overflow: hidden; color: #cfd4e2; }
@@ -298,6 +299,15 @@ section { margin-bottom: 22px; }
 .fields-2 > .field { min-width: 0; }
 .fields-2 input.grow { min-width: 120px; }
 
+@container panel (min-width: 901px) {
+  /* The page is as high as its panel, and the column at its side scrolls in its own place. */
+  .panel-body > div:has(> .session-main) { display: flex; flex-direction: column; height: 100%; }
+  .session-main { flex: 1 0 360px; min-height: 360px; grid-template-rows: minmax(0, 1fr); }
+  .session-term { display: flex; flex-direction: column; min-height: 0; }
+  .session-side { min-height: 0; overflow-y: auto; }
+  .session-side .card:last-child { margin-bottom: 0; }
+  .session-side .events { max-height: none; }
+}
 @container panel (max-width: 900px) {
   /* One column: what Claude said, then its terminal and the prompt box, then the history. */
   .session-main { grid-template-columns: minmax(0, 1fr); }
@@ -312,7 +322,11 @@ section { margin-bottom: 22px; }
   /* The time goes to the next line with what stands before it, never by itself. */
   .meta > .meta-last { display: inline-flex; gap: 13px; }
   .meta-last > .grow { display: none; }
-  .controls { width: 100%; }
+  /* A setting a row: what it is, and at the right what it is set to. */
+  .controls { width: 100%; gap: 0; }
+  .control { width: 100%; min-height: 52px; justify-content: space-between; }
+  .control > .btn { margin-left: auto; }
+  .controls > .btn { margin-top: 8px; }
   .composer .kbd { display: none; }
   .table, .table tbody, .table tr, .table td { display: block; width: 100%; }
   .table thead { display: none; }

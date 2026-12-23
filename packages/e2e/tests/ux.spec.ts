@@ -278,6 +278,14 @@ test('session page on a computer and on a phone (screenshots for review)', async
   await openSession(page, fleet, s.id);
   await expectScreen(page, /Created quick\.txt/);
   await picture(page, '09-session.png');
+  // The column at the side ends where the panel does, and what happened has one scroll bar, not one inside another.
+  const side = await page.locator('.session-side').evaluate((e) => {
+    const body = e.closest('.panel-body')!, events = e.querySelector('.events')!;
+    return { past: Math.round(e.getBoundingClientRect().bottom - (body.getBoundingClientRect().bottom - parseFloat(getComputedStyle(body).paddingBottom))), long: e.scrollHeight - e.clientHeight, own: events.scrollHeight - events.clientHeight };
+  });
+  expect(side.past, 'how far the side column runs past the panel').toBeLessThanOrEqual(1);
+  expect(side.long, 'more happened than there is room for').toBeGreaterThan(0);
+  expect(side.own, 'what the timeline scrolls by itself').toBeLessThanOrEqual(1);
   await page.setViewportSize({ width: 390, height: 844 });
   // The prompt stays in reach, and the rare settings are behind one line.
   await expect(page.getByTestId('composer')).toBeInViewport();
