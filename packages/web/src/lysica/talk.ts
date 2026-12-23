@@ -2,8 +2,8 @@
 // never says a thing twice and never talks while the owner does, the microphone is never opened twice, and going from one to
 // the other does not cut either off. Her voice stops once neither is on screen, the microphone once its button is not.
 import { useEffect, useRef } from 'react';
-import { lysicaApi, sendPrompt, ui, wsManager } from '../data/index.ts';
-import { LINE, speechChunks, speechText, unasked, type ThreadItem } from './chat.ts';
+import { lysicaApi, sendPrompt, ui, wsManager, type Sent } from '../data/index.ts';
+import { LINE, speechChunks, speechText, STICKER_LINE, unasked, type ThreadItem } from './chat.ts';
 import { herStatus, speechStep, takesOrders, type Spoken } from './her.ts';
 import { Recorder, Speaker } from './voice.ts';
 
@@ -23,6 +23,14 @@ export const useVoice = shared(() => speaker.stop());
 /** Without its button on screen nobody could tell that the microphone is open, or shut it. */
 export const useMicrophone = shared(() => recorder.cancel());
 
+/** Says what became of words that reached her. False when she did not take them, though they were typed. */
+export function taken(sid: string, r: Sent): boolean | 'unrecorded' {
+  const asks = wsManager.getState().sessions.find((x) => x.id === sid)?.state === 'awaiting-permission';
+  if (r.queued) ui.toast('ok', asks ? 'She will read it once you have answered her' : 'She will read it when she is done');
+  else if (!r.accepted) ui.toast('warn', 'She did not take that up', 'Nothing says she read it. A command for Claude Code (/…) belongs in her terminal.');
+  return r.unrecorded ? 'unrecorded' : r.accepted || r.queued === true;
+}
+
 /**
  * Hands her the owner's words. False, and said why, when she cannot take them (words typed into a question would answer it) or did not. When
  * the reply is lost it is known only once the page has the hub again whether she read them: until then they are on their way (sent.ts).
@@ -35,11 +43,7 @@ export async function tell(sid: string | null, words: string): Promise<boolean |
   if (!wsManager.getState().connected) { ui.toast('warn', 'She is out of reach', 'This page has no connection to Fleet just now: nothing was sent.'); return false; }
   speaker.unlock();
   speaker.stop();
-  const r = await sendPrompt(LINE, s.id, words);
-  const asks = wsManager.getState().sessions.find((x) => x.id === s.id)?.state === 'awaiting-permission';
-  if (r.queued) ui.toast('ok', asks ? 'She will read it once you have answered her' : 'She will read it when she is done');
-  else if (!r.accepted) ui.toast('warn', 'She did not take that up', 'Nothing says she read it. A command for Claude Code (/…) belongs in her terminal.');
-  return r.unrecorded ? 'unrecorded' : r.accepted || r.queued === true;
+  return taken(s.id, await sendPrompt(LINE, s.id, words, !STICKER_LINE.test(words)));
 }
 
 /**

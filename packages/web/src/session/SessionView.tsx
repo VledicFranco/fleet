@@ -1,6 +1,6 @@
 // One session's page: what it asks (Asks.tsx), its live terminal, the composer (Composer.tsx) and key bar (KeyBar.tsx), the grant (what Lysica may do)
 // and account controls, its browser and granted secrets, and the session's events.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { promptRefusal } from '@fleet/protocol/browser';
 import { del, errorText, named, post, sessionName } from '../data/index.ts';
@@ -23,6 +23,7 @@ export function SessionView({ id }: { id: string }) {
   useLoginDone(s, fleet.accounts);
   const box = useHasBox(s);
   const [link, setLink] = useState<string | null>(null);
+  const enterTerminal = useRef(() => undefined as void);
   if (!s) {
     return (
       <div className="card empty">
@@ -53,11 +54,11 @@ export function SessionView({ id }: { id: string }) {
 
       <div className="session-main">
         <div className="session-term">
-          <TerminalPane sessionId={s.id} cols={s.cols} rows={s.rows} title={`${baseName(s.cwd)} — ${sessionName(s)}`} ended={!live} onLogin={s.role === 'login' ? setLink : undefined} />
+          <TerminalPane sessionId={s.id} cols={s.cols} rows={s.rows} title={`${baseName(s.cwd)} — ${sessionName(s)}`} ended={!live} onLogin={s.role === 'login' ? setLink : undefined} enterRef={enterTerminal} />
           {(live || box) && (
             <div className="session-foot">
               {live && <KeyBar sessionId={s.id} />}
-              {box && <Composer key={s.id} s={s} asks={asks} />}
+              {box && <Composer key={s.id} s={s} asks={asks} onGoOn={() => enterTerminal.current()} />}
             </div>
           )}
         </div>

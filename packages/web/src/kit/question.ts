@@ -1,8 +1,8 @@
 // The permission a session asks for, in the one place its own panel and Lysica's have for it. The tray's rule holds there too
 // (UX.md rule 2): an answered question stays a moment, dimmed and off, and what comes next waits for that.
-import { createElement, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createElement, useState, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { answer, ui, whyNotAnswered } from '../data/index.ts';
+import { answer, stillAsked, ui, whyNotAnswered } from '../data/index.ts';
 import { AskedFor } from './asked.tsx';
 import { askedClass, askedText, isSite, lastingText, toolNamed } from './attention.ts';
 import { SETTLE_MS, useSteady } from './moved.ts';
@@ -28,9 +28,6 @@ export function useQuestion(s: SessionInfo | null): Question | null {
   const [said, setSaid] = useState<string | null>(null);
   // As in the tray: what is shown is old, and an answer to it would not arrive.
   const lost = useLost() !== null;
-  /** The question that stands here to be answered now; null once it is over, or off the screen. */
-  const stands = useRef<string | null>(null), now = row && !row.gone ? row.key : null;
-  useEffect(() => { stands.current = now; return () => { stands.current = null; }; }, [now]);
   if (!row) return null;
   const gone = row.gone || said === row.key, asked = row.item.pendingPermission, text = asked ? askedText(asked) : '';
   const say = async (choice: 1 | 2 | 3) => {
@@ -39,7 +36,7 @@ export function useQuestion(s: SessionInfo | null): Question | null {
     setSaid(key);
     // Why it was not taken is said as the tray says it: beside a long question it would be out of sight.
     try { await answer(row.item, choice); await new Promise((r) => setTimeout(r, SETTLE_MS)); } catch (e) {
-      const why = await whyNotAnswered(e, () => stands.current === key);
+      const why = await whyNotAnswered(e, stillAsked.permission(row.item));
       if (why !== null) ui.toast('err', 'Your answer did not go through', why);
     }
     setSaid((x) => (x === key ? null : x));

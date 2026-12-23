@@ -2,9 +2,9 @@
 // in seq order. The PTY size is owned by the node: the view follows session.cols/rows, and "Fit"
 // asks the hub to resize the PTY to this viewport (this viewer becomes the driver). It opens at its end, where Claude writes
 // and asks, and stays there while more comes, unless the owner scrolled away from it. Every key typed in it is the
-// session's, Tab too: so Tab stops at its frame and goes on, Enter goes in and F6 comes out again. Keys that went nowhere are
-// said over it, and none follow them until the owner has looked: a line with a hole in it is never sent on.
-import { useEffect, useRef, useState } from 'react';
+// session's, Tab too: so Tab stops at its frame and goes on, Enter goes in and F6 comes out again. Once keys may have gone nowhere
+// none follow them until the owner has looked: that is said on the prompt box (KeysLost.tsx), and going in by hand is having looked.
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
@@ -36,9 +36,10 @@ const screenText = (term: Terminal): string => screenRows(term).join('\n').repla
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin }: {
+export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin, enterRef }: {
   sessionId: string; cols: number; rows: number; title?: string; /** Nothing more comes: with nothing in it, it is not shown. */ ended: boolean;
   /** For a login's terminal alone: told the page it asks to open, and null once that is gone from it. */ onLogin?: (href: string | null) => void;
+  /** Where its page finds the way into it. */ enterRef: MutableRefObject<() => void>;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -48,6 +49,8 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin }: {
   const [attached, setAttached] = useState(false);
   const [blank, setBlank] = useState(false);
   const { connected, keysLost } = useFleet(), missed = keysLost === sessionId;
+  // What is said of them lies over the foot of a phone's page, and the line to look at may stand there.
+  useEffect(() => { if (missed) frameRef.current?.scrollIntoView({ block: 'nearest' }); }, [missed]);
   const login = useRef(onLogin);
   login.current = onLogin;
 
@@ -167,6 +170,7 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin }: {
 
   /** Into it, by the owner's own hand: what did not arrive has been looked at, once it can be. */
   const enter = () => { if (connected) wsManager.goOn(sessionId); termRef.current?.focus(); };
+  enterRef.current = enter;
 
   return (
     <div className="term-pane" hidden={ended && blank}>
@@ -181,13 +185,6 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin }: {
         onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); enter(); } }}>
         <div className="term-host" ref={hostRef} data-testid="terminal" onClick={enter} />
       </div>
-      {!ended && missed && (
-        <div className="error term-keys" role="alert" data-testid="terminal-error">
-          <span className="grow min0">{connected ? 'The last keys may not all have arrived, and none were sent after them: look at what stands there before you go on.'
-            : 'Fleet is out of reach: the last keys may not all have arrived, and none are sent now.'}</span>
-          {connected && <button className="btn btn-small" onClick={enter} data-testid="terminal-go-on">Go on typing</button>}
-        </div>
-      )}
     </div>
   );
 }

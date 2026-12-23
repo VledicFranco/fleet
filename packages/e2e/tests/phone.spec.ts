@@ -2,13 +2,14 @@
 // cut text): the Move-to menu beside a long account, a long browser profile's and secrets' chips, the terminal's title, what
 // the timeline says of a long prompt, Continue login for a long account, and the banners of a folder to trust and of an
 // account out of usage. A menu is the one thing that cuts, by itself, and its list shows each account whole (UX.md). Then
-// what a phone's screen has room for: who asks first in the list, an audit log to read, a session's keys and prompt box, and, with the hub away, since when beside why.
+// what a phone's screen has room for: who asks first in the list, an audit log to read, a session's keys and prompt box, what became there of
+// the keys and of a long message, and, with the hub away, since when beside why.
 import { test, expect, type Locator } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AccountInfo, SessionInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { covered, drawnIn, login, openSession } from '../src/ui.ts';
+import { covered, drawnIn, expectScreen, login, openSession } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => { fleet = await Fleet.start({ nodes: ['alpha'] }); });
@@ -312,6 +313,75 @@ test('a phone on its side: nothing of a dialog or a panel is under the camera or
   const quiet = page.getByTestId('panel').locator('.quiet-lent');
   await page.locator('.panel-body').evaluate((e) => e.insertAdjacentHTML('afterbegin', `<div class="row gap"><span>${'words that go on and on '.repeat(12)}</span><button class="link-btn quiet-lent">Opens in Settings</button></div>`));
   expect((await drawnIn(quiet)).lines).toBe(1);
+});
+
+/** How much of it is really in sight, with nothing over it. */
+const seen = (el: Locator) => el.evaluate((e) => {
+  const r = e.getBoundingClientRect(), at = [0.05, 0.25, 0.5, 0.75, 0.95];
+  const on = at.flatMap((x) => at.map((y) => document.elementFromPoint(r.left + r.width * x, r.top + r.height * y))).filter((top) => top && e.contains(top));
+  return on.length / 25;
+});
+
+test('the network goes while the owner types in a session on a phone: what became of the keys is in sight, and so is the line to look at; a long message that is looked for leaves the page its room', async ({ page, context }) => {
+  const account = await fleet.loggedInAccount('alpha', 'van');
+  const s = await fleet.readyWorker('alpha', 'oven', { accountId: account.id });
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'Say in a few words how the build of the shop went, and what is left to do' });
+  await expect.poll(async () => (await fleet.session('oven')).lastMessage ?? '').toContain('Echo');
+  const typed = async () => ((await fleet.ok<{ text: string }>('GET', `/api/sessions/${s.id}/screen`)).text.split('\n').findLast((l) => l.startsWith('❯')) ?? '').slice(1).trim();
+  /** The terminal's line with the prompt, where a finger would find it: true when nothing lies over it. */
+  const promptInSight = () => page.evaluate(() => {
+    const screen = document.querySelector('.xterm-screen')!, r = screen.getBoundingClientRect(), t = (window as unknown as { __fleetTerm: { screen: () => string; rows: number } }).__fleetTerm;
+    const y = r.top + ((t.screen().split('\n').findLastIndex((l) => l.startsWith('❯')) + 0.5) * r.height) / t.rows;
+    return !!document.elementFromPoint(r.left + 60, y)?.closest('.xterm');
+  });
+  await login(page, fleet);
+  for (const [width, height] of [[390, 844], [360, 640]]) {
+    const at = `${width}x${height}`;
+    await page.setViewportSize({ width, height });
+    await openSession(page, fleet, s.id);
+    await expectScreen(page, /❯/);
+    await page.getByTestId('terminal-frame').click(); // not what it holds, whose middle is out of sight at the right
+    await page.keyboard.type('put out');
+    await expect.poll(typed).toBe('put out');
+    await context.setOffline(true);
+    await page.keyboard.type(' none');
+    const note = page.getByTestId('keys-lost'), goOn = page.getByTestId('keys-go-on');
+    await expect(note).toContainText('none are sent now');
+    await expect.poll(() => seen(note), `${at}, away`).toBe(1);
+    await context.setOffline(false);
+    await expect(goOn).toBeEnabled();
+    await page.keyboard.type(' the lamps');
+    await expect(note).toContainText('none were sent since');
+    await expect.poll(() => seen(note), `${at}, back`).toBe(1);
+    expect(await seen(goOn), `${at}: all but its round corners`).toBeGreaterThan(0.8);
+    await expect.poll(promptInSight, `${at}: the line to look at`).toBe(true);
+    await page.screenshot({ path: test.info().outputPath(`keys-lost-${at}.png`) });
+    // What was typed as the network went may have got there or not: that is what the owner looks for. What followed it did not.
+    const stands = await typed();
+    expect(stands, 'no hole in it').toMatch(/^put out( none?| no?)?$/);
+    // A press that lands as the page moves under it, by what the timeline gets just now, is not taken: the next one is.
+    await expect(async () => {
+      await expect(goOn).not.toHaveAttribute('aria-disabled', 'true');
+      await goOn.click();
+      await expect(note).toHaveCount(0, { timeout: 1000 });
+    }).toPass({ timeout: 15_000 });
+    await page.keyboard.type(' all');
+    await expect.poll(typed).toBe(`${stands} all`);
+    await fleet.ok('POST', `/api/sessions/${s.id}/keys`, { data: '\x7f'.repeat(20) });
+    // A message of nine sentences that never got there: while it is looked for, its words lie over no more than a corner of the page.
+    const long = 'The build of the shop went well, but for the till: look at it once more, and tell me what is left to do before we open. '.repeat(11);
+    await page.route('**/api/sessions/*/prompt', (r) => r.abort(), { times: 1 });
+    await page.getByTestId('composer').fill(long);
+    await page.getByTestId('composer-send').click();
+    const looking = page.getByTestId('composer-looking');
+    await expect(looking).toContainText('looks whether this arrived');
+    await expect(looking.getByRole('status'), 'a screen reader is not read all of it').toHaveText('Fleet looks whether this arrived:');
+    await page.screenshot({ path: test.info().outputPath(`looking-${at}.png`) });
+    expect((await page.locator('.composer-wrap').boundingBox())!.height, at).toBeLessThan(180);
+    await expect(page.getByTestId('composer')).toHaveValue(long);
+    await page.getByTestId('composer').fill('');
+  }
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`); // the computer takes eight, and the next test needs one
 });
 
 test('the hub away: a phone says since when, in words, and what failed for it stands under that, never over it', async ({ page }) => {

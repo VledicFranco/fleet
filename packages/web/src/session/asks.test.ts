@@ -9,7 +9,7 @@ import type { Stuck } from '../kit/index.ts';
 import { brought, calls, draw, hub, hubSocket, newPage, put, wait } from '../page.testkit.ts';
 import { Asks } from './Asks.tsx';
 
-const session = (over: object) => ({ id: 's', name: 'api', cwd: '/w/api', accountId: 'a', role: 'worker', createdAt: '2026-01-01T00:00:00Z', ...over }) as unknown as SessionInfo;
+const session = (over: object) => ({ id: 's', nodeId: 'n', name: 'api', cwd: '/w/api', accountId: 'a', role: 'worker', createdAt: '2026-01-01T00:00:00Z', ...over }) as unknown as SessionInfo;
 const busy = session({ state: 'busy' }), idle = session({ state: 'idle' });
 const asking = session({ state: 'awaiting-permission', pendingPermission: { tool: 'Bash', summary: 'npm test', at: '1' } });
 const suggestion = (id: number, status = 'pending') => ({ id, sessionId: 's', text: `step ${id}`, status, createdAt: '' }) as unknown as Suggestion;
@@ -223,6 +223,9 @@ test('F13: a menu that no hook told of, and whether to trust another folder, say
   }
 });
 
+/** The computer of what asks, there or away. */
+const desk = (online: boolean) => ({ nodes: [{ id: 'n', name: 'desk', online }] });
+
 test('trust that was given though its reply was lost is not told as failed; one still asked for is', async () => {
   const socket = hubSocket(), trust = session({ state: 'gate', gate: 'trust' });
   await wait(10);
@@ -231,14 +234,45 @@ test('trust that was given though its reply was lost is not told as failed; one 
   try {
     hub.set('/api/sessions/s/trust', () => { throw new TypeError('Failed to fetch'); });
     for (const [after, told] of [[busy, []], [trust, ['No answer came back, and it is still asked: answer again.']]] as const) {
-      await socket.opens({ sessions: [trust] });
+      await socket.opens({ ...desk(true), sessions: [trust] });
       await wait(1000);
       await p.tap('trust-folder');
       await socket.gone();
       await wait(1100);
-      await socket.opens({ sessions: [after] });
-      await wait(6000);
+      await socket.opens({ ...desk(true), sessions: [after] });
+      await wait(7000);
       assert.deepEqual(said(), told);
     }
   } finally { store.stop(); await p.close(); }
 });
+
+for (const [what, button, path, within, was, counted] of [
+  ['trust', 'trust-folder', 'trust', 7000, session({ state: 'gate', gate: 'trust' }), idle],
+  ['another account', 'limit-handoff', 'handoff', 22_000, session({ state: 'limited' }), session({ state: 'busy', accountId: 'b' })],
+] as const) {
+  test(`${what}, answered as the hub died: until its computer is back nobody can tell, and then only what is still asked is said`, async () => {
+    const socket = hubSocket();
+    await wait(10);
+    store.start();
+    const p = await draw(view(was)), titles = () => ui.get().toasts.filter((x) => x.title === 'Your answer did not go through').length;
+    for (const x of ui.get().toasts) ui.dismiss(x.id);
+    try {
+      hub.set(`/api/sessions/s/${path}`, () => { throw new TypeError('Failed to fetch'); });
+      for (const [after, told] of [[counted, 0], [was, 1]] as const) {
+        await socket.opens({ ...desk(true), sessions: [was] });
+        await wait(1000);
+        await p.tap(button);
+        await socket.gone();
+        await wait(1100);
+        await socket.opens({ ...desk(false), sessions: [was] });
+        await wait(25_000);
+        assert.equal(titles(), 0, 'the hub lists it as it was before');
+        await socket.says({ t: 'node', node: { id: 'n', name: 'desk', online: true } });
+        await wait(1000);
+        await socket.says({ t: 'session', session: after });
+        await wait(within);
+        assert.equal(titles(), told);
+      }
+    } finally { store.stop(); await p.close(); }
+  });
+}

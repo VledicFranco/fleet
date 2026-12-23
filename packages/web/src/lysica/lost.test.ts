@@ -1,0 +1,178 @@
+// What the owner told Lysica, or answered her, and no reply came back for: in her dock and in her panel it is never said to be unsent once she
+// read it, never stands as «sending…» for ever, and what never reached her is back in her line, with why.
+import { beforeEach, test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { act, createElement } from 'react';
+import { ui, wsManager } from '../data/index.ts';
+import { draw, hub, hubSocket, microphone, newPage, put, wait } from '../page.testkit.ts';
+import { Dock } from './Dock.tsx';
+import { LysicaView } from './LysicaView.tsx';
+import { tell } from './talk.ts';
+
+const socket = hubSocket();
+microphone(); // and the rest her page looks for in a browser
+
+const her = { id: 'l', name: 'Lysica', role: 'supervisor', nodeId: 'n', state: 'idle', createdAt: '2026-01-01T00:00:00Z' };
+/** She on her computer, which is there or away. */
+const fleet = (events: object[] = [], sessions: object[] = [her], online = true) => ({ nodes: [{ id: 'n', name: 'desk', online }], sessions, events });
+const stop = (id: number, lastMessage: string) => ({ id, at: '2026-01-01T00:00:00Z', kind: 'hook.Stop', sessionId: 'l', data: { lastMessage } });
+/** Her newest answer, as the hub's database has it. */
+const remembers = (id: number, text: string) => hub.set('/api/lysica', () => ({ session: her, gemini: true, retired: [], keeper: { state: 'awake' }, lastReply: { id, at: '', text } }));
+const open = async () => { wsManager.start(); await socket.opens(fleet()); return draw(createElement(Dock, { lost: false })); };
+beforeEach(() => { wsManager.stop(); newPage(); });
+
+/** For a test longer than the time between two blinks of hers: a reader who asked for less motion sees none. */
+const still = (t: TestContext) => {
+  const was = matchMedia;
+  put('matchMedia', (q: string) => ({ ...was(q), matches: q.includes('reduced-motion') }));
+  t.after(() => put('matchMedia', was));
+};
+
+test('words she read whose record died with the hub do not stand as «sending…» for ever', async (t) => {
+  still(t);
+  remembers(10, 'All green.');
+  hub.set('/api/sessions/l/events', () => ({ events: [stop(10, 'All green.')] }));
+  await (await open()).close();
+  const p = await draw(createElement(LysicaView));
+  await wait(100);
+  hub.set('/api/sessions/l/prompt', () => { throw new TypeError('Failed to fetch'); });
+  await p.fire('lys-input', 'onChange', { target: { value: 'start the tests' } });
+  await p.tap('lys-send');
+  await socket.gone();
+  await wait(2000);
+  assert.equal(p.text('lys-pending'), 'start the testssending…');
+  await socket.opens(fleet([stop(10, 'All green.'), stop(12, 'They run.')]));
+  await socket.says({ t: 'session', session: { ...her, lastPrompt: 'start the tests' } });
+  await wait(1000);
+  assert.deepEqual([p.text('lys-pending'), p.props('lys-input').value], [null, '']);
+  await p.close();
+});
+
+test('her dock and her panel, opened anew, show what the page before them sent her for as long as it is not known whether she has it', async (t) => {
+  still(t);
+  remembers(10, 'All green.');
+  hub.set('/api/sessions/l/events', () => ({ events: [stop(10, 'All green.')] }));
+  await (await open()).close();
+  localStorage.setItem('fleet.sending', JSON.stringify([{ id: '1', box: 'lysica', session: 'l', text: 'start the tests', after: 10, at: Date.now() }]));
+  const dock = await draw(createElement(Dock, { lost: false })), panel = await draw(createElement(LysicaView));
+  await wait(1000);
+  assert.deepEqual([dock.text('lys-dock')?.includes('start the tests'), panel.text('lys-pending')], [true, 'start the testssending…']);
+  await socket.says({ t: 'event', event: { id: 12, at: '2026-01-01T00:00:00Z', kind: 'hook.UserPromptSubmit', sessionId: 'l', data: { prompt: 'start the tests' } } });
+  await wait(500);
+  assert.deepEqual([dock.text('lys-dock')?.includes('start the tests'), panel.text('lys-pending'), dock.props('lys-input').value], [false, null, '']);
+  for (const p of [dock, panel]) await p.close();
+});
+
+for (const [where, view] of [['dock', Dock], ['panel', LysicaView]] as const) {
+  test(`words to her whose reply was lost as the hub died are never said to be unsent once she read them, and are back in the line if she never got them (${where})`, async (t) => {
+    still(t);
+    remembers(10, 'All green.');
+    const events = (...more: object[]) => hub.set('/api/sessions/l/events', () => ({ events: [stop(10, 'All green.'), ...more] }));
+    events();
+    await (await open()).close();
+    const p = await draw(createElement(view as typeof Dock, { lost: false }));
+    await wait(100);
+    const said = () => ui.get().toasts.map((x) => x.title).filter((x) => /sent|arrived/.test(x));
+    for (const x of ui.get().toasts) ui.dismiss(x.id); // the same words said again would stand there once
+    const before = said().length, value = () => p.props('lys-input').value;
+    const asItDies = async (words: string) => {
+      hub.set('/api/sessions/l/prompt', () => { throw new TypeError('Failed to fetch'); });
+      await p.fire('lys-input', 'onChange', { target: { value: words } });
+      await p.tap('lys-send');
+      await socket.gone();
+      await wait(4000);
+      assert.deepEqual([localStorage.getItem('fleet.draft.lysica'), said().length], [null, before], 'not known yet, so not said');
+    };
+    const back = async () => { await socket.opens(fleet([stop(10, 'All green.')])); await wait(3500); };
+    await asItDies('start the tests');
+    events({ id: 11, at: '2026-01-01T00:00:00Z', kind: 'hook.UserPromptSubmit', sessionId: 'l', data: { prompt: 'start the tests' } });
+    await back();
+    assert.deepEqual([value(), said().length], ['', before]);
+    await asItDies('and the docs');
+    await back();
+    assert.deepEqual([value(), said().slice(before)], ['and the docs', ['No sign that your message arrived']]);
+    await p.fire('lys-input', 'onChange', { target: { value: '' } });
+    await p.close();
+  });
+}
+
+for (const [where, view, button] of [['dock', Dock, 'lys-dock-trust'], ['panel', LysicaView, 'lys-trust']] as const) {
+  test(`she was let into her folder though the reply was lost: that is not told as failed; still asked for once her computer is back, it is (${where})`, async (t) => {
+    still(t);
+    remembers(10, 'All green.');
+    hub.set('/api/sessions/l/events', () => ({ events: [] }));
+    await (await open()).close();
+    const gate = { ...her, state: 'gate', gate: 'trust', cwd: '/camp' };
+    const said = () => ui.get().toasts.filter((x) => x.title === 'Your answer did not go through').map((x) => x.body);
+    for (const x of ui.get().toasts) ui.dismiss(x.id);
+    hub.set('/api/sessions/l/trust', () => { throw new TypeError('Failed to fetch'); });
+    await socket.says({ t: 'session', session: gate });
+    const p = await draw(createElement(view as typeof Dock, { lost: false }));
+    for (const counted of [true, false]) {
+      await socket.says({ t: 'session', session: gate });
+      await wait(1000);
+      await p.tap(button);
+      await socket.gone();
+      await wait(1100);
+      await socket.opens(fleet([], [gate], false));
+      await wait(9000);
+      assert.deepEqual(said(), [], 'her computer is not back');
+      await socket.says({ t: 'node', node: { id: 'n', name: 'desk', online: true } });
+      await socket.says({ t: 'session', session: counted ? her : gate });
+      await wait(7000);
+      assert.deepEqual(said(), counted ? [] : ['No answer came back, and it is still asked: answer again.']);
+    }
+    await p.close();
+  });
+}
+
+test('what a page before this one sent her: a sticker that never arrived is no words in the line; a command she did not take is back, and said to be that', async () => {
+  for (const [text, records, line, title, body] of [
+    ['[sticker: wave]', [], '', 'No sign that your message arrived', 'No answer came back.'],
+    ['/nothing-takes-this', [{ id: 12, at: '', kind: 'audit.prompt', actor: 'human', sessionId: 'l', data: { text: '/nothing-takes-this', accepted: false } }], '/nothing-takes-this', 'She did not take that up', 'Nothing says she read it. A command for Claude Code (/…) belongs in her terminal.'],
+  ] as const) {
+    remembers(10, 'All green.');
+    hub.set('/api/sessions/l/events', () => ({ events: [stop(10, 'All green.'), ...records] }));
+    for (const x of ui.get().toasts) ui.dismiss(x.id);
+    localStorage.setItem('fleet.sending', JSON.stringify([{ id: text, box: 'lysica', session: 'l', text, after: 10, at: Date.now(), ...(line ? {} : { own: false }) }]));
+    const p = await open();
+    await wait(line ? 1000 : 40_000);
+    assert.deepEqual([p.props('lys-input').value, ui.get().toasts.map((x) => [x.title, x.body])], [line, [[title, body]]]);
+    await p.fire('lys-input', 'onChange', { target: { value: '' } });
+    await p.close();
+    wsManager.stop();
+  }
+});
+
+test('a sticker whose reply is lost is kept as one, so that a page opened anew does not put it in the line', async () => {
+  remembers(10, 'All green.');
+  let keeps: unknown;
+  hub.set('/api/sessions/l/prompt', () => { keeps = (JSON.parse(localStorage.getItem('fleet.sending')!) as { own: boolean }[]).map((x) => x.own); return { accepted: true }; });
+  const p = await open();
+  await wait(100);
+  for (const [words, own] of [['[sticker: wave]', false], ['go on', true]] as const) {
+    await act(async () => { await tell('l', words); });
+    assert.deepEqual(keeps, [own]);
+  }
+  await p.close();
+});
+
+test('that nothing says a message to her arrived is said no longer than it is so: she read it after all, or the owner took it out', async () => {
+  remembers(10, 'All green.');
+  hub.set('/api/sessions/l/events', () => ({ events: [stop(10, 'All green.')] }));
+  hub.set('/api/sessions/l/prompt', () => { throw new TypeError('Failed to fetch'); });
+  const p = await open(), said = () => ui.get().toasts.filter((x) => x.title === 'No sign that your message arrived').length;
+  for (const x of ui.get().toasts) ui.dismiss(x.id);
+  await wait(100);
+  for (const late of [true, false]) {
+    await p.fire('lys-input', 'onChange', { target: { value: 'start the tests' } });
+    await p.tap('lys-send');
+    await wait(4000);
+    assert.deepEqual([p.props('lys-input').value, said()], ['start the tests', 1]);
+    if (late) await socket.says({ t: 'event', event: { id: 12, at: '2026-01-01T00:00:00Z', kind: 'hook.UserPromptSubmit', sessionId: 'l', data: { prompt: 'start the tests' } } });
+    else await p.fire('lys-input', 'onChange', { target: { value: '' } });
+    await wait(500);
+    assert.deepEqual([p.props('lys-input').value, said()], ['', 0]);
+  }
+  await p.close();
+});

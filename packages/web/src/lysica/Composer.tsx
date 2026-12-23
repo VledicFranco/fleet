@@ -1,13 +1,13 @@
 // Talking to Lysica: type (Enter sends, Shift+Enter breaks a line), or tap the moon to speak (tap again, or let go of
 // Space, and what you said is transcribed and sent), attach a picture (it goes to her studio and she can look at it),
 // or send her a sticker. While she works and nothing is written, the stop button stands in the place of Send and interrupts her
-// turn: with words in the line the button there sends them. `compact` is the canvas's dock: one line, the microphone and send.
+// turn: with words in the line, or being said, the button there sends them. `compact` is the canvas's dock: one line, the microphone and send.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { errorText, lysicaApi, named, NotArrived, ui, useDraft, useOnItsWay, type LysicaManifest } from '../data/index.ts';
 import { Icon } from '../kit/index.ts';
 import { ArtImage } from './Avatar.tsx';
-import { LINE, UNHEARD, UNSENT, withSaid } from './chat.ts';
-import { recorder, useMicrophone } from './talk.ts';
+import { LINE, noAnswer, STICKER_LINE, UNHEARD, UNSENT, withSaid } from './chat.ts';
+import { recorder, taken, useMicrophone } from './talk.ts';
 import { Recorder } from './voice.ts';
 import { useWriting } from './writing.ts';
 
@@ -27,11 +27,17 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
   compact?: boolean; away?: boolean; onSend: (text: string, begun: number) => Promise<boolean>; onStop: () => void; busy: boolean; disabled: boolean; voice: boolean;
   manifest: LysicaManifest | null; /** What did not happen, and why. */ onError: (what: string, why: string) => void;
 }) {
-  const [text, setText, putBack] = useDraft(LINE);
-  /** `own`: they are in the line again. */
-  const unheard = (own = true) => onError(UNHEARD, `No answer came back.${own ? ' It is back in the line.' : ''}`);
+  /** `unsure`: it begins with words that came back because nothing says that they arrived. */
+  const [text, setText, putBack, unsure] = useDraft(LINE);
+  const failed = (e: unknown) => (e instanceof NotArrived ? onError(UNHEARD, noAnswer(e.back)) : onError(UNSENT, errorText(e)));
   // What a page before this one sent her and never heard of.
-  useOnItsWay(LINE, (e) => (e instanceof NotArrived ? unheard() : onError(UNSENT, errorText(e))));
+  useOnItsWay(LINE, { failed, taken: (words, r, sid) => { if (!taken(sid, r) && !STICKER_LINE.test(words)) putBack(words); } });
+  // Said for no longer than it is so: she read them after all, or the owner sent them again or took them out.
+  const said = useRef(false);
+  useEffect(() => {
+    if (said.current && !unsure) for (const t of ui.get().toasts) if (t.title === UNHEARD && t.body === noAnswer(true)) ui.dismiss(t.id);
+    said.current = unsure;
+  }, [unsure]);
   // The one microphone: started in the dock, it is still on in her panel.
   const hearing = useSyncExternalStore(recorder.subscribe, recorder.getRecording);
   useMicrophone();
@@ -63,8 +69,8 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
   const hand = async (words: string, begun: number, own = true) => {
     if (own) typed.current = begun; // where they are again if she does not take them
     try { if (!(await onSend(words, begun)) && own) putBack(words); } catch (e) {
-      if (own) putBack(words);
-      if (e instanceof NotArrived) unheard(own); else onError(UNSENT, errorText(e));
+      if (own && !(e instanceof NotArrived)) putBack(words);
+      failed(e);
     }
   };
   const send = async () => {
@@ -123,6 +129,9 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
     } catch (e) { onError('The picture was not added', errorText(e)); } finally { setUploading(false); if (file.current) file.current.value = ''; }
   };
 
+  /** The owner is saying it: the button beside the line ends that, as the moon does. */
+  const saying = hearing && !text.trim();
+
   // On the canvas her state stands in the place of a line that takes nothing.
   if ((compact || away) && off && !hearing) return null;
   // Browsers open the microphone only on https or localhost; say so rather than hide the button.
@@ -155,9 +164,9 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
         {!compact && manifest && manifest.stickers.length > 0 && (
           <button className={`icon-btn${stickers ? ' on' : ''}`} onClick={() => setStickers((v) => !v)} title="Send a sticker" aria-label="Stickers" data-testid="lys-stickers"><Icon name="sparkles" /></button>
         )}
-        {busy && !text.trim()
+        {busy && !text.trim() && !hearing && !transcribing
           ? <Stop compact={compact} onStop={onStop} />
-          : <button className="btn btn-primary btn-small lys-send" onClick={() => void send()} disabled={disabled || !text.trim()} aria-label="Send" data-testid="lys-send"><Icon name="send" />{!compact && ' Send'}</button>}
+          : <button className="btn btn-primary btn-small lys-send" onClick={() => void (saying ? toggleMic() : send())} disabled={!saying && (disabled || !text.trim())} aria-label="Send" data-testid="lys-send"><Icon name="send" />{!compact && ' Send'}</button>}
       </div>
     </div>
   );

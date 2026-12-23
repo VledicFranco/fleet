@@ -37,8 +37,13 @@ const MAX_EVENTS = 500;
 /** A socket silent for this long is asked for a word, which has CHECK_MS to come. */
 const QUIET_MS = 15_000;
 const CHECK_MS = 5000;
-/** How long a new socket has to open, at first and after some that did not: a network that went silent takes the attempt and never answers it. */
-const OPENS_MS = 4000, OPENS_LATE_MS = 8000;
+/**
+ * How long a new socket has to open: a network that went silent takes the attempt and never answers it. Twice as long after each that did
+ * not, up to the last of these, and never less than twice what the last one took: on a very slow network an attempt that is always cut short
+ * never gets there. No longer than that, for a network can come back without a word too (a phone's VPN), and only a new attempt finds it. One at
+ * a time: a browser holds a second back until the first is through.
+ */
+const OPENS_MS = 4000, OPENS_LATE_MS = 16_000;
 /** An attempt younger than this is new enough for a page that is looked at again: a phone says so two or three times at once. */
 const NEW_MS = 500;
 /** Keys sent this shortly before the socket closed may have been on their way still. */
@@ -89,6 +94,9 @@ class WsManager {
   /** When the socket was begun, and what gives it up if it does not open. */
   private begun = 0;
   private opens: ReturnType<typeof setTimeout> | null = null;
+  /** How long the next has for it on this network, and how many in a row did not make it. */
+  private patience = OPENS_MS;
+  private late = 0;
   /** The last keys that were typed: in which session, when, and whether the hub has said anything since. */
   private typed: { sessionId: string; at: number; heard: boolean } | null = null;
   /** The question on its way, until anything at all comes back over the socket. */
@@ -200,6 +208,7 @@ class WsManager {
     // One begun while the network was away may not hear that it is back for half a minute (TCP tries again ever more rarely).
     if (this.ws && this.ws.readyState !== WebSocket.OPEN && Date.now() - this.begun >= NEW_MS) this.lost(this.ws, 1006);
     if (this.ws) { this.check(0); return; }
+    this.late = 0; // it may be another network
     if (this.timer) { clearTimeout(this.timer); this.timer = null; this.backoff = 1000; this.connect(); }
   };
 
@@ -237,10 +246,12 @@ class WsManager {
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
     this.begun = Date.now();
-    this.opens = setTimeout(() => this.lost(ws, 1006), Math.min(OPENS_LATE_MS, Math.max(OPENS_MS, this.backoff * 2)));
+    this.opens = setTimeout(() => { this.late++; this.lost(ws, 1006, true); }, Math.min(OPENS_LATE_MS, this.patience * 2 ** this.late));
     ws.onopen = () => {
       if (this.ws !== ws) return;
       clearTimeout(this.opens ?? undefined);
+      this.patience = Math.min(OPENS_LATE_MS, Math.max(OPENS_MS, 2 * (Date.now() - this.begun)));
+      this.late = 0;
       this.backoff = 1000;
       this.spoke = 'nothing';
       this.said();
@@ -264,7 +275,8 @@ class WsManager {
     ws.onclose = (ev) => this.lost(ws, ev.code);
   }
 
-  private lost(ws: WebSocket, code: number): void {
+  /** `late`: it had its time to open, which was wait enough. */
+  private lost(ws: WebSocket, code: number, late = false): void {
     if (this.ws !== ws) return;
     this.ws = null;
     if (this.asking) clearTimeout(this.asking);
@@ -282,7 +294,7 @@ class WsManager {
       .then((r) => { if (r.status === 401) this.lostAuth?.(); })
       .catch(() => undefined);
     // 1012: the hub was replaced by a new release, which is already waiting on the same address.
-    const next = reconnectDelay(code, this.backoff);
+    const next = late ? { delay: 0, backoff: this.backoff } : reconnectDelay(code, this.backoff);
     this.timer = setTimeout(() => this.connect(), next.delay);
     this.backoff = next.backoff;
   }

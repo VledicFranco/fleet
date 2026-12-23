@@ -1,5 +1,5 @@
 // The keys under a session's terminal, for a hand without a keyboard. They go as the terminal's own do: one that went nowhere
-// is said over it, and none follows before the owner has looked (Terminal.tsx).
+// is said on the prompt box, and none follows before the owner has looked (KeysLost.tsx).
 import { KEYS, type KeyName } from '@fleet/protocol/browser';
 import { wsManager } from '../data/index.ts';
 import { useLost } from '../kit/index.ts';

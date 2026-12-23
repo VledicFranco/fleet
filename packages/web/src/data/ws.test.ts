@@ -226,18 +226,41 @@ test('come back to where the hub is older and answers over http alone, the page 
   assert.equal(p.wsManager.getState().greeted, true);
 });
 
-test('an attempt to connect that a silent network took is given up after a few seconds, one on a slow network has longer', async (t) => {
+test('an attempt to connect that a silent network took is given up after a few seconds, each after it has longer', async (t) => {
   const p = await page(t);
   p.wsManager.stop();
   Socket.all = [];
   Socket.begins = 0;
   p.wsManager.start();
   const begun: number[] = [];
-  for (let at = 500, n = 1; at <= 40_000; at += 500) { await p.wait(500); if (Socket.all.length > n) { n = Socket.all.length; begun.push(at); } }
-  assert.ok(begun[0] <= 5500, `the second attempt after ${begun[0]} ms`);
-  assert.ok(begun.length >= 3, String(begun));
-  assert.ok(begun.at(-1)! - begun.at(-2)! >= 8000, `by now each has eight seconds: ${begun}`);
+  for (let at = 500, n = 1; at <= 100_000; at += 500) { await p.wait(500); if (Socket.all.length > n) { n = Socket.all.length; begun.push(at); } }
+  assert.deepEqual(begun.map((at) => Math.round(at / 2000) * 2000), [4000, 12_000, 28_000, 44_000, 60_000, 76_000, 92_000], String(begun));
 });
+
+for (const takes of [2000, 4500, 9000, 15_000]) {
+  test(`on a network where a socket takes ${takes / 1000} s to open the page gets there, and the next time at once`, async (t) => {
+    const p = await page(t);
+    p.wsManager.stop();
+    Socket.all = [];
+    Socket.begins = 0;
+    p.wsManager.start();
+    // Each opens that long after it was begun, unless it was given up by then.
+    const begun = new Map<Socket, number>();
+    const live = async () => {
+      for (let at = 0; at < 300_000; at += 500) {
+        for (const s of Socket.all) { if (!begun.has(s)) begun.set(s, Date.now()); if (s.readyState === 0 && Date.now() - begun.get(s)! >= takes) { s.readyState = 1; s.onopen!(); s.say(FLEET); } }
+        if (p.wsManager.getState().connected) return at;
+        await p.wait(500);
+      }
+      return Infinity;
+    };
+    const first = await live();
+    assert.ok(first <= (takes < 4000 ? takes : 3.5 * takes) + 500, `live after ${first} ms`);
+    Socket.all.at(-1)!.onclose!({ code: 1006 });
+    const again = await live();
+    assert.ok(again <= takes + 2000, `live again after ${again} ms`);
+  });
+}
 
 test('the owner looks at the page again, or the network is back: an attempt from before is given up at once for a new one, and live in a moment', async (t) => {
   const p = await page(t);

@@ -72,6 +72,8 @@ class Draft {
   private readonly drawn = new Set<() => void>();
   /** Null while nobody draws it: what is stored counts then (another tab may have written there since). */
   private text: string | null = null;
+  /** The words in it that came back because nothing says that they arrived (sent.ts), as they were sent: each for as long as the box begins with them. Not kept: a page opened anew has the words alone. */
+  private returned: ReadonlyArray<{ text: string; at: number }> = [];
   constructor(private readonly key: string) {}
 
   private stored(): string { try { return localStorage.getItem(this.key) ?? ''; } catch { return ''; } }
@@ -84,13 +86,30 @@ class Draft {
   set = (next: string | ((now: string) => string)): void => {
     const v = typeof next === 'function' ? next(this.get()) : next;
     if (this.drawn.size) this.text = v;
+    let from = 0;
+    this.returned = this.returned.filter((r) => { const stands = v.startsWith(r.text, from); if (stands) from += r.text.length + 1; return stands; });
     try { if (v) localStorage.setItem(this.key, v); else localStorage.removeItem(this.key); } catch { /* private mode */ }
     for (const fn of this.drawn) fn();
   };
-  /** Words that were not taken return, before what is in the box by then. One whose reply was lost comes here only once that is known (sent.ts). */
+  /** Words that were not taken return, before what is in the box by then. */
   putBack = (sent: string): void => { this.set((t) => (t ? `${sent}\n${t}` : sent)); };
-  /** They were read after all: they go again, and what was written behind them stays. */
-  takeOut = (sent: string): void => { this.set((t) => (t === sent ? '' : t.startsWith(`${sent}\n`) ? t.slice(sent.length + 1) : t)); };
+  /** Words of which nothing says that they arrived return, behind those sent before them (`at`) that did too. */
+  giveBack = (text: string, at: number): void => {
+    const t = this.get(), before = this.returned.filter((r) => r.at < at), lead = before.map((r) => r.text).join('\n');
+    const behind = before.length > 0 && (t === lead || t.startsWith(`${lead}\n`)), rest = behind ? t.slice(lead.length + 1) : t;
+    this.returned = [...before, { text, at }, ...this.returned.filter((r) => r.at >= at)];
+    this.set([...(behind ? [lead] : []), text, ...(rest ? [rest] : [])].join('\n'));
+  };
+  /** They were read after all: they go again, unless they were changed, and what was written around them stays. */
+  takeOut = (text: string, at: number): void => {
+    const i = this.returned.findIndex((r) => r.at === at && r.text === text);
+    if (i < 0) return;
+    const from = this.returned.slice(0, i).reduce((n, r) => n + r.text.length + 1, 0), end = from + text.length;
+    this.returned = this.returned.filter((_, k) => k !== i);
+    this.set((t) => (!t.startsWith(text, from) || (end < t.length && t[end] !== '\n') ? t : [t.slice(0, Math.max(0, from - 1)), t.slice(end + 1)].filter(Boolean).join('\n')));
+  };
+  /** Whether it begins with words of which nothing says that they arrived. */
+  unsure = (): boolean => this.returned.length > 0 && this.get().startsWith(this.returned[0].text);
 }
 const drafts = new Map<string, Draft>();
 
@@ -100,8 +119,8 @@ export function draftOf(box: string): Draft {
   return draft;
 }
 
-/** The draft of one box: its text, how to change it, and how to put back what was not taken. */
-export function useDraft(box: string): [string, Draft['set'], Draft['putBack']] {
+/** The draft of one box: its text, how to change it, how to put back what was not taken, and whether it begins with words of which nothing says that they arrived. */
+export function useDraft(box: string): [string, Draft['set'], Draft['putBack'], boolean] {
   const draft = draftOf(box);
-  return [useSyncExternalStore(draft.subscribe, draft.get), draft.set, draft.putBack];
+  return [useSyncExternalStore(draft.subscribe, draft.get), draft.set, draft.putBack, useSyncExternalStore(draft.subscribe, draft.unsure)];
 }

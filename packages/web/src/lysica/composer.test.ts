@@ -240,3 +240,16 @@ for (const compact of [true, false]) {
     await p.close();
   });
 }
+
+test('while she works and the owner speaks to her, the button beside the empty line ends that and sends it: it does not stop her', async () => {
+  hub.set('/api/lysica/transcribe', () => ({ text: 'also the lamps' }));
+  const p = await draw(line('one', true, true, false, true));
+  await p.tap('lys-mic');
+  await wait(1100);
+  assert.deepEqual([recorder.recording, p.text('lys-stop'), p.props('lys-send').disabled], [true, null, false]);
+  await p.tap('lys-send');
+  await wait(100);
+  assert.deepEqual([recorder.recording, sent, stopped, box(p)], [false, ['also the lamps'], 0, '']);
+  assert.notEqual(p.text('lys-stop'), null);
+  await p.close();
+});

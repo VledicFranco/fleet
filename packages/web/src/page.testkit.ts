@@ -189,6 +189,9 @@ export async function wait(ms: number): Promise<void> {
   for (let left = ms; left > 0; left -= 10) await act(async () => { mock.timers.tick(Math.min(10, left)); });
 }
 
+/** The page sleeps, as in a pocket: `ms` go by in which nothing of it runs. */
+export const sleeps = (ms: number): Promise<void> => act(async () => { mock.timers.setTime(Date.now() + ms); mock.timers.tick(10); });
+
 export interface Drawn {
   show(view: ReactNode): Promise<void>;
   /** The words of what carries this test id (or, here and below, this title), or null when nothing does. */

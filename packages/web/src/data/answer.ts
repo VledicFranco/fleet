@@ -1,11 +1,65 @@
-// The owner's answer to a permission a session asks for. It names the question it was given to: a session can ask
-// something else between the look and the tap, and the hub then refuses the answer instead of handing it to that.
-import type { SessionInfo } from '@fleet/protocol';
-import { post, unanswered } from './api.ts';
+// The owner's answer to what is asked, and whether it counted when no reply came back. The answer to a permission names the question
+// it was given to: a session can ask something else between the look and the tap, and the hub then refuses the answer instead of
+// handing it to that. One whose reply was lost counted when its question is no longer asked. That is judged by what the hub and its
+// computers say, never by what is drawn: a hub that starts again lists each session as it was, its computer away, until that is back.
+import type { SessionInfo, TaskInfo } from '@fleet/protocol';
+import { sameQuestion } from '@fleet/protocol/browser';
+import { ApiError, errorText, get, post, unanswered } from './api.ts';
+import { sleep, SLEPT_MS, TICK_MS } from './sent.ts';
+import { wsManager, type StoreState } from './ws.ts';
 
 /** 1: yes. 2: the yes that also allows what comes after («don't ask again», accepted edits, auto mode for a plan). 3: no. */
 export const answer = (s: Pick<SessionInfo, 'id' | 'pendingPermission'>, choice: 1 | 2 | 3) =>
   post(`/api/sessions/${encodeURIComponent(s.id)}/answer`, { choice, ...(s.pendingPermission ? { asked: s.pendingPermission } : {}) });
+
+/** Whether what was answered is still asked, by what the page has from the hub; null while nobody can tell. */
+export type StillAsked = (st: StoreState) => boolean | null | Promise<boolean | null>;
+
+/** Nobody can tell of a session while its computer is away. Gone from the list, it asks nothing. */
+const ofSession = (s: Pick<SessionInfo, 'id' | 'nodeId'>, asks: (now: SessionInfo) => boolean): StillAsked => (st) => {
+  if (!st.nodes.some((n) => n.id === s.nodeId && n.online)) return null;
+  const now = st.sessions.find((x) => x.id === s.id);
+  return now !== undefined && asks(now);
+};
+
+export const stillAsked = {
+  permission: (s: Pick<SessionInfo, 'id' | 'nodeId' | 'pendingPermission'>): StillAsked =>
+    ofSession(s, (now) => now.state === 'awaiting-permission' && (!s.pendingPermission || sameQuestion(s.pendingPermission, now.pendingPermission))),
+  trust: (s: Pick<SessionInfo, 'id' | 'nodeId'>): StillAsked => ofSession(s, (now) => now.state === 'gate' && now.gate === 'trust'),
+  /** Another account for one that is out of usage. */
+  account: (s: Pick<SessionInfo, 'id' | 'nodeId' | 'accountId'>): StillAsked => ofSession(s, (now) => now.accountId === s.accountId && (now.state === 'limited' || !!now.limitHit)),
+  card: (id: string): StillAsked => (st) => st.cards.some((c) => c.id === id && c.state === 'open'),
+  /** Its events reach the page, the task itself does not: the hub is asked, once a second. */
+  task: (id: number): StillAsked => {
+    let read = 0, last: boolean | null = null;
+    return async () => {
+      if (Date.now() - read < 1000) return last;
+      read = Date.now();
+      return last = await get<TaskInfo>(`/api/tasks/${id}`, AbortSignal.timeout(5000)).then((t) => t.status === 'suspended', (e: unknown) => (e instanceof ApiError && e.status === 404 ? false : null));
+    };
+  },
+};
+
+/** How long what was answered has to go once that can be told; and a session that moves to another account, which starts Claude Code anew. */
+const GOES_MS = 6000;
+export const MOVES_MS = 20_000;
+/** How long it has to be gone: a computer that is just back has not said yet what its sessions do. */
+const GONE_MS = 1500;
+
+/** Why an answer did not count, in words, or null when it did. Of one whose reply was lost (`e`) that is told only once it is known (`asked`); any other error is the hub's own word. */
+export async function whyNotAnswered(e: unknown, asked: StillAsked, within = GOES_MS): Promise<string | null> {
+  if (!unanswered(e)) return errorText(e);
+  for (let live = 0, gone = 0, last = Date.now(); ; await sleep(TICK_MS)) {
+    const st = wsManager.getState(), is = st.connected ? await asked(st) : null, now = Date.now();
+    if (is === null || now - last > SLEPT_MS) live = gone = 0;
+    last = now;
+    if (is === null) continue;
+    live ||= now;
+    gone = is ? 0 : gone || now;
+    if (gone && now - gone >= GONE_MS) return null;
+    if (is && now - live >= within) return 'No answer came back, and it is still asked: answer again.';
+  }
+}
 
 /** The same where the page cannot look whether it is still asked (a plugin's card, a connection to try again); the reason stands under it. */
 export const notAnswered = (e: unknown): string => (unanswered(e) ? 'Your answer may not have arrived' : 'Your answer did not go through');

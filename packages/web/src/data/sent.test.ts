@@ -50,6 +50,23 @@ test('the record died with the hub: what the session took last says it was read;
   assert.deepEqual(becameOf(x, [event(11, 'audit.prompt', { text: 'yes', refused: 'it has a menu open' }, 'human')], s('yes')), { refused: 'it has a menu open', record: 11 });
 });
 
+test('the same words sent several times: each read, and each record, is of one of them, the first of the first', () => {
+  const sent = (id: number, over: object = { accepted: false, queued: true }) => event(id, 'audit.prompt', { text: 'next', ...over }, 'human');
+  const x = { text: 'next', after: 10, again: false, rested: false }, was = { accepted: true };
+  assert.deepEqual(becameOf(x, [sent(9), read(12, 'next')]), null, 'the first waited for its turn: that is what was read');
+  assert.deepEqual(becameOf(x, [sent(9), read(12, 'next\nnext')]), was);
+  assert.deepEqual(becameOf(x, [sent(9), read(12, 'next'), read(14, 'next')]), was);
+  assert.deepEqual(becameOf(x, [sent(8), read(9, 'first\nnext'), read(12, 'next')]), was, 'the first was read before this one went');
+  assert.deepEqual(becameOf(x, [sent(9), sent(11)]), { accepted: false, queued: true }, 'what is written down later is of this one');
+  // The first is on its way too as the second goes: its record comes later than the second went, read or not by then.
+  assert.deepEqual(becameOf({ ...x, ahead: { unwritten: 1, unread: 1 } }, [sent(11), read(12, 'next')]), null);
+  assert.deepEqual(becameOf({ ...x, ahead: { unwritten: 1, unread: 0 } }, [sent(11, { accepted: true })]), null);
+  assert.deepEqual(becameOf({ ...x, ahead: { unwritten: 1, unread: 1 } }, [sent(11), sent(12, { accepted: true })]), was);
+  assert.deepEqual(becameOf({ ...x, ahead: { unwritten: 1, unread: 1 } }, [sent(11, { refused: 'it has a menu open' }), read(12, 'next')]), was, 'the first was refused: nothing of it is read');
+  const s = { id: 's', state: 'idle', lastPrompt: 'next' } as unknown as SessionInfo;
+  assert.deepEqual(becameOf(x, [sent(9)], s), null, 'nor does what it took last say of which it was');
+});
+
 test('nothing can come of it any more: its session ended, or has had nothing to do; one that works waits, unless the hub that was given it would have written it down', () => {
   const x = { session: 's', after: 10 };
   const st = (state: string | null, online = true, events: FleetEvent[] = [event(8, 'x'), event(9, 'x')]) =>
@@ -58,6 +75,7 @@ test('nothing can come of it any more: its session ended, or has had nothing to 
   assert.deepEqual([isOver(x, st(null), 60_000, 5000, 0), isOver(x, st(null), 60_000, 10_000, 0)], [false, true], 'its computer may be slow to come back');
   assert.deepEqual([isOver(x, st('idle'), 3000, 1000, 1000), isOver(x, st('idle'), 2000, 2000, 2000), isOver(x, st('idle'), 3000, 2000, 2000)], [false, false, true]);
   assert.deepEqual([isOver(x, st('busy'), 34_000, 34_000, 0), isOver(x, st('busy'), 35_000, 35_000, 0)], [false, true]);
+  assert.equal(isOver(x, st('busy'), 90_000, 5000, 0), false, 'a page that slept may not know yet that its connection is dead');
   assert.equal(isOver(x, st('busy', false), 90_000, 90_000, 0), false);
   assert.equal(isOver(x, st('busy', true, [event(9, 'x'), event(12, 'node.connected')]), 90_000, 90_000, 0), false, 'the hub was another by then: nobody wrote it down');
   assert.equal(isOver(x, st('busy', true, [event(40, 'x')]), 90_000, 90_000, 0), false, 'what the page holds begins later: not known');

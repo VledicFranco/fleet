@@ -5,7 +5,7 @@
 // What was answered stays a moment, taking no tap. A card that moved all the same takes none either, until it stood still
 // (kit, AnswerButton). The cards are built by decide.ts; this file draws them and sends the answer to the hub.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { answer, errorText, MOVES_MS, post, ui, unanswered, whyNotAnswered, type Press } from '../data/index.ts';
+import { answer, errorText, MOVES_MS, post, stillAsked, ui, unanswered, whyNotAnswered, wsManager, type Press, type StillAsked } from '../data/index.ts';
 import { AskedFor, Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, whenText, useSteady, YES_MS, AnswerButton, askedClass, isSite, type Fix } from '../kit/index.ts';
 import type { SessionInfo } from '@fleet/protocol';
 import { holdsUp, type Answer, type Decision, type Option } from './decide.ts';
@@ -36,6 +36,15 @@ async function send(d: Decision, o: Option, plugins: PluginActs): Promise<void> 
     case 'link': if (o.href) plugins.openLink(o.href); return;
     case 'go': if (o.to) navigate(o.to); return;
   }
+}
+
+/** Whether what the card asks is still asked, for an answer whose reply was lost: by what the hub says, for the card itself goes with its computer, and under a panel. */
+function asked(d: Decision, o: Option): StillAsked {
+  if (o.card) return stillAsked.card(o.card.id);
+  if (d.kind === 'task' && d.taskId !== undefined) return stillAsked.task(d.taskId);
+  const s = wsManager.getState().sessions.find((x) => x.id === d.sessionId);
+  if (!s) return () => false; // it was removed: nobody asks
+  return d.kind === 'permission' ? stillAsked.permission({ ...s, pendingPermission: d.asked }) : d.kind === 'trust' ? stillAsked.trust(s) : stillAsked.account(s);
 }
 
 /** What ends the card: its buttons stay off until it goes, or for SETTLE_MS (a folder's yes: YES_MS) when it does not. */
@@ -131,20 +140,18 @@ export function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: bo
   const [chosen, setChosen] = useState<string | null>(null);
   /** What its answers answer. Each card has its own, so a chat that goes on beside a question does not hold that one up. */
   const asks = `${d.key}\n${d.who}\n${d.what}`;
-  /** What stands here to be answered now; null once it is over, or its card is off the screen. */
-  const stands = useRef<string | null>(null);
-  useEffect(() => { stands.current = gone ? null : asks; return () => { stands.current = null; }; });
   const choose = async (o: Option) => {
     if (gone || busy) return;
     const ends = ENDS.has(o.answer);
     const sent = () => { setSaid(o.answer); setChosen(o.card?.option ?? null); };
+    const still = asked(d, o);
     setBusy(true);
     try {
       await send(d, o, plugins);
       if (ends) { sent(); await new Promise((r) => setTimeout(r, o.answer === 'trust' ? YES_MS : SETTLE_MS)); }
     } catch (e) {
       if (ends && unanswered(e)) sent(); // it may count: it stands as given until that is known
-      const why = ends ? await whyNotAnswered(e, () => stands.current === asks, o.answer === 'handoff' ? MOVES_MS : undefined) : errorText(e);
+      const why = ends ? await whyNotAnswered(e, still, o.answer === 'handoff' ? MOVES_MS : undefined) : errorText(e);
       if (why !== null) ui.toast('err', ends ? 'Your answer did not go through' : `«${o.label}» did not work`, why);
     } finally { setBusy(false); setSaid(null); setChosen(null); }
   };

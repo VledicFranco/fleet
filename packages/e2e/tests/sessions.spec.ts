@@ -204,18 +204,21 @@ test('the network goes in the middle of a line and of a message: no command with
   await expectScreen(page, /❯ put out/);
   await context.setOffline(true);
   await page.keyboard.type(' none of');
-  await expect(page.getByTestId('terminal-error')).toContainText('may not all have arrived, and none are sent now');
+  await expect(page.getByTestId('keys-lost')).toContainText('may be lost, and none are sent now');
   await context.setOffline(false);
-  await expect(page.getByTestId('terminal-go-on')).toBeVisible();
+  await expect(page.getByTestId('keys-go-on')).toBeEnabled();
   await page.keyboard.type(' the lamps');
   await page.keyboard.press('Enter');
   await page.screenshot({ path: test.info().outputPath('07-keys-lost.png') });
-  await expect(page.getByTestId('terminal-error')).toContainText('look at what stands there');
-  await page.getByTestId('terminal-go-on').click();
-  await expect(page.getByTestId('terminal-error')).toHaveCount(0);
+  await expect(page.getByTestId('keys-lost')).toContainText('none were sent since: look first');
+  // What was typed as the network went may have got there or not; what followed it did not.
+  const stands = /❯ (put out.*?)\s*$/m.exec(await browserScreen(page))![1];
+  expect(' none of'.startsWith(stands.slice('put out'.length)), `no hole in «${stands}»`).toBe(true);
+  await page.getByTestId('keys-go-on').click();
+  await expect(page.getByTestId('keys-lost')).toHaveCount(0);
   await page.keyboard.type(' no lamp');
   await page.keyboard.press('Enter');
-  await expect.poll(read, 'what stood there, and what was typed after it was looked at').toBe('put out no lamp');
+  await expect.poll(read, 'what stood there, and what was typed after it was looked at').toBe(`${stands} no lamp`);
   // The hub gets the message, and its reply is lost.
   await page.route('**/api/sessions/*/prompt', async (r) => { await r.fetch(); await r.abort(); }, { times: 1 });
   await page.getByTestId('composer').fill('read all the same');
@@ -229,11 +232,14 @@ test('the network goes in the middle of a line and of a message: no command with
   await page.route('**/api/sessions/*/prompt', (r) => r.abort(), { times: 1 });
   await page.getByTestId('composer').fill('never got there');
   await page.getByTestId('composer-send').click();
-  await expect(page.getByTestId('composer-looking')).toContainText('looks whether this arrived: «never got there»');
+  await expect(page.getByTestId('composer-looking')).toContainText(/looks whether this arrived:\s*«never got there»/);
   await page.screenshot({ path: test.info().outputPath('07-looking.png') });
   await expect(page.getByTestId('composer')).toHaveValue('never got there');
-  await expect(page.getByTestId('composer-error')).toContainText('nothing says this arrived');
+  await expect(page.getByTestId('composer-error')).toContainText('found no sign that this arrived');
   await page.screenshot({ path: test.info().outputPath('07-back.png') });
+  await page.getByTestId('composer').fill('');
+  await page.getByTestId('composer').fill('quite another thing');
+  await expect(page.getByTestId('composer-error'), 'said of its own words alone').toHaveCount(0);
   await page.getByTestId('composer').fill('');
   expect(await read()).toBe('read all the same');
 });

@@ -8,7 +8,7 @@ import { calls, draw, hub, hubSocket, newPage, put, wait, type Drawn } from '../
 import { useQuestion } from './question.ts';
 import { AnswerButton } from './widgets.tsx';
 
-const asks = (summary: string, at: string) => ({ id: 's', createdAt: '2026-01-01T00:00:00Z', state: 'awaiting-permission', pendingPermission: { tool: 'Bash', summary, at } }) as unknown as SessionInfo;
+const asks = (summary: string, at: string) => ({ id: 's', nodeId: 'n', createdAt: '2026-01-01T00:00:00Z', state: 'awaiting-permission', pendingPermission: { tool: 'Bash', summary, at } }) as unknown as SessionInfo;
 const first = asks('npm test', '2026-01-01T00:00:01Z'), second = asks('rm -rf build', '2026-01-01T00:00:02Z');
 const sent = () => calls.map((c) => (c.body.asked as { summary: string }).summary);
 
@@ -102,20 +102,22 @@ test('an answer whose reply was lost says nothing once its question goes, and th
   store.start();
   const p = await draw(view(first)), said = () => ui.get().toasts.filter((x) => /still asked/.test(x.body ?? '')).length;
   try {
-    await socket.opens({});
+    const nodes = [{ id: 'n', online: true }];
+    await socket.opens({ nodes, sessions: [first] });
     await wait(500);
     hub.set('/api/sessions/s/answer', () => { throw new TypeError('Failed to fetch'); });
     await p.tap('yes');
     await socket.gone();
     await wait(1000);
-    await socket.opens({});
+    await socket.opens({ nodes, sessions: [{ ...first, state: 'busy', pendingPermission: null }] });
     await p.show(view(null));
-    await wait(6000);
+    await wait(7000);
     assert.equal(ui.get().toasts.filter((x) => /nothing came back/.test(x.body ?? '')).length + said(), 0);
+    await socket.says({ t: 'session', session: second });
     await p.show(view(second));
     await wait(1000);
     await p.tap('yes');
-    await wait(6000);
+    await wait(7000);
     assert.equal(said(), 1);
   } finally { store.stop(); await p.close(); }
 });

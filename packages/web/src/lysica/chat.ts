@@ -189,7 +189,9 @@ export const LINE = 'lysica';
 /** What a toast says when a message did not reach her; the reason stands under it. */
 export const UNSENT = 'Your message was not sent';
 /** The same when its reply was lost and nothing says that it arrived: what is not known is not said. */
-export const UNHEARD = 'Nothing says your message arrived';
+export const UNHEARD = 'No sign that your message arrived';
+/** Under it; a sticker is picked again, and does not come back. */
+export const noAnswer = (back: boolean): string => `No answer came back.${back ? ' It is back in the line.' : ''}`;
 
 /** The newest reply's id, or 0. */
 export const lastReplyId = (items: ThreadItem[]): number => items.reduce((m, i) => (i.kind === 'her' ? Math.max(m, i.id) : m), 0);
