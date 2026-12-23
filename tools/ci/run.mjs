@@ -19,7 +19,8 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { Failure, git, run } from '../k8s/kube.mjs';
 import { snapshot } from '../k8s/snapshot.mjs';
-import { afterShards, DEAD_MS, laneResults, laneScript, lanes, reportOf, said, specFiles, startedAt, verdictOf } from './plan.mjs';
+import { DEAD_MS, lanes, specFiles, startedAt } from './plan.mjs';
+import { afterShards, laneResults, laneScript, reportOf, said, verdictOf } from './results.mjs';
 import { begin, cpuWeight, dockerTurn, lostTurn } from './turn.mjs';
 
 const { values: o, positionals: [ref] } = parseArgs({ allowPositionals: true, options: {
