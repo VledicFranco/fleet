@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import { EVENTS_NOTE, NOTE_OPENING } from '@fleet/protocol/browser';
 import { saved, ui, wsManager } from '../data/index.ts';
-import { calls, draw, hub, microphone, newPage, put, wait } from '../page.testkit.ts';
+import { brought, calls, draw, hub, microphone, newPage, put, wait } from '../page.testkit.ts';
 import { Dock } from './Dock.tsx';
 import { LysicaFace } from './Face.tsx';
 import { LysicaView } from './LysicaView.tsx';
@@ -218,6 +218,54 @@ test('H-9 AC-4: a decision card she asked shows her waiting for the owner on her
   await says({ t: 'card', card: { ...card, state: 'answered', told: 'told' } });
   assert.deepEqual(lines(), idle, 'heard: she is as she was');
   for (const p of [dock, face, panel]) await p.close();
+});
+
+test('H-9: what she asks on a decision card is answered on her own page, which covers the tray: first there, whatever else she asks and whichever part of it is open', async () => {
+  remembers(80, 'All green.');
+  hub.set('/api/sessions/l/events', () => ({ events: [] }));
+  hub.set('/api/lysica/media', () => ({ items: [] }));
+  await (await open()).close();
+  const p = await draw(createElement(LysicaView));
+  const card = (id: string, sessionId: string, what: string) => ({ id, what, why: 'It is ready.', options: [{ id: 'now', label: 'Release it', cost: 'a minute' }, { id: 'later', label: 'Wait', cost: 'nothing' }], recommend: 'now', undo: 'Roll back.', asker: { kind: 'session', name: 'Lysica', sessionId, nodeId: 'n' }, by: 'supervisor', createdAt: '2026-01-01T00:00:00Z', until: '2026-01-08T00:00:00Z', state: 'open' });
+  assert.equal(p.text('asked-here'), null, 'nothing is asked: nothing stands there');
+  // It moves the conversation down on a phone, and the line the owner is writing in stays in sight.
+  await p.focus('lys-input');
+  await says({ t: 'cards', cards: [card('w1', 'w', 'A worker\'s own')] });
+  assert.deepEqual([p.text('asked-here'), brought.length], [null, 0]);
+  await says({ t: 'cards', cards: [card('w1', 'w', 'A worker\'s own'), card('c1', 'l', 'Release tonight?')] });
+  assert.equal(brought.length, 1);
+  await says({ t: 'card', card: card('w2', 'w', 'Another of the worker') });
+  assert.equal(brought.length, 1, 'a card of another session moves nothing here: who went up to read hers stays there');
+  await p.focus(null);
+  await says({ t: 'session', session: { ...her, state: 'gate', gate: 'trust', cwd: '/w/base' } });
+  assert.match(p.text('asked-here') ?? '', /^\s*Lysica\s*Release tonight\?It is ready\.Undo: Roll back\.\s*Release it Recommended\s*Costs: a minute\s*WaitCosts: nothing$/);
+  assert.equal(p.text('need-open'), null, 'her page is already open');
+  const all = p.text('lysica-view')!;
+  assert.ok(all.indexOf('Release tonight?It is ready.') < all.indexOf('folder check for her base camp'), all);
+  await p.tap('lys-tab-studio');
+  await p.tap('card-option-later');
+  const answers = () => calls.filter((c) => c.path.startsWith('/api/cards/')).map((c) => [c.path, c.body]);
+  assert.deepEqual(answers(), [], 'a tap the moment it appeared is no tap (UX.md rule 2)');
+  await wait(500);
+  await p.tap('card-option-later');
+  assert.deepEqual(answers(), [['/api/cards/c1/answer', { option: 'later' }]]);
+  await says({ t: 'card', card: { ...card('c1', 'l', 'Release tonight?'), state: 'answered' } });
+  await wait(1000);
+  assert.equal(p.text('asked-here'), null);
+  await says({ t: 'card', card: card('c2', 'l', 'And tomorrow?') });
+  assert.equal(brought.length, 1, 'nobody writes');
+  await p.tap('lys-tab-chat');
+  await p.focus('lys-input');
+  await says({ t: 'card', card: card('c3', 'l', 'And after that?') });
+  assert.equal(brought.length, 2);
+  await says({ t: 'card', card: { ...card('c3', 'l', 'And after that?'), state: 'answered' } });
+  await says({ t: 'card', card: { ...card('c4', 'l', 'Answered elsewhere?'), state: 'answered', told: 'waiting' } });
+  assert.equal(brought.length, 2, 'one that is answered pulls nobody away from the next');
+  await wait(500);
+  await act(async () => socket.onclose({ code: 1006 }));
+  await wait(3000);
+  assert.equal(p.props('card-option-now').disabled, true, 'with the hub away an answer would not arrive');
+  await p.close();
 });
 
 for (const [where, view, button] of [['dock', Dock, 'lys-dock-trust'], ['panel', LysicaView, 'lys-trust']] as const) {

@@ -1,11 +1,13 @@
 // Lysica's page (ADR-005): she stands on the left under her moon, alive (mood, blinks, voice), with what she is doing,
-// her legion of workers and the owner's switches; the conversation, her studio and her sticker book are on the right.
+// her legion of workers and the owner's switches; the conversation, her studio and her sticker book are on the right, under what
+// she asks on a decision card (her page covers the tray).
 // She is a Claude Code session (role supervisor, name Lysica) on one of the owner's accounts; this page talks to her
 // through that session's prompt route and reads her through its hook events. The hub keeps her awake (ADR-008): while
 // she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck and a try can help.
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DecisionCard, FleetState, SessionInfo } from '@fleet/protocol';
 import { ApiError, errorText, lysicaApi, named, notAnswered, ui, useCommander, useLocal, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
+import { AskedHere } from '../decisions/index.ts';
 import { AnswerButton, askedBy, Icon, PageLink, StateBadge, accountLabel, burst, navigate, useFleet, useLost, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
 import { isPrompt, lastReplyId, newestId, refusedEvent, stillPending, threadFrom, unsent, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
@@ -100,12 +102,21 @@ export function LysicaView() {
   const send = (text: string) => void say(text).catch((e) => fail(unsent(e), errorText(e)));
   const workers = fleet.sessions.filter((x) => x.role === 'worker' && x.state !== 'exited');
   const asked = askedBy(fleet.cards);
+  const hers = fleet.cards.filter((c) => c.state === 'open' && c.asker.sessionId === sid).length;
+  const talk = useRef<HTMLElement>(null), had = useRef(0);
+  // On a phone what she asks on a decision card moves the rest down as it comes: a line that is being written to her stays in sight.
+  useLayoutEffect(() => {
+    const at = document.activeElement;
+    if (hers > had.current && talk.current?.contains(at)) at!.scrollIntoView({ block: 'nearest' });
+    had.current = hers;
+  }, [hers]);
   const account = fleet.accounts.find((a) => a.id === s?.accountId);
   const node = fleet.nodes.find((n) => n.id === s?.nodeId);
   const busy = s?.state === 'busy' || s?.state === 'spawning';
 
   return (
     <div className={`lys${isNight(new Date().getHours()) ? ' night' : ''}`} data-testid="lysica-view" onPointerDown={() => { setLastTouch(Date.now()); speaker.unlock(); }} onKeyDown={() => speaker.unlock()}>
+      {s && <AskedHere session={s.id} />}
       <section className="lys-stage" aria-label={name}>
         <div className="lys-sky" aria-hidden="true"><i className="lys-moon" /><i className="lys-stars" /><i className="lys-stars lys-stars-2" /></div>
         <Avatar manifest={manifest} mood={mood} speaker={speaker} recorder={recorder} size={320} testId="lys-avatar" />
@@ -153,7 +164,7 @@ export function LysicaView() {
         )}
       </section>
 
-      <section className="lys-panel">
+      <section ref={talk} className="lys-panel">
         {!s ? <Waking manifest={manifest} keeper={status?.keeper ?? null} allReported={status?.allReported ?? false} lost={lost} able={canWake(fleet.nodes, fleet.accounts)} /> : (
           <>
             <nav className="lys-tabs" role="tablist">

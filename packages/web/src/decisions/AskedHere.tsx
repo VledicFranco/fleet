@@ -1,5 +1,6 @@
-// The decision cards a session asked, in its own panel: the panel covers the tray, and who opened a session that «asks you»
-// came for the question. They are the tray's cards and follow its rules, but for the arrow that opens the session: it is open.
+// The decision cards a session asked, in its own panel, a worker's or Lysica's page: the panel covers the tray, and who opened a
+// session that «asks you» came for the question. They are the tray's cards and follow its rules, but for the arrow that opens the
+// session: it is open.
 import { useMemo } from 'react';
 import { useCommander } from '../data/index.ts';
 import { useFleet, useLost, useSteady } from '../kit/index.ts';

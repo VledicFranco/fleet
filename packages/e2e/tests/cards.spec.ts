@@ -2,9 +2,9 @@
 // recommendation and the undo line, answered there with one tap, read back, and heard by the session that asked, as a note
 // of Fleet's that its computer types only into an empty prompt box; Lysica's thread shows it as Fleet's note, by the hub's
 // record of who sent it, and a session's panel shows a last prompt word for word, never as Fleet's by what it says; the
-// session waits on the map while its card is open, Lysica's own too, and she reads how it ended from the hub with her own
-// tool (fleet_card), as her charter has her check a note; Claude Code's own questions («Needs you») are answered beside one
-// as before. A folded note in her conversation says its whole line on a phone.
+// session waits on the map while its card is open, Lysica's own too, whose card is answered on her page as well, and she reads
+// how it ended from the hub with her own tool (fleet_card), as her charter has her check a note; Claude Code's own questions
+// («Needs you») are answered beside one as before. A folded note in her conversation says its whole line on a phone.
 import { test, expect } from '@playwright/test';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -249,6 +249,53 @@ test('V-8 AC-1 AC-2 AC-3: Lysica asks through her card tool, asking again gives 
     expect((await mcp.call('fleet_card', { id: first.id })).content[0].text).toMatch(/"forYou": true,[\s\S]*"option": "later",\s*"by": "the owner"/);
     await page.screenshot({ path: test.info().outputPath('her-card-answered.png'), animations: 'disabled' });
   } finally { await mcp.close(); }
+});
+
+test('H-9: on a phone, upright and on its side, what Lysica asks is whole on her own page, which covers the tray, answered there in one tap and heard by her; a line being written to her stays in sight as it comes', async ({ browser }) => {
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 30_000, 'Lysica idle');
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/lysica`);
+  const line = page.getByTestId('lys-input'), here = page.getByTestId('asked-here'), shown = here.getByTestId('decision-card');
+  await line.tap();
+  await line.fill('and the garden?');
+  const made = await fleet.ok<DecisionCard>('POST', '/api/cards', {
+    what: 'Book the table at the corner place for Saturday at eight, for four?', why: 'It is the last free one that evening, and they hold it until noon tomorrow. The other two places you like are full.',
+    options: [{ id: 'now', label: 'Book it', cost: 'nothing now; 20 euros if nobody comes' }, { id: 'later', label: 'Look for another evening', cost: 'a day of waiting for answers' }],
+    recommend: 'now', undo: 'They take a cancellation by phone until six on Saturday.', sessionId: lysica.id,
+  });
+  await expect(shown).toContainText('Book the table');
+  await expect(line).toBeFocused();
+  await expect(line).toBeInViewport({ ratio: 1 });
+  await page.getByTestId('lys-status').tap(); // they leave the line, and go up to what she asks
+  await expect(page.getByTestId('lys-status')).toHaveText(/^Asks you: Book the table/);
+  // As the page opens, nothing scrolled: a finger finds the top, the middle and the foot of each part.
+  const covered = () => shown.evaluate((card) => [...card.querySelectorAll('.decision-what, .decision-why, [data-testid="decision-undo"], .decision-options .btn')].filter((e) => {
+    const r = e.getBoundingClientRect();
+    return [r.top + 2, (r.top + r.bottom) / 2, r.bottom - 2].some((y) => !e.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+  }).map((e) => e.textContent));
+  for (const [width, height] of [[320, 568], [375, 553], [390, 844], [844, 390], [360, 640]]) {
+    await page.setViewportSize({ width, height });
+    await page.reload();
+    await expect.poll(covered, { message: `${width}x${height}` }).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath(`her-page-asks-${width}x${height}.png`), animations: 'disabled' });
+    // The conversation and the line to her are a swipe away, with room for both.
+    await line.scrollIntoViewIfNeeded();
+    await expect(line).toBeInViewport({ ratio: 1 });
+    expect((await page.getByTestId('lys-thread').boundingBox())!.height, `${width}x${height}`).toBeGreaterThan(120);
+  }
+  const later = shown.getByTestId('card-option-later');
+  await later.scrollIntoViewIfNeeded();
+  await expect(later).not.toHaveAttribute('aria-disabled', 'true');
+  await later.tap();
+  await expect.poll(async () => (await card(made.id)).told, { timeout: 30_000 }).toBe('told');
+  await expect(here).toHaveCount(0);
+  await expect(page.getByTestId('lys-note').filter({ hasText: made.id }).locator('summary')).toHaveText('From Fleet: you chose «Look for another evening»');
+  // Her page is as it was, with what the owner had begun.
+  await expect(line).toHaveValue('and the garden?');
+  await expect(line).toBeInViewport({ ratio: 1 });
+  await ctx.close();
 });
 
 test('V-8 AC-2: a folded note in her conversation says its whole line, on a phone too: an option\'s label of forty letters, and that nobody knows who sent a prompt', async ({ page }) => {

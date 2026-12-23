@@ -200,7 +200,9 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - **A setting is a row** in a narrow panel: what it is at the left, what it is set to at the right edge.
 - **What a session asks stands first in its own panel**, over its terminal: its decision cards as in the tray, then its
   folder, its account, its permission. Yes and no stand side by side, and what allows more than was asked comes third and
-  quiet (`.answers`). While the hub is out of reach none of it can be answered, there or anywhere.
+  quiet (`.answers`). While the hub is out of reach none of it can be answered, there or anywhere. On Lysica's page too her
+  decision cards stand first, over the conversation and whichever of its parts is open. A small screen has no room for both: her
+  page scrolls while one is there, with the card whole at its top, and a line that is being written to her stays in sight.
 - On a computer a session's page is as high as its panel, and the column at its side scrolls by itself, with one scroll bar. Its
   terminal takes the room that the keys and the prompt box leave, so both are in sight with it. While it asks something in a
   low window the terminal is no lower than 240 px, and the page scrolls: the question and its answers come first.

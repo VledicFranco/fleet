@@ -33,6 +33,8 @@ class Node {
   parentNode: Node | null = null;
   attributes: Record<string, string> = {};
   style = { setProperty: () => undefined };
+  /** A class put on for a moment, as her eyes blink: nobody sees it here. */
+  classList = { add: () => undefined, remove: () => undefined };
   ownerDocument: unknown = null;
   namespaceURI = 'http://www.w3.org/1999/xhtml';
   nodeValue = '';

@@ -389,6 +389,22 @@
   .fx-pop i { right: 4%; }
 }
 .lys-gate { margin: 12px 14px 0; }
+
+/* ---- what she asked on a decision card (decisions/AskedHere.tsx): first on her page, over the conversation; a long one scrolls there ---- */
+.lys > .asked-here { grid-column: 2; min-width: 0; margin: 0; overflow-y: auto; }
+.panel-body > .lys:has(> .asked-here) { grid-template-rows: fit-content(60%) minmax(0, 1fr); }
+.lys:has(> .asked-here) > .lys-stage { grid-area: 1 / 1 / 3; }
+.lys:has(> .asked-here) > .lys-panel { grid-column: 2; }
+/* On a small screen there is no room for both: her page scrolls, as a worker's does, and what is asked is whole at its top. It fades under the bar. */
+.panel-body:has(> .lys > .asked-here) { -webkit-mask-image: linear-gradient(transparent, #000 6px); mask-image: linear-gradient(transparent, #000 6px); }
+@container panel (max-width: 860px) {
+  .lys > .asked-here { flex: none; }
+  .panel-body > .lys:has(> .asked-here) { height: auto; min-height: 100%; }
+  .panel-body > .lys:has(> .asked-here) > .lys-panel { flex: 1 0 28rem; }
+}
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  .panel-body > .lys:has(> .asked-here) { height: auto; grid-template-rows: auto minmax(20rem, 1fr); }
+}
 .lys-voice-hint { color: var(--lys-teal); }
 .ava-base, .ava-blink, .ava-talk { -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent 99%); mask-image: linear-gradient(to bottom, #000 82%, transparent 99%); }
 .lys-shelf-title { margin: 8px 0 0; color: var(--lys-lilac); font-size: 13px; letter-spacing: .04em; }
