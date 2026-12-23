@@ -12,7 +12,7 @@ import { addDays, dayIn, isAct, isZone, merged, mondayOf, quarters, seconds, TOL
 const Counts = z.looseObject({ asked: z.number(), answered: z.number(), acts: z.number() });
 type Counts = z.infer<typeof Counts>;
 type Count = 'asked' | 'answered' | 'acts';
-/** The stretches looked at in one day, by page, each page's without overlap. A list, as a page's name can be any word. */
+/** The stretches looked at in one day, by page, each page's without overlap. A list, by page. */
 const Day = z.array(z.tuple([z.string(), z.array(z.tuple([z.number(), z.number()]))]));
 /** The questions a session put to the owner since it last went on, by when each was asked, with the week it counts in. `hers`: the last answer that went through was the supervisor's. */
 const Questions = z.array(z.looseObject({ at: z.string(), week: z.string(), hers: z.boolean().optional() }));

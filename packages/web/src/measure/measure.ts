@@ -1,5 +1,6 @@
 // Listens to the browser for when this page is looked at (H-12), and tells the hub: every few seconds, and at once when the
 // owner leaves it. Only that a hand was on it is heard, never which key.
+import type { LookedPage } from '@fleet/protocol';
 import { parseRoute } from '../kit/index.ts';
 import { Look } from './look.ts';
 import { Unsent } from './unsent.ts';
@@ -11,7 +12,8 @@ const TOUCHES = ['pointerdown', 'pointermove', 'touchmove', 'wheel', 'keydown'] 
 /** From now on, until the returned function is called. */
 export function measure(): () => void {
   const unsent = new Unsent();
-  const page = () => parseRoute(location.hash).name;
+  // A new page of Fleet's is added to the hub's list too, or this does not compile.
+  const page = (): LookedPage => parseRoute(location.hash).name;
   const look = new Look((l) => unsent.add(l), page(), !document.hidden);
   const tell = () => { look.settle(Date.now()); void unsent.send(); };
   const touched = () => look.touch(Date.now());

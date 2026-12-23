@@ -1,6 +1,6 @@
 // What a week of the owner's is and what counts in it (H-12), pure: which day and week a moment is in where they are, how
 // stretches of time add up when two pages were looked at together, and what of the supervisor's is an act.
-import type { FleetEvent, Looked } from '@fleet/protocol';
+import { LOOKED_PAGES, type FleetEvent, type Looked } from '@fleet/protocol';
 
 /** From when to when, in ms since 1970. */
 export type Span = [from: number, to: number];
@@ -27,10 +27,12 @@ export function union(spans: readonly Span[]): Span[] {
   return out;
 }
 
-/** What a report says, by page: overlaps merged first, so what is left to do grows with the time in it and not with how often it is said. Only what lies in `within`. */
+const PAGES: ReadonlySet<string> = new Set(LOOKED_PAGES);
+/** What a report says, by page (one Fleet does not have is `other`, so a day's record has no more than these): overlaps merged first, so what is left to do grows with the time in it and not with how often it is said. Only what lies in `within`. */
 export function merged(looked: readonly Looked[], within: Span): Map<string, Span[]> {
   const pages = new Map<string, Span[]>();
-  for (const { page, from, to } of looked) {
+  for (const { page: said, from, to } of looked) {
+    const page = PAGES.has(said) ? said : 'other';
     const span: Span = [Math.max(from, within[0]), Math.min(to, within[1])];
     if (span[0] >= span[1]) continue;
     const of = pages.get(page);

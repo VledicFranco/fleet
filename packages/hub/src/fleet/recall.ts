@@ -75,7 +75,11 @@ export class Recall {
   }
 
   /** Its question is stored without what may not be written down: its computer tells it whole when it is back, and answers none before. */
-  private store(s: SessionInfo): void { this.storedSessions.set(s.id, s.pendingPermission ? { ...s, pendingPermission: writtenDown(s.pendingPermission) } : s); }
+  private store(s: SessionInfo): void {
+    const p = s.pendingPermission;
+    // When its dialog was first read stays too: after a restart it is the same question for who counts them (measure/).
+    this.storedSessions.set(s.id, p ? { ...s, pendingPermission: { ...writtenDown(p), ...(p.seenAt ? { seenAt: p.seenAt } : {}) } } : s);
+  }
 
   account(prev: AccountInfo | undefined, a: AccountInfo): void {
     this.unseen.delete(a.id);

@@ -84,6 +84,30 @@ test('H-12 AC-6 AC-2: what a computer refuses of the supervisor\'s is no act, an
   assert.deepEqual(counts(), [1, 1, 2]);
 });
 
+test('H-12 AC-6 AC-2: a question whose dialog was read before its hook is one also when the hub restarts while it is open', async (t) => {
+  const pendingPermission = { tool: 'Bash', summary: 'npm test', at: 't2', seenAt: 't1' };
+  const w = await world();
+  t.after(() => fs.rmSync(w.dir, { recursive: true, force: true }));
+  const a = new Measure(w.hub);
+  a.start();
+  a.serve();
+  const n = await w.node('busy');
+  n.session('awaiting-permission', { pendingPermission });
+  await n.heard();
+  assert.equal(a.read().week.asked, 1);
+  a.standby();
+  a.stop();
+  await w.done(true);
+  const r = await world(w.dir), b = new Measure(r.hub);
+  b.start();
+  b.serve();
+  try {
+    assert.deepEqual(r.hub.sessions.get('s-n1')?.pendingPermission, pendingPermission);
+    r.hub.bus.emit('changed'); // before its computer is back
+    assert.equal(b.read().week.asked, 1);
+  } finally { b.standby(); b.stop(); await r.done(true); }
+});
+
 test('H-12 AC-6: a dialog that was read before its hook came is one question, though the hook gives it another time', async (t) => {
   const w = await world();
   const measure = new Measure(w.hub);

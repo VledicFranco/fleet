@@ -5,6 +5,10 @@ import { z } from 'zod';
 /** No page tells of a longer one, and with the most of them in a report it bounds what one can make the hub do. */
 const LONGEST_MS = 3_600_000;
 
+/** Fleet's pages, by their routes' names: the only ones a week tells apart. */
+export const LOOKED_PAGES = ['fleet', 'list', 'lysica', 'audit', 'vault', 'accounts', 'computers', 'session', 'card', 'plugins'] as const;
+export type LookedPage = (typeof LOOKED_PAGES)[number];
+
 /** One stretch the owner looked at one of Fleet's pages (`fleet`, `session`, …: a route's name), on the page's clock, in ms since 1970. */
 export const Looked = z.object({
   page: z.string().regex(/^[a-z]{1,20}$/),
@@ -23,7 +27,7 @@ export interface MeasuredWeek {
   from: string;
   /** Looked at Fleet, on any page or device: a moment counts once. */
   seconds: number;
-  /** The same by page: two pages looked at together each count it, so these can add up to more. */
+  /** The same by page (`LOOKED_PAGES`, and `other` for one this hub does not know, as of a newer release's page): two pages looked at together each count it, so these can add up to more. */
   pages: Record<string, number>;
   /** Decision cards, and questions of Claude Code's that reached the owner. */
   asked: number;

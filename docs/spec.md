@@ -1098,7 +1098,7 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
 How long the owner looked at Fleet, what was asked of them and what the supervisor did. Code: `packages/hub/src/measure/` and
 `packages/web/src/measure/`, shapes in `packages/protocol/src/measure.ts`. Only the owner reads it, and nothing of it leaves the hub.
 - **Looked at:** a page of Fleet's that is visible and that the owner touched (pointer, wheel or key) in the last three minutes. Each
-  page reports its stretches by the name of the route on show (`fleet`, `session`, …), every 15 s and as it is hidden; what the hub
+  page reports its stretches by the name of the route on show (`fleet`, `session`, …; a name the hub does not know counts as `other`), every 15 s and as it is hidden; what the hub
   did not take stays in that browser and is sent when it answers, or by the next page that opens. A moment two pages were
   looked at counts once in `seconds`, and in each page's own number. Times more than 60 days ago or 5 minutes ahead are dropped.
   It is the page's word: whatever runs on a computer that can reach the hub gets the owner's cookie (ADR-013), and could report minutes nobody looked.

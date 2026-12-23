@@ -73,8 +73,9 @@ test('H-12 AC-2: a report that is none is refused, and what a wrong clock says o
   }
   measure.looked({ zone: 'UTC', looked: [{ page: 'fleet', from: NOON + DAY, to: NOON + DAY + MIN }, { page: 'fleet', from: NOON - 90 * DAY, to: NOON - 90 * DAY + MIN }] });
   assert.equal(measure.read().week.seconds, 0);
-  measure.looked({ zone: 'UTC', looked: [{ ...l, page: 'constructor' }] });
-  assert.deepEqual(measure.read().week.pages, { constructor: 60 });
+  // A page Fleet does not have is looked at all the same, under one name however many there are.
+  measure.looked({ zone: 'UTC', looked: ['constructor', 'aa', 'ab'].map((page) => ({ ...l, page })) });
+  assert.deepEqual([measure.read().week.seconds, measure.read().week.pages], [60, { other: 60 }]);
 });
 
 test('H-12 AC-2: cards asked and answered, and the supervisor\'s acts, are counted by week and there after a restart', (t) => {
