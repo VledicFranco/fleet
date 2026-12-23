@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { lanes } from './plan.mjs';
-import { afterShards, everyTestOnce, laneResults, laneScript, reportOf, TALLY, tally, timingsAfter, verdictOf } from './results.mjs';
+import { afterShards, everyTestOnce, laneResults, laneScript, peakOf, redFiles, redLines, reportOf, TALLY, tally, timingsAfter, verdictOf } from './results.mjs';
 import { at, SPLIT } from './split-spec.testkit.mjs';
 
 test('results: a pass, a failure, a time limit, and a check the container never reached', () => {
@@ -50,9 +50,9 @@ const REPORT = { suites: [{ title: 'm.spec.ts', file: 'm.spec.ts', line: 0, spec
 
 test('tally: every test of the report counts, run or not, by which test it is, with its line\'s seconds and its serial group', () => {
   assert.deepEqual(tally(REPORT, 'packages/e2e/tests/'), {
-    tests: { [at('m')]: ['6:m-1', '6:m-2', '12:m-3', '13:m-4'] }, seconds: { [`${at('m')}:6`]: 2, [`${at('m')}:12`]: 2.25, [`${at('m')}:13`]: 0 }, serial: [`${at('m')}:10`], skipped: {},
+    tests: { [at('m')]: ['6:m-1', '6:m-2', '12:m-3', '13:m-4'] }, seconds: { [`${at('m')}:6`]: 2, [`${at('m')}:12`]: 2.25, [`${at('m')}:13`]: 0 }, serial: [`${at('m')}:10`], skipped: {}, red: [at('m')],
   });
-  assert.deepEqual(tally({}, 'x/'), { tests: {}, seconds: {}, serial: [], skipped: {} });
+  assert.deepEqual(tally({}, 'x/'), { tests: {}, seconds: {}, serial: [], skipped: {}, red: [] });
   // One spec, two projects: the JSON reporter puts both projects' tests under the first one's id; the project tells them apart.
   const two = { suites: [{ file: 'p.spec.ts', specs: [{ id: 'p-1', file: 'p.spec.ts', line: 3, tests: [{ projectId: 'chromium', results: [] }, { projectId: 'firefox', results: [] }] }] }] };
   assert.deepEqual(tally(two, 'packages/e2e/tests/').tests, { [at('p')]: ['3:p-1@chromium', '3:p-1@firefox'] });
@@ -85,13 +85,47 @@ test('tally: what the lane runs is the same function, and says null when the rep
 test('reports: the lane prints a report check\'s tally under its nonce, and only exactly one is read back', () => {
   const script = laneScript('s', [{ name: 'build', limit: 5, run: 'x' }, { name: 'e2e', limit: 5, run: 'y', report: '/tmp/e2e.json' }], 'n1');
   assert.ok(!script.includes('@@n1 report 0'), 'a check without a report prints none');
-  assert.match(script, /@@n1 report 1 %s\\n' "\$\(node -e '.*' '\/tmp\/e2e\.json' <\/dev\/null 2>\/dev\/null\)"$/s);
+  assert.match(script, /@@n1 report 1 %s\\n' "\$\(node -e '.*' '\/tmp\/e2e\.json' <\/dev\/null 2>\/dev\/null\)"\n/s);
   const t = tally(REPORT, 'packages/e2e/tests/');
   assert.deepEqual(reportOf(`@@n1 end 1 0 9\n@@n1 report 1 ${JSON.stringify(t)}\n`, 1, 'n1'), t);
   assert.equal(reportOf(`@@n1 report 1 ${JSON.stringify(t)}\n@@n1 report 1 ${JSON.stringify(t)}\n`, 1, 'n1'), null, 'printed twice');
   assert.equal(reportOf(`@@other report 1 ${JSON.stringify(t)}\n`, 1, 'n1'), null, 'not under this nonce');
   assert.equal(reportOf('@@n1 report 1 {"tests":\n', 1, 'n1'), null, 'cut short');
   assert.equal(reportOf('@@n1 report 1 null\n', 1, 'n1'), null, 'no report');
+});
+
+test('the unit and tools tests: their runner is told where to report, and what it reports goes out as it is', () => {
+  const plain = [...lanes({ specs: [at('a')], count: 1, e2e: false }).values()].flat().filter((c) => c.report);
+  assert.deepEqual(plain.map((c) => [c.name, c.plain]), [['unit tests', true], ['tools tests', true]]);
+  const script = laneScript('s', [plain[0]], 'n1');
+  assert.match(script, /; FLEET_TESTS_REPORT=\/tmp\/tests-report\.json timeout -k 10 900 bash -c 'npm test' </);
+  assert.match(script, /@@n1 report 0 %s\\n' "\$\(cat '\/tmp\/tests-report\.json' <\/dev\/null 2>\/dev\/null\)"$/m);
+  assert.doesNotMatch(laneScript('s', [{ name: 'e2e', limit: 5, run: 'y', report: '/tmp/e2e.json' }], 'n1'), /FLEET_TESTS/, 'nobody else');
+});
+
+test('a red step names its red files: those its report names, every file it had when there is no word from it, none when it passed', () => {
+  const shard = { files: [at('a'), at('m')] };
+  assert.deepEqual(redFiles(shard, 'fail', { red: [at('m')] }), [at('m')]);
+  assert.deepEqual(redFiles(shard, 'fail (time limit 1800s)', null), [at('a'), at('m')]);
+  assert.deepEqual(redFiles(shard, 'fail', { red: [] }), [at('a'), at('m')], 'red, and no test failed: a file that did not load');
+  assert.equal(redFiles(shard, 'pass', { red: [] }), undefined);
+  assert.deepEqual(redFiles({ plain: true }, 'fail', { red: ['tools/x.test.mjs'] }), ['tools/x.test.mjs']);
+  assert.equal(redFiles({ plain: true }, 'fail', null), undefined, 'the unit tests hung: nobody knows where');
+});
+
+test('a red test is said as it comes, whole, however the output is cut into pieces', () => {
+  const said = [];
+  const live = redLines((l) => said.push(l));
+  const bytes = Buffer.from('  ✓  1 tests/a.spec.ts:3:1 › fine\n  ✘  2 tests/a.spec.ts:9:1 › is red (2.0s)\nsaying ✘ in passing\n✘ packages/hub/src/x.test.ts: is red\n✘ not ended');
+  for (let i = 0; i < bytes.length; i += 3) live(bytes.subarray(i, i + 3));
+  assert.deepEqual(said, ['✘  2 tests/a.spec.ts:9:1 › is red (2.0s)', '✘ packages/hub/src/x.test.ts: is red']);
+});
+
+test('a lane says the most memory it held, last, and nothing when it did not get there', () => {
+  assert.match(laneScript('s', [{ name: 'one', limit: 5, run: 'x' }], 'n1').split('\n').at(-1), /@@n1 peak %s.*memory\.peak/);
+  assert.equal(peakOf('@@n1 end 0 0 5\n\n@@n1 peak 2147483648\n', 'n1'), 2147);
+  assert.equal(peakOf('@@n1 peak \n', 'n1'), null);
+  assert.equal(peakOf('@@other peak 5\n', 'n1'), null);
 });
 
 /** What Playwright lists for the commit: m's four tests (its first block's two share line 6, a loop) and a's two. */

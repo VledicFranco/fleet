@@ -64,9 +64,16 @@ gone). Never `--force`, never a prune.
 
 ## The verdict
 Recorded per **tree** in `<git dir>/fleet-ci/<tree>.json` (verdict, commit, `origin/main` at the time, each step's
-result and seconds, node version, platform). An amend or rebase that lands on the same tree keeps it; any change to the
-tree needs a new run. `tools/hooks/pre-push` refuses a push to `main` without a `pass` record for the tree pushed.
-`git push --no-verify` still bypasses the hook: that breaks Law 7, and it shows (no record for that tree).
+result and seconds, a red one's files, node version, platform). An amend or rebase that lands on the same tree keeps it;
+any change to the tree needs a new run. `tools/hooks/pre-push` refuses a push to `main` without a `pass` record for the
+tree pushed, once the owner has installed it (`sh tools/hooks/install.sh`). `git push --no-verify` still bypasses the
+hook: that breaks Law 7, and it shows (no record for that tree).
+
+In containers, a green run without the browser suite (`partial`) replaces neither the `pass` nor the `fail` of a run of
+everything on the same tree: it knows less. Anything red replaces what was there. Every run there, `--only` too, also
+leaves a line in `<git dir>/fleet-ci/runs.jsonl`: its kind, how long it waited and ran, what was red, and each lane's
+seconds and most memory held (`peakMB`: its `/tmp` and the files the kernel kept for it included). So what local CI
+costs, full runs per landing above all, is counted, not guessed.
 
 ## In containers: every check at once
 `tools/ci/run.mjs` runs the same checks side by side, each lane in a Linux container of its own: `static` (gates,
@@ -165,8 +172,9 @@ One after another: 505 s (2026-12-18).
     The low weight and "only the run with the turn writes the seconds" hold for runners at this code or later: a runner
     on an older checkout starts its partial runs at the default weight and writes the seconds at the end of every run,
     until its checkout takes them.
-- **A check that did not finish is a failure,** whatever the reason. Each has its time limit. Logs, whole:
-  `<git dir>/fleet-ci/logs/<tree>/`.
+- **A check that did not finish is a failure,** whatever the reason. Each has its time limit. A red test is said as it
+  ends, with its lane (`✘`), so the fix can start while the rest goes on. Logs, whole, for two weeks:
+  `<git dir>/fleet-ci/logs/<tree>-<run>/`, a folder per run.
 
 A Windows clone made before `.gitattributes` has CRLF files in its own checkout, and the gates then fail there on
 `[header]` and `no front matter`. The fix is the owner's, since agents never `reset` the clone's checkout (Law 9):

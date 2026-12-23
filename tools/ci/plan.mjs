@@ -7,8 +7,9 @@ export const CHECKS = [
   { lane: 'static', name: 'gates', limit: 300, run: 'node tools/gates/run-gates.mjs' },
   { lane: 'static', name: 'typecheck', limit: 600, run: 'npm run typecheck' },
   { lane: 'static', name: 'web build', limit: 300, run: 'npm run build:web' },
-  { lane: 'unit', name: 'unit tests', limit: 900, run: 'npm test' },
-  { lane: 'tools', name: 'tools tests', limit: 600, run: 'npm run test:tools' },
+  // `report`: what tools/ci/tests.mjs says of the files it ran, handed on as it wrote it (`plain`).
+  { lane: 'unit', name: 'unit tests', limit: 900, run: 'npm test', report: '/tmp/tests-report.json', plain: true },
+  { lane: 'tools', name: 'tools tests', limit: 600, run: 'npm run test:tools', report: '/tmp/tests-report.json', plain: true },
 ];
 
 /** Never run by CI: real Claude, the owner's tokens (Playwright ignores it too). */

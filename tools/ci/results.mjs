@@ -1,5 +1,6 @@
 // How a lane's container says what each check did, and what a run makes of it: each step's result, whether every browser
 // test ran once, the seconds for the next plan (plan.mjs) and the verdict. Pure (results.test.mjs).
+import { StringDecoder } from 'node:string_decoder';
 import { fileOf } from './plan.mjs';
 
 /**
@@ -7,11 +8,12 @@ import { fileOf } from './plan.mjs';
  * `<line>:<Playwright's id>` (`@<project>` when there is one), the same in the list and in whichever shard runs it; the
  * seconds of each test line; the serial groups its tests are in (`<file>:<line>` of the describe, 0 for the file); and
  * which tests are `skipped` (Playwright's `expectedStatus`): in the list, those the source marks so; in a shard's
- * report, those and any that skipped itself as it ran (a test a failure stopped keeps what was listed).
+ * report, those and any that skipped itself as it ran (a test a failure stopped keeps what was listed). And the files
+ * with a test that failed (`red`).
  * Self-contained: its source is what the lane runs on the report (`laneScript`).
  */
 export function tally(report, dir) {
-  const out = { tests: {}, seconds: {}, serial: [], skipped: {} };
+  const out = { tests: {}, seconds: {}, serial: [], skipped: {}, red: [] };
   const walk = (suite) => {
     for (const spec of suite.specs ?? []) {
       const file = dir + spec.file;
@@ -19,6 +21,7 @@ export function tally(report, dir) {
         const id = `${spec.line}:${spec.id}${t.projectId ? `@${t.projectId}` : ''}`;
         (out.tests[file] ??= []).push(id);
         if (t.expectedStatus === 'skipped') (out.skipped[file] ??= []).push(id);
+        if (t.status === 'unexpected' && !out.red.includes(file)) out.red.push(file);
         const key = `${file}:${spec.line}`;
         out.seconds[key] = Math.round(((out.seconds[key] ?? 0) + (t.results ?? []).reduce((a, r) => a + r.duration / 1000, 0)) * 1000) / 1000;
         for (const a of t.annotations ?? []) {
@@ -37,20 +40,47 @@ export const TALLY = `let r = null; try { r = (${tally})(JSON.parse(require('fs'
 
 /**
  * The script a lane's container runs: the commit checked out over the installed dependencies, then each check, and for
- * one with a Playwright report, the report's tally. `nonce` marks its own lines, so nothing a test prints can pass for a
- * result.
+ * one with a report, the report (a Playwright one's tally). `nonce` marks its own lines, so nothing a test prints can
+ * pass for a result.
  */
 export function laneScript(sha, checks, nonce) {
   const q = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
   return ['set -e', 'exec 2>&1', 'git clone -q --shared --no-checkout /repo.git /tmp/c', 'mv /tmp/c/.git .git', `git checkout -q -f --detach ${sha}`,
     'test -z "$(git status --porcelain)" || { echo "the checkout is not clean:"; git status --short; exit 1; }', 'set +e',
     // timeout's own exit code is 124 (137 when the process had to be killed). No input: what is left of it is this script.
-    ...checks.map((c, i) => `printf '\\n@@${nonce} start ${i}\\n'; s=$(date +%s%N); timeout -k 10 ${c.limit} bash -c ${q(c.run)} </dev/null; r=$?; printf '\\n@@${nonce} end ${i} %s %s\\n' "$r" "$(( ($(date +%s%N) - s) / 1000000 ))"${
-      c.report ? `; printf '@@${nonce} report ${i} %s\\n' "$(node -e ${q(TALLY)} ${q(c.report)} </dev/null 2>/dev/null)"` : ''}`),
+    ...checks.map((c, i) => `printf '\\n@@${nonce} start ${i}\\n'; s=$(date +%s%N); ${c.plain ? `FLEET_TESTS_REPORT=${c.report} ` : ''}timeout -k 10 ${c.limit} bash -c ${q(c.run)} </dev/null; r=$?; printf '\\n@@${nonce} end ${i} %s %s\\n' "$r" "$(( ($(date +%s%N) - s) / 1000000 ))"${
+      c.report ? `; printf '@@${nonce} report ${i} %s\\n' "$(${c.plain ? 'cat' : `node -e ${q(TALLY)}`} ${q(c.report)} </dev/null 2>/dev/null)"` : ''}`),
+    `printf '\\n@@${nonce} peak %s\\n' "$(cat /sys/fs/cgroup/memory.peak </dev/null 2>/dev/null)"`,
   ].join('\n');
 }
 
-/** A check's tally read back from its lane's output (`laneScript`); null when there is none, or more than one. */
+/**
+ * The most memory a lane's container held at once, in MB: its /tmp, which is in memory, and the files the kernel kept
+ * for it included. Null when the kernel does not say (before 5.19), or the lane never got to its end.
+ */
+export function peakOf(output, nonce) {
+  const m = new RegExp(`^@@${nonce} peak (\\d+)$`, 'm').exec(output);
+  return m ? Math.round(Number(m[1]) / 1e6) : null;
+}
+
+/** The red files of a check, for its step's record: those its report names, or, with no word from it, every file it had. */
+export const redFiles = (check, result, report) => (result === 'pass' ? undefined : report?.red?.length ? report.red : check.files);
+
+/**
+ * Says each line that tells of a red test as it comes (`✘`: Playwright's list, tools/ci/tests.mjs), from a lane's output
+ * in whatever pieces it arrives. Only for whoever watches: a test can print such a line, and no verdict reads it.
+ */
+export function redLines(say) {
+  const text = new StringDecoder('utf8');
+  let rest = '';
+  return (piece) => {
+    const lines = (rest + text.write(piece)).split('\n');
+    rest = lines.pop();
+    for (const l of lines) if (/^\s*✘ /.test(l)) say(l.trim());
+  };
+}
+
+/** A check's report read back from its lane's output (`laneScript`); null when there is none, or more than one. */
 export function reportOf(output, i, nonce) {
   const found = [...output.matchAll(new RegExp(`^@@${nonce} report ${i} (.*)$`, 'gm'))];
   try { return found.length === 1 ? JSON.parse(found[0][1]) : null; } catch { return null; }
