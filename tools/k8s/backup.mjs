@@ -28,7 +28,7 @@ const PSQL = 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"';
  * does not: prove() does, and `tries` asks it before a restore, with nothing changed), how it is put back. Postgres goes
  * back first: it takes all of a dump or nothing. A dump of it is of one database, and has none of its users: `others` names
  * the other databases, `roles` are the users. MongoDB makes a database on the first write to it, so all are dumped; its own
- * two (its users and their passwords) stay as they are where the dump is put back.
+ * two (its users and their passwords) stay as they are where the dump is put back. `stays`: what a restore does not bring.
  */
 export const STORES = {
   postgres: {
@@ -36,8 +36,9 @@ export const STORES = {
     back: 'pg_restore --clean --if-exists --exit-on-error --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"',
     others: `${PSQL} -Atc "SELECT datname FROM pg_database WHERE NOT datistemplate AND datname NOT IN (current_database(), 'postgres') ORDER BY 1"`,
     roles: { file: 'postgres.roles.sql', dump: 'pg_dumpall -U "$POSTGRES_USER" --roles-only', back: `${PSQL} -qX -v ON_ERROR_STOP=1 --single-transaction -f -` },
+    stays: "what was set on Postgres's database itself, not on what is in it (GRANT … ON DATABASE, ALTER DATABASE, ALTER ROLE … IN DATABASE)",
   },
-  mongo: { file: 'mongo.archive.gz', dump: `mongodump --archive --gzip ${MONGO_USER}`, tries: `mongorestore --archive --gzip --dryRun ${MONGO_USER}`, back: `mongorestore --archive --gzip --drop --nsExclude 'admin.*' --nsExclude 'config.*' ${MONGO_USER}` },
+  mongo: { file: 'mongo.archive.gz', dump: `mongodump --archive --gzip ${MONGO_USER}`, tries: `mongorestore --archive --gzip --dryRun ${MONGO_USER}`, back: `mongorestore --archive --gzip --drop --nsExclude 'admin.*' --nsExclude 'config.*' ${MONGO_USER}`, stays: 'the users you made in MongoDB' },
 };
 
 /**
@@ -49,11 +50,20 @@ export const otherRoles = (sql) => sql.split('\n').filter((line) => !/^(CREATE|A
 
 const dumpsIn = (list) => Object.keys(STORES).filter((s) => list.files.some((f) => f.path === STORES[s].file));
 
+/**
+ * Whether Windows cannot work with a backup in `dir`: SQLite opens no file there whose path is longer than 259, and in a
+ * folder of nearly that length no program starts. Neither says that this is why.
+ */
+const tooLong = (dir, databases) => process.platform === 'win32' && databases.some((db) => path.join(dir, db).length > 259);
+const TOO_LONG = 'this path is too long for Windows, which opens no database there: use a folder with a shorter one';
+
 /** The folder for backups: the one asked for, else FLEET_BACKUP_DIR. Never one git could commit: a backup holds secrets. */
 export function backupFolder(asked, env = process.env) {
   const folder = asked || env.FLEET_BACKUP_DIR;
   if (!folder) throw new Failure(`where to? Name a folder, or ${NO_FOLDER}. Nothing was copied`);
   if (!path.isAbsolute(folder)) throw new Failure(`${folder}: give the whole path. Nothing was copied`);
+  // The longest name of the hub's own databases.
+  if (tooLong(path.join(folder, 'fleet-backup-20260101T000000Z'), ['hub/memory.db'])) throw new Failure(`${folder}: ${TOO_LONG}. Nothing was copied`);
   for (let d = path.resolve(folder); ; d = path.dirname(d)) {
     if (fs.existsSync(path.join(d, '.git'))) throw new Failure(`${folder} is inside the git repository ${d}, and a backup holds secrets: choose a folder outside it. Nothing was copied`);
     if (d === path.dirname(d)) return path.resolve(folder);
@@ -82,6 +92,7 @@ export function onlyMine(dir, { windows = process.platform === 'win32', call = r
 
 /** Throws unless the copy in `dir` is whole and opens: every file as listed, every database sound and with its rows. */
 export async function prove(dir, list) {
+  if (tooLong(dir, Object.keys(list.databases))) throw new Failure(`${dir}: ${TOO_LONG}`);
   if (!/^[0-9a-f]{40}$/.test(list.release)) throw new Failure('the copy does not say which release it was taken from');
   if (!list.databases['hub/fleet.db']) throw new Failure("the copy has no fleet.db: that is not a hub's data");
   const wrong = differs(dir, list.files, [LIST, README]);
@@ -148,21 +159,31 @@ const alsoNot = ({ leftOut, notDumped = [] }) => {
   return [...(files.length ? [`${files.join(', ')}: with the vault's key in it, or no plain file`] : []), ...(notDumped.length ? [`Postgres's other databases (${notDumped.join(', ')}): only Fleet's own is dumped`] : [])];
 };
 
+/** What a restore of these datastores does not bring back, for whoever has to make it again. */
+const notBack = (stores) => stores.map((s) => STORES[s].stays);
+
+/** What a backup's reader is told of the vault's key: only what was looked at. */
+const ofTheKey = ({ keySought, keyIn }) => {
+  if (keyIn.length) return `THE VAULT'S KEY IS IN IT: it was written into ${keyIn.join(', ')},
+so whoever opens this folder can read your vault too.`;
+  return keySought
+    ? `The values in your vault (hub/vault.db) are sealed. The key in the hub's vault.key was looked for, as it is and in base64, in
+the hub's files and databases, and is in none of those here; the datastores' dumps were not searched for it.`
+    : `The values in your vault (hub/vault.db) are sealed, BUT THEIR KEY MAY BE IN HERE: the hub has no key in /data/hub/vault.key, so
+nothing was looked for, and it may be written in what you or a session wrote.`;
+};
+
 const readme = (list) => `A backup of Fleet (${list.from}), taken ${list.takenAt} from release ${list.release}.
 
 IT HOLDS SECRETS. In clear: the hub's tokens (hub/secrets.json), and all that you and your sessions wrote
 (hub/fleet.db, hub/memory.db, the datastores).
-${list.keyIn.length
-    ? `THE VAULT'S KEY IS IN IT: it was written into ${list.keyIn.join(', ')},
-so whoever opens this folder can read your vault too.`
-    : `The values in your vault (hub/vault.db) are sealed. Their key was looked for in the hub's files and databases, and is in
-none of those here; the datastores' dumps were not searched for it.`}
+${ofTheKey(list)}
 
 NOT IN IT, so keep them somewhere else:
-- the file of the vault's key, /data/hub/vault.key in the hub's pod: the vault in this backup opens only with it;
+${list.keySought ? "- the file of the vault's key, /data/hub/vault.key in the hub's pod: the vault in this backup opens only with it;" : '- the key of the vault, which the hub does not have: the vault in this backup opens only with the key you kept;'}
 - the file you gave \`prod secrets\`: the passwords of the datastores and your settings.
 Nor the Claude logins of your accounts: log each one in again.
-${alsoNot(list).map((x) => `Nor ${x}.\n`).join('')}${dumpsIn(list).includes('mongo') ? 'A restore leaves out the users of MongoDB you made yourself: make them again.\n' : ''}
+${alsoNot(list).map((x) => `Nor ${x}.\n`).join('')}${notBack(dumpsIn(list)).map((x) => `A restore does not put back ${x}: that is yours to do again.\n`).join('')}
 How to keep the key, and how to restore: ${HOW}.
 A file you add to this folder keeps Fleet from removing it when it is old.
 `;
@@ -189,7 +210,8 @@ export async function take({ from, folder, fetch, say = console.log, now = new D
     say(`backup      ${dir}`);
     say(`  opened    ${opened.join(', ')}; ${list.files.length} files, ${(sum(list.files.map((f) => f.bytes)) / 1e6).toFixed(1)} MB, from release ${list.release.slice(0, 12)}`);
     say(`  secrets   it holds the hub's tokens and all you wrote, in clear. ${mine ? 'Only your user of this computer may open it' : 'THIS DISK KEEPS NO RIGHTS: whoever can open it can read them'}`);
-    say(list.keyIn.length
+    if (!list.keySought) say(`  THE KEY   the hub has no key in /data/hub/vault.key, so none was looked for: it may be written in this backup, whose vault opens only with the key you kept (${HOW})`);
+    else say(list.keyIn.length
       ? `  THE KEY   the vault's key is written in ${list.keyIn.join(', ')}: whoever opens this backup can read your vault. Keep /data/hub/vault.key somewhere else all the same (${HOW})`
       : `  not in it the file of the vault's key, without which its vault never opens: keep /data/hub/vault.key somewhere else (${HOW})`);
     for (const x of alsoNot(list)) say(`  nor       ${x}`);
@@ -233,12 +255,13 @@ export function fetchFrom(ns, dir, kube = kubectl) {
 
 export const backup = (ns, folder) => take({ from: ns, folder, fetch: (dir) => fetchFrom(ns, dir) });
 
-/** The dumps of a backup and the datastores of `ns`: `check` changes nothing, `putBack` replaces. `without`: the ones it has not. */
+/** The dumps of a backup and the datastores of `ns`: `check` changes nothing, `putBack` replaces. `without`: the ones it has not; `notBack`: what does not come back. */
 export function storesFor(ns, dir, list, kube = kubectl) {
   const there = storesOf(ns, kube), dumped = dumpsIn(list), both = dumped.filter((s) => there.includes(s));
   const give = (s, file, command) => withFile(path.join(dir, file), 'r', (stdin) => inStore(ns, s, command, { stdin, kube }));
   return {
     without: dumped.filter((s) => !there.includes(s)),
+    notBack: notBack(both),
     check: () => { for (const s of both) give(s, STORES[s].file, STORES[s].read ?? STORES[s].tries); },
     putBack: () => {
       for (const s of both) {

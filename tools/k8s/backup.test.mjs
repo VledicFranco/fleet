@@ -11,7 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { gzipSync } from 'node:zlib';
 import { LIST, listed, stage, swap } from './backup-in-pod.mjs';
 import { KEEP, STORES, backupFolder, keepLast, onlyMine, prove, take } from './backup.mjs';
-import { KEY, RELEASE, atRest, hubData, names, open, put, scratch } from './backup.testkit.mjs';
+import { KEY, RELEASE, atRest, hubData, names, on, open, put, scratch } from './backup.testkit.mjs';
 import { ROOT } from './kube.mjs';
 import { backupFirst, release } from './prod.mjs';
 import { readKey, restore } from './restore.mjs';
@@ -192,6 +192,20 @@ test('the vault\'s key written into a database is found there, and the backup sa
   }
 });
 
+test('a hub without its vault\'s key: nothing was looked for, and the backup says that it may be in it, never that it is not', async (t) => {
+  for (const [why, without] of [['no file', (d) => fs.rmSync(path.join(d, 'vault.key'))], ['an empty one', (d) => put(d, 'vault.key', '')]]) {
+    const dir = scratch(t), data = hubData(dir), said = [];
+    open.at(-4).prepare('INSERT INTO events (text) VALUES (?)').run(`the key: ${KEY.toString('base64')}`);
+    without(data);
+    const made = await takeOf(data, path.join(dir, 'to'), (line) => said.push(line)), text = fs.readFileSync(path.join(made, 'READ-ME.txt'), 'utf8');
+    for (const x of [said.join('\n'), text]) {
+      assert.match(x, /the hub has no key in \/data\/hub\/vault\.key[^]*may be written in/i, why);
+      assert.match(x, /opens only with the key you kept/, why);
+      assert.doesNotMatch(x, /none of those|not in it the file|keep \/data\/hub\/vault\.key|the file of the vault's key/, why);
+    }
+  }
+});
+
 test('every database of MongoDB is dumped, its users\' accounts are never put back, and one of Postgres that is not dumped is named', async (t) => {
   // The dumps need a cluster: which databases they take is read from the commands.
   assert.doesNotMatch(STORES.mongo.dump, /--db|\s-d\s|--nsInclude/);
@@ -201,6 +215,24 @@ test('every database of MongoDB is dumped, its users\' accounts are never put ba
   const dir = scratch(t), said = [], data = hubData(dir);
   const made = await take({ from: 'fleet-prod', folder: path.join(dir, 'to'), fetch: (d) => ({ ...fetchOf(data)(d), notDumped: ['research'] }), say: (line) => said.push(line) });
   for (const text of [said.join('\n'), fs.readFileSync(path.join(made, 'READ-ME.txt'), 'utf8')]) assert.match(text, /Postgres.*\bresearch\b/);
+});
+
+test('a check of a datastore changes nothing, and a restore of one is whole or not at all: by the command\'s words, and by hand in the same ones', () => {
+  const { postgres, mongo } = STORES, has = (command, ...words) => { for (const w of words) assert.ok(` ${command} `.includes(` ${w} `), `${w}: ${command}`); };
+  has(mongo.tries, '--dryRun', '--archive', '--gzip');
+  has(mongo.back, '--drop', '--archive', '--gzip'); // without --drop, what is there wins over what comes back
+  assert.doesNotMatch(mongo.back, /--dryRun/);
+  has(mongo.dump, '--archive', '--gzip');
+  has(postgres.dump, '-Fc');
+  has(postgres.read, '-f /dev/null');
+  has(postgres.back, '--clean', '--if-exists', '--exit-on-error', '--single-transaction');
+  has(postgres.roles.dump, '--roles-only'); // else every database is in it, in clear
+  has(postgres.roles.back, '-v ON_ERROR_STOP=1', '--single-transaction');
+  // Production is restored by hand: the document's commands are these, in this order.
+  const plain = (command) => command.replaceAll(/"\$POSTGRES_(USER|DB)"/g, 'fleet').replaceAll(/["']/g, '');
+  const recipe = fs.readFileSync(path.join(ROOT, 'docs/standards/kubernetes.md'), 'utf8').split('**Restore production**')[1].split('```')[1];
+  const byHand = [...recipe.matchAll(/k exec -i deploy\/(?:postgres|mongo) -- (?:sh -c )?(.+?) < "\$b\//g)].map(([, command]) => plain(command));
+  assert.deepEqual(byHand, [postgres.read, mongo.tries, postgres.roles.back, postgres.back, mongo.back].map(plain));
 });
 
 test('the last seven of the same Fleet are kept, and only a folder Fleet can show it made is ever removed', (t) => {
@@ -305,6 +337,13 @@ test('the folder is the one named, else FLEET_BACKUP_DIR; with neither it says w
   assert.throws(() => backupFolder(undefined, {}), /FLEET_BACKUP_DIR.*Nothing was copied/);
   assert.throws(() => backupFolder('here', {}), /whole path/);
   assert.deepEqual(fs.readdirSync(dir), [], 'asking makes nothing');
+  // SQLite on Windows opens no path longer than 259: that of the longest name in the backup's folder.
+  const long = (n) => path.join(dir, 'x'.repeat(n - '/fleet-backup-20300101T000000Z/hub/memory.db'.length - dir.length - 1));
+  on(t, 'win32');
+  assert.equal(backupFolder(long(259), {}), long(259));
+  assert.throws(() => backupFolder(long(260), {}), (e) => e.message.startsWith(`${long(260)}: this path is too long for Windows`) && /Nothing was copied/.test(e.message));
+  on(t, 'linux');
+  assert.equal(backupFolder(long(260), {}), long(260));
   put(dir, 'repo/.git', 'gitdir: a worktree has a file here');
   for (const inside of ['repo', 'repo/not/there']) assert.throws(() => backupFolder(path.join(dir, inside), {}), /inside the git repository/);
 });

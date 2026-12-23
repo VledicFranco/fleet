@@ -146,8 +146,11 @@ docker compose -p fleet-master exec -T postgres sh -c 'pg_dumpall -U "$POSTGRES_
 
 While anything else has the volume open, nothing is copied and this hub is not started on it; the cluster has, when production
 runs there. `fleet-release.txt` names the release it came from (`current`). `mongo.archive.gz` has every database of MongoDB,
-`fleet.pgdump` only Postgres's `fleet`, `fleet.pgroles.sql` Postgres's users but Fleet's own, their passwords hashed. They hold all you wrote and the hub's tokens, in clear: keep them where
-your secrets go. Keep the vault's key in another place, or the vault in the archive never opens. This prints it, for your eyes only:
+`fleet.pgdump` only Postgres's `fleet`, `fleet.pgroles.sql` Postgres's users but Fleet's own, their passwords hashed. A restore
+leaves out the users you made in MongoDB and what was set on Postgres's database itself ([`kubernetes.md`](../../docs/standards/kubernetes.md)
+names it). They hold all you wrote and the hub's tokens, in clear: keep them where your secrets go. Only the file of the vault's key
+is left out: nothing looks for the key in the rest. Keep it in another place, or the vault in the archive never opens. This
+prints it, for your eyes only:
 `docker run --rm -v fleet-master_fleet-hub-data:/data:ro debian:bookworm-slim base64 /data/hub/vault.key`.
 
 To put it back, on that release or a newer one (the block ends at the first step that fails, also when something else has the
@@ -163,7 +166,9 @@ docker run --rm -i -v fleet-master_fleet-hub-data:/data debian:bookworm-slim sh 
 read -rs key         # paste the vault's key: nothing shows it
 printf %s "$key" | docker run --rm -i -u 1000 -v fleet-master_fleet-hub-data:/data debian:bookworm-slim sh -c 'umask 077; base64 -d > /data/hub/vault.key'
 docker compose -p fleet-master exec -T mongo sh -c 'mongorestore --archive --gzip --drop --nsExclude "admin.*" --nsExclude "config.*" -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' < mongo.archive.gz
-docker compose -p fleet-master exec -T postgres sh -c 'psql -qX -U "$POSTGRES_USER" -d fleet' < fleet.pgroles.sql      # «already exists» of a user is no error
+if [ -f fleet.pgroles.sql ]; then      # an older copy has none; «already exists» of a user is no error
+  docker compose -p fleet-master exec -T postgres sh -c 'psql -qX -U "$POSTGRES_USER" -d fleet' < fleet.pgroles.sql
+fi
 docker compose -p fleet-master exec -T postgres sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_USER" -d fleet' < fleet.pgdump
 docker compose -p fleet-master start hub)
 ```

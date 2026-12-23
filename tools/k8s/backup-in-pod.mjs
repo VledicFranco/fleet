@@ -87,7 +87,8 @@ function isDatabase(file) {
  * last is in its -wal, and the two change under a reader): VACUUM INTO writes one whole moment of it. The databases go
  * first, so that every file they name (a picture) is there for the second look. Everything else goes as it is, but the
  * vault's key, under any name, what is downloaded again, and what is no plain file. A database that does not open, or
- * whose -wal is there without it, ends the copy. `keyIn`: the databases somebody wrote the vault's key into.
+ * whose -wal is there without it, ends the copy. `keyIn`: the databases somebody wrote the vault's key into; `keySought`:
+ * false where the hub has no key in its file, so that none could be looked for.
  */
 export function stage(data, out) {
   const databases = {}, files = [], keyIn = [], leftOut = new Set();
@@ -121,7 +122,7 @@ export function stage(data, out) {
       else try { copy(file, onlyDatabases); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     }
   }
-  return { databases, files, keyIn, leftOut: [...leftOut].sort() };
+  return { databases, files, keySought: keys.length > 0, keyIn, leftOut: [...leftOut].sort() };
 }
 
 /** Throws unless each of the hub's files in the backup at `from` is what its list says; only the vault's key may have been added. */

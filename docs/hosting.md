@@ -183,9 +183,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <home>\fleet-autostart\stop-
 robocopy <home>\.fleet\hub D:\fleet-backups\$(Get-Date -Format yyyyMMdd-HHmm) /E /XF vault.key* /XD models
 Start-ScheduledTask Fleet
 ```
-It holds the hub's tokens and all you wrote, in clear: keep it where only you can open it. The vault's key is not in it. It is in
-Windows' credential store (or in `vault.key`, with `FLEET_VAULT_KEY=file`), and the vault in the copy opens only with it: keep the
-values in your vault somewhere else too. To restore, with Fleet stopped: rename `<home>\.fleet\hub`, copy the backup to a new
+It holds the hub's tokens and all you wrote, in clear: keep it where only you can open it. The file of the vault's key is not in it; nothing
+looks for the key in the rest. The key is in Windows' credential store (or in `vault.key`, with `FLEET_VAULT_KEY=file`), and the
+vault in the copy opens only with it: keep the values in your vault somewhere else too. To restore, with Fleet stopped: rename `<home>\.fleet\hub`, copy the backup to a new
 `<home>\.fleet\hub`, and put `vault.key` in it when the key is a file. Never copy over the old folder: a `-wal` left in it breaks
 the restored database.
 ⛔ Never copy `<home>\.fleet\node`: it holds the accounts' Claude logins (P-3).

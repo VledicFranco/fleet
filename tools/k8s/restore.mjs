@@ -26,14 +26,23 @@ export async function restore(ns, { from, keyFile }, kube = kubectl) {
   const pod = pods()[0].metadata.name;
   const inHub = (...args) => JSON.parse(inPod(ns, args, { script: 'backup-in-pod.mjs', show: false, kube }));
   const sh = (script, input) => kube(['-n', ns, 'exec', ...(input ? ['-i'] : []), pod, '--', 'sh', '-c', script], { input });
-  sh(`rm -rf ${ARRIVES} && mkdir -m 700 ${ARRIVES}`);
-  for (const f of ['hub', LIST]) kube(['-n', ns, 'cp', f, `${pod}:${ARRIVES}/${f}`], { cwd: dir });
-  if (key) sh(`umask 077; cat > ${ARRIVES}/hub/vault.key`, key);
-  // All of it is checked before any of it is replaced: a hub's data and its datastores belong together.
   const stores = storesFor(ns, dir, list, kube);
-  try { inHub('check', ARRIVES); stores.check(); } catch (e) { throw new Failure(`nothing was replaced: ${e.message}`); }
-  stores.putBack();
-  const { release } = inHub('swap', ARRIVES);
+  let replaces = false, release;
+  try {
+    sh(`rm -rf ${ARRIVES} && mkdir -m 700 ${ARRIVES}`);
+    for (const f of ['hub', LIST]) kube(['-n', ns, 'cp', f, `${pod}:${ARRIVES}/${f}`], { cwd: dir });
+    if (key) sh(`umask 077; cat > ${ARRIVES}/hub/vault.key`, key);
+    // All of it is checked before any of it is replaced: a hub's data and its datastores belong together.
+    inHub('check', ARRIVES);
+    stores.check();
+    replaces = true;
+    stores.putBack();
+    ({ release } = inHub('swap', ARRIVES)); // and with it the folder is gone
+  } catch (e) {
+    let left = ''; // what arrived holds the backup's secrets, and the vault's key
+    try { sh(`rm -rf ${ARRIVES}`); } catch { left = `. ${ARRIVES} is still in the hub's pod, with what is in the backup: remove it`; }
+    throw new Failure(`${replaces ? '' : 'nothing was replaced: '}${e.message}${left}`);
+  }
   // The hub has the old files open until it ends. The container starts again in the same pod, whose data stays.
   const hub = () => pods()[0]?.status.containerStatuses?.[0];
   const before = hub().restartCount;
@@ -43,5 +52,6 @@ export async function restore(ns, { from, keyFile }, kube = kubectl) {
   inPod(ns, ['status'], { kube });
   console.log(`restored    ${list.name}, taken from release ${list.release.slice(0, 12)}; this environment runs ${release.slice(0, 12)}`);
   if (stores.without.length) console.log(`not restored: ${stores.without.join(', ')}, which this environment does not have (env up --stores)`);
+  for (const x of stores.notBack) console.log(`not put back: ${x}`);
   if (!key) console.log("the vault stays closed: the file of its key is in no backup. --vault-key <the file you keep it in> opens it");
 }

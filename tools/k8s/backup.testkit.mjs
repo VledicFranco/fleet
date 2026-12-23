@@ -12,6 +12,13 @@ export const KEY = Buffer.from(Array.from({ length: 32 }, (_, i) => 200 - i));
 export const put = (dir, file, bytes) => { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), bytes); };
 export const names = (dir) => filesIn(dir).map((f) => f.file).sort();
 
+/** This process says it runs on `platform`, until the test ends. */
+export function on(t, platform) {
+  const real = Object.getOwnPropertyDescriptor(process, 'platform');
+  t.after(() => Object.defineProperty(process, 'platform', real));
+  Object.defineProperty(process, 'platform', { ...real, value: platform });
+}
+
 /** The databases hubData left open. */
 export const open = [];
 /** A folder for one test, removed after it, once the databases left open in it are closed. */
@@ -71,10 +78,11 @@ export function standIn(dir, { deployments = ['hub', 'mongo', 'postgres'], postg
   };
   const shell = (script, input) => {
     if (script === 'kill 1') restarts++;
-    const [, folder] = /^rm -rf (\S+) && mkdir -m 700 \1$/.exec(script) ?? [], [, file] = /^umask 077; cat > (\S+)$/.exec(script) ?? [];
+    const [, folder] = /^rm -rf (\S+) && mkdir -m 700 \1$/.exec(script) ?? [], [, file] = /^umask 077; cat > (\S+)$/.exec(script) ?? [], [, gone] = /^rm -rf (\/data\/restored)$/.exec(script) ?? [];
     if (folder) { fs.rmSync(at(folder), { recursive: true, force: true }); fs.mkdirSync(at(folder), { recursive: true }); }
     if (file) fs.writeFileSync(at(file), input);
-    if (script !== 'kill 1' && !folder && !file) throw new Error(`the stand-in knows no such script: ${script}`);
+    if (gone) fs.rmSync(at(gone), { recursive: true, force: true });
+    if (script !== 'kill 1' && !folder && !file && !gone) throw new Error(`the stand-in knows no such script: ${script}`);
   };
   const inStore = (store, command, { stdin, out }) => {
     const { dump, others, read, tries, back, roles } = STORES[store], took = () => fs.readFileSync(stdin, 'latin1');

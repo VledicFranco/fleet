@@ -90,7 +90,7 @@ range is said in the log and its default holds. Where a typo must not lift a lim
     users, from which compose builds the hub's `FLEET_MONGO_URL` and `FLEET_PG_URL`; `FLEET_MONGO_PORT` and
     `FLEET_PG_PORT`: their loopback ports with `compose.master.dev.yml` (otherwise not published).
 - **The cluster's commands** (`tools/k8s/`, ADR-015; never read by Fleet's code)
-  - `FLEET_BACKUP_DIR` (default unset): the folder `prod backup` copies production's data to when it is given none, and `prod release` and `prod deploy` before they change production; a whole path, outside any git repository. Unset, those two say that they took no backup (`docs/standards/kubernetes.md`, «Back up and restore»).
+  - `FLEET_BACKUP_DIR` (default unset): the folder `prod backup` copies production's data to when it is given none, and `prod release` and `prod deploy` before they change production; a whole path, outside any git repository, and on Windows at most 215 letters long. Unset, those two say that they took no backup (`docs/standards/kubernetes.md`, «Back up and restore»).
 
 ### Node data dir
 

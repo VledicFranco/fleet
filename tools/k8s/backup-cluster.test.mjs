@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { stageHere } from './backup-in-pod.mjs';
-import { fetchFrom, otherRoles, take } from './backup.mjs';
-import { RELEASE, atRest, names, put, scratch, standIn } from './backup.testkit.mjs';
+import { fetchFrom, otherRoles, readList, take } from './backup.mjs';
+import { RELEASE, atRest, names, on, put, scratch, standIn } from './backup.testkit.mjs';
 import { restore } from './restore.mjs';
 
 const FROM = 'fleet-env-one', TO = 'fleet-env-two';
@@ -44,7 +44,8 @@ test('a dump of Postgres is read to its end before it counts: one cut short is n
   assert.deepEqual(names(made).filter((f) => !f.startsWith('hub/')), ['READ-ME.txt', 'backup.json', 'mongo.archive.gz', 'postgres.dump', 'postgres.roles.sql']);
   const text = fs.readFileSync(path.join(made, 'READ-ME.txt'), 'utf8');
   assert.match(text, /Postgres's other databases \(elsewhere\)/);
-  assert.match(text, /leaves out the users of MongoDB/);
+  assert.match(text, /the users you made in MongoDB/);
+  assert.match(text, /what was set on Postgres's database itself/);
 });
 
 test('a pod whose disk is almost full gets no copy; one cut short an hour ago, or that fails, is removed from it', (t) => {
@@ -92,6 +93,7 @@ test('a restore checks the hub\'s files and every dump before it replaces anythi
     await assert.rejects(restore(TO, { from }, two.kube), (e) => e.message.startsWith('nothing was replaced: ') && e.message.includes(why), why);
     assert.deepEqual(two.did.filter((x) => !x.startsWith('checks')), [], why);
     assert.equal(fs.readFileSync(two.at('/data/hub/persona.json'), 'utf8'), 'what was there');
+    assert.ok(!fs.existsSync(two.at('/data/restored')), 'what was brought for it is not left in the pod');
   }
   const two = target('well');
   t.mock.method(console, 'log', (line) => said.push(line));
@@ -102,9 +104,43 @@ test('a restore checks the hub\'s files and every dump before it replaces anythi
   assert.match(two.given.roles, /CREATE ROLE research;/);
   assert.doesNotMatch(two.given.roles, /fleet-own/, "the password of Fleet's own user is that of the Fleet it goes to");
   assert.doesNotMatch(said.join('\n'), /not restored|stays closed/);
+  assert.match(said.join('\n'), /not put back: what was set on Postgres's database itself[^]*not put back: the users you made in MongoDB/);
+  said.splice(0);
   // Where a datastore is missing, the rest comes back, and it is said.
   const less = target('less', { deployments: ['hub', 'mongo'] });
   await restore(TO, { from }, less.kube);
   assert.deepEqual(less.did, ['checks the hub', 'checks mongo', 'replaces mongo', 'replaces the hub']);
   assert.match(said.join('\n'), /not restored: postgres,[^]*the vault stays closed/);
+  assert.doesNotMatch(said.join('\n'), /Postgres's database itself/);
+});
+
+test('a restore that ends early leaves nothing of the backup in the pod, and says why it ended also when that cannot be removed', async (t) => {
+  const dir = scratch(t), from = await backupOf(fleet(dir, 'one'), path.join(dir, 'to'));
+  for (const [when, why] of [['copies', 'the connection was lost'], ['replaces mongo', 'the disk is full'], ['replaces the hub', 'it was killed']]) {
+    const two = fleet(dir, when.replaceAll(' ', ''), { breaks: (what) => { if (what === when) throw new Error(why); } });
+    await assert.rejects(restore(TO, { from }, two.kube), (e) => e.message.includes(why) && e.message.startsWith('nothing was replaced: ') === (when === 'copies'), when);
+    assert.ok(!fs.existsSync(two.at('/data/restored')), when);
+  }
+  const gone = fleet(dir, 'gone', { breaks: (what) => { if (what === 'checks postgres') throw new Error('unsupported version'); } });
+  const kube = (args, o) => { if (args.at(-1) === 'rm -rf /data/restored') throw new Error('the pod is gone'); return gone.kube(args, o); };
+  await assert.rejects(restore(TO, { from }, kube), /nothing was replaced: [^]*unsupported version[^]*\/data\/restored is still in the hub's pod/);
+});
+
+test('a backup from before Postgres\'s users were in one still restores: its dump goes back, and no users are looked for', async (t) => {
+  const dir = scratch(t), from = await backupOf(fleet(dir, 'one'), path.join(dir, 'to')), list = readList(from), two = fleet(dir, 'two');
+  fs.rmSync(path.join(from, 'postgres.roles.sql'));
+  put(from, 'backup.json', JSON.stringify({ ...list, files: list.files.filter((f) => f.path !== 'postgres.roles.sql') }));
+  t.mock.method(console, 'log', () => {});
+  await restore(TO, { from }, two.kube);
+  assert.deepEqual(two.did, ['checks the hub', 'checks postgres', 'checks mongo', 'replaces postgres', 'replaces mongo', 'replaces the hub']);
+});
+
+test('a restore from a folder whose path is too long for Windows says so, before it changes anything', async (t) => {
+  const dir = scratch(t), made = await backupOf(fleet(dir, 'one'), path.join(dir, 'to')), two = fleet(dir, 'two');
+  let from = dir;
+  while (from.length < 250) from = path.join(from, 'x'.repeat(50));
+  fs.cpSync(made, from, { recursive: true });
+  on(t, 'win32');
+  await assert.rejects(restore(TO, { from }, two.kube), /path is too long for Windows/);
+  assert.deepEqual([two.did, fs.existsSync(two.at('/data/restored'))], [[], false]);
 });
