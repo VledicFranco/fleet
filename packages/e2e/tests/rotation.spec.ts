@@ -251,6 +251,44 @@ test('H-14 AC-2: a move made while the owner sees the map from far, where no car
   await page.context().close();
 });
 
+test('a session that went on after its account ran out stays on it, in the middle of its turn, when its terminal is fitted to a phone\'s width; the next limit moves it', async ({ browser }) => {
+  const usage = async (weekPct: number, ...accounts: AccountInfo[]) => { for (const a of accounts) { fleet.setFakeUsage(a, { weekPct, sessionPct: 1 }); await fleet.ok('POST', `/api/accounts/${a.id}/probe`); } };
+  const now = async () => { const x = await fleet.session('on-a-phone'); return `${x.state} on ${x.accountId === personal.id ? 'personal' : 'work'}: ${x.lastMessage}`; };
+  await usage(3, personal);
+  await usage(100, work);
+  const s = await fleet.readyWorker('alpha', 'on-a-phone', { accountId: personal.id, autoRotate: true });
+  // It runs out while no other account has anything left, so it stays; then both have, and the owner says go on.
+  fleet.setFakeUsage(personal, { weekPct: 100, sessionPct: 1 });
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'step one' });
+  await expect.poll(now).toBe('limited on personal: null');
+  await usage(3, personal, work);
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'sleep 12000' });
+  await expect.poll(now).toBe('busy on personal: null');
+  const moves = async () => (await fleet.ok<{ events: Array<{ kind: string }> }>('GET', `/api/sessions/${s.id}/events?limit=200`)).events.filter((e) => e.kind === 'session.state' || e.kind === 'session.handoff').length;
+  const before = await moves();
+
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  await login(page, fleet);
+  await openSession(page, fleet, s.id);
+  // As the page asks for a size, at the 47 columns that this phone has room for: narrower than the notice.
+  await page.evaluate((sessionId) => {
+    const ws = new WebSocket(`ws://${location.host}/ws`);
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'resize', sessionId, cols: 47, rows: 30 }));
+  }, s.id);
+  await expect.poll(async () => (await fleet.session('on-a-phone')).cols).toBe(47);
+  await expectScreen(page, /You've hit your weekly limit · resets Dec\s*\n\s+16 at 10pm/);
+  await page.screenshot({ path: test.info().outputPath('old-notice-on-a-phone.png') });
+  await expect.poll(now, { timeout: 30_000 }).toBe('idle on personal: Echo: sleep 12000');
+  expect(await moves(), 'its turn ended, and nothing else happened to it').toBe(before + 1);
+  expect((await fleet.account('personal')).status).toBe('ready');
+
+  fleet.setFakeUsage(personal, { weekPct: 100, sessionPct: 1 });
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'step two' });
+  await expect.poll(now, { timeout: 30_000 }).toBe('idle on work: Echo: continue');
+  await ctx.close();
+});
+
 test('no account left: the page says so and offers no switch, in the tray, on the session, under Lysica and in New session; once one has room again it offers it', async ({ page }) => {
   // Lysica on the account that stays longest, and she and the worker are told something once nothing is left.
   const { id: her } = await fleet.ok<SessionInfo>('POST', '/api/lysica', {});

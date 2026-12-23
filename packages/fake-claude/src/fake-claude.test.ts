@@ -249,10 +249,14 @@ test('limit reached: limit text + StopFailure, no Stop', async () => {
     await s.type('\r');
     await s.waitFor(/You've hit your weekly limit · resets Dec 16 at 10pm/);
     const sf = await waitHook('limit', 'StopFailure');
-    assert.equal(sf[0].body.error, 'rate_limit');
+    assert.deepEqual([sf[0].body.error, sf[0].body.last_assistant_message], ['rate_limit', "You've hit your weekly limit · resets Dec 16 at 10pm"]);
     await sleep(200);
     assert.equal(hooksFor('limit', 'Stop').length, 0);
     assert.equal(hooksFor('limit', 'UserPromptSubmit').length, 0);
+    // On a phone's width the notice goes on in the next line, set in under its first words.
+    s.term.resize(47, 32);
+    s.p.resize(47, 32);
+    await s.waitFor(/^ {2}⎿ \u00a0You've hit your weekly limit · resets Dec\n {5}16 at 10pm$/m);
   } finally { await s.kill(); }
 });
 

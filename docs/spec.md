@@ -1871,7 +1871,12 @@ as with any prompt of Fleet's. A node from before it answers `unknown method` an
   of the conversation (`⏺`, `●`, `✻` first) above its mark and no rule at the screen's edge between, which can be one that a worker's answer quotes, as where the whole conversation is shown (ctrl+o, never recorded; the dialogs recorded in a running session have that rule). Nothing is typed there all the same.
 - **Keys typed as a dialog appears** (F27): keys that can answer one, typed where the node's last look at the screen showed none, count as typed at the dialog read next, unless the prompt box still stood 250 ms after them: its
   yes is refused for 5 s, as after any such keys («A question can be asked anew»).
-- A limit notice on screen or a rate-limit `StopFailure` → `limited` (also marks the account `depleted`).
+- A limit notice on screen, or a `StopFailure` that has one as its `last_assistant_message` or whose `error` has `limit` in it (`rate_limit`), → `limited` (also marks the account `depleted`). Screen and hook are read alike (`packages/claude/src/limit.ts`): the
+  limit and when it ends (`You've hit your session limit · resets 3am (UTC)`), the same words at every width, put together from the lines that a narrow terminal breaks the notice into. What else a notice says behind
+  those, and what Claude Code offers under it, is left out, as nothing tells where that ends; a `StopFailure` of a limit in other words is told as `Usage limit reached`.
+- **One notice is told once.** While it stands there the session keeps the time of its limit, whatever size its terminal takes. A notice the session went on after (a prompt was taken; a handoff, a revive) stays an old one for as long
+  as the node runs: on every width, and where the owner scrolls back to it. So does its mere start, which is all that is read of it where the terminal cut a line inside a word before Claude Code drew it anew. Of several on the screen the
+  last one counts. Limits: a later limit with the very words of an old one (the same kind, ending at the same hour) is told by the hook alone; and a node that starts again knows no old ones, so a notice that a resumed session still shows is told once more.
 - PTY exit → `exited`.
 
 **Starting can fail** (checked before node-pty, which would only report "exited 1"): the working directory no
@@ -2050,7 +2055,9 @@ the session's name can stand in its upper rule.
   `enter to confirm · esc to cancel`. The program's strings have ` in any project (user settings)` right behind this dialog's own (2.1.341, 2.1.355 to 2.1.357): Fleet reads the second option with that behind the host too,
   which was not seen drawn (fake-claude does not draw it). For its first quarter of a second no option has the mark. No `PermissionRequest` comes with it, only a `Notification` some seconds later (`A sandboxed command needs network access`; fake-claude sends none). After an Esc the command fails and
   the turn goes on. In fake-claude: `reach <host> [<host> …]`.
-- **Limit reached:** `You've hit your weekly limit · resets Dec 16 at 10pm`.
+- **Limit reached:** `You've hit your weekly limit · resets Dec 16 at 10pm`, behind `  ⎿ ` and a no-break space. Where the terminal is narrower, its words go on in the next line, set in under its first. Not recorded: that is how 2.1.112's
+  published source sets it, and how Claude Code was recorded to break its own texts at 60 and 30 columns (`docs/spikes/tui-web/results/2026-12-20-box-windows`). By that source the time has its zone behind it (`(Etc/UTC)`), and a dim line can stand right under
+  the notice, in the same place (`/upgrade to increase your usage limit.`); fake-claude draws neither. Its `StopFailure` has the notice as `last_assistant_message`, as the [hooks reference](https://code.claude.com/docs/en/hooks) says.
 - **`/usage`**
   - Tabs line `Settings  Status   Config   Usage   Stats`.
   - `Current session`, then a bar line `<bar>  <n>% used`, then `Resets 3pm (Etc/UTC)`.

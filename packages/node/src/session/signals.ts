@@ -3,7 +3,7 @@
 // session now (ADR-006). What a session asks is questions.ts, which goes over the state that is said here. ManagedSession
 // applies the results; these files decide them, so every transition is tested without a PTY.
 import type { Asked, SessionInfo, SessionState } from '@fleet/protocol';
-import type { Given, ScreenClass } from '@fleet/claude';
+import { limitNotice, type Given, type ScreenClass } from '@fleet/claude';
 
 /** What a tool call is about: the file, the command, the address; of a tool Fleet does not know, what `otherwise` makes of all it was given. */
 const inputOf = (input: unknown, otherwise: (o: object) => string): string => {
@@ -110,10 +110,11 @@ export function hookOutcome(info: SessionInfo, p: Record<string, unknown>, hubRe
       break;
     }
     case 'StopFailure': {
-      const errText = `${p.error ?? ''} ${p.error_message ?? ''}`;
-      data.error = p.error; data.message = p.error_message;
-      if (/rate.?limit|limit/i.test(errText)) o.limited = String(p.error_message ?? 'Usage limit reached');
-      else o.patch = { state: 'idle' };
+      // The error as the conversation shows it: of a limit the words that the screen's notice is known by, or that one would be told again as another.
+      const said = typeof p.last_assistant_message === 'string' ? p.last_assistant_message : '';
+      data.error = p.error; data.message = said ? said.slice(0, 4000) : undefined;
+      o.limited = limitNotice(said) ?? (/limit/i.test(String(p.error ?? '')) ? 'Usage limit reached' : null);
+      if (o.limited === null) o.patch = { state: 'idle' };
       o.turnEnded = true;
       break;
     }
@@ -142,10 +143,10 @@ export function sealOutcome(o: HookOutcome): string | null {
 
 /**
  * What the classifier's reading of the screen means. Gates (trust, onboarding, login) come before hooks run; an idle
- * prompt box ends a gate or a start; a limit notice is new only if it is not the one the owner already moved past
- * (`clearedLimit`). A permission dialog is for questions.ts.
+ * prompt box ends a gate or a start; a limit notice is new only if it is none of those the session already went on
+ * after (`past`), which stay on the screen or are scrolled to. A permission dialog is for questions.ts.
  */
-export function screenOutcome(info: SessionInfo, c: ScreenClass, clearedLimit: string | null): { patch: Partial<SessionInfo>; limited: string | null } {
+export function screenOutcome(info: SessionInfo, c: ScreenClass, past: Iterable<string>): { patch: Partial<SessionInfo>; limited: string | null } {
   const st = info.state;
   const patch: Partial<SessionInfo> = {};
   let limited: string | null = null;
@@ -153,8 +154,10 @@ export function screenOutcome(info: SessionInfo, c: ScreenClass, clearedLimit: s
     if (c.gate && ['spawning', 'gate', 'idle'].includes(st)) { patch.state = 'gate'; patch.gate = c.gate; }
     else if (!c.gate && st === 'gate') { patch.state = c.box ? 'idle' : 'spawning'; patch.gate = null; }
     else if (st === 'spawning' && c.box) patch.state = 'idle';
-    const recentlyCleared = st !== 'limited' && info.limitHit === null && clearedLimit === c.limit;
-    if (c.limit && (st !== 'limited' || info.limitHit?.message !== c.limit) && !recentlyCleared) limited = c.limit;
+    // A notice is known by its start too: until Claude Code draws its lines for a new width, the terminal can have cut them inside a word, and no more of it is read.
+    const { limit } = c, shows = (notice: string) => limit !== null && notice.startsWith(limit), now = info.limitHit?.message;
+    if (now !== undefined && shows(now)) limited = st === 'limited' ? null : now;
+    else if (![...past].some(shows)) limited = limit;
   }
   return { patch, limited };
 }

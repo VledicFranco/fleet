@@ -66,20 +66,28 @@ test('what is typed into a page is in no event and not in what is written down o
 test('SessionStart ends a start or a gate; a rate limit stops the session as limited', () => {
   assert.equal(hookOutcome(info({ state: 'spawning' }), { hook_event_name: 'SessionStart', transcript_path: '/t.jsonl' })!.patch?.state, 'idle');
   assert.equal(hookOutcome(info({ state: 'busy' }), { hook_event_name: 'SessionStart' })!.patch?.state, undefined);
-  const lim = hookOutcome(info({ state: 'busy' }), { hook_event_name: 'StopFailure', error: 'rate_limit', error_message: 'weekly limit' })!;
-  assert.deepEqual([lim.limited, lim.patch], ['weekly limit', null]);
+  // As https://code.claude.com/docs/en/hooks has it: the words that the conversation shows are its `last_assistant_message`.
+  const lim = (error: string, last_assistant_message?: string) => { const o = hookOutcome(info({ state: 'busy' }), { hook_event_name: 'StopFailure', error, error_details: '429', last_assistant_message })!; return [o.limited, o.patch, o.data.message]; };
+  const said = "You've hit your weekly limit · resets Dec 16 at 10pm (UTC)";
+  assert.deepEqual(lim('rate_limit', said), [said, null, said]);
+  assert.deepEqual(lim('unknown', said), [said, null, said], 'whatever kind of error it is said to be');
+  assert.deepEqual(lim('rate_limit', 'API Error: Rate limit reached'), ['Usage limit reached', null, 'API Error: Rate limit reached']);
+  assert.deepEqual(lim('rate_limit'), ['Usage limit reached', null, undefined]);
+  assert.deepEqual(lim('server_error', 'API Error: 529 overloaded'), [null, { state: 'idle' }, 'API Error: 529 overloaded']);
   const failed = hookOutcome(info({ state: 'busy' }), { hook_event_name: 'StopFailure', error: 'server_error' })!;
   assert.deepEqual([failed.patch, failed.turnEnded], [{ state: 'idle' }, true]);
   assert.equal(hookOutcome(info(), { hook_event_name: 'SubagentStop' }), null, 'unknown hooks are ignored');
 });
 
 test('the screen: gates before hooks, the prompt box after, a new limit notice only', () => {
-  assert.deepEqual(screenOutcome(info({ state: 'spawning' }), screen({ gate: 'trust' }), null).patch, { state: 'gate', gate: 'trust' });
-  assert.deepEqual(screenOutcome(info({ state: 'gate', gate: 'trust' }), screen({ box: true }), null).patch, { state: 'idle', gate: null });
-  assert.equal(screenOutcome(info({ state: 'busy' }), screen({ limit: 'weekly limit' }), null).limited, 'weekly limit');
-  assert.equal(screenOutcome(info({ state: 'busy' }), screen({ limit: 'weekly limit' }), 'weekly limit').limited, null, 'the notice the owner moved past stays on screen without re-firing');
-  assert.equal(screenOutcome(info({ state: 'limited', limitHit: { at: 't', message: 'weekly limit' } }), screen({ limit: 'weekly limit' }), null).limited, null);
-  assert.deepEqual(screenOutcome(info({ state: 'exited' }), screen({ gate: 'trust', limit: 'x' }), null), { patch: {}, limited: null });
+  assert.deepEqual(screenOutcome(info({ state: 'spawning' }), screen({ gate: 'trust' }), []).patch, { state: 'gate', gate: 'trust' });
+  assert.deepEqual(screenOutcome(info({ state: 'gate', gate: 'trust' }), screen({ box: true }), []).patch, { state: 'idle', gate: null });
+  assert.equal(screenOutcome(info({ state: 'busy' }), screen({ limit: 'weekly limit' }), []).limited, 'weekly limit');
+  assert.equal(screenOutcome(info({ state: 'busy' }), screen({ limit: 'weekly limit' }), ['weekly limit', 'another']).limited, null, 'the notice the owner moved past stays on screen without re-firing');
+  assert.equal(screenOutcome(info({ state: 'busy' }), screen({ limit: 'weekly limit' }), ['weekly limit · resets 3am']).limited, null, 'nor does as much of it as is read');
+  assert.equal(screenOutcome(info({ state: 'busy' }), screen({ limit: 'weekly limit · resets 8am' }), ['weekly limit · resets 3am', 'weekly limit']).limited, 'weekly limit · resets 8am', 'another one is news');
+  assert.equal(screenOutcome(info({ state: 'limited', limitHit: { at: 't', message: 'weekly limit' } }), screen({ limit: 'weekly limit' }), []).limited, null);
+  assert.deepEqual(screenOutcome(info({ state: 'exited' }), screen({ gate: 'trust', limit: 'x' }), []), { patch: {}, limited: null });
 });
 
 test('a node restarts under a session only between its turns', () => {

@@ -97,7 +97,7 @@ test('an account that runs out while reading says so; a text that opens as a com
   const { s } = session([]);
   await assert.rejects(() => readerAnswer(s, ' /exit now'), /starts with its instructions/);
   const asked = readerAnswer(s, 'Summarise.');
-  setTimeout(() => s.handleHook({ hook_event_name: 'StopFailure', error: 'rate_limit', error_message: 'You\'ve hit your weekly limit' }), 700);
+  setTimeout(() => s.handleHook({ hook_event_name: 'StopFailure', error: 'rate_limit', last_assistant_message: 'You\'ve hit your weekly limit' }), 700);
   await assert.rejects(asked, /out of usage/);
   s.dispose();
 });

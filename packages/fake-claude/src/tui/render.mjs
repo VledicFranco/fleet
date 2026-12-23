@@ -16,16 +16,17 @@ const GREY = '\x1b[38;2;168;168;168m';
 /** The agent view's hint: its first letter under the caret, the rest grey. */
 const AGENT_HINT = 'describe a task for a new session';
 
+/** A line broken at its words. `edge`: where the lines it goes on in are set in, of a text that stands behind a sign (else they begin with one blank). */
 function wrap(line, width) {
-  const { text, color } = line;
+  const { text, color, edge = 1 } = line;
   if (text.length <= width) return [line];
   const out = [];
   let rest = text;
   while (rest.length > width) {
     let cut = rest.lastIndexOf(' ', width);
-    if (cut <= 0) cut = width;
+    if (cut <= 0 || !rest.slice(0, cut).trim()) cut = width; // a word longer than the line
     out.push({ text: rest.slice(0, cut), color });
-    rest = rest.slice(cut).replace(/^ /, ' ');
+    rest = rest.slice(cut).replace(/^ /, ' '.repeat(edge));
     if (rest.trim() === '') { rest = ''; break; }
   }
   if (rest) out.push({ text: rest, color });

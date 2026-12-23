@@ -284,7 +284,7 @@ export class ManagedSession {
     if (o.patch?.state === 'busy') this.workedAt = Date.now();
     if (p.hook_event_name === 'Stop' && this.cutByStop === 'turn') this.cutByStop = null; // it had just finished
     if (o.promptTaken) { this.notes.took(typeof p.prompt === 'string' ? p.prompt : ''); this.trust.passed(); }
-    if (o.clearedLimit !== null) this.clearedLimitMessage = o.clearedLimit;
+    if (o.clearedLimit !== null) this.pastLimits.add(o.clearedLimit);
     this.questions.hook(o, Date.now());
     const patch = this.withCard(o.patch ?? {});
     if (Object.keys(patch).length) this.set(patch);
@@ -361,7 +361,7 @@ export class ManagedSession {
     const again = this.stands.see(c, this.notes.inputAt, Date.now());
     if (this.standsTimer) clearTimeout(this.standsTimer);
     this.standsTimer = again === null ? null : setTimeout(() => this.scheduleClassify(), again);
-    const { patch: seen, limited } = screenOutcome(this.base, c, this.clearedLimitMessage);
+    const { patch: seen, limited } = screenOutcome(this.base, c, this.pastLimits);
     if (limited !== null) this.markLimited(limited);
     const patch = this.withCard(seen);
     // Whether to trust its folder: Fleet's own scratch dirs always, else on the one yes this start may give (trust.ts).
@@ -384,12 +384,12 @@ export class ManagedSession {
     this.notes.looked(); // a note that stands nowhere any more is not out, though no prompt asks now (note.ts)
   }
 
-  /** A limit notice stays on screen after the user moves on; screenOutcome re-triggers only on a new notice. */
-  clearedLimitMessage: string | null = null;
+  /** The limit notices it went on after: they stay in its conversation, and screenOutcome tells only another one. */
+  private readonly pastLimits = new Set<string>();
 
-  /** Called after handoff/new prompt: remember the old notice so the classifier doesn't re-fire on it. */
+  /** It goes on without a prompt (a handoff, a revive): the notice it stopped at is an old one from here on. */
   clearLimit(): void {
-    this.clearedLimitMessage = this.info.limitHit?.message ?? this.lastClass?.limit ?? null;
+    for (const notice of [this.info.limitHit?.message, this.lastClass?.limit]) if (notice) this.pastLimits.add(notice);
     this.set({ limitHit: null });
   }
 

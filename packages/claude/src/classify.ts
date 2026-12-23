@@ -1,9 +1,10 @@
 // Screen classifier: the ONLY screen-text logic in Fleet (RFC §6.3), with box.ts beside it, which reads what stands in the prompt box,
-// and website.ts, which judges what this read of the sandbox's question. It recognizes states that come
+// website.ts, which judges what this read of the sandbox's question, and limit.ts, which reads the limit notice. It recognizes states that come
 // before hooks fire (trust / onboarding / login gates) plus a few terminal states (limit, /usage
 // panel, permission dialog fallback). Strings come from Claude Code 2.1.341 (spike fixtures); those of the plan and web
 // dialogs are read out of the program (2.1.353).
 import { KEYS, NETWORK, type GateKind } from '@fleet/protocol';
+import { limitNotice } from './limit.ts';
 import { website, type Asks } from './website.ts';
 
 /**
@@ -44,6 +45,7 @@ export interface ScreenClass {
   trusts: boolean;
   /** What that menu asks to be allowed, where its words are known; of «tool» where neither they nor its title say of which; of NETWORK (`website`). */
   permission: { tool: string; summary: string; always?: string | null } | null;
+  /** The last limit notice on it, as the same words at any width (limit.ts). */
   limit: string | null;
   usagePanel: boolean;
 }
@@ -160,13 +162,7 @@ export function classifyScreen(text: string): ScreenClass {
 
   const trusts = gate === 'trust' || (!permission && asksYesNo && aboutTrust(itsOwn(place)));
 
-  let limit: string | null = null;
-  if (!usagePanel) {
-    // A line of its own, as Claude Code draws it (after «⎿», a space and a no-break space): the same words in somebody's sentence,
-    // wrapped to a line's start or not, are no notice.
-    const lm = text.match(/^(?:[^\S\n]|⎿)*((?:You've hit your (?:[\w.-]+ ){1,4}limit|(?:(?:Claude|Fable|Opus|Sonnet|Haiku)(?: [\d.]+)? )?(?:usage|session|weekly|5-hour) limit reached)(?:[^\S\n]*[·∙|.][^\n]*)?)[^\S\n]*$/im);
-    if (lm) limit = lm[1].trim();
-  }
+  const limit = usagePanel ? null : limitNotice(text);
 
   // The last line that is not set in, a prompt that waits its turn left out: the spinner, as far as it goes on a narrow screen. At an answer's
   // own line, or at the one that says how long a turn took, it does not work.

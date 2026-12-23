@@ -115,9 +115,9 @@ async function doUse(tool) {
 async function runTurn(text) {
   const u = readUsage();
   if (u.weekPct >= 100 || u.sessionPct >= 100) {
-    S.conv.push(L(`❯ ${text}`, COLOR.gray), L(`  ⎿ \u00a0${LIMIT_MSG}`, COLOR.red));
+    S.conv.push(L(`❯ ${text}`, COLOR.gray), { ...L(`  ⎿ \u00a0${LIMIT_MSG}`, COLOR.red), edge: 5 });
     render();
-    await fireHook('StopFailure', { error: 'rate_limit', error_message: LIMIT_MSG });
+    await fireHook('StopFailure', { error: 'rate_limit', last_assistant_message: LIMIT_MSG });
     processQueue();
     return;
   }

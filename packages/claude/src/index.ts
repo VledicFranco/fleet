@@ -4,6 +4,7 @@
 export * from './launch.ts';
 export * from './context.ts';
 export * from './classify.ts';
+export * from './limit.ts';
 export * from './box.ts';
 export * from './cli.ts';
 export * from './transcript.ts';

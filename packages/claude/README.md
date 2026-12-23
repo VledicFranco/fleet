@@ -15,7 +15,7 @@ package builds its command line, environment and per-session settings, and reads
   ago its last reply was) and `sessionStartAnswer(text)` (the answer that adds a text to it; the relay prints it).
 - **Screens** (`src/classify.ts`): `classifyScreen(text)` → gate (trust, onboarding, login), whether the prompt box is drawn (the only
   proof that nothing is asked) or stands there in shell mode, where whatever is sent runs as a command, whether it works, whether a menu stands open in the box's place, or a question whose options have no numbers (`offer`), whether the conversation can have written it (`quoted`), its options, the words that tell
-  it from another one, what it asks to be allowed if its words are known (of the sandbox's own question the website, or that its name cannot be read whole, and what the yes that stops the asking is for, as `src/website.ts` judges what was read of it), limit notice, `/usage` panel; `asksFor(screen, call)`: how well the
+  it from another one, what it asks to be allowed if its words are known (of the sandbox's own question the website, or that its name cannot be read whole, and what the yes that stops the asking is for, as `src/website.ts` judges what was read of it), limit notice, `/usage` panel; `limitNotice(text)` (`src/limit.ts`): the last limit notice in a screen or in a hook's words, as the same words at any width: its limit and its time, no more; `asksFor(screen, call)`: how well the
   open dialog says that it asks for this call, or that it does not: by the title or question that one tool's dialog has, and by the call's own words
   as the hook gave them (`Given`: every value, and each name with its value): a command under the title (whole only where no line that begins with
   `…`, Claude Code's sign that it cut it, stands under it, unless that line is the call's own description), and under a shell command
@@ -41,7 +41,8 @@ the clock are optional arguments, so every rule runs in a test with nothing real
 ## Domain
 What a screen means (each string verbatim from real Claude Code 2.1.341, `docs/spikes/tui-web`, but for the plan, web, command and question
 dialogs, their titles and their options, whose words are the strings of the program 2.1.353 and were not seen drawn, nor was the form that a tool
-without a dialog of its own is read in, `server - tool (MCP)(key: "value")`; a gate or a dialog stands where the prompt box was, so while
+without a dialog of its own is read in, `server - tool (MCP)(key: "value")`; the limit notice's words and time, and what stands under it, are 2.1.112's published source;
+a gate or a dialog stands where the prompt box was, so while
 the box is drawn the same words are only somebody's, in the conversation or being typed; the box is the one that the last rule on the screen
 closes, also with the session's name in its upper rule or with its top off the screen; «esc to interrupt» counts in the spinner and under the
 box alone; a question is the paragraph right above its options; an empty box holds nothing but the caret, or a hint, and what is typed or pasted is
@@ -58,7 +59,7 @@ One file per concern listed above; `relay/` holds the two tiny scripts Claude Co
 commands (they POST to the node's loopback receiver with the session's secret).
 
 ## Verification
-`npm --workspace @fleet/claude test`: the classifier against screen fixtures, verbatim where not said otherwise (`classify.test.ts`), whether the box is empty (`box.test.ts`), whose question a dialog is (`asks-for.test.ts`), which website the sandbox asks about (`connects.test.ts`), the command
+`npm --workspace @fleet/claude test`: the classifier against screen fixtures, verbatim where not said otherwise (`classify.test.ts`), whether the box is empty (`box.test.ts`), whose question a dialog is (`asks-for.test.ts`), which website the sandbox asks about (`connects.test.ts`), the limit notice at every width from 20 to 160 columns (`limit.test.ts`), the command
 line, environment stripping and settings (`launch.test.ts`, a sealed session's whole
 line included). fake-claude (`packages/fake-claude`) reproduces every
 screen the classifier knows but the question about an API key in the environment, which Fleet strips (`OFFER` in `classify.test.ts`: the one recorded question without numbers that is no start's), and the e2e suite drives both; `npm run e2e:live` runs them against the real binary.

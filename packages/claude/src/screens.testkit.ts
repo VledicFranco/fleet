@@ -106,3 +106,24 @@ export const connects = (host: string, cols = 120, behind = '') => CONNECTS.repl
   }
   return out.map((x, i) => (i ? ' '.repeat(edge) : l.slice(0, edge)) + x);
 }).join('\n');
+
+/** `text` as Claude Code breaks it in a room of so many columns: at its words, the blank between two left at a line's end or, where that is full, at the next one's start; a word that is longer than the room goes on in the next line (wrap-ansi with `hard` and without `trim`, as in 2.1.112's published source). */
+function broken(text: string, room: number): string[] {
+  const rows = [''], put = (s: string) => { rows[rows.length - 1] += s; }, left = () => room - rows.at(-1)!.length;
+  text.split(' ').forEach((word, i) => {
+    if (i) { if (left() <= 0) rows.push(''); put(' '); }
+    if (word.length > room) {
+      if (Math.floor((word.length - 1) / room) < 1 + Math.floor((word.length - left() - 1) / room)) rows.push('');
+      for (const ch of word) { if (left() <= 0) rows.push(''); put(ch); }
+    } else { if (word.length > left() && rows.at(-1)) rows.push(''); put(word); }
+  });
+  return rows;
+}
+/**
+ * The limit notice at the foot of a conversation, on a terminal of `cols` columns: behind «⎿», each line it is broken into set in under its first, and under it, in the same place, what Claude Code
+ * offers there (`under`: it comes and goes). Not recorded: the notice's words and the set of both are 2.1.112's published source; how a text of Claude Code's own breaks was recorded at 60 and 30 columns
+ * (docs/spikes/tui-web/results/2026-12-20-box-windows).
+ */
+export const limited = (said: string, cols = 120, under = '/upgrade to increase your usage limit.') => [
+  '❯ do some work', ...[said, under].filter(Boolean).flatMap((text) => broken(text, cols - 5)).map((l, i) => `${i ? '     ' : '  ⎿ \u00a0'}${l}`),
+].join('\n');
