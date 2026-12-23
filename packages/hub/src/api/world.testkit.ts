@@ -8,7 +8,7 @@ import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION, type SessionInfo } from '@fleet/protocol';
 import { Auth, loadSecrets } from '../auth/index.ts';
 import { CardDesk, type CardDeskOptions } from '../cards/index.ts';
-import { Cuts } from '../cuts/index.ts';
+import { Cuts, type CutsOptions } from '../cuts/index.ts';
 import { MemoryStore } from '@fleet/memory';
 import { Digest } from '../digest/index.ts';
 import { Hub, type HubConfig } from '../fleet/index.ts';
@@ -29,7 +29,7 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const soon = <T,>(p: Promise<T>, ms = 1000) => Promise.race([p, sleep(ms).then(() => 'still waiting' as const)]);
 
 /** `more`: Lysica's routes (her studio), a task runner, memory with her digest (A-17), the decision cards (H-9), what has cut work go on (`cuts`, with the cards) and the plugins (`close` what they opened yourself), for the tests that need them. */
-export async function world(shared?: string, release: string | null = null, vault?: (hub: Hub, db: Db, dir: string) => VaultDeps, cfg: Partial<HubConfig> = {}, more: { lysica?: (hub: Hub, db: Db, dir: string) => LysicaDeps; tasks?: boolean; digest?: boolean; cards?: CardDeskOptions; cuts?: boolean; plugins?: (db: Db, dir: string) => PluginDeps } = {}) {
+export async function world(shared?: string, release: string | null = null, vault?: (hub: Hub, db: Db, dir: string) => VaultDeps, cfg: Partial<HubConfig> = {}, more: { lysica?: (hub: Hub, db: Db, dir: string) => LysicaDeps; tasks?: boolean; digest?: boolean; cards?: CardDeskOptions; cuts?: boolean | CutsOptions; plugins?: (db: Db, dir: string) => PluginDeps } = {}) {
   const dir = shared ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hub-world-'));
   const db = new Db(dir);
   const hub = new Hub(db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: 'continue', humanActiveMs: 200, heartbeatMs: 60_000, release, ...cfg });
@@ -37,7 +37,7 @@ export async function world(shared?: string, release: string | null = null, vaul
   // The desk serves, as on the hub that holds the port, and its own timer is an hour away: a test ticks it by hand. So does what has cut work go on.
   const cards = more.cards ? new CardDesk(hub, { tickMs: 3_600_000, ...more.cards }) : null;
   cards?.serve();
-  const cuts = more.cuts && cards ? new Cuts(hub, cards, { tickMs: 3_600_000 }) : null;
+  const cuts = more.cuts && cards ? new Cuts(hub, cards, { tickMs: 3_600_000, ...(more.cuts === true ? {} : more.cuts) }) : null;
   cuts?.serve();
   // The runner's own timer is an hour away: a test ticks it by hand.
   const tasks = more.tasks ? new TaskRunner(hub, db.tasks, { tickMs: 3_600_000, log: () => {}, held: (id) => cuts?.holds(id) ?? false }) : null;

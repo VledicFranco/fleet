@@ -96,14 +96,14 @@ export class Db {
     return (this.db.prepare('SELECT * FROM events WHERE session_id = ? ORDER BY id DESC LIMIT ?').all(sessionId, limit) as Row[]).map((r) => this.toEvent(r)).reverse();
   }
 
-  /** The events of one kind the log got after the one numbered `id`, oldest first. */
-  eventsAfter(kind: string, id: number): FleetEvent[] {
-    return (this.db.prepare('SELECT * FROM events WHERE kind = ? AND id > ? ORDER BY id').all(kind, id) as Row[]).map((r) => this.toEvent(r));
+  /** The newest events of one kind the log got after the one numbered `id`, `most` of them at most, oldest first. */
+  eventsAfter(kind: string, id: number, most: number): FleetEvent[] {
+    return (this.db.prepare('SELECT * FROM events WHERE kind = ? AND id > ? ORDER BY id DESC LIMIT ?').all(kind, id, most) as Row[]).map((r) => this.toEvent(r)).reverse();
   }
 
-  /** The newest event of one of these kinds in this session's log, of those before the one numbered `before`; null when there is none. */
-  lastOf(sessionId: string, kinds: readonly string[], before = Number.MAX_SAFE_INTEGER): FleetEvent | null {
-    const r = this.db.prepare(`SELECT * FROM events WHERE session_id = ? AND id < ? AND kind IN (${kinds.map(() => '?').join(',')}) ORDER BY id DESC LIMIT 1`).get(sessionId, before, ...kinds) as Row | undefined;
+  /** The newest event of one of these kinds in this session's log, of those before the one numbered `before` and after `after` (no older one is looked at); null when there is none. */
+  lastOf(sessionId: string, kinds: readonly string[], before = Number.MAX_SAFE_INTEGER, after = 0): FleetEvent | null {
+    const r = this.db.prepare(`SELECT * FROM events WHERE session_id = ? AND id < ? AND id > ? AND kind IN (${kinds.map(() => '?').join(',')}) ORDER BY id DESC LIMIT 1`).get(sessionId, before, after, ...kinds) as Row | undefined;
     return r ? this.toEvent(r) : null;
   }
 

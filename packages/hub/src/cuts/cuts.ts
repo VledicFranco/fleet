@@ -5,7 +5,7 @@
 // on: no rotation (`Rotation.cutHeld`) and no task (`holds`). What was decided is on the hub's file
 // (ADR-016) and what became of it is read off the session's own log, so a hub that takes over goes on from there. It acts
 // only between `serve` and `standby` (api/feature.ts): two hubs of a release never both have it go on.
-import { NOTE_OPENING, promptWords, type FleetEvent } from '@fleet/protocol';
+import { NOTE_OPENING, promptWords, type FleetEvent, type SessionInfo } from '@fleet/protocol';
 import type { CardDesk } from '../cards/index.ts';
 import { replacedSessions, typeNote, type Hub } from '../fleet/index.ts';
 import { findLysica } from '../lysica/index.ts';
@@ -16,6 +16,8 @@ import { askedWhy, GO, goOnCard, goOnNote, leftWhy, notInWhy } from './words.ts'
 /** The last event of the log that was looked at: a cut that a hub on trial, or one going away, wrote down is found by the hub that serves. */
 const SEEN = 'cuts.seen';
 const RESUMED = 'session.resumed';
+/** Of what the log got while no hub looked for cuts, the newest so many are read: its first start finds every restart of months there. */
+const READ_AT_ONCE = 500;
 const PROMPT = ['hook.UserPromptSubmit'];
 const STOPS = ['audit.kill'], TASK_ENDS = ['task.solved', 'task.residual', 'task.canceled'], EXITS = ['session.exited'];
 /** What says, live, that a session has something else to do, or nothing any more. */
@@ -88,7 +90,7 @@ export class Cuts {
     if (!k || k.phase === 'over') return false;
     if (k.phase === 'asked') return true;
     // Its note may have gone in this very moment (`going`); one that was left has work again with the next prompt, whatever it is.
-    return k.phase === 'going' ? this.promptedSince(id, k) === null : (this.hub.db.lastOf(id, PROMPT)?.id ?? 0) < k.event;
+    return k.phase === 'going' ? this.promptedSince(id, k) === null : this.hub.db.lastOf(id, PROMPT, undefined, k.event) === null;
   }
 
   /** Looks at every cut the log got since the last one, and at how those not over yet stand. Never throws. */
@@ -96,10 +98,10 @@ export class Cuts {
     if (!this.serving()) return;
     this.safely(() => {
       const { db } = this.hub;
-      for (const e of db.eventsAfter(RESUMED, Number(db.setting(SEEN) ?? 0))) {
-        this.safely(() => this.came(e));
-        db.setSetting(SEEN, String(e.id));
-      }
+      const back = db.eventsAfter(RESUMED, Number(db.setting(SEEN) ?? 0), READ_AT_ONCE);
+      for (const e of this.lastCuts(back)) this.safely(() => this.came(e));
+      // Once, and last: what a hub that died here had looked at already is passed over (`came`).
+      if (back.length) db.setSetting(SEEN, String(back.at(-1)!.id));
       for (const [id, k] of this.state.all()) this.look(id, k);
     });
   }
@@ -107,14 +109,28 @@ export class Cuts {
   private serving(): boolean { return this.timer !== null && !this.hub.handingOver; }
   private safely(f: () => void): void { try { f(); } catch (e) { console.error(`[fleet-hub] work a restart cut: ${said(e)}`); } }
 
+  /** The session whose computer says here that it cut its work. A computer speaks for its own sessions alone, and those Fleet starts for itself (a login, a reader) have no work to go on with. */
+  private cutOff(e: FleetEvent): SessionInfo | null {
+    const s = e.sessionId && cutIn(e) ? this.hub.sessions.get(e.sessionId) : undefined;
+    return s && s.nodeId === e.nodeId && (s.role === 'worker' || s.role === 'supervisor') ? s : null;
+  }
+
+  /** Of each session the last two cuts in these events, each as it was told first: what becomes of the last hangs on the one before it alone (rules.ts), however many a log holds. */
+  private lastCuts(events: readonly FleetEvent[]): FleetEvent[] {
+    const of = new Map<string, FleetEvent[]>();
+    for (const e of events) {
+      const s = this.cutOff(e), cuts = s && (of.get(s.id) ?? []);
+      if (s && cuts && !cuts.some((c) => c.at === e.at)) of.set(s.id, [...cuts, e]);
+    }
+    return [...of.values()].flatMap((cuts) => cuts.slice(-2));
+  }
+
   /** Its computer resumed a session, and says what of its work was cut. */
   private came(e: FleetEvent): void {
-    const { hub } = this, work = cutIn(e), id = e.sessionId;
-    const s = id ? hub.sessions.get(id) : undefined;
-    // A computer speaks for its own sessions alone, and those Fleet starts for itself (a login, a reader) have no work to go on with.
-    if (!work || !s || s.nodeId !== e.nodeId || (s.role !== 'worker' && s.role !== 'supervisor')) return;
+    const { hub } = this, work = cutIn(e), s = this.cutOff(e);
+    if (!work || !s) return;
     const was = this.state.get(s.id);
-    if (was && (was.event === e.id || was.at === e.at)) return; // told twice: a computer that was killed sends again what it did not know was heard
+    if (was && (was.event >= e.id || was.at === e.at)) return; // told twice: a computer that was killed sends again what it did not know was heard
     if (was) this.drop(s.id, was, 'its computer restarted again');
     const now = Date.now(), k: Kept = { event: e.id, at: e.at, heard: now, nodeId: s.nodeId, cut: work.cut, since: work.since, phase: 'going' };
     const v = verdict({
@@ -187,7 +203,7 @@ export class Cuts {
   /** The newest prompt it took since it came back that has to do with its work, or null: none, or only what Fleet itself told it of something else. */
   private promptedSince(id: string, k: Kept): string | null {
     const { db } = this.hub;
-    for (let p = db.lastOf(id, PROMPT); p && p.id > k.event; p = db.lastOf(id, PROMPT, p.id)) {
+    for (let p = db.lastOf(id, PROMPT, undefined, k.event); p; p = db.lastOf(id, PROMPT, p.id, k.event)) {
       const prompt = String(p.data.prompt ?? '');
       if (!this.news(id, p, prompt) || tookNote(k, prompt) || (k.card && prompt.includes(k.card))) return prompt;
     }
@@ -205,7 +221,7 @@ export class Cuts {
   /** What ended its work since its last prompt: somebody's stop, also one that did not go through (its computer was going away), its task's end, or, since it came back, its own. */
   private overSince(id: string, k: Kept): 'stopped' | 'task' | 'ended' | null {
     const { db } = this.hub, prompt = db.lastOf(id, PROMPT)?.id ?? 0;
-    const after = (kinds: string[], since: number): boolean => (db.lastOf(id, kinds)?.id ?? 0) > since;
+    const after = (kinds: string[], since: number): boolean => db.lastOf(id, kinds, undefined, since) !== null;
     return after(STOPS, prompt) ? 'stopped' : after(TASK_ENDS, prompt) ? 'task' : after(EXITS, Math.max(prompt, k.event)) ? 'ended' : null;
   }
 
