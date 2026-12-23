@@ -32,6 +32,13 @@ time limit, without `GH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, 
      must run, and each must end with its own count of its tests, at least one (or a suite its source skips). A red test
      is said as it ends (`✘`), its whole story in its file's turn. Some files, as the script runs them:
      `npm test -- --some=<file>`.
+   - In nine files whose tests mostly wait, they wait side by side (`describe(…, { concurrency: n })`): `beside-note`,
+     `note`, `side-by-side` and `topless` (the node's sessions), its `workdirs/git`, the hub's `caps` and `handover`, the
+     keeper's `run`, and `tools/hooks/hooks.test.mjs`. Each test there has a session, a hub, a repository or a run of its
+     own. Two kinds stay after that block, one after another: a test that turns on which of two things a few ms apart
+     comes first, and one that changes what its whole file shares (a class's method, `process.env`, the clock), which the
+     tests beside it would run into. Before another file gets such a block, break the product in the ways its tests catch:
+     the same tests must go red with the block and without it.
    - A test file fails when its process still runs 10 s after its last test is over (`tools/ci/unit-guard.mjs`). A test
      is over once its own cleanup is, whether that passed, threw or timed out. The failure says what holds the process
      and names the last test that ran. The test that left it open may be an earlier one. A child process the file still
@@ -80,7 +87,12 @@ costs, full runs per landing above all, is counted, not guessed.
 typecheck, web build), `unit`, `tools`, and the browser suite split into shards by how long each test took last time.
 A full run took a median of 186 s on 2026-12-21, at `2b7f0199` (186, 187 and 182 s; its longest lane 179 s): 16% less
 than the 222 s of its parent, `db1b7213` (one run), before `mission.spec.ts` was cut in two.
-One after another: 505 s (2026-12-18).
+One after another: 505 s (2026-12-18). At `750241a0` it took 250 s beside other projects' work (2026-12-23). What came
+after that commit was measured in parts, old and new in turn on the same busy computer (medians): the unit tests' lane
+142 to 65 s and the tools tests' 60 to 17 s, their tests side by side; `mission.spec.ts` 224 to 156 s, without its
+pictures and with a shorter wait. A lane is never shorter than its longest file, which the end of its log names: for the unit
+tests that is `hers.test.ts` since A-23, 115 s on four CPUs, one test after another. What a full run costs since is in
+`runs.jsonl`.
 
 - **The shards** (`tools/ci/plan.mjs`, `shards`): the longest piece first, each to the shard with the least so far. A
   piece is a spec file, or a run of its top-level `test.describe` blocks when the file is longer than its share (the
@@ -103,8 +115,10 @@ One after another: 505 s (2026-12-18).
   `packages/e2e/src`. Wrong if: keeping `blocks()` right costs more review than that second fleet start, or a spec
   whose blocks do not stand alone is given the line; then split the file in two and delete the cut, keeping the check
   below.
-- **No traces or review pictures** in the shards (`--trace off`, `E2E_SHOTS=off`): they went with the container, so
-  nobody saw them. For a red browser test's trace, run its file: `npm run e2e -- tests/<spec>.spec.ts`.
+- **No traces, and no review pictures where a spec takes many** (`--trace off`, `E2E_SHOTS=off`): they went with the
+  container, so nobody saw them. `mission.spec.ts` and `ux.spec.ts` take theirs with `picture()` (`packages/e2e/src/ui.ts`),
+  which takes none then; the other specs still take their few, and `glass.spec.ts` the one it checks. For a red browser
+  test's trace, run its file: `npm run e2e -- tests/<spec>.spec.ts`.
 - **The seconds** are in `<git dir>/fleet-ci/timings.json`, by test line (`<file>:<line>`) and by file, from the
   shards' Playwright reports. A run replaces a file's seconds (so a test moved or deleted leaves none behind) once
   every shard that ran it passed and the check below found nothing wrong with it (a test run twice would count double),

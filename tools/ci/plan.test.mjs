@@ -227,3 +227,19 @@ test('lanes: the browser suite brings the list of its tests, and each shard its 
   assert.deepEqual(browser.map((c) => c.cut), [[at('m')], [], [at('m')]], 'which files each shard runs blocks of');
   assert.ok(!lanes({ specs: [at('a')], count: 8, e2e: false }).has('list'), 'no browser suite, no list');
 });
+
+test('the word by which the shards ask for no review pictures is the one the browser tests read', async (t) => {
+  const shard = lanes({ specs: [at('a')], count: 1, seconds: {} }).get('e2e-1').find((c) => c.report).run;
+  const [, name, value] = /(\w+SHOTS)=(\S+) /.exec(shard);
+  const { picture } = await import('../../packages/e2e/src/ui.ts');
+  let taken = 0;
+  const page = { screenshot: async () => { taken++; } };
+  const was = process.env[name];
+  t.after(() => { if (was === undefined) delete process.env[name]; else process.env[name] = was; });
+  process.env[name] = value;
+  await picture(page, 'a.png');
+  assert.equal(taken, 0);
+  // Without it one is taken: outside a browser test it gets as far as asking Playwright where to put it.
+  delete process.env[name];
+  await assert.rejects(picture(page, 'a.png'), /test\.info\(\) can only be called while test is running/);
+});

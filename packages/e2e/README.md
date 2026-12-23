@@ -7,7 +7,8 @@ it sits above everything it drives and is imported by nothing.
 
 ## Interface
 A suite has no programmatic interface. `npm run e2e` (builds the web UI, then `playwright test`), or one file:
-`cd packages/e2e && npx playwright test tests/<file>.spec.ts`. `FLEET_E2E_KEEP=1` keeps the temp dirs and logs.
+`cd packages/e2e && npx playwright test tests/<file>.spec.ts`. `FLEET_E2E_KEEP=1` keeps the temp dirs and logs;
+`E2E_SHOTS=off`, which local CI's containers set, leaves out the pictures that mission and ux take for a person to look at.
 `npm run e2e:live` (opt-in, `FLEET_LIVE=1`) runs `tests/live.spec.ts` against the real `claude` and spends a few Haiku
 turns; it adopts `FLEET_LIVE_CONFIG_DIR` (default `~/.claude`), so it is the owner's call, never an agent's.
 
@@ -21,7 +22,7 @@ real hub, unseen ([Playwright](https://playwright.dev/docs/network#missing-netwo
 
 ## Ports
 The harness (`src/harness.ts`) starts processes through the packages' bins and talks to them over HTTP and
-WebSocket with the owner token; the plugins' providers are `@fleet/fake-providers`, never the real ones; `src/ui.ts` holds the browser helpers (open the fleet, open a session, read the xterm screen, and `drawnIn`: how a name is drawn in what holds it on a phone, which domains.spec and phone.spec read).
+WebSocket with the owner token; the plugins' providers are `@fleet/fake-providers`, never the real ones; `src/ui.ts` holds the browser helpers (open the fleet, open a session, read the xterm screen, and `drawnIn`: how a name is drawn in what holds it on a phone, which domains.spec and phone.spec read; and `picture`: one for a person to look at, never for a test to read).
 
 ## Domain
 The owner's journeys: open the fleet, add and log in accounts through the web terminal, start sessions, prompt, approve
@@ -43,7 +44,8 @@ different containers, each after the file's own hooks, when the spec says at its
 
 ## Observability
 Each spec's hub and node logs are in its temp dir (kept with `FLEET_E2E_KEEP=1`); failures keep a screenshot and a
-trace in `test-results/` (`npx playwright show-trace …`).
+trace in `test-results/` (`npx playwright show-trace …`). Of a red test in local CI's containers only what it printed is left: no
+trace is made there, and the rest goes with the container.
 
 ## Documentation
 Each spec's first lines say what it covers. A behaviour change gets a test here or a unit test in its package
