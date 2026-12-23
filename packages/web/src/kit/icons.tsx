@@ -90,6 +90,6 @@ export function Glyph({ icon, size = 16 }: { icon: string | undefined; size?: nu
 /** The Fleet mark: an orbiting pair, drawn with the brand gradient. */
 export function Logo({ size = 22 }: { size?: number }) {
   return (
-    <span className="logo" style={{ width: size, height: size }} aria-hidden="true"><i /><i /><i /></span>
+    <span className="logo" style={{ width: size, height: size }} aria-hidden="true"><i /><i /></span>
   );
 }

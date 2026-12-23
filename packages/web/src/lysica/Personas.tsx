@@ -38,7 +38,7 @@ export function ChooseCommander() {
     try { await choose(p); } catch (e) { ui.toast('err', `Could not choose ${p.name}`, errorText(e)); } finally { setBusy(null); }
   };
   return (
-    <section className="card onboarding persona-first" data-testid="choose-commander">
+    <section className="card onboarding" data-testid="choose-commander">
       <h2><Icon name="moon" size={22} /> Choose your commander</h2>
       <p className="muted">She runs your fleet for you: she starts your agents, keeps an eye on them and talks with you. You can change her, or make your own, at any time.</p>
       <div className="persona-picks">
@@ -51,7 +51,7 @@ export function ChooseCommander() {
         ))}
       </div>
       {c.problem && <p className="hint hint-warn" data-testid="persona-problem">Her persona file {c.problem}</p>}
-      <button className="btn btn-ghost persona-make" onClick={() => ui.open({ kind: 'personas', edit: 'new' })} data-testid="persona-make"><Icon name="plus" /> Make your own</button>
+      <button className="btn persona-make" onClick={() => ui.open({ kind: 'personas', edit: 'new' })} data-testid="persona-make"><Icon name="plus" /> Make your own</button>
     </section>
   );
 }
@@ -94,7 +94,7 @@ export function PersonasDialog({ edit }: { edit?: string }) {
               <div className="persona-acts">
                 {canChoose(c, p) && <button className="btn btn-small btn-primary" disabled={!!busy} onClick={() => void act(p.id, () => choose(p))} data-testid={`persona-choose-${p.id}`}>{busy === p.id ? 'Choosing…' : 'Choose'}</button>}
                 {!p.builtIn && <button className="btn btn-small" disabled={!!busy} onClick={() => setEditing(p.id)} data-testid={`persona-edit-${p.id}`}>Edit</button>}
-                {!p.builtIn && !on && <button className="btn btn-small btn-ghost" disabled={!!busy} onClick={() => void remove(p)} aria-label={`Remove ${p.name}`} data-testid={`persona-remove-${p.id}`}><Icon name="trash" /></button>}
+                {!p.builtIn && !on && <button className="btn btn-small" disabled={!!busy} onClick={() => void remove(p)} aria-label={`Remove ${p.name}`} data-testid={`persona-remove-${p.id}`}><Icon name="trash" /></button>}
               </div>
             </div>
           );

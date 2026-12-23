@@ -35,7 +35,7 @@ export function AuditView() {
   const names = useMemo(() => new Map(fleet.sessions.map((s) => [s.id, sessionName(s)])), [fleet.sessions, her]);
   const rows = [...events].sort((a, b) => b.id - a.id).filter((e) => who === 'all' || (e.actor ?? 'system') === who);
   return (
-    <div className="card audit-card">
+    <div className="card">
       <div className="section-head">
         <p className="muted small">{named('Every action taken through the hub, by you, by Lysica or by Fleet itself.')}</p>
         <div className="pills" role="radiogroup" aria-label="Filter by who acted">

@@ -70,7 +70,7 @@ function Suggestions({ all, asks }: { all: Suggestion[]; asks: string | null }) 
   const rows = useSteady(all, (x) => String(x.id), Infinity);
   if (!rows.length) return null;
   return (
-    <div className="card suggestions">
+    <div className="card">
       <h3><Icon name="bot" /> {named('Lysica suggests')}</h3>
       {rows.map(({ key, item, gone }) => <SuggestionRow key={key} id={item.id} text={item.text} sending={item.status === 'sending'} gone={gone} asks={asks} />)}
     </div>

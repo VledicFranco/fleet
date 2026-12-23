@@ -225,7 +225,7 @@ function Waking({ manifest, keeper, allReported }: { manifest: LysicaManifest | 
           <Icon name="sparkles" /> {busy ? 'Waking her…' : asleep ? 'Wake her' : 'Try now'}
         </button>
       )}
-      {failing && <button className="btn btn-ghost" onClick={afresh} disabled={busy} data-testid="lys-fresh-btn"><Icon name="refresh" /> Start her afresh</button>}
+      {failing && <button className="btn" onClick={afresh} disabled={busy} data-testid="lys-fresh-btn"><Icon name="refresh" /> Start her afresh</button>}
       {error && <div className="error" data-testid="lys-wake-error">{error}</div>}
     </div>
   );

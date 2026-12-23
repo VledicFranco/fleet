@@ -47,7 +47,7 @@ export function VaultView() {
 
   return (
     <div className="vault-page">
-      <section className="card vault-card" data-testid="vault">
+      <section className="card" data-testid="vault">
         <div className="section-head">
           <p className="muted small">Passwords and API keys your sessions may use. Claude logins never go here: Fleet refuses them.</p>
           {secrets.length > 0 && <button className="btn btn-primary" onClick={() => ui.open({ kind: 'vault-secret' })} data-testid="vault-add"><Icon name="plus" /> Add a secret</button>}
@@ -57,14 +57,14 @@ export function VaultView() {
         {!list && !error && <div className="muted">Loading…</div>}
         {list && secrets.length === 0 && (
           <div className="empty" data-testid="vault-empty">
-            <span className="empty-art"><Icon name="key" size={28} /></span>
+            <span><Icon name="key" size={28} /></span>
             <b>No secrets yet</b>
             <p className="muted">Keep an API key or a password here instead of pasting it into a prompt. You choose which sessions get it.</p>
             <button className="btn btn-primary btn-glow" onClick={() => ui.open({ kind: 'vault-secret' })} data-testid="vault-add-first"><Icon name="plus" /> Add your first secret</button>
           </div>
         )}
         {secrets.length > 0 && (
-          <table className="table vault-table">
+          <table className="table">
             <thead><tr><th>Name</th><th>Note</th><th>Agents</th><th>Updated</th><th /></tr></thead>
             <tbody>
               {secrets.map((s) => (
@@ -120,7 +120,7 @@ function Profiles({ profiles, error, onChanged }: { profiles: BrowserProfile[] |
   };
   const rows = [...(profiles ?? [])].sort((a, b) => nodeName(a.nodeId).localeCompare(nodeName(b.nodeId)) || a.name.localeCompare(b.name));
   return (
-    <section className="card vault-card" data-testid="vault-profiles">
+    <section className="card" data-testid="vault-profiles">
       <div className="section-head">
         <div>
           <h2><Icon name="globe" /> Browser profiles</h2>

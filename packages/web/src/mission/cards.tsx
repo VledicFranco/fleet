@@ -112,7 +112,7 @@ function Plugin({ c }: { c: Of<'plugin'> }) {
   useTick(30_000);
   const size = c.rows === 1 ? 's' : c.rows === 2 ? 'm' : 'l';
   return (
-    <Frame tone={c.tone} name={card.title} says={card.headline ?? ''} gist={card.headline} open={() => navigate(cardPath(plugin.id, card.instance, card.id))} testId={`plugin-card-${plugin.id}`} icon={<Glyph icon={card.icon ?? plugin.info?.icon} size={28} />} className={`mc-plugin mc-${size}`}>
+    <Frame tone={c.tone} name={card.title} says={card.headline ?? ''} gist={card.headline} open={() => navigate(cardPath(plugin.id, card.instance, card.id))} testId={`plugin-card-${plugin.id}`} icon={<Glyph icon={card.icon ?? plugin.info?.icon} size={28} />} className={`mc-${size}`}>
       <Head tone={c.tone} name={card.title} icon={<Glyph icon={card.icon ?? plugin.info?.icon} size={14} />}>{card.at && <time className="mc-age" title="When it was read">{relTime(card.at)}</time>}</Head>
       {card.headline && <p className="mc-headline">{card.headline}</p>}
       <div className="mc-body"><Body plugin={plugin} card={{ ...card, size }} where="card" now={new Date()} lost={lost} /></div>

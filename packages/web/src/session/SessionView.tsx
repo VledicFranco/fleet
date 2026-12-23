@@ -46,7 +46,7 @@ export function SessionView({ id }: { id: string }) {
   // Words sent now would answer what it asks.
   const asks = promptRefusal(s);
   return (
-    <div className={`session-view st-${s.state}`}>
+    <div>
       <Header s={s} online={online} suggestions={suggestions.length} cardAsks={askedBy(fleet.cards).get(s.id) ?? null} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} domain={domainShown(s, fleet.domains)} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})` }))} />
 
       {!online && s.state !== 'exited' && (

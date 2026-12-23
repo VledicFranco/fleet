@@ -119,7 +119,7 @@ function Later({ blocks, limit, d }: { blocks: readonly DayBlock[]; limit: numbe
       {[...Map.groupBy(shown, dayIs)].map(([day, some]) => [
         <b key={day}>{day === d.today ? 'Later today' : dayName(day, d.today)}</b>,
         ...some.map((b) => (
-          <span key={b.id} className={`cal-row${b.clash ? ' cal-clashing' : ''}${b.tentative ? ' cal-open' : ''}`} style={hue(b.by[0])}>
+          <span key={b.id} className={`cal-row${b.tentative ? ' cal-open' : ''}`} style={hue(b.by[0])}>
             <i /><time>{clock(Date.parse(b.start))}</time><span className="cal-title">{b.title}</span>
             {b.tentative && <span className="cal-more">not settled</span>}{b.clash && <b className="cal-mark" aria-label="clashes">!</b>}
           </span>

@@ -61,11 +61,10 @@ p { margin: 0; }
 .logo i { position: absolute; inset: -30%; border-radius: 50%; border: 1px solid var(--box); animation: orbit 8s linear infinite; }
 .logo i::after { content: ''; position: absolute; top: -2px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px 1px rgba(255, 255, 255, .9); }
 .logo i:nth-child(2) { inset: -58%; animation-duration: 13s; animation-direction: reverse; opacity: .6; }
-.logo i:nth-child(3) { display: none; }
 @keyframes orbit { to { transform: rotate(360deg); } }
 
 /* ---- surfaces ---- */
-.card { position: relative; background: var(--glass); border: 1px solid var(--box); border-radius: var(--radius); padding: var(--inset); margin-bottom: var(--gap); animation: rise .42s var(--ease) both; animation-delay: calc(var(--i, 0) * 45ms); }
+.card { position: relative; background: var(--glass); border: 1px solid var(--box); border-radius: var(--radius); padding: var(--inset); margin-bottom: var(--gap); animation: rise .42s var(--ease) both; }
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 section { margin-bottom: 22px; }
@@ -199,7 +198,7 @@ section { margin-bottom: 22px; }
 /* A row's rare actions behind one button (accounts): a <details> whose list floats over what follows. */
 .menu { position: relative; }
 /* The open list must paint over the rows and the card that follow (each is a stacking context of its own). */
-.account:has(.menu[open]), .panel:has(.menu[open]) { position: relative; z-index: 6; }
+.account:has(.menu[open]) { position: relative; z-index: 6; }
 .menu > summary { list-style: none; width: 26px; height: 26px; }
 .menu > summary::-webkit-details-marker { display: none; }
 .menu-items { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 170px; display: flex; flex-direction: column; padding: 6px; border-radius: var(--r-3); border: 1px solid transparent; animation: pop .15s var(--ease) both; }
@@ -333,7 +332,6 @@ section { margin-bottom: 22px; }
   .toasts { left: auto; right: 12px; }
 }
 @media (max-width: 700px) {
-  .wide-only { display: none; }
   .session-header { padding: 12px 16px; }
   .last-message-full { max-height: 30dvh; }
   .keybar { flex-wrap: nowrap; overflow-x: auto; margin: 10px 0; padding-bottom: 2px; }
