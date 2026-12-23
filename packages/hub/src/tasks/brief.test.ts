@@ -103,6 +103,22 @@ test('a brief its computer refuses, or that a move to another account cuts, or a
   assert.equal(sent(w).length, 2);
 });
 
+test('F12: a brief behind whose words somebody typed before anything said that it was taken is not told: the task says why, no attempt is spent, the timeline does not say that it was handed over, and it is told again', async () => {
+  const reason = 'somebody typed into its prompt box before anything said that it was taken: what stands there now has to be sent or cleared, in its terminal';
+  const answers: unknown[] = [{ accepted: false, reason }, new HttpError(400, 'words stand in its prompt box', true)];
+  const w = world({ check: () => missing, took: () => answers.shift() ?? { accepted: true } }), t = await atWork(w, {}, 'supervisor');
+  const stands = () => [sent(w).length, w.kinds().filter((k) => k === 'task.started').length, ...did(w, t.id)];
+  untold(w, t.worker.id);
+  now(t.worker, 'idle');
+  await ticks(w, 5);
+  assert.deepEqual(stands(), [1, 1, 'working', 1, `its worker is not told the task yet: ${reason}`]);
+  await w.stop(t.worker.id); // they sent what stood there: a turn that proves nothing of the task
+  await ticks(w, 5);
+  assert.deepEqual(stands(), [2, 1, 'working', 1, 'its worker is not told the task yet: words stand in its prompt box']);
+  await ticks(w, 5);
+  assert.deepEqual(stands(), [3, 2, 'working', 1, null]);
+});
+
 test('the brief of a task Lysica filed goes in as hers, and waits for the owner who types there and for a note of Fleet\'s; it is no suggestion, as at the worker\'s start', async () => {
   const w = world({ check: () => missing }), t = await atWork(w, {}, 'supervisor');
   untold(w, t.worker.id);

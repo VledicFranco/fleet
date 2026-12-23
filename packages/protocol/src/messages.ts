@@ -211,7 +211,7 @@ export interface RpcResults {
    * the node saw an Enter of theirs send both while Claude works, it is `queued`.
    */
   'session.submit': { accepted: boolean; queued?: true; cut?: true; reason?: string };
-  'session.note': { accepted: boolean; queued?: true; cut?: true };
+  'session.note': { accepted: boolean; queued?: true; cut?: true; reason?: string };
   'session.interrupt': { ok: true };
   'session.answer': { ok: true };
   'session.resize': { ok: true };

@@ -953,11 +953,11 @@ in `store/tasks.ts` (the hub's SQLite file).
   `TaskInfo`), and where that session runs while the task does, it sends the objective again at the first tick that finds it idle, as a note of Fleet's goes in: only into an empty prompt box (`session.note`, `wait: false`;
   for a task Lysica filed `by: 'supervisor'`, and no suggestion though she only observes the worker, as at its start). The timeline says `task.started` again
   once its computer took it, or might have. It waits, with the reason `its worker is not told the task yet: …`, while the owner types there, whoever filed the task, for what else a retry waits for, and for as long as
-  words stand in that box, or grey text that is no hint Fleet knows: someone there has to send or clear them. It is sent again where its computer refused it with nothing typed, or a handoff or a stop cut it.
+  words stand in that box, or grey text that is no hint Fleet knows: someone there has to send or clear them. It is sent again where its computer refused it with nothing typed, a handoff or a stop cut it, or, of a task Lysica filed, somebody typed behind it and nothing says that Claude has it (`reason`, «Submitting a prompt»: words that stand there then are waited for as above).
   Until it is told, no attempt is spent, nothing is checked after a minute, and a turn of the worker's is not taken for the task's: at its `Stop` a file check is read all the same, as the owner may have given it
   the task by hand. With the file there the task is solved and is not told any more; without it nothing changes. Where the check is the owner's, a task given by hand in that moment is told again.
   A worker that stays gone for a lease is replaced as above, and the new one is told as it starts. Not certain: where the hub went away before the answer, or none came, it is
-  not sent a second time, so that it never stands there twice; if it was lost, the next check judges a worker that was told nothing. Keys typed between its paste and its Enter go in with it, as with any prompt.
+  not sent a second time, so that it never stands there twice; if it was lost, the next check judges a worker that was told nothing. Where the owner filed the task, keys typed between its paste and its Enter go in with it.
   Not done: the retry after a failed check waits while the owner types, but where they filed the task it goes in with words they left in the box before that.
 - **Deciding:** when the worker stops (Claude Code's `Stop` hook) the hub checks: a file check goes to the node
   (`session.check {sessionId, path, contains?, since?}` → `{exists, bytes, contains, fresh, refused}`: read-only,

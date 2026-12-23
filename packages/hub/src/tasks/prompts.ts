@@ -35,7 +35,8 @@ export class TaskPrompts {
   /**
    * Tells the task to its worker, which runs and was never told it (`TaskStore.owesBrief`), once it is idle. As at its start: Lysica's words go in as hers, and
    * are no suggestion though she only observes it; and no attempt is spent. They go only into an empty prompt box, as the owner may have left words in it since it
-   * was idle, and its computer never waits for one (`wait: false`): the next tick asks again. They are owed again where nothing was typed, or a handoff or a stop cut them.
+   * was idle, and its computer never waits for one (`wait: false`): the next tick asks again. They are owed again where nothing was typed, a handoff or a stop cut them,
+   * or somebody typed behind them and nothing says that Claude has them (`reason`, F12).
    */
   tell(t: TaskInfo, s: SessionInfo): void {
     const actor = promptsAs(t), text = taskPrompt(t), iso = () => new Date(this.now()).toISOString();
@@ -49,7 +50,8 @@ export class TaskPrompts {
     const again = (why: string) => { write({ briefOwed: s.id, reason: `${UNTOLD}: ${why}` }); };
     const said = () => { const now = this.store.get(t.id); if (now && !FINAL.includes(now.status)) this.announce(now, 'task.started'); };
     void this.hub.rpc(t.nodeId, 'session.note', { sessionId: s.id, text, wait: false, ...(actor === 'supervisor' ? { by: actor } : {}) }).then((a) => {
-      if (a.cut || (!a.accepted && !a.queued && this.hub.sessions.get(s.id)?.state === 'exited')) again('it was moved or stopped as that went in'); else said();
+      if (a.reason) again(a.reason);
+      else if (a.cut || (!a.accepted && !a.queued && this.hub.sessions.get(s.id)?.state === 'exited')) again('it was moved or stopped as that went in'); else said();
     }, (e: unknown) => {
       const why = noteFailed(e);
       if (t.reason !== `${UNTOLD}: ${why}`) this.log(`task ${t.id}: could not tell its worker the task (${why})`); // tried at every tick: said once
