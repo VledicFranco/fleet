@@ -13,7 +13,7 @@ function setup(withTasks = true) {
   const audits: Array<{ actor: Actor; action: string; data: Record<string, unknown> }> = [];
   const hub = {
     cfg: { supervisorGate: 'shadow', allowedPermissionModes: ['default'] }, bus: new EventEmitter(),
-    sessions: new Map(), nodes: new Map([['n1', { id: 'n1', online: true }]]), reported: new Set(['n1']), unread: { all: () => [], has: () => false },
+    sessions: new Map(), nodes: new Map([['n1', { id: 'n1', online: true }]]), reported: new Set(['n1']), unread: { running: () => [], has: () => false },
     accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', name: 'main', status: 'ready' }]]), pickAccount: () => ({ id: 'a1' }), fullAccounts: () => new Set(), budget: { start: () => null },
     db: { setting: () => null, sessionEvents: () => [] },
     event: (e: FleetEvent) => e,

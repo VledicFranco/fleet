@@ -1,6 +1,6 @@
 // A session its computer lists in a way this hub can neither read nor knows from before: after a rollback, one the newer hub wrote down in
 // a state this release has no name for. It runs there, so nothing that belongs to it is given up, and nobody starts a second one of it.
-// (One this hub knew stays as it was last read: link.test.ts.)
+// (One this hub knew stays as it was last read, but for its end: link.test.ts.) One that says it ended runs no more: it holds up nobody.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { NewDecisionCard } from '@fleet/protocol';
@@ -12,6 +12,8 @@ import { world } from './world.testkit.ts';
 
 const at = '2026-12-22T10:00:00.000Z';
 const NEWER = 'compacting';
+/** One that ended, in a listing this release cannot read for another reason. */
+const ENDED = { state: 'exited', grant: 'advise' };
 const session = (id: string, state: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({ id, nodeId: 'n1', accountId: 'a2', name: id, cwd: '/w/app', role: 'worker', state, createdAt: at, updatedAt: at, cols: 80, rows: 24, autoRotate: true, grant: 'observe', ...more });
 const accounts = [{ id: 'a2', status: 'ready' }];
 const listed = accounts.map((a) => ({ ...a, nodeId: 'n1', name: a.id, configDir: `/c/${a.id}` }));
@@ -115,5 +117,84 @@ test('the owner who starts Lysica afresh has her at once: the session that may b
     await keeper.startFresh();
     assert.equal(spawns(n), 1);
     assert.deepEqual(JSON.parse(w.db.setting('lysica.retired') ?? '[]'), ['hers'], 'and stopped once it can be read');
+  } finally { await w.done(); }
+});
+
+test('a worker of Lysica\'s that cannot be read holds its place in her budget, by its session or by the spawn whose answer was lost, while its computer is linked and once it is away; when it ends, the place is free', async (t: TestContext) => {
+  t.mock.method(console, 'error', () => {});
+  const w = await world(undefined, null, undefined, { supervisor: { workers: 1 } });
+  /** What a start of hers is told. */
+  const start = (): number => { try { w.hub.budget.start('supervisor', 'spawn')!.refused(); return 200; } catch (e) { return (e as HttpError).status; } };
+  try {
+    const each = [['session:hers', {}, ''], ['spawn:sp-1', { spawnId: 'sp-1' }, ''], ['session:hers', {}, 'known']] as const;
+    for (const [key, more, known, by] of each.flatMap((x) => (['inventory', 'session'] as const).map((how) => [...x, how] as const))) {
+      const what = `${key} ${known} by ${by}`;
+      const tell = (s: Record<string, unknown>) => n.send(by === 'session' ? { t: by, session: s } : { t: by, accounts: listed, sessions: [s] });
+      w.db.budget.worker(key);
+      let n = await w.node('idle', { accounts });
+      assert.equal(start(), 200, `${what}: not there`);
+      if (known) n.send({ t: 'session', session: session('hers', 'busy', more) });
+      tell(session('hers', NEWER, more));
+      await n.heard();
+      assert.equal(start(), 429, `${what}: linked`);
+      n.close();
+      await n.left();
+      assert.equal(start(), 429, `${what}: away`);
+      n = await w.node('idle', { accounts });
+      assert.equal(start(), 200, `${what}: its computer lists it no more`);
+      tell(session('hers', NEWER, more));
+      tell(session('hers', '', { ...more, ...ENDED }));
+      await n.heard();
+      assert.equal(start(), 200, `${what}: ended`);
+      n.close();
+      await n.left();
+      assert.equal(start(), 200, `${what}: ended, and away`);
+      w.db.budget.notWorker(key);
+    }
+  } finally { await w.done(); }
+});
+
+test('a session that ended and cannot be read holds no folder and no new Lysica back, while its grant and its card stay', async (t: TestContext) => {
+  t.mock.method(console, 'error', () => {});
+  const newer = await hubOn();
+  const { token, hash } = newer.grants.mint();
+  let asked = '';
+  try {
+    await newer.node('busy', { accounts });
+    newer.grants.bind(hash, { id: 's-n1', nodeId: 'n1' }, ['KEY'], 'human');
+    asked = newer.cards.ask(card, 'human', 's-n1').id;
+  } finally { await newer.stop(true); }
+  const db = new Db(newer.dir);
+  db.state('registry.sessions', (v) => v as Record<string, unknown>).set('s-n1', session('s-n1', '', ENDED));
+  db.setSetting('lysica.current', JSON.stringify({ id: 'her', nodeId: 'n1' }));
+  db.close();
+
+  const w = await hubOn(newer.dir);
+  try {
+    const keeper = new LysicaKeeper(w.hub, { apiToken: 'token', enabled: false, bootGraceMs: 0 });
+    const n = await w.node(NEWER as never, { accounts, hello: { roots: ['/w'] }, results: { 'session.spawn': session('new', 'idle', { name: 'Lysica', role: 'supervisor' }) } });
+    n.send({ t: 'inventory', accounts: listed, sessions: [session('s-n1', '', ENDED), session('her', '', { ...ENDED, name: 'Lysica', role: 'supervisor' })] });
+    await n.heard();
+    await w.cards.tick();
+    assert.equal(w.tasks.folders.folderBusy('n1', '/w/app', null), null);
+    await keeper.settle();
+    assert.equal(spawns(n), 1, 'she is started');
+    assert.deepEqual([w.hub.sessions.has('s-n1'), (w.grants.check(token) as { status?: number }).status, w.db.grants.sessions().length, w.cards.stateOf(asked)], [false, 503, 1, 'open']);
+  } finally { await w.stop(); }
+});
+
+test('a session told of by itself, which cannot be read and is not known, is there as one of an inventory is', async (t: TestContext) => {
+  t.mock.method(console, 'error', () => {});
+  const w = await world();
+  try {
+    const n = await w.node('idle', { accounts });
+    assert.equal(w.hub.gone('n1', 'new'), true);
+    n.send({ t: 'session', session: session('new', NEWER) });
+    await n.heard();
+    assert.deepEqual([w.hub.gone('n1', 'new'), w.hub.sessions.has('new')], [false, false]);
+    n.send({ t: 'session', session: session('new', 'idle') });
+    n.send({ t: 'session.removed', sessionId: 'new' });
+    await n.heard();
+    assert.equal(w.hub.gone('n1', 'new'), true);
   } finally { await w.done(); }
 });

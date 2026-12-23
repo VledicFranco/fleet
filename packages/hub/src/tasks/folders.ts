@@ -128,8 +128,8 @@ export class TaskFolders {
   private workerIn(nodeId: string, cwd: string, ownSession: string | null): string | null {
     const os = this.hub.nodes.get(nodeId)?.os;
     const worker = [...this.hub.sessions.values()].find((s) => s.id !== ownSession && s.nodeId === nodeId && s.role === 'worker' && s.state !== 'exited' && sameFolder(s.cwd, cwd, os))
-      // One its computer lists and this hub cannot read counts too, unless what can be told of it says otherwise.
-      ?? this.hub.unread.all().find((s) => s.id !== ownSession && s.nodeId === nodeId && (s.role ?? 'worker') === 'worker' && (s.cwd === undefined || sameFolder(s.cwd, cwd, os)));
+      // One that runs there and this hub cannot read counts too, unless what can be told of it says otherwise.
+      ?? this.hub.unread.running().find((s) => s.id !== ownSession && s.nodeId === nodeId && (s.role ?? 'worker') === 'worker' && (s.cwd === undefined || sameFolder(s.cwd, cwd, os)));
     return worker ? 'a worker is already running in that folder' : null;
   }
 }

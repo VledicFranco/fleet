@@ -7,10 +7,10 @@ import { unreadSession, type UnreadSession } from './unread.ts';
 
 type Refused = NonNullable<ReturnType<typeof NodeToHub.safeParse>['error']>;
 type Inventory = Extract<NodeToHub, { t: 'inventory' }>;
-/** The ids of all an inventory names, what cannot be read of it included: only what is not among them is gone from the computer. `unread`: the sessions that could not be. */
+/** The ids of all an inventory names, what cannot be read of it included: only what is not among them (`has`) is gone from the computer. `unread`: the sessions that could not be. */
 export interface Listed { accounts: ReadonlySet<string>; sessions: ReadonlySet<string>; unread: readonly UnreadSession[] }
-/** A message as the hub takes it. */
-export type FromNode = Exclude<NodeToHub, Inventory> | (Inventory & { listed: Listed });
+/** A message as the hub takes it. `session.unread`: a `session` that cannot be read, but for whose it is. */
+export type FromNode = Exclude<NodeToHub, Inventory> | (Inventory & { listed: Listed }) | { t: 'session.unread'; session: UnreadSession };
 
 /** The events a computer may write. Any other kind is the hub's own, and memory, cards and the owner's week act on those as things that were done. */
 const ITS_EVENTS = /^(?:hook|session|account|node)\./;
@@ -28,7 +28,9 @@ function readable(raw: unknown, error: Refused): unknown {
 }
 
 const named = (list: unknown): Array<{ id: string }> => (list as Array<{ id?: unknown } | null>).filter((x): x is { id: string } => typeof x?.id === 'string');
-const idsOf = (list: unknown): Set<string> => new Set(named(list).map((x) => x.id));
+/** The ids of a list with an entry that has none to read: that may be any, so every id counts as on it. */
+class AnyId extends Set<string> { override has(): boolean { return true; } }
+const idsOf = (list: unknown): Set<string> => { const ids = named(list).map((x) => x.id); return ids.length === (list as unknown[]).length ? new Set(ids) : new AnyId(ids); };
 
 export class Intake {
   private readonly log = new DropLog((line) => console.error(`[fleet-hub] ${line}`));
@@ -41,6 +43,8 @@ export class Intake {
     let read = NodeToHub.safeParse(raw);
     if (!read.success) {
       this.log.unread(from, raw, read.error);
+      const told = raw as { t?: unknown; session?: unknown } | null;
+      if (told?.t === 'session') { const [s] = named([told.session]); return s ? { t: 'session.unread', session: unreadSession(s) } : null; }
       read = NodeToHub.safeParse(readable(raw, read.error));
       if (!read.success) return null;
     }

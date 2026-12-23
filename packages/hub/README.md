@@ -164,8 +164,8 @@ Her digest: its size at the edge, what gives way, words held back, each state in
 The owner's week: a moment counted once, weeks where they are, questions and acts, two hubs on one file (`measure/measure.test.ts`), theirs alone and there after a restart (`api/measure.test.ts`).
 What a restart and a release keep (`api/state.test.ts`; the door alone, `store/state.test.ts`).
 What a computer, a page or fleet-keeper sends that cannot be read, and a computer of another protocol version (`api/link.test.ts`, `keeper/channel.test.ts`);
-a session its computer lists that a hub gone back to an older release can neither read nor knows, for its secrets, its task, its folder, its card and Lysica (`api/unread.test.ts`);
-a database that takes no writes, which ends a computer's link and never the hub, whose own faults do end it (`api/link.test.ts`, `fleet/nodes.test.ts`); a computer that forges an audit, a card's end or the owner's name (`api/link.test.ts`).
+a session its computer lists that a hub gone back to an older release can neither read nor knows, for its secrets, its task, its folder, its card, Lysica and her budget, and what of it an ended one still holds (`api/unread.test.ts`);
+a database that takes no writes, which ends a computer's link and never the hub, whose own faults, wrong SQL included, do end it (`api/link.test.ts`, `fleet/nodes.test.ts`); a computer that forges an audit, a card's end or the owner's name (`api/link.test.ts`).
 Each reason a node gives not to type is a 409 (`errors.test.ts`, on the sentences in the node's source).
 What sessions take, each node's last reading in memory only, and how long it holds, and an outside event's task that waits for room and then runs in the domain of its folder (`api/resources.test.ts`, `fleet/resources.test.ts`).
 The domains file taken, refused with its lines, and the example, `domains.example.json` (`domains/file.test.ts`), and refused before the hub writes or opens anything (`config.test.ts`, which also has the hub's numbers, a mistyped one giving way to its default); a folder's domain and the

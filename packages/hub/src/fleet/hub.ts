@@ -46,7 +46,7 @@ export class Hub {
   /** Online nodes whose inventory arrived since they connected: for those the hub knows every session, but for those in `unread`. */
   readonly reported = new Set<string>();
   /** Sessions their computers list and this hub can neither read nor knows: there, and not among `sessions`. */
-  readonly unread = new UnreadSessions(this.sessions);
+  readonly unread = new UnreadSessions(this.sessions, (s) => this.setSession(s), (s) => { if (!this.standingBy) this.budget.seen(s); });
   /** When this hub started (the keeper gives nodes a moment to report in). */
   readonly startedAt = Date.now();
   /** Sessions whose last exit was asked for (the node's session.exited says requested): not a crash. The keeper reads it. */
@@ -109,7 +109,7 @@ export class Hub {
     this.budget = new SupervisorBudget(cfg.supervisor ?? {}, db, this.sessions, {
       allReported: () => [...this.nodes.values()].every((n) => !n.online || this.reported.has(n.id)),
       reported: (nodeId) => this.reported.has(nodeId),
-      unread: () => this.unread.all(),
+      unread: () => this.unread.running(),
     });
     this.rotation = new Rotation({
       sessions: this.sessions, accounts: this.accounts, nodes: this.nodes, db, caps: this.caps,
@@ -323,6 +323,7 @@ export class Hub {
         if (!this.standingBy) this.budget.inventory(nodeId, m.starting);
         for (const s of m.sessions) this.setSession(s, false);
         m.sessions.forEach((s, k) => this.sessionChanged(prevs[k], s));
+        for (const s of m.listed.unread) this.unread.take(nodeId, s);
         this.relay.reattach([...m.listed.sessions]);
         this.reported.add(nodeId);
         this.recall.inventory(nodeId, m.listed.sessions, m.listed.accounts);
@@ -337,6 +338,7 @@ export class Hub {
       case 'account': this.setAccount(m.account); break;
       case 'account.removed': this.accountGone(m.accountId); this.recall.forgetAccount(m.accountId); this.changed(); break;
       case 'session': this.setSession(m.session); break;
+      case 'session.unread': this.unread.take(nodeId, m.session); this.changed(); break;
       case 'session.removed': this.sessionGone(m.sessionId); this.forget(m.sessionId); this.placeFreed(nodeId); this.changed(); break;
       case 'resources': this.resources.take(nodeId, m.reading); break;
       // The link says which node this is: an event naming another one (a rollout outcome, say) is not taken from it.

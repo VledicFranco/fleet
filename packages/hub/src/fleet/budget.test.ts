@@ -17,7 +17,7 @@ import { SupervisorBudget, UNSURE_START_MS } from './budget.ts';
 const w = (id: string, over: Partial<SessionInfo> = {}) => ({ id, nodeId: 'n1', accountId: 'a1', role: 'worker', state: 'busy', ...over }) as SessionInfo;
 const is429 = (re: RegExp) => (e: unknown) => e instanceof HttpError && e.status === 429 && re.test(e.message);
 
-type Reported = { all: boolean; nodes: Set<string>; unread?: Array<{ id: string; nodeId: string }> };
+type Reported = { all: boolean; nodes: Set<string>; unread?: Array<{ id: string; nodeId: string; spawnId?: string }> };
 const linksOf = (r: Reported) => ({ allReported: () => r.all, reported: (n: string) => r.nodes.has(n), unread: () => r.unread ?? [] });
 /** A hub that starts and serves (the public port is its own), seeing no node reported yet. */
 const serving = (db: Db, now: () => number, limits = {}) => { const b = new SupervisorBudget(limits, db, new Map(), linksOf({ all: true, nodes: new Set() }), now); b.serving(); return b; };
@@ -38,19 +38,25 @@ function setup(limits = {}, reported: Reported = { all: true, nodes: new Set(['n
   return { db, sessions, budget, task, done, now, advance: (ms: number) => { clock += ms; } };
 }
 
-test('a worker of hers that its computer lists and the hub cannot read holds its place, and so its task holds none beside it; the owner\'s holds none', () => {
+test('a worker of hers that its computer lists and the hub cannot read holds its place, by its session or its spawn, linked or not, and so its task holds none beside it; the owner\'s holds none, nor one that ended', () => {
   const reported: Reported = { all: true, nodes: new Set(['n1']) };
-  const { db, budget, task, done } = setup({ workers: 2 }, reported);
+  const { db, budget, task, done } = setup({ workers: 3 }, reported);
   try {
-    for (const id of ['hers', 'her-task']) db.budget.worker(`session:${id}`);
+    for (const key of ['session:hers', 'session:her-task', 'spawn:unanswered']) db.budget.worker(key);
     task('her-task', 'supervisor');
     budget.inventory('n1');
     assert.deepEqual([budget.workers().live.size, budget.workers().waiting], [0, 1], 'neither is there');
-    reported.unread = ['hers', 'her-task', 'owners'].map((id) => ({ id, nodeId: 'n1' }));
-    assert.deepEqual([[...budget.workers().live].sort(), budget.workers().waiting], [['her-task', 'hers'], 0]);
-    assert.throws(() => budget.start('supervisor', 'spawn'), is429(/2/));
+    reported.unread = [{ id: 'hers' }, { id: 'her-task' }, { id: 'late', spawnId: 'unanswered' }, { id: 'owners' }].map((s) => ({ ...s, nodeId: 'n1' }));
+    for (const s of reported.unread) budget.seen(s);
+    const held = () => [[...budget.workers().live].sort(), budget.workers().unsure, budget.workers().waiting];
+    assert.deepEqual(held(), [['her-task', 'hers', 'late'], 0, 0]);
+    assert.throws(() => budget.start('supervisor', 'spawn'), is429(/3/));
     reported.nodes.clear();
-    assert.equal(budget.workers().live.size, 0, 'away: as last recorded, like any other');
+    budget.offline('n1');
+    assert.deepEqual(held(), [['her-task', 'hers', 'late'], 0, 0], 'away: as last recorded, like any other');
+    assert.throws(() => budget.start('supervisor', 'spawn'), is429(/3/));
+    budget.seen({ id: 'late', nodeId: 'n1', spawnId: 'unanswered', state: 'exited' });
+    assert.deepEqual(held(), [['her-task', 'hers'], 0, 0], 'it ended');
   } finally { done(); }
 });
 

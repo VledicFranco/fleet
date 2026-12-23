@@ -37,7 +37,7 @@ export interface KeepInput {
   asleep: boolean;
   /** Online nodes whose inventory the hub has received: only for those does it know every session. */
   reported: ReadonlySet<string>;
-  /** ...but for these, which their computers list and the hub can neither read nor knows. Optional: none. */
+  /** ...but for these, which run there and the hub can neither read nor knows. Optional: none. */
   unread?: ReadonlyArray<Listed>;
   /** The hub only just started and a known node has not reported yet: it may be holding her. */
   booting: boolean;

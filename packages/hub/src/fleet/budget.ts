@@ -22,8 +22,8 @@ export interface StartHold { spawnId: string; done(started?: SessionInfo): void;
 export interface BudgetLinks {
   /** Every online node has reported its sessions: until then the hub cannot count its workers. */
   allReported(): boolean;
-  /** The sessions a node lists and the hub can neither read nor knows (unread.ts): a worker of hers among them still runs. */
-  unread(): ReadonlyArray<{ id: string; nodeId: string }>;
+  /** The sessions that run on a node and that the hub can neither read nor knows (unread.ts): a worker of hers among them holds its place. */
+  unread(): ReadonlyArray<Pick<SessionInfo, 'id' | 'nodeId' | 'spawnId'>>;
   /** This node is linked and has reported its sessions: the hub's map shows what runs there. */
   reported(nodeId: string): boolean;
 }
@@ -68,9 +68,9 @@ export class SupervisorBudget {
   /** A node's link closed: her workers there count as last seen. */
   offline(nodeId: string): void { this.db.budget.nodeLeft(nodeId, new Date(this.now()), UNSURE_START_MS); }
 
-  /** A session as its node reported it: where her worker runs and whether it is live is recorded. */
-  seen(s: SessionInfo): void {
-    if (s.role === 'worker') this.db.budget.seen(keysOf(s), s.nodeId, s.id, s.state !== 'exited', new Date(this.now()));
+  /** A session as its node reported it: where her worker runs and whether it is live is recorded. One without a `role` or a `state` (they cannot be read) may be a worker, and runs. */
+  seen(s: Pick<SessionInfo, 'id' | 'nodeId' | 'spawnId'> & Partial<Pick<SessionInfo, 'role' | 'state'>>): void {
+    if ((s.role ?? 'worker') === 'worker') this.db.budget.seen(keysOf(s), s.nodeId, s.id, s.state !== 'exited', new Date(this.now()));
   }
 
   /** A session its node removed. */
@@ -90,7 +90,7 @@ export class SupervisorBudget {
 
   /**
    * Its live workers (started for it by a spawn, a task or a restart; or working a task of its own): on a reported node
-   * from the hub's map and what that node lists unread, elsewhere as last recorded (for two days at most); its starts the node did not answer (`unsure`,
+   * from the hub's map and what runs there unread, elsewhere as last recorded (for two days at most); its starts the node did not answer (`unsure`,
    * those not known as a session yet); and how many of its tasks wait for one (each holds a place).
    */
   workers(): { live: Set<string>; unsure: number; waiting: number; waitingTasks: Set<number> } {

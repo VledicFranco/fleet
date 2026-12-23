@@ -281,7 +281,7 @@ export class LysicaKeeper {
       const plan = planKeep({
         sessions: [...hub.sessions.values()], nodes: [...hub.nodes.values()], accounts: [...hub.accounts.values()],
         asleep: hub.db.setting(LYSICA_ASLEEP) === 'true',
-        reported: hub.reported, unread: hub.unread.all(), retired: readList(hub.db.setting(LYSICA_RETIRED)), current: this.current(), startedAt: hub.startedAt, trusted: readList(hub.db.setting(LYSICA_TRUSTED)), now,
+        reported: hub.reported, unread: hub.unread.running(), retired: readList(hub.db.setting(LYSICA_RETIRED)), current: this.current(), startedAt: hub.startedAt, trusted: readList(hub.db.setting(LYSICA_TRUSTED)), now,
         humanActive: typing,
         booting: now - hub.startedAt < (this.o.bootGraceMs ?? 20_000) && [...hub.nodes.keys()].some((id) => !hub.reported.has(id)),
         strandedGraceMs: this.o.strandedGraceMs ?? 120_000,

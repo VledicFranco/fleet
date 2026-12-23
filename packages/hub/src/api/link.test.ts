@@ -39,7 +39,7 @@ test('an inventory with a session and an account this hub cannot read keeps the 
   } finally { await w.done(); }
 });
 
-test('a session its computer lists in a way this hub cannot read is not taken for removed: it stays as last read, until the computer lists it no more', async (t) => {
+test('a session its computer lists in a way this hub cannot read is not taken for removed: it stays as last read, but for its end, until the computer lists it no more', async (t) => {
   logged(t);
   const w = await world();
   try {
@@ -51,9 +51,31 @@ test('a session its computer lists in a way this hub cannot read is not taken fo
     n.send({ t: 'inventory', accounts: [], sessions: [session('s-n1', 'compacting')] });
     await n.heard();
     assert.deepEqual([states(w.hub.sessions.values()), removed], [{ 's-n1': 'busy' }, ['gone']]);
+    n.send({ t: 'inventory', accounts: [], sessions: [{ ...session('s-n1', 'exited'), cwd: '/w/moved', grant: 'advise' }] });
+    await n.heard();
+    const { state, cwd, grant } = w.hub.sessions.get('s-n1')!;
+    assert.deepEqual([state, cwd, grant], ['exited', '/w', 'observe'], 'that it ended can be read by itself');
     n.forget();
     await n.heard();
     assert.deepEqual([w.hub.sessions.size, removed], [0, ['gone', 's-n1']]);
+  } finally { await w.done(); }
+});
+
+test('a list with an entry that has no id to read says of nothing that it is gone, and the log says what is wrong with it; the other list does', async (t) => {
+  const lines = logged(t);
+  const w = await world();
+  try {
+    const n = await w.node('busy', { accounts: [{ id: 'a1', status: 'ready' }] });
+    const kept = () => [states(w.hub.sessions.values()), [...w.hub.accounts.keys()], w.db.state('registry.sessions', (v) => v).count()];
+    for (const nameless of [{ ...session('s-n1', 'busy'), id: 42 }, null]) {
+      n.send({ t: 'inventory', accounts: [{ id: 'a1', status: 'ready', nodeId: 'n1', name: 'a1', configDir: '/c' }], sessions: [nameless] });
+      await n.heard();
+      assert.deepEqual(kept(), [{ 's-n1': 'busy' }, ['a1'], 1]);
+    }
+    n.send({ t: 'inventory', accounts: [], sessions: [{ ...session('s-n1', 'busy'), id: 42 }] });
+    await n.heard();
+    assert.deepEqual(kept(), [{ 's-n1': 'busy' }, [], 1]);
+    assert.equal(lines[0], '[fleet-hub] computer "n1" sent what this version cannot read, so it is left out: inventory (sessions[].id)');
   } finally { await w.done(); }
 });
 

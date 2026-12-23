@@ -5,8 +5,9 @@
 // across a reconnect; they fail with 503 when the node's last link closes, or 504 at their deadline. Handing over to a
 // new hub (ADR-006), each link closes with 1012 once its node's RPCs have their answers (a few seconds at most). Right
 // after the public port is routed to this hub, an RPC to a node that is still redialling waits for it a few seconds first.
-// What the database does not take of a message (a full disk, another program that holds it) ends that link with 4500, never the hub; any
-// other failure is the hub's own fault and ends it, as one anywhere else does, so that its keeper gives a broken release back (ADR-006).
+// What the database does not take of a message for a cause outside the hub (a full disk, another program that holds it) ends that link with
+// 4500, never the hub; any other failure, its own wrong SQL too, is the hub's own fault and ends it, as one anywhere else does, so that its
+// keeper gives a broken release back (ADR-006).
 import type { WebSocket } from 'ws';
 import type { HubToNode, RpcMethod, RpcParams, RpcResults } from '@fleet/protocol';
 import { HttpError, nodeError } from '../errors.ts';
@@ -31,8 +32,13 @@ export interface NodeLinkEvents {
   closed(nodeId: string): void;
 }
 
-/** The database said no. It may take the same again later. */
-const ofTheDatabase = (e: unknown): e is Error => e instanceof Error && (e as { code?: unknown }).code === 'ERR_SQLITE_ERROR';
+/** SQLite's results that come of what is around the hub: busy, locked, read-only, an I/O error, full, cannot be opened. */
+const OUTSIDE = new Set([5, 6, 8, 10, 13, 14]);
+/** The database said no for such a cause (the low byte of its extended code): it may take the same again later. */
+const notTaken = (e: unknown): e is Error => {
+  const { code, errcode } = (e ?? {}) as { code?: unknown; errcode?: unknown };
+  return e instanceof Error && code === 'ERR_SQLITE_ERROR' && typeof errcode === 'number' && OUTSIDE.has(errcode & 0xff);
+};
 
 export class NodeLinks {
   private readonly conns = new Map<string, NodeConn>();
@@ -66,7 +72,7 @@ export class NodeLinks {
     let lost = 0;
     const kept = (nodeId: string, what: string, keep: () => void): boolean => {
       try { keep(); return true; } catch (e) {
-        if (!ofTheDatabase(e)) throw e;
+        if (!notTaken(e)) throw e;
         failed = true;
         this.failed(nodeId, what, e, '. Its link is closed (4500); it dials again and says what it has now');
         ws.close(4500, 'the hub could not keep what this computer sent: its log says why');
@@ -121,7 +127,7 @@ export class NodeLinks {
       this.pending.delete(conn.nodeId);
       for (const p of waiting?.values() ?? []) { clearTimeout(p.timer); p.reject(new HttpError(503, 'node disconnected')); }
       try { this.events.closed(conn.nodeId); } catch (e) {
-        if (!ofTheDatabase(e)) throw e;
+        if (!notTaken(e)) throw e;
         this.failed(conn.nodeId, 'that it went offline could not be recorded', e);
       }
     });

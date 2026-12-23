@@ -581,7 +581,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   when its next place frees; the one on workers, that a worker whose task has ended counts until it is stopped); with a workers limit, a start waits (503) until every online node has reported its
   sessions. Where each of its workers runs, and whether it was live, is recorded as its node reports it, so after a
   restart or a release of the hub, or while a node's link is down, its workers there still count as last recorded,
-  until that node's inventory says what runs there now (one it lists and the hub cannot read runs, «Node <-> hub» 10); a node away for two days (counted from when its link closed,
+  until that node's inventory says what runs there now (one it lists and the hub cannot read runs, unless it says that it ended, «Node <-> hub» 10); a node away for two days (counted from when its link closed,
   or, if no hub saw it close, from when the next hub began to serve) no longer holds its places, whatever hubs start meanwhile.
   A handoff counts as a restart when the hub sees the session exited; one that exited in the instant before its node
   said so is moved as if running, uncounted. Its spends are recorded in the hub's database apart from the events (never pruned with them; spends past two
@@ -621,7 +621,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   (`packages/hub/src/lysica/persona.ts`) as `--append-system-prompt`, and the fleet MCP server. It waits (event
   `lysica.waiting` with the reason) for 20 s after the hub starts while a known node has not reported its sessions,
   for a node whose inventory has not arrived, while an online one lists a session that may be her and that the hub can neither read nor knows
-  («Node <-> hub» 10; not once it is retired, as «Start her afresh» does), and 2 minutes for a computer that went offline with her on it (counted from the later of when it was last seen
+  («Node <-> hub» 10; not one that says it ended, nor once it is retired, as «Start her afresh» does), and 2 minutes for a computer that went offline with her on it (counted from the later of when it was last seen
   and when the hub started: a computer's saved last-seen time can predate a hub restart by days). A failed
   attempt (`lysica.wake.failed`) backs off 5 s doubling to 5 minutes, then the same session is tried again: **the keeper
   never gives up her conversation by itself.** Three starts inside a minute that Fleet did not ask to stop (the node's
@@ -1255,18 +1255,21 @@ How long the owner looked at Fleet, what was asked of them and what the supervis
     once and logs no more of that one. An `inventory` is read one session and one account
     at a time (`packages/hub/src/fleet/intake.ts`): one that cannot be read is left out, the others are taken, and the computer counts as
     having reported. What is left out is still on the list, so what the hub knew of it stays as last read, and only what a computer no
-    longer lists is taken for removed. A session the hub did not know either (it went back to an older release, and cannot read what the newer
+    longer lists is taken for removed; of a list with an entry whose `id` cannot be read, nothing the hub knows is. A session's `state` is read
+    on its own, in an inventory and in a `session` message: one the hub knew that says `exited` has ended, as any other, and is else as last read. A session
+    the hub did not know either (it went back to an older release, and cannot read what the newer
     one wrote of it) is on no page, and counts as there (`Hub.gone`, `packages/hub/src/fleet/unread.ts`): its vault token answers 503 and its grant
-    stays, a task it works on and a card it asked wait, no task gets a worker in its folder (in any on that computer, when its folder cannot be
-    read either), it holds its place in the supervisor's budget, and while it may be Lysica no second one is started. A `hello` whose `protocol` is not the hub's own (`PROTOCOL_VERSION`) is logged once; its link stays.
-11. **What cannot be kept.** When the database does not take what a node sent, its `hello` included (a full disk, another program that
-    holds it), the hub stays up, logs what is lost and closes that link with one more code, 4500: the node redials after 5 s (one of an older
+    stays, and a task it works on and a card it asked wait. Unless it says `exited`, it runs too: no task gets a worker in its folder (in any on
+    that computer, when its folder cannot be read either), it holds its place in the supervisor's budget if it is the supervisor's (by its `id` or its `spawnId`; once
+    the link is down as last recorded, like any other), and while it may be Lysica no second one is started. A `hello` whose `protocol` is not the hub's own (`PROTOCOL_VERSION`) is logged once; its link stays.
+11. **What cannot be kept.** When the database does not take what a node sent, its `hello` included, for a cause outside the hub (SQLite says
+    busy, locked, read-only, I/O error, full or cannot be opened: its results 5, 6, 8, 10, 13 and 14), the hub stays up, logs what is lost and closes that link with one more code, 4500: the node redials after 5 s (one of an older
     release after its backoff) and its inventory says what it has now. A failed `hello` gets no `welcome`, so the events that waited on the
     computer wait on (1). Nothing more is taken from such a link but answers: the event that failed is lost, and so are those on their way
     behind it, whose number the hub logs as the link closes (no event is confirmed; with a node that waits for no `welcome`, that is all
     that waited there). The same failure of one computer is logged once until a `hello` of it is kept. A session or an account that is
-    gone is told to the pages, and to whoever waits for it, before it is written. Any other failure on a message is the hub's own fault and
-    ends it, as one anywhere else in it does: a release that fails so is given back by its keeper («Releases»).
+    gone is told to the pages, and to whoever waits for it, before it is written. Any other failure on a message, wrong SQL
+    and a broken constraint included, is the hub's own fault and ends it, as one anywhere else in it does: a release that fails so is given back by its keeper («Releases»).
 12. **What an event may say.** The hub takes from a node only events of the kinds `hook.*`, `session.*`, `account.*` and `node.*`, and
     writes their `nodeId` and their `actor` itself: the link's own node, and always `system`. Any other kind (`audit.*`, `card.*`,
     `release.*` …) is the hub's own to write: it is refused, logged once by its kind (200 kinds of one computer, counted apart from what cannot be read), and the link goes on.

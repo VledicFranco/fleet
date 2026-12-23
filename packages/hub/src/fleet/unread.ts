@@ -1,31 +1,46 @@
-// The sessions a computer lists in a way this hub cannot read (intake.ts), in a state a newer release has and this one does not. One the
-// hub knows stays as it was last read; one it does not know (a rollback, and it cannot read what the newer hub wrote of it either) is kept
-// here, by what can be told of it. It is there, so nobody takes it for gone (Hub.gone): its secrets, its task and its card wait, nobody
-// writes beside it in its folder, and while it may be Lysica no second one of her is started.
+// The sessions a computer tells of in a way this hub cannot read (intake.ts), in a state a newer release has and this one does not. One the
+// hub knows stays as it was last read, but for its end; one it does not know (a rollback, and it cannot read what the newer hub wrote of it
+// either) is kept here, by what can be told of it. It is there, so nobody takes it for gone (Hub.gone): its secrets, its task and its card
+// wait. Unless its state reads as ended it runs (`running`): it holds its place in the supervisor's budget, nobody writes beside it in its
+// folder, and while it may be Lysica no second one of her is started.
 import { SessionInfo } from '@fleet/protocol';
 
-/** `role`, `cwd`: undefined where this hub cannot read them either. */
-export interface UnreadSession { id: string; role?: SessionInfo['role']; cwd?: string }
+/** All but `id`: undefined where this hub cannot read it either. */
+export type UnreadSession = Pick<SessionInfo, 'id'> & Partial<Pick<SessionInfo, 'role' | 'cwd' | 'state' | 'spawnId'>>;
 
-/** What can be told of one a computer lists. */
-export function unreadSession(listed: { id: string; role?: unknown; cwd?: unknown }): UnreadSession {
-  const { role, cwd } = SessionInfo.shape;
-  return { id: listed.id, role: role.safeParse(listed.role).data, cwd: cwd.safeParse(listed.cwd).data };
+/** What can be told of one a computer tells of: each field read on its own. */
+export function unreadSession(told: { id: string } & { [k in keyof UnreadSession]?: unknown }): UnreadSession {
+  const { role, cwd, state, spawnId } = SessionInfo.shape;
+  return { id: told.id, role: role.safeParse(told.role).data, cwd: cwd.safeParse(told.cwd).data, state: state.safeParse(told.state).data, spawnId: spawnId.safeParse(told.spawnId).data };
 }
 
 export class UnreadSessions {
   private listed: Array<UnreadSession & { nodeId: string }> = [];
 
-  /** `known`: the hub's sessions. One that is read after all, or was known from before, is no longer among these. */
-  constructor(private readonly known: ReadonlyMap<string, SessionInfo>) {}
+  /**
+   * `known`: the hub's sessions. One that is read after all, or was known from before, is no longer among these. `ended` is told of one the
+   * hub knew, as it is now; `seen` of any other, for the supervisor's budget.
+   */
+  constructor(private readonly known: ReadonlyMap<string, SessionInfo>, private readonly ended: (s: SessionInfo) => void, private readonly seen: (s: UnreadSession & { nodeId: string }) => void) {}
 
   /** A computer's inventory arrived, with these among its sessions. */
   inventory(nodeId: string, sessions: readonly UnreadSession[]): void { this.listed = [...this.listed.filter((s) => s.nodeId !== nodeId), ...sessions.map((s) => ({ ...s, nodeId }))]; }
+
+  /** A computer told of this one, in its inventory or by itself. */
+  take(nodeId: string, s: UnreadSession): void {
+    this.forget(s.id);
+    this.listed.push({ ...s, nodeId });
+    const known = this.known.get(s.id);
+    if (known && known.state !== 'exited' && s.state === 'exited') this.ended({ ...known, state: 'exited' }); else this.seen(known ?? { ...s, nodeId });
+  }
 
   /** Its computer removed it. */
   forget(sessionId: string): void { this.listed = this.listed.filter((s) => s.id !== sessionId); }
 
   all(): Array<UnreadSession & { nodeId: string }> { return this.listed.filter((s) => !this.known.has(s.id)); }
+
+  /** Those that run, as far as can be told: all but the ended. */
+  running(): Array<UnreadSession & { nodeId: string }> { return this.all().filter((s) => s.state !== 'exited'); }
 
   has(sessionId: string): boolean { return this.all().some((s) => s.id === sessionId); }
 }

@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
 import type { WebSocket } from 'ws';
 import { NodeLinks } from './nodes.ts';
 
@@ -144,7 +145,7 @@ test('a message the database does not take ends its link with 4500: nothing more
   t.mock.method(console, 'error', () => {});
   const said: string[] = [];
   const failing = new Set(['session.removed']);
-  const take = (what: string) => { said.push(what); if (failing.has(what)) throw Object.assign(new Error('disk full'), { code: 'ERR_SQLITE_ERROR' }); };
+  const take = (what: string) => { said.push(what); if (failing.has(what)) throw Object.assign(new Error('disk full'), { code: 'ERR_SQLITE_ERROR', errcode: 13 }); };
   const links = new NodeLinks({ hello: () => take('hello'), message: (_n, m) => take(m.t), frame: () => take('frame'), closed: () => take('closed') }, 60_000, (n) => n);
   const a = new FakeWs();
   a.close = (code: number) => { a.readyState = 2; a.closed = code; }; // as a real socket: closing, with what was on its way still to come
@@ -186,4 +187,29 @@ test('a failure of the hub\'s own on a message, a hello or a close is not caught
   broken = 'closed';
   assert.throws(() => b.emit('close'), TypeError);
   assert.deepEqual([b.closed, lines], [null, []], 'nor is it told as something the database did');
+});
+
+test('of the database\'s errors only those its surroundings cause cost the link alone; wrong SQL or a broken constraint is the hub\'s own failure, and ends it', (t) => {
+  t.mock.method(console, 'error', () => {});
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE kept (id TEXT NOT NULL UNIQUE); INSERT INTO kept VALUES (\'a\')');
+  let write = () => {};
+  const links = new NodeLinks({ hello: () => {}, message: () => write(), frame: () => {}, closed: () => {} }, 60_000, (n) => n);
+  /** The close code of a link whose message did `keep`; what the hub throws goes on to whoever runs it. */
+  const after = (keep: () => void): number | null => {
+    const a = new FakeWs();
+    links.accept(a as unknown as WebSocket);
+    a.say(hello);
+    write = keep;
+    try { a.say({ t: 'session.removed', sessionId: 's' }); return a.closed; } finally { write = () => {}; a.emit('close'); }
+  };
+  try {
+    for (const sql of ['INSERT INTO kept (nme) VALUES (1)', 'INSERT INTO kept VALUES (NULL)', 'INSERT INTO kept VALUES (\'a\')']) assert.throws(() => after(() => db.exec(sql)), { code: 'ERR_SQLITE_ERROR' }, sql);
+    db.exec('PRAGMA query_only = 1');
+    assert.equal(after(() => db.exec('INSERT INTO kept VALUES (\'b\')')), 4500);
+    const failing = (errcode?: number) => () => { throw Object.assign(new Error('no'), { code: 'ERR_SQLITE_ERROR', errcode }); };
+    // Busy, locked, read-only, an I/O error (a write's, as SQLite says it in full), full, cannot be opened.
+    for (const errcode of [5, 6, 8, 10, 10 | (3 << 8), 13, 14]) assert.equal(after(failing(errcode)), 4500, String(errcode));
+    for (const errcode of [1, 11, 19, 26, undefined]) assert.throws(() => after(failing(errcode)), { code: 'ERR_SQLITE_ERROR' }, String(errcode));
+  } finally { db.close(); }
 });
