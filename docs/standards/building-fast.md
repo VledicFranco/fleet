@@ -48,11 +48,18 @@ someone who sells it) or **one team**; weak evidence says so. An arXiv number st
 
 5. **Give the builder facts, not advice.** Agents copy the code beside the change and follow concrete rules. The brief:
    the issue's own text, the files it owns and must not touch, the interface, the closest good example in the same
-   folder, and the command that proves it is done. Where the nearby code is the wrong model, write that down.
+   folder, and the command that proves it is done. Where the nearby code is the wrong model, write that down. Every
+   brief, a reviewer's too, also names the agent's own worktree and scratch folder ([`agent-tooling.md`](agent-tooling.md)
+   §5), how many cores it may use and when heavy runs may start (inside a workflow no message reaches it later), and says
+   that a recipe that names production is never tried, not even against a stand-in: change the name in it first.
    - Evidence, study: agents copied a pattern 96% of the time when all three files beside the change used it, 21% when
      one did. Against old code that did the opposite, a written rule won 59 of 60 times, a code example 38
-     ([2610.38244](https://arxiv.org/html/2610.38244)).
-   - Wrong if: a review finds a broken pattern that the brief had named.
+     ([2610.38244](https://arxiv.org/html/2610.38244)). Here, on 2026-12-23, a reviewer tried production's restore recipe
+     against a stand-in `npm` that was not first on its PATH (Git Bash splits an entry like `C:/x` at the colon): 14
+     commands reached production, without harm. A brief that asked for a test under load and named no ceiling brought the
+     load to 84 on 32 threads, and another session's full run failed.
+   - Wrong if: a review finds a broken pattern that the brief had named, or an agent whose brief named all this still
+     deletes another's files or reaches production.
 
 6. **Build at medium effort; review at high** (`/auto-review`). Build concurrency, the protocol and lifecycle at high
    too (a judgement).
@@ -80,20 +87,28 @@ someone who sells it) or **one team**; weak evidence says so. An arXiv number st
      a separate reviewer, 22 with self-review ([2612.02506](https://arxiv.org/html/2612.02506)). Study: one GPT-5.6
      reviewer asked for everything found 71.3% of the known bugs for $1.36, five pooled 70.4% for $8.07; false alarms
      were not counted, and on Opus 5 that wording changed almost nothing
-     ([2610.13668](https://arxiv.org/html/2610.13668)).
+     ([2610.13668](https://arxiv.org/html/2610.13668)). Here, an author's cold read found a wrong trust label on remembered
+     text that every test had passed.
    - Wrong if: in 20 changes, a second independent review adds a high finding more than twice.
 
 9. **Make the review loop end.** Every review covers the whole range (`/auto-review`); from the second on it looks
-   hardest at the last fix: what did it add that can loop, get stuck or run twice? "Ready" ends the loop: drop the low
-   findings or fix them at once as a small change of their own. If the third review still finds a medium or worse in the
-   same component, stop patching: a fresh agent redesigns it with every finding as a test. Reading only the fix after the
-   second review (never for auth, arbitration, credentials, process handling, persistence or releases) is a **proposal** to
-   change `/auto-review`, and that is the owner's: until then nobody does it.
+   hardest at the last fix, which nobody has reviewed yet: what did it add that can loop, get stuck, run twice, or tell
+   the owner to do the wrong thing? "Ready" ends the loop: drop the low findings or fix them at once as a small change of
+   their own. If the third review still finds a medium or worse in the same component, stop patching: a fresh agent
+   redesigns it with every finding as a test. When a fix undoes an earlier one, or a finding asks for a proof that no
+   command can give, stop at the second such turn: keep what a command can check, write the limit into the text (for
+   code, `docs/spec.md`) and name who judges the rest. Reading only the fix after the second review (never for auth,
+   arbitration, credentials, process handling, persistence or releases) is a **proposal** to change `/auto-review`, and
+   that is the owner's: until then nobody does it.
    - Evidence, here: in 12 branches, 56% of the lines that review fixes changed had been written by an earlier review
      fix. One review found 47% of the critical and high findings, two 74%. Fixing three low findings after a "ready"
-     began a chain of eight commits with two high findings (77d8c208 to a8fbad81). Vendor, its own team: after a cap of
-     three rounds, fix-only reviews "after the first few passes" and more, changes needing five or more rounds fell from
-     8.9% to 1.5% (missed bugs not reported)
+     began a chain of eight commits with two high findings (77d8c208 to a8fbad81). On 2026-12-23 the look at a fix found a
+     medium in the fix itself in two branches: a prompt typed into a session about to be stopped (A-23), and «press Stop»
+     where Stop ends the session, not the turn. Three loops ended only once the text stated the limit: a skill's rules
+     after 19 reviews, about 15 of them on proving that no gate was loosened (`/auto-goal` says now that no count proves it:
+     the review is asked); a guard of the node after five; an edge of typing a prompt at its third change. Vendor, its own
+     team: after a cap of three rounds, fix-only reviews "after the first few passes" and more, changes needing five or
+     more rounds fell from 8.9% to 1.5% (missed bugs not reported)
      ([Anthropic, October 2026](https://claude.dev/blog/solving-code-review-at-anthropic/)).
    - Wrong if: in ten loops of three reviews or more, no medium finding from the third review on lies outside the last fix
      (then reading only the fix would lose nothing).
@@ -105,7 +120,10 @@ someone who sells it) or **one team**; weak evidence says so. An arXiv number st
     a branch that is still in review: it goes in the next stack. Agree with the other sessions who stacks: each landing
     makes the next one stack and run again. Where the push needs the
     owner's grant, ask the same day (`/auto-release`).
-    - Evidence, here: of 339 hours from first commit to `main`, 110 lay after the last commit (235 of 428 in a second
+    - Evidence, here: the full run finds what a lane's own choice of tests leaves out. A-23's lane ran four browser
+      specs; its fault showed in a fifth, `release-sessions`. It was a race: `main`'s full run and the next stack's first
+      passed, the second was red (2026-12-23).
+      Of 339 hours from first commit to `main`, 110 lay after the last commit (235 of 428 in a second
       count). On 2026-12-20 the two-file fix a756d453 had been green for a day with no pull request.
     - Wrong if: a branch with a green verdict is over a day old and is not waiting for the owner, or over 20 landings
       there are more than 1.5 full runs for each (`<git dir>/fleet-ci/runs.jsonl`).
@@ -154,26 +172,19 @@ Newest last. A run adds its rows once, in its last commit, so parallel branches 
 
 | Date | What happened | What changes |
 |---|---|---|
-| 2026-12-20 | Overlapping full CI runs, ours and another project's, held the processor at 100% | Ration full runs (step 7) |
-| 2026-12-20 | The blocked-by links showed two tasks that unlock most of the blocked ones | Build the critical path first (step 1) |
-| 2026-12-20 | The author's cold read of the diff found a wrong trust label on remembered text that every test had passed | Read your own diff before the independent review (step 8) |
 | 2026-12-20 | A new browser test in the middle of a serial file left state behind and broke the next one | Put tests that change state last in the file |
-| 2026-12-20 | Two sessions agreed the order of their pushes and avoided a second validation | Agree the order before anyone pushes (step 10) |
 | 2026-12-20 | Git failed once for lack of memory; the processor was at 100% with one CI container running | CI is not the only load: check both before a full run (step 7) |
 | 2026-12-20 | Agents told to fix or check another agent's branch could not write to its worktree: ten delivered a patch or a side branch, and a second review would have read the old code | Give each step its own worktree; hand work over by branch, and name the branch to review |
 | 2026-12-20 | Four full runs of one branch failed for reasons outside its change: three on tests that gave something a fixed time, one that fits a real fault in how a release closes connections | A test waits for the thing itself. Look for the cause before you blame the load: one in four was a fault |
 | 2026-12-20 | A test rewritten to hang instead of timing the cut passed a cut that came 4 s late; a reviewer who broke the code on purpose found it | When a test changes, break the code it guards in every way the old one caught |
 | 2026-12-20 | One guard got a new medium finding in each of three reviews: each fix taught it one more case. Turned round, so that a wrong guess only delays a note, it needed one more small fix | After the third, ask what a wrong answer costs and make that side harmless (step 9) |
 | 2026-12-20 | The suspected cause of a failure was tried alone before fixing: it was right, and the planned fix failed the same way | Try the cause and the fix in isolation first |
-| 2026-12-20 | CI's output went through `tail`, whose exit code said success on a red run | Read the recorded verdict (`--status`), never the pipe's exit code |
-| 2026-12-20 | Another session needed the computer calm for a release; agents inside a running workflow take no messages, so the heaviest one was stopped | Commit early, so stopping costs little; say in the brief when heavy runs may start |
+| 2026-12-20 | A red run was read as green twice: through `tail`, whose exit code said success, and from its summary | Read the recorded verdict (`--status`) and each test's own ✓/✘ line (grep the log for ✘, «flaky» and «retry #»), never a pipe's exit code or a count |
 | 2026-12-20 | Tests rewritten to be steady under load let through 14 of 25 deliberate breakages that the old ones caught: late by seconds, or happening twice | Run the old and the new test against the same broken product; a limit is the time the product promises plus a margin. No proof that the old test fails under load, no rewrite |
-| 2026-12-20 | An agent asked to test under load started 12 containers; the load reached 84 on 32 threads and another session's full run failed by timeouts | A brief that asks for load names a ceiling in cores, and who else is running |
 | 2026-12-20 | `git merge-tree --write-tree` does not exist in this computer's git (2.36); the error was counted as "0 conflicts" and passed on to another session | A count of zero needs proof that the command ran: print its exit code. Try a merge for real, in a worktree of its own (`git merge --no-commit`, list, `--abort`) |
 | 2026-12-20 | The hub's structure changed under finished branches. Each was carried over once, onto the commit that lands first, and reviewed for the merge only: three of four were ready at the first such review | Carry over once, as late as possible; tell the reviewer the feature is settled and the merge is not |
 | 2026-12-20 | One of those merges loosened a test's assertion to get it green; the reviewer found it by breaking what it no longer saw | In a merge, every changed assertion is named in the report and checked by the reviewer |
 | 2026-12-20 | Three reviews found the same kind of fault in one place. The fourth was asked to build the other design and measure both: the design stayed, for a reason nobody had known (21 s per start), and one small fix was left | Before a redesign (step 9), have the reviewer try it and measure |
-| 2026-12-20 | Agents share the lead's worktree and scratch folder: one unpacked files over another's, and the lead switched branches under a running review | Every agent makes a folder of its own and checks that the name is free; the lead switches branches only when no reviewer runs there |
 | 2026-12-20 | Tests that timed a stop in short looks, a late look counted as 16 ms, passed a stop blocked 5 s in pieces and a kill sent 4.5 s late on a starved computer | A test that bounds a time takes off only what Linux says its process waited for a CPU; it never guesses the load from how late its looks come. A busy-wait still hides on a starved computer: a calm run catches it |
 | 2026-12-20 | That clock, handed a stop already called, began after the stop's first await: a stop that blocked 4 s before it passed | A clock is handed the call, never its promise, and starts before it |
 | 2026-12-20 | The account's five-hour usage limit stopped every agent at once for an hour; work resumed when it cleared, but one workflow could not be resumed after the session's id changed | Commit early and say in each result where the work stands, so a stop costs a rerun of one step; a workflow's journal belongs to its session |
@@ -183,10 +194,7 @@ Newest last. A run adds its rows once, in its last commit, so parallel branches 
 | 2026-12-20 | A premise no capture had checked (the empty prompt box's hint is drawn dim) was wrong: Claude Code draws it in a grey colour. A run of the real program with no account, a made-up key and nothing sent showed it | Check a screen premise on the real program before building on it; its first run must start outside the user's profile, or it reads the user's own commands |
 | 2026-12-20 | The lead ran the gates and the commit in one command without `&&`: a merge was committed on a red file-size gate | Chain the commit after the gates; a red gate stops the commit |
 | 2026-12-22 | An e2e test failed once in about 60 full runs and passed 8 runs of its spec alone: its bad hub died on a 300 ms timer, which a loaded machine can fire after the canary's 2 s watch has committed the release | Inject a fault on the event it is about (here the hub's `'active'`), never on a timer that races the system's own window; and make a test name the outcome it got and print its logs, so a flake that needs load says why |
-| 2026-12-21 | A failing run was read as a pass from its summary | Read each test's own ✓/✘ line, and grep the log for ✘, «flaky» and «retry #»; never a count |
 | 2026-12-21 | A scripted edit's replacement text held `` $` ``, which `String.replace` reads as «the text before the match», and copied a file's start into its middle | Hand `replace` a function, `s.replace(a, () => b)`, and check that the old text occurs exactly once |
-| 2026-12-21 | A disk cleanup loop chose worktrees by «merged and clean» and removed four of other sessions (put back at once) | Remove only worktrees you made, chosen by your workflow run's id, with `git worktree remove`, never `--force` |
-| 2026-12-21 | A guard of the node went through five review rounds, each fix opening a new edge of the same kind | After the second round that flips, the brief states the limit: fix exactly those findings, and what no check can prove is written into the spec as a known limit, with what would show it |
 | 2026-12-21 | A branch with a merge of main in its history conflicted at every one of its commits when rebased onto the integration line | Squash its net change onto the line's tip (`git merge --squash`) and resolve once; its own history stays on its branch |
 | 2026-12-21 | A pushed commit's message had to change, and the branch is never force-pushed | `git commit-tree <commit>^{tree} -p <parent> -F <message>` onto a new branch name: the same tree, so local CI's verdict still holds |
 | 2026-12-21 | A squash was needed while a reviewer read the only worktree and the disk was under 40 GB free, on git 2.36 (no `merge-tree --write-tree`) | Merge into a temporary index: `GIT_INDEX_FILE=<tmp> git read-tree -i -m <base> <ours> <theirs>`, `git merge-file` on each unmerged path's three blobs, `hash-object -w`, `update-index --cacheinfo`, `write-tree`, `commit-tree`; nothing checked out |
@@ -195,15 +203,14 @@ Newest last. A run adds its rows once, in its last commit, so parallel branches 
 | 2026-12-21 | A fix needed two lines in a file at G-FILE-SIZE's limit, which counts a long line as several | Find the part that changes for another reason and move it behind its own door; joining lines does not pass the gate, and should not |
 | 2026-12-22 | Three unit tests fired a hook with a placeholder prompt (`'x'`, or part of the text) that no Claude Code sends, and passed only while any hook counted as the prompt's | A fake event carries what the real program sends (fake-claude's or a fixture's), never a placeholder |
 | 2026-12-22 | A prompt was found inside another by its letters: «no» in «notification», «1» in «b1x» | Match words whole; a looser match only where its cause was seen (keys typed into the box meanwhile) |
-| 2026-12-22 | One edge of typeIn (is the prompt in Claude Code's queue?) changed three times in review, each fix trading one race for another | The third time, the limit goes into docs/spec.md and the code there stops changing; the next case is a spec line |
 | 2026-12-22 | A browser test measured where Chromium breaks a line, which a font or a width moves, and missed an icon between two words | Assert what the fault is made of (an element between the account and its colon), beside what the owner sees |
 | 2026-12-22 | `npm run verify` on the Windows machine hung in its unit tests, after two failures that only Windows has | Read unit results from `npm run ci:quick` (containers), not from `npm run verify` on Windows |
-| 2026-12-22 | A reviewer's copy linked to the node_modules of the author's worktree, whose `@fleet/*` would resolve to the author's next edits (noticed before it happened) | A reviewer runs a `git archive` with its own node_modules, `@fleet/*` linked to the archive's own packages, each link removed with `cmd /c rmdir` |
 
 ## Not checked:
 - A second agent repeated the CI, merge, blocked-by, first-review, rewritten-lines and lead-time counts and opened every
   cited page; the lead-time counts disagree (32% and 55% after the last commit). The other counts marked *, step 9's 47% and 74% among them, were made once.
-- The first, third, fourth and fifth learnings are the lead's report; CI's records do not store the computer's load.
+- The first learning, step 8's cold read, step 9's 19 reviews and step 5's 14 commands are the lead's report, not counted
+  again; CI's records do not store the computer's load.
 - No study was repeated. Most test Python fixes or small new programs, none a mature TypeScript repository.
 - The method has not been tried as a whole; step 4's list and step 9's redesign are judgements.
 - Not recorded: tokens and minutes per review, and how many findings were false.

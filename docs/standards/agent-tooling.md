@@ -110,8 +110,12 @@ CI's verdicts (`<git common dir>/fleet-ci/`).
   every rule or skill you use from `origin/main`, before you start. Updating the clone's checkout is the owner's
   (ADR-014, decision 6).
 - **Subagents:** a subagent works in the worktree its parent names and counts as the parent's own (a reviewer may run
-  `npm run verify` there). Subagents that write in parallel each get their own worktree (`isolation: "worktree"` on
-  the Agent call) and run `npm ci` there before their first build or test, as any agent does.
+  `npm run verify` there, and the parent switches no branch under it). Subagents that write in parallel each get their own
+  worktree (`isolation: "worktree"` on the Agent call) and run `npm ci` there before their first build or test, as any
+  agent does: never a link to another worktree's `node_modules` (on 2026-12-23 `git worktree remove` followed one, and
+  1,117 tracked files of the other were gone). They all share the session's scratchpad, so the brief of each, a
+  reviewer's too, names a folder there that is its own: it writes nowhere else there, and removes that one folder by its
+  full path, never by a wildcard (on 2026-12-22 two reviewers deleted other agents' files so).
 - **Never touch what is not yours:** the clone's own checkout (no edit, `checkout`, `switch`, `reset`, `clean`,
   install or build there), another agent's worktree, branch, local CI run or test processes, the repository's git
   config, and `~/.fleet` (only the session-start hook reads anything there: its `node.lock`, to warn you). The stash

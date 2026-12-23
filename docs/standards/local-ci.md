@@ -187,6 +187,9 @@ tests that is `hers.test.ts` since A-23, 115 s on four CPUs, one test after anot
   - **Not to wait:** `FLEET_CI_NO_WAIT=1 bash tools/ci-local.sh`. A full run all the same, it keeps the default weight
     and shares the CPU with the one under way: the autonomous lane's revert of a red `main` runs so, and the most urgent
     run must not get the least CPU. Both runs are slower, and a red timing test in either may be a good one.
+  - **Another project's build takes no turn here,** and starves the tests all the same. Sessions that share the computer
+    agree by message who runs when; one that works on beside a full run holds its own test containers down
+    (`docker update --cpus <n> <its container>`). Waiting costs less than a run that goes red by time alone.
   - The one-after-another run (macOS, Linux) and checkouts older than this rule take no turn, and nobody waits for them.
     The low weight and "only the run with the turn writes the seconds" hold for runners at this code or later: a runner
     on an older checkout starts its partial runs at the default weight and writes the seconds at the end of every run,
