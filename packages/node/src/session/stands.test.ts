@@ -7,7 +7,7 @@ import { bracketedPaste, KEYS, MENU_OPEN, TRUSTS } from '@fleet/protocol';
 import { classifyScreen } from '@fleet/claude';
 import { sleep } from '../util.ts';
 import { STANDS_MS, Stands } from './stands.ts';
-import { ASKS, bash, BOX, card, dialog, menu, rule, runs, typed, until, type Typed } from './typed.testkit.ts';
+import { ASKS, asks, bash, BOX, card, connects, CONNECTS, dialog, menu, rule, runs, typed, until, type Typed } from './typed.testkit.ts';
 
 const KEY = `${rule}\r\n  Detected a custom API key in your environment\r\n\r\n  ANTHROPIC_API_KEY: sk-ant-...pture-not-a-real-key\r\n\r\n  Do you want to use this API key?\r\n\r\n    Yes\r\n  ❯ No (recommended)\r\n\r\n  enter to confirm · esc to cancel`;
 const CD = `${rule}\r\n Moving to a new directory:\r\n\r\n /w/some-cloned-repo\r\n\r\n This session hasn't worked here before. Is this a directory you created or one you trust?\r\n\r\n ❯ No, stay put\r\n   Yes, move here\r\n\r\n enter to confirm · esc to cancel`;
@@ -63,6 +63,23 @@ test('F13: what another rule tells is told by that alone: a start\'s own screens
   }
 });
 
+test('F13: the sandbox\'s own question, which no hook tells of either, is its card however long it stands and at any width, never a question in its terminal alone', async (t) => {
+  const w = typed(t), real = Date.now;
+  await box(w);
+  w.hook('UserPromptSubmit', { prompt: 'fetch it' });
+  w.draw(CONNECTS);
+  await asks(w, 'example.com');
+  Date.now = () => real() + 2 * STANDS_MS;
+  try { w.draw(connects('example.com', '1 of 2')); await until(() => w.s.lastClass?.menu === true); await sleep(300); } finally { Date.now = real; }
+  assert.deepEqual([told(w), w.s.info.pendingPermission?.tool], [['awaiting-permission', null, false], 'the network']);
+  assert.equal(w.s.cut, 'question', 'and a restart cuts it as a question that waits');
+  for (const screen of [CONNECTS, CONNECTS.split('\r\n').slice(3).join('\r\n')]) {
+    const s = new Stands();
+    see(s, screen, 10_000);
+    assert.deepEqual(see(s, screen, 30_000), [NOTHING, null], screen);
+  }
+});
+
 test('F13: a menu that the conversation can have written is told to nobody, where no prompt box is drawn and no rule stands above it, as where the whole conversation is shown; nobody\'s prompt is typed there all the same', async (t) => {
   // Drawn by hand: that view (ctrl+o) was never recorded.
   const view = (menu: string) => `⏺ It asked:\r\n${menu}\r\n${rule}\r\n  Showing detailed transcript · ctrl+o to toggle`;
@@ -86,6 +103,8 @@ test('F13: what its turn does goes on under a question that stands there: a turn
   await stood(PICKER);
   await until(() => w.s.info.state === 'gate');
   assert.deepEqual([told(w), w.s.base.state], [['gate', 'other', false], 'busy']);
+  await (w.s as unknown as { classify(): Promise<void> }).classify();
+  assert.deepEqual([told(w), w.s.base.state], [['gate', 'other', false], 'busy'], 'looked at again');
   for (const [hook, more] of [['PreToolUse', ASKS], ['SessionStart', { source: 'compact' }]] as const) {
     w.hook(hook, more);
     assert.deepEqual([told(w), w.s.base.state], [['gate', 'other', false], 'busy'], `${hook}: a start's gate ends as a session starts, and this is none`);
