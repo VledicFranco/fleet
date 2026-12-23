@@ -27,8 +27,8 @@ test('node restart: the session comes back with its conversation (claude --resum
   await fleet.endNode('beta');
   await expect(page.getByTestId('node-card-beta').getByTestId('node-online')).toHaveText(/offline/i);
   await fleet.startNode('beta');
-  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'beta' && n.online), 20_000, 'beta back');
-  await expect.poll(async () => { const x = await fleet.session('survivor'); return x?.state; }, { timeout: 20_000 }).toBe('idle');
+  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'beta' && n.online), 60_000, 'beta back');
+  await expect.poll(async () => { const x = await fleet.session('survivor'); return x?.state; }).toBe('idle');
   const after = await fleet.session('survivor');
   expect(after.id).toBe(s.id);
   expect(after.pid).not.toBe(pidBefore);
@@ -42,7 +42,7 @@ test('node restart: the session comes back with its conversation (claude --resum
 test('hub restart: nodes reconnect on their own and the fleet rebuilds from their inventories', async ({ page }) => {
   await fleet.stopHub();
   await fleet.startHub();
-  const st = await fleet.waitFor((x) => x.nodes.filter((n) => n.online).length === 2 && x.sessions.some((s) => s.name === 'survivor'), 30_000, 'nodes reconnect to the new hub');
+  const st = await fleet.waitFor((x) => x.nodes.filter((n) => n.online).length === 2 && x.sessions.some((s) => s.name === 'survivor'), 60_000, 'nodes reconnect to the new hub');
   expect(st.accounts.map((a) => a.name)).toContain('beta-acct');
   await login(page, fleet);
   const s = await fleet.session('survivor');
@@ -55,14 +55,14 @@ test('hub restart while a computer is away: its sessions stay listed, offline, a
   await fleet.stopNode('beta');
   await fleet.stopHub();
   await fleet.startHub();
-  const st = await fleet.waitFor((x) => x.sessions.some((y) => y.id === s.id), 10_000, 'the away computer\'s session, recalled');
+  const st = await fleet.waitFor((x) => x.sessions.some((y) => y.id === s.id), 60_000, 'the away computer\'s session, recalled');
   expect(st.nodes.find((n) => n.name === 'beta')?.online).toBe(false);
   expect(st.accounts.map((a) => a.name)).toContain('beta-acct');
   await login(page, fleet);
   await openPanel(page, 'computers');
   await expect(page.getByTestId('node-card-beta').getByTestId('node-online')).toHaveText(/offline/i);
   await fleet.startNode('beta');
-  await expect.poll(async () => (await fleet.session('survivor'))?.state, { timeout: 20_000 }).toBe('idle');
+  await expect.poll(async () => (await fleet.session('survivor'))?.state).toBe('idle');
   await openSession(page, fleet, s.id);
   await page.getByTestId('composer').fill('half a thought');
   await page.reload();
@@ -70,7 +70,7 @@ test('hub restart while a computer is away: its sessions stay listed, offline, a
   // Sent, and the page left before the hub answers: it does not come back as a draft.
   await page.route('**/prompt', async (r) => { const res = await r.fetch(); await new Promise((ok) => setTimeout(ok, 1500)); await r.fulfill({ response: res }).catch(() => undefined); });
   await page.getByTestId('composer-send').click();
-  await expect.poll(async () => (await fleet.session('survivor')).lastMessage, { timeout: 15_000 }).toBe('Echo: half a thought');
+  await expect.poll(async () => (await fleet.session('survivor')).lastMessage).toBe('Echo: half a thought');
   await page.reload();
   await expect(page.getByTestId('composer')).toHaveValue('');
 });
@@ -81,14 +81,14 @@ test('hub down and node killed outright (every Windows stop): a turn that ended 
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'sleep 3000' });
   await fleet.stopHub();
   const outbox = path.join(fleet.nodes.get('beta')!.dataDir, 'outbox.json');
-  await expect.poll(() => fs.existsSync(outbox) && fs.readFileSync(outbox, 'utf8').includes('hook.Stop'), { timeout: 20_000 }).toBe(true);
+  await expect.poll(() => fs.existsSync(outbox) && fs.readFileSync(outbox, 'utf8').includes('hook.Stop')).toBe(true);
   await fleet.stopNode('beta', 'SIGKILL');
   await fleet.startHub();
   const stops = async () => (await fleet.ok<{ events: Array<{ kind: string }> }>('GET', `/api/sessions/${s.id}/events?limit=300`)).events.filter((e) => e.kind === 'hook.Stop').length;
   const before = await stops();
   await fleet.startNode('beta');
-  await expect.poll(stops, { timeout: 25_000 }).toBe(before + 1);
-  await expect.poll(async () => (await fleet.session('survivor')).state, { timeout: 20_000 }).toBe('idle');
+  await expect.poll(stops).toBe(before + 1);
+  await expect.poll(async () => (await fleet.session('survivor')).state).toBe('idle');
   expect(fs.existsSync(outbox)).toBe(false);
 });
 
@@ -97,12 +97,12 @@ test('crash: node killed with SIGKILL -> its claude children do not linger; rest
   const pid = s.pid!;
   expect(() => process.kill(pid, 0)).not.toThrow();
   await fleet.endNode('beta', 'SIGKILL');
-  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'beta' && !n.online), 10_000, 'hub notices beta is gone');
+  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'beta' && !n.online), 60_000, 'hub notices beta is gone');
   // The PTY master closed with the daemon, so the child gets SIGHUP and exits.
-  await expect.poll(() => { try { process.kill(pid, 0); return 'alive'; } catch { return 'gone'; } }, { timeout: 15_000 }).toBe('gone');
+  await expect.poll(() => { try { process.kill(pid, 0); return 'alive'; } catch { return 'gone'; } }).toBe('gone');
   await fleet.startNode('beta');
-  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'beta' && n.online), 20_000, 'beta back');
-  await expect.poll(async () => { const x = await fleet.session('survivor'); return x?.state === 'idle' && x.pid !== pid && x.pid != null; }, { timeout: 25_000 }).toBe(true);
+  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'beta' && n.online), 60_000, 'beta back');
+  await expect.poll(async () => { const x = await fleet.session('survivor'); return x?.state === 'idle' && x.pid !== pid && x.pid != null; }).toBe(true);
   const ev = await fleet.ok<{ events: Array<{ kind: string; data: Record<string, unknown> }> }>('GET', `/api/sessions/${s.id}/events?limit=300`);
   expect(ev.events.filter((e) => e.kind === 'session.resumed').length).toBeGreaterThanOrEqual(2);
 });

@@ -75,19 +75,22 @@ test('O-12 AC-2: only a check of Fleet\'s own is ever one that did not end: besi
   assert.match(await says([build, { id: 'b', name: 'web', pid: 200, startedAt: ago(300), outlived: true }]), /^node memory cap reached: its sessions .* The most: /, 'two workers, one that outlived its stop');
 });
 
-test('the second reading has the CPU since the first, for a session and for the node', async () => {
+test('the second reading has the CPU since the first, for a session and for the node', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = 10_000_000;
+  t.mock.method(performance, 'now', () => now);
+  const later = async (ms: number) => { now += ms; t.mock.timers.tick(ms); await new Promise((r) => setImmediate(r)); };
   let cpuMs = 1000;
   const f = fake(async () => new Map([[100, { ...proc(100, 1, 300), cpuMs }]]));
   const { h, sent } = host([{ id: 'a', name: 'build', pid: 100, startedAt: grown() }]);
   const w = new ResourceWatch(f.reader, h, undefined, 1000);
   try {
     w.start();
-    await sleep(50);
+    await later(0);
     cpuMs += 500;
     f.machine.cpuMs += 2000;
-    for (let i = 0; i < 60 && sent.length < 2; i++) await sleep(50);
-    assert.ok(Math.abs(sent[1].sessions[0].cpuPct! - 50) <= 10, `${sent[1].sessions[0].cpuPct} %`);
-    assert.ok(Math.abs(sent[1].node.cpuPct! - 200) <= 40, `${sent[1].node.cpuPct} %`);
+    await later(1000);
+    assert.deepEqual([sent.length, sent[1]?.sessions[0].cpuPct, sent[1]?.node.cpuPct], [2, 50, 200]);
   } finally { w.stop(); }
 });
 

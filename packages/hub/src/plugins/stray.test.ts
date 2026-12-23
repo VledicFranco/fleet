@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { inHub, inPlugin, strayed } from './guard.ts';
 
-test('a plugin that throws at nobody costs its own call, and neither the hub nor anyone else\'s connection', { timeout: 60_000 }, async () => {
-  const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./stray.testkit.ts', import.meta.url))], { timeout: 50_000 });
+test('a plugin that throws at nobody costs its own call, and neither the hub nor anyone else\'s connection', { timeout: 160_000 }, async () => {
+  const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./stray.testkit.ts', import.meta.url))], { timeout: 150_000 }); // only ends a hang: on a busy computer its start alone took most of a minute
   const r = JSON.parse(stdout.trim().split('\n').at(-1)!);
   assert.deepEqual(r.fatal, [], 'none was taken for the hub\'s own');
   assert.equal(r.leaks, false, 'nor are its words in the log');

@@ -45,11 +45,15 @@ test('a session\'s panel and the list keep what somebody named on a phone\'s scr
   const panel = page.getByTestId('panel'), body = panel.locator('.panel-body');
   const sideways = () => body.evaluate((e) => e.scrollWidth - e.clientWidth);
   const whole = async (where: string, el: Locator, lines: 'wraps' | 'one' | 'any' = 'wraps') => {
-    const drawn = await drawnIn(el), said = `${where}: «${await el.textContent()}»`;
-    if (lines === 'wraps') expect(drawn.lines, `${said} on more than one line`).toBeGreaterThan(1);
-    if (lines === 'one') expect(drawn.lines, `${said} on one line`).toBe(1);
-    expect(drawn.past, `${said} inside what holds it`).toBeLessThanOrEqual(1);
-    expect(drawn.hidden, `${said} with nothing hidden at its foot`).toBeLessThanOrEqual(1);
+    const said = `${where}: «${await el.textContent()}»`;
+    // As it stays: what is beside it (the terminal, still attaching) may push it for a moment.
+    await expect(async () => {
+      const drawn = await drawnIn(el);
+      if (lines === 'wraps') expect(drawn.lines, `${said} on more than one line`).toBeGreaterThan(1);
+      if (lines === 'one') expect(drawn.lines, `${said} on one line`).toBe(1);
+      expect(drawn.past, `${said} inside what holds it`).toBeLessThanOrEqual(1);
+      expect(drawn.hidden, `${said} with nothing hidden at its foot`).toBeLessThanOrEqual(1);
+    }).toPass({ timeout: 60_000 });
   };
 
   await openSession(page, fleet, s.id);
@@ -109,7 +113,7 @@ test('a session\'s panel and the list keep what somebody named on a phone\'s scr
   const folder = path.join(fleet.root('alpha'), TRUST);
   fs.mkdirSync(folder, { recursive: true });
   const asks = await fleet.ok<SessionInfo>('POST', '/api/sessions', { nodeId: await fleet.nodeId('alpha'), cwd: folder, name: 'bakery' });
-  await expect.poll(async () => (await fleet.session('bakery')).gate, { timeout: 15_000 }).toBe('trust');
+  await expect.poll(async () => (await fleet.session('bakery')).gate).toBe('trust');
   await openSession(page, fleet, asks.id);
   await expect(panel.getByTestId('gate-banner')).toContainText(TRUST);
   await expect.poll(sideways, { message: 'how far the panel scrolls sideways at the trust question' }).toBeLessThanOrEqual(1);
@@ -124,7 +128,7 @@ test('a session\'s panel and the list keep what somebody named on a phone\'s scr
   // The account whose usage ran out.
   fleet.setFakeUsage(mine, { weekPct: 100, sessionPct: 100 });
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'next step' });
-  await expect.poll(async () => { const x = await fleet.session(NAME); return x.state === 'limited' || !!x.limitHit; }, { timeout: 15_000 }).toBe(true);
+  await expect.poll(async () => { const x = await fleet.session(NAME); return x.state === 'limited' || !!x.limitHit; }).toBe(true);
   await openSession(page, fleet, s.id);
   await expect(panel.getByTestId('limit-banner')).toContainText(MINE);
   await expect.poll(sideways, { message: 'how far the panel scrolls sideways at the usage limit' }).toBeLessThanOrEqual(1);

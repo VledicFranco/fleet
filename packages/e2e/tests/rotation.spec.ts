@@ -46,7 +46,7 @@ test('auto-rotate: account hits its limit mid-task -> session hands off to the o
   await page.getByTestId('composer-send').click();
   await expect.poll(async () => (await fleet.account('personal')).status).toBe('depleted');
   // Rotation: same session id, now on "work", resumed with --resume and nudged with "continue".
-  await expect.poll(async () => { const x = await fleet.session('long-task'); return `${x.accountId}|${x.lastMessage}`; }, { timeout: 30_000 }).toBe(`${work.id}|Echo: continue`);
+  await expect.poll(async () => { const x = await fleet.session('long-task'); return `${x.accountId}|${x.lastMessage}`; }).toBe(`${work.id}|Echo: continue`);
   const after = await fleet.session('long-task');
   expect(after.id).toBe(s.id);
   expect(after.previousAccounts).toContain(personal.id);
@@ -79,7 +79,7 @@ test('reset: a probe showing headroom brings an account back; manual hand-off fr
   await page.getByTestId('handoff-account').selectOption(personal.id);
   await page.getByTestId('handoff-submit').click();
   await expect(page.getByTestId('session-account')).toContainText('personal');
-  await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveText(/idle/, { timeout: 20_000 });
+  await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveText(/idle/);
   await page.getByTestId('composer').fill('still the same session');
   await page.getByTestId('composer-send').click();
   await expect(page.getByTestId('session-last-message')).toContainText('Echo: still the same session');
@@ -97,7 +97,7 @@ test('one handoff of a session at a time: a second asked meanwhile (by a new rel
   expect(won.data.accountId).toBe(work.id);
   expect(lost.status).toBe(409);
   expect(lost.data.error).toMatch(/a handoff of this session is already under way/);
-  await expect.poll(async () => (await fleet.session('placed-after-depletion')).state, { timeout: 20_000 }).toBe('idle');
+  await expect.poll(async () => (await fleet.session('placed-after-depletion')).state).toBe('idle');
   expect((await fleet.session('placed-after-depletion')).previousAccounts, 'handed off once: work, personal, now work').toEqual([work.id, personal.id]);
 });
 
@@ -209,7 +209,7 @@ test('H-14 AC-2: a session that moves to another account shows it on a phone, wi
 });
 
 test('H-14 AC-2: with motion the new tie draws itself once', async ({ browser }) => {
-  await expect.poll(async () => (await fleet.session('auto-picked')).state, { timeout: 20_000 }).toBe('idle');
+  await expect.poll(async () => (await fleet.session('auto-picked')).state).toBe('idle');
   const page = await mapOn(browser, { width: 1440, height: 900 }, true);
   const { id } = await fleet.session('auto-picked');
   await fleet.ok('POST', `/api/sessions/${id}/handoff`, { accountId: work.id });
@@ -221,7 +221,7 @@ test('H-14 AC-2: with motion the new tie draws itself once', async ({ browser })
 });
 
 test('H-14 AC-2: a move made while the owner sees the map from far, where no card is drawn, shows for 12 s once they come nearer, and again as long after a dialog that lay over it', async ({ browser }) => {
-  await expect.poll(async () => (await fleet.session('auto-picked')).state, { timeout: 20_000 }).toBe('idle');
+  await expect.poll(async () => (await fleet.session('auto-picked')).state).toBe('idle');
   const page = await mapOn(browser, { width: 1440, height: 900 });
   const { id, name } = await fleet.session('auto-picked');
   const said = page.getByTestId(`session-card-${name}`).getByTestId('moved').filter({ visible: true });

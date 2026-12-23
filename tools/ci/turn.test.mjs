@@ -368,10 +368,10 @@ test('the turn as Docker keeps it: a look reads Docker\'s answer in a child proc
   assert.ok(longest < ANSWER_MS / 4, `and the run went on meanwhile (its lanes' output is read): at most ${longest} ms without a turn, ${turns} turns of 50 ms`);
 });
 
-test('run.mjs puts what begin() says of the full runs beside a partial one next to a red verdict, of one spec or of the whole run, and asks it nowhere else', () => {
+test('run.mjs puts what begin() says of the full runs beside a partial one next to a red verdict, of one spec or of the whole run, and asks it nowhere else; what other work had stands there too', () => {
   const src = fs.readFileSync(new URL('./run.mjs', import.meta.url), 'utf8');
   const red = src.indexOf("\n  const bad = steps.some((s) => s.result !== 'pass');\n");
-  const load = src.indexOf('\n  const load = bad && await beside();\n  if (load) console.log(`local-ci: ${load}`);\n');
+  const load = src.indexOf('\n  const gaveWay = bad && await beside();\n  if (gaveWay) console.log(`local-ci: ${gaveWay}`);\n  if (bad) console.log(`local-ci: ${cpu.words(load, done)}`);\n');
   const spec = src.indexOf('console.log(`local-ci: ${part}: ${bad ? ');
   const verdict = src.indexOf('console.log(`local-ci: ${verdict} for ');
   assert.ok(src.indexOf('steps.push(guard);') < red && red < load && load < spec && load < verdict, 'with the guard among the steps, and before either verdict line');

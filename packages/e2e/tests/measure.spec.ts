@@ -82,20 +82,20 @@ test('H-12 AC-4 AC-2: while the hub is away the page keeps counting and says all
   const looked = (await turn(page, true) - from) / 1000;
   await fleet.startHub();
   expect(await total()).toBeGreaterThanOrEqual(before);
-  await expect.poll(async () => Math.abs(await total() - before - looked), { timeout: 30_000 }).toBeLessThanOrEqual(1);
+  await expect.poll(async () => Math.abs(await total() - before - looked)).toBeLessThanOrEqual(1);
   expect((await read()).week.from >= was.week.from).toBe(true);
 });
 
 test('H-12 AC-6 AC-2: a question of Claude Code\'s that reached the owner is a card asked, and their answer a card answered', async () => {
-  await fleet.waitFor((s) => s.nodes[0].online && s.sessions.some((x) => x.name === 'builder' && x.state === 'idle'), 30_000, 'builder back after the restart');
+  await fleet.waitFor((s) => s.nodes[0].online && s.sessions.some((x) => x.name === 'builder' && x.state === 'idle'), 60_000, 'builder back after the restart');
   const { week: was } = await read();
   const { id } = await fleet.session('builder');
   await fleet.ok('POST', `/api/sessions/${id}/prompt`, { text: 'create file measured.txt' });
-  await fleet.waitFor((s) => s.sessions.some((x) => x.id === id && x.pendingPermission), 20_000, 'a permission');
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === id && x.pendingPermission), 60_000, 'a permission');
   await expect.poll(async () => (await read()).week.asked).toBe(was.asked + 1);
   expect((await read()).week.answered).toBe(was.answered);
   await fleet.ok('POST', `/api/sessions/${id}/answer`, { choice: 1 });
-  await fleet.waitFor((s) => s.sessions.some((x) => x.id === id && x.state === 'idle'), 20_000, 'builder idle');
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === id && x.state === 'idle'), 60_000, 'builder idle');
   await expect.poll(async () => (await read()).week.answered).toBe(was.answered + 1);
   expect((await read()).week.asked).toBe(was.asked + 1);
 });

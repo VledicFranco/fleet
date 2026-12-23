@@ -61,8 +61,8 @@ test('installable: the page links a manifest with its icons, and its service wor
   await page.reload();
   await expect(page.getByTestId('hub-unreachable')).toBeVisible();
   await fleet.startHub();
-  await expect(page.getByTestId('nav-fleet')).toBeVisible({ timeout: 30_000 });
-  for (const n of ['alpha', 'beta']) await expect(page.getByTestId(`node-card-${n}`).getByTestId('node-online')).toHaveText(/online/i, { timeout: 30_000 });
+  await expect(page.getByTestId('nav-fleet')).toBeVisible();
+  for (const n of ['alpha', 'beta']) await expect(page.getByTestId(`node-card-${n}`).getByTestId('node-online')).toHaveText(/online/i);
 });
 
 test('API and browser WebSocket require auth; cross-origin WebSocket is refused', async () => {

@@ -7,7 +7,7 @@ import type { SessionInfo } from '@fleet/protocol';
 import { sleep } from '../util.ts';
 import { DIALOG_GONE_MS, HOOK_GIVEN_MS, Questions } from './questions.ts';
 import { hookOutcome } from './signals.ts';
-import { answer, asks, bash, BOX, card, CONNECTS, menu, PAY, PLANNED, plans, RM, runs, tall, typed, until, uses, whole } from './typed.testkit.ts';
+import { answer, asks, bash, BOX, card, CONNECTS, menu, PAY, PLANNED, plans, read, resized, RM, runs, tall, typed, until, uses, whole } from './typed.testkit.ts';
 
 const paid = JSON.stringify(PAY.tool_input);
 
@@ -24,7 +24,7 @@ test('a dialog whose top comes into view only later, as in a terminal that grows
     if (!late) { w.draw(screen); await menu(w); }
     const said = card(w);
     assert.equal(w.s.lastClass?.dialog.text, '');
-    w.s.resize(100, 30);
+    resized(w, 30);
     w.draw(screen);
     await until(() => w.s.lastClass?.dialog.text !== '');
     await sleep(150);
@@ -44,15 +44,15 @@ test('a dialog that is drawn shorter, taller or with an explanation is not the o
     await menu(w);
     const said = card(w);
     w.hook('PermissionRequest', other);
-    if (from !== to) w.s.resize(100, to);
+    if (from !== to) resized(w, to);
     w.draw(then ?? screen);
-    await sleep(200);
+    await read(w);
     assert.equal(w.s.lastClass?.dialog.text, '');
     for (const choice of [1, 3]) await assert.rejects(answer(w, choice), /^Error: It asks for more than one thing at once/, `${from} to ${to}`);
     assert.deepEqual([card(w), w.written], [said, []]);
-    w.s.resize(100, 30);
+    resized(w, 30);
     w.draw(screen);
-    await sleep(200);
+    await read(w);
     assert.deepEqual(card(w), said);
     await answer(w, 1);
     assert.deepEqual(w.written, ['1'], 'all of it is on the screen again');
@@ -68,7 +68,7 @@ test('after a yes the next dialog of the same tool is not taken for the one that
     await menu(w);
     if (!late) w.hook('PermissionRequest', bob);
     await answer(w, 1);
-    if (sized) w.s.resize(100, 8);
+    if (sized) resized(w, 8);
     w.draw(tall(pays('Bob'), 8));
     await until(() => w.s.lastClass?.menu === true && w.s.lastClass.dialog.text === '');
     // Nothing on it says that it is not the first one, whose key was lost.
@@ -92,7 +92,7 @@ test('a question that shrank to its end is not the next one, which ends alike, o
   await until(() => w.s.lastClass?.dialog.text === '');
   await sleep(3100); // Claude Code has long drawn it anew
   w.draw(tall(plans(`Empty the table${steps}`), 10));
-  await sleep(200);
+  await read(w);
   w.s.resize(100, 30);
   w.draw(plans(`Empty the table${steps}`));
   await until(() => w.s.lastClass?.dialog.text !== '');
@@ -113,7 +113,7 @@ test('a question whose dialog was seen without its top takes no yes to the next 
     w.draw(tall(screen, lines));
     await menu(w);
     w.draw(tall(next, top)); // answered in the terminal
-    await sleep(200);
+    await read(w);
     await assert.rejects(answer(w, 1), /^Error: It asks for more than one thing at once/, `${lines} then ${top}`);
     assert.deepEqual(w.written, []);
   }
@@ -122,7 +122,7 @@ test('a question whose dialog was seen without its top takes no yes to the next 
   w.draw(shell(build));
   await menu(w);
   w.draw(shell(wipe));
-  await sleep(200);
+  await read(w);
   await assert.rejects(answer(w, 1), /^Error: It asks for more than one thing at once/);
   assert.deepEqual(w.written, []);
 });
@@ -192,9 +192,10 @@ test('A-23 AC-6: a command that is taller than the screen, answered and asked ag
     await sleep(DIALOG_GONE_MS + 300);
     w.hook('PermissionRequest', bash('npm test'));
     await asks(w, 'npm test');
+    const since = Date.now(); // before its dialog can be seen: what waits, waits from then
     w.draw(cut); // hookAfter null: that one's own, which looks the same as far as it is on the screen
     await menu(w);
-    const since = Date.now(), yes = answer(w, 1).then(() => null, (e: Error) => e.message);
+    const yes = answer(w, 1).then(() => null, (e: Error) => e.message);
     if (hookAfter !== null) { await sleep(hookAfter); w.hook('PermissionRequest', bash(long)); }
     const why = await yes;
     if (hookAfter !== null) assert.deepEqual([/more than one thing at once/.test(why ?? ''), w.written], [true, [String(first)]], `${says}: ${why}`);
@@ -214,9 +215,10 @@ test('A-23 changes none of the owner\'s answers: their no is typed at once also 
   w.hook('PermissionRequest', bash('npm test'));
   w.draw(tall(runs('npm test')));
   await menu(w);
-  const since = Date.now();
-  await answer(w, 3);
-  assert.deepEqual([w.written, Date.now() - since < 2000], [['1', '3'], true]);
+  const no = answer(w, 3);
+  await until(() => w.written.length > 1, 2000);
+  assert.deepEqual(w.written, ['1', '3'], 'at once, not after the 5 s in which a hook can come');
+  await no;
 });
 });
 

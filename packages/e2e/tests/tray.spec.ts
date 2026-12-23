@@ -20,7 +20,7 @@ test('her words move the open sheet while a finger is on its way to it, and so d
   const her = await fleet.session('Lysica');
   const asking = (st: { sessions: SessionInfo[] }) => st.sessions.filter((s) => s.pendingPermission);
   for (const name of ['api', 'site', 'notes']) await fleet.ok('POST', `/api/sessions/${(await fleet.session(name)).id}/prompt`, { text: `create file ${name}-moved.txt` });
-  await fleet.waitFor((st) => asking(st).length === 3, 20_000, 'three permissions');
+  await fleet.waitFor((st) => asking(st).length === 3, 60_000, 'three permissions');
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
   const page = await ctx.newPage();
   await login(page, fleet);
@@ -44,7 +44,7 @@ test('her words move the open sheet while a finger is on its way to it, and so d
       setTimeout(press, 120);
     }).observe(document.body, { childList: true, subtree: true });
   }, { there, at });
-  const twice = () => expect.poll(() => page.evaluate(() => (window as unknown as { pressed: number }).pressed), { timeout: 20_000 }).toBe(2);
+  const twice = () => expect.poll(() => page.evaluate(() => (window as unknown as { pressed: number }).pressed)).toBe(2);
   await expect(yes.first(), 'it has stood there long enough to be read').not.toHaveAttribute('aria-disabled', 'true');
   const stood = await middle();
   await pressAs(true, stood);
@@ -63,8 +63,8 @@ test('her words move the open sheet while a finger is on its way to it, and so d
   expect(asking(await fleet.state()), 'nothing that nobody read was answered').toHaveLength(3);
   // And once it stands, one ordinary tap answers one.
   await yes.first().tap();
-  for (const s of asking(await fleet.waitFor((st) => asking(st).length === 2, 20_000, 'one of them answered'))) await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 1 });
-  await fleet.waitFor((st) => asking(st).length === 0, 20_000, 'all answered');
+  for (const s of asking(await fleet.waitFor((st) => asking(st).length === 2, 60_000, 'one of them answered'))) await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 1 });
+  await fleet.waitFor((st) => asking(st).length === 0, 60_000, 'all answered');
   await ctx.close();
 });
 
@@ -307,7 +307,7 @@ test('she asks in her own panel on a short phone: the question and its answers a
   const her = await fleet.session('Lysica');
   const asks = async (text: string) => {
     await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text });
-    await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.pendingPermission), 20_000, `she asks about ${text.slice(0, 30)}`);
+    await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.pendingPermission), 60_000, `she asks about ${text.slice(0, 30)}`);
   };
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 375, height: 553 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
@@ -329,7 +329,7 @@ test('she asks in her own panel on a short phone: the question and its answers a
   await page.screenshot({ path: test.info().outputPath('phone-she-asks.png'), animations: 'disabled' });
   await expect(yes).not.toHaveAttribute('aria-disabled', 'true');
   await yes.tap();
-  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.state === 'idle'), 20_000, 'allowed, and done');
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.state === 'idle'), 60_000, 'allowed, and done');
   await expect(page.getByTestId('lys-input')).toBeVisible();
   await asks(`create file ${'deeper/'.repeat(200)}hers-2.txt`);
   await expect(box).toBeVisible();
@@ -378,6 +378,6 @@ test('she asks in her own panel on a short phone: the question and its answers a
   await page.setViewportSize({ width: 375, height: 553 });
   await expect(yes).not.toHaveAttribute('aria-disabled', 'true');
   await yes.tap();
-  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.state === 'idle'), 20_000, 'and so is the long one');
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.state === 'idle'), 60_000, 'and so is the long one');
   await ctx.close();
 });

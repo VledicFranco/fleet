@@ -41,6 +41,12 @@ export function shaky(g: ReturnType<typeof ground>) {
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function until(what: string, ok: () => unknown): Promise<void> { for (let i = 0; i < 400; i++) { if (ok()) return; await sleep(5); } assert.fail(`timed out: ${what}`); }
+/** Whether `p` ends before a timer of `ms` set just before it: a busy computer rings both late, in their order, where the clock would blame `p`. */
+export async function within(ms: number, p: () => Promise<unknown>): Promise<boolean> {
+  let t: NodeJS.Timeout | undefined;
+  const late = new Promise<false>((r) => { t = setTimeout(() => r(false), ms); });
+  try { return await Promise.race([p().then(() => true as const), late]); } finally { clearTimeout(t); }
+}
 
 export const Data = z.object({ n: z.number(), by: z.string() });
 export type Data = z.infer<typeof Data>;

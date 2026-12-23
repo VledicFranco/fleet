@@ -13,7 +13,7 @@ test.beforeAll(async () => {
   fleet = await Fleet.start({ nodes: ['alpha'], hubEnv: { FLEET_LYSICA_KEEP: 'on' } });
   await fleet.loggedInAccount('alpha', 'main');
   // The keeper starts her a tick after a ready account reports in: her thread is hers to draw once she is there.
-  await expect.poll(async () => (await fleet.ok<{ session: { name: string } | null }>('GET', '/api/lysica')).session?.name, { timeout: 20_000 }).toBe('Lysica');
+  await expect.poll(async () => (await fleet.ok<{ session: { name: string } | null }>('GET', '/api/lysica')).session?.name).toBe('Lysica');
 });
 test.afterAll(async () => { await fleet?.stop(); });
 

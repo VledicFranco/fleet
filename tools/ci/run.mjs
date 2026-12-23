@@ -24,7 +24,8 @@ import { parseArgs } from 'node:util';
 import { Failure, git, run } from '../k8s/kube.mjs';
 import { snapshot } from '../k8s/snapshot.mjs';
 import { image } from './image.mjs';
-import { again, DEAD_MS, lanes, specFiles, startedAt } from './plan.mjs';
+import * as cpu from './load.mjs';
+import { again, canRunAgain, DEAD_MS, lanes, specFiles, startedAt } from './plan.mjs';
 import { afterShards, laneResults, laneScript, peakOf, redFiles, redLines, reportOf, said, toPrint, verdictOf } from './results.mjs';
 import { dropOldLogs, keep, logRun, recordOf, runnerOf } from './records.mjs';
 import { begin, cpuWeight, dockerTurn, lostTurn, turnName } from './turn.mjs';
@@ -84,7 +85,7 @@ function lane(name, checks, sha, tag, logs) {
         console.log(`  ${s.name.slice(0, 64).padEnd(66)} ${s.result} (${s.seconds}s)`);
         for (const l of toPrint(c, s.result, said(text, i, nonce))) console.log(`      | ${l}`);
       });
-      resolve({ name, seconds: Math.round((Date.now() - began) / 1000), peakMB: peakOf(text, nonce), steps, reports: checks.flatMap((c, i) => (c.report ? [{ check: c, result: steps[i].result, tally: reports[i] }] : [])) });
+      resolve({ name, seconds: Math.round((Date.now() - began) / 1000), peakMB: peakOf(text, nonce), cpu: cpu.cpuOf(text, nonce), steps, reports: checks.flatMap((c, i) => (c.report ? [{ check: c, result: steps[i].result, tally: reports[i] }] : [])) });
     });
   });
 }
@@ -134,10 +135,11 @@ async function main() {
   }
   let left = [];
   if (o.again) {
+    const { steps: were } = recordOf(records, git(['rev-parse', `${o.again}^{tree}`], { cwd })) ?? { steps: [] };
     let checks;
-    ({ checks, left } = again(recordOf(records, git(['rev-parse', `${o.again}^{tree}`], { cwd }))?.steps ?? [], tracked));
-    if (!checks.length && left.length) throw new Failure(`nothing of what was red can run again alone: ${left.join(', ')}`);
-    // With nothing left to run (the red tests are not in this commit yet), it is green.
+    ({ checks, left } = again(were, tracked));
+    if (!canRunAgain(were)) throw new Failure(left.length ? `nothing of what was red can run again alone: ${left.join(', ')}` : `${o.again} has no red run`);
+    // With nothing left to run here (the red tests are not in this commit yet), it is green: a later commit has them.
     plan = new Map(checks.length ? [['again', checks]] : []);
     if (left.length) console.log(`local-ci: not run again, since nothing can run it alone: ${left.join(', ')}`);
   }
@@ -146,7 +148,12 @@ async function main() {
   dropOldLogs(records);
   fs.mkdirSync(logs, { recursive: true });
   console.log(`local-ci: verifying ${what} (tree ${tree.slice(0, 7)}) in ${plan.size} containers`);
+  // How busy the computer is: only told, here and next to a red verdict. The shards stay as many: the kernel shares the CPU
+  // by container, so fewer would leave each its share and only make the run longer.
+  const busy = await cpu.takenNow(), from = cpu.reading(), slower = cpu.before(busy, from.cores);
+  if (slower) console.log(`local-ci: ${slower}`);
   const done = await Promise.all([...plan].map(([name, checks]) => lane(name, checks, sha, tag, logs)));
+  const load = cpu.during({ from, to: cpu.reading(), lanes: done, busy });
   const lost = lostTurn(turn, mine);
   if (lost) throw new Failure(lost);
   const steps = done.flatMap((d) => d.steps);
@@ -165,20 +172,21 @@ async function main() {
   const took = Math.round((Date.now() - t0) / 1000);
   const bad = steps.some((s) => s.result !== 'pass');
   // Next to a red verdict of a partial run: the load it gave way to, the full runs that had the turn meanwhile by name.
-  const load = bad && await beside();
-  if (load) console.log(`local-ci: ${load}`);
+  const gaveWay = bad && await beside();
+  if (gaveWay) console.log(`local-ci: ${gaveWay}`);
+  if (bad) console.log(`local-ci: ${cpu.words(load, done)}`);
   /** The part of local CI this was, if not all of it or all but the browser suite: it records no verdict of the tree. */
   const part = o.only ?? (o.again && (left.length ? 'what was red and can run again' : 'what was red'));
   const verdict = part ? (bad ? 'fail' : 'pass') : verdictOf(steps, { e2e });
   const at = new Date().toISOString();
-  logRun(records, { at, tree, commit: sha, what, from: path.basename(cwd), kind: o.only ? `only ${o.only}` : o.again ? 'again' : o.quick ? 'quick' : 'full', verdict, waited, seconds: took,
-    red: steps.filter((s) => s.result !== 'pass').map(({ name, result, files }) => ({ name, result, files })), lanes: Object.fromEntries(done.map((d) => [d.name, { seconds: d.seconds, peakMB: d.peakMB }])), logs: path.basename(logs) });
+  logRun(records, { at, tree, commit: sha, what, from: path.basename(cwd), kind: o.only ? `only ${o.only}` : o.again ? 'again' : o.quick ? 'quick' : 'full', verdict, runner, waited, seconds: took, load,
+    red: steps.filter((s) => s.result !== 'pass').map(({ name, result, files }) => ({ name, result, files })), lanes: Object.fromEntries(done.map((d) => [d.name, { seconds: d.seconds, peakMB: d.peakMB, cpu: d.cpu }])), logs: path.basename(logs) });
   if (part) {
     console.log(`local-ci: ${part}: ${bad ? 'fail' : 'pass'} in ${took}s (one part of local CI: nothing recorded); log in ${logs}`);
     return bad ? 1 : 0;
   }
   const main = spawnSync('git', ['rev-parse', '-q', '--verify', 'origin/main'], { cwd, encoding: 'utf8' }).stdout.trim() || 'unknown';
-  const stands = keep(records, { tree, commit: sha, main, verdict, what, at, runner, node: `container ${tag}`, platform: 'linux container', seconds: took, steps });
+  const stands = keep(records, { tree, commit: sha, main, verdict, what, at, runner, node: `container ${tag}`, platform: 'linux container', seconds: took, load, steps });
   console.log(`local-ci: ${verdict} for ${what} (tree ${tree.slice(0, 7)}) in ${took}s; logs in ${logs}`);
   if (stands.at !== at) console.log(`local-ci: this tree keeps the ${stands.verdict} of its full run (${stands.at}): only another full run replaces it`);
   return verdict === 'pass' ? 0 : 1;

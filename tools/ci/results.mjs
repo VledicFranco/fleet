@@ -1,6 +1,7 @@
 // How a lane's container says what each check did, and what a run makes of it: each step's result, whether every browser
 // test ran once, the seconds for the next plan (plan.mjs) and the verdict. Pure (results.test.mjs).
 import { StringDecoder } from 'node:string_decoder';
+import { cpuLine } from './load.mjs';
 import { fileOf } from './plan.mjs';
 
 /**
@@ -50,7 +51,7 @@ export function laneScript(sha, checks, nonce) {
     // timeout's own exit code is 124 (137 when the process had to be killed). No input: what is left of it is this script.
     ...checks.map((c, i) => `printf '\\n@@${nonce} start ${i}\\n'; s=$(date +%s%N); ${c.plain ? `FLEET_TESTS_REPORT=${c.report} ` : ''}timeout -k 10 ${c.limit} bash -c ${q(c.run)} </dev/null; r=$?; printf '\\n@@${nonce} end ${i} %s %s\\n' "$r" "$(( ($(date +%s%N) - s) / 1000000 ))"${
       c.report ? `; printf '@@${nonce} report ${i} %s\\n' "$(${c.plain ? 'cat' : `node -e ${q(TALLY)}`} ${q(c.report)} </dev/null 2>/dev/null)"` : ''}`),
-    `printf '\\n@@${nonce} peak %s\\n' "$(cat /sys/fs/cgroup/memory.peak </dev/null 2>/dev/null)"`,
+    `printf '\\n@@${nonce} peak %s\\n' "$(cat /sys/fs/cgroup/memory.peak </dev/null 2>/dev/null)"`, cpuLine(nonce),
   ].join('\n');
 }
 

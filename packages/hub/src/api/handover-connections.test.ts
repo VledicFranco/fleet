@@ -67,7 +67,7 @@ test('a hub on standby serves a connection its keeper routes to it (a rollback u
   const w = await world();
   const k = await kept(w);
   const get = () => new Promise<string>((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port: k.port, path: '/api/me', agent: false, timeout: 3000 }, (res) => { res.resume(); resolve(`${res.statusCode} ${res.headers.connection}`); });
+    const req = http.get({ host: '127.0.0.1', port: k.port, path: '/api/me', agent: false, timeout: 60_000 }, (res) => { res.resume(); resolve(`${res.statusCode} ${res.headers.connection}`); });
     req.on('error', (e) => resolve(`error: ${e.message}`));
     req.on('timeout', () => req.destroy(new Error('timeout')));
   });

@@ -37,9 +37,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test('handing over: a link with a call in flight stays open until its answer arrives, then closes with 1012', async () => {
   const { links, ws } = linked();
-  const call = links.rpc('n1', 'session.list' as never, {} as never, 5000);
+  const call = links.rpc('n1', 'session.list' as never, {} as never, 60_000);
   await sleep(10);
-  links.handOver(1012, 'replaced', 2000);
+  links.handOver(1012, 'replaced', 60_000); // (that a call which never ends is not waited for longer: the next test)
   await sleep(150);
   assert.equal(ws.closed, null, 'still open: the node is answering');
   const rpc = ws.sent.find((m) => m.t === 'rpc')!;

@@ -140,11 +140,12 @@ test('what does not fit is refused by name: a type, an empty text, a length, a c
 });
 
 test('a huge text is refused at once, whatever it holds: the file is read at every step, and the hub waits for it', () => {
-  const t0 = performance.now();
+  const before = process.cpuUsage(); // its own work: a busy computer adds nothing to it
   for (const key of ['name', 'identity', 'style', 'voice'] as const) {
     assert.throws(() => parsePersona({ [key]: `<${' '.repeat(60_000)}x` }), (e: unknown) => e instanceof PersonaRefused && /is longer than/.test(e.message));
   }
-  assert.ok(performance.now() - t0 < 1000, `${performance.now() - t0} ms`);
+  const { user, system } = process.cpuUsage(before);
+  assert.ok(user + system < 1_000_000, `${Math.round((user + system) / 1000)} ms`);
 });
 
 test('the largest persona still fits the one command line Windows allows', () => {

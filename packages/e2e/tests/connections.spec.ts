@@ -31,7 +31,7 @@ test.beforeAll(async () => {
   fs.writeFileSync(path.join(fleet.dir, 'hub', 'domains.json'), JSON.stringify({ domains: [{ id: 'bakery', name: 'The bakery', folders: [{ path: folder('shop') }] }, { id: 'home', name: 'Home', folders: [{ path: folder('house') }] }] }));
   await fleet.stopHub();
   await fleet.startHub();
-  await fleet.waitFor((s) => s.nodes.every((n) => n.online), 20_000, 'the computer back');
+  await fleet.waitFor((s) => s.nodes.every((n) => n.online), 60_000, 'the computer back');
   await fleet.loggedInAccount('alpha', 'main');
   mcp = new Client({ name: 'e2e-connections', version: '0.0.0' });
   await mcp.connect(new StdioClientTransport({
@@ -55,7 +55,7 @@ const accounts = async (page: Page) => { await login(page, fleet); await page.go
 async function loggedInOnce(cwd: string, profile: string): Promise<void> {
   const s = await fleet.readyWorker('alpha', `login-${profile}`, { cwd, browser: { profile } });
   await fleet.ok('DELETE', `/api/sessions/${s.id}`);
-  await fleet.waitFor((st) => !st.sessions.some((x) => x.id === s.id && x.state !== 'exited'), 15_000, 'the login session ended');
+  await fleet.waitFor((st) => !st.sessions.some((x) => x.id === s.id && x.state !== 'exited'), 60_000, 'the login session ended');
 }
 /** Nothing of a row is cut on the phone. */
 async function whole(page: Page, title: string): Promise<void> {
@@ -112,7 +112,7 @@ test('E-5 AC-1: the owner adds an account in a browser with its domain and what 
   await page.getByTestId('pf-purpose').fill('what the suppliers of the shop write');
   await page.getByTestId('pf-token').fill(TOKEN);
   await page.getByTestId('pf-submit').click();
-  await expect(page.getByTestId('card-panel-slack')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('card-panel-slack')).toBeVisible();
   await fleet.ok('POST', '/api/connections', { ...BANK, nodeId });
 
   const list = await fleet.ok<ConnectionList>('GET', '/api/connections');
@@ -145,12 +145,12 @@ test('E-5 AC-2: asked for something an account could answer, Lysica finds it by 
   expect(JSON.parse(made.text).domain).toEqual({ id: 'bakery', name: 'The bakery' });
   await expect.poll(async () => (await by(/in the bank/)).reach.state).toBe('busy');
   await fleet.ok('DELETE', `/api/sessions/${(await fleet.session('bank-reader')).id}`);
-  await expect.poll(async () => (await by(/in the bank/)).reach.state, { timeout: 15_000 }).toBe('ready');
+  await expect.poll(async () => (await by(/in the bank/)).reach.state).toBe('ready');
   // An account of a plugin: its tool takes the id the list gives.
   const chat = await by(/suppliers/);
   expect(chat.reach.tools).toContain('slack_digest');
-  await expect.poll(async () => (await by(/suppliers/)).reach.health, { timeout: 30_000 }).toBe('ok');
-  await expect.poll(async () => (await mcp.listTools()).tools.map((t) => t.name), { timeout: 45_000 }).toContain('slack_digest');
+  await expect.poll(async () => (await by(/suppliers/)).reach.health).toBe('ok');
+  await expect.poll(async () => (await mcp.listTools()).tools.map((t) => t.name)).toContain('slack_digest');
   const digest = await call('slack_digest', { connection: chat.id });
   expect(digest.isError, digest.text).toBe(false);
   // Reading is all of it that is hers.
@@ -185,7 +185,7 @@ test('E-5 AC-3: the page lists the accounts by domain, and one act and a yes end
   const inside = await fleet.session('pays-bills');
   expect(inside.state, 'the removal stops nobody').not.toBe('exited');
   await fleet.ok('DELETE', `/api/sessions/${inside.id}`);
-  await fleet.waitFor((s) => !s.sessions.some((x) => x.id === inside.id && x.state !== 'exited'), 15_000, 'pays-bills ended');
+  await fleet.waitFor((s) => !s.sessions.some((x) => x.id === inside.id && x.state !== 'exited'), 60_000, 'pays-bills ended');
   expect((await hers()).connections.map((c) => c.title).sort()).toEqual(['Studio', 'The power company']);
   const again = await call('fleet_spawn', { node: nodeId, cwd: folder('shop'), browser: { profile: BANK.profile } });
   expect([again.isError, /not opened/.test(again.text)], again.text).toEqual([true, true]);

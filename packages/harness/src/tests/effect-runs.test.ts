@@ -23,7 +23,7 @@ import {
   solved,
   solveWith,
 } from '../index.ts';
-import { ask, backendsOf, CRM, clock, MAIL, NOTES, POLICY, run, world } from './kit.ts';
+import { ask, backendsOf, CRM, clock, inTime, MAIL, NOTES, POLICY, run, world } from './kit.ts';
 
 const later = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -113,7 +113,7 @@ const heldProgram = () => {
   return { letGo, run: () => Effect.uninterruptible(Effect.andThen(Effect.promise(() => held), Effect.succeed({ claim: solved() }))) };
 };
 
-test('a harness that makes its program uninterruptible is still left at the deadline and at a stop', { timeout: 1_500 }, async (t) => {
+test('a harness that makes its program uninterruptible is still left at the deadline and at a stop', async (t) => {
   const { letGo, run: program } = heldProgram();
   t.after(letGo);
   const stubborn = harness({
@@ -122,13 +122,14 @@ test('a harness that makes its program uninterruptible is still left at the dead
     regions: [DEALS],
     run: program,
   });
-  const timed = await run(stubborn, ask('Read', { region: DEALS }), world(), { timeoutMs: 40 });
+  const timed = await inTime(1_500, run(stubborn, ask('Read', { region: DEALS }), world(), { timeoutMs: 40 }));
   assert.equal(timed.outcome.status === 'residual' && timed.outcome.reason, 'budget');
   const request = solveWith(stubborn, ask('Read', { region: DEALS }), { policy: POLICY, backends: backendsOf(world()), now: clock() });
-  assert.equal(await Effect.runPromise(Effect.timeoutOrElse(request, { duration: 30, orElse: () => Effect.succeed('stopped' as const) })), 'stopped');
+  const stopped = Effect.runPromise(Effect.timeoutOrElse(request, { duration: 30, orElse: () => Effect.succeed('stopped' as const) }));
+  assert.equal(await inTime(1_500, stopped), 'stopped');
 });
 
-test("what a harness provides around a run it starts does not reach the kernel's code for that run: a clock that never fires does not lift the deadline", { timeout: 10_000 }, async () => {
+test("what a harness provides around a run it starts does not reach the kernel's code for that run: a clock that never fires does not lift the deadline", async () => {
   let aborted = false;
   const hangs = {
     add: (_args: unknown, opts: { signal: AbortSignal }) =>
@@ -156,7 +157,7 @@ test("what a harness provides around a run it starts does not reach the kernel's
     run: (_input, _caps, ctx) => Effect.as(Effect.provideService(ctx.run(child, { text: 'add', region: DEALS }), ClockRef, frozen), { claim: solved() }),
   });
   // the write never answers: without the deadline this never returns
-  await run(parent, ask('Add a note', { region: DEALS, grant: grant([NOTES.name], ['write']) }), world(), { timeoutMs: 40, backends: { ...backendsOf(world()), [NOTES.name]: hangs } });
+  await inTime(10_000, run(parent, ask('Add a note', { region: DEALS, grant: grant([NOTES.name], ['write']) }), world(), { timeoutMs: 40, backends: { ...backendsOf(world()), [NOTES.name]: hangs } }));
   assert.equal(aborted, true, 'the write in flight was told at the deadline');
 });
 
@@ -281,26 +282,26 @@ test('a change a person says yes to is the one they were shown: what a harness k
   assert.equal(logged?.intent.args.text, w.notes.written[0]?.text);
 });
 
-test('the runs a harness left running are stopped all at once, not one after another', { timeout: 10_000 }, async (t) => {
+test('the runs a harness left running are stopped all at once, not one after another', { timeout: 60_000 }, async (t) => {
   const { letGo, run: program } = heldProgram();
   t.after(letGo);
   const stubborn = harness({ id: 'stubborn', summary: 'will not let go', regions: [DEALS], run: program });
   const many = harness({
     id: 'many',
-    summary: 'leaves a hundred runs behind',
+    summary: 'leaves four hundred runs behind',
     regions: [DEALS],
     parts: [stubborn],
     run: (_input, _caps, ctx) =>
       Effect.gen(function* () {
-        for (let i = 0; i < 100; i++) yield* Effect.forkDetach(ctx.run(stubborn, { text: `part ${i}`, region: DEALS }));
+        for (let i = 0; i < 400; i++) yield* Effect.forkDetach(ctx.run(stubborn, { text: `part ${i}`, region: DEALS }));
         yield* Effect.sleep(5);
         return { claim: solved() };
       }),
   });
   const started = Date.now();
-  await run(many, ask('Read', { region: DEALS }), world(), { timeoutMs: 20_000 });
-  // each is waited for 50 ms: one after another takes 5 s, all at once a tenth of a second on a calm computer
-  assert.ok(Date.now() - started < 2_500, `ended after ${Date.now() - started} ms`);
+  await run(many, ask('Read', { region: DEALS }), world(), { timeoutMs: 50_000 });
+  // each is waited for 50 ms: one after another takes 20 s however fast the computer, all at once a moment, and a busy one has 15 s for it
+  assert.ok(Date.now() - started < 15_000, `ended after ${Date.now() - started} ms`);
 });
 
 test('an answer nested deeper than any record is a crash of that harness, and the request still answers', async () => {

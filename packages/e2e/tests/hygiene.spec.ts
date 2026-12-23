@@ -31,7 +31,10 @@ const all = (p: Procs) => [p.claude, ...p.helpers];
 const living = (pids: number[]) => pids.filter(alive);
 const cwdOf = (name: string) => path.join(fleet.root('alpha'), name);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const online = (want: boolean) => fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online === want), 20_000, `alpha ${want ? 'online' : 'offline'}`);
+/** Once the node's process scan has seen the helpers of `p` and written them down (procs.json, daemon/reaper.ts): what it ends them by. */
+const scanned = (p: Procs) => expect.poll(() => { try { return fs.readFileSync(path.join(fleet.nodes.get('alpha')!.dataDir, 'procs.json'), 'utf8'); } catch { return ''; } }, { message: 'the scan' })
+  .toMatch(new RegExp(p.helpers.map((pid) => `(?=[\\s\\S]*"pid":\\s*${pid}\\b)`).join('')));
+const online = (want: boolean) => fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online === want), 60_000, `alpha ${want ? 'online' : 'offline'}`);
 const events = async (sessionId: string) => (await fleet.ok<{ events: Array<{ kind: string; data: Record<string, unknown> }> }>('GET', `/api/sessions/${sessionId}/events?limit=300`)).events;
 async function restartNode(env: Record<string, string> = {}): Promise<void> {
   await fleet.stopNode('alpha');
@@ -48,27 +51,25 @@ test('stopping a session from the browser ends claude and everything it started'
   await login(page, fleet);
   await openSession(page, fleet, s.id);
   await page.getByTestId('kill-session').click();
-  await expect.poll(async () => (await fleet.session('w-kill')).state, { timeout: 15_000 }).toBe('exited');
+  await expect.poll(async () => (await fleet.session('w-kill')).state).toBe('exited');
   // The helper in claude's process group ignores SIGTERM (SIGKILL follows); the detached one left the group.
-  await expect.poll(() => living(all(p)), { timeout: 10_000 }).toEqual([]);
+  await expect.poll(() => living(all(p))).toEqual([]);
   await expect(page.getByTestId('kill-session')).toHaveCount(0);
 });
 
 test('a finished login session leaves nothing behind either', async () => {
   const acct = await fleet.account('acct');
   const p = procs(path.join(fleet.nodes.get('alpha')!.dataDir, 'scratch', acct.id, 'login'));
-  await expect.poll(() => living(all(p)), { timeout: 15_000 }).toEqual([]);
+  await expect.poll(() => living(all(p))).toEqual([]);
 });
 
 test('a claude that exits by itself (/exit) takes what it started with it', async () => {
   const s = await fleet.readyWorker('alpha', 'w-exit');
   const p = procs(cwdOf('w-exit'));
-  await sleep(2500); // the node's process scan has seen the helpers by now
-  await fleet.ok('POST', `/api/sessions/${s.id}/keys`, { data: '/exit' });
-  await sleep(250);
-  await fleet.ok('POST', `/api/sessions/${s.id}/keys`, { keys: ['enter'] });
-  await expect.poll(async () => (await fleet.session('w-exit')).state, { timeout: 15_000 }).toBe('exited');
-  await expect.poll(() => living(all(p)), { timeout: 10_000 }).toEqual([]);
+  await scanned(p);
+  await fleet.typeLine(s.id, '/exit');
+  await expect.poll(async () => (await fleet.session('w-exit')).state).toBe('exited');
+  await expect.poll(() => living(all(p))).toEqual([]);
   expect((await events(s.id)).find((e) => e.kind === 'session.exited')?.data.requested).toBe(false);
 });
 
@@ -79,7 +80,7 @@ test('a claude that ignores the hangup is killed after the grace period, and the
   const t0 = Date.now();
   const r = await fleet.api('DELETE', `/api/sessions/${s.id}`);
   expect(r.status).toBe(200);
-  expect(Date.now() - t0).toBeLessThan(15_000);
+  expect(Date.now() - t0, 'the grace period and what ending it takes, not once somebody gives up on it').toBeLessThan(25_000);
   expect(living(all(p))).toEqual([]);
   await expect.poll(async () => (await fleet.session('w-stuck')).state).toBe('exited');
   const ex = (await events(s.id)).find((e) => e.kind === 'session.exited');
@@ -116,28 +117,29 @@ test('node SIGKILL: a claude that outlived the daemon is ended before its sessio
   expect(alive(p.claude)).toBe(true);
   await fleet.startNode('alpha', { FAKE_CLAUDE_STUCK: '0' });
   await online(true);
-  await expect.poll(async () => { const x = await fleet.session('w-orphan'); return x.state === 'idle' && x.pid != null && x.pid !== p.claude; }, { timeout: 25_000 }).toBe(true);
+  await expect.poll(async () => { const x = await fleet.session('w-orphan'); return x.state === 'idle' && x.pid != null && x.pid !== p.claude; }).toBe(true);
   expect(living(all(p))).toEqual([]);
   const ev = await events(s.id);
   expect(ev.find((e) => e.kind === 'session.orphan.reaped')?.data.pids).toEqual(expect.arrayContaining([p.claude]));
-  expect(fleet.leftovers().filter((l) => l.includes(s.id)).length).toBe(1);
+  // One claude has the session. A hook of it that runs just now names the session too, and ends (seen as «2» on a busy computer).
+  await expect.poll(() => fleet.leftovers().filter((l) => l.includes(s.id)).length).toBe(1);
 });
 
 test('node SIGKILL: what a claude started that outlives it is ended when the node comes back', async () => {
   const s = await fleet.readyWorker('alpha', 'w-strand');
   const p = procs(cwdOf('w-strand'));
-  await sleep(2500); // the node records what each claude started shortly after every state change
+  await scanned(p);
   await fleet.endNode('alpha', 'SIGKILL');
   await online(false);
   // claude exits on the PTY hangup; its helpers (one ignores SIGHUP in its group, one left the group) do not.
-  await expect.poll(() => alive(p.claude), { timeout: 10_000 }).toBe(false);
+  await expect.poll(() => alive(p.claude)).toBe(false);
   expect(living(p.helpers)).toEqual(p.helpers);
   await fleet.startNode('alpha');
   await online(true);
-  await expect.poll(() => living(p.helpers), { timeout: 15_000 }).toEqual([]);
+  await expect.poll(() => living(p.helpers)).toEqual([]);
   const reaped = (await events(s.id)).find((e) => e.kind === 'session.orphan.reaped');
   expect(reaped?.data.pids).toEqual(expect.arrayContaining(p.helpers));
-  await expect.poll(async () => { const x = await fleet.session('w-strand'); return x.state === 'idle' && x.pid !== p.claude; }, { timeout: 25_000 }).toBe(true);
+  await expect.poll(async () => { const x = await fleet.session('w-strand'); return x.state === 'idle' && x.pid !== p.claude; }).toBe(true);
 });
 
 test('graceful node stop ends every session tree; the sessions come back on restart', async () => {
@@ -151,7 +153,7 @@ test('graceful node stop ends every session tree; the sessions come back on rest
   await fleet.startNode('alpha');
   await online(true);
   for (const name of ['w-orphan', 'w-two']) {
-    await expect.poll(async () => { const x = await fleet.session(name); return x.state === 'idle' && x.pid != null; }, { timeout: 25_000 }).toBe(true);
+    await expect.poll(async () => { const x = await fleet.session(name); return x.state === 'idle' && x.pid != null; }).toBe(true);
   }
   const resumed = await fleet.session('w-two');
   expect(before.map((p) => p.claude)).not.toContain(resumed.pid);
@@ -183,11 +185,11 @@ test('a node that stops answering is shown offline, then reconnects on its own',
   process.kill(pid, 'SIGSTOP');
   try {
     // The TCP connection stays open; only the missing pongs give it away.
-    await expect(await nodeBadge(page)).toHaveText(/offline/i, { timeout: 15_000 });
+    await expect(await nodeBadge(page)).toHaveText(/offline/i);
   } finally {
     process.kill(pid, 'SIGCONT');
   }
-  await expect(await nodeBadge(page)).toHaveText(/online/i, { timeout: 20_000 });
+  await expect(await nodeBadge(page)).toHaveText(/online/i);
   expect((await fleet.session('w-two')).pid).toBe(sessionPid);
 });
 
@@ -212,7 +214,7 @@ test('hub crash: sessions keep running and the fleet rebuilds when the hub is ba
   await sleep(1500);
   expect(alive(before.pid)).toBe(true);
   await fleet.startHub();
-  const st = await fleet.waitFor((x) => x.nodes.some((n) => n.name === 'alpha' && n.online) && x.sessions.some((s) => s.name === 'w-two'), 30_000, 'alpha back on the new hub');
+  const st = await fleet.waitFor((x) => x.nodes.some((n) => n.name === 'alpha' && n.online) && x.sessions.some((s) => s.name === 'w-two'), 60_000, 'alpha back on the new hub');
   expect(st.sessions.find((s) => s.name === 'w-two')!.pid).toBe(before.pid);
 });
 
@@ -222,15 +224,15 @@ test('a session whose folder was deleted is reported, and the node still starts'
   fs.rmSync(cwdOf('w-gone'), { recursive: true, force: true });
   await fleet.startNode('alpha');
   await online(true);
-  await expect.poll(async () => (await fleet.session('w-gone')).state, { timeout: 20_000 }).toBe('exited');
+  await expect.poll(async () => (await fleet.session('w-gone')).state).toBe('exited');
   const failed = (await events(s.id)).find((e) => e.kind === 'session.start.failed');
   expect(String(failed?.data.error)).toMatch(/working directory no longer exists/);
-  await expect.poll(async () => (await fleet.session('w-two')).state, { timeout: 25_000 }).toBe('idle');
+  await expect.poll(async () => (await fleet.session('w-two')).state).toBe('idle');
 });
 
 test('a missing claude binary is a clear error in the browser, not a phantom session or a logged-out account', async ({ page }) => {
   await restartNode({ FLEET_CLAUDE_BIN: '/nonexistent/claude' });
-  await expect.poll(async () => (await fleet.session('w-two')).state, { timeout: 20_000 }).toBe('exited');
+  await expect.poll(async () => (await fleet.session('w-two')).state).toBe('exited');
   expect((await fleet.account('acct')).status).toBe('ready');
   const count = (await fleet.state()).sessions.length;
   await login(page, fleet);

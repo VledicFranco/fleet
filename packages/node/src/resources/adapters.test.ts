@@ -105,9 +105,9 @@ test('Windows, for real: a process the system paged out takes what it took', { s
   } finally { reader.rest(); child.kill('SIGKILL'); }
 });
 
-test('this computer, for real: a process that holds 200 MB and keeps a core busy, with the child it started', { timeout: 60_000 }, async () => {
-  const busy = `const held = Buffer.alloc(200 * 1024 * 1024, 1); const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' }); console.log(c.pid); const end = Date.now() + 60000; (function spin() { const t = Date.now() + 50; while (Date.now() < t) held[0]++; if (Date.now() < end) setImmediate(spin); else c.kill(); })();`;
-  const child = spawn(process.execPath, ['-e', busy], { stdio: ['ignore', 'pipe', 'inherit'] });
+test('this computer, for real: a process that holds 200 MB and keeps a core busy, with the child it started', { timeout: 150_000 }, async () => {
+  const busy = `const held = Buffer.alloc(200 * 1024 * 1024, 1); const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore' }); console.log(c.pid); const end = Date.now() + 120000; let from = null; process.stdin.once('data', () => { from = process.cpuUsage(); }); (function spin() { const t = Date.now() + 50; while (Date.now() < t) held[0]++; if (from) { const u = process.cpuUsage(from); if (u.user + u.system > 800000) { from = null; console.log('spent'); } } if (Date.now() < end) setImmediate(spin); else c.kill(); })();`;
+  const child = spawn(process.execPath, ['-e', busy], { stdio: ['pipe', 'pipe', 'inherit'] });
   let grandchild = 0;
   const reader = systemReader();
   try {
@@ -115,14 +115,18 @@ test('this computer, for real: a process that holds 200 MB and keeps a core busy
     const session = [{ id: 's', pid: child.pid! }];
     const first = sessionProcs(await reader.processes(), session, new Map());
     const from = performance.now();
-    await new Promise((r) => setTimeout(r, 1500));
+    // Until it has had 0.8 s of a core by its own count, however long a busy computer takes to give it that much.
+    const spent = new Promise((r) => child.stdout.once('data', r));
+    child.stdin.write('go');
+    await spent;
     const second = sessionProcs(await reader.processes(), session, first);
     const own = second.get('s')!;
     assert.deepEqual(own.map((p) => p.pid).sort(), [child.pid, grandchild].sort());
     const held = own.find((p) => p.pid === child.pid)!.memBytes / MB;
     assert.ok(held > 190 && held < 400, `holds 200 MB and reads ${held} MB`);
-    const cpu = cpuPct(own, first.get('s')!, performance.now() - from);
-    assert.ok(cpu > 5 && cpu < 200, `one busy core reads ${cpu} %`);
+    const passed = performance.now() - from, cpu = cpuPct(own, first.get('s')!, passed);
+    // (A tenth of it is what a system that counts in ticks of 10 or 16 ms may leave out.)
+    assert.ok((cpu / 100) * passed > 700 && cpu < 200, `0.8 s of a core in ${Math.round(passed)} ms reads ${cpu} %`);
     const m = await reader.machine();
     assert.ok(m.memBytes > 0 && m.memBytes < m.totalBytes && m.totalBytes <= os.totalmem() && m.cores > 0 && m.cores <= osMachine().cores, JSON.stringify(m));
   } finally {

@@ -95,7 +95,7 @@ test('everything it does not accept gets one and the same answer, whether or not
     const refused: Array<[string, string, Record<string, string>]> = [
       ['nobody', raw, good], ['open', raw, good], ['weak', raw, good], ['OTHER', raw, good], ['webhook.ci', raw, good], ['a%2Fb', raw, good],
       ['ci', raw, {}], ['ci', raw, without('webhook-id')], ['ci', raw, without('webhook-timestamp')], ['ci', raw, without('webhook-signature')],
-      ['ci', raw, w.headersOf(raw, { key: Buffer.alloc(32, 8) })], ['ci', raw, w.headersOf(raw, { at: Date.now() - 301_000 })], ['ci', raw, w.headersOf(raw, { at: Date.now() + 302_000 })],
+      ['ci', raw, w.headersOf(raw, { key: Buffer.alloc(32, 8) })], ['ci', raw, w.headersOf(raw, { at: Date.now() - 301_000 })], ['ci', raw, w.headersOf(raw, { at: Date.now() + 360_000 })], // a minute too far ahead, as time goes on until it is sent (to the second: webhook.test.ts)
       ['ci', `${raw} `, good], ['ci', 'not json', good], ['nobody', 'not json', {}], ['ci', '', {}],
     ];
     for (const [origin, text, headers] of refused) assert.deepEqual(await w.post(origin, text, headers), { status: 401, retryAfter: null, text: '{"error":"not accepted"}' }, `${origin} ${JSON.stringify(headers).slice(0, 60)}`);

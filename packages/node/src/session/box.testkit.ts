@@ -72,7 +72,9 @@ export function claude(t: { after(f: () => void): void }, opts: { echoMs?: numbe
     else if (!box && queued.length) show('❯ «P»‡ress up to edit queued messages‡', true);
     else show(`❯ ${box.replaceAll('\n', '\r\n  ')}« »`, true);
   };
-  const later = () => setTimeout(draw, opts.echoMs ?? 300);
+  /** How often it is to draw its box again. */
+  let undrawn = 0;
+  const later = () => { undrawn++; setTimeout(() => { undrawn--; draw(); }, opts.echoMs ?? 300); };
   const hook = (name: string, more: object = {}) => s.handleHook({ hook_event_name: name, ...more });
   /** One key, a paste, or a run of text read at once. */
   const key = (d: string) => {
@@ -126,7 +128,8 @@ export function claude(t: { after(f: () => void): void }, opts: { echoMs?: numbe
     whenPasted: (f: () => void) => { pasted = f; },
     /** Runs `f` once a key answered a question, in the same step: its dialog gone, its hooks sent. */
     whenAnswered: (f: () => void) => { answered = f; },
-    idle: () => until(() => s.info.state === 'idle' && s.lastClass?.box === true),
+    /** Idle, its box drawn as it is: on a busy computer its turn can end before that, with what was typed still on the screen. */
+    idle: () => until(() => !undrawn && s.info.state === 'idle' && s.lastClass?.box === true),
     /** A turn begins that the box did not start (a background agent's report), until `endTurn`. */
     turn: (prompt: string) => take(prompt, false),
     endTurn: () => stop(),

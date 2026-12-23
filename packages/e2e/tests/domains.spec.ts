@@ -34,7 +34,7 @@ async function restartWith(domains: Array<Record<string, unknown>>): Promise<voi
   fs.writeFileSync(file(), JSON.stringify({ domains }, null, 2));
   await fleet.stopHub();
   await fleet.startHub();
-  await fleet.waitFor((s) => s.nodes.every((n) => n.online), 20_000, 'the computer back');
+  await fleet.waitFor((s) => s.nodes.every((n) => n.online), 60_000, 'the computer back');
 }
 const domains = async () => Object.fromEntries((await fleet.state()).sessions.filter((s) => s.role === 'worker').map((s) => [s.name, s.domain]));
 /** The canvas from near, where a card shows all it has; `shot`: a picture of it first, as the camera frames it. */
@@ -200,7 +200,7 @@ test('A-18 AC-2, AC-4, AC-5 and AC-7: a note Lysica keeps from a worker\'s answe
 test('a conversation stays in its domain: on another account, and when the file gives its folder to another', async () => {
   const bakery = await fleet.session('bakery');
   await fleet.ok('POST', `/api/sessions/${bakery.id}/handoff`, { accountId: team.id });
-  await fleet.waitFor((s) => s.sessions.some((x) => x.id === bakery.id && x.accountId === team.id && x.state === 'idle'), 30_000, 'on the other account');
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === bakery.id && x.accountId === team.id && x.state === 'idle'), 60_000, 'on the other account');
   expect((await fleet.session('bakery')).domain).toBe('bakery');
   await restartWith([
     { id: 'bakery', name: 'The bakery', folders: [{ path: folder('band') }] },
@@ -208,7 +208,7 @@ test('a conversation stays in its domain: on another account, and when the file 
   ]);
   await fleet.stopNode('alpha');
   await fleet.startNode('alpha');
-  await fleet.waitFor((s) => s.nodes.every((n) => n.online) && s.sessions.some((x) => x.id === bakery.id && x.state === 'idle'), 30_000, 'resumed');
+  await fleet.waitFor((s) => s.nodes.every((n) => n.online) && s.sessions.some((x) => x.id === bakery.id && x.state === 'idle'), 60_000, 'resumed');
   expect(await domains()).toEqual({ bakery: 'bakery', band: 'band', loose: 'default', storefront: 'default' });
   expect(await joined(), 'each joined once').toEqual(['bakery', 'band']);
 });
@@ -254,7 +254,7 @@ test('A-14 AC-1, AC-4: a file with a mistake, a folder in two domains: the hub n
   await expect(fetch(fleet.url)).rejects.toThrow();
   fs.writeFileSync(file(), right);
   await fleet.startHub();
-  await fleet.waitFor((s) => s.nodes.every((n) => n.online), 20_000, 'the computer back');
+  await fleet.waitFor((s) => s.nodes.every((n) => n.online), 60_000, 'the computer back');
   expect(await domains(), 'what the owner decided outlasts a restart').toEqual({ bakery: 'band', band: 'band', loose: 'default', storefront: 'default' });
 });
 

@@ -11,6 +11,10 @@ import { pathToFileURL } from 'node:url';
 import { bareEnv, childFlags, runChild, standInChild } from './child.ts';
 import { TooLarge } from '@fleet/plugin-kit';
 import { reach, UPSTREAM_HEADER } from './reach.ts';
+import { until } from './host.testkit.ts';
+
+/** A real child starts a Node of its own: this only ends a hang, far past what the busiest computer needs. */
+const HANG_MS = 120_000;
 
 const said: string[] = [];
 const server = http.createServer((req, res) => {
@@ -47,7 +51,7 @@ test('the stand-in speaks for a child, line by line, and is told what the plugin
     const c = standInChild(new URL('file:///x/packages/plugin-x/src/adapter/link.ts'), { message: (m) => { got.push(m); if (got.length === 1) c.send({ hi: 1 }); }, exit: done }, upstream);
   });
   assert.deepEqual(got, [{ a: 1 }, { a: 2 }]);
-  for (let i = 0; i < 50 && !said.length; i++) await new Promise((r) => setTimeout(r, 10));
+  await until('it said so', () => said.length);
   assert.deepEqual(said, ['child:plugin-x/src/adapter/link.ts {"hi":1}']);
 });
 
@@ -58,7 +62,7 @@ test('a child\'s environment holds nothing of Fleet\'s or of a login', () => {
 
 // Inside the packages, where a plugin's adapter would be: nothing else can be read by it.
 const entry = path.join(import.meta.dirname, 'child.testkit.ts');
-test('a real child reads the release, and cannot read another file, write, start a process or see the environment', { timeout: 20_000 }, async () => {
+test('a real child reads the release, and cannot read another file, write, start a process or see the environment', { timeout: HANG_MS }, async () => {
   process.env.FLEET_TEST_SECRET = 'hidden';
   const logs: string[] = [];
   const got = await new Promise<Record<string, unknown>>((done, no) => {
@@ -70,7 +74,7 @@ test('a real child reads the release, and cannot read another file, write, start
 });
 
 // Windows has no such signal.
-test('a child cannot open the hub\'s debugger by a signal', { timeout: 20_000, skip: process.platform === 'win32' }, async () => {
+test('a child cannot open the hub\'s debugger by a signal', { timeout: HANG_MS, skip: process.platform === 'win32' }, async () => {
   await new Promise<void>((done, no) => {
     const c = runChild(pathToFileURL(entry), { message: (m) => { if ((m as { ready?: boolean }).ready) c.send({ signal: true }); else { c.kill(); done(); } }, exit: () => no(new Error('it ended by itself')) }, () => undefined);
   });
@@ -78,7 +82,7 @@ test('a child cannot open the hub\'s debugger by a signal', { timeout: 20_000, s
   assert.equal(inspector.url(), undefined);
 });
 
-test('a child that dies is told once', { timeout: 20_000 }, async () => {
+test('a child that dies is told once', { timeout: HANG_MS }, async () => {
   const logs: string[] = [];
   let ends = 0;
   await new Promise<void>((done) => { const c = runChild(pathToFileURL(entry), { message: (m) => { if ((m as { ready?: boolean }).ready) c.send({ die: true }); }, exit: () => { ends++; done(); } }, (l) => logs.push(l)); });

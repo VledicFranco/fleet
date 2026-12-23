@@ -23,7 +23,7 @@ import {
   solved,
   solveWith,
 } from '../index.ts';
-import { ask, backendsOf, CRM, clock, MAIL, NOTES, POLICY, run, world } from './kit.ts';
+import { ask, backendsOf, CRM, clock, inTime, MAIL, NOTES, POLICY, run, world } from './kit.ts';
 
 const later = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 /** Waits for a condition, not for a time: a busy machine can take far longer than a fixed sleep to run what it waits on. */
@@ -222,14 +222,14 @@ test('what a harness leaves running gets nothing once its run ended, and a resul
   assert.deepEqual([r.log.length, r.trace.length], [lines, traced]);
 });
 
-test("a harness's own program ends at the run's deadline, whatever it is doing", { timeout: 1_500 }, async () => {
+test("a harness's own program ends at the run's deadline, whatever it is doing", async () => {
   const dawdler = harness({
     id: 'dawdler',
     summary: 'computes for longer than the request may take',
     regions: [DEALS],
     run: () => Effect.andThen(Effect.never, Effect.succeed({ claim: solved() })), // only the deadline ends it
   });
-  const r = await run(dawdler, ask('Read', { region: DEALS }), world(), { timeoutMs: 40 });
+  const r = await inTime(1_500, run(dawdler, ask('Read', { region: DEALS }), world(), { timeoutMs: 40 }));
   assert.equal(r.outcome.status === 'residual' && r.outcome.reason, 'budget');
 });
 

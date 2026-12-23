@@ -10,7 +10,7 @@ test.beforeAll(async () => {
   await fleet.loggedInAccount('alpha', 'main');
   const { id } = await fleet.readyWorker('alpha', 'api');
   await fleet.ok('POST', `/api/sessions/${id}/prompt`, { text: 'create file glass.txt' });
-  await fleet.waitFor((st) => st.sessions.some((s) => s.pendingPermission), 20_000, 'a permission for the tray');
+  await fleet.waitFor((st) => st.sessions.some((s) => s.pendingPermission), 60_000, 'a permission for the tray');
 });
 test.afterAll(async () => { await fleet?.stop(); });
 

@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import type { HubInfo, SessionInfo } from '@fleet/protocol';
-import { Fleet, humanWindowPassed } from '../src/harness.ts';
+import { Fleet, humanWindowPassed, RELEASE_MS } from '../src/harness.ts';
 import { TestRepo } from '../src/repo.ts';
 import { login, openPanel } from '../src/ui.ts';
 
@@ -22,7 +22,7 @@ let repo: TestRepo;
 let main = '';
 /** Lysica, the fleet's one supervisor (ADR-008): the hub keeps her awake; the release must carry her MCP server along. */
 let lysica: SessionInfo;
-test.describe.configure({ mode: 'serial' });
+test.describe.configure({ mode: 'serial', timeout: 600_000 }); // a test waits for one release after another
 test.beforeAll(async () => {
   repo = TestRepo.snapshot();
   main = repo.sha('main');
@@ -30,9 +30,9 @@ test.beforeAll(async () => {
   await fleet.loggedInAccount('alpha', 'acct');
   // The keeper starts her by itself; the owner lets her into her base camp once (Claude Code's folder question).
   const her = async () => (await fleet.ok<{ session: SessionInfo | null }>('GET', '/api/lysica')).session;
-  await expect.poll(async () => (await her())?.state, { timeout: 30_000 }).toBe('gate');
+  await expect.poll(async () => (await her())?.state).toBe('gate');
   await fleet.ok('POST', `/api/sessions/${(await her())!.id}/trust`);
-  await expect.poll(async () => (await her())?.state, { timeout: 30_000 }).toBe('idle');
+  await expect.poll(async () => (await her())?.state).toBe('idle');
   lysica = (await her())!;
 });
 test.afterAll(async () => { await fleet?.stop(); repo?.remove(); });
@@ -123,7 +123,7 @@ test('a release reaches the hub and the node with no request dropped and no sess
   await page.getByTestId('release-go').click();
   await page.getByTestId('confirm-yes').click();
   await expect(page.getByTestId('toast').filter({ hasText: `Releasing ${main.slice(0, 8)}` })).toBeVisible();
-  await expect.poll(async () => (await hubInfo()).rollout?.state, { timeout: 90_000 }).toBe('done');
+  await expect.poll(async () => (await hubInfo()).rollout?.state, { timeout: RELEASE_MS }).toBe('done');
   const seen = await watched();
   expect(seen.failed, 'every request to the public port was answered by a hub').toEqual([]);
   expect(seen.answered).toBeGreaterThan(10);
@@ -143,13 +143,13 @@ test('a release reaches the hub and the node with no request dropped and no sess
   expect(st.events.map((e) => e.kind)).toEqual(expect.arrayContaining(['release.preparing', 'release.starting', 'release.switched', 'release.committed', 'release.rollout.started', 'node.update.restarting', 'node.update.done', 'release.rollout.done']));
 
   // The worker came back with its conversation, on the same session id, and takes prompts.
-  await expect.poll(async () => (await fleet.session('steady')).state, { timeout: 20_000 }).toBe('idle');
+  await expect.poll(async () => (await fleet.session('steady')).state).toBe('idle');
   expect((await fleet.session('steady')).id).toBe(s.id);
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'after the release' });
   await expect.poll(async () => (await fleet.session('steady')).lastMessage).toBe('Echo: after the release');
   // Lysica's fleet MCP server runs from the release now, not from the code she was started with, and she is still the
   // same conversation.
-  await expect.poll(async () => (await fleet.ok<{ session: SessionInfo | null }>('GET', '/api/lysica')).session?.state, { timeout: 20_000 }).toBe('idle');
+  await expect.poll(async () => (await fleet.ok<{ session: SessionInfo | null }>('GET', '/api/lysica')).session?.state).toBe('idle');
   expect((await fleet.ok<{ session: SessionInfo | null }>('GET', '/api/lysica')).session?.id).toBe(lysica.id);
   // The release changed no charter: the node resumed her as she was, and the hub has no reason to restart her. A
   // refresh would come only after the typing window that follows a hub taking the port, then her quiet time (the
@@ -176,7 +176,7 @@ test('a hub release that will not start changes nothing, and the running hub nev
   const r = await fleet.api<{ release: string }>('POST', '/api/release', { ref: 'broken-hub' });
   expect(r.status).toBe(202);
   expect(r.data.release).toBe(broken);
-  await expect.poll(async () => (await event('release.failed', broken))?.data.stage, { timeout: 60_000 }).toBe('start');
+  await expect.poll(async () => (await event('release.failed', broken))?.data.stage).toBe('start');
   expect((await watched()).failed).toEqual([]);
   expect(await hubInfo()).toMatchObject({ release: main, releasing: false });
   expect(await event('release.switched', broken)).toBeUndefined();
@@ -199,16 +199,16 @@ test('O-10 AC-3: a hub release that dies after the switch is rolled back to the 
   expect((await fleet.api('POST', '/api/release', { ref: flaky })).status).toBe(202);
   let end: Awaited<ReturnType<typeof ended>>;
   // A request that fails while the port changes hands is asked again, as fleet.waitFor does: it would end the poll.
-  await expect.poll(async () => (end = await ended(flaky).catch(() => undefined)), { timeout: 60_000 }).toBeDefined();
+  await expect.poll(async () => (end = await ended(flaky).catch(() => undefined))).toBeDefined();
   expect(end).toEqual({ kind: 'release.rolled-back', why: expect.stringMatching(/the new hub exited/) });
-  await expect.poll(async () => (await hubInfo()).release, { timeout: 20_000 }).toBe(main);
-  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online && n.release === main), 20_000, 'alpha back on the old hub');
+  await expect.poll(async () => (await hubInfo()).release).toBe(main);
+  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online && n.release === main), 60_000, 'alpha back on the old hub');
   expect(await event('release.committed', flaky)).toBeUndefined();
   const s = await fleet.session('steady');
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'after the rollback' });
   await expect.poll(async () => (await fleet.session('steady')).lastMessage).toBe('Echo: after the rollback');
   const back = new RegExp(`Release ${flaky.slice(0, 12)} of Fleet was taken back, and ${main.slice(0, 12)} runs instead\\. Why: the new hub exited`);
-  await expect.poll(async () => (await toldLysica(back)).length, { timeout: 30_000 }).toBe(1);
+  await expect.poll(async () => (await toldLysica(back)).length).toBe(1);
 });
 
 test('a node release that fails its canary is rolled back, and its sessions resume on the release before', async () => {
@@ -216,15 +216,15 @@ test('a node release that fails its canary is rolled back, and its sessions resu
   const broken = repo.commit('broken-node', 'packages/node/src/main.ts', (t) => `throw new Error('this node is broken on purpose');\n${t}`, 'a node that cannot start');
   expect((await fleet.api('POST', '/api/release', { ref: broken })).status).toBe(202);
   // The hub part of this commit is fine: it is committed, then the node's canary fails.
-  await expect.poll(async () => (await hubInfo()).rollout?.state, { timeout: 90_000 }).toBe('failed');
+  await expect.poll(async () => (await hubInfo()).rollout?.state, { timeout: RELEASE_MS }).toBe('failed');
   const info = await hubInfo();
   expect(info.release).toBe(broken);
   expect(info.rollout?.nodes[0]).toMatchObject({ name: 'alpha', state: 'failed' });
   expect(info.rollout?.nodes[0].detail).toMatch(/exited .* before it said 'up'/);
   const failed = await event('node.update.failed', broken);
   expect(failed?.data).toMatchObject({ stage: 'canary', rolledBackTo: main });
-  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online && n.release === main), 20_000, 'alpha back on its release');
-  await expect.poll(async () => (await fleet.session('steady')).state, { timeout: 20_000 }).toBe('idle');
+  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online && n.release === main), 60_000, 'alpha back on its release');
+  await expect.poll(async () => (await fleet.session('steady')).state).toBe('idle');
   expect((await fleet.session('steady')).id).toBe(s.id);
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'after the node rollback' });
   await expect.poll(async () => (await fleet.session('steady')).lastMessage).toBe('Echo: after the node rollback');
@@ -237,11 +237,11 @@ test('a node release whose resumed session dies is rolled back, and the release 
     (t) => t.replace("a.push(i.resume ? '--resume' : '--session-id', i.sessionId);", "a.push(i.resume ? '--resume' : '--session-id', i.resume ? '00000000-0000-4000-8000-000000000000' : i.sessionId);"),
     'a node that loses the sessions it resumes');
   expect((await fleet.api('POST', '/api/release', { ref: lost })).status).toBe(202);
-  await expect.poll(async () => { const r = (await hubInfo()).rollout; return r?.release === lost ? r.state : 'not yet'; }, { timeout: 90_000 }).toBe('failed');
+  await expect.poll(async () => { const r = (await hubInfo()).rollout; return r?.release === lost ? r.state : 'not yet'; }, { timeout: RELEASE_MS }).toBe('failed');
   expect((await hubInfo()).rollout?.nodes[0].detail).toMatch(/resumed session\(s\) not running: .*steady/);
   expect((await event('node.update.failed', lost))?.data).toMatchObject({ stage: 'canary', rolledBackTo: main });
-  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online && n.release === main), 20_000, 'alpha back on its release');
-  await expect.poll(async () => (await fleet.session('steady')).state, { timeout: 20_000 }).toBe('idle');
+  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online && n.release === main), 60_000, 'alpha back on its release');
+  await expect.poll(async () => (await fleet.session('steady')).state).toBe('idle');
   expect((await fleet.session('steady')).id).toBe(s.id);
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'after the lost resume' });
   await expect.poll(async () => (await fleet.session('steady')).lastMessage).toBe('Echo: after the lost resume');
@@ -264,8 +264,8 @@ test('the supervisor releases only once the owner allows it, and only the tip of
   const ok = await fleet.api<{ release: string }>('POST', '/api/release', { ref: 'main' }, 'supervisor');
   expect(ok.status).toBe(202);
   expect(ok.data.release).toBe(main);
-  await expect.poll(async () => (await hubInfo()).release, { timeout: 60_000 }).toBe(main);
-  await expect.poll(async () => (await hubInfo()).rollout?.state, { timeout: 60_000 }).toBe('done');
+  await expect.poll(async () => (await hubInfo()).release).toBe(main);
+  await expect.poll(async () => (await hubInfo()).rollout?.state).toBe('done');
   const audit = (await fleet.ok<{ events: Array<{ kind: string; actor: string; data: Record<string, unknown> }> }>('GET', '/api/audit')).events.filter((e) => e.kind === 'audit.release' && e.actor === 'supervisor');
   expect(audit.map((e) => e.data.status ?? 202)).toEqual(expect.arrayContaining([403, 202]));
   expect((await fleet.ok<{ events: Array<{ kind: string; actor: string; data: Record<string, unknown> }> }>('GET', '/api/audit')).events.find((e) => e.kind === 'audit.release.supervisor')).toMatchObject({ actor: 'human', data: { allow: true } });
@@ -287,9 +287,9 @@ test('O-10 AC-1, AC-2: Lysica hears once what a release that went live changed, 
   const two = repo.sha();
   repo.git('checkout', '-q', 'main');
   expect((await fleet.api('POST', '/api/release', { ref: two })).status).toBe(202);
-  await expect.poll(async () => { const r = (await hubInfo()).rollout; return r?.release === two ? r.state : 'not yet'; }, { timeout: 90_000 }).toBe('done');
+  await expect.poll(async () => { const r = (await hubInfo()).rollout; return r?.release === two ? r.state : 'not yet'; }, { timeout: RELEASE_MS }).toBe('done');
   const live = new RegExp(`Release ${two.slice(0, 12)} of Fleet is live; before it ran ${before.slice(0, 12)}`);
-  await expect.poll(async () => (await toldLysica(live)).length, { timeout: 30_000 }).toBe(1);
+  await expect.poll(async () => (await toldLysica(live)).length).toBe(1);
   const [text] = await toldLysica(live);
   expect(text).toContain('- The second change the owner shipped\n- The first change the owner shipped\n- main moves on\n');
   expect(text).not.toContain('A body nobody is told');

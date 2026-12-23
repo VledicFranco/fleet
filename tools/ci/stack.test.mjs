@@ -193,6 +193,18 @@ test('a run that verified nothing is no red stack: it says so, offers no search,
     const broken = await r.stack(['two']);
     assert.equal(broken.code, 2, broken.out);
     assert.doesNotMatch(broken.out, /is red|--search/);
+    // Nor is an early check that verified nothing: no red, and no full run after it.
+    r.commit({ 'tools/ci/run.mjs': "process.exit(process.argv.includes('static') ? 2 : 1);\n" });
+    r.g('push', '-q', 'origin', 'main');
+    await r.branch('three', [{ three: '1' }]);
+    await r.branch('four', [{ four: '1' }]);
+    const turns = () => r.docker().filter((l) => l.turn).length;
+    const before = turns();
+    const early = await r.stack(['three', 'four']);
+    assert.equal(early.code, 2, early.out);
+    assert.match(early.out, /^stack: nothing was verified /m);
+    assert.doesNotMatch(early.out, /red before the full run/);
+    assert.equal(turns(), before, 'and no turn taken for it');
   } finally { r.done(); }
 });
 
@@ -207,12 +219,42 @@ test('files that were red in a full run before: it says when and where, before i
     const again = await r.stack(['one', 'two']);
     assert.equal(again.code, 0, again.out);
     assert.match(again.out, /^stack: these very files were red at \S+ in packages\/e2e\/tests\/a\.spec\.ts\. A second run can only hide that: node tools\/ci\/stack\.mjs --search [0-9a-f]{40} looks for the branch that brought it$/m);
-    const beside = /^stack: but these very files were red at \S+ in packages\/e2e\/tests\/a\.spec\.ts, and nothing in them changed since: that is a race/m;
+    const beside = /^stack: but these very files were red at \S+ in packages\/e2e\/tests\/a\.spec\.ts, and nothing in them changed since: that is a race, .* or the computer/m;
     assert.match(again.out, beside);
     const third = await r.stack(['one', 'two']);
     assert.equal(r.count('full'), 2, 'its verdict stands');
     assert.match(third.out, beside);
     assert.doesNotMatch(third.out, /--search/, 'its last run is green: there is no red to search');
+  } finally { r.done(); }
+});
+
+test('files that were red by a branch\'s own runner, not main\'s: it says whose red it was, blames no race and offers no search; main\'s own red before it is not hidden by it', { skip: NO_STAND_IN }, async () => {
+  const r = made();
+  try {
+    /** The stack's files, run by the runner they bring, as its answer asks before the push. */
+    const own = async (tip) => { r.g('checkout', '-q', '--detach', tip); const x = await r.run(path.join(r.dir, 'tools/ci/run.mjs'), []); r.g('checkout', '-q', 'main'); return x; };
+    // What the branch's plan runs is red; what main's runs is not.
+    const plan = r.g('show', 'main:tools/ci/plan.mjs').replace("run: 'npm run typecheck'", "run: 'npm run typecheck:mine'");
+    assert.match(plan, /typecheck:mine/);
+    await r.branch('mine', [{ 'tools/ci/plan.mjs': plan, 'red/x': 'typecheck:mine' }]);
+    await r.branch('two', [{ two: '1' }]);
+    const green = await r.stack(['mine', 'two']);
+    assert.equal(green.code, 0, green.out);
+    assert.equal((await own(r.pushed(green.out))).code, 1);
+    const { code, out } = await r.stack(['mine', 'two']);
+    assert.equal(code, 0, out);
+    assert.match(out, /^stack: these very files were red at \S+ in typecheck, by a runner that is not known to be main's: main's runs them now$/m);
+    assert.match(out, /^stack: but these very files were red at \S+ in typecheck, by a runner that is not known to be main's: the fault may be in that runner\./m);
+    assert.doesNotMatch(out, /a race|--search/);
+    // Red by main's first, and by its own since: main's is the one to explain.
+    await r.branch('both', [{ 'tools/ci/plan.mjs': plan, 'red/x': `typecheck:mine\n${A} once` }]);
+    const first = await r.stack(['both', 'two']);
+    assert.equal(first.code, 1, first.out);
+    assert.equal((await own(/--search ([0-9a-f]{40})$/m.exec(first.out)[1])).code, 1);
+    const both = await r.stack(['both', 'two']);
+    assert.equal(both.code, 0, both.out);
+    assert.match(both.out, /^stack: but these very files were red at \S+ in packages\/e2e\/tests\/a\.spec\.ts, and nothing in them changed since: that is a race/m);
+    assert.doesNotMatch(both.out, /--search/, 'the red on record is its own runner\'s');
   } finally { r.done(); }
 });
 
@@ -337,6 +379,13 @@ test('a red that nothing can run again (a browser test that ran nowhere) is name
     assert.equal(named.code, 1, named.out);
     assert.match(named.out, /^stack: it came with [0-9a-f]{7} «three does 1»/m);
     assert.match(named.out, guard);
+    // What was red is in a file main does not have yet: there it is green, and the search goes on.
+    await r.branch('new', [{ 'packages/e2e/tests/new.spec.ts': '', 'red/n': 'tests/new.spec.ts' }]);
+    const fresh = await searched(r, ['two', 'new']);
+    assert.equal(fresh.code, 1, fresh.out);
+    assert.match(fresh.out, /^stack: green main /m);
+    assert.match(fresh.out, /^stack: it came with [0-9a-f]{7} «new does 1»/m);
+    assert.match(fresh.out, guard);
     // By hand, the runner says it too.
     const again = await r.run('run.mjs', [named.tip, '--again', named.tip]);
     assert.match(again.out, /^local-ci: not run again, since nothing can run it alone: e2e: every test ran, once$/m);

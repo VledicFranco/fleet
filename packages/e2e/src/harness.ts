@@ -11,6 +11,10 @@ import type { FleetState, AccountInfo, SessionInfo } from '@fleet/protocol';
 
 export const FLEET_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 export const FAKE_CLAUDE = path.join(FLEET_ROOT, 'packages/fake-claude/bin/fake-claude.mjs');
+/** How long the harness waits for what has to come: it only ends a hang (playwright.config.ts says the same of `expect`). */
+const HANG_MS = 60_000;
+/** The same for a release: it builds a checkout, tries it and starts the hub and the nodes from it. A whole test with one takes 25 s on a quiet computer; on less than a core the wait alone took over 90. */
+export const RELEASE_MS = 240_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function freePort(): Promise<number> {
@@ -82,7 +86,7 @@ export class Fleet {
       f.port = await freePort();
       await f.startHub();
       for (const n of opts.nodes) await f.startNode(n, opts.nodeEnv);
-      await f.waitFor((s) => opts.nodes.every((n) => s.nodes.some((x) => x.name === n && x.online)), 20_000, 'nodes online');
+      await f.waitFor((s) => opts.nodes.every((n) => s.nodes.some((x) => x.name === n && x.online)), HANG_MS, 'nodes online');
     } catch (e) { await f.stop(); throw e; }
     return f;
   }
@@ -99,7 +103,7 @@ export class Fleet {
         FLEET_LYSICA_KEEP: 'off', FLEET_MEMORY_EMBED: 'off', FLEET_VAULT_KEY: 'file', ...this.keeperEnv(), ...this.hubEnv },
       stdio: ['ignore', fs.openSync(log, 'a'), fs.openSync(log, 'a')],
     });
-    for (let i = 0; i < 300; i++) {
+    for (const end = Date.now() + HANG_MS; Date.now() < end;) {
       try { const r = await fetch(`${this.url}/api/me`); if (r.status === 401) return; } catch { /* not yet */ }
       await sleep(100);
     }
@@ -142,7 +146,7 @@ export class Fleet {
   }
 
   /** Starts a second daemon with exactly the same configuration (same data dir) and returns how it ended. */
-  async duplicateNode(name: string, timeoutMs = 20_000): Promise<{ code: number | null; output: string }> {
+  async duplicateNode(name: string, timeoutMs = HANG_MS): Promise<{ code: number | null; output: string }> {
     const { env } = this.nodeEnv(name, {}, this.nodeToken);
     const p = spawn(process.execPath, ['packages/node/bin/fleet-node.mjs'], { cwd: FLEET_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
@@ -164,12 +168,12 @@ export class Fleet {
   /**
    * Ends the node's process and, with the hub up, waits until the hub counts no node of that name online: until it has seen
    * the link close its state still says online, and a test that starts the node again and waits for "online" would read
-   * the old link's word and then find the node offline. 10 s, as long as a link's close may take to be seen.
+   * the old link's word and then find the node offline.
    */
   async stopNode(name: string, signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {
     await this.endNode(name, signal);
     // A hub that ended by itself is asked nothing: the error to read is the one that ended it.
-    if (this.hub && this.hub.exitCode === null && this.hub.signalCode === null) await this.waitFor((s) => !s.nodes.some((n) => n.name === name && n.online), 10_000, `the hub to count ${name} offline`);
+    if (this.hub && this.hub.exitCode === null && this.hub.signalCode === null) await this.waitFor((s) => !s.nodes.some((n) => n.name === name && n.online), HANG_MS, `the hub to count ${name} offline`);
   }
 
   /**
@@ -221,7 +225,7 @@ export class Fleet {
 
   state(): Promise<FleetState> { return this.ok<FleetState>('GET', '/api/fleet'); }
 
-  async waitFor(pred: (s: FleetState) => boolean, timeoutMs = 15_000, what = 'condition'): Promise<FleetState> {
+  async waitFor(pred: (s: FleetState) => boolean, timeoutMs = HANG_MS, what = 'condition'): Promise<FleetState> {
     const t0 = Date.now();
     let last: FleetState | null = null;
     while (Date.now() - t0 < timeoutMs) {
@@ -229,6 +233,23 @@ export class Fleet {
       await sleep(150);
     }
     throw new Error(`timed out waiting for ${what}; last state: ${JSON.stringify({ nodes: last?.nodes.map((n) => [n.name, n.online]), accounts: last?.accounts.map((a) => [a.name, a.status]), sessions: last?.sessions.map((s) => [s.name, s.state, s.gate]) })}`);
+  }
+
+  /** Waits until `words` stand on a session's screen, as its computer has it. */
+  async shows(sessionId: string, words: string): Promise<void> {
+    let text = '';
+    for (const end = Date.now() + HANG_MS; Date.now() < end; await sleep(100)) {
+      text = (await this.ok<{ text: string }>('GET', `/api/sessions/${sessionId}/screen`)).text;
+      if (text.includes(words)) return;
+    }
+    throw new Error(`timed out waiting for «${words}» on the screen:\n${text}`);
+  }
+
+  /** Types a line into a session and presses Enter once it stands there: read together with the words, an Enter is one of them. */
+  async typeLine(sessionId: string, line: string): Promise<void> {
+    await this.ok('POST', `/api/sessions/${sessionId}/keys`, { data: line });
+    await this.shows(sessionId, line);
+    await this.ok('POST', `/api/sessions/${sessionId}/keys`, { keys: ['enter'] });
   }
 
   async nodeId(name: string): Promise<string> { return (await this.state()).nodes.find((n) => n.name === name)!.id; }
@@ -239,15 +260,16 @@ export class Fleet {
   async loggedInAccount(node: string, name: string): Promise<AccountInfo> {
     const a = await this.ok<AccountInfo>('POST', '/api/accounts', { nodeId: await this.nodeId(node), name });
     const ls = await this.ok<SessionInfo>('POST', `/api/accounts/${a.id}/login`);
-    const keys = async (body: unknown) => { await this.ok('POST', `/api/sessions/${ls.id}/keys`, body); await sleep(250); };
-    await this.waitFor((s) => s.sessions.some((x) => x.id === ls.id && x.gate === 'onboarding'), 10_000, 'onboarding gate');
-    await keys({ keys: ['enter'] });
-    await this.waitFor((s) => s.sessions.some((x) => x.id === ls.id && x.gate === 'login'), 10_000, 'login gate');
-    await keys({ keys: ['enter'] });
-    await keys({ data: `CODE-${name}` });
-    await keys({ keys: ['enter'] });
-    await keys({ keys: ['enter'] });
-    await this.waitFor((s) => s.accounts.some((x) => x.id === a.id && x.status === 'ready'), 15_000, `account ${name} ready`);
+    const enter = () => this.ok('POST', `/api/sessions/${ls.id}/keys`, { keys: ['enter'] });
+    await this.waitFor((s) => s.sessions.some((x) => x.id === ls.id && x.gate === 'onboarding'), HANG_MS, 'onboarding gate');
+    await enter();
+    await this.waitFor((s) => s.sessions.some((x) => x.id === ls.id && x.gate === 'login'), HANG_MS, 'login gate');
+    await enter();
+    await this.shows(ls.id, 'Paste code here');
+    await this.typeLine(ls.id, `CODE-${name}`);
+    await this.shows(ls.id, 'Login successful');
+    await enter();
+    await this.waitFor((s) => s.accounts.some((x) => x.id === a.id && x.status === 'ready'), HANG_MS, `account ${name} ready`);
     return this.account(name);
   }
 
@@ -263,16 +285,16 @@ export class Fleet {
     const cwd = path.join(this.root(node), name);
     fs.mkdirSync(cwd, { recursive: true });
     const s = await this.ok<SessionInfo>('POST', '/api/sessions', { nodeId: await this.nodeId(node), cwd, name, ...extra });
-    await this.waitFor((st) => st.sessions.some((x) => x.id === s.id && (x.gate === 'trust' || x.state === 'idle')), 15_000, `${name} trust gate`);
+    await this.waitFor((st) => st.sessions.some((x) => x.id === s.id && (x.gate === 'trust' || x.state === 'idle')), HANG_MS, `${name} trust gate`);
     if ((await this.session(name)).gate === 'trust') await this.ok('POST', `/api/sessions/${s.id}/keys`, { keys: ['down', 'enter'] });
-    await this.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle'), 15_000, `${name} idle`);
+    await this.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle'), HANG_MS, `${name} idle`);
     return this.session(name);
   }
 
   /** Wakes Lysica and lets her into her folder; returns her idle session. */
   async readyLysica(): Promise<SessionInfo> {
     const { id } = await this.ok<SessionInfo>('POST', '/api/lysica', {});
-    const until = (is: (s: SessionInfo) => boolean, what: string) => this.waitFor((st) => st.sessions.some((s) => s.id === id && is(s)), 30_000, what);
+    const until = (is: (s: SessionInfo) => boolean, what: string) => this.waitFor((st) => st.sessions.some((s) => s.id === id && is(s)), HANG_MS, what);
     await until((s) => s.gate === 'trust' || s.state === 'idle', 'Lysica at her gate');
     if ((await this.session('Lysica')).gate === 'trust') await this.ok('POST', `/api/sessions/${id}/trust`);
     await until((s) => s.state === 'idle', 'Lysica ready');
@@ -284,7 +306,7 @@ async function stopProc(p: ChildProcess | null, signal: NodeJS.Signals = 'SIGTER
   if (!p || p.exitCode !== null) return;
   await new Promise<void>((resolve) => {
     // A keeper waits for what it runs (a node takes up to 20 s to stop its sessions).
-    const t = setTimeout(() => { p.kill('SIGKILL'); resolve(); }, 30_000);
+    const t = setTimeout(() => { p.kill('SIGKILL'); resolve(); }, HANG_MS);
     p.once('exit', () => { clearTimeout(t); resolve(); });
     p.kill(signal);
   });

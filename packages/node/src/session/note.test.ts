@@ -72,7 +72,7 @@ for (const [what, line, why, opts] of HELD) {
   test(`a note is refused, and nothing typed: ${what}`, async (t) => {
     const c = claude(t, opts);
     c.shows(line);
-    await c.idle().catch(() => undefined);
+    await until(() => c.s.info.state === 'idle' && c.s.lastClass !== null);
     await assert.rejects(c.note(), why);
     assert.deepEqual([c.written, c.prompts], [[], []]);
   });
@@ -263,7 +263,7 @@ test('a frame being drawn at the first look is waited for, and the box read once
 test('a frame half drawn at the first look, the box\'s line still empty, its words 50 ms later: the second look, 150 ms after the first, refuses', async (t) => {
   // On Windows ConPTY sends no synchronized output (the 2.1.353 recording holds no ?2026): the time between the two looks is all that lets a frame end.
   const words = '\x1b[3;3Hhello\x1b[7m \x1b[27m';
-  const { g, m, looks } = guard(t, `\x1b[?25l${EMPTY_BOX}`, (n, m) => { if (n === 0) setTimeout(() => m.write(words), 50); });
+  const { g, m, looks } = guard(t, `\x1b[?25l${EMPTY_BOX}`, (n, m) => { if (n === 0) void m.flush().then(() => setTimeout(() => m.write(words), 50)); }); // after what the look saw, however long that took
   await g.firstLook();
   assert.equal(looks(), 1);
   await m.flush(); // the second look, in the step of the paste (ManagedSession.submit: asks() reads the screen as it is that moment)

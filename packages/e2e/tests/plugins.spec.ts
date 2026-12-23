@@ -39,7 +39,7 @@ const connection = async (title: string) => (await plugins()).flatMap((p) => p.i
 async function readAgain(title: string): Promise<void> {
   const { id, at } = (await connection(title))!;
   await fleet.ok('POST', `/api/plugins/connections/${id}/again`);
-  await expect.poll(async () => { const c = await connection(title); return c?.health === 'ok' && c.at !== at; }, { timeout: 30_000, message: `${title} read again` }).toBe(true);
+  await expect.poll(async () => { const c = await connection(title); return c?.health === 'ok' && c.at !== at; }, { message: `${title} read again` }).toBe(true);
 }
 /** What Lysica gets: facts as JSON, and around them, in words, where they are from and what was left out. */
 const facts = (text: string) => JSON.parse(/Facts, computed by Fleet:\n([\s\S]*?)(?:\n\n|$)/.exec(text)![1]);
@@ -78,7 +78,7 @@ test('a calendar, from the canvas to Google\'s page and back: its card is there,
   await page.getByTestId('pf-submit').click();
   await expect(page.getByTestId('toast').filter({ hasText: 'The hub is starting' })).toBeVisible();
   await expect(page.getByTestId('toast').filter({ hasText: 'Logged in' })).toBeVisible();
-  await expect(page.getByTestId('connection-panel')).toHaveAttribute('data-health', 'ok', { timeout: 15_000 });
+  await expect(page.getByTestId('connection-panel')).toHaveAttribute('data-health', 'ok');
   // Asked as it should be: with a proof of its own (PKCE), for reading, and to come back here.
   expect(asked).toHaveLength(1);
   expect(asked[0].searchParams.get('code_challenge_method')).toBe('S256');
@@ -121,7 +121,7 @@ test('a second account is on the same card: what clashes between the two waits i
   await page.getByTestId('pf-clientId').fill('stand-in-other.apps.googleusercontent.com');
   await page.getByTestId('pf-clientSecret').fill(SECRETS[0]);
   await page.getByTestId('pf-submit').click();
-  await expect(page.getByTestId('connection-panel')).toHaveAttribute('data-health', 'ok', { timeout: 15_000 });
+  await expect(page.getByTestId('connection-panel')).toHaveAttribute('data-health', 'ok');
   await page.goto(`${fleet.url}/#/`);
   await expect(page.getByTestId('plugin-card-calendar')).toHaveCount(1);
   const clash = page.getByTestId('need-calendar').filter({ hasText: /Budget review|Dentist/ });
@@ -149,7 +149,7 @@ test('Google asks before it hands over one calendar: the owner says yes in the t
   await page.screenshot({ path: test.info().outputPath('tray-question.png'), animations: 'disabled' });
   await ask.getByRole('button', { name: /Allow once/ }).click();
   await expect(ask).toHaveCount(0);
-  await expect.poll(async () => JSON.stringify((await plugins()).find((p) => p.id === 'calendar')!.cards), { timeout: 15_000 }).toContain('week');
+  await expect.poll(async () => JSON.stringify((await plugins()).find((p) => p.id === 'calendar')!.cards)).toContain('week');
 });
 
 test('Slack by its token: who waits is in the tray; «Seen» answers one, and it stays answered', async ({ page }) => {
@@ -161,12 +161,12 @@ test('Slack by its token: who waits is in the tray; «Seen» answers one, and it
   await expect(page.getByTestId('pf-token')).toHaveClass(/masked/);
   await page.getByTestId('pf-submit').click();
   // Connected, its own card opens: what it read, or how it is doing, is what the owner wants to see next.
-  await expect(page.getByTestId('card-panel-slack')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('card-panel-slack')).toBeVisible();
   await page.goBack();
   await expect(page.getByTestId('plugin-form'), 'the form is not where «back» leads').toHaveCount(0);
   await page.goto(`${fleet.url}/#/`);
   const card = page.getByTestId('plugin-card-slack');
-  await expect(card).toHaveAttribute('data-tone', 'needs-you', { timeout: 30_000 });
+  await expect(card).toHaveAttribute('data-tone', 'needs-you');
   const waits = page.getByTestId('need-slack');
   await expect(waits.first()).toBeVisible();
   const count = async () => (await plugins()).find((p) => p.id === 'slack')!.cards[0].blocks.flatMap((b) => (b.type === 'list' ? b.items : [])).filter((i) => i.tone === 'needs-you').length;
@@ -212,7 +212,7 @@ test('Slack by its token: who waits is in the tray; «Seen» answers one, and it
 });
 
 test('Lysica asks over MCP: times and counts are hers, other people\'s words only once the owner lets her', async ({ page }) => {
-  await expect.poll(async () => (await mcp.listTools()).tools.map((t) => t.name), { timeout: 45_000 }).toEqual(expect.arrayContaining(['calendar_agenda', 'calendar_free_slots', 'slack_digest', 'board_pin']));
+  await expect.poll(async () => (await mcp.listTools()).tools.map((t) => t.name)).toEqual(expect.arrayContaining(['calendar_agenda', 'calendar_free_slots', 'slack_digest', 'board_pin']));
   const free = facts((await call('calendar_free_slots', { minutes: 60, days: 3 })).text);
   expect(free.slots.length).toBeGreaterThan(0);
   expect(free.hours).toEqual({ from: 9, to: 18 });
@@ -242,14 +242,14 @@ test('a summary is written once, when the owner asks, by a reader that has nothi
   await login(page, fleet);
   await page.getByTestId('plugin-card-slack').getByRole('button', { name: /Open$/ }).click();
   await page.getByTestId('card-summarise').click();
-  await expect(page.getByTestId('toast').filter({ hasText: /^5 summarised$/ })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('toast').filter({ hasText: /^5 summarised$/ })).toBeVisible();
   await expect(page.getByTestId('card-panel-slack').getByText('In short: contract v4')).toBeVisible();
   await expect(page.getByTestId('card-panel-slack').getByText('Written by a model').first()).toBeAttached();
   await page.screenshot({ path: test.info().outputPath('slack-summary.png'), animations: 'disabled' });
   // Nothing of it is a session of the owner's, and the hidden one is gone from the record a few seconds after.
   const left = async (hidden: boolean) => (await fleet.state()).sessions.filter((s) => s.role !== 'login' && (hidden || s.role !== 'probe'));
   expect(await left(false)).toEqual([]);
-  await expect.poll(() => left(true), { timeout: 15_000 }).toEqual([]);
+  await expect.poll(() => left(true)).toEqual([]);
 });
 
 test('Lysica pins a card and replaces it; the owner takes it off', async ({ page }) => {
@@ -273,12 +273,12 @@ test('a provider that fails: down, the last card stays and says so; logged out, 
   const card = page.getByTestId('plugin-card-slack');
   world.mode('slack', 'down');
   await fleet.api('POST', `/api/plugins/connections/${id}/again`);
-  await expect.poll(async () => (await connection('Studio'))?.health, { timeout: 30_000 }).not.toBe('ok');
+  await expect.poll(async () => (await connection('Studio'))?.health).not.toBe('ok');
   await expect(card).toBeAttached();
   await expect(page.getByTestId('need-connection-Studio')).toHaveCount(0);
   world.mode('slack', 'auth');
   await fleet.api('POST', `/api/plugins/connections/${id}/again`);
-  await expect.poll(async () => (await connection('Studio'))?.health, { timeout: 30_000 }).toBe('auth');
+  await expect.poll(async () => (await connection('Studio'))?.health).toBe('auth');
   await expect(card, 'what was read is kept').toBeAttached();
   await expect(card).not.toHaveAttribute('data-tone', 'quiet');
   await card.getByRole('button', { name: /Open$/ }).click();
@@ -288,7 +288,7 @@ test('a provider that fails: down, the last card stays and says so; logged out, 
   await page.goto(`${fleet.url}/#/plugins/${id}`);
   await page.getByTestId('pf-token').fill('xoxp-stand-in2');
   await page.getByTestId('pf-submit').click();
-  await expect.poll(async () => (await connection('Studio'))?.health, { timeout: 30_000 }).toBe('ok');
+  await expect.poll(async () => (await connection('Studio'))?.health).toBe('ok');
 });
 
 test('WhatsApp by its code: the risk is accepted first, the code is on the card, and once linked who waits is there', async ({ page }) => {
@@ -300,12 +300,12 @@ test('WhatsApp by its code: the risk is accepted first, the code is on the card,
   await page.getByTestId('pf-submit').click();
   // The code opens by itself, and the same page goes on to who waits: nobody looks for it with the phone in their hand.
   const panel = page.getByTestId('card-panel-whatsapp');
-  await expect(panel.locator('svg').first()).toBeVisible({ timeout: 30_000 });
+  await expect(panel.locator('svg').first()).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('whatsapp-code.png'), animations: 'disabled' });
-  await expect(panel).toContainText('Marta', { timeout: 30_000 });
+  await expect(panel).toContainText('Marta');
   await page.goto(`${fleet.url}/#/`);
   const card = page.getByTestId('plugin-card-whatsapp');
-  await expect(card).toContainText(/wait/i, { timeout: 30_000 });
+  await expect(card).toContainText(/wait/i);
   await card.getByRole('button', { name: /Open$/ }).click();
   await expect(page.getByTestId('card-panel-whatsapp')).toContainText('Marta');
   await page.screenshot({ path: test.info().outputPath('whatsapp-panel.png'), animations: 'disabled' });
@@ -379,7 +379,7 @@ test('the hub restarts: every card is there at once, from what was kept, and eac
   await fleet.stopHub();
   await fleet.startHub();
   expect((await plugins()).map((p) => [p.id, p.cards.length])).toEqual(cards);
-  await expect.poll(async () => (await plugins()).flatMap((p) => p.instances).filter((i) => i.health !== 'ok').map((i) => `${i.title} ${i.health}`), { timeout: 45_000 }).toEqual([]);
+  await expect.poll(async () => (await plugins()).flatMap((p) => p.instances).filter((i) => i.health !== 'ok').map((i) => `${i.title} ${i.health}`)).toEqual([]);
   await login(page, fleet);
   await expect(page.getByTestId('plugin-card-calendar')).toBeAttached();
 });

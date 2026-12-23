@@ -26,7 +26,7 @@ test.afterAll(async () => { await fleet?.stop(); await gem?.close(); });
 
 const her = () => fleet.ok<{ name: string; voice: string; look: string; chosen: string | null; session: SessionInfo | null }>('GET', '/api/lysica');
 const personas = () => fleet.ok<PersonasInfo>('GET', '/api/lysica/personas');
-const idle = () => expect.poll(async () => (await her()).session?.state, { timeout: 30_000 }).toBe('idle');
+const idle = () => expect.poll(async () => (await her()).session?.state).toBe('idle');
 /** The charter her node launched her with, as it keeps it. */
 function charter(id: string): string {
   const saved = JSON.parse(fs.readFileSync(path.join(fleet.nodes.get('alpha')!.dataDir, 'state.json'), 'utf8')) as { sessions: Array<{ info: SessionInfo; extras?: { appendSystemPrompt?: string } }> };
@@ -35,7 +35,7 @@ function charter(id: string): string {
 const says = async (text: string) => {
   const { id } = (await her()).session!;
   await fleet.ok('POST', `/api/sessions/${id}/prompt`, { text });
-  await expect.poll(async () => (await her()).session?.lastMessage, { timeout: 20_000 }).toBe(`Echo: ${text}`);
+  await expect.poll(async () => (await her()).session?.lastMessage).toBe(`Echo: ${text}`);
   await idle();
 };
 /** The voice of her next spoken reply. */
@@ -58,7 +58,7 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 test('with nobody chosen she is the built-in Lysica, the hub says nobody chose, and nothing is written', async () => {
-  await expect.poll(async () => (await her()).session?.gate, { timeout: 20_000 }).toBe('trust');
+  await expect.poll(async () => (await her()).session?.gate).toBe('trust');
   const s = (await her()).session!;
   await fleet.ok('POST', `/api/sessions/${s.id}/trust`);
   await idle();
@@ -93,7 +93,7 @@ test('V-10 AC-2: nobody chose, so the page asks who commands before anything els
   await shot(page, 'choose-commander.png');
   // A file broken by hand while nobody chose: the question says so, and still asks (gone again before the choice).
   fs.writeFileSync(file, '{"chosen": ');
-  await expect(ask.getByTestId('persona-problem')).toContainText('is not used', { timeout: 20_000 });
+  await expect(ask.getByTestId('persona-problem')).toContainText('is not used');
   fs.rmSync(file);
 
   expect((await fleet.api('POST', '/api/lysica/personas/choose', { id: 'aurora' }, 'supervisor')).status).toBe(403);
@@ -103,7 +103,7 @@ test('V-10 AC-2: nobody chose, so the page asks who commands before anything els
   await expect(page.getByTestId('lys-face-name')).toHaveText('Aurora');
 
   // A persona other than the built-in Lysica opens with the note that her other layers outrank it: Aurora's too.
-  await expect.poll(() => charter(before.id), { timeout: 40_000 }).toMatch(/^The owner configured your name, identity or style\. [^\n]+\n\n<identity>\nYou are Aurora,/);
+  await expect.poll(() => charter(before.id)).toMatch(/^The owner configured your name, identity or style\. [^\n]+\n\n<identity>\nYou are Aurora,/);
   await idle();
   expect(charter(before.id)).toContain('never handle credentials or tokens');
   expect(await her()).toMatchObject({ name: 'Aurora', voice: 'Vindemiatrix', look: 'aurora', chosen: 'aurora', session: { id: before.id, name: 'Lysica' } });
@@ -142,7 +142,7 @@ test('V-10 AC-1, AC-4: the owner makes their own commander over Aurora from her 
   await expect(page.getByTestId('nav-lysica')).toHaveAttribute('aria-label', 'Nova');
   await expect(page.locator('textarea[aria-label="Tell Nova what you need"]')).toBeVisible();
   const s = (await her()).session!;
-  await expect.poll(() => charter(s.id), { timeout: 40_000 }).toContain('You are Nova,');
+  await expect.poll(() => charter(s.id)).toContain('You are Nova,');
   await idle();
   expect(charter(s.id)).toContain('A calm lighthouse keeper');
   expect(await voice()).toBe('Kore');
@@ -172,7 +172,7 @@ test('V-10 AC-1, AC-4: the owner makes their own commander over Aurora from her 
   await page.getByTestId('modal-close').click();
   expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ chosen: 'lysica', personas: [] });
   expect(await panel(page)).toEqual({ name: 'Lysica', art: expect.stringMatching(/^\/lysica\/avatar\//) });
-  await expect.poll(() => charter(s.id), { timeout: 40_000 }).toMatch(/^<identity>\nYou are Lysica,/);
+  await expect.poll(() => charter(s.id)).toMatch(/^<identity>\nYou are Lysica,/);
   await idle();
   expect(await voice()).toBe('Leda');
 });
@@ -180,15 +180,15 @@ test('V-10 AC-1, AC-4: the owner makes their own commander over Aurora from her 
 test('a hub restart keeps her choice; a file broken by hand stops nothing and changes nothing, after a restart either', async () => {
   await fleet.ok('POST', '/api/lysica/personas', { persona: { base: 'aurora', name: 'Nova', voice: 'Kore' }, choose: true });
   const before = (await her()).session!;
-  await expect.poll(() => charter(before.id), { timeout: 40_000 }).toContain('You are Nova,');
+  await expect.poll(() => charter(before.id)).toContain('You are Nova,');
   await idle();
   const refreshes = async () => (await fleet.ok<{ events: FleetEvent[] }>('GET', '/api/audit?limit=200')).events.filter((e) => e.kind === 'audit.lysica.refresh').length;
   const n = await refreshes();
   const restart = async () => {
     await fleet.stopHub();
     await fleet.startHub();
-    await fleet.waitFor((st) => st.nodes.some((x) => x.name === 'alpha' && x.online), 20_000, 'alpha back online');
-    await expect.poll(async () => (await her()).session?.id, { timeout: 20_000 }).toBe(before.id);
+    await fleet.waitFor((st) => st.nodes.some((x) => x.name === 'alpha' && x.online), 60_000, 'alpha back online');
+    await expect.poll(async () => (await her()).session?.id).toBe(before.id);
     expect(await her()).toMatchObject({ name: 'Nova', voice: 'Kore', look: 'aurora', chosen: 'nova' });
   };
   await restart();
@@ -241,7 +241,7 @@ test('V-10 AC-1: while the drive her persona file is on is not connected she sta
 test('a yes shows what it allows as it is: with Aurora commanding, a session\'s question keeps the word "Lysica" on its card and in the tray', async ({ page }) => {
   await fleet.ok('POST', '/api/lysica/personas/choose', { id: 'aurora' });
   // The test before restarted the hub: its computer is back first.
-  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online), 30_000, 'alpha back');
+  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online), 60_000, 'alpha back');
   const w = await fleet.readyWorker('alpha', 'notes', { accountId: (await fleet.account('main')).id });
   // The owner watches as the question comes: the page knows who commands before the card shows it (a card drawn earlier
   // would not have her name to put in, and would prove nothing).
@@ -255,7 +255,7 @@ test('a yes shows what it allows as it is: with Aurora commanding, a session\'s 
   expect([said.status, said.data.error]).toEqual([202, undefined]);
   // A file whose name holds her old name: what the owner says yes to is that file, not one named after Aurora.
   await fleet.ok('POST', `/api/sessions/${w.id}/prompt`, { text: 'create file Lysica-notes.txt' });
-  await fleet.waitFor((s) => s.sessions.some((x) => x.id === w.id && x.state === 'awaiting-permission'), 20_000, 'the question');
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === w.id && x.state === 'awaiting-permission'), 60_000, 'the question');
   const tray = page.getByTestId('needs-you');
   await expect(tray).toContainText('Lysica-notes.txt');
   await expect(page.getByTestId('session-card-notes').getByTestId('last-message')).toContainText('Lysica-notes.txt');
@@ -273,7 +273,7 @@ test('with Aurora commanding, her own session\'s page says her name; the session
   const id = (await her()).session!.id;
   await fleet.ok('POST', '/api/lysica/personas/choose', { id: 'aurora' });
   // She takes Aurora between turns, as the same session: once her charter says so and she is idle, nothing moves her.
-  await expect.poll(() => charter(id), { timeout: 40_000 }).toMatch(/You are Aurora,/);
+  await expect.poll(() => charter(id)).toMatch(/You are Aurora,/);
   await idle();
   expect((await her()).session).toMatchObject({ id, name: 'Lysica' });
   await login(page, fleet);

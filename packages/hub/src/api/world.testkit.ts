@@ -27,8 +27,15 @@ import type { VaultDeps } from './vault.ts';
 export type Refusal = string | { error: string; ownerError: string };
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** What `p` gives within `ms`, else 'still waiting': the wait's own timeout also answers false, so "ended" needs a clock. */
-export const soon = <T,>(p: Promise<T>, ms = 1000) => Promise.race([p, sleep(ms).then(() => 'still waiting' as const)]);
+/**
+ * What `p` gives within `ms`, else 'still waiting': the wait's own timeout also answers false, so "ended" needs a clock. Counted
+ * in looks of 10 ms, as `until` counts: a busy computer looks later and waits longer, a calm one still misses what comes late.
+ */
+export async function soon<T>(p: Promise<T>, ms = 1000): Promise<T | 'still waiting'> {
+  let over = false;
+  const late = (async () => { for (let n = 0; n < ms / 10 && !over; n++) await sleep(10); return 'still waiting' as const; })();
+  try { return await Promise.race([p, late]); } finally { over = true; }
+}
 
 /** `more`: Lysica's routes (her studio), a task runner, memory with her digest (A-17; a store of the test's own stays when the hub goes), the decision cards with the standing rules (H-9, H-10), what has cut work go on (`cuts`, with the cards) and the plugins (`close` what they opened yourself), for the tests that need them. */
 export async function world(shared?: string, release: string | null = null, vault?: (hub: Hub, db: Db, dir: string) => VaultDeps, cfg: Partial<HubConfig> = {}, more: { lysica?: (hub: Hub, db: Db, dir: string) => LysicaDeps; tasks?: boolean; digest?: boolean | MemoryStore; cards?: CardDeskOptions; cuts?: boolean | CutsOptions; plugins?: (db: Db, dir: string) => PluginDeps } = {}) {
@@ -52,6 +59,8 @@ export async function world(shared?: string, release: string | null = null, vaul
   feed?.start();
   const features = hubFeatures(hub, { lysica: more.lysica?.(hub, db, dir), memory: { feed, digest }, tasks, vault: deps, cards, cuts, rules, plugins: more.plugins?.(db, dir) });
   const server = createServer({ hub, auth: new Auth(loadSecrets(dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets), webDir: dir, features, grants: deps?.grants });
+  // Not Node's 5 s: a client that lost that long to a busy computer asks on a connection just as the server closes it, and gets «other side closed».
+  server.keepAliveTimeout = 60_000;
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as AddressInfo).port;
   /** Dials /ws/node as a node; resolves with the close code, 'open' if the hub answered on the link and kept it 300 ms more, or 'silent' after 10 s of neither. */
@@ -127,14 +136,16 @@ export async function world(shared?: string, release: string | null = null, vaul
     let welcomed = false;
     ws.on('close', (code) => { if (!welcomed) reject(new Error(`the hub closed the stand-in node's link before its welcome (${code})`)); });
   });
-  // A link's close reaches the hub a moment later (it records the node offline): the database stays open for it.
-  const done = async (keep = false) => { tasks?.stop(); feed?.stop(); cuts?.standby(); rules?.standby(); cards?.standby(); hub.closeAll(); server.closeAllConnections(); await new Promise((r) => server.close(r)); await sleep(200); db.close(); if (!keep) fs.rmSync(dir, { recursive: true, force: true }); };
+  // A link's close reaches the hub a moment later (it records the node offline): the database stays open for it, and then
+  // for the 200 ms that what a test left under way always had.
+  const offline = () => until('the hub to see every node gone', () => ![...hub.nodes.values()].some((n) => n.online && hub.linkedNodes().includes(n.id)));
+  const done = async (keep = false) => { tasks?.stop(); feed?.stop(); cuts?.standby(); rules?.standby(); cards?.standby(); hub.closeAll(); server.closeAllConnections(); await new Promise((r) => server.close(r)); await offline(); await sleep(200); db.close(); if (!keep) fs.rmSync(dir, { recursive: true, force: true }); };
   return { dir, hub, db, server, dial, node, done, tasks, cards, cuts, rules, feed };
 }
 
 /** Resolves once `cond` holds; a test waits for what it needs, never a fixed time (a busy computer takes longer). */
 export async function until(what: string, cond: () => boolean, ms = 10_000): Promise<void> {
-  for (const end = Date.now() + ms; !cond(); await sleep(10)) if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+  for (let n = 0; !cond(); await sleep(10)) if (n++ > ms / 10) throw new Error(`timed out waiting for ${what}`);
 }
 /** The first `method` call to reach a stand-in node, once it has. */
 export async function arrived(node: { calls: Array<{ method: string; params: Record<string, unknown> }> }, method: string): Promise<{ method: string; params: Record<string, unknown> }> {

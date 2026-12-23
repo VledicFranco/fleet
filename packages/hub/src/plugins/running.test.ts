@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { type Live } from '@fleet/plugin-kit';
-import { counted, form, ground, host, sleep, thing, until, type Ctx } from './host.testkit.ts';
+import { counted, form, ground, host, sleep, thing, until, within, type Ctx } from './host.testkit.ts';
 
 test('two hubs at once: one runs the connections, and the other takes over when it lets go, with what the first one changed', async () => {
   let open = 0, most = 0;
@@ -75,9 +75,7 @@ test('one that hangs as it closes holds nothing up', async () => {
   await sleep(1);
   const id = await h.create('thing', form());
   await until('up', () => inst(id).health === 'ok');
-  const from = Date.now();
-  await h.standby();
-  assert.ok(Date.now() - from < 2000);
+  assert.ok(await within(2000, () => h.standby()));
 });
 
 test('what was starting when the hub went down by an error stays on record, and one left alone stays so through a restart', async () => {
@@ -199,8 +197,9 @@ test('a login that ends after this hub gave the port away opens nothing here', a
   const id = await h.create('thing', form());
   await until('up', () => inst(id).health === 'ok');
   const login = h.finish(new URL(h.connect(id, 'https://fleet.example.com')!).searchParams.get('state')!, 'code');
+  const refused = assert.rejects(login, (e: { status?: number }) => e.status === 503); // heard from now on: on a busy computer it comes before the standby is over
   await h.standby();
-  await assert.rejects(login, (e: { status?: number }) => e.status === 503);
+  await refused;
   assert.throws(() => h.connect(id, 'https://fleet.example.com'), (e: { status?: number }) => e.status === 503, 'nor is one begun: the hub that has it now would not know it');
   await sleep(10);
   assert.deepEqual([seen.open, seen.opened], [0, 1]);

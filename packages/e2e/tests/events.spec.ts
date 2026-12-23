@@ -9,7 +9,7 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { HubInfo, OutsideEventList } from '@fleet/protocol';
-import { Fleet, FLEET_ROOT } from '../src/harness.ts';
+import { Fleet, FLEET_ROOT, RELEASE_MS } from '../src/harness.ts';
 import { TestRepo } from '../src/repo.ts';
 
 const key = crypto.randomBytes(32);
@@ -111,10 +111,10 @@ test('a release that is taken back, and one that stays, lose no event and keep n
   const sender = persistentSender(f.port);
   const ids = (what: string) => Array.from({ length: 5 }, (_, i) => `${what}_${i}`);
   const told = (id: string) => sender.answers.get(id)!;
-  const took = (what: string) => expect.poll(() => ids(what).every((id) => told(id).includes(200)), { timeout: 30_000, message: `every ${what} event was accepted` }).toBe(true);
+  const took = (what: string) => expect.poll(() => ids(what).every((id) => told(id).includes(200)), { message: `every ${what} event was accepted` }).toBe(true);
   const log = async () => (await f.state()).events;
   // waitFor asks again when the hub it asked dies.
-  const logged = (kind: string, release: string) => f.waitFor((st) => st.events.some((e) => e.kind === kind && e.data.release === release), 90_000, `${kind} ${release.slice(0, 8)}`);
+  const logged = (kind: string, release: string) => f.waitFor((st) => st.events.some((e) => e.kind === kind && e.data.release === release), RELEASE_MS, `${kind} ${release.slice(0, 8)}`);
   const waiting = async () => (await f.ok<OutsideEventList>('GET', '/api/events')).events.map((e) => e.key).sort();
   try {
     await f.ok('PUT', '/api/vault/webhook.ci', { value: `whsec_${key.toString('base64')}`, agents: false });

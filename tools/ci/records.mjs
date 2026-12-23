@@ -43,15 +43,19 @@ export const logRun = (dir, row) => fs.appendFileSync(path.join(dir, 'runs.jsonl
 /** What was red in a run's steps, each once: a step's files where it names them, else the step. */
 export const redOf = (steps) => [...new Set(steps.filter((s) => s.result.startsWith('fail')).flatMap((s) => (s.files?.length ? s.files : s.name)))];
 
-/** The last full run of a tree that was red: when, and what was. From its record, or, once a green one replaced that, its line. */
-export function redBefore(dir, tree) {
+/**
+ * The last full run of a tree that was red: when, what was, and which runner said so (null: its line is from before the
+ * lines named it). One by `runner` before a later one by another: a branch's own runner may be what was at fault. From
+ * its record, or, once a green one replaced that, its line.
+ */
+export function redBefore(dir, tree, runner) {
   const rec = recordOf(dir, tree);
-  if (rec?.verdict === 'fail' && wasFull(rec)) return { at: rec.at, red: redOf(rec.steps) };
   let lines = [];
   try { lines = fs.readFileSync(path.join(dir, 'runs.jsonl'), 'utf8').split('\n'); } catch { /* no run yet */ }
   const runs = lines.filter((l) => l.includes(tree)).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
-  const last = runs.filter((r) => r.tree === tree && r.kind === 'full' && r.verdict === 'fail').at(-1);
-  return last ? { at: last.at, red: redOf(last.red) } : null;
+  const reds = runs.filter((r) => r.tree === tree && r.kind === 'full' && r.verdict === 'fail').map((r) => ({ at: r.at, red: redOf(r.red), runner: r.runner ?? null }));
+  if (rec?.verdict === 'fail' && wasFull(rec)) reds.push({ at: rec.at, red: redOf(rec.steps), runner: rec.runner ?? null });
+  return reds.findLast((r) => r.runner === runner) ?? reds.at(-1) ?? null;
 }
 
 /** How long a run's logs are kept. */

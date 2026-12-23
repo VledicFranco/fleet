@@ -35,7 +35,7 @@ that shape: an item for each numbered note of the prompt, or the example itself 
 ## Inside
 `bin/fake-claude.mjs` only starts the TUI behind `src/tui/index.mjs`. The TUI is split by what changes together:
 `config.mjs` (flags, folder, knobs, helpers), `commands.mjs` (non-interactive commands), `state.mjs` (screen state,
-trust, usage, resume), `render.mjs` (the screens, verbatim), `hooks.mjs` (hooks and statusline), `context.mjs` (what SessionStart hooks tell the
+trust, usage, resume), `render.mjs` (the screens, verbatim), `hooks.mjs` (hooks, each within its `timeout` or Claude Code's default, and statusline), `context.mjs` (what SessionStart hooks tell the
 conversation, `/clear` and `/compact`), `flows.mjs`
 (onboarding, login, trust, turns, exit), `input.mjs` (key parser and per-screen keys), `hygiene.mjs` (the
 leftover-process switches) and `main.mjs` (start-up).

@@ -30,7 +30,7 @@ const lysica = async () => (await fleet.ok<{ session: SessionInfo | null }>('GET
 
 test('O-12 AC-1: the node reports what each session takes, and fleet_status shows it', async () => {
   // The second reading, 10 s after the first, is the first with a CPU figure.
-  await expect.poll(async () => (await takes(worker.id))?.cpuPct ?? null, { timeout: 40_000 }).not.toBeNull();
+  await expect.poll(async () => (await takes(worker.id))?.cpuPct ?? null).not.toBeNull();
   const [node] = await resources();
   const own = node.sessions.find((s) => s.sessionId === worker.id)!;
   expect(own.memMb).toBeGreaterThan(5);
@@ -55,7 +55,7 @@ test('O-12 AC-1: the node reports what each session takes, and fleet_status show
 test('O-12 AC-1: the map shows what a session takes, and so do the list, the computers\' page and the session\'s page, those on a phone too', async ({ page }) => {
   await login(page, fleet);
   const zone = page.getByTestId('map-computer-alpha'), onMap = page.getByTestId('session-card-builder').getByTestId('session-takes');
-  await expect(onMap).toHaveText(/^\d+ MB \d+% CPU$/, { timeout: 20_000 });
+  await expect(onMap).toHaveText(/^\d+ MB \d+% CPU$/);
   await expect(zone.getByTestId('zone-takes')).toHaveText(/^\d+ MB$/);
   await expect(zone).not.toHaveAttribute('data-tone', 'needs-you');
   // Beside each figure a computer's name of eleven letters stays whole, with a mouse: from near, where the figure shows.
@@ -89,9 +89,9 @@ test('O-12 AC-1: the map shows what a session takes, and so do the list, the com
 test('O-12 AC-2: past the owner\'s limit a new worker is refused with the figures, and what the node had goes on', async () => {
   await fleet.stopNode('alpha');
   await fleet.startNode('alpha', { FLEET_MAX_MEMORY_MB: '1' });
-  await fleet.waitFor((st) => st.nodes[0].online && st.sessions.some((x) => x.id === worker.id && x.state === 'idle' && x.pid !== worker.pid), 30_000, 'builder resumed, past the limit');
+  await fleet.waitFor((st) => st.nodes[0].online && st.sessions.some((x) => x.id === worker.id && x.state === 'idle' && x.pid !== worker.pid), 60_000, 'builder resumed, past the limit');
   // A start is judged on the last regular reading: the one that has the resumed builder in it.
-  await expect.poll(async () => (await takes(worker.id))?.memMb ?? 0, { timeout: 20_000 }).toBeGreaterThan(1);
+  await expect.poll(async () => (await takes(worker.id))?.memMb ?? 0).toBeGreaterThan(1);
   const cwd = path.join(fleet.root('alpha'), 'second');
   fs.mkdirSync(cwd, { recursive: true });
   const refused = await fleet.api<{ error: string }>('POST', '/api/sessions', { nodeId: await fleet.nodeId('alpha'), cwd, name: 'second' });
@@ -100,14 +100,14 @@ test('O-12 AC-2: past the owner\'s limit a new worker is refused with the figure
   expect((await fleet.state()).sessions.some((s) => s.name === 'second')).toBe(false);
   const spare = await fleet.account('spare');
   expect((await fleet.ok<SessionInfo>('POST', `/api/sessions/${worker.id}/handoff`, { accountId: spare.id })).accountId).toBe(spare.id);
-  await expect.poll(async () => (await resources())[0]?.node.limitMb, { timeout: 20_000 }).toBe(1);
+  await expect.poll(async () => (await resources())[0]?.node.limitMb).toBe(1);
   // The hub is told so with every reading: it does not ask for each task that waits there.
   expect((await resources())[0].node.refuses).toMatch(/^node memory cap reached: its sessions take \d+ MB and may take 1 MB together \(FLEET_MAX_MEMORY_MB\)$/);
 });
 
 test('O-12 AC-1 AC-2: past the limit the map says there is no room, and the computers\' page why; on a phone the computer is marked from where the map opens, and from far', async ({ page }) => {
   await login(page, fleet);
-  await expect(page.getByTestId('map-computer-alpha').getByTestId('zone-takes')).toHaveText('no room', { timeout: 20_000 });
+  await expect(page.getByTestId('map-computer-alpha').getByTestId('zone-takes')).toHaveText('no room');
   await page.setViewportSize({ width: 360, height: 780 });
   await page.goto(`${fleet.url}/#/`);
   const map = page.getByTestId('fleet-map'), zone = page.getByTestId('map-computer-alpha');
@@ -129,7 +129,7 @@ test('past the limit a task waits, uncharged, and says why; it runs once a sessi
     fs.mkdirSync(cwd, { recursive: true });
     const { task } = await fleet.ok<{ task: TaskInfo }>('POST', '/api/tasks', { objective: 'say hello', output: 'a greeting', done: { kind: 'owner' }, nodeId: await fleet.nodeId('alpha'), cwd });
     const now = () => fleet.ok<TaskInfo>('GET', `/api/tasks/${task.id}`);
-    await expect.poll(async () => (await now()).reason, { timeout: 20_000 }).toMatch(/^node memory cap reached: its sessions take \d+ MB and may take 1 MB together \(FLEET_MAX_MEMORY_MB\)$/);
+    await expect.poll(async () => (await now()).reason).toMatch(/^node memory cap reached: its sessions take \d+ MB and may take 1 MB together \(FLEET_MAX_MEMORY_MB\)$/);
     return { id: task.id, now };
   };
   const { now } = await waits('task');
@@ -139,37 +139,37 @@ test('past the limit a task waits, uncharged, and says why; it runs once a sessi
   expect([waiting.status, waiting.attempts]).toEqual(['queued', 0]);
   await fleet.ok('POST', `/api/tasks/${later.id}/cancel`);
   await fleet.ok('DELETE', `/api/sessions/${worker.id}`);
-  await expect.poll(async () => { const t = await now(); return [t.attempts, t.sessionId !== null]; }, { timeout: 30_000 }).toEqual([1, true]);
+  await expect.poll(async () => { const t = await now(); return [t.attempts, t.sessionId !== null]; }).toEqual([1, true]);
 });
 
 test('past the limit Lysica is started, and comes back when her process ends', async () => {
   await fleet.stopHub();
   fleet.hubEnv = { FLEET_LYSICA_KEEP: 'on' };
   await fleet.startHub();
-  await expect.poll(async () => (await lysica().catch(() => null))?.state ?? null, { timeout: 60_000 }).not.toBeNull();
+  await expect.poll(async () => (await lysica().catch(() => null))?.state ?? null).not.toBeNull();
   const first = (await lysica())!;
   expect(first.role).toBe('supervisor');
-  await expect.poll(async () => (await lysica())?.gate ?? null, { timeout: 20_000 }).toBe('trust');
+  await expect.poll(async () => (await lysica())?.gate ?? null).toBe('trust');
   await fleet.ok('POST', `/api/sessions/${first.id}/trust`);
-  await expect.poll(async () => (await lysica())?.state, { timeout: 20_000 }).toBe('idle');
+  await expect.poll(async () => (await lysica())?.state).toBe('idle');
   const { pid } = (await lysica())!;
   expect(alive(pid)).toBe(true);
   process.kill(pid!, 'SIGKILL'); // her claude, started by this spec's own node
-  await expect.poll(async () => { const s = await lysica(); return s && s.pid !== pid ? s.state : null; }, { timeout: 60_000 }).toBe('idle');
+  await expect.poll(async () => { const s = await lysica(); return s && s.pid !== pid ? s.state : null; }).toBe('idle');
   expect((await lysica())!.id).toBe(first.id);
 });
 
 test('a session cap written wrong starts no new work: the refusal, the map and the computers\' page say what to fix', async ({ page }) => {
   await fleet.stopNode('alpha');
   await fleet.startNode('alpha', { FLEET_MAX_MEMORY_MB: '', FLEET_MAX_SESSIONS: '8x' });
-  await fleet.waitFor((st) => st.nodes[0].online, 20_000, 'alpha back');
+  await fleet.waitFor((st) => st.nodes[0].online, 60_000, 'alpha back');
   const wrong = 'node session cap unreadable: FLEET_MAX_SESSIONS=8x is not a whole number from 0 to 1000';
   const cwd = path.join(fleet.root('alpha'), 'third');
   fs.mkdirSync(cwd, { recursive: true });
   const refused = await fleet.api<{ error: string }>('POST', '/api/sessions', { nodeId: await fleet.nodeId('alpha'), cwd, name: 'third' });
   expect([refused.status, refused.data.error]).toEqual([409, `${wrong}. No new work starts on this node until it is fixed`]);
   await login(page, fleet);
-  await expect(page.getByTestId('map-computer-alpha').getByTestId('zone-takes')).toHaveText('fix limit', { timeout: 30_000 });
+  await expect(page.getByTestId('map-computer-alpha').getByTestId('zone-takes')).toHaveText('fix limit');
   await openPanel(page, 'computers');
   await expect(page.getByTestId('computer-full')).toHaveText(`It starts no new worker: ${wrong}`);
 });

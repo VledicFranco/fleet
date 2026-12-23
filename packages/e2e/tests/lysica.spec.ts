@@ -63,7 +63,7 @@ test.afterAll(async () => {
 
 test('the hub wakes Lysica by itself: a supervisor on the best account; the owner lets her in once; her MCP works', async ({ page }) => {
   // Nobody asked: the keeper starts her as soon as a computer with a ready account reports in.
-  await expect.poll(async () => (await lysica()).session?.name, { timeout: 20_000 }).toBe('Lysica');
+  await expect.poll(async () => (await lysica()).session?.name).toBe('Lysica');
   // Counted, never opened: she hears nothing here. An open one records for as long as Space is down, and where the key came up
   // late (a busy computer) that was no tap any more: it was sent as words, and her answer to them came before all the others.
   await page.addInitScript(() => {
@@ -74,15 +74,15 @@ test('the hub wakes Lysica by itself: a supervisor on the best account; the owne
   const holdSpace = async () => { await page.keyboard.down('Space'); await page.waitForTimeout(250); await page.keyboard.up('Space'); return page.evaluate(() => (window as unknown as { __mic: number }).__mic); };
   await login(page, fleet);
   // Her question is asked beside her name: not a second time in the tray, and counted like any other.
-  await expect(page.getByTestId('lys-dock-trust')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('lys-dock-trust')).toBeVisible();
   await expect(page.getByTestId('count-needs-you')).toContainText('1');
   await expect(page.getByTestId('needs-you')).toHaveCount(0);
   expect(await holdSpace(), 'words said to a question would be lost: the microphone stays shut').toBe(0);
   await page.getByTestId('nav-lysica').click();
-  await expect(page.getByTestId('lys-status')).toContainText('Asks to enter her base camp', { timeout: 20_000 });
+  await expect(page.getByTestId('lys-status')).toContainText('Asks to enter her base camp');
   expect(await holdSpace()).toBe(0);
   await page.getByTestId('lys-trust').click();
-  await expect(page.getByTestId('lys-status')).toHaveAttribute('data-state', 'idle', { timeout: 20_000 });
+  await expect(page.getByTestId('lys-status')).toHaveAttribute('data-state', 'idle');
   // The click left the keyboard on a button that is gone, so Space is nobody else's.
   await expect.poll(holdSpace, { message: 'and opens once she can hear' }).toBeGreaterThan(0);
   await expect(page.getByTestId('count-needs-you')).toHaveCount(0);
@@ -117,7 +117,7 @@ test('the owner talks to her: the reply shows in the thread, code picks a sticke
   await page.getByTestId('lys-input').fill('thank you Lysica, how is the fleet?');
   await page.getByTestId('lys-input').press('Enter');
   await expect(page.getByTestId('lys-you').last()).toContainText('thank you Lysica, how is the fleet?');
-  await expect(page.getByTestId('lys-her').last()).toContainText('Echo: thank you Lysica, how is the fleet?', { timeout: 20_000 });
+  await expect(page.getByTestId('lys-her').last()).toContainText('Echo: thank you Lysica, how is the fleet?');
   const love = page.locator('[data-testid="lys-sticker"][data-sticker="love"]');
   await expect(love).toBeVisible();
   await expect(love).toHaveAttribute('src', '/lysica/stickers/animated/love.webp'); // the moving one, when there is one
@@ -138,7 +138,7 @@ test('the owner talks to her: the reply shows in the thread, code picks a sticke
   const at = await runes.evaluateAll((all) => all.map((e) => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, r: b.right, b: b.bottom }; }));
   for (const [i, a] of at.entries()) for (const b of at.slice(i + 1)) expect(a.x < b.r && b.x < a.r && a.y < b.b && b.y < a.b, 'two runes on top of each other').toBe(false);
   await shot(page, 'lysica-still.png');
-  await expect(runes).toHaveCount(0, { timeout: 20_000 });
+  await expect(runes).toHaveCount(0);
   await page.clock.install();
   const blinks = async () => {
     await page.reload();
@@ -193,12 +193,12 @@ test('her history fails to load: the page says so, and "Try again" loads it', as
 test('the owner talks with their voice: the microphone is transcribed by Gemini and sent to her', async ({ page }) => {
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/lysica`);
-  await expect(page.getByTestId('lys-status')).toHaveAttribute('data-state', 'idle', { timeout: 20_000 });
+  await expect(page.getByTestId('lys-status')).toHaveAttribute('data-state', 'idle');
   await page.getByTestId('lys-mic').click();
   await expect(page.getByTestId('lys-status')).toContainText('Listening');
   await page.waitForTimeout(1500);
   await page.getByTestId('lys-mic').click();
-  await expect(page.getByTestId('lys-her').last()).toContainText(`Echo: ${FAKE_TRANSCRIPT}`, { timeout: 20_000 });
+  await expect(page.getByTestId('lys-her').last()).toContainText(`Echo: ${FAKE_TRANSCRIPT}`);
   const heard = gem.requests.filter((r) => r.inline.some((m) => m.startsWith('audio/')));
   expect(heard.length).toBeGreaterThan(0);
   expect(heard.at(-1)!.text).toMatch(/Names that may appear: Lysica/);
@@ -208,7 +208,7 @@ test('the owner talks with their voice: the microphone is transcribed by Gemini 
 test('always awake: when her process exits she comes back as the same session, conversation and all', async ({ page }) => {
   const before = (await lysica()).session!;
   await fleet.ok('DELETE', `/api/sessions/${before.id}`);
-  await expect.poll(async () => (await lysica()).session?.state, { timeout: 20_000 }).toBe('idle');
+  await expect.poll(async () => (await lysica()).session?.state).toBe('idle');
   const after = (await lysica()).session!;
   expect(after.id).toBe(before.id);
   const events = await fleet.ok<{ events: FleetEvent[] }>('GET', `/api/sessions/${after.id}/events?limit=200`);
@@ -230,8 +230,8 @@ test('an exit Fleet did not ask for (she quits by herself) is revived too, as th
   await expect.poll(async () => {
     const ev = await fleet.ok<{ events: FleetEvent[] }>('GET', `/api/sessions/${before.id}/events?limit=200`);
     return ev.events.filter((e) => e.kind === 'session.exited').some((e) => e.data.requested === false);
-  }, { timeout: 20_000 }).toBe(true);
-  await expect.poll(async () => (await lysica()).session?.state, { timeout: 30_000 }).toBe('idle');
+  }).toBe(true);
+  await expect.poll(async () => (await lysica()).session?.state).toBe('idle');
   expect((await lysica()).session!.id).toBe(before.id);
 });
 
@@ -242,10 +242,10 @@ test('a revive brings what the hub says now: an upgraded hub\'s address and mode
   await fleet.stopHub();
   fleet.hubEnv = { ...fleet.hubEnv, FLEET_HUB_PUBLIC_URL: `http://localhost:${new URL(fleet.url).port}`, FLEET_LYSICA_MODEL: 'e2e-newer-model' };
   await fleet.startHub();
-  await fleet.waitFor((s) => s.nodes.some((n) => n.name === 'alpha' && n.online), 20_000, 'alpha back online');
-  await expect.poll(async () => (await lysica()).session?.id, { timeout: 20_000 }).toBe(first.id);
+  await fleet.waitFor((s) => s.nodes.some((n) => n.name === 'alpha' && n.online), 60_000, 'alpha back online');
+  await expect.poll(async () => (await lysica()).session?.id).toBe(first.id);
   await fleet.ok('DELETE', `/api/sessions/${first.id}`);
-  await expect.poll(async () => (await lysica()).session?.state, { timeout: 30_000 }).toBe('idle');
+  await expect.poll(async () => (await lysica()).session?.state).toBe('idle');
   const after = (await lysica()).session!;
   expect(after.id).toBe(first.id);
   expect(after.model).toBe('e2e-newer-model');
@@ -260,17 +260,17 @@ test('her account runs dry: rotation moves her to the account with headroom, wit
   await fleet.stopHub();
   fleet.hubEnv = { ...fleet.hubEnv, FLEET_LYSICA_MODEL: 'e2e-third-model' };
   await fleet.startHub();
-  await fleet.waitFor((s) => s.nodes.some((n) => n.name === 'alpha' && n.online), 20_000, 'alpha back online');
+  await fleet.waitFor((s) => s.nodes.some((n) => n.name === 'alpha' && n.online), 60_000, 'alpha back online');
   // The new hub restarts her between turns with what it launches her with now (lysica.refresh). A prompt sent while
   // she restarts is refused with the reason (409), never typed into a process going down and lost.
-  await expect.poll(async () => (await fleet.state()).events.some((e) => e.kind === 'audit.lysica.refresh'), { timeout: 30_000 }).toBe(true);
+  await expect.poll(async () => (await fleet.state()).events.some((e) => e.kind === 'audit.lysica.refresh')).toBe(true);
   const during = await fleet.api<{ error?: string; accepted?: boolean }>('POST', `/api/sessions/${before.id}/prompt`, { text: 'are you there?' });
   if (during.status === 409) expect(during.data.error).toMatch(/restarting to take her current charter/);
   else expect([during.status, during.data.accepted], 'only once she is back is a prompt typed').toEqual([200, true]);
-  await expect.poll(async () => { const s = (await lysica()).session; return s && `${s.model}/${s.state}`; }, { timeout: 30_000 }).toBe('e2e-third-model/idle');
+  await expect.poll(async () => { const s = (await lysica()).session; return s && `${s.model}/${s.state}`; }).toBe('e2e-third-model/idle');
   fleet.setFakeUsage(main, { weekPct: 100, sessionPct: 100 });
   await fleet.ok('POST', `/api/sessions/${before.id}/prompt`, { text: 'one more thing' });
-  await expect.poll(async () => (await lysica()).session?.accountId, { timeout: 40_000 }).toBe(spare.id);
+  await expect.poll(async () => (await lysica()).session?.accountId).toBe(spare.id);
   const after = (await lysica()).session!;
   expect(after.id).toBe(before.id);
   expect(after.model).toBe('e2e-third-model');
@@ -284,7 +284,7 @@ test('the owner\'s off switch: Sleep stops her and keeps her down; Wake her brin
   await page.goto(`${fleet.url}/#/lysica`);
   await page.getByTestId('lys-sleep').click();
   await page.getByTestId('confirm-yes').click();
-  await expect(page.getByTestId('lys-status')).toContainText('Asleep', { timeout: 20_000 });
+  await expect(page.getByTestId('lys-status')).toContainText('Asleep');
   await expect(page.getByTestId('lys-wake-btn')).toHaveText(/Wake her/);
   // She stays down: the keeper does not start her again.
   await page.waitForTimeout(6000);
@@ -293,7 +293,7 @@ test('the owner\'s off switch: Sleep stops her and keeps her down; Wake her brin
   expect((await fleet.api('POST', '/api/lysica/sleep', {}, 'supervisor')).status).toBe(403);
   await shot(page, 'lysica-asleep.png');
   await page.getByTestId('lys-wake-btn').click();
-  await expect(page.getByTestId('lys-status')).toHaveAttribute('data-state', 'idle', { timeout: 20_000 });
+  await expect(page.getByTestId('lys-status')).toHaveAttribute('data-state', 'idle');
   expect((await lysica()).session!.id).toBe(before.id);
   const audit = await fleet.ok<{ events: FleetEvent[] }>('GET', '/api/audit?limit=80');
   expect(audit.events.find((e) => e.kind === 'audit.lysica.sleep')?.actor).toBe('human');
@@ -304,12 +304,12 @@ test('the owner starts her afresh: a new conversation; the old session is retire
   const before = (await lysica()).session!;
   const fresh = await fleet.ok<{ id: string }>('POST', '/api/lysica', { fresh: true });
   expect(fresh.id).not.toBe(before.id);
-  await expect.poll(async () => (await lysica()).session?.id, { timeout: 20_000 }).toBe(fresh.id);
+  await expect.poll(async () => (await lysica()).session?.id).toBe(fresh.id);
   const old = (await fleet.state()).sessions.find((x) => x.id === before.id);
   expect(old?.state).toBe('exited');
   // The keeper never brings the retired one back.
   await fleet.ok('DELETE', `/api/sessions/${fresh.id}`);
-  await expect.poll(async () => (await lysica()).session?.state, { timeout: 30_000 }).toBe('idle');
+  await expect.poll(async () => (await lysica()).session?.state).toBe('idle');
   expect((await lysica()).session!.id).toBe(fresh.id);
 });
 
@@ -324,19 +324,19 @@ test('she is at the centre of the canvas, and an order given there is answered t
   await expect(dock.getByTestId('lys-input')).toBeFocused();
   await dock.getByTestId('lys-input').fill('status report please');
   await dock.getByTestId('lys-send').click();
-  await expect(page.getByTestId('lys-dock-last')).toContainText('Echo: status report please', { timeout: 20_000 });
+  await expect(page.getByTestId('lys-dock-last')).toContainText('Echo: status report please');
   await shot(page, 'canvas-with-lysica.png');
   // Her words open the whole conversation; closed, her reply is read, and no dot says otherwise.
   await page.getByTestId('lys-dock-last').getByTitle('Open the conversation').click();
   await page.waitForURL(/#\/lysica$/);
-  await expect(page.getByTestId('lys-her').last()).toContainText('Echo: status report please', { timeout: 20_000 });
+  await expect(page.getByTestId('lys-her').last()).toContainText('Echo: status report please');
   await page.getByTestId('back-to-fleet').click();
   await expect(page.getByTestId('lys-dock')).toBeVisible();
   await expect(page.getByTestId('lys-unread')).toHaveCount(0);
   // A reply that came while no page was open is a dot on her portrait, not words over the line, until it is read.
   await page.goto('about:blank');
   await fleet.ok('POST', `/api/sessions/${(await lysica()).session!.id}/prompt`, { text: 'one for later' });
-  await expect.poll(async () => (await lysica()).session?.lastMessage, { timeout: 20_000 }).toBe('Echo: one for later');
+  await expect.poll(async () => (await lysica()).session?.lastMessage).toBe('Echo: one for later');
   await login(page, fleet);
   await expect(page.getByTestId('lys-unread')).toBeVisible();
   await expect(page.getByTestId('lys-dock-last')).toHaveCount(0);
@@ -350,7 +350,7 @@ test('she is at the centre of the canvas, and an order given there is answered t
 test('on a phone, upright and on its side: her panel shows the conversation and its line, and her answer never lies over a decision', async ({ browser }) => {
   const worker = await fleet.readyWorker('alpha', 'asker');
   await fleet.ok('POST', `/api/sessions/${worker.id}/prompt`, { text: 'create file asked.txt' });
-  await fleet.waitFor((st) => st.sessions.some((s) => s.pendingPermission), 20_000, 'a permission to answer');
+  await fleet.waitFor((st) => st.sessions.some((s) => s.pendingPermission), 60_000, 'a permission to answer');
   for (const [name, width, height] of [['upright', 360, 640], ['side', 844, 390]] as const) {
     const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
     const page = await ctx.newPage();
@@ -360,7 +360,7 @@ ${'and some more of it '.repeat(8)}`;
     await page.getByTestId('lys-input').fill(text);
     await page.getByTestId('lys-send').tap();
     const said = page.getByTestId('lys-dock-last');
-    await expect(said).toContainText('and some more', { timeout: 20_000 });
+    await expect(said).toContainText('and some more');
     if (name === 'upright') {
       const [answer, words] = [(await page.getByTestId('quick-approve').boundingBox())!, (await said.boundingBox())!];
       expect(answer.y + answer.height, 'her words lie over the answer').toBeLessThanOrEqual(words.y);

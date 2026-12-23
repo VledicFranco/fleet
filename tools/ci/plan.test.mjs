@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { again, ASKED, blocks, lanes, runName, shards, specFiles, STAND_ALONE, startedAt } from './plan.mjs';
+import { again, ASKED, blocks, canRunAgain, lanes, runName, shards, specFiles, STAND_ALONE, startedAt } from './plan.mjs';
 import { everyTestOnce } from './results.mjs';
 import { at, SPLIT } from './split-spec.testkit.mjs';
 
@@ -66,6 +66,7 @@ test('again: what was red runs again by its files, a whole check where no file i
   assert.match(checks[4].run, / playwright test --trace off --reporter=list,json tests\/b\.spec\.ts tests\/c\.spec\.ts$/);
   assert.deepEqual(left, ['e2e: every test ran, once']);
   assert.deepEqual(again(steps.slice(2, 3), []), { checks: [], left: [] }, 'red only in files this commit does not have: nothing to run, and nothing left over');
+  assert.deepEqual([steps, steps.slice(2, 3), steps.slice(-1), steps.slice(1, 2), []].map(canRunAgain), [true, true, false, false, false], 'such files may be in a later commit; what no test ran, and what was green, never runs again');
 });
 
 test('blocks: a spec is cut only between top-level describe blocks, and is whole when anything at its top level would hold it', () => {

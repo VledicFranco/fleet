@@ -49,10 +49,14 @@ test('the last red full run of a tree is found, by its record or, once a green o
   assert.equal(redBefore(dir, 't'), null);
   // A runner older than runs.jsonl leaves the record alone.
   keep(dir, { ...whole('fail'), steps: [unit('pass'), { ...shard('fail'), files: ['s.spec.ts'] }, { name: 'typecheck', result: 'fail (time limit 600s)' }] });
-  assert.deepEqual(redBefore(dir, 't'), { at: 'whole', red: ['s.spec.ts', 'typecheck'] });
-  logRun(dir, { tree: 't', at: '4', kind: 'full', verdict: 'fail', red: [red, red] });
+  assert.deepEqual(redBefore(dir, 't'), { at: 'whole', red: ['s.spec.ts', 'typecheck'], runner: null });
+  logRun(dir, { tree: 't', at: '4', kind: 'full', verdict: 'fail', runner: 'mains', red: [red, red] });
   keep(dir, whole());
-  assert.deepEqual(redBefore(dir, 't'), { at: '4', red: ['s.spec.ts'] });
+  assert.deepEqual(redBefore(dir, 't', 'mains'), { at: '4', red: ['s.spec.ts'], runner: 'mains' });
+  // A later red by another runner does not hide main's own, and alone it is said, with whose it is.
+  keep(dir, { ...whole('fail'), at: '5', runner: 'own' });
+  assert.equal(redBefore(dir, 't', 'mains').at, '4');
+  assert.deepEqual(redBefore(dir, 't', 'third'), { at: '5', red: ['e2e: sessions'], runner: 'own' });
 }));
 
 test('a runner is known by what it is made of: another line in any of its files is another runner, line endings and tests are not', () => within((dir) => {

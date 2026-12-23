@@ -205,9 +205,10 @@ test('«It\'s fine» still holds when another account gets one of the two invita
 test('thousands of invitations for one hour neither hold the hub nor hide that there are more', () => {
   const at = ['2026-12-19T12:00Z', '2026-12-19T13:00Z'] as const;
   const many = (who: string) => account(who, who, Array.from({ length: 2000 }, (_, i) => ev(`${who}${i}`, ...at)));
-  const [a, b] = [many('a'), many('b')], began = performance.now();
+  const [a, b] = [many('a'), many('b')], before = process.cpuUsage(); // its own work: a busy computer adds nothing to it
   const card = calendar.cards([a.ctx, b.ctx], { now: NOW, zone: 'Etc/UTC' })[0];
-  assert.ok(performance.now() - began < 3000);
+  const { user, system } = process.cpuUsage(before);
+  assert.ok(user + system < 3_000_000, `${Math.round((user + system) / 1000)} ms`);
   assert.equal(card.headline, '100 clashes or more');
 });
 

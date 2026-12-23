@@ -129,8 +129,10 @@ test('a red test is said as it comes, whole, however the output is cut into piec
   assert.deepEqual(said, ['✘  2 tests/a.spec.ts:9:1 › is red (2.0s)', '✘ packages/hub/src/x.test.ts: is red']);
 });
 
-test('a lane says the most memory it held, last, and nothing when it did not get there', () => {
-  assert.match(laneScript('s', [{ name: 'one', limit: 5, run: 'x' }], 'n1').split('\n').at(-1), /@@n1 peak %s.*memory\.peak/);
+test('a lane says the most memory it held and the CPU it had, last, and nothing when it did not get there', () => {
+  const last = laneScript('s', [{ name: 'one', limit: 5, run: 'x' }], 'n1').split('\n').slice(-2);
+  assert.match(last[0], /@@n1 peak %s.*memory\.peak/);
+  assert.match(last[1], /@@n1 cpu %s %s.*cpu\.max/);
   assert.equal(peakOf('@@n1 end 0 0 5\n\n@@n1 peak 2147483648\n', 'n1'), 2147);
   assert.equal(peakOf('@@n1 peak \n', 'n1'), null);
   assert.equal(peakOf('@@other peak 5\n', 'n1'), null);

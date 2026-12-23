@@ -198,7 +198,7 @@ test('a session started with secrets and a browser profile shows them, gets Play
   await shot(page, 'vault-06-session-header.png');
 
   // Its pid is known once the node has spawned it (the /proc check below needs it).
-  await fleet.waitFor((st) => !!st.sessions.find((x) => x.name === 'browser-bot')?.pid, 15_000, 'browser-bot pid');
+  await fleet.waitFor((st) => !!st.sessions.find((x) => x.name === 'browser-bot')?.pid, 60_000, 'browser-bot pid');
   const s = await fleet.session('browser-bot');
   expect(s.browser).toEqual({ profile: 'whatsapp' });
   expect(s.secrets).toEqual(['GITHUB_TOKEN']);
@@ -277,7 +277,7 @@ test('a session started with secrets and a browser profile shows them, gets Play
 
   // Once the first session stops, the profile is free again.
   await fleet.ok('DELETE', `/api/sessions/${s.id}`);
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'exited'), 20_000, 'browser-bot exited');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'exited'), 60_000, 'browser-bot exited');
   await expect.poll(async () => (await fleet.ok<{ profiles: { name: string; inUse: string | null }[] }>('GET', '/api/vault/profiles')).profiles.find((p) => p.name === 'whatsapp')?.inUse ?? null).toBeNull();
   const again = await fleet.api<SessionInfo>('POST', '/api/sessions', { nodeId, cwd, name: 'second', browser: { profile: 'whatsapp' } });
   expect(again.status).toBeLessThan(300);
@@ -292,7 +292,7 @@ test('the supervisor starts a session with a browser profile only once the owner
   const cwd = path.join(fleet.root('alpha'), 'sup-browser');
   fs.mkdirSync(cwd, { recursive: true });
   // Nothing of the previous test still holds the profile.
-  await fleet.waitFor((st) => st.sessions.every((x) => x.browser?.profile !== 'whatsapp' || x.state === 'exited'), 20_000, 'whatsapp free');
+  await fleet.waitFor((st) => st.sessions.every((x) => x.browser?.profile !== 'whatsapp' || x.state === 'exited'), 60_000, 'whatsapp free');
   const asSupervisor = (browser: unknown, name: string) => fleet.api<SessionInfo & { error?: string }>('POST', '/api/sessions', { nodeId, cwd, name, browser }, 'supervisor');
 
   const closed = await asSupervisor({ profile: 'whatsapp' }, 'sup-closed');
@@ -320,7 +320,7 @@ test('the supervisor starts a session with a browser profile only once the owner
   expect(opened.status).toBeLessThan(300);
   expect(opened.data.browser).toEqual({ profile: 'whatsapp' });
   await fleet.ok('DELETE', `/api/sessions/${opened.data.id}`);
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === opened.data.id && x.state === 'exited'), 20_000, 'sup-opened exited');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === opened.data.id && x.state === 'exited'), 60_000, 'sup-opened exited');
 
   // Closed again: refused again.
   await prow.getByTestId('vault-profile-agents').click();

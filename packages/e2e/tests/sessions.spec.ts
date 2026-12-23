@@ -46,12 +46,13 @@ test('add an account and log in through the browser terminal (onboarding -> OAut
   await page.screenshot({ path: test.info().outputPath('02-oauth-url.png') });
   await page.getByTestId('terminal').click();
   await page.keyboard.type('CODE-FROM-MY-PHONE');
+  await expectScreen(page, /CODE-FROM-MY-PHONE/); // read together with it, the Enter would be part of it
   await page.keyboard.press('Enter');
   await expectScreen(page, /Login successful/);
   await expect(page.getByTestId('login-open')).toHaveCount(0);
   await page.keyboard.press('Enter');
   // The node auto-trusts its own scratch dir, sees the main screen, checks `claude auth status`, closes the login session.
-  await expect.poll(async () => (await fleet.account('personal')).status, { timeout: 15_000 }).toBe('ready');
+  await expect.poll(async () => (await fleet.account('personal')).status).toBe('ready');
   // The login is over: back to the canvas by itself, with the word that it worked.
   await page.waitForURL(/:\d+\/(#\/)?$/);
   await expect(page.getByTestId('panel')).toHaveCount(0);
@@ -127,6 +128,7 @@ test('composer prompt and direct typing in the terminal both reach Claude; Stop 
   await expect(page.getByTestId('session-last-message')).toContainText('Echo: hello from the composer');
   await page.getByTestId('terminal').click();
   await page.keyboard.type('typed straight into xterm');
+  await expectScreen(page, /❯ typed straight into xterm/);
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('session-last-message')).toContainText('Echo: typed straight into xterm');
   await expectScreen(page, /⏺ Echo: typed straight into xterm/);
@@ -315,7 +317,7 @@ test('kill and forget', async ({ page }) => {
   await openSession(page, fleet, s.id);
   page.on('dialog', (d) => void d.accept());
   await page.getByTestId('kill-session').click();
-  await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveText(/exited/, { timeout: 20_000 });
+  await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveText(/exited/);
   // It ended: nothing is typed into it or set on it any more, and a terminal that holds nothing takes no room.
   await page.setViewportSize({ width: 390, height: 844 });
   for (const gone of ['composer', 'key-enter', 'grant-select', 'autorotate-toggle', 'handoff-account', 'session-settings']) await expect(page.getByTestId(gone), gone).toHaveCount(0);
@@ -340,7 +342,7 @@ test('N-7 AC-1, AC-2, AC-4: off by default; two sessions in one repository get t
   const plain = await fleet.ok<SessionInfo>('POST', '/api/sessions', { nodeId: await fleet.nodeId('alpha'), cwd: repo, name: 'wt0' });
   expect([fs.realpathSync(plain.cwd), plain.worktree ?? null]).toEqual([fs.realpathSync(repo), null]);
   await fleet.ok('DELETE', `/api/sessions/${plain.id}`);
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === plain.id && x.state === 'exited'), 20_000, 'wt0 exited');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === plain.id && x.state === 'exited'), 60_000, 'wt0 exited');
   await fleet.ok('POST', `/api/sessions/${plain.id}/forget`);
 
   await login(page, fleet);
@@ -393,7 +395,7 @@ test('N-7 AC-1, AC-2, AC-4: off by default; two sessions in one repository get t
   expect(two.worktree?.branch).not.toBe(one.worktree?.branch);
   for (const [s, file] of [[one, 'one.txt'], [two, 'two.txt']] as const) {
     await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${file}` });
-    await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'awaiting-permission'), 15_000, `${s.name} asks to write`);
+    await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'awaiting-permission'), 60_000, `${s.name} asks to write`);
     await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 1 });
     await expect.poll(() => fs.existsSync(path.join(s.cwd, file))).toBe(true);
   }
@@ -406,7 +408,7 @@ test('N-7 AC-3: Remove takes a clean, merged worktree with its branch; one with 
   const [one, two] = [await fleet.session('wt1'), await fleet.session('wt2')];
   const three = await fleet.readyWorker('alpha', 'wt3', { cwd: repo, worktree: true });
   for (const s of [two, three]) await fleet.ok('DELETE', `/api/sessions/${s.id}`);
-  await fleet.waitFor((st) => [two, three].every((s) => st.sessions.some((x) => x.id === s.id && x.state === 'exited')), 20_000, 'wt2 and wt3 exited');
+  await fleet.waitFor((st) => [two, three].every((s) => st.sessions.some((x) => x.id === s.id && x.state === 'exited')), 60_000, 'wt2 and wt3 exited');
   await login(page, fleet);
 
   // Untouched: removed from the list with its branch, and nothing warns.
@@ -414,23 +416,23 @@ test('N-7 AC-3: Remove takes a clean, merged worktree with its branch; one with 
   await page.getByTestId('panel').locator('summary', { hasText: 'Finished' }).click();
   await page.getByTestId('session-row-wt3').getByRole('button', { name: /Remove from list/ }).click();
   await expect(page.getByTestId('toast').filter({ hasText: 'Removing its separate copy too' })).toBeVisible();
-  await expect.poll(() => fs.existsSync(three.worktree!.path), { timeout: 30_000 }).toBe(false);
+  await expect.poll(() => fs.existsSync(three.worktree!.path)).toBe(false);
   await expect.poll(() => git(repo, 'branch', '--list', three.worktree!.branch)).toBe('');
-  await fleet.waitFor((st) => st.events.some((e) => e.kind === 'session.worktree' && e.sessionId === three.id && e.data.fate === 'removed'), 15_000, 'wt3 said removed');
+  await fleet.waitFor((st) => st.events.some((e) => e.kind === 'session.worktree' && e.sessionId === three.id && e.data.fate === 'removed'), 60_000, 'wt3 said removed');
   await expect(page.getByTestId('toast').filter({ hasText: 'Its separate copy stays' })).toHaveCount(0);
 
   // A new file in it: the panel's Remove keeps it, and says where and why.
   await openSession(page, fleet, one.id);
   page.on('dialog', (d) => void d.accept());
   await page.getByTestId('kill-session').click();
-  await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveText(/exited/, { timeout: 20_000 });
+  await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveText(/exited/);
   await page.getByTestId('forget-session').click();
   const kept = page.getByTestId('toast').filter({ hasText: 'Its separate copy stays' });
   await expect(kept).toContainText(one.worktree!.path);
   await expect(kept).toContainText('1 new file');
   await page.screenshot({ path: test.info().outputPath('12-worktree-kept.png'), animations: 'disabled' });
   expect(fs.existsSync(path.join(one.cwd, 'one.txt'))).toBe(true);
-  await fleet.waitFor((st) => st.events.some((e) => e.kind === 'session.worktree' && e.sessionId === one.id && e.data.fate === 'kept'), 15_000, 'wt1 said kept');
+  await fleet.waitFor((st) => st.events.some((e) => e.kind === 'session.worktree' && e.sessionId === one.id && e.data.fate === 'kept'), 60_000, 'wt1 said kept');
   // The toast goes; the line that stays says whose copy it is, where and why, whole.
   await openPanel(page, 'list');
   const line = page.getByTestId('list-view').locator('.ev-warn', { hasText: 'separate copy stays' }).filter({ hasText: one.worktree!.path });

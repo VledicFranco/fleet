@@ -12,8 +12,9 @@ import path from 'node:path';
 import type { ProcUse, ResourceReader } from '../resources/index.ts';
 import { endTree, git, GitError, gitFailure, NO_HOOKS, startedBy, stillTheSame } from './git.ts';
 
-/** A git that ends with code 3 at once, leaving a process that writes `mark` after `seconds`. */
-const failing = (seconds: number) => ['-c', `alias.x=!echo 'fatal: no such thing' >&2; (sleep ${seconds}; echo done > mark) & exit 3`, 'x'];
+/** A git that ends with code 3 at once, leaving a process that writes `mark` once the test wrote `go` (or a minute has gone: it never outlives a test for long). */
+const failing = ['-c', "alias.x=!echo 'fatal: no such thing' >&2; (i=0; while [ ! -e go ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done; echo done > mark) & exit 3", 'x'];
+const go = (d: string) => fs.writeFileSync(path.join(d, 'go'), '');
 
 async function inTemp(run: (top: string) => Promise<void>): Promise<void> {
   const top = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-git-'));
@@ -26,20 +27,29 @@ test('a git that fails while its work goes on is waited for, or said to be still
   const [a, b] = ['a', 'b'].map((n) => path.join(top, n));
   for (const d of [a, b]) { fs.mkdirSync(d); await git(d, ['init', '-q']); }
   const marked = (d: string) => fs.existsSync(path.join(d, 'mark'));
+  const goes = setTimeout(() => go(a), 1000); // a moment after its git failed, on a calm computer: one that is told before is waited for all the same
   await Promise.all([
-    assert.rejects(git(a, failing(3)), (e: unknown) => e instanceof GitError && !e.running && e.code === 3 && e.message === 'fatal: no such thing' && marked(a)),
-    assert.rejects(git(b, failing(8), { timeout: 1000 }), (e: unknown) => e instanceof GitError && e.running && e.message === 'fatal: no such thing' && !marked(b)),
+    assert.rejects(git(a, failing), (e: unknown) => e instanceof GitError && !e.running && e.code === 3 && e.message === 'fatal: no such thing' && marked(a)),
+    assert.rejects(git(b, failing, { timeout: 5000 }), (e: unknown) => e instanceof GitError && e.running && e.message === 'fatal: no such thing' && !marked(b)),
   ]);
+  clearTimeout(goes);
+  go(b);
   while (!marked(b)) await new Promise((r) => setTimeout(r, 100)); // it ends by itself, before its folder goes
 }));
 
 test('a git with no limit that fails while something it left holds its output is heard a moment later, never waited on for ever', () => inTemp(async (top) => {
   await git(top, ['init', '-q']);
-  const t0 = Date.now();
   // What a removal's `worktree remove` or `branch -d` would do were a process it started to keep its output open.
-  await assert.rejects(git(top, failing(8), { timeout: null }), (e: unknown) => e instanceof GitError && e.running && e.code === 3 && e.message === 'fatal: no such thing');
-  assert.ok(Date.now() - t0 < 6000, `heard after ${Date.now() - t0} ms, before what it left ended`);
-  assert.equal(fs.existsSync(path.join(top, 'mark')), false, 'what it left still runs: the error says so');
+  let heard = false;
+  const told = assert.rejects(git(top, failing, { timeout: null }), (e: unknown) => e instanceof GitError && e.running && e.code === 3 && e.message === 'fatal: no such thing').then(() => { heard = true; });
+  for (let waited = 0, last = performance.now(); waited < 6000 && !heard;) { // longer on a busy computer: a look counts 20 ms at most
+    await new Promise((r) => setTimeout(r, 10));
+    waited += Math.min(performance.now() - last, 20);
+    last = performance.now();
+  }
+  assert.deepEqual([heard, fs.existsSync(path.join(top, 'mark'))], [true, false], 'heard before what it left ended, which still runs: the error says so');
+  await told;
+  go(top);
   while (!fs.existsSync(path.join(top, 'mark'))) await new Promise((r) => setTimeout(r, 100)); // it ends by itself, before its folder goes
 }));
 

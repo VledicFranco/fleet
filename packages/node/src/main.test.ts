@@ -13,7 +13,7 @@ test('a node says every number of its settings that makes no sense, and what hol
   try {
     const run = (env: Record<string, string>) => {
       const p = spawnSync(process.execPath, [fileURLToPath(new URL('../bin/fleet-node.mjs', import.meta.url))], {
-        encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL',
+        encoding: 'utf8', timeout: 150_000, killSignal: 'SIGKILL', // only ends a hang: on a busy computer a start took over a minute
         env: { ...process.env, NODE_OPTIONS: '', FLEET_NODE_TOKEN: '', FLEET_NODE_DATA: path.join(dir, 'data'), FLEET_HUB_URL: 'ws://127.0.0.1:1', ...env },
       });
       assert.equal(p.status, NODE_EXIT_REFUSED, `${p.stdout}${p.stderr}`);

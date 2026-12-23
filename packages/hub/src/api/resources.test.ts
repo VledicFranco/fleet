@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DomainsFile, NodeToHub, type NodeResources, type ResourceReading } from '@fleet/protocol';
 import { EventDesk, type EventDoor } from '../events/index.ts';
-import { owner, sleep, until, world } from './world.testkit.ts';
+import { owner, until, world } from './world.testkit.ts';
 
 const reading = (memMb: number, ...ids: string[]): ResourceReading => ({
   at: '2026-01-01T00:00:00.000Z', tookMs: 6,
@@ -29,17 +29,17 @@ test('the latest reading of each node is served to the owner and the supervisor,
     const b = await w.node('idle', { nodeId: 'n2' });
     a.send({ t: 'resources', reading: reading(100, 's-n1') });
     a.send({ t: 'resources', reading: reading(700, 's-n1', 's-n2', 'unknown') });
-    await sleep(100);
+    await a.heard();
     const got = await read(base, { cookie });
     assert.deepEqual(got.nodes, [{ nodeId: 'n1', ...reading(700, 's-n1') }], 'the last one counts, its sum too; n2 has said nothing (a node from before this)');
     const { apiToken } = JSON.parse(fs.readFileSync(path.join(w.dir, 'secrets.json'), 'utf8')) as { apiToken: string };
     assert.deepEqual((await read(base, { authorization: `Bearer ${apiToken}` })).nodes, got.nodes, 'the supervisor too');
     assert.equal((await read(base, {})).status, 401);
     a.session('exited');
-    await sleep(100);
+    await a.heard();
     assert.deepEqual((await read(base, { cookie })).nodes![0].sessions, [], 'an exited session takes nothing');
     a.close();
-    await sleep(200);
+    await a.left();
     assert.deepEqual((await read(base, { cookie })).nodes, [], 'its link closed: what it said is not now');
     b.close();
   } finally { await w.done(); }
@@ -55,7 +55,7 @@ test('a message a hub does not know, or a reading it cannot read, is dropped and
     n.send({ t: 'resources-of-tomorrow', reading: {} });
     n.send({ t: 'resources', reading: { at: 'x' } });
     n.send({ t: 'resources', reading: { ...reading(5, 's-n1'), gpu: 1 } });
-    await sleep(100);
+    await n.heard();
     assert.equal(w.hub.nodes.get('n1')?.online, true);
     assert.equal((await read(base, { cookie })).nodes![0].sessions[0].memMb, 5, 'and one with a field of a later release is read');
   } finally { await w.done(); }
@@ -67,7 +67,6 @@ test('a node past its memory limit refuses a spawn: 409, in its own words', asyn
   try {
     const { base, cookie } = await owner(w);
     await w.node('idle', { refuse: { 'session.spawn': words }, accounts: [{ id: 'a2', status: 'ready' }] });
-    await sleep(100);
     const r = await fetch(`http://${base}/api/sessions`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ nodeId: 'n1', accountId: 'a2', cwd: '/w' }) });
     assert.deepEqual([r.status, await r.json()], [409, { error: words }]);
   } finally { await w.done(); }

@@ -389,9 +389,10 @@ test('H-12 AC-5: a report is worked on by the time in it, not by how often it sa
   assert.equal(measure.read().week.seconds, 3600);
   assert.throws(() => measure.looked({ zone: 'UTC', looked: [{ page: 'fleet', from: NOON - H - 1, to: NOON }] }), { status: 400 });
   // The most a report can hold: a thousand hours, none of them twice.
-  const began = performance.now();
+  const before = process.cpuUsage(); // its own work: a busy computer adds nothing to it
   measure.looked({ zone: 'UTC', looked: Array.from({ length: 1000 }, (_, i) => ({ page: 'fleet', from: NOON - (i + 1) * H, to: NOON - i * H })) });
-  assert.ok(performance.now() - began < 10_000);
+  const { user, system } = process.cpuUsage(before);
+  assert.ok(user + system < 10_000_000, `${Math.round((user + system) / 1000)} ms`);
   assert.deepEqual([...merged([{ page: 'fleet', from: 5, to: 9 }, { page: 'list', from: 0, to: 20 }, { page: 'fleet', from: 8, to: 12 }], [6, 11])], [['fleet', [[6, 11]]], ['list', [[6, 11]]]]);
 });
 

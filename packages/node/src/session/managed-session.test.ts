@@ -8,7 +8,7 @@ import type { PtyOptions } from '@fleet/terminal';
 import { sleep } from '../util.ts';
 import { ManagedSession, type SessionHost } from './managed-session.ts';
 import { DIALOG_GONE_MS } from './questions.ts';
-import { ASKS, BOX, dialog, host, info, longAgo, PLAN, PLANNED, RM, rule, typed, until, type Typed } from './typed.testkit.ts';
+import { ASKS, BOX, dialog, host, info, longAgo, pasted, PLAN, PLANNED, RM, rule, typed, until, type Typed } from './typed.testkit.ts';
 
 test('a session spawns the claude its PATH lookup resolved, not the bare name (on Windows: claude.exe)', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-session-'));
@@ -58,11 +58,12 @@ test('a question that opens between the words and their Enter holds the Enter un
   w.hook('UserPromptSubmit', { prompt: 'write it' });
   w.draw(BOX);
   const sent = w.s.submit('then the tests');
-  setTimeout(() => w.hook('PermissionRequest', ASKS), 100);
+  await pasted(w);
+  w.hook('PermissionRequest', ASKS);
   assert.deepEqual(await sent, { accepted: false, queued: true });
   assert.equal(w.enters(), 0);
   w.hook('PostToolUse', ASKS);
-  await new Promise((r) => setTimeout(r, 50));
+  await until(() => w.enters() > 0);
   assert.equal(w.enters(), 1);
 });
 
@@ -82,7 +83,8 @@ test('a held Enter waits for the question it was held for: another tool that end
   w.hook('UserPromptSubmit', { prompt: 'clean up' });
   w.draw(BOX);
   const sent = w.s.submit('no, keep the build folder');
-  setTimeout(() => w.hook('PermissionRequest', RM), 100);
+  await pasted(w);
+  w.hook('PermissionRequest', RM);
   assert.deepEqual(await sent, { accepted: false, queued: true });
   w.hook('PostToolUse', { tool_name: 'Read' });
   await sleep(300);
@@ -176,7 +178,9 @@ test('an Enter held for a plan is not pressed into it, however long it stands th
   w.hook('UserPromptSubmit', { prompt: 'plan it' });
   w.draw(BOX);
   const sent = w.s.submit('and the tests');
-  setTimeout(() => { longAgo(() => w.hook('PermissionRequest', PLANNED)); w.draw(dialog('Is this how it should go?', 'Ready to code?')); }, 100);
+  await pasted(w);
+  longAgo(() => w.hook('PermissionRequest', PLANNED));
+  w.draw(dialog('Is this how it should go?', 'Ready to code?'));
   assert.deepEqual(await sent, { accepted: false, queued: true });
   w.hook('PostToolUse', { tool_name: 'Read' });
   w.hook('Stop', { last_assistant_message: 'The plan is ready.' });
@@ -245,7 +249,9 @@ test('a prompt taller than a phone\'s screen, held for a question, is sent once 
   w.hook('UserPromptSubmit', { prompt: 'clean up' });
   w.draw(BOX);
   const sent = w.s.submit('word '.repeat(150));
-  setTimeout(() => { w.hook('PermissionRequest', RM); w.draw(dialog('Do you want to proceed?').replace(rule, rule.slice(0, 45))); }, 100);
+  await pasted(w);
+  w.hook('PermissionRequest', RM);
+  w.draw(dialog('Do you want to proceed?').replace(rule, rule.slice(0, 45)));
   assert.deepEqual(await sent, { accepted: false, queued: true });
   await w.s.answerPermission(3);
   w.draw([...Array(11).fill(`  ${'word '.repeat(8)}`), rule.slice(0, 45), '  ? for shortcuts'].join('\r\n'));
@@ -331,7 +337,9 @@ test('a held Enter waits for as long as the question stands, and is given up onl
     const w = typed(t), given = () => w.events.filter((e) => e.kind === 'session.submit.undelivered').map((e) => e.data);
     w.hook('UserPromptSubmit', { prompt: 'write it' });
     const sent = w.s.submit('then the tests');
-    setTimeout(() => { w.hook('PermissionRequest', ASKS); w.draw(dialog('Do you want to create x.txt?')); }, 100);
+    await pasted(w);
+    w.hook('PermissionRequest', ASKS);
+    w.draw(dialog('Do you want to create x.txt?'));
     assert.deepEqual(await sent, { accepted: false, queued: true });
     await sleep(600);
     assert.deepEqual([w.enters(), given()], [0, []], 'the question still stands');
@@ -345,7 +353,8 @@ test('a held Enter goes to no other process: a handoff or a stop says that the w
     const w = typed(t);
     w.hook('UserPromptSubmit', { prompt: 'write it' });
     const sent = w.s.submit('then the tests');
-    setTimeout(() => w.hook('PermissionRequest', ASKS), 100);
+    await pasted(w);
+    w.hook('PermissionRequest', ASKS);
     assert.deepEqual(await sent, { accepted: false, queued: true });
     await w.s.stop({ replacing });
     if (replacing) { w.s.start(true); w.hook('SessionStart'); }
@@ -376,7 +385,7 @@ test('a prompt typed while it works is queued, not refused; one to a session tha
   busy.hook('UserPromptSubmit', { prompt: 'long work' });
   limited.s.markLimited('Usage limit reached');
   const back = limited.s.submit('go on');
-  setTimeout(() => limited.hook('UserPromptSubmit', { prompt: 'go on' }), 600);
+  void until(() => limited.enters() > 0).then(() => limited.hook('UserPromptSubmit', { prompt: 'go on' }));
   assert.deepEqual(await Promise.all([busy.s.submit('and then this'), back]), [{ accepted: false, queued: true }, { accepted: true }]);
 });
 

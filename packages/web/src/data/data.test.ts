@@ -71,6 +71,9 @@ test('who asks for something is not told that it was not done when nobody said s
   } finally { Object.assign(globalThis, { fetch: realFetch }); }
 });
 
+/** Waits for what must come; the 60 s only end a hang (the assertion behind it then says what it found). */
+const until = async (ok: () => boolean) => { for (const end = Date.now() + 60_000; !ok() && Date.now() < end;) await new Promise((r) => setTimeout(r, 10)); };
+
 test('saved state: the hub\'s value wins, except one this browser could not send yet; one the hub never had is sent', async () => {
   const store = new Map<string, string>([['fleet.ns.model', '"mine"'], ['fleet.ns.mode', '"old"'], ['fleet.ns.node', '"n1"'], ['fleet.unsent', '["ns.model"]']]);
   const g = globalThis as Record<string, unknown>;
@@ -86,7 +89,7 @@ test('saved state: the hub\'s value wins, except one this browser could not send
     assert.equal(saved('ns.model', ''), 'mine');
     assert.equal(saved('ns.mode', ''), 'plan');
     assert.equal(saved('ns.autoRotate', true), true);
-    await new Promise((r) => setTimeout(r, 100));
+    await until(() => store.get('fleet.unsent') === '[]');
     assert.deepEqual(sent.sort(), ['/api/state/ns.model {"value":"mine"}', '/api/state/ns.node {"value":"n1"}']);
     assert.equal(store.get('fleet.unsent'), '[]');
   } finally {
@@ -109,7 +112,7 @@ test('the last reply seen never moves backwards: one seen while the hub is asked
   };
   try {
     await loadSaved();
-    await new Promise((r) => setTimeout(r, 100));
+    await until(() => store.get('fleet.unsent') === '[]');
     assert.deepEqual(sent, ['{"value":60}']);
     save('lysica.seen', 45);
     await new Promise((r) => setTimeout(r, 700));

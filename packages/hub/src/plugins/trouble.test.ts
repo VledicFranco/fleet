@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AuthNeeded } from '@fleet/plugin-kit';
-import { counted, form, ground, host, shaky, sleep, thing, until } from './host.testkit.ts';
+import { counted, form, ground, host, shaky, sleep, thing, until, within } from './host.testkit.ts';
 
 test('a removal that could not be written leaves the connection as it was, and one half done can be done again', async () => {
   const { p, seen } = counted(1);
@@ -129,9 +129,8 @@ test('a provider that does not answer a removal does not hold up a release', asy
   await sleep(1);
   const empty = g.vault.list().length, id = await h.create('thing', form());
   await until('up', () => inst(id).health === 'ok');
-  const removal = h.remove(id), began = Date.now();
-  await h.standby();
-  assert.ok(Date.now() - began < 4500);
+  const removal = h.remove(id);
+  assert.ok(await within(4500, () => h.standby()));
   await removal;
   assert.equal(g.vault.list().length, empty, 'and it is removed');
 });

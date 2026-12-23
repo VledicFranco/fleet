@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { Failure, git, run } from '../k8s/kube.mjs';
 import { image } from './image.mjs';
-import { DEAD_MS, leftOut } from './plan.mjs';
+import { canRunAgain, DEAD_MS, leftOut } from './plan.mjs';
 import { logRun, recordOf, redBefore, redOf, RUNNER, runnerOf } from './records.mjs';
 import { dockerTurn, takeTurn, turnName } from './turn.mjs';
 
@@ -166,12 +166,17 @@ export async function stack(names, { cwd, say }) {
     let built = build(wt, base, branches, say);
     const listed = () => built.on.map((b) => `  ${short(b.sha)} ${b.name}: ${b.message.split('\n')[0]}`).join('\n');
     if (!built.on.length) { say('nothing is left to stack'); return 1; }
-    /** The last red full run of these very files, before this command's own. */
+    /** The last red full run of these very files, before this command's own, and what to say of it. */
     let before;
+    const when = () => `these very files were red at ${before.at} in ${before.red.join(', ')}`;
+    /** By a branch's own runner, or one its line does not name: the fault may be that runner's, and main's judges here. */
+    const others = () => before.runner !== runnerOf(tools());
     const stacked = () => {
       say(`stacked on main (${short(base)}):\n${listed()}`);
-      before = redBefore(dir, tree(built.tip));
-      if (before && record(built.tip)?.verdict === 'fail') say(`these very files were red at ${before.at} in ${before.red.join(', ')}. A second run can only hide that: node tools/ci/stack.mjs --search ${built.tip} looks for the branch that brought it`);
+      before = redBefore(dir, tree(built.tip), runnerOf(tools()));
+      if (!before) return;
+      if (others()) say(`${when()}, by a runner that is not known to be main's: main's runs them now`);
+      else if (record(built.tip)?.at === before.at) say(`${when()}. A second run can only hide that: node tools/ci/stack.mjs --search ${built.tip} looks for the branch that brought it`);
     };
     stacked();
     // A green run stands only when main's runner made it. A branch's own full run is by the runner of the branch.
@@ -212,7 +217,8 @@ export async function stack(names, { cwd, say }) {
     const branch = `stack-${short(built.tip)}`;
     git(['branch', '-f', branch, built.tip], { cwd });
     say(`green: ${branch}\n${listed()}`);
-    if (before) say(`but these very files were red at ${before.at} in ${before.red.join(', ')}, and nothing in them changed since: that is a race in the test or in what it tests (.claude/rules/e2e.md). Find it before the push`);
+    if (before && others()) say(`but ${when()}, by a runner that is not known to be main's: the fault may be in that runner. Find it before the push`);
+    else if (before) say(`but ${when()}, and nothing in them changed since: that is a race, in the test or in what it tests (.claude/rules/e2e.md), or the computer (a check that did not finish). Find it before the push`);
     const scripts = (sha) => { const s = JSON.parse(git(['show', `${sha}:package.json`], { cwd })).scripts ?? {}; return [s.test, s['test:tools']].join('\n'); };
     const own = git(['diff', '--name-only', base, built.tip, '--', 'tools'], { cwd }).split('\n').filter((f) => RUNNER.test(f) || f === 'tools/ci-local.sh').concat(scripts(base) === scripts(built.tip) ? [] : 'package.json, its test scripts');
     if (own.length) say(`it changes local CI itself (${own.join(', ')}), and main's runner judged it: before the push, run its own too, in a worktree of ${branch}: bash tools/ci-local.sh`);
@@ -235,7 +241,7 @@ export async function search(ref, { cwd, say, runner = fileURLToPath(new URL('./
   const { steps } = record(tip);
   const left = leftOut(steps);
   const unsearched = left.map((s) => `${s.name}: ${s.result}`).join('; ');
-  if (left.length === steps.filter((s) => s.result.startsWith('fail')).length) throw new Failure(`nothing of what was red can run again alone: ${unsearched}. Compare what it names with what each branch changes`);
+  if (!canRunAgain(steps)) throw new Failure(`nothing of what was red can run again alone: ${unsearched}. Compare what it names with what each branch changes`);
   const base = git(['merge-base', 'origin/main', tip], { cwd });
   const commits = [base, ...git(['rev-list', '--reverse', '--first-parent', `${base}..${tip}`], { cwd }).split('\n').filter(Boolean)];
   if (commits.length < 2 || commits.length > MOST + 1) throw new Failure(`${short(tip)} has ${commits.length - 1} commits on main: a stack has 1 to ${MOST}`);

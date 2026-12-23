@@ -21,6 +21,12 @@ function runCommand(command, input, timeoutMs = 5000) {
   });
 }
 
+/**
+ * How long a hook may take, in ms: the `timeout` its settings give it (seconds), else Claude Code's default (30 s for a
+ * prompt's, 600 s for the others; the 1.5 s all of a SessionEnd's share is not copied). Then it is cut and forgotten.
+ */
+const limitOf = (event, h) => (h.timeout ?? (event === 'UserPromptSubmit' ? 30 : 600)) * 1000;
+
 /** Runs an event's hooks; answers with what its commands that succeeded printed. */
 async function fireHook(event, extra = {}) {
   const groups = settings.hooks?.[event];
@@ -32,9 +38,9 @@ async function fireHook(event, extra = {}) {
     for (const h of g?.hooks ?? []) {
       try {
         if (h.type === 'http' && h.url) {
-          await fetch(h.url, { method: 'POST', headers: { 'content-type': 'application/json', ...(h.headers || {}) }, body, signal: AbortSignal.timeout(5000) }).then((r) => r.text()).catch(() => {});
+          await fetch(h.url, { method: 'POST', headers: { 'content-type': 'application/json', ...(h.headers || {}) }, body, signal: AbortSignal.timeout(limitOf(event, h)) }).then((r) => r.text()).catch(() => {});
         } else if (h.type === 'command' && h.command) {
-          const { code, out } = await runCommand(h.command, body);
+          const { code, out } = await runCommand(h.command, body, limitOf(event, h));
           if (code === 0 && out) printed.push(out);
         }
       } catch (e) { log('hook error', event, String(e)); }

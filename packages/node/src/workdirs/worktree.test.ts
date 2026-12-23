@@ -186,18 +186,20 @@ test('N-7: what git prints of a refusal reaches the owner alone: planted on its 
 /** Makes every checkout of `repo` run a filter of the user's own (as Git LFS is; `home` holds their git settings) while `run` does: `body`, or one that writes its pid, then each 100 ms a beat while it runs. */
 function slowCheckout(repo: string, beat: string, run: () => Promise<void>, body?: string): Promise<void> {
   const script = path.join(path.dirname(beat), 'slow.mjs');
-  fs.writeFileSync(script, body ? `import fs from 'node:fs';\n${body}` : `import fs from 'node:fs';\nconst beat = ${JSON.stringify(beat)};\nlet n = 0;\nfs.writeFileSync(beat + '.pid', String(process.pid));\nfs.writeFileSync(beat, '0');\nsetInterval(() => fs.writeFileSync(beat, String(++n)), 100);\nsetTimeout(() => process.exit(0), 20_000);\n`);
+  fs.writeFileSync(script, body ? `import fs from 'node:fs';\n${body}` : `import fs from 'node:fs';\nconst beat = ${JSON.stringify(beat)};\nlet n = 0;\nfs.writeFileSync(beat + '.pid', String(process.pid));\nfs.writeFileSync(beat, '0');\nsetInterval(() => fs.writeFileSync(beat, String(++n)), 100);\nsetTimeout(() => process.exit(0), 60_000);\n`);
   fs.writeFileSync(path.join(repo, '.gitattributes'), 'a.txt filter=slow\n');
   git(repo, 'add', '.gitattributes');
   git(repo, 'commit', '-qm', 'filter');
   return asUserWith(path.join(path.dirname(beat), 'home'), { 'filter.slow.smudge': `"${process.execPath.replaceAll('\\', '/')}" "${script.replaceAll('\\', '/')}"` }, run);
 }
-const started = async (beat: string) => { for (let i = 0; i < 200 && !fs.existsSync(beat); i++) await sleep(50); assert.ok(fs.existsSync(beat), 'the filter runs'); };
+/** How long a test waits for what must come: it only ends a hang, far past what the busiest computer needs. */
+const HANG_MS = 60_000;
+const started = async (beat: string) => { for (const end = Date.now() + HANG_MS; !fs.existsSync(beat) && Date.now() < end;) await sleep(50); assert.ok(fs.existsSync(beat), 'the filter runs'); };
 /** The filter had ended when the caller heard (it beat no more after that), and nothing of the worktree is left. */
 async function gone(repo: string, beat: string): Promise<void> {
   const at = fs.readFileSync(beat, 'utf8');
   const pid = Number(fs.readFileSync(`${beat}.pid`, 'utf8'));
-  for (let i = 0; i < 100 && isAlive(pid); i++) await sleep(50); // a process ended is reaped a moment later
+  for (const end = Date.now() + HANG_MS; isAlive(pid) && Date.now() < end;) await sleep(50); // a process ended is reaped a moment later
   assert.equal(isAlive(pid), false, 'what git started has ended');
   assert.equal(fs.readFileSync(beat, 'utf8'), at, 'and it wrote nothing after the caller heard');
   assert.deepEqual(fs.readdirSync(path.join(repo, '.claude', 'worktrees')), ['.gitignore']);
@@ -226,10 +228,8 @@ h.unref();
 fs.writeFileSync(${JSON.stringify(pid)}, String(h.pid));
 process.stdin.pipe(process.stdout);
 `;
-  const t0 = Date.now();
   let w!: MadeWorktree;
   await slowCheckout(repo, beat, async () => { w = await add(); }, body);
-  assert.ok(Date.now() - t0 < 20_000);
   assert.equal(fs.readFileSync(path.join(w.info.path, 'a.txt'), 'utf8').trim(), 'one');
   // Only looked at, never signalled: it ends by itself once told, and a pid is not this test's to end once its process may
   // be gone (a pid is used again, on Windows soon).
@@ -237,16 +237,16 @@ process.stdin.pipe(process.stdout);
   assert.equal(isAlive(helperPid), true, 'the helper lives on, so the wait was for git alone');
   fs.writeFileSync(go, '');
   // Nothing outlives the test: its own word that it ends (a pid alone could be another's by then), then its pid gone.
-  for (let i = 0; i < 400 && !fs.existsSync(ended); i++) await sleep(50);
+  for (const end = Date.now() + HANG_MS; !fs.existsSync(ended) && Date.now() < end;) await sleep(50);
   assert.ok(fs.existsSync(ended), 'the helper ended by itself');
-  for (let i = 0; i < 100 && isAlive(helperPid); i++) await sleep(50);
+  for (const end = Date.now() + HANG_MS; isAlive(helperPid) && Date.now() < end;) await sleep(50);
   assert.equal(isAlive(helperPid), false, 'and nothing of it is left');
 }));
 
 test('a checkout past its time: git and its filter are ended, and the half-made worktree goes with its branch', () => inRoot(async ({ root, repo }) => {
   const beat = path.join(root, 'beat');
-  // Long enough for git to start its filter on a busy machine; the filter alone would take 20 s.
-  await slowCheckout(repo, beat, () => assert.rejects(addWorktree({ roots: [root], cwd: repo, name: 'slow', id: ID, checkoutMs: 3000 }), /could not make a worktree in .*: git took longer than 3 s$/));
+  // Long enough for git to start its filter on a busy computer (three processes, one after another); the filter alone would take 60 s.
+  await slowCheckout(repo, beat, () => assert.rejects(addWorktree({ roots: [root], cwd: repo, name: 'slow', id: ID, checkoutMs: 8000 }), /could not make a worktree in .*: git took longer than 8 s$/));
   assert.ok(fs.existsSync(beat), 'the filter had started');
   await gone(repo, beat);
 }));

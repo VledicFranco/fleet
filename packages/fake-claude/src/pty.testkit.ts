@@ -54,6 +54,8 @@ export function seed(configDir: string, cwd: string, usage?: { weekPct: number; 
 // ---- PTY driver ----------------------------------------------------------------------------
 /** A wait of `ms` in looks 10 ms apart, not by the clock: a busy computer holds the looks up as it holds fake-claude up. */
 const looks = (ms: number) => ms / 10;
+/** What a wait gives before it says that nothing comes: it only ends a hang. (6 s were too few for a hook, a process of its own, on one core that two dozen test files shared.) */
+const HANG_MS = 60_000;
 /**
  * The main view's last line in the default mode (in another mode its line stands in the footer's place, render.mjs:115):
  * its footer alone on its line (the agent view's ends in the same words). fake-claude clears the screen and draws it whole
@@ -78,19 +80,28 @@ export function start(opts: { args?: string[]; cwd: string; configDir: string; e
     for (let i = 0; i < term.rows; i++) out.push(b.getLine(b.viewportY + i)?.translateToString(true) ?? '');
     return out.join('\n');
   };
-  const waitFor = async (re: RegExp, timeout = 6000) => {
+  const waitFor = async (re: RegExp, timeout = HANG_MS) => {
     for (let n = 0; n < looks(timeout); n++) { if (re.test(screen())) return; await sleep(10); }
     throw new Error(`timeout waiting for ${re}\n----- screen -----\n${screen()}`);
   };
-  const waitExit = async (timeout = 4000) => {
+  const waitExit = async (timeout = HANG_MS) => {
     for (let n = 0; !exit && n < looks(timeout); n++) await sleep(10);
     return exit;
   };
-  const type = async (s: string) => { p.write(s); await sleep(80); };
+  /**
+   * Types, and gives fake-claude 80 ms to read it: what comes next is then a key of its own. Words, one key or a paste, are
+   * waited for until it drew them: an Enter it reads in one chunk with them is a line break (docs/spikes/tui-web).
+   */
+  const type = async (s: string) => {
+    const drawn = raw.length;
+    p.write(s);
+    await sleep(80);
+    if (/^([^\x1b\r]{2}|\x1b\[200~)/.test(s)) for (let n = 0; raw.length === drawn && n < looks(HANG_MS); n++) await sleep(10);
+  };
   const kill = async () => { if (!exit) { p.kill('SIGHUP'); await waitExit(); } };
   return { p, term, screen, waitFor, waitExit, type, kill, raw: () => raw };
 }
-export async function waitHook(tag: string, ev: string, n = 1, timeout = 6000) {
+export async function waitHook(tag: string, ev: string, n = 1, timeout = HANG_MS) {
   for (let i = 0; i < looks(timeout); i++) { if (hooksFor(tag, ev).length >= n) return hooksFor(tag, ev); await sleep(10); }
   throw new Error(`timeout waiting for hook ${ev} x${n} (${tag}); got ${hooksFor(tag).map((h) => h.body.hook_event_name).join(',')}`);
 }

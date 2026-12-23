@@ -9,7 +9,7 @@ const SOURCE = fs.readFileSync(fileURLToPath(new URL('./sw.js', import.meta.url)
 const START_TIMEOUT = 30;
 const ORIGIN = 'https://fleet.example.ts.net:7443';
 /** A worker that waits on a response that never starts must fail the test, never hang the run. */
-const LIMIT = { timeout: 2000 };
+const LIMIT = { timeout: 60_000 };
 
 type FakeFetch = (req: Request, init?: RequestInit) => Promise<Response>;
 

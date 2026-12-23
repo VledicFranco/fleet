@@ -41,7 +41,7 @@ export function browserScreen(page: Page): Promise<string> {
   return page.evaluate(() => (window as unknown as { __fleetTerm: { screen: () => string } }).__fleetTerm.screen());
 }
 
-export async function expectScreen(page: Page, re: RegExp, timeout = 15_000): Promise<void> {
+export async function expectScreen(page: Page, re: RegExp, timeout?: number): Promise<void> {
   await expect.poll(() => browserScreen(page), { timeout, message: `browser terminal should match ${re}` }).toMatch(re);
 }
 
@@ -52,7 +52,7 @@ export async function expectBrowserMatchesServer(page: Page, fleet: Fleet, sessi
   await expect.poll(async () => {
     const [b, s] = await Promise.all([browserScreen(page), fleet.ok<{ text: string }>('GET', `/api/sessions/${sessionId}/screen`)]);
     return norm(b) === norm(s.text) ? 'same' : `browser:\n${norm(b)}\n---- server:\n${norm(s.text)}`;
-  }, { timeout: 15_000 }).toBe('same');
+  }).toBe('same');
 }
 
 /**
@@ -124,4 +124,25 @@ export async function swipe(page: Page, on: Locator, by: number, from = 0): Prom
   await page.waitForTimeout(100); // it rests before it lifts: what glides on would take the next tap for the one that stops it
   await touch('touchEnd');
   await cdp.detach();
+}
+
+/**
+ * From the next click on, keeps tapping the answer that lies at `x`, `y` until 300 ms after the tray's next question took the place
+ * of the one before (it takes no tap for 450, kit/moved.ts). In the page, so that no tap comes later than it means to on a busy
+ * computer. The answer waits until it is over.
+ */
+export async function tapsAgain(page: Page, x: number, y: number): Promise<() => Promise<void>> {
+  const taps = await page.evaluateHandle(({ x, y }) => {
+    const asked = () => document.querySelectorAll('[data-testid="needs-you"] .decision').length, before = asked();
+    const over = new Promise<void>((done) => document.addEventListener('click', () => {
+      let came = 0;
+      const t = setInterval(() => {
+        if (!came && asked() < before) came = performance.now();
+        if (came && performance.now() - came > 300) { clearInterval(t); done(); return; }
+        document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-testid^="quick-"]')?.click();
+      }, 50);
+    }, { once: true }));
+    return { over };
+  }, { x, y });
+  return () => taps.evaluate((w) => w.over);
 }

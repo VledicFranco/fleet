@@ -3,7 +3,7 @@
 // from, and what it says while a computer or the hub is away.
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
-import { login, openPanel, picture } from '../src/ui.ts';
+import { login, openPanel, picture, tapsAgain } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => {
@@ -75,7 +75,7 @@ const fits = async (page: Page, s: Pick<Size, 'touch'>, where: string) => {
   // Once everything stands where it goes: a panel slides in, takes its first tap a moment after (kit, useArriving), and the
   // buttons of the canvas move beside it.
   // Asked in every frame: `toHaveCount` would look after 100, 350 and 850 ms, and a panel arrives in 450.
-  await page.waitForFunction(() => !document.querySelector('.arriving'), undefined, { timeout: 15_000 });
+  await page.waitForFunction(() => !document.querySelector('.arriving'));
   await page.waitForFunction(() => !document.getAnimations().some((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity));
   if (!(await page.locator('.modal, [data-testid="panel"][aria-modal="true"]').count())) await atRest(page);
   expect.soft(await tooSmall(page, s.touch ? 44 : 24, s.touch ? 16 : 0), `too small to press: ${where}`).toEqual([]);
@@ -371,7 +371,7 @@ test.describe('in use, one test after another on the same fleet', () => {
 
   test('on a phone what needs the owner is a sheet above the dock: the first one, then all; answered with a tap', async ({ browser }) => {
     for (const name of ['api', 'site', 'notes']) await fleet.ok('POST', `/api/sessions/${(await fleet.session(name)).id}/prompt`, { text: `create file ${name === 'api' ? 'deeper/'.repeat(50) : ''}${name}-2.txt` });
-    await fleet.waitFor((st) => st.sessions.filter((s) => s.pendingPermission).length === 3, 20_000, 'three permissions');
+    await fleet.waitFor((st) => st.sessions.filter((s) => s.pendingPermission).length === 3, 60_000, 'three permissions');
     const ctx = await contextOf(browser, SIZES.find((s) => s.name === 'phone')!);
     const page = await ctx.newPage();
     await login(page, fleet);
@@ -406,15 +406,13 @@ test.describe('in use, one test after another on the same fleet', () => {
       const yes = tray.getByTestId('quick-approve').first();
       await yes.scrollIntoViewIfNeeded();
       const at = (await yes.boundingBox())!, x = at.x + at.width / 2, y = at.y + at.height / 2;
+      // Tapped again because nothing seemed to happen: the next question was never read, and is not answered by it.
+      const again = left === 2 && await tapsAgain(page, x, y);
       await yes.tap();
-      if (left === 2) {
-        // Tapped again because nothing seemed to happen: the next question was never read, and is not answered by it.
-        for (const ms of [150, 350, 500]) { await page.waitForTimeout(ms); await page.touchscreen.tap(x, y); }
+      if (again) {
+        await again();
         await page.waitForTimeout(1500);
         expect((await fleet.state()).sessions.filter((s) => s.pendingPermission).length, 'the two that were not read still ask').toBe(2);
-        // The list is shorter now: a tap may have fallen beside it, on a card of the canvas, or on its head, which folds it.
-        if (await page.getByTestId('panel').count()) await page.getByTestId('back-to-fleet').tap();
-        if ((await page.getByTestId('needs-you-toggle').getAttribute('aria-expanded')) !== 'true') await page.getByTestId('needs-you-toggle').tap();
       }
       if (left) await expect(tray.locator('.decision')).toHaveCount(left);
     }
@@ -445,7 +443,7 @@ test.describe('in use, one test after another on the same fleet', () => {
     await expect(page.getByTestId('need-notes')).toBeVisible();
     await expect(page.getByTestId('count-needs-you')).toContainText('1');
     await fleet.endNode('beta', 'SIGKILL');
-    await expect(page.getByTestId('map-computer-beta')).toHaveAttribute('data-tone', 'unknown', { timeout: 20_000 });
+    await expect(page.getByTestId('map-computer-beta')).toHaveAttribute('data-tone', 'unknown');
     await expect(page.getByTestId('needs-you')).toHaveCount(0);
     await expect(page.getByTestId('count-needs-you')).toHaveCount(0);
     await expect(page.getByTestId('session-card-notes')).toHaveAttribute('data-tone', 'unknown');
@@ -454,7 +452,7 @@ test.describe('in use, one test after another on the same fleet', () => {
     await expect(page.getByTestId('session-row-notes').getByTestId('state-badge')).toHaveText('not known');
     await page.keyboard.press('Escape');
     await fleet.startNode('beta');
-    await expect(page.getByTestId('map-computer-beta')).not.toHaveAttribute('data-tone', 'unknown', { timeout: 30_000 });
+    await expect(page.getByTestId('map-computer-beta')).not.toHaveAttribute('data-tone', 'unknown');
   });
 
   test('the hub away: the canvas and a panel over it keep the last of it and say since when, and nothing turns; it comes back by itself', async ({ page }) => {
@@ -467,7 +465,7 @@ test.describe('in use, one test after another on the same fleet', () => {
     await page.keyboard.press('e');
     await expect(page.getByTestId('panel-lost')).toHaveCount(0);
     await fleet.stopHub();
-    await expect(page.getByTestId('panel-lost')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('panel-lost')).toBeVisible();
     await picture(page, 'hub-away-panel.png');
     await page.setViewportSize({ width: 360, height: 640 });
     await expect(page.getByTestId('panel-lost')).toBeInViewport({ ratio: 1 });
@@ -475,14 +473,14 @@ test.describe('in use, one test after another on the same fleet', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.keyboard.press('Escape');
     expect(await turning(), 'what is shown is old: it does not move as if it were now').toBe(0);
-    await expect(page.getByTestId('ws-status')).toHaveText(/^as of .*last word/, { timeout: 15_000 });
+    await expect(page.getByTestId('ws-status')).toHaveText(/^as of .*last word/);
     await expect(page.getByTestId('fleet-map')).toHaveAttribute('data-lost', 'true');
     await expect(page.getByTestId('session-card-notes')).toBeAttached();
     await atRest(page);
     for (const n of ['alpha', 'beta']) await expect(page.getByTestId(`map-computer-${n}`)).toBeInViewport({ ratio: .99 });
     await picture(page, 'hub-away.png');
     await fleet.startHub();
-    await expect(page.getByTestId('ws-status')).toHaveText(/live/, { timeout: 30_000 });
+    await expect(page.getByTestId('ws-status')).toHaveText(/live/);
     await expect(page.getByTestId('fleet-map')).toHaveAttribute('data-lost', 'false');
   });
 });

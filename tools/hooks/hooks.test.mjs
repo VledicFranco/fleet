@@ -149,7 +149,7 @@ test('ci-local: an interrupted run ends the running step\'s processes and remove
     assert.ok(alive(), 'the step started');
     ci.kill('SIGTERM');
     await exited;
-    for (let i = 0; i < 80 && alive(); i++) await new Promise((res) => setTimeout(res, 100));
+    for (let i = 0; i < 600 && alive(); i++) await new Promise((res) => setTimeout(res, 100));
     assert.ok(!alive(), 'nothing of the step is left running');
     assert.equal(r.g('worktree', 'list').trim().split('\n').length, 1, 'the temporary worktree is gone');
   } finally {
@@ -197,7 +197,7 @@ setTimeout(() => {}, 300000);
     assert.ok(alive() && stepPid(), 'the step started');
     await kill(ci, tmp);
     await exited;
-    for (let i = 0; i < 200 && alive(); i++) await new Promise((res) => setTimeout(res, 100));
+    for (let i = 0; i < 600 && alive(); i++) await new Promise((res) => setTimeout(res, 100));
     return { ended: !alive(), termed: fs.existsSync(path.join(tmp, 'step.term')) };
   } finally {
     // Whatever happened above, nothing of the step outlives the test: its leader's pid is its group id.
@@ -221,7 +221,7 @@ test('ci-local: TERM, then KILL during its own cleanup: the watchdog still ends 
   assert.deepEqual(await runnerDies(async (ci, tmp) => {
     ci.kill('SIGTERM');
     // The runner's cleanup sends the step TERM (the step notes it): only then is it surely inside its cleanup.
-    for (let i = 0; i < 100 && !fs.existsSync(path.join(tmp, 'step.term')); i++) await new Promise((res) => setTimeout(res, 100));
+    for (let i = 0; i < 600 && !fs.existsSync(path.join(tmp, 'step.term')); i++) await new Promise((res) => setTimeout(res, 100));
     assert.ok(fs.existsSync(path.join(tmp, 'step.term')), 'the runner reached its cleanup');
     try { ci.kill('SIGKILL'); } catch { /* already gone */ }
   }), { ended: true, termed: true });
@@ -262,11 +262,11 @@ test('ci-local: a runner killed while it ends a step\'s leftovers still has them
   const { p: ci, exited } = startCi(r.dir, ['--no-e2e'], { env: { TMPDIR: tmp, CI_LOCAL_TEST_LIMIT: '60' } });
   try {
     // Once the child noted a TERM, the runner is inside its cleanup of the step: kill it there.
-    for (let i = 0; i < 300 && !fs.existsSync(path.join(tmp, 'child.term')); i++) await new Promise((res) => setTimeout(res, 100));
+    for (let i = 0; i < 600 && !fs.existsSync(path.join(tmp, 'child.term')); i++) await new Promise((res) => setTimeout(res, 100));
     assert.ok(fs.existsSync(path.join(tmp, 'child.term')), 'the runner began ending the step\'s leftovers');
     ci.kill('SIGKILL');
     await exited;
-    for (let i = 0; i < 150 && alive(); i++) await new Promise((res) => setTimeout(res, 100));
+    for (let i = 0; i < 600 && alive(); i++) await new Promise((res) => setTimeout(res, 100));
     assert.ok(!alive(), 'the watchdog, still alive, ended the leftover');
   } finally {
     if (ci.exitCode === null && ci.signalCode === null) { ci.kill('SIGKILL'); await exited; }

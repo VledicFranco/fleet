@@ -71,13 +71,15 @@ test('what a SessionStart hook adds is known to the conversation, is gone with a
   } finally { await s.kill(); }
 });
 
-test('a hook\'s text of 10,000 characters arrives whole; a longer one as a file and its first 2,000; a failed hook adds nothing', async () => {
+test('a hook\'s text of 10,000 characters arrives whole; a longer one as a file and its first 2,000; a failed hook, or one past its own time, adds nothing', async () => {
   const configDir = tmp('fc-big-');
   const cwd = tmp('fc-bigcwd-');
   seed(configDir, cwd);
   const settings = settingsFor('big');
   const prints = (letter: string, n: number, code = 0) => ({ hooks: [{ type: 'command', command: `'${process.execPath}' -e 'process.stdout.write("${letter}".repeat(${n})); process.exitCode = ${code}'` }] });
-  settings.hooks.SessionStart.push(prints('a', 10_000), prints('b', 10_001), prints('c', 5, 1));
+  // Its `timeout` alone cuts a hook (its default is minutes, as Claude Code's): what a busy computer started late is not lost.
+  const after = (s: number, says: string, own = {}) => ({ hooks: [{ type: 'command', command: `cat >/dev/null; sleep ${s}; echo ${says}`, ...own }] });
+  settings.hooks.SessionStart.push(prints('a', 10_000), prints('b', 10_001), prints('c', 5, 1), after(3, 'ddddd', { timeout: 0.2 }), after(6, 'eeeee'));
   const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settings)] });
   try {
     await s.waitFor(MAIN);
@@ -85,7 +87,7 @@ test('a hook\'s text of 10,000 characters arrives whole; a longer one as a file 
     await s.type('\r');
     const told = (await waitHook('big', 'Stop'))[0].body.last_assistant_message as string;
     const count = (letter: string) => (told.match(new RegExp(`${letter}{50,}`, 'g')) ?? []).map((x) => x.length);
-    assert.deepEqual([count('a'), count('b'), told.includes('ccccc')], [[10_000], [2000], false]);
+    assert.deepEqual([count('a'), count('b'), ...['ccccc', 'ddddd', 'eeeee'].map((x) => told.includes(x))], [[10_000], [2000], false, false, true]);
     const saved = told.match(/saved to (\S+\.txt)/)![1];
     assert.equal(fs.readFileSync(saved, 'utf8').length, 10_001);
   } finally { await s.kill(); }

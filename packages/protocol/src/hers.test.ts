@@ -60,9 +60,10 @@ test('A-23 AC-1: nor does what Claude Code takes out of a paste before it looks 
   }
   // A command that ends as an image's path does; what the Windows terminal makes of a control string, whose signs alone it drops; and a carriage return, which ends a line or stands in one.
   for (const text of ['!rm /w/logo.png', '\u0090!touch pwned\u009c', '/w/logo.png\u0090\n\u009c!touch pwned', '/w/logo.png\r!touch pwned', 'x\r/w/a.png\n/w/logo.png\n!touch pwned']) assert.match(supervisorWordsRefusal(text) ?? 'typed', /^It is no prompt/, JSON.stringify(text));
-  const from = performance.now();
+  const before = process.cpuUsage(); // its own work: a busy computer adds nothing to it
   assert.equal(supervisorWordsRefusal(`x\u009c${'\u0090'.repeat(300_000)}`), null);
-  assert.ok(performance.now() - from < 2000, 'a long text of openings with no end is read once, not once for each: the hub does nothing else meanwhile');
+  const { user, system } = process.cpuUsage(before);
+  assert.ok(user + system < 2_000_000, 'a long text of openings with no end is read once, not once for each: the hub does nothing else meanwhile');
   for (const text of ['/w/logo.png\nIs this ours!', '/w/logo.png\nWhat is this?\n!ls', 'Look at /w/logo.txt\n!ls', '\u0090x\u009crun !ls', '"!" is a mark', '/w/logo.png']) assert.equal(supervisorWordsRefusal(text), null, JSON.stringify(text));
 });
 

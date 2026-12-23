@@ -16,7 +16,7 @@ test('A-14 AC-1 (a malformed file): the hub names the line and ends with the cod
     const file = path.join(dir, 'lives.json'); // the one FLEET_DOMAINS names, outside the hub's data
     fs.writeFileSync(file, '{ "domains": [\n  { "id": "bakery" "name": "The bakery" }\n] }');
     const hub = spawnSync(process.execPath, [fileURLToPath(new URL('../bin/fleet-hub.mjs', import.meta.url))], {
-      encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL',
+      encoding: 'utf8', timeout: 150_000, killSignal: 'SIGKILL', // only ends a hang: on a busy computer a start took over a minute
       // Were it to start after all: nothing of it may leave this folder or this computer, nor wake anybody.
       env: { ...process.env, NODE_OPTIONS: '', GEMINI_API_KEY: '', FLEET_HUB_PORT: '0', FLEET_HUB_DATA: path.join(dir, 'data'), FLEET_DOMAINS: file, FLEET_LYSICA_KEEP: 'off', FLEET_MEMORY_EMBED: 'off', FLEET_VAULT_KEY: 'file', FLEET_PLUGINS: 'off' },
     });

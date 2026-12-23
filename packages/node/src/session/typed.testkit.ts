@@ -45,7 +45,18 @@ export const tall = (screen: string, lines = 7) => screen.split('\r\n').slice(-l
 export const creates = (file: string, content: string) => whole('Create file', file, content, `Do you want to create ${file}?`, ['Yes', 'Yes, allow all edits during this session (shift+tab)', 'No']);
 export const plans = (plan: string) => whole('Ready to code?', "Here is Claude's plan:", plan, 'Would you like to proceed?', ['Yes, and use auto mode', 'Yes, manually approve edits', 'No, keep planning']);
 export const PLAN = dialog('Would you like to proceed?').replace('1. Yes', '1. Yes, and use auto mode');
-export const until = async (what: () => boolean, ms = 3000) => { for (const t = Date.now(); !what() && Date.now() - t < ms;) await sleep(20); };
+/**
+ * Waits until `what` holds, `ms` long, looking every 20 ms. A look counts 40 ms at most: a busy computer looks later and waits longer, a
+ * calm one still misses what comes late.
+ */
+export const until = async (what: () => boolean, ms = 3000) => {
+  for (let waited = 0, last = performance.now(); waited < ms && !what();) {
+    await sleep(20);
+    const now = performance.now();
+    waited += Math.min(now - last, 40);
+    last = now;
+  }
+};
 
 /**
  * A session on a PTY that writes down what it is given (`written`, for every process it had) and draws what the test says. A dialog goes by
@@ -91,8 +102,20 @@ export const ASKS = { tool_name: 'Write', tool_input: { file_path: 'x.txt' } };
 export const RM = bash('rm -rf build');
 export const PLANNED = { tool_name: 'ExitPlanMode', tool_input: { plan: '1. Fill the table' } };
 
+/**
+ * Runs `f` with the time of day standing still: what comes after what is then all that counts, on a computer so busy that the moment a rule
+ * gives would be over. Only in a test that no other one runs beside.
+ */
+export async function stopped(f: () => Promise<void>): Promise<void> {
+  const real = Date.now, at = real();
+  Date.now = () => at;
+  try { await f(); } finally { Date.now = real; }
+}
+const shifted = (ms: number) => (f: () => void): void => { const real = Date.now; Date.now = () => real() + ms; try { f(); } finally { Date.now = real; } };
 /** As if it had happened a while ago. */
-export const longAgo = (f: () => void): void => { const real = Date.now; Date.now = () => real() - 60_000; try { f(); } finally { Date.now = real; } };
+export const longAgo = shifted(-60_000);
+/** Its terminal has another size, as if from a minute on: the 3 s in which its dialog is drawn anew are then not over before a busy computer looks. */
+export const resized = (w: Typed, rows: number) => shifted(60_000)(() => w.s.resize(100, rows));
 
 export type Typed = ReturnType<typeof typed>;
 /** What it is asked, as its card has it. */
@@ -101,3 +124,14 @@ export const asks = (w: Typed, summary: string) => until(() => w.s.info.pendingP
 /** As the page does it: the answer names the question on the card. */
 export const answer = (w: Typed, choice: number) => w.s.answerPermission(choice, w.s.info.pendingPermission!);
 export const menu = (w: Typed) => until(() => w.s.lastClass?.menu === true);
+/** Once the session has read its screen as the test last drew it: 120 ms later, and on a busy computer whenever it comes to it. */
+export async function read(w: Typed): Promise<void> {
+  await w.s.screen();
+  const was = w.s.lastClass;
+  await until(() => w.s.lastClass !== was);
+}
+/**
+ * Once the next words of Fleet's are pasted: what the test does then comes before their Enter, 250 ms behind them, on any computer (one
+ * process: a busy one runs both late, in their order). A time counted from the submit can end before the paste.
+ */
+export const pasted = (w: Typed) => { const n = w.written.length; return until(() => w.written.length > n); };

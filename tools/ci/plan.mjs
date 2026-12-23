@@ -161,6 +161,9 @@ export function lanes({ specs, count, seconds, sourceOf, e2e = true, only }) {
  */
 export const leftOut = (steps) => steps.filter((s) => s.result.startsWith('fail') && !s.files?.some((f) => f.endsWith('.spec.ts')) && !CHECKS.some((c) => c.name === s.name));
 
+/** Whether any red step of a record can run again alone, on some commit: a file the first commits lack may be in a later one. */
+export const canRunAgain = (steps) => leftOut(steps).length < steps.filter((s) => s.result.startsWith('fail')).length;
+
 /**
  * What was red in `steps` (a record's), as the checks of one lane that runs it again on a commit whose files are
  * `tracked` (run.mjs --again, for stack.mjs's search): the red files where a step names them, else its whole check. A file

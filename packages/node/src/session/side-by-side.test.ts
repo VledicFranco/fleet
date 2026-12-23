@@ -2,10 +2,12 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sleep } from '../util.ts';
-import { answer, asks, bash, BOX, card, CONNECTS, creates, dialog, longAgo, menu, PAY, PLANNED, plans, RM, runs, search, searches, tall, typed, type Typed, until, uses, whole } from './typed.testkit.ts';
+import { answer, asks, bash, BOX, card, CONNECTS, creates, dialog, longAgo, menu, PAY, PLANNED, plans, read, RM, runs, search, searches, stopped, tall, typed, type Typed, until, uses, whole } from './typed.testkit.ts';
 
 const write = (file_path: string) => ({ tool_name: 'Write', tool_input: { file_path } });
 const planned = PLANNED.tool_input.plan, paid = JSON.stringify(PAY.tool_input);
+
+const refused = (w: Typed) => assert.rejects(answer(w, 1), /^Error: It asks for more than one thing at once, or its screen shows another/);
 
 // Side by side: each test has a session of its own and spends its time waiting.
 describe('several questions of one session', { concurrency: 6 }, () => {
@@ -77,8 +79,7 @@ test('a dialog that only the next hook can tell of takes no answer to another qu
   }
 });
 
-test('no yes to a command goes into the dialog of something else, though nothing else is known to be asked: a connection, or a payment whose hook is late', async (t) => {
-  const refused = (w: Typed) => assert.rejects(answer(w, 1), /^Error: It asks for more than one thing at once, or its screen shows another/);
+test('no yes to a command goes into the dialog of something else, though nothing else is known to be asked: a connection', async (t) => {
   // The sandbox asks in front of the command: the card says that, and a yes to the command, given a moment ago, is none to it.
   const a = typed(t);
   a.hook('PermissionRequest', bash('npm test'));
@@ -101,20 +102,6 @@ test('no yes to a command goes into the dialog of something else, though nothing
   await asks(b, 'npm test');
   await answer(b, 3);
   assert.deepEqual([a.written, b.written], [[], ['1', '3']]);
-  // The command was answered in the terminal and runs; what is asked next is drawn before its hook has come.
-  const c = typed(t);
-  c.hook('PermissionRequest', bash('npm test'));
-  c.draw(runs('npm test'));
-  await menu(c);
-  c.draw(BOX);
-  await sleep(300);
-  c.draw(uses('bank - Pay (MCP)(to: "Ana")'));
-  await sleep(250);
-  await refused(c);
-  c.hook('PermissionRequest', PAY);
-  await asks(c, paid);
-  await answer(c, 1);
-  assert.deepEqual(c.written, ['1']);
 });
 
 test('the only question there is takes the answer to a dialog that Fleet cannot read; beside another one it is not taken for granted', async (t) => {
@@ -195,11 +182,11 @@ test('a command that was answered in the terminal takes no yes to a dialog that 
     w.draw(runs(command));
     await menu(w);
     w.draw(next);
-    await sleep(200);
+    await read(w);
     await assert.rejects(answer(w, 1), /^Error: It asks for more than one thing at once/, command);
     assert.deepEqual(w.written, []);
     w.draw(runs(command));
-    await sleep(200);
+    await read(w);
     await answer(w, 1);
     assert.deepEqual(w.written, ['1'], 'its own dialog again');
   }
@@ -356,18 +343,38 @@ test('a yes is the option that says it: to a plan it turns auto mode on only whe
 });
 });
 
-// One after another: here a hook must come within the moment an answer waits for it, and other tests' work could hold it up.
+// One after another: the first two stop the clock.
+test('no yes to a command that was answered in the terminal goes into the dialog of a payment whose hook is late', async (t) => {
+  const c = typed(t);
+  c.hook('PermissionRequest', bash('npm test'));
+  c.draw(runs('npm test'));
+  await menu(c);
+  await stopped(async () => { // 700 ms with no dialog, and the command is over
+    c.draw(BOX);
+    await read(c);
+    c.draw(uses('bank - Pay (MCP)(to: "Ana")'));
+    await sleep(250);
+    await refused(c);
+  });
+  c.hook('PermissionRequest', PAY);
+  await asks(c, paid);
+  await answer(c, 1);
+  assert.deepEqual(c.written, ['1']);
+});
+
 test('an answer given the moment a dialog comes waits for a hook that is still on its way: the dialog can be that call\'s', async (t) => {
   const pay = (amount: number) => ({ tool_name: 'mcp__bank__pay', tool_input: { to: 'Ana', note: 'Rent', amount } });
   for (const late of [true, false]) {
     const w = typed(t);
     w.hook('PermissionRequest', pay(5));
     w.draw(uses('bank - Pay (MCP)(to: "Ana", note: "Rent", amou…)\nPays from the house account'));
-    await menu(w);
-    if (late) setTimeout(() => w.hook('PermissionRequest', pay(5000)), 100);
-    const answered = answer(w, 1);
-    if (late) { await assert.rejects(answered, /^Error: It asks for more than one thing at once/); assert.deepEqual(w.written, []); }
-    else { await answered; assert.deepEqual(w.written, ['1']); }
+    await w.s.waitFor(() => w.s.lastClass?.menu === true, 60_000); // in the very step it is seen
+    await stopped(async () => { // the 250 ms the answer waits for it
+      if (late) setTimeout(() => w.hook('PermissionRequest', pay(5000)), 100);
+      const answered = answer(w, 1);
+      if (late) { await assert.rejects(answered, /^Error: It asks for more than one thing at once/); assert.deepEqual(w.written, []); }
+      else { await answered; assert.deepEqual(w.written, ['1']); }
+    });
   }
 });
 
@@ -394,8 +401,7 @@ test('an answer given without the card it is for is judged against the card that
   w.draw(runs('npm run e2e'));
   await asks(w, 'npm run e2e');
   await sleep(300);
-  const answering = w.s.answerPermission(1);
-  w.draw(runs('git push --force'));
-  await assert.rejects(answering, /^Error: It no longer asks that/);
+  w.draw(runs('git push --force')); // not read yet as the answer is asked for: the card still says the other one
+  await assert.rejects(w.s.answerPermission(1), /^Error: It no longer asks that/);
   assert.deepEqual(w.written, []);
 });

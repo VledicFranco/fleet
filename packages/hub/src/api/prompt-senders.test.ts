@@ -194,7 +194,7 @@ test('a prompt that her computer refused, nothing typed, is written down with wh
   try {
     const why = ON_ITS_WAY;
     // Her computer holds it a moment for its turn before it says no.
-    await w.node('idle', { refuse: { 'session.submit': why }, delayMs: 300 });
+    await w.node('idle', { refuse: { 'session.submit': why }, delayMs: 320 }); // a timer may ring a moment early by the clock
     const { base, cookie } = await owner(w);
     const sent = await fetch(`http://${base}/api/sessions/s-n1/prompt`, { method: 'POST', headers: { cookie, origin: `http://${base}`, 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Book the window seats' }) });
     assert.equal(sent.status, 409);

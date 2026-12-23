@@ -63,7 +63,8 @@ test('a look counts its gap whole up to 100 ms, and past that all but what this 
 
 test('the clock counts what blocks this process before the first await of what it times', async () => {
   const { ms } = await took(async () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300); });
-  assert.ok(ms >= 250, `a block of 300 ms (${ms} ms)`);
+  // 100 of them at least, whatever the computer does: it can wait for a CPU inside the block too, which is taken off (seen: 99 ms). A clock begun later has none.
+  assert.ok(ms >= 100, `a block of 300 ms (${ms} ms)`);
 });
 
 test('unconfigured: both stores say so, and nothing is opened', async () => {

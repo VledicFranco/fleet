@@ -69,7 +69,7 @@ test('a workstream opened through the tool keeps its timeline across a hub resta
 
 test('Fleet writes the end of a linked task on the timeline', async () => {
   await fleet.startNode('alpha');
-  await fleet.waitFor((s) => s.nodes.some((n) => n.name === 'alpha' && n.online), 20_000, 'the computer online');
+  await fleet.waitFor((s) => s.nodes.some((n) => n.name === 'alpha' && n.online), 60_000, 'the computer online');
   const { id } = await call('fleet_workstream_open', { objective: 'Move house', done: 'the keys are handed over' });
   // No account is logged in: the task waits in its queue, and no worker is needed to end it.
   const task = await call('fleet_task_start', { objective: 'Compare movers', output: 'a list', node: 'alpha', cwd: path.join(fleet.root('alpha'), 'proj'), done_owner: true });

@@ -53,7 +53,7 @@ test('a rotation\'s resume prompt outlives the hub that rotated: the hub that re
     await sleep(700);
     assert.deepEqual(n2.calls, [], 'not while it is busy');
     n2.session('idle');
-    for (let i = 0; i < 40 && n2.calls.length === 0; i++) await sleep(100);
+    await until('the resume prompt to reach the node', () => n2.calls.length > 0);
     assert.deepEqual(n2.calls, [{ method: 'session.submit', params: { sessionId: 's-n1', text: 'continue' } }]);
     assert.equal(next.db.setting('rotation.pendingResumes'), '{}', 'sent once, then forgotten');
     n2.close();
@@ -72,8 +72,7 @@ test('a session a hub before this one is rotating is not rotated again; a rotati
     n1.session('idle');
     w.db.setSetting('rotation.pendingResumes', JSON.stringify({ 's-n1': { text: 'continue', until: Date.now() - 1 } }));
     n1.session('limited');
-    for (let i = 0; i < 20 && !tried(); i++) await sleep(100);
-    assert.equal(tried(), true, 'an entry past its time does not stop the next rotation (here: no spare account)');
+    await until('the next rotation, which an entry past its time does not stop (here: no spare account)', tried);
     n1.close();
   } finally { await w.done(); }
 });
@@ -84,7 +83,7 @@ test('a node that went to sleep is linked but silent: the canary does not count 
     const awake = await w.node('idle', { nodeId: 'awake' });
     const asleep = await w.node('idle', { nodeId: 'asleep', autoPong: false });
     assert.deepEqual(w.hub.linkedNodes().sort(), ['asleep', 'awake']);
-    assert.deepEqual(await w.hub.respondingNodes(500), ['awake']);
+    assert.deepEqual(await w.hub.respondingNodes(5000), ['awake']);
     awake.close();
     asleep.close();
   } finally { await w.done(); }
@@ -101,7 +100,7 @@ test('the keeper\'s health check hears only the nodes that answer a ping: a sile
     assert.deepEqual(w.hub.linkedNodes().sort(), ['asleep', 'awake'], 'both linked');
     proc.emit('message', { t: 'health?', id: 7 });
     // The channel gives each ping 2 s.
-    for (let i = 0; i < 200 && !sent.some((m) => m.t === 'health'); i++) await sleep(25);
+    await until('the health answer', () => sent.some((m) => m.t === 'health'));
     assert.deepEqual(sent.find((m) => m.t === 'health'), { t: 'health', id: 7, ok: true, detail: '', nodes: ['awake'], restarting: [] });
     awake.close();
     asleep.close();
@@ -142,14 +141,13 @@ test('a rotation a hub before this one left behind is taken up once its time is 
   const w = await world();
   try {
     const n1 = await w.node('busy');
-    const tried = () => w.db.sessionEvents('s-n1').some((e) => e.kind === 'rotation.unavailable');
+    const tried = () => w.db.sessionEvents('s-n1').find((e) => e.kind === 'rotation.unavailable');
     // The old hub's handoff failed after it went to standby: its entry stays, and the session is still limited here.
-    w.db.setSetting('rotation.pendingResumes', JSON.stringify({ 's-n1': { text: 'continue', until: Date.now() + 300 } }));
+    const ends = Date.now() + 300;
+    w.db.setSetting('rotation.pendingResumes', JSON.stringify({ 's-n1': { text: 'continue', until: ends } }));
     n1.session('limited');
-    await sleep(200);
-    assert.equal(tried(), false, 'not while that rotation may still finish');
-    for (let i = 0; i < 40 && !tried(); i++) await sleep(100);
-    assert.equal(tried(), true, 'rotated once its time was up (here: no spare account)');
+    await until('the rotation once its time is up (here: no spare account)', () => tried() !== undefined);
+    assert.ok(Date.parse(tried()!.at) >= ends, 'not while that rotation may still finish');
     n1.close();
   } finally { await w.done(); }
 });
@@ -172,10 +170,10 @@ test('rolled back to, a hub resumes its rollout once the nodes it still had to m
     w.hub.activate(); // the new hub failed its canary: rolled back to this one
     await sleep(300); // the node redials a moment later
     const again = await w.node('idle', asNode);
-    for (let i = 0; i < 30 && w.hub.releases.info().rollout?.state !== 'running'; i++) await sleep(100);
+    await until('the rollout to run again', () => w.hub.releases.info().rollout?.state === 'running');
     const r = w.hub.releases.info().rollout;
     assert.deepEqual(r?.nodes.map((n) => `${n.name}:${n.state}`), ['n1:updating'], `not skipped as offline: ${JSON.stringify(r)}`);
-    for (let i = 0; i < 20 && !again.calls.some((c) => c.method === 'node.update'); i++) await sleep(100);
+    await arrived(again, 'node.update');
     assert.equal(again.calls.filter((c) => c.method === 'node.update').length, 1, 'asked again');
     w.hub.standby(); // ends the rollout's wait for the node's outcome
     again.close();
@@ -195,8 +193,7 @@ test('rolled back to, a hub rotates a session that ran out while it was on stand
     await n1.left();
     w.hub.activate(); // the new hub died before it could: this one has the port again, and the node redials
     const again = await w.node('limited');
-    for (let i = 0; i < 30 && !tried(); i++) await sleep(100);
-    assert.equal(tried(), true, 'rotated once its node was back (here: no spare account)');
+    await until('the rotation, its node back (here: no spare account)', tried);
     again.close();
   } finally { await w.done(); }
 });
@@ -212,12 +209,10 @@ test('rolled back to before the hand-over closed a node\'s link, a hub rotates a
     await sleep(500);
     assert.equal(n1.calls.some((c) => c.method === 'session.handoff'), false, 'not by the hub on standby');
     w.hub.activate(); // the new hub died within the 5 s: rolled back here, and the link never closed
-    for (let i = 0; i < 30 && !n1.calls.some((c) => c.method === 'session.handoff'); i++) await sleep(100);
-    assert.ok(n1.calls.some((c) => c.method === 'session.handoff'), 'rotated: no inventory will come on a link that stayed open');
+    await arrived(n1, 'session.handoff'); // rotated: no inventory will come on a link that stayed open
     n1.session('idle'); // on its new account: the hub sends the resume prompt and the rotation is complete
     const complete = () => w.db.sessionEvents('s-n1').some((e) => e.kind === 'rotation.complete');
-    for (let i = 0; i < 30 && !complete(); i++) await sleep(100);
-    assert.ok(complete(), 'and carried on');
+    await until('the rotation to carry on to its end', complete);
     n1.close();
   } finally { await w.done(); }
 });
@@ -227,8 +222,7 @@ test('a rotation whose handoff the hand-over cut short is not reported failed by
   try {
     const n1 = await w.node('busy', { accounts: [{ id: 'a2', status: 'depleted' }, { id: 'a3', status: 'ready' }], hold: ['session.handoff'] });
     n1.session('limited');
-    for (let i = 0; i < 30 && !n1.calls.some((c) => c.method === 'session.handoff'); i++) await sleep(100);
-    assert.ok(n1.calls.some((c) => c.method === 'session.handoff'), 'the handoff is under way on the node');
+    await arrived(n1, 'session.handoff'); // under way on the node
     w.hub.standby(); // the link closes after the call's 5 s: the node may still finish it
     await sleep(5600);
     const kinds = w.db.sessionEvents('s-n1').map((e) => e.kind);
@@ -269,7 +263,7 @@ test('keystrokes in a terminal hold a supervisor release back; a prompt sent who
     const ws = new WebSocket(`ws://${base}/ws`, { headers: { cookie } });
     await new Promise((r) => ws.once('open', r));
     ws.send(JSON.stringify({ t: 'input', sessionId: 's-n1', data: 'x' }));
-    for (let i = 0; i < 20 && !n1.calls.some((c) => c.method === 'session.input'); i++) await sleep(50);
+    await arrived(n1, 'session.input');
     await assert.rejects(w.hub.releases.request('main', 'supervisor'), (e: Error & { status?: number }) => e.status === 409 && /owner is typing/.test(e.message));
     ws.close();
     n1.close();

@@ -106,6 +106,9 @@ test('owner grants drive: supervisor prompts, waits, reads the result, and answe
   const asks = fence((await call('fleet_last_message', { session: 'builder' })).text);
   expect(asks?.lines).toContainEqual({ asks: { tool: 'Write', summary: expect.stringContaining('from-supervisor.txt'), at: perm.pendingPermission.at } });
   expect((await call('fleet_answer_permission', { session: 'builder', choice: 1, at: perm.pendingPermission.at })).isError).toBe(false);
+  // Until its computer has read that the question is gone, the session still counts as asking it, and a wait ends at once
+  // (seen on a busy computer: the file was looked for before it was written).
+  await fleet.waitFor((st) => !st.sessions.some((x) => x.id === worker.id && x.pendingPermission), 60_000, 'the question gone');
   await call('fleet_wait', { session: 'builder', timeoutSec: 20 });
   expect(fs.readFileSync(path.join(worker.cwd, 'from-supervisor.txt'), 'utf8')).toBe('ok\n');
   await expectScreen(page, /Created from-supervisor\.txt/);
@@ -145,11 +148,17 @@ test('arbitration: while the owner is typing, the supervisor is refused; it can 
   await openSession(page, fleet, worker.id);
   await page.getByTestId('terminal').click();
   await page.keyboard.type('owner typing');
-  const blocked = await call('fleet_send_prompt', { session: 'builder', text: 'interjection' });
+  await expectScreen(page, /owner typing/);
+  // They go on while she asks, so that her call comes while they type however long it takes to get there.
+  let called = false, more = 0;
+  const typing = (async () => { for (; !called; more++) { await page.keyboard.type('.'); await page.waitForTimeout(200); } })();
+  const blocked = await call('fleet_send_prompt', { session: 'builder', text: 'interjection' }).finally(() => { called = true; });
+  await typing;
   expect(blocked.isError).toBe(true);
   expect(blocked.text).toMatch(/409.*human is typing/);
   const grant = await fleet.api('POST', `/api/sessions/${worker.id}/grant`, { grant: 'drive' }, 'supervisor');
   expect(grant.status).toBe(403);
+  await expectScreen(page, new RegExp(`owner typing\\.{${more}}`));
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('session-last-message')).toContainText('Echo: owner typing');
 });
@@ -198,7 +207,7 @@ test('A-23 AC-1: whether to trust a folder is not hers to answer, though she dri
   const cwd = path.join(fleet.root('beta'), 'newcomer');
   fs.mkdirSync(cwd, { recursive: true });
   const w = await fleet.ok<SessionInfo>('POST', '/api/sessions', { nodeId: await fleet.nodeId('beta'), cwd, name: 'newcomer' });
-  const atTrust = () => fleet.waitFor((st) => st.sessions.some((x) => x.id === w.id && x.gate === 'trust'), 15_000, 'its trust question');
+  const atTrust = () => fleet.waitFor((st) => st.sessions.some((x) => x.id === w.id && x.gate === 'trust'), 60_000, 'its trust question');
   await atTrust();
   const { suggestionId } = JSON.parse((await call('fleet_send_prompt', { session: 'newcomer', text: 'go on' })).text);
   const accepted = await fleet.api<{ error: string }>('POST', `/api/suggestions/${suggestionId}/accept`);
@@ -212,7 +221,7 @@ test('A-23 AC-1: whether to trust a folder is not hers to answer, though she dri
   await login(page, fleet);
   await openSession(page, fleet, w.id);
   await page.getByTestId('panel').getByTestId('trust-folder').click();
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === w.id && x.state === 'idle'), 15_000, 'the owner\'s yes');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === w.id && x.state === 'idle'), 60_000, 'the owner\'s yes');
   await humanWindowPassed();
   expect((await call('fleet_keys', { session: 'newcomer', keys: ['!ls', 'enter'] })).text, 'a shell command, which nobody would be asked about').toMatch(/^409: It is at its prompt, where no key of yours is a !/);
   expect(JSON.parse((await call('fleet_send_prompt', { session: 'newcomer', text: 'summarize the repo' })).text).accepted).toBe(true);
@@ -239,7 +248,7 @@ test('supervisor can spawn on another node (account auto-picked) and its actions
 
 /** Answers the folder-trust question of a task's worker as the owner (a new folder always asks; UX rule 9). */
 async function trustTaskWorker(taskId: number): Promise<SessionInfo> {
-  await fleet.waitFor((st) => st.sessions.some((x) => x.name === `task-${taskId}` && (x.gate === 'trust' || x.state !== 'spawning')), 20_000, `task ${taskId} worker`);
+  await fleet.waitFor((st) => st.sessions.some((x) => x.name === `task-${taskId}` && (x.gate === 'trust' || x.state !== 'spawning')), 60_000, `task ${taskId} worker`);
   const s = await fleet.session(`task-${taskId}`);
   if (s.gate === 'trust') await fleet.ok('POST', `/api/sessions/${s.id}/keys`, { keys: ['down', 'enter'] });
   return s;
@@ -260,9 +269,9 @@ test('a task Lysica files is solved only when Fleet finds its file; one waiting 
   expect(JSON.parse((await call('fleet_task_brief', { id: filed.id })).text), 'and from that line to its words').toEqual({ id: filed.id, objective: 'create file NOTES.md', output: 'NOTES.md', cwd: notes, filedBy: 'you' });
   const w = await trustTaskWorker(filed.id);
   expect((await fleet.api('POST', '/api/sessions', { nodeId: w.nodeId, cwd: notes }, 'supervisor')).status).toBe(409);
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === w.id && x.pendingPermission), 20_000, 'the worker asks to write');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === w.id && x.pendingPermission), 60_000, 'the worker asks to write');
   await fleet.ok('POST', `/api/sessions/${w.id}/answer`, { choice: 1 });
-  await expect.poll(async () => (await taskOf(filed.id)).status, { timeout: 20_000 }).toBe('solved');
+  await expect.poll(async () => (await taskOf(filed.id)).status).toBe('solved');
   expect((await taskOf(filed.id)).verified).toBe(true);
   expect(fs.readFileSync(path.join(notes, 'NOTES.md'), 'utf8')).toBe('ok\n');
 
@@ -270,7 +279,7 @@ test('a task Lysica files is solved only when Fleet finds its file; one waiting 
   fs.mkdirSync(review, { recursive: true });
   const owner = JSON.parse((await call('fleet_task_start', { objective: 'look over the notes', output: 'a summary', node: 'alpha', cwd: review, done_owner: true, key: 'e2e-review' })).text);
   await trustTaskWorker(owner.id);
-  await expect.poll(async () => (await taskOf(owner.id)).status, { timeout: 20_000 }).toBe('suspended');
+  await expect.poll(async () => (await taskOf(owner.id)).status).toBe('suspended');
   expect((await fleet.api('POST', `/api/tasks/${owner.id}/confirm`, { ok: true }, 'supervisor')).status).toBe(403);
   await login(page, fleet);
   // A task that waits for the owner is a decision in the tray over the canvas, answered where it stands.
@@ -278,7 +287,7 @@ test('a task Lysica files is solved only when Fleet finds its file; one waiting 
   await expect(row).toContainText('Confirm marks it solved');
   await page.screenshot({ path: test.info().outputPath('tasks.png') });
   await row.getByTestId('task-confirm').click();
-  await expect.poll(async () => (await taskOf(owner.id)).status, { timeout: 10_000 }).toBe('solved');
+  await expect.poll(async () => (await taskOf(owner.id)).status).toBe('solved');
   await expect(row).toHaveCount(0);
 });
 

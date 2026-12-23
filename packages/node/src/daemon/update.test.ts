@@ -8,7 +8,15 @@ import { Updater, type KeeperPort, type SwitchAnswer, type UpdateHost } from './
 
 const R = 'e'.repeat(40);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async (ok: () => boolean, ms = 10_000) => { for (const t = Date.now(); !ok(); await sleep(20)) if (Date.now() - t > ms) throw new Error('timed out'); };
+/** Waits `ms` for it, longer on a busy computer: a look counts 40 ms at most (an update looks again and again, each time a little late). */
+const until = async (ok: () => boolean, ms = 10_000) => {
+  for (let waited = 0, last = performance.now(); !ok();) {
+    if (waited > ms) throw new Error('timed out');
+    await sleep(20);
+    waited += Math.min(performance.now() - last, 40);
+    last = performance.now();
+  }
+};
 
 function node(over: { prepare?: () => Promise<void>; keeper?: boolean; answers?: SwitchAnswer[]; answerAfterMs?: number } = {}) {
   const events: Array<[string, Record<string, unknown>]> = [];
@@ -44,7 +52,7 @@ test('an update waits for the turn to end, then switches', async () => {
   assert.deepEqual(n.kinds(), ['node.update.preparing', 'node.update.draining']);
   assert.deepEqual(n.events[1][1].waitingFor, ['builder (working)']);
   n.session.info.state = 'idle';
-  await sleep(700);
+  await until(() => n.switched.length > 0, 700);
   assert.deepEqual(n.switched, [R]);
   assert.equal(n.kinds().at(-1), 'node.update.restarting');
 });
@@ -98,7 +106,7 @@ test('a node that cannot build, or whose sessions stay busy, says so and stays a
 
   const busy = node();
   busy.u.request(R, 400);
-  await sleep(1000);
+  await until(() => busy.kinds().includes('node.update.failed'), 1000);
   assert.deepEqual(busy.switched, []);
   assert.equal(busy.events.at(-1)?.[0], 'node.update.failed');
   assert.match(String(busy.events.at(-1)?.[1].reason), /stayed busy .*builder \(working\)/);
@@ -115,7 +123,7 @@ test('an idle session someone is typing in holds the update until the typing sto
   await sleep(300);
   assert.deepEqual(n.switched, [], 'typed in 300 ms ago');
   assert.deepEqual(n.events.find(([k]) => k === 'node.update.draining')?.[1].waitingFor, ['builder (being typed in)']);
-  await sleep(700);
+  await until(() => n.switched.length > 0, 700);
   assert.deepEqual(n.switched, [R], 'quiet for the window: the update goes');
 });
 
@@ -128,7 +136,7 @@ test('a newer release replaces one still waiting; once restarting, the node is c
   await sleep(400);
   assert.deepEqual(n.events.find(([k, d]) => k === 'node.update.failed' && d.release === R)?.[1], { release: R, stage: 'superseded', reason: `replaced by ${D.slice(0, 12)}` });
   n.session.info.state = 'idle';
-  await sleep(700);
+  await until(() => n.switched.length > 0, 700);
   assert.deepEqual(n.switched, [D], 'only the newer one');
   assert.throws(() => n.u.request(R), /already restarting into/);
 });
@@ -141,7 +149,7 @@ test('the node stops only when its keeper says yes: it waits out the keeper\'s c
   await sleep(500);
   assert.deepEqual(n.switched, [], 'not while the keeper still watches the release this node runs');
   assert.deepEqual(n.events.find(([k]) => k === 'node.update.draining')?.[1].waitingFor, [`the keeper (${watching.error})`]);
-  await sleep(1000);
+  await until(() => n.switched.length > 0, 1000);
   assert.deepEqual(n.switched, [R], 'the canary is over: yes');
   assert.ok(n.asked.length >= 4);
   assert.equal(n.kinds().filter((k) => k === 'node.update.restarting').length, 1);
@@ -162,7 +170,7 @@ test('a turn that just ended holds the update a moment (a queued prompt goes in 
   n.u.request(R, 10_000);
   await sleep(1500);
   assert.deepEqual(n.switched, [], 'idle for 1.5 s: not yet');
-  await sleep(2000);
+  await until(() => n.switched.length > 0, 2000);
   assert.deepEqual(n.switched, [R], 'settled');
 
   const r = node();
@@ -180,7 +188,7 @@ test('a turn that just ended holds the update a moment (a queued prompt goes in 
   await sleep(600);
   assert.deepEqual(r.switched, [], 'its new account\'s trust question is still Fleet\'s to answer');
   r.session.trust.given = false;
-  await sleep(600);
+  await until(() => r.switched.length > 0, 600);
   assert.deepEqual(r.switched, [R]);
 });
 
@@ -244,7 +252,7 @@ test('asked again for the release it is draining for, a node says again that it 
   assert.deepEqual(n.kinds(), ['node.update.preparing', 'node.update.draining', 'node.update.draining']);
   assert.deepEqual(n.events[2][1], { release: R, waitingFor: ['builder (working)'] });
   n.session.info.state = 'idle';
-  await sleep(700);
+  await until(() => n.switched.length > 0, 700);
   assert.deepEqual(n.switched, [R]);
   n.u.request(R, 10_000);
   assert.equal(n.kinds().at(-1), 'node.update.restarting', 'restarting: nothing to say again');

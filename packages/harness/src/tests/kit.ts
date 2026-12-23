@@ -146,4 +146,22 @@ export const clock = (start = 1_800_000_000_000): (() => number) => {
 export const run = (system: Harness, spec: GoalSpec, w: World = world(), over: Partial<SolveDeps> = {}, model?: object): Promise<RunResult> =>
   solve(system, spec, { policy: POLICY, backends: backendsOf(w, model), now: clock(), timeoutMs: 60_000, random: () => 0.5, ...over });
 
+/**
+ * What `p` gives, if it gives it within `ms`: fails a deadline that comes late. Counted in looks of 10 ms, not by the clock:
+ * a busy computer holds the looks up as it holds the run up.
+ */
+export async function inTime<T>(ms: number, p: Promise<T>): Promise<T> {
+  let over = false;
+  const late = (async (): Promise<never> => {
+    for (let n = 0; n < ms / 10 && !over; n++) await new Promise((r) => setTimeout(r, 10));
+    throw new Error(`not over within ${ms} ms`);
+  })();
+  late.catch(() => undefined);
+  try {
+    return await Promise.race([p, late]);
+  } finally {
+    over = true;
+  }
+}
+
 export const amountIs = (id: string, value: Json): Check => believed(`deal:${id}`, 'amount', { value });

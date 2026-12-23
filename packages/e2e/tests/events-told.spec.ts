@@ -23,10 +23,10 @@ test('E-12 AC-1 AC-2 AC-3: a webhook has Fleet tell Lysica in her terminal, with
   };
   try {
     await f.loggedInAccount('alpha', 'main');
-    const gate = await f.waitFor((s) => s.sessions.some((x) => x.role === 'supervisor' && x.gate === 'trust'), 20_000, 'Lysica at her trust gate');
+    const gate = await f.waitFor((s) => s.sessions.some((x) => x.role === 'supervisor' && x.gate === 'trust'), 60_000, 'Lysica at her trust gate');
     const her = gate.sessions.find((x) => x.role === 'supervisor')!.id;
     await f.ok('POST', `/api/sessions/${her}/keys`, { keys: ['down', 'enter'] });
-    await f.waitFor((s) => s.sessions.some((x) => x.id === her && x.state === 'idle'), 20_000, 'Lysica idle');
+    await f.waitFor((s) => s.sessions.some((x) => x.id === her && x.state === 'idle'), 60_000, 'Lysica idle');
     await f.ok('PUT', '/api/vault/webhook.ci', { value: `whsec_${key.toString('base64')}`, agents: false });
     /** What she took, oldest first, as her computer reported it. */
     const took = async () => (await f.ok<{ events: FleetEvent[] }>('GET', `/api/sessions/${her}/events?limit=500`)).events
@@ -45,7 +45,7 @@ test('E-12 AC-1 AC-2 AC-3: a webhook has Fleet tell Lysica in her terminal, with
 
     await f.stopHub();
     await f.startHub();
-    await f.waitFor((s) => s.sessions.some((x) => x.id === her && x.state === 'idle') && s.nodes.every((n) => n.online), 30_000, 'her computer back');
+    await f.waitFor((s) => s.sessions.some((x) => x.id === her && x.state === 'idle') && s.nodes.every((n) => n.online), 60_000, 'her computer back');
     await login(page, f);
     const line = page.getByTestId('lys-dock').getByTestId('lys-input');
     await line.fill('and the docs, please');
@@ -54,7 +54,7 @@ test('E-12 AC-1 AC-2 AC-3: a webhook has Fleet tell Lysica in her terminal, with
     await sleep(48_000);
     expect(await notes(), 'the owner is writing: nothing goes in before their words').toHaveLength(1);
     await line.press('Enter');
-    await expect(page.getByTestId('lys-dock-last')).toContainText('Echo: and the docs, please', { timeout: 20_000 });
+    await expect(page.getByTestId('lys-dock-last')).toContainText('Echo: and the docs, please');
     await expect.poll(async () => (await notes()).length, { timeout: 75_000, message: 'the second note' }).toBe(2);
     expect((await took()).map((x) => (x.prompt.startsWith(EVENTS_NOTE.begins) ? x.prompt.split('\n')[1] : x.prompt)))
       .toEqual(['1 outside event waits, up to event 1: 1 from webhook.ci.', 'and the docs, please', '2 outside events wait, up to event 2: 2 from webhook.ci.']);

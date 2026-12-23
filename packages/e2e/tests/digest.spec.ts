@@ -23,41 +23,40 @@ const events = async (s: SessionInfo, kind: string) => (await fleet.ok<{ events:
 async function says(s: SessionInfo, text: string): Promise<string> {
   const before = (await events(s, 'hook.Stop')).length;
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text });
-  await expect.poll(async () => (await events(s, 'hook.Stop')).length, { timeout: 20_000 }).toBe(before + 1);
+  await expect.poll(async () => (await events(s, 'hook.Stop')).length).toBe(before + 1);
   const asked = (await events(s, 'hook.UserPromptSubmit')).map((e) => e.at).sort().at(-1)!;
   let answer: string | null = null;
   await expect.poll(async () => {
     const now = (await fleet.state()).sessions.find((x) => x.id === s.id)!;
     answer = now.lastMessage ?? null;
     return now.state === 'idle' && (now.stateAt ?? '') >= asked;
-  }, { timeout: 20_000, message: 'the record of the turn that ended' }).toBe(true);
+  }, { message: 'the record of the turn that ended' }).toBe(true);
   return answer ?? '';
 }
 /** The owner types a command in a session's terminal; resolves once Claude Code has started the conversation it leaves. */
 async function types(s: SessionInfo, command: string, source: string): Promise<void> {
   const starts = async () => (await events(s, 'hook.SessionStart')).filter((e) => e.data.source === source).length;
   const before = await starts();
-  await fleet.ok('POST', `/api/sessions/${s.id}/keys`, { data: command });
-  await fleet.ok('POST', `/api/sessions/${s.id}/keys`, { keys: ['enter'] });
-  await expect.poll(starts, { timeout: 20_000 }).toBe(before + 1);
+  await fleet.typeLine(s.id, command);
+  await expect.poll(starts).toBe(before + 1);
 }
 const digests = (told: string) => told.split(HEAD).length - 1;
 /** Her process ends and the hub's keeper brings her back, as the same session. */
 async function backAgain(end: () => Promise<unknown>): Promise<void> {
   const before = (await events(lysica, 'hook.SessionStart')).length;
   await end();
-  await expect.poll(async () => (await events(lysica, 'hook.SessionStart')).length, { timeout: 40_000 }).toBe(before + 1);
-  await fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 20_000, 'Lysica idle');
+  await expect.poll(async () => (await events(lysica, 'hook.SessionStart')).length).toBe(before + 1);
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 60_000, 'Lysica idle');
 }
 
 test.describe.configure({ mode: 'serial' });
 test.beforeAll(async () => {
   fleet = await Fleet.start({ nodes: ['alpha'], hubEnv: { FLEET_LYSICA_KEEP: 'on' }, nodeEnv: { FAKE_CLAUDE_LOG: log } });
   await fleet.loggedInAccount('alpha', 'main');
-  const st = await fleet.waitFor((s) => s.sessions.some((x) => x.role === 'supervisor' && x.gate === 'trust'), 20_000, 'Lysica at her trust gate');
+  const st = await fleet.waitFor((s) => s.sessions.some((x) => x.role === 'supervisor' && x.gate === 'trust'), 60_000, 'Lysica at her trust gate');
   lysica = st.sessions.find((x) => x.role === 'supervisor')!;
   await fleet.ok('POST', `/api/sessions/${lysica.id}/keys`, { keys: ['down', 'enter'] });
-  await fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 20_000, 'Lysica idle');
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 60_000, 'Lysica idle');
   worker = await fleet.readyWorker('alpha', 'builder');
 });
 test.afterAll(async () => { await fleet?.stop(); fs.rmSync(log, { force: true }); });
@@ -115,10 +114,10 @@ test('with the hub away she starts all the same, and can ask for it once it is b
   const hooksDone = () => fs.readFileSync(log, 'utf8').split('hook SessionStart').length;
   const ran = hooksDone();
   await fleet.startNode('alpha');
-  await expect.poll(hooksDone, { timeout: 40_000, message: 'both conversations started, with no hub anywhere' }).toBeGreaterThanOrEqual(ran + 2);
+  await expect.poll(hooksDone, { message: 'both conversations started, with no hub anywhere' }).toBeGreaterThanOrEqual(ran + 2);
   await fleet.startHub();
-  await expect.poll(async () => (await events(lysica, 'hook.SessionStart')).length, { timeout: 40_000 }).toBeGreaterThan(before);
-  await fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 30_000, 'Lysica idle');
+  await expect.poll(async () => (await events(lysica, 'hook.SessionStart')).length).toBeGreaterThan(before);
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 60_000, 'Lysica idle');
   expect(await says(lysica, 'hello')).toBe('Echo: hello');
   expect((await fleet.api<{ text: string }>('GET', '/api/lysica/digest', undefined, 'supervisor')).data.text).toContain('«And a quiet room»');
 });

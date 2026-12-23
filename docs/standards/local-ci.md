@@ -22,7 +22,7 @@ time limit, without `GH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, 
    step to its own limit (`tools/ci/unit.test.mjs` checks how):
    - `npm test` (the root `package.json`, every package's tests) gives each unit test 180 s (`--test-timeout`). That is
      four times the slowest passing test in the 211 runs recorded by 2026-12-21 (45 s). A test's own `timeout` wins; the
-     largest today is 90 s. A test's limit includes its subtests. A `describe` suite has none.
+     largest today is 150 s. A test's limit includes its subtests. A `describe` suite has none.
    - `npm run test:tools` gives each test 75 s. That is about four times its slowest passing test in the 149 runs
      recorded (19 s). It is no more than a quarter of its step's limit in either runner: a quarter of 300 s one step
      after another, an eighth of 600 s in containers.
@@ -80,8 +80,9 @@ hook: that breaks Law 7, and it shows (no record for that tree).
 In containers, a green run without the browser suite (`partial`) replaces neither the `pass` nor the `fail` of a run of
 everything on the same tree: it knows less. Anything red replaces what was there. Every run there, `--only` too, also
 leaves a line in `<git dir>/fleet-ci/runs.jsonl`: its kind, how long it waited and ran, what was red, and each lane's
-seconds and most memory held (`peakMB`: its `/tmp` and the files the kernel kept for it included). So what local CI
-costs, full runs per landing above all, is counted, not guessed.
+seconds, most memory held (`peakMB`: its `/tmp` and the files the kernel kept for it included) and CPU (`cpu`), and how
+busy the computer was (`load`; «How busy the computer was» below). So what local CI costs, full runs per landing above
+all, is counted, not guessed.
 
 ## In containers: every check at once
 `tools/ci/run.mjs` runs the same checks side by side, each lane in a Linux container of its own: `static` (gates,
@@ -198,6 +199,17 @@ tests that is `hers.test.ts` since A-23, 115 s on four CPUs, one test after anot
     The low weight and "only the run with the turn writes the seconds" hold for runners at this code or later: a runner
     on an older checkout starts its partial runs at the default weight and writes the seconds at the end of every run,
     until its checkout takes them.
+- **How busy the computer was** (`tools/ci/load.mjs`) is said, never acted on. Before its lanes start a run looks for half
+  a second how many of the computer's cores are taken, and says so from a quarter on. When it ends red it says next to
+  the verdict how many cores other work had while it ran: all that was taken, the containers of Docker's machine
+  included, less what its own lanes say they had. It names each lane that something outside held to fewer cores
+  (`docker update --cpus`, which another session may use on every container here), as it was when the lane ended. The
+  record of a full run and each line of `runs.jsonl` keep it, green or red. Nothing runs again because of it, no red is
+  excused by it, and the shards stay as many: the kernel shares the CPU by container, so fewer would get less of it. Not
+  told: what a lane that did not get to its end had, and who waited for the disk or for memory.
+- **A red on a busy computer is a fault to find,** in a test or in what it tests: the tests wait for what must happen, and
+  a limit in them only ends a hang (the browser suite's, save where the limit is what a test checks) or is counted so that a busy
+  computer does not reach it sooner (the rule: `.claude/rules/tests.md`).
 - **A check that did not finish is a failure,** whatever the reason. Each has its time limit. A red test is said as it
   ends, with its lane (`✘`), so the fix can start while the rest goes on. Logs, whole, for two weeks:
   `<git dir>/fleet-ci/logs/<tree>-<run>/`, a folder per run.
@@ -230,8 +242,10 @@ of them for 6 pushes. So whoever lands work stacks what is finished: `node tools
   never pushes. **Red:** it names what is red, and there is nothing to push. **Nothing verified** (the run lost its turn,
   or broke): it says that, and exits 2.
 - **Red before:** when a full run of these very files was red, it says when and in what, before it runs them again and
-  next to the green: a red that comes and goes with nothing changed is a race, in a test or in what it tests, and a
-  second run only hides it.
+  next to the green: a red that comes and goes with nothing changed is a race, in a test or in what it tests, or the
+  computer (a check that did not finish), and a second run only hides it. When that red is not known to be by main's
+  runner (a branch that changes local CI is run by its own too), it says that instead: the fault may be that runner's,
+  and `--search` is not offered. A red by main's runner is the one it names when there are both.
 - **Killed outright,** it leaves its worktree, a whole checkout in the temporary folder (`fleet-ci-stack-…`). The next
   stack removes it once it is six hours old, by its own path. Sooner, by hand: `git worktree remove <its path>`, as for
   `ci-local.sh`'s own (above).

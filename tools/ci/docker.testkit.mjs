@@ -2,7 +2,8 @@
 // a stand-in, first on the PATH. A lane's container there runs nothing: it answers each check as the commit it was given
 // says, red when a line of a file under the commit's `red/` names a test file the check runs, or its command.
 // `<name> if <path>...` is red only in a commit that also has those paths; `<name> once`, only the first time any lane
-// runs it; `<spec> gone`: its tests are in the list and in no shard's report. No real Docker, no real test.
+// runs it; `<spec> gone`: its tests are in the list and in no shard's report. The unit lane says it was held to one core. No real
+// Docker, no real test.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -48,7 +49,8 @@ else {
       console.log('\\n@@' + nonce + ' start ' + i + '\\n' + hit.map((r) => '✘ ' + r + ': is red\\n').join('') + '\\n@@' + nonce + ' end ' + i + ' ' + (hit.length ? 1 : 0) + ' 1000');
       if (rest.includes(' report ' + i + ' ')) console.log('@@' + nonce + ' report ' + i + ' ' + JSON.stringify(report));
     }
-    console.log('\\n@@' + /@@(\\w+) peak/.exec(script)[1] + ' peak 5000000');
+    const nonce = /@@(\\w+) peak/.exec(script)[1];
+    console.log('\\n@@' + nonce + ' peak 5000000\\n@@' + nonce + ' cpu ' + (name.endsWith('-unit') ? '100000' : 'max') + ' 100000 2000000');
   });
 }
 `;
