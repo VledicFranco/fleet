@@ -49,7 +49,7 @@ test('F12: of a prompt that nothing sent, as somebody typed behind it before its
   registerFleetTools(server as never, stubClient([], () => ({ status: 200, data: { accepted: false, reason } })));
   assert.deepEqual(JSON.parse((await tools.get('fleet_send_prompt')!({ session: 'builder', text: 'hi' })).content[0].text), { accepted: false, reason });
   // It may have gone in with theirs since, or go in later: she looks before she orders it twice.
-  assert.match(described.get('fleet_send_prompt') ?? '', /`reason`: [^`]*nothing says that Claude has it[^`]*they may have sent it with theirs, or still do: look at its last message and its screen before you send it again\./);
+  assert.match(described.get('fleet_send_prompt') ?? '', /`reason`: somebody typed into the prompt box behind it, so no further Enter of yours was pressed, and nothing says that Claude has it[^`]*they may have sent it with theirs, or still do: look at its last message and its screen before you send it again\./);
 });
 
 test('a refused call is a tool error with the hub\'s words, never a throw', async () => {
