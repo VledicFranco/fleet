@@ -9,6 +9,7 @@ import type { Hub, LysicaKeeper } from '../fleet/index.ts';
 import { Measure } from '../measure/index.ts';
 import { Observe } from '../observe/index.ts';
 import type { MemoryFeed } from '../memory/index.ts';
+import type { RuleDesk } from '../standing-rules/index.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import { followTasks } from '../workstreams/index.ts';
 import { accountRoutes } from './accounts.ts';
@@ -29,8 +30,10 @@ import { NO_PLUGINS, pluginRoutes, type PluginDeps } from './plugins.ts';
 import { releaseRoutes } from './release.ts';
 import { resourceRoutes } from './resources.ts';
 import { Router } from './router.ts';
+import { ruleRoutes } from './rules.ts';
 import { sessionRoutes } from './sessions.ts';
 import { ShownQuestions } from './shown.ts';
+import { startAgainRoute } from './start-again.ts';
 import { stateRoutes } from './state.ts';
 import { suggestionRoutes } from './suggestions.ts';
 import { taskRoutes } from './tasks.ts';
@@ -53,10 +56,12 @@ export interface Parts {
   cards?: CardDesk | null;
   /** What has a session go on whose work a restart of its computer cut (ADR-035); null: nothing does. */
   cuts?: Cuts | null;
+  /** What the owner no longer wants to be asked (H-10); it works with the cards, and a hub without them has none. */
+  rules?: RuleDesk | null;
 }
 
 export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
-  const { memory = { feed: null }, tasks = null, vault = NO_VAULT, plugins = NO_PLUGINS, events = NO_EVENTS, cards = null, cuts = null } = parts;
+  const { memory = { feed: null }, tasks = null, vault = NO_VAULT, plugins = NO_PLUGINS, events = NO_EVENTS, cards = null, cuts = null, rules = null } = parts;
   const lysica: NonNullable<Parts['lysica']> = parts.lysica ?? NO_LYSICA;
   const datastores: NonNullable<Parts['datastores']> = parts.datastores ?? NO_DATASTORES;
   let unfollow = (): void => {};
@@ -72,7 +77,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
   const connections = new Connections([plugins.host ?? without('plugins-off'), browserAccounts], domains);
   return [
     { name: 'fleet', routes: (r) => fleetRoutes(r, hub, shown) },
-    { name: 'sessions', routes: (r) => sessionRoutes(r, hub, shown, tasks, vault), start: () => { unfollowShown = shown.follow(hub.bus, (id) => hub.sessions.get(id)); }, serve: () => shown.clear(), stop: () => unfollowShown() },
+    { name: 'sessions', routes: (r) => { sessionRoutes(r, hub, shown, tasks, vault); startAgainRoute(r, hub, tasks); }, start: () => { unfollowShown = shown.follow(hub.bus, (id) => hub.sessions.get(id)); }, serve: () => shown.clear(), stop: () => unfollowShown() },
     { name: 'accounts', routes: (r) => accountRoutes(r, hub, tasks) },
     { name: 'suggestions', routes: (r) => suggestionRoutes(r, hub) },
     { name: 'releases', routes: (r) => releaseRoutes(r, hub) },
@@ -95,9 +100,11 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'domains', routes: (r) => domainRoutes(r, hub, vault) },
     { name: 'datastores', routes: (r) => datastoreRoutes(r, datastores), start: () => datastores.start?.(), close: () => datastores.close?.() },
     // Only on the hub that holds the port: it ends cards and tells their askers, which two hubs must never both do.
-    { name: 'decision cards', routes: (r) => cardRoutes(r, cards), serve: () => cards?.serve(), standby: () => cards?.standby() },
+    { name: 'decision cards', routes: (r) => cardRoutes(r, hub, cards, rules), serve: () => cards?.serve(), standby: () => cards?.standby() },
     // After the desk its questions go over. Two hubs must never both have a session go on.
     { name: 'work a restart cut', serve: () => cuts?.serve(), standby: () => cuts?.standby() },
+    // As the cards: what is done under a rule is done once.
+    { name: 'standing rules', routes: (r) => ruleRoutes(r, rules), serve: () => rules?.serve(), standby: () => rules?.standby() },
     // Sources run, and Lysica is told of what waits, only on the hub that holds the port. Before the plugins: whatever one may offer some day finds the door open.
     { name: 'outside events', routes: (r) => { eventRoutes(r, events.desk); webhookRoutes(r, hub, events.webhooks); }, serve: () => { events.desk?.serve(); events.teller?.serve(); }, standby: () => { events.teller?.standby(); events.desk?.standby(); } },
     // Only on the hub that holds the port: never two readers on one account (feature.ts).

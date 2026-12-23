@@ -43,6 +43,9 @@ when the two disagree, this package wins.
     read back, `GET /api/cards/:id`, with `forYou` for the supervisor's token alone: whether it is hers), `AskedCard` (what asking answers the supervisor), `CARD_READ_FIELDS` (what the owner answers by, besides the question), `DecisionOption`,
     `CardAsker`, `CardState`, `OutsideWords` and `CARD_LIMITS`; and what the hub logs of a card (`src/cardlog.ts`): `CARD_AUDITS`,
     `CARD_EVENTS`, `CARD_LOG`, which the page has words for;
+  - the owner's standing rules (`src/rules.ts`, H-10): what one may cover and what none may (`RULE_KINDS`, `PROTECTED_KINDS`), the act a card names (`CardAct`), its
+    limit (`RuleLimit`, all of it required), `StandingRule`, `RuleOffer`, `Rules`, what the supervisor hears (`DraftSaid`, `DoneUnderRule`) and `HeldCredential`; and what the
+    hub logs of a rule and why one did not cover an act (`src/rulelog.ts`): `RULE_AUDITS`, `RULE_EVENTS`, `RULE_LOG`, `RULE_WHYS`;
   - the one reader of a number in a process's environment (`src/env.ts`): `numberEnv`, with the rule it must keep (`NumberRule`);
   - the frame codec, keys, names, what a session waits for and how a prompt it took is read, below;
   - which pictures Fleet keeps (`src/media.ts`): `PICTURE_TYPES` and `pictureType(bytes)`, the signature check the hub's
@@ -72,7 +75,7 @@ when the two disagree, this package wins.
   which of the owner's messages arrived: `promptWords` (its words alone, without the marks Claude Code puts around a long paste
   and what prints as nothing), `promptMadeOf` (which of the prompts sent it is, one per line, the longest first, each once;
   of a prompt cut short, the last may be cut, in a mark too) and `visible` (a text without the characters that print as
-  nothing, which memory and the hub drop before they keep someone's words), with how long the mark of one is remembered (`MARK_KEPT_MS`); what the hub logs of a decision card (`CARD_LOG`); how a node's refusal for want of memory opens and which kind that is (`ROOM_OPENS`, `roomKind`, and `LEFT_OVER`,
+  nothing, which memory and the hub drop before they keep someone's words), with how long the mark of one is remembered (`MARK_KEPT_MS`); what the hub logs of a decision card (`CARD_LOG`) and of a standing rule (`RULE_LOG`, `RULE_WHYS`); how a node's refusal for want of memory opens and which kind that is (`ROOM_OPENS`, `roomKind`, and `LEFT_OVER`,
   a check of Fleet's own that did not end); the command that removes a session's copy by hand, a folder as one word of it, or none (`shellWord`), with the one reason the page offers it for (`removeByHand`, `unconfirmedReason`, `UNCONFIRMED`). The page takes all else, the plugins' shapes too, with `import type`.
 
 ## Boundary
@@ -89,10 +92,10 @@ another one, and keeps its link). A plugin's shapes grow by optional
 fields and only its blocks by new kinds, since an old page may meet a new hub: the page skips a block it does not know.
 
 ## Inside
-Files with one reason to change each: `names.ts` (names the owner gives, those the vault keeps for plugins, and the form of a session's own branch) ← `model.ts` (entities) ← `cards.ts` (a decision card, as asked and as kept) and `domains.ts` (the shape of the owner's domains file) ← `messages.ts` (who
+Files with one reason to change each: `names.ts` (names the owner gives, those the vault keeps for plugins, and the form of a session's own branch) ← `model.ts` (entities) ← `rules.ts` (a standing rule and its limit, on `rulelog.ts`) ← `cards.ts` (a decision card, as asked and as kept) and `domains.ts` (the shape of the owner's domains file) ← `messages.ts` (who
 sends what) and `keeper.ts` (the keeper channel); `droplog.ts` (what a receiver's log says of a message it cannot read); `plugin.ts` (what plugins show, in `zod/v4` as the plugins are; the rest
 is zod 3) ← `messages.ts` and `connections.ts` (the owner's accounts; on `domains.ts` and `names.ts` too); `media.ts` (picture types), `resources.ts` (memory and CPU readings) ← `messages.ts`, `workstreams.ts` (an objective and its timeline), `measure.ts` (time looked at Fleet, and a week in numbers), `observe.ts` (what failed and was refused, by day), `events.ts` (outside events and their triage) ← `time-place.ts` (the shape of the owner's schedules and weather file, on `domains.ts` too), `persona.ts` (her persona's shape), `supervisor.ts` (the states-only list and the identifier guard; it imports nothing), `env.ts` (a number in the environment, a typo told and never taken; it imports nothing), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
-terminal bytes, and which input is keys), `asks.ts` (what a session waits for), `prompts.ts` (how a prompt a session took is read), `cardlog.ts` (what the hub logs of a decision card), `room.ts` (how a node's refusal for want of memory opens, and its kind), `shell.ts` (the command that removes a session's copy by hand, and a folder as one word of it, or none). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts`, `names.ts`, `asks.ts`, `prompts.ts`, `cardlog.ts`, `room.ts` and `shell.ts`.
+terminal bytes, and which input is keys), `asks.ts` (what a session waits for), `prompts.ts` (how a prompt a session took is read), `cardlog.ts` (what the hub logs of a decision card), `rulelog.ts` (the same of a standing rule), `room.ts` (how a node's refusal for want of memory opens, and its kind), `shell.ts` (the command that removes a session's copy by hand, and a folder as one word of it, or none). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts`, `names.ts`, `asks.ts`, `prompts.ts`, `cardlog.ts`, `rulelog.ts`, `room.ts` and `shell.ts`.
 
 ## Verification
 `npm --workspace @fleet/protocol test`: frame round trips and key encoding (`frames.test.ts`), the browser door

@@ -1,0 +1,134 @@
+// Standing rules over the wire (H-10): who may do what with one is the credential's to say, a card that a rule covers is not asked, and
+// a worker that was ended is started again. What the desk decides: standing-rules/desk.test.ts.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { WebSocket } from 'ws';
+import type { AskedCard, DoneUnderRule, FleetEvent, HubToBrowser, Rules, SessionInfo } from '@fleet/protocol';
+import { loadSecrets } from '../auth/index.ts';
+import { DRIVE_ALL } from '../rules/index.ts';
+import { owner, until, world } from './world.testkit.ts';
+
+const HOUR = 3_600_000;
+const LIMIT = { idleHours: 24, perDay: 5, days: 30 };
+const asks = (what: string, session: string) => ({
+  what, why: 'It has done nothing for two days.', options: [{ id: 'end', label: 'End it', cost: 'nothing' }, { id: 'keep', label: 'Leave it', cost: 'its memory' }],
+  recommend: 'end', undo: 'Start it again from its page.', act: { kind: 'session.stop', option: 'end', session }, rule: LIMIT,
+});
+
+/** A hub with Lysica and two workers idle for two days, on a computer that says they take nothing; the three credentials, and a page. */
+async function fleet(o: { drive?: boolean } = {}) {
+  const w = await world(undefined, null, undefined, { humanActiveMs: 0 }, { cards: {}, tasks: true });
+  if (o.drive !== false) w.db.setSetting(DRIVE_ALL, 'true');
+  const n1 = await w.node('idle', { results: { 'session.kill': { ok: true }, 'session.revive': { id: 's-n1', nodeId: 'n1', accountId: 'a2', name: 'w', role: 'worker', state: 'spawning', cwd: '/w' } } });
+  const stateAt = new Date(Date.now() - 48 * HOUR).toISOString();
+  n1.session('idle', { id: 'her', name: 'Lysica', role: 'supervisor' });
+  n1.session('idle', { stateAt });
+  n1.session('idle', { id: 's2', stateAt, cwd: '/w2' });
+  n1.send({ t: 'resources', reading: { at: stateAt, tookMs: 1, node: { memMb: 1, totalMb: 2, cpuPct: 1, cores: 8, sessionsMb: 1, limitMb: null }, sessions: ['s-n1', 's2'].map((sessionId) => ({ sessionId, memMb: 1, cpuPct: 0, procs: 1 })) } });
+  await n1.heard();
+  const { base, cookie } = await owner(w);
+  const { apiToken, ownerToken } = loadSecrets(w.dir, {}).secrets;
+  const by = (headers: Record<string, string>) => async <T>(method: string, path: string, body?: unknown) => {
+    const r = await fetch(`http://${base}${path}`, { method, headers: { 'content-type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return { status: r.status, body: await r.json() as T & { error?: string } };
+  };
+  const page: Rules[] = [];
+  const ws = new WebSocket(`ws://${base}/ws`, { headers: { cookie, origin: `http://${base}` } });
+  ws.on('message', (raw, binary) => { const m = binary ? null : JSON.parse(String(raw)) as HubToBrowser; if (m?.t === 'rules') page.push({ rules: m.rules, offers: m.offers }); });
+  await until('the page to be greeted with the rules', () => page.length === 1);
+  return {
+    w, n1, page, her: by({ authorization: `Bearer ${apiToken}` }), me: by({ cookie, origin: `http://${base}` }), script: by({ authorization: `Bearer ${ownerToken}` }),
+    ended: () => n1.calls.filter((c) => c.method === 'session.kill').map((c) => c.params.sessionId),
+    log: (kind: string) => w.db.recentEvents(500).filter((e: FleetEvent) => e.kind === kind),
+    done: async () => { ws.close(); n1.close(); await w.done(); },
+  };
+}
+const WORDS = 'Without asking you, end any worker, one you started too, once it has done nothing for 24 hours. What it left running ends with it. At most 5 in 24 hours, for 30 days.';
+
+test('H-10 AC-1 AC-2 AC-3 AC-6: a card is answered, its rule offered and granted, the next act is done and not asked, and the rule is taken back', async () => {
+  const f = await fleet();
+  try {
+    const first = await f.her<AskedCard>('POST', '/api/cards', asks('End w?', 's-n1'));
+    assert.deepEqual([first.status, first.body.state, first.body.rule, f.ended()], [200, 'open', 'offered', []]);
+    await f.me('POST', `/api/cards/${first.body.id}/answer`, { option: 'end' });
+    await until('the page to be offered the rule', () => f.page.at(-1)!.offers.length === 1);
+    assert.deepEqual([f.page.at(-1)!.offers[0].words, (await f.her<Rules>('GET', '/api/rules')).body], [WORDS, f.page.at(-1)]);
+    const path = `/api/cards/${first.body.id}/rule`;
+    assert.deepEqual([(await f.her('POST', path, { grant: true, words: WORDS })).status, (await f.her('POST', path, { grant: false })).status], [403, 403], 'she never grants');
+    assert.deepEqual([(await f.me('POST', path, { words: WORDS })).status, (await f.me('POST', path, { grant: true, words: `${WORDS} And pay.` })).status], [400, 409]);
+    assert.equal((await f.script<Rules>('POST', path, { grant: true, words: WORDS })).body.rules.length, 1);
+    await until('the page to show it', () => f.page.at(-1)!.rules.length === 1);
+
+    const next = await f.her<DoneUnderRule>('POST', '/api/cards', asks('End the second?', 's2'));
+    assert.deepEqual([next.status, next.body, f.ended()], [200, { done: true, rule: first.body.id, session: 's2', used: 1, perDay: 5 }, ['s2']]);
+    assert.equal((await f.me<{ cards: unknown[] }>('GET', '/api/cards')).body.cards.length, 1, 'no card was made of it');
+
+    assert.deepEqual((await f.her('POST', `/api/rules/${first.body.id}/take-back`, {})).body, { rule: first.body.id, takenBack: true, underWay: 0 });
+    f.n1.session('idle', { id: 's3', stateAt: new Date(Date.now() - 48 * HOUR).toISOString() });
+    await f.n1.heard();
+    assert.equal((await f.her<AskedCard>('POST', '/api/cards', asks('End the third?', 's3'))).body.state, 'open', 'she asks again');
+    assert.deepEqual(f.ended(), ['s2']);
+    const said = (kind: string) => f.log(kind).map((e) => [e.actor, e.data.credential, e.data.rule === first.body.id]);
+    assert.deepEqual([said('audit.rule.grant'), said('audit.rule.act'), said('audit.rule.take-back')], [[['human', 'owner-token', true]], [['supervisor', 'api-token', true]], [['supervisor', 'api-token', true]]]);
+  } finally { await f.done(); }
+});
+
+test('H-10 AC-2: a rule gives no power she has not, and a question the owner has before them stays theirs', async () => {
+  const f = await fleet({ drive: false });
+  try {
+    const { id } = (await f.her<AskedCard>('POST', '/api/cards', asks('End w?', 's-n1'))).body;
+    const second = (await f.her<AskedCard>('POST', '/api/cards', asks('End the second?', 's2'))).body;
+    await f.me('POST', `/api/cards/${id}/answer`, { option: 'end' });
+    await f.me('POST', `/api/cards/${id}/rule`, { grant: true, words: WORDS });
+    const refused = await f.her('POST', '/api/cards', asks('End w now?', 's-n1'));
+    assert.deepEqual([refused.status, f.ended(), f.log('audit.rule.act')], [403, [], []], 'she may not end it, so no rule does it for her');
+    f.w.db.setSetting(DRIVE_ALL, 'true');
+    const again = (await f.her<AskedCard>('POST', '/api/cards', asks('End the second?', 's2'))).body;
+    assert.deepEqual([again.id, again.already, again.rule, f.ended()], [second.id, true, 'not-taken', []]);
+    // In other words it is the same worker, and that question waits.
+    assert.equal((await f.her<AskedCard>('POST', '/api/cards', asks('End s2 now?', 's2'))).body.uncovered, 'asked');
+    assert.deepEqual(f.ended(), []);
+  } finally { await f.done(); }
+});
+
+test('H-10 AC-4: an act that moves money is refused on a card and so is its rule; one toward a person, without undo or with a login outside is asked, and offers no rule', async () => {
+  const f = await fleet();
+  try {
+    const card = (kind: string) => { const { act: _act, ...rest } = asks(`Do this: ${kind}?`, ''); return { ...rest, act: { kind, option: 'end' } }; };
+    assert.equal((await f.her('POST', '/api/cards', card('money'))).status, 403);
+    for (const kind of ['message', 'irreversible', 'outside-login']) {
+      const { body } = await f.her<AskedCard>('POST', '/api/cards', card(kind));
+      assert.deepEqual([body.state, body.rule], ['open', 'refused'], kind);
+      await f.me('POST', `/api/cards/${body.id}/answer`, { option: 'end' });
+      assert.equal((await f.me('POST', `/api/cards/${body.id}/rule`, { grant: true, words: WORDS })).status, 409, kind);
+    }
+    assert.deepEqual([(await f.me('GET', '/api/rules')).body, f.log('audit.rule.grant')], [{ rules: [], offers: [] }, []]);
+    assert.equal((await f.her('POST', '/api/cards', card('session.start'))).status, 400);
+  } finally { await f.done(); }
+});
+
+test('H-10 AC-5: a rule without its limit is refused with the card, and nobody but Lysica drafts one', async () => {
+  const f = await fleet();
+  try {
+    const card = asks('End w?', 's-n1');
+    for (const wrong of [{ ...card, rule: {} }, { ...card, rule: { idleHours: 24, days: 30 } }, { ...card, act: undefined }, { ...card, act: { ...card.act, option: 'burn' } }]) assert.equal((await f.her('POST', '/api/cards', wrong)).status, 400, JSON.stringify(wrong));
+    for (const mine of [card, { ...card, rule: undefined }]) assert.equal((await f.me('POST', '/api/cards', mine)).status, 400);
+    assert.deepEqual((await f.me('GET', '/api/cards')).body, { cards: [] });
+  } finally { await f.done(); }
+});
+
+test('H-10: the owner starts a worker again that ended; nobody else does, nor one that runs, or beside another in its folder', async () => {
+  const f = await fleet();
+  try {
+    const again = '/api/sessions/s-n1/start-again';
+    assert.deepEqual([(await f.her('POST', again)).status, (await f.me('POST', again)).status, (await f.me('POST', '/api/sessions/her/start-again')).status], [403, 409, 400]);
+    f.n1.session('exited');
+    f.n1.session('idle', { id: 's4' });
+    await f.n1.heard();
+    assert.equal((await f.me('POST', again)).status, 409, 's4 works in its folder');
+    f.n1.session('exited', { id: 's4' });
+    await f.n1.heard();
+    const back = await f.me<SessionInfo>('POST', again);
+    assert.deepEqual([back.status, back.body.state, f.n1.calls.filter((c) => c.method === 'session.revive').map((c) => c.params.sessionId), f.log('audit.start-again').map((e) => [e.actor, e.sessionId])], [200, 'spawning', ['s-n1'], [['human', 's-n1']]]);
+  } finally { await f.done(); }
+});

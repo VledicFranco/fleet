@@ -157,6 +157,9 @@ POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, p
                                             409 for a `prompt` that starts with `!`, also behind what is taken out on the way. Hers is typed only into a drawn prompt box («What of the supervisor's goes in»).
 GET    /api/sessions/:id                -> SessionInfo
 DELETE /api/sessions/:id                -> {ok:true}  (kill)
+POST   /api/sessions/:id/start-again    (human only) -> SessionInfo  (an ended worker, in its conversation on its account; what it had started is not brought
+                                            back; 400 not a worker; 409 it runs already, or another worker or task is in its folder; else what keeps a resume or its
+                                            node from it; audited `start-again`)
 POST   /api/sessions/:id/forget         -> {ok:true, worktree?: WorktreeFate}  (remove an exited session; audited `forget` with its worktree's folder and
                                             branch, and with `failed` when the node did not do it, as a kill is; one whose answer was lost (a timeout, a link lost)
                                             after the node's `session.removed` came went through: `{ok:true}`, audited without `failed`; worktree: for a session that had
@@ -246,10 +249,17 @@ POST   /api/cards {what, why, options, recommend, undo, until?, outside?, sessio
                                             or probe session, 409 it has ended); 400 with all that is missing or wrong at once; 403 `money`; 429
                                             five wait from that asker, or twenty in all; 503 on standby; audited `card.create`.
                                             The supervisor's token (Lysica's `fleet_card_ask`) makes a card of her own, and gets it with `already: true`
-                                            where she asks that question already, and `differs`, the names of the fields that are not as in this request; 403 with a `sessionId`; 409 no session of hers runs)
+                                            where she asks that question already, and `differs`, the names of the fields that are not as in this request; 403 with a `sessionId`; 409 no session of hers runs.
+                                            Hers may name the `act` it asks leave for, and with it the `rule` she drafts («Standing rules»): then the answer is
+                                            `DoneUnderRule` where a rule of the owner's covers it, and there is no card, or the card with `rule` and `uncovered`; 400 for
+                                            an act or a rule that is none, or from the owner's credential; what refuses the act itself refuses it here (403, 409))
 POST   /api/cards/:id/answer {option}   (human only) -> DecisionCard  (the first answer counts and the same one again changes nothing; 400 no
                                             such option; 404 no such card; 409 answered otherwise, taken back or over; 503 on standby; audited
                                             `card.answer` {option, label})
+POST   /api/cards/:id/rule {grant, words?} (human only) -> Rules  (`grant: true` with the very words offered, or `false`: not now; 409 none is offered on
+                                            this card, or it reads otherwise now; 400 no `grant`; 503 on standby; audited `rule.grant` or `rule.decline`)
+GET    /api/rules                       -> Rules {rules: StandingRule[], offers: RuleOffer[]}  (Lysica's `fleet_rules`, without the words)
+POST   /api/rules/:id/take-back         -> {rule, takenBack: true, underWay}  (owner or supervisor; again it changes nothing; 404 no such rule; audited `rule.take-back`)
 GET    /api/workstreams?closed=1&limit= -> {workstreams: Workstream[], total}  (open ones, or with closed=1 those that ended; the latest touched first; default limit 50, at most 200; total counts them all)
 POST   /api/workstreams {objective, done, domain?, parent?} -> Workstream  (404 no such parent; 409 it is closed, or 100 are open already; 429 past 60 opened in a day)
 GET    /api/workstreams/:id?limit=      -> {workstream, entries: WorkstreamEntry[], total}  (the latest entries, oldest first; default limit 50, at most 1,000)
@@ -1308,6 +1318,35 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
   events `card.expired` and `card.untold` (tried and failed, or refused by its computer, once for each reason). None holds `outside`.
   These are all the hub logs of a card (`CARD_LOG`, `packages/protocol/src/cardlog.ts`), and the page says each in plain words.
 
+## Standing rules (H-10)
+The owner's yes to a kind of act, so that the next one is done and not asked (`docs/vision.md` D-3;
+[ADR-030](decisions/ADR-030-a-standing-rule-covers-only-acts-from-a-closed-list.md), proposed). Code: `packages/hub/src/standing-rules/` (the desk,
+[README](../packages/hub/src/standing-rules/README.md)), routes in `api/rules.ts` and `api/cards.ts`, shapes in `packages/protocol/src/rules.ts`.
+- **What a rule may cover is a closed list** (`RULE_KINDS`): `session.stop`, to end an idle worker of one domain. An act of a kind in `PROTECTED_KINDS` (`money`,
+  `message`: words to another person in the owner's name, `irreversible`, `outside-login`) is asked, and never gets a rule before H-11 (`rule: 'refused'`);
+  `money` is refused as a card too (403). Any other kind is a 400.
+- **Every rule has its limit:** `{idleHours: 12 to 720, perDay: 1 to 10, days: 1 to 90}`, whole numbers, all three. Without it the request is refused (400), and
+  a rule found without one covers nothing (`problem: 'no-limit'`): the owner is asked.
+- **Drafted on a card of Lysica's:** `POST /api/cards` with `act {kind: 'session.stop', option, session}` (`option`: the one that is the yes to it) and
+  `rule`, the limit. The hub writes the rule's words from the act, the domain's name and the limit; no word of hers is in them. The answer's `rule` says what
+  became of the draft: `offered` (once the owner chooses `option`), `standing` (one stands already), `declined` (they said not now), `not-taken` (she asked this
+  already: the first draft stays), `refused`.
+- **Offered** for 24 hours after the owner chose that option, to a kind and a domain only the newest: last in the tray, counted by nothing. **Make it a rule** grants
+  it by the words on the page; if it would read otherwise by then, 409. **Not now** offers none for that kind and domain for 30 days. Only the owner's credentials do either.
+- **An act that a rule covers is done, not asked.** The next `POST /api/cards` of hers with such an `act` ends the worker and answers `{done: true, rule, session,
+  used, perDay}`; no card is made. **A rule gives no power:** arbitration and the gate decide as on `DELETE /api/sessions/:id`. A question she asks already is
+  the owner's to answer, and no rule goes past it. The use is counted, with its audit, before the act is sent, and stays counted.
+- **In any doubt it is asked,** and `uncovered` says why (`RULE_WHYS`): `no-limit`, `changed` (the domain is renamed or gone, or Fleet words the rule otherwise now),
+  `used-up`, `not-idle` (or its computer does not say since when), `task`, `asked` (a card about that worker waits, or the owner chose otherwise on one), `in-use` (something is on its way to it, or the
+  owner writes there), `running` (it takes more than 10% of a core with all it started, or its computer has not said what it takes).
+- **Taken back** by the owner on her page, or by Lysica at their word (`fleet_rule_take_back`): it holds for every act not sent yet, and `underWay` counts those that
+  were. She never grants, widens or renews one. A rule also ends after its `days`.
+- **Undone:** an ended worker is started again from its page (`POST /api/sessions/:id/start-again`).
+- **Kept** in the hub's file (`db.state('rules.standing')`, ADR-016), read again at every act, so a rule taken back on one hub of a release holds on the other.
+- **Logged** (`RULE_LOG`, `packages/protocol/src/rulelog.ts`): `audit.rule.grant`, `audit.rule.decline`, `audit.rule.act` `{rule, credential, act, domain, used, perDay}` with the worker,
+  `audit.rule.take-back`, each with the rule and the credential that did it (`page-cookie`, `owner-token`, `api-token`); the events `rule.refused` `{rule, why}` and
+  `rule.failed` `{rule, error, unsure?}`.
+
 ## The owner's week (H-12)
 How long the owner looked at Fleet, what was asked of them and what the supervisor did. Code: `packages/hub/src/measure/` and
 `packages/web/src/measure/`, shapes in `packages/protocol/src/measure.ts`. Only the owner reads it, and nothing of it leaves the hub.
@@ -1319,8 +1358,8 @@ How long the owner looked at Fleet, what was asked of them and what the supervis
 - **`asked`, `answered`:** decision cards made and answered; permissions Claude Code asked for (each once, by `seenAt` or `at`, less those the supervisor
   answered: the last answer that went through was hers, and the owner typed no answer in the terminal since; answered when the session goes on); and folders the owner let a session into with the button.
 - **`acts`:** what the hub audited of the supervisor, less what asks the owner, only reads, is her own notes (memory, workstreams) or stands
-  beside an act with its own record (`gate.*`, `vault.grant`), and less what was refused or failed: an answer, keys, an interrupt, a handoff, a
-  plugin's tool and a usage check are audited before they run and count once they went through. With or without a card.
+  beside an act with its own record (`gate.*`, `vault.grant`), a rule of the owner's taken back, and less what was refused or failed: an answer, keys, an interrupt, a handoff, a
+  plugin's tool, a usage check and an act under a standing rule are audited before they run and count once they went through. With or without a card.
 - **`uncarded`:** those of `acts` done without a card, which is what the page shows: written down while the supervisor had no answer of the owner's
   that she could still be acting on.
   - **An answer holds from** the owner's tap on a card asked for a session of hers (she can read it before Fleet's note brings it), or from her prompt
@@ -1386,6 +1425,7 @@ she asked for stands in her conversation with Claude; no outside analytics servi
 - **Keep-alive:** the hub pings every `FLEET_HEARTBEAT_MS`; browsers answer on their own, and page code never sees it. So a page that heard nothing for 15 s, is looked at again or is back online sends `{t:'ping'}`; with nothing at all back over that socket in 5 s (the hub answers `{t:'pong'}`) it drops it and redials; keys that are typed ask the same after 5 s of silence. A socket that does not open in 4 s is given up for a new one at once, which has twice as long, and so on up to 16 s (one at a time: a browser holds a second handshake to the same address back until the first is through); after one that opened, the next has at least twice the time that took, 16 s at most. Looked at again or back online, the page gives up one older than 0.5 s and begins anew at the shortest of these. A network on which a handshake takes longer than 16 s never gets there. A hub that never answered one is an older release: that one is asked `GET /api/me` instead. On hub shutdown sockets close with 1001.
 - **Release:** `{t:'hub', hub: HubInfo}` when the release, a release under way or a rollout changes (`FleetState.hub` on connect; its `web` is read then, so a page learns of a rebuilt UI when it reconnects). A hub handing over to a new release closes sockets with 1012; the page redials after 100 ms.
 - **Decision cards:** `{t:'cards', cards: DecisionCard[]}` right after `fleet` on connect, those that wait for the owner and those answered whose asker has not heard yet, then `{t:'card', card: DecisionCard}` at each change: it replaces what the page had of that card, and one neither open nor waiting to be heard goes. Only browsers get them (see «Decision cards»).
+- **Standing rules:** `{t:'rules', rules, offers}` right after `fleet` on connect, and whole again at each change (see «Standing rules»). Only browsers get them; from a hub that never sends it the page has none.
 - **Plugins:** `{t:'plugins', plugins: PluginState[]}` right after `fleet` on connect, every plugin with its connections and cards (a hub without plugins never sends it), then `{t:'plugin', plugin: PluginState}` when one changed: it replaces what the page had of that plugin. Only browsers get them: the supervisor has the tools (see «Plugins»).
 
 ## Node <-> hub `/ws/node`

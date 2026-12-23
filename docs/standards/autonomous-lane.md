@@ -25,7 +25,8 @@ Exit 0 (`lane: autonomous`) only when all of these hold for `origin/main..HEAD`;
   and audit wiring, the supervisor's charter), `rules/arbitration.ts` and `rules/index.ts`; the hub's, the node's
   and the MCP server's `main.ts`, the hub's `config.ts` and `parts.ts` (bind address, data dir, roots, limits, wiring, which
   tools the supervisor gets); what holds the plugins (the hub's `plugins/`, `@fleet/plugin-kit`, the node's
-  `daemon/reader.ts`: ADR-017); `@fleet/mcp`'s `tools.ts` and `plugins.ts`; `@fleet/claude`'s `launch.ts` and `cli.ts`; the node's `accounts/dirs.ts`; `@fleet/terminal`'s
+  `daemon/reader.ts`: ADR-017); what is done without asking the owner (the hub's `standing-rules/`, `@fleet/protocol`'s
+  `rules.ts`, `@fleet/mcp`'s `rules.ts`: ADR-030); `@fleet/mcp`'s `tools.ts` and `plugins.ts`; `@fleet/claude`'s `launch.ts` and `cli.ts`; the node's `accounts/dirs.ts`; `@fleet/terminal`'s
   `proctree.ts`, `winstop.ts` and `winnative.ts` (which processes Fleet may signal, and on Windows end), and so the node's `workdirs/git.ts` (the same for the git it ends:
   its process group, on Windows only the exact pids git started; and git run with no hook script and none of Fleet's or
   Claude's variables), `workdirs/worktree-rules.ts` (the owner's rule for what a removal deletes with a session's

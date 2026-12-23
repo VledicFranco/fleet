@@ -1,7 +1,7 @@
 // Fleet events in the owner's words: a sentence per event kind, a tone (ok, warn, err) and the one detail worth
 // showing, and the toast the page says when one comes. Pure but for her name, which a toast says of her session
 // (`sessionName`); EventList (widgets.tsx) draws them, App says the toasts.
-import type { AccountInfo, FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
+import type { AccountInfo, FleetEvent, NodeInfo, RuleWhy, SessionInfo } from '@fleet/protocol';
 import { sessionName } from '../data/index.ts';
 import { shortPath } from './format.ts';
 import { copyLine } from './worktree.ts';
@@ -60,6 +60,14 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.card.told': 'Whoever asked a decision card heard how it ended',
   'card.untold': 'Whoever asked a decision card has not heard how it ended yet',
   'audit.card.lost': 'Whoever asked a decision card never heard how it ended',
+  // Standing rules (H-10): what the owner made a rule of an answer, and what was done or asked because of one.
+  'audit.rule.grant': 'You made a rule: it is done without asking you',
+  'audit.rule.decline': 'You did not make it a rule',
+  'audit.rule.act': 'Ended an idle worker under a rule of yours',
+  'audit.rule.take-back': 'A rule of yours was taken back: you are asked again',
+  'rule.refused': 'You are asked: a rule of yours did not cover it',
+  'rule.failed': 'What a rule of yours allowed did not go through',
+  'audit.start-again': 'Started an ended worker again',
   // What happened outside Fleet (ADR-020): both name the event by its number, never a word of it.
   'event.kept': 'Something from outside waits for Lysica',
   'audit.event.triage': 'Decided about something from outside',
@@ -168,6 +176,7 @@ const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
   'node.disconnected': 'warn', 'node.connected': 'ok', 'account.recovered': 'ok', 'hook.StopFailure': 'err', 'hook.PermissionRequest': 'warn',
   'audit.suggestion.unknown': 'warn', 'audit.suggestion.undelivered': 'warn', 'audit.suggestion.withdrawn': 'warn', 'audit.suggestion.delivered': 'ok',
   'audit.card.create': 'warn', 'audit.card.answer': 'ok', 'audit.card.withdraw': 'warn', 'card.expired': 'warn', 'audit.card.told': 'ok', 'card.untold': 'warn', 'audit.card.lost': 'err',
+  'audit.rule.grant': 'ok', 'audit.rule.act': 'ok', 'rule.failed': 'warn',
   'release.committed': 'ok', 'release.failed': 'err', 'release.rolled-back': 'err', 'release.rollout.done': 'ok', 'release.rollout.failed': 'err',
   'observe.errors': 'warn',
   'node.update.done': 'ok', 'node.update.failed': 'err',
@@ -216,6 +225,13 @@ export function momentToast(e: FleetEvent, sessions: readonly SessionInfo[], acc
 /** What the owner did to who commands (V-10): the record names the persona. */
 const PERSONA_ACT: Record<string, string> = { choose: 'Chose who commands', save: 'Saved a commander persona', remove: 'Removed a commander persona' };
 
+/** Why a rule of the owner's did not cover an act (H-10). */
+const UNCOVERED: Record<RuleWhy, string> = {
+  'no-limit': 'the rule has no limit', changed: 'the rule would read otherwise now', 'used-up': 'as many as it allows in 24 hours were done',
+  'not-idle': 'the worker was not idle for long enough', 'in-use': 'something was on its way to the worker, or you were writing', task: 'the worker had a task',
+  asked: 'a card about the worker waits, or you said no to one', running: 'what the worker started may still be at work',
+};
+
 /** What was decided about an event (ADR-020). */
 const DECIDED: Record<string, string> = { ignored: 'ignored', noted: 'noted', attached: 'added to a workstream', started: 'work started', carded: 'you are asked' };
 /** A workstream that came back to her: Fleet's own (hub reminders/), though it comes by the same door. */
@@ -224,6 +240,7 @@ const cameBack = (e: FleetEvent): boolean => String(e.data.source).startsWith('w
 const scheduleOf = (e: FleetEvent): string | undefined => /^clock\.(.+)$/.exec(String(e.data.source))?.[1];
 
 export function eventText(e: FleetEvent): string {
+  if (e.kind === 'rule.failed' && e.data.unsure) return 'What a rule of yours allowed may not have gone through';
   if (e.kind === 'event.kept' && scheduleOf(e)) return 'A schedule of yours came due and waits for Lysica';
   if (e.kind === 'event.kept' && cameBack(e)) return 'A matter of yours came back to Lysica';
   if (e.kind === 'audit.event.triage') {
@@ -272,6 +289,9 @@ export function eventDetail(e: FleetEvent): string {
   const d = e.data;
   if (e.kind === 'audit.event.triage') return [scheduleOf(e) ?? d.source, d.ref].filter(Boolean).join(', ');
   if (e.kind === 'session.resumed') return ''; // its reason is a code, which the sentence says in words
+  if (e.kind === 'audit.rule.grant') return String(d.words); // whole: it is what was granted
+  if (e.kind === 'audit.rule.act') return `${String(d.used)} of ${String(d.perDay)} in 24 hours`;
+  if (e.kind === 'rule.refused') return Object.hasOwn(UNCOVERED, String(d.why)) ? UNCOVERED[d.why as RuleWhy] : '';
   const pick = (e.kind.startsWith('cut.') || e.kind === 'audit.card.withdraw' ? d.why : undefined) ?? d.text ?? d.prompt ?? d.lastMessage ?? d.message ?? d.reason ?? d.error ?? d.refused ?? d.tool ?? d.name ?? d.grant ?? d.cwd ?? d.domain
     ?? (typeof d.release === 'string' ? d.release.slice(0, 12) : undefined) ?? d.ref ?? d.plugin ?? d.failed;
   if (pick === undefined || pick === null || pick === '') return '';

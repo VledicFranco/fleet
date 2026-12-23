@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, PendingPermission, Suggestion, SessionRole, SessionBrowser, SpawnId, VaultName, type WorkdirItem, type WorktreeFate } from './model.ts';
 import type { DecisionCard } from './cards.ts';
+import type { Rules } from './rules.ts';
 import type { DomainBrief } from './domains.ts';
 import type { PluginState } from './plugin.ts';
 import { ResourcesMessage } from './resources.ts';
@@ -324,6 +325,8 @@ export type HubToBrowser =
   | { t: 'cards'; cards: DecisionCard[] }
   /** A card was asked, ended, or its asker heard how: it replaces what the page had of it; one neither open nor waiting to be told goes. */
   | { t: 'card'; card: DecisionCard }
+  /** The owner's standing rules and those offered to them (H-10), on connect and whole again at each change. Only a browser gets it. */
+  | ({ t: 'rules' } & Rules)
   | ({ t: 'term.snapshot' } & TermSnapshot)
   | { t: 'term.error'; sessionId: string; message: string }
   | { t: 'error'; message: string }

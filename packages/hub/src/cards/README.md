@@ -98,5 +98,5 @@ Audited: `card.create`, `card.answer` (who, which option), `card.withdraw`, `car
 only waits for is on the card). None carries what somebody outside wrote.
 
 ## Documentation
-This file says why; the spec says what. Answers that become rules are
-H-10's, money is H-11's.
+This file says why; the spec says what. Answers that become rules are [`../standing-rules/`](../standing-rules/README.md)'s, which reads a card here (`find`) and
+asks whether a question of Lysica's is asked already (`lookUp`); money is H-11's.

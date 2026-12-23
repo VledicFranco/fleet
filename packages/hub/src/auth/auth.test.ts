@@ -32,6 +32,16 @@ test('the token decides the actor: the API token cannot claim to be the owner', 
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('H-10 AC-6: what a request holds is one of three, by the credential alone, and the actor follows from it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-auth-'));
+  const { secrets } = loadSecrets(dir, {}), auth = new Auth(secrets);
+  const holds = (headers: Record<string, string>) => { const r = req({ ...headers, 'x-fleet-credential': 'owner-token' }); return [auth.credential(r), auth.actor(r)]; };
+  const cookie = auth.issueCookie().split(';')[0];
+  assert.deepEqual([holds({ cookie }), holds({ authorization: `Bearer ${secrets.ownerToken}` }), holds({ authorization: `Bearer ${secrets.apiToken}` }), holds({ authorization: `Bearer ${secrets.nodeToken}` })],
+    [['page-cookie', 'human'], ['owner-token', 'human'], ['api-token', 'supervisor'], [null, null]]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('secrets.json keeps values the owner edited and adds missing ones', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-auth-'));
   const file = path.join(dir, 'secrets.json');

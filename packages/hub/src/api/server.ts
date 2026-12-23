@@ -46,7 +46,7 @@ export function createServer({ hub, auth, webDir, features, grants = null }: Ser
       res.end(JSON.stringify(body));
     };
     // Who asked, once known: a refusal with words for the owner alone (HttpError.forOwner, N-7) gives them only to the owner.
-    let actor: Actor | undefined, once = false;
+    let actor: Actor | undefined, credential: Ctx['credential'], once = false;
     const count = (status: number) => { if (status >= 400) answered(req, status, url.pathname, actor); };
     try {
       if (!url.pathname.startsWith('/api/')) return serveStatic(webDir, url.pathname, res, hub.handingOver);
@@ -81,13 +81,14 @@ export function createServer({ hub, auth, webDir, features, grants = null }: Ser
         if (!hit) return json(404, { error: 'not found' });
         if (hit.route.humanOnly && who !== 'human') return json(403, { error: 'only the owner can do this' });
         actor = who;
+        credential = auth.credential(req) ?? undefined;
       }
       let params: string[];
       try { params = hit.raw.map(decodeURIComponent); } catch { return json(400, { error: 'malformed URL' }); }
       // Whether her MCP server says it answers states only, and only hers: without it, what the hub serves her counts
       // stricter, never looser (ADR-007, «Her MCP may be older than the hub»).
       const mcp = actor === 'supervisor' && req.headers[MCP_HEADER] === MCP_STATES_ONLY ? MCP_STATES_ONLY : undefined;
-      const ctx: Ctx = { req, res, actor, body, params, url, apiToken: auth.apiTokenForSupervisor(), vaultSession, mcp, countOnce: () => { once = true; return count; } };
+      const ctx: Ctx = { req, res, actor, credential, body, params, url, apiToken: auth.apiTokenForSupervisor(), vaultSession, mcp, countOnce: () => { once = true; return count; } };
       const out = await hit.route.h(ctx);
       if (res.headersSent) return; // the route answered with bytes (a picture, speech)
       return json(res.statusCode && res.statusCode !== 200 ? res.statusCode : 200, out ?? { ok: true });

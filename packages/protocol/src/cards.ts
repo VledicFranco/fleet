@@ -4,6 +4,8 @@
 // releases of it read them (ADR-016): they grow by optional fields only.
 import { z } from 'zod';
 import { Actor } from './model.ts';
+import type { RuleWhy } from './rulelog.ts';
+import type { DraftSaid } from './rules.ts';
 
 /** How much a card may say, in characters: it is read on a phone, in seconds. */
 export const CARD_LIMITS = { what: 200, why: 400, undo: 200, label: 40, cost: 120, from: 80, outside: 2000, outsideParts: 3, options: 4 } as const;
@@ -99,9 +101,10 @@ export type CardReadField = (typeof CARD_READ_FIELDS)[number];
 
 /**
  * What `POST /api/cards` answers the supervisor: her card, or with `already` the one of hers that asks this question already (V-8),
- * and then `differs`: the fields, by name alone, in which it is not what was asked for now.
+ * and then `differs`: the fields, by name alone, in which it is not what was asked for now. With `act` on her request, `rule`: what became of
+ * the rule she drafted; and `uncovered`: why she had to ask although one of the owner's stands (H-10).
  */
-export type AskedCard = DecisionCard & { already?: boolean; differs?: CardReadField[] };
+export type AskedCard = DecisionCard & { already?: boolean; differs?: CardReadField[]; rule?: DraftSaid; uncovered?: RuleWhy };
 
 /**
  * A card read back (`GET /api/cards/:id`). To the supervisor's token alone the hub adds `forYou`: whether it is her own or was asked for the

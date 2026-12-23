@@ -1,15 +1,16 @@
 // What waits for the owner, as decision cards (docs/vision.md, the «Decide» test; UX.md rule 2): one shape for the hub's
 // own decision cards (H-9: whoever asked, with each option's cost, the recommendation and the undo line), a permission, a folder's trust, an account out of usage or logged out, a setup screen, Lysica's suggestions, a task whose
-// check is the owner, and what the plugins found in the owner's calendars and chats. Each card says who asks, what, what
+// check is the owner, and what the plugins found in the owner's calendars and chats. Last, behind all that waits and counted by nothing,
+// a rule the owner may make of an answer they gave (H-10). Each card says who asks, what, what
 // each answer does, and carries its answers. Everything that waits is here and nowhere else counted: the canvas can be
 // panned away from a card, the tray cannot. Pure but for the commander's name in Fleet's own words and the time, by which a
 // limit is over (a memo of the cards depends on both): the view runs the answers.
-import type { AccountInfo, CardAction, DecisionCard, OutsideWords, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
-import { sessionName, type Press } from '../data/index.ts';
+import type { AccountInfo, CardAction, DecisionCard, OutsideWords, PluginState, RuleOffer, SessionInfo, TaskInfo } from '@fleet/protocol';
+import { named, sessionName, type Press } from '../data/index.ts';
 import { accountTone, attention, cardPath, gateIcon, sessionPath, shortPath, stuckOnUsage, taskTone, troubleOf, waits, type Fix, type Waits } from '../kit/index.ts';
 
 /** What an answer does; the view maps each to one hub call. `go` only opens a panel, `link` a page elsewhere. */
-export type Answer = 'card' | 'approve' | 'deny' | 'trust' | 'handoff' | 'confirm' | 'reject' | 'login' | 'press' | 'mend' | 'link' | 'go';
+export type Answer = 'card' | 'approve' | 'deny' | 'trust' | 'handoff' | 'confirm' | 'reject' | 'login' | 'press' | 'mend' | 'link' | 'go' | 'rule' | 'no-rule';
 
 export interface Option {
   answer: Answer;
@@ -22,6 +23,8 @@ export interface Option {
   recommended?: boolean;
   /** A decision card's answer: which card, which option. */
   card?: { id: string; option: string };
+  /** The rule that is granted, by the words the owner reads here: the hub takes a yes to no others. */
+  rule?: { id: string; words: string };
   testId: string;
   icon?: string;
   /** Asked before it runs, when it cannot be undone. */
@@ -32,7 +35,7 @@ export interface Option {
 export interface Decision {
   /** One thing that waits: the next question of the same session is another. */
   key: string;
-  kind: 'card' | 'permission' | 'trust' | 'gate' | 'limited' | 'account' | 'suggestion' | 'task' | 'connection' | 'plugin';
+  kind: 'card' | 'permission' | 'trust' | 'gate' | 'limited' | 'account' | 'suggestion' | 'task' | 'connection' | 'plugin' | 'rule';
   /** The session, task, account or person that asks. */
   who: string;
   /** May be another person's words: plain text, always. */
@@ -78,9 +81,9 @@ const open = (to: string, label = 'Open'): Option => ({ answer: 'go', label, to,
 
 /**
  * The questions somebody put to the owner as decision cards first (H-9: each was asked as one), then blocked agents (the most
- * expensive state), then what Fleet itself needs, then tasks and suggestions, then the owner's own news.
+ * expensive state), then what Fleet itself needs, then tasks and suggestions, then the owner's own news, and a rule they are offered, which waits for nothing.
  */
-const RANK: Record<Decision['kind'], number> = { card: 0, permission: 1, limited: 2, trust: 3, gate: 4, account: 5, task: 6, suggestion: 7, connection: 8, plugin: 9 };
+const RANK: Record<Decision['kind'], number> = { card: 0, permission: 1, limited: 2, trust: 3, gate: 4, account: 5, task: 6, suggestion: 7, connection: 8, plugin: 9, rule: 10 };
 /** What nothing the owner can answer now helps, perhaps for days, stands behind all that they can. */
 const rank = (d: Decision): number => (d.stuck === 'waits' ? RANK.plugin + 1 : RANK[d.kind]);
 /** Work waits for the owner's answer, or Fleet itself does: it goes before what only tells them something. */
@@ -106,13 +109,15 @@ export interface Asks {
   plugins?: PluginState[];
   /** The hub's decision cards (H-9): the open ones are asked here. */
   cards?: DecisionCard[];
+  /** The rules the owner is offered (H-10): the hub says which, and until when. */
+  offers?: RuleOffer[];
 }
 
 /** The order the tray shows them in: by kind, then the one with the nearest end, then the oldest. */
 const order = (a: Decision, b: Decision) => rank(a) - rank(b)
   || (a.until ?? '9').localeCompare(b.until ?? '9') || (a.at ?? '').localeCompare(b.at ?? '');
 
-export function decisions({ online, sessions, everyone, suggestions, tasks, accounts = [], logins = [], plugins = [], cards = [] }: Asks): Decision[] {
+export function decisions({ online, sessions, everyone, suggestions, tasks, accounts = [], logins = [], plugins = [], cards = [], offers = [] }: Asks): Decision[] {
   const out: Decision[] = cards.filter((c) => c.state === 'open').map((c) => fromCard(c, everyone));
   for (const s of sessions) {
     // A session's own decision card is in the tray as itself (above): here only what it asks on its screen.
@@ -180,6 +185,7 @@ export function decisions({ online, sessions, everyone, suggestions, tasks, acco
       options: [{ ...open(cardPath(plugin.id, card.instance, card.id)), primary: true }], testId: 'need-more',
     });
   }
+  out.push(...offers.map(fromOffer));
   return out.sort(order).flatMap((d) => { const more = rest.get(d.key); return more ? [d, more] : [d]; });
 }
 
@@ -204,8 +210,18 @@ function fromCard(c: DecisionCard, sessions: readonly SessionInfo[]): Decision {
   };
 }
 
-/** How many things wait: a line that stands for several counts as many. */
-export const waitingCount = (all: readonly Decision[], plugins: readonly PluginState[]): number => all.filter((d) => d.kind !== 'plugin').length + waits(plugins).length;
+/** A rule in the words the hub made of the owner's answer. */
+const fromOffer = (o: RuleOffer): Decision => ({
+  key: `rule-${o.id}`, kind: 'rule', who: named('A rule for Lysica?'), what: o.words, until: o.until, testId: 'decision-rule',
+  effect: named('You can take it back at any time: tell Lysica, or do it on her page.'),
+  options: [
+    { answer: 'rule', label: 'Make it a rule', primary: true, rule: { id: o.id, words: o.words }, testId: 'rule-grant' },
+    { answer: 'no-rule', label: 'Not now', rule: { id: o.id, words: o.words }, testId: 'rule-decline' },
+  ],
+});
+
+/** How many things wait: a line that stands for several counts as many, a rule that is offered as none. */
+export const waitingCount = (all: readonly Decision[], plugins: readonly PluginState[]): number => all.filter((d) => d.kind !== 'plugin' && d.kind !== 'rule').length + waits(plugins).length;
 
 function fromPlugin({ plugin, card, item }: Waits): Decision {
   const instance = item?.instance ?? card.instance;

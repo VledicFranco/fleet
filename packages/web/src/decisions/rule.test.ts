@@ -1,0 +1,45 @@
+// A rule the owner is offered from an answer they gave (H-10): last in the tray, counted by nothing, granted by the words they read.
+import { beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import type { RuleOffer, SessionInfo } from '@fleet/protocol';
+import { calls, draw, hub, newPage, wait } from '../page.testkit.ts';
+import { Decisions, type PluginActs } from './index.ts';
+import { waitingCount } from './decide.ts';
+import { decide } from './decide.testkit.ts';
+
+const WORDS = 'Without asking you, end any worker of The bakery, one you started too, once it has done nothing for 24 hours. What it left running ends with it. At most 5 in 24 hours, for 30 days.';
+const offer: RuleOffer = { id: 'c1', words: WORDS, until: '2026-01-02T00:00:00Z' };
+const asks = { id: 'api', name: 'api', nodeId: 'n', role: 'worker', cwd: '/w', createdAt: '2026-01-01T00:00:00Z', stateAt: '2026-01-01T00:00:01Z', state: 'awaiting-permission', pendingPermission: { tool: 'Bash', summary: 'ls' } } as unknown as SessionInfo;
+const acts: PluginActs = { press: async () => undefined, mend: async () => undefined, openLink: () => undefined };
+const items = (offers: RuleOffer[], sessions: SessionInfo[] = []) => decide({ online: new Set(['n']), sessions, suggestions: new Map(), tasks: [], offers });
+const tray = (offers: RuleOffer[]) => { const all = items(offers); return createElement(Decisions, { items: all, count: waitingCount(all, []), lost: false, greeted: true, sheet: false, open: true, onOpen: () => undefined, plugins: acts }); };
+beforeEach(newPage);
+
+test('H-10 AC-1: the owner is offered the rule in its whole words, with a yes and a «Not now», behind everything that waits, and it is no thing that needs them', () => {
+  const all = items([offer], [asks]);
+  assert.deepEqual(all.map((d) => d.kind), ['permission', 'rule']);
+  assert.deepEqual([all[1].what, all[1].options.map((o) => [o.label, o.primary === true, o.rule])], [WORDS, [['Make it a rule', true, { id: 'c1', words: WORDS }], ['Not now', false, { id: 'c1', words: WORDS }]]]);
+  assert.match(all[1].effect ?? '', /take it back at any time/);
+  assert.deepEqual([waitingCount(all, []), waitingCount(items([offer]), [])], [1, 0]);
+});
+
+test('H-10 AC-1: a tap grants the rule by the very words on the page, or says not now, and a refusal is said', async () => {
+  for (const [tap, body] of [['rule-grant', { grant: true, words: WORDS }], ['rule-decline', { grant: false }]] as const) {
+    newPage();
+    const p = await draw(tray([offer]));
+    assert.ok(p.text('decision-rule')?.includes(WORDS));
+    assert.match(p.text('needs-you-toggle') ?? '', /^Nothing needs you$/);
+    await wait(500);
+    await p.tap(tap);
+    assert.deepEqual(calls.map((c) => [c.path, c.body]), [['/api/cards/c1/rule', body]]);
+    await p.close();
+  }
+  hub.set('/api/cards/c1/rule', () => { throw new Error('the rule reads otherwise now: read it again'); });
+  const p = await draw(tray([offer]));
+  await wait(500);
+  await p.tap('rule-grant');
+  await wait(50);
+  assert.notEqual(p.props('rule-grant').disabled, true, 'it can be answered again');
+  await p.close();
+});

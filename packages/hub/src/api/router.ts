@@ -3,7 +3,7 @@
 // owner's cookie or token, the supervisor's API token), a session's vault token (ADR-010) or a sender's signature
 // (ADR-020), each of these two accepted on its route alone. Who is calling (Ctx.actor, Ctx.vaultSession) is decided by server.ts from the credential before any route runs.
 import type http from 'node:http';
-import type { Actor, MCP_STATES_ONLY } from '@fleet/protocol';
+import type { Actor, HeldCredential, MCP_STATES_ONLY } from '@fleet/protocol';
 
 /** The session a vault token belongs to, the secret names granted to it, and who granted them. */
 export interface VaultSession { sessionId: string; nodeId: string; names: string[]; by: 'human' | 'supervisor' }
@@ -12,6 +12,8 @@ export interface Ctx {
   req: http.IncomingMessage;
   res: http.ServerResponse;
   actor: Actor;
+  /** What the caller holds, which made them `actor`. Not set on a route that takes no actor's credential. */
+  credential?: HeldCredential;
   body: Record<string, unknown>;
   params: string[];
   url: URL;

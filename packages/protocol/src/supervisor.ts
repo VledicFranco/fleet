@@ -15,7 +15,7 @@ export const STATES_ONLY_TOOLS = [
   'fleet_spawn', 'fleet_send_prompt', 'fleet_answer_permission', 'fleet_interrupt', 'fleet_keys', 'fleet_handoff', 'fleet_probe_usage', 'fleet_kill',
   'fleet_task_start', 'fleet_tasks', 'fleet_task', 'fleet_task_cancel',
   'fleet_workstream_open', 'fleet_workstream_add', 'fleet_workstream_next', 'fleet_workstream_close', 'fleet_workstream_reopen',
-  'fleet_event_triage', 'fleet_card_ask', 'fleet_connections',
+  'fleet_event_triage', 'fleet_card_ask', 'fleet_connections', 'fleet_rules', 'fleet_rule_take_back',
   'memory_remember', 'memory_forget', 'gemini_design_image', 'gemini_edit_image',
 ] as const;
 

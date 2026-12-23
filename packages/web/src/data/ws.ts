@@ -1,9 +1,9 @@
-// Single browser WebSocket to the hub (/ws): keeps the FleetState store with the plugins' cards and the hub's decision cards, and routes terminal
+// Single browser WebSocket to the hub (/ws): keeps the FleetState store with the plugins' cards, the hub's decision cards and the owner's rules, and routes terminal
 // output to attached viewers. Reconnects with backoff (at once when a hub hands over to a new release, 1012) and
 // re-attaches viewers on reconnect. A socket can die without a word (a phone that changed network, a computer that slept):
 // a quiet one is checked, so old state never passes for live, and one that does not open in time is given up for a new one. Keys
 // typed in a terminal go over it too: once some may not have arrived, none follow them until the owner has looked.
-import type { BrowserToHub, DecisionCard, FleetEvent, FleetState, HubToBrowser, PluginState, TermSnapshot } from '@fleet/protocol';
+import type { BrowserToHub, DecisionCard, FleetEvent, FleetState, HubToBrowser, PluginState, RuleOffer, StandingRule, TermSnapshot } from '@fleet/protocol';
 import { decodeTermFrame } from '@fleet/protocol/browser';
 import { withPlugin } from './plugins.ts';
 
@@ -21,6 +21,9 @@ export interface StoreState extends FleetState {
   plugins: PluginState[];
   /** The hub's decision cards (H-9): those that wait for the owner, and those answered whose asker has not heard yet. */
   cards: DecisionCard[];
+  /** The owner's standing rules (H-10), and those they are offered to grant. */
+  rules: StandingRule[];
+  offers: RuleOffer[];
   /** Whether the hub has said all that waits. False on a page just opened, until it said all it greets one with (`Greeted`) or had GREETED_MS to; and on one
    * come back to from AWAY_MS or more away, until it answered since, on this socket or a new one. */
   greeted: boolean;
@@ -34,7 +37,7 @@ export interface StoreState extends FleetState {
   keysLost: string | null;
 }
 
-const EMPTY: StoreState = { nodes: [], accounts: [], sessions: [], events: [], suggestions: [], plugins: [], cards: [], connected: false, loaded: false, greeted: false, returns: 0, back: null, asOf: null, keysLost: null };
+const EMPTY: StoreState = { nodes: [], accounts: [], sessions: [], events: [], suggestions: [], plugins: [], cards: [], rules: [], offers: [], connected: false, loaded: false, greeted: false, returns: 0, back: null, asOf: null, keysLost: null };
 const MAX_EVENTS = 500;
 /** A socket silent for this long is asked for a word, which has CHECK_MS to come. */
 const QUIET_MS = 15_000;
@@ -59,7 +62,10 @@ const GREETED_MS = 3000;
 const AWAY_MS = 60_000;
 /** How long a page come back to waits for a hub that answers but knows no `pong`. A dead socket is given up before that (CHECK_MS), and the next one greets. */
 const ANSWERS_MS = 10_000;
-type Greeted = 'plugins' | 'cards';
+/** What the page has of each, and is left with when the hub says nothing of it. */
+const GONE = { plugins: { plugins: [] }, cards: { cards: [] }, rules: { rules: [], offers: [] } } satisfies Record<string, Partial<Record<keyof StoreState, []>>>;
+type Greeted = keyof typeof GONE;
+/** What the tray waits for before the first thing in it is the first shown: a rule is offered behind all of these. */
 const GREETINGS: readonly Greeted[] = ['plugins', 'cards'];
 /** Whether the page shows a decision card: it waits for the owner, or its asker is still to hear the answer. */
 const shown = (c: DecisionCard) => c.state === 'open' || c.told === 'waiting';
@@ -342,18 +348,21 @@ class WsManager {
   /** It follows in its own message. From a hub that has none it never does, and what the page had of it goes. */
   private awaitGreeting(what: Greeted): void {
     this.confirmed(what);
-    if (this.state[what].length) this.unconfirmed.set(what, setTimeout(() => { this.unconfirmed.delete(what); this.patch({ [what]: [] }); }, GREETED_MS));
+    const gone: Partial<StoreState> = GONE[what];
+    if ((Object.keys(gone) as Array<'plugins' | 'cards' | 'rules' | 'offers'>).some((k) => this.state[k].length)) this.unconfirmed.set(what, setTimeout(() => { this.unconfirmed.delete(what); this.patch(gone); }, GREETED_MS));
   }
 
   private apply(msg: HubToBrowser): void {
     const s = this.state;
     switch (msg.t) {
       case 'fleet':
-        for (const what of GREETINGS) this.awaitGreeting(what);
+        for (const what of Object.keys(GONE) as Greeted[]) this.awaitGreeting(what);
         if (!s.greeted) this.dueBy ??= setTimeout(() => this.greetedWith(), GREETED_MS);
         this.set({
           plugins: s.plugins,
           cards: s.cards,
+          rules: s.rules,
+          offers: s.offers,
           asOf: null,
           nodes: msg.nodes,
           accounts: msg.accounts,
@@ -415,6 +424,10 @@ class WsManager {
         break;
       case 'card':
         this.patch({ cards: shown(msg.card) ? upsert(s.cards, msg.card, (c) => c.id) : s.cards.filter((c) => c.id !== msg.card.id) });
+        break;
+      case 'rules':
+        this.confirmed('rules');
+        this.patch({ rules: msg.rules, offers: msg.offers });
         break;
       case 'term.snapshot':
         this.attached.get(msg.sessionId)?.onSnapshot(msg);

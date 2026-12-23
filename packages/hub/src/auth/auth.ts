@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { IncomingMessage } from 'node:http';
-import type { Actor } from '@fleet/protocol';
+import type { Actor, HeldCredential } from '@fleet/protocol';
 import { browserRefusal, hostAllowed, originMatches } from './browser.ts';
 
 export interface Secrets { nodeToken: string; apiToken: string; ownerToken: string; cookieSecret: string }
@@ -47,6 +47,9 @@ const eq = (a: string, b: string) => {
   const x = Buffer.from(a), y = Buffer.from(b);
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 };
+
+/** Who acts, by what they hold and nothing else. */
+export const actorOf = (held: HeldCredential | null): Actor | null => (held === null ? null : held === 'api-token' ? 'supervisor' : 'human');
 
 export class Auth {
   /** `hosts`: names a browser may call the hub by, beyond the defaults (`allowedHosts` in browser.ts). */
@@ -89,11 +92,14 @@ export class Auth {
    * handed to the supervisor Claude, so it must never be able to promote itself (an earlier version honoured an
    * `x-fleet-actor: human` header here, which let the supervisor bypass grants and owner-only routes).
    */
-  actor(req: IncomingMessage): Actor | null {
-    if (this.cookieValid(req)) return 'human';
+  actor(req: IncomingMessage): Actor | null { return actorOf(this.credential(req)); }
+
+  /** Which of the three a request holds; the log of a standing rule says it (H-10). */
+  credential(req: IncomingMessage): HeldCredential | null {
+    if (this.cookieValid(req)) return 'page-cookie';
     const auth = req.headers.authorization ?? '';
-    if (eq(auth, `Bearer ${this.s.ownerToken}`)) return 'human';
-    if (eq(auth, `Bearer ${this.s.apiToken}`)) return 'supervisor';
+    if (eq(auth, `Bearer ${this.s.ownerToken}`)) return 'owner-token';
+    if (eq(auth, `Bearer ${this.s.apiToken}`)) return 'api-token';
     return null;
   }
 

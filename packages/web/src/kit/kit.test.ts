@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
-import { CARD_LOG } from '@fleet/protocol/browser';
+import { CARD_LOG, RULE_LOG, RULE_WHYS } from '@fleet/protocol/browser';
 import { attention } from './attention.ts';
 import { eventDetail, eventText, eventTone, momentToast, rotationToastDetail } from './events.ts';
 import { baseName, compactData, relTime, shortPath } from './format.ts';
@@ -177,4 +177,16 @@ test('every event the hub logs of a decision card reads in words and has a tone:
     assert.notEqual(eventTone(event(k)), 'plain', k);
   }
   assert.deepEqual([eventText(event('card.untold', { error: 'it is not idle (busy)' })), eventDetail(event('card.untold', { error: 'it is not idle (busy)' }))], ['Whoever asked a decision card has not heard how it ended yet', 'it is not idle (busy)']);
+});
+
+test('H-10 AC-6: every event the hub logs of a standing rule reads in words, with the rule granted whole, how much of its limit an act used, and why one was asked about', () => {
+  // RULE_LOG is all the hub logs of a rule: its desk's tests hold it to that (hub standing-rules/desk.test.ts).
+  assert.deepEqual([...RULE_LOG].sort(), ['audit.rule.act', 'audit.rule.decline', 'audit.rule.grant', 'audit.rule.take-back', 'rule.failed', 'rule.refused']);
+  for (const k of RULE_LOG) assert.notEqual(eventText(event(k)), k, k);
+  const words = 'w'.repeat(200);
+  assert.equal(eventDetail(event('audit.rule.grant', { words, domain: 'bakery' })), words);
+  assert.equal(eventDetail(event('audit.rule.act', { used: 2, perDay: 5, domain: 'bakery' })), '2 of 5 in 24 hours');
+  for (const why of RULE_WHYS) assert.match(eventDetail(event('rule.refused', { why })), / /, why);
+  assert.equal(eventDetail(event('rule.refused', { why: 'toString' })), '');
+  assert.deepEqual([eventText(event('rule.failed', { unsure: true })), eventTone(event('rule.failed')), eventDetail(event('rule.failed', { error: 'offline' }))], ['What a rule of yours allowed may not have gone through', 'warn', 'offline']);
 });

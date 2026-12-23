@@ -22,7 +22,9 @@ the hub's policy, grants, arbitration and audit apply, and the supervisor can ne
   event tools (`fleet_events`, `fleet_event_triage`) on `/api/events*` (ADR-020); `registerCardTools(server, client)` registers
   `fleet_card_ask`, which asks the owner by a decision card of Lysica's own and answers with its id and state alone and, for a question asked already, the names of what differs, on `POST /api/cards` (V-8), and
   `fleet_card`, one decision card as the hub records it, its question and labels fenced (A-3), with the hub's word on whether it is hers (`forYou`), on
-  `GET /api/cards/:id` (H-9); `registerConnectionTools(server, client)` registers `fleet_connections`, the owner's accounts outside
+  `GET /api/cards/:id` (H-9); with `act` a card names what it asks leave for, and where a standing rule of the owner's covers that it is done and there is no card, and with `rule`
+  she drafts one (H-10); `registerRuleTools(server, client)` registers `fleet_rules` (which stand, their limits and how much is used, without their words) and
+  `fleet_rule_take_back`, on `/api/rules*`: no tool grants one; `registerConnectionTools(server, client)` registers `fleet_connections`, the owner's accounts outside
   Fleet with what each is for and how she reaches it, as states, on `GET /api/connections` (E-5, ADR-031);
   `FleetClient(hubUrl, token)` is the hub REST client they share.
 - `@fleet/mcp/main` (`src/main.ts`): the stdio server process, with all of these and the plugins' tools. The node starts it
@@ -82,7 +84,7 @@ Fleet's; when the list is asked and what a hub that is away means is in the spec
 ## Inside
 `client.ts` (REST client and name resolution: `findSession`, `findSessionOrHeld`), `fence.ts` (the fence around words Fleet did not write), `register.ts` (the tool helper: JSON results, errors as tool errors, and the names of all tools it put on a server) ←
 `tools.ts` (the fleet tool table), `studio.ts`, `memory.ts`, `tasks.ts`, `workstreams.ts`, `events.ts` (what other people wrote
-fenced and apart), `cards.ts` (asking by a decision card, and reading one: Fleet's record of it, its maker's words fenced, never what somebody outside wrote on it), `connections.ts` (the owner's accounts outside Fleet), `observe.ts` (what fails, in numbers) and `vault.ts` (the tools of each), `plugins.ts`
+fenced and apart), `cards.ts` (asking by a decision card, and reading one: Fleet's record of it, its maker's words fenced, never what somebody outside wrote on it), `rules.ts` (the owner's standing rules), `connections.ts` (the owner's accounts outside Fleet), `observe.ts` (what fails, in numbers) and `vault.ts` (the tools of each), `plugins.ts`
 (the relay of the plugins' tools) ← `main.ts` (process wiring and exit). `stub.testkit.ts` is what `tools.test.ts`,
 `reads.test.ts` and `states-only.test.ts` share (a server that collects tools, a stub hub client); the other tests bring their own.
 
@@ -93,7 +95,7 @@ browser, slug-only name and worktree (refused before anything starts on a Fleet 
 before anything leaves the machine or is painted, the real extension, never overwriting; `plugins.test.ts`, through the real
 SDK: a plugin's tool listed with the hub's schema and called through the hub, a change told once, an impostor's name
 refused, a hub that is away or has no plugins, its tools counted by name; `observe.test.ts`: the days she asks for, whole, and only names Fleet knows, the rest added up as `other`; `events.test.ts`: nothing from outside stands out of its fence, and a decision answers with ids
-and states alone; `cards.test.ts`: a card asked as she wrote it and answered with states alone, a card read by its id, how it ended and that the owner chose it, its maker's words only inside the fence, never its `outside`;
+and states alone; `cards.test.ts`: a card asked as she wrote it and answered with states alone, a card read by its id, how it ended and that the owner chose it, its maker's words only inside the fence, never its `outside`; `rules.test.ts`: an act done under a rule comes back as done, a draft needs its whole limit, and no tool grants;
 `reads.test.ts`: a worker's screen and words only inside a fence made for that answer, a permission's
 question told whole there, as the hub serves it to that read (on a hub without the route, the fleet's state's copy), and answered as it was read, and a suggestion read once its session is gone; `states-only.test.ts`: every tool of `STATES_ONLY_TOOLS` against a hub
 whose every record, walked from the protocol's schemas (each option of a union in a hub of its own), holds planted words in each string

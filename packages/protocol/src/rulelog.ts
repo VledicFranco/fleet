@@ -1,0 +1,19 @@
+// What the hub logs of a standing rule (H-10, rules.ts): its audits, each the event `audit.<action>`, the events that are none, and
+// why an act was asked about although a rule stands. The hub logs no other of a rule (its desk's tests hold it to this list), and the
+// page has plain words for each (web kit/events.ts). Imports nothing: the browser bundle takes it.
+
+/** What the hub audits of a rule: granted, declined, an act done under it, taken back. */
+export const RULE_AUDITS = ['rule.grant', 'rule.decline', 'rule.act', 'rule.take-back'] as const;
+/** What else it logs: a rule stands and the owner is asked all the same (`why`), and an act under one that did not go through. */
+export const RULE_EVENTS = ['rule.refused', 'rule.failed'] as const;
+/** Every kind of event the hub logs of a rule, as its log has it. */
+export const RULE_LOG: readonly string[] = [...RULE_AUDITS.map((a) => `audit.${a}`), ...RULE_EVENTS];
+
+/**
+ * Why a rule that stands does not cover this act now. `no-limit`: it holds no limit. `changed`: its domain was renamed or removed, or Fleet
+ * says the rule in other words now. `used-up`: as many as it allows in 24 hours. `not-idle`: not idle for as long as it says, or not known.
+ * `in-use`: something is on its way there, or the owner writes. `task`: a task has it. `asked`: a card about it waits, or the owner said no.
+ * `running`: what it started works still, or Fleet cannot tell.
+ */
+export const RULE_WHYS = ['no-limit', 'changed', 'used-up', 'not-idle', 'in-use', 'task', 'asked', 'running'] as const;
+export type RuleWhy = (typeof RULE_WHYS)[number];

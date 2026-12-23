@@ -64,6 +64,14 @@
 .lys-host { margin: 0; text-align: center; }
 .lys-legion { width: 100%; padding-top: 6px; }
 .lys-legion h3 { color: var(--lys-lilac); margin-bottom: 6px; }
+/* What she does without asking: the owner's rules, folded until they look. */
+.lys-rules { width: 100%; font-size: 12.5px; }
+.lys-rules summary { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px; color: var(--lys-lilac); cursor: pointer; }
+.lys-rules ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow-y: auto; }
+.lys-rules li { padding: 8px 10px; border-radius: var(--r-2); background: rgba(185, 163, 227, .1); }
+.lys-rules li.idle p { color: var(--muted); }
+.lys-rules p { margin: 0 0 6px; line-height: 1.4; overflow-wrap: anywhere; }
+.lys-rules .btn { flex: none; }
 .lys-worker { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: var(--r-2); color: var(--text); font-size: 12.5px; }
 .lys-worker:hover { background: rgba(185, 163, 227, .1); text-decoration: none; }
 
@@ -330,8 +338,9 @@
   .lys-stage .lys-status { align-self: start; }
   .lys-stage .lys-name .lys-persona { position: absolute; z-index: 2; top: 4px; right: 6px; margin: 0; }
   .lys-stage .lys-persona-text { display: none; }
-  .lys-stage > :is(.lys-controls, .lys-drive, .lys-voice-hint) { grid-column: 1 / -1; justify-self: center; }
+  .lys-stage > :is(.lys-controls, .lys-drive, .lys-rules, .lys-voice-hint) { grid-column: 1 / -1; justify-self: center; }
   .lys-stage .lys-moon { display: none; }
+  .lys-rules ul { max-height: 26vh; }
   /* The stage's three buttons in one row, in wide letters too. */
   .lys-controls .pill { padding-inline: 10px; }
   .lys-tabs { padding: 4px 8px; }

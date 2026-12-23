@@ -10,7 +10,7 @@ import { AskedFor, Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText
 import type { SessionInfo } from '@fleet/protocol';
 import { holdsUp, type Answer, type Decision, type Option } from './decide.ts';
 
-const ICON: Record<Decision['kind'], string> = { card: 'target', permission: 'alert', trust: 'shield', gate: 'login', limited: 'gauge', account: 'user', suggestion: 'bot', task: 'check', connection: 'plug', plugin: 'bell' };
+const ICON: Record<Decision['kind'], string> = { card: 'target', permission: 'alert', trust: 'shield', gate: 'login', limited: 'gauge', account: 'user', suggestion: 'bot', task: 'check', connection: 'plug', plugin: 'bell', rule: 'sliders' };
 
 /** What the plugins' own answers do: the plugins' view runs them, and this one knows only that it can ask. */
 export interface PluginActs {
@@ -24,6 +24,7 @@ async function send(d: Decision, o: Option, plugins: PluginActs): Promise<void> 
   const session = `/api/sessions/${encodeURIComponent(d.sessionId ?? '')}`;
   switch (o.answer) {
     case 'card': if (o.card) await post(`/api/cards/${encodeURIComponent(o.card.id)}/answer`, { option: o.card.option }); return;
+    case 'rule': case 'no-rule': if (o.rule) await post(`/api/cards/${encodeURIComponent(o.rule.id)}/rule`, o.answer === 'rule' ? { grant: true, words: o.rule.words } : { grant: false }); return;
     case 'approve': await answer({ id: d.sessionId!, pendingPermission: d.asked }, 1); return;
     case 'deny': await answer({ id: d.sessionId!, pendingPermission: d.asked }, 3); return;
     case 'trust': await give(`${session}/trust`); return;
@@ -48,7 +49,7 @@ function asked(d: Decision, o: Option): StillAsked {
 }
 
 /** What ends the card: its buttons stay off until it goes, or for SETTLE_MS (a folder's yes: YES_MS) when it does not. */
-const ENDS: ReadonlySet<Answer> = new Set<Answer>(['card', 'approve', 'deny', 'trust', 'handoff', 'confirm', 'reject']);
+const ENDS: ReadonlySet<Answer> = new Set<Answer>(['card', 'approve', 'deny', 'trust', 'handoff', 'confirm', 'reject', 'rule', 'no-rule']);
 /** How long after the pointer, the finger or the keyboard left the tray its cards still keep their places. */
 const NEAR_MS = 4000;
 
@@ -110,8 +111,10 @@ export function Decisions({ items, count, lost, greeted, returns, sheet, open, o
       onPointerEnter={enter} onPointerDown={(e) => { enter(e); setRead(true); }} onPointerLeave={exit}
       onFocus={(e) => { byKey.current = e.target.matches(':focus-visible'); if (byKey.current) { come(); setRead(true); } /* a button that was tapped keeps the focus long after the finger left */ }} onBlur={(e) => { if (e.relatedTarget) byKey.current = false; leave(); }}>
       <button ref={head} className="tray-head" onClick={() => onOpen(!open)} aria-expanded={open} data-testid="needs-you-toggle">
-        <ToneIcon tone="needs-you" size={18} label="" /><b>{count}</b><span className="sr" role="status">{count === 1 ? 'thing needs you' : 'things need you'}</span>
-        <span className="grow" />{(!sheet || items.length > 1 || rows[0].item.kind === 'card') && <Icon name={open ? (sheet ? 'down' : 'up') : sheet ? 'up' : 'down'} size={16} />}
+        {count > 0
+          ? <><ToneIcon tone="needs-you" size={18} label="" /><b>{count}</b><span className="sr" role="status">{count === 1 ? 'thing needs you' : 'things need you'}</span></>
+          : <span className="tray-calm" role="status">Nothing needs you</span>}
+        <span className="grow" />{(!sheet || items.length > 1 || ['card', 'rule'].includes(rows[0].item.kind)) && <Icon name={open ? (sheet ? 'down' : 'up') : sheet ? 'up' : 'down'} size={16} />}
       </button>
       {listed && <div ref={list} className="tray-list" onScroll={up}>{shown.map((r) => <DecisionCard key={r.key} d={r.item} gone={r.gone} lost={lost} plugins={plugins} />)}</div>}
     </section>

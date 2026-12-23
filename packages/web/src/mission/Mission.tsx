@@ -52,7 +52,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const first = useRef<HTMLDivElement>(null);
   const firstHeight = useDrawn<number>(() => first.current?.offsetHeight ?? 0, 0);
 
-  const { sessions, suggestions: waits, accounts, nodes, hub, plugins, domains, cards } = fleet;
+  const { sessions, suggestions: waits, accounts, nodes, hub, plugins, domains, cards, offers } = fleet;
   const suggestions = useMemo(() => {
     const m = new Map<string, number>();
     for (const x of waits) m.set(x.sessionId, (m.get(x.sessionId) ?? 0) + 1);
@@ -87,8 +87,8 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const minute = Math.floor(Date.now() / 60_000);
   // Fleet's own words on a card say the commander's name: kept by the name she goes by.
   const items = useMemo(() => decisions({
-    online, sessions: [...live.hers, ...live.work], everyone: sessions, logins: live.logins, suggestions, tasks, accounts, plugins, cards,
-  }), [online, live, sessions, suggestions, tasks, accounts, plugins, cards, commander.name, minute]);
+    online, sessions: [...live.hers, ...live.work], everyone: sessions, logins: live.logins, suggestions, tasks, accounts, plugins, cards, offers,
+  }), [online, live, sessions, suggestions, tasks, accounts, plugins, cards, offers, commander.name, minute]);
   // Her folder question is answered beside her name, in the dock: it is counted with the rest, and not asked a second time in the tray.
   const inDock = items.find((d) => d.kind === 'trust' && d.sessionId === live.her?.id);
   const inTray = inDock ? items.filter((d) => d !== inDock) : items;

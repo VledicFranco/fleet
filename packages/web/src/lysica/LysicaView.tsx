@@ -15,6 +15,7 @@ import { Composer } from './Composer.tsx';
 import { askHistory, canWake, DRIVE_ALL_TITLE, herStatus, HISTORY, historyView, keepCame, markSeen, overOlderLog, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
 import { isNight, moodFor } from './mood.ts';
+import { StandingRules } from './Rules.tsx';
 import { Thread } from './Thread.tsx';
 import { useLysica, useManifest } from './useLysica.ts';
 import { notReached, recorder, speaker, tell, useSaid, useVoice } from './talk.ts';
@@ -181,6 +182,7 @@ export function LysicaView() {
               : 'Off: her prompts to workers wait for your approval.'}</small></span>
           </label>
         )}
+        <StandingRules rules={fleet.rules} />
         {voiceOn && voiceError && <p className="lys-host small lys-voice-hint" data-testid="lys-voice-hint">{voiceError}</p>}
         {s && <p className="lys-host muted small">on {node?.name ?? 'a computer'} · {accountLabel(account, 'an account')}{s.model ? ` · ${s.model}` : ''}</p>}
         {workers.length > 0 && (

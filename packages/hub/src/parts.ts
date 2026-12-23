@@ -1,5 +1,5 @@
 // What this hub is made of, opened from its configuration: Lysica's persona, keeper, studio and voice, memory and its embedder, her digest,
-// the decision cards, the tasks, the vault, the master's datastores, the plugins, the sources of outside events. One that cannot open leaves the hub up, and its routes say why.
+// the decision cards, the standing rules, the tasks, the vault, the master's datastores, the plugins, the sources of outside events. One that cannot open leaves the hub up, and its routes say why.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createGemini, DEFAULT_VOICE, type Gemini } from '@fleet/gemini';
@@ -18,6 +18,7 @@ import { MediaStore, PersonaFile } from './lysica/index.ts';
 import { geminiEmbedder, MemoryFeed } from './memory/index.ts';
 import { PluginHost, PLUGINS, ReaderDesk } from './plugins/index.ts';
 import { WorkstreamReminders } from './reminders/index.ts';
+import { RuleDesk } from './standing-rules/index.ts';
 import { TaskRunner } from './tasks/index.ts';
 import { ClockSource, openMeteo, TIME_PLACE_FILE, TimePlaceFile, WeatherSource } from './time-place/index.ts';
 import { SessionGrants } from './vault/index.ts';
@@ -43,6 +44,8 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
   const cards = new CardDesk(hub);
   // What has a session go on whose work a restart of its computer cut, or asks the owner (ADR-035).
   const cuts = new Cuts(hub, cards);
+  // What they said yes to for the next ones too (H-10): it reads the cards, and the cards know nothing of it.
+  const rules = new RuleDesk(hub, { card: (id) => cards.find(id), waits: (id) => cards.shown().some((c) => c.asker.sessionId === id) });
   // What Lysica needs to go on when Claude Code starts her conversation (A-17): her computer asks for it, or her tool does.
   // What the owner's tray shows is in it: the decision cards, and of the plugins the board's lines that ask the owner.
   const digest = new Digest(hub, feed?.store ?? null, { cards: { unanswered: () => waitingCards(cards.open()) }, plugins: () => plugins.host?.state() ?? [] });
@@ -61,6 +64,7 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
       events: openEvents(hub, c, vault, cards, plugins),
       cards,
       cuts,
+      rules,
     },
     more: [{
       name: 'embedder',

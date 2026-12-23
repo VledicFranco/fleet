@@ -1,23 +1,44 @@
 // The decision cards' routes (H-9, docs/spec.md «Decision cards»): a card is made with the owner's credential, for whom
 // they name, or with the supervisor's, and then it is Lysica's own (V-8): whose it is the credential says, never the request. Only
 // the owner answers one. Anyone with a credential reads one back, the supervisor with whether it is hers (`forYou`). A card of hers does
-// not pass the provenance gate: what the gate would do is ask the owner, which is what a card does.
+// not pass the provenance gate: what the gate would do is ask the owner, which is what a card does. One that says which act it asks leave
+// for (`act`, H-10) may not be asked at all: where a standing rule of the owner's covers it, the act is done, and that passes the gate.
+import type { AskedCard, DoneUnderRule } from '@fleet/protocol';
 import type { CardDesk } from '../cards/index.ts';
 import { HttpError } from '../errors.ts';
-import { str } from './common.ts';
-import type { Router } from './router.ts';
+import type { Hub } from '../fleet/index.ts';
+import { readProposal, type RuleDesk } from '../standing-rules/index.ts';
+import { guard, str } from './common.ts';
+import type { Ctx, Router } from './router.ts';
+import { held, rulesOf } from './rules.ts';
 
-export function cardRoutes(r: Router, cards: CardDesk | null): void {
+export function cardRoutes(r: Router, hub: Hub, cards: CardDesk | null, rules: RuleDesk | null): void {
   const desk = (): CardDesk => {
     if (!cards) throw new HttpError(503, 'decision cards are not running on this hub');
     return cards;
   };
+
+  /** A card of hers that names its act: done under a rule that covers it, else asked, with the rule she drafted from it. */
+  const askOrAct = async (c: Ctx, asked: Record<string, unknown>, act: unknown, rule: unknown): Promise<AskedCard | DoneUnderRule> => {
+    const p = readProposal(act, rule);
+    // An act that moves money makes it a card that does, whatever the card says: refused as one (H-11).
+    const card = p.act.kind === 'money' ? { ...asked, money: true } : asked;
+    const { options, asked: already } = desk().lookUp(card);
+    if (!options.includes(p.act.option)) throw new HttpError(400, `not an act: "act.option" must be one of ${options.join(', ')}`);
+    // What she asks already is the owner's to answer, or answered: no rule goes past them.
+    const went = already ? {} : await rulesOf(rules).act(p.act, held(c), (s) => { guard(hub, c, s, 'act', 'kill'); });
+    if ('done' in went) return went;
+    const made = desk().askAsLysica(card);
+    return { ...made, ...rulesOf(rules).drafted(made, p), ...went };
+  };
+
   r.route('POST', '/api/cards', (c) => {
-    const { sessionId, ...card } = c.body;
+    const { sessionId, act, rule, ...card } = c.body;
     if (c.actor === 'supervisor') {
       if (sessionId !== undefined) throw new HttpError(403, 'a card of yours is asked for yourself: only the owner asks one for another session');
-      return desk().askAsLysica(card);
+      return act === undefined && rule === undefined ? desk().askAsLysica(card) : askOrAct(c, card, act, rule);
     }
+    if (act !== undefined || rule !== undefined) throw new HttpError(400, 'only a card of Lysica\'s names an act or drafts a rule');
     return desk().ask(card, c.actor, sessionId === undefined ? undefined : str(sessionId, 'sessionId'));
   });
   r.route('GET', '/api/cards', () => ({ cards: desk().list() }));

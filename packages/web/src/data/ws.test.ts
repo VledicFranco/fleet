@@ -324,3 +324,18 @@ test('keys on their way as the hub died count as lost, also where nobody hears i
   next.onclose!({ code: 1006 });
   assert.equal(p.wsManager.getState().keysLost, 's', 'a word that came as they went says nothing of them');
 });
+
+test('H-10 AC-3: the page holds the rules that stand and those offered as the hub says them, and drops both when a hub greets without them', async (t) => {
+  const p = await page(t);
+  const s = p.open();
+  const shown = () => { const { rules, offers } = p.wsManager.getState(); return [rules.map((r) => r.id), offers.map((o) => o.id)]; };
+  s.say({ t: 'rules', rules: [{ id: 'a' }], offers: [{ id: 'b' }] });
+  assert.deepEqual(shown(), [['a'], ['b']]);
+  s.say(FLEET);
+  s.say({ t: 'rules', rules: [], offers: [{ id: 'b' }] });
+  await p.wait(3500);
+  assert.deepEqual(shown(), [[], ['b']], 'taken back, and what it says now stays');
+  s.say(FLEET);
+  await p.wait(3500);
+  assert.deepEqual(shown(), [[], []], 'an older release has none');
+});

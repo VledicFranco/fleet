@@ -1,5 +1,5 @@
 // @fleet/protocol's door: the contract between node, hub, browser and supervisor. Schemas and types (model,
-// messages), what is asked of the owner (cards), what plugins show (plugin), the keeper channel (keeper), the binary terminal frame codec, key encoding, what a
+// messages), what is asked of the owner (cards) and what they want to be asked no more (rules), what plugins show (plugin), the keeper channel (keeper), the binary terminal frame codec, key encoding, what a
 // session waits for (asks), the one reader of a number in the environment (env), how a prompt it took is read (prompts), which pictures Fleet keeps (media), workstreams, Lysica's persona (persona), and what the
 // supervisor's tools may tell her as trusted (supervisor). The protocol is the source of truth for docs/spec.md.
 export * from './model.ts';
@@ -7,6 +7,8 @@ export * from './messages.ts';
 export * from './droplog.ts'; // what a receiver's log says of a message it cannot read
 export * from './cards.ts'; // one question for the owner, whoever asks it, answered in one tap (H-9)
 export * from './cardlog.ts'; // what the hub logs of one
+export * from './rules.ts'; // the owner's yes to a kind of act, with its limit (H-10)
+export * from './rulelog.ts'; // what the hub logs of one
 export * from './plugin.ts';
 export * from './connections.ts'; // the owner's accounts outside Fleet, whatever reaches each (E-5)
 export * from './keeper.ts';

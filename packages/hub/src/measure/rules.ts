@@ -53,14 +53,14 @@ export function isZone(zone: string): boolean {
 export const mondayOf = (day: string): string => addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
 
 /**
- * What the hub audits of the supervisor that is no act: what asks the owner, what only reads, her own notes, and what is written
+ * What the hub audits of the supervisor that is no act: what asks the owner, what only reads, her own notes, a rule of theirs she takes back, and what is written
  * beside an act that has its own record (the gate's word, the secrets of a session she started). Anything else she is audited for
  * is one: a new act counts from its first day.
  */
-const NO_ACT = /^audit\.(gate\.|card\.|suggest$|memory\.|workstream\.|lysica\.(look|ask)$|vault\.(read|grant)$|plugin\.read$)/;
+const NO_ACT = /^audit\.(gate\.|card\.|suggest$|memory\.|workstream\.|lysica\.(look|ask)$|rule\.take-back$|vault\.(read|grant)$|plugin\.read$)/;
 
 /** Written down before they run (fleet/outcome.ts): the record says only that she tried. */
-export const TOLD_AFTER: ReadonlySet<string> = new Set(['audit.answer', 'audit.keys', 'audit.interrupt', 'audit.handoff', 'audit.plugin.tool', 'audit.account.probe']);
+export const TOLD_AFTER: ReadonlySet<string> = new Set(['audit.answer', 'audit.keys', 'audit.interrupt', 'audit.handoff', 'audit.plugin.tool', 'audit.account.probe', 'audit.rule.act']);
 
 /**
  * Whether this record is of something the supervisor did. One that failed was not done; an event she put on a card was asked.

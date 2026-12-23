@@ -18,7 +18,7 @@ import {
   AccountInfo, ConnectionInfo, Counted, DecisionCard, Domain, NodeInfo, OutsideEvent, ResourceReading, SessionInfo, STATES_ONLY_TOOLS, Suggestion, TaskInfo, Workstream, WorkstreamEntry,
   type FleetState,
 } from '@fleet/protocol';
-import { registerCardTools, registerConnectionTools, registerEventTools, registerFleetTools, registerMemoryTools, registerObserveTools, registerStudioTools, registerTaskTools, registerVaultTools, registerWorkstreamTools } from './index.ts';
+import { registerCardTools, registerConnectionTools, registerEventTools, registerFleetTools, registerMemoryTools, registerObserveTools, registerRuleTools, registerStudioTools, registerTaskTools, registerVaultTools, registerWorkstreamTools } from './index.ts';
 import { fakeServer, stubClient } from './stub.testkit.ts';
 
 /** No separators, so no spelling of the plant (a tool's name, a slug, JSON) can carry its words without it. */
@@ -186,7 +186,11 @@ function plantedHub(choice: Choice, plant: Plant = MARKED): { fleet: FleetState;
     const [p] = path.split('?');
     const s = /^\/api\/sessions\/[^/]+\/([a-z]+)$/.exec(p)?.[1];
     if (p === '/api/events' && method === 'GET') return { waiting: 1, sources: [{ id: 'webhook.ci', waiting: 1, problem: plant('/api/events.sources[].problem') }], events: [event] };
-    if (p === '/api/cards' && method === 'POST') return card;
+    // What a hub says of a rule beside it, set by hand as they are TypeScript types: no word of it but Fleet's own is shown.
+    if (p === '/api/cards' && method === 'POST') return { ...(card as object), rule: plant('/api/cards.rule'), uncovered: plant('/api/cards.uncovered') };
+    // The owner's rules: a rule's words are Fleet's, with the domain's name in them, and are not hers to read all the same.
+    if (p === '/api/rules') return { rules: [{ id: 'c1', kind: 'session.stop', domain: 'bakery', words: plant('/api/rules.words'), limit: { idleHours: 24, perDay: 5, days: 30 }, grantedAt: AT, endsAt: AT, used: 1 }], offers: [{ id: 'c2', words: plant('/api/rules.offers[].words'), until: AT }] };
+    if (/^\/api\/rules\/[^/]+\/take-back$/.test(p)) return { rule: 'c1', takenBack: true, underWay: 0, words: plant('/api/rules/:id/take-back.words') };
     if (p === '/api/connections' && method === 'GET') return { connections: [connection], noDomain: 1, left: [plant('/api/connections.left[]')] };
     if (p === '/api/observe') return counted;
     if (p === '/api/resources') return { nodes: [reading] };
@@ -218,7 +222,7 @@ const plainHubs = choices.map((choice) => plantedHub(choice, PLAIN));
 function registered({ fleet, route }: ReturnType<typeof plantedHub>) {
   const { tools, server } = fakeServer();
   const c = stubClient([], (method, path) => ({ status: 200, data: route(method, path) }), fleet);
-  for (const register of [registerFleetTools, registerTaskTools, registerWorkstreamTools, registerEventTools, registerCardTools, registerConnectionTools, registerObserveTools, registerMemoryTools, registerStudioTools, registerVaultTools]) register(server as never, c);
+  for (const register of [registerFleetTools, registerTaskTools, registerWorkstreamTools, registerEventTools, registerCardTools, registerConnectionTools, registerObserveTools, registerRuleTools, registerMemoryTools, registerStudioTools, registerVaultTools]) register(server as never, c);
   return tools;
 }
 
@@ -234,6 +238,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   fleet_event_triage: { id: 3, outcome: 'noted' },
   fleet_card_ask: { what: 'w', why: 'y', options: [], recommend: 'a', undo: 'u' },
   fleet_connections: {},
+  fleet_rules: {}, fleet_rule_take_back: { rule: 'c1' },
 };
 
 /** The tools of the list whose answer is the hub's to keep clean, and why: this stub would only test itself there. */

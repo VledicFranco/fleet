@@ -99,6 +99,12 @@ export class CardDesk {
     return this.create(input, 'supervisor', { kind: 'session', name: her.name, sessionId: her.id, nodeId: her.nodeId });
   }
 
+  /** What a request of Lysica's is, with nothing written: its options, and whether she asks this already (`askAsLysica`): then the answer is the owner's, and no rule's (H-10). */
+  lookUp(input: unknown): { options: string[]; asked: boolean } {
+    const card = readCard(input, this.now());
+    return { options: card.options.map((o) => o.id), asked: askedAlready(this.all().map((k) => this.settle(k).card), card, this.now()) !== undefined };
+  }
+
   private create(input: unknown, by: Actor, asker: CardAsker): DecisionCard {
     const now = this.now();
     const { money: _refused, ...asked } = readCard(input, now);
@@ -152,7 +158,10 @@ export class CardDesk {
   private lysica(): SessionInfo | null { return findLysica(this.hub.sessions.values(), undefined, replacedSessions(this.hub)); }
 
   /** How the card by this id stands, or null when none is kept: an outside event is carded only to one that waits (events/). */
-  stateOf(id: string): CardState | null { return this.state.get(id)?.card.state ?? null; }
+  stateOf(id: string): CardState | null { return this.find(id)?.state ?? null; }
+
+  /** The card by this id, or null when none is kept. */
+  find(id: string): DecisionCard | null { return this.state.get(id)?.card ?? null; }
 
   /** Every card still kept, the newest first: the open ones, and how the others ended and whether their asker knows. */
   list(): DecisionCard[] { return this.all().map((k) => k.card).reverse(); }
