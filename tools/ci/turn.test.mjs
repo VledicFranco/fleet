@@ -132,6 +132,18 @@ test('a run is named as its checks begin, after its turn: however long it waited
   assert.equal(await beside(), 'the full run of a had the turn while this run worked: this run yielded the CPU and was slower, so a red timing test or time limit here may be the load, not the code: run it again once no full run is under way', 'the run under way as it began, named again next to a red');
 });
 
+test('a run under the turn of whoever started it asks for none, or it would wait for its own starter; it works under that turn, and yields to nobody', async () => {
+  const c = computer();
+  const theirs = await c.run('a stack').done;
+  for (const full of [true, false]) {
+    const { mine, id, beside } = await c.begin('b', { full, given: theirs });
+    assert.deepEqual([mine, id, await beside()], [theirs, runName('abcdef0123', at), null]);
+  }
+  assert.deepEqual([c.time, c.holder.id, c.looks.size], [at, theirs, 0], 'no wait, and no look for a run to yield to');
+  c.holder = null;
+  assert.match(lostTurn(c.docker, theirs), /lost its turn/, 'once that turn is gone, nothing is verified');
+});
+
 test('a Docker that cannot answer is an error, not a turn', async () => {
   const c = computer();
   c.docker.ask = async () => { throw new Error('docker: not running'); };
@@ -360,7 +372,7 @@ test('run.mjs puts what begin() says of the full runs beside a partial one next 
   const src = fs.readFileSync(new URL('./run.mjs', import.meta.url), 'utf8');
   const red = src.indexOf("\n  const bad = steps.some((s) => s.result !== 'pass');\n");
   const load = src.indexOf('\n  const load = bad && await beside();\n  if (load) console.log(`local-ci: ${load}`);\n');
-  const spec = src.indexOf('console.log(`local-ci: ${o.only}: ${bad ? ');
+  const spec = src.indexOf('console.log(`local-ci: ${part}: ${bad ? ');
   const verdict = src.indexOf('console.log(`local-ci: ${verdict} for ');
   assert.ok(src.indexOf('steps.push(guard);') < red && red < load && load < spec && load < verdict, 'with the guard among the steps, and before either verdict line');
   assert.equal(src.split('beside(').length, 2, 'asked once: begin() kept every full run it saw while the checks ran');
@@ -370,9 +382,9 @@ test('run.mjs weighs every lane container through cpuWeight by whether the run i
   const src = fs.readFileSync(new URL('./run.mjs', import.meta.url), 'utf8');
   const runs = src.match(/spawn\('docker', \['run',[^\]]*\]/g) ?? [];
   assert.equal(runs.length, 1, 'the one docker run that starts every lane');
-  assert.match(runs[0], /\.\.\.cpuWeight\(full\),/, 'a lane is weighed by whether its run is full, never by the turn: a full run without one keeps the default');
-  assert.deepEqual(src.match(/\bfull = [^\n]*/g), ['full = !o.quick && !o.only;'], 'partial: --quick (ci-local.sh --no-e2e too) or --only, decided once');
-  assert.match(src, /= await begin\(turn, [^\n]*\{ full, /, 'the same full decides the turn');
+  assert.match(runs[0], /\.\.\.cpuWeight\(full \|\| Boolean\(given\)\),/, 'a lane is weighed by whether its run is full, never by a turn of its own: a full run without one keeps the default; and what works under a turn it was given is part of that turn');
+  assert.deepEqual(src.match(/\bfull = [^\n]*/g), ['full = !o.quick && !o.only && !o.again;'], 'partial: --quick (ci-local.sh --no-e2e too), --only or --again, decided once');
+  assert.match(src, /= await begin\(turn, [^\n]*\{ full, given, /, 'the same full decides the turn');
   assert.doesNotMatch(src, /--cpu|cpu-shares|cpu\.weight/, 'no weight of its own beside cpuWeight');
 });
 

@@ -145,6 +145,29 @@ export function lanes({ specs, count, seconds, sourceOf, e2e = true }) {
   return out;
 }
 
+/**
+ * What was red in `steps` (a record's), as the checks of one lane that runs it again on a commit whose files are
+ * `tracked` (run.mjs --again, for stack.mjs's search): the red files where a step names them, else its whole check. A file
+ * this commit does not have cannot be red here, so it is left out. `left`: the red steps nothing here can run again (that
+ * every test ran once, the list of the tests).
+ */
+export function again(steps, tracked) {
+  const has = new Set(tracked);
+  const red = steps.filter((s) => s.result.startsWith('fail'));
+  const checks = [];
+  for (const c of CHECKS) {
+    const s = red.find((x) => x.name === c.name);
+    if (!s) continue;
+    if (!c.plain || !s.files?.length) { checks.push(c); continue; }
+    const some = s.files.filter((f) => has.has(f));
+    if (some.length) checks.push({ ...c, run: `${c.run} -- ${some.map((f) => `--some=${f}`).join(' ')}` });
+  }
+  const shard = red.filter((s) => s.files?.some((f) => f.endsWith('.spec.ts')));
+  const specs = [...new Set(shard.flatMap((s) => s.files))].filter((f) => has.has(f));
+  if (specs.length) checks.push({ name: 'web build', limit: 300, run: 'npm run build:web', quiet: true }, { name: `e2e: ${specs.map((f) => f.split('/').pop().replace('.spec.ts', '')).join(', ')}`, limit: 1800, report: '/tmp/e2e.json', run: browser(specs) });
+  return { checks, left: red.filter((s) => !shard.includes(s) && !CHECKS.some((c) => c.name === s.name)).map((s) => s.name) };
+}
+
 /** Runs older than this are dead: no lane's time limits add up to it. */
 export const DEAD_MS = 3 * 3_600_000;
 /** A run's name, for its containers and its ref: it says when the run began its checks, at `at`, and is its own by `nonce`. */

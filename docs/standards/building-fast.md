@@ -3,7 +3,7 @@
 For a goal of more than three tasks. Run several independent tasks at once, one builder each, those that unblock the most others first. Spend the effort
 before the code (what must hold when something fails, shared types already on `main`) and after it (one strong fresh
 reviewer, whose "ready" ends the loop): after the first commit, the hours here go to pauses, review rounds and
-finished work left waiting. Run the full local CI once the review is clean; land the same day.
+finished work left waiting. Run the full local CI once for all the branches whose review is clean; land the same day.
 
 This page adds no rule and gives no grant: where the ⛔ list, a scope rule, a Law or a skill says otherwise, that wins.
 Evidence is marked **here** (measured in this repository), **study** (a controlled study or benchmark), **vendor** (from
@@ -63,12 +63,14 @@ someone who sells it) or **one team**; weak evidence says so. An arXiv number st
      ([2610.13668](https://arxiv.org/html/2610.13668)).
    - Wrong if: over ten similar tasks each, medium builds need more reviews than high ones.
 
-7. **Ration the full test run.** While working: `npm run verify` and the one browser test file you touch
-   ([`local-ci.md`](local-ci.md)). Full runs take turns: start one in the background, and it waits while another runs
-   (it says whose). Start it when no other project's containers are busy (`docker stats --no-stream`).
+7. **Ration the full test run.** While working: `npm run ci:quick`, and the one browser test file you touch
+   (`node tools/ci/run.mjs --worktree --only <spec>`; [`local-ci.md`](local-ci.md)). A builder starts no full run: the lead
+   runs one for the whole stack (step 10). Full runs take turns: start one in the background, and it waits while another
+   runs (it says whose). Start it when no other project's containers are busy (`docker stats --no-stream`).
    - Evidence, here: a full run takes a median 107 s alone. Side by side, two ended after about 157 s each; in turn
      they end after about 107 and 214 s, 160 on average: the same time, and neither disturbs the other (weak: one pair,
-     one run red). 3 of the 10 red full runs had red gates, a 2 s check. One team: a 5.5-minute suite took 8 beside
+     one run red). 3 of the 10 red full runs had red gates, a 2 s check: `stack.mjs` runs those first. On 2026-12-22, 22
+     full runs went into 6 pushes. One team: a 5.5-minute suite took 8 beside
      another; 72 of 203 runs hit a time limit ([shipmill, October 2026](https://github.com/shipmill/shipmill/issues/657)).
    - Wrong if: a full run is red only on the gates, or two in turn end later on average than two side by side.
 
@@ -96,13 +98,17 @@ someone who sells it) or **one team**; weak evidence says so. An arXiv number st
    - Wrong if: in ten loops of three reviews or more, no medium finding from the third review on lies outside the last fix
      (then reading only the fix would lose nothing).
 
-10. **Run the full CI once, after the review is clean, and land the same day.** A fix needs a new run (Law 7), and 87%
-    of first reviews here found a medium or worse, so a run beside them is usually wasted. Agree the order of pushes
-    with the other sessions first: each landing makes the next one rebase and run again. Where the push needs the
+10. **Run the full CI once for the stack, after the reviews are clean, and land the same day.** A fix needs a new run
+    (Law 7), and 87% of first reviews here found a medium or worse, so a run beside them is usually wasted. One lead
+    stacks the branches that are finished, at most five: `node tools/ci/stack.mjs <branch>...` puts each on main as one
+    commit, runs everything once and prints the push ([`local-ci.md`](local-ci.md#one-full-run-for-a-stack)). Do not wait for
+    a branch that is still in review: it goes in the next stack. Agree with the other sessions who stacks: each landing
+    makes the next one stack and run again. Where the push needs the
     owner's grant, ask the same day (`/auto-release`).
     - Evidence, here: of 339 hours from first commit to `main`, 110 lay after the last commit (235 of 428 in a second
       count). On 2026-12-20 the two-file fix a756d453 had been green for a day with no pull request.
-    - Wrong if: a branch with a green verdict is over a day old and is not waiting for the owner.
+    - Wrong if: a branch with a green verdict is over a day old and is not waiting for the owner, or over 20 landings
+      there are more than 1.5 full runs for each (`<git dir>/fleet-ci/runs.jsonl`).
 
 11. **Judge this page on many tasks, and write down what you learn.** Two runs of one set-up on the same task differ by
     7 points on average ([2611.33893](https://arxiv.org/html/2611.33893v1)), so one good night proves nothing.
@@ -128,9 +134,6 @@ recorded.
 ## What the evidence says not to do
 - **Panels of reviewers.** On GPT-5.6, three to five times the cost for no more than a better prompt gave; with
   sub-agents, fewer bugs: 61.9% against 65.6% ([2610.13668](https://arxiv.org/html/2610.13668)).
-- **Landing branches in batches.** A queue vendor says one change per run above about 3% broken
-  ([Mulchie, December 2026](https://mulchie.com/articles/merge-queue-batching-when-it-pays)); here 10 of 34 full runs
-  were red. If three finished branches usually wait, try a queue without batches, which it favours.
 - **Looser gates for speed.** Law 1, not a bet: no trial changes it. [Cursor](https://cursor.com/blog/self-driving-codebases) accepts a small, steady error
   rate and [OpenAI](https://openai.com/index/harness-engineering/) blocks few merges (both February 2026). Here `main`
   is what the owner runs, and the gate costs minutes ([its time](local-ci.md#in-containers-every-check-at-once)).
@@ -138,7 +141,13 @@ recorded.
   a fifth more ([2602.11988](https://arxiv.org/html/2602.11988)). Write what the code cannot show.
 - **Setting a "flaky" test aside.** The [e2e rule](../../.claude/rules/e2e.md), not a bet either, holds for every test: one that failed
   only now and then, under load, was a real crash of the hub (f4aef278).
-- Wrong if: over ten changes, panels, batches or longer instruction files land them sooner with no more medium findings.
+- Wrong if: over ten changes, panels or longer instruction files land them sooner with no more medium findings.
+
+**Changed on 2026-12-23: branches land in batches** (step 10), which this list was against. A queue vendor says one change
+per run above about 3% broken ([Mulchie, December 2026](https://mulchie.com/articles/merge-queue-batching-when-it-pays)),
+and 10 of the first 34 full runs here were red. Of the 56 trees with a full run on record since 2026-12-21, 4 are
+red (7%); full runs wait for each other on one computer, and a red stack is searched by its red files alone, not run
+whole for each branch. Wrong if: over 20 landings, more stacks are red than green, or step 10's count is passed.
 
 ## Learnings
 Newest last. A run adds its rows once, in its last commit, so parallel branches do not collide.

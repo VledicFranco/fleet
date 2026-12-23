@@ -130,6 +130,8 @@ One after another: 505 s (2026-12-18).
 | One lane or one spec | `node tools/ci/run.mjs --worktree --only unit`, or `--only sessions` |
 | Everything, before you commit | `node tools/ci/run.mjs --worktree`: the verdict is the tree's, so it holds once you commit exactly these files |
 | Everything, on a commit | `bash tools/ci-local.sh` on Windows; `bash tools/ci-local.sh --containers` elsewhere |
+| Everything, once for several finished branches | `node tools/ci/stack.mjs <branch>...` (below) |
+| After a red stack: which branch brought it | `node tools/ci/stack.mjs --search <commit>` |
 
 - **Windows always runs this way:** the tests for the PTY, process cleanup and the `claude` lookup need a POSIX system.
 - **The image** (`tools/ci/Dockerfile`) is Playwright's, with Node 24 and this lockfile's `node_modules`; its tag is a hash of
@@ -177,6 +179,34 @@ One after another: 505 s (2026-12-18).
 - **A check that did not finish is a failure,** whatever the reason. Each has its time limit. A red test is said as it
   ends, with its lane (`✘`), so the fix can start while the rest goes on. Logs, whole, for two weeks:
   `<git dir>/fleet-ci/logs/<tree>-<run>/`, a folder per run.
+
+### One full run for a stack
+A full run costs the same for one branch as for five, and every other session waits for it: on 2026-12-22 there were 22
+of them for 6 pushes. So whoever lands work stacks what is finished: `node tools/ci/stack.mjs one two=two.txt`
+(`tools/ci/stack.mjs`; Docker, on every system).
+- **Finished** is a branch whose files have a green `ci:quick`, or the command stops and says what to run, and whose
+  review is clean, which it cannot see: whoever names a branch vouches for that. Never stack a branch the autonomous
+  lane may push with one it may not ([`autonomous-lane.md`](autonomous-lane.md)): the whole push then needs the owner.
+- **One commit per branch**, on top of the `origin/main` just fetched, in the order you name them, in a worktree of its
+  own. The message is the branch's own when it has one commit, else the file after `=`: its first line is what the owner
+  reads. No merge commits, because `git revert <first>^..<last>`, which takes a push back, stops at one. A branch that
+  conflicts is left out by name; so is one whose changes are all there already.
+- **Early stop:** the gates and the types run first, without the turn (unless a quick run passed these very files):
+  branches that are green alone go red together there first, and a full run would only repeat it. Any other red does not
+  stop a run, since it would hide the next one and cost a second run.
+- **Main moved while it waited** for its turn: it stacks again on the new one, and then runs.
+- **The runner is main's,** whatever the stack changes in `tools/ci`: a new runner that drops tests must not pass itself.
+  When the stack changes local CI, the command says so, and its own runner has to be green as well before the push. For
+  a change to `tools/ci/tests.mjs` or the two scripts, compare the names of the tests that ran, not their number.
+- **Green:** it leaves a branch `stack-<commit>` and prints the push, by commit, behind `--status` for that commit. It
+  never pushes. **Red:** it names the red files, and there is nothing to push.
+- **`--search`** runs only what was red, on `main` and with each commit of the stack added, side by side under one turn.
+  It names the first commit from which all are red; with `main` red too, nobody. A red that does not come back, or comes
+  and goes, is **unsteady**: it says so, records it and stops, because a second try would be a retry that hides it. It
+  drops no branch and stacks nothing again: that is yours to decide. It cannot search a red with no test and no check to
+  run again («every test ran, once»).
+- Wrong if: over 20 landings, `runs.jsonl` has more than 1.5 full runs for each push to `main`, or `--search` once names
+  a branch that did not bring the red.
 
 A Windows clone made before `.gitattributes` has CRLF files in its own checkout, and the gates then fail there on
 `[header]` and `no front matter`. The fix is the owner's, since agents never `reset` the clone's checkout (Law 9):

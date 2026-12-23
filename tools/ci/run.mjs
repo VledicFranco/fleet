@@ -8,6 +8,8 @@
 //   --quick                              without the browser suite (verdict "partial", never green)
 //   --only <lane|spec>                   one lane (static, unit, tools, list) or one spec (sessions), with the list of
 //                                        the tests it is checked against; records nothing
+//   --again <commit>                     only what was red in that commit's record, on this one; records no verdict. For
+//                                        stack.mjs's search of a red stack, which has the turn meanwhile
 //   --shards <n>                         how many containers share the browser suite (default: by this computer's CPUs)
 // Full runs of this repository take turns (turn.mjs), whichever worktree or session starts them; --quick and --only
 // never wait, nor does a full run with FLEET_CI_NO_WAIT=1. A partial run (--quick, --only) yields the CPU to full runs.
@@ -19,13 +21,14 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { Failure, git, run } from '../k8s/kube.mjs';
 import { snapshot } from '../k8s/snapshot.mjs';
-import { DEAD_MS, lanes, specFiles, startedAt } from './plan.mjs';
+import { image } from './image.mjs';
+import { again, DEAD_MS, lanes, specFiles, startedAt } from './plan.mjs';
 import { afterShards, laneResults, laneScript, peakOf, redFiles, redLines, reportOf, said, verdictOf } from './results.mjs';
-import { dropOldLogs, keep, logRun } from './records.mjs';
-import { begin, cpuWeight, dockerTurn, lostTurn } from './turn.mjs';
+import { dropOldLogs, keep, logRun, recordOf } from './records.mjs';
+import { begin, cpuWeight, dockerTurn, lostTurn, turnName } from './turn.mjs';
 
 const { values: o, positionals: [ref] } = parseArgs({ allowPositionals: true, options: {
-  worktree: { type: 'boolean' }, quick: { type: 'boolean' }, only: { type: 'string' }, shards: { type: 'string' } } });
+  worktree: { type: 'boolean' }, quick: { type: 'boolean' }, only: { type: 'string' }, again: { type: 'string' }, shards: { type: 'string' } } });
 // Never INIT_CWD: everything started under an `npm run` inherits it, and it can name another checkout.
 const cwd = git(['rev-parse', '--show-toplevel'], { cwd: process.cwd() });
 const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd });
@@ -35,35 +38,13 @@ const nonce = crypto.randomBytes(8).toString('hex');
 let id = null;
 const ref4 = () => `refs/fleet-ci/${id}`;
 const running = new Set();
-/** The container that is a full run's turn: one name per repository, whichever worktree runs. */
-const TURN = `fleet-ci-turn-${crypto.createHash('sha256').update(common.toLowerCase()).digest('hex').slice(0, 8)}`;
-/** A full run takes turns and keeps Docker's CPU weight; a partial one (--quick, --only) does neither (turn.mjs). */
-const full = !o.quick && !o.only;
+const TURN = turnName(common);
+/** A full run takes turns and keeps Docker's CPU weight; a partial one (--quick, --only, --again) does neither (turn.mjs). */
+const full = !o.quick && !o.only && !o.again;
+/** The turn stack.mjs has and works under with this run: its container's id. Never this run's to end. */
+const given = process.env.FLEET_CI_TURN || null;
 /** This run's turn: its container's id, null without one. */
 let mine = null;
-
-/** The image for this commit's dependencies, built when no image has them. */
-function image(sha) {
-  const tracked = git(['ls-tree', '-r', '-z', '--name-only', sha], { cwd }).split('\0').filter(Boolean);
-  // Only what `npm ci` reads (its postinstall script and the workspaces' bins included).
-  const files = tracked.filter((f) => /^(package(-lock)?\.json|scripts\/fix-node-pty\.mjs|packages\/[^/]+\/(package\.json|bin\/.+))$/.test(f));
-  const version = JSON.parse(git(['show', `${sha}:package-lock.json`], { cwd })).packages['node_modules/@playwright/test'].version;
-  // The Dockerfile is this checkout's, like the rest of this runner.
-  const dockerfile = new URL('./Dockerfile', import.meta.url);
-  const key = crypto.createHash('sha256').update(fs.readFileSync(dockerfile)).update(git(['ls-tree', sha, '--', ...files], { cwd })).digest('hex').slice(0, 12);
-  const tag = `fleet-ci:${key}`;
-  if (spawnSync('docker', ['image', 'inspect', tag], { stdio: 'ignore' }).status === 0) return { tag, tracked };
-  console.log(`local-ci: building ${tag} (the dependencies changed; once per lockfile)`);
-  const ctx = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-ci-image-'));
-  try {
-    fs.mkdirSync(path.join(ctx, 'files'));
-    run('git', ['archive', '--format=tar', '-o', path.join(ctx, 'files.tar'), sha, '--', ...files], { cwd });
-    run('tar', ['-xf', 'files.tar', '-C', 'files'], { cwd: ctx });
-    fs.copyFileSync(dockerfile, path.join(ctx, 'Dockerfile'));
-    run('docker', ['build', '-q', '--build-arg', `PLAYWRIGHT_VERSION=${version}`, '-t', tag, '-f', path.join(ctx, 'Dockerfile'), path.join(ctx, 'files')], { show: true });
-  } finally { fs.rmSync(ctx, { recursive: true, force: true }); }
-  return { tag, tracked };
-}
 
 /** Runs one lane in its container; its whole output goes to a log file. */
 function lane(name, checks, sha, tag, logs) {
@@ -76,7 +57,7 @@ function lane(name, checks, sha, tag, logs) {
       // others' SQLite writes for seconds when the disk flushes (ADR-011), and their timeouts fail.
       '--tmpfs', '/tmp:exec,mode=1777,size=8g', '--security-opt', 'no-new-privileges',
       // Under the turn's name, the next run to have it ends what this one leaves, if it is killed outright.
-      '--label', mine ? `fleet-ci=${TURN}` : 'fleet-ci', ...cpuWeight(full),
+      '--label', mine ? `fleet-ci=${TURN}` : 'fleet-ci', ...cpuWeight(full || Boolean(given)),
       '--mount', `type=bind,source=${common},target=/repo.git,readonly`, tag, 'bash', '-s'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     const began = Date.now();
     const out = [];
@@ -126,13 +107,13 @@ async function main() {
   const tree = git(['rev-parse', `${sha}^{tree}`], { cwd });
   const what = snap ? `this worktree${snap.dirty ? ' (with uncommitted edits)' : ''}` : `${ref ?? 'HEAD'} at ${sha.slice(0, 7)}`;
   if (!snap && sha === git(['rev-parse', 'HEAD'], { cwd }) && git(['status', '--porcelain'], { cwd })) console.log('local-ci: note: your uncommitted changes are not part of this run (--worktree includes them)');
-  const { tag, tracked } = image(sha);
+  const { tag, tracked } = image(sha, cwd);
   const turn = dockerTurn(TURN, tag);
   /** What a red partial run says of the load it gave way to: the full runs that had the turn while it worked (turn.mjs begin). */
   let beside;
   const asked = Date.now();
-  ({ mine, id, beside } = await begin(turn, `${path.basename(cwd)} (${snap?.dirty ? 'uncommitted edits' : sha.slice(0, 7)})`, { full, nonce, wait: process.env.FLEET_CI_NO_WAIT !== '1', say: (line) => console.log(`local-ci: ${line}`) }));
-  if (mine) running.add(mine);
+  ({ mine, id, beside } = await begin(turn, `${path.basename(cwd)} (${snap?.dirty ? 'uncommitted edits' : sha.slice(0, 7)})`, { full, given, nonce, wait: process.env.FLEET_CI_NO_WAIT !== '1', say: (line) => console.log(`local-ci: ${line}`) }));
+  if (mine && !given) running.add(mine);
   const t0 = Date.now();
   const waited = Math.round((t0 - asked) / 1000);
   // A snapshot is on no branch: this ref keeps git from pruning it while the containers check it out.
@@ -148,6 +129,12 @@ async function main() {
   if (o.only) {
     plan = new Map([...plan].filter(([n]) => n === o.only || ((n.startsWith('e2e-') || n === 'list') && specs.some((f) => f.endsWith(`/${o.only}.spec.ts`)))));
     if (!plan.size) throw new Failure(`no lane or spec is called ${o.only} (static, unit, tools, list, or a file of packages/e2e/tests)`);
+  }
+  if (o.again) {
+    const { checks, left } = again(recordOf(records, git(['rev-parse', `${o.again}^{tree}`], { cwd }))?.steps ?? [], tracked);
+    if (!checks.length && left.length) throw new Failure(`nothing of what was red can run again alone: ${left.join(', ')}`);
+    // With nothing left to run (the red tests are not in this commit yet), it is green.
+    plan = new Map(checks.length ? [['again', checks]] : []);
   }
   // A folder of its own: a second run of the same tree leaves the first one's logs, a red one's above all.
   const logs = path.join(records, 'logs', `${tree.slice(0, 12)}-${nonce.slice(0, 6)}`);
@@ -175,12 +162,14 @@ async function main() {
   // Next to a red verdict of a partial run: the load it gave way to, the full runs that had the turn meanwhile by name.
   const load = bad && await beside();
   if (load) console.log(`local-ci: ${load}`);
-  const verdict = o.only ? (bad ? 'fail' : 'pass') : verdictOf(steps, { e2e });
+  /** The part of local CI this was, if not all of it or all but the browser suite: it records no verdict of the tree. */
+  const part = o.only ?? (o.again && 'what was red');
+  const verdict = part ? (bad ? 'fail' : 'pass') : verdictOf(steps, { e2e });
   const at = new Date().toISOString();
-  logRun(records, { at, tree, commit: sha, what, from: path.basename(cwd), kind: o.only ? `only ${o.only}` : o.quick ? 'quick' : 'full', verdict, waited, seconds: took,
+  logRun(records, { at, tree, commit: sha, what, from: path.basename(cwd), kind: o.only ? `only ${o.only}` : o.again ? 'again' : o.quick ? 'quick' : 'full', verdict, waited, seconds: took,
     red: steps.filter((s) => s.result !== 'pass').map(({ name, result, files }) => ({ name, result, files })), lanes: Object.fromEntries(done.map((d) => [d.name, { seconds: d.seconds, peakMB: d.peakMB }])), logs: path.basename(logs) });
-  if (o.only) {
-    console.log(`local-ci: ${o.only}: ${bad ? 'fail' : 'pass'} in ${took}s (one part of local CI: nothing recorded); log in ${logs}`);
+  if (part) {
+    console.log(`local-ci: ${part}: ${bad ? 'fail' : 'pass'} in ${took}s (one part of local CI: nothing recorded); log in ${logs}`);
     return bad ? 1 : 0;
   }
   const main = spawnSync('git', ['rev-parse', '-q', '--verify', 'origin/main'], { cwd, encoding: 'utf8' }).stdout.trim() || 'unknown';

@@ -3,9 +3,12 @@
 // ask in the same instant one gets it; and the container lives on its run's input, so it ends with that run, also when
 // the run is killed outright: no lock file is left behind, and no pid that another process may have by then is trusted.
 import { execFile, spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import { Failure, run } from '../k8s/kube.mjs';
 import { DEAD_MS, runName } from './plan.mjs';
 
+/** The container that is a full run's turn: one name per repository (`common`, its .git), whichever worktree runs. */
+export const turnName = (common) => `fleet-ci-turn-${crypto.createHash('sha256').update(common.toLowerCase()).digest('hex').slice(0, 8)}`;
 /** A full run waits at most this long for its turn. */
 export const WAIT_MS = 2 * 3_600_000;
 const minutes = (ms) => (ms < 90_000 ? `${Math.max(0, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
@@ -89,8 +92,12 @@ const every = (look, ms) => { const t = setInterval(look, ms); t.unref(); return
  * too, since the reader of a red may see only the last lines; with none, it says the run's low weight gave way to every
  * busy container. Not seen: a full run that held the turn only between two looks (under LOOK_MS), the checks one killed
  * outright left working, and a full run told not to wait that ran beside the one with the turn.
+ *
+ * `given`: the turn of whoever started this run and has it (stack.mjs). The run works under it, full or not, so it asks
+ * for none and yields to nobody: asking, it would wait for its own starter.
  */
-export async function begin(docker, what, { full, nonce, now = Date.now, say = console.log, repeat = every, ...o }) {
+export async function begin(docker, what, { full, given = null, nonce, now = Date.now, say = console.log, repeat = every, ...o }) {
+  if (given) return { mine: given, id: runName(nonce, now()), beside: async () => null };
   const mine = full ? await takeTurn(docker, what, { ...o, say, now }) : null;
   // A full run never yields (cpuWeight), so it looks for none: told not to wait it shares the CPU (takeTurn says so),
   // and with the turn the holder is itself.

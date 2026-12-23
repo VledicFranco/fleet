@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { blocks, lanes, runName, shards, specFiles, STAND_ALONE, startedAt } from './plan.mjs';
+import { again, blocks, lanes, runName, shards, specFiles, STAND_ALONE, startedAt } from './plan.mjs';
 import { everyTestOnce } from './results.mjs';
 import { at, SPLIT } from './split-spec.testkit.mjs';
 
@@ -39,6 +39,18 @@ test('a run\'s name says when it began its checks; another tool\'s container is 
   assert.equal(startedAt(`refs/fleet-ci/${runName('abcdef0123', 1e12)}`), 1e12);
   assert.match(runName('abcdef0123', 1e12), /-abcdef$/, 'its own by the nonce');
   assert.equal(startedAt('fleet-ci-north-star-2'), null);
+});
+
+test('again: what was red runs again by its files, a whole check where no file is named, and a file the commit lacks is left out', () => {
+  const steps = [{ name: 'gates', result: 'fail' }, { name: 'typecheck', result: 'pass' }, { name: 'unit tests', result: 'fail', files: ['packages/hub/src/x.test.ts', 'packages/hub/src/new.test.ts'] }, { name: 'tools tests', result: 'fail (time limit 600s)' },
+    { name: 'web build (e2e-2)', result: 'pass' }, { name: 'e2e: a, b', result: 'fail', files: [at('b')] }, { name: 'e2e: c', result: 'fail (did not finish, container exit 137)', files: [at('c'), at('b')] }, { name: 'e2e: every test ran, once', result: 'fail (x)' }];
+  const { checks, left } = again(steps, ['packages/hub/src/x.test.ts', at('a'), at('b'), at('c')]);
+  assert.deepEqual(checks.map((c) => c.name), ['gates', 'unit tests', 'tools tests', 'web build', 'e2e: b, c']);
+  assert.equal(checks[1].run, 'npm test -- --some=packages/hub/src/x.test.ts');
+  assert.equal(checks[2].run, 'npm run test:tools', 'nobody knows which file hung');
+  assert.match(checks[4].run, / playwright test --trace off --reporter=list,json tests\/b\.spec\.ts tests\/c\.spec\.ts$/);
+  assert.deepEqual(left, ['e2e: every test ran, once']);
+  assert.deepEqual(again(steps.slice(2, 3), []), { checks: [], left: [] }, 'red only in files this commit does not have: nothing to run, and nothing left over');
 });
 
 test('blocks: a spec is cut only between top-level describe blocks, and is whole when anything at its top level would hold it', () => {
