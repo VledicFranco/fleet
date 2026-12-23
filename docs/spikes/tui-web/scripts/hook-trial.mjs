@@ -18,10 +18,10 @@
 //
 // Run so far (2026-12-23):
 // - Linux, 2.1.341, no network: every step as expected, 1 to 4 and 6 at least five times, the rest three times; the holds of step 5 once each
-//   (11 minutes, with the sandbox too, and 61). No night. It asked for no host outside; without the switch for the plugins' marketplace it asked
-//   for downloads.claude.ai and github.com.
+//   (11 minutes, with the sandbox too, 61, and a night of 480), and one night of step 10 (28,800 seconds). It asked for no host outside; without
+//   the switch for the plugins' marketplace it asked for downloads.claude.ai and github.com.
 // - Windows, 2.1.357: the same, but for what needs the sandbox, which it does not have there (step 6, --sandbox). 1 to 4 at least five times, the
-//   rest three times; the holds once each (11 and 61 minutes). It asked for no host outside.
+//   rest three times; the holds once each (11 and 61 minutes). No night. It asked for no host outside.
 // - NOT as expected, on both: «2-stop»: a no with `interrupt` is taken even after its call was allowed in the terminal and has run: it stops the
 //   turn and closes the next call's question. «3-race»: up to some 60 ms after an Esc the hook's yes still wins, and the file is written.
 // - `--mode acceptEdits`: the same, for 1, 2, 2-no, 2-stop, 10 and 11. `--mode plan`: none can run, as auto mode answers there: the reads ran unasked,

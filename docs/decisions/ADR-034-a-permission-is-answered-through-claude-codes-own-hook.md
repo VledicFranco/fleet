@@ -1,8 +1,8 @@
 # ADR-034 · A permission is answered through Claude Code's own hook where Claude Code takes it; the screen keeps the rest
 
-- **Status:** Proposed. It binds nothing. Part A of the trial has run, on 2.1.341 on Linux and on 2.1.357 on Windows
-  ([results](../spikes/tui-web/results/2026-12-23-permission-hook.md)): nothing in it ends the idea, for the main conversation or for agents. It can be
-  accepted once what the trial still owes, a night's hold and Part B, has run too.
+- **Status:** Proposed. It binds nothing. Part A of the trial has run, on 2.1.341 on Linux and on 2.1.357 on Windows, and with it a night's hold, on
+  Linux alone ([results](../spikes/tui-web/results/2026-12-23-permission-hook.md)): nothing in it ends the idea, for the main conversation or for agents.
+  It can be accepted once what the trial still owes, Part B, has run too.
 - **Date:** 2026-12-23
 - **Decided by:** nobody yet. Drafted, attacked, tried on both systems and reviewed by agents, each another one.
 - **It would amend** decisions 1 and 7 of [ADR-029](ADR-029-what-the-supervisor-types-goes-only-where-the-screen-takes-it.md): at a held call Lysica
@@ -159,7 +159,7 @@ slice 3 this rule replaces it. **A permission's dialog that stands is always tol
 | **Not taken:** the very dialog of the yes still stands 5 s later | «your yes was not taken», asked again by decision 6 |
 | **Forged question:** a process with the session's secret posts one | a yes goes back to the forger and allows nothing. The main conversation's is gone after 10 s, today 5. An agent's stays until a no or the limit, longer than today, and can hold up a release for its drain hour. It blocks no prompt (decision 5) |
 | **Forged answer** | as today (ADR-013, ADR-028). Lysica's yes still needs the read that showed her that very question |
-| **The node dies, or the limit ends** (86,400 s) | the hook gives no answer: the dialog stands, or an agent's is now drawn, and nothing runs (both tried, the limit at 10 s). `onFailure: "block"` is never set |
+| **The node dies, or the limit ends** (86,400 s, of which eight hours were tried, on Linux) | the hook gives no answer: the dialog stands, or an agent's is now drawn, and nothing runs (both tried, the limit's end at 10 s). `onFailure: "block"` is never set |
 | **The hub is away** | the node keeps holding; the card is back when the link is |
 | **A release** | waits while a question waits, and gives up after its drain time, as today |
 
@@ -178,15 +178,18 @@ words (`asksFor`, `mayAskFor`, `byWords`, `writtenOut`, `draws`, `planIn`, `reti
 `classifyScreen` stay.
 
 ## What the trial still owes
-**Part A cost no tokens and no login.** `docs/spikes/tui-web/scripts/hook-trial.mjs` and `hook-probes.mjs` run the real program against a stand-in for
-the API and one for the node, in an empty home. Steps 1 to 4 and 6 would each have ended the idea. **One reading comes with a yes to this ADR:** by its
-letter step 3 failed, as a yes just after a bare Esc wrote the file. It does not end the idea, because Claude Code had not taken that Esc yet (as a key
-code of its own it is taken within 12 ms, and the yes then does nothing), the call that ran was the one the yes was for, and in decision 5's second
-Fleet sends none.
+**Part A has run, and cost no tokens and no login.** `docs/spikes/tui-web/scripts/hook-trial.mjs` and `hook-probes.mjs` run the real program against a
+stand-in for the API and one for the node, in an empty home. Steps 1 to 4 and 6 would each have ended the idea. **One reading comes with a yes to this
+ADR:** by its letter step 3 failed, as a yes just after a bare Esc wrote the file. It does not end the idea, because Claude Code had not taken that
+Esc yet (as a key code of its own it is taken within 12 ms, and the yes then does nothing), the call that ran was the one the yes was for, and in
+decision 5's second Fleet sends none.
+
+**A night was held, on 2.1.341 on Linux:** a call of the main conversation's and one of a background agent's waited eight hours each, once, and the hook's
+yes then ran them. So the limit stays at 86,400 s, and no command hook is needed in the HTTP one's place. Not shown is a longer hold, a night on another
+version or on a computer that sleeps meanwhile, nor one on Windows, where the main conversation's longest was 61 minutes and no long one of an agent's
+was tried. Where Claude Code gives a hold up early, or its connection breaks, decision 7 says what is left: the dialog, and nothing run.
 
 Before this can be accepted:
-- **A night's hold,** for the main conversation and for an agent. The longest so far are 61 and 12 minutes. If it fails, a command hook is tried the same
-  way; else the limit is what held.
 - **Part B, which needs the owner's yes, for this one act,** as an account's own feature flags can change what a stand-in shows. The owner logs in
   once with `/login` in a new, empty config folder made for it, which nobody reads and which is removed afterwards; never `~/.claude`, never
   `e2e:live`. Haiku, each held 20 s: a write; two reads outside the folder in one message; a background agent's write; a plan; a command in mode

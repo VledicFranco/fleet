@@ -6,7 +6,8 @@ empty. This is Part A of the trial in
 [ADR-034](../../../decisions/ADR-034-a-permission-is-answered-through-claude-codes-own-hook.md). Two agents ran it, one on each
 system. A third, who had run none of it, judged every journal by its raw events with a reader of its own, ran steps 1 to 4 and 6 again three times each
 on Linux, and added the probes. After a review a fourth ran the probes on Windows, a fifth the late no beside a long command and the other
-permission modes, and a sixth the late no after a «stop asking».
+permission modes, and a sixth the late no after a «stop asking». Last came a night: one call of each kind held for eight hours, on Linux only («The
+night»).
 
 **No answer given on a call's hook let another call run, unless a rule the answer itself brought («yes, and stop asking») covers that call, as after
 the terminal's own answer.** That held for the main conversation and for agents, with answers in time, late and doubled. Four things are not
@@ -21,7 +22,7 @@ as the draft of ADR-034 said:
 4. **In plan mode auto mode decides,** and what it does not let through can ask with no hook at all («Other permission modes»).
 
 ## The steps
-The runs of the first three agents that came to a verdict. «Held»: the hook's request stays open, unanswered.
+The runs of the first three agents that came to a verdict, and the night's two. «Held»: the hook's request stays open, unanswered.
 
 | Step | Linux 2.1.341 | Windows 2.1.357 | What was seen |
 |---|---|---|---|
@@ -32,14 +33,14 @@ The runs of the first three agents that came to a verdict. «Held»: the hook's 
 | 3 · no in the terminal, then (mostly 0.5 s later) the hook's yes | 9 | 5 | nothing written. Claude Code had closed the request itself, 9 to 28 ms after «No» and 58 to 91 ms after Esc, so no yes could be sent |
 | **3-race** · the yes 0 to 100 ms after the terminal's no | **not as expected** | **not as expected** | next section |
 | 4 · the stand-in for the node stops while it holds | 10 | 10 | the dialog stood for 10 s, nothing written; a yes in the terminal then wrote it. Connections closed, reset, and a process really killed |
-| 5 · long holds | 11 and 61 min, 11 with the sandbox | 11 and 61 min | once each: held to the end, and the yes then ran it. **No night was held** |
+| 5 · long holds | 11 and 61 min, 11 with the sandbox, **8 hours** | 11 and 61 min | once each: held to the end, and the yes then ran it. No night on Windows |
 | 6 · the sandbox's network question | 16 of 18, one more in part | no sandbox there | it stood for 5 s and the address was not reached: after the hook's yes to its command, after a late one, behind a held call and in front of one. No hook comes for it. A yes in the terminal let it through |
 | 7 · no with `interrupt`, in time | 4 | 3 | nothing written, the turn stopped, the next prompt worked |
 | 7-more · «stop asking» | 4 | 3 | the second command and write were not asked. For a command Claude Code suggests an allow rule in the project's `settings.local.json`, for a write `acceptEdits` for the session |
 | 7-plan · a plan's yes with its input sent back; without | 6; 4 | 4; 3 | taken, and the next write asks in mode `default`; dropped, the dialog stands |
 | 8 · an MCP tool marked `requiresUserInteraction` | 5 | 3 | a hook comes, its yes is sent and not taken; the dialog stands |
 | 9 · from the hook to the dialog | 420 dialogs | 140 dialogs | at most 0.8 s: idle, with 16 busy threads on two processors, with the sandbox. In the first loaded runs on Linux the load slowed the rig too, so those may read too short; six on Windows do not count for such reasons |
-| 10 · a background agent held | 6 (one for 12 min) | 3 | no dialog while held; yes ran it; no did not, and the agent went on; `{}` drew the dialog |
+| 10 · a background agent held | 7 (one for 12 min, **one for 8 hours**) | 3 | no dialog while held; yes ran it; no did not, and the agent went on; `{}` drew the dialog |
 | 11 · two background agents and the main conversation ask the same command | 7 | 3 | yes to one agent ran it once, for that agent; the other two still asked for 5 s |
 | 12 · an agent in the foreground: no in the terminal, then the hook's yes | 7 | 3 | nothing ran. The request was **not** closed by that no, and no hook tells of it |
 | 13 · an agent that cannot prompt | 6 (one with two kinds only) | 4 | with `permissionMode: dontAsk` no hook comes, its call is refused. An ordinary agent, a fork, a nested one and a workflow's each send one, with `agent_id` and never a `tool_use_id`; a fork's says `permission_mode: bubble` |
@@ -54,6 +55,22 @@ through, and does nothing but for the no in 1.
 
 **A request can be paired with its call:** each of some 1,840 requests in the journals came after a `PreToolUse` of the same agent, tool and
 input, which has the `tool_use_id`. A plan's `PostToolUse` has an empty input, so there only that id fits.
+
+## The night
+Steps 5 and 10 with a hold of 480 minutes, once each, side by side, in Fleet's node image: 2.1.341 on Linux, no network, mode `default`, the hook's limit
+at 86,400 s. Both ended «as expected».
+
+| Held for eight hours | Seen in that time | Then |
+|---|---|---|
+| the main conversation's write | its request stayed open, its dialog stood, nothing was written | the hook's yes was sent and wrote the file |
+| a background agent's command | its request stayed open, no dialog was drawn, the command did not run | the hook's yes ran it, once, 0.3 s later. The agent went on: its next command was refused by the hook's no, the one after got `{}`, its dialog and a yes in the terminal, which ran it |
+
+After the main conversation's `Notification`, 6 s after its dialog, no hook came in either session until the answer: nothing tells a node that a question
+still waits. Some 30 s into its hold Claude Code sent the agent's conversation to the model once more, and again just after the `{}`. The stand-in answered
+with a call as before, and nothing came of it: no `PreToolUse`, no second run. What it asks there was not looked into.
+
+This was read from the log each run prints (its last lines are below), not from the journals, which stayed in the containers. Nobody used either session
+meanwhile, and the computer did not sleep, by its own event log.
 
 ## The yes that beats an Esc
 | In the terminal, then the hook's yes | the yes was still delivered | and the file was written |
@@ -120,7 +137,8 @@ heeds `HTTPS_PROXY`; on Linux nothing else could leave, on Windows the program's
 
 ## What it does not say
 - **Anything about an account that is logged in,** whose feature flags can differ, or about auto mode: that is the trial's Part B.
-- A hold longer than 61 minutes, or than 12 for an agent.
+- A hold longer than eight hours, though the limit is set to 24. On Windows one longer than 61 minutes, or a long one for an agent. A night on any other
+  version, with the sandbox on, in a session somebody goes on using, or on a computer that sleeps meanwhile; and more than the one night of each kind.
 - The sandbox on 2.1.357, so step 6: Windows has none, and that version did not run on Linux.
 - That Fleet can do it: nothing of Fleet's own code ran here, and the rule ADR-034 now has for Esc was measured, not built.
 - A held call in `bypassPermissions` or, but for a plan, in `plan`; the Esc race with anything but a file's write; an `Edit` (step 7 sent only `Write`); a
@@ -128,9 +146,10 @@ heeds `HTTPS_PROXY`; on Linux nothing else could leave, on Windows the program's
 - Whether a request stays open where another hook, a repository's say, has answered its call.
 - Whether the owner's `~/.claude` stayed as it was: it was not opened. Claude Code's home, config and temp folders were the rig's.
 
-**Wrong if:** a run of `hook-trial.mjs` with step 1, 2, 4, 6 or 11 on one of these two versions says «NOT AS EXPECTED»; or `hook-probes.mjs esc`
-writes a file by a yes sent 300 ms or more after the key on an idle computer, or with `--load 16` by one sent 1 s or more after it; or `hook-probes.mjs
-late-long --answer no` ends the command, or `more-late --answer no` the next call's question.
+**Wrong if:** a run of `hook-trial.mjs` with step 1, 2, 4, 6 or 11 on one of these two versions says «NOT AS EXPECTED», or on 2.1.341 on Linux one
+with `5 --minutes 480` or `10 --seconds 28800`; or `hook-probes.mjs esc` writes a file by a yes sent 300 ms or more after the key on an idle computer,
+or with `--load 16` by one sent 1 s or more after it; or `hook-probes.mjs late-long --answer no` ends the command, or `more-late --answer no` the next
+call's question.
 
 ## Raw lines
 Of what did not go as the draft said, by the committed scripts: the third agent's on Linux, then the fourth's and the fifth's with their system. The
@@ -153,4 +172,9 @@ late-long · 2.1.341 · linux · no: 10047 ms after the key its request was open
 late-long · 2.1.341 · linux · stop: 10062 ms after the key its request was open, a hook told of its end: false, a prompt box: false; sent: true; the second still asked for 5 s: false, its own yes ran it: false; the command still ran: false, and came to its end: false; the turn went on: false
 late-long · 2.1.357 · win32 · no: 10062 ms after the key its request was open, a hook told of its end: false, a prompt box: false; sent: true; the second still asked for 5 s: true, its own yes ran it: true; the command still ran: true, and came to its end: true; the turn went on: true
 late-long · 2.1.357 · win32 · stop: 10070 ms after the key its request was open, a hook told of its end: false, a prompt box: false; sent: true; the second still asked for 5 s: false, its own yes ran it: false; the command still ran: false, and came to its end: false; the turn went on: false
+```
+And the night's two, which went as expected:
+```
+RESULT step 5 · 2.1.341 (Claude Code) · linux: as expected · held for 480 minutes: true; the yes was sent: true, and it was written: true
+RESULT step 10 · 2.1.341 (Claude Code) · linux: as expected · held for 28800 s with no dialog: true; yes: it ran: true; no: it ran: false, and the agent went on: true; {}: a dialog before it: false, after it: true, nothing ran for 2 s: true, and a yes in the terminal ran it: true
 ```
