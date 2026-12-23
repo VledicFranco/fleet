@@ -51,7 +51,7 @@
 
 ### Decided while building
 - **a. A menu or screen Fleet cannot name is the owner's.** `/model` and `/resume` go with it, as the same rule stops an offer to
-  pay for more. The refusal says so, and the owner gets one event a start (`session.screen.unknown`) where no box is seen at all.
+  pay for more. The refusal says so, and the owner gets one event a start (`session.screen.unknown`) where no box is seen at all, or one in shell mode.
 - **b. On an older node her keys at a prompt still go,** as AC-5 is written. 8f3c3d1e stopped nearly all of them there.
 - **c. A digit and then Enter at a login count as two answers,** and are refused. Another answer goes 5 s after the last.
 - **d. A handoff of a session that was not seen past the question asks the owner on the new account,** whoever hands it off, a
