@@ -1,8 +1,10 @@
 # ADR-032 · Fleet tells Lysica that outside events wait, by count and source, once for each that is new, and her answer to that is not read out
 
-- **Status:** Accepted with the owner's yes to the push that brings it to main. That yes covers three things, to be named in the request:
-  this record, which takes back a sentence the owner accepted in [ADR-020](ADR-020-one-door-for-what-happens-outside.md) (§9), the lines on it in
-  the threat model (T-9, T-10), and «of what kind» in E-12's AC-1 built as «from which source».
+- **Status:** Accepted with the owner's yes to the push that brings it to main. That yes covers four things, to be named in the request:
+  this record, which takes back a sentence the owner accepted in [ADR-020](ADR-020-one-door-for-what-happens-outside.md) (§9); what the notes can cost on
+  the owner's account, with no limit by the hour or day (Decision 2), which ADR-020 did not accept; the lines on it in the threat model (T-9, T-10); and «of
+  what kind» in E-12's AC-1 built as «from which source». Once given, it is written here in the owner's words, and only then does T-9 cite
+  this record as accepted.
 - **Date:** 2026-12-22
 - **Decided by:** an agent, for task E-12 (issue #339)
 
@@ -18,10 +20,15 @@
 ## Decision
 1. **She is told how many wait, from which source, and up to which event** (`packages/hub/src/events/words.ts`). The function that writes the
    note is handed sources and counts, nothing else. This replaces ADR-020 §9: an event still never becomes a prompt, that one waits does.
-2. **Once for each that is new, and rarely.** What arrives within 30 seconds is one note, of all that waits. No other goes in until an
+2. **Once for each that is new.** What arrives within 30 seconds is one note, of all that waits. No other goes in until an
    event newer than the last note's waits: not for time gone by, a decision, a restart, a release or a rotation. A session that takes her place,
-   whose conversation holds no note, is told once. A sender that keeps on brings at most one note for each turn of hers, 15 seconds after it, and none once
-   its part of the queue is full (100, and the mark that says so: ADR-020 §6).
+   whose conversation holds no note, is told once.
+   - **What it costs:** a turn of hers for each note. One session never gets two within 30 seconds, nor one within 15 seconds of a turn of hers. **Nothing else
+     limits how many there are in an hour or a day.** Measured on the hub with a moved clock (`packages/hub/src/events/telling.test.ts`), one sender, what each note told of settled in its turn: 90 notes an
+     hour with an event every 20 seconds and turns of 20; one for each event, so 60 and 30, with an event every minute or two; 120 with turns of no length, the most there can be. The queue's limit (100 for each source, ADR-020 §6) counts
+     what waits, so it stops the notes only where she settles nothing.
+   - **Today it is a few turns a day:** the only sources are the owner's own schedules, each at most once a day, and the weather, about one event every two hours at most for a threshold. An
+     outside webhook waits for A-2 (the owner's condition in ADR-020, which no code holds).
 3. **After the owner's words.** She has been between turns for 15 seconds, and no page said in the last 10 that the owner writes or
    speaks to her (`POST /api/lysica/writing`, the owner's alone). A page says so every 4 seconds while the microphone is on or what was said is written down, and
    while words that changed in the last 2 minutes stand in a box of hers on a page that is looked at. It holds back these notes only: the owner's
@@ -42,15 +49,16 @@
 ## Alternatives rejected
 - **The kind too, as the criterion's words say:** a stranger would put a word of their choice into a prompt of Fleet's own. A list of kinds Fleet
   knows would say nothing the source does not, and each new source would have to be added to it.
-- **A note for each event:** a busy sender would then keep her at work without end, on the owner's tokens.
+- **A note for each event:** a burst would then cost as many turns as it has events.
 - **Counting the owner as typing in her session (`markHuman`) for what they write on a page:** that also holds back her keeper, tasks and answers to cards.
 - **Reading every answer aloud, as before:** she would speak in the room because a stranger's build failed.
-- **A limit of notes an hour:** the queue's own limits bound it already. If it costs too much, that is E-2's to settle, with the owner's rules.
+- **A limit of notes an hour, or a pause that grows while notes follow each other:** past it she would hear later than the minute E-12's AC-1 promises, and no source of today comes near one.
 
 ## Consequences
 - **Text from outside now has a say in when she works,** though never in what the note says. What an event asks for still meets the fence, her
   charter and her limits, and until A-2 no gate (ADR-020, Consequences). The owner's condition there stands: no outside webhook before A-2.
-- Reading and settling them is a turn of hers for each note, on the account she runs on.
+- **A steady sender could use up the account she runs on,** day and night (Decision 2), and what the owner sends her during such a turn she reads when it is over. So a limit is to be chosen
+  before the first outside webhook is connected, with AC-1's minute given up past it.
 - **A question about money is asked in her conversation, not on a card** (V-8). Asked in an answer to such a note, it is a dot on her portrait and not said.
 - **Out of usage, she may hear of it late:** a session at its limit stays `limited` after the reset until somebody prompts it. An answer to
   a card waits the same way. The mending belongs to the node, for both.
@@ -58,4 +66,4 @@
 - Whoever has the owner's cookie can hold these notes back by saying that the owner writes. They can do more than that already (ADR-013).
 
 **Wrong if:** a word an event's sender wrote is found in a prompt Fleet typed; or a second note comes while no newer event waits and the first was
-answered; or one goes in ahead of words the owner was writing to her on an open page less than ten seconds before.
+answered; or one session gets two within 30 seconds; or one goes in ahead of words the owner was writing to her on an open page less than ten seconds before.

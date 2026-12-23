@@ -78,6 +78,33 @@ test('E-12 AC-2: told once: silent until a newer event waits, through a decision
   } finally { b.close(); }
 }));
 
+// The numbers ADR-032 and the threat model (T-9) give, for a third of an hour. The queue's limit does not bound them: she settles what waits, so it never fills.
+test('E-12 AC-2: what a steady sender costs while she settles what each note told her of: never two notes within 30 s nor one within 15 s of her turn, and no other limit', async () => {
+  for (const [every, turn, notes] of [[5, 0, 40], [20, 20, 30], [60, 20, 20], [120, 30, 10], [5, 120, 9]]) {
+    await on(async (w) => {
+      const said = `an event every ${every} s, turns of ${turn} s`, at: number[] = [], rests: number[] = [];
+      let ends = Infinity, ended = -Infinity, most = 0;
+      w.note = async (text) => {
+        at.push(w.clock.t);
+        rests.push(w.clock.t - ended);
+        w.takes(text);
+        ends = w.clock.t + turn * SECOND;
+        for (const e of w.db.outside.list({ state: 'waiting', limit: 1000 })) w.settle(e.id);
+        return { accepted: true };
+      };
+      for (let s = 0; s < 1200; s += 5) {
+        if (s % every === 0) w.event();
+        most = Math.max(most, w.db.outside.waiting().get('webhook.ci')?.waiting ?? 0);
+        if (w.clock.t >= ends) { w.ends(); ended = w.clock.t; ends = Infinity; }
+        await w.pass(5 * SECOND);
+      }
+      assert.equal(at.length, notes, `${said}: notes in 20 minutes`);
+      assert.ok(at.slice(1).every((x, i) => x - at[i] >= 30 * SECOND) && rests.every((ms) => ms >= 15 * SECOND), said);
+      assert.ok(most < 30, `${said}: at most ${most} waited`);
+    })();
+  }
+});
+
 test('E-12 AC-2: an event settled before she was told is not told', on(async (w) => {
   w.settle(w.event());
   await w.pass(5 * MIN);
@@ -183,10 +210,12 @@ test('an event that comes while her turn on the note lasts is told once that tur
 }));
 
 test('her computer refuses it: nothing was typed, so it is offered again soon, and the log says each reason once', on(async (w) => {
-  w.note = async () => boxHolds();
+  const at: number[] = [];
+  w.note = async () => { at.push(w.clock.t); return boxHolds(); };
   w.event();
   await w.pass(5 * MIN);
-  assert.ok(w.notes.length > 10);
+  assert.ok(at.length > 10);
+  assert.deepEqual([...new Set(at.slice(1).map((t, i) => t - at[i]))], [10 * SECOND], 'not at every look: her computer is asked every 10 s');
   assert.deepEqual(w.events('lysica.events.failed'), [{ error: 'words stand in its prompt box', again: true }]);
   assert.equal(w.db.state('events.told', (v) => v as { upTo: number; typing?: object }).get('lysica')?.typing, undefined);
 }));

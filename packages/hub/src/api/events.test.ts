@@ -251,8 +251,11 @@ test('E-12 AC-1, AC-3 (the hub\'s own run): a signed webhook has the hub tell Ly
     const looked = () => new Promise((r) => setTimeout(r, 60));
     await w.post('ci', raw);
     await looked();
+    // Her computer is away until the page has spoken: a look between the clock's jump and the page's word would rightly tell her.
+    w.hub.reported.delete('n1');
     passed = 60_000;
     assert.deepEqual(await w.owner('POST', '/api/lysica/writing').then((r) => [r.status, r.body]), [200, { ok: true }]);
+    w.hub.reported.add('n1');
     await looked();
     assert.equal(notes.length, 0, 'the owner is writing to her');
     passed += 20_000;

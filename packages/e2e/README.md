@@ -32,7 +32,7 @@ Lysica, also while a release changes the hub, and leave no process behind.
 ## Inside
 `src/harness.ts` (the Fleet under test and its processes), `src/ui.ts` (browser helpers), `src/*.test.ts` (what needs the hub
 and the node in one process, through their doors, with a stub computer: run by `npm test`, not by Playwright), `tests/*.spec.ts` (one
-file per area: platform, sessions, rotation, durability, supervisor, lysica, persona, workstreams, digest, mission, glass, plugins, ux, vault, events, domains, hygiene, release, release-sessions, resources, cards, phone, tray, links, live), `playwright.config.ts`.
+file per area: platform, sessions, rotation, durability, supervisor, lysica, persona, workstreams, digest, mission, glass, plugins, ux, vault, events, events-told, domains, hygiene, release, release-sessions, resources, cards, phone, tray, links, live), `playwright.config.ts`.
 
 ## Verification
 It is the verification, on one worker (`live.spec.ts` aside); `tools/ci-local.sh` runs it before anything

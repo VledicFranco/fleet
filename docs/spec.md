@@ -1015,6 +1015,7 @@ source), `packages/hub/src/time-place/` (the clock and the weather), routes in `
     on a page that is looked at. The hub goes by it for 10 s, and takes it as said when it starts to serve.
   - **Once:** no second note until an event newer than the last note's waits. Kept in `db.state('events.told')` by her session, so a restart, a release and a
     rotation repeat nothing; a session that takes her place is told once of all that waits.
+  - **What it costs:** a turn of hers for each note, never two within 30 s for one session nor one within 15 s of a turn of hers, and no limit by the hour or day (ADR-032, Decision 2).
   - **Whether she had it** is read off her session's log: a prompt that holds the whole note, and then a turn that ended or was interrupted. One she never took, or whose turn an error
     broke off (`hook.StopFailure`), is typed again after 1 minute and after 5 more, then given up. One her computer refused was not typed, and is offered again 10 s later.
     `lysica.events.failed` `{error, again}` says so: `again: true` for a refusal, once while its reason is the same; `again: false` when it is given up.
@@ -1145,7 +1146,8 @@ How long the owner looked at Fleet, what was asked of them and what the supervis
     session ending, restarting or being replaced (the next goes on with the work), the hub restarting.
   - **Where it cannot tell, the act is left out:** every act while an answer holds is, whatever it was for, and a week's record from before this counts none.
   - **What it misses:** what the owner answered while a hub from before this served, if that hub also gave her the answer; and an act she does for an answer after the owner sent her something else counts as without a card. So do acts the
-    owner asked for in words, and those after a card nobody answered in time.
+    owner asked for in words, and those after a card nobody answered in time. The other way round, what she does on outside events or after news of a release, from an
+    answered card until the owner's next words or answer to her, is not counted: `uncarded` is then too low.
 - **A week** is Monday to Sunday in the time zone the owner's page last said (UTC until then). Kept through `db.state` (ADR-016):
   `measure.days`, `measure.weeks`, `measure.questions`, `measure.answers`, `measure.zone`.
 - **Seen:** one line under the dock on the canvas, this week's numbers with last week's in brackets.

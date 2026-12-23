@@ -161,8 +161,8 @@ wait unless `state` names another, at most 50, and `limit=0` for the count alone
   (A-2) every decision would wait for the owner. Triage changes only the event's own row. What she does about it (a task, a
   prompt) passes the gate, which holds nothing until then (see the Consequences).
 - **Telling Lysica by a prompt the moment one arrives:** text from outside would choose when she works. E-2 decides that
-  with limits. *Since E-12 (2026-12-22, [ADR-032](ADR-032-lysica-is-told-that-outside-events-wait.md)):* she is told that some wait, with limits, and
-  not at the moment one arrives.
+  with limits. *Since E-12 (2026-12-22, [ADR-032](ADR-032-lysica-is-told-that-outside-events-wait.md)):* she is told that some wait, not at
+  the moment one arrives and never twice within 30 seconds, but with no limit by the hour or day.
 
 ## Consequences
 - **How far ADR-017 holds here.** It ends «Wrong if: … a message written by someone else ever causes a write nobody asked
