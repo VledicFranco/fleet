@@ -90,7 +90,7 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
 - `mission`: the canvas. `scene.ts` and `layout.ts` (pure), and `moves.ts` ← `cards.tsx` (one card, drawn both as a name with its
   state and whole; the stylesheet shows the one for the distance), `Ties.tsx` (the line between a session and its account, for a look or a move) and `takes.tsx` (what a computer's sessions take, on its zone's head) ← `Canvas.tsx` (React Flow, `@xyflow/react`, and the
   camera) ← `Mission.tsx`, which lays the tray, the dock, the counts and the camera's buttons (`Status.tsx`) and the first steps
-  (`Setup.tsx`) over it. On small screens: `packages/e2e/tests/mission-room.spec.ts`.
+  (`Setup.tsx`) over it, and keeps the canvas clear of a phone's sheet (`sheet.ts`). On small screens: `packages/e2e/tests/mission-room.spec.ts`.
 - `measure`: when a page is looked at, told to the hub, and the week's line under the dock (H-12; [README](src/measure/README.md)).
 - `app`: `App.tsx` (the cookie, the keys, and which panel an address opens), `Panel.tsx` (its bar holds the notes the canvas
   can no longer show: a new build, Lysica's switch, the hub out of reach), `TopBar.tsx`. The canvas stays mounted under
@@ -117,7 +117,7 @@ form, and an opened card whose list moves or changes; `plugins/accounts.test.ts`
 `mission/ties.test.ts` and `mission/moves.test.ts`: which account a session's card says and what an account's says of its usage, and for how long a move shows;
 `kit/takes.test.ts` and `mission/takes.test.ts`: what sessions take, in words, following each reading, and nothing where it is not known;
 `kit/timeline.test.ts`: a session's timeline says each thing once;
-`mission/domains.test.ts`: a session's domain on its card, under the pointer over it and on its row, and nothing of domains without them;
+`mission/domains.test.ts`: a session's domain on its card, under the pointer over it and on its row, and nothing of domains without them; `mission/sheet.test.ts`: the room kept for a phone's sheet;
 `measure/measure.test.ts`: when a page counts as looked at, what is kept while the hub is away, and the week's line;
 `data/data.test.ts`: reconnect delays, when a page is stale, a reveal without a password, a 401 asking for a new cookie,
 whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's place, the domains, when a new or restarted page has been greeted); what a second tap, a busy fleet or a half-typed line does over time, on a page without a browser

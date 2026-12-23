@@ -234,7 +234,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas({ zo
   const nodes = useNodes(zones, placed, shape, face, herAccount, arranging, drag);
   const edges = useMemo<Edge[]>(() => zones.map((z) => {
     const [from, to] = line(z.side, shape);
-    return { id: `e:${z.id}`, ...(shape === 'tall' ? { type: 'smoothstep', pathOptions: { offset: 0, borderRadius: 12 } } : {}), zIndex: z.tone === 'needs-you' ? 1 : 0, source: 'lysica', target: z.id, sourceHandle: from, targetHandle: to, className: `mission-edge edge-${z.tone}`, focusable: false, selectable: false, ariaLabel: `${z.title}: ${TONE_WORDS[z.tone]}` };
+    return { id: `e:${z.id}`, ...(shape === 'tall' ? { type: 'smoothstep', pathOptions: { offset: 0, borderRadius: 12 } } : {}), zIndex: shape === 'tall' && z.tone === 'needs-you' ? 1 : 0, source: 'lysica', target: z.id, sourceHandle: from, targetHandle: to, className: `mission-edge edge-${z.tone}`, focusable: false, selectable: false, ariaLabel: `${z.title}: ${TONE_WORDS[z.tone]}` };
   }), [zones, shape]);
 
   /** What a drag does, with the arrow keys, for the zone the keyboard stands in. */

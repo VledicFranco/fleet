@@ -85,7 +85,8 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
   each zone's name.
 - **A low window** (a phone on its side) has them in one row, at most three cards high: «Life» and her board to her left,
   the computers and the engine room to her right. The count of what waits stands beside the dock and opens over the canvas.
-  In both of these shapes every card is one row; the rest is read opened.
+  In both of these shapes every card is one row; the rest is read opened. Here her lines run behind the zones, amber ones
+  too: over them they would cross the names of the zone before.
 - **Three distances.** A distance is left a little later than it is entered, so a slow pinch never flickers.
 
 | Distance | Zoom | What shows |
@@ -101,7 +102,9 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
   «Show everything» (`0`) frames it all and follows again; where the first look leaves something out, the next press shows
   all of it as tiles, with names of up to two lines, and one more goes back. A panel that covers the canvas closes onto the view it opened
   over, and while it is open the camera's keys do nothing.
-- **What stands over it on a small screen.** A first step is never under the dock or the sheet: it scrolls, and takes the place of the camera's button.
+- **What stands over it on a small screen.** What the camera brings into view is clear of the closed sheet, as high as its
+  question makes it, and at least 160 px are left for it; it does not move with each question, only for a higher one. An open
+  sheet moves nothing. A first step is never under the dock or the sheet: it scrolls, and takes the place of the camera's button.
 - **Moving about.** Drag or scroll to pan; pinch, or scroll with Ctrl or ⌘, to zoom: in to twice the size, out until
   everything is in view as tiles with a little around it, and no farther. The counts of the status line, the buttons and
   `Tab` reach everything without a drag.

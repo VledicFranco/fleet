@@ -15,10 +15,11 @@ import { useMoves, usePageShown } from './moves.ts';
 import { countTones, liveOf, onAccount, sceneOf, tiesOf } from './scene.ts';
 import { usePlaces } from './places.ts';
 import { NoComputers, Onboarding } from './Setup.tsx';
+import { useSheet } from './sheet.ts';
 import { Controls, Status } from './Status.tsx';
 
 /** What the page's own controls cover, in pixels: the stylesheet draws them to it (mission.css, app.css). */
-const BAR = 64, DOCK = 88, EDGE = 20, TRAY = 368, SHEET = 144, SIDE_PANEL = 472;
+const BAR = 64, DOCK = 88, EDGE = 20, TRAY = 368, SIDE_PANEL = 472;
 
 export type Cover = 'none' | 'side' | 'all';
 export interface MissionHandle { fit(): void; next(): void; zoom(by: 'in' | 'out'): void }
@@ -109,15 +110,17 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   // Who commands is asked first, before a computer or an account: nobody chose yet (V-10).
   const setup = commander.loaded && commander.chosen === null ? <ChooseCommander />
     : nodes.length === 0 ? <NoComputers /> : accounts.length === 0 ? <Onboarding nodes={nodes} /> : null;
+  const foot = useRef<HTMLDivElement>(null);
   // As long as the tray's last card stays, so does its room: the canvas moves once, also when the next question comes right after.
-  const tray = useSteady(inTray.length ? ['tray'] : [], String, 1).length > 0 && cover === 'none';
+  const asking = useSteady(inTray.length ? ['tray'] : [], String, 1).length > 0, tray = asking && cover === 'none';
   const open = small ? sheetOpen : trayOpen;
   // On a low screen a sheet would take what is left of the canvas: there the tray is its count until it is opened.
   const sheet = small && !low;
+  const sheetHigh = useSheet(foot, asking && sheet, tray && sheet && !open, BAR + DOCK);
   const now: Pick<Room, 'top' | 'right' | 'bottom' | 'left'> = {
     top: BAR + (setup ? firstHeight + EDGE : 0), left: EDGE,
     right: cover === 'side' && !small ? SIDE_PANEL : tray && !small && open ? TRAY : EDGE,
-    bottom: (dock ? DOCK : EDGE) + (tray && sheet ? SHEET : 0),
+    bottom: (dock ? DOCK : EDGE) + (tray ? sheetHigh : 0),
   };
   // Under a panel that covers it all the canvas keeps its view: it is where the owner left it when they come back.
   const covered = useRef(now);
@@ -135,7 +138,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
         <Controls onFit={fit} onZoom={(by) => canvas.current?.zoom(by)} arranging={arranging} arranged={arranged}
           onArrange={() => setArranging((v) => !v)} onReset={reset} />
       )}
-      <div className="mission-foot">
+      <div ref={foot} className="mission-foot">
         {cover === 'none' && <Decisions items={inTray} count={waiting - (inDock ? 1 : 0)} lost={lost !== null} greeted={fleet.greeted} sheet={sheet} open={open} onOpen={small ? setSheetOpen : setTrayOpen} plugins={{ press, mend, openLink }} />}
         {dock && <Dock lost={lost !== null} />}
       </div>

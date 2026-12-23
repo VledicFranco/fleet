@@ -81,4 +81,35 @@ test.describe('with a fleet', () => {
     await expect.poll(camera).toBe(first);
     await page.context().close();
   });
+
+  test('on a phone the card a count goes to stands clear of the sheet; on its side the dock is clear of the count and of the button, beside a notch too', async ({ browser }) => {
+    for (const name of ['one', 'four']) await fleet.ok('POST', `/api/sessions/${(await fleet.session(name)).id}/prompt`, { text: `create file ${'a-folder-of-many/'.repeat(23)}${name}.txt` });
+    await fleet.waitFor((st) => st.sessions.filter((s) => s.pendingPermission).length === 2, 20_000, 'two permissions');
+    for (const size of [PHONE, SMALL]) {
+      const page = await open(browser, fleet, size), sheet = page.getByTestId('needs-you');
+      await expect(sheet.locator('.decision')).toHaveCount(1);
+      // As high as a long command makes it: on the small phone it reaches where a card would stand if the canvas did not know.
+      expect((await sheet.boundingBox())!.height, 'the sheet').toBeGreaterThan(280);
+      for (const name of ['one', 'four']) {
+        await page.getByTestId('count-needs-you').tap();
+        await expect.poll(async () => { const b = await page.getByTestId(`session-card-${name}`).boundingBox(), s = await sheet.boundingBox(); return !!b && !!s && b.y > 0 && b.y + b.height <= s.y; }, { message: `${name} at ${size.width}` }).toBe(true);
+      }
+      await shot(page, `counted-${size.width}`);
+      await page.context().close();
+    }
+    const page = await open(browser, fleet, SIDE);
+    await expect(page.getByTestId('needs-you')).toBeVisible();
+    for (const notch of [0, 59]) {
+      await (await page.context().newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride', { insets: { left: notch, right: notch, bottom: notch ? 21 : 0 } });
+      await expect.poll(() => page.evaluate(() => {
+        const at = (q: string) => document.querySelector(q)!.getBoundingClientRect();
+        return at('[data-testid="needs-you"]').right <= at('.lys-dock').left && at('.lys-dock').right <= at('.hud-controls').left;
+      }), { message: `a notch of ${notch}` }).toBe(true);
+    }
+    // In one row a line to the next zone would run over the names of the one before it.
+    expect(await page.locator('.react-flow__edges svg').evaluateAll((all) => all.map((e) => getComputedStyle(e).zIndex).filter((z) => Number(z) > 0))).toEqual([]);
+    await shot(page, 'on-its-side');
+    await page.context().close();
+    for (const name of ['one', 'four']) await fleet.ok('POST', `/api/sessions/${(await fleet.session(name)).id}/answer`, { choice: 2 });
+  });
 });
