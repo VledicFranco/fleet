@@ -126,7 +126,8 @@ export class TaskRunner {
   /** Ends a task for `by`; its worker is stopped too, unless it is not theirs to stop (rules cancelStops) or the owner wrote in it. */
   cancel(id: number, by: Actor): TaskInfo {
     const t = this.must(id);
-    if (FINAL.includes(t.status)) throw new HttpError(409, `task ${id} already ended (${t.status})`);
+    // Also by the owner's no to its retry that no tick has seen yet: its worker is then left for them.
+    if (FINAL.includes(t.status) || this.retryDecided(t)) throw new HttpError(409, `task ${id} already ended (${this.must(id).status})`);
     const worker = (t.sessionId ? this.hub.sessions.get(t.sessionId) : undefined) ?? { role: 'worker', grant: 'observe' };
     const leaves = !cancelStops(by, t.createdBy, worker, this.hub.db.setting(DRIVE_ALL) === 'true');
     return this.finish(t, 'canceled', { reason: 'canceled', leaves }) ?? this.must(id);
@@ -240,7 +241,7 @@ export class TaskRunner {
       return;
     }
     const attempts = t.attempts + 1;
-    const claimed = this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { status: 'working', attempts, leaseUntil: this.leaseEnd(), reason: null, accountId, checkedAt: this.iso() }, this.iso());
+    const claimed = this.store.update(t.id, { attempts: t.attempts, from: ['queued'] }, { status: 'working', attempts, leaseUntil: this.leaseEnd(), reason: null, accountId, checkedAt: this.iso(), ownerWrote: '' }, this.iso());
     if (!claimed) return;
     let s: SessionInfo;
     try {

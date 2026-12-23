@@ -15,6 +15,34 @@ test('a table without the newer columns gets them, and keeps its tasks', () => {
   assert.deepEqual(store.owed(), []);
 });
 
+test('A-24 AC-2: a task at work when its table gets the column says that nobody noted where the owner wrote, until this release starts a worker for it', () => {
+  const db = new DatabaseSync(':memory:');
+  const first = new TaskStore(db);
+  const [a, b] = ['a', 'b'].map((key) => first.add({ key, objective: 'o', output: 'f', done: { kind: 'owner' }, nodeId: 'n1', cwd: '/w', accountId: null, model: null, maxAttempts: 1, deadlineAt: '2099-01-01T00:00:00.000Z', createdBy: 'owner' }).task.id);
+  for (const id of [a, b]) first.update(id, { attempts: 0 }, { status: 'working', sessionId: `s-${id}` });
+  db.exec('DROP INDEX tasks_stop_owed');
+  for (const c of ['stop_owed', 'owner_wrote']) db.exec(`ALTER TABLE tasks DROP COLUMN ${c}`);
+  const store = new TaskStore(db);
+  store.update(b, { attempts: 0 }, { sessionId: 's-new', ownerWrote: '' });
+  for (const id of [a, b]) store.update(id, { attempts: 0 }, { status: 'canceled', stopOwed: true });
+  assert.deepEqual(store.owed().map((t) => [t.id, t.sessionId, t.ownerWrote]), [[a, `s-${a}`, null], [b, 's-new', '']]);
+});
+
+test('A-24: a stop that was asked for stays so on the record, for the hub that sees the session end; its session is kept where the start was never answered', () => {
+  const store = new TaskStore(new DatabaseSync(':memory:'));
+  const { id } = store.add({ key: 'k', objective: 'o', output: 'f', done: { kind: 'owner' }, nodeId: 'n1', cwd: '/w', accountId: null, model: null, maxAttempts: 1, deadlineAt: '2099-01-01T00:00:00.000Z', createdBy: 'owner' }).task;
+  const owed = () => store.owed().map((t) => [t.asked, t.sessionId]);
+  store.stopAsked(id, 's-1', true);
+  assert.deepEqual([owed(), store.get(id)!.sessionId], [[], null], 'nothing is owed yet');
+  store.update(id, { attempts: 0 }, { status: 'canceled', stopOwed: true });
+  assert.deepEqual(owed(), [[false, null]]);
+  store.stopAsked(id, 's-1', true);
+  assert.deepEqual(owed(), [[true, 's-1']]);
+  store.stopAsked(id, 's-2', false);
+  assert.deepEqual(owed(), [[false, 's-1']], 'it did nothing, and its worker is the one known');
+  assert.deepEqual([store.stopSettled(id), owed()], [true, []]);
+});
+
 test('A-24: the stop a task owes and the session its owner wrote in stay on its record until settled, and only what can still matter is written', () => {
   const store = new TaskStore(new DatabaseSync(':memory:'));
   const add = (key: string) => store.add({ key, objective: 'o', output: 'f', done: { kind: 'owner' }, nodeId: 'n1', cwd: '/w', accountId: null, model: null, maxAttempts: 1, deadlineAt: '2099-01-01T00:00:00.000Z', createdBy: 'owner' }).task.id;

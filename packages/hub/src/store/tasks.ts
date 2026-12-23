@@ -23,15 +23,21 @@ export interface NewTask {
   integrity?: WrittenWith;
 }
 
-/** `stopOwed`: Fleet ended the task and its worker is still to be stopped (A-24). It stays on this record: nobody outside the hub is told. */
-export type TaskPatch = Partial<Pick<TaskInfo, 'status' | 'sessionId' | 'accountId' | 'attempts' | 'leaseUntil' | 'reason' | 'verified' | 'finishedAt' | 'cwd' | 'startedAt' | 'checkedAt' | 'suggestionId' | 'startLost'> & { stopOwed: boolean }>;
+/**
+ * Two things stay on this record, and nobody outside the hub is told (A-24). `stopOwed`: Fleet ended the task and its worker
+ * is still to be stopped. `ownerWrote`: '' as a hub that notes where the owner writes starts a worker for it.
+ */
+export type TaskPatch = Partial<Pick<TaskInfo, 'status' | 'sessionId' | 'accountId' | 'attempts' | 'leaseUntil' | 'reason' | 'verified' | 'finishedAt' | 'cwd' | 'startedAt' | 'checkedAt' | 'suggestionId' | 'startLost'> & { stopOwed: boolean; ownerWrote: '' }>;
 
-/** An ended task whose worker is still to be stopped, and the session of it the owner wrote in, if they did. */
-export type OwedStop = TaskInfo & { ownerWrote: string | null };
+/**
+ * An ended task whose worker is still to be stopped. `asked`: a stop was asked for that may end it, or did. `ownerWrote`: the
+ * session of it the owner wrote in, '' for none, null where nobody noted it: a release before A-24 started its worker.
+ */
+export type OwedStop = TaskInfo & { asked: boolean; ownerWrote: string | null };
 
 const COLS: Record<keyof TaskPatch, string> = {
   status: 'status', sessionId: 'session_id', accountId: 'account_id', attempts: 'attempts', leaseUntil: 'lease_until',
-  reason: 'reason', verified: 'verified', finishedAt: 'finished_at', cwd: 'cwd', startedAt: 'started_at', checkedAt: 'checked_at', suggestionId: 'suggestion_id', startLost: 'start_lost', stopOwed: 'stop_owed',
+  reason: 'reason', verified: 'verified', finishedAt: 'finished_at', cwd: 'cwd', startedAt: 'started_at', checkedAt: 'checked_at', suggestionId: 'suggestion_id', startLost: 'start_lost', stopOwed: 'stop_owed', ownerWrote: 'owner_wrote',
 };
 
 export const ACTIVE: readonly TaskStatus[] = ['queued', 'working', 'verifying', 'suspended'];
@@ -48,7 +54,7 @@ export class TaskStore {
     `);
     // A table made before these columns existed gets them.
     addColumns(db, 'tasks', { started_at: 'TEXT', checked_at: 'TEXT', suggestion_id: 'INTEGER', start_lost: 'INTEGER', integrity: 'TEXT', stop_owed: 'INTEGER', owner_wrote: 'TEXT' });
-    db.exec('CREATE INDEX IF NOT EXISTS tasks_stop_owed ON tasks(id) WHERE stop_owed = 1');
+    db.exec('CREATE INDEX IF NOT EXISTS tasks_stop_owed ON tasks(id) WHERE stop_owed > 0'); // 1: owed; 2: and asked for
   }
 
   /** Files a task, or returns the one already filed under its key (`existing`). */
@@ -84,12 +90,20 @@ export class TaskStore {
 
   /** The ended tasks whose worker is still to be stopped, the oldest first. */
   owed(): OwedStop[] {
-    return (this.db.prepare('SELECT * FROM tasks WHERE stop_owed = 1 ORDER BY id').all() as Row[]).map((r) => ({ ...toTask(r), ownerWrote: (r.owner_wrote as string) ?? null }));
+    return (this.db.prepare('SELECT * FROM tasks WHERE stop_owed > 0 ORDER BY id').all() as Row[]).map((r) => ({ ...toTask(r), asked: Number(r.stop_owed) > 1, ownerWrote: (r.owner_wrote as string) ?? null }));
+  }
+
+  /**
+   * The stop owed is asked for in this session (`may`: it may end it), or is known to have done nothing: whichever hub sees the
+   * session end then knows whether Fleet ended it. A worker whose start was never answered is on the record from here on.
+   */
+  stopAsked(id: number, sessionId: string, may: boolean): void {
+    this.db.prepare('UPDATE tasks SET stop_owed = ?, session_id = coalesce(session_id, ?) WHERE id = ? AND stop_owed > 0').run(may ? 2 : 1, sessionId, id);
   }
 
   /** Its worker has ended, or stays: no stop is owed any more. False when none was. */
   stopSettled(id: number): boolean {
-    return this.db.prepare('UPDATE tasks SET stop_owed = NULL WHERE id = ? AND stop_owed = 1').run(id).changes > 0;
+    return this.db.prepare('UPDATE tasks SET stop_owed = NULL WHERE id = ? AND stop_owed > 0').run(id).changes > 0;
   }
 
   /**
@@ -99,7 +113,7 @@ export class TaskStore {
    */
   ownerWrote(id: number, sessionId: string): void {
     this.db.prepare(`UPDATE tasks SET owner_wrote = ? WHERE id = ? AND (session_id IS NULL OR session_id = ?) AND owner_wrote IS NOT ?
-      AND (stop_owed = 1 OR status IN (${ACTIVE.map(() => '?').join(',')}))`).run(sessionId, id, sessionId, sessionId, ...ACTIVE);
+      AND (stop_owed > 0 OR status IN (${ACTIVE.map(() => '?').join(',')}))`).run(sessionId, id, sessionId, sessionId, ...ACTIVE);
   }
 
   /** How many tasks were filed since `since` (an ISO time). */

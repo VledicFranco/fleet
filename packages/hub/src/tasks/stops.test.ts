@@ -32,10 +32,13 @@ const after = async (w: World, max: number, ok: () => boolean, runner: TaskRunne
 };
 const ended = (w: World, id: string) => () => w.sessions.get(id)!.state === 'exited';
 const asked = (w: World) => w.calls.filter((c) => c.method === 'session.kill').map((c) => c.params.sessionId);
+/** What the timeline says of stops: who made each, of which session, and why, or why it did not go through. */
+const told = (w: World) => w.events.filter((e) => e.kind === 'audit.kill').map((e) => [e.actor, e.sessionId, e.data.failed ? `failed: ${e.data.failed}` : e.data.reason]);
 /** The owner's keys in a session's terminal, as the hub tells of them. */
 const typed = (w: World, id: string) => { w.hub.bus.emit('typed', id, 'x'); };
 
 test('A-24 AC-1: solved, failed its last check, past its deadline or canceled: its worker is stopped within 30 s, once, and that is written down', async () => {
+  const words: Record<string, string> = { solved: 'its task is solved', residual: 'its task ended unsolved', canceled: 'its task was canceled' };
   const ends: Array<[string, string, Parameters<typeof world>[0], Record<string, unknown>, (w: World, t: { id: number; worker: string }) => unknown]> = [
     ['solved', 'file found', { check: () => found }, {}, (w, t) => w.stop(t.worker)],
     ['solved', 'the owner confirmed', {}, { done: { kind: 'owner' } }, async (w, t) => { await w.stop(t.worker); w.runner.confirm(t.id, true); }],
@@ -52,9 +55,8 @@ test('A-24 AC-1: solved, failed its last check, past its deadline or canceled: i
     assert.ok(took, `${reason}: its worker is stopped within 30 s`);
     assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.reason], [status, reason]);
     assert.equal(await after(w, 60, () => asked(w).length > 1), null, `${reason}: asked once, and never again`);
-    const told = w.events.filter((e) => e.kind === 'audit.kill');
-    assert.deepEqual(told.map((e) => [e.actor, e.sessionId, e.nodeId, e.data.task]), [['system', t.worker, 'n1', t.id]], reason);
-    assert.match(String(told[0].data.reason), /^its task ended \(/);
+    assert.deepEqual(told(w), [['system', t.worker, words[status]]], `${reason}: in the owner's words`);
+    assert.deepEqual(w.events.filter((e) => e.kind === 'audit.kill').map((e) => [e.nodeId, e.data.task]), [['n1', t.id]]);
   }
 });
 
@@ -64,14 +66,14 @@ test('A-24 AC-1: a stop that failed, or was answered while the worker runs on, i
   await w.stop(t.worker);
   assert.ok(await after(w, 30, ended(w, t.worker)), 'two stops that did nothing, and still within 30 s');
   assert.equal(asked(w).length, 3);
-  assert.ok(w.calls.filter((c) => c.method === 'session.kill').every((c) => (c.ms ?? Infinity) <= 10_000), 'one that is not answered is given up in time for the next');
+  assert.ok(w.calls.filter((c) => c.method === 'session.kill').every((c) => (c.ms ?? Infinity) < 10_000), 'one that is not answered is given up in time for the next, two ticks later');
 
   const runsOn = world({ check: () => found, stops: () => 'runs' });
   const u = await atWork(runsOn);
   await runsOn.stop(u.worker);
   await after(runsOn, 60, () => false);
   assert.equal(asked(runsOn).length, 6, 'one it cannot end is asked every 10 s, not every tick');
-  assert.equal(runsOn.events.filter((e) => e.kind === 'audit.kill').length, 0, 'and never told as stopped');
+  assert.deepEqual(told(runsOn), [['system', u.worker, 'failed: its computer says it stopped, and it still runs']], 'told once as a stop that did not go through, never as one that did');
 
   const dies = world({ check: () => found, stops: (n) => (n === 1 ? new HttpError(503, 'the link closed') : null) });
   const v = await atWork(dies);
@@ -79,6 +81,94 @@ test('A-24 AC-1: a stop that failed, or was answered while the worker runs on, i
   await after(dies, 5, () => false);
   const next = dies.nextHub(dies.runner);
   assert.ok(await after(dies, 30, ended(dies, v.worker), next), 'the next hub asks for the stop the first one owed');
+});
+
+test('A-24 AC-1: the timeline says how a worker ended: by a stop that may have ended it, also where another hub sees the end; not where it ended another way', async () => {
+  const lost = () => new HttpError(504, 'no answer in time');
+  const unanswered = () => new Promise<null>(() => undefined);
+  /** A task solved, and the stop of its worker asked for once, five seconds later. */
+  const asking = async (stops: () => Error | 'runs' | Promise<null>) => {
+    const w = world({ check: () => found, stops });
+    const t = await atWork(w);
+    await w.stop(t.worker);
+    await after(w, 5, () => false);
+    assert.deepEqual(asked(w), [t.worker]);
+    return { w, ...t };
+  };
+  const over = (w: World, id: string) => { w.sessions.get(id)!.state = 'exited'; };
+  const stopped = (id: string) => ['system', id, 'its task is solved'];
+
+  // The hub died before it heard the answer: the next one finds the worker ended.
+  const a = await asking(unanswered);
+  over(a.w, a.worker);
+  await after(a.w, 5, () => false, a.w.nextHub(a.w.runner));
+  assert.deepEqual([told(a.w), a.w.store.owed()], [[stopped(a.worker)], []]);
+
+  // The answer came before the session's own word that it ended (its computer sends that up to 40 ms later): no failure.
+  const b = await asking(() => 'runs');
+  over(b.w, b.worker);
+  await after(b.w, 60, () => false);
+  assert.deepEqual([told(b.w), asked(b.w).length], [[stopped(b.worker)], 1]);
+
+  // The owner typed there while it was being stopped: nothing is asked again, and that stop is still told as Fleet's.
+  const c = await asking(unanswered);
+  typed(c.w, c.worker);
+  await after(c.w, 5, () => false);
+  over(c.w, c.worker);
+  await after(c.w, 60, () => false);
+  assert.deepEqual([told(c.w), asked(c.w).length, c.w.store.owed()], [[stopped(c.worker)], 1, []]);
+
+  // Its stops did nothing, and then the owner closed it, or it ended by itself: Fleet did not stop it.
+  for (const theirs of [true, false]) {
+    const d = await asking(() => 'runs');
+    await after(d.w, 30, () => false);
+    if (theirs) typed(d.w, d.worker);
+    over(d.w, d.worker);
+    await after(d.w, 60, () => false);
+    assert.deepEqual([told(d.w).map((x) => String(x[2]).slice(0, 7)), d.w.store.owed()], [['failed:'], []], theirs ? 'the owner closed it' : 'by itself');
+  }
+  // Its first stop was never answered, and in the seconds after that the owner wrote in it and closed it.
+  const g = await asking(lost);
+  typed(g.w, g.worker);
+  over(g.w, g.worker);
+  await after(g.w, 60, () => false);
+  assert.deepEqual([told(g.w), g.w.store.owed()], [[['system', g.worker, 'failed: no answer in time']], []]);
+  // Stops that fail each time for another reason: the first is told, and no more.
+  let n = 0;
+  const h = await asking(() => new HttpError(504, `reason ${++n}`));
+  await after(h.w, 60, () => false);
+  assert.deepEqual([told(h.w), asked(h.w).length > 3], [[['system', h.worker, 'failed: reason 1']], true]);
+  // Its computer refused the stop, and it ended before the next one was asked.
+  const e = await asking(() => new HttpError(503, 'shutting down', true));
+  over(e.w, e.worker);
+  await after(e.w, 60, () => false);
+  assert.deepEqual(told(e.w), [['system', e.worker, 'failed: shutting down']]);
+
+  // Neither its start nor its stop was answered: its worker is on the task's record from the stop on.
+  const f = world({ lost, stops: lost });
+  const { task } = await f.runner.create(brief, 'human');
+  await f.runner.tick();
+  f.runner.cancel(task.id, 'human');
+  f.sessions.set('late', { id: 'late', nodeId: 'n1', name: `task-${task.id}`, cwd: '/w/app', role: 'worker', grant: 'observe', state: 'busy' } as SessionInfo);
+  await after(f, 5, () => false);
+  over(f, 'late');
+  await after(f, 60, () => false);
+  assert.deepEqual(told(f), [['system', 'late', 'failed: no answer in time'], ['system', 'late', 'its task was canceled']]);
+  assert.equal(f.store.get(task.id)!.sessionId, 'late');
+});
+
+test('A-24 AC-1: a worker its computer lists and this hub cannot read is running: its stop is asked for, and stays owed', async () => {
+  const w = world({ check: () => found });
+  const t = await atWork(w);
+  await w.stop(t.worker);
+  w.sessions.delete(t.worker);
+  w.unread.add(t.worker);
+  assert.ok(await after(w, 30, () => asked(w).length > 0));
+  await after(w, 60, () => false);
+  assert.deepEqual(w.store.owed().map((x) => x.id), [t.id]);
+  w.unread.delete(t.worker);
+  await after(w, 5, () => false);
+  assert.deepEqual(w.store.owed(), []);
 });
 
 test('A-24 AC-1: another task\'s check that hangs holds back neither a deadline nor the stop after it', async () => {
@@ -136,6 +226,15 @@ test('A-24: what must not change: a result or a retry the owner refused keeps it
   assert.equal(await after(d, 180, () => asked(d).length > 0), null);
   assert.equal(d.store.get(u.id)!.reason, 'retry_dismissed');
 
+  // Nor by a cancel that comes before a tick saw them dismiss its retry: the task had ended by that, as it is told.
+  const c = world({ check: () => missing });
+  const x = await atWork(c, {}, 'supervisor');
+  await c.stop(x.worker);
+  c.suggestions[0].status = 'dismissed';
+  assert.throws(() => c.runner.cancel(x.id, 'supervisor'), (e) => e instanceof HttpError && e.status === 409 && /already ended \(residual\)/.test(e.message));
+  assert.equal(await after(c, 180, () => asked(c).length > 0), null);
+  assert.equal(c.store.get(x.id)!.reason, 'retry_dismissed');
+
   const old = world({ check: () => found });
   const v = await atWork(old);
   old.store.update(v.id, { attempts: 1 }, { status: 'solved', finishedAt: '2026-12-14T10:00:00.000Z' }); // as the release before wrote it
@@ -174,6 +273,28 @@ test('A-24 AC-2: a worker the owner wrote in stays, also when they wrote before 
   await s.stop(x.worker);
   assert.equal(s.store.get(x.id)!.status, 'solved');
   assert.ok(await after(s, 30, ended(s, x.worker)));
+});
+
+test('A-24 AC-2: a worker started under a release before this one stays, as nobody noted whether the owner wrote in it; the next worker of its task is stopped', async () => {
+  const ends: Array<[string, (w: World, t: { id: number; worker: string }, live: TaskRunner) => unknown]> = [
+    ['solved', (w, t) => w.stop(t.worker)], ['residual', (w) => { w.advance(3 * 3_600_000); }], ['canceled', (_, t, live) => live.cancel(t.id, 'human')],
+  ];
+  for (const [status, end] of ends) {
+    const w = world({ check: () => found });
+    const t = await atWork(w);
+    w.olderRelease();
+    const live = w.nextHub(w.runner);
+    await end(w, t, live);
+    assert.equal(await after(w, 180, () => asked(w).length > 0, live), null, status);
+    assert.deepEqual([w.store.get(t.id)!.status, w.store.owed(), told(w)], [status, [], []]);
+  }
+  const w = world({ check: () => found });
+  const t = await atWork(w);
+  w.olderRelease();
+  w.sessions.get(t.worker)!.state = 'exited';
+  await after(w, 180, () => (w.store.get(t.id)!.sessionId ?? t.worker) !== t.worker);
+  await w.stop('w2');
+  assert.ok(await after(w, 30, ended(w, 'w2')), 'this hub started that one, and would know');
 });
 
 test('A-24 AC-2: it is the session they wrote in that stays, not the worker that took its place', async () => {

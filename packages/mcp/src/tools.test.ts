@@ -241,7 +241,7 @@ test('the task tools file, read and cancel through the hub, and answer with task
   }
 });
 
-test('A-24 AC-1, AC-5: what Lysica reads before she cancels a task says that its worker is stopped, and which one is not', async () => {
+test('A-24 AC-1, AC-2, AC-5: what Lysica reads before she starts or cancels a task says that its worker is stopped, and which one is not', async () => {
   const { registerTaskTools } = await import('./index.ts');
   const { described, server } = fakeServer();
   registerTaskTools(server as never, stubClient([], () => ({ status: 200, data: {} })));
@@ -249,7 +249,7 @@ test('A-24 AC-1, AC-5: what Lysica reads before she cancels a task says that its
   assert.match(cancel, /stops its worker within half a minute/);
   assert.match(cancel, /leaves it running where the owner wrote in its session, or where the owner filed the task and you may not drive that worker/);
   assert.doesNotMatch(cancel, /keeps running|Stop tracking/);
-  assert.match(described.get('fleet_task_start')!, /When the task ends Fleet stops its worker/);
+  assert.match(described.get('fleet_task_start')!, /When the task ends Fleet stops its worker.*; not one the owner wrote in, or whose result or retry they refused: that one is theirs, and fleet_status shows whether it still runs\./);
 });
 
 test('A-17 AC-3: a task\'s words are fleet_task_brief\'s alone: what was asked, what it must produce and where, and no other task tool\'s answer has them', async () => {

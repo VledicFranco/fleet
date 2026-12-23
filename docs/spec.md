@@ -936,20 +936,29 @@ in `store/tasks.ts` (the hub's SQLite file).
   Confirm and Reject among what needs the owner). A worker's words never decide.
 - **Its worker stops when the task ends** (A-24; `packages/hub/src/tasks/workers.ts`): within 30 seconds of an end the hub has the worker's
   computer stop that session (`session.kill`), so that it uses its account and its folder no longer. The session stays in the list, exited, with its
-  last words, and its folder takes another task: until the worker has ended, one filed there is refused with 409. The stop is audited as `audit.kill` (actor
-  `system`, `{task, reason: 'its task ended (<status>)'}`) once the session has ended.
+  last words, and its folder takes another task: until the worker has ended, one filed there is refused with 409.
   - Left running: a worker the owner wrote in, by keys in its terminal or a prompt of theirs (sent, whether or not its computer took it), from the task's
-    start until the stop is done. A suggestion they accept is not their writing, nor is an answer to a permission on its card. Also the worker of a task
-    whose result or retry the owner refused (`owner_rejected`, `retry_dismissed`), and of a task the owner filed and Lysica canceled, unless the
-    session has the `drive` grant or she drives every worker at that moment.
-  - The stop is owed on the task's record (`stop_owed`, and `owner_wrote`, the session the owner wrote in; neither is in `TaskInfo`) from the write that
-    ends the task until the session has ended. Each tick (5 s) asks for what is owed. A computer that is away is asked once it has reported its sessions
+    start until the stop is done. A suggestion they accept is not their writing, nor is an answer to a permission on its card, nor a prompt of Lysica's. Also the
+    worker of a task whose result or retry the owner refused (`owner_rejected`, `retry_dismissed`; a cancel after the refusal gets 409, as the task has ended),
+    and of a task the owner filed and Lysica canceled, unless the session has the `drive` grant or she drives every worker at that moment.
+  - The stop is owed on the task's record (`stop_owed`: 1, and 2 once one was asked for that may end the session) from the write that ends the task until the
+    session has ended or is left running. The record also keeps where the owner wrote (`owner_wrote`: the session; empty from a worker's start until they do; NULL
+    where a release before A-24 started it). Neither is in `TaskInfo`. Each tick (5 s) asks for what is owed. A computer that is away is asked once it has reported its sessions
     again; one whose stop failed, or left the session running, every 10 seconds. The hub that is live by then asks, whichever ended the task: one on trial has no computers,
     and sends none. A tick first ends every task past its deadline, so a slow answer about another task holds back neither that end nor the stop.
+  - The timeline has it as `audit.kill` (actor `system`) at the next tick after the session ended, by whichever hub sees that: `{task, reason}`, the reason
+    `its task is solved`, `its task ended unsolved` or `its task was canceled`. The first stop that does not go through is there too, once for each task
+    and hub: `{task, failed}`; every other reason after it is in the hub's log only. No stop is written down where the session ended another way: before one
+    was asked for, after its computer refused the last one, after its computer said of one that it was done and it was not, or, where the owner wrote in it, after
+    a stop that did not go through.
   - A task that ended while its worker was starting has it stopped once the start is answered; with that answer lost, once the
     worker shows under its name (`task-<id>`), for as long as a lease (2 minutes) after the end and until its computer has reported.
-  - Not done: on a Windows computer the stop does not end Claude Code yet (N-14): it stays owed, and is asked for until it does. Tasks that
-    ended under a release before this one keep their worker. A hub gone back to such a release stops none and does not note where the owner writes.
+  - Not done: on a Windows computer the stop does not end Claude Code yet (N-14): it stays owed, and is asked for until it does. A worker that a release
+    before this one started stays, also when its task ends under this one, as nobody noted whether the owner wrote in it: that is so once, for the tasks at work as this
+    release goes live. Tasks that ended before it keep their worker too. A hub gone back to such a release stops none and does not note where the owner
+    writes: a worker of this release they wrote in only then is stopped if this release comes back and its task ends.
+  - Not certain: a session that ended by itself while a stop of it was under way, or after one that was never answered, is told as stopped by Fleet. One the
+    owner wrote in while its stop was under way is not, if another hub sees it end.
 - **Statuses:** `queued`, `working`, `verifying`, `suspended`, then `solved`, `residual` or `canceled`, which never
   change. Residual reasons (closed): `check_failed`, `check_unavailable` (a node that predates `session.check`),
   `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `retry_dismissed`; noted while a task waits: `no_account`, `folder_busy` (another worker is in its folder, or one that may be and cannot be read), `worktree_removing` (git still removes a removed session's worktree there; N-7), `supervisor_budget` (a task Lysica filed, while her budget has no worker free; V-4),

@@ -224,6 +224,12 @@ test('E-5 AC-2: whoever the owner made her, she looks among the owner\'s account
   assert.ok(lysicaCharter(NOVA).includes(tools));
 });
 
+test('A-24 AC-2: her tools say that Fleet stops a task\'s worker, and that one still running after that is the owner\'s, not hers to end unasked', () => {
+  const steer = layer('tools').split('\n').find((l) => l.startsWith('- Steer with fleet_send_prompt')) ?? '';
+  assert.match(steer, /a session you started with fleet_spawn you end with fleet_kill once its work is done, any other only when the owner asks\. A task's worker Fleet stops itself when the task ends: one that still runs a minute later was left for the owner, or its stop did not go through/);
+  assert.doesNotMatch(steer, /once its task is done/);
+});
+
 test('N-7: her tools say when workers get their own worktrees, that Fleet merges nothing, and when removing a session removes one', () => {
   const tools = layer('tools');
   assert.match(tools, /^- Start work with fleet_spawn: .* Two or more that change one git repository at once: worktree: true for each; tell the owner each one's branch\. Fleet merges nothing; removing a session removes its worktree only when nothing in it is uncommitted and its work is in the main checkout's branch, and otherwise says where it stays\.$/m);

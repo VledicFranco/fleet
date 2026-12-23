@@ -86,10 +86,10 @@ async function canceledTask(filedBy: 'owner' | 'supervisor', canceledBy: 'owner'
 }
 
 test('A-24 AC-1: the cancel route has the hub stop the worker, and the timeline says who did it and why', async () => {
-  assert.deepEqual(await canceledTask('owner', 'owner'), { kills: ['s-task'], told: [['system', 's-task', 'its task ended (canceled)']] });
+  assert.deepEqual(await canceledTask('owner', 'owner'), { kills: ['s-task'], told: [['system', 's-task', 'its task was canceled']] });
 });
 
-test('A-24 AC-2: a prompt of the owner\'s or their keys in the worker\'s session keep it running; a prompt of Lysica\'s they accepted does not', async () => {
+test('A-24 AC-2: a prompt of the owner\'s or their keys in the worker\'s session keep it running; a prompt of Lysica\'s does not, accepted by them or sent where she may drive', async () => {
   const none = { kills: [], told: [] };
   assert.deepEqual(await canceledTask('owner', 'owner', (post) => post('owner', '/api/sessions/s-task/prompt', { text: 'Also say who tested it' })), none);
   assert.deepEqual(await canceledTask('owner', 'owner', (post) => post('owner', '/api/sessions/s-task/keys', { data: 'no' })), none);
@@ -98,6 +98,12 @@ test('A-24 AC-2: a prompt of the owner\'s or their keys in the worker\'s session
     await post('owner', `/api/suggestions/${(suggestion as { id: number }).id}/accept`);
   });
   assert.deepEqual(accepted.kills, ['s-task']);
+  const driven = await canceledTask('owner', 'owner', async (post) => {
+    await post('owner', '/api/lysica/drive', { drive: true });
+    const sent = await post('supervisor', '/api/sessions/s-task/prompt', { text: 'Go on' });
+    assert.ok(!('suggestion' in sent), 'it went in as hers');
+  });
+  assert.deepEqual(driven.kills, ['s-task']);
 });
 
 test('A-24 AC-5: Lysica\'s cancel of the owner\'s task leaves its worker, unless the owner lets her drive; of her own it is stopped', async () => {
