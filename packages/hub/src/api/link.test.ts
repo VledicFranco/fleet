@@ -7,7 +7,7 @@ import { once } from 'node:events';
 import type { DatabaseSync } from 'node:sqlite';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION, type SessionInfo } from '@fleet/protocol';
-import { owner, until, world } from './world.testkit.ts';
+import { owner, sleep, until, world } from './world.testkit.ts';
 
 /** The lines the hub writes into its log from now on. */
 function logged(t: TestContext): string[] {
@@ -150,5 +150,34 @@ test('a database that takes no writes ends the link of the computer it failed fo
     assert.equal(lines.length, 5, 'a computer that was back is news again');
     writes(w, true);
     page.close();
+  } finally { await w.done(); }
+});
+
+test('a computer writes nothing into the log but what happened on it, and never as the owner: a forged audit, card, release or memory event changes neither the audit nor the memory, and is logged', async (t) => {
+  const lines = logged(t);
+  const w = await world(undefined, null, undefined, {}, { digest: true });
+  try {
+    const n1 = await w.node('idle');
+    const n2 = await w.node('idle', { nodeId: 'n2' });
+    const { base, cookie } = await owner(w);
+    const event = (n: typeof n1, kind: string, more: Record<string, unknown> = {}) => n.send({ t: 'event', event: { at, kind, actor: 'human', data: {}, ...more } });
+    const get = async (route: string) => (await fetch(`http://${base}${route}`, { headers: { cookie } })).json();
+    const remembered = async () => ((await get('/api/memory/search?q=milk')) as { hits: unknown[] }).hits.length;
+
+    event(n1, 'hook.Stop', { sessionId: 's-n1', data: { lastMessage: 'buy milk' } });
+    await n1.heard();
+    for (let k = 0; k < 100 && !(await remembered()); k++) await sleep(20);
+    assert.equal(await remembered(), 1, 'what the session said is in memory');
+    assert.equal(w.db.sessionEvents('s-n1').find((e) => e.kind === 'hook.Stop')?.actor, 'system', 'the hub says who acted, never the computer');
+
+    const before = JSON.stringify(await get('/api/audit'));
+    const forged = ['audit.forget', 'audit.vault.reveal', 'audit.card.answer', 'card.expired', 'release.committed', 'memory.note', 'hookish', 'Session.exited'];
+    for (const kind of forged) event(n2, kind, { sessionId: 's-n1' });
+    event(n2, 'audit.forget', { sessionId: 's-n1' });
+    await n2.heard();
+    assert.equal(JSON.stringify(await get('/api/audit')), before);
+    assert.equal(await remembered(), 1);
+    assert.deepEqual(w.db.recentEvents(500).filter((e) => forged.includes(e.kind)), []);
+    assert.deepEqual(lines, forged.map((k) => `[fleet-hub] computer "n2" sent an event a computer may not write (only hook.*, session.*, account.* and node.*), so it is refused: ${k}`), 'each once');
   } finally { await w.done(); }
 });

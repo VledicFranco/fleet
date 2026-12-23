@@ -164,7 +164,8 @@ Her digest: its size at the edge, what gives way, words held back, each state in
 The owner's week: a moment counted once, weeks where they are, questions and acts, two hubs on one file (`measure/measure.test.ts`), theirs alone and there after a restart (`api/measure.test.ts`).
 What a restart and a release keep (`api/state.test.ts`; the door alone, `store/state.test.ts`).
 What a computer, a page or fleet-keeper sends that cannot be read, and a computer of another protocol version (`api/link.test.ts`, `keeper/channel.test.ts`);
-a database that takes no writes, which ends a computer's link and never the hub (`api/link.test.ts`, `fleet/nodes.test.ts`).
+a database that takes no writes, which ends a computer's link and never the hub (`api/link.test.ts`, `fleet/nodes.test.ts`); a computer that forges an audit, a card's end or the owner's name (`api/link.test.ts`).
+Each reason a node gives not to type is a 409 (`errors.test.ts`, on the sentences in the node's source).
 What sessions take, each node's last reading in memory only, and how long it holds, and an outside event's task that waits for room and then runs in the domain of its folder (`api/resources.test.ts`, `fleet/resources.test.ts`).
 The domains file taken, refused with its lines, and the example, `domains.example.json` (`domains/file.test.ts`), and refused before the hub writes or opens anything (`config.test.ts`, which also has the hub's numbers, a mistyped one giving way to its default); a folder's domain and the
 warnings (`domains/match.test.ts`), also while a computer looks for a folder on a server that is off, or is slow over many (`domains/ask.test.ts`); a session's domain through handoffs, restarts, an edited file, a computer's new name and a
@@ -191,7 +192,7 @@ lost) and the events `card.expired` and `card.untold`, never with what somebody 
 where the vault key lives (never the key), what is wrong with the persona file (once; also the event `lysica.persona.failed`), a datastore going up or down (never its URL), socket errors, dropped peers, failed
 requests (a 500 is a hub bug and is logged with its stack), and a plugin's connection by its id, with counts and an error's
 name, never its message. What a computer, a page or fleet-keeper sends that this version cannot read is logged once, by its kind and
-field (`@fleet/protocol`'s `DropLog`), and so is a computer of another protocol version; what the database could not keep of a computer, once until its next hello that was kept.
+field (`@fleet/protocol`'s `DropLog`), and so is a computer of another protocol version; what the database could not keep of a computer, once until its next hello that was kept; an event a computer may not write.
 
 ## Documentation
 [`docs/spec.md`](../../docs/spec.md) (routes, auth, arbitration, close codes, «Plugins», «Releases»),

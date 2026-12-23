@@ -1254,6 +1254,9 @@ How long the owner looked at Fleet, what was asked of them and what the supervis
     holds), it stays up, logs what is lost and closes that link with one more code, 4500: the node redials after 5 s (one of an older
     release after its backoff) and its inventory says what it has now. A failed `hello` gets no `welcome`, and nothing more is taken from
     such a link but answers: the event that failed is lost, and so are those on their way behind it. The same failure of one computer is logged once until a `hello` of it is kept.
+12. **What an event may say.** The hub takes from a node only events of the kinds `hook.*`, `session.*`, `account.*` and `node.*`, and
+    writes their `nodeId` and their `actor` itself: the link's own node, and always `system`. Any other kind (`audit.*`, `card.*`,
+    `release.*` …) is the hub's own to write: it is refused, logged once by its kind, and the link goes on.
 
 ## Releases (ADR-006)
 
