@@ -1,11 +1,23 @@
 // Browser helpers shared by specs.
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, type PageScreenshotOptions } from '@playwright/test';
 import type { Fleet } from './harness.ts';
 
 /** Opens the fleet: no password (ADR-013), the page gets its cookie on its own. */
 export async function login(page: Page, fleet: Fleet): Promise<void> {
   await page.goto(fleet.url);
   await expect(page.getByTestId('nav-fleet')).toBeVisible();
+}
+
+/**
+ * A picture for a person to look at, in the test's output folder. No test may read it or count on it: with `E2E_SHOTS=off`
+ * none is taken, for a run whose pictures nobody will open. A picture that a test checks is `page.screenshot` in that test.
+ * By default it also ends what moves on the page (`animations: 'disabled'`), so a test that needs the page at rest waits for
+ * that itself. `options` replace that default. It pays where a spec takes many (mission, ux); without one the next step comes
+ * sooner, so a spec whose pictures are to go through here is run some times with them off first.
+ */
+export async function picture(page: Page, name: string, options: PageScreenshotOptions = { animations: 'disabled' }): Promise<void> {
+  if (process.env.E2E_SHOTS === 'off') return;
+  await page.screenshot({ ...options, path: test.info().outputPath(name) });
 }
 
 /** Opens a page of the top bar over the canvas (accounts, computers, list, plugins…), and waits for it. */

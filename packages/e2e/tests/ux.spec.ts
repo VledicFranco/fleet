@@ -5,7 +5,7 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Fleet } from '../src/harness.ts';
-import { login, openPanel, openSession, expectScreen } from '../src/ui.ts';
+import { expectScreen, login, openPanel, openSession, picture } from '../src/ui.ts';
 
 // It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
 test.use({ serviceWorkers: 'block' });
@@ -25,17 +25,17 @@ test('first run: the page invites you to connect an account, and New session exp
   await login(page, fleet);
   await expect(page.getByTestId('onboarding')).toContainText('Connect your first Claude account');
   await expect(page.getByTestId('onboard-adopt')).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('01-first-run.png'), fullPage: true, animations: 'disabled' });
+  await picture(page, '01-first-run.png', { fullPage: true, animations: 'disabled' });
   await page.keyboard.press('n');
   await expect(page.getByTestId('new-session-dialog')).toBeVisible();
   await expect(page.getByTestId('ns-no-account')).toContainText('No account is ready on alpha');
   await expect(page.getByTestId('ns-submit')).toBeDisabled();
-  await page.screenshot({ path: test.info().outputPath('02-new-session-blocked.png'), animations: 'disabled' });
+  await picture(page, '02-new-session-blocked.png');
   // The fix is one click away, in the same place.
   await page.getByTestId('ns-add-account').click();
   await expect(page.getByTestId('add-account-dialog')).toBeVisible();
   await expect(page.getByTestId('acc-adopt-default')).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('03-add-account.png'), animations: 'disabled' });
+  await picture(page, '03-add-account.png');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('add-account-dialog')).toHaveCount(0);
 });
@@ -56,7 +56,7 @@ test('add an already logged-in account with a button, then remove it with a butt
   const row = page.getByTestId('account-row-adopted');
   await expect(row.getByTestId('account-status')).toHaveAttribute('data-status', 'ready');
   await expect(page.getByTestId('toast').filter({ hasText: 'adopted is ready' })).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('04-accounts.png'), fullPage: true, animations: 'disabled' });
+  await picture(page, '04-accounts.png', { fullPage: true, animations: 'disabled' });
 
   // The rare actions are behind one menu: Escape closes it and gives the focus back to its button.
   const menu = page.getByTestId('account-menu-adopted');
@@ -83,7 +83,7 @@ test('repo picker: git repos first, type to filter, arrow keys to choose; the se
   expect(names[0]).toBe(path.basename(fleet.root('alpha')));
   expect(names.indexOf('zeta-repo')).toBeLessThan(names.indexOf('notes'));
   expect(names).toContain('web-app');
-  await page.screenshot({ path: test.info().outputPath('05-repo-picker.png'), animations: 'disabled' });
+  await picture(page, '05-repo-picker.png');
   await page.getByTestId('ns-cwd').fill('web');
   await expect(page.getByTestId('ns-cwd-option')).toHaveCount(1);
   await page.keyboard.press('Enter');
@@ -99,7 +99,7 @@ test('repo picker: git repos first, type to filter, arrow keys to choose; the se
 
   // The trust question is one button on the session page (verified answer, not blind keys).
   await expect(page.getByTestId('gate-banner')).toContainText('do you trust this folder');
-  await page.screenshot({ path: test.info().outputPath('06-trust-banner.png'), animations: 'disabled' });
+  await picture(page, '06-trust-banner.png');
   await page.getByTestId('trust-folder').click();
   await expect(page.getByTestId('gate-banner')).toHaveCount(0);
   await expect(page.getByTestId('session-last-message')).toContainText('Echo: hello from the dialog');
@@ -124,7 +124,7 @@ test('"Needs you": trust a folder and approve a permission over the canvas, with
 
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'create file quick.txt' });
   await expect(need).toContainText('Write');
-  await page.screenshot({ path: test.info().outputPath('07-needs-you.png'), fullPage: true, animations: 'disabled' });
+  await picture(page, '07-needs-you.png', { fullPage: true, animations: 'disabled' });
   await need.getByTestId('quick-approve').click();
   await expect(page.getByTestId('session-card-zeta').getByTestId('last-message')).toContainText('Created quick.txt');
   expect(fs.existsSync(path.join(cwd, 'quick.txt'))).toBe(true);
@@ -159,7 +159,7 @@ test('the canvas shows a session beside its computer; one that needs you turns i
   await page.getByTestId('count-needs-you').click();
   await expect(map).toHaveAttribute('data-distance', 'near');
   await expect(zeta.getByTestId('last-message')).toBeInViewport();
-  await page.screenshot({ path: test.info().outputPath('07b-canvas-needs-you.png'), animations: 'disabled' });
+  await picture(page, '07b-canvas-needs-you.png');
   await page.getByTestId('need-zeta').getByTestId('quick-approve').click();
   await expect(zeta).toHaveAttribute('data-tone', 'quiet');
   await expect(zeta.getByTestId('last-message')).toContainText('Created map.txt');
@@ -181,7 +181,7 @@ test('everything as a list: the same sessions in rows with their terminals, and 
   const row = page.getByTestId('session-row-zeta');
   await expect(row.locator('.preview')).toBeVisible();
   await expect(row.getByTestId('state-badge')).toHaveText(/idle/);
-  await page.screenshot({ path: test.info().outputPath('08-list.png'), animations: 'disabled' });
+  await picture(page, '08-list.png');
   await row.getByRole('button', { name: 'Open zeta' }).click();
   await page.waitForURL(/#\/session\//);
   // The browser's own Back walks the pages, as everywhere.
@@ -193,14 +193,14 @@ test('session page on a computer and on a phone (screenshots for review)', async
   const s = await fleet.session('zeta');
   await openSession(page, fleet, s.id);
   await expectScreen(page, /Created quick\.txt/);
-  await page.screenshot({ path: test.info().outputPath('09-session.png'), animations: 'disabled' });
+  await picture(page, '09-session.png');
   await page.setViewportSize({ width: 390, height: 844 });
   // The prompt stays in reach, and the rare settings are behind one line.
   await expect(page.getByTestId('composer')).toBeInViewport();
   await expect(page.getByTestId('grant-select')).toBeHidden();
   await page.getByTestId('session-settings').click();
   await expect(page.getByTestId('grant-select')).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('10-session-phone.png'), animations: 'disabled' });
+  await picture(page, '10-session-phone.png');
   await page.getByTestId('back-to-fleet').click();
   await expect(page.getByTestId('fleet-map')).toHaveAttribute('data-shape', 'tall');
 });
@@ -288,7 +288,7 @@ test('a page that cannot be drawn says so in its panel, and the canvas and the o
   await login(page, fleet);
   await openPanel(page, 'vault');
   await expect(page.getByTestId('undrawn')).toContainText('«Vault» could not be drawn');
-  await page.screenshot({ path: test.info().outputPath('13-undrawn.png'), animations: 'disabled' });
+  await picture(page, '13-undrawn.png');
   await page.getByTestId('back-to-fleet').click();
   await expect(page.getByTestId('fleet-map')).toBeVisible();
   await openPanel(page, 'computers');
@@ -326,6 +326,6 @@ test('particle background lines up with the pointer on a 2x (Retina) screen', as
     return sum;
   }, { x, y });
   await expect.poll(() => lit(at.x, at.y), { message: 'links converge on the pointer' }).toBeGreaterThan(0);
-  await page.screenshot({ path: test.info().outputPath('12-particles-retina.png') });
+  await picture(page, '12-particles-retina.png', {});
   await ctx.close();
 });

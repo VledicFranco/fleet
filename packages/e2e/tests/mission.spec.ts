@@ -3,7 +3,7 @@
 // from, and what it says while a computer or the hub is away.
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
-import { login, openPanel } from '../src/ui.ts';
+import { login, openPanel, picture } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => {
@@ -115,7 +115,7 @@ test.describe('at every size it opens in', () => {
         for (const h of seen.hud) expect(z.x < h.r - 1 && h.x < z.r - 1 && z.y < h.b - 1 && h.y < z.b - 1, 'a zone lies under a control').toBe(false);
       }
       for (const h of seen.hud) expect(h.x >= -1 && h.r <= seen.w + 1 && h.y >= -1 && h.b <= seen.h + 1, 'a control is off the screen').toBe(true);
-      await page.screenshot({ path: test.info().outputPath(`canvas-${s.name}.png`), animations: 'disabled' });
+      await picture(page, `canvas-${s.name}.png`);
       // One size stands for every screen with a mouse: there the same sheet draws the same buttons.
       const look = s.touch || s.name === 'desktop';
       if (look) await fits(page, s, 'the canvas');
@@ -131,7 +131,7 @@ test.describe('at every size it opens in', () => {
         });
         expect(wide, `${name} is wider than the screen`).toEqual({ page: false, body: false });
         if (look) await fits(page, s, name);
-        if (look && name !== 'lysica') await page.screenshot({ path: test.info().outputPath(`${name}-${s.name}.png`), animations: 'disabled' });
+        if (look && name !== 'lysica') await picture(page, `${name}-${s.name}.png`);
         await page.getByTestId('back-to-fleet').click();
         await expect(page.getByTestId('panel')).toHaveCount(0);
       }
@@ -144,7 +144,7 @@ test.describe('at every size it opens in', () => {
       await expect(page.getByTestId('ns-name')).toBeVisible();
       await expect(page.getByTestId('ns-secrets').getByRole('checkbox'), 'a plugin\'s own key is not offered').toHaveCount(1);
       if (look) await fits(page, s, 'the new session form');
-      await page.screenshot({ path: test.info().outputPath(`new-session-${s.name}.png`), animations: 'disabled' });
+      await picture(page, `new-session-${s.name}.png`);
       await page.keyboard.press('Escape');
       expect(errors).toEqual([]);
       await ctx.close();
@@ -378,7 +378,7 @@ test.describe('in use, one test after another on the same fleet', () => {
     const tray = page.getByTestId('needs-you');
     await expect(tray.locator('.decision')).toHaveCount(1);
     await fits(page, { touch: true }, 'the sheet');
-    await page.screenshot({ path: test.info().outputPath('phone-sheet.png'), animations: 'disabled' });
+    await picture(page, 'phone-sheet.png');
     await page.getByTestId('needs-you-toggle').tap();
     await expect(tray.locator('.decision')).toHaveCount(3);
     await expect(tray.locator('.decision').last()).toBeAttached();
@@ -389,17 +389,17 @@ test.describe('in use, one test after another on the same fleet', () => {
       const what = el.querySelector('.decision-what')!;
       return [what.scrollHeight <= what.clientHeight + 1, what.getBoundingClientRect().bottom <= el.querySelector('.decision-options')!.getBoundingClientRect().top];
     }), 'nothing of it is cut').toEqual([true, true]);
-    await page.screenshot({ path: test.info().outputPath('phone-sheet-open.png'), animations: 'disabled' });
+    await picture(page, 'phone-sheet-open.png');
     await fits(page, { touch: true }, 'the open sheet');
     for (const name of ['tablet', 'tablet-on-its-side', 'small-phone', 'phone-on-its-side', 'laptop']) {
       const other = SIZES.find((x) => x.name === name)!, c = await contextOf(browser, other), p = await c.newPage();
       await login(p, fleet);
       await expect(p.getByTestId('needs-you')).toBeVisible();
       await atRest(p);
-      await p.screenshot({ path: test.info().outputPath(`tray-${name}.png`), animations: 'disabled' });
+      await picture(p, `tray-${name}.png`);
       if (!(await p.getByTestId('needs-you-toggle').getAttribute('aria-expanded'))?.includes('true')) await p.getByTestId('needs-you-toggle').click();
       await fits(p, other, `the tray on ${name}`);
-      await p.screenshot({ path: test.info().outputPath(`tray-open-${name}.png`), animations: 'disabled' });
+      await picture(p, `tray-open-${name}.png`);
       await c.close();
     }
     for (let left = 2; left >= 0; left--) {
@@ -448,7 +448,7 @@ test.describe('in use, one test after another on the same fleet', () => {
     await expect(page.getByTestId('needs-you')).toHaveCount(0);
     await expect(page.getByTestId('count-needs-you')).toHaveCount(0);
     await expect(page.getByTestId('session-card-notes')).toHaveAttribute('data-tone', 'unknown');
-    await page.screenshot({ path: test.info().outputPath('computer-away.png'), animations: 'disabled' });
+    await picture(page, 'computer-away.png');
     await openPanel(page, 'list');
     await expect(page.getByTestId('session-row-notes').getByTestId('state-badge')).toHaveText('not known');
     await page.keyboard.press('Escape');
@@ -467,10 +467,10 @@ test.describe('in use, one test after another on the same fleet', () => {
     await expect(page.getByTestId('panel-lost')).toHaveCount(0);
     await fleet.stopHub();
     await expect(page.getByTestId('panel-lost')).toBeVisible({ timeout: 15_000 });
-    await page.screenshot({ path: test.info().outputPath('hub-away-panel.png'), animations: 'disabled' });
+    await picture(page, 'hub-away-panel.png');
     await page.setViewportSize({ width: 360, height: 640 });
     await expect(page.getByTestId('panel-lost')).toBeInViewport({ ratio: 1 });
-    await page.screenshot({ path: test.info().outputPath('hub-away-panel-phone.png'), animations: 'disabled' });
+    await picture(page, 'hub-away-panel-phone.png');
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.keyboard.press('Escape');
     expect(await turning(), 'what is shown is old: it does not move as if it were now').toBe(0);
@@ -479,7 +479,7 @@ test.describe('in use, one test after another on the same fleet', () => {
     await expect(page.getByTestId('session-card-notes')).toBeAttached();
     await atRest(page);
     for (const n of ['alpha', 'beta']) await expect(page.getByTestId(`map-computer-${n}`)).toBeInViewport({ ratio: .99 });
-    await page.screenshot({ path: test.info().outputPath('hub-away.png'), animations: 'disabled' });
+    await picture(page, 'hub-away.png');
     await fleet.startHub();
     await expect(page.getByTestId('ws-status')).toHaveText(/live/, { timeout: 30_000 });
     await expect(page.getByTestId('fleet-map')).toHaveAttribute('data-lost', 'false');
