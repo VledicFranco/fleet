@@ -15,8 +15,8 @@ hub:
     # First value: her starts in any 60 minutes. Six workers with a new task every 20 minutes are 18.
     FLEET_SUPERVISOR_STARTS_PER_HOUR: "20"
     # First value: her paid Gemini calls in any 24 hours. A picture cost $0.13 to $0.24 that day, so
-    # 40 of them are $5 to $10.
-    FLEET_SUPERVISOR_STUDIO_PER_DAY: "40"
+    # 20 of them are $3 to $5.
+    FLEET_SUPERVISOR_STUDIO_PER_DAY: "20"
 node:
   name: docker
   claude: real

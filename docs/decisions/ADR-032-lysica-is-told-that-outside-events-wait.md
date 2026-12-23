@@ -1,10 +1,8 @@
 # ADR-032 · Fleet tells Lysica that outside events wait, by count and source, once for each that is new, and her answer to that is not read out
 
-- **Status:** Accepted with the owner's yes to the push that brings it to main. That yes covers four things, to be named in the request:
-  this record, which takes back a sentence the owner accepted in [ADR-020](ADR-020-one-door-for-what-happens-outside.md) (§9); what the notes can cost on
-  the owner's account, with no limit by the hour or day (Decision 2), which ADR-020 did not accept; the lines on it in the threat model (T-9, T-10); and «of
-  what kind» in E-12's AC-1 built as «from which source». Once given, it is written here in the owner's words, and only then does T-9 cite
-  this record as accepted.
+- **Status:** Accepted 2026-12-23 by Lysica, on the owner's word of 2026-12-22 to take the product decisions for them; the owner named E-12 to be
+  built. It takes back a sentence of [ADR-020](ADR-020-one-door-for-what-happens-outside.md) (§9), and builds «of what kind» in E-12's AC-1 as «from which source». The owner
+  was not asked about what the notes can cost (Decision 2), so the threat model's T-9 cites no acceptance of it: **a limit by the hour comes before the first outside webhook.**
 - **Date:** 2026-12-22
 - **Decided by:** an agent, for task E-12 (issue #339)
 
@@ -57,7 +55,7 @@
 ## Consequences
 - **Text from outside now has a say in when she works,** though never in what the note says. What an event asks for still meets the fence, her
   charter and her limits, and until A-2 no gate (ADR-020, Consequences). The owner's condition there stands: no outside webhook before A-2.
-- **A steady sender could use up the account she runs on,** day and night (Decision 2), and what the owner sends her during such a turn she reads when it is over. So a limit is to be chosen
+- **A steady sender could use up the account she runs on,** day and night (Decision 2), and what the owner sends her during such a turn she reads when it is over. So a limit is chosen
   before the first outside webhook is connected, with AC-1's minute given up past it.
 - **A question about money is asked in her conversation, not on a card** (V-8). Asked in an answer to such a note, it is a dot on her portrait and not said.
 - **Out of usage, she may hear of it late:** a session at its limit stays `limited` after the reset until somebody prompts it. An answer to
