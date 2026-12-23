@@ -20,11 +20,12 @@ A review by the author confirms the author's assumptions. The reviewer is a **fr
 > fixed, a gate relaxed, an import that only works by reaching past a door, behaviour changed without a test, docs out
 > of step. You may run `npm run verify` and single e2e files (`cd packages/e2e && npx playwright test tests/<f>`);
 > never `npm run e2e:live`, never touch `~/.fleet` or `~/.claude`, never kill processes by pattern, never push or
-> commit. Work in `<worktree>`; your scratch folder is `<a new folder of its own>`: write nothing outside these two, and
-> delete nothing outside the scratch folder. Never try a recipe that names production, not even against a stand-in: change
-> the name in it first. Report each finding as: severity (critical/high/medium/low), `file:line`, what fails, the input
-> that makes it fail, and the fix. End with a verdict: ready, or not ready and why.`< The classifier flagged for attention: <its
-> attention lines>; check what the change does to each of those as a rule.>`
+> commit. Whatever you run, use at most `<n>` cores in all, and start nothing heavy, those runs included, before
+> `<a time in UTC, or: now>`. Work in `<worktree>`; your scratch folder is `<a new folder of its own>`: write nothing
+> outside these two, and delete nothing outside the scratch folder. Never try a recipe that names production, not even
+> against a stand-in: change the name in it first. Report each finding as: severity (critical/high/medium/low),
+> `file:line`, what fails, the input that makes it fail, and the fix. End with a verdict: ready, or not ready and
+> why.`< The classifier flagged for attention: <its attention lines>; check what the change does to each of those as a rule.>`
 
 ## After
 - Fix every critical, high and medium finding; fix or drop each low one (say which). Never argue a finding away
