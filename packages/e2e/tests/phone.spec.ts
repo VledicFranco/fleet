@@ -208,7 +208,7 @@ test('as a session\'s page opens on a phone its keys and its prompt box are in s
       await page.setViewportSize({ width, height });
       await page.goto(`${fleet.url}/#/`);
       await openSession(page, fleet, s.id);
-      for (const id of what === 'a permission' ? ['composer', 'perm-1'] : ['composer']) await expect(page.getByTestId(id)).toBeAttached();
+      for (const id of what === 'a long answer' ? ['composer'] : what === 'a website' ? ['composer', 'perm-1', 'perm-lasting'] : ['composer', 'perm-1']) await expect(page.getByTestId(id)).toBeAttached();
       await expect.poll(() => covered(page), { message: `${what}, at ${width} × ${height}` }).toEqual([]);
       expect(await page.locator('.panel-body').evaluate((e) => e.scrollTop), 'as it opens').toBe(0);
       await page.screenshot({ path: test.info().outputPath(`foot-${what.replaceAll(' ', '-')}-${width}.png`), animations: 'disabled' });
@@ -220,6 +220,12 @@ test('as a session\'s page opens on a phone its keys and its prompt box are in s
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${'shelves-and-lamps/'.repeat(30)}list.txt` });
   await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'awaiting-permission'), 20_000, 'its permission');
   await opens('a permission', [[360, 640], [390, 664], [390, 844]]);
+  await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle'), 20_000, 'refused');
+  // What the yes that stops the asking allows stands over the answers and never scrolls: with a long name they still clear the keys.
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'reach my-shop-assets.s3.eu-central-1.amazonaws.com' });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'awaiting-permission'), 20_000, 'its website');
+  await opens('a website', [[360, 640], [390, 664], [390, 844]]);
   await fleet.ok('DELETE', `/api/sessions/${s.id}`);
 });
 
