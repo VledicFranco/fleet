@@ -1,7 +1,7 @@
 // What the session whose work was cut is told, and what the owner is asked about it (ADR-035). Pure. The session is told Fleet's words
 // alone: no name, no screen and nobody's words are in them. A card names the session, between quotes.
 import { clip, oneLine } from '@fleet/harness';
-import { CARD_LIMITS, RESTART_NOTE, type NewDecisionCard, type SessionInfo } from '@fleet/protocol';
+import { CARD_LIMITS, promptWords, RESTART_NOTE, type NewDecisionCard, type SessionInfo } from '@fleet/protocol';
 import { AGAIN_MS, type AskedWhy, type CutWork, type LeftWhy } from './rules.ts';
 
 type Cut = CutWork['cut'];
@@ -19,6 +19,12 @@ export const goOnNote = (cut: Cut, since: number | null = null): string => [
   `${sinceWords(since)}Look first at what is already done: the step that was under way may have happened, whole or in part. Check that before you do it again, above all where it sends, pays, publishes or deletes something.`,
   `Then go on with what you had been asked to do, and no further. ${RESTART_NOTE.ends}`,
 ].join('\n');
+
+/** Whether a prompt holds every word of that note (its opening anybody can type), whatever it says of how long ago that was: this is worked out as it is typed. */
+export function holdsGoOn(cut: Cut, prompt: string): boolean {
+  const [begins, ...rest] = goOnNote(cut).split('\n'), words = promptWords(prompt);
+  return [begins, rest.join('\n')].every((part) => words.includes(promptWords(part)));
+}
 
 const LEFT: Record<LeftWhy, string> = {
   prompted: 'it was given something to do already',

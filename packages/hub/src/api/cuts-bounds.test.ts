@@ -232,6 +232,25 @@ test('a session removed meanwhile takes its card with it; one Fleet started for 
   }
 });
 
+test('its note says how long ago that was as it goes in, not as the session came back: one that stood at a login for three days hears of three days, and is known to have taken it', async () => {
+  for (const accepted of [true, false]) {
+    await run(async (w, n) => {
+      cut(n, 'turn', { cutAt: new Date(Date.now() - 60_000).toISOString() });
+      await until('the cut to be known', () => kept(w)?.phase === 'going');
+      n.session('gate', { gate: 'login' });
+      await until('the login', () => w.hub.sessions.get(ID)?.state === 'gate');
+      w.db.state('cuts', (v) => v as { heard: number }).update(ID, (v) => ({ ...v!, heard: v!.heard - 72 * HOUR }));
+      n.session('idle');
+      await until('the note', () => notes(n).length === 1);
+      assert.match(notes(n)[0], /You were last seen at work about 3 days ago: /);
+      if (!accepted) await until('the card', () => w.cards!.open().length === 1);
+      takes(n, notes(n)[0]);
+      await until('it to go on', () => log(w, 'cut.resumed').length === 1);
+      assert.deepEqual([w.cards!.open(), log(w, 'cut.left')], [[], []]);
+    }, { state: 'spawning', node: { results: { 'session.note': { accepted } } } });
+  }
+});
+
 test('its note says how long ago it was last seen at work where that was over an hour, by the computer\'s own clock, and nothing where it cannot be told', async () => {
   const at = Date.now(), ago = (ms: number) => new Date(at - ms).toISOString();
   for (const [cutAt, said] of [[ago(61 * HOUR), 'about 3 days'], [ago(5.2 * HOUR), 'about 5 hours'], [ago(20 * 60_000), null], ['yesterday, says a page', null], [ago(-5 * HOUR), null]] as Array<[string, string | null]>) {

@@ -17,12 +17,12 @@
 1. **The node says what was cut**, a turn or a question, saved while it runs and told once as it resumes the session. In doubt it says nothing: where a key that stops a turn was the last thing that happened and the screen does not say that it works, nothing was cut.
 2. **The hub has the session go on by itself**, by the rotation's own path and list, with a note of Fleet's: the computer restarted, look first at what is done, do nothing again unchecked that sends, pays, publishes or deletes, then go on
    with what you had been asked and no further, and ask again what had no answer. It is typed only into an empty prompt box, after what the owner is typing there, once for each cut. One that comes back at a login or a folder's question, or out of usage, goes on once that is
-   over, however long it takes: it asks the owner for that itself, and going on afterwards is as safe as before it.
+   over, however long it takes: it asks the owner for that itself, and the note says how long ago the session was at work, that wait included (6).
 3. **Cut again within the hour, it is one decision card**, not a third start: what the session does may be what brings the computer down. The hour is counted by the computer's clock and by the hub's, and either is enough. The same card is asked where going on by itself is not safe or not possible: it came back more than an hour ago with
    no hub there to see it, the owner had Fleet type nothing by itself (`FLEET_ROTATE_RESUME_PROMPT` empty), or the note could not go in. At most ten such cards wait at once, half of all there may be; one more is asked as soon as there is room. Fleet's own news to the session does not take the question back.
 4. **Never** for a session somebody had stopped, also where the stop did not go through; one whose task ended; one between turns, starting or at a gate; one given other work since; or one that came back without its conversation, which is said in a toast instead.
 5. **Its task waits with it, and a rotation only moves it.** A check that fails sends a task's worker back to work, and a rotation types `continue`: each would have been another way past the card, or would have it go on without the words to look first.
-6. **After a computer was away for long the owner is not asked: the session is told how long ago it was last seen at work.** While it was off nobody was at work beside the session and nothing of its own went on: the note says how many hours or days it is, and that what was looked up may have changed, and
+6. **After a computer was away for long the owner is not asked: the session is told how long ago it was last seen at work.** While it was off nobody was at work beside the session and nothing of its own went on: the note says how many hours or days it is as it goes in, and that what was looked up may have changed, and
    the session checks. Where the computer ran on for over an hour without a hub (3), the owner and other sessions were at work on it, and may have done that work since: there they are asked.
 
 ## Alternatives rejected
@@ -37,6 +37,7 @@
 - A step that had happened can happen twice where the session does not look first, as the note asks. Nothing but that note stops it: Fleet does not know what a tool did.
 - The note is a prompt, so it costs a turn. It counts as untrusted, as every note of Fleet's: after a restart in the middle of her turn Lysica's conversation is untrusted until it is started afresh. Today that is only audited (ADR-007, the gate in shadow).
 - After an Esc the node goes by the screen. A turn stopped so that is cut a moment later, before the screen was read and saved (about a second), still counts as cut, and goes on.
+- While the card waits, a rotation types nothing at all: what a note of Fleet's about something else had the session do then, and an account that ran out cut short, waits for the owner's answer with the rest.
 - A first prompt that was not typed yet as the computer went down is still lost: its session was starting, not working.
 - «Its computer restarted» is said also where only Fleet's own program on it did (it crashed, or the owner stopped it with Ctrl-C and started it again): the node does not know which.
 - **What no check can prove.** A session reads as out of usage by what stands on its screen, and an old notice may be drawn again as a conversation is resumed: such a session is moved to another account, or waits for one, though its own has usage. A rotation's prompt

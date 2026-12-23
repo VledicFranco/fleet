@@ -5,13 +5,13 @@
 // on: no rotation (`Rotation.cutHeld`) and no task (`holds`). What was decided is on the hub's file
 // (ADR-016) and what became of it is read off the session's own log, so a hub that takes over goes on from there. It acts
 // only between `serve` and `standby` (api/feature.ts): two hubs of a release never both have it go on.
-import { NOTE_OPENING, promptWords, type FleetEvent, type SessionInfo } from '@fleet/protocol';
+import { NOTE_OPENING, type FleetEvent, type SessionInfo } from '@fleet/protocol';
 import type { CardDesk } from '../cards/index.ts';
 import { LYSICA_ASLEEP, replacedSessions, typeNote, type Hub } from '../fleet/index.ts';
 import { findLysica, isLysica } from '../lysica/index.ts';
 import type { FeatureState } from '../store/index.ts';
 import { ASKED_AT_ONCE, cutIn, KEPT_MS, verdict, type CutWork, type LeftWhy, type OverWhy } from './rules.ts';
-import { askedWhy, GO, goOnCard, goOnNote, leftWhy, notInWhy } from './words.ts';
+import { askedWhy, GO, goOnCard, goOnNote, holdsGoOn, leftWhy, notInWhy } from './words.ts';
 
 /** The last event of the log that was looked at: a cut that a hub on trial, or one going away, wrote down is found by the hub that serves. */
 const SEEN = 'cuts.seen';
@@ -43,9 +43,9 @@ function readKept(v: unknown): Kept {
   return { event, at, heard, nodeId, cut, since: typeof since === 'number' ? since : null, phase, ...(typeof card === 'string' ? { card } : {}), ...(typeof ask?.why === 'string' ? { ask } : {}) };
 }
 
-const noteFor = (k: Kept): string => goOnNote(k.cut, k.since);
-/** The prompt holds every word of the note for this cut (its opening anybody can type). */
-const tookNote = (k: Kept, prompt: string): boolean => promptWords(prompt).includes(promptWords(noteFor(k)));
+/** The note for this cut as it would go in now: it may have waited for days since the session came back, at a login say. */
+const noteFor = (k: Kept): string => goOnNote(k.cut, k.since === null ? null : k.since + Math.max(0, Date.now() - k.heard));
+const tookNote = (k: Kept, prompt: string): boolean => holdsGoOn(k.cut, prompt);
 
 export interface CutsOptions { tickMs?: number; handedMs?: number }
 
@@ -177,7 +177,8 @@ export class Cuts {
         const r = await hub.rotation.sendCut(id, async (s, p) => {
           if (this.putAway(id)) return 'away' as const; // since it was looked at last
           this.typing.add(id);
-          try { return { ...(await typeNote(hub, s, p.text, 'work a restart cut')), ...p }; } finally { this.typing.delete(id); }
+          const now = this.state.get(id);
+          try { return { ...(await typeNote(hub, s, now?.phase === 'going' ? noteFor(now) : p.text, 'work a restart cut')), ...p }; } finally { this.typing.delete(id); }
         });
         if (r === null || !this.serving()) return; // the hub that serves now finds out for itself
         if (!mine()) { // it was decided meanwhile; what the log said while the note was being typed was not looked at

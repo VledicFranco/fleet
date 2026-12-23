@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NewDecisionCard, NOTE_OPENING, RESTART_NOTE, type FleetEvent } from '@fleet/protocol';
 import { AGAIN_MS, cutIn, verdict, type Seen } from './rules.ts';
-import { askedWhy, goOnCard, goOnNote, notInWhy } from './words.ts';
+import { askedWhy, goOnCard, goOnNote, holdsGoOn, notInWhy } from './words.ts';
 
 const at = Date.parse('2027-01-01T12:00:00Z');
 const seen = (over: Partial<Seen> = {}): Seen => ({ cut: 'turn', fresh: false, at, before: null, now: at, prompted: false, over: null, types: true, ...over });
@@ -47,6 +47,13 @@ test('the note is Fleet\'s by its opening, says what happened, to look first, th
   const since = (ms: number | null) => /You were last seen at work (.*?) ago: what you had looked up may have changed since\. Look first/.exec(goOnNote('turn', ms))?.[1];
   assert.deepEqual([null, AGAIN_MS - 1, AGAIN_MS, 5.4 * AGAIN_MS, 47 * AGAIN_MS, 61 * AGAIN_MS].map(since), [undefined, undefined, 'about 1 hour', 'about 5 hours', 'about 47 hours', 'about 3 days']);
   assert.match(goOnNote('question'), /while a question of yours waited for an answer/);
+});
+
+test('a prompt is that note by every word of it but the time it says: not by its opening, nor by the note for another kind of cut', () => {
+  const holds = (prompt: string) => holdsGoOn('turn', prompt);
+  for (const since of [null, 5 * AGAIN_MS, 61 * AGAIN_MS]) assert.deepEqual([holds(goOnNote('turn', since)), holds(`${goOnNote('turn', since)}\nand this`), holds(goOnNote('question', since))], [true, true, false]);
+  const note = goOnNote('turn');
+  assert.deepEqual([holds(note.split('\n')[0]), holds(note.replace('and no further', 'and further')), holds(`${NOTE_OPENING}: go on`)], [false, false, false]);
 });
 
 test('its card is one the desk takes, however long a name, a name cannot close its own quotes, and why it asks is in Fleet\'s words', () => {
