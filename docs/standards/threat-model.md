@@ -14,9 +14,9 @@ plugins' tokens included (T-12). Fleet already keeps one login that could write 
 keys (A10), every session can reach the owner's other credentials on its computer (T-29), and a session steered by a
 page can send whatever credential it holds to any host (T-33). The owner accepted eleven
 risks on 2026-12-22, each until its task ships (ADR-026): nothing stops ten of them today, and the code stops the eleventh,
-T-19 (b), though no test in a real page proves it yet. [Open risks](#open-risks) lists what no decision accepts: now one,
-T-5 (b), a forged answer to a card of Lysica's. [Before an outside login or money](#before-an-outside-login-or-money) lists
-what changes that.
+T-19 (b), though no test in a real page proves it yet. ADR-028 accepts one more, T-5 (b), a forged answer to a card of
+Lysica's, until the free cookie can answer no card. [Open risks](#open-risks) lists what nothing stops and no decision
+accepts: now none. [Before an outside login or money](#before-an-outside-login-or-money) lists what changes that.
 
 How to read it: code is cited as `path#anchor` (a symbol or string the file holds), a test by its file and its exact
 title, a decision by its ADR, the part of it that decides, and who accepted it. A claim that something is missing cites,
@@ -24,8 +24,8 @@ where it can, `path#!text`: text the file must not hold, which the fix would add
 it holds once, outside its Context, the alternatives it rejected and the tasks it leaves open, that do not leave the
 risk to this document. A risk nothing mitigates and no decision accepts is a case of its own, which says «no decision
 accepts it» and holds no evidence, so that evidence for a risk beside it cannot pass it; [Open risks](#open-risks)
-lists each such case, and the test fails on each until the owner decides it. A case whose only evidence is ADR-026 is one
-nothing stops yet.
+lists each such case, and the test fails on each until the owner decides it. A case whose only evidence is ADR-026 or
+ADR-028 is one nothing stops yet.
 `tools/docs/threat-model.test.mjs` checks that every citation resolves; a task ID (`A-15`, `#222`) it checks by its
 shape only. Whether the roadmap has that task and the task holds what the line says, whether the cited code still does
 what the line says, every claim of a missing thing that has no `#!` citation, and a risk the text leaves open in other
@@ -284,11 +284,12 @@ owner's yes in the conversation for destroying, publishing and spending too
 (`packages/hub/src/lysica/persona.ts#outward-facing`). And at `17c7017a`, before V-8, the cookie could already make a card for her
 session and answer it. What V-8 adds: she writes the question herself, so a session steered by outside words needs only the
 tap, and a real question of hers can be answered by someone else before the owner sees it. «Not spending» limits what a
-card's yes covers, not what a holder of the cookie can get: a prompt gets that. No decision accepts what V-8 adds: ADR-013 is
-older and does not weigh it. The owner is asked with the push that brings V-8 to `main`.
-TM-2 takes the tap from the cookie (O-2, whose AC-5 does not name answering a card yet), and TM-1 asks the owner's device
-before a money card or a standing rule counts (H-11). Once A-2 turns held writes into cards, the same tap would also free
+card's yes covers, not what a holder of the cookie can get: a prompt gets that. ADR-013 is
+older than what V-8 adds and does not weigh it; the owner accepts that apart, until the cookie can answer no card.
+TM-2 takes the tap from the cookie (O-2's AC-5), and TM-1 asks the owner's device before a money card counts, or a rule on
+money, people, the irreversible or an outside login (H-11). Once A-2 turns held writes into cards, the same tap would also free
 the very act that was held.
+- Accepted by: [ADR-028 §1](../decisions/ADR-028-a-forged-answer-to-lysicas-card-is-accepted-for-now.md) (the owner)
 - Gap: O-2, H-11
 - Planned: A-2
 
@@ -674,7 +675,7 @@ itself, and what a filter of the user's own runs on a repository's word.
 
 ## Accepted risks
 The decisions that accept a risk this document names, without restating them:
-- [ADR-013](../decisions/ADR-013-no-owner-password-the-vpn-is-the-wall.md): whoever reaches the hub's port is the owner: the owner's devices and every process on them, Fleet's sessions included (T-1, T-3, T-4, T-5, T-12, T-14, T-19, T-21, T-32); of T-5 only case (a). It names no other user of a shared computer: T-4 (c), that user's way to the port, is accepted by ADR-026.
+- [ADR-013](../decisions/ADR-013-no-owner-password-the-vpn-is-the-wall.md): whoever reaches the hub's port is the owner: the owner's devices and every process on them, Fleet's sessions included (T-1, T-3, T-4, T-5, T-12, T-14, T-19, T-21, T-32); of T-5 only case (a); case (b) is ADR-028's. It names no other user of a shared computer: T-4 (c), that user's way to the port, is accepted by ADR-026.
 - [ADR-012](../decisions/ADR-012-fleet-in-docker-and-the-master-datastores.md): a session has the node's full rights; the vault's key beside the vault in a container (T-2, T-4, T-14, T-17, T-29).
 - [ADR-007](../decisions/ADR-007-harness-kernel-and-fleet-memory.md): the gate in shadow, the memory kept in clear (T-3, T-23, T-26). Its known gaps are named there but not accepted: whoever builds A-2 closes or accepts each (T-2, T-3, T-4, T-19, T-22, T-23), and A-23 closes the one on her keys at a folder question.
 - [ADR-006](../decisions/ADR-006-canary-releases-through-fleet-keeper.md): the owner releases any ref; what reaches `main` through the lane is released as the owner's; builds run install scripts in an allowlisted environment (T-1, T-21, T-31). Its Consequences name what runs as the owner's user, a worker session included, as not covered and leave it to this document: they accept none of it (T-4, T-29).
@@ -684,14 +685,12 @@ The decisions that accept a risk this document names, without restating them:
 - [ADR-020](../decisions/ADR-020-one-door-for-what-happens-outside.md), [ADR-021](../decisions/ADR-021-a-domain-is-the-owners-configuration.md), [ADR-022](../decisions/ADR-022-lysica-starts-with-a-digest-of-fleets-records.md): events reach Lysica with no gate between, so no outside webhook is connected until A-2 is enforced; a domain is a label; her digest quotes only words written before outside text (T-3, T-7, T-9, T-10, T-25, T-26).
 - [ADR-025](../decisions/ADR-025-removing-a-session-removes-its-worktree-only-when-nothing-would-be-lost.md): what no look of Fleet's can see while git removes a worktree (T-34).
 - [ADR-026](../decisions/ADR-026-the-owner-accepts-eleven-known-risks.md): eleven cases, each until its task ships (T-2, T-4, T-19, T-20, T-26, T-27, T-29, T-32, T-33). They are T-2 (b), T-4 (b), (c) and (e), T-19 (b), T-20 (b), T-26 (b), T-27 (b), T-29 (b), T-32 (b) and T-33 (b).
+- [ADR-028](../decisions/ADR-028-a-forged-answer-to-lysicas-card-is-accepted-for-now.md): a forged answer to a card of Lysica's own, until the free cookie can answer no card (T-5). It is T-5 (b).
 
 ## Open risks
-The cases nothing mitigates and no decision accepts: one. The eleven once listed here are ADR-026's. A new one is listed here as
+The cases nothing mitigates and no decision accepts: none. The twelve once listed here are ADR-026's and ADR-028's. A new one is listed here as
 `- **T-n (x)** …` and fails AC-2 (`tools/docs/threat-model.test.mjs`) until the owner decides it: accepted until the task
 that closes it ships, or left open, and whatever needs it then waits.
-- **T-5 (b)** a forged answer to a decision card: whoever holds the free cookie can answer a question Lysica herself asked, before
-  the owner sees it (V-8). To decide with the push that brings V-8 to `main`: accepted until O-2 ships, or a card of hers
-  takes more than the cookie first.
 
 ## Before an outside login or money
 **What already holds today:** Fleet keeps one credential that could write as the owner, WhatsApp's linked-device keys,
@@ -707,7 +706,7 @@ its number («needs TM-3»).
 | ID | Condition | Proved by | Delivered by | Needs |
 |---|---|---|---|---|
 | TM-1 | Answering a money card, or granting a rule on money, people, the irreversible or an outside login, takes a fresh passkey assertion from a device the owner enrolled | H-11's AC-1 to AC-4 tests | H-11, O-2 (the enrolled device), S-12 | — |
-| TM-2 | A credential got without the owner's enrolled device (today the cookie from `POST /api/login`) cannot reveal, put or grant a secret or change its `agents` flag; open a browser profile to agents; change a grant, a switch (drive-all, the release switch) or a rule; release a ref other than the release branch's tip; send a prompt that counts as the owner's words; or answer a decision card, one Lysica made (T-5 (b)) or one that frees a held act (the one part O-2's AC-5 does not list yet) | O-2's AC-5 test: a fresh `/api/login` cookie is refused on each; an ADR amending ADR-013 | O-2 | TM-1, TM-4 |
+| TM-2 | A credential got without the owner's enrolled device (today the cookie from `POST /api/login`) cannot reveal, put or grant a secret or change its `agents` flag; open a browser profile to agents; change a grant, a switch (drive-all, the release switch) or a rule; release a ref other than the release branch's tip; send a prompt that counts as the owner's words; or answer a decision card, one Lysica made (T-5 (b)) or one that frees a held act | O-2's AC-5 test: a fresh `/api/login` cookie is refused on each; an ADR amending ADR-013 | O-2 | TM-1, TM-4 |
 | TM-3 | The hub is unreachable from outside the VPN on every way it runs: bare, under the keeper, Docker, k3d | the Compose test below, plus O-15's tests | O-15 | — |
 | TM-4 | A session reads no credential it was not granted: Fleet's tokens, `secrets.json`, `vault.key`, other accounts' dirs, other sessions' vault tokens and hook secrets, browser profiles it was not given, variables of the node's environment it was not given, the owner's other credentials on that computer | N-10's tests: a worker's shell fails each read | N-10 | — |
 | TM-5 | The provenance gate is enforced: a supervisor write after outside text becomes a card, and status tools return no worker text | A-2's tests; A-3's hold the second half today (T-3) | A-2, A-3 (built) | TM-2, TM-4, TM-7 |
@@ -790,7 +789,7 @@ for N-10, H-11 for N-11, and W-7 for A-22, O-17 and O-15.
   T-4 before this document was first written.
 - A new gap is filed as a task first, on the owner's yes (`/auto-roadmap-add`), and only then cited, with its line under
   [Gaps](#gaps). Closing a task there takes away its line and every «Gap:» that cites it, puts the code and the test that
-  now stop the threat in the place of the ADR-026 line it ends, and moves the «Proved by» of a TM it delivers to its tests.
+  now stop the threat in the place of the ADR-026 or ADR-028 line it ends, and moves the «Proved by» of a TM it delivers to its tests.
 
 **Wrong if:** a threat cites a test that no longer checks what it says and the tests stay green; one of T-1 to T-4 has
 no section; a boundary `/auto-boundary` names has no row; or a task that holds an outside login or moves money closes
