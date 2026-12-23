@@ -153,11 +153,13 @@ export function withoutStylesheets(): void {
 /** What the page asked the hub, oldest first. */
 export const calls: Array<{ at: number; path: string; body: Record<string, unknown> }> = [];
 /** What the hub answers by path; anything else gets `{}`. A thrown error is a refusal in the hub's words, with what its `body` holds besides; a TypeError is no answer at all, as a browser's fetch throws it. */
-export const hub = new Map<string, (body: Record<string, unknown>) => unknown>();
-put('fetch', async (url: string, init?: { body?: string }) => {
-  const path = url.split('?')[0], body = JSON.parse(init?.body ?? '{}') as Record<string, unknown>;
+export const hub = new Map<string, (body: Record<string, unknown>, query: URLSearchParams) => unknown>();
+/** Rejects once the page gives its request up. */
+const givenUp = (signal?: AbortSignal) => new Promise<never>((_, no) => signal?.addEventListener('abort', () => no(new TypeError('given up'))));
+put('fetch', async (url: string, init?: { body?: string; signal?: AbortSignal }) => {
+  const [path, query] = url.split('?'), body = JSON.parse(init?.body ?? '{}') as Record<string, unknown>;
   calls.push({ at: Date.now(), path, body });
-  try { return new Response(JSON.stringify((await hub.get(path)?.(body)) ?? {})); } catch (e) { if (e instanceof TypeError) throw e; return new Response(JSON.stringify({ ...(e as { body?: object }).body, error: (e as Error).message }), { status: 409 }); }
+  try { return new Response(JSON.stringify((await Promise.race([hub.get(path)?.(body, new URLSearchParams(query)), givenUp(init?.signal)])) ?? {})); } catch (e) { if (e instanceof TypeError) throw e; return new Response(JSON.stringify({ ...(e as { body?: object }).body, error: (e as Error).message }), { status: 409 }); }
 });
 
 /** The hub's socket, for who starts the store (`wsManager.start`): it opens and greets with this fleet, says something, or is gone. */

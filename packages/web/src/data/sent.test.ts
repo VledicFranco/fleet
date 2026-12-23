@@ -67,6 +67,45 @@ test('the same words sent several times: each read, and each record, is of one o
   assert.deepEqual(becameOf(x, [sent(9)], s), null, 'nor does what it took last say of which it was');
 });
 
+test('the same words that waited once are the first to be read only for as long as they can still wait: not in a new Claude Code, nor once its session had nothing to do', () => {
+  const at = (id: number, kind: string, data: object, s: number) => ({ ...event(id, kind, data), at: new Date(s * 1000).toISOString() });
+  const queued = event(5, 'audit.prompt', { text: 'go on', accepted: false, queued: true }, 'human'), busy = { text: 'go on', after: 10, again: false, rested: false };
+  const was = { accepted: true }, s = { id: 's', state: 'idle', lastPrompt: 'go on' } as unknown as SessionInfo;
+  for (const [what, between] of [
+    ['moved to another account', [event(7, 'session.started')]],
+    ['ended, and its next start is not told', [event(7, 'session.exited')]],
+    ['at rest for a while', [at(6, 'session.state', { from: 'busy', to: 'idle' }, 0), at(7, 'session.state', { from: 'idle', to: 'busy' }, 60), read(8, 'other')]],
+  ] as const) {
+    assert.deepEqual(becameOf(busy, [queued, ...between, read(12, 'go on')]), was, what);
+    assert.deepEqual(becameOf(busy, [queued, ...between], s), { accepted: true, unrecorded: true }, `${what}, and the record of its reading died with the hub`);
+  }
+  assert.deepEqual(becameOf(busy, [queued, event(11, 'session.started'), read(12, 'go on')]), was, 'the new one began as this was on its way');
+  // Nothing waits in a session that had nothing to do as they went, whatever its records leave open: recalled by a key, read as the hub died.
+  assert.deepEqual([becameOf({ ...busy, rested: true }, [queued, read(12, 'go on')]), becameOf({ ...busy, rested: true }, [queued], s)], [was, { accepted: true, unrecorded: true }]);
+  // Claude Code may take what waits one after another: a turn of other words alone does not say that these wait no more.
+  for (const between of [
+    [at(6, 'session.state', { from: 'busy', to: 'idle' }, 0), at(7, 'session.state', { from: 'idle', to: 'busy' }, 1), read(8, 'other')],
+    [event(7, 'hook.SessionStart', { source: 'compact' })],
+  ]) assert.equal(becameOf(busy, [queued, ...between, read(12, 'go on')]), null);
+});
+
+test('what it took last tells of the second of two alike when the record there is is of the first', () => {
+  const x = { text: 'next', after: 10, again: false, rested: false }, queued = event(9, 'audit.prompt', { text: 'next', accepted: false, queued: true }, 'human');
+  const s = (lastPrompt: string) => ({ id: 's', state: 'idle', lastPrompt }) as unknown as SessionInfo;
+  assert.equal(becameOf(x, [queued, read(12, 'next')], s('next')), null, 'one reading, told twice');
+  assert.deepEqual(becameOf(x, [queued, read(12, 'next')], s('and this\nnext')), { accepted: true, unrecorded: true });
+});
+
+test('while not all of its session\'s events are there, only what they can tell is told', () => {
+  const x = { text: 'next', after: 10, again: false, rested: false }, was = { accepted: true };
+  const mine = event(11, 'audit.prompt', { text: 'next', accepted: false, queued: true }, 'human');
+  const queue = { since: true, queue: false }, since = { since: false, queue: true };
+  assert.deepEqual([becameOf(x, [read(12, 'next')], undefined, queue), becameOf(x, [mine, read(12, 'next')], undefined, queue)], [null, { accepted: false, queued: true }], 'the same words may have waited since before the first of these');
+  assert.deepEqual([becameOf(x, [event(9, 'session.started'), read(12, 'next')], undefined, queue), becameOf({ ...x, rested: true }, [read(12, 'next')], undefined, queue)], [was, was], 'they did not');
+  assert.deepEqual([becameOf({ ...x, ahead: { unwritten: 0, unread: 0, queued: 0 } }, [read(12, 'next')], undefined, queue), becameOf({ ...x, ahead: { unwritten: 0, unread: 0, queued: 1 } }, [read(12, 'next')], undefined, queue)], [was, null], 'the page knew as they went');
+  assert.deepEqual([becameOf(x, [mine], undefined, since), becameOf(x, [mine, read(12, 'next')], undefined, since)], [null, was], 'the first record of these need not be the first there is');
+});
+
 test('nothing can come of it any more: its session ended, or has had nothing to do; one that works waits, unless the hub that was given it would have written it down', () => {
   const x = { session: 's', after: 10 };
   const st = (state: string | null, online = true, events: FleetEvent[] = [event(8, 'x'), event(9, 'x')]) =>

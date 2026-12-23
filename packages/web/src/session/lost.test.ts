@@ -208,6 +208,135 @@ test('the same words sent twice, the second lost while the first still waits for
   }
 });
 
+test('the same words sent twice over a socket that died unnoticed: the record of the first, answered but not yet heard of, is not taken for the second, which never got there', async () => {
+  const busy = session({ state: 'busy' });
+  for (const [how, words] of [[{ queued: true }, 'and the docs'], [{ refused: 'Keys came into its terminal' }, 'and the tests']] as const) {
+    const first = event(6, 'audit.prompt', { text: words, accepted: false, ...how }, 'human');
+    await socket.opens(fleet(busy));
+    hub.set('/api/sessions/s/prompt', () => { if ('queued' in how) return { accepted: false, queued: true }; throw Object.assign(new Error(how.refused), { body: { refusedEvent: 6 } }); });
+    const p = await draw(view(busy));
+    await type(p, words);
+    await p.tap('composer-send');
+    hub.set('/api/sessions/s/prompt', nobody);
+    recorded(first);
+    await type(p, words);
+    await p.tap('composer-send');
+    await wait(2000);
+    assert.deepEqual([p.text('composer-sent'), p.text('composer-looking') !== null], [null, true], words);
+    await wait(40_000);
+    assert.deepEqual([box(p), p.text('composer-looking'), p.text('composer-error')], [words, null, 'No answer came back, and Fleet found no sign that this arrived: it is back in the box.'], words);
+    await type(p, '');
+    await p.close();
+  }
+});
+
+test('the same words that waited in a Claude Code that is gone do not take the reading of those sent since: read as the hub died, they do not come back', async () => {
+  const busy = session({ state: 'busy' }), queued = event(6, 'audit.prompt', { text: 'go on', accepted: false, queued: true }, 'human'), moved = event(7, 'session.started');
+  for (const [now, recordedToo] of [[session(), true], [session(), false], [busy, true]] as const) {
+    await socket.opens(fleet(busy));
+    const p = await draw(view(busy));
+    await socket.says({ t: 'event', event: queued });
+    await socket.says({ t: 'event', event: moved });
+    await socket.says({ t: 'session', session: now });
+    await sentAsItDies(p, 'go on');
+    const read = recordedToo ? [event(9, 'hook.UserPromptSubmit', { prompt: 'go on' })] : [];
+    recorded(queued, moved, ...read);
+    await socket.opens(fleet(session({ lastPrompt: 'go on' }), [before, queued, moved]));
+    await wait(40_000);
+    assert.deepEqual([box(p), p.text('composer-looking'), p.text('composer-error')], ['', null, null], `${now.state}, ${recordedToo}`);
+    await p.close();
+  }
+});
+
+/** The events of a session at work for long, as a slow network brings them: `ms` for each hundred. Says how many were asked for each time. */
+function slowly(events: FleetEvent[], ms: number): number[] {
+  const asked: number[] = [];
+  hub.set('/api/sessions/s/events', async (_, query) => {
+    const got = events.slice(-Number(query.get('limit')));
+    asked.push(Number(query.get('limit')));
+    await new Promise((r) => setTimeout(r, (ms * got.length) / 100));
+    return { events: got };
+  });
+  return asked;
+}
+const tools = (from: number, n: number) => Array.from({ length: n }, (_, i) => event(from + i, 'hook.PostToolUse', { tool: 'Bash' }));
+
+test('over a slow network what became of a message to a session at work for long is told by its last events, without all of them', async () => {
+  const busy = session({ state: 'busy' }), long = tools(1000, 4200), queued = event(5200, 'audit.prompt', { text: 'build it', accepted: false, queued: true }, 'human');
+  await socket.opens(fleet(busy, long.slice(-200)));
+  const p = await draw(view(busy)), asked = slowly([...long, queued], 200);
+  hub.set('/api/sessions/s/prompt', nobody);
+  await type(p, 'build it');
+  await p.tap('composer-send');
+  await wait(3000);
+  assert.match(p.text('composer-sent') ?? '', /^Sent\. .*when it is done/);
+  assert.deepEqual([p.text('composer-looking'), asked], [null, [400]]);
+  await p.close();
+});
+
+test('with no record to be had from the hub, what comes over its socket tells that a message was read, where nothing with its words was sent before', async () => {
+  const busy = session({ state: 'busy' });
+  await socket.opens(fleet(busy));
+  const p = await draw(view(busy)), asked = slowly([before], 1e9);
+  hub.set('/api/sessions/s/prompt', nobody);
+  await type(p, 'build it');
+  await p.tap('composer-send');
+  await wait(120_000);
+  assert.deepEqual([box(p), p.text('composer-looking') !== null, asked.length], ['', true, 4], 'nothing is known, so nothing is said; and it is not asked for without end');
+  await socket.says({ t: 'event', event: event(7, 'hook.UserPromptSubmit', { prompt: 'build it' }) });
+  await wait(500);
+  assert.deepEqual([box(p), p.text('composer-looking')], ['', null]);
+  await p.close();
+});
+
+test('what the page knew as a message went holds once its connection is a new one: read, though the hub\'s events begin after it and no record is to be had', async () => {
+  const busy = session({ state: 'busy' });
+  await socket.opens(fleet(busy));
+  const p = await draw(view(busy));
+  slowly([before], 1e9);
+  await sentAsItDies(p, 'build it');
+  await socket.opens(fleet(busy, [event(6, 'hook.PostToolUse')]));
+  await socket.says({ t: 'event', event: event(7, 'hook.UserPromptSubmit', { prompt: 'build it' }) });
+  await wait(500);
+  assert.deepEqual([box(p), p.text('composer-looking')], ['', null]);
+  await p.close();
+});
+
+test('a message its session has done much since, looked for by a page opened anew: more of its events are read before it is said that nothing tells of it', async () => {
+  const read = event(6, 'hook.UserPromptSubmit', { prompt: 'build it' }), long = tools(1000, 900);
+  for (const [events, back] of [[[before, read, ...long], ''], [[before, ...long], 'build it']] as const) {
+    localStorage.setItem('fleet.sending', JSON.stringify([{ id: back, box: 's', session: 's', text: 'build it', after: 5, at: Date.now() - 60_000 }]));
+    await socket.opens(fleet(session(), long.slice(-200)));
+    const asked = slowly([...events], 200), p = await draw(view());
+    await wait(8000);
+    assert.deepEqual([box(p), p.text('composer-looking'), asked], [back, null, [400, 4000]]);
+    await type(p, '');
+    await p.close();
+  }
+});
+
+test('more of a session\'s events are asked for only where the last do not tell whose reading it is, for longer each time; a network that never brings them holds nothing up for ever', async () => {
+  const busy = session({ state: 'busy' }), read = event(5201, 'hook.UserPromptSubmit', { prompt: 'next' });
+  const first = event(999, 'audit.prompt', { text: 'next', accepted: false, queued: true }, 'human'), long = tools(1000, 4200).slice(-3000);
+  for (const [events, ms, asks, back] of [
+    [[first, ...long, read], 400, 3, 'next'], // 12 s for all of them: the first two tries are too short
+    [[before, ...long, read], 400, 3, ''],
+    [[first, ...long, read], 2000, 3, ''], // 60 s, so never: it was read, for all that is known
+  ] as const) {
+    await socket.opens(fleet(busy, long.slice(-200)));
+    const p = await draw(view(busy)), asked = slowly([...events], ms);
+    hub.set('/api/sessions/s/prompt', nobody);
+    await type(p, 'next');
+    await p.tap('composer-send');
+    await wait(4000);
+    assert.deepEqual([box(p), p.text('composer-looking') !== null], ['', true], 'the same words may have been read for others that waited');
+    await wait(120_000);
+    assert.deepEqual([box(p), p.text('composer-looking'), asked.filter((n) => n > 400).length], [back, null, asks]);
+    await type(p, '');
+    await p.close();
+  }
+});
+
 test('typed in, but not taken, is said to be that by a page opened anew too', async () => {
   localStorage.setItem('fleet.sending', JSON.stringify([{ id: '1', box: 's', session: 's', text: '/nothing-takes-this', after: 5, at: Date.now() }]));
   recorded(event(6, 'audit.prompt', { text: '/nothing-takes-this', accepted: false }, 'human'));
