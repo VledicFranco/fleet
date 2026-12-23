@@ -11,7 +11,7 @@ export { useFleet, parseRoute, sessionPath, connectPath, connectionPath, cardPat
 export * from './tone.tsx';
 export * from './plugins.ts';
 export { Safe } from './safe.tsx';
-export { SETTLE_MS, useArriving, useMoved, useSteady } from './moved.ts';
+export { SETTLE_MS, useArriving, useMoved, useSteady, YES_MS } from './moved.ts';
 export { AskedFor } from './asked.tsx';
 export { useQuestion } from './question.ts';
 export * from './icons.tsx';

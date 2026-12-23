@@ -5,7 +5,7 @@
 // mirror too (packages/node, session/note.test.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BOX_DRAWING, BOX_HAS_WORDS, BOX_NOT_DRAWN, BOX_UNSURE, boxRefusal, classifyScreen, type Drawn, type DrawnCell } from './index.ts';
+import { BOX_DRAWING, BOX_HAS_WORDS, BOX_NOT_DRAWN, BOX_QUEUED, BOX_UNSURE, boxRefusal, classifyScreen, type Drawn, type DrawnCell } from './index.ts';
 
 const R = '─'.repeat(120), R60 = '─'.repeat(60), R30 = '─'.repeat(30), RULE = '─'.repeat(40);
 const GREY = '#a8a8a8', ORANGE = '#d77757';
@@ -139,6 +139,26 @@ test('greyed cells with no caret at the box\'s start to say they are the hint: a
   assert.equal(read(box('❯ ‡Try "fix lint errors"‡', 'hidden')), BOX_UNSURE, 'a hint Claude Code is known to draw, but no caret before it');
   assert.equal(read(box('❯ ‹run the tests›', 'hidden')), BOX_UNSURE, 'dim, the same');
   assert.equal(read(screen(['⏺ Done.', RULE, '❯ ‡run the tests‡', RULE, '  ? for shortcuts^'])), BOX_UNSURE, 'the cursor shown, on another line');
+});
+
+test('greyed cells that begin with a sign are words with no caret drawn too, as where the terminal lost focus: what completes a command, a file or an image follows a sign that was typed', () => {
+  for (const line of ['❯ ‡/compact‡', '❯ †/compact†', '❯ †@src/a.ts†', '❯ ‡#remember this‡', '❯ †[Image #1]†', '❯ ‹-force›', '❯ † hello†']) {
+    for (const cursor of ['hidden', 'shown'] as const) assert.equal(read(screen(['⏺ Done.', RULE, line, RULE, '  ? for shortcuts^'], cursor)), BOX_HAS_WORDS, line);
+  }
+  assert.equal(read(box('❯ ‡"fix lint errors"‡', 'hidden')), BOX_UNSURE, 'a quote begins a hint');
+  assert.equal(read(box('❯ ‡3 files changed‡', 'hidden')), BOX_UNSURE);
+});
+
+test('a hint that a narrow terminal breaks into lines is read as on one line: greyed alike in all of them but the letter under the caret; it is never the empty box a note goes into', () => {
+  const lines = (...inside: string[]) => screen(['⏺ Done.', R30, ...inside, R30, '  ? for shortcuts^'], 'hidden');
+  assert.equal(read(lines('❯ «P»‡ress up to edit queued‡', '  ‡messages‡')), BOX_QUEUED);
+  assert.equal(read(lines('❯ ‡Press up to edit‡', '  ‡queued messages‡')), BOX_QUEUED, 'unfocused');
+  for (const hint of [['❯ «r»‡un the tests and fix what‡', '  ‡fails in the build‡'], ['❯ «f»‹ix the failing test in›', '  ‹the build and›', '  ‹commit it›'], ['❯ «T»‡ry "fix lint‡', '  ‡errors"‡']]) assert.equal(read(lines(...hint)), BOX_UNSURE, hint.join('\n'));
+  // A line of another style, one set in by hand, an empty one, a caret behind the first letter, a sign first, nothing on the first line: somebody's.
+  for (const words of [['❯ «r»‡un the tests‡', '  now'], ['❯ «r»‡un the tests‡', '  †now†'], ['❯ «r»‡un the tests‡', '    ‡now‡'], ['❯ «r»‡un the tests‡', ''], ['❯ ‡run the tests‡', '  ‡now‡« »'], ['❯ ‡/compact and keep‡', '  ‡the plan‡'], ['❯ « »', '  ‡now‡'], ['❯ ', '  ‡now‡']]) {
+    assert.equal(read(lines(...words)), BOX_HAS_WORDS, words.join('\n'));
+  }
+  assert.equal(read(screen(['⏺ Done.', R30, '❯ ‡run the tests‡', '  ‡now‡^', R30, '  ? for shortcuts'])), BOX_HAS_WORDS, 'the terminal\'s cursor behind them');
 });
 
 test('a hint that says a prompt would go elsewhere: the agent view, an agent on view, a queued message, with a caret or none', () => {

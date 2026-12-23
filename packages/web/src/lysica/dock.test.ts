@@ -281,16 +281,23 @@ for (const [where, view, button] of [['dock', Dock, 'lys-dock-trust'], ['panel',
     await p.tap(button);
     assert.equal(trusted(), 0);
     await wait(400);
-    await p.tap(button);
-    assert.equal(trusted(), 1);
     hub.set('/api/sessions/l/trust', () => { throw new Error('desk is away'); });
     await p.tap(button);
+    assert.equal(trusted(), 1);
     assert.deepEqual(ui.get().toasts.filter((x) => x.body === 'desk is away').map((x) => x.title), ['Your answer did not go through'], 'in the words of every answer');
     for (const t of ui.get().toasts) ui.dismiss(t.id);
+    hub.delete('/api/sessions/l/trust');
+    // F32: one that was refused can be given again at once; her computer refuses a second yes for some seconds, so none is sent.
+    for (let at = 0; at < 6900; at += 100) { await p.tap(button); await wait(100); }
+    assert.equal(trusted(), 2);
     // F13: another folder than her camp, as a /cd in her terminal asks about: that button would say yes to the wrong one.
     await says({ t: 'session', session: { ...her, state: 'gate', gate: 'trust', otherFolder: true, cwd: '/w/base' } });
     await wait(100);
     assert.equal(p.text(button), null);
+    if (view === LysicaView) {
+      const gate = async (at: object) => { await says({ t: 'session', session: { ...her, state: 'gate', ...at } }); return p.text('lys-gate'); };
+      assert.deepEqual([await gate({ gate: 'other' }), await gate({ gate: 'login' })], ['She needs you in her terminal.Open her terminal', 'She needs you in her terminal (asks to log in).Open her terminal'], 'what it asks, where that says more');
+    }
     await p.close();
   });
 }

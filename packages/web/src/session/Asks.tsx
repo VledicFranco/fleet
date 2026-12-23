@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { SessionInfo, Suggestion } from '@fleet/protocol';
 import { del, errorText, named, notAnswered, post, ui } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
-import { AnswerButton, asksItsFolder, Icon, navigate, sessionPath, shortPath, useLost, useQuestion, useSteady, type Stuck } from '../kit/index.ts';
+import { AnswerButton, asksItsFolder, Icon, navigate, sessionPath, shortPath, TrustButton, useLost, useQuestion, useSteady, type Stuck } from '../kit/index.ts';
 import { LoginLink } from './LoginLink.tsx';
 
 export function Asks({ s, online, node, account, stuck, suggestions, asks, link: shown = null }: {
@@ -29,7 +29,7 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link:
           <div><Icon name="shield" /> <span className="grow min0"><b>Claude Code asks: do you trust this folder?</b> <code>{shortPath(s.cwd)}</code></span></div>
           <div className="muted small">Say yes only for code you know. It lets Claude Code read the folder and run its project settings.</div>
           <div className="answers">
-            <AnswerButton answers={s.cwd} className="btn btn-primary" disabled={lost} onClick={() => void run(() => post(`${base}/trust`))} data-testid="trust-folder"><Icon name="check" /> Trust folder</AnswerButton>
+            <TrustButton key={s.id} answers={s.cwd} className="btn btn-primary" disabled={lost} yes={() => post(`${base}/trust`)} failed={failed} data-testid="trust-folder"><Icon name="check" /> Trust folder</TrustButton>
             <AnswerButton answers={s.cwd} className="btn" disabled={lost} onClick={() => void run(() => del(base))} data-testid="trust-refuse">Stop the session</AnswerButton>
           </div>
         </div>
@@ -57,9 +57,10 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link:
   );
 }
 
-/** `failed`: what did not happen; without it, it was an answer. */
-async function run(fn: () => Promise<unknown>, failed?: string): Promise<void> {
-  try { await fn(); } catch (e) { ui.toast('err', failed ?? notAnswered(e), errorText(e)); }
+/** `what`: what did not happen; without it, it was an answer. */
+const failed = (e: unknown, what = notAnswered(e)): void => ui.toast('err', what, errorText(e));
+async function run(fn: () => Promise<unknown>, what?: string): Promise<void> {
+  try { await fn(); } catch (e) { failed(e, what); }
 }
 
 /** `s`: the session while it asks and its computer is there. */

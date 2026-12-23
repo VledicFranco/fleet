@@ -49,6 +49,19 @@ test('an update waits for the turn to end, then switches', async () => {
   assert.equal(n.kinds().at(-1), 'node.update.restarting');
 });
 
+test('F13: an update waits for the turn that goes on under a question which only stands in its terminal: a restart would cut it', async () => {
+  const n = node(), base = { ...n.session.info };
+  Object.defineProperty(n.session, 'base', { get: () => base });
+  Object.assign(n.session.info, { state: 'gate', gate: 'other' });
+  n.u.request(R, 5000);
+  await until(() => n.kinds().includes('node.update.draining'));
+  await sleep(700);
+  assert.deepEqual([n.events[1][1].waitingFor, n.switched], [['builder (working)'], []]);
+  base.state = 'idle';
+  await until(() => n.switched.length > 0);
+  assert.deepEqual(n.switched, [R], 'the question itself holds nothing back');
+});
+
 test('N-7: an update waits for a spawn whose worktree git is still making', async () => {
   const n = node();
   n.session.info.state = 'idle';

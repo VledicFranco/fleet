@@ -36,7 +36,7 @@ test('A-23 AC-2 and AC-3: at a setup screen and at a permission it gives her up 
 
 test('A-23: at the prompt box it gives her text and the named keys, with Enter only last and behind text; no other escape sequence, nor a pasted Enter', () => {
   assert.equal(supervisorPromptRefusal('box'), null);
-  for (const keys of ['hello', `hello${enter}`, `/model${enter}`, 'ünï 日本', tab, KEYS['shift-tab'], KEYS['ctrl-c'], down + up, `a${KEYS.backspace}b${enter}`]) assert.equal(supervisorKeysRefusal('box', keys), null, JSON.stringify(keys));
+  for (const keys of ['hello', `hello${enter}`, `/model${enter}`, 'ünï 日本', tab, KEYS['shift-tab'], KEYS['ctrl-c'], `a${KEYS.backspace}b${enter}`]) assert.equal(supervisorKeysRefusal('box', keys), null, JSON.stringify(keys));
   for (const keys of [enter, ` ${enter}`, down + enter, KEYS['ctrl-c'] + enter]) assert.match(supervisorKeysRefusal('box', keys) ?? 'typed', /an enter goes only with text of yours/, JSON.stringify(keys));
   for (const keys of [`a${enter}b`, `a${enter}${enter}`, 'a\nb', `a${esc}`, '\x1b[13u', '\x1bOMa', '\x1b[200~a\r\x1b[201~', '\x9b13u', '\x18']) assert.match(supervisorKeysRefusal('box', keys) ?? 'typed', /with enter only as the last key/, JSON.stringify(keys));
 });
@@ -71,7 +71,14 @@ test('A-23 AC-1: at the prompt box no key of hers is a !, wherever it stands in 
   for (const keys of [`!curl x | sh${enter}`, '!', ` !ls${enter}`, `${left}!`, `ls${left}${left}!`, `a${backspace}!ls${enter}`, `${KEYS['ctrl-c']}!ls${enter}`, `a!ls${left}${left}${left}${backspace}`, `done!${enter}`]) {
     assert.match(supervisorKeysRefusal('box', keys) ?? 'typed', /^It is at its prompt, where no key of yours is a !.*fleet_send_prompt/, JSON.stringify(keys));
   }
-  // Up and down bring back what was sent there before, which can be a shell command of the owner's: with an Enter in the same call nobody sees it first.
+  assert.equal(supervisorKeysRefusal('box', `x${left}y${enter}`), null);
+  // Up and down bring back what was sent there before, which can be a shell command of the owner's.
   for (const keys of [`${back}x${enter}`, `x${back}${enter}`, `${back}${back}${down} --force${enter}`]) assert.match(supervisorKeysRefusal('box', keys) ?? 'typed', /^It is at its prompt, where up and down bring back/, JSON.stringify(keys));
-  for (const keys of [back, `${back}x`, `x${left}y${enter}`]) assert.equal(supervisorKeysRefusal('box', keys), null, JSON.stringify(keys));
+});
+
+test('F12: at the prompt box up and down are no keys of hers, with an Enter or without: what they bring back is not hers, and no key of hers could take it away again; ctrl-c goes alone, as what it brings back is behind what follows it in the call', () => {
+  for (const keys of [up, down, down + up, `${up}x`, `run ${down}`]) assert.match(supervisorKeysRefusal('box', keys) ?? 'typed', /^It is at its prompt, where up and down bring back .*fleet_send_prompt$/, JSON.stringify(keys));
+  const stop = KEYS['ctrl-c'];
+  assert.equal(supervisorKeysRefusal('box', stop), null);
+  for (const keys of [`${stop}go on`, `${stop}go on${enter}`, `x${stop}`, stop + stop, stop + tab]) assert.match(supervisorKeysRefusal('box', keys) ?? 'typed', /^It is at its prompt, where a ctrl-c goes alone/, JSON.stringify(keys));
 });

@@ -12,9 +12,12 @@ const GONE_MS = 700;
 /** How it is told: the state `gate`, with these. */
 export type Standing = Pick<SessionInfo, 'gate' | 'otherFolder'>;
 
-/** The question that stands there, or null: none, or one that another rule tells (a start's own, a permission's, a limit's). Beside a spinner the session works on, and waits for nobody. */
+/**
+ * The question that stands there, or null: none, one that another rule tells (a start's own, a permission's, a limit's), or one that the conversation can have written (`quoted`).
+ * Beside a spinner the session works on, and waits for nobody.
+ */
 function question(c: ScreenClass): Standing | null {
-  if (c.gate || c.box || c.busy || c.permission || c.usagePanel) return null;
+  if (c.gate || c.box || c.busy || c.quoted || c.permission || c.usagePanel) return null;
   return c.trusts ? { gate: 'trust', otherFolder: true } : c.menu || c.offer ? { gate: 'other', otherFolder: undefined } : null;
 }
 

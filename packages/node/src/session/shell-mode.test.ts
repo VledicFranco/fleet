@@ -34,6 +34,18 @@ test('A-23 AC-1: words of hers that the box shows in shell mode get no Enter, ho
   }
 });
 
+test('F12: once somebody typed into that box, in shell mode too, her Enter is not pressed as it is a prompt box again: what stands there may be theirs by then, and the timeline says so', async (t) => {
+  const w = typed(t);
+  await box(w);
+  assert.deepEqual(await hers(w, 30), { accepted: false, queued: true });
+  await until(() => w.s.lastClass?.shell === true);
+  w.s.write(` and the notes${KEYS.left}${KEYS.backspace}`, { human: true });
+  w.draw(BOX.replace('❯ ', '❯ touch pwned and the notes'));
+  await until(() => w.events.some((e) => e.kind === 'session.submit.undelivered'));
+  assert.equal(w.enters(), 0);
+  assert.match(String(w.events.find((e) => e.kind === 'session.submit.undelivered')?.data.reason), /^somebody typed into its prompt box before/);
+});
+
 test('A-23 AC-1: nor is anybody\'s prompt typed into a box in shell mode where they show later than that, as behind an image that is slow to read: it would run with them', async (t) => {
   const w = typed(t);
   await box(w);

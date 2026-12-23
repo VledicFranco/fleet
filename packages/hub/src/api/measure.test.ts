@@ -178,7 +178,7 @@ test('H-12 AC-6 AC-2: what a computer refuses of the supervisor\'s is no act, an
   n.session('busy', { grant: 'drive' });
   await n.heard();
   assert.notEqual(await hers('POST', '/interrupt', {}), 200);
-  assert.notEqual(await hers('POST', '/keys', { keys: ['down'] }), 200);
+  assert.notEqual(await hers('POST', '/keys', { keys: ['tab'] }), 200);
   assert.notEqual(await hers('POST', '/handoff', { accountId: 'a3' }), 200);
   assert.deepEqual(n.calls.map((c) => c.method), ['session.interrupt', 'session.input', 'session.handoff'], 'each was asked of its computer');
   assert.deepEqual(counts(), [0, 0, 0]);

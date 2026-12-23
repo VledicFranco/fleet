@@ -150,6 +150,9 @@ export class NoteGuard {
   /** Its prompt box is drawn without words: empty, or with Claude Code's hint that a message is queued. */
   boxWithout(): boolean { return [null, BOX_QUEUED].includes(this.box()); }
 
+  /** Its prompt box is drawn in shell mode, this very moment: whatever is sent there runs as a command. */
+  inShell(): boolean { return classifyScreen(this.s.mirror().screenText()).shell; }
+
   /** Why nothing may be pasted into its prompt box, by the screen as drawn this very moment (@fleet/claude boxRefusal), or null: it is empty. */
   box(): string | null {
     const m = this.s.mirror();
@@ -199,7 +202,7 @@ export class NoteGuard {
         const p = await typable();
         if (this.inputAt >= sent) throw new Error(KEYS_MEANWHILE);
         const refused = this.held();
-        if (!refused && classifyScreen(this.s.mirror().screenText()).shell) throw new Error(SHELL_MODE);
+        if (!refused && this.inShell()) throw new Error(SHELL_MODE);
         if (!refused) return type(p);
         if (Date.now() >= end) throw new Error(refused);
       }

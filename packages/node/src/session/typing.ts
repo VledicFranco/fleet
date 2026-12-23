@@ -3,6 +3,7 @@
 // it (hers.ts); an Enter that has to wait is held-enter.ts's. Told by what it needs of its session (TypingSession, managed-session.ts).
 import type { Asked, RpcResults } from '@fleet/protocol';
 import { bracketedPaste, KEYS, pasteable, typedKeys } from '@fleet/protocol';
+import { BOX_HAS_WORDS } from '@fleet/claude';
 import type { PtyProcess } from '@fleet/terminal';
 import { sleep } from '../util.ts';
 import { stopsTurn } from './cut.ts';
@@ -14,8 +15,11 @@ import { ANSWER_MS, answerKeys, type Questions } from './questions.ts';
 
 /** How long an answer waits for a dialog whose hook came before it was drawn. */
 const DRAWN_MS = 2000;
-/** Why an Enter of the supervisor's is not pressed behind words of hers that stand in the box: it would send somebody's, maybe half a sentence, with them (F12). */
-const JOINED = 'somebody typed into its prompt box before it was sent: what stands there now has to be sent or cleared, in its terminal';
+/** How long somebody's own Enter behind words of the supervisor's, or what they typed there, has to show. */
+const THEIRS_MS = 4000;
+/** Why no Enter of the supervisor's is pressed behind words of hers: it would send somebody's, maybe half a sentence, with them (F12). What stands there then; and where nothing does. */
+const JOINED = 'somebody typed into its prompt box before anything said that it was taken: ';
+const STANDS = `${JOINED}what stands there now has to be sent or cleared, in its terminal`, EMPTIED = `${JOINED}that box is empty now, and nothing says that Claude has it`;
 
 /** What it needs of its session, beside what a note does. */
 export interface TypingSession extends NoteSession {
@@ -118,7 +122,7 @@ export class Typing {
    * way from its start, so no note slips in, and first waits for its turn, or is refused (note.ts, inTurn): one at a time, never one prompt with another.
    * `wait: false`: refused at once where it is not its turn, nothing typed: its sender may lose the right to prompt it while it waits.
    * `hers`: the supervisor's words, whoever sends them: only into a prompt box Fleet sees with no words of somebody else's in it, looked at once what was last typed there
-   * shows (hers.ts), and no Enter where somebody types there before it (JOINED).
+   * shows (hers.ts), and no Enter once somebody typed there since her paste (`mixed`, `left`): `reason` says so to whoever sent them.
    */
   async submit(text: string, only: { emptyBox?: boolean; wait?: boolean; hers?: boolean } = {}): Promise<RpcResults['session.submit']> {
     if (only.hers) this.hers.mustBePrompt(text);
@@ -153,18 +157,26 @@ export class Typing {
     this.given = true;
     if (note) this.notes.pasted(sent);
     const typed = this.notes.typed(), pastedAt = Date.now(), enter = () => { p.write(KEYS.enter); this.hers.typed(Date.now()); };
-    const joined = () => hers && this.hers.shows() === 'words', left = () => { this.s.event('session.submit.undelivered', { reason: JOINED }); return { accepted: false }; };
+    // By what was typed, never by what the box shows: their words can show late, or a frame be half drawn. An Enter of their own can have sent both: its hook, or their words, are given the time to come.
+    const mixed = () => hers && !this.hers.alone;
+    const left = async (): Promise<RpcResults['session.submit']> => {
+      if (this.notes.boxWithout()) await this.s.wait(() => settled() || this.notes.box() === BOX_HAS_WORDS, THEIRS_MS);
+      if (taken() || this.s.pty() !== p || this.s.moved(p)) return { accepted: taken() && !this.s.moved(p) };
+      const reason = this.notes.boxWithout() ? EMPTIED : STANDS;
+      this.s.event('session.submit.undelivered', { reason });
+      return { accepted: false, reason };
+    };
     this.hers.pasted(hers);
     p.write(bracketedPaste(text));
     try {
       await sleep(250);
       const queued = await this.notes.queuing(pastedAt, hers); // at work, or hers: once its box shows them, 2 s at most, as only then where they went shows
       const open = await this.asks(hers), here = this.s.pty() === p && !this.s.moved(p);
-      if (here && joined()) return left();
+      if (here && mixed()) return await left();
       if (open && here) {
         // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
         // or a new Claude Code could stop every prompt.)
-        void this.holdEnter(p, () => { if (joined()) left(); else enter(); }).finally(this.notes.typed(true));
+        void this.holdEnter(p, () => { if (mixed()) void left(); else enter(); }).finally(this.notes.typed(true));
         return { accepted: false, queued: true };
       }
       if (this.s.moved(p)) return { accepted: false, cut: true }; // no Enter for a claude that is stopped: its sender is told to send them again
@@ -179,10 +191,10 @@ export class Typing {
       if (swallowed() && this.enterIsSafe()) {
         // Still idle, no UserPromptSubmit: confirm once more. In an empty prompt box an Enter is a no-op; in what the first one opened (/resume) it
         // would take the marked entry (so none is pressed for the supervisor where her words are gone from the box: only the hook, which can be late, is waited for).
-        const mixed = joined();
-        if (!inQueue && !mixed && !(hers && this.notes.boxWithout())) { this.s.event('session.submit.retry', {}); take.entered(); enter(); }
+        const theirs = mixed();
+        if (!inQueue && !theirs && !(hers && this.notes.boxWithout())) { this.s.event('session.submit.retry', {}); take.entered(); enter(); }
         await this.s.wait(settled, 6000);
-        if (mixed && !settled()) return left();
+        if (theirs && !settled() && !this.notes.boxWithout()) return await left();
       }
       if (this.s.moved(p)) return { accepted: false, cut: true }; // taken or not: what a handoff takes away is not said to be in
       if (taken()) return { accepted: true };

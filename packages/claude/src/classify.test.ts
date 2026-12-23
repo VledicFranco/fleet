@@ -297,7 +297,13 @@ test('F14: a question whose options bear no number is told by its mark and the �
   assert.deepEqual([classifyScreen(OFFER).trusts, classifyScreen(OFFER).gate, classifyScreen(OFFER).permission], [false, null, null]);
   const rule = '─'.repeat(80), quote = '⏺ It drew:\n  ❯ No (recommended)\n\n  enter to confirm · esc to cancel';
   for (const x of [IDLE, LOGIN, ONBOARD, PERMISSION, USAGE, CD.replace('❯ No', '❯ 1. No').replace('  Yes', '  2. Yes'), `${quote}\n${rule}\n❯ \n${rule}\n  ? for shortcuts`, `${rule}\n❯ press enter to confirm\n${rule}\n  ? for shortcuts`,
-    `${quote}\n\n> a box Fleet does not know`, '❯ which key?\n⏺ Press enter to confirm', '❯ which key?\n\n  Then press enter to confirm']) assert.equal(classifyScreen(x).offer, false, x);
+    `${quote}\n\n> a box Fleet does not know`, '❯ which key?\n⏺ Press enter to confirm', '❯ which key?\n\n  Then press enter to confirm', '❯ which key?\n⏺ It says at its foot:\n\n  enter to confirm · esc to cancel']) assert.equal(classifyScreen(x).offer, false, x);
+});
+
+test('F13: a mark under the conversation\'s own words, with no rule of a dialog\'s between, can be one that a worker\'s answer quotes, as where the whole conversation is shown (ctrl+o; drawn by hand, never recorded); one of a dialog\'s is not, whatever stands above its rule', () => {
+  const rule = '─'.repeat(80), foot = `${rule}\n  Showing detailed transcript · ctrl+o to toggle`;
+  for (const x of [`⏺ It asked:\n  ❯ 1. Yes\n    2. No\n${foot}`, `⏺ It asked:\n\n  ❯ No\n    Yes\n\n  enter to confirm · esc to cancel\n${foot}`]) assert.deepEqual([classifyScreen(x).quoted, classifyScreen(x).box], [true, false], x);
+  for (const x of [PERMISSION, `⏺ Done.\n${OFFER}`, `⏺ Done.\n${CD}`, TRUST, LOGIN, IDLE]) assert.equal(classifyScreen(x).quoted, false, x);
 });
 
 test('A-23: no setup screen and no question whether to trust a folder reads as the prompt box, the one place where the supervisor\'s words go (this held before A-23, which rests on it)', () => {

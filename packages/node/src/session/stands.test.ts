@@ -63,6 +63,20 @@ test('F13: what another rule tells is told by that alone: a start\'s own screens
   }
 });
 
+test('F13: a menu that the conversation can have written is told to nobody, where no prompt box is drawn and no rule stands above it, as where the whole conversation is shown; nobody\'s prompt is typed there all the same', async (t) => {
+  // Drawn by hand: that view (ctrl+o) was never recorded.
+  const view = (menu: string) => `⏺ It asked:\r\n${menu}\r\n${rule}\r\n  Showing detailed transcript · ctrl+o to toggle`;
+  for (const screen of [view('  ❯ 1. Yes\r\n    2. No'), view('  ❯ No\r\n    Yes\r\n\r\n  enter to confirm · esc to cancel')]) {
+    const s = new Stands(), w = typed(t);
+    see(s, screen, 10_000);
+    assert.deepEqual(see(s, screen, 30_000), [NOTHING, null], screen);
+    await box(w);
+    w.draw(screen);
+    await refused(w.s.submit('please go on'), MENU_OPEN);
+    assert.deepEqual(w.written, []);
+  }
+});
+
 test('F13: what its turn does goes on under a question that stands there: a turn that ends beside it leaves it waiting, a permission is its card and its answer brings it back, and a node update still waits for the turn', async (t) => {
   const w = typed(t), real = Date.now;
   t.after(() => { Date.now = real; });
@@ -72,8 +86,10 @@ test('F13: what its turn does goes on under a question that stands there: a turn
   await stood(PICKER);
   await until(() => w.s.info.state === 'gate');
   assert.deepEqual([told(w), w.s.base.state], [['gate', 'other', false], 'busy']);
-  w.hook('PreToolUse', ASKS);
-  assert.deepEqual([told(w), w.s.base.state], [['gate', 'other', false], 'busy']);
+  for (const [hook, more] of [['PreToolUse', ASKS], ['SessionStart', { source: 'compact' }]] as const) {
+    w.hook(hook, more);
+    assert.deepEqual([told(w), w.s.base.state], [['gate', 'other', false], 'busy'], `${hook}: a start's gate ends as a session starts, and this is none`);
+  }
   w.hook('PermissionRequest', bash('ls'));
   assert.deepEqual([card(w), told(w)], [['awaiting-permission', 'ls'], ['awaiting-permission', null, false]], 'a card says more than that something is asked');
   w.draw(runs('ls'));

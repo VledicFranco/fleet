@@ -93,6 +93,20 @@ test('a permission answered, and the suggestion that takes its place: a second t
   await p.close();
 });
 
+test('F32: a yes to its folder is given once: its button stays off for as long as its computer refuses a second one, and says nothing red; one that was refused can be given again at once', async () => {
+  const p = await draw(view(session({ state: 'gate', gate: 'trust' }))), yeses = () => sent().filter((x) => x === 'sessions/s/trust').length, toasts = () => ui.get().toasts.length;
+  await wait(500);
+  hub.set('/api/sessions/s/trust', () => { throw new Error('its computer is offline'); });
+  await p.tap('trust-folder');
+  assert.deepEqual([yeses(), toasts(), p.props('trust-folder').disabled], [1, 1, false]);
+  hub.set('/api/sessions/s/trust', () => { if (yeses() > 2) throw new Error('It was given that yes already'); return { ok: true }; });
+  for (let at = 0; at < 6900; at += 100) { await p.tap('trust-folder'); await wait(100); }
+  assert.deepEqual([yeses(), toasts()], [2, 1]);
+  await wait(200);
+  assert.equal(p.props('trust-folder').disabled, false, 'it still asks: that yes was lost, and can be given again');
+  await p.close();
+});
+
 test('a website it wants to reach is named, with what the yes that stops the asking is for', async () => {
   const p = await draw(view(session({ state: 'awaiting-permission', pendingPermission: { tool: 'the network', summary: 'files.example.com', always: 'Yes, and don\'t ask again for files.example.com', at: '1' } })));
   assert.deepEqual([p.text('perm-asked'), p.text('perm-lasting')], ['Wants to reach files.example.com', 'The yes that stops asking: «Yes, and don\'t ask again for files.example.com»']);

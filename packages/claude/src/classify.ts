@@ -29,6 +29,11 @@ export interface ScreenClass {
    * question whether to trust its folder and the one about an API key. An Enter takes what is marked. A question without that line, such as a picker with a search box, is not told.
    */
   offer: boolean;
+  /**
+   * The marked option can be the conversation's: a line of it stands below (then no `menu` and no `offer`), or above with no rule of a dialog's between, as where the whole
+   * conversation is shown (ctrl+o, never recorded). Nothing is typed at one of those either, but nobody is told of it: a worker can have written it.
+   */
+  quoted: boolean;
   /** The menu's options without their numbers, the first one first, each with the lines set in under it: a narrow screen breaks it into some. */
   options: string[];
   dialog: Dialog;
@@ -50,6 +55,8 @@ export const MARK = /^[\s│]*❯/, SHELL_MARK = /^[\s│]*!/;
 const OPTION = /^[\s│❯]*(\d+)\.\s+(.*)/;
 const MARKED = /^[\s│]*❯\s*\d+\.\s/;
 const INTERRUPT = /esc\s+to\s+interrupt/i;
+/** A line that begins one of the conversation's own: an answer, a call, a spinner. */
+const TALKS = (l: string): boolean => /^[⏺●✻]/.test(l);
 /** The line under a question's options, wherever a narrow screen breaks it. */
 const CONFIRM = /(?:^|·)\s*enter\s+to\s+confirm\b/im;
 export const column = (l: string): number => l.search(/\S/);
@@ -103,7 +110,7 @@ export function classifyScreen(text: string): ScreenClass {
   const usagePanel = /Current week \(all models\)/.test(asks) && /esc to close|to switch/.test(asks);
 
   // Where the conversation goes on below the mark, it is the conversation's: a prompt that was a numbered list, above a box that is not recognised.
-  const marked = mark - from, quoted = place.slice(Math.max(marked, 0)).some((l) => /^[⏺●✻]/.test(l));
+  const marked = mark - from, quoted = place.slice(Math.max(marked, 0)).some(TALKS);
   const menu = MARKED.test(place[marked] ?? '') && !quoted;
   const offer = mark >= 0 && !menu && !quoted && CONFIRM.test(place.slice(marked + 1).join('\n').trimEnd().split(/\n\s*\n/).at(-1)!);
   const first = menu ? place.findLastIndex((l, i) => i <= marked && /^[\s│❯]*1\.\s/.test(l)) : -1;
@@ -179,6 +186,7 @@ export function classifyScreen(text: string): ScreenClass {
     busy,
     menu,
     offer,
+    quoted: mark >= 0 && (quoted || place.slice(0, marked).some(TALKS)),
     options,
     dialog: { text: from ? words : '', end: words, asks: question, tool, own, said, file, noCall },
     trusts,

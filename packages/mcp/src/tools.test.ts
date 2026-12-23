@@ -44,6 +44,12 @@ test('of a prompt whose claude a move to another account stopped it says to send
   assert.match(String(told.note), /moves to another account.*send it again once it is idle there/);
 });
 
+test('F12: of a prompt that nothing sent, as somebody typed behind it before its Enter, it says why, in its computer\'s words', async () => {
+  const { tools, server } = fakeServer(), reason = 'somebody typed into its prompt box before anything said that it was taken: what stands there now has to be sent or cleared, in its terminal';
+  registerFleetTools(server as never, stubClient([], () => ({ status: 200, data: { accepted: false, reason } })));
+  assert.deepEqual(JSON.parse((await tools.get('fleet_send_prompt')!({ session: 'builder', text: 'hi' })).content[0].text), { accepted: false, reason });
+});
+
 test('a refused call is a tool error with the hub\'s words, never a throw', async () => {
   const { tools, server } = fakeServer();
   const client = stubClient([], () => ({ status: 200, data: {} }));

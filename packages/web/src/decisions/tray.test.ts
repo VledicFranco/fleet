@@ -47,6 +47,17 @@ for (const [name, sheet] of [['the sheet on a phone', true], ['beside the canvas
   });
 }
 
+test('F32: the yes to a folder on its card is given once: its answers stay off for as long as its computer refuses a second one', async () => {
+  const asks = { ...session('api', null), state: 'gate', gate: 'trust' } as SessionInfo, p = await draw(tray(false, asks)), yeses = () => calls.filter((c) => c.path.endsWith('/trust')).length;
+  await wait(500);
+  for (let at = 0; at < 6900; at += 100) { await p.tap('quick-trust'); await wait(100); }
+  assert.equal(yeses(), 1);
+  await wait(200);
+  await p.tap('quick-trust');
+  assert.equal(yeses(), 2, 'it still asks: that yes was lost');
+  await p.close();
+});
+
 const waiting = { id: 'c1', what: 'Put the new page online?', why: 'Its tests pass.', undo: 'One click.', options: [{ id: 'now', label: 'Put it online', cost: 'a minute' }, { id: 'later', label: 'Wait', cost: 'nothing' }],
   asker: { kind: 'session', name: 'builder', sessionId: 'builder', nodeId: 'n' }, by: 'human', createdAt: '2026-01-01T00:00:00Z', until: '2026-01-08T00:00:00Z', state: 'open' } as unknown as DecisionCard;
 const clash = { id: 'calendar', info: { title: 'Calendar', icon: 'calendar', fields: [] }, instances: [{ id: 'j', title: 'Job', health: 'ok' }], cards: [{

@@ -62,18 +62,21 @@
   others that show nothing (Windows' terminal drops NUL and U+0080 to U+009F), control strings (U+0090, U+0098 and U+009D to U+009F,
   each up to its end, which Bun's `stripANSI` takes out), and lines that end as an image's path does (2.1.112's source attaches the
   image and pastes the rest). So is every call of keys that holds one, wherever it stands: moves and deletions, in that call or the
-  next, can put it first. Up or down with an Enter in one call is refused too, as they can bring back a shell command of the owner's.
+  next, can put it first. Up and down are refused at the prompt box too: they can bring back a shell command of the owner's (g).
 - **f. Where a `!` gets first in some other way, the box says so.** The Enter of her words waits until the box shows them, 2 s at most,
   and then goes only into the prompt box: in shell mode it is held. Nor is anybody's prompt pasted into a box in shell mode, the
   owner's neither: it would run behind what stands there. Fleet does not clear that box itself: on a screen it misread, the
   keys that do would answer something. The refusal sends the owner to that terminal.
 - **g. Nobody's half sentence goes with hers** (F12, 2026-12-23). A box that is drawn says that nothing is asked, not whose words stand in
   it: what the owner left there turned hers around. Her keys and prompts go in only where the box is empty or holds hers alone, and no Enter of hers is
-  pressed once somebody typed a key there. After an Esc, up or down there, anyone's, what stands in it is nobody's known: those can bring a message of the owner's back from Claude Code's queue. The refusal sends her back until those are sent or cleared; Fleet clears nothing itself (f).
+  pressed once somebody typed a key there: by that key, never by what the box shows as the Enter is due, since their words can show late and a frame be half drawn. After an Esc or a ctrl-c
+  there, anyone's, what stands in it is nobody's known: those stop a turn, which can bring a message of the owner's back from Claude Code's queue (of ctrl-c not tried on a real one). So a ctrl-c of hers goes alone in its call.
+  Up and down bring back what was sent there before, and are no keys of hers at the box: she could then neither send it nor take it away, and the owner had to open the terminal for it. The refusal sends her back until
+  those words are sent or cleared; Fleet clears nothing itself (f). Grey text is a hint where it begins with a letter, a digit or a quote, wrapped or not, and words where a sign comes first (`/compact`, `@src/a.ts`), with a caret or none.
 - **h. A question that no hook tells of is told once it stood there 5 s with nobody typing** (F13, 2026-12-23), as `gate`, over the state that goes on
   under it: since rule 5 and (a) only the owner can answer it, so nobody else would ever hear of it. `/cd`'s and `/add-dir`'s is told as the trust gate with
   `otherFolder`, any other menu as `other`. The card for either only opens the terminal: the page's yes looks for the words of a start's question, which are not there,
-  and names the session's own folder, which is not the one asked about. A prompt of the owner's is refused there too, and at a question whose options have no numbers (F14).
+  and names the session's own folder, which is not the one asked about. A menu right under the conversation's own words, with no rule between, is told to nobody: a worker can have written it. A prompt of the owner's is refused there too, and at a question whose options have no numbers (F14).
 
 ## Alternatives rejected
 - **A list of screens where her keys are dangerous** (8f3c3d1e): each new Claude Code screen is a hole until somebody lists it.
@@ -81,6 +84,7 @@
 - **A button that says yes to `/cd`'s question from the page:** its screen was never seen drawn, so what the key would do there is not known.
 - **To refuse the owner's prompt wherever no box is seen** (F14): a new Claude Code whose box Fleet does not recognise would stop every prompt of theirs.
 - **To take grey text in the box that Fleet does not know for somebody's words** (g): a new hint of Claude Code's would stop all that is hers.
+- **Up and down for her at the box, and the keys that take away what they brought** (g): a message of the owner's that waited in the queue would go with it, and nothing on the screen tells it from an earlier prompt.
 - **A key the owner typed counts as the answer:** the card of a question that still waits would go. It only holds an answer back.
 
 ## Consequences
@@ -107,10 +111,17 @@
   - a question whose options have no numbers and that shows no marked option with `enter to confirm`, such as `/resume`'s search: it is not told, and a prompt of the owner's
     goes into it. Whether real Claude Code draws an offer to buy usage in the form that is refused was not seen;
   - for the first 5 s, or beside a spinner, a question that no hook tells of is told to nobody: the hub still takes the session for idle or at work, and only the node's look refuses what is typed;
+  - a menu with the conversation right above it and no rule between is told to nobody. The dialogs recorded in a running session have that rule; the view of the whole conversation (ctrl+o), for which this is, was never recorded;
   - half a sentence of the owner's still goes with a prompt that is not hers: their own from the page, or one of Fleet's, such as the one that carries the work on after a change of account;
-  - a hint in the box that is not grey, or that begins with a sign such as `/`, reads as somebody's words: what is hers is refused until it goes;
+  - a hint in the box that is not grey, that begins with a sign such as `/`, or whose further lines do not stand right under its first letter, reads as somebody's words: what is hers is refused until it goes. Where they are not set in at
+    all, as 2.1.353 drew its agent view's at 30 columns, the screen is one Fleet does not know, with the same end;
+  - words that somebody typed, drawn all in one colour of their own, that begin with a letter, and with no caret behind them, as where the terminal lost focus: they pass for a hint, and hers goes in behind them. 2.1.353 drew what is typed in the
+    terminal's own colour; how it draws a slash command was never recorded, and one is told by its sign;
+  - words typed there that show later than 2 s after the last key, and a box still being drawn 2 s on: hers is pasted as into a box without words. What is typed after her paste holds her Enter whatever shows;
+  - an Esc or a ctrl-c that brings back a prompt of hers: it counts as nobody's, and what is hers is refused there until somebody sends or clears it;
+  - a message of the owner's that waits in Claude Code's queue ahead of one of hers, if something that is no key at the box brings both back, such as a no to a permission (not tried on a real one): they count as hers;
   - Esc still always goes, so where two of them empty Claude Code's box, she can clear what the owner typed there (not tried on a real one);
-  - keys the owner typed while the box was not drawn, that Claude Code put into it as it came back, behind words of hers whose Enter was held: they count as hers. So does a box that is still being drawn 2 s on count as one without words;
+  - keys the owner typed while the box was not drawn, that Claude Code put into it as it came back, behind words of hers whose Enter was held: they count as hers;
   - an older node, until it is updated: it types her keys at a prompt without a look, still keeps an unused yes, and has none of (f), (g) and (h):
     there only the hub's look at her words holds;
   - words of hers that become a shell command in a way (e) does not name, and show in the box later than 2 s after their paste: their

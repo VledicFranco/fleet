@@ -6,7 +6,7 @@
 // (kit, AnswerButton). The cards are built by decide.ts; this file draws them and sends the answer to the hub.
 import { useEffect, useRef, useState } from 'react';
 import { answer, errorText, notAnswered, post, ui, type Press } from '../data/index.ts';
-import { AskedFor, Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, whenText, useSteady, AnswerButton, askedClass, isSite, type Fix } from '../kit/index.ts';
+import { AskedFor, Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, whenText, useSteady, YES_MS, AnswerButton, askedClass, isSite, type Fix } from '../kit/index.ts';
 import type { SessionInfo } from '@fleet/protocol';
 import { holdsUp, type Answer, type Decision, type Option } from './decide.ts';
 
@@ -38,7 +38,7 @@ async function send(d: Decision, o: Option, plugins: PluginActs): Promise<void> 
   }
 }
 
-/** What ends the card: its buttons stay off until it goes, or for SETTLE_MS when it does not. */
+/** What ends the card: its buttons stay off until it goes, or for SETTLE_MS (a folder's yes: YES_MS) when it does not. */
 const ENDS: ReadonlySet<Answer> = new Set<Answer>(['card', 'approve', 'deny', 'trust', 'handoff', 'confirm', 'reject']);
 /** How long after the pointer, the finger or the keyboard left the tray its cards still keep their places. */
 const NEAR_MS = 4000;
@@ -132,7 +132,7 @@ export function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: bo
     setBusy(true);
     try {
       await send(d, o, plugins);
-      if (ends) { setSaid(o.answer); setChosen(o.card?.option ?? null); await new Promise((r) => setTimeout(r, SETTLE_MS)); }
+      if (ends) { setSaid(o.answer); setChosen(o.card?.option ?? null); await new Promise((r) => setTimeout(r, o.answer === 'trust' ? YES_MS : SETTLE_MS)); }
     } catch (e) { ui.toast('err', ends ? notAnswered(e) : `«${o.label}» did not work`, errorText(e)); } finally { setBusy(false); setSaid(null); setChosen(null); }
   };
   const time = when(d), by = answerBy(d);

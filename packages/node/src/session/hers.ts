@@ -24,8 +24,8 @@ const SETTLES_MS = 10_000;
 export interface HersSession {
   questions(): Questions;
   info(): SessionInfo;
-  /** When a key was last typed into its terminal, the owner's or hers; why nothing may be typed into its prompt box beside a prompt of Fleet's; and what stands in that box, as drawn. */
-  notes: Pick<NoteGuard, 'inputAt' | 'held' | 'box'>;
+  /** When a key was last typed into its terminal, the owner's or hers; why nothing may be typed into its prompt box beside a prompt of Fleet's; and what stands in that box, in shell mode or not, as drawn. */
+  notes: Pick<NoteGuard, 'inputAt' | 'held' | 'box' | 'inShell'>;
   /** Reads the screen anew, once a dialog was drawn and its hook could come. */
   look(): Promise<void>;
   wait(until: () => boolean, ms: number): Promise<boolean>;
@@ -43,6 +43,7 @@ export class Hers {
   private toldUnknown = false;
   /** What stands in the prompt box is hers alone: her words went into an empty one, or behind her own, and nobody else typed there since. */
   private own = false;
+  get alone(): boolean { return this.own; }
 
   constructor(private readonly s: HersSession) {}
 
@@ -90,8 +91,8 @@ export class Hers {
     return refused;
   }
 
-  /** Something that can open something is typed there, whoever's; `key`: a key of somebody's at the terminal, or an Esc, which can write into the prompt box where that is drawn (a dialog takes it otherwise). */
-  typed(now: number, key = false): void { this.at = now; if (key && this.own && this.s.notes.box() !== BOX_NOT_DRAWN) this.own = false; }
+  /** Something that can open something is typed there, whoever's; `key`: a key of somebody's at the terminal, or an Esc, which can write into the prompt box where that is drawn, in shell mode too (a dialog takes it otherwise). */
+  typed(now: number, key = false): void { this.at = now; if (key && this.own && (this.s.notes.box() !== BOX_NOT_DRAWN || this.s.notes.inShell())) this.own = false; }
 
   /** A prompt of Fleet's is pasted into its box, in this very step: `hers`, the supervisor's. */
   pasted(hers: boolean): void { this.own = hers; }
@@ -136,7 +137,7 @@ export class Hers {
   private put(data: string): void {
     const own = this.own || EMPTY.includes(this.s.notes.box());
     this.s.write(data);
-    if (!(data === KEYS.esc || data.includes(KEYS.up) || data.includes(KEYS.down))) this.own = own; // (those can bring back words of the owner's: a message that waited in Claude Code's queue, an earlier one)
+    if (data !== KEYS.esc && data !== KEYS['ctrl-c']) this.own = own; // (those stop a turn, which can bring back words of the owner's: a message that waited in Claude Code's queue)
     this.hersAt = Date.now();
   }
 }

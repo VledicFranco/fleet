@@ -14,7 +14,7 @@ package builds its command line, environment and per-session settings, and reads
 - **What a conversation starts with** (`src/context.ts`, A-17): `startOf(hook)` (where a SessionStart hook says it starts from, and how long
   ago its last reply was) and `sessionStartAnswer(text)` (the answer that adds a text to it; the relay prints it).
 - **Screens** (`src/classify.ts`): `classifyScreen(text)` → gate (trust, onboarding, login), whether the prompt box is drawn (the only
-  proof that nothing is asked) or stands there in shell mode, where whatever is sent runs as a command, whether it works, whether a menu stands open in the box's place, or a question whose options have no numbers (`offer`), its options, the words that tell
+  proof that nothing is asked) or stands there in shell mode, where whatever is sent runs as a command, whether it works, whether a menu stands open in the box's place, or a question whose options have no numbers (`offer`), whether the conversation can have written it (`quoted`), its options, the words that tell
   it from another one, what it asks to be allowed if its words are known (of the sandbox's own question the website, or that its name cannot be read whole, and what the yes that stops the asking is for, as `src/website.ts` judges what was read of it), limit notice, `/usage` panel; `asksFor(screen, call)`: how well the
   open dialog says that it asks for this call, or that it does not: by the title or question that one tool's dialog has, and by the call's own words
   as the hook gave them (`Given`: every value, and each name with its value): a command under the title (whole only where no line that begins with
@@ -25,7 +25,7 @@ package builds its command line, environment and per-session settings, and reads
   `retitled(a, b)`: two looks of MCP dialogs whose titles differ; `sameCall(a, b)`: two calls given the same, a shell command's description aside;
   `answerKey(choice, options)`: the key of the option that says yes to this alone, yes to more, or no; `parseUsagePanel(text)`. The only
   screen-text logic in Fleet. `boxRefusal(screen, drawn)` (`src/box.ts`): why nothing may be pasted into the prompt box now, or null where it is
-  empty, the box found by `classify.ts`'s own rules (`RULE`, `TOP`, `MARK`, `column`) and read off the screen cell by cell (`Drawn`: dim, inverse, the colour, the cursor and whether it is shown), which `@fleet/terminal`'s mirror gives; its reasons are constants a caller may tell apart (`BOX_HAS_WORDS`, `BOX_QUEUED`: empty but for the hint that a message waits in its queue).
+  empty, the box found by `classify.ts`'s own rules (`RULE`, `TOP`, `MARK`, `column`) and read off the screen cell by cell (`Drawn`: dim, inverse, the colour, the cursor and whether it is shown), which `@fleet/terminal`'s mirror gives; its reasons are constants a caller may tell apart (`BOX_HAS_WORDS`, `BOX_QUEUED`: empty but for the hint that a message waits in its queue, `BOX_UNSURE`: greyed text that begins as a hint does, which Fleet does not know, or that has no caret before it or is broken into lines).
 - **Usage** (`src/usage.ts`): `usageFromStatusline`, `usageFromProbe`, `mergeUsage` (what a reading did not bring stays, but not from a window that was over by then), `isExhausted`, `depletedUntil`.
 - **CLI** (`src/cli.ts`): `authStatus(bin, configDir)`, `claudeVersion(bin)`, `findExecutable(bin, PATH)`.
 - **Transcripts** (`src/transcript.ts`): `projectSlug`, `transcriptPath`, `copyTranscript` (copied, never parsed).
@@ -49,7 +49,7 @@ drawn in the terminal's own colour, never dim (a run of 2.1.353 recorded raw on 
 cursor hidden, the caret an inverse cell, an empty box no hint, the agent view's hint grey (24 bits, not dim) with its first letter inverse; 2.1.112's code
 drew its hint dim; how an image or dictation is drawn was not seen), so a caret past the box's start, or cells not all drawn alike in a style no typed
 word has (dim, or a colour of their own), read as words, and so does a draft whose last lines look like an empty box; such cells count as the hint only
-under Claude Code's caret at the box's start, the hint's inverse first letter (a letter or a quote, drawn apart from the rest; on a sign or a space it stands on words, and the terminal's cursor shown there allows nothing in the box), since what stands in a box has the caret behind it, and only as a hint Claude Code is known to draw (`Try "…"`), since a theme may draw typed words in one colour and the caret over them in the terminal's),
+under Claude Code's caret at the box's start, the hint's inverse first letter (a letter, a digit or a quote, drawn apart from the rest; on a sign or a space it stands on words, and greyed text that begins with one is words with no caret drawn too, and the terminal's cursor shown there allows nothing in the box), since what stands in a box has the caret behind it, and only as a hint Claude Code is known to draw (`Try "…"`), since a theme may draw typed words in one colour and the caret over them in the terminal's),
 when an account is exhausted and until when, which environment variables would silently switch accounts, and why an adopted
 `~/.claude` must run with `CLAUDE_CONFIG_DIR` unset.
 

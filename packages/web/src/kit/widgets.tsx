@@ -8,7 +8,7 @@ import { Icon, type IconName } from './icons.tsx';
 import { compactData, whenText } from './format.ts';
 import { navigate } from './route.ts';
 import { eventDetail, eventText, eventTone } from './events.ts';
-import { useArriving, useStill } from './moved.ts';
+import { useArriving, useStill, YES_MS } from './moved.ts';
 import { copyLine } from './worktree.ts';
 import { attention } from './attention.ts';
 import { sessionTone, sessionWords, ToneBadge } from './tone.tsx';
@@ -108,6 +108,16 @@ export function PageLink({ to, onGo, onClick, ...rest }: Omit<ComponentPropsWith
 export function AnswerButton({ answers, onClick, ...rest }: Omit<ComponentPropsWithoutRef<'button'>, 'onClick'> & { answers: string; onClick: () => void; 'data-testid'?: string | undefined }) {
   const { ref, held, takes } = useStill(answers);
   return <button {...rest} ref={ref} aria-disabled={held || rest['aria-disabled'] || undefined} onClick={() => { if (takes()) onClick(); }} />;
+}
+
+/** The yes to trusting a folder, given once: off from its press until what asks goes, for `YES_MS` where it does not, and on again at once where it was refused (`failed`: why). */
+export function TrustButton({ yes, failed, disabled, ...rest }: Omit<Parameters<typeof AnswerButton>[0], 'onClick'> & { yes: () => Promise<unknown>; failed: (e: unknown) => void }) {
+  const [said, setSaid] = useState(false);
+  const say = async () => {
+    setSaid(true);
+    try { await yes(); await new Promise((r) => setTimeout(r, YES_MS)); } catch (e) { failed(e); } finally { setSaid(false); }
+  };
+  return <AnswerButton {...rest} disabled={disabled || said} onClick={() => void say()} />;
 }
 
 // ---------------------------------------------------------------- dialog + toasts
