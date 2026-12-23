@@ -80,7 +80,7 @@ export async function world(shared?: string, release: string | null = null, vaul
     // As a computer answers these: with the session, starting again on the account it was moved to. The hub records what it is given.
     const relaunched = (method?: string, p?: Record<string, unknown>) => (method === 'session.handoff' || method === 'session.revive'
       ? { ...info('spawning'), ...(typeof p?.toAccountId === 'string' ? { accountId: p.toAccountId } : {}) } : undefined);
-    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, nodeId, name: nodeId, hostname: 'h', os: 'test', version: '0', claudeVersion: null, roots: [], ...o.hello })));
+    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', protocol: PROTOCOL_VERSION, nodeId, name: nodeId, hostname: 'h', os: 'test', version: '0', claudeVersion: null, roots: [], guardsTrust: true, ...o.hello })));
     const accounts = (o.accounts ?? []).map((a) => ({ nodeId, name: a.id, configDir: `/c/${a.id}`, ...a }));
     ws.on('message', (raw) => {
       const m = JSON.parse(String(raw)) as { t: string; id?: number; method?: string; params?: Record<string, unknown> };

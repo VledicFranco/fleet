@@ -29,6 +29,11 @@ export const NodeHello = z.object({
    */
   worktrees: z.boolean().optional(),
   worktreesRefusal: z.string().optional(),
+  /**
+   * It keeps the question whether to trust a folder for the owner (A-23): it types the supervisor's keys and prompts (`by`) only where its
+   * screen lets them, and says yes after a handoff only for a session seen past that question, in that start alone. An older node omits it.
+   */
+  guardsTrust: z.boolean().optional(),
 });
 export const NodeToHub = z.discriminatedUnion('t', [
   NodeHello,
@@ -97,6 +102,8 @@ export const SpawnParams = z.object({
    * from a spawn the hub got no answer to is matched to that spawn's chooser and budget alone.
    */
   spawnId: SpawnId.optional(),
+  /** Whose words `prompt` is, where they are the supervisor's, as in `session.submit`: typed only into a prompt box the node sees (A-23). */
+  by: z.literal('supervisor').optional(),
   /**
    * Vault secrets granted to the session (ADR-010): the node puts `token` and the vault's URL, built from the hub
    * address the node itself reaches (FLEET_HUB_URL), in the session's environment (FLEET_VAULT_TOKEN, FLEET_VAULT_URL),
@@ -121,13 +128,19 @@ export const RpcMethods = {
   'session.kill': z.object({ sessionId: z.string() }),
   'session.forget': z.object({ sessionId: z.string() }),
   'session.trust': z.object({ sessionId: z.string() }),
-  'session.input': z.object({ sessionId: z.string(), data: z.string() }),
+  /**
+   * `by`: whose keys these are, set by the hub from the credential, where they are the supervisor's: the node looks at its screen first and
+   * may refuse them (A-23, hers.ts). `asked`: the question the hub judged them by; none: it knew of none. An older node drops both, and types them.
+   */
+  'session.input': z.object({ sessionId: z.string(), data: z.string(), by: z.literal('supervisor').optional(), asked: PendingPermission.optional() }),
   /**
    * `wait: false`: where another prompt of Fleet's is on its way into the session, refused at once with nothing typed, never held for its
    * turn (10 s at most otherwise): for a sender whose right to prompt it was judged as it was sent and may lapse meanwhile (the supervisor's,
    * a task's retry), whose next send is judged again. A node before it drops the field and waits as for any.
+   * `by`: whose words these are, where they are the supervisor's, a suggestion of hers that the owner accepts included: typed only into a prompt
+   * box the node sees (A-23). An older node drops it, and types them where any prompt goes.
    */
-  'session.submit': z.object({ sessionId: z.string(), text: z.string(), wait: z.boolean().optional() }),
+  'session.submit': z.object({ sessionId: z.string(), text: z.string(), wait: z.boolean().optional(), by: z.literal('supervisor').optional() }),
   /**
    * A note of Fleet's own, typed as session.submit types a prompt, but only into the empty prompt box of an idle session, which the node
    * reads off the screen as it types: else it types nothing and answers why. A method of its own, not an option of session.submit: a node

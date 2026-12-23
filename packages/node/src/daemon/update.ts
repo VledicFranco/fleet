@@ -117,7 +117,7 @@ export class Updater {
         stateAgeMs: now - s.stateChangedAt,
         limitedAgoMs: s.info.limitHit ? now - Date.parse(s.info.limitHit.at) : undefined,
         handingOff: s.handingOff,
-        autoTrust: s.autoTrustOnce,
+        autoTrust: s.trust.given,
       })).filter((b): b is string => b !== null)];
       if (busy.length === 0) {
         this.switched = true;

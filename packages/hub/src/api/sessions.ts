@@ -2,13 +2,14 @@
 // forget, trust (owner only), prompt (or a suggestion), keys, interrupt, answer, the question it asks, screen, events, wait,
 // handoff, grant and auto-rotate (owner only). Every supervisor write goes through arbitration first, and every write is
 // audited. While the hub holds the words of the question a session asks, her keys and answers but the no are taken only to
-// the one a read last served her (rules/asked.ts, ADR-024 decision 7); this file records what its reads serve (shown.ts).
+// the one a read last served her (rules/asked.ts, ADR-024 decision 7); this file records what its reads serve (shown.ts). What of hers
+// goes at any other screen: rules/asked.ts too (A-23, ADR-029).
 import crypto from 'node:crypto';
-import { keysToData, keysWrittenDown, NAME_BY_SUPERVISOR, PendingPermission, PERMISSION_MODES, sameQuestion, WORKTREE_FORGET_MS, WORKTREE_SPAWN_MS, type SessionInfo } from '@fleet/protocol';
+import { keysCanAnswer, keysToData, keysWrittenDown, NAME_BY_SUPERVISOR, PendingPermission, PERMISSION_MODES, sameQuestion, supervisorWordsRefusal, WORKTREE_FORGET_MS, WORKTREE_SPAWN_MS, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { LYSICA_TRUSTED, outcome, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
-import { blindRefusal, browserAsked, grantRefusal, heldSecretsRefusal, keysAreNo, keysCanAnswer, NO_CHOICE, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest, writtenDown } from '../rules/index.ts';
+import { answerRefusal, browserAsked, grantRefusal, handoffRefusal, heldSecretsRefusal, keysRefusal, NO_CHOICE, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest, writtenDown } from '../rules/index.ts';
 import { countUnfilteredRead, guard, limitParam, mustSession, mustTakePrompt, refs, shadowGate, str, supervisorsWords } from './common.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import type { Router } from './router.ts';
@@ -40,7 +41,9 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     // «Names and folders that pass the guard»). One she leaves out is the node's, after the folder, so it says what the
     // folder says. The owner's are free.
     if (c.actor === 'supervisor' && c.body.name && !NAME_BY_SUPERVISOR.test(String(c.body.name))) throw new HttpError(400, 'a name you give a session is a letter, then letters, digits, _ . or -, at most 64');
-    const cwd = str(c.body.cwd, 'cwd');
+    const cwd = str(c.body.cwd, 'cwd'), prompt = c.body.prompt ? String(c.body.prompt) : undefined;
+    const words = prompt && c.actor === 'supervisor' ? supervisorWordsRefusal(prompt) : null;
+    if (words) throw new HttpError(409, words);
     // Its own git worktree (N-7). Never a fallback to the shared folder: anything but a yes or a no (null, like absent, is
     // no) is refused, and so is a node that would not understand the question or whose git cannot make one.
     const worktree = c.body.worktree ?? false;
@@ -100,7 +103,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
       try {
         s = await hub.rpc(nodeId, 'session.spawn', {
           accountId, cwd: str(c.body.cwd, 'cwd'), name: c.body.name ? String(c.body.name) : undefined, model: c.body.model ? String(c.body.model) : undefined,
-          permissionMode: mode, role: 'worker', prompt: c.body.prompt ? String(c.body.prompt) : undefined, autoRotate: Boolean(c.body.autoRotate),
+          permissionMode: mode, role: 'worker', prompt, ...(prompt && c.actor === 'supervisor' ? { by: 'supervisor' as const } : {}), autoRotate: Boolean(c.body.autoRotate),
           grant: c.actor === 'human' && c.body.grant === 'drive' ? 'drive' : 'observe',
           browser: wants.browser, spawnId, worktree: worktree || undefined,
           vault: grant ? { token: grant.token, names } : undefined,
@@ -196,14 +199,14 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     await hub.telling.get(c.params[0]); // before anything is decided: who may prompt it is judged as it is afterwards
     const s = mustSession(hub, c.params[0]);
     const text = str(c.body.text, 'text');
-    if (guard(hub, c, s, 'prompt', 'prompt') === 'suggest') {
+    if (guard(hub, c, s, 'prompt', 'prompt', c.actor === 'supervisor' ? supervisorWordsRefusal(text) : null) === 'suggest') {
       const sug = hub.db.addSuggestion(s.id, text, supervisorsWords(hub, c));
       hub.suggestionChanged(sug);
       hub.audit(c.actor, 'suggest', refs(s), { text: text.slice(0, 2000) });
       c.res.statusCode = 202;
       return { suggestion: sug };
     }
-    mustTakePrompt(hub, s);
+    mustTakePrompt(hub, s, c.actor, c.actor === 'supervisor' ? text : null);
     if (c.actor === 'human') hub.markHuman(s.id);
     // What is sent to a login is its code: a credential, which Fleet writes nowhere (P-3). At a gate the words may be a
     // login code too, pasted here as the page says: the act is audited, never its words.
@@ -231,13 +234,14 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     if (c.actor !== 'human') await hub.telling.get(c.params[0]);
     const s = mustSession(hub, c.params[0]);
     const data = Array.isArray(c.body.keys) ? keysToData(c.body.keys.map(String)) : str(c.body.data, 'keys or data');
-    // At a permission's menu her keys can be a yes: taken only as her answer's yes is, Esc alone (the no) always.
-    guard(hub, c, s, 'act', 'keys', blindRefusal(c.actor, keysAreNo(data), shown.get(s.id), s));
+    // Hers go only where what the session shows takes them (rules/asked.ts), Esc alone (the no) always. At a permission's menu they can be a yes:
+    // taken only as her answer's yes is, and with the question they were judged by. Her node looks once more as it types (`by`).
+    guard(hub, c, s, 'act', 'keys', keysRefusal(c.actor, data, shown.get(s.id), s, hub.nodes.get(s.nodeId)));
     const record = hub.audit(c.actor, 'keys', refs(s), { keys: Array.isArray(c.body.keys) ? keysWrittenDown(c.body.keys.map(String)) : '[raw]' });
     if (c.actor === 'human') return outcome(record, () => hub.type(s, data));
-    const r = await outcome(record, () => hub.rpc(s.nodeId, 'session.input', { sessionId: s.id, data }));
+    const r = await outcome(record, () => hub.rpc(s.nodeId, 'session.input', { sessionId: s.id, data, by: 'supervisor', ...(s.pendingPermission ? { asked: s.pendingPermission } : {}) }));
     // They can have answered: the same words asked again need another read.
-    if (c.actor === 'supervisor' && keysCanAnswer(data)) shown.forget(s.id);
+    if (keysCanAnswer(data)) shown.forget(s.id);
     return r;
   });
   r.route('POST', '/api/sessions/:id/interrupt', async (c) => {
@@ -255,7 +259,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     if (!said.success) throw new HttpError(400, 'asked is the pendingPermission as it was read: tool, summary and at');
     const asked = said.data;
     const moved = asked && !sameQuestion(asked, s.pendingPermission) ? 'It no longer asks that: look at what it asks now' : null;
-    guard(hub, c, s, 'act', 'answer', moved ?? blindRefusal(c.actor, choice === NO_CHOICE, shown.get(s.id), s));
+    guard(hub, c, s, 'act', 'answer', moved ?? answerRefusal(c.actor, choice === NO_CHOICE, shown.get(s.id), s));
     const record = hub.audit(c.actor, 'answer', refs(s), { choice, permission: s.pendingPermission ? writtenDown(s.pendingPermission) : null });
     // Her yes goes with the question it was judged by, the one the hub holds (its `at` too, which her `asked` may leave out):
     // the node refuses it if another came since. Her no and the owner's answer go as they were sent.
@@ -291,7 +295,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
   r.route('POST', '/api/sessions/:id/handoff', async (c) => {
     const s = mustSession(hub, c.params[0]);
     if (c.actor === 'supervisor') {
-      guard(hub, c, s, 'act', 'handoff');
+      guard(hub, c, s, 'act', 'handoff', handoffRefusal(c.actor, s, hub.nodes.get(s.nodeId)));
       // A relaunch of a session holding a secret the owner closed to agents is the owner's alone (the vault closed:
       // which ones it holds cannot be told, so it is refused too).
       const held = hub.db.grants.namesOf(s.id);

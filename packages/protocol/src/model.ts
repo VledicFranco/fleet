@@ -188,6 +188,8 @@ export const NodeInfo = z.object({
   worktrees: z.boolean().optional(),
   /** Why it cannot, said by a node that understands worktrees: git missing, or older than 2.31. */
   worktreesRefusal: z.string().optional(),
+  /** It keeps the question whether to trust a folder for the owner (NodeHello, A-23). False or absent: an older node, which does not. */
+  guardsTrust: z.boolean().optional(),
 });
 export type NodeInfo = z.infer<typeof NodeInfo>;
 

@@ -378,7 +378,7 @@ export class Daemon implements RpcTarget {
       fs.rmSync(s.dir, { recursive: true, force: true });
       throw e;
     }
-    if (p.prompt) void s.promptWhenReady(p.prompt);
+    if (p.prompt) void s.promptWhenReady(p.prompt, p.by === 'supervisor');
     return s.info;
   }
 

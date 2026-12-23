@@ -4,9 +4,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { NodeToHub } from '@fleet/protocol';
+import { NodeToHub } from '@fleet/protocol';
+import { hello } from './hello.ts';
 import { redial } from './hub-link.ts';
 import { Outbox } from './outbox.ts';
+
+test('A-23 AC-5: a node says in its hello that it guards folder trust, and the hub reads it', () => {
+  const m = NodeToHub.parse(hello({ nodeId: 'n', name: 'n', version: '0', claudeVersion: null, roots: [], release: null, keeper: false, worktreesRefusal: null }));
+  assert.equal(m.t === 'hello' && m.guardsTrust, true);
+});
 
 test('a link handed over to a new hub (1012) redials at once without growing the backoff; others back off', () => {
   assert.deepEqual(redial(1012, 4000), { delay: 50, backoff: 4000 });

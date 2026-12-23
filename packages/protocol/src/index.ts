@@ -18,6 +18,7 @@ export * from './frames.ts';
 export * from './keys.ts';
 export * from './names.ts';
 export * from './asks.ts';
+export * from './hers.ts'; // what of the supervisor's words and keys may be typed, by what a session shows (A-23)
 export * from './prompts.ts'; // a prompt a session took, read as words, as the hub and the page both match it
 export * from './media.ts';
 export * from './measure.ts'; // the owner's week: time looked at Fleet, cards, acts done unasked (H-12)

@@ -84,6 +84,8 @@ export class Restarts {
     const holder = profileHolder(s.info.browser?.profile, this.host.liveSessions(), s.id);
     if (holder) throw new Error(`browser profile ${s.info.browser?.profile} is in use by session ${holder.name}`);
     const wasRunning = s.pty !== null;
+    // The new account asks again whether to trust the folder: this start may say yes there only for a session seen past that question on this one (A-23).
+    const trusted = s.trust.past && s.lastClass?.gate !== 'trust';
     await s.stop({ replacing: true });
     // Nothing waits between here and the start, so of several asked for at once each counts the ones before it.
     // A running one is replaced, and Lysica is let through: the owner reaches the fleet through her.
@@ -104,11 +106,10 @@ export class Restarts {
       throw new Error(`handoff failed: could not copy the conversation to ${to.name}: ${error}`);
     }
     s.clearLimit();
-    s.autoTrustOnce = true;
     this.relaunch(s, p);
     s.set({ accountId: to.id, previousAccounts: [...(s.info.previousAccounts ?? []), from.id], transcriptPath: copied, lastMessage: s.info.lastMessage });
     try {
-      s.start(copied !== null);
+      s.start(copied !== null, trusted);
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
       s.failed('handoff', error);

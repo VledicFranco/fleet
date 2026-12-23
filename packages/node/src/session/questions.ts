@@ -2,7 +2,7 @@
 // turn ended beside it, and the dialog it was seen with. Agents ask side by side and Claude Code shows one dialog at a time, so which question stands on
 // the screen is worked out here, and all else follows from it: the card, whether an answer may be typed, whether a prompt may, and when a question is
 // over. Pure: hooks, screens, typed answers and the time are passed in.
-import { promptRefusal, sameQuestion, type Asked, type SessionInfo } from '@fleet/protocol';
+import { keysCanAnswer, promptRefusal, sameQuestion, type Asked, type SessionInfo } from '@fleet/protocol';
 import { answerKey, asksFor, hasAll, mayAskFor, retitled, sameCall, sameDialog, type Given, type ScreenClass } from '@fleet/claude';
 import type { HookOutcome } from './signals.ts';
 
@@ -26,7 +26,7 @@ const ANSWERED_GONE_MS = 3000;
 /** Longer than a dialog takes to be drawn once its hook has come, other hooks that run before it included. */
 const DIALOG_DRAWN_MS = 5000;
 /** A key that was lost while the dialog was drawn can be typed again after this long. */
-const ANSWER_MS = 5000;
+export const ANSWER_MS = 5000;
 /** How long a question that is not asked any more is remembered, for its dialog to come or its call to end. */
 const REMEMBERED_MS = 10 * 60_000;
 /** Claude Code has drawn its dialog anew this long after its terminal changed its size. */
@@ -35,9 +35,14 @@ const REDRAWN_MS = 3000;
 export const HOOK_MS = 250;
 
 const NOTHING = 'It asks for nothing now';
+export const MOVED = 'It no longer asks that: look at what it asks now';
+/** Keys typed into its terminal, whoever's, can have answered what stands there, and nobody knows with what. */
+const KEYED = 'It was given keys that can have answered this a moment ago: look at what it asks in a few seconds';
 const WHICH = 'It asks for more than one thing at once, or its screen shows another question than this: answer in its terminal';
 const LOST = 'A hook did not reach Fleet, so for 10 minutes any dialog can be one that it does not know of: answer in its terminal';
 const KEPT = 'Its dialog can be that of a call that was asked before and not answered here, which Fleet keeps in mind for 10 minutes: answer in its terminal';
+/** The question whether to trust another folder, which `/cd` or `/add-dir` opens: the Enter after the words, whoever wrote them, could be its yes. */
+const TRUSTS = 'It asks whether to trust a folder: answer that first, in its terminal';
 /** A menu no hook told of, such as one a slash command opened: the Enter after the words would take its marked entry. */
 const MENU_OPEN = 'It asks to choose from a menu in its terminal: choose or close that first';
 
@@ -49,6 +54,10 @@ interface Question {
   read: boolean;
   /** What Fleet typed into its dialog, and all that was on the screen of that one then; null: no dialog was. */
   answered: { at: number; yes: boolean; end: string | null } | null;
+  /** When keys that can answer its dialog were last typed into the terminal while that stood there; null: none were, or it is asked anew since. */
+  keyedAt: number | null;
+  /** The prompt box stood since its dialog was last seen: if that very dialog is drawn again, it can be the same call's, asked again. */
+  boxSince: boolean;
   /** After the answer something else was drawn that does not say whose it is: its key can have been lost, or it is the next one's. */
   unsure: boolean;
   /** When a dialog last stood there that can have been its, while no one could tell; null: none did. After the prompt box only its own words make one its. */
@@ -122,14 +131,15 @@ export class Questions {
     // A dialog that was read before this hook came is this call's, unless it speaks against that: another tool's, or with other words in it.
     const c = this.screen, call = { ...asked, ...given }, f = c?.menu ? asksFor(c, call) : null, fits = f !== null, read = c?.menu && (fits || (this.asking.length === 1 && mayAskFor(c, call))) && this.waiting.find((q) => q.read);
     if (read) { Object.assign(read, { asked: { ...asked, seenAt: read.asked.at }, given, read: false }); return; }
-    // (The same call asked again is another question: hooks most often come before their dialog, so the one that stands there is not this one's, and a call that
+    // (The same call asked again is another question, also where its dialog stands there already, as a hook can come after it: which of the two it is nobody
+    // knows, and the answer to either allows the same. A dialog that came back is asked anew (`anew`), so no answer given before is typed into it. And a call that
     // left can have been let run in the terminal, whose end must not end this one.)
     const s = this.shown;
     // The dialog that stands there was taken for another one's before this hook came, and this call's words stand there too: it can be this one's, and
     // that one was not surely seen.
-    if (c && f !== null && f > 1 && s && !s.answered && !s.read && s.goneAt === null && this.still(s, c) && !same(s.asked, asked)) s.dialog = null;
+    if (c && f !== null && f > 1 && s && !s.answered && !s.read && s.goneAt === null && this.still(s, c) && !same(s.asked, asked)) Object.assign(s, { dialog: null, boxSince: false });
     if (!this.waiting.length) this.then = null;
-    this.all.push({ asked, given, read: false, answered: null, unsure: false, maybeAt: null, ended: false, dialog: null, passed: false, goneAt: null });
+    this.all.push({ asked, given, read: false, answered: null, keyedAt: null, boxSince: false, unsure: false, maybeAt: null, ended: false, dialog: null, passed: false, goneAt: null });
   }
 
   /** A call ended, done or failed. Of two with the same words the one that was answered, or left the screen, is it. */
@@ -174,7 +184,7 @@ export class Questions {
     this.all = this.all.filter((q) => q.goneAt === null || now - q.goneAt < REMEMBERED_MS);
     if (c.menu) { this.menuAt = now; this.noMenuAt = null; this.look(c, now); return false; }
     this.noMenuAt ??= now;
-    if (c.box) this.boxAt = now;
+    if (c.box) { this.boxAt = now; for (const q of this.all) q.boxSince = q.dialog !== null; }
     let again = false;
     for (const q of this.waiting) {
       const sure = c.box || q.ended, seen = q.dialog !== null;
@@ -194,7 +204,7 @@ export class Questions {
       const a = was.answered, alike = (a.end ?? c.dialog.end) === c.dialog.end, late = now - a.at >= ANSWER_MS;
       if (this.boxAt > a.at || (!alike && ((was.read && !this.still(was, c)) || this.fits(was, c) === null))) this.leave(was, now);
       else if (alike && !late) return;
-      else { was.unsure ||= !alike; if (late) was.answered = null; } // the key was lost: it still asks
+      else { was.unsure ||= !alike; if (late) this.anew(was, now); } // the key was lost: it still asks, or the same call does again
     }
     // One that was only read is no more than its dialog.
     this.all = this.all.filter((q) => !q.read || this.still(q, c));
@@ -203,13 +213,16 @@ export class Questions {
     if (q && this.shown?.answered && this.shown !== q && this.shown.goneAt === null) this.leave(this.shown, now);
     else if (q && this.shown && this.shown !== q) {
       // The very dialog that it was thought to have is this one's: it was not seen yet, and waits for its own.
-      if (this.shown.goneAt === null && this.still(this.shown, c)) Object.assign(this.shown, { dialog: null, passed: false });
+      if (this.shown.goneAt === null && this.still(this.shown, c)) Object.assign(this.shown, { dialog: null, boxSince: false, passed: false });
       else this.shown.passed = this.shown.dialog !== null;
     }
-    if (q) { this.shown = q; q.goneAt = null; q.passed = q.unsure = false; }
+    if (q) {
+      if (q.boxSince || (q.keyedAt !== null && now - q.keyedAt >= ANSWER_MS)) this.anew(q, now);
+      this.shown = q; q.goneAt = null; q.passed = q.unsure = false;
+    }
     // No hook told of it (yet). Not beside one that did: that card says more than this one could.
     else if (c.permission && !this.asking.length) {
-      this.shown = { asked: { ...c.permission, at: new Date(now).toISOString() }, given: {}, read: true, answered: null, unsure: false, maybeAt: null, ended: false, dialog: c.dialog, passed: false, goneAt: null };
+      this.shown = { asked: { ...c.permission, at: new Date(now).toISOString() }, given: {}, read: true, answered: null, keyedAt: null, boxSince: false, unsure: false, maybeAt: null, ended: false, dialog: c.dialog, passed: false, goneAt: null };
       this.all.push(this.shown);
       this.told = true;
     }
@@ -219,7 +232,7 @@ export class Questions {
    * The question that the open dialog asks: the one whose words stand on it best, at every look anew, so that a hook that comes after its dialog still
    * takes it from one that only could be it; else the only one that it can be. Null: the screen does not tell. One that left counts too, after those
    * that wait: if its dialog never came and this one does not speak against it (one of its tool, or with its words, or without its top), or if this is
-   * the very dialog it was seen with. And where nothing fits, a dialog that
+   * the very dialog it was seen with and no prompt box stood since: after one it is the same call's, asked again, whose hook is still to come. And where nothing fits, a dialog that
    * Fleet cannot read is still the only question's, if it was not seen yet.
    * A question is ruled out only by what speaks against it, and where two that differ are not, however much better one fits, the dialog does not tell.
    * One that was seen with another dialog can still be what is asked (the same one drawn taller, shorter or otherwise) and needs all its words on this one
@@ -235,7 +248,7 @@ export class Questions {
       // (So can one that left before its dialog came, which can still come late: where this one has no top on the screen, it can be that one's; and where
       // it does not speak against it, as where it is cut before that call's words tell, it is that one's as much as any other's.)
       const late = gone && q.dialog === null && !q.read && !c.dialog.text;
-      if (fits === null || (gone && !blocks && !late && !(q.dialog === null ? fits >= 1 : c.dialog.text && this.still(q, c)))) return [];
+      if (fits === null || (gone && !blocks && !late && !(q.dialog === null ? fits >= 1 : !q.boxSince && c.dialog.text && this.still(q, c)))) return [];
       // (Of one that was answered and may still stand there only its very dialog, its top on the screen, is no guess. One seen only without its top was
       // seen with nothing that tells: this one does, unless it is a dialog of its tool on which its words are not found.)
       const known = q.dialog !== null && (q.dialog.text !== '' || q.unsure || !c.dialog.text || fits === 1);
@@ -257,6 +270,13 @@ export class Questions {
   /** How well this dialog says that it asks this. */
   private fits(q: Question, c: ScreenClass): number | null { return q.read ? 1 : q.dialog && retitled(q.dialog, c.dialog) ? null : asksFor(c, { ...q.asked, ...q.given }); }
 
+  /** It is asked anew from now on: an answer that names it as it was asked before is none to the dialog that stands there. */
+  private anew(q: Question, now: number): void {
+    q.answered = q.keyedAt = null;
+    q.boxSince = false;
+    q.asked = { ...q.asked, seenAt: q.asked.seenAt ?? q.asked.at, at: new Date(now).toISOString() };
+  }
+
   private leave(q: Question, now: number): void {
     q.goneAt = now;
     // Not remembered: one that was only read, and one that Fleet said no to, which has no call that ends. All else is, whatever a no took along: a call
@@ -272,10 +292,23 @@ export class Questions {
   refusesAnswer(asked: Asked | undefined, now: number): string | null {
     const q = this.current;
     if (!q || this.screen?.box || (q.answered && now - q.answered.at < ANSWER_MS)) return NOTHING;
-    if (asked && !sameQuestion(asked, q.asked)) return 'It no longer asks that: look at what it asks now';
+    if (asked && !sameQuestion(asked, q.asked)) return MOVED;
+    if (q.keyedAt !== null && now - q.keyedAt < ANSWER_MS) return KEYED;
     if (now - this.lostAt < REMEMBERED_MS) return LOST;
     if (this.screen?.menu && this.kept) return KEPT;
     return (this.screen?.menu ? this.told && q === this.shown : this.asking.length === 1) ? null : WHICH;
+  }
+
+  /**
+   * Keys were typed into its terminal, whoever's. Where they can answer a dialog, the question whose dialog stands there can be answered: until ANSWER_MS are
+   * over nothing else is typed into it, and if its dialog stands there then, it is asked anew. Its card stays, as nobody knows what the keys did.
+   * True: they can answer it, so look again once those are over.
+   */
+  typed(data: string, now: number): boolean {
+    const q = this.current;
+    if (!q || !this.screen?.menu || !this.told || q !== this.shown || !keysCanAnswer(data)) return false;
+    q.keyedAt = now;
+    return true;
   }
 
   /** An answer was typed. */
@@ -292,6 +325,6 @@ export class Questions {
 
   /** Why no words may be typed now, or null. A menu counts whatever the state: a turn can end beside it. */
   refusesPrompt(info: Pick<SessionInfo, 'state' | 'gate'>): string | null {
-    return promptRefusal(this.screen?.permission ? { state: 'awaiting-permission' } : info) ?? (this.screen?.menu ? MENU_OPEN : null);
+    return promptRefusal(this.screen?.permission ? { state: 'awaiting-permission' } : info) ?? (this.screen?.trusts ? TRUSTS : this.screen?.menu ? MENU_OPEN : null);
   }
 }

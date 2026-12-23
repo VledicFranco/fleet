@@ -64,7 +64,7 @@ type File = Pick<FeatureState<Sent[]>, 'update' | 'all'>;
 export class SentPrompts {
   private readonly sweeper: NodeJS.Timeout;
 
-  constructor(private readonly file: File, bus: EventEmitter, private readonly h: { session(id: string): SessionInfo | undefined; type(s: SessionInfo, text: string, how: PromptMethod, waits: boolean): Promise<RpcResults['session.submit']> }) {
+  constructor(private readonly file: File, bus: EventEmitter, private readonly h: { session(id: string): SessionInfo | undefined; type(s: SessionInfo, text: string, how: PromptMethod, by: Actor): Promise<RpcResults['session.submit']> }) {
     bus.on('event', (e: FleetEvent) => { if (e.sessionId && this.hers(e.sessionId, e.nodeId)) this.guarded(() => this.heard(e.sessionId!, e)); });
     bus.on('session.removed', (id: string) => this.guarded(() => this.change(id, () => [])));
     this.sweeper = setInterval(() => this.sweep(), SWEEP_MS);
@@ -80,7 +80,7 @@ export class SentPrompts {
    */
   async submit(s: SessionInfo, text: string, by: Actor, how: PromptMethod = 'session.submit', answer?: OwnerAnswer): Promise<RpcResults['session.submit']> {
     const takeBack = this.sent(s, text, by, answer); // first: she may take it before her computer has answered
-    try { return await this.h.type(s, text, how, by !== 'supervisor'); } catch (e) {
+    try { return await this.h.type(s, text, how, by); } catch (e) {
       if (e instanceof HttpError && e.unsent) takeBack();
       throw e;
     }

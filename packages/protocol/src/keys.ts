@@ -34,6 +34,9 @@ const REPORTS = /\u001b\[(?:[IO]|<[\d;]+[Mm]|[?>]?[\d;]*(?:[cnRt]|\$y))|\u001b[\
 /** What of a terminal's input somebody typed: all of it but what xterm sends by itself (REPORTS). Empty: no key at all. */
 export const typedKeys = (data: string): string => data.replace(REPORTS, '');
 
+/** Whether what was typed can have answered a menu: it holds an Enter, a digit or shift-tab, or ends with Esc. */
+export const keysCanAnswer = (data: string): boolean => /[\r\d]|\x1b(?:\[Z|$)/.test(data);
+
 /**
  * What a paste carries of a text, and so what Claude Code takes of it: its escape characters taken out, as one that spells
  * the end marker would end the paste early, and what follows it would be typed as keys.

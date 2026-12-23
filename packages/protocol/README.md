@@ -54,6 +54,8 @@ when the two disagree, this package wins.
   - the commander's persona (`src/persona.ts`, V-10, ADR-023): `Persona` (what the owner may set), `SavedPersona` (one of
     the owner's, over a built-in one), `PersonaChoice` and `PersonasInfo` (the personas to choose from, and which commands)
     and `PersonaInfo` (the one in force);
+  - what of the supervisor's words and keys may be typed into a session, by what it shows (`src/hers.ts`, A-23, ADR-029): `Showing`,
+    `supervisorKeysRefusal`, `supervisorPromptRefusal` and `supervisorWordsRefusal`, one table that the hub and the node both read;
   - what the supervisor's tools may tell her as trusted (`src/supervisor.ts`, A-3, ADR-024): `STATES_ONLY_TOOLS` (the fleet tools
     that answer states, counts and identifiers only, which the hub's gate counts as steering nothing), `asIdentifier` with
     `NAME_SHOWN_MAX` and `FOLDER_SHOWN_MAX` (the one guard on a session's name and folder there, and on an account's name and purpose), `withheldFor` (which character it withholds), `NAME_BY_SUPERVISOR` (the

@@ -6,5 +6,5 @@ import { PROTOCOL_VERSION, type NodeToHub } from '@fleet/protocol';
 /** `worktreesRefusal`: why this computer cannot make a session's worktree (git missing or too old), or null when it can. */
 export function hello(n: { nodeId: string; name: string; version: string; claudeVersion: string | null; roots: string[]; release: string | null; keeper: boolean; worktreesRefusal: string | null }): NodeToHub {
   const { worktreesRefusal, ...rest } = n;
-  return { t: 'hello', protocol: PROTOCOL_VERSION, hostname: os.hostname(), os: `${os.platform()} ${os.arch()}`, worktrees: worktreesRefusal === null, ...(worktreesRefusal === null ? {} : { worktreesRefusal }), ...rest };
+  return { t: 'hello', protocol: PROTOCOL_VERSION, hostname: os.hostname(), os: `${os.platform()} ${os.arch()}`, worktrees: worktreesRefusal === null, ...(worktreesRefusal === null ? {} : { worktreesRefusal }), guardsTrust: true, ...rest };
 }

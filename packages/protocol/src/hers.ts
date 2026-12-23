@@ -1,0 +1,45 @@
+// What of the supervisor's (Lysica's) words and keys may be typed into a session, by what the session shows (A-23, ADR-029): one table, which the
+// hub reads with what it was told the session shows, and the node with the screen as it is that moment. What no row names is refused to her, with
+// why. The owner's are held to none of it. Zod-free.
+import { KEYS, pasteable } from './keys.ts';
+
+/**
+ * What a session shows. `box`: its prompt box. `menu`: a menu no hook told of and Fleet cannot name; `unknown`: neither a prompt box nor
+ * anything else Fleet knows. In both a question can stand there.
+ */
+export type Showing = 'box' | 'permission' | 'setup' | 'trust' | 'starting' | 'ended' | 'menu' | 'unknown';
+
+const ELSEWHERE = {
+  trust: 'It asks whether to trust a folder, which only the owner answers; esc, the no, is still taken',
+  setup: 'It is at a setup screen, a login or the text style: no prompt goes there, and a login is the owner\'s',
+  starting: 'It is still starting and may ask next whether to trust its folder: wait until its state is idle (a prompt given with fleet_spawn waits by itself). If it stays so, its screen asks something only the owner answers, in its terminal',
+  ended: 'It has exited: hand it off, or start another',
+  menu: 'It shows a menu or a question of its own in the place of its prompt box, which only the owner answers, in its terminal; esc closes most of them',
+  unknown: 'It shows no prompt box that Fleet can see, so a question may stand there: only the owner types there, in its terminal; esc closes most screens of its own. If every session says this, Fleet does not know this Claude Code yet: tell the owner that once, not session by session',
+} as const;
+const ONE_ANSWER = 'It asks to choose: send only up or down, then at most one enter or digit, as the last key; what follows would go to whatever it asks next';
+const ENTER_LAST = 'It is at its prompt: send text and named keys, with enter only as the last key, as what follows it would go to whatever it opens; send several lines with fleet_send_prompt';
+const ENTER_ALONE = 'It is at its prompt, where an enter goes only with text of yours before it in the same call: alone it sends what somebody else left there, or answers what opens there in that moment';
+const SHELL = 'It is no prompt: Claude Code runs words that start with ! as a shell command, with nobody asked. Ask the session to run it instead';
+
+/** Up and down, then at most one enter or digit. */
+const ONE = /^(?:\x1b\[[AB])*[\r\d]?$/;
+/** Text and the named keys (keys.ts) but esc and enter. An enter in another encoding is no named key. */
+const TYPED = /^(?:[^\p{Cc}]|[\t\x7f\x03\x04\x0c]|\x1b\[[ABCDZ])*$/u, NO_TEXT = /\x1b\[[ABCDZ]|[\p{Cc}\s]/gu;
+
+/** Why these keys of hers are not typed where it shows this, or null. Esc alone, the no, is always taken. */
+export function supervisorKeysRefusal(shows: Showing, data: string): string | null {
+  if (data === KEYS.esc) return null;
+  if (shows === 'setup' || shows === 'permission') return ONE.test(data) ? null : ONE_ANSWER;
+  if (shows !== 'box') return ELSEWHERE[shows];
+  const enters = data.endsWith(KEYS.enter), typed = enters ? data.slice(0, -1) : data;
+  if (!TYPED.test(typed)) return ENTER_LAST;
+  return enters && typed.replace(NO_TEXT, '') === '' ? ENTER_ALONE : null;
+}
+
+/** Why words of hers are no prompt, whatever a session shows, or null: pasted into an empty box, they would run as a command (Claude Code's shell mode). */
+export const supervisorWordsRefusal = (text: string): string | null => (pasteable(text).trimStart().startsWith('!') ? SHELL : null);
+
+/** Why no prompt of hers is typed where it shows this, or null: only into its prompt box. */
+export const supervisorPromptRefusal = (shows: Showing): string | null =>
+  (shows === 'box' ? null : shows === 'permission' ? 'It asks for a permission: answer that first' : ELSEWHERE[shows]);

@@ -13,7 +13,7 @@ const until = async (ok: () => boolean, ms = 10_000) => { for (const t = Date.no
 function node(over: { prepare?: () => Promise<void>; keeper?: boolean; answers?: SwitchAnswer[]; answerAfterMs?: number } = {}) {
   const events: Array<[string, Record<string, unknown>]> = [];
   const switched: string[] = [];
-  const session = { info: { name: 'builder', role: 'worker', state: 'busy' } as Record<string, unknown>, pty: {}, lastHumanInputAt: 0, stateChangedAt: 0, handingOff: false, autoTrustOnce: false };
+  const session = { info: { name: 'builder', role: 'worker', state: 'busy' } as Record<string, unknown>, pty: {}, lastHumanInputAt: 0, stateChangedAt: 0, handingOff: false, trust: { given: false } };
   const asked: string[] = [];
   const starting: string[] = [];
   const removing: string[] = [];
@@ -163,10 +163,10 @@ test('a turn that just ended holds the update a moment (a queued prompt goes in 
   r.session.pty = {};
   r.session.info.state = 'gate';
   r.session.info.gate = 'trust';
-  r.session.autoTrustOnce = true;
+  r.session.trust.given = true;
   await sleep(600);
   assert.deepEqual(r.switched, [], 'its new account\'s trust question is still Fleet\'s to answer');
-  r.session.autoTrustOnce = false;
+  r.session.trust.given = false;
   await sleep(600);
   assert.deepEqual(r.switched, [R]);
 });

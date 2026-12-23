@@ -1,7 +1,7 @@
 // The RPCs the hub may call on a node (RpcMethods in @fleet/protocol). Each is validated against its schema, then
 // handed to the part of the daemon that does it (a task's done-check to check.ts, read-only). An unknown method, or a refusal, comes back to the hub as an error.
 import type { AccountInfo, Asked, NodeToHub, RpcMethod, RpcParams, SessionInfo, SpawnParams, WorkdirItem, WorktreeFate } from '@fleet/protocol';
-import { KEYS, RpcMethods } from '@fleet/protocol';
+import { RpcMethods } from '@fleet/protocol';
 import type { ManagedSession } from '../session/index.ts';
 import { WorktreeRefusal } from '../workdirs/index.ts';
 import { checkFile } from './check.ts';
@@ -70,10 +70,11 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
     case 'session.kill': { const s = d.session(p.sessionId); await s.stop(); return { ok: true }; }
     case 'session.forget': { const r = d.forget(p.sessionId); return r.worktree ? { ok: true, worktree: await r.worktree } : { ok: true }; }
     case 'session.trust': { d.session(p.sessionId).trustFolder(); return { ok: true }; }
-    case 'session.input': d.session(p.sessionId).write(String(p.data), { human: true }); return { ok: true };
-    case 'session.submit': return d.session(p.sessionId).submit(String(p.text), { wait: p.wait !== false });
+    // The supervisor's keys go only where the screen lets them (session/hers.ts); any others, the owner's, at once.
+    case 'session.input': { const s = d.session(p.sessionId); if (p.by === 'supervisor') await s.hers.type(String(p.data), p.asked as Asked | undefined); else s.write(String(p.data), { human: true }); return { ok: true }; }
+    case 'session.submit': return d.session(p.sessionId).submit(String(p.text), { wait: p.wait !== false, hers: p.by === 'supervisor' });
     case 'session.note': return d.session(p.sessionId).submit(String(p.text), { emptyBox: true });
-    case 'session.interrupt': d.session(p.sessionId).write(KEYS.esc); return { ok: true };
+    case 'session.interrupt': d.session(p.sessionId).interrupt(); return { ok: true };
     case 'session.answer': await d.session(p.sessionId).answerPermission(Number(p.choice), p.asked as Asked | undefined); return { ok: true };
     case 'session.resize': d.session(p.sessionId).resize(Number(p.cols), Number(p.rows)); return { ok: true };
     case 'session.snapshot': { const s = d.session(p.sessionId); return { sessionId: s.id, ...(await s.mirror.snapshot()) }; }

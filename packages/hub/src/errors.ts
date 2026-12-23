@@ -32,6 +32,6 @@ export function nodeError(message: string, forOwner?: string): HttpError {
   if (/^no (session|account) /.test(message)) return as(404);
   if (/^A hook did not reach Fleet|^Its dialog can be /.test(message)) return as(409); // whether a dialog is the question asked: node session/questions.ts
   if (/shutting down/.test(message)) return as(503);
-  if (/still running|already running|already exists|already runs|has running sessions|stopped during the handoff|already under way|asks for nothing|no longer asks|^It asks |setup screen/.test(message)) return as(409);
+  if (/still running|already running|already exists|already runs|has running sessions|stopped during the handoff|already under way|asks for nothing|no longer asks|^It (asks|is|has|shows|was)\b|setup screen/.test(message)) return as(409);
   return as(400);
 }

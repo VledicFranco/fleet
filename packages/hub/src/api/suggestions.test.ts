@@ -10,21 +10,21 @@ import { Db } from '../store/index.ts';
 import { apiRouter } from './features.ts';
 import type { Ctx } from './router.ts';
 
-function setup(submit: () => Promise<{ accepted: boolean }>, refusal: string | null = null) {
+function setup(submit: () => Promise<{ accepted: boolean }>, refusal: string | null = null, at: Partial<SessionInfo> = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-sugr-'));
   const db = new Db(dir);
   const seen: string[] = [];
-  const audits: Array<Record<string, unknown>> = [];
+  const audits: Array<Record<string, unknown>> = [], sent: unknown[] = [];
   const hub = {
     db, cfg: { supervisorGate: 'shadow' },
-    sessions: new Map([['s1', { id: 's1', nodeId: 'n1', role: 'worker', grant: 'observe', state: 'idle' } as SessionInfo]]),
+    sessions: new Map([['s1', { id: 's1', nodeId: 'n1', role: 'worker', grant: 'observe', state: 'idle', ...at } as SessionInfo]]),
     telling: new Map(), markHuman: () => {}, submitRefusal: () => refusal, suggestionChanged: (x: Suggestion) => { seen.push(x.status); },
     audit: (_a: Actor, action: string, _r: unknown, data: Record<string, unknown> = {}) => { audits.push({ action, ...data }); },
-    rpc: async () => { seen.push(`rpc while ${db.suggestion(1)!.status}`); return submit(); },
+    rpc: async (_n: string, _m: string, params: unknown) => { seen.push(`rpc while ${db.suggestion(1)!.status}`); sent.push(params); return submit(); },
   } as unknown as Hub;
   const r = apiRouter(hub);
   const accept = (id: number) => r.match('POST', `/api/suggestions/${id}/accept`)!.route.h({ actor: 'human', params: [String(id)], body: {}, url: new URL('http://x/'), res: { on() {} } } as unknown as Ctx);
-  return { db, seen, audits, accept, done: () => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
+  return { db, seen, audits, sent, accept, done: () => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
 }
 
 test('accepting: sending while the node types it, accepted after; a refused submit goes back to pending, a timeout counts as accepted and is audited unknown; a double click is refused', async () => {
@@ -85,6 +85,22 @@ test('a suggestion typed but not taken by Claude is audited as such; a timeout a
     await assert.rejects(async () => late.accept(s.id));
     assert.deepEqual([late.audits.at(-1)!.action, late.audits.at(-1)!.withdrawn], ['suggestion.unknown', true]);
   } finally { late.done(); }
+});
+
+test('A-23 AC-1 and AC-2: a suggestion of the supervisor\'s that the owner accepts is still her words: at a trust question, a login, the text style or a start it is refused with nothing sent, and stays pending; at a prompt it goes as hers', async () => {
+  for (const at of [{ state: 'gate', gate: 'trust' }, { state: 'gate', gate: 'login' }, { state: 'gate', gate: 'onboarding' }, { state: 'gate' }, { state: 'spawning' }, { state: 'awaiting-permission' }] as const) {
+    const w = setup(async () => ({ accepted: true }), null, at);
+    try {
+      const s = w.db.addSuggestion('s1', 'run the tests');
+      await assert.rejects(async () => w.accept(s.id), (e: unknown) => e instanceof HttpError && e.status === 409 && /^It /.test(e.message), JSON.stringify(at));
+      assert.deepEqual([w.db.suggestion(s.id)!.status, w.seen, w.audits], ['pending', [], []], JSON.stringify(at));
+    } finally { w.done(); }
+  }
+  const w = setup(async () => ({ accepted: true }));
+  try {
+    await w.accept(w.db.addSuggestion('s1', 'run the tests').id);
+    assert.deepEqual(w.sent, [{ sessionId: 's1', text: 'run the tests', by: 'supervisor' }]);
+  } finally { w.done(); }
 });
 
 test('accepting while the session must not be typed into (Lysica restarting): 409 with the reason, and the suggestion stays pending', async () => {

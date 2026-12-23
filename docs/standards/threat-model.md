@@ -31,7 +31,7 @@ ADR-028 is one nothing stops yet.
 shape only. Whether the roadmap has that task and the task holds what the line says, whether the cited code still does
 what the line says, every claim of a missing thing that has no `#!` citation, and a risk the text leaves open in other
 words, only review checks ([How to keep it](#how-to-keep-it)). ADR-007's known gaps are left open where a threat names
-them, as ADR-007 leaves them to whoever builds A-2 (and, for Lysica's keys at a folder question, A-23): whether one needs
+them, as ADR-007 leaves them to whoever builds A-2: whether one needs
 a case of its own the reviewer judges, and the owner at the release.
 
 ## Assets
@@ -80,7 +80,7 @@ its row names.
 |---|---|---|---|---|
 | `vpn` | anyone's packets to the hub's port | the hub binds 127.0.0.1 by default (`packages/hub/src/config.ts#FLEET_HUB_HOST`), and so does the keeper (`packages/keeper/src/main.ts#FLEET_HUB_HOST`); Docker publishes on 127.0.0.1 (`deploy/docker/compose.master.yml#FLEET_BIND`), k3d too (`tools/k8s/cluster.mjs#prodPort`); `tailscale serve`. Loopback is no wall between the users of one computer | ADR-013; [`docs/hosting.md`](../hosting.md) §1 | T-1, T-4, T-5 |
 | `api` | the page's REST calls and `/ws` | `packages/hub/src/auth/browser.ts#browserRefusal` (DNS rebinding, another origin, a form); the cookie (`packages/hub/src/auth/auth.ts#cookieValid`); `/ws` (`packages/hub/src/auth/auth.ts#browserWsAllowed`); no framing, and a script policy against injected scripts (`packages/hub/src/api/http.ts#content-security-policy`) | spec «Auth», «REST API», «Browser WebSocket» | T-5, T-6, T-16, T-19 |
-| `supervisor` | the REST API with the API token, from the `fleet_*` tools (`packages/mcp/src/client.ts#FleetClient`) | actor `supervisor` (`packages/hub/src/auth/auth.ts#apiTokenForSupervisor`); owner-only routes (`packages/hub/src/api/server.ts#humanOnly`); arbitration (`packages/hub/src/rules/arbitration.ts#arbitrate`) through `packages/hub/src/api/common.ts#guard`; the gate in shadow (`packages/hub/src/rules/supervisor-gate.ts#conversationTaint`); her yes taken only to a question a read showed her (`packages/hub/src/rules/asked.ts#blindRefusal`); her status tools answering states only (`packages/protocol/src/supervisor.ts#STATES_ONLY_TOOLS`); a decision card made for herself alone and never answered by her (`packages/hub/src/cards/desk.ts#askAsLysica`) | spec «Arbitration», «Lysica», «Decision cards» | T-3, T-5, T-15, T-16, T-19, T-20, T-22, T-23, T-28 |
+| `supervisor` | the REST API with the API token, from the `fleet_*` tools (`packages/mcp/src/client.ts#FleetClient`) | actor `supervisor` (`packages/hub/src/auth/auth.ts#apiTokenForSupervisor`); owner-only routes (`packages/hub/src/api/server.ts#humanOnly`); arbitration (`packages/hub/src/rules/arbitration.ts#arbitrate`) through `packages/hub/src/api/common.ts#guard`; the gate in shadow (`packages/hub/src/rules/supervisor-gate.ts#conversationTaint`); her yes taken only to a question a read showed her (`packages/hub/src/rules/asked.ts#blindRefusal`), and her keys and prompts only where the session's screen takes them (`packages/hub/src/rules/asked.ts#keysRefusal`, `packages/node/src/session/hers.ts#refusesKeys`); her status tools answering states only (`packages/protocol/src/supervisor.ts#STATES_ONLY_TOOLS`); a decision card made for herself alone and never answered by her (`packages/hub/src/cards/desk.ts#askAsLysica`) | spec «Arbitration», «Lysica», «Decision cards» | T-3, T-5, T-15, T-16, T-19, T-20, T-22, T-23, T-28 |
 | `protocol` | node↔hub messages and RPCs on `/ws/node` | the shared token at the upgrade (`packages/hub/src/api/server.ts#checkNodeToken`); the `nodeId` the hello names (`packages/hub/src/fleet/nodes.ts#msg.nodeId`), which the hub writes on each event the link sends, never checking that the session the event names is that node's (T-2); only a computer's own kinds of event, their actor set by the hub (`packages/hub/src/fleet/intake.ts#ITS_EVENTS`, T-32 (c)); every RPC schema-parsed on the node (`packages/node/src/daemon/rpc.ts#dispatchRpc`) | spec «Node <-> hub» | T-1, T-2, T-27, T-34 |
 | `claude` | node↔claude: environment, arguments, hooks, screens | the environment stripped (`packages/claude/src/launch.ts#STRIPPED_ENV`); arguments (`packages/claude/src/launch.ts#buildClaudeArgs`); a per-session hook secret checked by a loopback receiver (`packages/node/src/hooks/receiver.ts#startHookReceiver`); the folder inside the roots (`packages/node/src/workdirs/cwd.ts#resolveCwd`); for a session's own worktree, what a repository's settings may name (`packages/node/src/workdirs/repo-settings.ts#HARMLESS`) | spec «Session lifecycle» | T-4, T-17, T-20, T-22, T-29, T-33, T-34 |
 | `session-vault` | a session's shell↔the hub's vault: its vault token on `GET /api/vault/session/:name` | `credential: 'vault-session'` on that one route (`packages/hub/src/api/vault.ts#'vault-session'`); the token kept only as its hash, reading only the names granted to its session (`packages/hub/src/vault/grants.ts#hashToken`), and nothing while its computer has not reported in (`packages/hub/src/vault/grants.ts#reported`) | ADR-010 §3; spec «Vault» | T-2, T-4, T-14, T-33 |
@@ -193,7 +193,7 @@ prompt-injected supervisor and leave it to this document («RFC O-1 … should c
 - Accepted by: [ADR-020 Consequences](../decisions/ADR-020-one-door-for-what-happens-outside.md) (the owner)
 - Accepted by: [ADR-022 §4-5](../decisions/ADR-022-lysica-starts-with-a-digest-of-fleets-records.md) (the owner)
 - Gap: A-22, O-2
-- Planned: A-2, A-15, A-23
+- Planned: A-2, A-15
 
 ### T-4 A hostile process on the same computer
 Six cases, by who the process runs as and what it reaches.
@@ -468,14 +468,16 @@ real page.
 yes always says it: the hub takes it, by an answer or by keys, only to the question a read last showed her, and sends that
 question with it. The owner's `asked` is optional (`packages/protocol/src/messages.ts#PendingPermission.optional()`), and
 without it the node answers whatever stands (`packages/node/src/session/managed-session.ts#answerPermission`). Which one
-stands is worked out from hooks taken to come before their dialog, which is no longer sure (A-23, its AC-6).
+stands is worked out from hooks that most often come before their dialog. Where the same call is asked again and its dialog
+comes first, that dialog is a question of its own (ADR-029, which names what stays open).
 - Mitigation: which question stands is worked out from hooks and the screen (`packages/node/src/session/questions.ts#sameQuestion`); the hub refuses a yes of Lysica's to a question no read showed her (`packages/hub/src/rules/asked.ts#blindRefusal`, `packages/hub/src/api/shown.ts#ShownQuestions`), and her tool may name the question she read (`at`), and is then refused when the session asks something else (`packages/mcp/src/tools.ts#fleet_answer_permission`).
 - Test: `packages/hub/src/api/routes.test.ts` — an answer that says what was asked is for that question alone; one that does not is as it always was
 - Test: `packages/node/src/session/questions.test.ts` — an answer is typed only into the question it was given to, and once, unless its key was lost
 - Test: `packages/node/src/session/side-by-side.test.ts` — two agents ask side by side: the card is the question whose dialog stands on the screen, and the other is asked after it
 - Test: `packages/hub/src/api/asks.test.ts` — A-3 AC-2: the hub takes Lysica's yes only to the question her fenced read showed her; a no, and the owner's answer, stay free
 - Test: `packages/hub/src/api/asks.test.ts` — A-3 AC-2: at a permission, Lysica's keys are taken as her yes is: Enter, 1 or raw text only once her fenced read showed her the question; Esc alone always; the owner's keys stay free
-- Planned: A-23
+- Test: `packages/node/src/session/same-call.test.ts` — A-23 AC-6: while the same call asks again and its hook has not come, its dialog takes no answer given to the first, however that one ended
+- Test: `packages/node/src/session/hers.test.ts` — A-23 AC-3: at a permission the node types only up or down and one answer of hers, and only for the question a read showed her
 
 **(b) The seven open findings of review round 11.** Five HIGH and two MEDIUM, in the body of commit `daa184f4`, each a
 way the yes reaches another call. They reached `main` unfixed under a Law 2 exception the owner granted in their own
@@ -502,14 +504,17 @@ GitHub's protection of the branch stands in the way, a setting outside Fleet and
 
 ### T-22 «Lysica drives every worker» widens what a steered supervisor reaches
 ADR-005 §3 makes drive on every worker the owner's switch; what a steered supervisor does with it, its Consequences
-leave to this document (T-3). With it her keys, a prompt or a handoff of hers can still say yes to trusting a folder, or
-answer a setup screen (`packages/node/src/daemon/restart.ts#autoTrustOnce`): ADR-007's known gaps leave that as open as
-before A-3, and A-23 closes it.
+leave to this document (T-3). Whether to trust a folder stays the owner's: her keys, prompts and handoffs say no yes to it, and
+at a setup screen one answer of hers goes at a time (ADR-029). What ADR-029 leaves open is named there: a question drawn too late
+to be seen, and a computer with an older Fleet until it is updated.
 - Mitigation: the switch is owner-only and audited, and never reaches a supervisor, login or probe session; the owner typing wins (`packages/hub/src/rules/arbitration.ts#DRIVE_ALL`).
+- Mitigation: what is hers is typed only where the screen takes it (`packages/protocol/src/hers.ts#supervisorKeysRefusal`, `packages/node/src/session/hers.ts#refusesKeys`), and a yes to trust belongs to one start (`packages/node/src/session/trust.ts#TrustGate`).
+- Test: `packages/node/src/session/hers.test.ts` — A-23 AC-1: at a start's question whether to trust the folder the node types none of the supervisor's keys but Esc, and no prompt of hers, also where it is drawn while the session works
+- Test: `packages/node/src/session/hers.test.ts` — A-23 AC-2: a login and the text style take one answer of the supervisor's at a time, of two sent together too, and no prompt
+- Test: `packages/node/src/session/trust.test.ts` — A-23 AC-4: a handoff's yes ends with its start: at the prompt box, as a prompt is taken, with its Enter, and at the next start
 - Test: `packages/hub/src/api/lysica.test.ts` — the drive switch is the owner's, persists and is audited
 - Test: `packages/hub/src/rules/rules.test.ts` — arbitration: the owner always; the supervisor only with drive, never on login or probe, never while the owner types
 - Accepted by: [ADR-005 §3](../decisions/ADR-005-lysica-the-commander.md) (the owner)
-- Planned: A-23
 
 ### T-23 Studio or embeddings send the owner's text to Google
 ADR-007's known gaps say the gate does not judge her Gemini routes yet; whoever builds A-2 closes or accepts that.
@@ -692,7 +697,7 @@ itself, and what a filter of the user's own runs on a repository's word.
 The decisions that accept a risk this document names, without restating them:
 - [ADR-013](../decisions/ADR-013-no-owner-password-the-vpn-is-the-wall.md): whoever reaches the hub's port is the owner: the owner's devices and every process on them, Fleet's sessions included (T-1, T-3, T-4, T-5, T-12, T-14, T-19, T-21, T-32); of T-5 only case (a); case (b) is ADR-028's. It names no other user of a shared computer: T-4 (c), that user's way to the port, is accepted by ADR-026.
 - [ADR-012](../decisions/ADR-012-fleet-in-docker-and-the-master-datastores.md): a session has the node's full rights; the vault's key beside the vault in a container (T-2, T-4, T-14, T-17, T-29).
-- [ADR-007](../decisions/ADR-007-harness-kernel-and-fleet-memory.md): the gate in shadow, the memory kept in clear (T-3, T-23, T-26). Its known gaps are named there but not accepted: whoever builds A-2 closes or accepts each (T-2, T-3, T-4, T-19, T-22, T-23), and A-23 closes the one on her keys at a folder question.
+- [ADR-007](../decisions/ADR-007-harness-kernel-and-fleet-memory.md): the gate in shadow, the memory kept in clear (T-3, T-23, T-26). Its known gaps are named there but not accepted: whoever builds A-2 closes or accepts each (T-2, T-3, T-4, T-19, T-22, T-23); ADR-029 closed most of the one on her keys and prompts.
 - [ADR-006](../decisions/ADR-006-canary-releases-through-fleet-keeper.md): the owner releases any ref; what reaches `main` through the lane is released as the owner's; builds run install scripts in an allowlisted environment (T-1, T-21, T-31). Its Consequences name what runs as the owner's user, a worker session included, as not covered and leave it to this document: they accept none of it (T-4, T-29).
 - [ADR-005](../decisions/ADR-005-lysica-the-commander.md): drive on every worker is the owner's switch; Gemini on the hub (T-1, T-22, T-23). Its Consequences leave a prompt-injected supervisor to this document: they accept none of it (T-3, T-22).
 - [ADR-010](../decisions/ADR-010-a-local-vault-and-session-browsers.md): what reads a granted session reads its secret; profiles at rest; a remote node's link in the clear when it uses neither `wss://` nor a tailnet (T-14, T-15, T-27).

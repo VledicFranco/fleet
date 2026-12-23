@@ -141,6 +141,29 @@ test('arbitration: while the owner is typing, the supervisor is refused; it can 
   await expect(page.getByTestId('session-last-message')).toContainText('Echo: owner typing');
 });
 
+test('A-23 AC-1: whether to trust a folder is not hers to answer, though she drives the worker: not by keys, by a prompt, or by a suggestion of hers that the owner accepts; the owner says yes on the page, and then she prompts it', async ({ page }) => {
+  const cwd = path.join(fleet.root('beta'), 'newcomer');
+  fs.mkdirSync(cwd, { recursive: true });
+  const w = await fleet.ok<SessionInfo>('POST', '/api/sessions', { nodeId: await fleet.nodeId('beta'), cwd, name: 'newcomer' });
+  const atTrust = () => fleet.waitFor((st) => st.sessions.some((x) => x.id === w.id && x.gate === 'trust'), 15_000, 'its trust question');
+  await atTrust();
+  const { suggestionId } = JSON.parse((await call('fleet_send_prompt', { session: 'newcomer', text: 'go on' })).text);
+  const accepted = await fleet.api<{ error: string }>('POST', `/api/suggestions/${suggestionId}/accept`);
+  expect([accepted.status, accepted.data.error]).toEqual([409, 'It asks whether to trust its folder: answer that first']);
+  expect((await fleet.state()).suggestions.map((x) => x.id), 'it still waits for the owner').toContain(suggestionId);
+  await fleet.ok('POST', `/api/sessions/${w.id}/grant`, { grant: 'drive' });
+  await humanWindowPassed();
+  for (const keys of [['enter'], ['down'], ['down', 'enter'], ['y', 'enter']]) expect((await call('fleet_keys', { session: 'newcomer', keys })).text, keys.join()).toMatch(/^409: It asks whether to trust a folder, which only the owner answers/);
+  expect((await call('fleet_send_prompt', { session: 'newcomer', text: 'go on' })).text).toMatch(/^409: It asks whether to trust a folder/);
+  await atTrust();
+  await login(page, fleet);
+  await openSession(page, fleet, w.id);
+  await page.getByTestId('panel').getByTestId('trust-folder').click();
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === w.id && x.state === 'idle'), 15_000, 'the owner\'s yes');
+  await humanWindowPassed();
+  expect(JSON.parse((await call('fleet_send_prompt', { session: 'newcomer', text: 'summarize the repo' })).text).accepted).toBe(true);
+});
+
 test('supervisor can spawn on another node (account auto-picked) and its actions are audited', async ({ page }) => {
   fs.mkdirSync(path.join(fleet.root('alpha'), 'svc'), { recursive: true });
   const spawned = JSON.parse((await call('fleet_spawn', { node: 'alpha', cwd: path.join(fleet.root('alpha'), 'svc'), name: 'svc-worker' })).text);

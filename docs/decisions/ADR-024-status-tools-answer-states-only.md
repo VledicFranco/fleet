@@ -6,7 +6,8 @@
 - **Date:** 2026-12-20
 - **Decided by:** the owner, for task A-3 (#260); the shape by the agents that planned and built it. Amends ADR-022, decision 4.
 - **Amended by:** [ADR-031](ADR-031-the-owners-accounts-are-one-list-over-whoever-keeps-each.md), point 3 (accepted 2026-12-23 by Lysica): the name of
-  an account of the owner's outside Fleet, and what it is for, pass the guard of decision 4 too (`fleet_connections`).
+  an account of the owner's outside Fleet, and what it is for, pass the guard of decision 4 too (`fleet_connections`);
+  and [ADR-029](ADR-029-what-the-supervisor-types-goes-only-where-the-screen-takes-it.md): what of hers goes in where decision 7 does not say.
 
 ## Added after the owner's yes: awaiting the owner's reading
 Agents chose these in review after the owner's yes; the owner has not read them. The yes that takes A-3 to `main` covers them
@@ -91,7 +92,8 @@ reached `main`: ADR-007, «Her keys and answers where no read is asked for».)
    and how many changes it brought. What they were comes from a note of Fleet's that fits that (the same release, as many
    changes), in her conversation or found with `memory_search`; else from a worker that reads `git log <previous>..<release>`, and
    its reply. The note is quoted news, never proof: anyone can type one (H-9).
-7. **A yes only to a question she was shown** (added after the owner's yes, point 4 above). Her status tells that a question waits
+7. **A yes only to a question she was shown** (added after the owner's yes, point 4 above). *(2026-12-22: what of hers goes at any
+   other screen, and at a permission the hub holds no words of, is ADR-029's.)* Her status tells that a question waits
    and for which tool, never what it would run. So while a session asks for a permission the hub holds the words of, the hub takes
    her answer of 1 or 2, and any keys of hers but Esc alone, only when the question is the one (same tool, words and `at`) that a
    read that counts last served her (`packages/hub/src/rules/asked.ts`, `blindRefusal`): `GET /api/sessions/:id/asks`, the route

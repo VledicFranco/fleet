@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { KEYS, RELEASE_PREPARE_MS, ROOM_OPENS, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
-import { accountStartedOn, arbitrate, blindRefusal, budgetRefusal, HOUR_MS, limitFrom, geminiBilled, type BudgetUsage, freesPlace, fullAccounts, keysAreNo, keysCanAnswer, noRotationReason, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, roomReason, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
+import { accountStartedOn, arbitrate, blindRefusal, budgetRefusal, HOUR_MS, limitFrom, geminiBilled, type BudgetUsage, freesPlace, fullAccounts, keysAreNo, noRotationReason, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, roomReason, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
 import { HttpError, nodeError, noRoom, saysNoRoom } from '../errors.ts';
+import { keysCanAnswer } from '@fleet/protocol';
 
 const acc = (id: string, over: Partial<AccountInfo> = {}) => ({ id, name: id, nodeId: 'n1', status: 'ready', configDir: `/a/${id}`, ...over }) as AccountInfo;
 const usage = (weekPct: number, sessionPct = 0) => ({ weekPct, sessionPct, observedAt: '', source: 'probe' as const });

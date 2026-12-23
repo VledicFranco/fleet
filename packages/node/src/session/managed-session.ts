@@ -1,7 +1,7 @@
 // One Claude Code process in a PTY, with its screen mirror and its state (RFC §4.1): start and resume, a stop that
 // takes everything it started along, prompts as bracketed pastes acknowledged by UserPromptSubmit, and the state
 // machine (signals.ts, and questions.ts for what it asks) fed by hooks and by the screen classifier. The trust gate is
-// answered only on the owner's word.
+// answered only on the owner's word (trust.ts), and what is the supervisor's goes in only where the screen lets it (hers.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Asked, RpcResults, SessionInfo, Usage } from '@fleet/protocol';
@@ -9,20 +9,18 @@ import { bracketedPaste, KEYS, pasteable, typedKeys } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
 import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret, sleep } from '../util.ts';
+import { pressWhenFree } from './held-enter.ts';
+import { Hers } from './hers.ts';
 import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
 import { NoteGuard, TURN_MS } from './note.ts';
-import { answerKeys, DIALOG_GONE_MS, Questions } from './questions.ts';
+import { ANSWER_MS, answerKeys, DIALOG_GONE_MS, Questions } from './questions.ts';
 import { exitCodeOf, hookOutcome, screenOutcome, sealOutcome } from './signals.ts';
+import { TrustGate } from './trust.ts';
 
-/** How long the Enter of a prompt waits for the prompt box once nothing is asked any more. */
-const HELD_ENTER_MS = 10 * 60_000;
 /** How long an answer waits for a dialog whose hook came before it was drawn. */
 const DRAWN_MS = 2000;
 /** What a process that ended can leave on a screen: the other screen of a full-screen program, colours, a scroll region, its last picture. */
 const WIPE = '\x1b[?1049l\x1b[m\x1b[r\x1b[2J\x1b[H';
-
-/** The trust dialog's cursor (❯) is on the accept option. */
-const TRUST_YES_SELECTED = /❯\s*(?:\d\.\s*)?Yes, I trust this folder/;
 
 export interface SessionHost {
   claudeBin: string;
@@ -56,9 +54,11 @@ export class ManagedSession {
   /** Whether a note of Fleet's may go in now, and whether one is on its way (note.ts). */
   private readonly notes = new NoteGuard({ mirror: () => this.mirror, info: () => this.info, sealed: () => this.sealed, look: () => this.classify(),
     wait: (until, ms) => this.waiters.wait(until, ms), changed: () => this.waiters.notify() });
+  /** What of the supervisor's may be typed into it now (hers.ts). */
+  readonly hers = new Hers({ questions: () => this.questions, info: () => this.info, notes: this.notes, look: () => this.settled(),
+    wait: (until, ms) => this.waiters.wait(until, ms), write: (data) => this.write(data, { human: true }), event: (kind) => this.host.event(this, kind, {}) });
   /** A sealed session was given its text: from then on its screen shows other people's words, and only hooks count. */
   private given = false;
-  private lastAutoTrust = 0;
   private stopping = false;
   private outlived: PtyProcess | null = null; // the claude whose stop is over: on Windows it runs on (`place`)
   private stopPromise: Promise<void> | null = null;
@@ -72,14 +72,10 @@ export class ManagedSession {
   stateChangedAt = Date.now();
   /** A handoff to another account is under way (the daemon's): a second one is refused, and a node update waits. */
   handingOff = false;
-  /**
-   * Accept the folder-trust gate once. Set on handoff: trust is stored per CLAUDE_CONFIG_DIR, so the
-   * target account asks again for a folder the owner already trusted on the source account.
-   */
-  autoTrustOnce = false;
+  /** Its folder's trust question, and this start's one yes to it: trust is kept per CLAUDE_CONFIG_DIR, so after a handoff the new account asks again. */
+  readonly trust = new TrustGate();
   /** A sealed session's last whole answer; any other's is in info.lastMessage. */
   answer: string | null = null;
-  private autoTrustReason = 'folder already trusted by the owner on the previous account';
 
   constructor(private readonly host: SessionHost, public info: SessionInfo, private extras: LaunchExtras = {}) {
     this.mirror = new TerminalMirror(info.cols, info.rows);
@@ -100,9 +96,10 @@ export class ManagedSession {
 
   /**
    * Starts (or restarts, e.g. after handoff) the claude process. resume=true uses --resume <id>.
-   * Throws with a readable reason if it cannot start (node-pty itself would only report "exited 1").
+   * Throws with a readable reason if it cannot start (node-pty itself would only report "exited 1"). `trusted`: this
+   * start, and no later one, may say yes to its folder's trust question (a handoff of a session past it).
    */
-  start(resume: boolean): void {
+  start(resume: boolean, trusted = false): void {
     if (this.disposed) throw new Error('session was removed');
     if (this.pty) throw new Error('session is already running');
     let cwdOk = false;
@@ -157,6 +154,8 @@ export class ManagedSession {
     this.startedAt = performance.now();
     // What the old process asked and drew is nothing of the new one's: its menu would refuse the prompt that carries the work on.
     this.questions = new Questions();
+    this.hers.starts();
+    this.trust.starts(trusted);
     this.mirror.write(WIPE);
     this.set({ state: 'spawning', gate: null, pid: p.pid, exitCode: null, pendingPermission: null });
     p.onData((d) => { this.mirror.write(d); this.scheduleClassify(); });
@@ -191,7 +190,7 @@ export class ManagedSession {
     }
     this.stopping = true;
     this.replacing = !!opts.replacing;
-    this.waiters.notify(); // an Enter that is still held never comes (pressWhenFree)
+    this.waiters.notify(); // an Enter that is still held never comes (held-enter.ts)
     const over = () => { this.outlived = p; };
     this.stopPromise = stopPty(p).then(over, over);
     return this.stopPromise;
@@ -235,9 +234,18 @@ export class ManagedSession {
   // ------------------------------------------------------------------ control
   write(data: string, opts: { human?: boolean } = {}): void {
     if (!this.pty) throw new Error('session is not running');
-    this.notes.keys(opts.human === true && typedKeys(data) !== ''); // what xterm sends by itself (focus, the mouse) is no key typed there
+    const typed = opts.human ? typedKeys(data) : ''; // what xterm sends by itself (focus, the mouse) is no key typed there
+    this.notes.keys(typed !== '');
+    this.keyed(typed);
     this.pty.write(data); // at once, the owner's too, also while a prompt of Fleet's goes in: never held (docs/spec.md «Submitting a prompt»)
   }
+
+  /** Esc, for whoever stops the turn: at a question it is the no. */
+  interrupt(): void { this.write(KEYS.esc); this.keyed(KEYS.esc); }
+
+  /** Keys that can answer what it asks were typed: a question that still stands once they had their time to show is asked anew. */
+  private keyed(data: string): void { if (this.questions.typed(data, Date.now())) this.lookLater(); }
+  private lookLater(): void { setTimeout(() => this.scheduleClassify(), ANSWER_MS).unref(); }
 
   /**
    * Types a choice into the permission dialog that is open. Never blind: with none open the digit would land in the prompt, and
@@ -246,14 +254,23 @@ export class ManagedSession {
   async answerPermission(choice: number, asked?: Asked): Promise<void> {
     // Judged against the card the caller saw: a dialog that takes its place meanwhile is another one's.
     asked ??= this.info.pendingPermission ?? undefined;
-    await this.classify();
-    await this.waiters.wait(() => this.lastClass?.menu === true || this.info.state !== 'awaiting-permission', DRAWN_MS);
-    const settle = this.questions.settlesIn(Date.now());
-    if (settle > 0) { await sleep(settle); await this.classify(); }
+    await this.settled();
     const refused = this.info.state === 'awaiting-permission' ? this.questions.refusesAnswer(asked, Date.now()) : 'It asks for nothing now';
     if (refused) throw new Error(refused);
     this.write(answerKeys(choice, this.lastClass?.options ?? []));
     this.questions.answer(choice !== 3, Date.now());
+    this.lookLater();
+  }
+
+  /** Reads the screen, once a dialog whose hook came was drawn and the hook of one that was drawn could come. */
+  private async settled(): Promise<void> {
+    await this.classify();
+    if (!this.lastClass?.menu && this.info.state === 'awaiting-permission') {
+      await this.waiters.wait(() => this.lastClass?.menu === true || this.info.state !== 'awaiting-permission', DRAWN_MS);
+      await this.classify();
+    }
+    const settle = this.questions.settlesIn(Date.now());
+    if (settle > 0) { await sleep(settle); await this.classify(); }
   }
 
   /** Why nothing may be typed into it, as last read. */
@@ -265,26 +282,15 @@ export class ManagedSession {
   }
 
   /** The screen as it is this moment, not as it was when it was last read: what is typed next must not answer a question. */
-  private async asks(): Promise<string | null> {
+  private async asks(hers = false): Promise<string | null> {
     await this.classify();
-    return this.asking();
+    return (hers ? this.hers.refusesPrompt() : null) ?? this.asking();
   }
 
-  /**
-   * The Enter of words that stand in `p`'s prompt while a question is open: pressed once the prompt box is back, which is looked at
-   * again just before, and into `p` alone (after a handoff another process runs here, and those words are not in its prompt).
-   */
-  private async pressWhenFree(p: PtyProcess): Promise<void> {
-    let until = Date.now() + HELD_ENTER_MS;
-    const gone = () => this.pty !== p || this.stopping || this.disposed;
-    do {
-      await this.classify();
-      if (this.enterIsSafe() && !gone()) { p.write(KEYS.enter); return; }
-      // Never given up beside the question: the words would stay in the prompt and go in with whatever is typed there next.
-      if (this.asking()) until = Date.now() + HELD_ENTER_MS;
-    } while (!gone() && (await this.waiters.wait(() => gone() || this.enterIsSafe(), until - Date.now()) || this.asking()));
-    // Whoever sent it was told never to send it again: this is all that says it never arrived.
-    this.host.event(this, 'session.submit.undelivered', { reason: gone() ? 'its claude stopped before the question was answered' : `its prompt box was not seen again for ${HELD_ENTER_MS / 60_000} minutes` });
+  /** The Enter of words that stand in `p`'s prompt while a question is open (held-enter.ts). */
+  private holdEnter(p: PtyProcess, press: () => void): Promise<void> {
+    return pressWhenFree({ gone: () => this.pty !== p || this.stopping || this.disposed, look: () => this.classify(), safe: () => this.enterIsSafe(), asking: () => this.asking() !== null,
+      wait: (until, ms) => this.waiters.wait(until, ms), press, undelivered: (reason) => this.host.event(this, 'session.submit.undelivered', { reason }) });
   }
 
   /**
@@ -293,27 +299,30 @@ export class ManagedSession {
    * Fleet's (session.note), refused unless its box is empty (note.ts), looked at last in the same step as the paste. Any other is on its
    * way from its start, so no note slips in, and first waits for its turn, or is refused (note.ts, inTurn): one at a time, never one prompt with another.
    * `wait: false`: refused at once where it is not its turn, nothing typed: its sender may lose the right to prompt it while it waits.
+   * `hers`: the supervisor's words, whoever sends them: only into a prompt box Fleet sees, looked at once what was last typed for her shows (hers.ts).
    */
-  async submit(text: string, only: { emptyBox?: boolean; wait?: boolean } = {}): Promise<RpcResults['session.submit']> {
+  async submit(text: string, only: { emptyBox?: boolean; wait?: boolean; hers?: boolean } = {}): Promise<RpcResults['session.submit']> {
+    if (only.hers) this.hers.mustBePrompt(text);
     if (only.emptyBox) {
       await this.notes.firstLook();
       const p = await this.typable(), refused = this.notes.refusal();
       if (refused) throw new Error(refused);
       return this.typeIn(p, text, true);
     }
-    return this.notes.inTurn(() => this.asking() !== null, () => this.typable(), (p) => this.typeIn(p, text, false), only.wait === false ? 0 : TURN_MS);
+    return this.notes.inTurn(() => this.asking() !== null, () => this.typable(only.hers), (p) => this.typeIn(p, text, false, only.hers), only.wait === false ? 0 : TURN_MS);
   }
 
   /** Its process, if nothing is asked by the screen as it is this moment; throws why not. */
-  private async typable(): Promise<PtyProcess> {
-    const open = await this.asks(), p = this.pty;
+  private async typable(hers = false): Promise<PtyProcess> {
+    if (hers) await this.hers.settled();
+    const open = await this.asks(hers), p = this.pty;
     if (!p) throw new Error('session is not running');
     if (open) throw new Error(open);
     return p;
   }
 
   /** The paste (of a note of Fleet's: `note`), its Enter and the wait for it to be taken; typed (note.ts) until it is in, or queued. Nothing in it throws. */
-  private async typeIn(p: PtyProcess, text: string, note: boolean): Promise<RpcResults['session.submit']> {
+  private async typeIn(p: PtyProcess, text: string, note: boolean, hers = false): Promise<RpcResults['session.submit']> {
     const sent = pasteable(text), take = this.notes.watch(sent), taken = take.taken; // by its own UserPromptSubmit alone (note.ts)
     const wasLimited = this.info.state === 'limited', working = this.info.state === 'busy';
     const settled = () => taken() || this.info.state === 'exited' || (!wasLimited && this.info.state === 'limited');
@@ -323,31 +332,31 @@ export class ManagedSession {
     // chunk; without paste markers it would treat the whole thing as a paste and turn the Enter into a newline.
     this.given = true;
     if (note) this.notes.pasted(sent);
-    const typed = this.notes.typed(), pastedAt = Date.now();
+    const typed = this.notes.typed(), pastedAt = Date.now(), enter = () => { p.write(KEYS.enter); if (hers) this.hers.typed(Date.now()); };
     p.write(bracketedPaste(text));
     try {
       await sleep(250);
       const queued = await this.notes.queuing(pastedAt); // at work: once its box shows them, 2 s at most, as only then where its Enter sends them shows
-      if (await this.asks() && this.pty === p) {
+      if (await this.asks(hers) && this.pty === p) {
         // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
         // or a new Claude Code could stop every prompt.)
-        void this.pressWhenFree(p).finally(this.notes.typed(true));
+        void this.holdEnter(p, enter).finally(this.notes.typed(true));
         return { accepted: false, queued: true };
       }
       const entered = take.entered();
-      p.write(KEYS.enter);
+      enter();
       let behind = false; // seen behind another prompt that took its turn: its box drawn without its words while it waits
       await this.waiters.wait(() => { behind ||= take.others() && this.notes.boxWithout(); return settled() || queued(); }, 4000);
       const inQueue = !settled() && queued();
       if (inQueue) { typed(); await this.waiters.wait(settled, entered + 4000 - Date.now()); }
       const swallowed = () => !inQueue && !settled() && this.pty === p && this.info.state === 'idle';
       if (swallowed()) await this.classify();
-      if (swallowed() && this.enterIsSafe()) {
+      if (swallowed() && this.enterIsSafe() && !(hers && this.notes.boxWithout())) {
         // Still idle, no UserPromptSubmit: confirm once more. In an empty prompt box an Enter is a no-op; in what the first one opened
-        // (/resume) it would take the marked entry.
+        // (/resume) it would take the marked entry (so none is pressed for the supervisor where her words are gone from the box).
         this.host.event(this, 'session.submit.retry', {});
         take.entered();
-        p.write(KEYS.enter);
+        enter();
         await this.waiters.wait(settled, 6000);
       }
       if (taken()) return { accepted: true };
@@ -358,14 +367,14 @@ export class ManagedSession {
     } finally { typed(); }
   }
 
-  /** A spawn's first prompt (SpawnParams.prompt), typed once the session is idle. */
-  promptWhenReady(prompt: string): Promise<void> { return this.notes.carrying(() => this.promptOnceIdle(prompt), true); }
+  /** A spawn's first prompt (SpawnParams.prompt), typed once the session is idle; the supervisor's (`hers`), at its prompt box. */
+  promptWhenReady(prompt: string, hers = false): Promise<void> { return this.notes.carrying(() => this.promptOnceIdle(prompt, hers), true); }
 
-  private async promptOnceIdle(prompt: string): Promise<void> {
-    const ok = await this.waitFor((i) => i.state === 'idle', 5 * 60_000);
+  private async promptOnceIdle(prompt: string, hers: boolean): Promise<void> {
+    const ok = await this.waitFor((i) => i.state === 'idle' && (!hers || this.hers.shows() === 'box'), 5 * 60_000);
     if (!ok) { this.host.event(this, 'session.initial-prompt.skipped', { reason: 'session never became idle' }); return; }
     await sleep(300);
-    const r = await this.submit(prompt).catch(() => ({ accepted: false }));
+    const r = await this.submit(prompt, { hers }).catch(() => ({ accepted: false }));
     this.host.event(this, 'session.initial-prompt', { accepted: r.accepted });
   }
 
@@ -386,7 +395,7 @@ export class ManagedSession {
     const o = hookOutcome(this.info, p, this.host.hubReadsWhole());
     if (!o) return;
     if (this.extras.sealed) this.answer = sealOutcome(o) ?? this.answer;
-    if (o.promptTaken) this.notes.took(typeof p.prompt === 'string' ? p.prompt : '');
+    if (o.promptTaken) { this.notes.took(typeof p.prompt === 'string' ? p.prompt : ''); this.trust.passed(); }
     if (o.clearedLimit !== null) this.clearedLimitMessage = o.clearedLimit;
     this.questions.hook(o, Date.now());
     const patch = this.withCard(o.patch ?? {});
@@ -422,14 +431,10 @@ export class ManagedSession {
   }
 
   // ------------------------------------------------------------------ screen classification
-  /**
-   * The owner accepted the folder-trust question from the Fleet UI. Answered through the same verified
-   * path as handoffs: Enter is pressed only once "Yes, I trust this folder" is the highlighted option.
-   */
+  /** The owner accepted the folder-trust question from the Fleet UI: answered as a handoff's is (trust.ts). */
   trustFolder(): void {
     if (this.info.gate !== 'trust') throw new Error('this session is not asking to trust a folder');
-    this.autoTrustOnce = true;
-    this.autoTrustReason = 'accepted by the owner in Fleet';
+    this.trust.accept();
     this.scheduleClassify();
   }
 
@@ -442,6 +447,7 @@ export class ManagedSession {
   get lastClass(): ScreenClass | null { return this.questions.screen; }
 
   private async classify(): Promise<void> {
+    const p = this.pty;
     await this.mirror.flush();
     // «Weekly limit reached» in somebody's message is not Claude Code's notice.
     if (this.disposed || (this.sealed && this.given)) return;
@@ -451,18 +457,12 @@ export class ManagedSession {
     const { patch: seen, limited } = screenOutcome(this.info, c, this.clearedLimitMessage);
     if (limited !== null) this.markLimited(limited);
     const patch = this.withCard(seen);
-    // Fleet-owned scratch sessions (login/probe) run in dirs Fleet created: trust them automatically.
-    // Handoffs carry the owner's earlier trust decision over to the new account (once).
-    // Never press Enter blind: the dialog defaults to "No, exit" and an early keystroke can be dropped while
-    // it mounts. Move down until "Yes, I trust this folder" is the highlighted line, then confirm.
-    if (c.gate === 'trust' && (this.info.role === 'login' || this.info.role === 'probe' || this.autoTrustOnce) && Date.now() - this.lastAutoTrust > 600) {
-      this.lastAutoTrust = Date.now();
-      if (TRUST_YES_SELECTED.test(text)) {
-        if (this.autoTrustOnce) { this.autoTrustOnce = false; this.host.event(this, 'session.trust.auto', { reason: this.autoTrustReason }); this.autoTrustReason = 'folder already trusted by the owner on the previous account'; }
-        this.pty?.write(KEYS.enter);
-      } else {
-        this.pty?.write(KEYS.down);
-      }
+    // Whether to trust its folder: Fleet's own scratch dirs always, else on the one yes this start may give (trust.ts).
+    if (c.box && p !== null && this.pty === p) this.trust.passed();
+    const trust = c.gate === 'trust' ? this.trust.key(this.info.role, text, Date.now()) : null;
+    if (trust) {
+      if (trust.used) this.host.event(this, 'session.trust.auto', { reason: trust.used });
+      this.pty?.write(trust.key);
       setTimeout(() => this.scheduleClassify(), 700);
     }
     const t = Date.now();

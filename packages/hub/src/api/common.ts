@@ -8,7 +8,7 @@ import { MCP_STATES_ONLY, promptRefusal, type AccountInfo, type Actor, type Flee
 import { HttpError } from '../errors.ts';
 import { replacedSessions, type Hub } from '../fleet/index.ts';
 import type { Integrity } from '@fleet/harness';
-import { arbitrate, conversationTaint, DRIVE_ALL, lowest, MEMORY_READ, supervisorVerdict, UNFILTERED_READ } from '../rules/index.ts';
+import { arbitrate, conversationTaint, DRIVE_ALL, lowest, MEMORY_READ, promptOfHersRefusal, supervisorVerdict, UNFILTERED_READ } from '../rules/index.ts';
 import type { Ctx } from './router.ts';
 import type { ShownQuestions } from './shown.ts';
 
@@ -24,9 +24,12 @@ export function mustAccount(hub: Hub, id: string): AccountInfo {
   return a;
 }
 
-/** Nothing is typed into a session that asks something, or that is being restarted. The node looks once more as it types. */
-export function mustTakePrompt(hub: Hub, s: SessionInfo): void {
-  const refused = hub.submitRefusal(s) ?? promptRefusal(s);
+/**
+ * Nothing is typed into a session that asks something, or that is being restarted. The node looks once more as it types. `hers`: the
+ * supervisor's words, a suggestion of hers that the owner accepts (`by`) included, which go only where nothing can be asked (A-23).
+ */
+export function mustTakePrompt(hub: Hub, s: SessionInfo, by: Actor, hers: string | null): void {
+  const refused = hub.submitRefusal(s) ?? (by === 'supervisor' ? null : promptRefusal(s)) ?? (hers === null ? null : promptOfHersRefusal(s, hers));
   if (refused) throw new HttpError(409, refused);
 }
 

@@ -1,5 +1,5 @@
 // What an observe-only supervisor (Lysica, ADR-008) leaves for the owner: a prompt for a worker that waits for the
-// owner to accept it (it is then typed as the owner) or dismiss it. Owner only.
+// owner to accept it (it is then typed as the owner, but only where a prompt of hers may go: A-23) or dismiss it. Owner only.
 import type { RpcResults } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
@@ -18,7 +18,7 @@ export function suggestionRoutes(r: Router, hub: Hub): void {
     // as pending. If the text surely did not arrive (the node refused, or was offline before anything was sent) it goes
     // back to pending; if it may have arrived (a timeout, a link lost mid-call) it counts as accepted, so a second
     // click cannot type it twice, and the audit says the outcome is unknown.
-    mustTakePrompt(hub, s);
+    mustTakePrompt(hub, s, c.actor, sug.text);
     const claimed = hub.db.claimSuggestion(sug.id);
     if (!claimed) throw new HttpError(404, 'no pending suggestion');
     hub.suggestionChanged(claimed);
@@ -27,7 +27,7 @@ export function suggestionRoutes(r: Router, hub: Hub): void {
     hub.markHuman(s.id);
     let r: RpcResults['session.submit'];
     try {
-      r = await hub.rpc(s.nodeId, 'session.submit', { sessionId: s.id, text: sug.text });
+      r = await hub.rpc(s.nodeId, 'session.submit', { sessionId: s.id, text: sug.text, by: 'supervisor' });
     } catch (e) {
       const unsent = e instanceof HttpError && e.unsent;
       // A task that ended meanwhile withdrew it (dismissed): reopening finds nothing to reopen, and it stays withdrawn.

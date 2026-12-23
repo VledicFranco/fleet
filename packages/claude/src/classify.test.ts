@@ -193,6 +193,35 @@ test('a gate is found on a phone too, where its lines wrap and only its top or i
   assert.equal(classifyScreen(' Let\'s get started.\n\n Choose the text style that looks best\n with your terminal').gate, 'onboarding');
 });
 
+/** What `/cd` asks of a folder it does not know, its words read out of the program (2.1.355); how it is laid out was not seen: its options numbered and not. */
+const CD = `${'─'.repeat(80)}
+ Moving to a new directory:
+
+ /w/some-cloned-repo
+
+ This session hasn't worked here before. Is this a directory you created or one you trust?
+
+ ❯ No, stay put
+   Yes, move here
+
+ enter to confirm · esc to cancel`;
+
+test('A-23: a question whether to trust a folder that is no start\'s, such as the one /cd or /add-dir opens, is told from any other, whatever option is marked and numbered or not; it is no gate; the words alone, a permission or the prompt box are none', () => {
+  const numbered = CD.replace('❯ No', '❯ 1. No').replace('  Yes', '  2. Yes');
+  const add = CD.replace(' Moving to a new directory:', ' Add and trust this folder?').replace(/ This session.*\n/, '\n').replace('No, stay put', 'Yes, add it').replace('Yes, move here', 'No');
+  for (const x of [CD, numbered, add, CD.replace('❯ No', '  No').replace('  Yes', '❯ Yes'), CD.split('\n').slice(-5).join('\n')]) {
+    const c = classifyScreen(x);
+    assert.deepEqual([c.trusts, c.gate, c.box], [true, null, false], x);
+  }
+  assert.deepEqual([classifyScreen(numbered).menu, classifyScreen(CD).menu], [true, false]);
+  assert.equal(classifyScreen(TRUST).trusts, true, 'a start\'s is one too');
+  for (const x of [IDLE, LOGIN, ONBOARD, PERMISSION, IDLE.replace('Yes, I can see this.', 'Is this one you trust? No, stay put'), PERMISSION.replace('❯ 1. Yes', '❯ 1. Yes, I trust it'), '❯ I trust you', '❯ Reply yes to trust it']) assert.equal(classifyScreen(x).trusts, false, x);
+});
+
+test('A-23: no setup screen and no question whether to trust a folder reads as the prompt box, the one place where the supervisor\'s words go (this held before A-23, which rests on it)', () => {
+  for (const x of [TRUST, LOGIN, ONBOARD, CD, CD.replace('❯ No', '❯ 1. No').replace('  Yes', '  2. Yes'), PERMISSION]) assert.equal(classifyScreen(x).box, false, x);
+});
+
 test('the words of a gate without its screen are none either, before there is a prompt box', () => {
   for (const s of ['Let\'s get started.', 'Quick safety check', '❯ Yes, I trust this folder']) assert.equal(classifyScreen(s).gate, null, s);
 });

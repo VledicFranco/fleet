@@ -57,7 +57,8 @@ labelled, not fenced, and counted all the same: `memory_search`'s hits hold a wo
 she learns the rule from the tool; the hub's 400 stays the authority for any other client. `fleet_last_message` also reads her suggestions
 that still wait for a session the fleet no longer lists (by the id the status gives them), and reads a session's question from
 the hub's `GET /api/sessions/:id/asks`, the one route of this server's that tells the hub she was shown it: the hub takes her yes (1 or 2, or `fleet_keys` at a permission with any keys but `esc`
-alone) only to the question that read last served her, and her no always (A-3, ADR-024). What it cannot know is whether the model read what
+alone) only to the question that read last served her, and her no always (A-3, ADR-024). At any other screen the hub and the session's computer take her keys and prompts only where that
+screen does (A-23, ADR-029): the tools' descriptions say which, and a refusal comes back as a 409 with why. What it cannot know is whether the model read what
 this server showed: the route is a record of the read, like the header below, not proof (ADR-007, «The gate's known gaps»). Every call to the hub says this
 server answers states only (`MCP_HEADER`), which the hub writes into each `gate.shadow` audit; without it, the hub counts
 the fleet's state it serves as a read of outside text, since a server from before A-3 quoted workers from it.

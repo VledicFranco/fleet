@@ -1,11 +1,10 @@
 // Keeps the owner's weeks (H-12) in the hub's file (ADR-016): the stretches each page reports, by day, and the counts, by week.
 // During a release two hubs count, each what it hears, and every change is one transaction on that file. In memory is only
 // which answers are under way. Nothing here ever throws into who made an event.
-import { LookReport, type FleetEvent, type Measured, type MeasuredWeek, type SessionInfo } from '@fleet/protocol';
+import { keysCanAnswer, LookReport, type FleetEvent, type Measured, type MeasuredWeek, type SessionInfo } from '@fleet/protocol';
 import { z } from '@fleet/plugin-kit';
 import { HttpError } from '../errors.ts';
 import { onOutcome, type Hub } from '../fleet/index.ts';
-import { keysCanAnswer } from '../rules/index.ts';
 import { Answers } from './answers.ts';
 import { addDays, dayIn, isAct, isZone, merged, mondayOf, quarters, seconds, TOLD_AFTER, union, type Span } from './rules.ts';
 

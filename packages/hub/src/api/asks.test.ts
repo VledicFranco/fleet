@@ -43,7 +43,7 @@ test('A-3 AC-2: the hub takes Lysica\'s yes only to the question her fenced read
   assert.equal(await answer('supervisor', 1), blind, 'asked again in the same words, after her answer: read again');
 
   Object.assign(worker, { state: 'idle', pendingPermission: undefined });
-  assert.equal(await answer('supervisor', 1), 'typed', 'no question the hub knows of: the node decides, as before A-3');
+  assert.equal(await answer('supervisor', 1), '409: It asks for nothing now', 'no question the hub knows of, so none that a read showed her (A-23)');
   assert.deepEqual(await asks('supervisor'), { asks: null });
   asking('t3');
   await asks('supervisor');
@@ -60,7 +60,7 @@ function asking(g: ReturnType<typeof gateHub>) {
   Object.assign(g.hub, {
     rpc: async (n: string, method: string, params: { choice?: number; data?: string }) => {
       if (method === 'session.answer') sent.push(['answer', params.choice]);
-      if (method === 'session.input') sent.push(['input', params.data]);
+      if (method === 'session.input') sent.push(['input', params.data]); // whose they are, and the question with them: the A-23 test below
       return rpc(n, method as never, params as never);
     },
     type: async (_s: SessionInfo, data: string) => { sent.push(['owner', data]); return { ok: true }; },
@@ -74,6 +74,7 @@ function asking(g: ReturnType<typeof gateHub>) {
 const outcome = async (call: () => unknown): Promise<string> => {
   try { await call(); return 'typed'; } catch (e) { return `${(e as { status?: number }).status}: ${(e as Error).message}`; }
 };
+const NO_WORDS = '409: It asks for a permission whose words its computer has not told: only the owner says yes to it; a no is taken';
 const UNREAD = '409: Read what it asks with fleet_last_message first, then decide: a yes is taken only to the question that read showed you';
 
 test('A-3 AC-2: at a permission, Lysica\'s keys are taken as her yes is: Enter, 1 or raw text only once her fenced read showed her the question; Esc alone always; the owner\'s keys stay free', async () => {
@@ -96,13 +97,13 @@ test('A-3 AC-2: at a permission, Lysica\'s keys are taken as her yes is: Enter, 
   ask('t2');
   assert.equal(await keys('supervisor', { keys: ['1'] }), UNREAD, 'another question: read it again');
   Object.assign(worker, { state: 'awaiting-permission', pendingPermission: undefined });
-  assert.equal(await keys('supervisor', { keys: ['1'] }), 'typed', 'a question the hub holds no words of: no read can show it, so her keys go as before A-3');
+  assert.equal(await keys('supervisor', { keys: ['1'] }), NO_WORDS, 'a question the hub holds no words of: no read can show it, so no yes of hers goes (A-23)');
   Object.assign(worker, { state: 'idle', pendingPermission: undefined });
-  assert.equal(await keys('supervisor', { keys: ['1', 'enter'] }), 'typed', 'no question: keys as at any screen');
+  assert.equal(await keys('supervisor', { keys: ['1', 'enter'] }), 'typed', 'no question: text and its Enter, as at any prompt');
   ask('t3');
   Object.assign(g.hub, { humanIsActive: () => true });
   assert.equal(await keys('supervisor', { keys: ['esc'] }), '409: human is typing in this session', 'the owner typing still wins first');
-  assert.deepEqual(sent.slice(3), [['input', '\x1b[B'], ['input', '\r'], ['input', '1'], ['input', '1\r']]);
+  assert.deepEqual(sent.slice(3), [['input', '\x1b[B'], ['input', '\r'], ['input', '1\r']]);
 });
 
 test('A-3 AC-2: her answer reaches the node with the question it was judged by, so one that came since is never what her yes answers; the owner\'s is sent as they sent it', async () => {
@@ -148,17 +149,17 @@ test('A-3 AC-2: her keys at a permission she read reach the node as she sent the
   await read();
 
   assert.deepEqual([await keys('supervisor', { keys: ['down'] }), await keys('supervisor', { data: '1' })], ['typed', 'typed']);
-  assert.deepEqual(params, [{ sessionId: 'w1', data: '\x1b[B' }, { sessionId: 'w1', data: '1' }]);
+  assert.deepEqual(params, [{ sessionId: 'w1', data: '\x1b[B', by: 'supervisor', asked: q1 }, { sessionId: 'w1', data: '1', by: 'supervisor', asked: q1 }], 'as hers, with the question they were judged by (A-23)');
   // Her `1` took an option: an answer. The same question still on the hub's card (the node's report on its way, or the same call
   // asked again beside it) takes no second yes of hers without another read.
   for (const body of [{ keys: ['enter'] }, { keys: ['shift-tab'] }, { data: '2' }]) assert.equal(await keys('supervisor', body), UNREAD, JSON.stringify(body));
   await read();
   assert.equal(await keys('supervisor', { keys: ['enter'] }), 'typed');
-  assert.deepEqual(params.at(-1), { sessionId: 'w1', data: '\r' });
+  assert.deepEqual(params.at(-1), { sessionId: 'w1', data: '\r', by: 'supervisor', asked: q1 });
   assert.equal(await keys('supervisor', { keys: ['enter'] }), UNREAD, 'an Enter takes an option too');
   await read();
   assert.equal(await keys('supervisor', { keys: ['esc'] }), 'typed');
-  assert.deepEqual(params.at(-1), { sessionId: 'w1', data: '\x1b' });
+  assert.deepEqual(params.at(-1), { sessionId: 'w1', data: '\x1b', by: 'supervisor', asked: q1 });
   assert.equal(await keys('supervisor', { keys: ['1'] }), UNREAD, 'and it ends her read as any answer does');
   await read();
   assert.equal(await keys('human', { keys: ['enter'] }), 'typed');
@@ -271,10 +272,30 @@ test('A-3 AC-2: what her read showed her ends once its session no longer asks it
   assert.equal(await answer(1), 'typed');
 
   reported({ state: 'awaiting-permission', pendingPermission: null });
-  assert.deepEqual([await answer(1), await keys('supervisor', ['enter'])], ['typed', 'typed'], 'a question the hub holds no words of: as before A-3');
+  assert.deepEqual([await answer(1), await keys('supervisor', ['enter'])], [NO_WORDS, NO_WORDS], 'a question the hub holds no words of: no yes of hers (A-23)');
   assert.deepEqual([await answer(3), await keys('supervisor', ['esc'])], ['typed', 'typed'], 'her no is still taken');
-  assert.deepEqual(sent, [['input', '1'], ['input', '\x1b[B'], ['input', '\r'], ['answer', 1], ['answer', 1], ['input', '\r'], ['answer', 3], ['input', '\x1b']]);
+  assert.deepEqual(sent, [['input', '1'], ['input', '\x1b[B'], ['input', '\r'], ['answer', 1], ['answer', 3], ['input', '\x1b']]);
   sessions.stop!();
+});
+
+test('A-23 AC-3: at a permission the hub sends on only up or down and one answer of hers, to the question a read showed her; one it holds no words of gets none but the no; the owner\'s go', async () => {
+  const g = gateHub([ev('hook.SessionStart', { source: 'startup' })]);
+  const { worker, ask, sent } = asking(g);
+  const r = apiRouter(g.hub);
+  const keys = (actor: Actor, k: string[]) => outcome(() => r.match('POST', '/api/sessions/w1/keys')!.route.h(ctx(actor, '/api/sessions/w1/keys', ['w1'], { keys: k })));
+  const read = () => r.match('GET', '/api/sessions/w1/asks')!.route.h(ctx('supervisor', '/api/sessions/w1/asks', ['w1']));
+  const many = [['1', 'enter'], ['enter', 'enter'], ['down', 'enter', 'down'], ['shift-tab'], ['tab'], ['yes'], ['yes', 'enter'], ['esc', '1'], ['\x1b[13u']];
+  ask('t1');
+  await read();
+  for (const k of many) assert.match(await keys('supervisor', k), /^409: It asks to choose: send only up or down, then at most one enter or digit/, JSON.stringify(k));
+  assert.deepEqual(sent, []);
+  for (const k of [['down'], ['up', 'down', 'enter'], ['2']]) { await read(); assert.equal(await keys('supervisor', k), 'typed', JSON.stringify(k)); }
+  assert.equal(await keys('supervisor', ['down']), UNREAD, 'answered, it needs another read for any key but the no');
+  for (const k of many) assert.equal(await keys('human', k), 'typed', JSON.stringify(k));
+  Object.assign(worker, { pendingPermission: undefined });
+  for (const k of [['1'], ['down'], ['enter']]) assert.equal(await keys('supervisor', k), NO_WORDS);
+  assert.equal(await keys('supervisor', ['esc']), 'typed');
+  assert.deepEqual(sent.filter((x) => (x as string[])[0] === 'input'), [['input', '\x1b[B'], ['input', '\x1b[A\x1b[B\r'], ['input', '2'], ['input', '\x1b']]);
 });
 
 test('A-3 AC-2 and AC-4: a yes the hub refuses is typed nowhere and is no hold of the gate\'s: no gate.shadow; the yes it takes after her read is audited as any write', async () => {

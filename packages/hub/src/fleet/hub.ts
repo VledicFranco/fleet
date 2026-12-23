@@ -136,7 +136,7 @@ export class Hub {
       toNode: (nodeId, m) => this.links.send(nodeId, m),
       type: (s, data) => this.type(s, data),
     }, cfg.heartbeatMs);
-    this.prompts = new SentPrompts(db.state(SENT, readSent), this.bus, { session: (id) => this.sessions.get(id), type: (s, text, how, waits) => this.rpc(s.nodeId, how, { sessionId: s.id, text, ...(waits ? {} : { wait: false }) }) });
+    this.prompts = new SentPrompts(db.state(SENT, readSent), this.bus, { session: (id) => this.sessions.get(id), type: (s, text, how, by) => this.rpc(s.nodeId, how, { sessionId: s.id, text, ...(by === 'supervisor' ? { wait: false, by } : {}) }) });
     this.news = new ReleaseNews(db.state(NEWS, readNews));
     this.olderHub = new OlderHubDrafts(db.state(DRAFTS, readDraft));
     this.releases = new ReleaseDesk({
@@ -281,7 +281,7 @@ export class Hub {
   // ================================================================== nodes
   private nodeHello(m: NodeHello): void {
     const t = new Date().toISOString();
-    const info: NodeInfo = { id: m.nodeId, name: m.name, hostname: m.hostname, os: m.os, version: m.version, claudeVersion: m.claudeVersion, roots: m.roots, online: true, connectedAt: t, lastSeen: t, release: m.release ?? null, keeper: m.keeper ?? false, worktrees: m.worktrees ?? false, ...(m.worktreesRefusal ? { worktreesRefusal: m.worktreesRefusal } : {}) };
+    const info: NodeInfo = { id: m.nodeId, name: m.name, hostname: m.hostname, os: m.os, version: m.version, claudeVersion: m.claudeVersion, roots: m.roots, online: true, connectedAt: t, lastSeen: t, release: m.release ?? null, keeper: m.keeper ?? false, worktrees: m.worktrees ?? false, ...(m.worktreesRefusal ? { worktreesRefusal: m.worktreesRefusal } : {}), guardsTrust: m.guardsTrust ?? false };
     this.nodes.set(info.id, info);
     // A new hello means a new link: its sessions are known again only from its next inventory (also when the hub never
     // saw the old link close).

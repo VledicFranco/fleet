@@ -23,6 +23,11 @@ export interface ScreenClass {
   /** The menu's options without their numbers, the first one first, each with the lines set in under it: a narrow screen breaks it into some. */
   options: string[];
   dialog: Dialog;
+  /**
+   * What stands in the place of the box asks for a yes to trusting a folder: a start's question (`gate` too), or one that `/cd` or `/add-dir` opens, whose
+   * words are read out of the program (2.1.355), never seen drawn, and which may number no option (then no `menu`).
+   */
+  trusts: boolean;
   /** What that menu asks to be allowed, where its words are known; of «tool» where neither they nor its title say of which. */
   permission: { tool: string; summary: string } | null;
   limit: string | null;
@@ -47,6 +52,8 @@ const close = (s: string): string => s.replace(/[\s│─━╌\p{Cc}\p{Cf}]+/gu
 
 /** The lines of the trust screen, of older releases too. Two of them make it one: a phone may show only its top or its end. */
 const TRUST = [/^[\s│]*Accessing workspace:/m, /Quick safety check:/, /Do you trust the files in this folder/, /Yes, I trust this folder/, /^[\s│❯]*(?:\d\.\s*)?No, exit\b/m];
+/** An option of a yes-or-no question, marked, numbered or not; and what such a question says where it is about trust («No, stay put»: the no of `/cd`). */
+const YES_NO = /^[\s│]*❯\s*(?:\d+\.\s*)?(?:Yes|No)\b/, OF_TRUST = /\btrust|\bNo, stay put\b/i;
 
 export function classifyScreen(text: string): ScreenClass {
   const lines = text.split('\n');
@@ -67,8 +74,8 @@ export function classifyScreen(text: string): ScreenClass {
   const usagePanel = /Current week \(all models\)/.test(asks) && /esc to close|to switch/.test(asks);
 
   // Where the conversation goes on below the mark, it is the conversation's: a prompt that was a numbered list, above a box that is not recognised.
-  const marked = mark - from;
-  const menu = MARKED.test(place[marked] ?? '') && !place.slice(marked).some((l) => /^[⏺●✻]/.test(l));
+  const marked = mark - from, quoted = place.slice(Math.max(marked, 0)).some((l) => /^[⏺●✻]/.test(l));
+  const menu = MARKED.test(place[marked] ?? '') && !quoted;
   const first = menu ? place.findLastIndex((l, i) => i <= marked && /^[\s│❯]*1\.\s/.test(l)) : -1;
   const options: string[] = [];
   let under = Infinity; // where the number of the option above stands: what is set in less, or follows an empty line, is not its
@@ -105,6 +112,8 @@ export function classifyScreen(text: string): ScreenClass {
     else if (/Choose the text style/.test(asks)) gate = 'onboarding';
   }
 
+  const trusts = gate === 'trust' || (!permission && !quoted && YES_NO.test(place[marked] ?? '') && OF_TRUST.test(asks));
+
   let limit: string | null = null;
   if (!usagePanel) {
     // A line of its own, as Claude Code draws it (after «⎿», a space and a no-break space): the same words in somebody's sentence,
@@ -127,6 +136,7 @@ export function classifyScreen(text: string): ScreenClass {
     menu,
     options,
     dialog: { text: from ? close(head.join('')) : '', end: close(head.join('')), asks: close(head.slice(asked).join('')), tool, own, said, file },
+    trusts,
     permission,
     limit,
     usagePanel,

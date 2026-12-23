@@ -35,5 +35,20 @@ test('session.submit waits for its turn unless the hub says `wait: false`; a hub
   const session = { sealed: false, submit: async (_: string, only: unknown) => { asked.push(only); return { accepted: true }; } };
   const node = { session: () => session } as unknown as Parameters<typeof dispatchRpc>[0];
   for (const params of [{ wait: false }, { wait: true }, {}]) await dispatchRpc(node, 'session.submit', { sessionId: 's1', text: 'go', ...params });
-  assert.deepEqual(asked, [{ wait: false }, { wait: true }, { wait: true }]);
+  assert.deepEqual(asked, [{ wait: false, hers: false }, { wait: true, hers: false }, { wait: true, hers: false }]);
+});
+
+test('A-23: the node looks at its screen first for keys and words that the hub says are the supervisor\'s, and for no others: the owner\'s, and those of a hub from before it, are typed at once', async () => {
+  const { dispatchRpc } = await import('./rpc.ts');
+  const did: unknown[] = [], q = { tool: 'Bash', summary: 'ls', at: 't1' };
+  const session = {
+    sealed: false, hers: { type: async (data: string, asked: unknown) => { did.push(['hers', data, asked]); } },
+    write: (data: string, how: unknown) => { did.push(['typed', data, how]); }, submit: async (_: string, only: { hers?: boolean }) => { did.push(['submit', only.hers]); return { accepted: true }; },
+  };
+  const node = { session: () => session } as unknown as Parameters<typeof dispatchRpc>[0];
+  for (const more of [{ by: 'supervisor', asked: q }, { by: 'supervisor' }, {}]) await dispatchRpc(node, 'session.input', { sessionId: 's1', data: '1', ...more });
+  for (const more of [{ by: 'supervisor' }, {}]) await dispatchRpc(node, 'session.submit', { sessionId: 's1', text: 'go', ...more });
+  assert.deepEqual(did, [['hers', '1', q], ['hers', '1', undefined], ['typed', '1', { human: true }], ['submit', true], ['submit', false]]);
+  await assert.rejects(dispatchRpc(node, 'session.input', { sessionId: 's1', data: '1', by: 'somebody' }), 'nobody else is named there');
+  assert.equal(did.length, 5);
 });

@@ -1,0 +1,119 @@
+// What of the supervisor's (Lysica's) may be typed into a session now (A-23, ADR-029): the table of @fleet/protocol's hers.ts read with the screen as it is,
+// and what only the node can tell: which question stands there, whether keys of hers answered this setup screen a moment ago, and whether what was last typed
+// for her had time to show. Her keys go in one call at a time, each judged once the one before it shows, in the same step as they are written: two sent
+// together would else both be judged by the screen before the first. Told by what it needs of its session (HersSession).
+import { KEYS, supervisorKeysRefusal, supervisorPromptRefusal, supervisorWordsRefusal, type Asked, type SessionInfo, type Showing } from '@fleet/protocol';
+import { sleep } from '../util.ts';
+import { ECHO_MS, type NoteGuard } from './note.ts';
+import { ANSWER_MS, MOVED, type Questions } from './questions.ts';
+
+const UNTOLD = 'It asks for a permission Fleet had not told you of yet: read what it asks with fleet_last_message first, then decide';
+const UNDRAWN = 'It asks for a permission whose dialog is not on its screen: look at its screen, then try again';
+const ONCE = 'It was given your answer to a setup screen a moment ago: look at its screen, and answer what it asks then in a few seconds';
+const BESIDE = 'It has keys or a prompt of yours on the way in: wait until those are in, look at its screen, then send the next';
+const OWNERS = 'It has the owner\'s keys: they typed in it while yours waited to go in; look again before you try again';
+/** How long a screen that shows nothing Fleet knows, such as one half drawn, is given to show something. */
+const DRAWN_MS = 2000;
+/** Longer than keys of hers wait for what was typed before them; what keeps coming ends the wait. */
+const SETTLES_MS = 10_000;
+
+/** What it needs of its session. */
+export interface HersSession {
+  questions(): Questions;
+  info(): SessionInfo;
+  /** When a key was last typed into its terminal, the owner's or hers; and why nothing may be typed into its prompt box beside a prompt of Fleet's. */
+  notes: Pick<NoteGuard, 'inputAt' | 'held'>;
+  /** Reads the screen anew, once a dialog was drawn and its hook could come. */
+  look(): Promise<void>;
+  wait(until: () => boolean, ms: number): Promise<boolean>;
+  write(data: string): void;
+  event(kind: string): void;
+}
+
+export class Hers {
+  /** When something was last typed for her, and when keys of hers last answered a setup screen. */
+  private at = -Infinity;
+  private setupAt = -Infinity;
+  /** Keys of hers wait to go in: any others are refused at once, as neither may be judged by a screen the other changes. */
+  private waiting = false;
+  private toldUnknown = false;
+
+  constructor(private readonly s: HersSession) {}
+
+  /** Another claude runs: nothing of hers was typed into it. */
+  starts(): void { this.at = this.setupAt = -Infinity; this.toldUnknown = false; }
+
+  shows(): Showing {
+    const q = this.s.questions(), c = q.screen, { state } = this.s.info();
+    if (state === 'exited') return 'ended';
+    if (c?.trusts) return 'trust';
+    if (c?.gate) return 'setup';
+    if (q.card || c?.permission || state === 'awaiting-permission') return 'permission';
+    return c?.box ? 'box' : state === 'spawning' ? 'starting' : c?.menu ? 'menu' : 'unknown';
+  }
+
+  /** Why her keys, which the hub judged by the question `asked` (none: it knew of none), are not typed now, or null. */
+  refusesKeys(data: string, asked: Asked | undefined, now: number): string | null {
+    if (data === KEYS.esc) return null;
+    const shows = this.shows();
+    return (this.settlesIn(now) > 0 ? BESIDE : null) ?? this.atThis(shows, asked, now) ?? this.told(shows, supervisorKeysRefusal(shows, data));
+  }
+
+  /** What the table cannot tell: at a permission only the dialog of the question she read takes them, a setup screen one answer, and the box none beside a prompt. */
+  private atThis(shows: Showing, asked: Asked | undefined, now: number): string | null {
+    const q = this.s.questions();
+    if (shows === 'permission') return !asked ? UNTOLD : q.screen?.menu ? q.refusesAnswer(asked, now) : UNDRAWN;
+    if (shows === 'trust') return null;
+    if (shows === 'setup') return now - this.setupAt < ANSWER_MS ? ONCE : null;
+    if (asked) return MOVED; // they were for a question that is over: in its prompt box they would send what somebody left there
+    return shows === 'box' ? this.s.notes.held() : null;
+  }
+
+  /** Throws why these words of hers are typed nowhere, if so. */
+  mustBePrompt(text: string): void { const refused = supervisorWordsRefusal(text); if (refused) throw new Error(refused); }
+
+  /** Why no prompt of hers is typed now, or null. */
+  refusesPrompt(): string | null { const shows = this.shows(); return this.told(shows, supervisorPromptRefusal(shows)); }
+
+  /** Refused because Fleet knows nothing of what its screen shows: the owner is told, once a start. */
+  private told(shows: Showing, refused: string | null): string | null {
+    if (refused && shows === 'unknown' && !this.toldUnknown) { this.toldUnknown = true; this.s.event('session.screen.unknown'); }
+    return refused;
+  }
+
+  /** Something was typed for her: keys, or the Enter of a prompt. */
+  typed(now: number): void { this.at = now; }
+
+  private settlesIn(now: number): number { return Math.max(0, this.at + ECHO_MS - now); }
+
+  /** Until what was last typed for her had time to show, and the screen was read since. Throws where the owner typed meanwhile: the hub looked at who types before this wait. */
+  async settled(): Promise<void> {
+    const since = Date.now();
+    do {
+      if (Date.now() - since > SETTLES_MS) throw new Error(BESIDE);
+      await sleep(this.settlesIn(Date.now()));
+      await this.s.look();
+      if (this.shows() !== 'unknown') continue;
+      await this.s.wait(() => this.shows() !== 'unknown', DRAWN_MS);
+      await this.s.look();
+    } while (this.settlesIn(Date.now()) > 0);
+    const input = this.s.notes.inputAt;
+    if (input >= since && input > this.at) throw new Error(OWNERS);
+  }
+
+  /** Types her keys, or throws why not. Esc alone, the no, goes at once. */
+  async type(data: string, asked?: Asked): Promise<void> {
+    if (data === KEYS.esc) { this.s.write(data); this.typed(Date.now()); return; }
+    if (this.waiting) throw new Error(BESIDE);
+    this.waiting = true;
+    try {
+      await this.settled();
+      const refused = this.refusesKeys(data, asked, Date.now());
+      if (refused) throw new Error(refused);
+      // From the look at the screen to here nothing waits.
+      if (this.shows() === 'setup' && /[\r\d]$/.test(data)) this.setupAt = Date.now();
+      this.s.write(data);
+      this.typed(Date.now());
+    } finally { this.waiting = false; }
+  }
+}

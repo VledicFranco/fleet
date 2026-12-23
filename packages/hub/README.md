@@ -68,7 +68,7 @@ them, and the board's two: A-3, ADR-024; by their names alone, so `api/common.ts
 state served to an MCP server that does not say so as outside text, `fleet.read.unfiltered`, once a conversation), what a failed read means for a plugin's connection and when it is tried again, which values a connection's form may
 hold and whose words Lysica may read (`plugins/rules.ts`), what of a session's question may be written down
 (`rules/asked.ts`: its `brief`, in the audit log and in the registry kept for a restart) and which yes of the supervisor's
-the hub takes, by an answer or by keys (`blindRefusal`: only one to the question a read that counts, `GET /api/sessions/:id/asks` or an older MCP's unfiltered read, last served her, which `api/shown.ts` keeps: A-3), and what a spawn may
+the hub takes, by an answer or by keys (`blindRefusal`: only one to the question a read that counts, `GET /api/sessions/:id/asks` or an older MCP's unfiltered read, last served her, which `api/shown.ts` keeps: A-3), which of her keys, prompts and handoffs it sends on, by what the session's node last told it shows (`keysRefusal`, `promptOfHersRefusal`, `handoffRefusal`: A-23, ADR-029; the node looks again as it types), and what a spawn may
 ask of the vault and a browser (`rules/vault.ts`: secrets that exist, the supervisor only those open to agents; one
 live session per browser profile per node; a name the supervisor gives it is a slug, `@fleet/protocol`'s
 `NAME_BY_SUPERVISOR`, checked in `api/sessions.ts`: A-3). The credential decides the actor (`auth/`): the cookie and owner token are

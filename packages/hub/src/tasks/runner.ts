@@ -4,12 +4,12 @@
 // (`task.*` events). Every write names the statuses it may change, so a stale step (a tick that read the task before a
 // Stop decided it) never brings a task back; a final task stays final. A step that fails is logged and retried on a
 // later tick; nothing here throws into the hub.
-import { DoneCheck, type FleetEvent, type SessionInfo, type TaskInfo, type TaskStatus, type WrittenWith } from '@fleet/protocol';
+import { DoneCheck, supervisorWordsRefusal, type FleetEvent, type SessionInfo, type TaskInfo, type TaskStatus, type WrittenWith } from '@fleet/protocol';
 import { HttpError, noRoom, saysNoRoom } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import {
   afterCheck, afterLapse, arbitrate, checkVerdict, deadlineReason, DRIVE_ALL, FINAL, leaseStep, lowest, retryPrompt, roomReason, sameFolder, TASK_LIMITS,
-  taskCharter, taskPrompt, trustOfWords, type TaskMove,
+  promptOfHersRefusal, taskCharter, taskPrompt, trustOfWords, type TaskMove,
 } from '../rules/index.ts';
 import { ACTIVE_TASKS, type TaskStore } from '../store/index.ts';
 import { TaskFolders } from './folders.ts';
@@ -82,6 +82,9 @@ export class TaskRunner {
    */
   async create(input: TaskInput, createdBy: string, integrity?: WrittenWith): Promise<{ task: TaskInfo; existing: boolean }> {
     const objective = text(input.objective, 'objective', TASK_LIMITS.objectiveMax);
+    // Its worker's first prompt (taskPrompt).
+    const words = createdBy === 'supervisor' ? supervisorWordsRefusal(objective) : null;
+    if (words) throw new HttpError(409, words);
     const output = text(input.output, 'output', TASK_LIMITS.outputMax);
     const parsed = DoneCheck.safeParse(input.done);
     if (!parsed.success) throw new HttpError(400, 'done must be {kind: "file", path, contains?} or {kind: "owner"}');
@@ -223,7 +226,7 @@ export class TaskRunner {
       s = await this.hub.rpc(t.nodeId, 'session.spawn', {
         // autoRotate: a task outlives an account that runs out (P-5).
         accountId, cwd: t.cwd, name: `task-${t.id}`, model: t.model ?? undefined, role: 'worker', grant: 'observe', autoRotate: true,
-        prompt: taskPrompt(t), appendSystemPrompt: taskCharter(t), ...(spawnId ? { spawnId } : {}),
+        prompt: taskPrompt(t), ...(t.createdBy === 'supervisor' ? { by: 'supervisor' as const } : {}), appendSystemPrompt: taskCharter(t), ...(spawnId ? { spawnId } : {}),
       });
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
@@ -328,21 +331,21 @@ export class TaskRunner {
   /**
    * Sends the worker back after a failed check, under the same arbitration as any prompt: the owner typing in that
    * session wins (the retry waits for a later check), and a worker Lysica only observes gets a suggestion, not a prompt.
-   * So does a note of Fleet's on its way in, whose turn ends in that check.
+   * So does a note of Fleet's on its way in, whose turn ends in that check; and so does what the session shows, for a task Lysica filed (A-23).
    */
   private sendBack(t: TaskInfo, why: string): void {
     const s = t.sessionId ? this.hub.sessions.get(t.sessionId) : undefined;
     if (!s) return;
     const actor = t.createdBy === 'supervisor' ? 'supervisor' : 'human';
     const a = arbitrate(actor, s, this.hub.humanIsActive(s.id), 'prompt', this.hub.db.setting(DRIVE_ALL) === 'true');
-    const waits = a.verdict === 'refuse' ? a.reason : this.hub.telling.has(s.id) ? 'a note of Fleet\'s goes first' : null;
+    const prompt = retryPrompt(t, why);
+    const waits = a.verdict === 'refuse' ? a.reason : this.hub.telling.has(s.id) ? 'a note of Fleet\'s goes first' : a.verdict === 'ok' && actor === 'supervisor' ? promptOfHersRefusal(s, prompt) : null;
     if (waits !== null) {
       this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', reason: `retry waits: ${waits}`, checkedAt: this.iso() }, this.iso());
       return;
     }
     const again = this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', attempts: t.attempts + 1, reason: why, leaseUntil: this.leaseEnd(), checkedAt: this.iso() }, this.iso());
     if (!again) return;
-    const prompt = retryPrompt(t, why);
     if (a.verdict === 'suggest') {
       this.announce(again, 'task.retried');
       this.dropSuggestion(t); // never two pending: verify never sends back while one waits; this guards any other path
@@ -356,7 +359,7 @@ export class TaskRunner {
     // So it is said sent back only once its computer took it, or might have (any other failure), and only while the task has
     // not ended (the owner may cancel it, its deadline end it, while the computer answers): a later retry is said on its own.
     const said = () => { const now = this.store.get(t.id); if (now && !FINAL.includes(now.status)) this.announce({ ...now, attempts: again.attempts }, 'task.retried'); };
-    void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text: prompt, wait: false }).then(said, (e: unknown) => {
+    void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text: prompt, wait: false, ...(actor === 'supervisor' ? { by: 'supervisor' } : {}) }).then(said, (e: unknown) => {
       this.log(`task ${t.id}: could not send the retry (${e instanceof Error ? e.message : e}); checked again later`);
       if (e instanceof HttpError && e.unsent) this.store.update(t.id, { attempts: again.attempts, from: ['working'] }, { attempts: t.attempts, reason: `retry waits: ${e.message}` }, this.iso());
       else said();

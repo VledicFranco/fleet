@@ -215,6 +215,28 @@ test('a retry obeys arbitration: Lysica\'s task on an observed worker becomes a 
   assert.equal(w.calls.filter((c) => c.method === 'session.submit').length, 0);
 });
 
+test('A-23 AC-1 and AC-2: a task that Lysica filed prompts its worker in her name: a retry waits, no attempt spent, while the worker shows a setup screen or a trust question; a goal that would run as a command is refused; the owner\'s are as before', async () => {
+  for (const [by, hers] of [['supervisor', true], ['owner', false]] as const) {
+    const w = world({ check: () => missing });
+    if (hers) await assert.rejects(w.runner.create({ ...brief, objective: '!rm -rf x' }, by), (e: { status?: number }) => e.status === 409);
+    const t = (await w.runner.create({ ...brief, maxAttempts: 3 }, by)).task;
+    await w.runner.tick();
+    assert.equal(w.calls.find((c) => c.method === 'session.spawn')!.params.by, hers ? 'supervisor' : undefined);
+    const worker = w.sessions.get('w1')!, submits = () => w.calls.filter((c) => c.method === 'session.submit').map((c) => c.params.by);
+    worker.grant = 'drive';
+    for (const gate of ['trust', 'login'] as const) {
+      if (!hers) break;
+      Object.assign(worker, { state: 'gate', gate });
+      await w.stop('w1');
+      assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.attempts, submits()], ['working', 1, []], gate);
+      assert.match(w.store.get(t.id)!.reason ?? '', /^retry waits: It (asks whether to trust a folder|is at a setup screen)/);
+    }
+    Object.assign(worker, { state: 'idle', gate: null });
+    await w.stop('w1');
+    assert.deepEqual([w.store.get(t.id)!.attempts, submits()], [2, [hers ? 'supervisor' : undefined]]);
+  }
+});
+
 test('a retry its computer refused with nothing typed (`wait: false`, behind another prompt of Fleet\'s) spends no attempt: the next failed check sends it again', async () => {
   // What the node says when Lysica's prompt is being typed into that worker as its retry comes (node session/note.ts ON_ITS_WAY).
   const onItsWay = 'another prompt of Fleet\'s is already under way into it, and one typed now would go in with it as one: send it again once that one is in';
