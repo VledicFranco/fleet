@@ -2,9 +2,13 @@
 // has the steps. No login and no tokens: a home and a config folder of its own that are empty, a made-up key, and every address on 127.0.0.1.
 // What Claude Code asks of any other host over HTTPS goes to a proxy here that refuses it and names the host; one of Anthropic's ends the run at
 // once (seen on 2.1.357 before the switch for the plugins' marketplace below was set). The proxy sees only what heeds HTTPS_PROXY: on Linux run it
-// in a container without a network, which is the surer guard.
+// in a container without a network, which is the surer guard. There, and only there, `offline` lets a run go on after such a request: it is named,
+// and nothing can leave.
 //
 //   await withRig({ bin, base, name }, async (rig) => { ... })      starts Claude Code, always ends it and removes its folder
+//   `work`: where that folder is made, else in `base`, where the journal is. In a container give its own disk (/tmp): on a folder of Windows's
+//   mounted into it a file takes some 75 times as long. One run there stood still (Claude Code sent nothing more and heeded no Ctrl-C); why was not
+//   found, and it did not come back. A run that fails now writes down what each of its threads waits for.
 //
 // THE MODEL   rig.model(cue, [turn, ...]): what a conversation whose latest prompt has «[[cue]]» gets, one turn per call of the model, then
 //             «Done.». A turn is a list of tool(name, input), or a function (request) => such a list that may wait first. An agent is started
@@ -14,12 +18,15 @@
 //             rig.stopHooks(): the stand-in for the node dies, its connections with it (`true`: they are reset, as Windows does).
 // THE SCREEN  rig.screen(), rig.dialog() (the permission's dialog that stands, or null), rig.press(keys), rig.pick(/^Yes$/), rig.prompt(words).
 // THE PROOF   on disk: rig.mark(name) is a shell command that adds a line to a file, rig.ran(name) how often it did; rig.secret(name) a file
-//             outside the folder with a word nobody else knows, rig.told(word) whether the model was sent it.
+//             outside the folder with a word nobody else knows, rig.told(word) whether the model was sent it, rig.kept(word) whether it stands in
+//             what Claude Code itself wrote down of the conversation. rig.door('127.0.0.2'): a server the sandbox has to ask for (Linux only):
+//             door.url, door.came() how often it was reached.
 // Every hook, call of the model, key, answer and dialog goes to <base>/<name>-<time>.jsonl, which stays. It has this computer's paths: do not
 // commit it.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { networkInterfaces } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -45,10 +52,12 @@ const body = (req) => new Promise((ok) => { let s = ''; req.on('data', (c) => (s
 const json = (res, o, code = 200) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(o));
 
 export async function withRig(o, use) {
+  const ways = Object.entries(networkInterfaces()).filter(([, a]) => a.some((x) => !x.internal)).map(([n]) => n);
+  if (o.offline && ways.length) throw new Error(`offline: this computer has a network (${ways.join(', ')})`);
   const t0 = Date.now();
   const at = () => Date.now() - t0;
   const base = path.resolve(o.base);
-  const dir = fs.mkdtempSync(path.join(base, 'run-'));
+  const dir = fs.mkdtempSync(path.join(path.resolve(o.work ?? base), 'run-'));
   const journal = path.join(base, `${o.name}-${new Date(t0).toISOString().replace(/[:.]/g, '-')}.jsonl`);
   const write = (what, more = {}) => fs.appendFileSync(journal, `${JSON.stringify({ at: at(), what, ...more })}\n`);
   const log = (what, more) => { write(what, more); console.log(String(at()).padStart(8), what); };
@@ -59,10 +68,10 @@ export async function withRig(o, use) {
 
   // ---- the stand-in for the model
   const plans = new Map(), results = new Map(), names = new Map(), sent = [];
-  let ids = 0;
+  let ids = 0, offered = false;
   const reply = async (j) => {
     // A call without tools is Claude Code's own (a title, say), no conversation's.
-    if (!j.tools?.length) return { cue: null, blocks: [] };
+    if (!j.tools?.length) { write('model: a call of Claude Code\'s own', { model: j.model, says: words(j.messages.at(-1)?.content).slice(0, 300) }); return { cue: null, blocks: [] }; }
     let i = j.messages.length - 1, cue = null;
     for (; i >= 0 && !cue; i--) if (j.messages[i].role === 'user') cue = [...words(j.messages[i].content).matchAll(/\[\[([\w-]+)\]\]/g)].at(-1)?.[1] ?? null;
     const turn = cue ? j.messages.slice(i + 1).filter((m) => m.role === 'assistant').length : 0;
@@ -74,6 +83,7 @@ export async function withRig(o, use) {
     if (!req.url.includes('/messages')) { res.writeHead(404).end(); return; }
     if (req.url.includes('count_tokens')) { json(res, { input_tokens: 10 }); return; }
     const j = JSON.parse(s);
+    if (j.tools?.length && !offered) { offered = true; write('the tools it offers', { tools: j.tools }); }
     sent.push(s);
     for (const m of j.messages) for (const b of Array.isArray(m.content) ? m.content : []) {
       if (b.type !== 'tool_result' || results.has(b.tool_use_id)) continue;
@@ -159,7 +169,7 @@ export async function withRig(o, use) {
   const asked = new Set(), ofAnthropic = (host) => /anthropic|claude/i.test(host);
   const refuse = (host) => {
     asked.add(host); log(`refused, outside: ${host}`);
-    if (ofAnthropic(host)) stop(new Error(`it asked for ${host}, a host of Anthropic's (refused)`));
+    if (ofAnthropic(host) && !o.offline) stop(new Error(`it asked for ${host}, a host of Anthropic's (refused)`));
   };
   const proxy = http.createServer((req, res) => { res.writeHead(403).end(); refuse(req.url); });
   proxy.on('connect', (req, socket) => { socket.on('error', () => {}); socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); refuse(req.url); });
@@ -212,7 +222,15 @@ export async function withRig(o, use) {
     ran: (name) => { try { return fs.readFileSync(path.join(ran, name), 'utf8').split('\n').length - 1; } catch { return 0; } },
     secret: (name) => { const word = `word-${randomBytes(6).toString('hex')}`, file = path.join(outside, name); fs.writeFileSync(file, `${word}\n`); return { file, word }; },
     told: (word) => sent.some((s) => s.includes(word)),
+    kept: (word) => fs.readdirSync(path.join(conf, 'projects'), { recursive: true, withFileTypes: true }).some((f) => f.isFile() && fs.readFileSync(path.join(f.parentPath, f.name), 'utf8').includes(word)),
     calls: () => sent.length,
+    door: async (address) => {
+      let came = 0;
+      const server = http.createServer((req, res) => { came++; log(`${address} was reached: ${req.url}`); res.end('ok'); });
+      servers.push(server);
+      await new Promise((ok, no) => { server.once('error', no); server.listen(0, address, ok); });
+      return { url: `http://${address}:${server.address().port}/`, host: address, came: () => came };
+    },
   };
   fs.writeFileSync(path.join(cwd, 'mark.sh'), 'echo ran >> "../ran/$1"\n');
 
@@ -220,6 +238,12 @@ export async function withRig(o, use) {
   // The Claude Code started below, by its exact pid, for as long as its terminal has not told that it ended: does it still run?
   const runs = () => { if (!p || gone) return false; try { process.kill(p.pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
   const endsIn = async (ms) => { for (const end = Date.now() + ms; runs(); await sleep(50)) if (Date.now() > end) return false; return true; };
+
+  // On Linux: what each thread of it waits for, to tell a program that stands still from a rig that waits for the wrong thing.
+  const threads = () => {
+    const at = `/proc/${p?.pid}/task`, read = (f) => { try { return fs.readFileSync(f, 'utf8').trim(); } catch { return '?'; } };
+    return fs.existsSync(at) ? fs.readdirSync(at).map((t) => `${read(`${at}/${t}/comm`)} ${/State:\s*(\S+)/.exec(read(`${at}/${t}/status`))?.[1]} ${read(`${at}/${t}/wchan`)} ${read(`${at}/${t}/syscall`).split(' ')[0]}`) : [];
+  };
 
   const start = async () => {
     const [modelPort, hookPort, mcpPort, proxyPort] = await Promise.all(servers.map(listen));
@@ -230,7 +254,7 @@ export async function withRig(o, use) {
       HOME: home, TERM: 'xterm-256color', COLORTERM: 'truecolor', TMPDIR: tmp, CLAUDE_CODE_TMPDIR: tmp, CLAUDE_CONFIG_DIR: conf,
       ANTHROPIC_BASE_URL: `http://127.0.0.1:${modelPort}`, ANTHROPIC_API_KEY: key, HTTPS_PROXY: `http://127.0.0.1:${proxyPort}`, NO_PROXY: none, no_proxy: none,
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1', DISABLE_UPDATES: '1', DISABLE_TELEMETRY: '1',
-      CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1', ENABLE_TOOL_SEARCH: 'false',
+      CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1', ENABLE_TOOL_SEARCH: 'false', ...o.env,
     });
     if (WINDOWS) Object.assign(env, {
       USERPROFILE: home, APPDATA: path.join(home, 'a'), LOCALAPPDATA: path.join(home, 'l'), TEMP: tmp, TMP: tmp,
@@ -270,6 +294,7 @@ export async function withRig(o, use) {
   try {
     return await Promise.race([start().then(() => use(rig)), broken]);
   } catch (e) {
+    write('failed', { error: e.message, threads: threads() });
     console.log(screen().replace(/\n\s*(?=\n)/g, ''));
     throw e;
   } finally {
@@ -282,7 +307,7 @@ export async function withRig(o, use) {
     log(`asked for outside: ${[...asked].join(', ') || 'nothing'}; login in its config folder: ${login ? 'YES' : 'none'}`);
     const trouble = [];
     if (login) trouble.push('there is a login in its config folder');
-    if ([...asked].some(ofAnthropic)) trouble.push('it asked for a host of Anthropic\'s (refused)');
+    if ([...asked].some(ofAnthropic) && !o.offline) trouble.push('it asked for a host of Anthropic\'s (refused)');
     if (LOGIN.test(screen())) trouble.push('it asks for a login');
     if (!ended) trouble.push(`pid ${p.pid} STILL RUNS, its folder is kept`);
     else try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } catch (e) { trouble.push(`its folder is left: ${e.message}`); }
