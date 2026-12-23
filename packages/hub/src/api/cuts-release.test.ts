@@ -15,14 +15,15 @@ const servedAfter = (w: World, f: () => void) => {
   try { w.cuts!.serve(); } finally { db.setSetting = set; db.addEvent = add; }
   return wrote;
 };
-const back = (w: World, data: Record<string, unknown>, ms: number, sessionId = ID) => w.db.addEvent({ at: new Date(Date.now() - ms).toISOString(), kind: 'session.resumed', sessionId, nodeId: 'n1', data: { reason: 'node-restart', ...data } });
+/** The log's line of a session that came back at `at`. */
+const back = (w: World, data: Record<string, unknown>, at: number, sessionId = ID) => w.db.addEvent({ at: new Date(at).toISOString(), kind: 'session.resumed', sessionId, nodeId: 'n1', data: { reason: 'node-restart', ...data } });
 
 test('the first start of a hub that knows of cut work reads the old log once and writes once, however long it is, and still finds the cut the hub before it wrote down', async () => {
   await run(async (w, n) => {
-    const wrote = servedAfter(w, () => {
-      for (let i = 0; i < 3000; i++) back(w, {}, 9_000_000 - i, `s${i % 40}`);
-      back(w, { cut: 'turn' }, 1000);
-      for (let i = 0; i < 30; i++) back(w, {}, 900 - i, `s${i}`);
+    const now = Date.now(), wrote = servedAfter(w, () => {
+      for (let i = 0; i < 3000; i++) back(w, {}, now - 9_000_000 + i, `s${i % 40}`);
+      back(w, { cut: 'turn' }, now - 1000);
+      for (let i = 0; i < 30; i++) back(w, {}, now - 900 + i, `s${i}`);
     });
     assert.equal(wrote.seen, 1);
     await until('it to go on', () => log(w, 'cut.resumed').length === 1);
@@ -34,10 +35,22 @@ test('the first start of a hub that knows of cut work reads the old log once and
 
 test('however many cuts of a session the log holds from before, the last two alone decide: it is asked about once, and little is written', async () => {
   await run(async (w, n) => {
-    const wrote = servedAfter(w, () => { for (let i = 700; i > 0; i--) back(w, { cut: 'turn' }, i * 1000); });
+    const now = Date.now(), wrote = servedAfter(w, () => { for (let i = 700; i > 0; i--) back(w, { cut: 'turn' }, now - i * 1000); });
     assert.deepEqual([wrote, w.cards!.open().length, log(w, 'cut.asked').length], [{ seen: 1, events: 2 }, 1, 1], 'its card, and that it was asked');
     await sleep(700);
     assert.equal(typed(n), 0);
+    // A hub that died before it wrote how far it had looked looks at them again, and asks nothing twice.
+    w.db.setSetting('cuts.seen', '0');
+    w.cuts!.tick();
+    assert.deepEqual([w.cards!.list().length, log(w, 'cut.asked').length, typed(n)], [1, 1, 0]);
+  });
+});
+
+test('two cuts that the log holds twice, as their computer told them again, are the two they were', async () => {
+  await run(async (w) => {
+    const now = Date.now();
+    servedAfter(w, () => { for (const ms of [2000, 1000, 2000, 1000]) back(w, { cut: 'turn' }, now - ms); });
+    assert.deepEqual([w.cards!.list().length, log(w, 'cut.asked').map((d) => d.twice)], [1, [true]]);
   });
 });
 
