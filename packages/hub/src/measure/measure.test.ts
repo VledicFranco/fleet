@@ -250,6 +250,22 @@ test('H-12 AC-2 AC-6: a question of hers holds again once the owner answered it,
   assert.equal(a.alone(), false);
 });
 
+test('H-12 AC-2: a question of hers holds again from the owner\'s answer also when her session is idle after it, as her own turn had stopped beside it', (t) => {
+  const a = desk(t).open();
+  a.lysica('l1', 'awaiting-permission');
+  a.bus.emit('changed');
+  a.stop(); // an agent of hers asks beside it
+  a.prompt('human');
+  assert.equal(a.alone(), true, 'what it held from when it was asked is over');
+  a.lysica('l1', 'idle');
+  a.bus.emit('changed');
+  assert.deepEqual(a.counts().slice(0, 2), [1, 1]);
+  assert.equal(a.alone(), false);
+  a.stop();
+  a.prompt('human');
+  assert.equal(a.alone(), true);
+});
+
 test('H-12 AC-2: a week counted before acts without a card were told apart has none known to be, and goes on from there', (t) => {
   const d = desk(t), a = d.open();
   a.db.state('measure.weeks', (v) => v).set('2026-12-21', { asked: 3, answered: 2, acts: 9, later: 'kept' });

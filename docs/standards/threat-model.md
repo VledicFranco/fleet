@@ -275,17 +275,19 @@ them, case (a) stands on ADR-013's acceptance until O-2 closes it (TM-2); anothe
 - Accepted by: [ADR-013 decision 1 and Consequences](../decisions/ADR-013-no-owner-password-the-vpn-is-the-wall.md) (the owner)
 - Gap: O-15, O-2, H-11
 
-**(b) A forged answer to a decision card.** The cookie answers a card as the owner. Since V-8 (2026-12-22) Lysica makes
-cards herself, and her charter takes a card's yes for the act that card asked, also one that destroys or reaches outside:
-deleting data, force-pushing, publishing, messaging people; not spending. So whoever holds the free cookie can give
-that yes, and she then has a worker do it, once, with the log saying the owner decided. She cannot tell: the
-hub's own record, which she checks, says the owner answered. A session steered by outside words can get both halves, the
-question by steering her and the yes from `POST /api/login`. The lines below only narrow this: nothing checks who tapped, and
-what keeps her to that one act and from spending is her charter's words, not code. It is new with V-8, ADR-013 was accepted
-before it, and it is put to the owner with the push that brings V-8 to `main`: until they answer, nobody accepted it here.
-TM-2 must cover it: O-2's AC-5, which lists what the cookie may no longer do, does not name answering a card. Once A-2 turns
-held writes into cards, the same tap would also free the very act that was held. H-11 is to ask the owner's device before
-a money card is answered or a rule on money, people, the irreversible or an outside login is granted (TM-1).
+**(b) A forged answer to a decision card.** The cookie answers a card as the owner (`packages/hub/src/api/cards.ts#desk().answer`),
+the first answer counts, and nothing checks who tapped. Lysica's charter takes a card's yes for the one act that card asked,
+also one that destroys or publishes, and the log says the owner decided. That power is not new with V-8 (2026-12-22). A
+prompt sent with the free cookie is recorded as the owner's (T-3, which ADR-013 accepts), and her charter takes the
+owner's yes in the conversation for destroying, publishing and spending too
+(`packages/hub/src/lysica/persona.ts#outward-facing`). And at `17c7017a`, before V-8, the cookie could already make a card for her
+session and answer it. What V-8 adds: she writes the question herself, so a session steered by outside words needs only the
+tap, and a real question of hers can be answered by someone else before the owner sees it. «Not spending» limits what a
+card's yes covers, not what a holder of the cookie can get: a prompt gets that. What V-8 adds is put to the owner with the
+push that brings V-8 to `main`: until they answer, nobody accepted it here.
+TM-2 takes the tap from the cookie (O-2, whose AC-5 does not name answering a card yet), and TM-1 asks the owner's device
+before a money card or a standing rule counts (H-11). Once A-2 turns held writes into cards, the same tap would also free
+the very act that was held.
 - Mitigation: a card that says it moves money is refused, hers too (`packages/hub/src/cards/rules.ts#card.data.money`); her own credential answers none (`packages/hub/src/api/server.ts#humanOnly`); her charter holds a yes to the one act its card asked, once, and never to spending (`packages/hub/src/lysica/persona.ts#forYou`).
 - Test: `packages/hub/src/cards/hers.test.ts` — V-8 AC-1: a card asked with the supervisor's credential is Lysica's, by her session and not by what the request says; one that moves money is refused
 - Test: `packages/hub/src/cards/hers.test.ts` — V-8 AC-2: only the owner answers: neither she nor the hub can, and an unanswered card tells her so without an answer of the owner's

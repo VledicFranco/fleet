@@ -131,7 +131,7 @@ export class Measure {
       if (q.hers) this.count(q.week, 'asked', -1, false);
       else if (state === 'busy' || state === 'idle') {
         this.count(this.week, 'answered', 1, false);
-        if (state === 'busy') this.held(id); // again: another turn can have ended while it was open
+        this.held(id); // again: another turn can have ended while it was open; idle, her own had stopped beside it, and an agent of hers goes on
       }
     }
     this.questions.delete(id);

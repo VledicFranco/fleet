@@ -198,8 +198,16 @@ export function threatFault(t, files) {
   return bare.length ? `${bare.join(', ')}: no mitigation in code, no test and no accepting decision` : null;
 }
 
-// How the document says a risk is open: nothing mitigates it and no decision accepts it.
-const OPEN_WORDS = /\bno decision accepts\b|\bnobody has (?:accepted|decided)\b|\baccepted nowhere\b|\bnothing decides\b/i;
+// How the document says a risk is open: nothing mitigates it and no decision accepts it. Words like these, not these alone:
+// T-5 (b) said «nobody accepted it here» and passed beside evidence for other risks, as only «nobody has accepted» was known.
+const NOBODY = String.raw`(?:nobody|no one|nothing|no (?:decision|ADR)(?: of the owner['’]s)?)`;
+const OPEN_WORDS = new RegExp([
+  String.raw`\b${NOBODY}(?: \w+){0,2} (?:accept(?:s|ed)?|decide[sd]?)\b`, String.raw`\b(?:accepted|decided) (?:nowhere|by ${NOBODY})\b`,
+  String.raw`\bthe owner has(?: not| never)(?: yet)? (?:accepted|decided)\b`, String.raw`\bnot (?:yet )?(?:been )?accepted\b|\bunaccepted\b`,
+  String.raw`\buntil (?:they|the owner) (?:answers?|decides?)\b|\bput to the owner\b`, String.raw`\brisk (?:is|stays|remains) (?:still )?open\b`,
+].join('|'), 'i');
+/** Whether these lines say a risk is open, read as one text: the document wraps its lines anywhere. */
+const saysOpen = (lines) => OPEN_WORDS.test(lines.join(' ').replace(/\s+/g, ' '));
 const CASE = /^\*\*\([a-z]\)/;
 
 /**
@@ -210,9 +218,9 @@ function openFaults(ts, files) {
   const faults = [];
   for (const t of ts) {
     const first = t.lines.findIndex((l) => CASE.test(l));
-    if (first > 0 && t.lines.slice(0, first).some((l) => OPEN_WORDS.test(l))) faults.push(`${t.id} says above its cases that no decision accepts a risk: say it in the case whose risk it is`);
+    if (first > 0 && saysOpen(t.lines.slice(0, first))) faults.push(`${t.id} says above its cases that no decision accepts a risk: say it in the case whose risk it is`);
     for (const c of threatCases(t)) {
-      if (c.lines.some((l) => OPEN_WORDS.test(l)) && evidenced(c.lines, files)) faults.push(`${c.id} says no decision accepts a risk, yet holds evidence that covers another: give that risk its own case`);
+      if (saysOpen(c.lines) && evidenced(c.lines, files)) faults.push(`${c.id} says no decision accepts a risk, yet holds evidence that covers another: give that risk its own case`);
     }
   }
   return faults;

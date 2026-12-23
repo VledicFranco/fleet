@@ -255,6 +255,19 @@ test('O-1 AC-2: every threat states a mitigation whose code or test exists, or a
   assert.deepEqual(ac2Faults(doc, real), []);
 });
 
+test('O-1 AC-2: a risk the text calls open is refused beside evidence for another in any of the usual words, wherever its lines wrap; one the owner accepted is not', () => {
+  const held = first(/^- Test: `[^`]+` — .+$/m)[0];
+  const refused = (words) => ac2Faults(`## Threats\n### T-1 words\n${words}\n${held}`, real).some((f) => /^T-1 says no decision accepts a risk, yet holds evidence/.test(f));
+  const open = ['No decision accepts it.', 'Nobody has accepted the first.', 'It is accepted nowhere.', 'Nothing decides it.',
+    'Until they say so, nobody accepted it here.', 'Nobody accepts it.', 'Nobody has yet accepted it.', 'No one accepted it.', 'No ADR accepts it.', "No decision of the owner's accepts it.",
+    'So far no\ndecision accepts it.', 'It was accepted by nobody.', 'It is not accepted yet.', 'It is not yet accepted.', 'An unaccepted risk.', 'The owner has not accepted it.',
+    'The owner has not yet decided it.', 'It stays until the owner answers.', 'It is put to the owner with the push.', 'The risk is still open.'];
+  const accepted = ['The owner accepts it until O-2 ships.', 'ADR-006 leaves it to this document («the risk is left open here»); the owner accepts it.', 'They accept none of it.',
+    'Loopback is open to every user.', 'Nothing mitigates it; the owner accepts it.', 'Nothing stops it today, and ADR-012 accepts that.', 'It does not accept another name.'];
+  assert.deepEqual(open.filter((words) => !refused(words)), [], 'these pass beside evidence');
+  assert.deepEqual(accepted.filter(refused), [], 'these are taken for a risk nobody accepted');
+});
+
 test('O-1 AC-3: the hub running commands on every node, a compromised node, a repository or page steering the supervisor through screen text, and a hostile process on the same computer each have their threat', () => {
   const without = doc.replace(/^### T-3 .*$/m, '### T-99 Another threat');
   has(ac3Faults(without, real), /T-3 is missing/);

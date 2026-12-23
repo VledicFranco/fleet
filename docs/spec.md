@@ -1101,7 +1101,7 @@ How long the owner looked at Fleet, what was asked of them and what the supervis
   page reports its stretches by the name of the route on show (`fleet`, `session`, …; a name the hub does not know counts as `other`), every 15 s and as it is hidden; what the hub
   did not take stays in that browser and is sent when it answers, or by the next page that opens. A moment two pages were
   looked at counts once in `seconds`, and in each page's own number. Times more than 60 days ago or 5 minutes ahead are dropped.
-  It is the page's word: whatever runs on a computer that can reach the hub gets the owner's cookie (ADR-013), and could report minutes nobody looked.
+  It is the page's word: whatever runs on a computer that can reach the hub gets the owner's cookie (ADR-013), and could report minutes nobody looked; a node's token can forge the acts too ([threat model](standards/threat-model.md) T-2, accepted in ADR-026).
 - **`asked`, `answered`:** decision cards made and answered; permissions Claude Code asked for (each once, by `seenAt` or `at`, less those the supervisor
   answered: the last answer that went through was hers, and the owner typed no answer in the terminal since; answered when the session goes on); and folders the owner let a session into with the button.
 - **`acts`:** what the hub audited of the supervisor, less what asks the owner, only reads, is her own notes (memory, workstreams) or stands

@@ -83,7 +83,7 @@
    card. `attached` goes to a workstream and nothing else (400), and to one that is open (409): nobody looks again at one that
    ended. **The others are not checked.** `card:<id>` names a decision card (H-9) and `board:<id>` a board card that asks the owner
    (`board_pin`, a line with `needsOwner`), which is how Lysica asks the owner herself until she may make a decision card (V-8); her
-   charter and `fleet_event_triage` say so in the same words (`CARDED_WHERE`). *Amended 2026-12-22 for V-8:* she makes decision cards herself now (`fleet_card_ask`), asks
+   charter and `fleet_event_triage` say so in the same words (`CARDED_WHERE`). *Since V-8 (2026-12-22):* she makes decision cards herself (`fleet_card_ask`), asks
    the owner so, and cards the event to the id it gives; `board:<id>` still counts. *Amended 2026-12-20 for H-9:* until decision cards
    existed, `card:` was refused (400, `CARDED_FOR_NOW`); they exist, and as the hub keeps them it checks that one is there (404),
    as it does a workstream, and that it still waits for the owner (409): an event carded to a card nobody made, or to one that

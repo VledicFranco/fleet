@@ -86,7 +86,7 @@ export const DecisionCard = z.object({
   state: CardState,
   answer: z.object({ option: z.string(), by: Actor, at: z.string() }).optional(),
   withdrawn: z.object({ why: z.string(), at: z.string() }).optional(),
-  /** Whether the asker knows how it ended. `waiting`: it is told as soon as it can hear. `lost`: no note of it was taken and none is typed any more; a card of Lysica's own is `told` after all if she asks the same again within a week (V-8). Absent: nobody to tell (the owner's own, or one taken back because its session is gone), or not ended. */
+  /** Whether the asker knows how it ended. `waiting`: it is told as soon as it can hear. `lost`: no note of it was taken and none is typed any more; an answered card of Lysica's own is `told` after all if she asks the same again within a week (V-8). Absent: nobody to tell (the owner's own, or one taken back because its session is gone), or not ended. */
   told: z.enum(['waiting', 'told', 'lost']).optional(),
   /** Why the asker does not know yet (`waiting`), or why no note tells it any more (`lost`), in words for the owner. It changes while it waits. */
   untold: z.string().optional(),
