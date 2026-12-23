@@ -60,6 +60,25 @@ test('a worker of hers that its computer lists and the hub cannot read holds its
   } finally { done(); }
 });
 
+test('a computer that is away frees her workers\' places two days after it left, whatever another computer reports meanwhile', () => {
+  const DAY = 86_400_000;
+  const reported: Reported = { all: true, nodes: new Set(['n1']) };
+  const { db, sessions, budget, done, advance } = setup({ workers: 1 }, reported);
+  try {
+    db.budget.worker('session:hers');
+    sessions.set('hers', w('hers'));
+    budget.seen(w('hers'));
+    reported.nodes.delete('n1');
+    budget.offline('n1');
+    advance(1.5 * DAY);
+    reported.nodes.add('n2');
+    budget.inventory('n2');
+    assert.equal(budget.usage().workers.used, 1, 'away for less than two days');
+    advance(DAY);
+    assert.equal(budget.usage().workers.used, 0, 'the other computer\'s report did not start the two days over');
+  } finally { done(); }
+});
+
 test('her workers: started for her (spawn id, restart), or working her active tasks; her waiting tasks hold places; not the owner\'s', () => {
   const reported: Reported = { all: true, nodes: new Set() };
   const { db, sessions, budget, task, done } = setup({ workers: 9 }, reported);
