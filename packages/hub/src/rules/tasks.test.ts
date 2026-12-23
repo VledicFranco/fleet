@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { SessionInfo, TaskInfo } from '@fleet/protocol';
-import { afterCheck, afterLapse, checkVerdict, deadlineReason, describeCheck, holdsFolder, leaseStep, retryPrompt, taskCharter, sameFolder, worktreeBesideTask, worktreeRemovalBesideTask, taskBesideRemoval } from './tasks.ts';
+import { TASK_RESIDUALS, type SessionInfo, type TaskInfo } from '@fleet/protocol';
+import { cancelStops } from './arbitration.ts';
+import { afterCheck, afterLapse, checkVerdict, deadlineReason, describeCheck, endStops, holdsFolder, leaseStep, retryPrompt, taskCharter, sameFolder, worktreeBesideTask, worktreeRemovalBesideTask, taskBesideRemoval } from './tasks.ts';
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 14, 10, min)).toISOString();
 const now = Date.parse(at(30));
@@ -17,6 +18,20 @@ test('leaseStep: the deadline wins; queued tasks wait for their computer; a live
   assert.equal(leaseStep(task(), { session: null, nodeReady: true }, now), 'wait', 'gone, but the lease still runs');
   assert.equal(leaseStep(task({ leaseUntil: at(29) }), { session: { state: 'exited' } as SessionInfo, nodeReady: true }, now), 'lapse');
   assert.equal(leaseStep(task({ leaseUntil: null }), { session: null, nodeReady: true }, now), 'lapse');
+});
+
+test('A-24: every end of a task stops its worker but the owner\'s two refusals, and one that never asked for a worker has none', () => {
+  const ends = ['file found', 'the owner confirmed', 'canceled', 'deadline: it never got a worker (no_account)', ...TASK_RESIDUALS];
+  assert.deepEqual(ends.filter((reason) => !endStops(task(), reason)), ['owner_rejected', 'retry_dismissed']);
+  assert.equal(endStops(task({ attempts: 0 }), 'canceled'), false);
+  assert.equal(endStops(task({ attempts: 0, startLost: true }), 'canceled'), true, 'a start nobody answered may have brought one up');
+});
+
+test('A-24 AC-5: whose cancel stops the worker: the owner\'s always, Lysica\'s of what she filed, or where she could stop it herself', () => {
+  const [observed, driven] = [{ role: 'worker', grant: 'observe' }, { role: 'worker', grant: 'drive' }] as const;
+  assert.deepEqual([cancelStops('human', 'human', observed, false), cancelStops('human', 'supervisor', observed, false)], [true, true]);
+  assert.deepEqual([cancelStops('supervisor', 'supervisor', observed, false), cancelStops('supervisor', 'human', observed, false)], [true, false]);
+  assert.deepEqual([cancelStops('supervisor', 'human', driven, false), cancelStops('supervisor', 'human', observed, true)], [true, true]);
 });
 
 test('checks: a worker\'s claim is never the outcome; a failed check retries while attempts remain; a refusal never retries', () => {

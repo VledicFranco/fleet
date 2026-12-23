@@ -261,6 +261,7 @@ test('the thread: prompts, her acts and replies, and a message of the owner\'s r
   assert.equal(bareTool('mcp__claude_ai_Docs__batch'), 'batch');
   assert.equal(actOf('mcp__fleet__gemini_design_image').label, 'Painted a picture');
   assert.equal(actOf('mcp__fleet__fleet_workstream_next').label, 'Set the next step');
+  assert.equal(actOf('mcp__fleet__fleet_task_cancel').label, 'Canceled a task'); // its worker is stopped too (A-24)
   assert.equal(actOf('mcp__other__do_thing').label, 'do thing');
 });
 

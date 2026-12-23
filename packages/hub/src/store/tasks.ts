@@ -23,11 +23,15 @@ export interface NewTask {
   integrity?: WrittenWith;
 }
 
-export type TaskPatch = Partial<Pick<TaskInfo, 'status' | 'sessionId' | 'accountId' | 'attempts' | 'leaseUntil' | 'reason' | 'verified' | 'finishedAt' | 'cwd' | 'startedAt' | 'checkedAt' | 'suggestionId' | 'startLost'>>;
+/** `stopOwed`: Fleet ended the task and its worker is still to be stopped (A-24). It stays on this record: nobody outside the hub is told. */
+export type TaskPatch = Partial<Pick<TaskInfo, 'status' | 'sessionId' | 'accountId' | 'attempts' | 'leaseUntil' | 'reason' | 'verified' | 'finishedAt' | 'cwd' | 'startedAt' | 'checkedAt' | 'suggestionId' | 'startLost'> & { stopOwed: boolean }>;
+
+/** An ended task whose worker is still to be stopped, and the session of it the owner wrote in, if they did. */
+export type OwedStop = TaskInfo & { ownerWrote: string | null };
 
 const COLS: Record<keyof TaskPatch, string> = {
   status: 'status', sessionId: 'session_id', accountId: 'account_id', attempts: 'attempts', leaseUntil: 'lease_until',
-  reason: 'reason', verified: 'verified', finishedAt: 'finished_at', cwd: 'cwd', startedAt: 'started_at', checkedAt: 'checked_at', suggestionId: 'suggestion_id', startLost: 'start_lost',
+  reason: 'reason', verified: 'verified', finishedAt: 'finished_at', cwd: 'cwd', startedAt: 'started_at', checkedAt: 'checked_at', suggestionId: 'suggestion_id', startLost: 'start_lost', stopOwed: 'stop_owed',
 };
 
 export const ACTIVE: readonly TaskStatus[] = ['queued', 'working', 'verifying', 'suspended'];
@@ -39,11 +43,12 @@ export class TaskStore {
         output TEXT NOT NULL, done TEXT NOT NULL, node_id TEXT NOT NULL, cwd TEXT NOT NULL, account_id TEXT, model TEXT,
         session_id TEXT, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL,
         lease_until TEXT, deadline_at TEXT NOT NULL, reason TEXT, verified INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL,
-        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT, started_at TEXT, checked_at TEXT, suggestion_id INTEGER, start_lost INTEGER);
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT, started_at TEXT, checked_at TEXT, suggestion_id INTEGER, start_lost INTEGER, stop_owed INTEGER, owner_wrote TEXT);
       CREATE INDEX IF NOT EXISTS tasks_status ON tasks(status, id);
     `);
     // A table made before these columns existed gets them.
-    addColumns(db, 'tasks', { started_at: 'TEXT', checked_at: 'TEXT', suggestion_id: 'INTEGER', start_lost: 'INTEGER', integrity: 'TEXT' });
+    addColumns(db, 'tasks', { started_at: 'TEXT', checked_at: 'TEXT', suggestion_id: 'INTEGER', start_lost: 'INTEGER', integrity: 'TEXT', stop_owed: 'INTEGER', owner_wrote: 'TEXT' });
+    db.exec('CREATE INDEX IF NOT EXISTS tasks_stop_owed ON tasks(id) WHERE stop_owed = 1');
   }
 
   /** Files a task, or returns the one already filed under its key (`existing`). */
@@ -75,6 +80,26 @@ export class TaskStore {
     const where = o.active ? `WHERE status IN (${ACTIVE.map(() => '?').join(',')})` : '';
     const args = o.active ? [...ACTIVE] : [];
     return (this.db.prepare(`SELECT * FROM tasks ${where} ORDER BY id DESC LIMIT ?`).all(...args, Math.min(o.limit ?? 50, 200)) as Row[]).map(toTask);
+  }
+
+  /** The ended tasks whose worker is still to be stopped, the oldest first. */
+  owed(): OwedStop[] {
+    return (this.db.prepare('SELECT * FROM tasks WHERE stop_owed = 1 ORDER BY id').all() as Row[]).map((r) => ({ ...toTask(r), ownerWrote: (r.owner_wrote as string) ?? null }));
+  }
+
+  /** Its worker has ended, or stays: no stop is owed any more. False when none was. */
+  stopSettled(id: number): boolean {
+    return this.db.prepare('UPDATE tasks SET stop_owed = NULL WHERE id = ? AND stop_owed = 1').run(id).changes > 0;
+  }
+
+  /**
+   * The owner wrote in this session, the task's worker as far as is known: kept while the task runs or its stop is owed.
+   * By the session, since a worker that went away is replaced by one they never wrote in; and apart from `update`, since
+   * the hub that hears their keys need not be the one that ends the task (ADR-006).
+   */
+  ownerWrote(id: number, sessionId: string): void {
+    this.db.prepare(`UPDATE tasks SET owner_wrote = ? WHERE id = ? AND (session_id IS NULL OR session_id = ?) AND owner_wrote IS NOT ?
+      AND (stop_owed = 1 OR status IN (${ACTIVE.map(() => '?').join(',')}))`).run(sessionId, id, sessionId, sessionId, ...ACTIVE);
   }
 
   /** How many tasks were filed since `since` (an ISO time). */

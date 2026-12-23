@@ -207,7 +207,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
       return { suggestion: sug };
     }
     mustTakePrompt(hub, s, c.actor, c.actor === 'supervisor' ? text : null);
-    if (c.actor === 'human') hub.markHuman(s.id);
+    if (c.actor === 'human') { hub.markHuman(s.id); tasks?.workers.ownerWrote(s.id); }
     // What is sent to a login is its code: a credential, which Fleet writes nowhere (P-3). At a gate the words may be a
     // login code too, pasted here as the page says: the act is audited, never its words.
     const gate = s.state === 'gate' ? s.gate ?? 'gate' : null;

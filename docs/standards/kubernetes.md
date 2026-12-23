@@ -53,7 +53,7 @@ By hand, the last resort: `npm run k8s -- helm rollback fleet -n fleet-prod`.
 
 **Your limits** (Lysica's starts and paid Gemini calls (pictures, looks, questions); how many sessions run and what memory they take) are plain numbers in
 `deploy/helm/fleet/values-prod.yaml`, the first ones with their reasons: edit, bring it to `main`, `prod deploy`. In the file `prod secrets` loads they do nothing, and it says so.
-Her workers at once have no limit there until A-24; the file says why. The cap per account (`FLEET_MAX_SESSIONS_PER_ACCOUNT`) is the other way round: it stays in that file.
+Her workers at once have no limit there; the file says why. The cap per account (`FLEET_MAX_SESSIONS_PER_ACCOUNT`) is the other way round: it stays in that file.
 `tools/k8s/chart.test.mjs` fails when Compose hands a container a setting that production's chart does not, unless its list says why.
 
 **Your domains** ([`docs/spec.md`](../spec.md) «Domains») go beside the hub's other data, and it reads them when it starts (about

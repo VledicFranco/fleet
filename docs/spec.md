@@ -54,7 +54,7 @@ range is said in the log and its default holds. Where a typo must not lift a lim
   - `FLEET_MEMORY` (default on; `off` disables): the hub's memory (see «Memory»), in `<data>/memory.db`. `FLEET_MEMORY_EMBED` (default `local`): how search by meaning gets its vectors: `local` runs EmbeddingGemma in a child process of the hub (`packages/embed`; the model, about 320 MB, is downloaded once from Hugging Face into `<data>/models`, and no text leaves the computer; the model is pinned to one Hugging Face commit; the child sees only the OS basics, proxy and `HF_*` variables (none
   whose name holds TOKEN, KEY or SECRET) and `FLEET_EMBED_CACHE`, set by the hub, never the hub's tokens or keys; it stops after 5 idle minutes, and
   after a failed load it is not started again for 10 minutes); `gemini` sends prompts and replies to Gemini's embedding model (needs `GEMINI_API_KEY`; the owner's choice); `off` searches by words only. `FLEET_MEMORY_DIMS` (default 256; `local` takes 768, 512, 256 or 128): the vectors' size; changing the model or size rebuilds every vector. `FLEET_MEMORY_DAYS` (default 180): episodes older than this are deleted daily. `FLEET_MEMORY_MIN_SIMILARITY` (default: the model's own floor, 0.5 for the local model, else 0.55): the cosine floor for a match by meaning.
-  - `FLEET_SUPERVISOR_MAX_WORKERS`, `FLEET_SUPERVISOR_STARTS_PER_HOUR`, `FLEET_SUPERVISOR_STUDIO_PER_DAY` (each unset by default: that limit caps nothing; a whole number up to 1000 workers, 10000 starts and 100000 studio calls, `0` forbids; any other value warns and counts as `0`, so a typo never lifts a limit): the supervisor's budget (V-4, «Arbitration»). The owner is never limited. Production sets the last two; no limit on her workers at once until A-24 (`deploy/helm/fleet/values-prod.yaml` says why).
+  - `FLEET_SUPERVISOR_MAX_WORKERS`, `FLEET_SUPERVISOR_STARTS_PER_HOUR`, `FLEET_SUPERVISOR_STUDIO_PER_DAY` (each unset by default: that limit caps nothing; a whole number up to 1000 workers, 10000 starts and 100000 studio calls, `0` forbids; any other value warns and counts as `0`, so a typo never lifts a limit): the supervisor's budget (V-4, «Arbitration»). The owner is never limited. Production sets the last two, and no limit on her workers at once (`deploy/helm/fleet/values-prod.yaml` says why).
   - `FLEET_SUPERVISOR_GATE` (default `shadow`; `off` disables): the supervisor's provenance gate (see «Arbitration»).
   - `FLEET_LYSICA_KEEP` (default on; `off` disables): the hub keeps Lysica awake (see «Lysica»). The e2e harness turns it off for every spec but Lysica's. `FLEET_LYSICA_MODEL`: her model (Claude Code's default when unset).
   - `FLEET_VAULT_KEY` (default `keychain`; `file`): where the vault's master key lives (see «Vault»): the OS keychain, or `<data>/vault.key` (mode 0600). Without a usable keychain the hub uses the file and says so.
@@ -229,7 +229,7 @@ GET    /api/memory/stats                -> {enabled, episodes?, facts?, vectors?
 POST   /api/tasks {objective, output, nodeId, cwd, done, key?, accountId?, model?, deadlineMinutes?, maxAttempts?} -> {task: TaskInfo, existing}  (the supervisor: 429 past its budget, 503 (with a workers limit) while an online node has not reported, «Arbitration»)
 GET    /api/tasks?active=1&limit=       -> {tasks: TaskInfo[]}  (newest first; default limit 50, at most 200)
 GET    /api/tasks/:id                   -> TaskInfo
-POST   /api/tasks/:id/cancel            -> TaskInfo  (stops tracking; the worker keeps running)
+POST   /api/tasks/:id/cancel            -> TaskInfo  (its worker is stopped within 30 s, or left running: «Tasks»)
 POST   /api/tasks/:id/confirm {ok}      (human only) -> TaskInfo  (the owner's word on a task whose check is the owner)
 GET    /api/cards                       -> {cards: DecisionCard[]}  (every card kept, the newest first: those that wait, and how the others ended and
                                             whether their asker heard; see «Decision cards»)
@@ -486,7 +486,9 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
 
 - If a human typed into a session in the last 10 s, supervisor writes to it return 409 `human is typing`. What xterm sends by itself over
   its terminal (focus, the mouse, its answers to the program's questions) is no typing, here and wherever the owner's typing holds something back.
-- Supervisor `prompt` on a session with grant `observe` creates a suggestion (202). Its `keys`, `interrupt`, `answer`, `kill` and `forget` return 403.
+- Supervisor `prompt` on a session with grant `observe` creates a suggestion (202). Its `keys`, `interrupt`, `answer`, `kill` and `forget` return 403. The worker of a
+  task it filed is Fleet's to stop when the task ends, its cancel included; its cancel of a task the owner filed stops that worker only where its
+  `kill` would be allowed (A-24, «Tasks»; `packages/hub/src/rules/arbitration.ts` `cancelStops`).
 - Supervisors cannot touch `login` or `probe` sessions.
 - **What of the supervisor's goes in** (A-23, ADR-029; the table is `packages/protocol/src/hers.ts`): by what the session shows. The hub reads it with
   the state its node last told (`packages/hub/src/rules/asked.ts`), the node with its screen, in the same step as it types
@@ -599,7 +601,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   after the call was sent, so such a call may have been billed and is still given back); a reply without what was asked (422) or a timeout (504)
   still counts. Past one, the spawn, filing,
   handoff or studio call is refused with 429 before the session is started or Gemini is asked (a windowed limit says
-  when its next place frees; the one on workers, that a worker whose task has ended counts until it is stopped); with a workers limit, a start waits (503) until every online node has reported its
+  when its next place frees; the one on workers, that a worker counts until it has ended, and which ones Fleet does not stop when their task ends); with a workers limit, a start waits (503) until every online node has reported its
   sessions. Where each of its workers runs, and whether it was live, is recorded as its node reports it, so after a
   restart or a release of the hub, or while a node's link is down, its workers there still count as last recorded,
   until that node's inventory says what runs there now (one it lists and the hub cannot read runs, unless it says that it ended, «Node <-> hub» 10); a node away for two days (counted from when its link closed,
@@ -932,6 +934,22 @@ in `store/tasks.ts` (the hub's SQLite file).
   the task `retry_dismissed` (seen on the next tick or stop, whichever comes first). A task that ends or loses its worker dismisses its pending suggestion. A verifying task
   whose worker is gone lapses instead of being re-checked. An owner check → `suspended` until `POST /api/tasks/:id/confirm` (the page offers
   Confirm and Reject among what needs the owner). A worker's words never decide.
+- **Its worker stops when the task ends** (A-24; `packages/hub/src/tasks/workers.ts`): within 30 seconds of an end the hub has the worker's
+  computer stop that session (`session.kill`), so that it uses its account and its folder no longer. The session stays in the list, exited, with its
+  last words, and its folder takes another task: until the worker has ended, one filed there is refused with 409. The stop is audited as `audit.kill` (actor
+  `system`, `{task, reason: 'its task ended (<status>)'}`) once the session has ended.
+  - Left running: a worker the owner wrote in, by keys in its terminal or a prompt of theirs (sent, whether or not its computer took it), from the task's
+    start until the stop is done. A suggestion they accept is not their writing, nor is an answer to a permission on its card. Also the worker of a task
+    whose result or retry the owner refused (`owner_rejected`, `retry_dismissed`), and of a task the owner filed and Lysica canceled, unless the
+    session has the `drive` grant or she drives every worker at that moment.
+  - The stop is owed on the task's record (`stop_owed`, and `owner_wrote`, the session the owner wrote in; neither is in `TaskInfo`) from the write that
+    ends the task until the session has ended. Each tick (5 s) asks for what is owed. A computer that is away is asked once it has reported its sessions
+    again; one whose stop failed, or left the session running, every 10 seconds. The hub that is live by then asks, whichever ended the task: one on trial has no computers,
+    and sends none. A tick first ends every task past its deadline, so a slow answer about another task holds back neither that end nor the stop.
+  - A task that ended while its worker was starting has it stopped once the start is answered; with that answer lost, once the
+    worker shows under its name (`task-<id>`), for as long as a lease (2 minutes) after the end and until its computer has reported.
+  - Not done: on a Windows computer the stop does not end Claude Code yet (N-14): it stays owed, and is asked for until it does. Tasks that
+    ended under a release before this one keep their worker. A hub gone back to such a release stops none and does not note where the owner writes.
 - **Statuses:** `queued`, `working`, `verifying`, `suspended`, then `solved`, `residual` or `canceled`, which never
   change. Residual reasons (closed): `check_failed`, `check_unavailable` (a node that predates `session.check`),
   `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `retry_dismissed`; noted while a task waits: `no_account`, `folder_busy` (another worker is in its folder, or one that may be and cannot be read), `worktree_removing` (git still removes a removed session's worktree there; N-7), `supervisor_budget` (a task Lysica filed, while her budget has no worker free; V-4),

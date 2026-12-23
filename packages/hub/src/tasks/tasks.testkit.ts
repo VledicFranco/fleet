@@ -2,16 +2,17 @@
 // test decides, and the brief of a task.
 import { EventEmitter } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
-import type { FleetEvent, SessionInfo } from '@fleet/protocol';
+import type { Actor, FleetEvent, SessionInfo } from '@fleet/protocol';
 import { HttpError, nodeError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { TaskStore } from '../store/index.ts';
 import { TaskRunner } from './index.ts';
 
-type Call = { method: string; params: Record<string, unknown> };
+/** `ms`: how long the hub waits for its answer, where it says so. */
+type Call = { method: string; params: Record<string, unknown>; ms?: number };
 
-/** A hub with one computer and one ready account; `check` answers the done-check, `spawnFails` fails spawns, `refuses` is the node's refusal of one, `says` the one in its last reading, `lost` what a lost link gives, `unprompted` its refusal of a prompt, or the error a submit fails with; `slowSubmit` holds a submit's answer. */
-export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; refuses?: () => string | null; says?: () => string | null; lost?: () => HttpError | null; unprompted?: () => string | HttpError | null; slowSubmit?: () => Promise<void> | null; slowSpawn?: Promise<void>; full?: string[]; pick?: string | null; budget?: { full: boolean; holds: string[] } } = {}) {
+/** A hub with one computer and one ready account; `check` answers the done-check, `spawnFails` fails spawns, `refuses` is the node's refusal of one, `says` the one in its last reading, `lost` what a lost link gives, `unprompted` its refusal of a prompt, or the error a submit fails with; `slowSubmit` holds a submit's answer; `stops` says how the nth stop asked of it goes: it fails with this error, is answered yes while the session runs on (`runs`), or ends it (null, and without `stops`). */
+export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; refuses?: () => string | null; says?: () => string | null; lost?: () => HttpError | null; unprompted?: () => string | HttpError | null; slowSubmit?: () => Promise<void> | null; slowSpawn?: Promise<void>; stops?: (n: number) => Error | 'runs' | null; full?: string[]; pick?: string | null; budget?: { full: boolean; holds: string[] } } = {}) {
   let clock = Date.UTC(2026, 11, 14, 10, 0);
   const calls: Call[] = [];
   const events: FleetEvent[] = [];
@@ -20,6 +21,8 @@ export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean;
   const nodes = new Map([['n1', { id: 'n1', name: 'laptop', online: true }]]);
   let spawned = 0;
   let checks = 0;
+  let stops = 0;
+  const settings = new Map<string, string>();
   const humans = new Set<string>();
   const suggestions: Array<{ id: number; sessionId: string; text: string; status: string; integrity?: string }> = [];
   const bus = new EventEmitter();
@@ -27,7 +30,7 @@ export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean;
     bus, sessions, nodes, reported, unread: { running: () => [], has: () => false }, telling: new Map(),
     humanIsActive: (id: string) => humans.has(id),
     db: {
-      setting: () => null,
+      setting: (k: string) => settings.get(k) ?? null,
       addSuggestion: (sessionId: string, text: string, integrity?: string) => { const x = { id: suggestions.length + 1, sessionId, text, status: 'pending', integrity }; suggestions.push(x); return x; },
       suggestion: (id: number) => suggestions.find((x) => x.id === id) ?? null,
       withdrawSuggestion: (id: number) => { const x = suggestions.find((y) => y.id === id && (y.status === 'pending' || y.status === 'sending')); if (x) x.status = 'dismissed'; return x ?? null; },
@@ -47,8 +50,9 @@ export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean;
       return spawnId;
     }, started: (s: { id: string }) => o.budget?.holds.push(`started ${s.id}`), unsure: (id: string) => o.budget?.holds.push(`unsure ${id}`), notStarted: (id: string) => o.budget?.holds.push(`not ${id}`) },
     event: (e: FleetEvent) => { events.push(e); return e; },
-    rpc: async (_node: string, method: string, params: Record<string, unknown>) => {
-      calls.push({ method, params });
+    audit: (actor: Actor, action: string, refs: object, data: Record<string, unknown> = {}) => { events.push({ kind: `audit.${action}`, actor, ...refs, data } as unknown as FleetEvent); },
+    rpc: async (_node: string, method: string, params: Record<string, unknown>, ms?: number) => {
+      calls.push({ method, params, ...(ms === undefined ? {} : { ms }) });
       if (method === 'session.spawn') {
         if (o.spawnFails) throw new Error('node said no');
         const refused = o.refuses?.();
@@ -56,13 +60,19 @@ export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean;
         const lost = o.lost?.();
         if (lost) throw lost;
         if (o.slowSpawn && spawned >= 1) await o.slowSpawn;
-        const s = { id: `w${++spawned}`, nodeId: 'n1', cwd: params.cwd, role: 'worker', state: 'busy' } as SessionInfo;
+        const s = { id: `w${++spawned}`, nodeId: 'n1', name: params.name, cwd: params.cwd, role: 'worker', grant: params.grant, state: 'busy' } as SessionInfo;
         sessions.set(s.id, s);
         return s;
       }
       if (method === 'workdirs.resolve') return { cwd: String(params.cwd).replace(/\/\.\//g, '/').replace(/\/+$/, '') };
       if (method === 'session.check') { const a = o.check?.(++checks); if (a instanceof Error) throw a; return a; }
       if (method === 'session.submit') { await o.slowSubmit?.(); const refused = o.unprompted?.(); if (refused instanceof HttpError) throw refused; if (refused) throw nodeError(refused); }
+      if (method === 'session.kill') {
+        const how = o.stops?.(++stops) ?? null;
+        if (how instanceof Error) throw how;
+        if (how === null) sessions.get(String(params.sessionId))!.state = 'exited';
+        return { ok: true };
+      }
       return { accepted: true };
     },
   } as unknown as Hub;
@@ -80,7 +90,7 @@ export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean;
   };
   const stop = async (sessionId: string) => { bus.emit('event', { kind: 'hook.Stop', sessionId } as FleetEvent); await new Promise((r) => setTimeout(r, 0)); };
   return {
-    hub, store, runner, calls, events, sessions, reported, nodes, stop, filed, humans, suggestions,
+    hub, store, runner, calls, events, sessions, reported, nodes, stop, filed, humans, suggestions, settings,
     /** `dead`'s hub is gone, whatever it was waiting for: the next one's runner. */
     nextHub: (dead: TaskRunner) => { dead.stop(); return start(); },
     advance: (ms: number) => { clock += ms; },

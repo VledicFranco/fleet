@@ -1,5 +1,5 @@
 // Lysica's task tools (RFC 002 A-4): fleet_task_start hands a brief to a new worker with a done-check the hub runs
-// itself; fleet_tasks and fleet_task read their state; fleet_task_cancel stops tracking one. A task is `solved` only
+// itself; fleet_tasks and fleet_task read their state; fleet_task_cancel ends one. A task is `solved` only
 // when its check passes, never because a worker said so. Answers are ids, states and closed reasons, never a text, so
 // the provenance gate counts these tools as acting only. The words a task was filed with are fleet_task_brief's alone,
 // which counts as reading text from outside: whoever filed it may have read a worker or a page just before.
@@ -12,7 +12,7 @@ import { registrar } from './register.ts';
 export function registerTaskTools(server: McpServer, c: FleetClient): void {
   const tool = registrar(server);
 
-  tool('fleet_task_start', 'Start a task: a new worker gets the objective as its prompt and the brief in its charter. Say how it is checked: `done_file` (a file the worker must leave in its folder, optionally containing `done_contains`) or `done_owner` (the owner confirms). The hub checks when the worker stops, sends it back once if the check fails, and records solved or residual. One task per folder.', {
+  tool('fleet_task_start', 'Start a task: a new worker gets the objective as its prompt and the brief in its charter. Say how it is checked: `done_file` (a file the worker must leave in its folder, optionally containing `done_contains`) or `done_owner` (the owner confirms). The hub checks when the worker stops, sends it back once if the check fails, and records solved or residual. When the task ends Fleet stops its worker, within half a minute: what it said stays readable. One task per folder.', {
     objective: z.string().describe('what the worker must do, as a complete prompt'),
     output: z.string().describe('what it must produce (a file, a PR, a passing test)'),
     node: z.string().describe('computer name or id'),
@@ -52,7 +52,7 @@ export function registerTaskTools(server: McpServer, c: FleetClient): void {
     return { id, objective, output, cwd, filedBy: createdBy === 'human' ? 'the owner' : 'you' };
   });
 
-  tool('fleet_task_cancel', 'Stop tracking a task. Its worker keeps running; stop it with fleet_kill if it should not.', {
+  tool('fleet_task_cancel', 'Cancel a task. Fleet stops its worker within half a minute, but leaves it running where the owner wrote in its session, or where the owner filed the task and you may not drive that worker: only the owner can stop that one.', {
     id: z.number().int().min(1),
   }, async (a) => summary((await c.call<TaskInfo>('POST', `/api/tasks/${a.id}/cancel`)).data));
 }

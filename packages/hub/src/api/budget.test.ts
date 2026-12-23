@@ -126,7 +126,7 @@ test('starts an hour: spawns and filings count, across a restart of the hub; an 
   } finally { await v.done(); }
 });
 
-test('her tasks: a filing holds a worker place (refused when none is left), and its worker stays hers after the task ends', async () => {
+test('her tasks: a filing holds a worker place (refused when none is left), and its worker stays hers after the task ends, until it has stopped (A-24)', async () => {
   const w = await world(undefined, null, undefined, { supervisor: { workers: 1 } }, { tasks: true });
   try {
     const node = await w.node('exited', { accounts, results: { 'workdirs.resolve': { cwd: '/w/a' }, 'session.spawn': worker('s-task') } });
@@ -144,14 +144,14 @@ test('her tasks: a filing holds a worker place (refused when none is left), and 
     assert.deepEqual([...w.hub.budget.workers().live], ['s-task'], 'canceled, its worker still runs, and is still hers');
     const again = await call(w, 'supervisor', '/api/tasks', { objective: 'o', output: 'f', nodeId: 'n1', cwd: '/w/a2', done: { kind: 'owner' }, key: 'k2' });
     assert.equal(again.status, 429, 'no filing past her workers');
-    assert.match(String(again.body.error), /A worker whose task has ended counts until it is stopped, and one the supervisor may not drive only the owner can stop$/);
+    assert.match(String(again.body.error), /A worker counts until it has ended: Fleet ends a task's own within half a minute of the task's end, .* one the supervisor may not drive only the owner can stop$/);
     assert.equal(w.db.tasks.list({ active: true }).length, 0, 'nothing queued that would hold a folder or a slot from the owner');
-    // As that says: with "drives every worker" off she cannot free the place, the owner can.
-    const { base, cookie } = await owner(w);
-    const stop = (headers: Record<string, string>) => fetch(`http://${base}/api/sessions/s-task`, { method: 'DELETE', headers });
-    assert.equal((await stop({ authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` })).status, 403);
+    // As that says: with "drives every worker" off she cannot free the place herself; Fleet's next tick does.
+    const { base } = await owner(w);
+    assert.equal((await fetch(`http://${base}/api/sessions/s-task`, { method: 'DELETE', headers: { authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` } })).status, 403);
     assert.ok(!node.calls.some((c) => c.method === 'session.kill'), 'her stop never reached the node');
-    assert.equal((await stop({ cookie, origin: `http://${base}` })).status, 200);
+    await w.tasks!.tick();
+    await arrived(node, 'session.kill');
     node.send({ t: 'session', session: worker('s-task', { spawnId, state: 'exited' }) });
     await node.heard();
     assert.equal((await call(w, 'supervisor', '/api/tasks', { objective: 'o', output: 'f', nodeId: 'n1', cwd: '/w/a2', done: { kind: 'owner' }, key: 'k2' })).status, 200);

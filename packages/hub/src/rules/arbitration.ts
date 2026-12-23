@@ -3,7 +3,7 @@
 // observe, its prompt becomes a suggestion for the owner and any other act is refused (403). The owner may grant drive
 // on every worker at once (`driveAll`, the "Lysica drives every worker" switch, ADR-005); it never reaches a
 // supervisor, login or probe session, and the human still wins. The actor comes from the credential, never from
-// request data. And whether the owner's typing holds a supervisor's release back (typingHoldsRelease). Pure.
+// request data. Whether a cancel of a task stops its worker (cancelStops). And whether the owner's typing holds a supervisor's release back (typingHoldsRelease). Pure.
 import type { Actor, SessionInfo } from '@fleet/protocol';
 
 export type Arbitration =
@@ -21,6 +21,16 @@ export function arbitrate(actor: Actor, s: Pick<SessionInfo, 'role' | 'grant'>, 
   const granted = s.grant === 'drive' || (driveAll && s.role === 'worker');
   if (!granted) return op === 'prompt' ? { verdict: 'suggest' } : { verdict: 'refuse', status: 403, reason: 'session grant is observe-only' };
   return { verdict: 'ok' };
+}
+
+/**
+ * Whether `actor` canceling a task stops its worker `s` (A-24): the supervisor's cancel of a task it did not file does
+ * only where it could stop that worker itself. Of a task it filed it always does, though it may only observe the worker:
+ * the hub started it for that task. The owner typing there is no part of this: what they wrote is looked at when the
+ * stop is due (tasks/workers.ts), not in the ten seconds before a cancel.
+ */
+export function cancelStops(actor: Actor, filedBy: string, s: Pick<SessionInfo, 'role' | 'grant'>, driveAll: boolean): boolean {
+  return filedBy === actor || arbitrate(actor, s, false, 'act', driveAll).verdict === 'ok';
 }
 
 /**

@@ -142,7 +142,7 @@ test('an owner check waits for the owner; cancel stops tracking; refusals: one t
   await assert.rejects(async () => w.runner.create({ ...brief, cwd: '/w/other' }, 'supervisor'), (e: { status?: number }) => e.status === 409, 'a task already works there');
   w.sessions.set('h1', { id: 'h1', nodeId: 'n1', cwd: '/w/hand', role: 'worker', state: 'idle' } as SessionInfo);
   await assert.rejects(async () => w.runner.create({ ...brief, cwd: '/w/hand' }, 'owner'), (e: { status?: number }) => e.status === 409, 'a worker already runs there');
-  assert.equal(w.runner.cancel(k.task.id).status, 'canceled');
+  assert.equal(w.runner.cancel(k.task.id, 'human').status, 'canceled');
   await assert.rejects(async () => w.runner.create({ ...brief, done: { kind: 'shell', run: 'rm -rf /' } }, 'owner'), (e: { status?: number }) => e.status === 400, 'no command checks');
   await assert.rejects(async () => w.runner.create({ ...brief, nodeId: 'nope', cwd: '/w/x' }, 'owner'), (e: { status?: number }) => e.status === 404);
   await assert.rejects(async () => w.runner.create({ ...brief, objective: ' ' }, 'owner'), (e: { status?: number }) => e.status === 400);
@@ -277,7 +277,7 @@ test('a retry is said sent back only while its task has not ended, and a submit 
     await slow.runner.tick();
     await slow.stop('w1');
     await settled(() => slow.calls.some((c) => c.method === 'session.submit'));
-    slow.runner.cancel(b.id);
+    slow.runner.cancel(b.id, 'human');
     answer();
     await new Promise((r) => setTimeout(r, 20));
     assert.deepEqual(slow.kinds().slice(slow.kinds().indexOf('task.canceled')), ['task.canceled'], lose ? 'lost: nothing after its end' : 'nothing after its end');
@@ -414,7 +414,7 @@ test('a second stop while a retry waits with the owner adds no suggestion and no
   await w.stop('w1');
   await w.stop('w1'); // the owner ran a turn of their own
   assert.deepEqual([w.suggestions.length, w.store.get(t.id)!.attempts], [1, 2]);
-  w.runner.cancel(t.id);
+  w.runner.cancel(t.id, 'human');
   assert.deepEqual(w.suggestions.map((x) => x.status), ['dismissed']);
 });
 

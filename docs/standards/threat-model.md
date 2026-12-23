@@ -586,7 +586,9 @@ sends (T-1). That comes from reading the code, not from a run. The owner accepts
 ### T-28 Nothing bounds what a supervisor does
 An act that moves money or uses an outside login needs the opposite: no limit set must mean refused (TM-10), as H-10, which
 builds the standing rules, now asks (its AC-5).
-- Mitigation: a budget of workers at once, starts an hour and studio calls a day (`packages/hub/src/config.ts#FLEET_SUPERVISOR_MAX_WORKERS`); each is unset by default, which caps nothing; production's chart sets the last two (`deploy/helm/fleet/values-prod.yaml#FLEET_SUPERVISOR_STARTS_PER_HOUR`), and none on her workers at once until A-24: there each computer's own cap on sessions bounds them (`packages/node/src/resources/rules.ts#FLEET_MAX_SESSIONS`).
+- Mitigation: a budget of workers at once, starts an hour and studio calls a day (`packages/hub/src/config.ts#FLEET_SUPERVISOR_MAX_WORKERS`); each is unset by default, which caps nothing; production's chart sets the last two (`deploy/helm/fleet/values-prod.yaml#FLEET_SUPERVISOR_STARTS_PER_HOUR`), and none on her workers at once: there each computer's own cap on sessions bounds them (`packages/node/src/resources/rules.ts#FLEET_MAX_SESSIONS`).
+- Mitigation: a task ends at its deadline at the latest, at most 24 hours after it was filed (`packages/hub/src/rules/tasks.ts#deadlineMinutes`), and its worker is then stopped, unless the owner wrote in it (`packages/hub/src/tasks/workers.ts#stopOwed`); on a Windows computer that stop does not end it yet (N-14).
+- Test: `packages/hub/src/tasks/stops.test.ts` — A-24 AC-1: solved, failed its last check, past its deadline or canceled: its worker is stopped within 30 s, once, and that is written down
 - Test: `packages/hub/src/rules/rules.test.ts` — a supervisor limit from the environment: unset is none, 0 to max is that limit, a typo forbids instead of lifting it
 - Test: `packages/hub/src/api/budget.test.ts` — with no limits the supervisor is not held back, and what it spends is still recorded for a limit set later
 - Gap: H-10

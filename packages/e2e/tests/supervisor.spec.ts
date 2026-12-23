@@ -229,6 +229,34 @@ test('a task Lysica files is solved only when Fleet finds its file; one waiting 
   await expect(row).toHaveCount(0);
 });
 
+test('A-24 AC-1, AC-4: the worker of a solved task ends by itself and keeps its last words, and a second task in that folder starts', async () => {
+  const folder = path.join(fleet.root('alpha'), 'one-after-another');
+  fs.mkdirSync(folder, { recursive: true });
+  const solved = async (file: string): Promise<SessionInfo> => {
+    const filed = await call('fleet_task_start', { objective: `create file ${file}`, output: file, node: 'alpha', cwd: folder, done_file: file, key: `e2e-${file}` });
+    expect(filed.isError, filed.text).toBe(false);
+    const { id } = JSON.parse(filed.text) as { id: number };
+    const its = (s: SessionInfo) => s.name === `task-${id}`;
+    // Its folder is trusted with the page's button: keys in its terminal would be the owner writing there, and it would stay (AC-2).
+    const st = await fleet.waitFor((x) => x.sessions.some((s) => its(s) && (s.gate === 'trust' || s.pendingPermission)), 20_000, `task ${id} has a worker`);
+    const w = st.sessions.find(its)!;
+    if (w.gate === 'trust') await fleet.ok('POST', `/api/sessions/${w.id}/trust`);
+    await fleet.waitFor((x) => x.sessions.some((s) => s.id === w.id && s.pendingPermission), 20_000, 'the worker asks to write');
+    await fleet.ok('POST', `/api/sessions/${w.id}/answer`, { choice: 1 });
+    await expect.poll(async () => (await taskOf(id)).status, { timeout: 20_000 }).toBe('solved');
+    return w;
+  };
+  const first = await solved('FIRST.md');
+  await expect.poll(async () => (await fleet.session(first.name)).state, { timeout: 30_000 }).toBe('exited');
+  const after = await fleet.session(first.name);
+  expect([after.id, Boolean(after.lastMessage)], 'still in the list, with what it said last').toEqual([first.id, true]);
+  const { events } = await fleet.ok<{ events: Array<{ kind: string; actor: string | null; sessionId: string | null; data: Record<string, unknown> }> }>('GET', '/api/audit');
+  expect(events.filter((e) => e.kind === 'audit.kill' && e.sessionId === first.id).map((e) => [e.actor, e.data.reason])).toEqual([['system', 'its task ended (solved)']]);
+  const second = await solved('SECOND.md');
+  expect(second.id).not.toBe(first.id);
+  await expect.poll(async () => (await fleet.session(second.name)).state, { timeout: 30_000 }).toBe('exited');
+});
+
 test('N-7: a worktree git refuses in words of the repository: fleet_spawn tells Lysica Fleet\'s words only, and the owner reads git\'s line', async () => {
   // A folder whose .git file leads to a repository with those words for its format's number: git's refusal quotes the value
   // (ADR-025). A gitdir that is not there older gits quoted too; git 2.56 names the .git file instead.

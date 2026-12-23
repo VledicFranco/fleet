@@ -77,7 +77,7 @@ export type LeaseStep = 'claim' | 'renew' | 'hold' | 'wait' | 'lapse' | 'deadlin
  * for the owner holds no lease: its worker may be closed, and only the owner or the deadline ends it.
  */
 export function leaseStep(t: Pick<TaskInfo, 'status' | 'leaseUntil' | 'deadlineAt' | 'updatedAt' | 'checkedAt'>, view: { session: SessionInfo | null; nodeReady: boolean }, now: number): LeaseStep {
-  if (Date.parse(t.deadlineAt) <= now) return 'deadline';
+  if (pastDeadline(t, now)) return 'deadline';
   if (t.status === 'suspended') return 'wait';
   if (t.status === 'queued') return view.nodeReady ? 'claim' : 'wait';
   if (!view.nodeReady) return 'hold';
@@ -88,6 +88,19 @@ export function leaseStep(t: Pick<TaskInfo, 'status' | 'leaseUntil' | 'deadlineA
   if (view.session && view.session.state !== 'exited') return 'renew';
   return t.leaseUntil && Date.parse(t.leaseUntil) > now ? 'wait' : 'lapse';
 }
+
+/** Whether a task's time is up. */
+export const pastDeadline = (t: Pick<TaskInfo, 'deadlineAt'>, now: number): boolean => Date.parse(t.deadlineAt) <= now;
+
+/** The ends that are the owner's own no, to a result or to a retry: they look at what the worker did, or go on with it there. */
+const OWNERS_NO: readonly string[] = ['owner_rejected', 'retry_dismissed'] satisfies TaskResidual[];
+
+/**
+ * Whether the end of a task for `reason` stops its worker (A-24): every end does but the owner's no; a cancel, only
+ * where whoever canceled may stop it (arbitration.ts cancelStops). A task that never asked for a worker has none.
+ */
+export const endStops = (t: Pick<TaskInfo, 'attempts' | 'startLost'>, reason: string): boolean =>
+  (t.attempts > 0 || Boolean(t.startLost)) && !OWNERS_NO.includes(reason);
 
 /** After a lapse: try again with a new worker while attempts remain, else end. */
 export const afterLapse = (t: Pick<TaskInfo, 'attempts' | 'maxAttempts'>): TaskMove =>

@@ -8,7 +8,7 @@
 ## Context
 - `docs/vision.md` leaves open «a state-machine library, or the hub's task records with their done-checks».
 - A run is one worker with one brief and one check. The task record has its states already, and a step changes one only from
-  the attempt it read (`packages/hub/src/store/tasks.ts:89`). Its key is unique, so one key starts one task.
+  the attempt it read (`packages/hub/src/store/tasks.ts`, `update`). Its key is unique, so one key starts one task.
 - Two hubs share `fleet.db` during a release, and a rollback reads what the newer one wrote (ADR-006, ADR-016).
 - **Nothing stops a worker when its task ends.** Run with the hub's test kit at `d86f45fe`: after `solved` the worker sat idle
   and the next task in its folder got 409; after the deadline, and 48 hours after a cancel, it was still busy. No
@@ -17,10 +17,10 @@
   Measured twice on 2026-12-22 with a child process: after about 6 s it answered `{exitCode: -1, signal: 9}`, the process alive.
 - **A failed check means two things.** «The file lacks the words» can be the finding the owner wants to hear; «no file» is a
   run that broke, for example because the computer restarted in mid-turn. Both end as `check_failed`: the reason is dropped
-  (`packages/hub/src/tasks/runner.ts:318`).
+  (`packages/hub/src/tasks/runner.ts`, `move`).
 - With a second attempt, a failed check tells the worker «Continue until it is» (`packages/hub/src/rules/tasks.ts:45`), which asks it to
   make a finding go away. For a task Lysica filed, that prompt is a suggestion the owner must accept.
-- A deadline counts from filing (`runner.ts:109`), and a task that waits holds one of the 8 places. Eight tasks waiting for an
+- A deadline counts from filing (`runner.ts`, `create`), and a task that waits holds one of the 8 places. Eight tasks waiting for an
   absent computer refuse a ninth on one that is online.
 - The clock's schedules (E-3) are in a file no route writes (`docs/spec.md`, «Time and weather (E-3)»), so they cannot be made by voice. An outside event waits for
   Lysica's judgement (ADR-020).

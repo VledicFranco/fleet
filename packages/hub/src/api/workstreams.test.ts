@@ -125,7 +125,7 @@ test('A-21 AC-5: the list gives each open workstream with its next step and what
     for (const [p, body] of [['', { objective: 'PLANTED', done: 'x' }], ['', { objective: 'x', done: 'PLANTED' }], ['', { objective: 'x', done: 'x', domain: 'PLANTED' }], ['/2', { next: 'PLANTED' }], ['/2', { waits: { kind: 'document', what: 'PLANTED' } }]] as const) {
       assert.equal((await call(w, 'lysica', p, { ...body, outside: true })).status, 400, JSON.stringify(body));
     }
-    w.tasks!.cancel(task.id); // its end is Fleet's own word, and says nothing of its brief
+    w.tasks!.cancel(task.id, 'human'); // its end is Fleet's own word, and says nothing of its brief
     const end = `Task ${task.id} ended: canceled`;
     assert.deepEqual((await shows('', [undefined, end], 'a linked task ended')).map((x) => [x.objective, x.next?.step, x.next?.by, x.waits?.kind, x.waits?.what, x.waits?.by]), [
       ['Move house', 'Choose a mover', 'lysica', 'person', 'the landlord', 'lysica'], ['Fix the roof', 'Call the roofer', 'owner', 'date', '2027-01-15', 'owner'],
@@ -216,7 +216,7 @@ test('a task the runner ends is on its workstream\'s timeline', async () => {
     const { task } = await w.tasks!.create({ objective: 'Compare movers', output: 'a list', nodeId: 'n1', cwd: '/movers', done: { kind: 'owner' } }, 'supervisor');
     await call(w, 'lysica', '', { objective: 'Move house', done: 'the keys are handed over' });
     await call(w, 'lysica', '/1/entries', { kind: 'task_started', text: 'A worker compares movers', task: task.id });
-    w.tasks!.cancel(task.id);
+    w.tasks!.cancel(task.id, 'human');
     const { entries, workstream } = (await call(w, 'owner', '/1')).body;
     assert.deepEqual(entries.map((e) => [e.kind, e.source, e.task]), [['task_started', 'lysica', task.id], ['task_finished', 'fleet', task.id]]);
     assert.deepEqual(workstream.tasks, [task.id]);
@@ -251,7 +251,7 @@ test('a linked task that ends on a hub already replaced is on the timeline once 
     old.hub.standby();
     next.hub.activate();
     node.send({ t: 'rpc.result', id: node.held[0].id, ok: true, result: { exists: true, bytes: 40, contains: null, refused: null } });
-    old.tasks!.cancel(canceled); // a request the replaced hub still served
+    old.tasks!.cancel(canceled, 'human'); // a request the replaced hub still served
     const statuses = () => [checked, canceled].map((t) => next.db.tasks.get(t)!.status);
     await until('both tasks to end', () => statuses().every((s) => FINAL.includes(s)));
     assert.deepEqual(statuses(), ['solved', 'canceled']);

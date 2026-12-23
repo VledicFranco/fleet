@@ -241,6 +241,17 @@ test('the task tools file, read and cancel through the hub, and answer with task
   }
 });
 
+test('A-24 AC-1, AC-5: what Lysica reads before she cancels a task says that its worker is stopped, and which one is not', async () => {
+  const { registerTaskTools } = await import('./index.ts');
+  const { described, server } = fakeServer();
+  registerTaskTools(server as never, stubClient([], () => ({ status: 200, data: {} })));
+  const cancel = described.get('fleet_task_cancel')!;
+  assert.match(cancel, /stops its worker within half a minute/);
+  assert.match(cancel, /leaves it running where the owner wrote in its session, or where the owner filed the task and you may not drive that worker/);
+  assert.doesNotMatch(cancel, /keeps running|Stop tracking/);
+  assert.match(described.get('fleet_task_start')!, /When the task ends Fleet stops its worker/);
+});
+
 test('A-17 AC-3: a task\'s words are fleet_task_brief\'s alone: what was asked, what it must produce and where, and no other task tool\'s answer has them', async () => {
   const { registerTaskTools } = await import('./index.ts');
   const record = { id: 3, objective: 'Compare the flights', output: 'a table of prices', cwd: '/w/trip', done: { kind: 'owner' }, status: 'suspended', createdBy: 'supervisor', lastMessage: 'PLANTED-WORKER-TEXT' };

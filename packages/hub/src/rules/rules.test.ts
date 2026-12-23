@@ -174,9 +174,9 @@ test("the supervisor's budget (V-4): each spend meets only its own limits, a ful
   assert.match(budgetRefusal('spawn', u(0, null, null), oldest)!.error, /allows 0 workers/, '0 forbids');
 });
 
-test("the supervisor's budget (V-4): a full workers limit says what frees a place, and that a task's end does not", () => {
+test("the supervisor's budget (V-4): a full workers limit says what frees a place, and which worker outlives its task", () => {
   const full: BudgetUsage = { workers: { used: 6, cap: 6 }, startsLastHour: { used: 0, cap: null }, studioLastDay: { used: 0, cap: null } };
-  for (const s of ['spawn', 'task', 'worker'] as const) assert.equal(budgetRefusal(s, full, { starts: null, studio: null })!.error, "the supervisor's budget allows 6 workers of its own at once, and 6 are running, starting or waiting in its tasks: first stop a worker, or cancel a task that still waits for one. A worker whose task has ended counts until it is stopped, and one the supervisor may not drive only the owner can stop", s);
+  for (const s of ['spawn', 'task', 'worker'] as const) assert.equal(budgetRefusal(s, full, { starts: null, studio: null })!.error, "the supervisor's budget allows 6 workers of its own at once, and 6 are running, starting or waiting in its tasks: first stop a worker, or cancel a task. A worker counts until it has ended: Fleet ends a task's own within half a minute of the task's end, but not one the owner wrote in or whose result or retry they refused, and one the supervisor may not drive only the owner can stop", s);
 });
 
 test("a supervisor limit from the environment: unset is none, 0 to max is that limit, a typo forbids instead of lifting it", () => {

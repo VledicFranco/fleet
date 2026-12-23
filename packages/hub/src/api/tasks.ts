@@ -50,7 +50,7 @@ export function taskRoutes(r: Router, hub: Hub, tasks: TaskRunner | null): void 
     const runner = need(tasks);
     const before = runner.store.get(idOf(c.params[0]));
     if (c.actor === 'supervisor' && before) shadowGate(hub, c, 'task.cancel', { sessionId: before.sessionId, nodeId: before.nodeId });
-    const t = runner.cancel(idOf(c.params[0]));
+    const t = runner.cancel(idOf(c.params[0]), c.actor);
     hub.audit(c.actor, 'task.cancel', { sessionId: t.sessionId, nodeId: t.nodeId }, { task: t.id });
     return t;
   });

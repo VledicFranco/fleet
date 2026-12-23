@@ -3,16 +3,17 @@
 // worker says. Decisions are rules/tasks.ts; this file does them: spawn, check, prompt again, record, announce
 // (`task.*` events). Every write names the statuses it may change, so a stale step (a tick that read the task before a
 // Stop decided it) never brings a task back; a final task stays final. A step that fails is logged and retried on a
-// later tick; nothing here throws into the hub.
-import { DoneCheck, supervisorWordsRefusal, type FleetEvent, type SessionInfo, type TaskInfo, type TaskStatus, type WrittenWith } from '@fleet/protocol';
+// later tick; nothing here throws into the hub. What becomes of the worker once its task ended is workers.ts.
+import { DoneCheck, supervisorWordsRefusal, type Actor, type FleetEvent, type SessionInfo, type TaskInfo, type TaskStatus, type WrittenWith } from '@fleet/protocol';
 import { HttpError, noRoom, saysNoRoom } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import {
-  afterCheck, afterLapse, arbitrate, checkVerdict, deadlineReason, DRIVE_ALL, FINAL, leaseStep, lowest, retryPrompt, roomReason, sameFolder, TASK_LIMITS,
-  promptOfHersRefusal, taskCharter, taskPrompt, trustOfWords, type TaskMove,
+  afterCheck, afterLapse, arbitrate, cancelStops, checkVerdict, deadlineReason, DRIVE_ALL, endStops, FINAL, leaseStep, lowest, pastDeadline, retryPrompt, roomReason,
+  TASK_LIMITS, promptOfHersRefusal, taskCharter, taskPrompt, trustOfWords, type TaskMove,
 } from '../rules/index.ts';
 import { ACTIVE_TASKS, type TaskStore } from '../store/index.ts';
 import { TaskFolders } from './folders.ts';
+import { TaskWorkers } from './workers.ts';
 
 export interface TaskInput {
   key?: unknown; objective?: unknown; output?: unknown; done?: unknown; nodeId?: unknown; cwd?: unknown;
@@ -54,24 +55,30 @@ export class TaskRunner {
   private readonly full = new Map<string, string>();
   /** One writer per folder: asked before a worker starts here, and by the routes that start or remove a session. */
   readonly folders: TaskFolders;
+  /** The tasks' workers: told by the prompt route that the owner wrote in one. */
+  readonly workers: TaskWorkers;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
   private readonly onEvent = (ev: FleetEvent) => { this.folders.settled(ev); if (ev.kind === 'hook.Stop' && ev.sessionId) void this.stopped(ev.sessionId); };
+  private readonly onTyped = (sessionId: string) => { this.workers.ownerWrote(sessionId); };
 
   constructor(private readonly hub: Hub, readonly store: TaskStore, private readonly o: TaskRunnerOptions = {}) {
     this.now = o.now ?? Date.now;
     this.folders = new TaskFolders(hub, store, this.now);
     this.log = o.log ?? ((l) => console.log(`[fleet-hub] ${l}`));
+    this.workers = new TaskWorkers(hub, store, this.now, this.log);
   }
 
   start(): void {
     this.hub.bus.on('event', this.onEvent);
+    this.hub.bus.on('typed', this.onTyped);
     this.timer = setInterval(() => { this.tick().catch((e: unknown) => this.log(`tasks: ${e instanceof Error ? e.message : e}`)); }, this.o.tickMs ?? 5_000);
     this.timer.unref();
   }
 
   stop(): void {
     this.hub.bus.off('event', this.onEvent);
+    this.hub.bus.off('typed', this.onTyped);
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }
@@ -116,11 +123,13 @@ export class TaskRunner {
     return out;
   }
 
-  /** Stops tracking a task; its worker keeps running (the owner or Lysica decides about it). */
-  cancel(id: number): TaskInfo {
+  /** Ends a task for `by`; its worker is stopped too, unless it is not theirs to stop (rules cancelStops) or the owner wrote in it. */
+  cancel(id: number, by: Actor): TaskInfo {
     const t = this.must(id);
     if (FINAL.includes(t.status)) throw new HttpError(409, `task ${id} already ended (${t.status})`);
-    return this.finish(t, 'canceled', { reason: 'canceled' }) ?? this.must(id);
+    const worker = (t.sessionId ? this.hub.sessions.get(t.sessionId) : undefined) ?? { role: 'worker', grant: 'observe' };
+    const leaves = !cancelStops(by, t.createdBy, worker, this.hub.db.setting(DRIVE_ALL) === 'true');
+    return this.finish(t, 'canceled', { reason: 'canceled', leaves }) ?? this.must(id);
   }
 
   /** The owner's word on a task whose check is the owner. */
@@ -138,6 +147,7 @@ export class TaskRunner {
   tick(): Promise<void> {
     // A hub handing over to a newer release (ADR-006) leaves its tasks to that hub, which shares the database.
     if (this.hub.handingOver) return Promise.resolve();
+    this.overdue();
     if (this.pass) { this.again = true; return this.pass; }
     // Assigned before any of the pass runs: a pass with nothing to do finishes at once, and must not leave the guard set.
     const run = async () => {
@@ -163,6 +173,21 @@ export class TaskRunner {
     return this.pass;
   }
 
+  /**
+   * Ends the tasks whose time is up and asks for the stops owed (A-24): at each tick at once, beside a pass that may be
+   * waiting for a slow computer's answer.
+   */
+  private overdue(): void {
+    try {
+      for (const t of this.store.list({ active: true, limit: 200 })) {
+        if (pastDeadline(t, this.now()) && !this.retryDecided(t)) this.finish(t, 'residual', { reason: deadlineReason(t) });
+      }
+      this.workers.stopOwed();
+    } catch (e) {
+      this.log(`tasks: ${e instanceof Error ? e.message : e}`); // the store went away (shutting down)
+    }
+  }
+
   private async step(id: number): Promise<void> {
     const t = this.store.get(id); // read now, not when the tick started: a Stop may have decided it meanwhile
     if (!t || FINAL.includes(t.status)) return;
@@ -184,13 +209,9 @@ export class TaskRunner {
     }
   }
 
-  /**
-   * Takes the worker already running under the task's name in its folder, if there is one: a spawn whose answer was lost.
-   * Only the hub may give a session a `task-` name, so the name is the hub's word.
-   */
+  /** Takes the worker already running under the task's name in its folder, if there is one: a spawn whose answer was lost. */
   private adopt(t: TaskInfo): boolean {
-    const os = this.hub.nodes.get(t.nodeId)?.os;
-    const worker = [...this.hub.sessions.values()].find((s) => s.nodeId === t.nodeId && s.name === `task-${t.id}` && s.role === 'worker' && s.grant === 'observe' && s.state !== 'exited' && sameFolder(s.cwd, t.cwd, os));
+    const worker = this.workers.running(t);
     if (!worker) return false;
     const back = this.store.update(t.id, { attempts: t.attempts, from: ['queued', 'working'] }, { status: 'working', attempts: Math.max(1, t.attempts), sessionId: worker.id, leaseUntil: this.leaseEnd(), reason: null, checkedAt: this.iso(), startedAt: t.startedAt ?? worker.createdAt ?? null }, this.iso());
     if (back) this.announce(back, 'task.started');
@@ -249,9 +270,10 @@ export class TaskRunner {
       return;
     }
     if (spawnId) this.hub.budget.started(s);
-    // The node's answer carries the folder's real path (symlinks resolved): the task keeps it for the one-writer rule.
-    const working = this.store.update(t.id, { attempts, from: ['working'] }, { sessionId: s.id, cwd: s.cwd, startedAt: t.startedAt ?? s.createdAt ?? null }, this.iso());
-    if (working) this.announce(working, 'task.started');
+    // The node's answer carries the folder's real path (symlinks resolved): the task keeps it for the one-writer rule. Also one that
+    // ended meanwhile (canceled as its worker started): by its session that worker is stopped.
+    const working = this.store.update(t.id, { attempts, from: ['working', ...FINAL] }, { sessionId: s.id, cwd: s.cwd, startedAt: t.startedAt ?? s.createdAt ?? null }, this.iso());
+    if (working?.status === 'working') this.announce(working, 'task.started');
   }
 
   /**
@@ -392,8 +414,11 @@ export class TaskRunner {
     if (s) this.hub.suggestionChanged(s);
   }
 
-  private finish(t: TaskInfo, status: 'solved' | 'residual' | 'canceled', p: { reason: string; verified?: boolean }): TaskInfo | null {
-    const done = this.store.update(t.id, { attempts: t.attempts, from: ACTIVE_TASKS }, { status, reason: p.reason, verified: p.verified ?? false, leaseUntil: null, finishedAt: this.iso() }, this.iso());
+  /** `leaves`: its worker runs on, whatever the end (a cancel of Lysica's, `cancel`). */
+  private finish(t: TaskInfo, status: 'solved' | 'residual' | 'canceled', p: { reason: string; verified?: boolean; leaves?: boolean }): TaskInfo | null {
+    // Whose stop is owed is written in the same step as the end: a hub that dies here loses neither.
+    const stopOwed = !p.leaves && endStops(t, p.reason);
+    const done = this.store.update(t.id, { attempts: t.attempts, from: ACTIVE_TASKS }, { status, reason: p.reason, verified: p.verified ?? false, leaseUntil: null, finishedAt: this.iso(), stopOwed }, this.iso());
     if (done) { this.dropSuggestion(t); this.announce(done, `task.${status}`); }
     return done;
   }

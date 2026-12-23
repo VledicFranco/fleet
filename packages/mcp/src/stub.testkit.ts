@@ -15,7 +15,8 @@ export type Reply = (method: string, path: string) => { status: number; data: un
 export function fakeServer() {
   const tools = new Map<string, Handler>();
   const shapes = new Map<string, ZodRawShape>();
-  return { tools, shapes, server: { tool: (name: string, _d: string, shape: ZodRawShape, cb: Handler) => { tools.set(name, cb); shapes.set(name, shape); } } };
+  const described = new Map<string, string>();
+  return { tools, shapes, described, server: { tool: (name: string, d: string, shape: ZodRawShape, cb: Handler) => { tools.set(name, cb); shapes.set(name, shape); described.set(name, d); } } };
 }
 
 export const session = (over: Partial<SessionInfo> = {}) => ({ id: 's1', nodeId: 'n1', accountId: 'a1', name: 'builder', cwd: '/w', role: 'worker', state: 'idle', grant: 'observe', autoRotate: false, ...over }) as SessionInfo;

@@ -33,14 +33,14 @@ export interface BudgetRefusal { status: 429; error: string }
 
 /**
  * Why the supervisor may not spend this now, or null. `oldest` gives, for each windowed limit, when its oldest counted
- * use was (ISO), so the refusal can say when a place frees up. A full worker cap frees when a worker is stopped or a
- * waiting task is canceled, not when a task ends: its worker stays (A-24), so the refusal says that.
+ * use was (ISO), so the refusal can say when a place frees up. A full worker cap frees when a worker ends: stopped by whoever may,
+ * or by Fleet once its task ended (A-24), but for those that stay for the owner; the refusal says that.
  */
 export function budgetRefusal(spend: BudgetSpend, u: BudgetUsage, oldest: { starts: string | null; studio: string | null }): BudgetRefusal | null {
   const full = (l: BudgetLine) => l.cap !== null && l.used >= l.cap;
   const after = (iso: string | null, ms: number) => (iso ? ` (the next place frees at ${new Date(Date.parse(iso) + ms).toISOString()})` : '');
   if (spend !== 'studio' && full(u.workers)) {
-    return { status: 429, error: `the supervisor's budget allows ${u.workers.cap} workers of its own at once, and ${u.workers.used} are running, starting or waiting in its tasks: first stop a worker, or cancel a task that still waits for one. A worker whose task has ended counts until it is stopped, and one the supervisor may not drive only the owner can stop` };
+    return { status: 429, error: `the supervisor's budget allows ${u.workers.cap} workers of its own at once, and ${u.workers.used} are running, starting or waiting in its tasks: first stop a worker, or cancel a task. A worker counts until it has ended: Fleet ends a task's own within half a minute of the task's end, but not one the owner wrote in or whose result or retry they refused, and one the supervisor may not drive only the owner can stop` };
   }
   if ((spend === 'spawn' || spend === 'task') && full(u.startsLastHour)) {
     return { status: 429, error: `the supervisor's budget allows ${u.startsLastHour.cap} starts (sessions and tasks) an hour${after(oldest.starts, HOUR_MS)}` };

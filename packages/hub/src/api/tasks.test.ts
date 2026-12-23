@@ -2,12 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
-import type { Actor, FleetEvent } from '@fleet/protocol';
+import type { Actor, FleetEvent, SessionInfo } from '@fleet/protocol';
+import { loadSecrets } from '../auth/index.ts';
 import type { Hub } from '../fleet/index.ts';
 import { TaskStore } from '../store/index.ts';
 import { TaskRunner } from '../tasks/index.ts';
 import { apiRouter } from './features.ts';
 import type { Ctx } from './router.ts';
+import { owner, world } from './world.testkit.ts';
 
 function setup(withTasks = true) {
   const audits: Array<{ actor: Actor; action: string; data: Record<string, unknown> }> = [];
@@ -46,6 +48,62 @@ test('task routes: Lysica files a task (audited, gated), anyone reads it, only t
   await assert.rejects(async () => r.match('POST', '/api/sessions')!.route.h(ctx('human', '/api/sessions', [], { nodeId: 'n1', cwd: '/w' })), (e: { status?: number }) => e.status === 409, 'a queued task holds its folder');
   const off = setup(false);
   await assert.rejects(async () => off.r.match('GET', '/api/tasks')!.route.h(ctx('human', '/api/tasks')), (e: { status?: number }) => e.status === 503);
+});
+
+/**
+ * On a real hub with a stand-in computer: a task `filedBy` files is at work, `meanwhile` happens, `canceledBy` cancels it
+ * and the runner ticks. Whether its computer was asked to stop its worker, and what the timeline then says of that.
+ */
+async function canceledTask(filedBy: 'owner' | 'supervisor', canceledBy: 'owner' | 'supervisor', meanwhile: (post: (as: 'owner' | 'supervisor', path: string, body?: object) => Promise<Record<string, unknown>>) => Promise<unknown> = async () => {}) {
+  const w = await world(undefined, null, undefined, {}, { tasks: true });
+  try {
+    w.tasks!.start(); // its own timer is an hour away; it hears the owner's keys
+    const t = new Date().toISOString();
+    const at = (state: SessionInfo['state']): SessionInfo => ({ id: 's-task', nodeId: 'n1', accountId: 'a1', name: 'task-1', cwd: '/w/a', role: 'worker', state, createdAt: t, updatedAt: t, cols: 80, rows: 24, autoRotate: true, grant: 'observe' });
+    const node = await w.node('exited', { accounts: [{ id: 'a1', status: 'ready' }], results: { 'workdirs.resolve': { cwd: '/w/a' }, 'session.spawn': at('idle') } });
+    const { base, cookie } = await owner(w);
+    const post = async (as: 'owner' | 'supervisor', path: string, body: object = {}) => {
+      const who: Record<string, string> = as === 'owner' ? { cookie, origin: `http://${base}` } : { authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` };
+      const r = await fetch(`http://${base}${path}`, { method: 'POST', headers: { ...who, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      assert.ok(r.ok, `${path}: ${r.status}`);
+      return await r.json() as Record<string, unknown>;
+    };
+    const filed = await post(filedBy, '/api/tasks', { objective: 'o', output: 'f', nodeId: 'n1', cwd: '/w/a', done: { kind: 'owner' } });
+    assert.equal((filed.task as { id: number }).id, 1, 'the id its worker is named by');
+    await w.tasks!.tick();
+    await meanwhile(post);
+    await post(canceledBy, '/api/tasks/1/cancel');
+    await w.tasks!.tick();
+    await node.heard();
+    const kills = node.calls.filter((c) => c.method === 'session.kill').map((c) => c.params.sessionId);
+    node.send({ t: 'session', session: at('exited') });
+    await node.heard();
+    await w.tasks!.tick();
+    assert.deepEqual(w.db.tasks.owed(), [], 'nothing is left owed');
+    const told = w.db.sessionEvents('s-task', 100).filter((e) => e.kind === 'audit.kill').map((e) => [e.actor, e.sessionId, e.data.reason]);
+    return { kills, told };
+  } finally { await w.done(); }
+}
+
+test('A-24 AC-1: the cancel route has the hub stop the worker, and the timeline says who did it and why', async () => {
+  assert.deepEqual(await canceledTask('owner', 'owner'), { kills: ['s-task'], told: [['system', 's-task', 'its task ended (canceled)']] });
+});
+
+test('A-24 AC-2: a prompt of the owner\'s or their keys in the worker\'s session keep it running; a prompt of Lysica\'s they accepted does not', async () => {
+  const none = { kills: [], told: [] };
+  assert.deepEqual(await canceledTask('owner', 'owner', (post) => post('owner', '/api/sessions/s-task/prompt', { text: 'Also say who tested it' })), none);
+  assert.deepEqual(await canceledTask('owner', 'owner', (post) => post('owner', '/api/sessions/s-task/keys', { data: 'no' })), none);
+  const accepted = await canceledTask('owner', 'owner', async (post) => {
+    const { suggestion } = await post('supervisor', '/api/sessions/s-task/prompt', { text: 'Go on' });
+    await post('owner', `/api/suggestions/${(suggestion as { id: number }).id}/accept`);
+  });
+  assert.deepEqual(accepted.kills, ['s-task']);
+});
+
+test('A-24 AC-5: Lysica\'s cancel of the owner\'s task leaves its worker, unless the owner lets her drive; of her own it is stopped', async () => {
+  assert.deepEqual((await canceledTask('owner', 'supervisor')).kills, []);
+  assert.deepEqual((await canceledTask('owner', 'supervisor', (post) => post('owner', '/api/lysica/drive', { drive: true }))).kills, ['s-task']);
+  assert.deepEqual((await canceledTask('supervisor', 'supervisor')).kills, ['s-task']);
 });
 
 test('task routes: a ?limit= that is not a positive whole number falls back to the default instead of failing, and the store caps it', async () => {
