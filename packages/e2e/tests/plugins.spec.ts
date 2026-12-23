@@ -357,16 +357,20 @@ test('on a phone every card opens in full, and nothing is wider than the screen'
   await page.goto(`${fleet.url}/#/plugins`);
   const down = () => page.locator('.panel-body').evaluate((e) => Math.round(e.scrollTop));
   const connect = page.getByTestId('connect-whatsapp');
-  await connect.evaluate((e) => e.scrollIntoView({ block: 'center' }));
-  const list = await down();
-  expect(list, 'the button is further down than the screen').toBeGreaterThan(40);
+  // Read as the button is pressed: a tap that Playwright has to try again scrolls the button to the edge first.
+  await connect.evaluate((e) => {
+    e.scrollIntoView({ block: 'center' });
+    e.addEventListener('pointerdown', () => { document.body.dataset.left = String(Math.round(e.closest('.panel-body')!.scrollTop)); });
+  });
   await expect(page.locator('.panel-over.arriving')).toHaveCount(0);
   await connect.tap();
   await expect(page.getByTestId('pf-title')).toBeInViewport({ ratio: 1 });
   expect(await down()).toBe(0);
+  const left = Number(await page.locator('body').getAttribute('data-left'));
+  expect(left, 'the button is further down than the screen').toBeGreaterThan(40);
   await page.goBack();
   await expect(connect).toBeInViewport();
-  expect(await down()).toBe(list);
+  expect(await down()).toBe(left);
   await ctx.close();
 });
 
