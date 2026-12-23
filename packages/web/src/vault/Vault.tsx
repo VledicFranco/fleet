@@ -70,7 +70,7 @@ export function VaultView() {
               {secrets.map((s) => (
                 <tr key={s.name} data-testid={`vault-row-${s.name}`} data-agents={String(s.agents)} data-tampered={s.tampered ? 'true' : undefined}>
                   <td><code data-testid="vault-name">{s.name}</code></td>
-                  <td className="muted" data-testid="vault-note">{s.note || '—'}</td>
+                  <td className="muted" data-testid="vault-note">{s.note}</td>
                   <td>
                     {s.tampered
                       ? <span className="chip chip-warn" data-testid="vault-tampered" title="Its record in the vault file was changed outside Fleet, so no one can read it. Replace it to seal it again.">Changed outside Fleet</span>

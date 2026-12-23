@@ -39,8 +39,15 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   const [listOpen, setListOpen] = useState(false);
   const [hi, setHi] = useState(-1);
   const [name, setName] = useState('');
-  const [model, setModel] = useSaved('ns.model', '');
-  const [customModel, setCustomModel] = useState('');
+  const [savedModel, setModel] = useSaved('ns.model', '');
+  // Earlier pages kept «custom» for «Other…» without its id: that names no model.
+  const model = savedModel === 'custom' ? '' : savedModel;
+  const kept = MODELS.some((m) => m.value === model) ? null : model;
+  // «Other…» and the id written there: as the owner left them, until they touch them here. An id is kept once a session started with it.
+  const [other, setOther] = useState<boolean | null>(null);
+  const [typedModel, setTypedModel] = useState<string | null>(null);
+  const isCustom = other ?? kept !== null;
+  const customModel = typedModel ?? kept ?? '';
   const [mode, setMode] = useSaved('ns.mode', 'default');
   const [autoRotate, setAutoRotate] = useSaved('ns.autoRotate', true);
   const [prompt, setPrompt] = useState('');
@@ -58,7 +65,6 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   // On a phone the form is longer than the screen, and what refused the start would open below it.
   useEffect(() => { if (error) errorRef.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
   const cwdRef = useRef<HTMLInputElement>(null);
-  const isCustom = model === 'custom' || (model !== '' && !MODELS.some((m) => m.value === model));
 
   // Default folder: the last one used on this computer, else its first root (e.g. ~/Repositories).
   useEffect(() => {
@@ -67,7 +73,8 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
     setCwd(recentCwds(nodeId)[0] ?? node?.roots[0] ?? '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nodeId]);
-  useEffect(() => { cwdRef.current?.select(); }, []);
+  // Not under a finger: the keyboard would come up over the form before anything is asked for.
+  useEffect(() => { if (matchMedia('(pointer: fine)').matches) cwdRef.current?.select(); }, []);
 
   useEffect(() => {
     if (!nodeId) return;
@@ -112,6 +119,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   const selected = items.find((d) => d.path === cwd.trim());
   const sessionName = (id: string) => sessions.find((s) => s.id === id)?.name ?? id.slice(0, 8);
   const blocked = !node ? 'No computer is connected.' : !node.online ? `${node.name} is offline.` : ready.length === 0 ? 'no-account' : !cwd.trim() ? 'Choose a folder.'
+    : isCustom && !customModel.trim() ? 'Write the model\'s id, or pick one above.'
     : browserProblem(browser, vaultChoices.profiles, nodeId, sessionName) ?? worktreeProblem(worktree, node);
 
   const submit = async (e?: React.FormEvent) => {
@@ -129,6 +137,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
       Object.assign(body, vaultSpawnFields(secrets, browser));
       const s = await post<SessionInfo>('/api/sessions', body);
       rememberCwd(nodeId, cwd.trim());
+      if (isCustom) setModel(m);
       burstFrom(submitRef.current);
       ui.close();
       navigate(`/session/${encodeURIComponent(s.id)}`);
@@ -191,10 +200,10 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
           <span className="field-label">Model</span>
           <div className="pills" role="radiogroup">
             {MODELS.map((m) => (
-              <button key={m.value} type="button" role="radio" aria-checked={!isCustom && model === m.value} title={m.hint} className={`pill${!isCustom && model === m.value ? ' on' : ''}`} onClick={() => setModel(m.value)} data-testid={`ns-model-${m.value || 'default'}`}>{m.label}</button>
+              <button key={m.value} type="button" role="radio" aria-checked={!isCustom && model === m.value} title={m.hint} className={`pill${!isCustom && model === m.value ? ' on' : ''}`} onClick={() => { setTypedModel(customModel); setOther(false); setModel(m.value); }} data-testid={`ns-model-${m.value || 'default'}`}>{m.label}</button>
             ))}
-            <button type="button" role="radio" aria-checked={isCustom} className={`pill${isCustom ? ' on' : ''}`} onClick={() => setModel('custom')} data-testid="ns-model-custom">Other…</button>
-            {isCustom && <input className="mono grow" value={customModel} onChange={(e) => setCustomModel(e.target.value)} placeholder="full model id" autoFocus data-testid="ns-model" />}
+            <button type="button" role="radio" aria-checked={isCustom} className={`pill${isCustom ? ' on' : ''}`} onClick={() => setOther(true)} data-testid="ns-model-custom">Other…</button>
+            {isCustom && <input className="mono grow" value={customModel} onChange={(e) => { setOther(true); setTypedModel(e.target.value); }} aria-label="The model's id" placeholder="full model id" autoFocus={other === true} data-testid="ns-model" />}
           </div>
         </div>
 
@@ -223,7 +232,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
             <input type="checkbox" className="switch" checked={worktree} onChange={(e) => setWorktree(e.target.checked)} data-testid="ns-worktree" />
             <span>
               <b>Work in a separate copy of the repository</b>
-              <small>A git worktree on a new branch, so sessions do not touch each other's files. It starts from the last commit, without the folder's uncommitted changes, and is removed with the session {COPY_GOES} Needs a git repository.</small>
+              <small title={`Removing the session removes it ${COPY_GOES}`}>A git worktree on a new branch, from the last commit. It goes with the session once its work is in the main branch; until then it stays, and Fleet says where.</small>
             </span>
           </label>
         )}

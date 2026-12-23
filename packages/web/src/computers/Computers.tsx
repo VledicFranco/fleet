@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import type { HubInfo, NodeInfo } from '@fleet/protocol';
 import { errorText, named, post, ui } from '../data/index.ts';
 import { ComputerTakes, nodeTone, relTime, shortPath, TONE_WORDS, ToneBadge, useFull } from '../kit/index.ts';
+import { ConnectComputer } from './ConnectComputer.tsx';
 
 const short = (r: string | null | undefined) => (r ? r.slice(0, 8) : 'source');
 
@@ -12,7 +13,7 @@ export function ComputersPanel({ nodes, hub }: { nodes: NodeInfo[]; hub: HubInfo
   return (
     <section data-testid="computers-panel">
       {nodes.map((n) => <NodeRow key={n.id} node={n} hubRelease={hub?.release ?? null} />)}
-      {nodes.length === 0 && <p className="muted small">None connected.</p>}
+      {nodes.length === 0 && <><p className="muted small">None connected yet. Run this in Fleet's folder on the computer you want to use:</p><ConnectComputer /></>}
       {hub && <ReleaseBar hub={hub} />}
     </section>
   );
@@ -58,7 +59,7 @@ function ReleaseBar({ hub }: { hub: HubInfo }) {
   });
   return (
     <div className="release-bar muted small" data-testid="release-bar">
-      <div className="row between gap">
+      <div className="row between gap wrap">
         <span>Fleet runs <b className="mono" data-testid="hub-release">{short(hub.release)}</b>{hub.releasing && <> · releasing…</>}</span>
         {moving !== null && <span data-testid="rollout-progress">updating computers {moving}/{r!.nodes.filter((n) => n.state !== 'skipped').length}</span>}
         {hub.keeper && (
