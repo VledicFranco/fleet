@@ -42,6 +42,9 @@ test('a number that makes no sense is said and its default holds, so a typo neve
       '[fleet-hub] FLEET_HUMAN_ACTIVE_MS=10s is not a whole number of ms from 0 to 86400000: using the default',
       '[fleet-hub] FLEET_HEARTBEAT_MS=15s is not a whole number of ms from 100 to 3600000: using the default',
     ]);
+    // This one has no default to go back to: the owner reads that nothing is capped.
+    const cap = (raw: string) => { said.length = 0; return [readHubEnv({ FLEET_HUB_DATA: dir, FLEET_MAX_SESSIONS_PER_ACCOUNT: raw }, false).hub.maxSessionsPerAccount, ...said]; };
+    assert.deepEqual([cap('2'), cap('2x')], [[2], [undefined, '[fleet-hub] FLEET_MAX_SESSIONS_PER_ACCOUNT=2x is not a whole number from 1 to 1000: no cap per account holds until it is fixed']]);
     // Past what a timer can count, Node fires it at once and again without end.
     assert.deepEqual(read({ FLEET_HEARTBEAT_MS: '9999999999' }), [7300, 10_000, 15_000]);
     assert.equal(said.length, 1);

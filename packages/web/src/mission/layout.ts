@@ -170,7 +170,7 @@ const TIE = { side: 8, gap: CARD.gap / 2, lane: 14, hers: -22, bend: 10 } as con
 export function tieCorners(placed: Placed, shape: Shape, tie: { from: string; to: string }): Array<[number, number]> | null {
   const from = boxOf(placed, tie.from), to = boxOf(placed, tie.to), there = zoneOf(placed, tie.to), here = zoneOf(placed, tie.from) ?? from;
   if (!from || !to || !there || !here) return null;
-  const lane = shape === 'low' ? placed.bounds.y - TIE.lane : here.y > there.y + there.h ? there.y + there.h + TIE.lane : there.y - TIE.lane;
+  const lane = shape === 'low' ? placed.bounds.y - TIE.lane : here.y >= there.y + there.h ? there.y + there.h + TIE.lane : there.y - TIE.lane;
   const first = (card: Box, zone: Box) => card.x - zone.x <= FRAME.side;
   const beside = to.x - (first(to, there) ? TIE.side : TIE.gap), middle = to.y + to.h / 2;
   const end: Array<[number, number]> = [[beside, lane], [beside, middle], [to.x, middle]];

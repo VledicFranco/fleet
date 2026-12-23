@@ -31,6 +31,7 @@ test('E-5 AC-3: before the owner says yes to a removal, it says that the login s
   assert.match(removalText(bank(), [], null), /stays in the browser «bank» on alpha: sign out there to end it\.$/);
   assert.match(removalText(bank({}, { agents: true }), [], null), /to end it\. Lysica can no longer start a session with it, nor restart or move a session she started with it\.$/);
   assert.match(removalText(bank({}, { agents: true }), beside, null), /Lysica may still use that browser, for The cards and The fund, and with it the login of The bank until you sign out there\.$/);
+  assert.match(removalText(bank({}, { agents: true }), beside, 'pays-bills'), /until you sign out there\. pays-bills has it open now\.$/, 'it stays open for the others: the one inside is named all the same');
   // Closing it ends no session: the one that has it is named, whether the switch goes with the account or was closed before.
   for (const [agents, left] of [[true, []], [false, []], [false, beside]] as const) assert.match(removalText(bank({}, { agents }), left, 'pays-bills'), / she started with it\. pays-bills still has it open: stop that session to end its use now\.$/, String(agents));
 });

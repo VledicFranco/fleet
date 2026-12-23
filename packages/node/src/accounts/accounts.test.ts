@@ -33,6 +33,9 @@ test('H-14 AC-1: a reading after the reset goes by itself: the full window befor
   assert.equal(read({ weekPct: 41 }).status, 'ready', 'its five hours were not read, and those of before are over');
   const again = read({ weekPct: 41, sessionPct: 100 });
   assert.deepEqual([again.status, again.depletedUntil], ['depleted', '2026-01-01T10:00:00.000Z'], 'for an hour, not until a time that has passed');
+  const week = acc({ usage: { weekPct: 100, weekResetsAt: '2026-01-01T05:00:00.000Z', sessionPct: 40, observedAt: '2026-01-01T04:00:00.000Z', source: 'statusline' } });
+  const fresh = afterUsage(week, { observedAt: now.toISOString(), source: 'statusline', sessionPct: 3, sessionResetsAt: '2026-01-01T14:00:00.000Z' }, now).account;
+  assert.deepEqual([fresh.status, fresh.usage?.weekPct, fresh.usage?.sessionPct], ['ready', undefined, 3], 'and so of a week that is over, when only the five hours were read');
 });
 
 test('a limit notice depletes until the reset; the reset passing recovers it', () => {

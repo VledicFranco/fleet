@@ -179,7 +179,7 @@ test('each reading says why a new worker would be refused now, without naming a 
   assert.deepEqual(await says({ mb: 800, problem: null }), [800, 'node memory cap reached: its sessions take 900 MB and may take 800 MB together (FLEET_MAX_MEMORY_MB)']);
   const young = host().sessions.map((s) => ({ ...s, startedAt: performance.now() }));
   assert.deepEqual(await says({ mb: 1000, problem: null }, young), [1000, 'node memory cap held: its sessions take 900 MB and may take 1000 MB together (FLEET_MAX_MEMORY_MB), but 2 just started and will grow, so they count as 1400 MB for now']);
-  assert.deepEqual(await says(memoryLimitOf('6GB')), [null, 'node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB is not a whole number of MB, 1 or more'], 'no limit it can hold, and yet it starts nothing');
+  assert.deepEqual(await says(memoryLimitOf('6GB')), [null, 'node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB is not a whole number of MB from 1 to 1000000'], 'no limit it can hold, and yet it starts nothing');
 });
 
 test('a limit is not lifted by readings that fail: the last one holds for 2 minutes, then new work is refused until there is another', async (t) => {

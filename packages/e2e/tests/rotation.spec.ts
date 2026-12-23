@@ -220,7 +220,7 @@ test('H-14 AC-2: with motion the new tie draws itself once', async ({ browser })
   await page.context().close();
 });
 
-test('H-14 AC-2: a move made while the owner sees the map from far, where no card is drawn, shows for 12 s once they come nearer', async ({ browser }) => {
+test('H-14 AC-2: a move made while the owner sees the map from far, where no card is drawn, shows for 12 s once they come nearer, and again as long after a dialog that lay over it', async ({ browser }) => {
   await expect.poll(async () => (await fleet.session('auto-picked')).state, { timeout: 20_000 }).toBe('idle');
   const page = await mapOn(browser, { width: 1440, height: 900 });
   const { id, name } = await fleet.session('auto-picked');
@@ -239,6 +239,12 @@ test('H-14 AC-2: a move made while the owner sees the map from far, where no car
   await expect(said).toHaveText('work→personal');
   await expect(page.getByTestId('tie').filter({ visible: true })).toHaveCount(2);
   await page.screenshot({ path: test.info().outputPath('move-from-far.png') });
+  await page.keyboard.press('n');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.clock.runFor(60_000);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(said, 'what a dialog covers is not looked at').toHaveText('work→personal');
   await page.clock.runFor(13_000);
   await expect(page.getByTestId('tie')).toHaveCount(0);
   await expect(said).toHaveCount(0);

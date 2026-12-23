@@ -98,9 +98,9 @@ test('O-12 AC-1: a computer says what its sessions take of the owner\'s limit, a
   await wait(10_000);
   assert.equal(p.text('computer-full'), 'It starts no new worker: its sessions take more than your limit');
   // A limit the owner wrote wrong: the node sends none, and refuses.
-  hub.set('/api/resources', () => reading(312, 1, { refuses: 'node memory cap unreadable: FLEET_MAX_MEMORY_MB=4gb is not a whole number of MB, 1 or more' }));
+  hub.set('/api/resources', () => reading(312, 1, { refuses: 'node memory cap unreadable: FLEET_MAX_MEMORY_MB=4gb is not a whole number of MB from 1 to 1000000' }));
   await wait(10_000);
-  assert.equal(p.text('computer-takes'), 'Its sessions take 312 MB · 9.0 GB of 16.0 GB memory in useIt starts no new worker: your limit cannot be read: FLEET_MAX_MEMORY_MB=4gb is not a whole number of MB, 1 or more');
+  assert.equal(p.text('computer-takes'), 'Its sessions take 312 MB · 9.0 GB of 16.0 GB memory in useIt starts no new worker: your limit cannot be read: FLEET_MAX_MEMORY_MB=4gb is not a whole number of MB from 1 to 1000000');
   await p.close();
 });
 

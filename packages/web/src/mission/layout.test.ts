@@ -150,6 +150,13 @@ test('H-14 AC-1: with a computer where the owner put it, beside the engine room 
     }
   }
   assert.ok(Math.min(...Object.values(seen)) > 50, JSON.stringify(seen));
+  // Both where the owner put them, the computer touching the engine room's foot or its head.
+  for (const [sessions, accounts] of [[4, 9], [1, 1], [8, 2], [14, 9]]) for (const x of [-2000, -900, -640, -300, 0, 420]) for (const end of ['foot', 'head']) {
+    const at = (y: number) => arrange([{ id: 'pc', side: 'east', cards: cards('s', sessions) }, { id: 'machine', side: 'south', cards: cards('a', accounts) }], 'wide', new Map(), { pc: { x, y }, machine: { x: -700, y: 172 } });
+    const [up, room] = at(-2000).zones, p = at(end === 'foot' ? room.y + room.h : room.y - up.h), [pc, machine] = p.zones;
+    assert.equal(end === 'foot' ? pc.y - machine.y - machine.h : machine.y - pc.y - pc.h, 0, 'they touch');
+    for (let a = 0; a < accounts; a++) for (let s = 0; s < sessions; s++) assert.deepEqual(over(tieCorners(p, 'wide', { from: `s${s}`, to: `a${a}` })!, absolute(p)), [], `${sessions} sessions at ${x}, at the ${end} of ${accounts} accounts: s${s} to a${a}`);
+  }
   // The engine room level with her, on either side: hers leaves by that side.
   for (const x of [-900, 400]) {
     const p = arrange([{ id: 'machine', side: 'south', cards: cards('a', 3) }], 'wide', new Map(), { machine: { x, y: -60 } });

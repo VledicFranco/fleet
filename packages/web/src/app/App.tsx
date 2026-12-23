@@ -189,7 +189,7 @@ function Shell() {
     <div className="app">
       <div {...under(modal || dialog !== null)}>
         <Safe name="the canvas" instead={(again) => <div className="center"><Undrawn what="The canvas" again={again} /></div>}>
-          <Mission ref={mission} cover={cover} dock={cover === 'none' || (cover === 'side' && !small)} />
+          <Mission ref={mission} cover={cover} dialog={dialog !== null} dock={cover === 'none' || (cover === 'side' && !small)} />
         </Safe>
         <TopBar route={route} notes={modal ? null : <Notes />} />
       </div>

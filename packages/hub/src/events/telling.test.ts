@@ -95,7 +95,7 @@ test('E-12 AC-2: what a steady sender costs while she settles what each note tol
       for (let s = 0; s < 1200; s += 5) {
         if (s % every === 0) w.event();
         most = Math.max(most, w.db.outside.waiting().get('webhook.ci')?.waiting ?? 0);
-        if (w.clock.t >= ends) { w.ends(); ended = w.clock.t; ends = Infinity; }
+        if (w.clock.t >= ends) { w.ends(); ended = w.clock.t; ends = Infinity; await w.teller.tick(); } // also at that moment, or the 15 s would be measured as 20
         await w.pass(5 * SECOND);
       }
       assert.equal(at.length, notes, `${said}: notes in 20 minutes`);

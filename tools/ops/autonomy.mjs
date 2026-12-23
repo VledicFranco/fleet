@@ -15,7 +15,7 @@ const require = createRequire(import.meta.url);
 export const MAX_LINES = 800;
 
 /** Paths only the owner changes (matched whatever the case: the owner's disk ignores it, so `claude.md` is CLAUDE.md): the rules and their checks, dependencies, and the code and tests that hold P-1…P-5. */
-export const OWNER_ONLY = [
+const OWNER_ONLY = [
   { re: /(^|\/)CLAUDE\.md$/i, why: 'the agents\' instructions (CLAUDE.md)' },
   { re: /^\.claude\//i, why: 'the agents\' rules, skills, agents and settings (.claude/)' },
   { re: /^\.github\//i, why: 'GitHub workflows (.github/)' },

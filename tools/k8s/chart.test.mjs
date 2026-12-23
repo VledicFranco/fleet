@@ -98,10 +98,22 @@ test('every setting Compose hands to a container reaches production through the 
   assert.deepEqual(compose.filter((v) => !chart.includes(v)).sort(), Object.keys(NOT_IN_PROD).sort());
 });
 
-test('production\'s limits are numbers, and the one on memory holds before the kernel would end the node and every session with it', { skip }, () => {
+const LIMITS = ['hub FLEET_SUPERVISOR_MAX_WORKERS', 'hub FLEET_SUPERVISOR_STARTS_PER_HOUR', 'hub FLEET_SUPERVISOR_STUDIO_PER_DAY', 'node FLEET_MAX_SESSIONS', 'node FLEET_MAX_MEMORY_MB'];
+/** Production's limits (`env`: by «service NAME») that hold nothing: no number, unless it was left out and `left` has the reason; and one on memory so high that the kernel comes first. */
+function limitsWrong(env, podMb, left) {
+  const number = (v) => /^\d+$/.test(env[v] ?? '');
+  // 1 GB for the node itself, its keeper and a release.
+  return LIMITS.filter((v) => (number(v) ? v === 'node FLEET_MAX_MEMORY_MB' && podMb - Number(env[v]) < 1024 : env[v] !== undefined || !left[v]));
+}
+
+test('production\'s limits are numbers, or left out with a reason, and the one on memory holds before the kernel would end the node and every session with it', { skip }, () => {
   const o = render('prod');
-  const [hub, node] = ['hub', 'node'].map((d) => chartEnv(o[`Deployment/${d}`]));
-  for (const v of [hub.FLEET_SUPERVISOR_MAX_WORKERS, hub.FLEET_SUPERVISOR_STARTS_PER_HOUR, hub.FLEET_SUPERVISOR_STUDIO_PER_DAY, node.FLEET_MAX_SESSIONS, node.FLEET_MAX_MEMORY_MB]) assert.match(v ?? 'none', /^\d+$/);
+  const env = Object.fromEntries(['hub', 'node'].flatMap((d) => Object.entries(chartEnv(o[`Deployment/${d}`])).map(([name, v]) => [`${d} ${name}`, v])));
   const podMb = Number(/limits:\s+memory: (\d+)Gi/.exec(o['Deployment/node'])[1]) * 1024;
-  assert.ok(podMb - Number(node.FLEET_MAX_MEMORY_MB) >= 1024, '1 GB for the node itself, its keeper and a release');
+  assert.deepEqual(limitsWrong(env, podMb, NOT_IN_PROD), []);
+  for (const v of LIMITS) {
+    const { [v]: _, ...without } = env;
+    assert.deepEqual([limitsWrong(without, podMb, {}), limitsWrong(without, podMb, { [v]: 'the owner wants none' }), limitsWrong({ ...env, [v]: '8x' }, podMb, { [v]: 'the owner wants none' })], [[v], [], [v]], v);
+  }
+  assert.deepEqual(limitsWrong({ ...env, 'node FLEET_MAX_MEMORY_MB': String(podMb - 1023) }, podMb, {}), ['node FLEET_MAX_MEMORY_MB']);
 });

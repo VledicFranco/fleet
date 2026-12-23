@@ -23,7 +23,7 @@ const BAR = 64, DOCK = 88, EDGE = 20, TRAY = 368, SHEET = 144, SIDE_PANEL = 472;
 export type Cover = 'none' | 'side' | 'all';
 export interface MissionHandle { fit(): void; next(): void; zoom(by: 'in' | 'out'): void }
 
-export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }>(function Mission({ cover, dock }, ref) {
+export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean; dock: boolean }>(function Mission({ cover, dialog, dock }, ref) {
   const fleet = useFleet();
   const tasks = useActiveTasks();
   const lost = useLost();
@@ -64,7 +64,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
   // A panel on a small screen takes all of it.
   const hidden = cover === 'all' || (cover === 'side' && small);
   const [far, setFar] = useState(false);
-  const shown = usePageShown(), seen = shown && !hidden && !far;
+  const shown = usePageShown(), seen = shown && !hidden && !dialog && !far;
   const moves = useMoves(sessions, seen);
   const zones = useMemo(() => sceneOf({ nodes, accounts, hub: hub ?? null, plugins, tasks, suggestions, domains, ...asks, ...live, full, moves, compact: shape !== 'wide' }), [nodes, accounts, hub, plugins, tasks, suggestions, domains, asks, live, full, moves, shape]);
   const ties = useMemo(() => tiesOf(zones, live.her, moves), [zones, live.her, moves]);

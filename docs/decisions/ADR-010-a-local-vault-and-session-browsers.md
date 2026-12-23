@@ -3,7 +3,7 @@
 - **Status:** Accepted (2026-12-17, by the owner, «do a SOTA to make a local secrets vault, so that any agent can have access to secrets. Also add the ability of any session to have a playwright browser where it can access with secrets injected to them (e.g. my whatsapp web already open, my different gmail accounts, etc) or access them arbitrarily. All encrypted locally and with access through web so that I can add them too or see what secrets are saved»)
 - **Date:** 2026-12-17
 - **Decided by:** the owner (the goal); the design by Lysica after research (sources below)
-- **Amended by:** [ADR-031](ADR-031-the-owners-accounts-are-one-list-over-whoever-keeps-each.md), point 4, once the owner says yes to it: the switch of §7 is on the
+- **Amended by:** [ADR-031](ADR-031-the-owners-accounts-are-one-list-over-whoever-keeps-each.md), point 4 (accepted 2026-12-23 by Lysica): the switch of §7 is on the
   Plugins page too, and where accounts of the owner's list are in that browser a question names them before it opens.
 
 ## Context

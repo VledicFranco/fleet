@@ -60,7 +60,7 @@ const unreadable = (opens: string, what: string) => `${opens}: ${what}. No new w
 /** FLEET_MAX_MEMORY_MB. Unset: no limit. One that cannot be read starts no new work: a typo never lifts a limit. */
 export function memoryLimitOf(raw: string | undefined): MemoryLimit {
   let problem: string | null = null;
-  const mb = numberEnv({ FLEET_MAX_MEMORY_MB: raw }, 'FLEET_MAX_MEMORY_MB', { min: 1, whole: true, unit: 'MB' }, (what) => { problem = unreadable(ROOM_OPENS.unreadable, what); });
+  const mb = numberEnv({ FLEET_MAX_MEMORY_MB: raw }, 'FLEET_MAX_MEMORY_MB', { min: 1, max: 1_000_000, whole: true, unit: 'MB' }, (what) => { problem = unreadable(ROOM_OPENS.unreadable, what); });
   return { mb: mb ?? null, problem };
 }
 

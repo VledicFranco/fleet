@@ -49,7 +49,7 @@ test('O-12 AC-2: a computer past its limit, or whose limit cannot be read, is th
   now('node memory cap reached: its sessions take 4100 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB)');
   await wait(10_000);
   assert.deepEqual(says(), ['n1', 'no room']);
-  now('node memory cap unreadable: FLEET_MAX_MEMORY_MB=4gb is not a whole number of MB, 1 or more', null);
+  now('node memory cap unreadable: FLEET_MAX_MEMORY_MB=4gb is not a whole number of MB from 1 to 1000000', null);
   await wait(10_000);
   assert.deepEqual(says(), ['n1', 'fix limit']);
   // What a node says while only a check of its own passes the limit (packages/node/src/resources/rules.test.ts has the same words).

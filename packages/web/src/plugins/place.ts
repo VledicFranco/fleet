@@ -41,10 +41,10 @@ export const KIND_WORDS: Record<ConnectionKind, string> = {
 
 /**
  * What becomes of that browser once the account is off the list, or null when nobody but the owner could use it. `others`: the
- * accounts left in it, for which it stays as open as it was. `holder`: the session that has it now: closing it stops nobody.
+ * accounts left in it, for which it stays as open as it was. `holder`: the session that has it now, which nothing here stops.
  */
 export function afterRemoval({ title, reach: { profile, agents } }: BrowserAccount, others: readonly ConnectionInfo[], holder: string | null): string | null {
-  if (agents && others.length) return `${named('Lysica may still use that browser, for')} ${listed(others.map((o) => o.title))}, and with it the login of ${title} until you sign out there.`;
+  if (agents && others.length) return `${named('Lysica may still use that browser, for')} ${listed(others.map((o) => o.title))}, and with it the login of ${title} until you sign out there.${holder ? ` ${holder} has it open now.` : ''}`;
   return agents || holder ? closedText(profile, holder).body : null;
 }
 

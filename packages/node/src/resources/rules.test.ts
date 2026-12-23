@@ -66,10 +66,10 @@ test('the limit: unset is none, and one that cannot be read starts no new work i
   assert.deepEqual(memoryLimitOf(undefined), { mb: null, problem: null });
   assert.deepEqual(memoryLimitOf(' '), { mb: null, problem: null });
   assert.deepEqual(memoryLimitOf('6000'), { mb: 6000, problem: null });
-  for (const bad of ['6GB', '0', '-1', '1.5', 'none']) {
+  for (const bad of ['6GB', '0', '-1', '1.5', 'none', '1000001', '1e300']) {
     const l = memoryLimitOf(bad);
     assert.equal(l.mb, null);
-    assert.match(l.problem!, new RegExp(`^node memory cap unreadable: FLEET_MAX_MEMORY_MB=${bad} is not a whole number of MB`), 'the hub knows it by its start');
+    assert.match(l.problem!, new RegExp(`^node memory cap unreadable: FLEET_MAX_MEMORY_MB=${bad} is not a whole number of MB from 1 to 1000000\\.`), 'the hub knows it by its start');
   }
 });
 

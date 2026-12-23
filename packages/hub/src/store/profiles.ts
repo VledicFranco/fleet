@@ -12,7 +12,7 @@ import { addColumns } from './columns.ts';
 type Row = Record<string, unknown>;
 
 /** `used`: a session ever had it, as far as this record says. The owner's switch alone puts one on record too. */
-export interface ProfileRow { nodeId: string; name: string; agents: boolean; createdAt: string; used: boolean }
+export interface ProfileRow { nodeId: string; name: string; agents: boolean; used: boolean }
 
 export class ProfileStore {
   constructor(private readonly db: DatabaseSync) {
@@ -23,11 +23,11 @@ export class ProfileStore {
   }
 
   private toRow(r: Row): ProfileRow {
-    return { nodeId: String(r.node_id), name: String(r.name), agents: Number(r.agents) === 1, createdAt: String(r.created_at), used: r.used !== 0 };
+    return { nodeId: String(r.node_id), name: String(r.name), agents: Number(r.agents) === 1, used: r.used !== 0 };
   }
 
   get(nodeId: string, key: string): ProfileRow | null {
-    const r = this.db.prepare('SELECT node_id, name, agents, created_at, used FROM browser_profiles WHERE node_id = ? AND key = ?').get(nodeId, key) as Row | undefined;
+    const r = this.db.prepare('SELECT node_id, name, agents, used FROM browser_profiles WHERE node_id = ? AND key = ?').get(nodeId, key) as Row | undefined;
     return r ? this.toRow(r) : null;
   }
 
@@ -98,6 +98,6 @@ export class ProfileStore {
   }
 
   all(): ProfileRow[] {
-    return (this.db.prepare('SELECT node_id, name, agents, created_at, used FROM browser_profiles ORDER BY node_id, key').all() as Row[]).map((r) => this.toRow(r));
+    return (this.db.prepare('SELECT node_id, name, agents, used FROM browser_profiles ORDER BY node_id, key').all() as Row[]).map((r) => this.toRow(r));
   }
 }

@@ -75,6 +75,17 @@ test('E-5 AC-1: the owner adds an account of a plugin and one in a browser, each
   } finally { await g.done(); }
 });
 
+test('E-5 AC-1: a new domain takes the other accounts of that browser along, and the log says which', async () => {
+  const g = await ground();
+  try {
+    const add = async (over: object) => String((await g.mine('POST', '/api/connections', { ...bank, ...over })).body.id);
+    const [one, two, apart] = [await add({}), await add({ title: 'The cards' }), await add({ title: 'The till', profile: 'till' })];
+    assert.equal((await g.mine('POST', `/api/connections/${one}`, { domain: 'home' })).status, 200);
+    assert.deepEqual(new Map((await g.list()).connections.map((c) => [c.id, c.domain])), new Map([[one, 'home'], [two, 'home'], [apart, 'bakery']]));
+    assert.deepEqual(g.audited().filter(([k]) => k === 'audit.connection.update'), [['audit.connection.update', 'human', { connection: one, kind: 'bank', domain: 'home', changed: ['domain'], moved: [two] }]]);
+  } finally { await g.done(); }
+});
+
 test('E-5 AC-2: Lysica reads the list, whole or of one domain, and writes none of it; nobody without a credential reads it', async () => {
   const g = await ground();
   try {

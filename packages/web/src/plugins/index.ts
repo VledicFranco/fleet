@@ -4,7 +4,7 @@
 // wrong is kit's (plugins.ts). The owner's accounts as one list by domain (E-5) are there too: a plugin's, and those in a
 // browser (BrowserAccount.tsx), which useAccounts.ts reads. Inside, in one direction: act, form ← Blocks ← Body ← CardPanel;
 // place ← AccountRow ← BrowserAccount ← Connections; PlaceFields ← Form ← Connections.
-export { mend, openLink, press, pressOf } from './act.ts';
+export { mend, openLink, press } from './act.ts';
 export { Body } from './Body.tsx';
 export { CardPanel } from './CardPanel.tsx';
 export { Connections } from './Connections.tsx';

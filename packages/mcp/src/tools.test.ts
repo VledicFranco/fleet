@@ -333,7 +333,7 @@ test('status shows what each session and each node takes, and still answers on a
   const st = await ask(() => ({ status: 200, data: { nodes: [reading] } }));
   assert.deepEqual(st.sessions[0].takes, { memMb: 1400, cpuPct: 35 });
   assert.deepEqual(st.nodes[0].takes, { memMb: 9000, totalMb: 16000, cpuPct: 210, cores: 8, sessionsMb: 1400, sessionsLimitMb: 6000 });
-  const full = await ask(() => ({ status: 200, data: { nodes: [{ ...reading, node: { ...reading.node, limitMb: null, refuses: 'node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB is not a whole number of MB, 1 or more' } }] } }));
+  const full = await ask(() => ({ status: 200, data: { nodes: [{ ...reading, node: { ...reading.node, limitMb: null, refuses: 'node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB is not a whole number of MB from 1 to 1000000' } }] } }));
   assert.match(full.nodes[0].takes.refusesWorkers, /^node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB/, 'no limit to show, and why it starts nothing');
   const old = await ask(() => { throw new Error('404: not found'); });
   assert.deepEqual([old.sessions[0].name, old.sessions[0].takes, old.nodes[0].takes], ['builder', undefined, undefined]);

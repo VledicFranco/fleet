@@ -94,7 +94,7 @@ test('a node without room for new work is a 409 to wait for, whatever the sessio
     "node memory cap held: its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). A short check of Fleet's own is running, and ends by itself. Ask again in a few minutes",
     "node memory cap reached: with a check of Fleet's own that did not end, its sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB). Restart that computer to end the check, or stop a session there",
     'node memory cap not measurable: its sessions may take 4000 MB together (FLEET_MAX_MEMORY_MB), and what they take could not be read for 2 min. The system said: shutting down',
-    'node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB is not a whole number of MB, 1 or more. No new work starts on this node until it is fixed'];
+    'node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB is not a whole number of MB from 1 to 1000000. No new work starts on this node until it is fixed'];
   for (const m of full) { const e = nodeError(m); assert.deepEqual([e.status, e.unsent, noRoom(e)], [409, true, true], m); }
   for (const opens of Object.values(ROOM_OPENS)) assert.equal(saysNoRoom(`${opens}: x`), true, `every opening a node writes is known here: ${opens}`);
   for (const m of ['node is shutting down', 'a handoff of this session is already under way', 'cwd does not exist: /node memory cap reached']) assert.equal(noRoom(nodeError(m)), false, m);

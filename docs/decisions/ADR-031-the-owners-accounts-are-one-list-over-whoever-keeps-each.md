@@ -1,6 +1,7 @@
 # ADR-031 · The owner's accounts are one list over whoever keeps each, and one used in a browser is reached by that browser's own switch
 
-- **Status:** Accepted with the owner's yes to the push that brings it to main; the owner is asked about points 3, 4 and 5 in that request.
+- **Status:** Accepted 2026-12-23 by Lysica, on the owner's word of 2026-12-22 to take the product decisions for them. What it changes in two accepted
+  records is accepted with it: ADR-024, decision 4, and ADR-010 §7 (both under «Decided by»). The owner did not choose any point of it; one word of theirs reopens it.
 - **Date:** 2026-12-22
 - **Decided by:** an agent, for task E-5 (issue #281). Amends ADR-024, decision 4: two more texts pass the guard on names (point 3); and ADR-010 §7:
   a browser's switch is on the Plugins page too, and asks first where accounts are in that browser (point 4).
@@ -29,12 +30,13 @@
    whole browser, so every account in one profile is in one domain (or all in none): adding another domain's is refused, and moving one moves
    all. The pages open it, or add an account to one that is open, only after a question that names the accounts in it. Removing the last
    account in a profile closes the switch. That stops no session: Lysica can start, restart or move none there, and one that has the
-   browser then keeps it until it is stopped. The page names it, before the yes and after. Stopping it with the account was not chosen: it may be
+   browser then keeps it until it is stopped. The page names it, before the yes and after. A start of hers that is on its way at that moment gets the browser
+   too, and the page cannot name it yet. Stopping it with the account was not chosen: it may be
    the owner's own, or in the middle of a payment.
 5. **An account in no domain is shown to the owner and to Lysica,** counted in every list she asks of one domain, and is no domain's worker's
    to use. That, and that an account's login goes only to workers of its own domain, is Lysica's instruction: the hub refuses her no
    other start until A-15 and W-7. No worker is given a credential that reads the list, but one that takes the free cookie can, like the rest
-   of the owner's page, and can write what an account is for, which she reads as the owner's words (ADR-013, T-3). O-2's AC-5 as it is
+   of the owner's page, and can write what an account is for and which domain it is in, which she reads as the owner's words (ADR-013, T-3). O-2's AC-5 as it is
    written closes neither; TM-2 of the threat model asks for both, so O-2 has to take them in.
 6. **One act removes one** (AC-3): Settings, Remove, a yes. For a plugin's it ends the access, the secrets, what was read and the row,
    as before; for a browser's, the record and, as in 4, the switch. The confirmation says that the login itself stays there, and which session has it.

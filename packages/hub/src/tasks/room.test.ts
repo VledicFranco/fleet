@@ -187,7 +187,7 @@ test('a computer gone before it was asked charges nothing', async () => {
 });
 
 test('a task whose computer never has room ends at its deadline, not before, and still says that', async () => {
-  const problem = 'node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB is not a whole number of MB, 1 or more';
+  const problem = 'node memory cap unreadable: FLEET_MAX_MEMORY_MB=6GB is not a whole number of MB from 1 to 1000000';
   const w = world({ refuses: () => `${problem}. No new work starts` });
   const { task } = await w.runner.create({ ...brief, deadlineMinutes: 5 }, 'owner');
   for (let pass = 0; pass < 4; pass++) { await w.runner.tick(); w.advance(60_000); }

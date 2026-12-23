@@ -5,7 +5,7 @@
   yes: awaiting the owner's reading», below: it stands in the code, and binds nothing (Law 5) until the owner has read it.
 - **Date:** 2026-12-20
 - **Decided by:** the owner, for task A-3 (#260); the shape by the agents that planned and built it. Amends ADR-022, decision 4.
-- **Amended by:** [ADR-031](ADR-031-the-owners-accounts-are-one-list-over-whoever-keeps-each.md), point 3, once the owner says yes to it: the name of
+- **Amended by:** [ADR-031](ADR-031-the-owners-accounts-are-one-list-over-whoever-keeps-each.md), point 3 (accepted 2026-12-23 by Lysica): the name of
   an account of the owner's outside Fleet, and what it is for, pass the guard of decision 4 too (`fleet_connections`).
 
 ## Added after the owner's yes: awaiting the owner's reading

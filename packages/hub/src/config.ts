@@ -22,8 +22,8 @@ export interface HubEnv {
 
 const complain = (line: string) => console.error(`[fleet-hub] ${line}`);
 
-/** A number of the hub's settings; undefined, for its default, where it is unset or makes no sense, which is then said. */
-export const setting = (env: NodeJS.ProcessEnv, name: string, rule: NumberRule): number | undefined => numberEnv(env, name, rule, (what) => complain(`${what}: using the default`));
+/** A number of the hub's settings; undefined, for its default, where it is unset or makes no sense, which is then said with what holds `instead`. */
+export const setting = (env: NodeJS.ProcessEnv, name: string, rule: NumberRule, instead = 'using the default'): number | undefined => numberEnv(env, name, rule, (what) => complain(`${what}: ${instead}`));
 
 /** A limit on the supervisor (rules/budget.ts limitFrom): unset is none; a bad value warns and is 0. */
 function limitEnv(env: NodeJS.ProcessEnv, name: string, max: number): number | undefined {
@@ -43,7 +43,7 @@ export function readHubEnv(env: NodeJS.ProcessEnv, hasChannel: boolean): HubEnv 
   delete env.FLEET_KEEPER;
   delete env.FLEET_RELEASE;
   if (underKeeper) delete env.TSX_TSCONFIG_PATH; // Fleet's own tsconfig, read by tsx at the start (childEnv)
-  const port = setting(env, 'FLEET_HUB_PORT', { min: 0, max: 65_535, whole: true }) ?? 7300; // 0: one the system chooses
+  const port = setting(env, 'FLEET_HUB_PORT', { min: 0, max: 65_535, whole: true }) ?? 7300;
   const host = env.FLEET_HUB_HOST ?? '127.0.0.1';
   const publicUrl = env.FLEET_HUB_PUBLIC_URL || `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`;
   const dataDir = path.resolve(env.FLEET_HUB_DATA ?? path.join(os.homedir(), '.fleet', 'hub'));
@@ -53,8 +53,8 @@ export function readHubEnv(env: NodeJS.ProcessEnv, hasChannel: boolean): HubEnv 
       publicUrl,
       domains: domainsOrExit(env.FLEET_DOMAINS, dataDir), // the owner's lives (A-14)
       allowedPermissionModes: (env.FLEET_ALLOWED_PERMISSION_MODES ?? 'default,acceptEdits,plan,auto,dontAsk').split(',').map((s) => s.trim()),
-      // Unset: no cap per account (each node still has FLEET_MAX_SESSIONS). A bad value warns and leaves it uncapped.
-      maxSessionsPerAccount: setting(env, 'FLEET_MAX_SESSIONS_PER_ACCOUNT', { min: 1, max: 1000, whole: true }),
+      // Unset: no cap per account (each node still has FLEET_MAX_SESSIONS). A bad value warns that none holds.
+      maxSessionsPerAccount: setting(env, 'FLEET_MAX_SESSIONS_PER_ACCOUNT', { min: 1, max: 1000, whole: true }, 'no cap per account holds until it is fixed'),
       // The supervisor's budget (V-4); 0 forbids it. Unset: that limit caps nothing; a bad value warns and forbids (a typo
       // never lifts a limit the owner meant to set).
       supervisor: {

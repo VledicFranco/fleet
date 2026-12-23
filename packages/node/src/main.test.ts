@@ -24,7 +24,7 @@ test('a node says every number of its settings that makes no sense, and what hol
     assert.deepEqual(run({ FLEET_MAX_SESSIONS: '8x', FLEET_MAX_MEMORY_MB: '7GB', FLEET_HEARTBEAT_MS: '15s' }), [
       '[fleet-node] FLEET_HEARTBEAT_MS=15s is not a whole number of ms from 100 to 3600000: using the default',
       '[fleet-node] node session cap unreadable: FLEET_MAX_SESSIONS=8x is not a whole number from 0 to 1000. No new work starts on this node until it is fixed',
-      '[fleet-node] node memory cap unreadable: FLEET_MAX_MEMORY_MB=7GB is not a whole number of MB, 1 or more. No new work starts on this node until it is fixed',
+      '[fleet-node] node memory cap unreadable: FLEET_MAX_MEMORY_MB=7GB is not a whole number of MB from 1 to 1000000. No new work starts on this node until it is fixed',
     ]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
