@@ -25,6 +25,9 @@ export const scrolls: Array<{ what: string | undefined; top: number | undefined 
 
 const LINE = 20;
 
+/** The words of what the page scrolled into view, oldest first. */
+export const brought: string[] = [];
+
 class Node {
   childNodes: Node[] = [];
   parentNode: Node | null = null;
@@ -70,6 +73,10 @@ class Node {
   /** A browser takes its time: the test says where it is by then (`lay`). */
   scrollTo(to: { top?: number }) { scrolls.push({ what: this.attributes.class, top: to.top }); }
   focus() { /* nobody is at the keyboard */ }
+  select() { /* as above */ }
+  scrollIntoView() { brought.push(this.textContent); }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0 }; }
+  contains(n: Node | null): boolean { return this.all().includes(n!); }
   matches() { return false; }
   get textContent(): string { return this.words + this.nodeValue + this.childNodes.map((c) => c.textContent).join(''); }
   set textContent(v: string) { this.childNodes = []; this.words = v; }
@@ -84,9 +91,10 @@ const page = Object.assign(new Node('#document', 9), {
   addEventListener: (what: string, fn: () => void) => { if (what === 'scroll') watching.add(fn); if (what === 'visibilitychange') looking.add(fn); },
   removeEventListener: (_: string, fn: () => void) => { watching.delete(fn); looking.delete(fn); },
   createTextNode: (v: string) => Object.assign(make('#text', 3), { nodeValue: v }),
-  visibilityState: 'visible', hidden: false, body: new Node('BODY'), documentElement: new Node('HTML'), activeElement: null as Node | null,
+  querySelector: () => null, visibilityState: 'visible', hidden: false, body: new Node('BODY'), documentElement: new Node('HTML'), activeElement: null as Node | null,
 });
 page.activeElement = page.body;
+page.body.ownerDocument = page;
 
 /** Replaces a global of the browser's. */
 export const put = (name: string, value: unknown): void => { Object.defineProperty(globalThis, name, { value, configurable: true, writable: true }); };
@@ -156,7 +164,11 @@ export function newPage(): void {
   hub.clear();
   calls.length = 0;
   scrolls.length = 0;
+  brought.length = 0;
 }
+
+/** Lets what the hub answered reach the page, which reads it in a few turns of its own. */
+export const answered = (): Promise<void> => act(async () => { for (let i = 0; i < 3; i++) await new Promise((r) => { setImmediate(r); }); });
 
 /** Lets `ms` go by in small steps, as a browser draws between its timers. */
 export async function wait(ms: number): Promise<void> {
@@ -179,10 +191,10 @@ export interface Drawn {
   close(): Promise<void>;
 }
 
-/** Draws `view`. */
+/** Draws `view`. What it draws into the body (a dialog) is found as well. */
 export async function draw(view: ReactNode): Promise<Drawn> {
   const box = make('div'), root = createRoot(box as unknown as Element);
-  const find = (id: string) => box.all().find((n) => n.attributes['data-testid'] === id || n.attributes.title === id);
+  const find = (id: string) => [...box.all(), ...page.body.all()].find((n) => n.attributes['data-testid'] === id || n.attributes.title === id);
   const propsOf = (n: Node | undefined) => (n ? Object.entries(n).find(([k]) => k.startsWith('__reactProps$'))?.[1] as Record<string, unknown> : {});
   const show = (v: ReactNode) => act(async () => { root.render(v); });
   const fire = (id: string, on: string, event: object = {}) => act(async () => { const p = propsOf(find(id)); if (!p.disabled) (p[on] as ((e: object) => void) | undefined)?.(event); });

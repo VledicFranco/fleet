@@ -2,20 +2,25 @@
 // trust its folder, another account once its own is out of usage, a permission, and what Lysica suggests to tell it. All of
 // it comes by itself, over a page the owner is about to tap: so every answer is an AnswerButton (UX.md rule 2). While the hub
 // is out of reach none can be given: what is shown is old, and an answer would not arrive.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SessionInfo, Suggestion } from '@fleet/protocol';
 import { del, errorText, named, notAnswered, post, ui } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
 import { AnswerButton, Icon, navigate, sessionPath, shortPath, useLost, useQuestion, useSteady, type Stuck } from '../kit/index.ts';
 import { LoginLink } from './LoginLink.tsx';
 
-export function Asks({ s, online, node, account, stuck, suggestions, asks, link = null }: {
+export function Asks({ s, online, node, account, stuck, suggestions, asks, link: shown = null }: {
   s: SessionInfo; online: boolean; node: string; account: string; /** Out of usage, what helps while no other account can take it on; null while one can. */ stuck: Stuck | null;
   suggestions: Suggestion[]; /** Why nothing can be sent to it now. */ asks: string | null;
-  /** The page its login asks to open, as its terminal shows it. */ link?: string | null;
+  /** The page a login asks to open, as its terminal shows it. */ link?: string | null;
 }) {
   const base = `/api/sessions/${encodeURIComponent(s.id)}`;
   const lost = useLost() !== null;
+  // Only while Claude Code itself stands at its login: what a terminal shows at any other time is only text.
+  const link = online && s.role === 'login' && s.state === 'gate' && s.gate === 'login' ? shown : null;
+  const setup = useRef<HTMLDivElement>(null), brought = useRef<string | null>(null);
+  // On a phone the key that brought it is under the terminal, and its buttons come above that. Once: the terminal may be drawn again.
+  useEffect(() => { if (link && brought.current !== link) { brought.current = link; setup.current?.scrollIntoView({ block: 'nearest' }); } }, [link]);
   return (
     <>
       <AskedHere session={s.id} />
@@ -30,7 +35,7 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link 
         </div>
       )}
       {online && s.state === 'gate' && s.gate !== 'trust' && (
-        <div className="banner banner-needs" data-testid="gate-banner">
+        <div ref={setup} className="banner banner-needs" data-testid="gate-banner">
           <div><Icon name="login" /> <b className="grow min0">{s.role === 'login' ? 'Finish the login in the terminal below' : 'Claude Code is waiting at a setup screen'}</b></div>
           <div className="muted small">{link ? 'Open the page on any device, log in there, then paste the code it gives you here.' : s.gate === 'login' || s.role === 'login' ? 'Press Enter to pick the subscription login, open the link it shows on any device, then paste the code here.' : 'Answer it in the terminal: click into it and type, or use the keys under it.'}</div>
           {link && <LoginLink href={link} />}

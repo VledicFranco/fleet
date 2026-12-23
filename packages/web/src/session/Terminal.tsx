@@ -20,9 +20,15 @@ declare global {
   }
 }
 
-function screenRows(term: Terminal): string[] {
+/** The rows on the screen, after `above` of those that went off its top. */
+function screenRows(term: Terminal, above = 0): string[] {
   const buf = term.buffer.active;
-  return Array.from({ length: term.rows }, (_, i) => (buf.getLine(buf.baseY + i)?.translateToString(true) ?? '').replace(/\s+$/, ''));
+  return Array.from({ length: above + term.rows }, (_, i) => (buf.getLine(buf.baseY - above + i)?.translateToString(true) ?? '').replace(/\s+$/, ''));
+}
+/** The page its login asks to open. On a screen of a phone's width the address alone is a dozen rows, and may begin above it. */
+function loginOn(term: Terminal): string | null {
+  const above = Math.min(term.buffer.active.baseY, 40);
+  return loginLink(screenRows(term, above), above);
 }
 const screenText = (term: Terminal): string => screenRows(term).join('\n').replace(/\n+$/, '');
 
@@ -86,7 +92,7 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin }: {
     const written = () => {
       end.follow();
       setBlank(term.buffer.active.baseY === 0 && lastLine(term) < 0);
-      login.current?.(loginLink(screenRows(term)));
+      if (login.current) login.current(loginOn(term));
     };
 
     let lastSeq = -1;

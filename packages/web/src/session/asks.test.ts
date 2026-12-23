@@ -6,7 +6,7 @@ import { act, createElement } from 'react';
 import type { AccountInfo, SessionInfo, Suggestion } from '@fleet/protocol';
 import { ui, wsManager as store } from '../data/index.ts';
 import type { Stuck } from '../kit/index.ts';
-import { calls, draw, hub, newPage, put, wait } from '../page.testkit.ts';
+import { brought, calls, draw, hub, newPage, put, wait } from '../page.testkit.ts';
 import { Asks } from './Asks.tsx';
 
 const session = (over: object) => ({ id: 's', name: 'api', cwd: '/w/api', accountId: 'a', role: 'worker', createdAt: '2026-01-01T00:00:00Z', ...over }) as unknown as SessionInfo;
@@ -155,8 +155,20 @@ test('the page a login asks to open has its buttons while its terminal shows it;
   assert.equal(p.text('login-address'), null);
   await p.tap('login-copy');
   assert.deepEqual([p.text('login-address'), selected], [href, 1]);
+  // The keys that brought it are under the terminal, and a phone is scrolled down to them: it is brought into view, once.
+  const banner = brought.filter((words) => words.includes('Open the login page'));
+  assert.equal(banner.length, 1);
+  assert.match(banner[0], /^\s*Finish the login/);
   await p.show(at(null));
   assert.equal(p.text('login-open'), null);
+  await p.show(at(href));
+  assert.notEqual(p.text('login-open'), null);
+  assert.equal(brought.length, 1, 'the terminal was only drawn again');
+  // Claude Code stands at another screen by now, whatever the terminal still shows; and a session that is no login has none.
+  for (const over of [{ gate: 'onboarding' }, { role: 'worker' }, { state: 'idle', gate: null }] as Array<Partial<SessionInfo>>) {
+    await p.show(createElement(Asks, { s: { ...s, ...over }, online: true, node: 'desk', account: 'main', stuck: null, suggestions: [], asks: null, link: href }));
+    assert.equal(p.text('login-open'), null, JSON.stringify(over));
+  }
   assert.deepEqual(sent(), []);
   await p.close();
 });
