@@ -8,7 +8,7 @@ server-side copy of its screen, and make sure that when it stops, everything it 
 `@fleet/terminal` (`src/index.ts`):
 - **PTY port** (`src/pty.ts`): `PtySpawner`, `PtyProcess`, `PtyOptions`, `PtyExit`; the adapter `nodePtySpawner`;
   `stopPty(p, graceMs)` (SIGHUP, a grace period, then SIGKILL and the process tree).
-- **Screen mirror** (`src/mirror.ts`): `TerminalMirror` numbers every output chunk (`seq`), keeps a bounded ring, feeds
+- **Screen mirror** (`src/mirror.ts`): `TerminalMirror` numbers every output chunk (`seq`), feeds
   a headless xterm, and answers `snapshot()` (for a late joiner: screen plus the `seq` it covers), `screenText()`,
   `preview(lines)`, `drawn()` (the screen cell by cell, dim or inverse and in which colour, the cursor and whether the program shows it, and whether a frame is
   being drawn), `onChunk(cb)`, `resize`, `flush`.

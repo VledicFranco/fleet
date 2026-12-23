@@ -1,4 +1,4 @@
-// Server-side screen model: every PTY chunk is numbered (seq), kept in a bounded ring, and fed to a
+// Server-side screen model: every PTY chunk is numbered (seq) and fed to a
 // headless xterm so we can serve exact snapshots (late-join), plain-text screen reads (supervisor) and the screen as
 // drawn, cell by cell with the cursor (what a program shows in grey, or where its cursor stands).
 import { createRequire } from 'node:module';
@@ -26,8 +26,6 @@ export interface DrawnScreen { rows: DrawnCell[][]; cursor: { row: number; col: 
 export class TerminalMirror {
   private readonly term: HeadlessTerminal;
   private readonly ser: SerializeAddonT;
-  private ring: Chunk[] = [];
-  private ringBytes = 0;
   private readonly listeners = new Set<(c: Chunk) => void>();
   /** seq of the last chunk received. */
   seq = 0;
@@ -36,8 +34,8 @@ export class TerminalMirror {
   /** Whether the program shows the cursor (DECTCEM), which xterm keeps to itself. */
   private cursorShown = true;
 
-  constructor(cols: number, rows: number, private readonly opts: { scrollback?: number; maxRingBytes?: number } = {}) {
-    this.term = new Terminal({ cols, rows, scrollback: opts.scrollback ?? 5000, allowProposedApi: true });
+  constructor(cols: number, rows: number) {
+    this.term = new Terminal({ cols, rows, scrollback: 5000, allowProposedApi: true });
     this.ser = new SerializeAddon();
     this.term.loadAddon(this.ser as never);
     // Watched, not handled: each returns false, and xterm does what it always does with the sequence.
@@ -48,16 +46,9 @@ export class TerminalMirror {
     this.term.parser.registerEscHandler({ final: 'c' }, () => { this.cursorShown = true; return false; }); // full reset
   }
 
-  get cols(): number { return this.term.cols; }
-  get rows(): number { return this.term.rows; }
-
   write(data: string): Chunk {
     const seq = ++this.seq;
     const chunk = { seq, data };
-    this.ring.push(chunk);
-    this.ringBytes += data.length;
-    const max = this.opts.maxRingBytes ?? 1_000_000;
-    while (this.ringBytes > max && this.ring.length > 1) this.ringBytes -= this.ring.shift()!.data.length;
     this.term.write(data, () => { this.parsedSeq = seq; });
     for (const l of this.listeners) l(chunk);
     return chunk;
@@ -80,12 +71,6 @@ export class TerminalMirror {
   async snapshot(): Promise<Snapshot> {
     await this.flush();
     return { seq: this.parsedSeq, cols: this.term.cols, rows: this.term.rows, data: this.ser.serialize({ scrollback: 1000 }) };
-  }
-
-  /** Chunks after `seq` still in the ring (null if the ring no longer reaches back that far). */
-  since(seq: number): Chunk[] | null {
-    if (this.ring.length && this.ring[0].seq > seq + 1) return null;
-    return this.ring.filter((c) => c.seq > seq);
   }
 
   /** Visible screen as plain text (what a human sees). Synchronous; call flush() first for exactness. */

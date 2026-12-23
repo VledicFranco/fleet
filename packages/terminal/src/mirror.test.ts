@@ -14,16 +14,7 @@ test('mirror numbers chunks, snapshots and reads text (alt screen included)', as
   m2.write(snap.data);
   await m2.flush();
   assert.equal(m2.screenText(), m.screenText());
-  assert.deepEqual(m.since(1)?.map((c) => c.seq), [2]);
   m.dispose(); m2.dispose();
-});
-
-test('ring trims but reports gaps', () => {
-  const m = new TerminalMirror(20, 5, { maxRingBytes: 10 });
-  for (let i = 0; i < 10; i++) m.write('xxxxx');
-  assert.equal(m.since(0), null);
-  assert.ok(m.since(9)!.length === 1);
-  m.dispose();
 });
 
 test('node-pty spawns, mirrors and stops a process', async () => {
