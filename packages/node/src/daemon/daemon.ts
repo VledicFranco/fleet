@@ -155,7 +155,7 @@ export class Daemon implements RpcTarget {
     for (const ps of st.sessions) {
       if (!RESUMABLE_ROLES.has(ps.info.role) || !this.accounts.has(ps.info.accountId)) continue;
       const wasRunning = ps.info.state !== 'exited';
-      const s = this.createSession({ ...ps.info, pid: null, preview: ps.info.preview ?? '' }, currentExtras(ps.extras));
+      const s = this.createSession({ ...ps.info, pid: null, preview: ps.info.preview ?? '' }, currentExtras(ps.extras), ps.pastLimits);
       if (!wasRunning) continue;
       this.resumed.add(s.id);
       if (this.cfg.onTrial) this.held.set(s.id, ps);
@@ -325,8 +325,8 @@ export class Daemon implements RpcTarget {
     };
   }
 
-  private createSession(info: SessionInfo, extras?: LaunchExtras): ManagedSession {
-    const s = new ManagedSession(this.host(), info, extras ?? {});
+  private createSession(info: SessionInfo, extras?: LaunchExtras, pastLimits?: string[]): ManagedSession {
+    const s = new ManagedSession(this.host(), info, extras ?? {}, pastLimits);
     this.sessions.set(info.id, s);
     if (extras) this.extras.set(info.id, extras);
     return s;

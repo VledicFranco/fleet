@@ -24,6 +24,13 @@ test('the question a session waits with is not written down, nor its screen at a
   assert.equal(asks.pendingPermission?.summary, '{"text":"hunter2"}', 'the live one keeps it');
 });
 
+test('the limits a session went on after are saved with it, or not named at all: also of one that died on trial, those it knew as it died, since its conversation shows them', () => {
+  const past = ['You\'ve hit your session limit · resets 3am (UTC)'], died = info('b', { state: 'exited', exitCode: 137 }), before: PersistedSession = { info: info('b', { state: 'busy' }) };
+  const out = savedSessions([{ ...s(info('a')), pastLimits: past }, { ...s(died), pastLimits: past }, { ...s(info('c')), pastLimits: [] }], new Map([['b', before]]), new Map());
+  assert.deepEqual(out, [{ info: info('a'), extras: undefined, pastLimits: past }, { ...before, pastLimits: past }, { info: info('c'), extras: undefined }]);
+  assert.equal(before.pastLimits, undefined, 'what the trial found is left as it was');
+});
+
 test('on trial, a session whose own process died is saved as held; one killed or exited cleanly is saved as it is', () => {
   const before: PersistedSession = { info: info('a', { state: 'busy' }) };
   const held = new Map([['a', before], ['b', { info: info('b', { state: 'busy' }) }], ['c', { info: info('c', { state: 'busy' }) }]]);

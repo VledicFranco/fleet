@@ -18,6 +18,8 @@ import { Stands } from './stands.ts';
 import { TrustGate } from './trust.ts';
 import { Typing } from './typing.ts';
 
+/** How many of the limits it went on after are known, and saved with it: a conversation that shows an older one is not looked for. */
+const PAST_LIMITS = 50;
 /** What a process that ended can leave on a screen: the other screen of a full-screen program, colours, a scroll region, its last picture. */
 const WIPE = '\x1b[?1049l\x1b[m\x1b[r\x1b[2J\x1b[H';
 
@@ -86,8 +88,10 @@ export class ManagedSession {
   /** A sealed session's last whole answer; any other's is in info.lastMessage. */
   answer: string | null = null;
 
-  constructor(private readonly host: SessionHost, public info: SessionInfo, private extras: LaunchExtras = {}) {
+  /** `past`: the limits it had gone on after as the node last ran (`pastLimits`). */
+  constructor(private readonly host: SessionHost, public info: SessionInfo, private extras: LaunchExtras = {}, past: readonly string[] = []) {
     this.mirror = new TerminalMirror(info.cols, info.rows);
+    this.past = new Set(past);
   }
 
   get id(): string { return this.info.id; }
@@ -303,7 +307,7 @@ export class ManagedSession {
     if (o.patch?.state === 'busy') this.workedAt = Date.now();
     if (p.hook_event_name === 'Stop' && this.cutByStop === 'turn') this.cutByStop = null; // it had just finished
     if (o.promptTaken) { this.notes.took(typeof p.prompt === 'string' ? p.prompt : ''); this.trust.passed(); }
-    if (o.clearedLimit !== null) this.pastLimits.add(o.clearedLimit);
+    if (o.clearedLimit !== null) this.wentOnAfter(o.clearedLimit);
     this.questions.hook(o, Date.now());
     const patch = this.withCard(o.patch ?? {});
     if (Object.keys(patch).length) this.set(patch);
@@ -346,7 +350,7 @@ export class ManagedSession {
   markLimited(message: string, since: string | null = null): void {
     const { state, limitHit: told } = this.info, { limitHit, news } = limitedBy(told, message, now(), since);
     if (!news && state === 'limited' && told?.message === limitHit.message) return;
-    if (news && told) this.pastLimits.add(told.message);
+    if (news && told) this.wentOnAfter(told.message);
     this.set({ ...this.uncovered(), state: 'limited', limitHit, pendingPermission: null });
     if (news) this.host.limit(this, message);
   }
@@ -405,12 +409,19 @@ export class ManagedSession {
     this.notes.looked(); // a note that stands nowhere any more is not out, though no prompt asks now (note.ts)
   }
 
-  /** The limit notices it went on after: they stay in its conversation, and screenOutcome tells only another one. */
-  private readonly pastLimits = new Set<string>();
+  /** The limit notices it went on after, the last one last: they stay in its conversation, which a start draws again, and screenOutcome tells only another one. */
+  private readonly past: Set<string>;
+  get pastLimits(): string[] { return [...this.past]; }
+  /** (What is set after this has them saved.) */
+  private wentOnAfter(notice: string): void {
+    this.past.delete(notice);
+    this.past.add(notice);
+    if (this.past.size > PAST_LIMITS) this.past.delete(this.pastLimits[0]);
+  }
 
   /** It goes on without a prompt (a handoff, a revive): the notice it stopped at is an old one from here on. */
   clearLimit(): void {
-    for (const notice of [this.info.limitHit?.message, this.lastClass?.limit]) if (notice) this.pastLimits.add(notice);
+    for (const notice of [this.info.limitHit?.message, this.lastClass?.limit]) if (notice) this.wentOnAfter(notice);
     this.set({ limitHit: null });
   }
 

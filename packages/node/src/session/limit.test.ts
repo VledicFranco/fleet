@@ -16,8 +16,8 @@ const notice = (said: string, cols: number) => `❯ do some work\r\n  ⎿ \u00a0
 const words = (hour: string) => `You've hit your session limit · resets ${hour} (UTC)`;
 const WIDTHS = [120, 60, 47, 45, 30, 100, 47, 120];
 
-function session(t: TestContext, saved?: Partial<SessionInfo>) {
-  const w = typed(t, false, saved), told: string[] = [];
+function session(t: TestContext, saved?: Partial<SessionInfo>, past?: readonly string[]) {
+  const w = typed(t, false, saved, past), told: string[] = [];
   (w.s as unknown as { host: { limit(_: unknown, message: string): void } }).host.limit = (_, message) => { told.push(message); };
   /** Its screen is read now, not when its timer says so. */
   const look = () => (w.s as unknown as { classify(): Promise<void> }).classify();
@@ -169,6 +169,40 @@ test('a limit that a session had before a restart of the node keeps its time as 
     await w.at(47, '3am');
     assert.deepEqual(w.is(), ['busy', null, []], 'and once it went on, that notice is an old one');
   }
+});
+
+/** What the node writes down of the limits this session went on after, read again. */
+const written = (w: ReturnType<typeof session>): string[] => JSON.parse(JSON.stringify(w.s.pastLimits));
+
+test('a limit that a session had gone on after before a restart of the node is an old one after it too, at any width and scrolled to alone: the session is at rest, and its account is not told; the next one is told', async (t) => {
+  for (const cols of [120, 47, 30]) {
+    const before = session(t);
+    await before.at(120, '3am');
+    before.goOn();
+    await before.at(120, '3am', '8am');
+    before.goOn();
+    const w = session(t, { state: 'busy' }, written(before));
+    for (const hours of [['3am', '8am'], ['8am'], ['3am']]) {
+      await w.at(cols, ...hours);
+      assert.deepEqual(w.is(), ['idle', null, []], `${hours} at ${cols}`);
+    }
+    await w.at(cols, '8am', '11am');
+    assert.deepEqual(w.is(), ['limited', words('11am'), [words('11am')]], String(cols));
+    w.goOn();
+    assert.deepEqual(written(w), ['3am', '8am', '11am'].map(words), 'and so on over the next restart');
+    w.hook('StopFailure', { error: 'rate_limit', last_assistant_message: words('3am') });
+    assert.deepEqual(w.is(), ['limited', words('3am'), [words('11am'), words('3am')]], 'one with the words of an old one is told by its hook');
+  }
+});
+
+test('of the limits a session went on after the last 50 are kept, one that came again among the last', (t) => {
+  const w = session(t), said = (n: number) => `You've hit your weekly limit · resets Jan ${n % 28 + 1}, ${2027 + Math.floor(n / 28)}, 3am (UTC)`;
+  for (const n of [...Array(60).keys(), 12]) {
+    w.hook('StopFailure', { error: 'rate_limit', last_assistant_message: said(n) });
+    assert.equal(w.s.info.limitHit?.message, said(n));
+    w.goOn();
+  }
+  assert.deepEqual(written(w), [...Array(60).keys()].filter((n) => n >= 10 && n !== 12).concat(12).map(said));
 });
 
 test('one that it runs into after that restart is told, with a time of its own: from the screen where its words are others, and by the hook of the turn that ended, whatever its words', async (t) => {

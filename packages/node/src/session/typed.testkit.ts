@@ -49,10 +49,10 @@ export const until = async (what: () => boolean, ms = 3000) => { for (const t = 
 
 /**
  * A session on a PTY that writes down what it is given (`written`, for every process it had) and draws what the test says. A dialog goes by
- * a digit it offers or Esc, and by no other key; `echo` shows a paste in its prompt box and takes an Enter, as Claude Code does. `saved`: what the
- * node had written down of it, where this is its start after a restart of the node.
+ * a digit it offers or Esc, and by no other key; `echo` shows a paste in its prompt box and takes an Enter, as Claude Code does. `saved` and `past` (the limits
+ * it had gone on after): what the node had written down of it, where this is its start after a restart of the node.
  */
-export function typed(t: { after(f: () => void): void }, echo = false, saved: Partial<SessionInfo> = {}) {
+export function typed(t: { after(f: () => void): void }, echo = false, saved: Partial<SessionInfo> = {}, past?: readonly string[]) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-session-'));
   const written: string[] = [], events: Array<{ kind: string; data: Record<string, unknown> }> = [];
   let print = (_: string) => {}, offered: string[] = [];
@@ -75,7 +75,7 @@ export function typed(t: { after(f: () => void): void }, echo = false, saved: Pa
       kill: () => { if (!exit) { exit = { exitCode: 0 }; exited(exit); } },
     };
   };
-  const s = new ManagedSession({ ...host(dir, process.execPath, []), spawner: spawner as never, event: (_, kind, data) => { events.push({ kind, data }); } }, { ...info(dir), ...saved });
+  const s = new ManagedSession({ ...host(dir, process.execPath, []), spawner: spawner as never, event: (_, kind, data) => { events.push({ kind, data }); } }, { ...info(dir), ...saved }, {}, past);
   s.start(Object.keys(saved).length > 0);
   t.after(() => { s.dispose(); fs.rmSync(dir, { recursive: true, force: true }); });
   const hook = (name: string, more: object = {}) => s.handleHook({ hook_event_name: name, ...more });
