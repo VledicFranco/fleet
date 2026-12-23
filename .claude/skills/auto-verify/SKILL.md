@@ -25,7 +25,8 @@ Run it as a **separate evaluator** when the lane pushed (a fresh subagent with t
 
 ## Verdict
 - **PASS:** CI green, local record green, gates green.
-- **FAIL:** say which, with the failing job's log lines (`gh run view <id> --log-failed | tail -50`). If the lane
+- **FAIL:** say which, with each failing job's log lines (`gh run view --job <job id> --log-failed | tail -50`; the
+  browser suite is three jobs). If the lane
   pushed it, `/auto-ship` §4.2 runs the rollback; otherwise the owner decides.
 
 ```

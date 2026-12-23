@@ -83,7 +83,7 @@ const fits = async (page: Page, s: Pick<Size, 'touch'>, where: string) => {
 // local-ci: its top-level blocks stand alone. Each runs after the fleet above has started, and local CI may run them
 // in different containers, each with a fleet of its own (docs/standards/local-ci.md). At every size the canvas is only
 // looked at, each size in a page of its own; the rest change the fleet, and each counts on what the one before left.
-// Where local CI cuts it, only a whole run (`npm run e2e`, GitHub's CI) shows the sizes leave the fleet as the rest need.
+// Where local CI cuts it, only a run of the whole file (`npm run e2e`, GitHub's CI) shows the sizes leave the fleet as the rest need.
 test.describe('at every size it opens in', () => {
   for (const s of SIZES) {
     test(`${s.name} (${s.width}x${s.height}): all of it in view and large enough to press, nothing under the page's own controls, nothing scrolls`, async ({ browser }) => {

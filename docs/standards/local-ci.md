@@ -84,9 +84,9 @@ One after another: 505 s (2026-12-18).
   Read line by line, that misses a test made under a name from another module (`it`): the check below is what
   catches it, and the run is red. Almost every spec is serial for the whole file, and its tests count on what the
   ones before left. `mission.spec.ts` says it, and has two blocks: every size, which only looks, and a serial block
-  that uses the fleet. It is cut where it stands rather than split into two spec files: wherever there is no shard to
-  fill (`npm run e2e`, GitHub's CI, a run with one shard) it runs whole, on one fleet start, and its blocks keep the
-  helpers they share in the file. Two files would start a second fleet in each of those runs and move the helpers into
+  that uses the fleet. It is cut where it stands rather than split into two spec files: wherever no file is cut
+  (`npm run e2e`, a run with one shard, GitHub's CI, whose three parts are whole files) it runs whole, on one fleet
+  start, and its blocks keep the helpers they share in the file. Two files would start a second fleet in each of those runs and move the helpers into
   `packages/e2e/src`. Wrong if: keeping `blocks()` right costs more review than that second fleet start, or a spec
   whose blocks do not stand alone is given the line; then split the file in two and delete the cut, keeping the check
   below.

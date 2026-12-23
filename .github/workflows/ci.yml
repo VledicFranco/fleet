@@ -30,16 +30,34 @@ jobs:
       - run: npm test
       - name: Tools tests (hooks, the lane's classifier)
         run: npm run test:tools
+
+  # The browser suite in three parts side by side: whole, in one job after the checks, it outgrew 25 minutes and was cut off.
+  # Playwright deals the spec files out: each is in one part, and one part's red does not stop the others.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:web
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
         working-directory: packages/e2e
-      - name: Playwright suite (real hub and nodes, fake-claude)
-        run: npm run e2e
+      - name: Playwright suite (real hub and nodes, fake-claude), part ${{ matrix.part }} of ${{ strategy.job-total }}
+        run: npm --workspace @fleet/e2e test -- --shard=${{ matrix.part }}/${{ strategy.job-total }}
       - name: Keep Playwright traces and screenshots on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright
+          name: playwright-${{ matrix.part }}
           path: |
             packages/e2e/test-results
             packages/e2e/playwright-report
