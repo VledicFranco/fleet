@@ -208,6 +208,7 @@ test('lanes: the browser suite brings the list of its tests, and each shard its 
   assert.match(l.get('list')[0].run, /playwright test --list --reporter=json$/);
   const browser = [...l].filter(([n]) => n.startsWith('e2e-')).map(([, c]) => c.find((x) => x.report));
   assert.deepEqual(browser.map((c) => c.files), [[at('m')], [at('a'), at('c')], [at('m'), at('b')]]);
+  assert.ok(browser.every((c) => / E2E_SHOTS=off .* playwright test --trace off --reporter=list,json tests\//.test(c.run)), 'nothing is made that goes with the container unseen');
   assert.match(browser[0].run, / tests\/m\.spec\.ts:4$/);
   assert.match(browser[2].run, / tests\/m\.spec\.ts:10 tests\/b\.spec\.ts$/);
   assert.deepEqual(browser.map((c) => c.name), ['e2e: m:4', 'e2e: a, c', 'e2e: m:10, b']);

@@ -119,6 +119,13 @@ export function shards(files, count, seconds = {}, sourceOf = () => null) {
 /** The spec file a Playwright target names (`<file>` or `<file>:<line>`). */
 export const fileOf = (target) => target.replace(/:\d+$/, '');
 
+/**
+ * The browser tests of `targets` (spec files, or `<file>:<line>` for a block), as Playwright's command. No trace, and
+ * `E2E_SHOTS=off` asks packages/e2e for no review pictures: both go with the container, unseen. `npm run e2e` and
+ * GitHub's CI keep them.
+ */
+const browser = (targets) => `cd packages/e2e && E2E_SHOTS=off PLAYWRIGHT_JSON_OUTPUT_NAME=/tmp/e2e.json npx playwright test --trace off --reporter=list,json ${targets.map((f) => f.replace('packages/e2e/', '')).join(' ')}`;
+
 /** Every lane with its checks: the fixed ones, then the browser suite's: the list of its tests, and its shards. */
 export function lanes({ specs, count, seconds, sourceOf, e2e = true }) {
   const out = new Map();
@@ -132,7 +139,7 @@ export function lanes({ specs, count, seconds, sourceOf, e2e = true }) {
       { lane: `e2e-${i + 1}`, name: `web build (e2e-${i + 1})`, limit: 300, run: 'npm run build:web', quiet: true },
       { lane: `e2e-${i + 1}`, name: `e2e: ${names.join(', ')}`, limit: 1800, files: [...new Set(targets.map(fileOf))],
         cut: [...new Set(targets.filter((f) => f !== fileOf(f)).map(fileOf))], report: '/tmp/e2e.json',
-        run: `cd packages/e2e && PLAYWRIGHT_JSON_OUTPUT_NAME=/tmp/e2e.json npx playwright test --reporter=list,json ${targets.map((f) => f.replace('packages/e2e/', '')).join(' ')}` },
+        run: browser(targets) },
     ]);
   });
   return out;

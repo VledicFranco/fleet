@@ -103,6 +103,8 @@ One after another: 505 s (2026-12-18).
   `packages/e2e/src`. Wrong if: keeping `blocks()` right costs more review than that second fleet start, or a spec
   whose blocks do not stand alone is given the line; then split the file in two and delete the cut, keeping the check
   below.
+- **No traces or review pictures** in the shards (`--trace off`, `E2E_SHOTS=off`): they went with the container, so
+  nobody saw them. For a red browser test's trace, run its file: `npm run e2e -- tests/<spec>.spec.ts`.
 - **The seconds** are in `<git dir>/fleet-ci/timings.json`, by test line (`<file>:<line>`) and by file, from the
   shards' Playwright reports. A run replaces a file's seconds (so a test moved or deleted leaves none behind) once
   every shard that ran it passed and the check below found nothing wrong with it (a test run twice would count double),
