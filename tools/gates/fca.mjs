@@ -76,7 +76,7 @@ export function fcaFindings(repo, map = levelsOf(Object.keys(repo.packages))) {
   for (const [file, text] of Object.entries(repo.files)) {
     const m = /^packages\/([^/]+)\/(.*)$/.exec(file);
     if (!m) continue;
-    const [, dir, inPkg] = m;
+    const [, dir] = m;
     const pkg = repo.packages[dir];
     const level = map[dir]?.level;
     const testFile = isTestFile(file);
@@ -145,7 +145,7 @@ export function fcaFindings(repo, map = levelsOf(Object.keys(repo.packages))) {
       }
     }
   }
-  for (const [d, list] of Object.entries(edges)) out.push(...cycleFindings(d, list));
+  for (const list of Object.values(edges)) out.push(...cycleFindings(list));
   return out;
 }
 
@@ -198,7 +198,7 @@ export function stronglyConnected(edges) {
 }
 
 /** [cycles] for one package: between files, and between sibling folders (and loose files) at every depth. */
-export function cycleFindings(dir, list) {
+export function cycleFindings(list) {
   const out = [];
   for (const comp of stronglyConnected(list)) {
     out.push({ file: comp[0], line: 0, rule: 'cycles', message: `files import each other in a loop: ${comp.join(' → ')}. Move what they share into a file both import` });

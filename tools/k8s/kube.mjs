@@ -16,18 +16,18 @@ export const CHART = path.join(ROOT, 'deploy', 'helm', 'fleet');
 export class Failure extends Error {}
 
 /** Runs a program without a shell. Returns stdout; throws Failure with what it said. `show`: straight to the terminal. */
-export function run(cmd, args, { input, show = false, stdin = false, cwd = ROOT, env = process.env, ok = [0], binary = false } = {}) {
+export function run(cmd, args, { input, show = false, stdin = false, cwd = ROOT, env = process.env, binary = false } = {}) {
   const r = spawnSync(cmd, args, { input, cwd, env, maxBuffer: 1 << 30, windowsHide: true, stdio: [input !== undefined ? 'pipe' : stdin ? 'inherit' : 'ignore', show ? 'inherit' : 'pipe', show ? 'inherit' : 'pipe'] });
   if (r.error) throw new Failure(r.error.code === 'ENOENT' ? `${cmd} is not installed (docs/standards/kubernetes.md, «Setup»)` : `${cmd}: ${r.error.message}`);
-  if (!ok.includes(r.status)) throw new Failure(`${cmd} ${args.slice(0, 6).join(' ')} … failed (${r.status ?? r.signal})\n${show ? '' : `${r.stderr}`.trim().slice(-3000)}`);
+  if (r.status !== 0) throw new Failure(`${cmd} ${args.slice(0, 6).join(' ')} … failed (${r.status ?? r.signal})\n${show ? '' : `${r.stderr}`.trim().slice(-3000)}`);
   if (show) return '';
   return binary ? r.stdout : r.stdout.toString('utf8');
 }
 
 /** The same without waiting, for calls that can run side by side; rejects with Failure. */
-export function runAsync(cmd, args, { input, cwd = ROOT, env = process.env } = {}) {
+export function runAsync(cmd, args, { input, env }) {
   return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const p = spawn(cmd, args, { cwd: ROOT, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     const out = []; const err = [];
     p.stdout.on('data', (d) => out.push(d));
     p.stderr.on('data', (d) => err.push(d));

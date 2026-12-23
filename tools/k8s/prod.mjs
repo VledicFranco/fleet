@@ -49,7 +49,7 @@ export function wayOn(history) {
   return good ? `rollback fleet ${good.revision}` : 'uninstall fleet';
 }
 
-export async function deploy({ cwd, rehearse = true }) {
+export async function deploy({ cwd }) {
   if (git(['status', '--porcelain'], { cwd })) throw new Failure('production is deployed from a commit: commit first');
   const sha = git(['rev-parse', 'HEAD'], { cwd });
   if (git(['rev-parse', '--show-toplevel'], { cwd }) !== git(['rev-parse', '--show-toplevel'], { cwd: ROOT })) throw new Failure("run this command from the checkout it belongs to: the chart is that checkout's");
@@ -60,11 +60,9 @@ export async function deploy({ cwd, rehearse = true }) {
   if (was?.startsWith('pending')) throw new Failure(`an earlier deploy was cut short (${was}), or is running now. Once none is: npm run k8s -- helm ${wayOn(JSON.parse(helm(['history', 'fleet', '-n', PROD, '-o', 'json'])))} -n ${PROD} --wait (the data stays), then deploy again`);
   // By commit, and deployed by digest: an environment's image holds the checkout of whoever built it first.
   const image = await ensureImages(sha, `main-${sha}`, cwd);
-  if (rehearse) {
-    console.log('rehearsal: the same image and chart in a throwaway environment');
-    await up('rehearsal', { cwd, ttl: '30m', stores: true, image });
-    down('rehearsal', cwd);
-  }
+  console.log('rehearsal: the same image and chart in a throwaway environment');
+  await up('rehearsal', { cwd, ttl: '30m', stores: true, image });
+  down('rehearsal', cwd);
   needProdData(); // again: the build and the rehearsal took minutes
   helm(['upgrade', '--install', 'fleet', CHART, '-n', PROD, '-f', path.join(CHART, 'values-prod.yaml'), ...imageFlags(image), ...publicUrlFlags(kubeJson(['-n', PROD, 'get', 'secret', SECRET]).data), '--atomic', '--timeout', '3m'], { show: true });
   inPod(PROD, ['status']);

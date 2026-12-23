@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { classify, parseGitlinks, parseNameStatus, parseNumstat, read, wiringFindings, ATTENTION, MAX_LINES, OWNER_ONLY } from './autonomy.mjs';
+import { classify, parseGitlinks, parseNameStatus, parseNumstat, read, wiringFindings, ATTENTION, MAX_LINES } from './autonomy.mjs';
 import { read as readRepo, repoFiles } from '../gates/checkout.mjs';
 import { isTestFile, SOURCE, UNSCANNED } from '../gates/fca.mjs';
 
