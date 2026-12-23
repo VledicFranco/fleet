@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { SessionInfo, Suggestion } from '@fleet/protocol';
 import { del, errorText, named, notAnswered, post, ui } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
-import { AnswerButton, Icon, navigate, sessionPath, shortPath, useLost, useQuestion, useSteady, type Stuck } from '../kit/index.ts';
+import { AnswerButton, asksItsFolder, Icon, navigate, sessionPath, shortPath, useLost, useQuestion, useSteady, type Stuck } from '../kit/index.ts';
 import { LoginLink } from './LoginLink.tsx';
 
 export function Asks({ s, online, node, account, stuck, suggestions, asks, link: shown = null }: {
@@ -24,7 +24,7 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link:
   return (
     <>
       <AskedHere session={s.id} />
-      {online && s.state === 'gate' && s.gate === 'trust' && (
+      {online && asksItsFolder(s) && (
         <div className="banner banner-needs" data-testid="gate-banner">
           <div><Icon name="shield" /> <span className="grow min0"><b>Claude Code asks: do you trust this folder?</b> <code>{shortPath(s.cwd)}</code></span></div>
           <div className="muted small">Say yes only for code you know. It lets Claude Code read the folder and run its project settings.</div>
@@ -34,9 +34,9 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link:
           </div>
         </div>
       )}
-      {online && s.state === 'gate' && s.gate !== 'trust' && (
+      {online && s.state === 'gate' && !asksItsFolder(s) && (
         <div ref={setup} className="banner banner-needs" data-testid="gate-banner">
-          <div><Icon name="login" /> <b className="grow min0">{s.role === 'login' ? 'Finish the login in the terminal below' : 'Claude Code is waiting at a setup screen'}</b></div>
+          <div><Icon name={s.gate === 'trust' ? 'shield' : s.gate === 'other' ? 'alert' : 'login'} /> <b className="grow min0">{s.role === 'login' ? 'Finish the login in the terminal below' : s.gate === 'trust' ? 'Claude Code asks whether to trust another folder' : s.gate === 'other' ? 'Claude Code asks something in its terminal' : 'Claude Code is waiting at a setup screen'}</b></div>
           <div className="muted small">{link ? 'Open the page on any device, log in there, then paste the code it gives you here.' : s.gate === 'login' || s.role === 'login' ? 'Press Enter to pick the subscription login, open the link it shows on any device, then paste the code here.' : 'Answer it in the terminal: click into it and type, or use the keys under it.'}</div>
           {link && <LoginLink href={link} />}
         </div>

@@ -172,3 +172,13 @@ test('the page a login asks to open has its buttons while its terminal shows it;
   assert.deepEqual(sent(), []);
   await p.close();
 });
+
+test('F13: a menu that no hook told of, and whether to trust another folder, say so above the terminal, where they are answered: no button says yes to either', async () => {
+  for (const [at, says] of [[{ gate: 'other' }, /Claude Code asks something in its terminal/], [{ gate: 'trust', otherFolder: true }, /Claude Code asks whether to trust another folder/]] as const) {
+    const p = await draw(view(session({ state: 'gate', ...at })));
+    assert.match(p.text('gate-banner') ?? '', says);
+    assert.match(p.text('gate-banner') ?? '', /Answer it in the terminal/);
+    assert.deepEqual([p.text('trust-folder'), p.text('trust-refuse')], [null, null]);
+    await p.close();
+  }
+});

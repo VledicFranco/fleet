@@ -16,14 +16,20 @@ export const NETWORK = 'the network';
 export const sameQuestion = (a: Asked | null | undefined, b: Asked | null | undefined): boolean =>
   !!a && !!b && a.tool === b.tool && a.summary === b.summary && (a.at === undefined || b.at === undefined || a.at === b.at);
 
+/** The question whether to trust another folder, which `/cd` or `/add-dir` opens: the Enter after the words, whoever wrote them, could be its yes, and so could an answer to a card. */
+export const TRUSTS = 'It asks whether to trust a folder: answer that first, in its terminal';
+/** A menu no hook told of, such as one a slash command opened: the Enter after the words would take its marked entry. */
+export const MENU_OPEN = 'It asks to choose from a menu in its terminal: choose or close that first';
+
 /**
  * Why no prompt may be typed into it now, or null. While Claude Code asks something, what is typed is lost and the Enter after it
  * takes the marked answer: «no, do not» would approve. A login is open to it: that is where its code goes.
  */
-export function promptRefusal(s: Pick<SessionInfo, 'state' | 'gate'>): string | null {
+export function promptRefusal(s: Pick<SessionInfo, 'state' | 'gate' | 'otherFolder'>): string | null {
   if (s.state === 'awaiting-permission') return 'It asks for a permission: answer that first';
   if (s.state !== 'gate' || s.gate === 'login') return null;
-  return s.gate === 'trust' ? 'It asks whether to trust its folder: answer that first' : 'It is at a setup screen: finish that in its terminal first';
+  if (s.gate === 'trust') return s.otherFolder ? TRUSTS : 'It asks whether to trust its folder: answer that first';
+  return s.gate === 'other' ? MENU_OPEN : 'It is at a setup screen: finish that in its terminal first';
 }
 
 /**

@@ -4,11 +4,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { SHELL_MODE, supervisorPromptRefusal } from '@fleet/protocol';
 import { nodeError } from './errors.ts';
 
-/** The sentences among the constants at the top level of a file of the node's: `const NAME = '…';`, or in a table `const NAME = {` … `};`. */
-function refusals(file: string): Record<string, string> {
-  const text = fs.readFileSync(path.resolve(import.meta.dirname, '../../node/src/session', file), 'utf8').replaceAll('\r\n', '\n');
+/** The sentences among the constants at the top level of a file of the node's, or of the protocol's that it takes some from: `const NAME = '…';`, or in a table `const NAME = {` … `};`. */
+function refusals(file: string, dir = 'node/src/session'): Record<string, string> {
+  const text = fs.readFileSync(path.resolve(import.meta.dirname, '../..', dir, file), 'utf8').replaceAll('\r\n', '\n');
   const found: Record<string, string> = {};
   for (const [, name, value] of text.matchAll(/^(?:export )?const ([A-Z_]+) = ('.*'|\{\n(?: .*\n)+\});$/gm))
     for (const [k, [, words]] of [...value.matchAll(/'((?:[^'\\\n]|\\.)*)'/g)].entries()) found[value.startsWith('{') ? `${name}.${k + 1}` : name] = words.replace(/\\(.)/g, '$1');
@@ -16,8 +17,9 @@ function refusals(file: string): Record<string, string> {
 }
 
 test('each reason a node gives not to type an answer, a prompt or keys is a 409, a conflict with what the session shows now, never a 400', () => {
-  const all = { ...refusals('note.ts'), ...refusals('questions.ts'), ...refusals('hers.ts') };
-  for (const name of ['ON_ITS_WAY', 'IN_ITS_BOX', 'KEYS_MEANWHILE', 'NOTHING', 'WHICH', 'LOST', 'KEPT', 'MENU_OPEN', 'NO_SUCH_YES.1', 'NO_SUCH_YES.2', 'UNTOLD', 'BESIDE']) assert.ok(all[name]?.includes(' '), `${name} is read from the node's source`);
+  const all = { ...refusals('note.ts'), ...refusals('questions.ts'), ...refusals('hers.ts'), ...refusals('trust.ts'), ...refusals('asks.ts', 'protocol/src') };
+  for (const name of ['ON_ITS_WAY', 'IN_ITS_BOX', 'KEYS_MEANWHILE', 'NOTHING', 'WHICH', 'LOST', 'KEPT', 'MENU_OPEN', 'TRUSTS', 'GIVEN', 'NO_SUCH_YES.1', 'NO_SUCH_YES.2', 'UNTOLD', 'BESIDE']) assert.ok(all[name]?.includes(' '), `${name} is read from the node's source`);
+  for (const words of [SHELL_MODE, ...(['words', 'shell', 'trust', 'menu', 'unknown'] as const).map((shows) => supervisorPromptRefusal(shows)!)]) all[words] = words;
   assert.deepEqual(Object.entries(all).filter(([, words]) => nodeError(words).status !== 409), []);
 });
 

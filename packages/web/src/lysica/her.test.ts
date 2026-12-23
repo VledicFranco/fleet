@@ -25,7 +25,8 @@ test('her status line: what she does, or what the keeper does while she is not r
   assert.deepEqual(herStatus(s, noon), { text: 'Ready for orders', tone: 'ok' });
   assert.equal(herStatus(s, { ...noon, hour: 23 }).text, 'Keeping watch under the moon');
   assert.equal(herStatus({ state: 'busy' } as SessionInfo, { ...noon, commanding: true }).text, 'Commanding the fleet');
-  assert.equal(herStatus({ state: 'gate', gate: 'trust' } as SessionInfo, noon).tone, 'warn');
+  assert.deepEqual([{ gate: 'trust' }, { gate: 'trust', otherFolder: true }, { gate: 'other' }].map((at) => herStatus({ state: 'gate', ...at } as SessionInfo, noon)),
+    ['Asks to enter her base camp', 'Needs you in her terminal', 'Needs you in her terminal'].map((text) => ({ text, tone: 'warn' })), 'F13: another folder is not her base camp');
   assert.deepEqual(herStatus(null, noon), { text: 'Waking up', tone: 'busy' });
   const waiting = { enabled: true, state: 'waiting' as const, reason: 'no computer is online', lastError: null, nextTryAt: null };
   assert.deepEqual(herStatus(null, { ...noon, keeper: waiting }), { text: "Can't wake yet: no computer is online", tone: 'warn' });

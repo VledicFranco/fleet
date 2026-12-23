@@ -70,6 +70,7 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.keys': 'Sent keys',
   'audit.interrupt': 'Interrupted',
   'audit.answer': 'Answered a permission request',
+  'audit.answer.refused': 'An answer was refused: nothing was typed',
   'audit.trust': 'Trusted the folder',
   'audit.grant': 'Changed what Lysica may do',
   'audit.handoff': 'Handed off to another account',
@@ -162,7 +163,7 @@ const EVENT_TEXT: Record<string, string> = {
   'node.update.failed': 'Computer stayed on its release',
 };
 const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
-  'session.submit.undelivered': 'warn', 'session.screen.unknown': 'warn', 'cut.resumed': 'ok', 'cut.asked': 'warn',
+  'session.submit.undelivered': 'warn', 'session.screen.unknown': 'warn', 'cut.resumed': 'ok', 'cut.asked': 'warn', 'audit.answer.refused': 'warn',
   'account.depleted': 'warn', 'rotation.complete': 'ok', 'rotation.failed': 'err', 'rotation.unavailable': 'warn',
   'node.disconnected': 'warn', 'node.connected': 'ok', 'account.recovered': 'ok', 'hook.StopFailure': 'err', 'hook.PermissionRequest': 'warn',
   'audit.suggestion.unknown': 'warn', 'audit.suggestion.undelivered': 'warn', 'audit.suggestion.withdrawn': 'warn', 'audit.suggestion.delivered': 'ok',

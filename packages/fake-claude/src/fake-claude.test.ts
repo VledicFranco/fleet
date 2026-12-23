@@ -345,6 +345,42 @@ test('the prompt box as 2.1.353 draws it: the cursor hidden, the caret an invers
   } finally { await s.kill(); }
 });
 
+test('«/cd <folder>» asks whether to trust it in the place of the prompt box, and no hook tells of it; an Enter takes what is marked, «No, stay put» first, and Esc is the no', async () => {
+  const configDir = tmp('fc-cd-');
+  const cwd = tmp('fc-cdcwd-');
+  seed(configDir, cwd);
+  const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settingsFor('cd'))] });
+  /** What stands below the last rule: the question and nothing of the box. */
+  const place = () => { const ls = s.screen().split('\n').map((l) => l.trimEnd()); return ls.slice(ls.findLastIndex((l) => /^─{10,}$/.test(l)) + 1).join('\n').trimEnd(); };
+  const question = (stay: string, move: string) => ` Moving to a new directory:
+
+ /w/some-cloned-repo
+
+ This session hasn't worked here before. Is this a directory you created or one you trust?
+
+ ${stay} No, stay put
+ ${move} Yes, move here
+
+ enter to confirm · esc to cancel`; // packages/claude classify.test.ts, CD
+  try {
+    await s.waitFor(MAIN);
+    for (const answer of ['\x1b', '\r', '\x1b[B\r']) {
+      await s.type('/cd /w/some-cloned-repo');
+      await s.type('\r');
+      await s.waitFor(/enter to confirm · esc to cancel/);
+      assert.equal(place(), question('❯', ' '));
+      if (answer.length > 1) { await s.type('\x1b[B'); await s.waitFor(/❯ Yes, move here/); assert.equal(place(), question(' ', '❯')); await s.type('\r'); } else await s.type(answer);
+      await s.waitFor(MAIN);
+      assert.doesNotMatch(s.screen(), /Moving to a new directory/);
+    }
+    await s.type('hello');
+    await s.type('\r');
+    await s.waitFor(/⏺ Echo: hello/);
+    await waitHook('cd', 'Stop');
+    assert.deepEqual(hooksFor('cd').map((h) => h.body.hook_event_name), ['SessionStart', 'UserPromptSubmit', 'Stop']);
+  } finally { await s.kill(); }
+});
+
 test('Esc pressed as soon as the screen offers it interrupts the turn, even while a hook still runs', async () => {
   const configDir = tmp('fc-esc-');
   const cwd = tmp('fc-esccwd-');

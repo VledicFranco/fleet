@@ -4,12 +4,21 @@
 import { KEYS } from './keys.ts';
 
 /**
- * What a session shows. `box`: its prompt box. `menu`: a menu no hook told of and Fleet cannot name; `unknown`: neither a prompt box nor
- * anything else Fleet knows. In both a question can stand there.
+ * What a session shows. `box`: its prompt box; `words`: that box with words in it that are not hers, and `shell`: that box in shell mode, which only the node sees.
+ * `menu`: a menu no hook told of and Fleet cannot name; `unknown`: neither a prompt box nor anything else Fleet knows. In both a question can stand there.
  */
-export type Showing = 'box' | 'permission' | 'setup' | 'trust' | 'starting' | 'ended' | 'menu' | 'unknown';
+export type Showing = 'box' | 'words' | 'shell' | 'permission' | 'setup' | 'trust' | 'starting' | 'ended' | 'menu' | 'unknown';
 
+/**
+ * Why no prompt that is no note is pasted, whoever's it is, while its prompt box is in shell mode: it would run, behind whatever command stands there. (Asked before a paste
+ * alone, never before an Enter: a prompt of the owner's that starts with ! is a shell command of theirs.)
+ */
+export const SHELL_MODE = 'It is in shell mode, with a «!» in its prompt box, where whatever is sent runs as a shell command: what stands there has to be sent or cleared first, in its terminal';
+
+/** (`words` and `shell` are read by the owner too, who accepts a suggestion of hers: they say what stands there and what to do, to whoever reads it.) */
 const ELSEWHERE = {
+  words: 'It has words in its prompt box that are not part of this, as where the owner is still writing there, and sent now both would go in as one: what stands there has to be sent or cleared first, in its terminal',
+  shell: SHELL_MODE,
   trust: 'It asks whether to trust a folder, which only the owner answers; esc, the no, is still taken',
   setup: 'It is at a setup screen, a login or the text style: no prompt goes there, and a login is the owner\'s',
   starting: 'It is still starting and may ask next whether to trust its folder: wait until its state is idle (a prompt given with fleet_spawn waits by itself). If it stays so, its screen asks something only the owner answers, in its terminal',

@@ -14,7 +14,7 @@ package builds its command line, environment and per-session settings, and reads
 - **What a conversation starts with** (`src/context.ts`, A-17): `startOf(hook)` (where a SessionStart hook says it starts from, and how long
   ago its last reply was) and `sessionStartAnswer(text)` (the answer that adds a text to it; the relay prints it).
 - **Screens** (`src/classify.ts`): `classifyScreen(text)` → gate (trust, onboarding, login), whether the prompt box is drawn (the only
-  proof that nothing is asked) or stands there in shell mode, where whatever is sent runs as a command, whether it works, whether a menu stands open in the box's place, its options, the words that tell
+  proof that nothing is asked) or stands there in shell mode, where whatever is sent runs as a command, whether it works, whether a menu stands open in the box's place, or a question whose options have no numbers (`offer`), its options, the words that tell
   it from another one, what it asks to be allowed if its words are known (of the sandbox's own question the website, or that its name cannot be read whole, and what the yes that stops the asking is for, as `src/website.ts` judges what was read of it), limit notice, `/usage` panel; `asksFor(screen, call)`: how well the
   open dialog says that it asks for this call, or that it does not: by the title or question that one tool's dialog has, and by the call's own words
   as the hook gave them (`Given`: every value, and each name with its value): a command under the title (whole only where no line that begins with
@@ -61,7 +61,7 @@ commands (they POST to the node's loopback receiver with the session's secret).
 `npm --workspace @fleet/claude test`: the classifier against screen fixtures, verbatim where not said otherwise (`classify.test.ts`), whether the box is empty (`box.test.ts`), whose question a dialog is (`asks-for.test.ts`), which website the sandbox asks about (`connects.test.ts`), the command
 line, environment stripping and settings (`launch.test.ts`, a sealed session's whole
 line included). fake-claude (`packages/fake-claude`) reproduces every
-screen the classifier knows, and the e2e suite drives both; `npm run e2e:live` runs them against the real binary.
+screen the classifier knows but the question about an API key in the environment, which Fleet strips (`OFFER` in `classify.test.ts`: the one recorded question without numbers that is no start's), and the e2e suite drives both; `npm run e2e:live` runs them against the real binary.
 
 ## Observability
 Nothing logged here; `authStatus` returns an `error` instead of throwing, so callers can report a binary that could not

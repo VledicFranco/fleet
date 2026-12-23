@@ -67,11 +67,20 @@
   and then goes only into the prompt box: in shell mode it is held. Nor is anybody's prompt pasted into a box in shell mode, the
   owner's neither: it would run behind what stands there. Fleet does not clear that box itself: on a screen it misread, the
   keys that do would answer something. The refusal sends the owner to that terminal.
+- **g. Nobody's half sentence goes with hers** (F12, 2026-12-23). A box that is drawn says that nothing is asked, not whose words stand in
+  it: what the owner left there turned hers around. Her keys and prompts go in only where the box is empty or holds hers alone, and no Enter of hers is
+  pressed once somebody typed a key there. After an Esc, up or down there, anyone's, what stands in it is nobody's known: those can bring a message of the owner's back from Claude Code's queue. The refusal sends her back until those are sent or cleared; Fleet clears nothing itself (f).
+- **h. A question that no hook tells of is told once it stood there 5 s with nobody typing** (F13, 2026-12-23), as `gate`, over the state that goes on
+  under it: since rule 5 and (a) only the owner can answer it, so nobody else would ever hear of it. `/cd`'s and `/add-dir`'s is told as the trust gate with
+  `otherFolder`, any other menu as `other`. The card for either only opens the terminal: the page's yes looks for the words of a start's question, which are not there,
+  and names the session's own folder, which is not the one asked about. A prompt of the owner's is refused there too, and at a question whose options have no numbers (F14).
 
 ## Alternatives rejected
 - **A list of screens where her keys are dangerous** (8f3c3d1e): each new Claude Code screen is a hole until somebody lists it.
 - **The hub alone decides:** what it knows is older than the screen, by as long as a dialog takes to be drawn and told.
-- **`gate: trust` for `/cd`'s question too:** the page's button looks for the words of a start's question, which are not there.
+- **A button that says yes to `/cd`'s question from the page:** its screen was never seen drawn, so what the key would do there is not known.
+- **To refuse the owner's prompt wherever no box is seen** (F14): a new Claude Code whose box Fleet does not recognise would stop every prompt of theirs.
+- **To take grey text in the box that Fleet does not know for somebody's words** (g): a new hint of Claude Code's would stop all that is hers.
 - **A key the owner typed counts as the answer:** the card of a question that still waits would go. It only holds an answer back.
 
 ## Consequences
@@ -95,7 +104,14 @@
   - a call asked for the first time, whose dialog is taller than the terminal and whose hook comes more than 250 ms after it: that dialog can
     take the yes given to another call that waits, where that one's own was not drawn yet, or only without its top too. It could before this rule;
   - a menu that no hook tells of and that has a setup screen's words in it, such as a form of an MCP server's, takes one answer of hers;
-  - an older node, until it is updated: it types her keys at a prompt without a look, still keeps an unused yes, and has none of (f):
+  - a question whose options have no numbers and that shows no marked option with `enter to confirm`, such as `/resume`'s search: it is not told, and a prompt of the owner's
+    goes into it. Whether real Claude Code draws an offer to buy usage in the form that is refused was not seen;
+  - for the first 5 s, or beside a spinner, a question that no hook tells of is told to nobody: the hub still takes the session for idle or at work, and only the node's look refuses what is typed;
+  - half a sentence of the owner's still goes with a prompt that is not hers: their own from the page, or one of Fleet's, such as the one that carries the work on after a change of account;
+  - a hint in the box that is not grey, or that begins with a sign such as `/`, reads as somebody's words: what is hers is refused until it goes;
+  - Esc still always goes, so where two of them empty Claude Code's box, she can clear what the owner typed there (not tried on a real one);
+  - keys the owner typed while the box was not drawn, that Claude Code put into it as it came back, behind words of hers whose Enter was held: they count as hers. So does a box that is still being drawn 2 s on count as one without words;
+  - an older node, until it is updated: it types her keys at a prompt without a look, still keeps an unused yes, and has none of (f), (g) and (h):
     there only the hub's look at her words holds;
   - words of hers that become a shell command in a way (e) does not name, and show in the box later than 2 s after their paste: their
     Enter can run them. Where Claude Code takes no Enter meanwhile, as while it reads an image, they stay in the box, unrun, until
@@ -113,4 +129,5 @@
   - a process with the free cookie acts as the owner (ADR-013, ADR-028), and the findings of review round 11 (N-11).
 
 **Wrong if:** real Claude Code hides its prompt box while it works (her prompts to a busy worker would be refused), takes a digit at a
-login only with an Enter after it, or two calls of `fleet_keys` sent together at a prompt both reach the terminal.
+login only with an Enter after it, or two calls of `fleet_keys` sent together at a prompt both reach the terminal without a look at the
+screen between them.

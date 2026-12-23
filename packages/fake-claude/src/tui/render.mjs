@@ -1,6 +1,6 @@
 // Drawing the screens real Claude Code 2.1.341 shows (docs/spec.md «Screens fake-claude must reproduce»): onboarding,
 // login, trust, the main screen with its prompt box, a permission dialog and the /usage panel. Keep the strings verbatim. (The plan
-// dialog is not from a recorded screen: its words are the program's own strings.) The prompt box and the agent view are drawn as
+// dialog and what «/cd» asks are not from recorded screens: their words are the program's own strings.) The prompt box and the agent view are drawn as
 // 2.1.353 drew them in a run recorded raw (docs/spikes/tui-web/results/2026-12-20-box-windows): the terminal's cursor hidden, the
 // caret an inverse cell, an empty box no hint, the agent view's hint grey (24 bits, not dim) with its first letter under the caret.
 import { VERSION, cwd, mcpLine, opts, modelDisplay, settings, COLOR } from './config.mjs';
@@ -86,6 +86,13 @@ function mainLines(W, rule) {
       L('  Current session', COLOR.bold), L(`  ${bar(u.sessionPct)} ${u.sessionPct}% used`), L('  Resets 3pm (Etc/UTC)', COLOR.gray), L(),
       L('  Current week (all models)', COLOR.bold), L(`  ${bar(u.weekPct)} ${u.weekPct}% used`), L('  Resets Dec 16 at 10pm (Etc/UTC)', COLOR.gray), L(),
       L('  ←/→ to switch · esc to close', COLOR.gray),
+    ];
+  } else if (S.moveTo) {
+    const option = (i, text) => L(`${S.moveTo.sel === i ? ' ❯ ' : '   '}${text}`, S.moveTo.sel === i ? COLOR.blue : undefined);
+    bottom = [
+      rule(), L(' Moving to a new directory:', COLOR.yellow), L(), L(` ${S.moveTo.folder}`, COLOR.bold), L(),
+      L(" This session hasn't worked here before. Is this a directory you created or one you trust?"), L(),
+      option(0, 'No, stay put'), option(1, 'Yes, move here'), L(), L(' enter to confirm · esc to cancel', COLOR.gray),
     ];
   } else if (S.permission) {
     const p = S.permission;

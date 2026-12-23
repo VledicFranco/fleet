@@ -69,7 +69,7 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
     case 'session.spawn': return d.spawn(p as unknown as SpawnParams);
     case 'session.kill': { const s = d.session(p.sessionId); await s.stop(); return { ok: true }; }
     case 'session.forget': { const r = d.forget(p.sessionId); return r.worktree ? { ok: true, worktree: await r.worktree } : { ok: true }; }
-    case 'session.trust': { d.session(p.sessionId).trustFolder(); return { ok: true }; }
+    case 'session.trust': await d.session(p.sessionId).trustFolder(); return { ok: true };
     // The supervisor's keys go only where the screen lets them (session/hers.ts); any others, the owner's, at once.
     case 'session.input': { const s = d.session(p.sessionId); if (p.by === 'supervisor') await s.hers.type(String(p.data), p.asked as Asked | undefined); else s.write(String(p.data), { human: true }); return { ok: true }; }
     case 'session.submit': return d.session(p.sessionId).submit(String(p.text), { wait: p.wait !== false, hers: p.by === 'supervisor' });

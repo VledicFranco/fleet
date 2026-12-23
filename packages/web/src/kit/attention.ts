@@ -11,8 +11,15 @@ import { shortPath } from './format.ts';
 const WORDS: Record<SessionInfo['state'], string> = {
   spawning: 'starting', gate: 'at a setup screen', idle: 'idle', busy: 'working', 'awaiting-permission': 'needs approval', limited: 'out of usage', exited: 'exited',
 };
-export const stateWords = (s: Pick<SessionInfo, 'state' | 'gate'>): string =>
-  (s.state !== 'gate' ? WORDS[s.state] : s.gate === 'trust' ? 'asks about its folder' : s.gate === 'login' ? 'asks to log in' : WORDS.gate);
+type AtGate = Pick<SessionInfo, 'state' | 'gate' | 'otherFolder'>;
+/** Whether it asks to trust its own folder, which a button here answers. About another one (after a `/cd`) only its terminal is asked (F13). */
+export const asksItsFolder = (s: AtGate): boolean => s.state === 'gate' && s.gate === 'trust' && !s.otherFolder;
+export const stateWords = (s: AtGate): string => {
+  if (s.state !== 'gate') return WORDS[s.state];
+  if (s.gate === 'trust') return s.otherFolder ? 'asks about another folder' : 'asks about its folder';
+  return s.gate === 'login' ? 'asks to log in' : s.gate === 'other' ? 'asks something in its terminal' : WORDS.gate;
+};
+const GATE_ASKS = { login: 'Needs you to log in', trust: 'Asks whether to trust another folder, in its terminal', other: 'Asks something in its terminal', onboarding: 'Waiting at a setup screen' } as const;
 
 type Asked = NonNullable<SessionInfo['pendingPermission']>;
 /** What a session asks to be allowed, whole and in plain words. */
@@ -37,8 +44,8 @@ export function attention(s: SessionInfo, suggestions: number, online: boolean, 
   if (!online) return null;
   if (s.state === 'awaiting-permission') return { kind: 'permission', text: s.pendingPermission ? wants(s.pendingPermission) : 'Waiting for a permission answer' };
   if (s.state === 'limited') return { kind: 'limited', text: s.limitHit?.message ?? 'Usage limit reached on its account' };
-  if (s.state === 'gate' && s.gate === 'trust') return { kind: 'trust', text: `Asks whether to trust ${shortPath(s.cwd)}` };
-  if (s.state === 'gate' && s.role !== 'login') return { kind: 'gate', text: s.gate === 'login' ? 'Needs you to log in' : 'Waiting at a setup screen' };
+  if (asksItsFolder(s)) return { kind: 'trust', text: `Asks whether to trust ${shortPath(s.cwd)}` };
+  if (s.state === 'gate' && s.role !== 'login') return { kind: 'gate', text: GATE_ASKS[s.gate ?? 'onboarding'] ?? GATE_ASKS.onboarding };
   if (asks !== null && s.state !== 'exited') return { kind: 'card', text: `Asks you: ${asks}` };
   if (suggestions > 0) return { kind: 'suggestion', text: named(`${suggestions} suggestion${suggestions === 1 ? '' : 's'} from Lysica waiting`) };
   return null;

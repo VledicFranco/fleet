@@ -5,7 +5,7 @@ export class HttpError extends Error {
   /**
    * `unsent`: the call never reached a node, or the node answered with an error, as opposed to a timeout or a link lost
    * mid-call, after which the node may have acted. An error answer means "did nothing" only for RPCs written so that
-   * nothing throws after their action: `session.submit` is (typing.ts says so), and the node's RPC loop
+   * nothing throws after their action: `session.submit` and `session.answer` are (typing.ts), and the node's RPC loop
    * (node daemon/rpc.ts rpcAnswer, tested) never turns a success into an error; check before relying on it for another.
    * `forOwner`: the same refusal with words a repository may have written (a node's `ownerError`), which the API gives
    * the owner alone (server.ts); `message` says it in Fleet's words, for anyone.

@@ -141,6 +141,46 @@ test('arbitration: while the owner is typing, the supervisor is refused; it can 
   await expect(page.getByTestId('session-last-message')).toContainText('Echo: owner typing');
 });
 
+test('F12: half a sentence of the owner\'s in a worker\'s box is never sent together with hers, however long ago it was typed: she is refused, and theirs goes on', async ({ page }) => {
+  const w = await fleet.readyWorker('beta', 'halfway');
+  await fleet.ok('POST', `/api/sessions/${w.id}/grant`, { grant: 'drive' });
+  await login(page, fleet);
+  await openSession(page, fleet, w.id);
+  await page.getByTestId('terminal').click();
+  await page.keyboard.type('delete the ol');
+  await humanWindowPassed();
+  expect((await call('fleet_send_prompt', { session: 'halfway', text: 'run the tests' })).text).toMatch(/^409: It has words in its prompt box that are not part of this/);
+  await expectScreen(page, /^❯ delete the ol$/m);
+  await page.keyboard.type('d branch');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('session-last-message')).toContainText('Echo: delete the old branch');
+  await humanWindowPassed();
+  expect(JSON.parse((await call('fleet_send_prompt', { session: 'halfway', text: 'run the tests' })).text).accepted).toBe(true);
+  await expect(page.getByTestId('session-last-message')).toContainText('Echo: run the tests');
+});
+
+test('F13: a session that waits at a question no hook tells of asks for the owner everywhere: its card opens it, no button says yes for them, and answered in its terminal it is at its prompt again', async ({ page }) => {
+  const w = await fleet.readyWorker('beta', 'mover');
+  await fleet.ok('POST', `/api/sessions/${w.id}/grant`, { grant: 'drive' });
+  await fleet.ok('POST', `/api/sessions/${w.id}/prompt`, { text: '/cd /w/some-cloned-repo' });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === w.id && x.state === 'gate' && x.gate === 'trust' && x.otherFolder === true), 20_000, 'whether to trust another folder');
+  await login(page, fleet);
+  const need = page.getByTestId('need-mover');
+  await expect(need).toContainText('Asks whether to trust another folder, in its terminal');
+  await expect(need.getByTestId('quick-trust')).toHaveCount(0);
+  const owners = await Promise.all([fleet.api<{ error: string }>('POST', `/api/sessions/${w.id}/prompt`, { text: 'go on' }), fleet.api<{ error: string }>('POST', `/api/sessions/${w.id}/trust`)]);
+  expect(owners.map((r) => [r.status, r.data.error]), 'nothing typed answers it, the owner\'s words and an older page\'s yes for its own folder included').toEqual(Array(2).fill([409, 'It asks whether to trust a folder: answer that first, in its terminal']));
+  await humanWindowPassed();
+  expect((await call('fleet_send_prompt', { session: 'mover', text: 'go on' })).text).toMatch(/^409: It asks whether to trust a folder, which only the owner answers/);
+  await need.getByTestId('need-open').click();
+  await expect(page.getByTestId('gate-banner')).toContainText('Claude Code asks whether to trust another folder');
+  await expectScreen(page, /❯ No, stay put/);
+  await page.getByTestId('terminal').click();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('gate-banner')).toHaveCount(0);
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === w.id && x.state === 'idle' && !x.gate && !x.otherFolder), 15_000, 'at its prompt again');
+});
+
 test('A-23 AC-1: whether to trust a folder is not hers to answer, though she drives the worker: not by keys, by a prompt, or by a suggestion of hers that the owner accepts; the owner says yes on the page, and then she prompts it', async ({ page }) => {
   const cwd = path.join(fleet.root('beta'), 'newcomer');
   fs.mkdirSync(cwd, { recursive: true });

@@ -120,6 +120,25 @@ test('an answer that says what was asked is for that question alone; one that do
   assert.deepEqual(rpcs, ['session.answer', 'session.answer']);
 });
 
+test('F24: an answer that its computer refused is not left on the timeline as given: what refused it is written down behind it, by whoever answered; one that may have been typed is not said to be refused', async () => {
+  const told: Array<[string, string, unknown]> = [], q = { tool: 'mcp__browser__type', summary: '{"text":"hunter2"}', brief: '(text)' } as SessionInfo['pendingPermission'];
+  const answer = async (choice: number, e: HttpError) => {
+    const { hub } = stubHub({ state: 'awaiting-permission', pendingPermission: q });
+    Object.assign(hub, { audit: (actor: string, kind: string, _r: object, data: unknown) => { told.push([actor, kind, data]); return { id: 40 + told.length }; }, rpc: async () => { throw e; } });
+    await assert.rejects(async () => apiRouter(hub).match('POST', '/api/sessions/s1/answer')!.route.h({ ...ctx('human', ['s1']), body: { choice } } as unknown as Ctx), (x: unknown) => x === e, 'whoever answered is told as before');
+  };
+  const why = 'It was given keys that can have answered this a moment ago: look at what it asks in a few seconds';
+  await answer(1, new HttpError(409, why, true));
+  await answer(3, new HttpError(503, 'node is offline', true));
+  await answer(1, new HttpError(504, 'node rpc session.answer timed out'));
+  const permission = { tool: 'mcp__browser__type', summary: '(text)' };
+  assert.deepEqual(told, [
+    ['human', 'answer', { choice: 1, permission }], ['human', 'answer.refused', { answer: 41, choice: 1, refused: why }],
+    ['human', 'answer', { choice: 3, permission }], ['human', 'answer.refused', { answer: 43, choice: 3, refused: 'node is offline' }],
+    ['human', 'answer', { choice: 1, permission }],
+  ]);
+});
+
 test('keys are audited by their names, and text that was typed never: it can be a secret', () => {
   assert.deepEqual(keysWrittenDown(['hunter2', 'enter', '1', 'toString']), ['[text]', 'enter', '[text]', '[text]']);
   assert.equal(keysToData(['hunter2', 'enter', 'toString']), 'hunter2\rtoString');
@@ -157,11 +176,12 @@ test('a prompt to a session the hub must not type into now is refused with the r
 });
 
 test('no words are typed into a question: a prompt and an accepted suggestion wait until the owner answered it', async () => {
-  for (const asks of [{ state: 'awaiting-permission' }, { state: 'gate', gate: 'trust' }] as const) {
+  for (const [asks, why] of [[{ state: 'awaiting-permission' }, /answer that first/], [{ state: 'gate', gate: 'trust' }, /answer that first$/], [{ state: 'gate', gate: 'trust', otherFolder: true }, /answer that first, in its terminal$/],
+    [{ state: 'gate', gate: 'other' }, /^It asks to choose from a menu in its terminal/]] as const) {
     const { hub, audits, rpcs } = stubHub(asks);
     Object.assign(hub, { telling: new Map(), submitRefusal: () => null, markHuman: () => {} });
     Object.assign(hub.db, { suggestion: () => ({ id: 1, sessionId: 's1', text: 'no, do not', status: 'pending' }) });
-    const refused = (e: unknown) => e instanceof HttpError && e.status === 409 && /answer that first/.test(e.message);
+    const refused = (e: unknown) => e instanceof HttpError && e.status === 409 && why.test(e.message);
     await assert.rejects(async () => apiRouter(hub).match('POST', '/api/sessions/s1/prompt')!.route.h({ ...ctx('human', ['s1']), body: { text: 'no, do not' } } as unknown as Ctx), refused);
     await assert.rejects(async () => apiRouter(hub).match('POST', '/api/suggestions/1/accept')!.route.h(ctx('human', ['1'])), refused);
     assert.deepEqual([audits, rpcs], [[], []]);

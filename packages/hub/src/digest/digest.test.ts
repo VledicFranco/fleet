@@ -118,6 +118,8 @@ for (const [what, over, line] of [
   ['nothing: a usage check of an account that ran out', { state: 'limited', role: 'probe' }, null],
   ['a login', { state: 'gate', gate: 'login' }, 'at a gate: the owner must log in'],
   ['a setup screen', { state: 'gate', gate: 'onboarding' }, 'at a gate: a setup screen'],
+  ['a question of another folder\'s trust, which no button answers', { state: 'gate', gate: 'trust', otherFolder: true }, 'asks whether to trust another folder, in its terminal'],
+  ['a menu that no hook told of', { state: 'gate', gate: 'other' }, 'asks something in its terminal'],
   ['nothing: the owner is logging in there', { state: 'gate', gate: 'login', role: 'login' }, null],
   ['nothing: at work', { state: 'busy', pendingPermission: null }, null],
 ] as Array<[string, Partial<SessionInfo>, string | null]>) {

@@ -12,7 +12,7 @@
 // Code's queue, one per line. One that waited for its turn too long is refused by what it takes for the one ahead of it to go in, never by
 // which one that is (`held`): it goes in by itself, or it waits for a key at its terminal, which only someone there can press.
 import { boxRefusal, BOX_DRAWING, BOX_HAS_WORDS, BOX_QUEUED, classifyScreen } from '@fleet/claude';
-import { promptWords, type SessionInfo } from '@fleet/protocol';
+import { promptWords, SHELL_MODE, type SessionInfo } from '@fleet/protocol';
 import type { TerminalMirror } from '@fleet/terminal';
 import { sleep } from '../util.ts';
 
@@ -43,11 +43,6 @@ export const IN_ITS_BOX = 'another prompt of Fleet\'s is already under way into 
 export const KEYS_MEANWHILE = 'typing into its terminal is already under way: keys came in since this prompt was sent, and it would go in with what they wrote as one: send it again once that is sent or cleared';
 /** Why no prompt is pasted, whoever's it is, a note too, while a handoff to another account is under way: its words would go with the claude that is stopped. */
 export const HANDING_OFF = 'a handoff of this session is already under way';
-/**
- * Why no prompt that is no note is pasted, whoever's it is, while its prompt box is in shell mode: it would run, behind whatever command stands there. (Asked before a paste
- * alone, never before an Enter: a prompt of the owner's that starts with ! is a shell command of theirs.)
- */
-export const SHELL_MODE = 'It is in shell mode, where whatever is sent runs as a shell command: send or clear what stands there first, in its terminal';
 
 /**
  * What the guard reads of its session. `look` brings what the screen shows up to date; `wait` waits until `until` holds, as far as `ms`,

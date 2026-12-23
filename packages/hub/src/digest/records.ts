@@ -113,7 +113,9 @@ export function waitsForOwner(s: SessionInfo): string | null {
   switch (s.state) {
     case 'awaiting-permission': return `waits for a permission answer (${askedTool(s.pendingPermission?.tool ?? '')})`;
     case 'limited': return 'limited: its account ran out of usage';
-    case 'gate': return s.gate === 'trust' ? 'at a gate: whether to trust its folder' : s.gate === 'login' ? 'at a gate: the owner must log in' : 'at a gate: a setup screen';
+    case 'gate':
+      if (s.gate === 'trust') return s.otherFolder ? 'asks whether to trust another folder, in its terminal' : 'at a gate: whether to trust its folder';
+      return s.gate === 'login' ? 'at a gate: the owner must log in' : s.gate === 'other' ? 'asks something in its terminal' : 'at a gate: a setup screen';
     default: return null;
   }
 }

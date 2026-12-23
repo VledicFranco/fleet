@@ -275,7 +275,11 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     // Her yes goes with the question it was judged by, the one the hub holds (its `at` too, which her `asked` may leave out):
     // the node refuses it if another came since. Her no and the owner's answer go as they were sent.
     const judged = c.actor === 'supervisor' && choice !== NO_CHOICE ? s.pendingPermission ?? asked : asked;
-    const r = await outcome(record, () => hub.rpc(s.nodeId, 'session.answer', { sessionId: s.id, choice, ...(judged ? { asked: judged } : {}) }));
+    const r = await outcome(record, () => hub.rpc(s.nodeId, 'session.answer', { sessionId: s.id, choice, ...(judged ? { asked: judged } : {}) })).catch((e: unknown) => {
+      // That record says that it was given. Refused by its computer, or never there, nothing was typed and the session still waits: this one says so behind it, by its id.
+      if (e instanceof HttpError && e.unsent) hub.audit(c.actor, 'answer.refused', refs(s), { answer: record.id, choice, refused: e.message });
+      throw e;
+    });
     // Answered: the same words asked again (a node of an older release says no `at`) need another read before her yes.
     shown.forget(s.id);
     return r;

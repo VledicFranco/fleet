@@ -16,6 +16,7 @@ import type { ResourceReader } from '../resources/index.ts';
 import type { ManagedSession } from '../session/index.ts';
 import { sleep } from '../util.ts';
 import { Daemon } from './daemon.ts';
+import { dispatchRpc } from './rpc.ts';
 
 /** One claude: what it was given, what was typed into it, and a screen the test draws. */
 interface Claude { opts: PtyOptions; written: string[]; draw(screen: string): void; end(): void }
@@ -150,8 +151,9 @@ test('A-23 AC-4: a session handed off while it asks whether to trust its folder 
   assert.deepEqual(await f.typedIn(next), [], 'no key: the yes is the owner\'s');
   assert.deepEqual([asks.info.accountId, asks.info.state, asks.trust.given, asks.trust.past], ['acc_2', 'gate', false, false]);
   assert.deepEqual(f.autoTrusted(), []);
-  // The owner says yes in Fleet: only then is it pressed, and on their word.
-  asks.trustFolder();
+  // The owner says yes in Fleet: only then is it pressed, and on their word. Pressed twice it is one yes, and the hub is told so: it writes down one (F32).
+  const press = () => dispatchRpc(f.d, 'session.trust', { sessionId: asks.id }), twice = await Promise.allSettled([press(), press()]);
+  assert.deepEqual(twice.map((r) => (r.status === 'fulfilled' ? r.value : (r.reason as Error).message.slice(0, 29))), [{ ok: true }, 'It was given that yes already']);
   await until(() => next.written.length > 0);
   assert.deepEqual(next.written, [KEYS.down]);
 });

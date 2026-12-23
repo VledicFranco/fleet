@@ -103,9 +103,10 @@ test('A-23 AC-1: no key of hers is a ! at the prompt box, whatever stands before
   await refused(w.s.hers.type(`${KEYS.up}x${KEYS.enter}`), /^It is at its prompt, where up and down bring back/);
   w.draw(BOX.replace('❯ ', '! ls')); // as 2.1.353 draws it (docs/spikes/tui-web, 2026-12-20): the owner's, or one that an Up of hers brought back
   await until(() => w.s.lastClass?.box === false);
-  await refused(w.s.hers.type(`x${KEYS.enter}`), /^It shows no prompt box that Fleet can see/);
-  await refused(prompt(w, 'go on'), /^It shows no prompt box that Fleet can see/);
-  assert.deepEqual(w.written, []);
+  // (A suggestion of hers that the owner accepts comes this way too: the sentence is the one their own prompt is refused with.)
+  await refused(w.s.hers.type(`x${KEYS.enter}`), /^It is in shell mode, with a «!» in its prompt box/);
+  await refused(prompt(w, 'go on'), /^It is in shell mode, with a «!» in its prompt box/);
+  assert.deepEqual([w.written, w.events.filter((e) => e.kind === 'session.screen.unknown').length], [[], 1]);
 });
 
 test('A-23 AC-1: her keys wait for what anything typed into it opened to show, not only her own keys: the Esc that stops a turn, an answer from a card, the owner\'s keys and their prompt', async (t) => {
@@ -198,8 +199,11 @@ test('A-23 AC-1: where Fleet knows nothing of what the screen shows, a menu it c
   w.draw(PICKER);
   await refused(w.s.hers.type(KEYS.enter), /^It shows a menu or a question of its own/);
   await refused(prompt(w, 'go on'), /^It shows a menu or a question of its own/);
-  assert.equal(told(), 0, 'that one Fleet knows for a menu');
   w.draw(OFFER);
+  await refused(w.s.hers.type(KEYS.enter), /^It shows a menu or a question of its own/);
+  await refused(prompt(w, 'go on'), /^It shows a menu or a question of its own/);
+  assert.equal(told(), 0, 'those Fleet knows for menus');
+  w.draw(OFFER.replace('\r\n\r\n enter to confirm', ''));
   await refused(w.s.hers.type(KEYS.enter), /^It shows no prompt box that Fleet can see/);
   await refused(prompt(w, 'go on'), /^It shows no prompt box that Fleet can see/);
   assert.deepEqual([w.written, told()], [[], 1]);

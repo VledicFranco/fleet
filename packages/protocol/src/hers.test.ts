@@ -1,10 +1,10 @@
 // The table that the hub and the node both read (A-23): what of the supervisor's goes where a session shows what.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { supervisorKeysRefusal, supervisorPromptRefusal, supervisorWordsRefusal, type Showing } from './hers.ts';
+import { SHELL_MODE, supervisorKeysRefusal, supervisorPromptRefusal, supervisorWordsRefusal, type Showing } from './hers.ts';
 import { KEYS } from './keys.ts';
 
-const ALL: Showing[] = ['box', 'permission', 'setup', 'trust', 'starting', 'ended', 'menu', 'unknown'];
+const ALL: Showing[] = ['box', 'words', 'shell', 'permission', 'setup', 'trust', 'starting', 'ended', 'menu', 'unknown'];
 const { enter, esc, up, down, tab } = KEYS;
 
 test('A-23 AC-1: the table gives the supervisor no key but Esc and no prompt where a session asks whether to trust a folder, starts, ended, or shows what Fleet cannot name', () => {
@@ -13,6 +13,17 @@ test('A-23 AC-1: the table gives the supervisor no key but Esc and no prompt whe
     for (const keys of [enter, down, down + enter, '1', 'y', 'text', esc + enter, esc + esc, KEYS['ctrl-c'], '']) assert.match(supervisorKeysRefusal(shows, keys) ?? 'typed', /^It /, `${shows} ${JSON.stringify(keys)}`);
     assert.match(supervisorPromptRefusal(shows) ?? 'typed', /^It /, shows);
   }
+});
+
+test('F12 and F23: where somebody else\'s words stand in the prompt box, or it is in shell mode, one sentence serves whoever reads it, as the owner does who accepts a suggestion of hers: what stands there, and that it is sent or cleared in its terminal', () => {
+  for (const [shows, what] of [['words', /^It has words in its prompt box/], ['shell', /^It is in shell mode, with a «!» in its prompt box/]] as const) {
+    const says = supervisorPromptRefusal(shows) ?? 'typed';
+    assert.match(says, what);
+    assert.match(says, /has to be sent or cleared first, in its terminal$/);
+    assert.doesNotMatch(says, /only the owner|tell the owner|\byours?\b/);
+    assert.equal(supervisorKeysRefusal(shows, `x${enter}`), says);
+  }
+  assert.equal(supervisorPromptRefusal('shell'), SHELL_MODE, 'what the owner\'s own prompt is refused with there');
 });
 
 test('A-23 AC-2 and AC-3: at a setup screen and at a permission it gives her up or down, then at most one Enter or digit, and no prompt', () => {

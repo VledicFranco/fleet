@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { FILES, MODES, configDir, cwd, log, readJson, writeJson } from './config.mjs';
 import { S } from './state.mjs';
 import { render } from './render.mjs';
-import { afterOnboarding, nextAfterLogin, enterMain, submit, exit } from './flows.mjs';
+import { afterOnboarding, nextAfterLogin, enterMain, processQueue, submit, exit } from './flows.mjs';
 
 function onKey(k) {
   log('key', k.type, k.ch ?? '');
@@ -66,6 +66,13 @@ function onMainKey(k) {
   if (S.usagePanel) { if (k.type === 'esc') { S.usagePanel = false; render(); } return; }
   // The agent view, opened by ← on an empty box: Esc returns; what is typed there would start a new agent, which fake-claude has not.
   if (S.agentView) { if (k.type === 'esc') { S.agentView = false; render(); } return; }
+  // «/cd»: whether to trust another folder. What a yes shows was not recorded: here the box is back either way, and the session stays in its folder.
+  if (S.moveTo) {
+    if (k.type === 'up' || k.type === 'down') S.moveTo.sel = S.moveTo.sel ? 0 : 1;
+    else if (k.type === 'esc' || k.type === 'enter') { S.moveTo = null; processQueue(); }
+    render();
+    return;
+  }
   if (S.permission) {
     const p = S.permission;
     const choose = (i) => { S.mode = p.modes[i] ?? S.mode; p.resolve(['allow', 'always', 'deny'][i]); };

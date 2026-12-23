@@ -8,7 +8,10 @@ export const PROTOCOL_VERSION = 1;
 export const SessionState = z.enum(['spawning', 'gate', 'idle', 'busy', 'awaiting-permission', 'limited', 'exited']);
 export type SessionState = z.infer<typeof SessionState>;
 
-/** Interactive screens that appear before Claude Code's hooks run (detected from screen text). */
+/**
+ * A screen that waits for somebody and that no hook tells of, read off the screen: those of a start, before Claude Code's hooks run (`trust`, `onboarding`, `login`), and what has
+ * stood in the place of the prompt box for a few seconds since: whether to trust another folder (`trust` with `otherFolder`), or any other menu (`other`), both answered in its terminal alone.
+ */
 export const GateKind = z.enum(['trust', 'onboarding', 'login', 'other']);
 export type GateKind = z.infer<typeof GateKind>;
 
@@ -134,6 +137,8 @@ export const SessionInfo = z.object({
   role: SessionRole,
   state: SessionState,
   gate: GateKind.nullable().optional(),
+  /** `gate: trust` is about another folder than `cwd`, as `/cd` and `/add-dir` ask: no button of Fleet's answers it, only its terminal. An older node never says so. */
+  otherFolder: z.boolean().optional(),
   pid: z.number().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),

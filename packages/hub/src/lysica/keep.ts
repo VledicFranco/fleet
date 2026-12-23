@@ -102,7 +102,8 @@ export function planKeep(i: KeepInput): KeepPlan {
   }
   if (live.length === 1) {
     const s = live[0];
-    if (s.state === 'gate' && s.gate === 'trust' && letIn(i.trusted, s, nodes.get(s.nodeId)?.os)) return { do: 'trust', session: s };
+    // (Of her own folder alone: another one, which a /cd of hers asks about, is answered in her terminal.)
+    if (s.state === 'gate' && s.gate === 'trust' && !s.otherFolder && letIn(i.trusted, s, nodes.get(s.nodeId)?.os)) return { do: 'trust', session: s };
     return { do: 'nothing', session: s };
   }
 

@@ -37,7 +37,7 @@ type Guards = Pick<NodeInfo, 'guardsTrust'> | undefined;
 export function showing(s: Pick<SessionInfo, 'state' | 'gate'>): Showing {
   switch (s.state) {
     case 'awaiting-permission': return 'permission';
-    case 'gate': return s.gate === 'trust' ? 'trust' : s.gate === 'login' || s.gate === 'onboarding' ? 'setup' : 'unknown';
+    case 'gate': return s.gate === 'trust' ? 'trust' : s.gate === 'login' || s.gate === 'onboarding' ? 'setup' : s.gate === 'other' ? 'menu' : 'unknown';
     case 'idle': case 'busy': case 'limited': return 'box';
     case 'spawning': return 'starting';
     case 'exited': return 'ended';

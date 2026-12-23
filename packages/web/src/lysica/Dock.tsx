@@ -3,7 +3,7 @@
 // she cannot take an order it says why, with the one button that helps.
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { errorText, lysicaApi, notAnswered, ui, useCommander, useLocal } from '../data/index.ts';
-import { AnswerButton, burst, Icon, lens, navigate, useFleet } from '../kit/index.ts';
+import { AnswerButton, asksItsFolder, burst, Icon, lens, navigate, useFleet } from '../kit/index.ts';
 import { Portrait } from './Avatar.tsx';
 import { lastReplyId, plainText, threadFrom } from './chat.ts';
 import { Composer } from './Composer.tsx';
@@ -70,7 +70,7 @@ export function Dock({ lost }: { lost: boolean }) {
           <Portrait manifest={manifest} size={42} mood={st.tone === 'busy' ? 'thinking' : 'happy'} />{unread && <i className="lys-orb-dot" data-testid="lys-unread" />}
         </button>
         <span className={canTalk && !recording ? 'sr' : `lys-dock-status${stuck ? ' whole' : ''}`} role="status" data-testid="lys-dock-status">{st.text}</span>
-        {s?.state === 'gate' && s.gate === 'trust' && <AnswerButton answers={`let her into ${s.cwd}`} className="btn btn-primary btn-small" disabled={busy || lost} title={`Her base camp: ${s.cwd}`} onClick={() => run(() => lysicaApi.trust(s.id))} data-testid="lys-dock-trust"><Icon name="shield" size={14} /> Let her in</AnswerButton>}
+        {s && asksItsFolder(s) && <AnswerButton answers={`let her into ${s.cwd}`} className="btn btn-primary btn-small" disabled={busy || lost} title={`Her base camp: ${s.cwd}`} onClick={() => run(() => lysicaApi.trust(s.id))} data-testid="lys-dock-trust"><Icon name="shield" size={14} /> Let her in</AnswerButton>}
         {(asleep || (stuck && canWake(fleet.nodes, fleet.accounts))) && <button className="btn btn-primary btn-small" disabled={busy || lost} title={status?.keeper.lastError ?? undefined} onClick={() => run(() => lysicaApi.wake(), 'She could not be woken')} data-testid="lys-dock-wake"><Icon name="sparkles" size={14} /> {asleep ? 'Wake her' : 'Try now'}</button>}
         {/* Whoever is speaking or writing to her ends it here, also when she has come to a question, is started again or the hub is gone meanwhile (Composer.tsx). */}
         <Composer compact onSend={say} onStop={() => { if (s) void lysicaApi.interrupt(s.id).catch((e) => ui.toast('err', 'She was not stopped', errorText(e))); }} busy={working} disabled={!canTalk} voice={!!status?.gemini} manifest={manifest} onError={(what, why) => ui.toast('err', what, why)} />

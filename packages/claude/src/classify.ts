@@ -24,6 +24,11 @@ export interface ScreenClass {
   busy: boolean;
   /** A menu stands open in the place of the box: an option that is marked and numbered, as Claude Code draws every question, whatever its words. */
   menu: boolean;
+  /**
+   * A question stands open in the place of the box whose options bear no number (then no `menu`): a mark, and «enter to confirm» at the screen's foot, as 2.1.353 draws a start's
+   * question whether to trust its folder and the one about an API key. An Enter takes what is marked. A question without that line, such as a picker with a search box, is not told.
+   */
+  offer: boolean;
   /** The menu's options without their numbers, the first one first, each with the lines set in under it: a narrow screen breaks it into some. */
   options: string[];
   dialog: Dialog;
@@ -45,6 +50,8 @@ export const MARK = /^[\s│]*❯/, SHELL_MARK = /^[\s│]*!/;
 const OPTION = /^[\s│❯]*(\d+)\.\s+(.*)/;
 const MARKED = /^[\s│]*❯\s*\d+\.\s/;
 const INTERRUPT = /esc\s+to\s+interrupt/i;
+/** The line under a question's options, wherever a narrow screen breaks it. */
+const CONFIRM = /(?:^|·)\s*enter\s+to\s+confirm\b/im;
 export const column = (l: string): number => l.search(/\S/);
 const ASKS = /.*((?:Do you want to (create|make this edit to|edit|overwrite|proceed|run|allow Claude to fetch|allow|fetch)|Would you like to proceed)\b.*\?)/;
 
@@ -98,6 +105,7 @@ export function classifyScreen(text: string): ScreenClass {
   // Where the conversation goes on below the mark, it is the conversation's: a prompt that was a numbered list, above a box that is not recognised.
   const marked = mark - from, quoted = place.slice(Math.max(marked, 0)).some((l) => /^[⏺●✻]/.test(l));
   const menu = MARKED.test(place[marked] ?? '') && !quoted;
+  const offer = mark >= 0 && !menu && !quoted && CONFIRM.test(place.slice(marked + 1).join('\n').trimEnd().split(/\n\s*\n/).at(-1)!);
   const first = menu ? place.findLastIndex((l, i) => i <= marked && /^[\s│❯]*1\.\s/.test(l)) : -1;
   const options: string[] = [];
   let under = Infinity, loose = false, torn = false; // `under`: where the number of the option above stands: what is set in less, or follows an empty line, is not its
@@ -170,6 +178,7 @@ export function classifyScreen(text: string): ScreenClass {
     shell,
     busy,
     menu,
+    offer,
     options,
     dialog: { text: from ? words : '', end: words, asks: question, tool, own, said, file, noCall },
     trusts,

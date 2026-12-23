@@ -113,7 +113,7 @@ export class Updater {
       if (superseded()) return;
       if (this.host.shuttingDown()) { this.fail(release, 'drain', 'node is shutting down'); return; }
       const now = Date.now();
-      const busy = [...this.host.starting().map((name) => `${name} (starting)`), ...this.host.removing().map((branch) => `${branch} (its worktree is being removed)`), ...this.host.sessions().map((s) => restartBlocker(s.info, s.pty !== null, now - s.lastHumanInputAt, humanActiveMs, {
+      const busy = [...this.host.starting().map((name) => `${name} (starting)`), ...this.host.removing().map((branch) => `${branch} (its worktree is being removed)`), ...this.host.sessions().map((s) => restartBlocker(s.base, s.pty !== null, now - s.lastHumanInputAt, humanActiveMs, {
         stateAgeMs: now - s.stateChangedAt,
         limitedAgoMs: s.info.limitHit ? now - Date.parse(s.info.limitHit.at) : undefined,
         handingOff: s.handingOff,

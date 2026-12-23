@@ -1,8 +1,9 @@
 // What of the supervisor's (Lysica's) may be typed into a session now (A-23, ADR-029): the table of @fleet/protocol's hers.ts read with the screen as it is,
-// and what only the node can tell: which question stands there, whether keys of hers answered this setup screen a moment ago, and whether what was last typed
-// there, by anyone, had time to show. Her keys go in one call at a time, each judged once the one before it shows, in the same step as they are written: two sent
+// and what only the node can tell: which question stands there, whether the words in its prompt box are hers (F12), whether keys of hers answered this setup
+// screen a moment ago, and whether what was last typed there, by anyone, had time to show. Her keys go in one call at a time, each judged once the one before it shows, in the same step as they are written: two sent
 // together would else both be judged by the screen before the first. Told by what it needs of its session (HersSession).
 import { KEYS, supervisorKeysRefusal, supervisorPromptRefusal, supervisorWordsRefusal, type Asked, type SessionInfo, type Showing } from '@fleet/protocol';
+import { BOX_DRAWING, BOX_HAS_WORDS, BOX_NOT_DRAWN, BOX_QUEUED, BOX_UNSURE } from '@fleet/claude';
 import { sleep } from '../util.ts';
 import { ECHO_MS, type NoteGuard } from './note.ts';
 import { ANSWER_MS, MOVED, type Questions } from './questions.ts';
@@ -12,7 +13,9 @@ const UNDRAWN = 'It asks for a permission whose dialog is not on its screen: loo
 const ONCE = 'It was given your answer to a setup screen a moment ago: look at its screen, and answer what it asks then in a few seconds';
 const BESIDE = 'It has keys or a prompt of yours on the way in: wait until those are in, look at its screen, then send the next';
 const OWNERS = 'It has the owner\'s keys: they typed in it while yours waited to go in; look again before you try again';
-/** How long a screen that shows nothing Fleet knows, such as one half drawn, is given to show something. */
+/** What a prompt box says that has no words of anybody's in it: nothing, or grey text. */
+const EMPTY: ReadonlyArray<string | null> = [null, BOX_QUEUED, BOX_UNSURE];
+/** How long a screen that shows nothing Fleet knows, or is in the middle of a frame, is given to show something. */
 const DRAWN_MS = 2000;
 /** Longer than keys of hers wait for what was typed before them; what keeps coming ends the wait. */
 const SETTLES_MS = 10_000;
@@ -21,8 +24,8 @@ const SETTLES_MS = 10_000;
 export interface HersSession {
   questions(): Questions;
   info(): SessionInfo;
-  /** When a key was last typed into its terminal, the owner's or hers; and why nothing may be typed into its prompt box beside a prompt of Fleet's. */
-  notes: Pick<NoteGuard, 'inputAt' | 'held'>;
+  /** When a key was last typed into its terminal, the owner's or hers; why nothing may be typed into its prompt box beside a prompt of Fleet's; and what stands in that box, as drawn. */
+  notes: Pick<NoteGuard, 'inputAt' | 'held' | 'box'>;
   /** Reads the screen anew, once a dialog was drawn and its hook could come. */
   look(): Promise<void>;
   wait(until: () => boolean, ms: number): Promise<boolean>;
@@ -38,11 +41,13 @@ export class Hers {
   /** Keys of hers wait to go in: any others are refused at once, as neither may be judged by a screen the other changes. */
   private waiting = false;
   private toldUnknown = false;
+  /** What stands in the prompt box is hers alone: her words went into an empty one, or behind her own, and nobody else typed there since. */
+  private own = false;
 
   constructor(private readonly s: HersSession) {}
 
   /** Another claude runs: nothing was typed into it. */
-  starts(): void { this.at = this.hersAt = this.setupAt = -Infinity; this.toldUnknown = false; }
+  starts(): void { this.at = this.hersAt = this.setupAt = -Infinity; this.toldUnknown = this.own = false; }
 
   shows(): Showing {
     const q = this.s.questions(), c = q.screen, { state } = this.s.info();
@@ -51,7 +56,9 @@ export class Hers {
     // (Before a setup screen: what a hook told of is a question of the worker's, whose words can be those of one.)
     if (q.card || c?.permission || state === 'awaiting-permission') return 'permission';
     if (c?.gate) return 'setup';
-    return c?.box ? 'box' : state === 'spawning' ? 'starting' : c?.menu ? 'menu' : 'unknown';
+    // (Something greyed there that Fleet does not know for a hint is not taken for words: a new hint of Claude Code's would hold back all that is hers.)
+    if (c?.box) return !this.own && this.s.notes.box() === BOX_HAS_WORDS ? 'words' : 'box';
+    return c?.shell ? 'shell' : state === 'spawning' ? 'starting' : c?.menu || c?.offer ? 'menu' : 'unknown';
   }
 
   /** Why her keys, which the hub judged by the question `asked` (none: it knew of none), are not typed now, or null. */
@@ -77,14 +84,17 @@ export class Hers {
   /** Why no prompt of hers is typed now, or null. */
   refusesPrompt(): string | null { const shows = this.shows(); return this.told(shows, supervisorPromptRefusal(shows)); }
 
-  /** Refused because Fleet knows nothing of what its screen shows: the owner is told, once a start. */
+  /** Refused because Fleet knows nothing of what its screen shows, or its box is in shell mode: the owner is told, once a start. */
   private told(shows: Showing, refused: string | null): string | null {
-    if (refused && shows === 'unknown' && !this.toldUnknown) { this.toldUnknown = true; this.s.event('session.screen.unknown'); }
+    if (refused && (shows === 'unknown' || shows === 'shell') && !this.toldUnknown) { this.toldUnknown = true; this.s.event('session.screen.unknown'); }
     return refused;
   }
 
-  /** Something that can open something is typed there, whoever's. */
-  typed(now: number): void { this.at = now; }
+  /** Something that can open something is typed there, whoever's; `key`: a key of somebody's at the terminal, or an Esc, which can write into the prompt box where that is drawn (a dialog takes it otherwise). */
+  typed(now: number, key = false): void { this.at = now; if (key && this.own && this.s.notes.box() !== BOX_NOT_DRAWN) this.own = false; }
+
+  /** A prompt of Fleet's is pasted into its box, in this very step: `hers`, the supervisor's. */
+  pasted(hers: boolean): void { this.own = hers; }
 
   private settlesIn(now: number): number { return Math.max(0, this.at + ECHO_MS - now); }
 
@@ -95,14 +105,17 @@ export class Hers {
       if (Date.now() - since > SETTLES_MS) throw new Error(BESIDE);
       await sleep(this.settlesIn(Date.now()));
       await this.s.look();
-      if (this.shows() === 'unknown') {
-        await this.s.wait(() => this.shows() !== 'unknown', DRAWN_MS);
+      for (const end = Date.now() + DRAWN_MS; this.unclear() && Date.now() < end;) {
+        await this.s.wait(() => !this.unclear(), end - Date.now());
         await this.s.look();
       }
       const input = this.s.notes.inputAt;
       if (input >= since && input > this.hersAt) throw new Error(OWNERS);
     } while (this.settlesIn(Date.now()) > 0);
   }
+
+  /** Nothing Fleet knows is on the screen, or a frame is half drawn, which can show the box without the words in it. */
+  private unclear(): boolean { return this.shows() === 'unknown' || this.s.notes.box() === BOX_DRAWING; }
 
   /** Types her keys, or throws why not. Esc alone, the no, goes at once. */
   async type(data: string, asked?: Asked): Promise<void> {
@@ -120,5 +133,10 @@ export class Hers {
   }
 
   /** (The session says that something was typed, `typed`, as it does of anyone's.) */
-  private put(data: string): void { this.s.write(data); this.hersAt = Date.now(); }
+  private put(data: string): void {
+    const own = this.own || EMPTY.includes(this.s.notes.box());
+    this.s.write(data);
+    if (!(data === KEYS.esc || data.includes(KEYS.up) || data.includes(KEYS.down))) this.own = own; // (those can bring back words of the owner's: a message that waited in Claude Code's queue, an earlier one)
+    this.hersAt = Date.now();
+  }
 }

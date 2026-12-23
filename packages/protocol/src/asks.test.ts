@@ -16,6 +16,9 @@ test('no prompt goes to a session that asks something; a login takes its code', 
   assert.match(promptRefusal({ state: 'awaiting-permission' }) ?? '', /permission/);
   assert.match(promptRefusal({ state: 'gate', gate: 'trust' }) ?? '', /trust its folder/);
   assert.match(promptRefusal({ state: 'gate', gate: 'onboarding' }) ?? '', /setup screen/);
+  // What no hook tells of and no card answers (F13): both say where it is answered.
+  assert.match(promptRefusal({ state: 'gate', gate: 'trust', otherFolder: true }) ?? '', /^It asks whether to trust a folder: .*in its terminal$/);
+  assert.match(promptRefusal({ state: 'gate', gate: 'other' }) ?? '', /^It asks to choose from a menu in its terminal/);
   for (const s of [{ state: 'gate', gate: 'login' }, { state: 'idle' }, { state: 'busy' }, { state: 'limited' }] as const) assert.equal(promptRefusal(s), null);
 });
 

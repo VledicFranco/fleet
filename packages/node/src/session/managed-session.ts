@@ -4,7 +4,7 @@
 // the owner's word (trust.ts).
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Asked, RpcResults, SessionInfo, Usage } from '@fleet/protocol';
+import { TRUSTS, type Asked, type RpcResults, type SessionInfo, type Usage } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
 import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret } from '../util.ts';
@@ -14,6 +14,7 @@ import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
 import type { NoteGuard } from './note.ts';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
 import { exitCodeOf, hookOutcome, screenOutcome, sealOutcome } from './signals.ts';
+import { Stands } from './stands.ts';
 import { TrustGate } from './trust.ts';
 import { Typing } from './typing.ts';
 
@@ -48,6 +49,10 @@ export class ManagedSession {
   private classifyTimer: NodeJS.Timeout | null = null;
   /** What it asks, and what its screen shows of that. */
   private questions = new Questions();
+  /** A question that no hook tells of and that stands there a while (stands.ts), when to look at it again, and the state under it while it is told: null, none is. */
+  private stands = new Stands();
+  private standsTimer: NodeJS.Timeout | null = null;
+  private under: SessionInfo['state'] | null = null;
   private lastPreviewAt = 0;
   /** All that goes into its terminal: keys, prompts and their Enter, an answer to what it asks (typing.ts). */
   private readonly typing = new Typing({ mirror: () => this.mirror, info: () => this.info, sealed: () => this.sealed, pty: () => this.pty, questions: () => this.questions,
@@ -82,6 +87,8 @@ export class ManagedSession {
   }
 
   get id(): string { return this.info.id; }
+  /** What it is told to be but for a question that only stands in its terminal (stands.ts): its turn goes on, or is over, under that. */
+  get base(): SessionInfo { return this.under === null ? this.info : { ...this.info, state: this.under, gate: null, otherFolder: undefined }; }
   /** A reader of other people's words: its screen is nobody's to open. */
   get sealed(): boolean { return this.extras.sealed === true; }
   /** Calls `fn` with all it prints, until what this returns is called. A sealed one is nobody's to watch. */
@@ -155,10 +162,11 @@ export class ManagedSession {
     this.startedAt = performance.now();
     // What the old process asked and drew is nothing of the new one's: its menu would refuse the prompt that carries the work on.
     this.questions = new Questions();
+    this.stands = new Stands();
     this.hers.starts();
     this.trust.starts(trusted);
     this.mirror.write(WIPE);
-    this.set({ state: 'spawning', gate: null, pid: p.pid, exitCode: null, pendingPermission: null });
+    this.set({ ...this.uncovered(), state: 'spawning', gate: null, pid: p.pid, exitCode: null, pendingPermission: null });
     p.onData((d) => { this.mirror.write(d); this.scheduleClassify(); });
     p.onExit((e) => {
       if (this.pty !== p) return;
@@ -170,7 +178,7 @@ export class ManagedSession {
       this.knownTree = [];
       if (this.replacing) return;
       const exitCode = exitCodeOf(e);
-      this.set({ state: 'exited', exitCode, pid: null, pendingPermission: null });
+      this.set({ ...this.uncovered(), state: 'exited', exitCode, pid: null, pendingPermission: null });
       this.host.event(this, 'session.exited', { exitCode, requested: this.stopping });
       this.host.exited(this);
     });
@@ -229,7 +237,7 @@ export class ManagedSession {
 
   /** Records that the process could not be (re)started. */
   failed(reason: string, error: string): void {
-    this.set({ state: 'exited', pid: null, exitCode: null, pendingPermission: null, gate: null });
+    this.set({ ...this.uncovered(), state: 'exited', pid: null, exitCode: null, pendingPermission: null, gate: null });
     this.host.event(this, 'session.start.failed', { reason, error });
   }
 
@@ -270,7 +278,7 @@ export class ManagedSession {
 
   // ------------------------------------------------------------------ signals
   handleHook(p: Record<string, unknown>): void {
-    const o = hookOutcome(this.info, p, this.host.hubReadsWhole());
+    const o = hookOutcome(this.base, p, this.host.hubReadsWhole());
     if (!o) return;
     if (this.extras.sealed) this.answer = sealOutcome(o) ?? this.answer;
     if (o.patch?.state === 'busy') this.workedAt = Date.now();
@@ -288,11 +296,23 @@ export class ManagedSession {
 
   /** `patch`, and over the state it says what the session asks: while a question waits, it waits for that. */
   private withCard(patch: Partial<SessionInfo>): Partial<SessionInfo> {
-    const { state = this.info.state, ...rest } = patch, was = this.info.pendingPermission ?? null;
+    const { state = this.base.state, ...rest } = patch, was = this.info.pendingPermission ?? null;
     const card = state === 'busy' || state === 'idle' || state === 'awaiting-permission' ? this.questions.card : null;
-    if (card) return this.info.state === 'awaiting-permission' && was === card ? rest : { ...rest, state: 'awaiting-permission', pendingPermission: card };
-    return { ...patch, ...(state === 'awaiting-permission' ? { state: this.questions.next } : {}), ...(was ? { pendingPermission: null } : {}) };
+    if (card) return this.covered(this.info.state === 'awaiting-permission' && was === card ? rest : { ...rest, state: 'awaiting-permission', pendingPermission: card });
+    return this.covered({ ...patch, ...(state === 'awaiting-permission' ? { state: this.questions.next } : {}), ...(was ? { pendingPermission: null } : {}) });
   }
+
+  /** `patch`, and over the state it says the question that stands in its terminal with no card (stands.ts), at a prompt and at work: it waits for that. As that is over, the state under it is told again. */
+  private covered(patch: Partial<SessionInfo>): Partial<SessionInfo> {
+    const state = patch.state ?? this.base.state, asks = ['idle', 'busy', 'spawning'].includes(state) ? this.stands.asks : null;
+    if (!asks && this.under === null) return patch;
+    this.under = asks ? state : null;
+    const next: Partial<SessionInfo> = { ...patch, ...(asks ? { state: 'gate', ...asks } : { state, gate: patch.gate ?? null, otherFolder: undefined }) };
+    for (const k of ['state', 'gate', 'otherFolder'] as const) if (next[k] === this.info[k]) delete next[k]; // nothing is told again at every look
+    return next;
+  }
+  /** What a state that is said whatever stands there takes back of it (`otherFolder` always: a session read from state.json can still have it). */
+  private uncovered(): Partial<SessionInfo> { const was = this.under; this.under = null; return { otherFolder: undefined, ...(was === null ? {} : { gate: null }) }; }
 
   hookLost(): void {
     this.questions.lost(Date.now());
@@ -306,15 +326,19 @@ export class ManagedSession {
 
   markLimited(message: string): void {
     if (this.info.state === 'limited' && this.info.limitHit?.message === message) return;
-    this.set({ state: 'limited', limitHit: { at: now(), message }, pendingPermission: null });
+    this.set({ ...this.uncovered(), state: 'limited', limitHit: { at: now(), message }, pendingPermission: null });
     this.host.limit(this, message);
   }
 
   // ------------------------------------------------------------------ screen classification
-  /** The owner accepted the folder-trust question from the Fleet UI: answered as a handoff's is (trust.ts). */
-  trustFolder(): void {
-    if (this.info.gate !== 'trust') throw new Error('this session is not asking to trust a folder');
-    this.trust.accept();
+  /**
+   * The owner accepted a start's question whether to trust its folder from the Fleet UI: answered as a handoff's is (trust.ts), once. Refused where the screen, looked at in that
+   * moment, does not ask it: answered already, or another folder is asked about, which is not the one the button names.
+   */
+  async trustFolder(): Promise<void> {
+    await this.classify();
+    const refused = this.lastClass?.gate === 'trust' ? this.trust.accept(Date.now()) : this.lastClass?.trusts ? TRUSTS : 'It is not asking whether to trust its folder: look at what it asks now';
+    if (refused) throw new Error(refused);
     this.scheduleClassify();
   }
 
@@ -334,7 +358,10 @@ export class ManagedSession {
     const text = this.mirror.screenText();
     const c = classifyScreen(text);
     if (this.questions.see(c, Date.now())) setTimeout(() => this.scheduleClassify(), DIALOG_GONE_MS);
-    const { patch: seen, limited } = screenOutcome(this.info, c, this.clearedLimitMessage);
+    const again = this.stands.see(c, this.notes.inputAt, Date.now());
+    if (this.standsTimer) clearTimeout(this.standsTimer);
+    this.standsTimer = again === null ? null : setTimeout(() => this.scheduleClassify(), again);
+    const { patch: seen, limited } = screenOutcome(this.base, c, this.clearedLimitMessage);
     if (limited !== null) this.markLimited(limited);
     const patch = this.withCard(seen);
     // Whether to trust its folder: Fleet's own scratch dirs always, else on the one yes this start may give (trust.ts).
@@ -370,8 +397,8 @@ export class ManagedSession {
     if (this.disposed) return;
     this.disposed = true;
     this.waiters.notify();
-    if (this.classifyTimer) clearTimeout(this.classifyTimer);
-    this.classifyTimer = null;
+    for (const t of [this.classifyTimer, this.standsTimer]) if (t) clearTimeout(t);
+    this.classifyTimer = this.standsTimer = null;
     this.mirror.dispose();
   }
 }

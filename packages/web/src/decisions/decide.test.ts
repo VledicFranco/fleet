@@ -49,6 +49,14 @@ test('decisions: one card per thing that waits, blocked agents first, each answe
   assert.match(out.find((d) => d.kind === 'task')!.effect!, /^In ~\/notes, try 1\/3\. /);
 });
 
+test('F13: a question that no hook told of has a card whose one answer opens the session: a menu in its terminal, and whether to trust another folder, which is not the yes for its own', () => {
+  const out = decide({ online, sessions: [session('menu', 'gate', { gate: 'other' }), session('cd', 'gate', { gate: 'trust', otherFolder: true })], suggestions: new Map(), tasks: [] });
+  assert.deepEqual(out.map((d) => [d.kind, d.who, d.what, d.options.map((o) => o.answer), d.options[0].primary]), [
+    ['gate', 'menu', 'Asks something in its terminal', ['go'], true],
+    ['gate', 'cd', 'Asks whether to trust another folder, in its terminal', ['go'], true],
+  ]);
+});
+
 test('out of usage: «Switch account» is there only while another account of that computer can take the session; else the card says what helps, and when', () => {
   const at = new Date(Date.now() + 3_600_000).toISOString();
   const asks = (...accounts: AccountInfo[]) => { const [d] = decide({ online, sessions: [session('out', 'limited')], suggestions: new Map(), tasks: [], accounts }); return [d.options.map((o) => o.answer), d.effect]; };

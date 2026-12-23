@@ -168,7 +168,7 @@ async function runTurn(text) {
 }
 
 function processQueue() {
-  if (S.busy || S.permission || S.starting || S.screen !== 'main' || !S.started) return;
+  if (S.busy || S.permission || S.moveTo || S.starting || S.screen !== 'main' || !S.started) return;
   const next = S.queue.shift();
   if (next != null) runTurn(next);
 }
@@ -181,6 +181,7 @@ function submit() {
     const cmd = text.split(/\s+/)[0];
     if (cmd === '/usage') { S.usagePanel = true; render(); return; }
     if (cmd === '/exit') { exit(0, 'prompt_input_exit'); return; }
+    if (cmd === '/cd' && text.length > 4 && !S.busy) { S.moveTo = { folder: text.slice(4).trim(), sel: 0 }; render(); return; }
     const anew = { '/clear': clearConversation, '/compact': compactConversation }[cmd];
     if (anew && !S.busy && !S.permission) { void anew().then(processQueue); return; }
     S.conv.push(L(`❯ ${text}`, COLOR.gray), L(`  ⎿ \u00a0Unknown command: ${cmd}`, COLOR.gray));
@@ -200,4 +201,4 @@ async function exit(code, reason) {
   process.exit(code);
 }
 
-export { nextAfterLogin, afterOnboarding, enterMain, submit, exit };
+export { nextAfterLogin, afterOnboarding, enterMain, processQueue, submit, exit };

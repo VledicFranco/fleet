@@ -276,6 +276,30 @@ test('A-23 AC-1: the prompt box in shell mode is told from the prompt box and fr
   for (const x of [IDLE, TRUST, LOGIN, ONBOARD, PERMISSION, CD, box('❯ !ls'), box('❯ one\n  ! two'), `! ls\n  ⎿ a.txt\n${IDLE}`, `⏺ Done.\n! pwd\n${rule}\n  Settings\n\n  esc to close`, `${rule}\n! pwd\n${rule}\n Run it?\n ❯ Yes\n   No`, `${rule}\n Bash command\n\n   ! grep x y\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n esc to cancel`]) assert.equal(classifyScreen(x).shell, false, x);
 });
 
+/** A question whose options bear no number, as 2.1.353 drew it (docs/spikes/tui-web, 2026-12-20, run 2, 01): a start asks whether to use the API key it found. */
+const OFFER = `${'─'.repeat(120)}
+  Detected a custom API key in your environment
+
+  ANTHROPIC_API_KEY: sk-ant-...pture-not-a-real-key
+
+  Do you want to use this API key?
+
+    Yes
+  ❯ No (recommended)
+
+  enter to confirm · esc to cancel`;
+
+test('F14: a question whose options bear no number is told by its mark and the «enter to confirm» at the screen\'s foot, also where a phone breaks that line; it is no menu, as it has no number to answer with; the words alone, in a prompt box or above one that is not recognised, are none', () => {
+  for (const x of [OFFER, OFFER.replace('    Yes', '  ❯ Yes').replace('❯ No', '  No'), OFFER.replace('confirm · esc', 'confirm ·\n  esc'), OFFER.replace('enter to confirm · esc', 'enter to\n  confirm · esc'), OFFER.replace('enter to confirm · esc to cancel', 'Enter to confirm'), OFFER.split('\n').slice(-4).join('\n'), CD, TRUST]) {
+    const c = classifyScreen(x);
+    assert.deepEqual([c.offer, c.menu, c.box], [true, false, false], x);
+  }
+  assert.deepEqual([classifyScreen(OFFER).trusts, classifyScreen(OFFER).gate, classifyScreen(OFFER).permission], [false, null, null]);
+  const rule = '─'.repeat(80), quote = '⏺ It drew:\n  ❯ No (recommended)\n\n  enter to confirm · esc to cancel';
+  for (const x of [IDLE, LOGIN, ONBOARD, PERMISSION, USAGE, CD.replace('❯ No', '❯ 1. No').replace('  Yes', '  2. Yes'), `${quote}\n${rule}\n❯ \n${rule}\n  ? for shortcuts`, `${rule}\n❯ press enter to confirm\n${rule}\n  ? for shortcuts`,
+    `${quote}\n\n> a box Fleet does not know`, '❯ which key?\n⏺ Press enter to confirm', '❯ which key?\n\n  Then press enter to confirm']) assert.equal(classifyScreen(x).offer, false, x);
+});
+
 test('A-23: no setup screen and no question whether to trust a folder reads as the prompt box, the one place where the supervisor\'s words go (this held before A-23, which rests on it)', () => {
   for (const x of [TRUST, LOGIN, ONBOARD, CD, CD.replace('❯ No', '❯ 1. No').replace('  Yes', '  2. Yes'), PERMISSION]) assert.equal(classifyScreen(x).box, false, x);
 });

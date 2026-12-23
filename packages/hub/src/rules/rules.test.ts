@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { KEYS, RELEASE_PREPARE_MS, ROOM_OPENS, type AccountInfo, type NodeInfo, type SessionInfo } from '@fleet/protocol';
-import { accountStartedOn, arbitrate, blindRefusal, budgetRefusal, HOUR_MS, limitFrom, geminiBilled, type BudgetUsage, freesPlace, fullAccounts, keysAreNo, noRotationReason, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, roomReason, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
+import { accountStartedOn, arbitrate, blindRefusal, budgetRefusal, HOUR_MS, limitFrom, geminiBilled, type BudgetUsage, freesPlace, fullAccounts, keysAreNo, keysRefusal, promptOfHersRefusal, noRotationReason, nodeUpdateWaitMs, sessionsPerAccount, NODE_DRAIN_MS, pickAccount, rolloutPlan, roomReason, typingHoldsRelease, waitPredicate, waitRequest, waitTimeout, MAX_WAIT_MS } from './index.ts';
 import { HttpError, nodeError, noRoom, saysNoRoom } from '../errors.ts';
 import { keysCanAnswer } from '@fleet/protocol';
 
@@ -208,6 +208,16 @@ test('A-3 AC-2: a yes of the supervisor\'s, by an answer or by keys, is taken on
   assert.deepEqual([blindRefusal('supervisor', true, undefined, waiting), blindRefusal('human', false, undefined, waiting), blindRefusal('system', false, undefined, waiting)], [null, null, null]);
   // One the hub holds no words of no read can show: this rule says nothing of it, and keysRefusal and answerRefusal take no yes of hers to it (A-23).
   assert.deepEqual([undefined, asks].map((shown) => blindRefusal('supervisor', false, shown, { pendingPermission: null })), [null, null]);
+});
+
+test('F13: what a node tells of a question that no hook told it of is refused to the supervisor as what it is, never as if it stood at its prompt: a menu, and whether to trust another folder', () => {
+  const at = (over: Partial<SessionInfo>) => ({ state: 'gate', pendingPermission: null, ...over }) as SessionInfo, node = { guardsTrust: true } as const;
+  for (const keys of [KEYS.enter, KEYS.down, `go on${KEYS.enter}`]) {
+    assert.match(keysRefusal('supervisor', keys, undefined, at({ gate: 'other' }), node) ?? 'sent', /^It shows a menu or a question of its own/);
+    assert.match(keysRefusal('supervisor', keys, undefined, at({ gate: 'trust', otherFolder: true }), node) ?? 'sent', /^It asks whether to trust a folder, which only the owner answers/);
+  }
+  assert.match(promptOfHersRefusal(at({ gate: 'other' }), 'go on') ?? 'sent', /^It shows a menu or a question of its own/);
+  assert.deepEqual([keysRefusal('supervisor', KEYS.esc, undefined, at({ gate: 'other' }), node), keysRefusal('human', KEYS.enter, undefined, at({ gate: 'other' }), node)], [null, null], 'her no, and the owner\'s keys');
 });
 
 test('A-3 AC-2: keys are the no only as Esc alone; an Enter, a digit, shift-tab or an Esc at the end can have answered', () => {

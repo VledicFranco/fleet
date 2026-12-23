@@ -13,7 +13,7 @@ const until = async (ok: () => boolean, ms = 10_000) => { for (const t = Date.no
 function node(over: { prepare?: () => Promise<void>; keeper?: boolean; answers?: SwitchAnswer[]; answerAfterMs?: number } = {}) {
   const events: Array<[string, Record<string, unknown>]> = [];
   const switched: string[] = [];
-  const session = { info: { name: 'builder', role: 'worker', state: 'busy' } as Record<string, unknown>, pty: {}, lastHumanInputAt: 0, stateChangedAt: 0, handingOff: false, trust: { given: false } };
+  const session = { get base() { return this.info; }, info: { name: 'builder', role: 'worker', state: 'busy' } as Record<string, unknown>, pty: {}, lastHumanInputAt: 0, stateChangedAt: 0, handingOff: false, trust: { given: false } };
   const asked: string[] = [];
   const starting: string[] = [];
   const removing: string[] = [];

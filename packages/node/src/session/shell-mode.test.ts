@@ -3,8 +3,8 @@
 // draws it (docs/spikes/tui-web, 2026-12-20): «!» stands where the box's mark was.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bracketedPaste, KEYS } from '@fleet/protocol';
-import { IN_ITS_BOX, SHELL_MODE } from './note.ts';
+import { bracketedPaste, KEYS, SHELL_MODE } from '@fleet/protocol';
+import { IN_ITS_BOX } from './note.ts';
 import { BOX, typed, until, type Typed } from './typed.testkit.ts';
 
 /** Words that Fleet takes for a prompt, and what the box shows of them in these tests. */
@@ -26,7 +26,7 @@ test('A-23 AC-1: words of hers that the box shows in shell mode get no Enter, ho
     assert.deepEqual(await hers(w, ms), { accepted: false, queued: true });
     assert.equal(w.enters(), 0, `shown ${ms} ms after their paste`);
     await refused(w.s.submit('please go on', { wait: false }), IN_ITS_BOX);
-    await refused(w.s.submit('go on', { hers: true, wait: false }), /^It shows no prompt box that Fleet can see/);
+    await refused(w.s.submit('go on', { hers: true, wait: false }), SHELL_MODE);
     assert.deepEqual(w.written, [bracketedPaste(WORDS)]);
     await box(w); // somebody cleared it there
     await until(() => w.enters() > 0);

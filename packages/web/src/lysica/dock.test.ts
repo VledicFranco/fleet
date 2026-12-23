@@ -287,6 +287,10 @@ for (const [where, view, button] of [['dock', Dock, 'lys-dock-trust'], ['panel',
     await p.tap(button);
     assert.deepEqual(ui.get().toasts.filter((x) => x.body === 'desk is away').map((x) => x.title), ['Your answer did not go through'], 'in the words of every answer');
     for (const t of ui.get().toasts) ui.dismiss(t.id);
+    // F13: another folder than her camp, as a /cd in her terminal asks about: that button would say yes to the wrong one.
+    await says({ t: 'session', session: { ...her, state: 'gate', gate: 'trust', otherFolder: true, cwd: '/w/base' } });
+    await wait(100);
+    assert.equal(p.text(button), null);
     await p.close();
   });
 }

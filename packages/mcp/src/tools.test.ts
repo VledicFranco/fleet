@@ -208,6 +208,15 @@ test('tools the provenance gate counts as acting only never answer with text a w
   }
 });
 
+test('F13: a session that asks something no hook tells of says so in the status tools: what the owner answers in its terminal, and whether it is about another folder than its own', async () => {
+  const { tools, server } = fakeServer(), client = stubClient([], () => ({ status: 200, data: {} })), st = await client.fleet();
+  const at = [{ gate: 'other' }, { gate: 'trust', otherFolder: true }, { gate: 'trust' }].map((g) => session({ state: 'gate', ...g } as never));
+  client.fleet = async () => ({ ...st, sessions: at }) as FleetState;
+  registerFleetTools(server as never, client);
+  const rows = JSON.parse((await tools.get('fleet_list_sessions')!({})).content[0].text) as Array<Record<string, unknown>>;
+  assert.deepEqual(rows.map((r) => [r.state, r.gate, 'otherFolder' in r && r.otherFolder]), [['gate', 'other', false], ['gate', 'trust', true], ['gate', 'trust', false]]);
+});
+
 test('A-3 AC-1: fleet_probe_usage answers the account\'s usage with every figure and time it read, never the panel\'s words or why it is depleted', async () => {
   const usage = {
     weekPct: 40, weekResetsAt: '2026-12-25T09:00:00.000Z', weekResetsText: 'Resets Fri 9am', sessionPct: 12.5, sessionResetsAt: '2026-12-21T14:00:00.000Z',

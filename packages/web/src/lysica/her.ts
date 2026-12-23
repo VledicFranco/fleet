@@ -5,7 +5,7 @@
 // one supervisor and the hub keeps her awake (ADR-008). Pure but for her name in what the hub says of her (`named`).
 import type { AccountInfo, DecisionCard, FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
 import { isHerSession, named, save, saved, type KeeperStatus, type LysicaStatus, type Reply } from '../data/index.ts';
-import { answerWaits, askedBy, hasUsage, outOfUsage, saidLast, stuckOnUsage, usageAgain } from '../kit/index.ts';
+import { answerWaits, askedBy, asksItsFolder, hasUsage, outOfUsage, saidLast, stuckOnUsage, usageAgain } from '../kit/index.ts';
 import { isNight } from './mood.ts';
 
 export const isLysica: (s: SessionInfo) => boolean = isHerSession;
@@ -72,7 +72,7 @@ export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | nu
   if (o.speaking) return { text: 'Speaking', tone: 'speak' };
   switch (s.state) {
     case 'awaiting-permission': return { text: 'Waiting for your permission', tone: 'warn' };
-    case 'gate': return { text: s.gate === 'trust' ? 'Asks to enter her base camp' : 'Needs you in her terminal', tone: 'warn' };
+    case 'gate': return { text: asksItsFolder(s) ? 'Asks to enter her base camp' : 'Needs you in her terminal', tone: 'warn' };
     case 'limited': return { text: usedUp(s, o.fleet), tone: 'warn' };
     case 'spawning': case 'exited': return { text: 'Waking up', tone: 'busy' }; // Fleet starts her again
   }

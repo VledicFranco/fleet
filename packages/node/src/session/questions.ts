@@ -2,7 +2,7 @@
 // turn ended beside it, and the dialog it was seen with. Agents ask side by side and Claude Code shows one dialog at a time, so which question stands on
 // the screen is worked out here, and all else follows from it: the card, whether an answer may be typed, whether a prompt may, and when a question is
 // over. Pure: hooks, screens, typed answers and the time are passed in.
-import { keysCanAnswer, NETWORK, promptRefusal, sameQuestion, type Asked, type SessionInfo } from '@fleet/protocol';
+import { keysCanAnswer, MENU_OPEN, NETWORK, promptRefusal, sameQuestion, TRUSTS, type Asked, type SessionInfo } from '@fleet/protocol';
 import { answerKey, asksFor, hasAll, mayAskFor, retitled, sameCall, sameDialog, type Given, type ScreenClass } from '@fleet/claude';
 import type { HookOutcome } from './signals.ts';
 
@@ -31,6 +31,8 @@ export const ANSWER_MS = 5000;
 const REMEMBERED_MS = 10 * 60_000;
 /** Claude Code has drawn its dialog anew this long after its terminal changed its size. */
 const REDRAWN_MS = 3000;
+/** A key was read by what stood there this long after it was typed: where that was the prompt box, it answered no dialog drawn since. */
+const KEY_READ_MS = 250;
 /** Longer than a hook takes to come after its dialog was drawn, where Claude Code draws it while the hook is still on its way. */
 export const HOOK_MS = 250;
 /** And longer than Claude Code gives a hook of Fleet's (@fleet/claude's launch.ts, 5 s): one that has not come by then never does. */
@@ -43,10 +45,6 @@ const KEYED = 'It was given keys that can have answered this a moment ago: look 
 const WHICH = 'It asks for more than one thing at once, or its screen shows another question than this: answer in its terminal';
 const LOST = 'A hook did not reach Fleet, so for 10 minutes any dialog can be one that it does not know of: answer in its terminal';
 const KEPT = 'It asks in a dialog that can be that of a call asked before, which Fleet keeps in mind for 10 minutes: look again in a few seconds, else answer in its terminal';
-/** The question whether to trust another folder, which `/cd` or `/add-dir` opens: the Enter after the words, whoever wrote them, could be its yes, and so could an answer to a card. */
-const TRUSTS = 'It asks whether to trust a folder: answer that first, in its terminal';
-/** A menu no hook told of, such as one a slash command opened: the Enter after the words would take its marked entry. */
-const MENU_OPEN = 'It asks to choose from a menu in its terminal: choose or close that first';
 
 interface Question {
   asked: Asked;
@@ -112,6 +110,8 @@ export class Questions {
   private dialogAt = 0;
   /** When a permission's hook was last lost: cut off on its way, malformed, or one the session failed on. */
   private lostAt = -Infinity;
+  /** When keys that can answer a dialog were last typed while none was known to stand there: it can have been drawn already, and the node not have read it yet. */
+  private strayAt = -Infinity;
   /** The dialog that stands there was not told to be anyone's because one that is not asked any more can be its. */
   private kept = false;
   /** How the turn goes on once nothing is asked, where a hook or an answer has said it. */
@@ -204,7 +204,7 @@ export class Questions {
     // Whether to trust a folder is no call's question, whatever words of one stand there.
     if (c.menu) { this.menuAt = now; this.noMenuAt = null; if (c.trusts) this.told = this.kept = this.again = false; else this.look(c, now); return false; }
     this.noMenuAt ??= now;
-    if (c.box) { this.boxAt = now; for (const q of this.all) q.boxSince = q.dialog !== null; }
+    if (c.box) { this.boxAt = now; for (const q of this.all) q.boxSince = q.dialog !== null; if (now - this.strayAt >= KEY_READ_MS) this.strayAt = -Infinity; }
     let again = false;
     for (const q of this.waiting) {
       const sure = c.box || q.ended, seen = q.dialog !== null;
@@ -249,6 +249,8 @@ export class Questions {
       this.all.push(this.shown);
       this.told = true;
     }
+    // Keys typed as this dialog appeared, before it was read, can have answered it as well as those typed since (`typed`).
+    if (this.told && this.shown) { if (now - this.strayAt < ANSWER_MS) this.shown.keyedAt ??= this.strayAt; this.strayAt = -Infinity; }
   }
 
   /**
@@ -349,12 +351,13 @@ export class Questions {
   /**
    * Keys were typed into its terminal, whoever's. Where they can answer a dialog, the question whose dialog stands there can be answered: until ANSWER_MS are
    * over nothing else is typed into it, and if its dialog stands there then, it is asked anew. Its card stays, as nobody knows what the keys did.
-   * True: they can answer it, so look again once those are over.
+   * Where the screen as last read shows none, they are kept for the one that is read next: it can stand there already. True: they can answer one, so look again once those are over.
    */
   typed(data: string, now: number): boolean {
+    if (!keysCanAnswer(data)) return false;
     const q = this.current;
-    if (!q || !this.screen?.menu || !this.told || q !== this.shown || !keysCanAnswer(data)) return false;
-    q.keyedAt = now;
+    if (q && this.screen?.menu && this.told && q === this.shown) q.keyedAt = now;
+    else this.strayAt = now;
     return true;
   }
 
@@ -371,7 +374,7 @@ export class Questions {
   }
 
   /** Why no words may be typed now, or null. A menu counts whatever the state: a turn can end beside it. */
-  refusesPrompt(info: Pick<SessionInfo, 'state' | 'gate'>): string | null {
-    return promptRefusal(this.screen?.permission ? { state: 'awaiting-permission' } : info) ?? (this.screen?.trusts ? TRUSTS : this.screen?.menu ? MENU_OPEN : null);
+  refusesPrompt(info: Pick<SessionInfo, 'state' | 'gate' | 'otherFolder'>): string | null {
+    return promptRefusal(this.screen?.permission ? { state: 'awaiting-permission' } : info) ?? (this.screen?.trusts ? TRUSTS : this.screen?.menu || this.screen?.offer ? MENU_OPEN : null);
   }
 }

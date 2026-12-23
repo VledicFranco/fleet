@@ -84,6 +84,7 @@ test('the folder question is answered only for a folder the owner let her into',
   assert.equal(planKeep(input({ nodes: [node('n1')], sessions: [gated] })).do, 'nothing');
   assert.equal(planKeep(input({ nodes: [node('n1')], sessions: [gated], trusted: new Set([campKey('n1', '/n1/root')]) })).do, 'trust');
   assert.equal(planKeep(input({ nodes: [node('n1')], sessions: [{ ...gated, gate: 'login' }], trusted: new Set([campKey('n1', '/n1/root')]) })).do, 'nothing');
+  assert.equal(planKeep(input({ nodes: [node('n1')], sessions: [{ ...gated, otherFolder: true }], trusted: new Set([campKey('n1', '/n1/root')]) })).do, 'nothing', 'another folder than her camp, as a /cd of hers asks about (F13)');
 });
 
 test('a folder the owner let her into is the same one when its computer spells it in other letters, not on another computer or on Linux', () => {

@@ -26,6 +26,10 @@ test('attention orders what needs the owner: permission, limit, trust, setup, su
   assert.equal(attention(session({ state: 'limited' }), 3, true)?.kind, 'limited');
   assert.match(attention(session({ state: 'gate', gate: 'trust' }), 0, true)?.text ?? '', /trust ~\/repo/);
   assert.equal(attention(session({ state: 'gate', gate: 'login', role: 'login' }), 0, true), null, 'a login session at its login screen is doing its job');
+  // F13: what no hook tells of. Another folder than its own is not said to be its own, and is no `trust`, whose yes Fleet types.
+  assert.deepEqual(attention(session({ state: 'gate', gate: 'trust', otherFolder: true }), 0, true), { kind: 'gate', text: 'Asks whether to trust another folder, in its terminal' });
+  assert.deepEqual(attention(session({ state: 'gate', gate: 'other' }), 0, true), { kind: 'gate', text: 'Asks something in its terminal' });
+  assert.deepEqual(attention(session({ state: 'gate', gate: 'onboarding' }), 0, true), { kind: 'gate', text: 'Waiting at a setup screen' });
   assert.equal(attention(session({}), 2, true)?.kind, 'suggestion');
   assert.equal(attention(session({}), 0, true), null);
 });
@@ -101,6 +105,9 @@ test('a prompt that was typed and never sent says so, and why, and so does one r
   const refused = event('audit.prompt', { text: 'Book the window seats', refused: 'another prompt of Fleet\'s is already under way into it' });
   assert.deepEqual([eventText(refused), eventTone(refused), eventDetail(refused)], ['A prompt was refused: nothing was typed', 'warn', 'Book the window seats'], 'refused with nothing typed is no prompt sent');
   assert.equal(eventText(event('audit.plugin.undo')), 'Took back a press on a card');
+  // F24: an answer is written down before it is typed; one its computer refused says so behind it.
+  const answered = event('audit.answer.refused', { answer: 7, choice: 1, refused: 'It was given keys that can have answered this a moment ago: look at what it asks in a few seconds' });
+  assert.deepEqual([eventText(answered), eventTone(answered), eventDetail(answered)], ['An answer was refused: nothing was typed', 'warn', 'It was given keys that can have answered this a moment ago: look at what it asks in a f…']);
   // V-10: what was done to who commands, by the act the hub recorded; a record from before it says only that she changed.
   assert.deepEqual(['choose', 'save', 'remove'].map((act) => eventText(event('audit.lysica.persona', { act }))), ['Chose who commands', 'Saved a commander persona', 'Removed a commander persona']);
   assert.equal(eventText(event('audit.lysica.persona', {})), 'Changed who the commander is');

@@ -27,7 +27,7 @@ and the files of its config folder.
 The behaviour Fleet relies on: onboarding → login → trust → main screen; a prompt fires `UserPromptSubmit`, may open a
 permission dialog for "create file …", the plan dialog for "plan …" (a no ends that turn with no hook) or the sandbox's question about each website for "reach <host> …" (no hook tells of it), calls a tool for "use <tool>" (its hooks alone), answers `Echo: …` and fires `Stop`; usage at 100 % turns a prompt into the limit
 notice and `StopFailure`; the prompt box is drawn as 2.1.353 drew it (the terminal's cursor hidden, the caret an inverse blank behind what stands
-there, an empty box no hint), ← on an empty box opens the agent view, whose box holds its hint grey with its first letter inverse, and Esc returns,
+there, an empty box no hint), ← on an empty box opens the agent view, whose box holds its hint grey with its first letter inverse, and Esc returns, `/cd <folder>` asks whether to trust it in the place of the box, with no hook (either answer brings the box back, the session in the folder it was in: what a yes shows was not recorded),
 and a `!` typed first draws shell mode's `!` where the mark was; `--resume` needs the transcript in this config folder (what a handoff copies). Started with
 `--tools ""`, as Fleet's reader is, it creates no file and calls no tool, and a prompt with a fenced `json` example is answered in
 that shape: an item for each numbered note of the prompt, or the example itself when it has none.

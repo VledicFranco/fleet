@@ -301,7 +301,7 @@ test('H-12 AC-2: an act is what the supervisor did, not what she asked, read, no
   const by = (kind: string, data: Record<string, unknown> = {}, actor: FleetEvent['actor'] = 'supervisor') => isAct({ kind, actor, data });
   for (const kind of ['audit.spawn', 'audit.kill', 'audit.prompt', 'audit.answer', 'audit.handoff', 'audit.task', 'audit.lysica.image', 'audit.some.new.act']) assert.equal(by(kind), true, kind);
   for (const kind of ['audit.gate.shadow', 'audit.card.create', 'audit.suggest', 'audit.memory.remember', 'audit.workstream.create', 'audit.lysica.look', 'audit.lysica.ask', 'audit.vault.read', 'audit.vault.grant', 'audit.plugin.read', 'session.state']) assert.equal(by(kind), false, kind);
-  assert.deepEqual([by('audit.kill', { failed: 'away' }), by('audit.prompt', { refused: 'busy' })], [false, false]);
+  assert.deepEqual([by('audit.kill', { failed: 'away' }), by('audit.prompt', { refused: 'busy' }), by('audit.answer.refused', { answer: 1, choice: 1, refused: 'It asks for nothing now' })], [false, false, false]);
   assert.deepEqual([by('audit.plugin.tool', { effect: 'write' }), by('audit.plugin.tool', { effect: 'read' })], [true, false]);
   assert.deepEqual([by('audit.event.triage', { outcome: 'dismissed' }), by('audit.event.triage', { outcome: 'carded' })], [true, false]);
   assert.deepEqual([by('audit.spawn', {}, 'human'), by('audit.spawn', {}, 'system')], [false, false]);
