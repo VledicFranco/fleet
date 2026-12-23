@@ -233,11 +233,14 @@ export class NoteGuard {
     return this.box();
   }
 
-  /** The first of the two looks: keys typed a moment ago are given the time to show, and a frame being drawn the time to end. Throws why not. */
-  async firstLook(): Promise<void> {
+  /**
+   * The first of the two looks: a frame being drawn is given the time to end, and keys typed a moment ago the time to show, unless its sender's right to prompt it
+   * can lapse meanwhile (a task's brief: `wait` false; it is refused at once, and sent again). Throws why not.
+   */
+  async firstLook(wait = true): Promise<void> {
     for (let looks = 0; ; looks++) {
       const fresh = ECHO_MS - (Date.now() - this.keysAt);
-      if (fresh > 0 && looks < LOOKS) { await sleep(fresh); continue; }
+      if (wait && fresh > 0 && looks < LOOKS) { await sleep(fresh); continue; }
       await this.s.look();
       const refused = this.refusal();
       if (refused === BOX_DRAWING && looks < LOOKS) { await sleep(SECOND_LOOK_MS); continue; }

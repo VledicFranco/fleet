@@ -209,7 +209,7 @@ export class TaskRunner {
     const nodeReady = Boolean(node?.online && this.hub.reported.has(t.nodeId) && !(t.sessionId && (this.hub.unread.has(t.sessionId) || this.o.held?.(t.sessionId))));
     if (t.suggestionId !== null && !this.retryPending(t)) { this.retryDecided(t); return; } // the worker's next stop decides
     const step = leaseStep(t, { session, nodeReady }, this.now());
-    if (session && (step === 'renew' || step === 'recheck') && this.store.owesBrief(t.id)) { this.prompts.tell(t, session); return; } // nothing it did is of this task yet
+    if (session && (step === 'renew' || step === 'recheck') && this.store.owesBrief(t.id)) { if (!this.checking.has(t.id)) this.prompts.tell(t, session); return; } // not while its file is read (`stopped`)
     switch (step) {
       case 'deadline': this.finish(t, 'residual', { reason: deadlineReason(t) }); return;
       case 'claim': await this.claim(t); return;
@@ -307,7 +307,8 @@ export class TaskRunner {
     const t = this.store.bySession(sessionId);
     if (t?.status !== 'working' || this.o.held?.(sessionId)) return;
     if (t.suggestionId !== null && !this.retryPending(t) && this.retryDecided(t)) return; // the owner dismissed its retry
-    if (this.store.owesBrief(t.id)) return; // a turn of somebody else's: the next tick tells it the task
+    // A turn of somebody else's: the next tick tells it the task, unless the file is there, as where the owner gave it the task by hand.
+    if (t.done.kind !== 'file' && this.store.owesBrief(t.id)) return;
     await this.verify(this.store.get(t.id) ?? t);
   }
 
@@ -342,8 +343,8 @@ export class TaskRunner {
         return;
       }
       // Whatever made the worker stop (a re-check, or a turn the owner started), a retry still waiting with the owner is
-      // not suggested again nor charged again: the file is read, and only a pass changes anything.
-      if (!verdict.pass && this.retryPending(verifying)) {
+      // not suggested again nor charged again: the file is read, and only a pass changes anything. Nor is a worker that was never told the task sent back over it.
+      if (!verdict.pass && (this.retryPending(verifying) || this.store.owesBrief(t.id))) {
         this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', checkedAt: this.iso() }, this.iso());
         return;
       }

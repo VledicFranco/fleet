@@ -146,8 +146,10 @@ export const RpcMethods = {
    * A note of Fleet's own, typed as session.submit types a prompt, but only into the empty prompt box of an idle session, which the node
    * reads off the screen as it types: else it types nothing and answers why. A method of its own, not an option of session.submit: a node
    * of an older release answers «unknown method» and types nothing, where it would drop an option it does not know and type anyway.
+   * A task's brief that its worker was never told goes in so too. `wait` (false: keys that may still show are not waited for) and `by`, as in
+   * session.submit: a node from before them drops both, and types into an empty box alone all the same.
    */
-  'session.note': z.object({ sessionId: z.string(), text: z.string() }),
+  'session.note': z.object({ sessionId: z.string(), text: z.string(), wait: z.boolean().optional(), by: z.literal('supervisor').optional() }),
   'session.interrupt': z.object({ sessionId: z.string() }),
   /** `asked`: the question the answer was given to. The node refuses it when the session asks something else by now, or nothing. */
   'session.answer': z.object({ sessionId: z.string(), choice: z.number().int().min(1).max(9), asked: PendingPermission.optional() }),

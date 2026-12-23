@@ -5,7 +5,7 @@
 export { Hub } from './hub.ts';
 export type { HubConfig } from './config.ts';
 export { SupervisorBudget } from './budget.ts';
-export { noteRefusal, typeNote } from './note.ts';
+export { noteFailed, noteRefusal, typeNote } from './note.ts';
 export { SUPERVISOR_RELEASES, type KeeperPort } from './releases.ts';
 export { LysicaKeeper, LYSICA_ASLEEP, LYSICA_RETIRED, LYSICA_SUPERSEDING, LYSICA_TRUSTED, replacedSessions, type KeeperStatus } from './keeper.ts';
 export { onOutcome, outcome } from './outcome.ts';

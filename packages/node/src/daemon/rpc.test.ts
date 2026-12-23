@@ -38,6 +38,14 @@ test('session.submit waits for its turn unless the hub says `wait: false`; a hub
   assert.deepEqual(asked, [{ wait: false, hers: false }, { wait: true, hers: false }, { wait: true, hers: false }]);
 });
 
+test('session.note goes only into an empty box; a task\'s brief says too that it is not to be waited for, and whose words it is (A-23)', async () => {
+  const { dispatchRpc } = await import('./rpc.ts');
+  const asked: unknown[] = [];
+  const node = { session: () => ({ sealed: false, submit: async (_: string, only: unknown) => { asked.push(only); return { accepted: true }; } }) } as unknown as Parameters<typeof dispatchRpc>[0];
+  for (const params of [{}, { wait: false }, { wait: false, by: 'supervisor' }]) await dispatchRpc(node, 'session.note', { sessionId: 's1', text: 'go', ...params });
+  assert.deepEqual(asked, [{ emptyBox: true, wait: true, hers: false }, { emptyBox: true, wait: false, hers: false }, { emptyBox: true, wait: false, hers: true }]);
+});
+
 test('A-23: the node looks at its screen first for keys and words that the hub says are the supervisor\'s, and for no others: the owner\'s, and those of a hub from before it, are typed at once', async () => {
   const { dispatchRpc } = await import('./rpc.ts');
   const did: unknown[] = [], q = { tool: 'Bash', summary: 'ls', at: 't1' };

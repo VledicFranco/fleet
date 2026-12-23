@@ -3,8 +3,8 @@
 // from one still at work: the hub can, and tells that worker again. Nothing here throws into the hub.
 import type { Actor, SessionInfo, TaskInfo, TaskStatus } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import type { Hub } from '../fleet/index.ts';
-import { arbitrate, DRIVE_ALL, FINAL, promptOfHersRefusal, TASK_LIMITS, taskPrompt, type Arbitration } from '../rules/index.ts';
+import { noteFailed, type Hub } from '../fleet/index.ts';
+import { arbitrate, DRIVE_ALL, FINAL, HUMAN_TYPES, promptOfHersRefusal, TASK_LIMITS, taskPrompt, type Arbitration } from '../rules/index.ts';
 import type { TaskPatch, TaskStore } from '../store/index.ts';
 
 const RUNNING: readonly TaskStatus[] = ['working', 'verifying'];
@@ -21,16 +21,21 @@ export class TaskPrompts {
   /** Whether `actor` may prompt this worker now (rules/arbitration.ts). */
   may(actor: Actor, s: SessionInfo): Arbitration { return arbitrate(actor, s, this.hub.humanIsActive(s.id), 'prompt', this.hub.db.setting(DRIVE_ALL) === 'true'); }
 
-  /** What a prompt of `actor`'s waits for, given what it may, or null. `text`: what would be typed; null where it is left with the owner as a suggestion. */
+  /**
+   * What a prompt of Fleet's for `actor` waits for, given what they may, or null: the owner who types there also where they filed the task, as it is Fleet that
+   * types. `text`: what would be typed; null where it is left with the owner as a suggestion.
+   */
   waits(actor: Actor, s: SessionInfo, a: Arbitration, text: string | null): string | null {
     if (a.verdict === 'refuse') return a.reason;
+    if (this.hub.humanIsActive(s.id)) return HUMAN_TYPES;
     if (this.hub.telling.has(s.id)) return 'a note of Fleet\'s goes first';
     return text !== null && actor === 'supervisor' ? promptOfHersRefusal(s, text) : null;
   }
 
   /**
    * Tells the task to its worker, which runs and was never told it (`TaskStore.owesBrief`), once it is idle. As at its start: Lysica's words go in as hers, and
-   * are no suggestion though she only observes it; and no attempt is spent. They are owed again where nothing was typed, or a handoff or a stop cut them.
+   * are no suggestion though she only observes it; and no attempt is spent. They go only into an empty prompt box, as the owner may have left words in it since it
+   * was idle, and its computer never waits for one (`wait: false`): the next tick asks again. They are owed again where nothing was typed, or a handoff or a stop cut them.
    */
   tell(t: TaskInfo, s: SessionInfo): void {
     const actor = promptsAs(t), text = taskPrompt(t), iso = () => new Date(this.now()).toISOString();
@@ -43,10 +48,10 @@ export class TaskPrompts {
     if (!write({ status: 'working', briefOwed: null, reason: null, leaseUntil, checkedAt: iso() })) return;
     const again = (why: string) => { write({ briefOwed: s.id, reason: `${UNTOLD}: ${why}` }); };
     const said = () => { const now = this.store.get(t.id); if (now && !FINAL.includes(now.status)) this.announce(now, 'task.started'); };
-    void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text, wait: false, ...(actor === 'supervisor' ? { by: actor } : {}) }).then((a) => {
+    void this.hub.rpc(t.nodeId, 'session.note', { sessionId: s.id, text, wait: false, ...(actor === 'supervisor' ? { by: actor } : {}) }).then((a) => {
       if (a.cut || (!a.accepted && !a.queued && this.hub.sessions.get(s.id)?.state === 'exited')) again('it was moved or stopped as that went in'); else said();
     }, (e: unknown) => {
-      const why = e instanceof Error ? e.message : String(e);
+      const why = noteFailed(e);
       if (t.reason !== `${UNTOLD}: ${why}`) this.log(`task ${t.id}: could not tell its worker the task (${why})`); // tried at every tick: said once
       if (e instanceof HttpError && e.unsent) again(why); else said();
     });

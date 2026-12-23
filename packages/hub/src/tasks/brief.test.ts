@@ -21,10 +21,10 @@ const atWork = async (w: World, more: Record<string, unknown> = {}, by = 'human'
 };
 const now = (worker: SessionInfo, state: SessionInfo['state']) => { Object.assign(worker, { state, gate: null }); };
 const ticks = async (w: World, seconds: number) => { for (let s = 0; s < seconds; s += 5) { w.advance(5_000); await w.runner.tick(); await turn(); } };
-const sent = (w: World) => w.calls.filter((c) => c.method === 'session.submit').map((c) => c.params);
+const sent = (w: World, how = 'session.note') => w.calls.filter((c) => c.method === how).map((c) => c.params);
 const did = (w: World, id: number) => { const t = w.store.get(id)!; return [t.status, t.attempts, t.reason]; };
 
-test('a worker stopped or ended before it was told its task, and started again by hand, is told it once it is idle, whoever checks the task: nothing is checked before, no attempt is spent, and the timeline says that the task was handed over', async () => {
+test('a worker stopped or ended before it was told its task, and started again by hand, is told it once it is idle, whoever checks the task: no attempt is spent before, and the timeline says that the task was handed over', async () => {
   for (const done of [brief.done, { kind: 'owner' }]) {
     const w = world({ check: () => missing }), way = done.kind;
     const t = await atWork(w, { done });
@@ -42,8 +42,8 @@ test('a worker stopped or ended before it was told its task, and started again b
     now(t.worker, 'busy');
     await ticks(w, 180);
     now(t.worker, 'idle');
-    assert.deepEqual([sent(w).length, w.calls.some((c) => c.method === 'session.check'), did(w, t.id)], [1, false, ['working', 1, null]], `${way}: once, and nothing was checked`);
-    assert.deepEqual(w.kinds(), ['task.created', 'task.started', 'task.started'], way);
+    assert.deepEqual([sent(w).length, sent(w, 'session.submit'), did(w, t.id)], [1, [], ['working', 1, null]], `${way}: once`);
+    assert.deepEqual(w.kinds().filter((k) => k !== 'task.verifying'), ['task.created', 'task.started', 'task.started'], way);
     // From here on as any task at work.
     await w.stop(t.worker.id);
     assert.deepEqual(did(w, t.id), done.kind === 'owner' ? ['suspended', 1, 'waiting for the owner'] : ['working', 2, 'file missing'], way);
@@ -116,6 +116,70 @@ test('the brief of a task Lysica filed goes in as hers, and waits for the owner 
   (w.hub.telling as Map<string, unknown>).clear();
   await ticks(w, 5);
   assert.deepEqual([sent(w), w.suggestions, did(w, t.id)], [[{ sessionId: t.worker.id, text: brief.objective, wait: false, by: 'supervisor' }], [], ['working', 1, null]]);
+});
+
+test('what Fleet types into a worker waits for the owner who types there also where they filed the task: its brief, and the retry after a failed check', async () => {
+  const w = world({ check: () => missing }), t = await atWork(w);
+  untold(w, t.worker.id);
+  now(t.worker, 'idle');
+  w.humans.add(t.worker.id);
+  await ticks(w, 70);
+  assert.deepEqual([sent(w), did(w, t.id)], [[], ['working', 1, 'its worker is not told the task yet: human is typing in this session']]);
+  w.humans.clear();
+  await ticks(w, 5);
+  assert.deepEqual([sent(w).length, did(w, t.id)], [1, ['working', 1, null]]);
+  w.humans.add(t.worker.id);
+  await w.stop(t.worker.id);
+  assert.deepEqual([sent(w, 'session.submit'), did(w, t.id)], [[], ['working', 1, 'retry waits: human is typing in this session']]);
+  w.humans.clear();
+  await w.stop(t.worker.id);
+  assert.deepEqual([sent(w, 'session.submit').length, did(w, t.id)], [1, ['working', 2, 'file missing']]);
+});
+
+test('words left in the worker\'s prompt box hold its brief back, whoever filed the task, however long nobody types: its computer reads them there and types nothing, no attempt is spent, and it is told once they are gone', async () => {
+  for (const by of ['human', 'supervisor']) {
+    let left = true;
+    const w = world({ check: () => missing, took: () => (left ? new HttpError(400, 'words stand in its prompt box', true) : { accepted: true }) }), t = await atWork(w, {}, by);
+    untold(w, t.worker.id);
+    now(t.worker, 'idle');
+    await ticks(w, 180);
+    assert.deepEqual([did(w, t.id), sent(w, 'session.submit')], [['working', 1, 'its worker is not told the task yet: words stand in its prompt box'], []], by);
+    left = false;
+    const before = sent(w).length;
+    await ticks(w, 15);
+    assert.deepEqual([sent(w).length - before, did(w, t.id)], [1, ['working', 1, null]], by);
+  }
+  // A computer whose Fleet cannot read the box types nothing either, and the owner reads why.
+  const old = world({ took: () => new HttpError(400, 'unknown method session.note', true) }), t = await atWork(old);
+  untold(old, t.worker.id);
+  now(t.worker, 'idle');
+  await ticks(old, 5);
+  assert.match(String(did(old, t.id)[2]), /^its worker is not told the task yet: its computer runs an older Fleet, which cannot see whether the prompt box is empty/);
+});
+
+test('a task whose worker was given it by hand before it was told it: the file it makes solves the task, and it is not told it again; without that file it is told it as ever, and no attempt is spent', async () => {
+  for (const made of [true, false]) {
+    let answered = () => {};
+    const w = world({ check: () => new Promise((r) => { answered = () => { r(made ? { exists: true, bytes: 9, contains: true, refused: null, fresh: true } : missing); }; }) }), t = await atWork(w);
+    untold(w, t.worker.id);
+    now(t.worker, 'busy');
+    await ticks(w, 10);
+    now(t.worker, 'idle');
+    await w.stop(t.worker.id);
+    await ticks(w, 10);
+    assert.deepEqual(sent(w), [], 'not while its file is being looked at');
+    answered();
+    await turn();
+    assert.deepEqual(did(w, t.id), made ? ['solved', 1, 'file found'] : ['working', 1, null]);
+    await ticks(w, 10);
+    assert.equal(sent(w).length, made ? 0 : 1);
+  }
+  // The owner is the check: a turn of somebody else's is not shown to them as the task's.
+  const w = world(), t = await atWork(w, { done: { kind: 'owner' } });
+  untold(w, t.worker.id);
+  now(t.worker, 'idle');
+  await w.stop(t.worker.id);
+  assert.deepEqual(did(w, t.id), ['working', 1, null]);
 });
 
 test('the next hub sends a brief that is still owed, and one sent as a hub dies is not sent twice', async () => {

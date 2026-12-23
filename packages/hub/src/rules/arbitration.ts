@@ -14,10 +14,13 @@ export type Arbitration =
 /** The owner's setting that lets Lysica drive every worker (her page's switch). */
 export const DRIVE_ALL = 'supervisor.driveAll';
 
+/** Why a prompt waits while the owner types in its session. */
+export const HUMAN_TYPES = 'human is typing in this session';
+
 export function arbitrate(actor: Actor, s: Pick<SessionInfo, 'role' | 'grant'>, humanActive: boolean, op: 'prompt' | 'act', driveAll = false): Arbitration {
   if (actor !== 'supervisor') return { verdict: 'ok' };
   if (s.role === 'login' || s.role === 'probe') return { verdict: 'refuse', status: 403, reason: 'supervisor may not act on login/probe sessions' };
-  if (humanActive) return { verdict: 'refuse', status: 409, reason: 'human is typing in this session' };
+  if (humanActive) return { verdict: 'refuse', status: 409, reason: HUMAN_TYPES };
   const granted = s.grant === 'drive' || (driveAll && s.role === 'worker');
   if (!granted) return op === 'prompt' ? { verdict: 'suggest' } : { verdict: 'refuse', status: 403, reason: 'session grant is observe-only' };
   return { verdict: 'ok' };

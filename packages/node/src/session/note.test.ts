@@ -4,11 +4,11 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { boxRefusal, classifyScreen } from '@fleet/claude';
-import { KEYS, type SessionInfo } from '@fleet/protocol';
+import { bracketedPaste, KEYS, type SessionInfo } from '@fleet/protocol';
 import { TerminalMirror } from '@fleet/terminal';
 import { IN_ITS_BOX, NoteGuard, ON_ITS_WAY } from './note.ts';
 import { claude, NOTE, rule, typedIn } from './box.testkit.ts';
-import { ASKS, RM, until } from './typed.testkit.ts';
+import { ASKS, BOX, RM, typed, until } from './typed.testkit.ts';
 
 // Side by side: each test has a session of its own and spends its time waiting.
 describe('a note and the prompt box', { concurrency: 6 }, () => {
@@ -90,6 +90,36 @@ test('the supervisor\'s keys without an Enter, and right behind them a note: two
   await c.idle();
   assert.deepEqual(await c.note(), { accepted: true });
   assert.deepEqual(c.prompts, ['some text', NOTE]);
+});
+
+test('a task\'s brief goes in as a note does, and is not waited for: refused at once while keys may still show, and while words stand in the box', async (t) => {
+  const c = claude(t), brief = () => c.s.submit('build the login page', { emptyBox: true, wait: false });
+  await c.idle();
+  c.s.write('first', { human: true });
+  const at = Date.now();
+  await assert.rejects(brief(), /^Error: keys were typed into it a moment ago, and may not show yet$/);
+  assert.ok(Date.now() - at < 1000, 'the task may be canceled while it would wait');
+  await new Promise((r) => setTimeout(r, 2100));
+  await assert.rejects(brief(), /words stand in its prompt box/);
+  c.s.write(KEYS.enter, { human: true });
+  await until(() => c.prompts.length === 1);
+  await new Promise((r) => setTimeout(r, 2100));
+  assert.deepEqual([await brief(), c.prompts], [{ accepted: true }, ['first', 'build the login page']]);
+});
+
+test('A-23 AC-1: the brief of a task Lysica filed is hers in an empty box too: no Enter where the box then shows it as a shell command, and nothing typed that would run as one', async (t) => {
+  const w = typed(t), brief = (text: string) => w.s.submit(text, { emptyBox: true, wait: false, hers: true });
+  w.draw(BOX);
+  await until(() => w.s.lastClass?.box === true && w.s.info.state === 'idle');
+  await assert.rejects(brief('!touch pwned'));
+  assert.deepEqual(w.written, []);
+  const at = Date.now();
+  w.s.hers.typed(at); // an Enter of Fleet's own, say: what it opens may not show yet
+  const sent = brief('touch pwned');
+  await until(() => w.written.length > 0);
+  assert.ok(Date.now() - at > 1900, 'once what was last typed there had time to show');
+  setTimeout(() => w.draw(BOX.replace('❯ ', '!\u00a0touch pwned')), 600);
+  assert.deepEqual([await sent, w.written], [{ accepted: false, queued: true }, [bracketedPaste('touch pwned')]]);
 });
 
 test('one Escape in an empty box holds nothing back: the same note goes in, once its echo had the time to show', async (t) => {

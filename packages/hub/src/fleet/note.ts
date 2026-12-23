@@ -32,6 +32,12 @@ export function noteRefusal(hub: Hub, s: SessionInfo): string | null {
   return hub.submitRefusal(s);
 }
 
+/** Why a `session.note` failed, as the owner reads it. */
+export function noteFailed(e: unknown): string {
+  const error = e instanceof Error ? e.message : String(e);
+  return /^unknown method session\.note\b/.test(error) ? OLDER_NODE : error;
+}
+
 /** Types it where its box is empty, sent and audited as the system's. `answer`: the owner's tap it brings, for the hub's record of the prompt. A prompt of the owner's waits for it meanwhile (`Hub.telling`). Never throws. */
 export async function typeNote(hub: Hub, s: SessionInfo, text: string, reason: string, answer?: OwnerAnswer): Promise<Typed> {
   try {
@@ -44,8 +50,6 @@ export async function typeNote(hub: Hub, s: SessionInfo, text: string, reason: s
     if (r.accepted) return { how: 'taken' };
     return r.queued ? { how: 'maybe', error: 'typed, and its Enter waits for a question there to be answered', queued: true } : { how: 'maybe', error: 'typed, but it was not taken' };
   } catch (e) {
-    const error = e instanceof Error ? e.message : String(e);
-    if (!(e instanceof HttpError && e.unsent)) return { how: 'maybe', error };
-    return { how: 'no', error: /^unknown method session\.note\b/.test(error) ? OLDER_NODE : error };
+    return { how: e instanceof HttpError && e.unsent ? 'no' : 'maybe', error: noteFailed(e) };
   }
 }

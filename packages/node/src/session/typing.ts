@@ -128,10 +128,10 @@ export class Typing {
   async submit(text: string, only: { emptyBox?: boolean; wait?: boolean; hers?: boolean; over?: () => boolean } = {}): Promise<RpcResults['session.submit']> {
     if (only.hers) this.hers.mustBePrompt(text);
     if (only.emptyBox) {
-      await this.notes.firstLook();
-      const p = await this.typable(), refused = this.notes.refusal();
+      await this.notes.firstLook(only.wait !== false);
+      const p = await this.typable(only.hers), refused = this.notes.refusal();
       if (refused) throw new Error(refused);
-      return this.typeIn(p, text, true);
+      return this.typeIn(p, text, true, only.hers);
     }
     const type = (p: PtyProcess) => { if (only.over?.()) throw new Error('it was given up while it waited'); return this.typeIn(p, text, false, only.hers); };
     return this.notes.inTurn(() => this.asking() !== null, () => this.typable(only.hers), type, only.wait === false ? 0 : TURN_MS);

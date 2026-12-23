@@ -950,11 +950,15 @@ in `store/tasks.ts` (the hub's SQLite file).
   step that read a task before another decided it never brings it back.
 - **A worker that was never told its task.** Its computer gives the objective up where the worker was stopped or ended before that was seen taken, or was not idle within 5
   minutes («A spawn's first prompt»), since it cannot tell a canceled task from one still at work. The hub can: it keeps on the task's record that the worker is still to be told (`brief_owed`: that session; not in
-  `TaskInfo`), and where that session runs while the task does, it sends the objective again at the first tick that finds it idle (`session.submit`, `wait: false`; for a task Lysica filed `by: 'supervisor'`, and
-  no suggestion though she only observes the worker, as at its start). Until then nothing is checked, neither at a `Stop` nor after a minute, and no attempt is spent. The timeline says `task.started` again
-  once its computer took it, or might have. It waits, with the reason `its worker is not told the task yet: …`, for what a retry waits for, and is sent again where its computer refused it with nothing typed, or
-  a handoff or a stop cut it. A worker that stays gone for a lease is replaced as above, and the new one is told as it starts. Not certain: where the hub went away before the answer, or none came, it is
-  not sent a second time, so that it never stands there twice; if it was lost, the next check judges a worker that was told nothing.
+  `TaskInfo`), and where that session runs while the task does, it sends the objective again at the first tick that finds it idle, as a note of Fleet's goes in: only into an empty prompt box (`session.note`, `wait: false`;
+  for a task Lysica filed `by: 'supervisor'`, and no suggestion though she only observes the worker, as at its start). The timeline says `task.started` again
+  once its computer took it, or might have. It waits, with the reason `its worker is not told the task yet: …`, while the owner types there, whoever filed the task, for what else a retry waits for, and for as long as
+  words stand in that box, or grey text that is no hint Fleet knows: someone there has to send or clear them. It is sent again where its computer refused it with nothing typed, or a handoff or a stop cut it.
+  Until it is told, no attempt is spent, nothing is checked after a minute, and a turn of the worker's is not taken for the task's: at its `Stop` a file check is read all the same, as the owner may have given it
+  the task by hand. With the file there the task is solved and is not told any more; without it nothing changes. Where the check is the owner's, a task given by hand in that moment is told again.
+  A worker that stays gone for a lease is replaced as above, and the new one is told as it starts. Not certain: where the hub went away before the answer, or none came, it is
+  not sent a second time, so that it never stands there twice; if it was lost, the next check judges a worker that was told nothing. Keys typed between its paste and its Enter go in with it, as with any prompt.
+  Not done: the retry after a failed check waits while the owner types, but where they filed the task it goes in with words they left in the box before that.
 - **Deciding:** when the worker stops (Claude Code's `Stop` hook) the hub checks: a file check goes to the node
   (`session.check {sessionId, path, contains?, since?}` → `{exists, bytes, contains, fresh, refused}`: read-only,
   confined to the session's folder through symlinks, opened without following a link or blocking, 1 MB read for
@@ -1689,6 +1693,8 @@ prompt waiting then or not: a later turn that is not the note's holds nothing ou
 Fleet is pasted (above): one would join it in the box or in Claude Code's queue, and she would read the owner's words as Fleet's. Keys that take
 the note out of the box in that moment (Up, which may recall an earlier prompt; ctrl+u) leave its Enter to send whatever stands there then,
 as with any prompt of Fleet's. A node from before it answers `unknown method` and types nothing.
+The objective of a task goes in the same way to a worker that was never told it («Tasks»), without `[Fleet]`. The hub then says `wait: false`: keys that may not show yet are given no time, and it is refused at once, as
+the task may end meanwhile; and for a task Lysica filed `by: 'supervisor'`, which holds it to all that her words are held to («What of the supervisor's goes in»). A node from before the two drops them, and types into an empty box alone all the same.
 
 **A session's own worktree** (N-7, ADR-025), off unless the spawn says `worktree: true`. Made and removed by
 `packages/node/src/workdirs/worktree.ts` (git run by `packages/node/src/workdirs/git.ts`), judged by the pure rules of
