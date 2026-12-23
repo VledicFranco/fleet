@@ -213,8 +213,8 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   how many are above; a tap on them opens all of it in its place, and its answers stand under its end. Yes waits for none of this: a
   scroll asked of every long command is a tap on every one. The map and the list, where nothing is answered, show its first lines and «…».
   A window that grew may still say «1 more line» where the command would just fit without those words: it errs that way only.
-  In a window wider than high and no wider than a phone (two apps on one screen) Lysica's question has her place too: beside her
-  a line would hold two letters.
+  In a window at most 480 px high and 480 wide (two apps on one phone's screen) Lysica's question has her place too: beside her a
+  line would hold two letters, and under her none of it would be in sight.
 - **The folded sheet says all a yes needs**: what trusting a folder means stands there too, not only where the sheet opens.
 - An answer that was not taken says so («Your answer did not go through»), with the hub's reason under it, wherever it was given: in
   the tray, a plugin's card and a connection to try again among them, on that card elsewhere, in a session's panel, to her folder in

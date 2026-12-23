@@ -372,9 +372,9 @@
   .lys-tabs { padding: 2px 8px; }
   .lys-composer { padding: 6px 8px; }
 }
-/* As low and no wider than an upright phone (two apps share its screen): beside her a command would have two letters in a line. While she
-   asks, the question has her place too. */
-@media (max-height: 480px) and (min-aspect-ratio: 1/1) and (max-width: 480px) {
+/* As low, and no wider than an upright phone (two apps share its screen): beside her a command would have two letters in a line, and under
+   her none of it would be in sight. While she asks, the question has her place too. */
+@media (max-height: 480px) and (max-width: 480px) {
   .panel-body > .lys:has(.lys-ask) { grid-template-columns: minmax(0, 1fr); }
   .lys:has(.lys-ask) .lys-stage { display: none; }
 }

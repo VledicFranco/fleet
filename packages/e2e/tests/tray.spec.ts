@@ -329,12 +329,13 @@ test('she asks in her own panel on a short phone: the question and its answers a
     expect(await wrong(page, '[data-testid="lys-permission"]', ['lys-allow', 'lys-deny']), `${width}x${height}`).toEqual([]);
   }
   await page.screenshot({ path: test.info().outputPath('phone-she-asks-long.png'), animations: 'disabled' });
-  // Two apps on one phone's screen: wider than high, and no wider than a phone.
-  for (const [width, height] of [[360, 340], [412, 400]]) {
+  // Two apps on one phone's screen: no higher than a phone on its side, and no wider than one held upright. A little wider than high, or a little higher than wide.
+  for (const [width, height] of [[360, 340], [412, 400], [360, 361], [412, 430]]) {
     await page.setViewportSize({ width, height });
+    await expect(page.locator('.lys-stage'), 'the question has her place too').toBeHidden();
     await expect.poll(() => wrong(page, '[data-testid="lys-permission"]', ['lys-allow', 'lys-deny']), { message: `${width}x${height}` }).toEqual([]);
     expect(await words.evaluate((e) => e.clientWidth), 'a command has a phone\'s width for its lines').toBeGreaterThan(240);
-    await page.screenshot({ path: test.info().outputPath(`phone-she-asks-low-${width}.png`), animations: 'disabled' });
+    await page.screenshot({ path: test.info().outputPath(`phone-she-asks-low-${width}x${height}.png`), animations: 'disabled' });
   }
   await page.setViewportSize({ width: 375, height: 553 });
   await words.evaluate((e) => { e.scrollTop = e.scrollHeight; });
