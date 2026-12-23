@@ -137,6 +137,9 @@
 .mc-moved > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mc-task { display: flex; align-items: center; gap: 5px; font-size: 12px; line-height: 1.35; white-space: nowrap; overflow: hidden; color: #c3c9da; }
 .mc-last, .mc-headline { font-size: 12px; line-height: 1.35; color: #c3c9da; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+/* A session's task, or the answer that waits for it, takes a line of its own: the card holds four, closer together and each of one line. */
+.mc-near:has(.mc-task) { gap: 2px; }
+.mc-task ~ .mc-last { -webkit-line-clamp: 1; }
 .mc-acts { margin-top: auto; display: flex; gap: 6px; }
 .mc-near .btn { min-height: 33px; }
 .mc-trouble { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; }

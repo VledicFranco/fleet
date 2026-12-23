@@ -148,7 +148,7 @@ test('H-9 AC-5: Claude Code\'s own question is still answered from «Needs you»
   await expect.poll(async () => (await card(made.id)).told, { timeout: 30_000 }).toBe('told');
 });
 
-test('H-9 AC-2: words that stand in the prompt box never go in with the answer: its computer refuses the note, the card says what it waits for, and it goes in alone after them', async () => {
+test('H-9 AC-2: words that stand in the prompt box never go in with the answer: its computer refuses the note, the card says what it waits for, on the map in a line of its own, and it goes in alone after them', async ({ page }) => {
   await idle();
   const before = (await prompts()).length;
   const made = await fleet.ok<DecisionCard>('POST', '/api/cards', { ...asked, sessionId: worker.id });
@@ -156,10 +156,22 @@ test('H-9 AC-2: words that stand in the prompt box never go in with the answer: 
   await fleet.ok('POST', `/api/cards/${made.id}/answer`, { option: 'now' });
   await expect.poll(async () => (await card(made.id)).untold, { timeout: 30_000 }).toBe('words stand in its prompt box');
   expect((await prompts()).slice(before), 'nothing went in').toEqual([]);
+  // Its card on the map is one row high: every line in it is whole, also while the session asks something else meanwhile.
+  await login(page, fleet);
+  const onMap = page.getByTestId('session-card-builder');
+  await expect(onMap.getByTestId('answer-waits')).toHaveText('Your answer waits: words stand in its prompt box');
+  const lines = () => onMap.locator('.mc-near').evaluate((near) => [...near.children].slice(1).map((e) => { const s = getComputedStyle(e); return `${e.className} ${(parseFloat(s.height) / parseFloat(s.lineHeight)).toFixed(1)}`; }));
+  expect(await lines()).toEqual(['mc-meta 1.0', 'mc-task 1.0', 'mc-last 1.0']);
+  const other = await fleet.ok<DecisionCard>('POST', '/api/cards', { ...asked, what: 'Clean the build cache?', sessionId: worker.id });
+  await expect(onMap.getByTestId('state-badge')).toHaveText('asks you');
+  expect(await lines()).toEqual(['mc-meta 1.0', 'mc-task 1.0']);
+  await page.screenshot({ path: test.info().outputPath('answer-waits.png'), animations: 'disabled' });
   await fleet.ok('POST', `/api/sessions/${worker.id}/keys`, { keys: ['enter'] });
   await expect.poll(async () => (await card(made.id)).told, { timeout: 60_000 }).toBe('told');
   const [hers, note, ...more] = (await prompts()).slice(before);
   expect([hers, note.startsWith('[Fleet] '), note.includes(made.id), more]).toEqual(['delete the old table', true, true, []]);
+  await fleet.ok('POST', `/api/cards/${other.id}/answer`, { option: 'later' });
+  await expect.poll(async () => (await card(other.id)).told, { timeout: 30_000 }).toBe('told');
 });
 
 test('H-9: words of Lysica\'s that quote Fleet\'s mark show on the panel whole, as the last prompt, never as a note of Fleet\'s', async ({ page }) => {

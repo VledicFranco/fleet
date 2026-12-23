@@ -48,6 +48,9 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
   its end: a name is cut, with «…», only once each one after it is down to a letter and a whole «…», and never to less. So
   the domain takes the room its folder and account leave, and the account the room its folder leaves, as before there
   were domains. The pointer over its card or its row shows them whole.
+- **What else a session's card says** is two lines at most, for a card is one row high and a third would squash them all: the task it works
+  on, and why an answer of the owner's has not reached it yet, one line each; then, where there is room, what it needs or said last, on two
+  lines where it is alone. What it needs is said beside its name in any case («out of usage»), and whole in the tray.
 - **Which account it spends** (H-14). At rest it is said in words, and no line is drawn: with twenty sessions a line each is a
   tangle nobody reads. A session's card names its account, from mid-way too, and so do the words under Lysica's face. An
   account's card says the fuller of its two limits («Week 38% used», «5 h 95% used»), or «out of usage», «needs a login» or

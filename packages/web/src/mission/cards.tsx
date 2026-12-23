@@ -65,7 +65,8 @@ function Session({ c }: { c: Of<'session'> }) {
       </p>
       {c.task && <p className="mc-task" title={c.task.objective}><Icon name="check" size={12} />{c.task.objective}</p>}
       {c.answerWaits && <p className="mc-task" data-testid="answer-waits" title={c.answerWaits}><Icon name="clock" size={12} />Your answer waits: {c.answerWaits}</p>}
-      {!(c.task && why) && <p className="mc-last" data-testid="last-message">{why ? why.text : s.lastMessage ?? ''}</p>}
+      {/* Two lines at most, or none could be read. What it needs is said beside its name, and whole in the tray. */}
+      {[c.task, c.answerWaits, why].filter(Boolean).length < 2 && <p className="mc-last" data-testid="last-message">{why ? why.text : s.lastMessage ?? ''}</p>}
     </Frame>
   );
 }
