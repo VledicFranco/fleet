@@ -28,7 +28,7 @@ test('H-10 AC-2: a card of hers names its act by the worker\'s id, and one done 
 test('H-10 AC-1 AC-4: she hears what became of the rule she drafted, and why one that stands did not cover the act, in Fleet\'s words alone', async () => {
   const open = { id: 'c1', state: 'open', until: 'u' };
   const act = { kind: 'message', option: 'end' };
-  for (const [says, hears] of [[{ rule: 'offered' }, { rule: 'offered' }], [{ rule: 'refused' }, { rule: 'refused' }], [{ rule: 'standing', uncovered: 'used-up' }, { rule: 'standing', uncovered: 'used-up' }], [{ rule: 'PLANTED', uncovered: 'PLANTED' }, {}]]) {
+  for (const [says, hears] of [[{ rule: 'offered' }, { rule: 'offered' }], [{ rule: 'refused' }, { rule: 'refused' }], [{ rule: 'standing', uncovered: 'used-up' }, { rule: 'standing', uncovered: 'used-up' }], [{ rule: 'not-allowed', uncovered: 'not-allowed' }, { rule: 'not-allowed', uncovered: 'not-allowed' }], [{ rule: 'PLANTED', uncovered: 'PLANTED' }, {}]]) {
     assert.deepEqual(await tools({ ...open, ...says }).call('fleet_card_ask', { ...card, act }), { ...open, already: false, ...hears });
   }
   const { fleet_card_ask: _, ...shape } = Object.fromEntries(tools({}).shapes);

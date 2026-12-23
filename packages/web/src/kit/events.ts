@@ -230,6 +230,7 @@ const UNCOVERED: Record<RuleWhy, string> = {
   'no-limit': 'the rule has no limit', changed: 'the rule would read otherwise now', 'used-up': 'as many as it allows in 24 hours were done',
   'not-idle': 'the worker was not idle for long enough', 'in-use': 'something was on its way to the worker, or you were writing', task: 'the worker had a task',
   asked: 'a card about the worker waits, or you said no to one', running: 'what the worker started may still be at work',
+  'not-allowed': 'that worker is not hers to end: «drives every worker» is off',
 };
 
 /** What was decided about an event (ADR-020). */
@@ -261,6 +262,7 @@ export function eventText(e: FleetEvent): string {
   if (e.kind === 'audit.spawn' && e.data.failed) return 'A start did not go through';
   if (e.kind === 'audit.lysica.persona' && typeof e.data.act === 'string' && Object.hasOwn(PERSONA_ACT, e.data.act)) return PERSONA_ACT[e.data.act];
   if (e.kind === 'audit.forget' && e.data.failed) return 'A removal did not go through';
+  if (e.kind === 'audit.start-again' && e.data.failed) return 'A start did not go through';
   if (e.kind === 'session.worktree') return e.data.fate === 'removed' ? 'A session\'s separate copy went with it' : e.data.fate === 'partly' ? 'Part of a session\'s separate copy stays' : EVENT_TEXT[e.kind];
   if (e.kind === 'audit.prompt' && e.data.refused) return 'A prompt was refused: nothing was typed';
   if (e.kind === 'audit.prompt' && e.data.login) return 'Sent the login its code';
@@ -275,6 +277,7 @@ export function eventTone(e: FleetEvent): 'ok' | 'warn' | 'err' | 'plain' {
   if (e.kind === 'audit.kill' && e.data.failed) return 'warn';
   if (e.kind === 'audit.spawn' && e.data.failed) return 'warn';
   if (e.kind === 'audit.forget' && e.data.failed) return 'warn';
+  if (e.kind === 'audit.start-again' && e.data.failed) return 'warn';
   if (e.kind === 'session.worktree') return e.data.fate === 'removed' ? 'ok' : 'warn';
   if (staysCut(e) || (e.kind === 'session.resumed' && cutText(e))) return 'warn';
   if (e.kind === 'audit.prompt' && e.data.refused) return 'warn';

@@ -2,8 +2,9 @@
 // asked all the same, taking back, and what is never a rule. Over HTTP, with the credentials: api/rules.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PROTECTED_KINDS, type RuleWhy } from '@fleet/protocol';
+import { PROTECTED_KINDS, type FleetEvent, type RuleWhy } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
+import { onOutcome } from '../fleet/index.ts';
 import { DAY, desk, domain, HOUR, LIMIT, refused, WORDS } from './desk.testkit.ts';
 import { readKept, readProposal, RULES } from './rules.ts';
 import { ruleWords } from './words.ts';
@@ -129,8 +130,10 @@ test('H-10 AC-2: another domain\'s worker is asked about, and one whose session 
     w.session('her', { role: 'supervisor' });
     w.session('over', { state: 'exited' });
     for (const [id, status] of [['her', 400], ['gone', 404], ['over', 409]] as const) assert.equal((await refused(() => w.act(id)))[0], status, id);
-    // Her say on the session is what it was: a rule spares the question and gives no power.
-    assert.deepEqual(await refused(() => w.act('s1', () => { throw new HttpError(403, 'not granted'); })), [403, 'not granted']);
+    // Her say on the session is what it was: where she may not do it the owner is asked, and the owner typing there is no question.
+    assert.deepEqual(await w.act('s1', () => { throw new HttpError(403, 'not granted'); }), { uncovered: 'not-allowed' });
+    assert.deepEqual(w.log('rule.refused').map((e) => [e.sessionId, e.data]), [['s1', { rule: 'c1', why: 'not-allowed' }]]);
+    assert.deepEqual(await refused(() => w.act('s1', () => { throw new HttpError(409, 'human is typing in this session'); })), [409, 'human is typing in this session']);
     assert.deepEqual([w.killed, w.log('audit.rule.act').length], [[], 0]);
   } finally { w.done(); }
 });
@@ -202,7 +205,8 @@ test('H-10 AC-4: no rule is drafted, granted or read for money, a word to anothe
       assert.deepEqual([w.rules.drafted(w.cards.get(kind)!, p), await w.rules.act(p.act, 'api-token', () => {})], [{ rule: 'refused' }, {}], kind);
       w.answer(kind);
       assert.deepEqual([w.rules.list(), await refused(() => w.rules.grant(kind, WORDS, 'page-cookie'))], [{ rules: [], offers: [] }, [409, 'no rule is offered on this card']], kind);
-      assert.throws(() => readKept({ kind, domain: 'bakery', option: 'end', session: 's1', at: '', state: 'standing', limit: LIMIT, uses: [] }), kind);
+      assert.throws(() => readKept({ kind, domain: 'bakery', option: 'end', about: [], at: '', state: 'standing', limit: LIMIT, uses: [] }), kind);
+      assert.equal(readKept({ kind: 'session.stop', domain: 'bakery', option: 'end', about: [], at: '', state: 'standing', limit: LIMIT, uses: [] }).state, 'standing', 'it is the kind that is not read');
     }
     for (const act of [{ kind: 'session.start', option: 'end', session: 's1' }, { kind: 'session.stop', option: 'end' }, { kind: 'session.stop', option: 'end', session: 's1', all: true }, 'end it']) assert.throws(() => readProposal(act, LIMIT), (e) => e instanceof HttpError && e.status === 400, JSON.stringify(act));
   } finally { w.done(); }
@@ -233,5 +237,138 @@ test('H-10: a hub that does not serve does nothing, grants nothing and takes not
     w.rules.standby();
     for (const f of [() => w.act('s2'), () => w.rules.grant('c1', WORDS, 'page-cookie'), () => w.rules.decline('c1', 'page-cookie'), () => w.rules.takeBack('c1', 'human', 'page-cookie')]) assert.equal((await refused(f))[0], 503);
     assert.deepEqual([w.killed, w.rules.list().rules.length], [[], 1]);
+  } finally { w.done(); }
+});
+
+test('H-10 AC-1 AC-2: a rule that can cover nothing any more makes room: it is asked, offered again in the words of now, granted, and one stands', async () => {
+  const file = (w: ReturnType<typeof desk>) => w.db.state('rules.standing', (v) => v as Record<string, unknown>);
+  const breaks: Array<[RuleWhy, (w: ReturnType<typeof desk>) => ReturnType<typeof desk>, string]> = [
+    ['changed', (w) => w.restart([domain('bakery', 'The shop')]), WORDS.replace('The bakery', 'The shop')],
+    ['no-limit', (w) => { file(w).set('c1', { ...file(w).get('c1')!, limit: { ...LIMIT, only: 'on Mondays' } }); return w; }, WORDS],
+  ];
+  for (const [why, change, words] of breaks) {
+    let w = desk();
+    try {
+      w.granted();
+      w = change(w);
+      assert.deepEqual([await w.act('s2'), w.ask('c2', 's2')], [{ uncovered: why }, { rule: 'offered' }]);
+      w.answer('c2');
+      assert.deepEqual(w.rules.list().offers.map((o) => o.words), [words]);
+      const { rules, offers } = w.rules.grant('c2', words, 'page-cookie');
+      assert.deepEqual([rules.map((r) => [r.id, r.words, r.problem]), offers], [[['c2', words, undefined]], []], why);
+      assert.deepEqual([w.log('audit.rule.grant').at(-1)!.data.replaces, file(w).get('c1')!.state], ['c1', 'ended'], 'and the log says what it took the place of');
+      assert.deepEqual(await w.act('s2'), { done: true, rule: 'c2', session: 's2', used: 1, perDay: 2 });
+    } finally { w.done(); }
+  }
+});
+
+test('H-10 AC-3: once a rule is taken back, no card from before offers the same again; one asked since does', () => {
+  const w = desk();
+  try {
+    for (const [id, session] of [['c1', 's1'], ['c2', 's2'], ['c3', 's3']]) { w.ask(id, session); w.answer(id); w.clock.t += 1; }
+    w.rules.grant('c3', WORDS, 'page-cookie');
+    w.clock.t += 1;
+    w.rules.takeBack('c3', 'human', 'page-cookie');
+    assert.deepEqual(w.rules.list(), { rules: [], offers: [] });
+    w.clock.t += 1;
+    assert.deepEqual(w.ask('c4', 's2'), { rule: 'offered' });
+    w.answer('c4');
+    assert.deepEqual(w.rules.list().offers.map((o) => o.id), ['c4']);
+  } finally { w.done(); }
+});
+
+test('H-10 AC-2: two hubs of a release share the file: a rule taken back on one holds on the other, and the last use of the day is done once', async () => {
+  const w = desk(), next = w.beside();
+  try {
+    w.granted('c1', { ...LIMIT, perDay: 1 });
+    // Both have found the rule and allowed the act before either counts it: the count reads the file again.
+    let second: Promise<unknown> | undefined;
+    const first = await w.act('s1', () => { second = next.act('s2'); });
+    assert.deepEqual([first, await second, w.killed, next.killed], [{}, { done: true, rule: 'c1', session: 's2', used: 1, perDay: 1 }, [], ['s2']]);
+    assert.deepEqual(await w.act('s3'), { uncovered: 'used-up' });
+    w.clock.t += DAY;
+    assert.deepEqual(await w.act('s3', () => { next.rules.takeBack('c1', 'human', 'page-cookie'); }), {}, 'taken back over there between its last look and its count');
+    assert.deepEqual([await w.act('s3'), w.killed, w.log('audit.rule.act').length], [{}, [], 1]);
+  } finally { next.close(); w.done(); }
+});
+
+test('H-10 AC-2: a worker that a rule is ending is ended once: a second request meanwhile is refused, and takes nothing of the limit', async () => {
+  const w = desk();
+  try {
+    w.granted();
+    const lands: Array<() => void> = [];
+    w.kill = () => new Promise((r) => { lands.push(() => r({ ok: true })); });
+    const both = [w.act('s2'), refused(() => w.act('s2')).then(([status]) => status, () => 'it was not refused')] as const;
+    for (const land of lands) land();
+    await both[0];
+    assert.equal(await both[1], 409);
+    assert.deepEqual([w.killed, w.log('audit.rule.act').length, w.rules.list().rules[0].used], [['s2'], 1, 1]);
+  } finally { w.done(); }
+});
+
+test('H-10 AC-2: the owner\'s no about a worker holds as long as that worker is there, whatever became of the card they said it on', async () => {
+  const cases: Array<[string, (w: ReturnType<typeof desk>) => void]> = [
+    ['a month later', (w) => { w.ask('no', 's2'); w.answer('no', 'keep'); w.clock.t += 31 * DAY; }],
+    ['its card forgotten', (w) => { w.ask('no', 's2'); w.answer('no', 'keep'); w.cards.delete('no'); }],
+    ['nobody can say how its card ended', (w) => { w.ask('no', 's2'); w.cards.delete('no'); w.clock.t += 31 * DAY; }],
+    ['asked without its act first', (w) => { w.ask('no', 's2'); w.db.state('rules.standing', (v) => v).delete('no'); assert.deepEqual(w.again('no', 's2'), { rule: 'not-taken' }); w.answer('no', 'keep'); }],
+    ['asked for another worker first', (w) => { w.ask('no', 's3'); w.again('no', 's2'); w.again('no', 's2'); w.answer('no', 'keep'); }],
+    ['on a card whose options were others', (w) => { w.ask('no', 's2'); w.db.state('rules.standing', (v) => v).delete('no'); w.again('no', 's2', ['options']); w.answer('no', 'end'); }],
+    ['before its computer is back', (w) => { w.ask('no', 's2'); w.answer('no', 'keep'); w.hub.reported.delete('n1'); w.hub.sessions.delete('s2'); w.clock.t += 40 * DAY; w.rules.tick(); w.hub.reported.add('n1'); w.session('s2'); w.takes({ s2: 0 }); }],
+  ];
+  for (const [what, change] of cases) {
+    const w = desk();
+    try {
+      w.granted('c1', { ...LIMIT, days: 90 });
+      change(w);
+      w.rules.tick();
+      w.takes({ s1: 0, s2: 0 });
+      assert.deepEqual([await w.act('s2'), w.killed], [{ uncovered: 'asked' }, []], what);
+      assert.equal((await w.act('s1') as { done?: true }).done, true, `${what}: it says nothing about another`);
+      for (const gone of ['s2', 's3']) w.hub.sessions.delete(gone);
+      w.rules.tick();
+      assert.deepEqual([...w.db.state('rules.standing', (v) => v).all().keys()], ['c1'], `${what}: with the workers it was about goes the record`);
+    } finally { w.done(); }
+  }
+});
+
+test('H-10 AC-1: a rule is offered a whole day after an answer that came as late as a card can wait, also once the desk of cards forgot it', () => {
+  const w = desk();
+  try {
+    w.ask('c1');
+    w.clock.t += 30 * DAY - HOUR;
+    w.answer('c1');
+    w.cards.delete('c1');
+    w.clock.t += DAY - 1;
+    w.rules.tick();
+    assert.deepEqual(w.rules.list().offers.map((o) => o.id), ['c1']);
+  } finally { w.done(); }
+});
+
+test('H-10: a card that offers no rule and holds nobody back is forgotten with the next look, however many she asked', () => {
+  const w = desk();
+  try {
+    for (let i = 0; i < 50; i++) {
+      w.ask(`over${i}`);
+      w.cards.set(`over${i}`, { ...w.cards.get(`over${i}`)!, state: 'expired', until: new Date(w.clock.t).toISOString() });
+    }
+    w.ask('yes', 's2', null);
+    w.answer('yes');
+    w.ask('waits', 's3');
+    w.rules.tick();
+    assert.deepEqual([...w.db.state('rules.standing', (v) => v).all().keys()], ['waits']);
+  } finally { w.done(); }
+});
+
+test('H-10 AC-6: an act under a rule tells whoever counts it whether it went through', async () => {
+  const w = desk();
+  try {
+    w.granted();
+    const went: boolean[] = [];
+    w.hub.bus.on('event', (e: FleetEvent) => { if (e.kind === 'audit.rule.act') onOutcome(e, (done) => went.push(done)); });
+    await w.act('s1');
+    w.kill = async () => { throw new HttpError(504, 'no answer in time'); };
+    await refused(() => w.act('s2'));
+    assert.deepEqual(went, [true, false]);
   } finally { w.done(); }
 });

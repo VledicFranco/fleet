@@ -18,7 +18,7 @@ export function cardRoutes(r: Router, hub: Hub, cards: CardDesk | null, rules: R
     return cards;
   };
 
-  /** A card of hers that names its act: done under a rule that covers it, else asked, with the rule she drafted from it. */
+  /** A card of hers that names its act: done under a rule that covers it and where she may do it, else asked, with the rule she drafted from it. */
   const askOrAct = async (c: Ctx, asked: Record<string, unknown>, act: unknown, rule: unknown): Promise<AskedCard | DoneUnderRule> => {
     const p = readProposal(act, rule);
     // An act that moves money makes it a card that does, whatever the card says: refused as one (H-11).

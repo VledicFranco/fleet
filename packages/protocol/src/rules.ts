@@ -1,9 +1,9 @@
-// Standing rules (H-10, docs/vision.md D-3, ADR-030): the owner's yes to a kind of act, so that the next one is done and not
+// Standing rules (H-10, docs/vision.md D-3): the owner's yes to a kind of act, so that the next one is done and not
 // asked. A rule is a typed act from a closed list, never words somebody wrote: what no name here says, no rule can cover. It has a
 // limit or it does nothing. The hub keeps the rules, two releases of it read them (ADR-016), and it alone composes a rule's words.
 import { z } from 'zod';
 
-/** What a rule may cover. `session.stop`: end idle workers of one domain. Anything new here is the owner's to decide (ADR-030). */
+/** What a rule may cover. `session.stop`: end idle workers of one domain. Anything new here is the owner's to decide, as what no rule may cover before H-11 is (H-10's AC-4). */
 export const RULE_KINDS = ['session.stop'] as const;
 export type RuleKind = (typeof RULE_KINDS)[number];
 /** What no rule may cover before the owner's device can prove the tap (H-11): money, a word to another person in the owner's name, what cannot be undone, a login outside Fleet. */
@@ -62,8 +62,8 @@ export interface StandingRule {
   endsAt: string;
   /** How many were done in the last 24 hours, of `limit.perDay`. */
   used: number;
-  /** Why nothing is done under it and the owner is asked: it has no limit, or it would read otherwise now. */
-  problem?: 'no-limit' | 'changed';
+  /** Why nothing is done under it and the owner is asked: it has no limit, it would read otherwise now, or the supervisor may end no worker there now. */
+  problem?: 'no-limit' | 'changed' | 'not-allowed';
 }
 
 /** `GET /api/rules`, and what a page is sent (`{t:'rules'}`). */
@@ -71,10 +71,11 @@ export interface Rules { rules: StandingRule[]; offers: RuleOffer[] }
 
 /**
  * What the supervisor is told of the rule she drafted on a card. `offered`: once the owner chooses that option. `standing`: one stands
- * for this already, and this act is not in it now (`uncovered`). `declined`: the owner said «Not now» to it lately. `not-taken`: the question was
+ * for this already, and this act is not in it now (`uncovered`). `declined`: the owner said «Not now» to it lately. `not-allowed`: she may end no
+ * worker there now, so a rule would do nothing: it is offered only once the owner lets her. `not-taken`: the question was
  * asked already, and what was drafted first stays. `refused`: no rule may cover this kind of act before H-11.
  */
-export const DRAFT_SAID = ['offered', 'standing', 'declined', 'not-taken', 'refused'] as const;
+export const DRAFT_SAID = ['offered', 'standing', 'declined', 'not-allowed', 'not-taken', 'refused'] as const;
 export type DraftSaid = (typeof DRAFT_SAID)[number];
 
 /** What `POST /api/cards` answers when a rule of the owner's covered the act: it was done, and there is no card. */

@@ -179,6 +179,22 @@ export function screenOutcome(info: SessionInfo, c: ScreenClass, past: Iterable<
 }
 
 /**
+ * Since when a session is in its state (`stateAt`). One that was idle as its computer's Fleet restarted, and is idle once it is resumed, did nothing in
+ * between: it is so since before, or a computer that takes a release a day has no worker idle for longer (hub standing-rules/). Anything else
+ * on the way (a prompt, a gate, an end) starts anew, and so does a move to another account (`moving`), which somebody wanted it for.
+ */
+export class IdleSince {
+  private before: string | undefined;
+
+  /** The `stateAt` of a session that turns from `was` into `to` at `at`. */
+  turned(was: Pick<SessionInfo, 'state' | 'stateAt'>, to: SessionState, at: string, moving: boolean): string {
+    const since = to === 'idle' && was.state === 'spawning' ? this.before : undefined;
+    this.before = to === 'spawning' && was.state === 'idle' && !moving ? was.stateAt : undefined;
+    return since ?? at;
+  }
+}
+
+/**
  * A session's exit code as Fleet records it. A process killed by a signal (a crash, the OOM killer) is 128 + the
  * signal, as a shell says it: node-pty reports it as exit code 0, which would read as stopped cleanly.
  */

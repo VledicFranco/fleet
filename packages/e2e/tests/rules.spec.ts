@@ -90,6 +90,12 @@ test('H-10 AC-3: on a phone the owner takes the rule back on her page, and at on
   // 30 days by the hub's clock, which is ahead of this page's.
   await expect(rules.getByTestId('lys-rule-state')).toHaveText('1 of 5 done in the last 24 hours · ends in 31d');
   await page.screenshot({ path: test.info().outputPath('rule-on-a-phone.png'), animations: 'disabled' });
+  // With «drives every worker» off the rule gives her nothing, and says so.
+  await fleet.ok('POST', '/api/lysica/drive', { drive: false });
+  await expect(rules.getByTestId('lys-rule-state')).toContainText('may end no worker there now, so it does nothing: you are asked.');
+  await page.screenshot({ path: test.info().outputPath('rule-not-allowed.png'), animations: 'disabled' });
+  await fleet.ok('POST', '/api/lysica/drive', { drive: true });
+  await expect(rules.getByTestId('lys-rule-state')).toHaveText('1 of 5 done in the last 24 hours · ends in 31d');
   await rules.getByTestId('rule-take-back').click();
   await expect(rules).toHaveCount(0);
 

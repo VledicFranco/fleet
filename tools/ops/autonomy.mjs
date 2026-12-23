@@ -32,7 +32,7 @@ const OWNER_ONLY = [
   { re: /(^|\/)package\.json$|(^|\/)package-lock\.json$|(^|\/)\.npmrc$/i, why: 'a dependency (package.json, the lockfile, .npmrc): code nobody here wrote' },
   { re: /^packages\/hub\/src\/auth\//i, why: 'who is who: the hub\'s auth (P-1, credentials decide the actor)' },
   { re: /^packages\/hub\/src\/rules\/(arbitration|index)\.ts$/i, why: 'who may act on a session (arbitration, and the door that exports it)' },
-  { re: /^packages\/hub\/src\/standing-rules\/|^packages\/protocol\/src\/rules\.ts$|^packages\/mcp\/src\/rules\.ts$/i, why: 'what is done without asking the owner: which acts a standing rule may cover and how far, who grants one, and what the supervisor may do with it (H-10, ADR-030)' },
+  { re: /^packages\/hub\/src\/standing-rules\/|^packages\/protocol\/src\/rules\.ts$|^packages\/mcp\/src\/rules\.ts$/i, why: 'what is done without asking the owner: which acts a standing rule may cover and how far, who grants one, and what the supervisor may do with it (H-10)' },
   { re: /^packages\/mcp\/src\/main\.ts$/i, why: 'the supervisor\'s MCP process, which decides which tools it registers' },
   { re: /^packages\/(hub|node)\/src\/main\.ts$|^packages\/hub\/src\/(config|parts)\.ts$/i, why: 'how a process starts: bind address, data dir, roots, the supervisor\'s limits, auth, vault and plugin wiring' },
   { re: /^packages\/hub\/src\/plugins\//i, why: 'what holds the plugins: their secrets, the hosts they reach, their child processes, what Lysica may read (ADR-017)' },

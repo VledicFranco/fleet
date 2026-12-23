@@ -142,7 +142,7 @@ export const SessionInfo = z.object({
   pid: z.number().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
-  /** When it came into `state`: how long it waits, or works. */
+  /** When it came into `state`: how long it waits, or works. One that was idle as its computer's Fleet restarted, and is idle after it, is so since before. */
   stateAt: z.string().optional(),
   lastPrompt: z.string().nullable().optional(),
   /** Stop hook's last_assistant_message: the turn result. */

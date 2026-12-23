@@ -8,7 +8,7 @@ import type { PtyOptions } from '@fleet/terminal';
 import { sleep } from '../util.ts';
 import { ManagedSession, type SessionHost } from './managed-session.ts';
 import { DIALOG_GONE_MS } from './questions.ts';
-import { ASKS, BOX, dialog, host, info, longAgo, PLAN, PLANNED, RM, rule, typed, until } from './typed.testkit.ts';
+import { ASKS, BOX, dialog, host, info, longAgo, PLAN, PLANNED, RM, rule, typed, until, type Typed } from './typed.testkit.ts';
 
 test('a session spawns the claude its PATH lookup resolved, not the bare name (on Windows: claude.exe)', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-session-'));
@@ -394,5 +394,24 @@ test('A-17: her long prompt carries its whole only while the hub on the link say
     assert.deepEqual(prompts.map((d) => d.whole), [undefined, prompt]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('H-10 AC-2: a worker that was idle as its computer\'s Fleet restarted is idle since before; work, a stop or a move to another account in between starts it anew', async (t) => {
+  const LONG_AGO = '2026-01-01T00:00:00.000Z';
+  const again: Array<[string, (w: Typed) => Promise<void>, boolean]> = [
+    ['resumed', async (w) => { await w.s.stop({ replacing: true }); w.s.start(true); w.hook('SessionStart'); }, true],
+    ['resumed twice', async (w) => { for (let i = 0; i < 2; i++) { await w.s.stop({ replacing: true }); w.s.start(true); w.hook('SessionStart'); } }, true],
+    ['resumed with a prompt on its way', async (w) => { await w.s.stop({ replacing: true }); w.s.start(true); w.hook('UserPromptSubmit', { prompt: 'go on' }); w.hook('Stop'); }, false],
+    ['worked since', async (w) => { w.hook('UserPromptSubmit', { prompt: 'go on' }); w.hook('Stop'); await w.s.stop({ replacing: true }); w.s.start(true); w.hook('SessionStart'); }, false],
+    ['cut off at work', async (w) => { w.hook('UserPromptSubmit', { prompt: 'go on' }); w.s.info.stateAt = LONG_AGO; await w.s.stop({ replacing: true }); w.s.start(true); w.hook('SessionStart'); }, false],
+    ['ended, and started again', async (w) => { await w.s.stop(); w.s.start(true); w.hook('SessionStart'); }, false],
+    ['moved to another account', async (w) => { w.s.handingOff = true; await w.s.stop({ replacing: true }); w.s.start(true); w.s.handingOff = false; w.hook('SessionStart'); }, false],
+  ];
+  for (const [what, change, since] of again) {
+    const w = typed(t);
+    w.s.info.stateAt = LONG_AGO;
+    await change(w);
+    assert.deepEqual([w.s.info.state, w.s.info.stateAt === LONG_AGO], ['idle', since], what);
   }
 });

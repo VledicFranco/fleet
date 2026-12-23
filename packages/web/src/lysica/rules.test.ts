@@ -37,7 +37,8 @@ test('H-10 AC-3: her page says each standing rule in the owner\'s words, how muc
   await p.close();
 });
 
-test('H-10 AC-5: a rule that has no limit, or would read otherwise now, is said to do nothing', () => {
+test('H-10 AC-2 AC-5: a rule that has no limit, would read otherwise now, or is for workers she may not end is said to do nothing', () => {
   assert.match(ruleState({ ...rule, limit: null, problem: 'no-limit' }), /has no limit, so it does nothing: you are asked/);
   assert.match(ruleState({ ...rule, problem: 'changed' }), /does nothing: you are asked/);
+  assert.match(ruleState({ ...rule, problem: 'not-allowed' }), /may end no worker there now, so it does nothing: you are asked\. It works again with «drives every worker» on\.$/);
 });

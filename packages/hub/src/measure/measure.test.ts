@@ -308,6 +308,17 @@ test('H-12 AC-2: an act is what the supervisor did, not what she asked, read, no
   assert.deepEqual([by('audit.spawn', {}, 'human'), by('audit.spawn', {}, 'system')], [false, false]);
 });
 
+test('H-10 AC-6: an act under a standing rule counts as hers once it went through, and not when it failed', async (t) => {
+  const a = desk(t).open();
+  const act = (used: number) => a.heard('supervisor', 'audit.rule.act', { rule: 'c1', used, perDay: 5 }, 's1');
+  const under = act(1);
+  assert.deepEqual(a.counts(), [0, 0, 0], 'it is not known yet');
+  await a.ended(under);
+  assert.deepEqual(a.counts(), [0, 0, 1]);
+  await a.ended(act(2), false);
+  assert.deepEqual(a.counts(), [0, 0, 1]);
+});
+
 test('H-12 AC-6: a question of Claude Code\'s counts as a card asked, once however often it is told, and as answered when its session goes on', (t) => {
   const d = desk(t), a = d.open();
   a.session('awaiting-permission', 't1');

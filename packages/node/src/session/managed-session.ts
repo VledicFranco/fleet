@@ -14,7 +14,7 @@ import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
 import { Marks } from './marks.ts';
 import type { NoteGuard } from './note.ts';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
-import { NO_WORDS, exitCodeOf, hookOutcome, limitedBy, screenOutcome, sealOutcome } from './signals.ts';
+import { NO_WORDS, exitCodeOf, hookOutcome, IdleSince, limitedBy, screenOutcome, sealOutcome } from './signals.ts';
 import { Stands } from './stands.ts';
 import { TrustGate } from './trust.ts';
 import { Typing } from './typing.ts';
@@ -82,6 +82,7 @@ export class ManagedSession {
   get lastHumanInputAt(): number { return this.notes.inputAt; } // a node update waits for typing too (daemon/update.ts)
   /** When its state last changed: a turn that just ended may have a prompt queued behind it (a node update waits). */
   stateChangedAt = Date.now();
+  private readonly idle = new IdleSince();
   /** A handoff to another account is under way (the daemon's): a second one is refused, a node update waits, and no prompt goes in. */
   handingOff = false;
   /** Its folder's trust question, and this start's one yes to it: trust is kept per CLAUDE_CONFIG_DIR, so after a handoff the new account asks again. */
@@ -267,9 +268,8 @@ export class ManagedSession {
   }
 
   set(patch: Partial<SessionInfo>): void {
-    const prev = this.info.state;
-    const at = now(), turned = patch.state !== undefined && patch.state !== prev;
-    this.info = { ...this.info, ...patch, updatedAt: at, ...(turned ? { stateAt: at } : {}) };
+    const prev = this.info.state, at = now(), turned = patch.state !== undefined && patch.state !== prev;
+    this.info = { ...this.info, ...patch, updatedAt: at, ...(turned ? { stateAt: this.idle.turned(this.info, patch.state!, at, this.handingOff) } : {}) };
     if (turned) {
       this.stateChangedAt = Date.now();
       this.host.event(this, 'session.state', { from: prev, to: patch.state });

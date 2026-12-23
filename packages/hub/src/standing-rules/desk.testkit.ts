@@ -5,9 +5,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { RULE_LOG, type DecisionCard, type FleetEvent, type HubToBrowser, type RuleLimit, type Rules, type SessionInfo } from '@fleet/protocol';
+import { RULE_LOG, type AskedCard, type DecisionCard, type FleetEvent, type HubToBrowser, type RuleLimit, type Rules, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { Hub } from '../fleet/index.ts';
+import { DRIVE_ALL } from '../rules/index.ts';
 import { Db } from '../store/index.ts';
 import { readProposal, RuleDesk } from './index.ts';
 
@@ -21,6 +22,8 @@ const domain = (id: string, name: string) => ({ id, name, folders: [{ path: `/${
 export function desk(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-rules-')), clock = { t: Date.parse('2027-01-10T12:00:00Z') }, cards = new Map<string, DecisionCard>(), domains = [domain('bakery', 'The bakery')]) {
   const db = new Db(dir);
   const hub = new Hub(db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: 'continue', humanActiveMs: 0, heartbeatMs: 60_000, release: null, domains: { file: 'domains.json', domains } });
+  // As the owner has it who lets her end workers: a rule gives no such power by itself.
+  if (db.setting(DRIVE_ALL) === null) db.setSetting(DRIVE_ALL, 'true');
   const sent: HubToBrowser[] = [];
   /** Workers whose own card waits. */
   const waits = new Set<string>();
@@ -42,6 +45,8 @@ export function desk(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-rules-')
     takes: (cpu: Record<string, number | null>) => hub.resources.take('n1', { at: iso(), tookMs: 1, node: { memMb: 1, totalMb: 2, cpuPct: 1, cores: 8, sessionsMb: 1, limitMb: null }, sessions: Object.entries(cpu).map(([sessionId, cpuPct]) => ({ sessionId, memMb: 1, cpuPct, procs: 1 })) }),
     /** Lysica's act on a worker, as her card names it. */
     act: (session = 's1', allow: (s: SessionInfo) => void = () => {}) => w.rules.act({ kind: 'session.stop', option: 'end', session }, 'api-token', allow),
+    /** The owner's switch, as its route sets it. */
+    drive: (on: boolean) => { db.setSetting(DRIVE_ALL, String(on)); hub.audit('human', 'lysica.drive', {}, { driveAll: on }); },
     /** A card of hers about `session`, asked with a rule drafted from it, or none (null). */
     ask: (id: string, session = 's1', rule: RuleLimit | null = LIMIT) => {
       const card = { id, state: 'open', by: 'supervisor', options: [{ id: 'end' }, { id: 'keep' }] } as DecisionCard;
@@ -52,6 +57,9 @@ export function desk(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-rules-')
       cards.set(id, { ...cards.get(id)!, state: 'answered', answer: { option, by: 'human', at: iso() } });
       hub.audit('human', 'card.answer', {}, { card: id, option });
     },
+    /** The same question again, now about `session`: she gets the card that is there. `differs`: in what this request is not that card. */
+    again: (id: string, session: string, differs: AskedCard['differs'] = []) =>
+      w.rules.drafted({ ...cards.get(id)!, already: true, differs }, readProposal({ kind: 'session.stop', option: 'end', session }, LIMIT)),
     /** The whole way to a rule that stands: asked, answered, granted by its words. */
     granted: (id = 'c1', limit: RuleLimit = LIMIT): Rules => {
       w.ask(id, 's1', limit);
@@ -69,6 +77,8 @@ export function desk(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-rules-')
     done: () => { w.close(); fs.rmSync(dir, { recursive: true, force: true }); },
     /** The hub is gone without a word, and the next one starts on the same file, perhaps with another domains file. */
     restart: (next = domains) => { w.close(); return desk(dir, clock, cards, next); },
+    /** The next release's hub on the same file while this one runs (ADR-006). To be closed first. */
+    beside: () => desk(dir, clock, cards, domains),
   };
   (hub['relay'] as unknown as { broadcast(m: HubToBrowser): void }).broadcast = (m) => { sent.push(m); };
   // The wire only: the hub's own rules stay.

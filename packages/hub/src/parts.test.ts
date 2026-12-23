@@ -6,9 +6,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readHubEnv } from './config.ts';
+import type { SessionInfo } from '@fleet/protocol';
 import { HttpError } from './errors.ts';
 import { Hub } from './fleet/index.ts';
 import { Observe } from './observe/index.ts';
+import { DRIVE_ALL } from './rules/index.ts';
+import { readProposal } from './standing-rules/index.ts';
 import { openParts } from './parts.ts';
 import { Db } from './store/index.ts';
 import { Workstreams } from './workstreams/index.ts';
@@ -44,6 +47,41 @@ test('the event desk is there with the webhook source behind it: a sender in the
   } finally {
     parts.cards?.standby();
     desk?.standby();
+    hub.closeAll();
+    parts.vault.vault?.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('H-10 AC-1, AC-2: the rule desk is there over the hub\'s own cards: it offers what their answer allows, and asks about a worker whose own card waits', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-parts-'));
+  const db = new Db(dir);
+  const config = readHubEnv({ FLEET_HUB_DATA: dir, FLEET_VAULT_KEY: 'file', FLEET_MEMORY: 'off', FLEET_LYSICA_KEEP: 'off', FLEET_PLUGINS: 'off' }, false);
+  const hub = new Hub(db, config.hub);
+  const { parts } = openParts(hub, config, 'token');
+  const cards = parts.cards!, rules = parts.rules!;
+  try {
+    db.setSetting(DRIVE_ALL, 'true');
+    cards.serve();
+    rules.serve();
+    const session = (id: string, role: SessionInfo['role']) => hub.sessions.set(id, { id, nodeId: 'n1', accountId: 'a1', role, name: role === 'supervisor' ? 'Lysica' : id, cwd: '/w', state: 'idle', grant: 'observe', createdAt: '', stateAt: new Date(Date.now() - 48 * 3_600_000).toISOString() } as SessionInfo);
+    session('her', 'supervisor');
+    session('w1', 'worker');
+    const question = { what: 'End w1?', why: 'It is idle.', options: [{ id: 'end', label: 'End it', cost: 'nothing' }, { id: 'keep', label: 'Leave it', cost: 'its memory' }], recommend: 'end', undo: 'Start it again.' };
+    const proposal = readProposal({ kind: 'session.stop', option: 'end', session: 'w1' }, { idleHours: 24, perDay: 5, days: 30 });
+    const card = cards.askAsLysica(question);
+    assert.deepEqual(rules.drafted(card, proposal), { rule: 'offered' });
+    cards.answer(card.id, 'end', 'human');
+    const [offer] = rules.list().offers;
+    assert.equal(rules.grant(offer.id, offer.words, 'page-cookie').rules.length, 1);
+    const act = () => rules.act(proposal.act, 'api-token', () => {});
+    assert.deepEqual(await act(), { uncovered: 'in-use' }, 'its computer is away: nothing else keeps it');
+    cards.ask({ ...question, what: 'May I go on?' }, 'human', 'w1');
+    assert.deepEqual(await act(), { uncovered: 'asked' });
+  } finally {
+    rules.standby();
+    cards.standby();
     hub.closeAll();
     parts.vault.vault?.close();
     db.close();

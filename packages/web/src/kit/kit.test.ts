@@ -188,5 +188,6 @@ test('H-10 AC-6: every event the hub logs of a standing rule reads in words, wit
   assert.equal(eventDetail(event('audit.rule.act', { used: 2, perDay: 5, domain: 'bakery' })), '2 of 5 in 24 hours');
   for (const why of RULE_WHYS) assert.match(eventDetail(event('rule.refused', { why })), / /, why);
   assert.equal(eventDetail(event('rule.refused', { why: 'toString' })), '');
+  assert.deepEqual([eventText(event('audit.start-again', { failed: 'no room' })), eventTone(event('audit.start-again', { failed: 'no room' })), eventDetail(event('audit.start-again', { failed: 'no room' })), eventText(event('audit.start-again'))], ['A start did not go through', 'warn', 'no room', 'Started an ended worker again']);
   assert.deepEqual([eventText(event('rule.failed', { unsure: true })), eventTone(event('rule.failed')), eventDetail(event('rule.failed', { error: 'offline' }))], ['What a rule of yours allowed may not have gone through', 'warn', 'offline']);
 });

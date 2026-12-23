@@ -10,6 +10,7 @@ import { Icon, relTime } from '../kit/index.ts';
 export function ruleState(r: StandingRule): string {
   if (r.problem === 'no-limit') return 'It has no limit, so it does nothing: you are asked.';
   if (r.problem === 'changed') return 'It would read otherwise now, so it does nothing: you are asked.';
+  if (r.problem === 'not-allowed') return named('Lysica may end no worker there now, so it does nothing: you are asked. It works again with «drives every worker» on.');
   return `${r.used} of ${r.limit?.perDay ?? 0} done in the last 24 hours · ends ${relTime(r.endsAt)}`;
 }
 

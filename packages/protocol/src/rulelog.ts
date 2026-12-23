@@ -10,10 +10,11 @@ export const RULE_EVENTS = ['rule.refused', 'rule.failed'] as const;
 export const RULE_LOG: readonly string[] = [...RULE_AUDITS.map((a) => `audit.${a}`), ...RULE_EVENTS];
 
 /**
- * Why a rule that stands does not cover this act now. `no-limit`: it holds no limit. `changed`: its domain was renamed or removed, or Fleet
+ * Why a rule that stands does not cover this act now. `not-allowed`: the supervisor may not do such an act at all, with or without a rule (the
+ * owner's switch «drives every worker» is off, and that worker was not granted her). `no-limit`: it holds no limit. `changed`: its domain was renamed or removed, or Fleet
  * says the rule in other words now. `used-up`: as many as it allows in 24 hours. `not-idle`: not idle for as long as it says, or not known.
- * `in-use`: something is on its way there, or the owner writes. `task`: a task has it. `asked`: a card about it waits, or the owner said no.
+ * `in-use`: something is on its way there, or the owner writes. `task`: a task has it. `asked`: a card about it waits, or the owner said no on one, however long ago.
  * `running`: what it started works still, or Fleet cannot tell.
  */
-export const RULE_WHYS = ['no-limit', 'changed', 'used-up', 'not-idle', 'in-use', 'task', 'asked', 'running'] as const;
+export const RULE_WHYS = ['no-limit', 'changed', 'used-up', 'not-idle', 'in-use', 'task', 'asked', 'running', 'not-allowed'] as const;
 export type RuleWhy = (typeof RULE_WHYS)[number];

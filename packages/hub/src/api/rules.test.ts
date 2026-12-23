@@ -3,10 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
-import type { AskedCard, DoneUnderRule, FleetEvent, HubToBrowser, Rules, SessionInfo } from '@fleet/protocol';
+import type { AskedCard, DoneUnderRule, FleetEvent, HubToBrowser, Rules, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { loadSecrets } from '../auth/index.ts';
 import { DRIVE_ALL } from '../rules/index.ts';
-import { owner, until, world } from './world.testkit.ts';
+import { owner, until, world, type Refusal } from './world.testkit.ts';
 
 const HOUR = 3_600_000;
 const LIMIT = { idleHours: 24, perDay: 5, days: 30 };
@@ -16,10 +16,10 @@ const asks = (what: string, session: string) => ({
 });
 
 /** A hub with Lysica and two workers idle for two days, on a computer that says they take nothing; the three credentials, and a page. */
-async function fleet(o: { drive?: boolean } = {}) {
+async function fleet(o: { drive?: boolean; refuse?: Record<string, Refusal> } = {}) {
   const w = await world(undefined, null, undefined, { humanActiveMs: 0 }, { cards: {}, tasks: true });
   if (o.drive !== false) w.db.setSetting(DRIVE_ALL, 'true');
-  const n1 = await w.node('idle', { results: { 'session.kill': { ok: true }, 'session.revive': { id: 's-n1', nodeId: 'n1', accountId: 'a2', name: 'w', role: 'worker', state: 'spawning', cwd: '/w' } } });
+  const n1 = await w.node('idle', { refuse: o.refuse, results: { 'session.kill': { ok: true }, 'session.revive': { id: 's-n1', nodeId: 'n1', accountId: 'a2', name: 'w', role: 'worker', state: 'spawning', cwd: '/w' } } });
   const stateAt = new Date(Date.now() - 48 * HOUR).toISOString();
   n1.session('idle', { id: 'her', name: 'Lysica', role: 'supervisor' });
   n1.session('idle', { stateAt });
@@ -73,20 +73,41 @@ test('H-10 AC-1 AC-2 AC-3 AC-6: a card is answered, its rule offered and granted
   } finally { await f.done(); }
 });
 
-test('H-10 AC-2: a rule gives no power she has not, and a question the owner has before them stays theirs', async () => {
+test('H-10 AC-2: a rule gives no power she has not: while she may end no worker none is offered, and one that stands says that it does nothing and asks', async () => {
   const f = await fleet({ drive: false });
+  try {
+    const drive = (on: boolean) => f.me('POST', '/api/lysica/drive', { drive: on });
+    const first = (await f.her<AskedCard>('POST', '/api/cards', asks('End w?', 's-n1'))).body;
+    assert.deepEqual([first.state, first.rule], ['open', 'not-allowed']);
+    await f.me('POST', `/api/cards/${first.id}/answer`, { option: 'end' });
+    const grant = () => f.me<Rules>('POST', `/api/cards/${first.id}/rule`, { grant: true, words: WORDS });
+    assert.deepEqual([(await f.me<Rules>('GET', '/api/rules')).body.offers, (await grant()).status], [[], 409]);
+    await drive(true);
+    await until('the page to be offered the rule once she may', () => f.page.at(-1)!.offers.length === 1);
+    assert.equal((await grant()).body.rules[0].problem, undefined);
+    await drive(false);
+    await until('the page to say that it does nothing now', () => f.page.at(-1)!.rules[0]?.problem === 'not-allowed');
+    const asked = await f.her<AskedCard>('POST', '/api/cards', asks('End the second?', 's2'));
+    assert.deepEqual([asked.status, asked.body.state, asked.body.uncovered, f.ended(), f.log('audit.rule.act')], [200, 'open', 'not-allowed', [], []], 'the owner is asked as without a rule');
+    assert.deepEqual(f.log('rule.refused').map((e) => [e.sessionId, e.data]), [['s2', { rule: first.id, why: 'not-allowed' }]]);
+  } finally { await f.done(); }
+});
+
+test('H-10 AC-2: a question the owner has before them stays theirs, in other words too, and their no holds', async () => {
+  const f = await fleet();
   try {
     const { id } = (await f.her<AskedCard>('POST', '/api/cards', asks('End w?', 's-n1'))).body;
     const second = (await f.her<AskedCard>('POST', '/api/cards', asks('End the second?', 's2'))).body;
     await f.me('POST', `/api/cards/${id}/answer`, { option: 'end' });
     await f.me('POST', `/api/cards/${id}/rule`, { grant: true, words: WORDS });
-    const refused = await f.her('POST', '/api/cards', asks('End w now?', 's-n1'));
-    assert.deepEqual([refused.status, f.ended(), f.log('audit.rule.act')], [403, [], []], 'she may not end it, so no rule does it for her');
-    f.w.db.setSetting(DRIVE_ALL, 'true');
     const again = (await f.her<AskedCard>('POST', '/api/cards', asks('End the second?', 's2'))).body;
     assert.deepEqual([again.id, again.already, again.rule, f.ended()], [second.id, true, 'not-taken', []]);
     // In other words it is the same worker, and that question waits.
-    assert.equal((await f.her<AskedCard>('POST', '/api/cards', asks('End s2 now?', 's2'))).body.uncovered, 'asked');
+    const other = (await f.her<AskedCard>('POST', '/api/cards', asks('End s2 now?', 's2'))).body;
+    assert.equal(other.uncovered, 'asked');
+    await f.me('POST', `/api/cards/${second.id}/answer`, { option: 'keep' });
+    await f.me('POST', `/api/cards/${other.id}/answer`, { option: 'keep' });
+    assert.equal((await f.her<AskedCard>('POST', '/api/cards', asks('And s2 today?', 's2'))).body.uncovered, 'asked');
     assert.deepEqual(f.ended(), []);
   } finally { await f.done(); }
 });
@@ -117,7 +138,7 @@ test('H-10 AC-5: a rule without its limit is refused with the card, and nobody b
   } finally { await f.done(); }
 });
 
-test('H-10: the owner starts a worker again that ended; nobody else does, nor one that runs, or beside another in its folder', async () => {
+test('H-10: the owner starts a worker again that ended, beside others in its folder too; nobody else does, nor one that runs, or where a task is at work', async () => {
   const f = await fleet();
   try {
     const again = '/api/sessions/s-n1/start-again';
@@ -125,10 +146,23 @@ test('H-10: the owner starts a worker again that ended; nobody else does, nor on
     f.n1.session('exited');
     f.n1.session('idle', { id: 's4' });
     await f.n1.heard();
-    assert.equal((await f.me('POST', again)).status, 409, 's4 works in its folder');
-    f.n1.session('exited', { id: 's4' });
-    await f.n1.heard();
+    const { folders } = f.w.tasks!, taskIn = folders.taskIn.bind(folders);
+    folders.taskIn = (node, cwd) => (node === 'n1' && cwd === '/w' ? { id: 7 } as TaskInfo : undefined);
+    const held = await f.me('POST', again);
+    assert.deepEqual([held.status, held.body.error, f.n1.calls.some((c) => c.method === 'session.revive')], [409, 'task 7 is working in that folder', false]);
+    folders.taskIn = taskIn;
+    // s4 is at work in the same folder, as it was before the rule ended this one.
     const back = await f.me<SessionInfo>('POST', again);
     assert.deepEqual([back.status, back.body.state, f.n1.calls.filter((c) => c.method === 'session.revive').map((c) => c.params.sessionId), f.log('audit.start-again').map((e) => [e.actor, e.sessionId])], [200, 'spawning', ['s-n1'], [['human', 's-n1']]]);
+  } finally { await f.done(); }
+});
+
+test('H-10: a start again that its computer refused is on record as one that failed', async () => {
+  const f = await fleet({ refuse: { 'session.revive': 'account a2 needs login' } });
+  try {
+    f.n1.session('exited');
+    await f.n1.heard();
+    assert.equal((await f.me('POST', '/api/sessions/s-n1/start-again')).status, 400);
+    assert.deepEqual(f.log('audit.start-again').map((e) => [e.actor, e.sessionId, e.data]), [['human', 's-n1', { failed: 'account a2 needs login' }]]);
   } finally { await f.done(); }
 });

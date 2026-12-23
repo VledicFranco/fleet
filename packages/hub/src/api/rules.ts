@@ -1,4 +1,4 @@
-// The standing rules' routes (H-10, ADR-030, docs/spec.md «Standing rules»): what stands and what is offered, the owner's yes or «Not
+// The standing rules' routes (H-10, docs/spec.md «Standing rules»): what stands and what is offered, the owner's yes or «Not
 // now» to one offered on a card, and taking one back. Who grants the credential decides: the supervisor drafts a rule on a card of hers
 // (cards.ts) and takes one back, and never grants, widens or renews one.
 import type { HeldCredential } from '@fleet/protocol';

@@ -31,7 +31,7 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 
 ### UC-3 · Invoices reach the right bookkeeper · nothing yet
 - An invoice arrives by mail → that company's bookkeeper has it; a card only if the company is unclear.
-- **Today:** nothing. **Missing:** E-4, U-1, E-9, a rule for that kind of act (ADR-030), and H-11, since it speaks for the owner. **Owner:** granting each
+- **Today:** nothing. **Missing:** E-4, U-1, E-9, a rule for that kind of act, and H-11, since it speaks for the owner. **Owner:** granting each
   mailbox, and saying who keeps whose books.
 - **Passes when** `[free]` of three invoices in a fake mailbox, for two made-up companies and one unclear, two are sent once
   each to the right address, one becomes a card, and the audit log names the rule.
@@ -83,7 +83,7 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 - That, said to a card → a rule with a limit, taken back in a word.
 - **Today:** one kind of act: ending idle workers of a domain, within a limit, offered after a card and taken back in a tap or a word
   (`rules.spec.ts`, H-10); and switches: she may drive workers (`lysica.spec.ts:330`), release (`release.spec.ts:185`), use a secret or a
-  browser profile (`vault.spec.ts:141`, `:283`). **Missing:** more kinds (each the owner's yes, ADR-030), A-2, H-11 for money, people and the irreversible.
+  browser profile (`vault.spec.ts:141`, `:283`). **Missing:** more kinds (each the owner's yes), A-2, H-11 for money, people and the irreversible.
   **Owner:** letting the gate hold (A-2).
 - **Passes when** `[free]` once a rule is granted the same question raises no card and the audit log names the rule, and
   after «take it back» it raises one again.

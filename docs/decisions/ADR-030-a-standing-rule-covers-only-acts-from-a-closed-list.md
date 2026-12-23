@@ -18,10 +18,11 @@
 2. **Every rule has its whole limit:** idle for at least 12 hours (to 720), at most 10 in 24 hours, at most 90 days. One without it is refused, and one found without it does nothing.
 3. **Fleet writes the rule's words**, from the act, the domain's name and the limit. The owner grants exactly those; if they would read otherwise, the rule stops and the owner is asked.
 4. **The credential decides who:** the supervisor drafts on a card of hers, and may take a rule back. She never grants, widens or renews one.
-5. **A rule spares the question and gives no power:** arbitration, the gate and the drive switch decide about the act as they do without a rule.
-6. **The owner is offered a rule only where one is possible:** after they chose the act on a card that named one of the kinds of (1). Most cards name none, and offer none.
-   «Not now» is kept for thirty days.
-7. **An ended worker can be started again** from its page, so that what a rule did can be undone: the same conversation on the same account. What it had started is not brought back.
+5. **A rule spares the question and gives no power:** arbitration, the gate and the drive switch decide about the act as they do without a rule. Where she may not do it, the owner is
+   asked as before, and the rule says on their page that it does nothing.
+6. **The owner is offered a rule only where one is possible and would do something:** after they chose the act on a card that named one of the kinds of (1), while she may do such an act. Most cards name none, and offer none.
+   «Not now» is kept for thirty days, and what was taken back is offered again only on a question asked since. Their no about one worker holds for as long as that worker is there.
+7. **An ended worker can be started again** from its page, so that what a rule did can be undone: the same conversation on the same account, unless a task took its folder meanwhile. What it had started is not brought back.
 
 ## Alternatives rejected
 - **A rule as a sentence that Lysica judges:** the model that reads outside text would decide what it covers.
@@ -36,7 +37,7 @@
   tap is needed. It is T-5 (c) of the threat model, which lists it as open until the owner decides.
 - `fleet_kill` is not bound by a rule's limit: with the drive switch on, she can end a worker without one. The limit holds for what is done *as covered by the rule*; her charter
   and, once it is enforced, the gate (A-2) hold the rest.
-- Saying a rule in other words in a later release stops the rules that stand, and the owner is asked again.
+- Saying a rule in other words in a later release stops the rules that stand: the owner is asked again, and offered the rule in the new words with their next answer.
 
 **Wrong if:** a session is ended with `audit.rule.act` in the log and no rule granted before it by the owner's credential, or past that rule's limit; or two months after it is live
 the log holds no `audit.rule.act`: then the first kind was the wrong one.

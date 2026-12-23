@@ -47,7 +47,7 @@ its `brief` is what the audit log may keep. `state.json` keeps no question and n
 `ResourceReader` (`resources/port.ts`) asks the operating system what every process takes, one adapter per system, a fake in tests.
 
 ## Domain
-The session state machine (`session/signals.ts`: hooks and screens to states, `sealOutcome`: what a reader's hooks may say,
+The session state machine (`session/signals.ts`: hooks and screens to states, since when it is in one (`IdleSince`: a restart of this node is no work), `sealOutcome`: what a reader's hooks may say,
 and `restartBlocker`: whether a session may be stopped for an update now). What the node's end cuts of a session's work (`session/cut.ts`, ADR-035: its turn, a question that waits, or nothing where somebody had
 stopped it) is saved with it and said once as the next start resumes it, so that the hub has it go on. What a session asks has one home (`session/questions.ts`): every question
 whose hook came, what was answered to it, and the dialog it was seen with; the card and what may be typed are read from there. No words go into a session while a question is open, by its
