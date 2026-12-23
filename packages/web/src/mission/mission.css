@@ -2,8 +2,8 @@
    the CSS layer `xyflow`, so these plain rules win. Box sizes are layout.ts's (CARD, FRAME, LYSICA): change both. The
    canvas says how near the owner is in `data-distance`, and only this file reacts to it: no card is drawn again for a
    zoom. From near, what is on it is drawn at 0.74 of its size or more, so a button of 33 px measures 24 on the screen,
-   and one of 54 measures 40. Motion: the arc of «working» turns; nothing else moves, and everything stops under
-   prefers-reduced-motion. */
+   and one of 54 measures 40. Motion: the arc of «working» turns, and the tie of a session that moved to another account
+   draws itself once; nothing else moves, and everything stops under prefers-reduced-motion. */
 .mission, .mission-canvas { position: fixed; inset: 0; }
 .mission-canvas { touch-action: none; transition: filter .3s var(--ease); animation: fade .3s var(--ease) both; }
 .mission-canvas[data-lost='true'] { filter: grayscale(.85) brightness(.72); }
@@ -25,15 +25,20 @@
 .mission-edge.edge-unknown .react-flow__edge-path { stroke-dasharray: 5 7; }
 
 /* ---- Lysica, the middle ---- */
-.mission-lysica { width: 220px; height: 232px; display: flex; align-items: center; justify-content: center; }
+.mission-lysica { width: 220px; height: 232px; display: flex; flex-direction: column; gap: 4px; align-items: center; justify-content: center; }
 .lys-face { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 220px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .lys-face:focus-visible { outline: 2px solid var(--accent); outline-offset: 8px; border-radius: var(--r-4); }
 .lys-face-name { font-family: var(--lys-serif); font-size: 24px; line-height: 1; letter-spacing: .04em; color: var(--lys-silver); }
 .lys-face small { max-width: 216px; font-size: 13px; line-height: 1.3; color: var(--muted); text-align: center; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* Under two lines of what she does it stands where her line begins: over it, then, and on ground of its own. */
+.lys-account { display: flex; align-items: center; gap: 5px; max-width: 216px; padding: 0 8px; border-radius: 999px; background: var(--bg); font-size: 13px; line-height: 1.3; white-space: nowrap; color: var(--muted); }
+.lys-account .icon { flex: none; }
+.lys-account > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 [data-distance='mid'] .lys-face-name { font-size: 30px; }
-[data-distance='mid'] .lys-face small { font-size: 19px; }
+[data-distance='mid'] :is(.lys-face small, .lys-account) { font-size: 19px; }
+[data-distance='mid'] .lys-account .icon { width: 18px; height: 18px; }
 [data-distance='far'] .lys-face-name { font-size: 46px; }
-[data-distance='far'] .lys-face small { display: none; }
+[data-distance='far'] :is(.lys-face small, .lys-account) { display: none; }
 
 /* ---- zones ---- */
 .zone { position: relative; width: 100%; height: 100%; margin: 0; border-radius: var(--r-4); border: 1px solid var(--box); background: var(--zone); }
@@ -80,6 +85,17 @@
 /* React Flow writes `visibility: visible` on each node itself. */
 [data-distance='far'] .react-flow__node-card { visibility: hidden !important; }
 
+/* ---- the ties between sessions and accounts (Ties.tsx): over the zones, under the cards ---- */
+/* Whole colours under one opacity, so that the line of what is so now hides the dots of what was where both go one way. */
+.ties { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; fill: none; stroke: var(--text); stroke-width: 3; stroke-linejoin: round; opacity: .85; }
+[data-distance='mid'] .ties { stroke-width: 4; }
+/* From far there are no cards to tie. Hidden and not gone, or a tie would draw itself again on the way back. */
+[data-distance='far'] .ties { visibility: hidden; }
+.tie-left { stroke: var(--muted); stroke-width: 2.5; stroke-dasharray: 1 10; stroke-linecap: round; }
+[data-distance='mid'] .tie-left { stroke-width: 3; }
+.tie-moved { stroke-dasharray: 1; animation: tie-drawn .3s var(--ease) both; }
+@keyframes tie-drawn { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
 /* ---- cards ---- */
 .mc { position: relative; width: 100%; height: 100%; border-radius: var(--r-3); border: 1px solid var(--box); background: var(--card); overflow: hidden; transition: background .15s; }
 .mc:hover { background: var(--card-hot); }
@@ -94,6 +110,7 @@
 .mc-head > .icon { color: var(--muted); }
 .mc-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mc-word { flex: none; font-size: 11px; font-weight: 600; color: var(--muted); }
+.mc-where { flex: 0 1 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mc-tone-needs-you .mc-word, .zone-takes.full { color: var(--warn); }
 .zone-takes { font-variant-numeric: tabular-nums; }
 .mc-flag { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 11px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -113,6 +130,9 @@
 .mc-part > span { overflow: hidden; text-overflow: ellipsis; }
 .mc-part + .mc-part { flex: 1000 0 0; margin-left: 7px; }
 .mc-part.mc-domain { flex-grow: 1; }
+/* From which account to which: each name gives way for the other, and neither goes whole. */
+.mc-moved { display: flex; align-items: center; gap: .3em; min-width: 0; }
+.mc-moved > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mc-task { display: flex; align-items: center; gap: 5px; font-size: 12px; line-height: 1.35; white-space: nowrap; overflow: hidden; color: #c3c9da; }
 .mc-last, .mc-headline { font-size: 12px; line-height: 1.35; color: #c3c9da; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .mc-acts { margin-top: auto; display: flex; gap: 6px; }
@@ -136,6 +156,9 @@
 .mc-mid small { font-size: 20px; line-height: 1.2; color: #b6bdcf; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .mc-s .mc-mid b { -webkit-line-clamp: 1; }
 .mc-s .mc-mid small { -webkit-line-clamp: 2; }
+/* The account a session runs on, what an account has used: a line each, and the name in the room they leave. */
+:is(.mc-session, .mc-account) .mc-mid small { display: block; line-height: 1.35; white-space: nowrap; text-overflow: ellipsis; }
+.mc-mid-text:has(small + small) b { -webkit-line-clamp: 1; }
 /* What it is, with its state at the corner. */
 .mc-mid-mark { position: relative; display: inline-flex; align-items: center; flex: none; }
 .mc-mid-kind { display: inline-flex; padding: 4px 12px 8px 0; color: #a6aec1; }

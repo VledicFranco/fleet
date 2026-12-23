@@ -8,17 +8,24 @@ import type { SessionInfo } from '@fleet/protocol';
 import { errorText, named, post, ui, useCommander } from '../data/index.ts';
 import { attention, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionFolder, sessionPath, SessionTakes, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, useLost, useTick, type Tone } from '../kit/index.ts';
 import { Body, mend } from '../plugins/index.ts';
-import type { Card } from './scene.ts';
+import type { Card, OnAccount } from './scene.ts';
+import { usageLine, usageNow } from './usage.ts';
 
 /** Opens the login of an account in a session of its own. */
 export async function logInAccount(id: string): Promise<void> {
   try { navigate(sessionPath((await post<SessionInfo>(`/api/accounts/${encodeURIComponent(id)}/login`)).id)); } catch (e) { ui.toast('err', 'That login did not start', errorText(e)); }
 }
 
-function Frame({ tone, name, says, gist, about, open, testId, icon, className = '', data, children }: {
+/** The account a session runs on; while its move shows, from which to which. */
+export const AccountWords = ({ on }: { on: OnAccount }) => (on.movedFrom === undefined ? <span>{on.account}</span>
+  : <span className="mc-moved" data-testid="moved"><span>{on.movedFrom}</span>→<span>{on.account}</span></span>);
+
+function Frame({ tone, name, says, gist, where, about, open, testId, icon, className = '', data, children }: {
   tone: Tone; name: string; says: string;
   /** The one line that is worth reading from mid-way. */
-  gist?: string;
+  gist?: ReactNode;
+  /** The computer it is on, where its name alone does not tell it from another. */
+  where?: string;
   /** What the pointer shows over the card, which lies under its button: whole, what the near face may cut. */
   about?: string;
   open: () => void; testId: string; icon?: ReactNode; className?: string; data?: Record<string, string | undefined>; children: ReactNode;
@@ -26,7 +33,7 @@ function Frame({ tone, name, says, gist, about, open, testId, icon, className = 
   return (
     <article className={`mc mc-tone-${tone} ${className}`} data-tone={tone} data-testid={testId} {...data}>
       <button className="mc-open" onClick={open} aria-label={`${name}: ${says}. Open`} title={about} data-testid="card-open" />
-      <div className="mc-mid" aria-hidden="true"><span className="mc-mid-mark">{icon && <span className="mc-mid-kind">{icon}</span>}<ToneIcon tone={tone} size={icon ? 25 : 36} label="" /></span><span className="mc-mid-text"><b>{name}</b>{gist && <small>{gist}</small>}</span></div>
+      <div className="mc-mid" aria-hidden="true"><span className="mc-mid-mark">{icon && <span className="mc-mid-kind">{icon}</span>}<ToneIcon tone={tone} size={icon ? 25 : 36} label="" /></span><span className="mc-mid-text"><b>{name}</b>{where && <small>{where}</small>}{gist && <small>{gist}</small>}</span></div>
       <div className="mc-near">{children}</div>
     </article>
   );
@@ -44,16 +51,17 @@ function Session({ c }: { c: Of<'session'> }) {
   // Idle as it may be, it waits for the owner's answer.
   const says = why?.kind === 'card' ? 'asks you' : sessionWords(s, c.tone);
   return (
-    <Frame tone={c.tone} name={s.name} says={says} about={sessionAbout(s, c.account, c.domain)} open={() => navigate(sessionPath(s.id))} testId={`session-card-${s.name}`} className="mc-session">
+    <Frame tone={c.tone} name={s.name} says={says} gist={<AccountWords on={c} />} about={sessionAbout(s, c.account, c.domain)} open={() => navigate(sessionPath(s.id))} testId={`session-card-${s.name}`} className="mc-session">
       <Head tone={c.tone} name={s.name} icon={s.role === 'supervisor' ? <Icon name="bot" size={14} /> : undefined}>
         {c.suggestions > 0 && <span className="mc-flag" data-testid="suggestion-count" title={named('Lysica\'s suggestions waiting')}><Icon name="bot" size={12} />{c.suggestions}</span>}
         {!why && <SessionTakes id={s.id} short className="mc-flag" />}
         <span className={why ? 'mc-word' : 'sr'} data-testid="state-badge" data-state={s.state}>{says}</span>
       </Head>
+      {/* A move has the line to itself while it shows: both names would not fit beside the rest. */}
       <p className="mc-meta">
-        <span className="mc-part"><Icon name="folder" size={12} /><span>{sessionFolder(s)}</span></span>
-        <span className="mc-part"><Icon name="user" size={12} /><span>{c.account}</span></span>
-        <DomainTag d={c.domain} size={12} className="mc-part mc-domain" />
+        {c.movedFrom === undefined && <span className="mc-part"><Icon name="folder" size={12} /><span>{sessionFolder(s)}</span></span>}
+        <span className="mc-part"><Icon name="user" size={12} /><AccountWords on={c} /></span>
+        {c.movedFrom === undefined && <DomainTag d={c.domain} size={12} className="mc-part mc-domain" />}
       </p>
       {c.task && <p className="mc-task" title={c.task.objective}><Icon name="check" size={12} />{c.task.objective}</p>}
       {c.answerWaits && <p className="mc-task" data-testid="answer-waits" title={c.answerWaits}><Icon name="clock" size={12} />Your answer waits: {c.answerWaits}</p>}
@@ -76,19 +84,21 @@ function Task({ c }: { c: Of<'task'> }) {
 function Account({ c }: { c: Of<'account'> }) {
   const a = c.account;
   const lost = useLost() !== null;
-  const out = a.status === 'depleted';
-  const says = a.status === 'needs-login' ? 'needs a login' : out ? 'out of usage' : `${Math.round(a.usage?.weekPct ?? 0)}% of the week used`;
+  useTick(30_000);
+  const out = a.status === 'depleted', says = usageLine(a, Date.now()), used = usageNow(a, Date.now());
+  const where = c.namesake && c.computer ? `on ${c.computer}` : undefined;
   const go = () => navigate('/accounts');
   return (
-    <Frame tone={c.tone} name={a.name} says={says} open={go} testId={`account-card-${a.name}`} icon={<Icon name="user" size={26} />} data={{ 'data-status': a.status }}>
+    <Frame tone={c.tone} name={a.name} says={where ? `${where}, ${says}` : says} gist={says} where={where} open={go} testId={`account-card-${a.name}`} className="mc-account" icon={<Icon name="user" size={26} />} data={{ 'data-status': a.status }}>
       <Head tone={c.tone} name={a.name} icon={<Icon name="user" size={14} />}>
+        {where && <span className="mc-word mc-where" title={where}>{where}</span>}
         {out ? <span className="mc-flag" title="Out of usage"><Icon name="clock" size={12} />{a.depletedUntil ? relTime(a.depletedUntil).replace(/^in /, '') : ''}<span className="sr">out of usage</span></span>
           : c.running > 0 && <span className="mc-flag" title="Sessions on it"><Icon name="terminal" size={12} />{c.running}</span>}
       </Head>
       {a.status === 'needs-login'
         ? <div className="mc-acts"><button className="btn btn-primary btn-small" disabled={c.tone === 'unknown' || (lost && !c.login)} onClick={() => (c.login ? navigate(sessionPath(c.login)) : void logInAccount(a.id))} data-testid={`card-login-${a.name}`}><Icon name="login" size={13} /> {c.login ? 'Continue login' : 'Log in'}</button></div>
-        : <div className="meters"><Meter label="Week" pct={a.usage?.weekPct} /><Meter label="5 h" pct={a.usage?.sessionPct} /></div>}
-      {a.status !== 'needs-login' && c.computer && <span className="sr">on {c.computer}</span>}
+        : <div className="meters"><Meter label="Week" pct={used.week} /><Meter label="5 h" pct={used.fiveHours} /></div>}
+      {a.status !== 'needs-login' && c.computer && !where && <span className="sr">on {c.computer}</span>}
     </Frame>
   );
 }

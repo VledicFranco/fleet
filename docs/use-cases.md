@@ -101,8 +101,8 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 
 ### UC-12 · What is going on, in ten seconds · part
 - «How is everything?» → one sentence, or one look at the map.
-- **Today:** a map of Lysica, computers and sessions; the path to one that waits turns amber (`ux.spec.ts:137`).
-  **Missing:** H-13, H-14, H-15, H-16. **Owner:** a look on a real phone.
+- **Today:** a map of Lysica, computers and sessions, each with the account it spends and what is used of it (`rotation.spec.ts`,
+  «H-14»); the path to one that waits turns amber (`ux.spec.ts:137`). **Missing:** H-13, H-15, H-16. **Owner:** a look on a real phone.
 - **Passes when** `[free]` with two domains, a workstream and two accounts the map shows each, and a change within a second.
 
 ## 4. Do the website for me

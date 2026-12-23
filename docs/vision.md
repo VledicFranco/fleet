@@ -111,7 +111,7 @@ answered yourself costs the owner the one thing Fleet exists to save.
 | Piece | Today | Missing |
 |---|---|---|
 | Talk | Lysica's page speaks her replies and transcribes recordings (Gemini, on the hub); the page installs on a phone | a hands-free, continuous conversation; spoken answers short enough to hear while walking |
-| See | a live map on the fleet page (React Flow): Lysica, the computers and every session, edges that move with work and turn amber when one waits; a list of cards with terminal previews on a phone | domains and tasks on the map; the account each agent runs on as a node; the map on the phone |
+| See | a live map on the fleet page (React Flow): Lysica, the computers and every session, edges that move with work and turn amber when one waits; a list of cards with terminal previews on a phone | domains and tasks on the map; the map on the phone |
 | Act | tasks with a done-check and one writer per folder; rotation; self-release with rollback; an autonomous lane for Fleet's own code (off) | standing rules, routines that run on a schedule or an event, research before a decision, budgets |
 | Decide | one card shape, answered in one tap, for Claude Code's own questions (approve, trust a folder, switch account) and tasks the owner confirms; Lysica's suggestions | one card shape for every decision, built by Lysica, with options, cost, recommendation and undo, and «make it a rule» |
 | Own | the scope rules P-1…P-5, the vault with grants per session, browser profiles the owner opens to agents, a hub the owner publishes only inside their VPN ([`hosting.md`](hosting.md)) | domains as walls (folders, tools, secrets, accounts per domain); proof on the device that the owner made an irreversible decision |
@@ -134,7 +134,7 @@ names it in their own turn (ADR-009, decision 4).
 3. **B-3: the measure.** Count the owner's minutes on Fleet's pages, the cards asked and the acts done without asking, so
    every later change can show which way it moved the number.
 4. **B-4: standing rules and routines.** What repeats runs by itself, inside its budget.
-5. **B-5: the live map, completed.** A first map is built; domains, tasks, accounts and the phone are missing.
+5. **B-5: the live map, completed.** A first map is built, with the account each agent runs on; domains, tasks and the phone are missing.
 6. **B-6: domains.** The walls, and the configuration that makes Fleet someone else's as easily as the owner's.
 7. **B-7: hands-free voice on the phone.**
 8. **B-8: connections to life and the code factory's missing steps,** one at a time, each a component behind a port.

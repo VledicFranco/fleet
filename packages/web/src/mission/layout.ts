@@ -149,6 +149,45 @@ export function around(boxes: Box[]): Box {
   return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
 }
 
+const zoneOf = (placed: Placed, id: string) => placed.zones.find((z) => z.id === id || z.cards.some((c) => c.id === id));
+
+/** Where one thing stands on the canvas: Lysica (`lysica`), a zone or a card. */
+export function boxOf(placed: Placed, id: string): Box | null {
+  if (id === 'lysica') return placed.lysica;
+  const zone = zoneOf(placed, id), card = zone?.cards.find((c) => c.id === id);
+  return zone && card ? { x: zone.x + card.x, y: zone.y + card.y, w: card.w, h: card.h } : zone ?? null;
+}
+
+/** How far a tie runs from a zone's edge, from a card and from the accounts' zone; where it leaves Lysica, clear of her own line; how round it turns. */
+const TIE = { side: 8, gap: CARD.gap / 2, lane: 14, hers: -22, bend: 10 } as const;
+
+/**
+ * The corners of the line between a session (or Lysica) and an account: always in the gaps between the cards, so it hides
+ * none and crosses none. Out of the session to its left, down the edge of its zone, along the accounts' zone and down the gap
+ * beside the account. So those of one computer share their way, and part only at their ends. Only where the owner put zones
+ * over one another may one pass behind a card.
+ */
+export function tieCorners(placed: Placed, shape: Shape, tie: { from: string; to: string }): Array<[number, number]> | null {
+  const from = boxOf(placed, tie.from), to = boxOf(placed, tie.to), there = zoneOf(placed, tie.to), here = zoneOf(placed, tie.from) ?? from;
+  if (!from || !to || !there || !here) return null;
+  const lane = shape === 'low' ? Math.min(...placed.zones.map((z) => z.y)) - TIE.lane : here.y > there.y + there.h ? there.y + there.h + TIE.lane : there.y - TIE.lane;
+  const first = (card: Box, zone: Box) => card.x - zone.x <= FRAME.side;
+  const beside = to.x - (first(to, there) ? TIE.side : TIE.gap), middle = to.y + to.h / 2;
+  const end: Array<[number, number]> = [[beside, lane], [beside, middle], [to.x, middle]];
+  if (here === from) return [[TIE.hers, lane > 0 ? from.y + from.h : from.y], [TIE.hers, lane], ...end];
+  const edge = here.x + TIE.side, y = from.y + from.h / 2, above = from.y - TIE.gap;
+  return [[from.x, y], ...(first(from, here) ? [[edge, y]] : [[from.x - TIE.gap, y], [from.x - TIE.gap, above], [edge, above]]) as Array<[number, number]>, [edge, lane], ...end];
+}
+
+/** The line through `corners`, each of them round. */
+export function tiePath(corners: ReadonlyArray<readonly [number, number]>): string {
+  const turns = corners.slice(1, -1).map(([x, y], i) => {
+    const toward = ([a, b]: readonly [number, number]) => { const far = Math.hypot(a - x, b - y) || 1, k = Math.min(TIE.bend, far / 2) / far; return `${x + (a - x) * k},${y + (b - y) * k}`; };
+    return `L${toward(corners[i])}Q${x},${y} ${toward(corners[i + 2])}`;
+  });
+  return `M${corners[0]}${turns.join('')}L${corners.at(-1)}`;
+}
+
 /** How near the owner is: `far` (zones as tiles), `mid` (names and states), `near` (everything). Each is left a little later than it is entered, so a slow pinch never flickers. */
 export type Distance = 'far' | 'mid' | 'near';
 export const READABLE = 0.46;

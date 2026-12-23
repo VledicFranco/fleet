@@ -1,18 +1,25 @@
 // What is on the canvas (ADR-017): the hub's state as zones of cards. A computer is a zone with its sessions and the
 // tasks that have none yet; the owner's life is the plugins' cards; Lysica's board is what she pinned; the machine is
 // the accounts and what Fleet runs. Each card carries its state (kit/tone.tsx) and a zone shows its most urgent one.
+// Which session runs on which account is a tie between their cards (H-14).
 // Pure: layout.ts places it, cards.tsx draws it.
 import type { AccountInfo, DomainBrief, HubInfo, NodeInfo, PluginCard, PluginInstance, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { accountTone, cardKey, cardTone, domainShown, isLoginOpen, nodeTone, sessionTone, silent, taskTone, worstTone, type DomainShown, type Tone, type Trouble } from '../kit/index.ts';
 import { herSession, isLysica } from '../lysica/index.ts';
 import type { Side } from './layout.ts';
+import type { Move } from './moves.ts';
+
+/** The account a session runs on, by its name, and while its move shows the one it left (not once that one is removed). */
+export interface OnAccount { account: string; movedFrom?: string }
 
 export type Card = { id: string; rows: number; tone: Tone } & (
-  | { kind: 'session'; session: SessionInfo; account: string; suggestions: number; task: TaskInfo | null; domain: DomainShown | null;
+  | OnAccount & { kind: 'session'; session: SessionInfo; suggestions: number; task: TaskInfo | null; domain: DomainShown | null;
       /** The question of the decision card it waits on (H-9), while that is open; why the owner's answer has not reached it yet. */
       asks: string | null; answerWaits: string | null }
   | { kind: 'task'; task: TaskInfo }
-  | { kind: 'account'; account: AccountInfo; computer: string | null; running: number; login: string | null }
+  | { kind: 'account'; account: AccountInfo; computer: string | null; running: number; login: string | null;
+      /** Another computer has an account of this name: the card says whose this one is. */
+      namesake?: boolean }
   | { kind: 'release'; hub: HubInfo; behind: number }
   | { kind: 'plugin'; plugin: PluginState; card: PluginCard }
   | { kind: 'trouble'; plugin: PluginState; instance: PluginInstance; trouble: Trouble }
@@ -40,6 +47,8 @@ export interface SceneIn {
   answerWaits?: ReadonlyMap<string, string>;
   /** The computers that start no new worker until the owner acts, by their last reading (kit `useFull`). */
   full?: ReadonlySet<string>;
+  /** The sessions that just moved to another account (moves.ts). */
+  moves?: readonly Move[];
   /** On a phone's tall canvas every card is one row: what is in it is read opened, and more of them fit. */
   compact?: boolean;
 }
@@ -59,8 +68,20 @@ export function liveOf(sessions: SessionInfo[], nodes: NodeInfo[], retired?: rea
 
 const ROWS = { s: 1, m: 2, l: 3 } as const;
 
+/** A name tells an account from the others of its computer only: whether one of another computer has it too. */
+const namesake = (a: AccountInfo, accounts: readonly AccountInfo[]): boolean => accounts.some((b) => b.id !== a.id && b.name === a.name);
+
+/** `nodes`: for Lysica, who stands in no computer's zone: hers is named where an account's name alone leaves it open. */
+export function onAccount(s: SessionInfo, accounts: readonly AccountInfo[], moves: readonly Move[] = [], nodes: readonly NodeInfo[] = []): OnAccount {
+  const name = (id: string | undefined) => {
+    const a = accounts.find((x) => x.id === id), node = a && nodes.find((n) => n.id === a.nodeId);
+    return a && node && namesake(a, accounts) ? `${a.name} on ${node.name}` : a?.name;
+  };
+  const movedFrom = name(moves.find((m) => m.session === s.id)?.from);
+  return { account: name(s.accountId) ?? s.accountId, ...(movedFrom === undefined ? {} : { movedFrom }) };
+}
+
 export function sceneOf(o: SceneIn): Zone[] {
-  const accountName = new Map(o.accounts.map((a) => [a.id, a.name]));
   const online = new Map(o.nodes.map((n) => [n.id, n.online]));
   const zone = (z: Omit<Zone, 'tone'>): Zone => ({ ...z, tone: worstTone(z.cards.filter((c) => c.kind !== 'invite').map((c) => c.tone)) });
   const invite = (what: Extract<Card, { kind: 'invite' }>['what'], node: NodeInfo | null = null, rows = 1): Card =>
@@ -79,7 +100,7 @@ export function sceneOf(o: SceneIn): Zone[] {
       const suggestions = o.suggestions.get(session.id) ?? 0;
       const asks = o.asks?.get(session.id) ?? null;
       return {
-        id: `s:${session.id}`, kind: 'session', rows: 1, session, account: accountName.get(session.accountId) ?? session.accountId, suggestions,
+        id: `s:${session.id}`, kind: 'session', rows: 1, session, ...onAccount(session, o.accounts, o.moves), suggestions,
         asks, answerWaits: o.answerWaits?.get(session.id) ?? null,
         task: tasks.find((t) => t.sessionId === session.id) ?? null, tone: sessionTone(session, suggestions, node.online, asks), domain: domainShown(session, o.domains),
       };
@@ -104,6 +125,7 @@ export function sceneOf(o: SceneIn): Zone[] {
     computer: o.nodes.length > 1 ? o.nodes.find((n) => n.id === account.nodeId)?.name ?? null : null,
     running: [...o.work, ...(o.her ? [o.her] : [])].filter((s) => s.accountId === account.id).length,
     login: o.logins.find((s) => s.accountId === account.id)?.id ?? null,
+    ...(namesake(account, o.accounts) ? { namesake: true } : {}),
   }));
   if (!machine.length && o.nodes.length) machine.push(invite('account'));
   if (o.hub) {
@@ -120,6 +142,19 @@ function cardsOf(plugin: PluginState, compact: boolean): Card[] {
     ...plugin.cards.map((card): Card => ({ id: `p:${cardKey(plugin.id, card)}`, kind: 'plugin', plugin, card, rows: compact ? 1 : ROWS[card.size ?? 's'] ?? 1, tone: cardTone(plugin, card) })),
     ...silent(plugin).map(({ instance, trouble }): Card => ({ id: `x:${instance.id}`, kind: 'trouble', plugin, instance, trouble, rows: 1, tone: trouble.tone })),
   ];
+}
+
+/** A session's card, or Lysica (`lysica`), tied to the card of the account it runs on (`moved`: since a moment ago) or has just `left`. */
+export interface Tie { from: string; to: string; how: 'now' | 'moved' | 'left' }
+
+/** Every tie of what is on the canvas; none to an account that has no card. `her`: Lysica, who has none of her own. */
+export function tiesOf(zones: readonly Zone[], her: SessionInfo | null, moves: readonly Move[]): Tie[] {
+  const cards = zones.flatMap((z) => z.cards), accounts = new Set(cards.filter((c) => c.kind === 'account').map((c) => c.id));
+  const runs = [...cards.flatMap((c) => (c.kind === 'session' ? [{ from: c.id, s: c.session }] : [])), ...(her ? [{ from: 'lysica', s: her }] : [])];
+  return runs.flatMap(({ from, s }): Tie[] => {
+    const move = moves.find((m) => m.session === s.id);
+    return [...(move ? [{ from, to: `a:${move.from}`, how: 'left' as const }] : []), { from, to: `a:${s.accountId}`, how: move ? 'moved' : 'now' }];
+  }).filter((t) => accounts.has(t.to));
 }
 
 /** How many things are in each state, over everything that stands for work or an account's news. What needs the owner the status line counts by the tray instead (decisions/): one card may hold several. */

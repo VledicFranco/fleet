@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import type { AccountInfo, DecisionCard, HubInfo, NodeInfo, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { answerWaits, askedBy, attention } from '../kit/index.ts';
 import { decisions } from '../decisions/index.ts';
-import { countTones, liveOf, sceneOf, type SceneIn } from './scene.ts';
+import { countTones, liveOf, sceneOf, tiesOf, type SceneIn } from './scene.ts';
 
 const node = (name: string, online = true) => ({ id: name, name, online, release: 'r1' }) as unknown as NodeInfo;
 const session = (name: string, nodeId: string, state: SessionInfo['state'] = 'idle', createdAt = '2026-01-01T00:00:00Z') => ({ id: name, name, nodeId, accountId: 'acc', role: 'worker', state, cwd: '/w', createdAt, updatedAt: createdAt }) as unknown as SessionInfo;
@@ -81,6 +81,22 @@ test('the machine: accounts by name with what runs on them, and what Fleet itsel
   const [acc, , , release] = machine.cards;
   assert.equal(acc.kind === 'account' && acc.running, 2, 'Lysica runs on an account too');
   assert.equal(release.kind === 'release' && release.behind, 1);
+});
+
+test('H-14 AC-1: every session on the map, and Lysica, is tied to the card of the account it runs on: as many as that card says run on it', () => {
+  const on = (s: SessionInfo, accountId: string) => ({ ...s, accountId });
+  const her = on(session('lysica', 'a'), 'acc');
+  const zones = scene({ nodes: [node('a'), node('b')], accounts: [account('acc'), account('z')], her, work: [on(session('one', 'a'), 'acc'), on(session('two', 'b'), 'z'), on(session('three', 'b'), 'gone')] });
+  const ties = tiesOf(zones, her, []);
+  assert.deepEqual(ties, [{ from: 's:one', to: 'a:acc', how: 'now' }, { from: 's:two', to: 'a:z', how: 'now' }, { from: 'lysica', to: 'a:acc', how: 'now' }], 'none to an account without a card');
+  for (const c of zones.at(-1)!.cards) if (c.kind === 'account') assert.equal(ties.filter((t) => t.to === c.id).length, c.running, c.id);
+});
+
+test('H-14 AC-2: a session that moved is tied to both accounts while that shows, to the new one as moved and to the old one as left; the others as ever', () => {
+  const work = [{ ...session('one', 'a'), accountId: 'z' }, session('two', 'a')], her = { ...session('lysica', 'a'), accountId: 'z' };
+  const at = (accounts: AccountInfo[]) => tiesOf(scene({ nodes: [node('a')], accounts, work, her }), her, [{ session: 'one', from: 'acc', to: 'z' }, { session: 'lysica', from: 'acc', to: 'z' }]).map((t) => `${t.from} ${t.how} ${t.to}`);
+  assert.deepEqual(at([account('acc'), account('z')]), ['s:one left a:acc', 's:one moved a:z', 's:two now a:acc', 'lysica left a:acc', 'lysica moved a:z']);
+  assert.deepEqual(at([account('z')]), ['s:one moved a:z', 'lysica moved a:z'], 'the old one was removed since');
 });
 
 test('Lysica moved to another computer: what she asks now waits for the owner, though her old session is still listed first', () => {

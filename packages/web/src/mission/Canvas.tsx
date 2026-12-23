@@ -6,12 +6,13 @@ import { createContext, forwardRef, memo, useContext, useEffect, useImperativeHa
 import { Handle, Position, ReactFlow, useReactFlow, useViewportStore, type Edge, type Node, type NodeHandle, type NodeProps, type NodeTypes } from '@xyflow/react';
 import { Icon, navigate, TONE_WORDS, ToneIcon, type IconName } from '../kit/index.ts';
 import { ui } from '../data/index.ts';
-import { CardView } from './cards.tsx';
+import { AccountWords, CardView } from './cards.tsx';
+import { Ties } from './Ties.tsx';
 import { ZoneTakes } from './takes.tsx';
-import { distance, farthest, FRAME, standsOn, viewOf, type Box, type Distance, type Placed, type Room, type Shape, type Side } from './layout.ts';
-import type { Card, Zone } from './scene.ts';
+import { boxOf, distance, farthest, FRAME, standsOn, viewOf, type Box, type Distance, type Placed, type Room, type Shape, type Side } from './layout.ts';
+import type { Card, OnAccount, Tie, Zone } from './scene.ts';
 
-type LysicaNode = Node<{ face: ReactNode }, 'lysica'>;
+type LysicaNode = Node<{ face: ReactNode; account: OnAccount | null }, 'lysica'>;
 type ZoneNode = Node<{ zone: Zone; side: Position }, 'zone'>;
 type CardNode = Node<{ card: Card }, 'card'>;
 type AnyNode = LysicaNode | ZoneNode | CardNode;
@@ -33,7 +34,7 @@ function handle(type: 'source' | 'target', position: Position, box: { w: number;
 }
 
 const LysicaView = memo(function LysicaView({ data }: NodeProps<LysicaNode>) {
-  return <div className="mission-lysica" data-testid="map-lysica">{data.face}{Object.values(FACING).map(([from]) => <Handle key={from} id={from} type="source" position={from} isConnectable={false} />)}</div>;
+  return <div className="mission-lysica" data-testid="map-lysica">{data.face}{data.account && <small className="lys-account" data-testid="lys-account"><Icon name="user" size={13} /><AccountWords on={data.account} /></small>}{Object.values(FACING).map(([from]) => <Handle key={from} id={from} type="source" position={from} isConnectable={false} />)}</div>;
 });
 
 function ZoneActions({ zone }: { zone: Zone }) {
@@ -84,7 +85,7 @@ const shallow = (a: object, b: object): boolean => {
 };
 
 /** The nodes of this drawing, each the very object of the one before while nothing about it changed: only what changed is drawn again. */
-function useNodes(zones: Zone[], placed: Placed, shape: Shape, face: ReactNode, arranging: boolean, drag: { id: string; x: number; y: number } | null): AnyNode[] {
+function useNodes(zones: Zone[], placed: Placed, shape: Shape, face: ReactNode, herAccount: OnAccount | null, arranging: boolean, drag: { id: string; x: number; y: number } | null): AnyNode[] {
   const before = useRef(new Map<string, AnyNode>());
   return useMemo(() => {
     const next = new Map<string, AnyNode>();
@@ -94,7 +95,8 @@ function useNodes(zones: Zone[], placed: Placed, shape: Shape, face: ReactNode, 
       next.set(n.id, same ? was : n);
     };
     const base = (id: string, b: Box) => ({ id, position: { x: b.x, y: b.y }, width: b.w, height: b.h, measured: { width: b.w, height: b.h }, draggable: false, selectable: false, focusable: false });
-    put({ ...base('lysica', placed.lysica), type: 'lysica', data: { face }, handles: Object.values(FACING).map(([from]) => handle('source', from, placed.lysica)) }, { face }, (o) => ({ face: (o as LysicaNode).data.face }));
+    // Over the ties: one may pass behind her once the owner has moved a zone.
+    put({ ...base('lysica', placed.lysica), zIndex: 1, type: 'lysica', data: { face, account: herAccount }, handles: Object.values(FACING).map(([from]) => handle('source', from, placed.lysica)) }, { face, ...herAccount }, (o) => { const was = (o as LysicaNode).data; return { face: was.face, ...was.account }; });
     const at = new Map(placed.zones.map((z) => [z.id, z]));
     for (const zone of zones) {
       const z = at.get(zone.id);
@@ -107,7 +109,7 @@ function useNodes(zones: Zone[], placed: Placed, shape: Shape, face: ReactNode, 
     }
     before.current = next;
     return [...next.values()];
-  }, [zones, placed, shape, face, arranging, drag]);
+  }, [zones, placed, shape, face, herAccount, arranging, drag]);
 }
 
 export interface CanvasHandle {
@@ -143,12 +145,10 @@ const Camera = forwardRef<CanvasHandle, { placed: Placed; shape: Shape; room: Ro
   useImperativeHandle(ref, () => ({
     fit: () => { moved.current = false; frame(320); },
     show: (id) => {
-      const zone = placed.zones.find((z) => z.id === id || z.cards.some((c) => c.id === id));
-      const card = zone?.cards.find((c) => c.id === id);
-      const box = id === 'lysica' ? placed.lysica : zone && (card ? { x: zone.x + card.x, y: zone.y + card.y, w: card.w, h: card.h } : zone);
+      const box = boxOf(placed, id);
       if (!box) return;
       moved.current = true;
-      void flow.setViewport(viewOf(box, room, box === zone ? { max: 1 } : { min: 0.9, max: 1.05 }), { duration: still() ? 0 : 320 });
+      void flow.setViewport(viewOf(box, room, placed.zones.some((z) => z.id === id) ? { max: 1 } : { min: 0.9, max: 1.05 }), { duration: still() ? 0 : 320 });
     },
     zoom: (by) => {
       moved.current = true;
@@ -184,6 +184,11 @@ const Camera = forwardRef<CanvasHandle, { placed: Placed; shape: Shape; room: Ro
 
 export interface CanvasProps {
   zones: Zone[]; placed: Placed; shape: Shape; face: ReactNode;
+  /** The account Lysica runs on, said under her face as on a session's card. */
+  herAccount: OnAccount | null;
+  ties: readonly Tie[];
+  /** The owner can see the canvas: no other tab, and no panel, is over it. */
+  seen: boolean;
   /** The page's own controls over the canvas: what they cover is kept free when everything is framed. */
   covered: Pick<Room, 'top' | 'right' | 'bottom' | 'left'>;
   /** When what is shown was last true, or null while it is live. */
@@ -192,7 +197,7 @@ export interface CanvasProps {
   onPlace(zone: string, at: { x: number; y: number }): void;
 }
 
-export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas({ zones, placed, shape, face, covered, lost, arranging, onPlace }, ref) {
+export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas({ zones, placed, shape, face, herAccount, ties, seen, covered, lost, arranging, onPlace }, ref) {
   const wrapper = useRef<HTMLDivElement>(null);
   const camera = useRef<CanvasHandle>(null);
   const hold = useMemo<CanvasHandle>(() => ({ fit: () => camera.current?.fit(), show: (id) => camera.current?.show(id), zoom: (by) => camera.current?.zoom(by) }), []);
@@ -214,7 +219,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas({ zo
   }, []);
   const { top, right, bottom, left } = covered;
   const room = useMemo<Room>(() => ({ ...size, top, right, bottom, left }), [size, top, right, bottom, left]);
-  const nodes = useNodes(zones, placed, shape, face, arranging, drag);
+  const nodes = useNodes(zones, placed, shape, face, herAccount, arranging, drag);
   const edges = useMemo<Edge[]>(() => zones.map((z) => {
     const [from, to] = line(z.side, shape);
     return { id: `e:${z.id}`, ...(shape === 'tall' ? { type: 'smoothstep', pathOptions: { offset: 0, borderRadius: 12 } } : {}), zIndex: z.tone === 'needs-you' ? 1 : 0, source: 'lysica', target: z.id, sourceHandle: from, targetHandle: to, className: `mission-edge edge-${z.tone}`, focusable: false, selectable: false, ariaLabel: `${z.title}: ${TONE_WORDS[z.tone]}` };
@@ -243,6 +248,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas({ zo
           if (z) onPlace(n.id, { x: Math.round(n.position.x) + (z.side === 'west' ? z.w : 0), y: Math.round(n.position.y) });
         }}>
         <Camera ref={camera} placed={placed} shape={shape} room={room} moved={moved} wrapper={wrapper} onDistance={setNear} />
+        {!drag && <Ties ties={ties} placed={placed} shape={shape} wrapper={wrapper} seen={seen} />}
       </ReactFlow></GoTo.Provider>
     </div>
   );

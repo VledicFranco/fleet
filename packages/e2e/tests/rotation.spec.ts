@@ -1,6 +1,7 @@
 // The owner's primary use case (RFC §4.6 / D-2): several of their own accounts on a computer; when one
-// depletes, work moves to another with headroom — automatically or with one click.
-import { test, expect } from '@playwright/test';
+// depletes, work moves to another with headroom — automatically or with one click; and the map ties each session to its
+// account and shows a move (H-14).
+import { test, expect, type Browser, type Page } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
 import { login, openPanel, openSession, expectScreen } from '../src/ui.ts';
 import type { AccountInfo } from '@fleet/protocol';
@@ -98,4 +99,103 @@ test('one handoff of a session at a time: a second asked meanwhile (by a new rel
   expect(lost.data.error).toMatch(/a handoff of this session is already under way/);
   await expect.poll(async () => (await fleet.session('placed-after-depletion')).state, { timeout: 20_000 }).toBe('idle');
   expect((await fleet.session('placed-after-depletion')).previousAccounts, 'handed off once: work, personal, now work').toEqual([work.id, personal.id]);
+});
+
+// ---- the map (H-14): on the fleet the tests above leave, three sessions on «work», which is out of usage, and none on «personal»
+interface Screen { width: number; height: number; touch?: boolean }
+const SCREENS: Screen[] = [{ width: 1440, height: 900 }, { width: 1180, height: 820, touch: true }, { width: 390, height: 844, touch: true }, { width: 360, height: 640, touch: true }];
+/** The map on such a screen, without motion unless asked for, and with a clock the test moves on. */
+async function mapOn(browser: Browser, s: Screen, motion = false): Promise<Page> {
+  const ctx = await browser.newContext({ reducedMotion: motion ? 'no-preference' : 'reduce', viewport: { width: s.width, height: s.height }, ...(s.touch ? { hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : {}) });
+  // Not every browser's click says whether a finger or a mouse made it: here none does.
+  await ctx.addInitScript(() => addEventListener('click', (e) => Object.defineProperty(e, 'pointerType', { value: undefined }), true));
+  const page = await ctx.newPage();
+  await page.clock.install();
+  await login(page, fleet);
+  await expect(page.getByTestId('session-card-long-task')).toBeInViewport();
+  return page;
+}
+const map = (page: Page) => page.getByTestId('fleet-map');
+/** Every tie drawn: which, and how far its ends are from the left edge of its two cards, half-way down, in pixels of the screen. */
+const drawn = (page: Page) => page.getByTestId('tie').evaluateAll((all) => all.map((e) => {
+  const path = e as unknown as SVGPathElement, on = path.getScreenCTM()!;
+  const off = (at: DOMPoint, card: string) => { const p = at.matrixTransform(on), b = document.querySelector(`[data-id="${card}"]`)!.getBoundingClientRect(); return Math.round(Math.hypot(p.x - b.x, p.y - b.y - b.height / 2)); };
+  const { how, from, to } = path.dataset as Record<string, string>;
+  return { how, from, to, off: [off(path.getPointAtLength(0), from), off(path.getPointAtLength(path.getTotalLength()), to)] };
+}));
+/** Every session's and account's card as it is seen from here: its words, and those that are cut or lie outside of it. */
+const cards = (page: Page) => page.locator('.mc-session, .mc-account').evaluateAll((all) => all.map((card) => {
+  const face = card.querySelector<HTMLElement>('.mc-mid-text')!, b = card.getBoundingClientRect();
+  const bad = [face, ...face.querySelectorAll<HTMLElement>('b, small')].filter((e) => { const r = e.getBoundingClientRect(); return r.top < b.top || r.bottom > b.bottom || r.right > b.right || e.scrollWidth > e.clientWidth + 1; });
+  return { says: face.innerText.split('\n'), bad: bad.map((e) => e.innerText) };
+}));
+
+for (const s of SCREENS) {
+  test(`H-14 AC-1 at ${s.width}x${s.height}: at rest the cards say which account each session runs on and what is used of it, and no line is drawn; a look at an account ties each of its sessions to it`, async ({ browser }) => {
+    const page = await mapOn(browser, s);
+    for (let i = 0; i < 8 && (await map(page).getAttribute('data-distance')) !== 'mid'; i++) await page.keyboard.press('-');
+    await expect(map(page)).toHaveAttribute('data-distance', 'mid');
+    const seen = await cards(page);
+    expect(seen.flatMap((c) => c.bad), 'cut, or outside of its card').toEqual([]);
+    const running = (await fleet.state()).sessions.filter((x) => x.role === 'worker' && x.state !== 'exited');
+    expect(running.map((x) => x.accountId), 'the fleet the tests above leave').toEqual([work.id, work.id, work.id]);
+    const spare = (await fleet.account('personal')).usage!;
+    expect(spare.weekPct, 'the fuller of its two limits').toBeGreaterThan(spare.sessionPct!);
+    expect(seen.map((c) => c.says).sort()).toEqual([...running.map((x) => [x.name, 'work']), ['personal', `Week ${Math.round(spare.weekPct!)}% used`], ['work', 'out of usage']].sort());
+    expect(await drawn(page), 'at rest').toEqual([]);
+    await page.screenshot({ path: test.info().outputPath('rest.png') });
+
+    const account = page.getByTestId('account-card-work').getByTestId('card-open');
+    if (s.touch) {
+      // A tap opens its page, and the ties are there when the owner is back.
+      await account.tap();
+      await page.clock.runFor(1000);
+      await page.getByTestId('back-to-fleet').tap();
+      await expect(page.getByTestId('panel')).toHaveCount(0);
+    } else {
+      await account.hover();
+      await page.clock.runFor(200);
+    }
+    const ties = running.map((x) => ({ how: 'now', from: `s:${x.id}`, to: `a:${work.id}`, off: [0, 0] }));
+    const byFrom = (a: { from: string }, b: { from: string }) => a.from.localeCompare(b.from);
+    await expect.poll(async () => (await drawn(page)).sort(byFrom)).toEqual(ties.sort(byFrom));
+    await page.screenshot({ path: test.info().outputPath('look.png') });
+    // No line stays that nobody asks for: with a mouse once it is elsewhere, after a tap in 12 s.
+    if (s.touch) await page.clock.runFor(13_000); else await page.mouse.move(5, s.height / 2);
+    await expect(page.getByTestId('tie')).toHaveCount(0);
+    await page.context().close();
+  });
+}
+
+test('H-14 AC-2: a session that moves to another account shows it on a phone, with the accounts out of view too: from which to which on its card, the new tie and the old one dotted, for 12 s; nothing moves under reduced motion', async ({ browser }) => {
+  const page = await mapOn(browser, { width: 390, height: 844, touch: true });
+  const { id, name } = await fleet.session('auto-picked');
+  const card = page.getByTestId(`session-card-${name}`), said = card.getByTestId('moved').filter({ visible: true });
+  await page.mouse.move(60, 500);
+  for (let i = 0; i < 20 && await page.getByTestId('account-card-work').evaluate((e) => e.getBoundingClientRect().top < innerHeight); i++) { await page.mouse.wheel(0, -60); await page.clock.runFor(50); }
+  await expect(page.getByTestId('account-card-work')).not.toBeInViewport();
+  expect(await card.evaluate((e) => { const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(b.x + b.width / 2, b.bottom - 4)); }), 'its card is clear of what stands over the map').toBe(true);
+  await expect(said).toHaveCount(0);
+  await fleet.ok('POST', `/api/sessions/${id}/handoff`, { accountId: personal.id });
+  await expect(said).toHaveText('work→personal');
+  expect((await drawn(page)).map((t) => [t.how, t.from, t.to])).toEqual([['left', `s:${id}`, `a:${work.id}`], ['moved', `s:${id}`, `a:${personal.id}`]]);
+  expect(await page.getByTestId('tie').evaluateAll((all) => all.flatMap((e) => e.getAnimations().map((a) => Number(a.effect!.getTiming().duration))).filter((ms) => ms > 1)), 'nothing is animated').toEqual([]);
+  await page.screenshot({ path: test.info().outputPath('move-phone.png') });
+  await page.clock.runFor(13_000);
+  await expect(page.getByTestId('tie')).toHaveCount(0);
+  await expect(said).toHaveCount(0);
+  await expect(card.locator('.mc-mid')).toContainText('personal');
+  await page.context().close();
+});
+
+test('H-14 AC-2: with motion the new tie draws itself once', async ({ browser }) => {
+  await expect.poll(async () => (await fleet.session('auto-picked')).state, { timeout: 20_000 }).toBe('idle');
+  const page = await mapOn(browser, { width: 1440, height: 900 }, true);
+  const { id } = await fleet.session('auto-picked');
+  await fleet.ok('POST', `/api/sessions/${id}/handoff`, { accountId: work.id });
+  const drawing = (how: string) => page.locator(`[data-testid="tie"][data-how="${how}"]`).evaluateAll((all) => all.map((e) => e.getAnimations().map((a) => [(a as CSSAnimation).animationName, a.playState, a.effect!.getTiming().iterations])));
+  await expect.poll(() => drawing('moved')).toEqual([[['tie-drawn', 'finished', 1]]]);
+  expect(await drawing('left'), 'the old one stands').toEqual([[]]);
+  await page.screenshot({ path: test.info().outputPath('move-desktop.png') });
+  await page.context().close();
 });

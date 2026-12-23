@@ -1,7 +1,7 @@
 // Where everything stands on the canvas: nothing overlaps, and nothing moves because a session started or ended.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { arrange, distance, farthest, overlap, viewOf, type Box, type Memory, type Placed, type ZoneIn } from './layout.ts';
+import { arrange, boxOf, distance, farthest, overlap, tieCorners, tiePath, viewOf, type Box, type Memory, type Placed, type ZoneIn } from './layout.ts';
 
 const cards = (prefix: string, n: number, rows = 1) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, rows }));
 const FLEET: ZoneIn[] = [
@@ -100,6 +100,43 @@ test('where the owner put a zone it stays, the others make room, and it grows aw
   const z = new Map(p.zones.map((x) => [x.id, x]));
   assert.deepEqual([z.get('one')!.x, z.get('one')!.y], [two.x, two.y]);
   assert.deepEqual([z.get('life')!.x + z.get('life')!.w, z.get('life')!.y], [-400, -900], 'a zone west of her is held by its near corner');
+});
+
+test('H-14 AC-1: a tie runs from the edge of its session, or of Lysica, to the edge of its account, and crosses no card and not her, whatever the fleet and the screen', () => {
+  let seed = 23, ties = 0;
+  const upTo = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const crosses = ([ax, ay]: [number, number], [bx, by]: [number, number], b: Box) => Math.min(ax, bx) < b.x + b.w - 1 && Math.max(ax, bx) > b.x + 1 && Math.min(ay, by) < b.y + b.h - 1 && Math.max(ay, by) > b.y + 1;
+  for (const shape of ['wide', 'tall', 'low'] as const) for (let k = 0; k < 150; k++) {
+    const some = (prefix: string, n: number, tall = false) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, rows: tall && shape === 'wide' ? 1 + upTo(3) : 1 }));
+    const zones: ZoneIn[] = [
+      ...(upTo(2) ? [{ id: 'board', side: 'north' as const, cards: some('b', 1 + upTo(5), true) }] : []),
+      ...Array.from({ length: 1 + upTo(3) }, (_, c) => ({ id: `n${c}`, side: 'east' as const, cards: some(`s${c}.`, 1 + upTo(14)) })),
+      ...(upTo(2) ? [{ id: 'life', side: 'west' as const, cards: some('l', 1 + upTo(8), true) }] : []),
+      { id: 'machine', side: 'south', cards: some('a', 1 + upTo(9)) },
+    ];
+    const p = arrange(zones, shape, new Map()), all = [...absolute(p), ['lysica', p.lysica] as const];
+    const accounts = all.filter(([id]) => /^a/.test(id));
+    for (const [from, box] of all.filter(([id]) => /^(s|lysica)/.test(id))) for (const [to, end] of from === 'lysica' ? accounts : [accounts[upTo(accounts.length)]]) {
+      const corners = tieCorners(p, shape, { from, to })!, what = `${shape} ${k}: ${from} to ${to}`;
+      ties++;
+      for (let i = 1; i < corners.length; i++) {
+        const [a, b] = [corners[i - 1], corners[i]];
+        assert.ok(a[0] === b[0] || a[1] === b[1], `${what}: straight`);
+        for (const [id, card] of all) assert.ok(!crosses(a, b, card), `${what}: over ${id}`);
+      }
+      const [x, y] = corners[0], last = corners.at(-1)!;
+      assert.ok(from === 'lysica' ? x > box.x && x < box.x + box.w && (y === box.y || y === box.y + box.h) : x === box.x && y === box.y + box.h / 2, `${what}: where it starts`);
+      assert.deepEqual(last, [end.x, end.y + end.h / 2], `${what}: where it ends`);
+    }
+  }
+  assert.ok(ties > 5000, `${ties} ties`);
+});
+
+test('H-14 AC-1: a tie is one line through its corners, and there is none to what has no place', () => {
+  const p = arrange(FLEET, 'wide', new Map());
+  assert.equal(tieCorners(p, 'wide', { from: 'one0', to: 'gone' }), null);
+  assert.equal(tiePath([[0, 0], [100, 0], [100, 50], [110, 50]]), 'M0,0L90,0Q100,0 100,10L100,40Q100,50 105,50L110,50', 'round, and less so where there is no room');
+  assert.deepEqual([boxOf(p, 'lysica'), boxOf(p, 'acc0'), boxOf(p, 'gone')], [p.lysica, absolute(p).get('acc0'), null]);
 });
 
 test('three distances, each left later than it is entered', () => {

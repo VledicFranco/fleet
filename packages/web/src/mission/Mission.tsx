@@ -11,7 +11,8 @@ import { Week } from '../measure/index.ts';
 import { mend, openLink, press } from '../plugins/index.ts';
 import { Canvas, type CanvasHandle } from './Canvas.tsx';
 import { arrange, type Memory, type Room, type Shape } from './layout.ts';
-import { countTones, liveOf, sceneOf } from './scene.ts';
+import { useMoves, usePageShown } from './moves.ts';
+import { countTones, liveOf, onAccount, sceneOf, tiesOf } from './scene.ts';
 import { usePlaces } from './places.ts';
 import { NoComputers, Onboarding } from './Setup.tsx';
 import { Controls, Status } from './Status.tsx';
@@ -60,17 +61,19 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
   // A session that asked the owner by a decision card waits on the map while it is open (H-9).
   const asks = useMemo(() => ({ asks: askedBy(cards), answerWaits: answerWaits(cards) }), [cards]);
   const full = useFull();
-  const zones = useMemo(() => sceneOf({ nodes, accounts, hub: hub ?? null, plugins, tasks, suggestions, domains, ...asks, ...live, full, compact: shape !== 'wide' }), [nodes, accounts, hub, plugins, tasks, suggestions, domains, asks, live, full, shape]);
+  // A panel on a small screen takes all of it.
+  const hidden = cover === 'all' || (cover === 'side' && small);
+  const shown = usePageShown(), seen = shown && !hidden;
+  const moves = useMoves(sessions, seen);
+  const zones = useMemo(() => sceneOf({ nodes, accounts, hub: hub ?? null, plugins, tasks, suggestions, domains, ...asks, ...live, full, moves, compact: shape !== 'wide' }), [nodes, accounts, hub, plugins, tasks, suggestions, domains, asks, live, full, moves, shape]);
+  const ties = useMemo(() => tiesOf(zones, live.her, moves), [zones, live.her, moves]);
+  const herAccount = useMemo(() => live.her && onAccount(live.her, accounts, moves, nodes), [live.her, accounts, moves, nodes]);
 
   // What ended leaves a hole, so that nothing moves under the owner's eyes. The holes are closed when they look elsewhere
   // (a page opened over the canvas, another tab) or ask for everything again.
   const [tidied, tidy] = useReducer((n: number) => n + 1, 0);
   useEffect(() => { if (cover !== 'none') tidy(); }, [cover]);
-  useEffect(() => {
-    const away = () => { if (document.visibilityState === 'hidden') tidy(); };
-    document.addEventListener('visibilitychange', away);
-    return () => document.removeEventListener('visibilitychange', away);
-  }, []);
+  useEffect(() => { if (!shown) tidy(); }, [shown]);
   const memory = useMemo<Record<Shape, Memory>>(() => ({ wide: new Map(), tall: new Map(), low: new Map() }), [tidied]);
   const { origins, arranged, place, reset } = usePlaces(shape, zones);
   const placed = useMemo(() => arrange(zones, shape, memory[shape], origins), [zones, shape, origins, memory]);
@@ -97,8 +100,6 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
     canvas.current?.show(id);
   }, [zones, sheAsks, setTrayOpen]);
   const fit = useCallback(() => { tidy(); canvas.current?.fit(); }, []);
-  // A panel on a small screen takes all of it.
-  const hidden = cover === 'all' || (cover === 'side' && small);
   // The keys move the camera only while its canvas can be seen.
   useImperativeHandle(ref, () => ({
     fit: () => { if (!hidden) fit(); }, zoom: (by) => { if (!hidden) canvas.current?.zoom(by); }, next: () => { if (!hidden) next('needs-you'); },
@@ -124,7 +125,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dock: boolean }
   if (!fleet.loaded) return <div className="center muted" role="status">Loading…</div>;
   return (
     <div className={`mission cover-${cover}`} data-shape={shape} data-lost={lost !== null}>
-      <Canvas ref={canvas} zones={zones} placed={placed} shape={shape} face={face} covered={covered.current} lost={lost} arranging={arranging}
+      <Canvas ref={canvas} zones={zones} placed={placed} shape={shape} face={face} herAccount={herAccount} ties={ties} seen={seen} covered={covered.current} lost={lost} arranging={arranging}
         onPlace={place} />
       <Status counts={counts} full={zones.some((z) => z.full)} lost={lost} connected={fleet.connected} onNext={next} />
       {setup && cover === 'none' && <div ref={first} className="mission-setup">{setup}</div>}
