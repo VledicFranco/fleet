@@ -1,25 +1,21 @@
 // One Claude Code process in a PTY, with its screen mirror and its state (RFC §4.1): start and resume, a stop that
-// takes everything it started along, prompts as bracketed pastes acknowledged by UserPromptSubmit, and the state
-// machine (signals.ts, and questions.ts for what it asks) fed by hooks and by the screen classifier. The trust gate is
-// answered only on the owner's word (trust.ts), and what is the supervisor's goes in only where the screen lets it (hers.ts).
+// takes everything it started along, and the state machine (signals.ts, and questions.ts for what it asks) fed by hooks
+// and by the screen classifier. What goes into its terminal, and when, is typing.ts's; the trust gate is answered only on
+// the owner's word (trust.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Asked, RpcResults, SessionInfo, Usage } from '@fleet/protocol';
-import { bracketedPaste, KEYS, pasteable, typedKeys } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
 import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
-import { Waiters, now, secret, sleep } from '../util.ts';
-import { typeFirst } from './first-prompt.ts';
-import { pressWhenFree } from './held-enter.ts';
-import { Hers } from './hers.ts';
+import { Waiters, now, secret } from '../util.ts';
+import type { Hers } from './hers.ts';
 import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
-import { HANDING_OFF, NoteGuard, TURN_MS } from './note.ts';
-import { ANSWER_MS, answerKeys, DIALOG_GONE_MS, Questions } from './questions.ts';
+import type { NoteGuard } from './note.ts';
+import { DIALOG_GONE_MS, Questions } from './questions.ts';
 import { exitCodeOf, hookOutcome, screenOutcome, sealOutcome } from './signals.ts';
 import { TrustGate } from './trust.ts';
+import { Typing } from './typing.ts';
 
-/** How long an answer waits for a dialog whose hook came before it was drawn. */
-const DRAWN_MS = 2000;
 /** What a process that ended can leave on a screen: the other screen of a full-screen program, colours, a scroll region, its last picture. */
 const WIPE = '\x1b[?1049l\x1b[m\x1b[r\x1b[2J\x1b[H';
 
@@ -52,14 +48,10 @@ export class ManagedSession {
   /** What it asks, and what its screen shows of that. */
   private questions = new Questions();
   private lastPreviewAt = 0;
-  /** Whether a note of Fleet's may go in now, and whether one is on its way (note.ts). */
-  private readonly notes = new NoteGuard({ mirror: () => this.mirror, info: () => this.info, sealed: () => this.sealed, look: () => this.classify(),
-    wait: (until, ms) => this.waiters.wait(until, ms), changed: () => this.waiters.notify() });
-  /** What of the supervisor's may be typed into it now (hers.ts). */
-  readonly hers = new Hers({ questions: () => this.questions, info: () => this.info, notes: this.notes, look: () => this.settled(),
-    wait: (until, ms) => this.waiters.wait(until, ms), write: (data) => this.write(data, { human: true }), event: (kind) => this.host.event(this, kind, {}) });
-  /** A sealed session was given its text: from then on its screen shows other people's words, and only hooks count. */
-  private given = false;
+  /** All that goes into its terminal: keys, prompts and their Enter, an answer to what it asks (typing.ts). */
+  private readonly typing = new Typing({ mirror: () => this.mirror, info: () => this.info, sealed: () => this.sealed, pty: () => this.pty, questions: () => this.questions,
+    look: () => this.classify(), lookSoon: () => this.scheduleClassify(), over: () => this.stopping || this.disposed, moved: (p) => this.handingOff || (this.pty !== null && this.pty !== p),
+    wait: (until, ms) => this.waiters.wait(until, ms), changed: () => this.waiters.notify(), event: (kind, data) => this.host.event(this, kind, data) });
   private stopping = false;
   private outlived: PtyProcess | null = null; // the claude whose stop is over: on Windows it runs on (`place`)
   private stopPromise: Promise<void> | null = null;
@@ -68,13 +60,14 @@ export class ManagedSession {
   private disposed = false;
   /** What this claude has started, as of the daemon's last process scan (pid + command line). */
   knownTree: ProcInfo[] = [];
+  /** Whether a note of Fleet's may go in now (note.ts), and what of the supervisor's may be typed into it (hers.ts). */
+  private get notes(): NoteGuard { return this.typing.notes; }
+  get hers(): Hers { return this.typing.hers; }
   get lastHumanInputAt(): number { return this.notes.inputAt; } // a node update waits for typing too (daemon/update.ts)
   /** When its state last changed: a turn that just ended may have a prompt queued behind it (a node update waits). */
   stateChangedAt = Date.now();
   /** A handoff to another account is under way (the daemon's): a second one is refused, a node update waits, and no prompt goes in. */
   handingOff = false;
-  /** Whether a handoff takes `p` away, or another claude runs in its place: what was typed into `p`, or taken by it, goes on nowhere. */
-  private moved(p: PtyProcess | null): boolean { return this.handingOff || (this.pty !== null && this.pty !== p); }
   /** Its folder's trust question, and this start's one yes to it: trust is kept per CLAUDE_CONFIG_DIR, so after a handoff the new account asks again. */
   readonly trust = new TrustGate();
   /** A sealed session's last whole answer; any other's is in info.lastMessage. */
@@ -234,147 +227,12 @@ export class ManagedSession {
     return this.waiters.wait(() => pred(this.info), timeoutMs);
   }
 
-  // ------------------------------------------------------------------ control
-  write(data: string, opts: { human?: boolean } = {}): void {
-    if (!this.pty) throw new Error('session is not running');
-    const typed = opts.human ? typedKeys(data) : ''; // what xterm sends by itself (focus, the mouse) is no key typed there
-    if (typed || !opts.human) this.hers.typed(Date.now()); // an Esc or an answer of Fleet's too: what it opens may not show yet
-    this.notes.keys(typed !== ''); this.keyed(typed);
-    this.pty.write(data); // at once, the owner's too, also while a prompt of Fleet's goes in: never held (docs/spec.md «Submitting a prompt»)
-  }
-
-  /** Esc, for whoever stops the turn: at a question it is the no. */
-  interrupt(): void { this.write(KEYS.esc); this.keyed(KEYS.esc); }
-
-  /** Keys that can answer what it asks were typed: a question that still stands once they had their time to show is asked anew. */
-  private keyed(data: string): void { if (this.questions.typed(data, Date.now())) this.lookLater(); }
-  private lookLater(): void { setTimeout(() => this.scheduleClassify(), ANSWER_MS).unref(); }
-
-  /**
-   * Types a choice into the permission dialog that is open. Never blind: with none open the digit would land in the prompt, and
-   * with another one open the owner would allow what they never read.
-   */
-  async answerPermission(choice: number, asked?: Asked): Promise<void> {
-    // Judged against the card the caller saw: a dialog that takes its place meanwhile is another one's.
-    asked ??= this.info.pendingPermission ?? undefined;
-    await this.settled(choice === 3);
-    const refused = this.info.state === 'awaiting-permission' ? this.questions.refusesTyping(asked, Date.now(), choice === 3) : 'It asks for nothing now';
-    if (refused) throw new Error(refused);
-    this.write(answerKeys(choice, this.lastClass?.options ?? []));
-    this.questions.answer(choice !== 3, Date.now());
-    this.lookLater();
-  }
-
-  /** Reads the screen, once a dialog whose hook came was drawn and the hook of one that was drawn could come. */
-  private async settled(no = false): Promise<void> {
-    await this.classify();
-    if (!this.lastClass?.menu && this.info.state === 'awaiting-permission') {
-      await this.waiters.wait(() => this.lastClass?.menu === true || this.info.state !== 'awaiting-permission', DRAWN_MS);
-      await this.classify();
-    }
-    const settle = this.questions.settlesIn(Date.now(), no);
-    if (settle > 0) { await sleep(settle + 20); await this.classify(); } // (a timer can ring a few ms early)
-  }
-
-  /** Why nothing may be typed into it, as last read. */
-  private asking(): string | null { return this.questions.refusesPrompt(this.info); }
-
-  /** Whether an Enter can do no more than send what stands in the prompt, as last read. A sealed one can ask nothing, and is not read. */
-  private enterIsSafe(): boolean {
-    return !this.asking() && (this.sealed || this.lastClass?.box === true);
-  }
-
-  /** The screen as it is this moment, not as it was when it was last read: what is typed next must not answer a question. */
-  private async asks(hers = false): Promise<string | null> {
-    await this.classify();
-    return (hers ? this.hers.refusesPrompt() : null) ?? this.asking();
-  }
-
-  /** The Enter of words that stand in `p`'s prompt while a question is open (held-enter.ts). */
-  private holdEnter(p: PtyProcess, press: () => void): Promise<void> {
-    return pressWhenFree({ gone: () => this.pty !== p || this.stopping || this.disposed, look: () => this.classify(), safe: () => this.enterIsSafe(), asking: () => this.asking() !== null,
-      wait: (until, ms) => this.waiters.wait(until, ms), press, undelivered: (reason) => this.host.event(this, 'session.submit.undelivered', { reason }) });
-  }
-
-  /**
-   * Types the prompt, then sends Enter separately (spike C5); waits for UserPromptSubmit as the ack. Refused while Claude Code
-   * asks something (promptRefusal): the question stays open and the words stay with whoever wrote them. `emptyBox`: a note of
-   * Fleet's (session.note), refused unless its box is empty (note.ts), looked at last in the same step as the paste. Any other is on its
-   * way from its start, so no note slips in, and first waits for its turn, or is refused (note.ts, inTurn): one at a time, never one prompt with another.
-   * `wait: false`: refused at once where it is not its turn, nothing typed: its sender may lose the right to prompt it while it waits.
-   * `hers`: the supervisor's words, whoever sends them: only into a prompt box Fleet sees, looked at once what was last typed for her shows (hers.ts).
-   */
-  async submit(text: string, only: { emptyBox?: boolean; wait?: boolean; hers?: boolean } = {}): Promise<RpcResults['session.submit']> {
-    if (only.hers) this.hers.mustBePrompt(text);
-    if (only.emptyBox) {
-      await this.notes.firstLook();
-      const p = await this.typable(), refused = this.notes.refusal();
-      if (refused) throw new Error(refused);
-      return this.typeIn(p, text, true);
-    }
-    return this.notes.inTurn(() => this.asking() !== null, () => this.typable(only.hers), (p) => this.typeIn(p, text, false, only.hers), only.wait === false ? 0 : TURN_MS);
-  }
-
-  /** Its process, if nothing is asked by the screen as it is this moment; throws why not. */
-  private async typable(hers = false): Promise<PtyProcess> {
-    if (hers) await this.hers.settled();
-    const open = await this.asks(hers), p = this.pty;
-    if (!p || this.handingOff) throw new Error(this.handingOff ? HANDING_OFF : 'session is not running');
-    if (open) throw new Error(open);
-    return p;
-  }
-
-  /** The paste (of a note of Fleet's: `note`), its Enter and the wait for it to be taken; typed (note.ts) until it is in, or queued. Nothing in it throws. */
-  private async typeIn(p: PtyProcess, text: string, note: boolean, hers = false): Promise<RpcResults['session.submit']> {
-    const sent = pasteable(text), take = this.notes.watch(sent), taken = take.taken; // by its own UserPromptSubmit alone (note.ts)
-    const wasLimited = this.info.state === 'limited', working = this.info.state === 'busy';
-    const settled = () => taken() || this.moved(p) || this.info.state === 'exited' || (!wasLimited && this.info.state === 'limited');
-    // Nothing below may throw once the text is pasted: the hub reads an error answer as "not typed" and offers the
-    // suggestion again (hub errors.ts, unsent). All of it goes to the process that got the words, and is nothing once that ended.
-    // Always a bracketed paste: if the TUI is busy (startup, MCP init) it may read the text and the Enter in one
-    // chunk; without paste markers it would treat the whole thing as a paste and turn the Enter into a newline.
-    this.given = true;
-    if (note) this.notes.pasted(sent);
-    const typed = this.notes.typed(), pastedAt = Date.now(), enter = () => { p.write(KEYS.enter); this.hers.typed(Date.now()); };
-    p.write(bracketedPaste(text));
-    try {
-      await sleep(250);
-      const queued = await this.notes.queuing(pastedAt, hers); // at work, or hers: once its box shows them, 2 s at most, as only then where they went shows
-      if (await this.asks(hers) && this.pty === p && !this.handingOff) {
-        // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
-        // or a new Claude Code could stop every prompt.)
-        void this.holdEnter(p, enter).finally(this.notes.typed(true));
-        return { accepted: false, queued: true };
-      }
-      if (this.moved(p)) return { accepted: false }; // no Enter for a claude that is stopped: whoever sent the words keeps them
-      const entered = take.entered();
-      enter();
-      let behind = false; // seen behind another prompt that took its turn: its box drawn without its words while it waits
-      await this.waiters.wait(() => { behind ||= take.others() && this.notes.boxWithout(); return settled() || queued(); }, 4000);
-      const inQueue = !settled() && queued();
-      if (inQueue) { typed(); await this.waiters.wait(settled, entered + 4000 - Date.now()); }
-      const swallowed = () => (hers || !inQueue) && !settled() && this.pty === p && this.info.state === 'idle';
-      if (swallowed()) await this.classify();
-      if (swallowed() && this.enterIsSafe()) {
-        // Still idle, no UserPromptSubmit: confirm once more. In an empty prompt box an Enter is a no-op; in what the first one opened (/resume) it
-        // would take the marked entry (so none is pressed for the supervisor where her words are gone from the box: only the hook, which can be late, is waited for).
-        if (!inQueue && !(hers && this.notes.boxWithout())) { this.host.event(this, 'session.submit.retry', {}); take.entered(); enter(); }
-        await this.waiters.wait(settled, 6000);
-      }
-      if (taken() || this.moved(p)) return { accepted: !this.moved(p) }; // what a handoff takes away is not said to be in
-      // Typed while it works, or behind another prompt that took its turn, its box seen without its words then or now (its Enter
-      // went into no dialog): it stands in Claude Code's own queue, also when a question of that turn came meanwhile.
-      const other = working || inQueue || behind || (take.others() && (await this.classify(), this.notes.boxWithout()));
-      return { accepted: false, ...(other && (this.info.state === 'busy' || this.info.state === 'awaiting-permission') ? { queued: true } : {}) };
-    } finally { typed(); }
-  }
-
-  /** A spawn's first prompt (SpawnParams.prompt), typed once the session is idle (first-prompt.ts); the supervisor's (`hers`), at its prompt box. */
-  promptWhenReady(prompt: string, hers = false): Promise<void> {
-    const idle = (ms: number) => this.waitFor((i) => i.state === 'idle' && (!hers || this.hers.shows() === 'box'), ms);
-    return this.notes.carrying(() => typeFirst({ idle, claude: () => this.pty, moved: (p) => this.moved(p), type: () => this.submit(prompt, { hers }),
-      event: (kind, data) => this.host.event(this, kind, data) }), true);
-  }
+  // ------------------------------------------------------------------ control (typing.ts)
+  write(data: string, opts: { human?: boolean } = {}): void { this.typing.write(data, opts); }
+  interrupt(): void { this.typing.interrupt(); }
+  answerPermission(choice: number, asked?: Asked): Promise<void> { return this.typing.answerPermission(choice, asked); }
+  submit(text: string, only?: Parameters<Typing['submit']>[1]): Promise<RpcResults['session.submit']> { return this.typing.submit(text, only); }
+  promptWhenReady(prompt: string, hers = false): Promise<void> { return this.typing.promptWhenReady(prompt, hers); }
 
   resize(cols: number, rows: number): void {
     this.pty?.resize(cols, rows);
@@ -448,7 +306,7 @@ export class ManagedSession {
     const p = this.pty;
     await this.mirror.flush();
     // «Weekly limit reached» in somebody's message is not Claude Code's notice.
-    if (this.disposed || (this.sealed && this.given)) return;
+    if (this.disposed || (this.sealed && this.typing.given)) return;
     const text = this.mirror.screenText();
     const c = classifyScreen(text);
     if (this.questions.see(c, Date.now())) setTimeout(() => this.scheduleClassify(), DIALOG_GONE_MS);

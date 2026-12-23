@@ -65,7 +65,7 @@ test('LANE AC-2, AC-3: every attention entry names a file that exists and is in 
   // Each sample, and the name docs/standards/autonomous-lane.md gives it.
   const samples = [['packages/node/src/daemon/daemon.ts', '`daemon/daemon.ts`'], ['packages/node/src/daemon/launch.ts', '`daemon/launch.ts`'],
     ['packages/fake-claude/src/index.ts', 'fake-claude'], ['packages/mcp/src/client.ts', '`client.ts`'],
-    ['packages/node/src/session/managed-session.ts', '`session/managed-session.ts`'], ['packages/node/src/daemon/extras.ts', '`daemon/extras.ts`'],
+    ['packages/node/src/session/managed-session.ts', '`session/managed-session.ts`'], ['packages/node/src/session/typing.ts', '`session/typing.ts`'], ['packages/node/src/daemon/extras.ts', '`daemon/extras.ts`'],
     ['packages/node/src/daemon/update.ts', '`daemon/update.ts`'], ['packages/node/src/session/signals.ts', '`session/signals.ts`'],
     ['packages/node/src/daemon/restart.ts', '`daemon/restart.ts`'], ['packages/node/src/daemon/worktrees.ts', '`daemon/worktrees.ts`'],
     ['packages/node/src/workdirs/worktree.ts', '`workdirs/worktree.ts`'], ['packages/node/src/resources/windows.ts', '`resources/windows.ts`'],

@@ -1,5 +1,5 @@
 // A spawn's first prompt (SpawnParams.prompt), typed once its session is idle. A handoff that takes that claude away takes with it what was typed there, and
-// nobody else sends this one again: so it is typed again, once the session is idle on the new account. Told by what it needs of the session (managed-session.ts).
+// nobody else sends this one again: so it is typed again, once the session is idle on the new account. Told by what it needs of the session (typing.ts).
 import { sleep } from '../util.ts';
 
 /** How long it waits for its session to be idle. */

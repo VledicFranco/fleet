@@ -457,7 +457,7 @@ owner typing, so a worker that prints such a question no longer keeps Lysica out
 sends by itself: run against the pinned xterm (its headless build), every answer it gave was on it; an answer of a new
 shape in a later version would count as a key again. The owner's acceptance stands until H-20, which asks for the test in a
 real page.
-- Mitigation: what xterm sends by itself is taken out before anything counts as typed (`packages/protocol/src/keys.ts#REPORTS`), on the hub (`packages/hub/src/fleet/hub.ts#typedKeys(data)`) and on the node (`packages/node/src/session/managed-session.ts#typedKeys(data)`).
+- Mitigation: what xterm sends by itself is taken out before anything counts as typed (`packages/protocol/src/keys.ts#REPORTS`), on the hub (`packages/hub/src/fleet/hub.ts#typedKeys(data)`) and on the node (`packages/node/src/session/typing.ts#typedKeys(data)`).
 - Test: `packages/protocol/src/keys.test.ts` — what xterm sends by itself is no key: focus, the mouse, its answers to the program; what somebody typed stays, around them too
 - Test: `packages/hub/src/api/prompt-senders.test.ts` — what xterm sends by itself over a terminal (focus gone, the mouse moved) is no typing: Lysica's prompt is not refused for it; a key of the owner's is
 - Accepted by: [ADR-026 §5](../decisions/ADR-026-the-owner-accepts-eleven-known-risks.md) (the owner)
@@ -467,7 +467,7 @@ real page.
 **(a) A dialog Fleet works out.** The node refuses a mismatched answer only when the caller says what was asked. Lysica's
 yes always says it: the hub takes it, by an answer or by keys, only to the question a read last showed her, and sends that
 question with it. The owner's `asked` is optional (`packages/protocol/src/messages.ts#PendingPermission.optional()`), and
-without it the node answers whatever stands (`packages/node/src/session/managed-session.ts#answerPermission`). Which one
+without it the node answers whatever stands (`packages/node/src/session/typing.ts#answerPermission`). Which one
 stands is worked out from hooks that most often come before their dialog. Where the same call is asked again and its dialog
 comes first, that dialog takes no yes given to another call that waits, its top on the screen or not. A no can reach it where its top is
 off the screen, and a yes read for the first of two equal calls can reach the second (ADR-029, which names what else stays open).

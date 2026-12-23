@@ -83,6 +83,7 @@ export const ATTENTION = [
   { re: /^packages\/node\/src\/daemon\/account-book\.ts$/i, why: 'it asks for a reader\'s lockdown (`sealed`) when it starts one (ADR-017 §10)' },
   { re: /^packages\/node\/src\/daemon\/rpc\.ts$/i, why: 'it refuses every session call but spawn and kill to a reader (`.sealed`): the door that keeps other people\'s words unopened (ADR-017 §10)' },
   { re: /^packages\/node\/src\/session\/note\.ts$/i, why: 'a reader takes no notes of Fleet\'s (`sealed()`): nothing is typed into other people\'s words (ADR-017 §10)' },
+  { re: /^packages\/node\/src\/session\/typing\.ts$/i, why: 'it types the text into a reader, whose screen decides nothing from then on (`sealed()`, `given`; ADR-017 §10), and it holds how every key, prompt and answer goes into a session (moved out of managed-session.ts)' },
 ];
 
 /**

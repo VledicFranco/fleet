@@ -58,8 +58,8 @@ Exit 0 (`lane: autonomous`) only when all of these hold for `origin/main..HEAD`;
   charter, and sends it on her spawn, revive and handoff), `lysica/keep.ts` (`isLysica` picks the session that gets it)
   and `fleet/hub.ts` (its handoff hands it to the node), and the node's `daemon/saved.ts` (it writes each session's MCP
   config, the token inside, to `state.json`); and where a reader's lockdown is asked for and kept:
-  `daemon/account-book.ts`, `daemon/rpc.ts` (no session call but spawn and kill reaches a reader) and `session/note.ts`
-  (no note of Fleet's is typed into one). The classifier names them in `attention` lines, which go into the review
+  `daemon/account-book.ts`, `daemon/rpc.ts` (no session call but spawn and kill reaches a reader), `session/note.ts`
+  (no note of Fleet's is typed into one) and `session/typing.ts` (from its text on, a reader's screen decides nothing). The classifier names them in `attention` lines, which go into the review
   brief.
 - **Code that holds the supervisor's API token, MCP config or allowed tools, or a reader's lockdown, takes its list
   with it:** a change that moves such code into another file adds that file to `ATTENTION` (or `OWNER_ONLY`) in the same

@@ -1,5 +1,5 @@
 // The Enter of a prompt whose words stand in the prompt box while a question is open: held, and pressed only once an Enter can do no more than send
-// them. Told by what it needs of the session (managed-session.ts), whose screen it has looked at again just before.
+// them. Told by what it needs of the session (typing.ts), whose screen it has looked at again just before.
 
 /** How long the Enter of a prompt waits for the prompt box once nothing is asked any more. */
 const HELD_ENTER_MS = 10 * 60_000;

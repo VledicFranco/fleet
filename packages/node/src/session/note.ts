@@ -215,7 +215,7 @@ export class NoteGuard {
    * Called before the Enter of words pasted (at `pastedAt`) into a session at work: waits until its box shows them, as far as ECHO_MS from
    * their paste (a loaded machine draws them late), and gives whether they are in Claude Code's queue since: the box that showed them drawn
    * without them after the Enter (empty, or with its hint that a message is queued). Never where they did not show: a box drawn before their
-   * paste is empty too. An idle session's Enter waits for nothing (it takes them, or the Enter is pressed again: managed-session.ts typeIn), but
+   * paste is empty too. An idle session's Enter waits for nothing (it takes them, or the Enter is pressed again: typing.ts typeIn), but
    * the supervisor's (`hers`) does, as long: only the box shows whether her words became a shell command (hers.ts), and it is looked at next.
    * From then on they are typed no more (`typed`), and no Enter is pressed for them again: one would send what stands in the box by then.
    */
