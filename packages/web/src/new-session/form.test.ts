@@ -17,7 +17,7 @@ test('no account of that computer is ready: it says why, that each is used up an
   const make = page.createElement;
   page.body.ownerDocument = page;
   page.querySelector = () => null;
-  page.createElement = (name) => Object.assign(make(name), { options: [], select: () => undefined, contains: () => true, scrollIntoView: () => undefined });
+  page.createElement = (name) => Object.assign(make(name), { select: () => undefined, contains: () => true, scrollIntoView: () => undefined });
   for (const path of ['/api/workdirs', '/api/vault', '/api/vault/profiles']) hub.set(path, () => ({ items: [], dirs: [], secrets: [], profiles: [] }));
   const back = new Date(Date.now() + 3_600_000).toISOString();
   const says = async (...all: Array<Partial<AccountInfo>>) => {
