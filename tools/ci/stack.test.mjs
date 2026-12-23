@@ -236,8 +236,9 @@ test('a fetch that another session\'s fetch gets in the way of is tried again', 
   try {
     const theirs = await r.branch('theirs', [{ theirs: '1' }], { quick: false });
     await r.branch('one', [{ one: '1' }]);
-    // To the origin by its path: this clone does not hear of it until it fetches.
-    r.g('push', '-q', r.origin, 'theirs:main');
+    // The origin takes it by itself: git 2.56 hears of what is pushed to its origin by path, and this clone may not until it fetches.
+    r.g('-C', r.origin, 'fetch', '-q', r.dir, 'theirs:main');
+    assert.notEqual(r.g('rev-parse', 'origin/main').trim(), theirs, 'this clone knows already: its fetch would meet nothing');
     const seen = path.join(r.dir, '.git', 'refused');
     fs.writeFileSync(seen, '');
     fs.mkdirSync(path.join(r.dir, '.git', 'hooks'), { recursive: true });
