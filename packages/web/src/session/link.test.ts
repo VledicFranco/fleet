@@ -36,6 +36,10 @@ test('an address whose first rows went off the top of a phone\'s terminal is sti
   assert.equal(loginLink(rows, last + 1), null);
   const next = 'https://claude.ai/oauth/authorize?state=2';
   assert.equal(loginLink([...rows, ...screen(next)], last + 1), next, 'the one that is asked for now');
+  assert.equal(loginLink([...rows, ...screen(next)], last), next, 'and not an older one whose last row is still in sight');
+  // One right under the other, broken at the same width, the older one's last row full.
+  const older = LONG.slice(0, 160);
+  assert.equal(loginLink([...broken(older, 40), ...broken(LONG, 40)], 3), LONG);
 });
 
 test('a host is judged once the address is whole, not by its first row', () => {

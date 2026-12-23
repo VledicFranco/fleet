@@ -273,8 +273,8 @@ A session whose turn or question a restart of its computer cut goes on by itself
   tray, in an opened card, in Claude's last answer on a session's page, and in Lysica's replies, where it is left out only when the link's own words are that address
   (`kit/host.tsx`). A long host is cut at the left: its end says whose it is.
 - **What a terminal shows is only text.** One address in it becomes a button, over the terminal of a login while Claude Code
-  stands at its login screen: the page that login asks to open, over https and only on the three hosts its documentation
-  names for signing in (`session/link.ts`), with «Copy the link» for another device. A phone cannot press a terminal, and
+  stands at its login screen: the page that login asks to open, over https and only on the three hosts where its documentation
+  lets a sign-in begin (`session/link.ts`), with «Copy the link» for another device. A phone cannot press a terminal, and
   the address is broken over many rows there. It comes into sight by itself, and is kept and sent nowhere.
 - What a model wrote about someone's words carries a violet mark and «Written by a model», in sight over a text and said
   to whoever hears the page beside an item. It stands apart from the words themselves

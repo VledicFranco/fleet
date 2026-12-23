@@ -13,18 +13,19 @@ const ADDRESS = /^[\w\-.~:/?#[\]@!$&'()*+,;=%]+$/;
 /**
  * The address, whole again where the terminal's width broke it, or null: over https, on a host of theirs, the page that asks to
  * let someone in. `seen`: the first row in sight; those before it went off the top, and count only for an address that ends
- * in sight.
+ * in sight. Of two it is the lower one, which was asked for last.
  */
 export function loginLink(rows: readonly string[], seen = 0): string | null {
+  let found: string | null = null;
   for (let i = 0; i < rows.length; i++) {
     let text = /(?:^|\s)(https:\/\/\S+)\s*$/.exec(rows[i])?.[1];
     if (!text) continue;
-    // It goes on in the next row while that is one piece of an address and no longer than the row above it.
+    // It goes on in the next row while that is one piece of an address, does not begin another and is no longer than the row above it.
     let n = i + 1;
-    for (; n < rows.length && ADDRESS.test(rows[n].trim()) && rows[n].trimEnd().length <= rows[n - 1].trimEnd().length; n++) text += rows[n].trim();
-    if (n > seen && isLogin(text)) return text;
+    for (; n < rows.length && ADDRESS.test(rows[n].trim()) && !rows[n].trim().startsWith('https://') && rows[n].trimEnd().length <= rows[n - 1].trimEnd().length; n++) text += rows[n].trim();
+    if (n > seen && isLogin(text)) found = text;
   }
-  return null;
+  return found;
 }
 
 function isLogin(text: string): boolean {
