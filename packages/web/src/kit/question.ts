@@ -1,15 +1,18 @@
 // The permission a session asks for, in the one place its own panel and Lysica's have for it. The tray's rule holds there too
 // (UX.md rule 2): an answered question stays a moment, dimmed and off, and what comes next waits for that.
-import { useState } from 'react';
+import { createElement, useState, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { answer, errorText, notAnswered, ui } from '../data/index.ts';
+import { AskedFor } from './asked.tsx';
+import { askedClass, askedText } from './attention.ts';
 import { SETTLE_MS, useSteady } from './moved.ts';
 import { useLost } from './route.ts';
 
 export interface Question {
   /** Another key, another question: what is drawn for one is never scrolled to where the last one was left. */
   key: string;
-  asked: SessionInfo['pendingPermission'];
+  /** With which tool, and what a yes allows in the panel's words (askedText), drawn as it always is (AskedFor), with how it is set (`className`). */
+  asked: { tool: string; className: string; summary: ReactNode } | null;
   /** Answered, or over by itself: drawn as it was. */
   gone: boolean;
   /** What the button of one answer needs (AnswerButton). */
@@ -26,7 +29,7 @@ export function useQuestion(s: SessionInfo | null): Question | null {
   // As in the tray: what is shown is old, and an answer to it would not arrive.
   const lost = useLost() !== null;
   if (!row) return null;
-  const gone = row.gone || said === row.key;
+  const gone = row.gone || said === row.key, asked = row.item.pendingPermission, text = asked ? askedText(asked) : '';
   const say = async (choice: 1 | 2 | 3) => {
     if (gone) return;
     const { key } = row;
@@ -36,7 +39,7 @@ export function useQuestion(s: SessionInfo | null): Question | null {
     setSaid((x) => (x === key ? null : x));
   };
   return {
-    key: row.key, asked: row.item.pendingPermission, gone,
+    key: row.key, gone, asked: asked ? { tool: asked.tool, className: askedClass(asked, text), summary: asked.summary && createElement(AskedFor, { key: row.key, text }) } : null,
     press: (choice) => ({ answers: row.key, disabled: gone || lost, onClick: () => void say(choice) }),
   };
 }

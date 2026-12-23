@@ -9,8 +9,8 @@
 .decision { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 12px; border-radius: var(--r-2); border: 1px solid var(--box); background: rgba(255, 255, 255, .065); }
 .decision-icon { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: var(--r-2); background: rgba(242, 184, 75, .15); color: var(--warn); }
 .decision-body { min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; line-height: 1.4; }
-/* What an answer allows is shown whole. What a person or a model wrote may be long: its first lines, and the rest where
-   the card opens. */
+/* What an answer allows is shown whole, or says how much of it is missing (app.css, .asked-for). What a person or a model wrote may be
+   long: its first lines, and the rest where the card opens. */
 .decision-what { overflow-wrap: anywhere; }
 .decision-permission .decision-what { white-space: pre-wrap; }
 :is(.decision-plugin:not(.decision-asks), .decision-task) .decision-what { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
@@ -27,7 +27,10 @@
 .decision:not(.decision-plugin, .decision-connection, .decision-account) .decision-long > span { font-size: 13px; }
 .decision-what > b:has(+ .decision-by) { margin-right: 6px; }
 .decision-what > .decision-by { margin: 0; white-space: nowrap; }
-.decision-what .asked-for { display: block; }
+/* In the open tray: as wide as the card, under its arrow, and as high as its name, the tool, what the answers do and the answers leave of the tray. */
+.tray.open .asked-for { margin-right: -36px; }
+.tray .asked-lines:not(.open) { max-height: max(1.5lh + 1px, 100vh - 400px); max-height: max(1.5lh + 1px, 100dvh - 400px); }
+.tray-sheet .asked-lines:not(.open) { max-height: max(1.5lh + 1px, min(62vh, 62dvh) - 245px); }
 /* A decision card's: why now, and what somebody outside wrote, set apart with who wrote it. */
 .decision-why { color: var(--muted); overflow-wrap: anywhere; }
 .decision-outside { margin: 2px 0; padding: 4px 8px; border-left: 2px solid var(--line-2); color: var(--muted); font-size: 12px; white-space: pre-line; overflow-wrap: anywhere; max-height: 7.5em; overflow: auto; }
@@ -72,14 +75,19 @@
 .tray-sheet:not(.open) .decision-card .decision-body > * { flex: none; }
 .tray-sheet:not(.open) .decision-card .decision-outside { flex: 0 1 auto; min-height: 3.6em; }
 .tray-sheet:not(.open) .decision-undo { grid-column: 1 / -1; margin-top: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-/* A permission's too: only the command or the file scrolls (app.css, .asked-for), under who asks and what for. */
-.tray-sheet:not(.open) .decision-permission { flex: 0 1 auto; min-height: 0; grid-template-rows: minmax(4em, 1fr) max-content; }
-.tray-sheet:not(.open) .decision-permission .decision-body { align-self: stretch; }
-.tray-sheet:not(.open) .decision-permission :is(.decision-what, .decision-what > span) { display: flex; flex-direction: column; min-height: 0; }
-.tray-sheet:not(.open) .decision-permission .decision-what::before { content: none; }
-.tray-sheet:not(.open) .decision-permission .decision-what > b { padding-right: 84px; }
+/* Of a permission only the command or the file gives way (app.css, .asked-for), under who asks and what for. Its rows are the list's own, so
+   the list knows the least they need: with less room than that all of it scrolls, and no answer lies over what it allows. */
+.tray-sheet:not(.open) .tray-list:has(.asked-for) { display: grid; grid-template-rows: max-content max-content auto max-content; align-content: start; gap: 0; }
+.tray-sheet:not(.open) .decision:has(.asked-for) { grid-row: 1 / -1; grid-template-rows: subgrid; row-gap: 0; }
+.tray-sheet:not(.open) .decision:has(.asked-for) .decision-body { grid-area: 1 / 2 / 4; align-self: stretch; display: grid; grid-template-rows: subgrid; row-gap: 0; }
+.tray-sheet:not(.open) .decision-body:has(.asked-for) :is(.decision-what, .decision-what > span) { display: contents; }
+.tray-sheet:not(.open) .decision-body:has(.asked-for) .decision-what::before { content: none; }
+.tray-sheet:not(.open) .decision-body:has(.asked-for) .decision-what > b { padding: 0 84px 3px 0; }
+.tray-sheet:not(.open) .decision-body .asked-lines:not(.open) { max-height: none; }
+.tray-sheet:not(.open) .decision:has(.asked-for) .decision-options { grid-row: 4; margin-top: 8px; }
 @media (pointer: coarse) {
   .decision-go { margin: -9px -9px 0 0; }
+  .tray.open .asked-for { margin-right: -45px; }
 }
 
 /* In the panel of the session that asks (AskedHere.tsx): one of its banners. */

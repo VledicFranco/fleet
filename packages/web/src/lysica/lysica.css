@@ -200,9 +200,11 @@
 .lys-note.warn { color: var(--warn); } .lys-note.err { color: var(--err); background: rgba(255, 107, 107, .08); }
 /* On a short screen the line to her, which is off while she asks, leaves its place to the question; not while the owner writes in it, or while it hears them, for the microphone is shut there. */
 @media (max-height: 800px) { .lys-panel:has(.lys-ask) .lys-composer:not(:has(.hearing, .lys-mic.busy, textarea:enabled)) { display: none; } }
-/* Under the conversation. What is asked is never cut: a long one scrolls by itself (app.css, .asked-for), and its answers never leave the screen. */
-.lys-ask { flex: 0 1 auto; min-height: 0; max-height: 60%; overflow: hidden; margin: 0 14px 10px; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--r-2); border: 1px solid var(--box); background: rgba(242, 184, 75, .08); }
+/* Under the conversation. A long one gives way to its answers, and says how much of it is missing (app.css, .asked-for); opened, it takes the
+   conversation's place and scrolls as a whole. */
+.lys-ask { flex: 0 1 auto; min-height: 0; max-height: 60%; overflow: hidden auto; margin: 0 14px 10px; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--r-2); border: 1px solid var(--box); background: rgba(242, 184, 75, .08); }
 .lys-ask > :not(.asked-for) { flex: none; }
+.lys-ask:has(.asked-lines.open) { max-height: 100%; }
 .lys-typing { display: flex; align-items: center; gap: 8px; color: var(--lys-lilac); font-size: 12.5px; }
 .lys-typing > i { width: 5px; height: 5px; border-radius: 50%; background: var(--lys-teal); animation: lys-dot 1.2s ease-in-out infinite; }
 .lys-typing > i:nth-of-type(2) { animation-delay: .15s; } .lys-typing > i:nth-of-type(3) { animation-delay: .3s; }

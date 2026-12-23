@@ -149,7 +149,7 @@ test('permission dialog: panel appears, words sent meanwhile never answer it, Ap
   // Yes and no stand first, in every place that asks; what allows more than was asked comes last.
   await expect(page.getByTestId('permission-panel').getByRole('button')).toHaveText([/^\s*Approve$/, 'Deny', 'Approve and stop asking']);
   // What a yes allows is set as the tray sets it: in a terminal's letters, and broken at the line's end, never at a dash.
-  expect(await page.getByTestId('permission-panel').locator('.asked-for').evaluate((e) => [getComputedStyle(e).fontFamily.includes('monospace'), getComputedStyle(e).wordBreak])).toEqual([true, 'break-all']);
+  expect(await page.getByTestId('permission-panel').locator('.asked-lines').evaluate((e) => [getComputedStyle(e).fontFamily.includes('monospace'), getComputedStyle(e).wordBreak])).toEqual([true, 'break-all']);
   await expectScreen(page, /Do you want to create approved\.txt\?/);
   await page.screenshot({ path: test.info().outputPath('05-permission.png') });
   // Claude Code drops what is typed into its question, and the Enter after it takes the marked «Yes».

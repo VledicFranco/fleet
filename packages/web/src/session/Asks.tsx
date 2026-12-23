@@ -6,7 +6,7 @@ import { useState } from 'react';
 import type { SessionInfo, Suggestion } from '@fleet/protocol';
 import { del, errorText, named, post, ui } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
-import { AnswerButton, askedClass, askedText, Icon, navigate, sessionPath, shortPath, useLost, useQuestion, useSteady, type Stuck } from '../kit/index.ts';
+import { AnswerButton, Icon, navigate, sessionPath, shortPath, useLost, useQuestion, useSteady, type Stuck } from '../kit/index.ts';
 import { LoginLink } from './LoginLink.tsx';
 
 export function Asks({ s, online, node, account, stuck, suggestions, asks, link = null }: {
@@ -63,7 +63,7 @@ function PermissionPanel({ s }: { s: SessionInfo | null }) {
   return (
     <div className={`banner banner-needs permission${q.gone ? ' gone' : ''}`} data-testid={q.gone ? undefined : 'permission-panel'}>
       <div><Icon name="alert" /> <span className="grow min0"><b>Claude wants permission</b>{q.asked ? <> for <code>{q.asked.tool}</code></> : null}</span></div>
-      {q.asked?.summary && <p className={askedClass(q.asked, askedText(q.asked))} data-testid="perm-asked">{askedText(q.asked)}</p>}
+      {q.asked?.summary && <p className={q.asked.className} data-testid="perm-asked">{q.asked.summary}</p>}
       <div className="answers">
         <AnswerButton className="btn btn-primary" {...q.press(1)} data-testid="perm-1"><Icon name="check" /> Approve</AnswerButton>
         <AnswerButton className="btn btn-danger" {...q.press(3)} data-testid="perm-3">Deny</AnswerButton>
