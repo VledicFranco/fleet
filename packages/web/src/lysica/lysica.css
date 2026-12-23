@@ -155,19 +155,20 @@
 .lys-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 @keyframes lys-msg-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
 .lys-bubble { padding: 10px 14px; border-radius: var(--r-3); line-height: 1.5; font-size: 14px; overflow-wrap: anywhere; }
-.lys-bubble p { margin: 0 0 6px; } .lys-bubble > :last-child { margin-bottom: 0; }
-.lys-bubble :is(p, li, blockquote) { white-space: pre-line; }
-.lys-bubble :is(ul, ol) { margin: 4px 0 6px; padding-left: 22px; }
-.lys-bubble li + li { margin-top: 3px; }
-.lys-bubble .lys-head { margin-top: 10px; font-weight: 650; } .lys-bubble > .lys-head:first-child { margin-top: 0; }
-.lys-bubble blockquote { margin: 6px 0; padding: 2px 0 2px 10px; border-left: 2px solid var(--line-2); color: var(--muted); }
+/* What a model wrote, set from its marks (Thread.tsx, Rich): in her bubbles, and as Claude's last answer on a session's page. */
+.rich p { margin: 0 0 6px; } .rich > :last-child { margin-bottom: 0; }
+.rich :is(p, li, blockquote) { white-space: pre-line; }
+.rich :is(ul, ol) { margin: 4px 0 6px; padding-left: 22px; }
+.rich li + li { margin-top: 3px; }
+.rich .lys-head { margin-top: 10px; font-weight: 650; } .rich > .lys-head:first-child { margin-top: 0; }
+.rich blockquote { margin: 6px 0; padding: 2px 0 2px 10px; border-left: 2px solid var(--line-2); color: var(--muted); }
 .lys-table { margin: 6px 0; border-collapse: collapse; font-size: 13px; line-height: 1.4; }
 .lys-table :is(th, td) { padding: 5px 14px 5px 0; text-align: left; vertical-align: top; }
 .lys-table th { font-weight: 500; color: var(--muted); }
 .lys-table tbody tr { border-top: 1px solid var(--line); }
-.lys-bubble pre { margin: 6px 0; padding: 10px; border-radius: var(--r-2); background: rgba(6, 5, 20, .7); overflow-x: auto; }
-.lys-bubble code { font-family: var(--mono); font-size: 12px; }
-.lys-bubble :not(pre) > code { background: rgba(6, 5, 20, .45); padding: 1px 5px; border-radius: var(--r-1); }
+.rich pre { margin: 6px 0; padding: 10px; border-radius: var(--r-2); background: rgba(6, 5, 20, .7); overflow-x: auto; }
+.rich code { font-family: var(--mono); font-size: 12px; }
+.rich :not(pre) > code { background: rgba(6, 5, 20, .45); padding: 1px 5px; border-radius: var(--r-1); }
 .lys-msg.you .lys-bubble { color: #f6f4ff; background: linear-gradient(135deg, #4a37a8, #6a46c4 60%, #7d4fd0); border-bottom-right-radius: var(--r-1); }
 .lys-msg.you.pending { opacity: .6; }
 /* Read inside a note of Fleet's: the words dim, what she made of them and «Send as yours» in full. */

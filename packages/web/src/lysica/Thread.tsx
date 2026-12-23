@@ -193,7 +193,7 @@ export function Thread({ items, pending, session, history, manifest, hears = fal
         );
         if (r.kind === 'you') return (
           <div key={r.id} className="lys-msg you" data-testid="lys-you">
-            <div className="lys-bubble"><Rich text={r.text} manifest={manifest} /></div>
+            <div className="lys-bubble rich"><Rich text={r.text} manifest={manifest} /></div>
             <Said at={r.at} />
           </div>
         );
@@ -201,7 +201,7 @@ export function Thread({ items, pending, session, history, manifest, hears = fal
           <div key={r.id} ref={reading.row(r.id)} className="lys-msg her" data-testid="lys-her">
             <Portrait manifest={manifest} size={34} />
             <div className="lys-col">
-              <div className="lys-bubble"><Rich text={r.text} manifest={manifest} />{r.cut && <p className="muted small" data-testid="lys-cut">… her reply goes on in <PageLink to={`/session/${encodeURIComponent(session.id)}`}>her terminal</PageLink></p>}</div>
+              <div className="lys-bubble rich"><Rich text={r.text} manifest={manifest} />{r.cut && <p className="muted small" data-testid="lys-cut">… her reply goes on in <PageLink to={`/session/${encodeURIComponent(session.id)}`}>her terminal</PageLink></p>}</div>
               {stickers.has(r.id) && <Sticker manifest={manifest} id={stickers.get(r.id)!} lively />}
               <Said at={r.at} />
             </div>
@@ -219,12 +219,12 @@ export function Thread({ items, pending, session, history, manifest, hears = fal
       })}
       {pending.map((p) => (p.read === 'fleets' ? (
         <div key={`p${p.id}`} className="lys-msg you pending fleets" data-testid="lys-read-as-fleets">
-          <div className="lys-bubble"><Rich text={p.text} manifest={manifest} /></div>
+          <div className="lys-bubble rich"><Rich text={p.text} manifest={manifest} /></div>
           <p className="lys-unread small"><span>She read this inside a note of Fleet's, not as yours</span>
             <AnswerButton answers={`send «${p.text}» as yours`} className="btn btn-small" onClick={() => onResend(p.text)} data-testid="lys-send-as-yours">Send as yours</AnswerButton></p>
         </div>
       ) : (
-        <div key={`p${p.id}`} className="lys-msg you pending" data-testid="lys-pending"><div className="lys-bubble"><Rich text={p.text} manifest={manifest} /></div><time>sending…</time></div>
+        <div key={`p${p.id}`} className="lys-msg you pending" data-testid="lys-pending"><div className="lys-bubble rich"><Rich text={p.text} manifest={manifest} /></div><time>sending…</time></div>
       )))}
       {busy && (
         <div className="lys-typing" data-testid="lys-typing">

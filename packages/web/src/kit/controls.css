@@ -54,8 +54,8 @@ a.btn:hover { text-decoration: none; }
 /* Where a link goes (kit/host.tsx): never cut again by what it stands in. */
 .host { font-size: 11px; font-weight: 500; opacity: .9; white-space: nowrap; }
 .btn:has(.host) { max-width: 100%; white-space: normal; border-radius: var(--r-3); }
-.lys-bubble .host { margin-left: 5px; }
-.lys-bubble .host::before { content: '('; } .lys-bubble .host::after { content: ')'; }
+.rich .host { margin-left: 5px; }
+.rich .host::before { content: '('; } .rich .host::after { content: ')'; }
 
 /* ---- fields: a fill says where to type; the line around it comes with the focus, or for whoever asks for contrast ---- */
 input, select, textarea { background-color: var(--well); color: var(--text); border: 1px solid var(--box); border-radius: var(--r-2); padding: 8px 12px; font: inherit; transition: border-color .15s, background-color .15s, box-shadow .15s; min-width: 0; }

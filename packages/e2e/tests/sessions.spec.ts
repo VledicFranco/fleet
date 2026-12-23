@@ -192,6 +192,30 @@ test('late join: a second browser attaching mid-session sees the identical scree
   await ctx2.close();
 });
 
+test('Claude\'s last answer beside the terminal is set as Lysica\'s replies are: its heading, its lines, its table and its link, in the narrow column of a computer and on a phone', async ({ page }) => {
+  await login(page, fleet);
+  const s = await fleet.readyWorker('alpha', 'words');
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'done\n\n## What changed\nIt reads the new list.\nIt keeps the old one.\n\n> The old one ends tonight.\n\n| File | Lines |\n|---|---|\n| the-importer-of-the-new-price-list/read-every-price.ts | 214 |\n\nSee https://example.com/the-list' });
+  await openSession(page, fleet, s.id);
+  const answer = page.getByTestId('session-last-message');
+  await expect(answer).toContainText('What changed', { timeout: 20_000 });
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    expect(await answer.evaluate((e) => {
+      const [head, words, quote, cell, link] = ['[role="heading"]', '[role="heading"] + p', 'blockquote', 'td', 'a'].map((q) => e.querySelector(q)!);
+      const all = document.createRange();
+      all.selectNodeContents(words);
+      return {
+        bold: Number(getComputedStyle(head).fontWeight) > Number(getComputedStyle(words).fontWeight), lines: new Set([...all.getClientRects()].map((r) => Math.round(r.top))).size,
+        quoted: getComputedStyle(quote).borderLeftWidth, cell: getComputedStyle(cell, '::before').content, link: getComputedStyle(link).display, past: e.scrollWidth - e.clientWidth,
+      };
+    }), `at ${width} px`).toEqual({ bold: true, lines: 2, quoted: '2px', cell: '"File: "', link: 'inline-block', past: 0 });
+    await answer.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath(`answer-${width}.png`), animations: 'disabled' });
+  }
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`);
+});
+
 /** How many px of the last line of a terminal that holds anything lie outside its frame, under it and over it. */
 const lastLine = (page: Page) => page.evaluate(() => {
   const t = (window as unknown as { __fleetTerm: { screen(): string; rows: number } }).__fleetTerm;

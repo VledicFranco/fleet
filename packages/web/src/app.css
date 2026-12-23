@@ -265,10 +265,8 @@ section { margin-bottom: 22px; }
 .session-main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--gap); }
 .session-term { min-width: 0; }
 .session-side .card { margin-bottom: var(--gap); }
-.last-message-full { margin: 0; max-height: 260px; overflow: auto; overflow-wrap: anywhere; font: inherit; font-size: 13px; }
-pre.last-message-full { white-space: pre-wrap; }
-.last-message-full :is(p, ul, ol) { margin: 0 0 6px; }
-.last-message-full pre { overflow-x: auto; }
+/* As narrow as a phone's panel in the column at the side too, and a table in it is set as in one (lysica.css). */
+.last-message-full { max-height: 260px; overflow: auto; overflow-wrap: anywhere; font-size: 13px; container: panel / inline-size; }
 .last-message-full:empty { display: none; }
 .last-prompt { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .keybar { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }

@@ -226,7 +226,7 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - Lysica's own replies keep their bold, headings, line breaks, code, links (an address she wrote as it is, too), quotes, tables
   and lists with the numbers she gave them in her panel, never HTML, with pictures only from her studio and her art. On a
   narrow panel a table's row stands as its cells, each after its column's name. The dock shows her replies as plain lines: only
-  the marks go, and a sticker is its name.
+  the marks go, and a sticker is its name. Claude's last answer on a session's page is set by the same rules (`.rich`).
 - **A card's own buttons stand over what is in it** when it is opened («Summarise», «All seen»), for its list may be long.
 - On a phone an account that is linked by scanning or by typing a code starts at the code: a phone cannot scan its own screen.
 - What Lysica can do with a plugin is said in the first sentence of each tool, the rest of it in the tooltip.
@@ -254,7 +254,7 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
   page: `touch.css`, imported last of the page's own. Two things are not in it: the canvas, where everything is as large
   as the owner zooms («Near», above), and the buttons a plugin's own face draws, which its own sheet sizes. What is drawn
   may be smaller; the area around it takes the press, and never a neighbour's. A plain link inside words (in a table, a
-  hint, fine print, Lysica's bubbles and notes) is one box, because the middle of one broken across two lines is the
+  hint, fine print, what a model wrote, Lysica's notes) is one box, because the middle of one broken across two lines is the
   words between its halves: it goes to the next line whole, or, longer than a line, fills one, so a narrow bubble's line
   can end early. No punctuation follows a link that ends a sentence of ours, for it would go to the next line alone.
   `mission.spec.ts` measures every button, link and field over the canvas, in the panels, in a session and in the New

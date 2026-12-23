@@ -7,7 +7,7 @@ export function LastAnswer({ s }: { s: SessionInfo }) {
   return (
     <div className={`card session-answer${s.lastMessage || s.lastPrompt ? '' : ' none'}`}>
       <h3>Last answer</h3>
-      <div className="last-message-full" data-testid="session-last-message">{s.lastMessage ? <Rich text={s.lastMessage} manifest={null} /> : null}</div>
+      <div className="last-message-full rich" data-testid="session-last-message">{s.lastMessage ? <Rich text={s.lastMessage} manifest={null} /> : null}</div>
       {!s.lastMessage && <div className="muted small">Nothing yet.</div>}
       {s.lastPrompt && <LastPrompt text={s.lastPrompt} />}
     </div>
