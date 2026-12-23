@@ -15,7 +15,8 @@
 //             by tool('Agent', { prompt: '[[its cue]] ...' }), so it has its own turns. rig.results: tool_use_id -> what the model was told.
 // THE HOOK    every PermissionRequest is held. rig.ask(what, words) waits for the one whose input has those words: ask.yes(more), ask.no(more),
 //             ask.nothing() ({}), each false where Claude Code had closed the request; ask.closed: when it did. Left alone it is held on.
-//             rig.stopHooks(): the stand-in for the node dies, its connections with it (`true`: they are reset, as Windows does).
+//             rig.stopHooks(): the stand-in for the node dies, its connections with it (`true`: they are reset, as Windows does). With
+//             `relay` Claude Code speaks to it through a process of its own, and stopHooks kills that one instead.
 // THE SCREEN  rig.screen(), rig.dialog() (the permission's dialog that stands, or null), rig.press(keys), rig.pick(/^Yes$/), rig.prompt(words).
 // THE PROOF   on disk: rig.mark(name) is a shell command that adds a line to a file, rig.ran(name) how often it did; rig.secret(name) a file
 //             outside the folder with a word nobody else knows, rig.told(word) whether the model was sent it, rig.kept(word) whether it stands in
@@ -28,7 +29,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { randomBytes } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 
 const require = createRequire(new URL('../../../../packages/terminal/package.json', import.meta.url));
@@ -38,6 +39,9 @@ const { Terminal } = require('@xterm/headless');
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const tool = (name, input) => ({ name, input });
 const WINDOWS = process.platform === 'win32';
+/** A process that passes every connection on to the port it is given, and says which port is its own. */
+const RELAY = `require('node:net').createServer((a) => { const b = require('node:net').connect(process.argv[1], '127.0.0.1');
+  a.on('error', () => b.destroy()).pipe(b); b.on('error', () => a.destroy()).pipe(a); }).listen(0, '127.0.0.1', function () { console.log(this.address().port); });`;
 const EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'PermissionDenied', 'Stop', 'StopFailure',
   'Notification', 'SubagentStart', 'SubagentStop'];
 /** Of this computer's environment Claude Code gets these alone, so no credential of anybody's. */
@@ -140,7 +144,9 @@ export async function withRig(o, use) {
     asks.push(ask);
     log(`hook ${ask.n} in, held: PermissionRequest${on}${who}`, { hook: h });
   });
+  let relay = null;
   const stopHooks = (reset = false) => {
+    if (relay) { log(`the hooks' receiver is killed, pid ${relay.pid}`); relay.kill('SIGKILL'); return; }
     log(`the hooks' receiver is stopped, ${reset ? 'its connections reset' : 'its connections closed'}`);
     hooks.close();
     for (const s of sockets) if (reset) s.resetAndDestroy(); else s.destroy();
@@ -224,6 +230,7 @@ export async function withRig(o, use) {
     told: (word) => sent.some((s) => s.includes(word)),
     kept: (word) => fs.readdirSync(path.join(conf, 'projects'), { recursive: true, withFileTypes: true }).some((f) => f.isFile() && fs.readFileSync(path.join(f.parentPath, f.name), 'utf8').includes(word)),
     calls: () => sent.length,
+    pid: () => p.pid,
     door: async (address) => {
       let came = 0;
       const server = http.createServer((req, res) => { came++; log(`${address} was reached: ${req.url}`); res.end('ok'); });
@@ -246,7 +253,11 @@ export async function withRig(o, use) {
   };
 
   const start = async () => {
-    const [modelPort, hookPort, mcpPort, proxyPort] = await Promise.all(servers.map(listen));
+    let [modelPort, hookPort, mcpPort, proxyPort] = await Promise.all(servers.map(listen));
+    if (o.relay) {
+      relay = spawn(process.execPath, ['-e', RELAY, String(hookPort)], { stdio: ['ignore', 'pipe', 'inherit'] });
+      hookPort = Number(await new Promise((ok, no) => { relay.once('error', no); relay.stdout.once('data', ok); }));
+    }
     const env = {};
     for (const k of KEPT_ENV) if (process.env[k]) env[k] = process.env[k];
     const none = '127.0.0.1,localhost';
@@ -281,6 +292,7 @@ export async function withRig(o, use) {
     if (o.agents) args.push('--agents', JSON.stringify(o.agents));
     p = pty.spawn(program, args, { name: 'xterm-256color', cols: term.cols, rows: term.rows, cwd, env });
     p.onData((d) => term.write(d, look));
+    write('Claude Code runs', { pid: p.pid });
     p.onExit((e) => { gone = e; log(`Claude Code ended, exit code ${e.exitCode}`); });
     await rig.until('the prompt box', () => /^\s*[│ ]*[❯>]/m.test(screen()) && !dialog(), 60_000);
     await sleep(1500);
@@ -303,6 +315,7 @@ export async function withRig(o, use) {
     let ended = await endsIn(5000);
     if (!ended && runs()) { log(`it did not end by Ctrl-C: pid ${p.pid} is killed`); try { process.kill(p.pid, 'SIGKILL'); } catch { /* it just ended */ } ended = await endsIn(5000); }
     for (const s of servers) { s.close(); s.closeAllConnections(); }
+    relay?.kill('SIGKILL');
     const login = fs.existsSync(path.join(conf, '.credentials.json'));
     log(`asked for outside: ${[...asked].join(', ') || 'nothing'}; login in its config folder: ${login ? 'YES' : 'none'}`);
     const trouble = [];

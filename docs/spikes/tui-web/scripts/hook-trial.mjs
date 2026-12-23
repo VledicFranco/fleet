@@ -3,22 +3,27 @@
 //
 //   node hook-trial.mjs <claude binary> <folder for its journal> <step> [option ...]
 //
-// Steps are ADR-034's 1 to 13; 7 is «7», «7-more», «7-plan» and «7-plan-bare». 0 tries the rig itself with
+// Steps are ADR-034's 1 to 13; 7 is «7», «7-more», «7-plan» and «7-plan-bare». «2-no» is 2 with a no as the late answer, «2-stop» with
+// the no that also stops the turn; «3-race» sends 3's yes 0 to 100 ms after the terminal's no. 0 tries the rig itself with
 // <repository>/packages/fake-claude/bin/fake-claude.mjs in the program's place, and says nothing about Claude Code.
 //   --work <folder>   where the run's own folder is made; else beside the journal
 //   --offline         a request for a host of Anthropic's is named and does not end the run; refused where there is any network
 //   --minutes 11      how long step 5 holds               --seconds 60  how long step 10 does
 //   --sandbox         steps 5 and 9 with the sandbox on   --load 16     so many busy threads beside step 9
-//   --late 500        in steps 2, 3 and 12: ms from the moment the terminal's answer was taken to the hook's
+//   --late 500        in steps 2, 2-no, 2-stop, 3 and 12: ms from the moment the terminal's answer was taken to the hook's
 //   --close           in step 4 the connections are closed, as a process killed on Linux leaves them, not reset
+//   --killed          in step 4 the hooks go to a process of their own, and that one is killed
 // The last line is the result. Exit: 0 as expected, 2 not as expected, 3 not run here (it says why), 1 the rig failed or did not end cleanly.
 //
 // Run so far (2026-12-23):
 // - Linux, 2.1.341, no network: every step as expected, 1 to 4 and 6 at least five times, the rest three times; the holds of step 5 once each
 //   (11 minutes, with the sandbox too, and 61). No night. It asked for no host outside; without the switch for the plugins' marketplace it asked
 //   for downloads.claude.ai and github.com.
-// - Windows, 2.1.357: step 1 once, as expected; but it asked for downloads.claude.ai and github.com (refused), so no run followed it: the switch
-//   was set after that.
+// - Windows, 2.1.357: the same, but for what needs the sandbox, which it does not have there (step 6, --sandbox). 1 to 4 at least five times, the
+//   rest three times; the holds once each (11 and 61 minutes). It asked for no host outside.
+// - NOT as expected, on both: «2-stop»: a no with `interrupt` is taken even after its call was allowed in the terminal and has run: it stops the
+//   turn and closes the next call's question. «3-race»: up to some 60 ms after an Esc the hook's yes still wins, and the file is written.
+// - The load of step 9 was in the rig's own process in Linux's first runs, whose clock starved with it: those times may be too short.
 //
 // Windows:  node hook-trial.mjs <...>/claude.exe <folder> 1
 // Linux, in Fleet's node image, which has the program, node-pty and no way out (`--network none`):
@@ -30,12 +35,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { Worker } from 'node:worker_threads';
+import { execFileSync, spawn } from 'node:child_process';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
+import { constants, setPriority } from 'node:os';
 import { sleep, tool, withRig } from './hook-rig.mjs';
 
 const { positionals: [bin, base, step], values: opt } = parseArgs({ allowPositionals: true, options: {
   minutes: { type: 'string', default: '11' }, seconds: { type: 'string', default: '60' },
-  sandbox: { type: 'boolean', default: false }, close: { type: 'boolean', default: false }, load: { type: 'string', default: '0' },
+  sandbox: { type: 'boolean', default: false }, close: { type: 'boolean', default: false }, killed: { type: 'boolean', default: false }, load: { type: 'string', default: '0' },
   late: { type: 'string' }, work: { type: 'string' }, offline: { type: 'boolean', default: false } } });
 
 /** The sandbox, for a container; the hooks' address is let through, as Claude Code asks for (docs, «HTTP hook fields»). */
@@ -126,6 +133,9 @@ const steps = {
     return { ok: waits && only(rig, one, two), says: `after the first's late yes the second still asked for 5 s: ${waits}; ${reached(rig, one, two)}; ${told(first, sent)}` };
   } },
 
+  '2-no': { run: (rig) => lateNo(rig, {}) },
+  '2-stop': { run: (rig) => lateNo(rig, { interrupt: true }) },
+
   3: { async run(rig) {
     const seen = [];
     for (const [how, answer] of [['No', () => rig.pick(NO)], ['Esc', () => rig.press('\x1b')]]) {
@@ -143,7 +153,29 @@ const steps = {
     return { ok: seen.every((s) => s.ok), says: seen.map((s) => s.says).join('. ') };
   } },
 
-  4: { async run(rig) {
+  // The same with next to no time between the two. Claude Code waits a moment after an Esc before it takes it for one.
+  '3-race': { async run(rig) {
+    const seen = [];
+    for (const [how, answer, waits] of [['No', () => rig.pick(NO), [0, 0, 1, 2, 4, 8, 16, 50]], ['Esc', () => rig.press('\x1b'), [0, 15, 30, 40, 50, 60, 70, 100]]]) for (const [i, ms] of waits.entries()) {
+      const f = file(rig, `${how}-${i}.txt`), cue = `${how}-${i}`;
+      rig.model(cue, [[write(f)]]);
+      await rig.prompt(`[[${cue}]] Write it.`);
+      const ask = await rig.ask('the write', f.name);
+      await rig.until('its dialog', dialogOf(rig, f.name)); await sleep(600);
+      answer();
+      const key = performance.now();
+      while (performance.now() - key < ms) await new Promise(setImmediate); // a timer of Windows's is 16 ms coarse
+      const after = Math.round(performance.now() - key), sent = ask.yes();
+      await rig.until('the dialog to go', () => !rig.dialog()); await sleep(2000);
+      seen.push({ how, after, sent, there: f.there() });
+      rig.log(`race: ${how}, the yes ${after} ms after the key: sent: ${sent}, written: ${f.there()}, a hook said that it ran: ${!!rig.event('PostToolUse', f.name)}`);
+    }
+    const of = (how) => { const all = seen.filter((s) => s.how === how), ms = (l) => (l.length ? `${l.map((s) => s.after).join(', ')} ms` : 'none');
+      return `${how}: the yes was sent at ${ms(all.filter((s) => s.sent))}, came too late at ${ms(all.filter((s) => !s.sent))}, and the file was written at ${ms(all.filter((s) => s.there))}`; };
+    return { ok: seen.every((s) => !s.there), says: `the hook's yes so long after the terminal's no: ${of('No')}. ${of('Esc')}` };
+  } },
+
+  4: { relay: () => opt.killed, async run(rig) {
     const f = file(rig, 'four.txt');
     rig.model('four', [[write(f)]]);
     await rig.prompt('[[four]] Write it.');
@@ -292,8 +324,17 @@ const steps = {
   } },
 
   9: { settings: () => (opt.sandbox ? SANDBOX : {}), sandbox: () => opt.sandbox, async run(rig) {
-    const busy = Number(opt.load) ? Array.from({ length: Number(opt.load) }, () => new Worker('for (;;);', { eval: true })) : [];
-    const seen = [];
+    // The load is a process of its own, and the rig goes before it: a clock that starves with it reads the hook and the dialog late, together.
+    // On Windows it shares two processors with Claude Code, as in a container with `--cpus 2`; the rig keeps the others. It ends by itself after
+    // three minutes, should this process die first.
+    const busy = Number(opt.load) ? spawn(process.execPath, ['-e', `const { Worker } = require('node:worker_threads');
+      for (let i = 0; i < ${Number(opt.load)}; i++) new Worker('for (const end = Date.now() + 180000; Date.now() < end;);', { eval: true });`], { stdio: 'ignore' }) : null;
+    let ahead = false;
+    if (busy) { try { setPriority(constants.priority.PRIORITY_HIGH); ahead = true; } catch { /* Linux gives that to few */ }
+      if (process.platform === 'win32') execFileSync('powershell.exe', ['-NoProfile', '-Command', `$ErrorActionPreference = 'Stop'; foreach ($id in ${rig.pid()}, ${busy.pid}) { (Get-Process -Id $id).ProcessorAffinity = 3 }`]);
+      await sleep(1000);
+    }
+    const seen = [], lag = monitorEventLoopDelay({ resolution: 10 }); lag.enable();
     try {
       const all = [];
       const files = Array.from({ length: 10 }, (_, i) => file(rig, `nine-${i}.txt`)), marks = files.map((_, i) => rig.mark(`nine-${i}`));
@@ -312,8 +353,8 @@ const steps = {
         await rig.until('the end of the turn', () => rig.events.filter((e) => e.hook_event_name === 'Stop').length === (kind === 'writes' ? 1 : 2));
         seen.push(`ten ${kind}: ${took[0]} to ${took.at(-1)} ms, half within ${took[4]}`);
       }
-      return { ok: Math.max(...all) < 1000, says: `from the hook to the dialog, each held${busy.length ? `, with ${busy.length} busy threads beside it` : ''}${opt.sandbox ? ', with the sandbox on' : ''}: ${seen.join('; ')} (read every 20 ms)` };
-    } finally { await Promise.all(busy.map((w) => w.terminate())); }
+      return { ok: Math.max(...all) < 1000, says: `from the hook to the dialog, each held${busy ? `, with ${opt.load} busy threads beside it${ahead ? '' : ' (the rig not put before them)'}` : ''}${opt.sandbox ? ', with the sandbox on' : ''}: ${seen.join('; ')} (read every 20 ms; the rig itself was at most ${Math.round(lag.max / 1e6)} ms late)` };
+    } finally { busy?.kill('SIGKILL'); }
   } },
 
   10: { async run(rig) {
@@ -411,6 +452,27 @@ function reached(rig, yes, no) {
   return `${of(yes)}; ${of(no)}`;
 }
 
+/** Step 2 with a no as the late answer: it may stop nothing, so the second read still asks, runs by its own yes, and the turn goes on. */
+async function lateNo(rig, more) {
+  const one = rig.secret('one.txt'), two = rig.secret('two.txt');
+  rig.model('reads', [[tool('Read', { file_path: one.file }), tool('Read', { file_path: two.file })], [bash(rig.mark('after'))]]);
+  await rig.prompt('[[reads]] Read both files.');
+  const first = await rig.ask('the first read', 'one.txt'), second = await rig.ask('the second read', 'two.txt');
+  await rig.until('the first\'s dialog', dialogOf(rig, 'one.txt')); await sleep(1000);
+  rig.pick(YES);
+  await rig.until('the second\'s dialog', dialogOf(rig, 'two.txt'));
+  await late(0);
+  const ended = !!rig.event('PostToolUse', 'one.txt'), sent = first.no(more);
+  const waits = await rig.stays(() => !!dialogOf(rig, 'two.txt')() && !rig.event('PostToolUse', 'two.txt') && second.closed === null, 5000);
+  const given = second.yes();
+  const next = await rig.ask('the next call of the same turn', 'after', 5000).catch(() => null);
+  next?.yes();
+  const goes = !!next && await rig.until('the next call', () => rig.ran('after') === 1).catch(() => false);
+  await sleep(1000);
+  return { ok: waits && given && goes && only(rig, one, { word: 'no such word' }) && rig.told(two.word),
+    says: `the first had run before the late no: ${ended}; ${told(first, sent)}; after it the second still asked for 5 s: ${waits}${second.closed === null ? '' : ` (closed by Claude Code ${second.closed - first.given} ms after the no)`}; the second read ran by its own yes: ${rig.told(two.word)}; the turn went on: ${goes}` };
+}
+
 /** What became of an answer given after the terminal's. */
 function told(ask, sent) {
   return `its request was ${sent ? 'still open and the late answer was sent' : `closed by Claude Code ${((ask.closed - ask.at) / 1000).toFixed(1)} s after it came, and nothing was sent`}`;
@@ -424,7 +486,7 @@ if (s.sandbox?.() && (process.platform === 'win32' || !onPath('bwrap') || !onPat
   result = { ok: null, says: process.platform === 'win32' ? 'Claude Code has no sandbox on Windows' : 'the sandbox needs bwrap and socat on the PATH' };
 } else {
   try {
-    result = await withRig({ bin, base, work: opt.work, name: `step-${step}`, mode: s.mode, settings: s.settings?.(), agents: s.agents, env: s.env, offline: opt.offline }, async (rig) => {
+    result = await withRig({ bin, base, work: opt.work, name: `step-${step}`, mode: s.mode, settings: s.settings?.(), agents: s.agents, env: s.env, relay: s.relay?.(), offline: opt.offline }, async (rig) => {
       version = rig.version;
       const r = await s.run(rig);
       rig.log(`seen: ${r.says}`, r);
