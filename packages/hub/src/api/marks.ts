@@ -1,0 +1,140 @@
+// The owner's messages, each with a mark of its own (POST /api/sessions/:id/prompt, `mark`): sent again, as their page does until it has an
+// answer, they are not typed again. What became of one is written down with its mark, in the file two hubs of a release share (ADR-006,
+// ADR-016), and never its words. Where this hub does not know, for the one before it died, or the line to the computer broke, the computer
+// does: the mark went there with the words (node session/marks.ts). A node of an older release knows no marks: a message goes there once,
+// and what no answer of its tells of, nobody can. Refused, it was not typed; `unknown`, nobody can tell. An answer that stands has the mark.
+import crypto from 'node:crypto';
+import { z } from '@fleet/plugin-kit';
+import { MARK_KEPT_MS, MessageMark, type Actor, type RpcResults, type SessionInfo } from '@fleet/protocol';
+import { HttpError, nodeError } from '../errors.ts';
+import type { Hub } from '../fleet/index.ts';
+import type { FeatureState } from '../store/index.ts';
+import { refs } from './common.ts';
+
+/** What a prompt's sender is told, with its status. */
+export interface Told { status: number; body: object }
+type Answer = RpcResults['session.submit'];
+/** `late`: sent too long ago to go in now, so it is only asked what became of it. One that never arrived does not go in from then on. */
+export interface Message { session: string; text: string; late: boolean }
+/** Judges and records a message as any prompt of the owner's, and hands it over by `type`. */
+export type Send = (type: (s: SessionInfo) => Promise<Answer>) => Promise<Told>;
+
+/** `words`: a hash of them; none of what was sent to a login or at a setup screen, where `hides` is what the audit log has instead. `old`: given to a node that knows no marks. */
+const Kept = z.object({
+  session: z.string(), at: z.number(), words: z.string().optional(), hides: z.record(z.string(), z.unknown()).optional(), old: z.literal(true).optional(),
+  became: z.object({ status: z.number(), body: z.record(z.string(), z.unknown()) }).optional(),
+});
+type Kept = z.infer<typeof Kept>;
+
+/** Longer than a hub waits for a computer: until then the one that gave it to a node without marks may still hear what became of it. */
+const HEARD_MS = 35_000;
+const NOBODY_KNOWS = new HttpError(409, 'nobody can tell whether it arrived: look at the session before you send it again');
+const UNKNOWN: Told = { status: 409, body: { error: NOBODY_KNOWS.message, unknown: true } };
+const NEVER: Told = { status: 409, body: { error: 'It never arrived, and that is too long ago to send it now by itself' } };
+const notYet = () => new HttpError(504, 'what became of it is not known yet: its computer does not answer');
+const said = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** What the audit log has in the place of words that Fleet writes nowhere (P-3): what is sent to a login is its code, and what is sent at a setup screen may be one, pasted there as the page says. Null: the words. */
+export const inPlaceOfWords = (s: SessionInfo): Record<string, unknown> | null =>
+  (s.role === 'login' ? { login: true } : s.state === 'gate' ? { gate: s.gate ?? 'gate', reason: 'at a setup screen: its words are not kept' } : s.gate === 'login' ? { login: true } : null);
+
+/**
+ * Hands a prompt over by `type`, and writes down what came of it. Refused with nothing typed, its computer's word or the hub's, maybe after a wait
+ * for its turn (node session/note.ts), it is written down too, for the page that sent it may be gone by then, with how long its sender waited for
+ * that (`since`: when it was sent): the events then say how often a message of the owner's had to be sent again, and what that cost. The answer names
+ * that record (`refusedEvent`): the page that sent it says it in its toast, and so leaves that one out of her thread. Throws when nobody knows.
+ */
+export async function recorded(hub: Hub, by: Actor, s: SessionInfo, p: { text: string; hides: Record<string, unknown> | null; since: number }, type: () => Promise<Answer>): Promise<Told> {
+  const data = (r: object) => (p.hides?.login ? p.hides : { ...(p.hides ?? { text: p.text.slice(0, 2000) }), ...r });
+  try {
+    const r = await type();
+    hub.audit(by, 'prompt', refs(s), data(r));
+    return { status: 200, body: r };
+  } catch (e) {
+    if (!(e instanceof HttpError && e.unsent)) throw e;
+    const record = hub.audit(by, 'prompt', refs(s), { ...data({}), refused: e.message, waitedMs: Date.now() - p.since });
+    return { status: e.status, body: { error: e.message, refusedEvent: record.id } };
+  }
+}
+
+/** A node's word on a message with a mark, as an answer of session.submit, or thrown. */
+function answered(r: NonNullable<RpcResults['session.marked']>): Answer {
+  if ('refused' in r) throw nodeError(r.refused);
+  if ('unknown' in r) throw NOBODY_KNOWS;
+  return r;
+}
+const olderNode = (e: unknown): boolean => /^unknown method session\.marked\b/.test(said(e));
+
+export class Marks {
+  /** Those this hub is about. */
+  private readonly flying = new Map<string, Promise<Told>>();
+
+  constructor(private readonly hub: Hub) {}
+
+  private get kept(): FeatureState<Kept> { return this.hub.db.state('prompts.marks', (v) => Kept.parse(v)); }
+
+  /** Sends it with `send` the first time its mark comes; any other time it is told what became of it then. Throws while that is not known: to be sent again. */
+  async once(given: unknown, m: Message, send: Send): Promise<Told> {
+    const { data: mark } = MessageMark.safeParse(given);
+    if (mark === undefined) throw new HttpError(400, 'mark is a text of 1 to 64 characters');
+    const s = this.hub.sessions.get(m.session), hides = s && inPlaceOfWords(s), words = crypto.createHash('sha256').update(m.text).digest('hex');
+    const mine: Kept = { session: m.session, at: Date.now(), ...(hides ? { hides } : { words }), ...(m.late ? { became: this.marked(mark, NEVER) } : {}) };
+    let first: Kept;
+    try { first = this.kept.update(mark, (was) => was ?? mine)!; } catch (e) { throw new HttpError(507, `not sent: Fleet could not write down that it was going to (${said(e)})`); }
+    if (first.session !== m.session || (first.words !== undefined && first.words !== words)) throw new HttpError(409, 'this mark came with another message: give each its own');
+    const going = this.flying.get(mark);
+    if (going) return going;
+    if (first.became) return first.became;
+    if (first === mine) for (const [old, k] of this.kept.all()) if (k.at <= mine.at - MARK_KEPT_MS) this.kept.delete(old);
+    const became = (first === mine ? this.first(mark, first, m, send) : this.again(mark, first, m, send)).then((t) => this.keep(mark, first, t)).finally(() => this.flying.delete(mark));
+    this.flying.set(mark, became);
+    return became;
+  }
+
+  private marked(mark: string, t: Told): Told & { body: Record<string, unknown> } { return { status: t.status, body: { ...t.body, mark } }; }
+
+  private keep(mark: string, first: Kept, t: Told): Told {
+    const became = this.marked(mark, t);
+    // A disk that is full by now takes nothing from the answer: sent again, the computer is asked.
+    try { this.kept.set(mark, { ...first, became }); } catch (e) { console.error(`[fleet-hub] what became of a message could not be written down: ${said(e)}`); }
+    return became;
+  }
+
+  private async first(mark: string, first: Kept, m: Message, send: Send): Promise<Told> {
+    let given = false, old = false;
+    const type = (s: SessionInfo): Promise<Answer> => {
+      given = true;
+      return this.hub.prompts.marked(s, m.text, mark, async () => {
+        const to = { sessionId: s.id, text: m.text };
+        try { return answered((await this.hub.rpc(s.nodeId, 'session.marked', { ...to, mark })) ?? { unknown: true }); } catch (e) { if (!olderNode(e)) throw e; }
+        this.kept.set(mark, { ...first, old: true }); // before it goes: from here on it is never sent again
+        old = true;
+        return this.hub.rpc(s.nodeId, 'session.submit', to);
+      });
+    };
+    try { return await send(type); } catch (e) {
+      if (e instanceof HttpError && !given) return { status: e.status, body: { error: e.message } }; // the hub's own refusal, before anybody was asked
+      if (e === NOBODY_KNOWS || old) return UNKNOWN;
+      throw e;
+    }
+  }
+
+  /** This hub never heard, or could not write down, what became of it: its computer is asked before anything else, for the message itself may have changed what its session takes. */
+  private async again(mark: string, first: Kept, m: Message, send: Send): Promise<Told> {
+    const s = this.hub.sessions.get(first.session);
+    if (first.old || !s) {
+      if (Date.now() < first.at + HEARD_MS && !m.late) throw notYet();
+      return UNKNOWN;
+    }
+    let r: RpcResults['session.marked'];
+    try { r = await this.hub.rpc(s.nodeId, 'session.marked', { sessionId: s.id, mark }); } catch (e) {
+      if (m.late || (e instanceof HttpError && e.unsent && e.status !== 503)) return UNKNOWN; // it knows neither the mark nor, maybe, the session any more
+      throw notYet();
+    }
+    if (r === null) return m.late ? NEVER : this.first(mark, first, m, send); // it never got there
+    try { return await recorded(this.hub, 'human', s, { text: m.text, hides: first.hides ?? null, since: first.at }, async () => answered(r)); } catch (e) {
+      if (e === NOBODY_KNOWS) return UNKNOWN;
+      throw e;
+    }
+  }
+}

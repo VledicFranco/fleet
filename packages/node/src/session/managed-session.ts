@@ -11,6 +11,7 @@ import { Waiters, now, secret } from '../util.ts';
 import { cutOf, type Cut } from './cut.ts';
 import type { Hers } from './hers.ts';
 import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
+import { Marks } from './marks.ts';
 import type { NoteGuard } from './note.ts';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
 import { NO_WORDS, exitCodeOf, hookOutcome, limitedBy, screenOutcome, sealOutcome } from './signals.ts';
@@ -85,6 +86,8 @@ export class ManagedSession {
   handingOff = false;
   /** Its folder's trust question, and this start's one yes to it: trust is kept per CLAUDE_CONFIG_DIR, so after a handoff the new account asks again. */
   readonly trust = new TrustGate();
+  /** The messages that came with a mark, each typed once (marks.ts). */
+  readonly marks = new Marks(() => path.join(this.dir, 'marks.json'));
   /** A sealed session's last whole answer; any other's is in info.lastMessage. */
   answer: string | null = null;
 

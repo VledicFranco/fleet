@@ -13,6 +13,7 @@ import { addToList, campKey, isLysica } from '../lysica/index.ts';
 import { answerRefusal, browserAsked, grantRefusal, handoffRefusal, heldSecretsRefusal, keysRefusal, NO_CHOICE, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest, writtenDown } from '../rules/index.ts';
 import { countUnfilteredRead, guard, limitParam, mustSession, mustTakePrompt, refs, shadowGate, str, supervisorsWords } from './common.ts';
 import type { TaskRunner } from '../tasks/index.ts';
+import { inPlaceOfWords, Marks, recorded, type Send, type Told } from './marks.ts';
 import type { Ctx, Router } from './router.ts';
 import type { ShownQuestions } from './shown.ts';
 import { Starts } from './starts.ts';
@@ -205,40 +206,34 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     hub.audit(c.actor, 'trust', { sessionId: s.id, nodeId: s.nodeId }, { cwd: s.cwd });
     return r;
   }, true);
-  r.route('POST', '/api/sessions/:id/prompt', async (c) => {
-    const asked = Date.now(); // its sender's wait begins here, the hub's for a note on its way in included (`waitedMs`)
+  /** `given`: a message with a mark, and how it is typed (marks.ts). */
+  const prompt = async (c: Ctx, given?: { text: string; type: Parameters<Send>[0] }): Promise<Told> => {
+    const since = Date.now(); // its sender's wait begins here, the hub's for a note on its way in included (`waitedMs`)
     await hub.telling.get(c.params[0]); // before anything is decided: who may prompt it is judged as it is afterwards
     const s = mustSession(hub, c.params[0]);
-    const text = str(c.body.text, 'text');
+    const text = given?.text ?? str(c.body.text, 'text');
     if (guard(hub, c, s, 'prompt', 'prompt', c.actor === 'supervisor' ? supervisorWordsRefusal(text) : null) === 'suggest') {
       const sug = hub.db.addSuggestion(s.id, text, supervisorsWords(hub, c));
       hub.suggestionChanged(sug);
       hub.audit(c.actor, 'suggest', refs(s), { text: text.slice(0, 2000) });
-      c.res.statusCode = 202;
-      return { suggestion: sug };
+      return { status: 202, body: { suggestion: sug } };
     }
     mustTakePrompt(hub, s, c.actor, c.actor === 'supervisor' ? text : null);
     if (c.actor === 'human') { hub.markHuman(s.id); tasks?.workers.ownerWrote(s.id); }
-    // What is sent to a login is its code: a credential, which Fleet writes nowhere (P-3). At a gate the words may be a
-    // login code too, pasted here as the page says: the act is audited, never its words.
-    const gate = s.state === 'gate' ? s.gate ?? 'gate' : null;
-    const kept = (r: object) => (s.role === 'login' ? { login: true }
-      : gate ? { gate, reason: 'at a setup screen: its words are not kept', ...r }
-        : s.gate === 'login' ? { login: true } : { text: text.slice(0, 2000), ...r });
-    try {
-      const r = await hub.prompts.submit(s, text, c.actor);
-      hub.audit(c.actor, 'prompt', refs(s), kept(r));
-      return r;
-    } catch (e) {
-      // Refused with nothing typed, its computer's word or the hub's, maybe after a wait for its turn (node session/note.ts): written down,
-      // as the page that sent it may be gone by then, and its toast was all that said so. With how long its sender waited for the
-      // refusal (`waitedMs`, from its request on): the events then say how often a message of the owner's had to be sent again, and what that cost.
-      // The answer names that record (`refusedEvent`): the page that sent it says it in its toast, and so leaves that one out of her thread.
-      if (!(e instanceof HttpError && e.unsent)) throw e;
-      const written = hub.audit(c.actor, 'prompt', refs(s), { ...kept({}), refused: e.message, waitedMs: Date.now() - asked });
-      c.res.statusCode = e.status;
-      return { error: e.message, refusedEvent: written.id };
-    }
+    return recorded(hub, c.actor, s, { text, hides: inPlaceOfWords(s), since }, () => (given ? given.type(s) : hub.prompts.submit(s, text, c.actor)));
+  };
+  const marks = new Marks(hub);
+  // With a mark of its sender's it goes in once, however often it is sent. Its words are `words` then, not `text`: a hub from before marks, which
+  // would type them each time, refuses it (400). The supervisor's have none: what she sends again is judged again.
+  r.route('POST', '/api/sessions/:id/prompt', async (c) => {
+    if (c.body.mark !== undefined && c.actor !== 'human') throw new HttpError(403, 'only the owner gives a message its mark');
+    const marked = async () => {
+      const text = str(c.body.words, 'words');
+      return marks.once(c.body.mark, { session: c.params[0], text, late: c.body.late === true }, (type) => prompt(c, { text, type }));
+    };
+    const told = await (c.body.mark === undefined ? prompt(c) : marked());
+    c.res.statusCode = told.status;
+    return told.body;
   });
   r.route('POST', '/api/sessions/:id/keys', async (c) => {
     // As a prompt does: keys of the supervisor's would go in with a note of Fleet's. The owner's own keys wait for nothing.

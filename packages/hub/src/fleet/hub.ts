@@ -409,7 +409,8 @@ export class Hub {
   }
 
   rpc<M extends RpcMethod>(nodeId: string, method: M, params: RpcParams<M>, timeoutMs = 30_000): Promise<RpcResults[M]> {
-    if (method === 'session.submit' && this.telling.has((params as RpcParams<'session.submit'>).sessionId)) return Promise.reject(new HttpError(409, NOTE_FIRST, true));
+    const words = method === 'session.submit' || method === 'session.marked' ? params as RpcParams<'session.marked'> : null;
+    if (words?.text !== undefined && this.telling.has(words.sessionId)) return Promise.reject(new HttpError(409, NOTE_FIRST, true));
     // The per-account cap (H-3) is checked here, the one way every spawn, revive and handoff reaches a node, and the
     // start holds its place until the node answers.
     let held: ReturnType<AccountCaps['hold']>;

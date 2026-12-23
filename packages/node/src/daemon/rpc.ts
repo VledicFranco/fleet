@@ -73,6 +73,7 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
     // The supervisor's keys go only where the screen lets them (session/hers.ts); any others, the owner's, at once.
     case 'session.input': { const s = d.session(p.sessionId); if (p.by === 'supervisor') await s.hers.type(String(p.data), p.asked as Asked | undefined); else s.write(String(p.data), { human: true }); return { ok: true }; }
     case 'session.submit': return d.session(p.sessionId).submit(String(p.text), { wait: p.wait !== false, hers: p.by === 'supervisor', ...(p.alone ? { alone: true } : {}) });
+    case 'session.marked': { const s = d.session(p.sessionId), text = p.text; return typeof text === 'string' ? s.marks.once(String(p.mark), () => s.submit(text)) : s.marks.became(String(p.mark)); }
     case 'session.note': return d.session(p.sessionId).submit(String(p.text), { emptyBox: true, wait: p.wait !== false, hers: p.by === 'supervisor', ...(p.alone ? { alone: true } : {}) });
     case 'session.interrupt': d.session(p.sessionId).interrupt(); return { ok: true };
     case 'session.answer': await d.session(p.sessionId).answerPermission(Number(p.choice), p.asked as Asked | undefined); return { ok: true };

@@ -124,6 +124,9 @@ export const Relaunch = {
   model: z.string().nullable().optional(),
 };
 
+/** The mark a page gives a message of the owner's (POST /api/sessions/:id/prompt), by which it is typed once however often it is sent. */
+export const MessageMark = z.string().min(1).max(64);
+
 export const RpcMethods = {
   'session.spawn': SpawnParams,
   'session.kill': z.object({ sessionId: z.string() }),
@@ -152,6 +155,12 @@ export const RpcMethods = {
    * session.submit: a node from before them drops them, and types into an empty box alone all the same.
    */
   'session.note': z.object({ sessionId: z.string(), text: z.string(), wait: z.boolean().optional(), by: z.literal('supervisor').optional(), alone: z.boolean().optional() }),
+  /**
+   * A message with a mark: typed as session.submit types a prompt, once for each mark, however often it is sent; sent again it answers what
+   * became of the first. Without `text` it only asks that, and types nothing. A method of its own, as session.note is: a node of an older
+   * release types nothing for it.
+   */
+  'session.marked': z.object({ sessionId: z.string(), mark: MessageMark, text: z.string().optional() }),
   'session.interrupt': z.object({ sessionId: z.string() }),
   /** `asked`: the question the answer was given to. The node refuses it when the session asks something else by now, or nothing. */
   'session.answer': z.object({ sessionId: z.string(), choice: z.number().int().min(1).max(9), asked: PendingPermission.optional() }),
@@ -214,6 +223,11 @@ export interface RpcResults {
    */
   'session.submit': { accepted: boolean; queued?: true; cut?: true; reason?: string };
   'session.note': { accepted: boolean; queued?: true; cut?: true; reason?: string };
+  /**
+   * The answer of session.submit; `refused`: nothing was typed, and why; `unknown`: the node ended with the message in its hands, so nobody
+   * can tell; null: it never had one with this mark (asked without `text` alone).
+   */
+  'session.marked': RpcResults['session.submit'] | { refused: string } | { unknown: true } | null;
   'session.interrupt': { ok: true };
   'session.answer': { ok: true };
   'session.resize': { ok: true };

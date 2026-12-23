@@ -1,7 +1,10 @@
 // What a session took as a prompt, read as words: Claude Code drops what prints as nothing and marks a long paste, so
 // who sent a prompt (the hub, fleet/prompts.ts) and which of the owner's messages a session took (the page, lysica/chat.ts)
 // are both matched by this one rule. Also the characters that print as nothing, which memory and the hub drop before they
-// keep a text. Zod-free: the browser bundle uses it.
+// keep a text. And for how long the mark of one is remembered. Zod-free: the browser bundle uses it.
+
+/** For how long the hub and the node remember what became of a message with a mark (`MessageMark`); a page asks for none older. */
+export const MARK_KEPT_MS = 7 * 86_400_000;
 
 /**
  * Characters that print as nothing (soft hyphen, zero-width, bidi marks and isolates, the tag characters that can spell a

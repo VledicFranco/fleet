@@ -79,6 +79,19 @@ test('A-17 AC-2: a prompt is whoever\'s sent those words, once; a background age
   assert.equal(t.kept.size, 0, 'nothing is kept of what she took');
 });
 
+test('A-17 AC-2: a message of the owner\'s with a mark, sent again as its answer was lost, waits once: taken, the same words after it are nobody\'s', async () => {
+  const t = prompts(), her = t.p.marked.bind(t.p, { id: 'her', nodeId: 'n1', role: 'supervisor', state: 'idle' } as SessionInfo);
+  await assert.rejects(her('Book the window seats', 'm1', async () => { throw new HttpError(503, 'node disconnected'); }));
+  await her('Book the window seats', 'm1', async () => ({ accepted: true }));
+  assert.deepEqual([t.took('Book the window seats'), t.took('Book the window seats'), t.kept.size], ['human', null, 0]);
+  // Refused as it is sent again, nothing of it waits.
+  await assert.rejects(her('Water the plants', 'm2', async () => { throw new HttpError(504, 'timed out'); }));
+  await assert.rejects(her('Water the plants', 'm2', async () => { throw new HttpError(409, 'It asks for a permission', true); }));
+  assert.equal(t.took('Water the plants'), null);
+  for (const mark of ['m3', 'm4']) await her('next', mark, async () => ({ accepted: false, queued: true }));
+  assert.deepEqual([t.took('next'), t.took('next'), t.took('next')], ['human', 'human', null], 'two messages with the same words are two');
+});
+
 test('A-17 AC-2 with Fleet\'s notes: a note is typed by session.note as the hub\'s own; taken alone or with a message sent meanwhile it leaves nothing waiting, never the owner\'s; keys typed into it make it nobody\'s', async () => {
   const t = prompts();
   const note = `${NOTE_FROM_FLEET}Release bbbbbbbbbbbb of Fleet is live.\n- First change\n- Second change`;

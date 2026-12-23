@@ -71,7 +71,7 @@ when the two disagree, this package wins.
   which of the owner's messages arrived: `promptWords` (its words alone, without the marks Claude Code puts around a long paste
   and what prints as nothing), `promptMadeOf` (which of the prompts sent it is, one per line, the longest first, each once;
   of a prompt cut short, the last may be cut, in a mark too) and `visible` (a text without the characters that print as
-  nothing, which memory and the hub drop before they keep someone's words); what the hub logs of a decision card (`CARD_LOG`); how a node's refusal for want of memory opens and which kind that is (`ROOM_OPENS`, `roomKind`, and `LEFT_OVER`,
+  nothing, which memory and the hub drop before they keep someone's words), with how long the mark of one is remembered (`MARK_KEPT_MS`); what the hub logs of a decision card (`CARD_LOG`); how a node's refusal for want of memory opens and which kind that is (`ROOM_OPENS`, `roomKind`, and `LEFT_OVER`,
   a check of Fleet's own that did not end); the command that removes a session's copy by hand, a folder as one word of it, or none (`shellWord`), with the one reason the page offers it for (`removeByHand`, `unconfirmedReason`, `UNCONFIRMED`). The page takes all else, the plugins' shapes too, with `import type`.
 
 ## Boundary

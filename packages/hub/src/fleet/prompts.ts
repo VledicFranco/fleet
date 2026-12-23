@@ -18,7 +18,7 @@ export const SENT = 'prompts.sent';
 /** The owner's tap on a decision card that a note of Fleet's brings (V-8): ids alone, never a word of the card. */
 export interface OwnerAnswer { card: string; option: string }
 /** A prompt on its way: when it was sent (ms), by whom, and its words alone, one space between each (`promptWords`, @fleet/protocol). */
-export interface Sent { at: number; by: Actor; text: string; answer?: OwnerAnswer }
+export interface Sent { at: number; by: Actor; text: string; answer?: OwnerAnswer; /** The owner's message's own (api/marks.ts): sent again it is still this one. */ mark?: string }
 export const readSent = (v: unknown): Sent[] => {
   const one = (s: Partial<Sent> | null): boolean => typeof s?.at === 'number' && typeof s.by === 'string' && typeof s.text === 'string';
   if (!Array.isArray(v) || !v.every(one)) throw new Error('not a list of sent prompts');
@@ -79,8 +79,17 @@ export class SentPrompts {
    * whether she may prompt it was judged as she sent it, and the owner may take her grant back meanwhile; refused, sent again, it is judged again.
    */
   async submit(s: SessionInfo, text: string, by: Actor, how: PromptMethod = 'session.submit', answer?: OwnerAnswer): Promise<RpcResults['session.submit']> {
-    const takeBack = this.sent(s, text, by, answer); // first: she may take it before her computer has answered
-    try { return await this.h.type(s, text, how, by); } catch (e) {
+    return this.typing(s, { at: Date.now(), by, text, ...(answer ? { answer } : {}) }, () => this.h.type(s, text, how, by));
+  }
+
+  /** The same for a message of the owner's that has a mark, by `type` (api/marks.ts). */
+  async marked(s: SessionInfo, text: string, mark: string, type: () => Promise<RpcResults['session.submit']>): Promise<RpcResults['session.submit']> {
+    return this.typing(s, { at: Date.now(), by: 'human', text, mark }, type);
+  }
+
+  private async typing(s: SessionInfo, given: Sent, type: () => Promise<RpcResults['session.submit']>): Promise<RpcResults['session.submit']> {
+    const takeBack = this.sent(s, given); // first: she may take it before her computer has answered
+    try { return await type(); } catch (e) {
       if (e instanceof HttpError && e.unsent) takeBack();
       throw e;
     }
@@ -116,14 +125,15 @@ export class SentPrompts {
     });
   }
 
-  /** Keeps that `by` sends these words to her. Call what this returns if they never left. At a gate, nothing is kept. */
-  private sent(s: SessionInfo, text: string, by: Actor, answer?: OwnerAnswer): () => void {
-    const words = promptWords(text);
-    if (s.role !== 'supervisor' || s.state === 'gate' || !words) return () => {};
-    const sent: Sent = { at: Date.now(), by, text: words, ...(answer ? { answer } : {}) };
-    this.guarded(() => this.change(s.id, (all) => [...all, sent]));
+  /** Keeps who sends these words to her. Call what this returns if they never left. At a gate, nothing is kept. */
+  private sent(s: SessionInfo, given: Sent): () => void {
+    const text = promptWords(given.text);
+    if (s.role !== 'supervisor' || s.state === 'gate' || !text) return () => {};
+    const sent: Sent = { ...given, text };
+    const is = (x: Sent) => (sent.mark ? x.mark === sent.mark : x.at === sent.at && x.by === sent.by && x.text === sent.text);
+    this.guarded(() => this.change(s.id, (all) => (sent.mark && all.some(is) ? all : [...all, sent])));
     return () => this.guarded(() => this.change(s.id, (all) => {
-      const i = all.findIndex((x) => x.at === sent.at && x.by === sent.by && x.text === sent.text);
+      const i = all.findIndex(is);
       return all.filter((_, j) => j !== i);
     }));
   }
