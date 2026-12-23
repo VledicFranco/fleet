@@ -185,8 +185,10 @@ Start-ScheduledTask Fleet
 ```
 It holds the hub's tokens and all you wrote, in clear: keep it where only you can open it. The vault's key is not in it. It is in
 Windows' credential store (or in `vault.key`, with `FLEET_VAULT_KEY=file`), and the vault in the copy opens only with it: keep the
-values in your vault somewhere else too. To restore, copy the folder back while Fleet is stopped. ⛔ Never copy
-`<home>\.fleet\node`: it holds the accounts' Claude logins (P-3).
+values in your vault somewhere else too. To restore, with Fleet stopped: rename `<home>\.fleet\hub`, copy the backup to a new
+`<home>\.fleet\hub`, and put `vault.key` in it when the key is a file. Never copy over the old folder: a `-wal` left in it breaks
+the restored database.
+⛔ Never copy `<home>\.fleet\node`: it holds the accounts' Claude logins (P-3).
 
 ## When something is off
 | You see | Why | Do |

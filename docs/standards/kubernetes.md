@@ -93,15 +93,22 @@ nothing takes one by the day yet.
 
 Each backup is a folder, `fleet-backup-<UTC time>`:
 - **In it:** `hub/`, with each SQLite database as it was at one moment (`VACUUM INTO`: the files of a running hub, copied as
-  they are, can come out broken) and the small files (tokens, persona, pictures, domains, schedules); `mongo.archive.gz` and
-  `postgres.dump`; `backup.json`, with the release it was taken from, every file's SHA-256 and every table's rows; `READ-ME.txt`.
+  they are, can come out broken) and the small files (tokens, persona, pictures, domains, schedules); `mongo.archive.gz`, with every
+  database of MongoDB (its users too, their passwords hashed; a restore leaves those alone); `postgres.dump`, with
+  Postgres's `fleet` (another one you made is named, not copied); `backup.json`, with the release it was taken from,
+  every file's SHA-256 and every table's rows; `READ-ME.txt`.
 - **It counts only when it opens:** from the copy in your folder, every file is compared, every database checked and counted, and
-  every dump read to its end. One that fails is removed, and says why.
-- **The last 7 are kept.** An older one is removed only when Fleet can show that it made it and everything in it: a folder you
-  added a file to stays, and is named.
+  every dump read to its end. One that fails is removed, and says why. A database of the hub that is damaged, or gone since the
+  backup before, fails it too. One that was emptied, or that the hub made anew at its start, opens like any other: only its rows,
+  which the output prints, show that.
+- **The last 7 are kept,** of each hub: a new, empty Fleet never removes those of the one before. An older one is removed only when
+  Fleet can show that it made it and everything in it: a folder you added a file to stays, and is named.
 - **It holds secrets in clear:** the hub's tokens, and all that you and your sessions wrote. Only your user of the computer may
-  open it (an access list on Windows, modes 0700 and 0600 elsewhere); on a disk that keeps no such rights it says so. A folder
-  that syncs to a cloud sends all of that there.
+  open it (an access list on Windows, modes 0700 and 0600 elsewhere). The rights are read back, and it says so when the disk did
+  not keep them; that has not been tried on a FAT or exFAT disk, as many external ones are. A folder that syncs to a cloud sends
+  all of that there.
+- **The vault's key** is looked for in the hub's files and databases (not in the datastores' dumps). A file with it in it stays out; when somebody wrote it into a
+  database (a prompt, an answer), the output and `READ-ME.txt` say that this backup can open its own vault.
 - **Not in it, and yours to keep somewhere else:** the vault's key (below), and the file you gave `prod secrets`. Never in it:
   anything of a node, whose volume holds the accounts' Claude logins (P-3); log them in again.
 
@@ -121,21 +128,24 @@ With a backup of production in it, that environment is as private as production:
 vault's key out unless the vault is what you check: with it, the plugins send their real keys to the stand-ins.
 
 **Restore production** by hand (the owner's: it replaces the live data, so no command does it). On a new computer, «Setup» first.
-Fleet must run the release `backup.json` names, or a newer one. In Git Bash, or any shell but PowerShell, whose pipes can break files:
+Fleet must run the release `backup.json` names, or a newer one. In this repository's folder, in Git Bash or any shell but
+PowerShell, whose pipes can break files:
 ```bash
 export MSYS_NO_PATHCONV=1
 b=/d/fleet-backups/fleet-backup-20260101T000000Z
 k() { npm run -s k8s -- kubectl -n fleet-prod "$@"; }
 k exec deploy/hub -- mkdir -m 700 /data/restored
-tar -C "$b/hub" -cf - . | k exec -i deploy/hub -- tar -xf - -C /data/restored
+tar -C "$b" -cf - backup.json hub | k exec -i deploy/hub -- tar -xf - -C /data/restored
 read -rs key         # paste the vault's key: nothing shows it
-printf %s "$key" | k exec -i deploy/hub -- sh -c 'umask 077; base64 -d > /data/restored/vault.key'
-k exec -i deploy/mongo -- sh -c 'mongorestore --archive --gzip --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' < "$b/mongo.archive.gz"
+printf %s "$key" | k exec -i deploy/hub -- sh -c 'umask 077; base64 -d > /data/restored/hub/vault.key'
+k exec -i deploy/mongo -- sh -c 'mongorestore --archive --gzip --drop --nsExclude "admin.*" --nsExclude "config.*" -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' < "$b/mongo.archive.gz"
 k exec -i deploy/postgres -- pg_restore --clean --if-exists -U fleet -d fleet < "$b/postgres.dump"
-k exec deploy/hub -- sh -c 'mv /data/hub /data/hub.before && mv /data/restored /data/hub && kill 1'   # it starts again on it
+k exec -i deploy/hub -- node --input-type=module - swap /data/restored < tools/k8s/backup-in-pod.mjs   # prints where the old data is
+k exec deploy/hub -- sh -c 'kill 1'      # only once that said so: the hub starts again on the restored data
 npm run k8s -- prod status       # half a minute later: the vault is open
 ```
-What was there is in `/data/hub.before` until you remove it. A node that kept its own data reconnects by itself.
+`swap` compares every file with `backup.json` first: when one did not arrive whole it names it, and the hub's data is as it was.
+What was there is in `/data/hub.before-<a number>` until you remove it. A node that kept its own data reconnects by itself.
 
 ## Setup
 Once per computer: Docker, `kubectl`, `helm` and `k3d` (5.9 or newer) installed, then:

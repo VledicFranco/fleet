@@ -43,44 +43,69 @@ export function differs(dir, files, also = []) {
 // Loaded when used: Node 24 warns that it is experimental, and most of these tools' commands open no database.
 const sqlite = () => process.getBuiltinModule('node:sqlite').DatabaseSync;
 
+const quoted = (name) => `"${name.replaceAll('"', '""')}"`;
+const tablesOf = (db) => db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all().map((t) => t.name);
+
 /** How many rows each table of a database has, once SQLite has read all of it and found nothing wrong. */
 export function rowsOf(file) {
   const db = new (sqlite())(file, { readOnly: true });
   try {
     const said = db.prepare('PRAGMA integrity_check').all().map((r) => r.integrity_check);
     if (said.join() !== 'ok') throw new Error(said.slice(0, 3).join('; '));
-    const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all().map((t) => t.name);
-    return Object.fromEntries(tables.map((t) => [t, db.prepare(`SELECT count(*) AS n FROM "${t.replaceAll('"', '""')}"`).get().n]));
+    const tables = tablesOf(db);
+    // SQLite takes a file cut to nothing for a new database.
+    if (!tables.length) throw new Error('it has no table');
+    return Object.fromEntries(tables.map((t) => [t, db.prepare(`SELECT count(*) AS n FROM ${quoted(t)}`).get().n]));
   } finally { db.close(); }
 }
 
-/** By its first bytes, not its name: whatever the hub keeps as a database, now or later, is copied as one. */
+/** Whether a value in a database has one of these bytes in it. Asked of its rows: in its file a long value lies in pieces. */
+function holds(file, wanted) {
+  const db = new (sqlite())(file, { readOnly: true });
+  try {
+    return tablesOf(db).some((t) => {
+      const has = db.prepare(`SELECT * FROM ${quoted(t)}`).columns().map((c) => `instr(CAST(${quoted(c.name)} AS BLOB), :bytes)`).join(' OR ');
+      return wanted.some((bytes) => db.prepare(`SELECT 1 FROM ${quoted(t)} WHERE ${has} LIMIT 1`).get({ bytes }));
+    });
+  } finally { db.close(); }
+}
+
+/**
+ * By its first bytes: whatever the hub keeps as a database, now or later, is copied as one. Or by its name, or what SQLite
+ * keeps beside it: one that lost its first bytes is then opened, and fails, and is not taken for a small file.
+ */
 function isDatabase(file) {
   const start = Buffer.alloc(16), fd = fs.openSync(file, 'r');
   try { fs.readSync(fd, start, 0, 16, 0); } finally { fs.closeSync(fd); }
-  return start.toString('latin1') === 'SQLite format 3\0';
+  return start.toString('latin1') === 'SQLite format 3\0' || file.endsWith('.db') || ['-wal', '-shm'].some((s) => fs.existsSync(file + s));
 }
 
 /**
  * Copies the hub's data folder into `out`/hub while the hub writes. A database's file alone is no copy (what was written
  * last is in its -wal, and the two change under a reader): VACUUM INTO writes one whole moment of it. The databases go
  * first, so that every file they name (a picture) is there for the second look. Everything else goes as it is, but the
- * vault's key, under any name, what is downloaded again, and what is no plain file.
+ * vault's key, under any name, what is downloaded again, and what is no plain file. A database that does not open, or
+ * whose -wal is there without it, ends the copy. `keyIn`: the databases somebody wrote the vault's key into.
  */
 export function stage(data, out) {
-  const databases = {}, files = [], leftOut = new Set();
+  const databases = {}, files = [], keyIn = [], leftOut = new Set();
   const key = fs.existsSync(path.join(data, 'vault.key')) ? fs.readFileSync(path.join(data, 'vault.key')) : null;
+  const keys = key?.length ? [key, Buffer.from(key.toString('base64'))] : [];
   const copy = (file, onlyDatabases) => {
     const from = path.join(data, file), name = `hub/${file}`, to = path.join(out, name);
     fs.mkdirSync(path.dirname(to), { recursive: true });
     if (isDatabase(from)) {
-      const db = new (sqlite())(from, { readOnly: true, timeout: 10_000 });
-      try { db.prepare('VACUUM INTO ?').run(to); } finally { db.close(); }
-      databases[name] = rowsOf(to);
+      try {
+        const db = new (sqlite())(from, { readOnly: true, timeout: 10_000 });
+        try { db.prepare('VACUUM INTO ?').run(to); } finally { db.close(); }
+        databases[name] = rowsOf(to);
+        if (holds(to, keys)) keyIn.push(name);
+      } catch (e) { throw new Error(`${file} does not open: ${e.message}`); }
     } else {
       if (onlyDatabases) return;
-      const bytes = fs.readFileSync(from);
-      if (key?.length && (bytes.includes(key) || bytes.includes(key.toString('base64')))) return void leftOut.add(file);
+      const bytes = fs.readFileSync(from), its = file.replace(/-wal$/, '');
+      if (its !== file && bytes.length && !fs.existsSync(path.join(data, its))) throw new Error(`${its} is gone, and what was last written to it is still in ${file}`);
+      if (keys.some((k) => bytes.includes(k))) return void leftOut.add(file);
       fs.writeFileSync(to, bytes, { mode: 0o600 });
     }
     files.push(listed(out, name));
@@ -94,7 +119,7 @@ export function stage(data, out) {
       else try { copy(file, onlyDatabases); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     }
   }
-  return { databases, files, leftOut: [...leftOut].sort() };
+  return { databases, files, keyIn, leftOut: [...leftOut].sort() };
 }
 
 /**

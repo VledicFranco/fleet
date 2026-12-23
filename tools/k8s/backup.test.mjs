@@ -10,7 +10,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { gzipSync } from 'node:zlib';
 import { LIST, filesIn, listed, stage, swap } from './backup-in-pod.mjs';
-import { KEEP, backupFolder, keepLast, onlyMine, prove, take } from './backup.mjs';
+import { KEEP, STORES, backupFolder, keepLast, onlyMine, prove, take } from './backup.mjs';
 import { ROOT } from './kube.mjs';
 import { backupFirst, release } from './prod.mjs';
 import { readKey, restore } from './restore.mjs';
@@ -38,11 +38,17 @@ function hubData(dir) {
     open.push(db);
     db.exec(`PRAGMA journal_mode = WAL; CREATE TABLE ${table} (id INTEGER PRIMARY KEY, text TEXT); INSERT INTO ${table} (text) VALUES ('one'), ('two')`);
   }
-  put(data, 'secrets.json', '{"nodeToken":"stand-in"}');
+  put(data, 'secrets.json', '{"nodeToken":"stand-in","cookieSecret":"stand-in-too"}');
   put(data, 'persona.json', '{}');
   put(data, 'lysica/media/0123456789abcdef.png', 'a picture');
   put(data, 'models/embedding.bin', 'large, and downloaded again');
   put(data, 'vault.key', KEY);
+  return data;
+}
+/** The same, once the hub has ended: each database whole in its file, and nothing beside it. */
+function atRest(dir) {
+  const data = hubData(dir);
+  for (const db of open.splice(0)) db.close();
   return data;
 }
 const fetchOf = (data) => (dir) => ({ release: RELEASE, ...stage(data, dir) });
@@ -115,6 +121,16 @@ test('a copy that is not whole, or does not open, is no backup: it is removed, a
       fs.writeFileSync(f, bytes.fill(0x5a, 4096));
       l.files = l.files.map((x) => (x.path === 'hub/fleet.db' ? listed(d, x.path) : x));
     },
+    // Every row is there, and counted: only the integrity check finds it.
+    'missing from index': (d, l) => {
+      const f = path.join(d, 'hub/fleet.db'), db = new DatabaseSync(f);
+      db.exec('CREATE INDEX of_events ON events(text)');
+      db.close();
+      const bytes = fs.readFileSync(f);
+      bytes.write('CREATE INDEX of_events ON events(id  )', bytes.indexOf('CREATE INDEX of_events ON events(text)'));
+      fs.writeFileSync(f, bytes);
+      l.files = l.files.map((x) => (x.path === 'hub/fleet.db' ? listed(d, x.path) : x));
+    },
     'the pod is gone': () => { throw new Error('the pod is gone'); },
   };
   for (const [why, harm] of Object.entries(spoil)) {
@@ -125,6 +141,85 @@ test('a copy that is not whole, or does not open, is no backup: it is removed, a
   put(to, 'keep/me', '');
   await take({ from: 'fleet-prod', folder: to, fetch: fetchOf(data), say: () => {} });
   assert.equal(fs.readdirSync(to).length, 2);
+});
+
+test('a database that lost its first page, all its bytes, or itself is never passed over: no backup is made, and it is named', async (t) => {
+  const zero = (f) => fs.writeFileSync(f, fs.readFileSync(f).fill(0, 0, 4096));
+  const damage = {
+    'vault.db does not open: file is not a database': (d) => zero(path.join(d, 'vault.db')),
+    'memory.db does not open: file is not a database': (d) => zero(path.join(d, 'memory.db')),
+    'later.state does not open: file is not a database': (d) => { zero(path.join(d, 'later.state')); put(d, 'later.state-wal', ''); },
+    'vault.db does not open: it has no table': (d) => fs.writeFileSync(path.join(d, 'vault.db'), ''),
+    // The hub still holds it open, or was killed.
+    'vault.db is gone, and what was last written to it is still in vault.db-wal': (d) => { fs.rmSync(path.join(d, 'vault.db')); put(d, 'vault.db-wal', 'what was written last'); },
+  };
+  for (const [why, harm] of Object.entries(damage)) {
+    const dir = scratch(t), data = atRest(dir), to = path.join(dir, 'to');
+    harm(data);
+    await assert.rejects(takeOf(data, to), (e) => e.message.includes(why), why);
+    assert.deepEqual(fs.readdirSync(to), [], why);
+  }
+});
+
+test('a database the backup before had and the hub no longer has: no backup is made, and none is removed', async (t) => {
+  const dir = scratch(t), data = atRest(dir), to = path.join(dir, 'to');
+  const first = path.basename(await takeOf(data, to)), second = 'fleet-backup-20260101T000000Z';
+  // An older one, without it: the newest is what counts.
+  fs.cpSync(path.join(to, first), path.join(to, second), { recursive: true });
+  put(to, `${second}/${LIST}`, JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(to, first, LIST), 'utf8')), name: second, databases: { 'hub/fleet.db': {} } }));
+  for (const f of ['vault.db', 'vault.db-wal', 'vault.db-shm']) fs.rmSync(path.join(data, f), { force: true });
+  const again = (from) => take({ from, folder: to, fetch: fetchOf(data), say: () => {}, now: new Date('2030-01-01') });
+  await assert.rejects(again('fleet-prod'), (e) => e.message.includes(`vault.db is in ${first} and no longer in the hub's data`));
+  assert.deepEqual(fs.readdirSync(to).sort(), [first, second].sort());
+  await again('fleet-env-x'); // another Fleet's backups say nothing of this one's
+});
+
+test('a picture made while the databases are copied is in the backup, as the row that names it is', (t) => {
+  const dir = scratch(t), data = hubData(dir), looked = fs.readdirSync;
+  let looks = 0;
+  // Just after the first look at a folder: a new picture in it, and its row.
+  t.mock.method(fs, 'readdirSync', (at, ...o) => {
+    const seen = looked(at, ...o);
+    if (path.resolve(String(at)) === data && !looks++) {
+      put(data, 'later.png', 'a new picture');
+      open[0].exec("INSERT INTO events (text) VALUES ('later.png')");
+    }
+    return seen;
+  });
+  const list = stage(data, path.join(dir, 'out'));
+  assert.equal(list.databases['hub/fleet.db'].events, 3, 'its row is in the copy');
+  assert.ok(list.files.some((f) => f.path === 'hub/later.png'), 'so it is too');
+});
+
+test('the vault\'s key written into a database is found there, and the backup says so instead of the opposite', async (t) => {
+  for (const [table, value] of [['events', `${'x'.repeat(4070)}${KEY.toString('base64')}${'y'.repeat(9000)}`], ['episodes', KEY]]) {
+    const dir = scratch(t), data = hubData(dir), said = [];
+    const db = open.at(table === 'events' ? -4 : -3);
+    db.prepare(`INSERT INTO ${table} (text) VALUES (?)`).run(value);
+    const made = await takeOf(data, path.join(dir, 'to'), (line) => said.push(line));
+    const name = table === 'events' ? /fleet\.db/ : /memory\.db/;
+    const about = said.filter((line) => /the vault's key/.test(line));
+    assert.equal(about.length, 1);
+    assert.match(about[0], name);
+    assert.doesNotMatch(about[0], /not in it/);
+    const text = fs.readFileSync(path.join(made, 'READ-ME.txt'), 'utf8');
+    assert.match(text, /THE VAULT'S KEY IS IN IT/);
+    assert.doesNotMatch(text, /are sealed|^- the vault's key,/m);
+    assert.match(text, name);
+    assert.match(text, /\/data\/hub\/vault\.key/, 'where to find it is still said');
+    assert.ok(![...said, text].some((x) => x.includes(KEY.toString('base64'))));
+  }
+});
+
+test('every database of MongoDB is dumped, its users\' accounts are never put back, and one of Postgres that is not dumped is named', async (t) => {
+  // The dumps need a cluster: which databases they take is read from the commands.
+  assert.doesNotMatch(STORES.mongo.dump, /--db|\s-d\s|--nsInclude/);
+  for (const own of ['admin', 'config']) assert.ok(STORES.mongo.back.includes(`--nsExclude '${own}.*'`), own);
+  assert.doesNotMatch(STORES.mongo.back, /--nsInclude/);
+  assert.match(STORES.postgres.others, /pg_database/);
+  const dir = scratch(t), said = [], data = hubData(dir);
+  const made = await take({ from: 'fleet-prod', folder: path.join(dir, 'to'), fetch: (d) => ({ ...fetchOf(data)(d), notDumped: ['research'] }), say: (line) => said.push(line) });
+  for (const text of [said.join('\n'), fs.readFileSync(path.join(made, 'READ-ME.txt'), 'utf8')]) assert.match(text, /Postgres.*\bresearch\b/);
 });
 
 test('the last seven of the same Fleet are kept, and only a folder Fleet can show it made is ever removed', (t) => {
@@ -159,6 +254,35 @@ test('the last seven of the same Fleet are kept, and only a folder Fleet can sho
   fs.symlinkSync(path.join(far, name), path.join(dir, name), 'junction');
   assert.deepEqual(keepLast(dir, 'fleet-prod', last.at(-1)).removed, [just]);
   assert.ok(fs.existsSync(path.join(dir, name, 'hub/fleet.db')) && fs.existsSync(path.join(far, name, 'hub/fleet.db')));
+});
+
+test('an empty Fleet under the same name, on a new computer or a new volume, removes no backup of the one before', async (t) => {
+  const dir = scratch(t), to = path.join(dir, 'to'), said = [];
+  const real = path.basename(await takeOf(hubData(dir), to));
+  const far = scratch(t), empty = hubData(far);
+  put(empty, 'secrets.json', '{"nodeToken":"stand-in","cookieSecret":"made anew"}');
+  const day = (d) => new Date(Date.UTC(2030, 0, d));
+  for (let d = 1; d <= KEEP + 1; d++) await take({ from: 'fleet-prod', folder: to, fetch: fetchOf(empty), say: (line) => said.push(line), now: day(d) });
+  const there = fs.readdirSync(to);
+  assert.ok(there.includes(real), 'the only one with anything in it stays');
+  assert.equal(there.length, KEEP + 1, 'and its own old ones go');
+  assert.match(said.at(-1), new RegExp(`left +${real}: .*another hub`));
+  const list = fs.readFileSync(path.join(to, there.at(-1), LIST), 'utf8');
+  assert.doesNotMatch(list, /made anew|stand-in/, 'what tells them apart is no secret');
+});
+
+test('a disk that says it set the rights and did not is found out', (t) => {
+  const me = '"pc\\someone","S-1-5-21-1-2-3-1001"\r\n', dir = 'E:\\backups\\fleet-backup-x', done = '\r\n\r\nSuccessfully processed 1 files; Failed processing 0 files\r\n';
+  // What icacls answers when it is asked, after a set that it said went well.
+  const asked = (rights) => onlyMine(dir, { windows: true, call: (exe, args) => (/whoami/.test(exe) ? me : args.length > 1 ? done : `${dir} ${rights}${done}`) });
+  assert.equal(asked('PC\\Someone:(OI)(CI)(F)'), true);
+  assert.equal(asked('S-1-5-21-1-2-3-1001:(OI)(CI)(F)'), true, 'a user whose name is not found');
+  for (const rights of ['Everyone:(F)', 'Everyone:(OI)(CI)(F)', '', 'PC\\Someone:(I)(OI)(CI)(F)', 'PC\\Someone else:(OI)(CI)(F)', `PC\\Someone:(OI)(CI)(F)\r\n${' '.repeat(dir.length + 1)}Everyone:(OI)(CI)(R)`]) assert.equal(asked(rights), false, rights);
+  if (process.platform !== 'win32') return;
+  // The real tools, on a folder whose rights were not set.
+  const own = scratch(t);
+  assert.equal(onlyMine(own, { call: (exe, args) => (/icacls/.test(exe) && args.length > 1 ? done : execFileSync(exe, args, { encoding: 'utf8' })) }), false);
+  assert.equal(onlyMine(own), true);
 });
 
 test('a backup is its user\'s alone to open', async (t) => {
@@ -230,6 +354,9 @@ test('a restore is for a test environment only, and takes the vault\'s key as it
   put(dir, 'raw', KEY);
   put(dir, 'text', `${KEY.toString('base64')}\r\n`);
   put(dir, 'other', 'hunter2');
+  const spoiled = await takeOf(hubData(dir), path.join(dir, 'to'));
+  fs.appendFileSync(path.join(spoiled, 'hub/vault.db'), 'x');
+  await assert.rejects(restore('fleet-env-x', { from: spoiled }), /vault\.db is not what was copied/, 'nothing of the environment is touched for a backup that is not whole');
   assert.deepEqual([readKey(path.join(dir, 'raw')), readKey(path.join(dir, 'text'))], [KEY, KEY]);
   assert.throws(() => readKey(path.join(dir, 'other')), (e) => /not a vault's key/.test(e.message) && !e.message.includes('hunter2'));
 });
