@@ -3,8 +3,9 @@
 // The whole card is one button that opens it; its own buttons lie on top, and only from near, where they are large enough
 // to press. State is a shape and a colour, said in words only where the owner must act; whoever does not see it hears it
 // (ToneIcon's hidden text).
-import { memo, type ReactNode } from 'react';
+import { memo, useContext, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
+import { OpenTask } from './ask.ts';
 import { errorText, named, post, ui, useCommander } from '../data/index.ts';
 import { attention, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionFolder, sessionPath, SessionTakes, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, usageLine, usageNow, useLost, useTick, type Tone } from '../kit/index.ts';
 import { Body, mend } from '../plugins/index.ts';
@@ -70,12 +71,14 @@ function Session({ c }: { c: Of<'session'> }) {
 }
 
 function Task({ c }: { c: Of<'task'> }) {
-  const t = c.task;
+  const t = c.task, open = useContext(OpenTask);
+  // Its answer is in the tray, one tap from here.
+  const waits = c.tone === 'needs-you', says = waits ? 'waits for your yes' : taskStatusText(t.status);
   return (
-    <Frame tone={c.tone} name={t.objective} says={taskStatusText(t.status)} open={() => navigate('/list')} testId="task-card" icon={<Icon name="check" size={26} />} data={{ 'data-status': t.status }}>
+    <Frame tone={c.tone} name={t.objective} says={says} open={() => open(t)} testId="task-card" icon={<Icon name="check" size={26} />} data={{ 'data-status': t.status }}>
       <Head tone={c.tone} name={t.objective} icon={<Icon name="check" size={14} />} />
-      <p className="mc-meta">{taskStatusText(t.status)}, try {t.attempts}/{t.maxAttempts}, due {relTime(t.deadlineAt)}</p>
-      <p className="mc-last">{t.reason ? taskReasonText(t.reason) : shortPath(t.cwd)}</p>
+      <p className="mc-meta">{says}, try {t.attempts}/{t.maxAttempts}, due {relTime(t.deadlineAt)}</p>
+      <p className="mc-last">{t.reason && !waits ? taskReasonText(t.reason) : shortPath(t.cwd)}</p>
     </Frame>
   );
 }

@@ -1,6 +1,8 @@
 // The canvas shares a small screen with what stands over it (UX.md, «The canvas»): the first steps, the sheet of what needs
 // the owner, the dock and the camera's button. Nothing of theirs is out of reach, and what the canvas brings into view is
 // clear of them. The canvas itself, at every size: mission.spec.ts.
+import fs from 'node:fs';
+import path from 'node:path';
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
 import { login } from '../src/ui.ts';
@@ -111,5 +113,35 @@ test.describe('with a fleet', () => {
     await shot(page, 'on-its-side');
     await page.context().close();
     for (const name of ['one', 'four']) await fleet.ok('POST', `/api/sessions/${(await fleet.session(name)).id}/answer`, { choice: 2 });
+  });
+
+  test('a task that waits for the owner opens its question in the tray, on a phone and on a desktop; it answers nothing by itself', async ({ browser }) => {
+    const nodeId = await fleet.nodeId('alpha'), cwd = path.join(fleet.root('alpha'), 'review');
+    fs.mkdirSync(cwd);
+    const { task } = await fleet.ok<{ task: { id: number } }>('POST', '/api/tasks', { objective: 'look over the notes', output: 'a summary', nodeId, cwd, done: { kind: 'owner' } });
+    const worker = `task-${task.id}`, status = async () => (await fleet.ok<{ status: string }>('GET', `/api/tasks/${task.id}`)).status;
+    await fleet.waitFor((st) => st.sessions.some((x) => x.name === worker && (x.gate === 'trust' || x.state !== 'spawning')), 20_000, 'its worker');
+    if ((await fleet.session(worker)).gate === 'trust') await fleet.ok('POST', `/api/sessions/${(await fleet.session(worker)).id}/trust`);
+    await expect.poll(status, { timeout: 20_000 }).toBe('suspended');
+    // Its session has ended: the task is a card of its own.
+    await fleet.ok('DELETE', `/api/sessions/${(await fleet.session(worker)).id}`);
+    // Something else waits before it: the tray does not open at the task by chance.
+    await fleet.ok('POST', `/api/sessions/${(await fleet.session('two')).id}/prompt`, { text: 'create file two.txt' });
+    for (const size of [PHONE, DESK]) {
+      const page = await open(browser, fleet, size), card = page.getByTestId('task-card').filter({ hasText: 'look over the notes' });
+      await expect(card).toHaveAttribute('data-tone', 'needs-you', { timeout: 20_000 });
+      await expect(card).toContainText('waits for your yes');
+      await card.locator('.mc-open').focus();
+      await page.keyboard.press('Enter');
+      const question = page.getByTestId('needs-you').getByTestId('decision-task');
+      await expect(question).toBeInViewport({ ratio: .99 });
+      await expect(question).toBeFocused();
+      await expect(question.getByTestId('task-confirm')).toBeVisible();
+      expect(await page.evaluate(() => location.hash), 'no page opened').toMatch(/^(#\/)?$/);
+      await page.keyboard.press('Enter');
+      await shot(page, `task-${size.width}`);
+      expect(await status(), 'a second Enter answers nothing').toBe('suspended');
+      await page.context().close();
+    }
   });
 });

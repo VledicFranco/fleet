@@ -105,6 +105,8 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
 - **What stands over it on a small screen.** What the camera brings into view is clear of the closed sheet, as high as its
   question makes it, and at least 160 px are left for it; it does not move with each question, only for a higher one. An open
   sheet moves nothing. A first step is never under the dock or the sheet: it scrolls, and takes the place of the camera's button.
+- **A task that waits for the owner** says «waits for your yes», and is answered in the tray alone: its card opens the tray
+  there, with the keyboard on the question and not on an answer. Any other task opens its session, or the list.
 - **Moving about.** Drag or scroll to pan; pinch, or scroll with Ctrl or ⌘, to zoom: in to twice the size, out until
   everything is in view as tiles with a little around it, and no farther. The counts of the status line, the buttons and
   `Tab` reach everything without a drag.

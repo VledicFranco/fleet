@@ -3,8 +3,9 @@
 // open), the line to talk to Lysica, and the camera. Every other page is a panel over it (app/Panel.tsx); the canvas makes
 // room for a narrow one.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
+import type { TaskInfo } from '@fleet/protocol';
 import { useCommander, useLocal } from '../data/index.ts';
-import { answerWaits, askedBy, useActiveTasks, useFleet, useFull, useLost, useMedia, useSteady, useTick, type Tone } from '../kit/index.ts';
+import { answerWaits, askedBy, closePanel, navigate, sessionPath, useActiveTasks, useFleet, useFull, useLost, useMedia, useSteady, useTick, type Tone } from '../kit/index.ts';
 import { Decisions, decisions, waitingCount } from '../decisions/index.ts';
 import { ChooseCommander, Dock, LysicaFace, useLysica } from '../lysica/index.ts';
 import { Week } from '../measure/index.ts';
@@ -15,6 +16,7 @@ import { useMoves, usePageShown } from './moves.ts';
 import { countTones, liveOf, onAccount, sceneOf, tiesOf } from './scene.ts';
 import { usePlaces } from './places.ts';
 import { NoComputers, Onboarding } from './Setup.tsx';
+import { bring, OpenTask } from './ask.ts';
 import { useSheet } from './sheet.ts';
 import { Controls, Status } from './Status.tsx';
 
@@ -110,7 +112,22 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   // Who commands is asked first, before a computer or an account: nobody chose yet (V-10).
   const setup = commander.loaded && commander.chosen === null ? <ChooseCommander />
     : nodes.length === 0 ? <NoComputers /> : accounts.length === 0 ? <Onboarding nodes={nodes} /> : null;
+  // A task that waits for the owner's yes is answered in the tray, which may be closed, or not there under a side panel.
   const foot = useRef<HTMLDivElement>(null);
+  const [asked, setAsked] = useState<string | null>(null);
+  const openTask = useCallback((t: TaskInfo) => {
+    const d = inTray.find((x) => x.taskId === t.id);
+    if (!d) { navigate(t.sessionId && sessions.some((s) => s.id === t.sessionId) ? sessionPath(t.sessionId) : '/list'); return; }
+    if (cover !== 'none') closePanel();
+    (small ? setSheetOpen : setTrayOpen)(true);
+    setAsked(d.key);
+  }, [inTray, sessions, cover, small, setTrayOpen]);
+  useLayoutEffect(() => {
+    if (asked === null || cover !== 'none') return;
+    bring(foot.current, asked);
+    setAsked(null);
+  }, [asked, cover]);
+
   // As long as the tray's last card stays, so does its room: the canvas moves once, also when the next question comes right after.
   const asking = useSteady(inTray.length ? ['tray'] : [], String, 1).length > 0, tray = asking && cover === 'none';
   const open = small ? sheetOpen : trayOpen;
@@ -127,7 +144,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   if (!hidden) covered.current = now;
 
   if (!fleet.loaded) return <div className="center muted" role="status">Loading…</div>;
-  return (
+  const page = (
     <div className={`mission cover-${cover}`} data-shape={shape} data-lost={lost !== null}>
       <Canvas ref={canvas} zones={zones} placed={placed} shape={shape} face={face} herAccount={herAccount} ties={ties} seen={seen} onFar={setFar} covered={covered.current} lost={lost} arranging={arranging}
         onPlace={place} />
@@ -145,4 +162,5 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
       {cover === 'none' && !setup && <Week />}
     </div>
   );
+  return <OpenTask.Provider value={openTask}>{page}</OpenTask.Provider>;
 });
