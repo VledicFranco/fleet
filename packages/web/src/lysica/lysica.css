@@ -407,8 +407,17 @@
 .persona-text b { margin-right: 8px; }
 .persona-text p { margin: 4px 0 0; }
 .persona-acts { display: flex; gap: 6px; flex: none; }
+.persona-acts:empty { display: none; }
 .persona-bases { display: flex; gap: 8px; flex-wrap: wrap; }
 .persona-base { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; color: inherit; font: inherit; border: 1px solid var(--box); border-radius: 999px; background: var(--glass-2); cursor: pointer; }
 .persona-base:hover { background: var(--glass-3); }
 .persona-base.on { background: rgba(255, 142, 99, .26); }
 @media (max-width: 600px) { .persona-row { flex-wrap: wrap; } .persona-acts { width: 100%; justify-content: flex-end; } }
+/* On a phone each choice is a line, so that all of them are in sight at once. */
+@media (max-width: 700px) {
+  .persona-picks { grid-template-columns: 1fr; gap: 8px; }
+  .persona-pick { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; justify-items: start; padding: 10px 12px; text-align: left; }
+  .persona-pick .lys-portrait { grid-row: 1 / span 2; width: 56px !important; height: 56px !important; }
+  .persona-pick b { align-self: end; }
+  .persona-pick small { align-self: start; }
+}

@@ -70,6 +70,19 @@ test('with nobody chosen she is the built-in Lysica, the hub says nobody chose, 
   await says('remember the harbour');
 });
 
+test('on the smallest phone both commanders are in sight over the dock, each said in a few words', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  await login(page, fleet);
+  const lysica = page.getByTestId('persona-pick-lysica'), aurora = page.getByTestId('persona-pick-aurora');
+  await expect(lysica).toHaveText(/^\s*LysicaA night-elf warrior\. Sharp, warm, a little wicked\.$/);
+  await expect(aurora).toHaveText(/^\s*AuroraA stargazer\. Calm, exact, kind\.$/);
+  await shot(page, 'choose-commander-phone.png');
+  const dock = (await page.getByTestId('lys-dock').boundingBox())!;
+  for (const one of [lysica, aurora]) { const b = (await one.boundingBox())!; expect(b.y + b.height).toBeLessThanOrEqual(dock.y); }
+  await ctx.close();
+});
+
 test('V-10 AC-2: nobody chose, so the page asks who commands before anything else; Aurora is chosen in one tap, and she takes her name, voice and pictures as the same session', async ({ page }) => {
   const before = (await her()).session!;
   await login(page, fleet);
@@ -111,6 +124,7 @@ test('V-10 AC-1, AC-4: the owner makes their own commander over Aurora from her 
   await openPanel(page, 'lysica');
   await page.getByTestId('lys-persona').click();
   await expect(page.getByTestId('persona-aurora')).toHaveAttribute('data-on', 'true');
+  await expect(page.getByTestId('personas-dialog').locator('.btn-primary')).toHaveText(['Choose']); // a choice is the only thing to press here; the cross closes it
   await page.getByTestId('persona-new').click();
   await page.getByTestId('persona-base-aurora').click();
   await page.getByTestId('persona-name').fill('Nova');

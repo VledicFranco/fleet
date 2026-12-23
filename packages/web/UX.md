@@ -187,6 +187,8 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - **Her state is said as it is known.** Out of usage: until when, where Claude Code says it, and no other account is promised.
   The hub out of reach: «Out of reach» on her page as in the dock, and what needs the hub is off. She cannot wake: the dock says
   why in full, her page once, and «Try now» is there only while an account with usage left is on a computer that is online.
+- Who a commander is, is said to the owner in a few words, not in those written to her; one the owner made keeps their own. On a
+  phone every choice is in sight at once. A dialog where a tap on a choice is all there is to do has no «Done»: its cross closes it.
 - A failure's toast says what did not happen («She could not be woken»), with the reason under it. Where there is too little room
   the stickers give way, never the line to her and its buttons.
 - What she was about to do when Claude Code asked is told as a question, never as done. A time has no seconds, and its day when

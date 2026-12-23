@@ -8,9 +8,14 @@ import { burst, burstFrom, Icon, Modal } from '../kit/index.ts';
 import { Portrait } from './Avatar.tsx';
 import { useManifest } from './useLysica.ts';
 
-/** Her first line of who she is, short enough for a tile. */
-const gist = (identity: string): string => {
-  const first = identity.split('\n')[0].split(/(?<=[.!?])\s/)[0];
+/** Who a built-in one is, said to the owner: her identity is written to her. */
+const WHO: Record<string, string> = { lysica: 'A night-elf warrior. Sharp, warm, a little wicked.', aurora: 'A stargazer. Calm, exact, kind.' };
+
+/** Who she is, short enough for a tile: of one of the owner's, the first sentence they wrote. */
+const gist = (p: PersonaChoice): string => {
+  const said = p.builtIn ? WHO[p.id] : p.own.identity ? undefined : WHO[p.base];
+  if (said) return said;
+  const first = p.identity.split('\n')[0].split(/(?<=[.!?])\s/)[0];
   if (first.length <= 140) return first;
   const cut = first.lastIndexOf(' ', 139); // none in a language written without spaces: cut at the letter
   return `${first.slice(0, cut > 0 ? cut : 139)}…`;
@@ -46,7 +51,7 @@ export function ChooseCommander() {
           <button key={p.id} className="persona-pick" disabled={!!busy} onClick={() => void pick(p)} data-testid={`persona-pick-${p.id}`}>
             <LookPortrait look={p.look} size={88} />
             <b>{busy === p.id ? 'Choosing…' : p.name}</b>
-            <small className="muted">{gist(p.identity)}</small>
+            <small className="muted">{gist(p)}</small>
           </button>
         ))}
       </div>
@@ -89,7 +94,7 @@ export function PersonasDialog({ edit }: { edit?: string }) {
               <div className="persona-text">
                 <div><b>{p.name}</b>{on && <span className="chip chip-on" data-testid="persona-in-force">{c.chosen ? 'Commands now' : 'Commands until you choose'}</span>}</div>
                 <small className="muted">{!p.builtIn ? `Yours, with ${baseName(p.base)}'s pictures` : unreadable(p) ? 'As last read: this release cannot read her now' : 'Built into Fleet'} · voice {p.voice}</small>
-                <p className="small">{gist(p.identity)}</p>
+                <p className="small">{gist(p)}</p>
               </div>
               <div className="persona-acts">
                 {canChoose(c, p) && <button className="btn btn-small btn-primary" disabled={!!busy} onClick={() => void act(p.id, () => choose(p))} data-testid={`persona-choose-${p.id}`}>{busy === p.id ? 'Choosing…' : 'Choose'}</button>}
@@ -104,7 +109,6 @@ export function PersonasDialog({ edit }: { edit?: string }) {
       {error && <div className="error" data-testid="persona-error">{error}</div>}
       <footer className="modal-foot">
         <button className="btn" onClick={() => setEditing('new')} data-testid="persona-new"><Icon name="plus" /> Make your own</button>
-        <button className="btn btn-primary" onClick={() => ui.close()}>Done</button>
       </footer>
     </Modal>
   );
