@@ -88,7 +88,7 @@ export class CardDesk {
   askAsLysica(input: unknown): AskedCard {
     this.mustServe();
     const her = this.lysica();
-    if (!her) throw new HttpError(409, 'no session of Lysica\'s runs: nobody would hear the answer');
+    if (!her) throw new HttpError(409, `no session of ${this.hub.commander()}'s runs: nobody would hear the answer`);
     const all = this.all().map((k) => this.settle(k));
     const same = askedAlready(all.map((k) => k.card), readCard(input, this.now()), this.now());
     if (same) {
@@ -292,7 +292,7 @@ export class CardDesk {
     const s = this.hub.sessions.get(asker.sessionId!);
     // Taken by a session of hers from before: heard, and not to be told again to the one she is now.
     if (k.into?.some((was) => this.heard(was, k.card))) return 'told';
-    if (!s && isHers(k.card)) return { waits: 'Lysica is not running' };
+    if (!s && isHers(k.card)) return { waits: `${this.hub.commander()} is not running` };
     if (!s) return this.hub.reported.has(asker.nodeId!) ? { lost: 'the session that asked was removed' } : { waits: 'its computer is away' };
     // Typed before, by this hub or one that died or timed out meanwhile: the session itself says whether it took it.
     if (k.typed > 0 && this.heard(s.id, k.card)) return 'told';

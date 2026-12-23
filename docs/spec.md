@@ -666,10 +666,9 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
     gives the persona's `name`, `voice` and `look`; the page says her name wherever it names her, and shows her look's
     pictures (`/<look>/`, «Her art»).
   - **What the hub says of her outside the page** has the name in force too: its refusals, why she waits, its log, and the reasons its
-    events and the audit keep, each with the name of its day. Two sentences of the decision cards that say she does not run still
-    say Lysica (`packages/hub/src/cards/desk.ts`: `fleet_card_ask`'s 409, and a card's `untold`, which the page says with her name). A
-    computer's log says «the commander»: only the hub knows her name. Names Fleet finds things by never change: her session's (so
-    a card's `asker` in the audit), the kinds of events and audits, routes, settings, files and tools.
+    events and the audit keep, each with the name of its day. A computer's log says «the commander»: only the hub knows her name.
+    Names Fleet finds things by never change: her session's (so a card's `asker` in the audit), the kinds of events and audits,
+    routes, settings, files and tools.
   - **A change reaches her between turns**, by the refresh above (the file is read at every step, no watcher); a new voice
     at the next spoken reply, without a restart.
   - **A file that cannot be used** (broken JSON, not UTF-8, over 256 KiB, a layer that is never configurable, two personas

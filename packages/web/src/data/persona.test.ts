@@ -36,6 +36,17 @@ test('V-10 AC-4 (the page): it offers to choose, and to go back to, only a perso
   }
 });
 
+test('V-10 AC-1 (the page): a name with Lysica in it is said once, whether the hub said it already or an older text still says Lysica', () => {
+  try {
+    for (const name of ['Lysica II', 'Lady Lysica', 'Lysica']) {
+      setCommanderName(name);
+      assert.equal(errorText(new Error(`this hub does not keep ${name}`)), `this hub does not keep ${name}`);
+      assert.equal(named('Lysica is not running'), `${name} is not running`);
+      assert.equal(named(`${name} is asleep: wake Lysica`), `${name} is asleep: wake ${name}`);
+    }
+  } finally { setCommanderName('Lysica'); }
+});
+
 test('V-10 AC-1 (the page): Fleet\'s texts and the hub\'s messages say her name in force, a whole word at a time, and never read it as a pattern', () => {
   try {
     assert.equal(named('Ask Lysica…'), 'Ask Lysica…');

@@ -45,6 +45,27 @@ test('V-8 AC-1: with no session of Lysica\'s running nobody would hear the answe
   } finally { w.done(); }
 });
 
+test('V-10 AC-1: a card that nobody of hers is there to ask, or to hear the answer of, says so by the name the owner calls her now', async () => {
+  const w = hers({ state: 'exited' });
+  try {
+    w.hub.commander = () => 'Nova';
+    assert.deepEqual(refused(() => w.cards.askAsLysica(asked)), [409, 'no session of Nova\'s runs: nobody would hear the answer']);
+    w.session({ ...her, state: 'busy' });
+    const { id } = w.cards.askAsLysica(asked);
+    w.cards.answer(id, 'now', 'human');
+    await w.cards.tick();
+    w.hub.sessions.delete(her.id);
+    await w.cards.tick();
+    assert.deepEqual([w.cards.get(id).told, w.cards.get(id).untold], ['waiting', 'Nova is not running']);
+    w.hub.commander = () => 'Aurora'; // chosen while the answer waits
+    await w.cards.tick();
+    await w.cards.tick();
+    assert.equal(w.cards.get(id).untold, 'Aurora is not running');
+    assert.deepEqual(w.told().map((c) => c.untold).filter(Boolean), ['it is not idle (busy)', 'Nova is not running', 'Aurora is not running'], 'every open page is told, once for each');
+    assert.equal(w.cards.get(id).asker.name, 'Lysica', 'her session keeps its name: Fleet finds her by it');
+  } finally { w.done(); }
+});
+
 test('V-8 AC-2: her next prompt gives the owner\'s answer first, by the option\'s id alone; her card\'s own words only as quotes, and nothing somebody outside wrote', async () => {
   const w = hers();
   try {
