@@ -22,7 +22,7 @@
   make a finding go away. For a task Lysica filed, that prompt is a suggestion the owner must accept.
 - A deadline counts from filing (`runner.ts:109`), and a task that waits holds one of the 8 places. Eight tasks waiting for an
   absent computer refuse a ninth on one that is online.
-- The clock's schedules (E-3) are in a file no route writes (`docs/spec.md:1014`), so they cannot be made by voice. An outside event waits for
+- The clock's schedules (E-3) are in a file no route writes (`docs/spec.md`, «Time and weather (E-3)»), so they cannot be made by voice. An outside event waits for
   Lysica's judgement (ADR-020).
 - Practice: with XState 5 a changed machine [may not fit the state it saved](https://stately.ai/docs/persistence), and
   version 6 [does not read version 5's](https://stately.ai/docs/xstate/v6/persistence). Nango left Temporal for a queue of
