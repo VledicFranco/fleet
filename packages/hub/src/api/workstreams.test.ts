@@ -130,11 +130,12 @@ test('A-21 AC-5: the list gives each open workstream with its next step and what
     assert.deepEqual((await shows('', [undefined, end], 'a linked task ended')).map((x) => [x.objective, x.next?.step, x.next?.by, x.waits?.kind, x.waits?.what, x.waits?.by]), [
       ['Move house', 'Choose a mover', 'lysica', 'person', 'the landlord', 'lysica'], ['Fix the roof', 'Call the roofer', 'owner', 'date', '2027-01-15', 'owner'],
     ]);
+    await plant(end); // the newest entry is an outside one when it closes, and when it is taken up again
     await call(w, 'owner', '/2/close', { lesson: 'Ask two roofers, never one.' });
     await shows('?closed=1', [end], 'closed');
     await call(w, 'owner', '/2/reopen', {});
     await shows('', [undefined, end], 'taken up again');
-    assert.equal((await call(w, 'lysica', '/2')).body.entries.filter((e) => e.outside && e.text.startsWith('PLANTED')).length, 16, 'its timeline holds every one, marked');
+    assert.equal((await call(w, 'lysica', '/2')).body.entries.filter((e) => e.outside && e.text.startsWith('PLANTED')).length, 24, 'its timeline holds every one, marked');
     features.stop();
   } finally { await w.done(); }
 });
