@@ -1881,7 +1881,8 @@ as with any prompt of Fleet's. A node from before it answers `unknown method` an
   soon as they are read; the account's `depletedReason` and the `account.depleted` event keep the first ones. Of several on the screen the last one counts.
   Limits: a later limit with the very words of an old one (the same kind, ending at the same hour), or with no more than their start, is told by the hook alone; and a node that starts again knows of the limit that a session is at and of no older one, so a notice that the session had gone on after,
   and that its resumed conversation still shows, is told once more. On the terminal's alternate screen, which Claude Code draws on, one that gets narrower and then wider again before Claude Code has drawn once loses what its lines held beyond the last width: there an old
-  notice can read as one of another hour and be told as a new limit (2 of 6,000 such pairs of sizes, tried at random). And no check proves that a real notice is cut as the tests cut it: none was recorded. They draw it as 2.1.112's published source sets it, and Fleet's own model of the terminal cuts it; a look while Claude Code has drawn only half of its screen is in none of them.
+  notice can read as one of another hour and be told as a new limit (2 of 6,000 such pairs of sizes, tried at random). So it can where a whole screen is drawn over the old one without clearing it first, as what stood beyond the new width is read with it (about one pair in eight, tried so); the run that was recorded, on Windows, clears it after every new
+  size. And no check proves that a real notice is cut as the tests cut it: none was recorded. They draw it as 2.1.112's published source sets it, and Fleet's own model of the terminal cuts it; a look while Claude Code has drawn only half of its screen is in none of them.
 - PTY exit → `exited`.
 
 **Starting can fail** (checked before node-pty, which would only report "exited 1"): the working directory no
