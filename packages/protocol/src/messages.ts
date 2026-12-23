@@ -97,9 +97,10 @@ export const SpawnParams = z.object({
   /** A browser for the session: the node adds `@playwright/mcp` with this profile (ADR-010). */
   browser: SessionBrowser.optional(),
   /**
-   * The hub's random id for this one spawn, sent with a named browser profile (ADR-010 §7) and with every spawn of the
-   * supervisor's (V-4: its budget records the worker by it): the node keeps it in the session's SessionInfo, so a session
-   * from a spawn the hub got no answer to is matched to that spawn's chooser and budget alone.
+   * A random id for this one spawn: the page's own, which starts at most one session (POST /api/sessions), else the hub's,
+   * sent with a named browser profile (ADR-010 §7), a worktree, and every spawn of the supervisor's (V-4: its budget records the
+   * worker by it). The node keeps it in the session's SessionInfo, so a session from a spawn that got no answer is matched
+   * to whoever asked for it, its chooser and its budget alone.
    */
   spawnId: SpawnId.optional(),
   /** Whose words `prompt` is, where they are the supervisor's, as in `session.submit`: typed only into a prompt box the node sees (A-23). */

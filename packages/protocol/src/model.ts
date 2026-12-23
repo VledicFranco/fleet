@@ -101,7 +101,7 @@ export const WorktreeFate = z.object({
 });
 export type WorktreeFate = z.infer<typeof WorktreeFate>;
 
-/** The hub's id for one spawn (SpawnParams.spawnId, ADR-010 §7, V-4): a spawn's session is matched to it by this alone. */
+/** The id of one spawn (SpawnParams.spawnId, ADR-010 §7, V-4), the hub's or the page's own: a spawn's session is matched to it by this alone. */
 export const SpawnId = z.string().min(1).max(64);
 
 /** What the supervisor may do to a session (D-3): observe = read + suggest, drive = act. */
@@ -158,7 +158,7 @@ export const SessionInfo = z.object({
   browser: SessionBrowser.nullable().optional(),
   /** Names of the vault secrets granted to it (ADR-010); never values. */
   secrets: z.array(VaultName).optional(),
-  /** The hub's id for the spawn that started it (SpawnParams.spawnId), kept by the node for its whole life. */
+  /** The id of the spawn that started it (SpawnParams.spawnId), kept by the node for its whole life: the page knows by it a session it asked for. */
   spawnId: SpawnId.optional(),
   /**
    * The id of the domain a worker works for (ADR-021): the hub's word, written over whatever its computer reports. Absent:

@@ -136,9 +136,11 @@ DELETE /api/sessions/:id/domain         (human only) -> SessionInfo  (takes back
                                             a worker; 503 a new release of the hub is taking over; audited `domain {from, to}`, both or neither written; see «Domains»)
 GET    /api/workdirs?nodeId=&q=         -> {dirs: string[], items: WorkdirItem[]}  (git repos first, most recently touched first)
 POST   /api/sessions/:id/trust          (human only) -> {ok}  answers the folder-trust gate with "Yes" (verified selection)
-POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}, worktree?: boolean}
+POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}, worktree?: boolean, spawnId?: string}
                                          -> SessionInfo. With no accountId the hub picks the ready account on that node
-                                            with the most headroom; 409 if there is none. secrets: vault secrets the session
+                                            with the most headroom; 409 if there is none. spawnId: the page's own id for this start, which is done once
+                                            however often it is sent («A start sent twice»; 409 with another body, 400 not a text of 1 to 64 characters,
+                                            403 for the supervisor). secrets: vault secrets the session
                                             may read (400 unknown; 409 a tampered one; 403 one kept for a plugin, and for the supervisor one whose agents flag is off);
                                             browser: its Playwright browser (403 for the supervisor a named profile the owner
                                             has not opened to agents, or one the hub has no record of on that node; 409 the
@@ -314,6 +316,20 @@ POST   /api/webhooks/:origin            (a sender's signature only) -> {ok:true}
                                             JSON object, 429 too many wait, with Retry-After, 503 on standby)
 ```
 
+### A start sent twice
+A browser sends a request again by itself when its line is cut before any answer, and a page that got none cannot tell whether
+its session runs. So the page gives each start a random id of its own, `spawnId` in `POST /api/sessions`:
+- **At most one session starts for an id.** The same request sent again while the first is under way waits for the same answer.
+  Later it gets the session as it is by then, or the first one's refusal, status and words, though it might go through by now. A
+  computer lost over a start (503, 504) may still begin it: sent again, that answer stands until the session turns up. With
+  another body the id is refused, 409.
+- **The session carries it** (`SessionInfo.spawnId`, for its life): by that alone the page knows a session it asked for, whenever it appears.
+- **Kept for 30 days**, through `db.state('sessions.starts')` (ADR-016): a hash of the body, never its words, when it came, and how it
+  ended if not with a session. It is written before anything is started, so it holds through a restart and a release: a hub that
+  finds an id with no end waits up to 10 s for the hub before it, then answers 504 (so it does for a session removed since).
+- A hub of an older release takes no notice of it. The supervisor may not give one (403): her starts carry the hub's own, by which
+  her budget knows them («Arbitration»). A request without one is a start each time it comes.
+
 ### Vault (ADR-010)
 
 - Secrets are encrypted with AES-256-GCM (a random nonce per write, the name and the agents flag as additional data: a
@@ -349,8 +365,8 @@ POST   /api/webhooks/:origin            (a sender's signature only) -> {ok:true}
   otherwise, and for a name with no row); an isolated browser (`{profile: null}`) is always allowed. The owner sets it on the Vault page, or on the
   Plugins page for one an account of theirs is in («Connections»): both by `POST /api/vault/profiles/:nodeId/:name`. The hub records who chose each session's profile at spawn (`browser_choices`:
   session, node, `human` or `supervisor`; dropped with the session, or once its node's inventory no longer lists it,
-  never by a hub on standby). A spawn with a named profile carries `SpawnParams.spawnId`, a random id the hub makes for
-  that one spawn; the node keeps it in the session's `SessionInfo.spawnId` (state.json too) for the session's life. The
+  never by a hub on standby). A spawn with a named profile carries `SpawnParams.spawnId`, a random id for that one
+  spawn, the page's or else the hub's own; the node keeps it in the session's `SessionInfo.spawnId` (state.json too) for the session's life. The
   chooser is written under that id before the node is asked (`browser_spawns`: spawn id, node, chooser, expiry 120 s
   on, 240 s more when it makes a worktree, as long as the profile stays held after an unanswered spawn), so a session from a spawn the node did not answer
   (a timeout, a link lost mid-call) takes it when it turns up carrying that id, on that node, in time. A spawn that
@@ -1708,7 +1724,7 @@ as with any prompt of Fleet's. A node from before it answers `unknown method` an
   reading on Windows, which takes up to 5 s itself), and then says git may still be writing. Then
   what it had half made is taken away (60 s at most; 20 s when the node stops, and what is left then stays). Every
   such spawn carries a `spawnId`, which the node's inventory lists in `starting` until it settles. A hub replaced by a new
-  release meanwhile answers 503 and the session still turns up once git is done, so look before asking again.
+  release meanwhile answers 503 and the session still turns up once git is done, so look before asking again (the same request with the same `spawnId` starts nothing twice).
 - If the start fails after git worked, the node takes the untouched worktree and its branch away; if git refuses
   because something in it changed, or git would not end or could not delete it in time, they stay and the error says
   where. A node that is killed or crashes in the middle can leave one too. One git never finished is locked by git itself:

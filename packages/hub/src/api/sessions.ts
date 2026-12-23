@@ -1,4 +1,5 @@
-// The session routes: spawn (with vault secrets and a browser, ADR-010, or in a worktree of its own, ADR-025), read, kill,
+// The session routes: spawn (with vault secrets and a browser, ADR-010, or in a worktree of its own, ADR-025; once for an id
+// its sender gave it, starts.ts), read, kill,
 // forget, trust (owner only), prompt (or a suggestion), keys, interrupt, answer, the question it asks, screen, events, wait,
 // handoff, grant and auto-rotate (owner only). Every supervisor write goes through arbitration first, and every write is
 // audited. While the hub holds the words of the question a session asks, her keys and answers but the no are taken only to
@@ -12,8 +13,9 @@ import { addToList, campKey, isLysica } from '../lysica/index.ts';
 import { answerRefusal, browserAsked, grantRefusal, handoffRefusal, heldSecretsRefusal, keysRefusal, NO_CHOICE, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest, writtenDown } from '../rules/index.ts';
 import { countUnfilteredRead, guard, limitParam, mustSession, mustTakePrompt, refs, shadowGate, str, supervisorsWords } from './common.ts';
 import type { TaskRunner } from '../tasks/index.ts';
-import type { Router } from './router.ts';
+import type { Ctx, Router } from './router.ts';
 import type { ShownQuestions } from './shown.ts';
+import { Starts } from './starts.ts';
 import { needVault, NO_VAULT, type VaultDeps } from './vault.ts';
 
 /** How long a browser profile stays held, and its spawn's chooser pending, after a spawn the node did not answer: past a
@@ -24,7 +26,14 @@ const UNSURE_SPAWN_MS = 120_000;
 export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks: TaskRunner | null = null, vault: VaultDeps = NO_VAULT): void {
   /** Browser profiles a spawn is starting with right now, by node: a second spawn with one is refused like a live one. */
   const starting = new Set<string>();
-  r.route('POST', '/api/sessions', async (c) => {
+  const starts = new Starts(hub);
+  // With an id of its sender's the start is done once (starts.ts). The owner's alone: a start of the supervisor's has the hub's, by which her budget knows it.
+  r.route('POST', '/api/sessions', (c) => {
+    if (c.body.spawnId === undefined) return spawn(c);
+    if (c.actor !== 'human') throw new HttpError(403, 'only the owner gives a start its spawnId');
+    return starts.once(c.body.spawnId, c.body, (id) => spawn(c, id));
+  });
+  const spawn = async (c: Ctx, given?: string): Promise<SessionInfo> => {
     const nodeId = str(c.body.nodeId, 'nodeId');
     if (!hub.nodes.has(nodeId)) throw new HttpError(404, 'no such node');
     const mode = c.body.permissionMode ? String(c.body.permissionMode) : undefined;
@@ -96,7 +105,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
       // A named profile's spawn gets an id the node keeps with the session, and its chooser is recorded under that id
       // before the node is asked: only the session carrying it takes that chooser (ADR-010 §7). Written before the lock
       // is taken, so a write that fails holds nothing. A worktree's spawn has one too: it can be long under way (caps.ts).
-      const spawnId = spent?.spawnId ?? (profile === null && !worktree ? undefined : crypto.randomUUID());
+      const spawnId = given ?? spent?.spawnId ?? (profile === null && !worktree ? undefined : crypto.randomUUID());
       if (spawnId && profile !== null) hub.db.profiles.pending(spawnId, nodeId, by, Date.now() + unsureMs);
       if (lock) starting.add(lock);
       let s;
@@ -142,7 +151,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     } finally {
       if (unsure) spent?.unsure(nodeId); else spent?.done(started);
     }
-  });
+  };
   r.route('GET', '/api/sessions/:id', (c) => mustSession(hub, c.params[0]));
   r.route('DELETE', '/api/sessions/:id', async (c) => {
     const s = mustSession(hub, c.params[0]);

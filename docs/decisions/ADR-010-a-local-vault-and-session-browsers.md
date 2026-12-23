@@ -58,7 +58,7 @@
    supervisor may start a session with a named profile, or hand off (relaunch) one that has it, only when the owner has
    opened that profile to agents on the Vault page (one click, UX rule 9); an unknown profile is refused too, an isolated browser is always allowed.
    The hub records who chose each session's profile (the owner or the supervisor), tied to the one spawn that asked
-   for it: the hub gives that spawn a random id, the node keeps it with the session, and a session from a spawn the
+   for it: that spawn has a random id (the page's own, else the hub's), the node keeps it with the session, and a session from a spawn the
    hub got no answer to takes that spawn's chooser only by that id (within the 120 s the profile stays held); one with
    no match counts as the supervisor's (after the second review, 2026-12-17: a record per profile let one spawn's
    chooser pass to another's session). A session the supervisor chose a profile for is never relaunched onto it while
