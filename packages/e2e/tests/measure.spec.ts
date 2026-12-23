@@ -19,26 +19,34 @@ test.describe.configure({ mode: 'serial' });
 const read = () => fleet.ok<Measured>('GET', '/api/measure');
 /** This week's and last week's together: a run can begin on Sunday night. */
 const total = async () => { const { week, before } = await read(); return week.seconds + before.seconds; };
-/** The owner turns to another tab, or comes back: a browser that a test drives shows every page it has. */
+/** The owner turns to another tab, or comes back: a browser that a test drives shows every page it has. Says when, by the page's own clock. */
 const turn = (page: Page, hidden: boolean) => page.evaluate((hidden) => {
   Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+  const at = Date.now();
   document.dispatchEvent(new Event('visibilitychange'));
+  return at;
 }, hidden);
-const touch = async (page: Page) => { await page.mouse.move(300, 300); await page.mouse.move(310, 300); };
-const now = (page: Page) => page.evaluate(() => Date.now());
+/**
+ * The owner's hand on the page. Says when the page first heard of it, which is where it counts from: a clock read once
+ * the calls are back is late by as long as they took, on a busy computer more than half a second.
+ */
+const touch = async (page: Page): Promise<number> => {
+  await page.evaluate(() => { Object.assign(window, { touchedAt: new Promise((r) => window.addEventListener('pointermove', () => r(Date.now()), { capture: true, once: true })) }); });
+  await page.mouse.move(300, 300);
+  await page.mouse.move(310, 300);
+  return page.evaluate(() => (window as unknown as { touchedAt: Promise<number> }).touchedAt);
+};
 
 test('H-12 AC-1 AC-2: a page looked at for a known time and then hidden is in the hub\'s total within a second, by page, and hidden it counts no more', async ({ page }) => {
   await login(page, fleet);
   await page.waitForTimeout(2000);
   expect(await total(), 'nobody touched it yet').toBe(0);
-  await touch(page);
-  const from = await now(page);
+  const from = await touch(page);
   await page.waitForTimeout(4000);
   await openPanel(page, 'accounts');
   await page.waitForTimeout(3000);
-  await turn(page, true);
-  const looked = (await now(page) - from) / 1000;
+  const looked = (await turn(page, true) - from) / 1000;
   await expect.poll(async () => Math.abs(await total() - looked)).toBeLessThanOrEqual(1);
   const { week, before } = await read();
   for (const [name, least] of [['fleet', 3], ['accounts', 2]] as const) expect((week.pages[name] ?? 0) + (before.pages[name] ?? 0), name).toBeGreaterThanOrEqual(least);
@@ -51,26 +59,24 @@ test('H-12 AC-5: two pages looked at in the same minute count it once', async ({
   const was = await total();
   const [a, b] = [await context.newPage(), await context.newPage()];
   for (const p of [a, b]) await login(p, fleet);
-  await touch(a);
-  const from = await now(a);
+  const from = await touch(a);
   await touch(b);
   await a.waitForTimeout(6000);
-  for (const p of [a, b]) await turn(p, true);
-  const looked = (await now(a) - from) / 1000;
-  await a.waitForTimeout(1000); // for both reports to arrive
+  const told = [a, b].map((p) => p.waitForResponse((r) => r.url().endsWith('/api/measure') && r.request().method() === 'POST'));
+  await turn(a, true);
+  const looked = (await turn(b, true) - from) / 1000;
+  await Promise.all(told); // both reports are in: counted twice, it would show
   expect(Math.abs(await total() - was - looked)).toBeLessThanOrEqual(1);
 });
 
 test('H-12 AC-4 AC-2: while the hub is away the page keeps counting and says all of it once it is back, and a restart loses nothing', async ({ page }) => {
   const was = await read(), before = await total();
   await login(page, fleet);
-  await touch(page);
-  const from = await now(page);
+  const from = await touch(page);
   await page.waitForTimeout(1000);
   await fleet.stopHub();
   await page.waitForTimeout(5000);
-  await turn(page, true);
-  const looked = (await now(page) - from) / 1000;
+  const looked = (await turn(page, true) - from) / 1000;
   await fleet.startHub();
   expect(await total()).toBeGreaterThanOrEqual(before);
   await expect.poll(async () => Math.abs(await total() - before - looked), { timeout: 30_000 }).toBeLessThanOrEqual(1);
