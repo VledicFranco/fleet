@@ -1873,10 +1873,14 @@ as with any prompt of Fleet's. A node from before it answers `unknown method` an
   yes is refused for 5 s, as after any such keys («A question can be asked anew»).
 - A limit notice on screen, or a `StopFailure` that has one as its `last_assistant_message` or whose `error` has `limit` in it (`rate_limit`), → `limited` (also marks the account `depleted`). Screen and hook are read alike (`packages/claude/src/limit.ts`): the
   limit and when it ends (`You've hit your session limit · resets 3am (UTC)`), the same words at every width, put together from the lines that a narrow terminal breaks the notice into. What else a notice says behind
-  those, and what Claude Code offers under it, is left out, as nothing tells where that ends; a `StopFailure` of a limit in other words is told as `Usage limit reached`.
-- **One notice is told once.** While it stands there the session keeps the time of its limit, whatever size its terminal takes. A notice the session went on after (a prompt was taken; a handoff, a revive) stays an old one for as long
-  as the node runs: on every width, and where the owner scrolls back to it. So does its mere start, which is all that is read of it where the terminal cut a line inside a word before Claude Code drew it anew. Of several on the screen the
-  last one counts. Limits: a later limit with the very words of an old one (the same kind, ending at the same hour) is told by the hook alone; and a node that starts again knows no old ones, so a notice that a resumed session still shows is told once more.
+  those, and what Claude Code offers under it, is left out, as nothing tells where that ends. `You've hit your limit`, with no name, is one only with its time behind it. A `StopFailure` of a limit in other words is told as `Usage limit reached`.
+- **One notice is told once.** While it stands there the session keeps the time of its limit, whatever size its terminal takes, and whichever of screen and hook tells it first, also where the hook has only `Usage limit reached` for it: the fuller
+  words are kept. A notice the session went on after (a prompt was taken; a handoff, a revive; another limit was told) stays an old one for as long as the node runs: on every width, and where the owner scrolls back to it. Between a new size and
+  Claude Code's own drawing for it the terminal alone breaks the lines, inside a word too, so a notice is known by its words without their blanks, and by their start where no more can be read. One that is first read in such a moment has all its words as
+  soon as they are read; the account's `depletedReason` and the `account.depleted` event keep the first ones. Of several on the screen the last one counts.
+  Limits: a later limit with the very words of an old one (the same kind, ending at the same hour), or with no more than their start, is told by the hook alone; and a node that starts again knows no old ones, so a notice that a resumed session still shows
+  is told once more. On the terminal's alternate screen, which Claude Code draws on, one that gets narrower and then wider again before Claude Code has drawn once loses what its lines held beyond the last width: there an old
+  notice can read as one of another hour and be told as a new limit (2 of 6,000 such pairs of sizes, tried at random). And no check proves that a real notice is cut as the tests cut it: none was recorded. They draw it as 2.1.112's published source sets it, and Fleet's own model of the terminal cuts it; a look while Claude Code has drawn only half of its screen is in none of them.
 - PTY exit → `exited`.
 
 **Starting can fail** (checked before node-pty, which would only report "exited 1"): the working directory no

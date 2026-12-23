@@ -13,7 +13,7 @@ import type { Hers } from './hers.ts';
 import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
 import type { NoteGuard } from './note.ts';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
-import { exitCodeOf, hookOutcome, screenOutcome, sealOutcome } from './signals.ts';
+import { NO_WORDS, exitCodeOf, hookOutcome, sameLimit, screenOutcome, sealOutcome } from './signals.ts';
 import { Stands } from './stands.ts';
 import { TrustGate } from './trust.ts';
 import { Typing } from './typing.ts';
@@ -288,7 +288,7 @@ export class ManagedSession {
     this.questions.hook(o, Date.now());
     const patch = this.withCard(o.patch ?? {});
     if (Object.keys(patch).length) this.set(patch);
-    if (o.limited !== null) this.markLimited(this.sealed ? 'Usage limit reached' : o.limited);
+    if (o.limited !== null) this.markLimited(this.sealed ? NO_WORDS : o.limited);
     // What the screen says of a question may draw nothing new: look again, or nobody is shown it, or it is never over.
     if (this.lastClass?.menu || this.info.state === 'awaiting-permission') this.scheduleClassify();
     this.host.event(this, `hook.${String(p.hook_event_name)}`, o.data);
@@ -325,7 +325,9 @@ export class ManagedSession {
   }
 
   markLimited(message: string): void {
-    if (this.info.state === 'limited' && this.info.limitHit?.message === message) return;
+    const { state, limitHit: told } = this.info, words = state === 'limited' && told ? sameLimit(told.message, message) : null;
+    if (told && words !== null) { if (words !== told.message) this.set({ limitHit: { ...told, message: words } }); return; } // told already
+    if (told) this.pastLimits.add(told.message);
     this.set({ ...this.uncovered(), state: 'limited', limitHit: { at: now(), message }, pendingPermission: null });
     this.host.limit(this, message);
   }

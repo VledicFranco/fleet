@@ -28,6 +28,12 @@ test('of a notice that goes on in words Fleet does not know only the start is re
   assert.deepEqual(readings("You've hit your session limit · resets 3am (UTC) · /upgrade for more"), ["You've hit your session limit · resets 3am (UTC)"]);
 });
 
+test('a limit without a name is read where its time stands behind it, and is anybody\'s sentence where none does', () => {
+  // As 2.1.112 has it where usage beyond the plan was refused.
+  assert.deepEqual(readings("You've hit your limit · resets 3am (UTC)"), ["You've hit your limit · resets 3am (UTC)"]);
+  for (const said of ["You've hit your limit", "You've hit your limit.", "You've hit your limit · ask for more"]) assert.deepEqual(readings(said), [null], said);
+});
+
 test('of several notices the last one counts: the one above it is older', () => {
   for (const cols of [120, 47, 30]) assert.equal(read(`${limited("You've hit your session limit · resets 3am (UTC)", cols)}\n\n⏺ Done.\n\n${limited("You've hit your weekly limit · resets Dec 16 at 10pm (UTC)", cols)}`), "You've hit your weekly limit · resets Dec 16 at 10pm (UTC)", String(cols));
 });

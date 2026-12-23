@@ -4,10 +4,14 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { BOX, typed } from './typed.testkit.ts';
 
-/** The notice of a limit that ends at `hour`, broken as on a terminal of so many columns, with what Claude Code offers under it. */
-const notice = (hour: string, cols: number) => `❯ do some work\r\n  ⎿ \u00a0${(cols >= 53 ? [`You've hit your session limit · resets ${hour} (UTC)`]
-  : cols >= 47 ? [`You've hit your session limit · resets ${hour}`, ' (UTC)'] : cols >= 44 ? ["You've hit your session limit · resets ", `${hour} (UTC)`] : ["You've hit your session ", `limit · resets ${hour} `, '(UTC)'])
-  .concat('/upgrade to increase your usage limit.').join('\r\n     ')}`;
+/** `text` as Claude Code breaks it in a room of so many columns: at its words, the blank between two left at a line's end or, where that is full, at the next one's start. */
+const lines = (text: string, room: number) => text.split(' ').reduce((rows, word, i) => {
+  if (i) rows.at(-1)!.length < room ? rows.push(`${rows.pop()} `) : rows.push(' ');
+  rows.at(-1)!.length + word.length > room ? rows.push(word) : rows.push(rows.pop() + word);
+  return rows;
+}, ['']);
+/** The notice on a terminal of so many columns, with what Claude Code offers under it. */
+const notice = (said: string, cols: number) => `❯ do some work\r\n  ⎿ \u00a0${[said, '/upgrade to increase your usage limit.'].flatMap((text) => lines(text, cols - 5)).join('\r\n     ')}`;
 const words = (hour: string) => `You've hit your session limit · resets ${hour} (UTC)`;
 const WIDTHS = [120, 60, 47, 45, 30, 100, 47, 120];
 
@@ -17,15 +21,16 @@ function session(t: TestContext) {
   /** Its screen is read now, not when its timer says so. */
   const look = () => (w.s as unknown as { classify(): Promise<void> }).classify();
   /** Its terminal takes that size, and is looked at before Claude Code has drawn anything for it, then after. */
-  const at = async (cols: number, ...hours: string[]) => {
+  const shows = async (cols: number, ...said: string[]) => {
     w.s.resize(cols, 30);
     await look();
-    w.draw(`${hours.map((h) => notice(h, cols)).join('\r\n\r\n⏺ Done.\r\n\r\n')}\r\n\r\n${BOX}`);
+    w.draw(`${said.map((n) => notice(n, cols)).join('\r\n\r\n⏺ Done.\r\n\r\n')}\r\n\r\n${BOX}`);
     await look();
   };
+  const at = (cols: number, ...hours: string[]) => shows(cols, ...hours.map(words));
   const is = () => [w.s.info.state, w.s.info.limitHit?.message ?? null, told];
   const goOn = () => w.hook('UserPromptSubmit', { prompt: 'go on' });
-  return { ...w, at, is, goOn };
+  return { ...w, told, look, shows, at, is, goOn };
 }
 
 test('a session that went on after a limit works on, and its account is not told to be used up again, whatever size its terminal takes while the old notice stands there', async (t) => {
@@ -49,6 +54,61 @@ test('a session that is still limited keeps the time of its limit at every width
     await w.at(cols, '3am');
     assert.deepEqual([w.is(), w.s.info.limitHit!.at], [['limited', words('3am'), [words('3am')]], at], String(cols));
   }
+});
+
+test('nor does a cut inside a word make another limit of it, at any width, for a name of one word or of more', async (t) => {
+  // The screen is read before Claude Code draws for the new width: there the terminal alone has broken the notice, wherever its line ends.
+  // (Claude Code draws on the alternate screen, where xterm breaks nothing and keeps a line that is too long.)
+  await Promise.all(["You've hit your session limit · resets 3am (UTC)", "You've hit your Opus weekly limit · resets Dec 16 at 10pm (Etc/UTC)", "You've hit your Opus 5.5 weekly limit · resets 3am (UTC)"].flatMap((said) => ['', '\x1b[?1049h'].flatMap((alternate) => [true, false].map(async (wentOn) => {
+    const w = session(t), wrong: number[] = [];
+    w.draw(alternate);
+    await w.shows(120, said);
+    if (wentOn) w.goOn();
+    const was = [...w.is(), w.s.info.limitHit?.at];
+    for (let cols = 20; cols < 120; cols++) {
+      const before = w.told.length;
+      await w.shows(cols, said);
+      await w.shows(120, said);
+      if (w.told.length > before) wrong.push(cols);
+    }
+    assert.deepEqual(wrong, [], `${said}: told again at these widths`);
+    assert.deepEqual([...w.is(), w.s.info.limitHit?.at], was);
+    assert.deepEqual(was.slice(0, 3), wentOn ? ['busy', null, [said]] : ['limited', said, [said]]);
+  }))));
+});
+
+test('a limit that comes as the terminal takes a new size is told once, and has all its words as soon as they are read', async (t) => {
+  for (const [cols, first] of [[24, "You've hit your ses sion limit"], [38, "You've hit your session limit"]] as const) {
+    const w = session(t);
+    w.draw(notice(words('3am'), 120));
+    w.s.resize(cols, 30);
+    await w.look();
+    const { at } = w.s.info.limitHit!;
+    assert.ok(w.s.info.limitHit!.message.startsWith(first) && w.s.info.limitHit!.message !== words('3am'), `read cut at ${cols}: ${w.s.info.limitHit!.message}`);
+    await w.at(cols, '3am');
+    assert.deepEqual([w.s.info.limitHit, w.told.length], [{ at, message: words('3am') }, 1], String(cols));
+    w.goOn();
+    await w.at(120, '3am');
+    assert.equal(w.s.info.state, 'busy');
+  }
+});
+
+test('one limit is told once where its hook brings no words that Fleet knows, whichever comes first, and a notice that another one followed is an old one', async (t) => {
+  const broke = (w: ReturnType<typeof session>) => w.hook('StopFailure', { error: 'rate_limit' });
+  const after = session(t);
+  await after.at(120, '3am');
+  const { at } = after.s.info.limitHit!;
+  broke(after);
+  await after.at(47, '3am');
+  assert.deepEqual([after.is(), after.s.info.limitHit!.at], [['limited', words('3am'), [words('3am')]], at], 'the notice was read first');
+  const before = session(t);
+  broke(before);
+  await before.at(47, '3am');
+  assert.deepEqual(before.is(), ['limited', words('3am'), ['Usage limit reached']], 'the hook came first: the notice brings its words');
+  // No prompt was seen between the two (its hook can be lost).
+  await before.at(120, '3am', '8am');
+  await before.at(120, '3am');
+  assert.deepEqual(before.is(), ['limited', words('8am'), ['Usage limit reached', words('8am')]]);
 });
 
 test('a second limit is told from the screen alone, at every width, with the old notice above it or not; an older one that the owner scrolls to is not', async (t) => {
