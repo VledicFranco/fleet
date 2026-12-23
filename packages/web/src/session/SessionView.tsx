@@ -36,6 +36,7 @@ export function SessionView({ id }: { id: string }) {
   const s = fleet.sessions.find((x) => x.id === id);
   useLoginDone(s, fleet.accounts);
   const box = useHasBox(s);
+  const [link, setLink] = useState<string | null>(null);
   if (!s) {
     return (
       <div className="card empty">
@@ -62,11 +63,11 @@ export function SessionView({ id }: { id: string }) {
           <div><ToneIcon tone="unknown" label="" /> <span className="grow min0"><b>{node?.name ?? 'Its computer'} is offline.</b> This is how it was.</span></div>
         </div>
       )}
-      <Asks s={s} online={online} node={node?.name ?? 'this computer'} account={account?.name ?? s.accountId} others={others.length} suggestions={suggestions} asks={asks} />
+      <Asks s={s} online={online} node={node?.name ?? 'this computer'} account={account?.name ?? s.accountId} others={others.length} suggestions={suggestions} asks={asks} link={link} />
 
       <div className="session-main">
         <div className="session-term">
-          <TerminalPane sessionId={s.id} cols={s.cols} rows={s.rows} title={`${baseName(s.cwd)} — ${sessionName(s)}`} ended={!live} />
+          <TerminalPane sessionId={s.id} cols={s.cols} rows={s.rows} title={`${baseName(s.cwd)} — ${sessionName(s)}`} ended={!live} onLogin={s.role === 'login' ? setLink : undefined} />
           {live && <KeyBar sessionId={s.id} />}
           {box && <Composer key={s.id} s={s} asks={asks} />}
         </div>

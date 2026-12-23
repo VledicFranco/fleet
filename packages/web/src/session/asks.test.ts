@@ -102,3 +102,22 @@ test('what a session asks on a decision card stands first in its own panel, and 
     assert.equal(p.props('limit-handoff').disabled, true);
   } finally { store.stop(); await p.close(); }
 });
+
+test('the page a login asks to open has its buttons while its terminal shows it; where nothing can be copied, the address is shown whole', async () => {
+  const s = session({ state: 'gate', gate: 'login', role: 'login' }), href = 'https://claude.ai/oauth/authorize?a=1';
+  const at = (link: string | null) => createElement(Asks, { s, online: true, node: 'desk', account: 'main', others: 0, suggestions: [], asks: null, link });
+  const p = await draw(at(null));
+  let selected = 0;
+  put('getSelection', () => ({ selectAllChildren: () => { selected++; } }));
+  assert.equal(p.text('login-open'), null);
+  await p.show(at(href));
+  await wait(1000);
+  assert.match(p.text('login-open')!, /^Open the login page\s*claude\.ai$/);
+  assert.equal(p.text('login-address'), null);
+  await p.tap('login-copy');
+  assert.deepEqual([p.text('login-address'), selected], [href, 1]);
+  await p.show(at(null));
+  assert.equal(p.text('login-open'), null);
+  assert.deepEqual(sent(), []);
+  await p.close();
+});

@@ -7,10 +7,12 @@ import type { SessionInfo, Suggestion } from '@fleet/protocol';
 import { del, errorText, named, post, ui } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
 import { AnswerButton, askedText, Icon, shortPath, useLost, useQuestion, useSteady } from '../kit/index.ts';
+import { LoginLink } from './LoginLink.tsx';
 
-export function Asks({ s, online, node, account, others, suggestions, asks }: {
+export function Asks({ s, online, node, account, others, suggestions, asks, link = null }: {
   s: SessionInfo; online: boolean; node: string; account: string; /** How many other accounts its computer has. */ others: number;
   suggestions: Suggestion[]; /** Why nothing can be sent to it now. */ asks: string | null;
+  /** The page its login asks to open, as its terminal shows it. */ link?: string | null;
 }) {
   const base = `/api/sessions/${encodeURIComponent(s.id)}`;
   const lost = useLost() !== null;
@@ -30,7 +32,8 @@ export function Asks({ s, online, node, account, others, suggestions, asks }: {
       {online && s.state === 'gate' && s.gate !== 'trust' && (
         <div className="banner banner-needs" data-testid="gate-banner">
           <div><Icon name="login" /> <b className="grow min0">{s.role === 'login' ? 'Finish the login in the terminal below' : 'Claude Code is waiting at a setup screen'}</b></div>
-          <div className="muted small">{s.gate === 'login' || s.role === 'login' ? 'Press Enter to pick the subscription login, open the link it shows on any device, then paste the code here.' : 'Answer it in the terminal: click into it and type, or use the keys under it.'}</div>
+          <div className="muted small">{link ? 'Open the page on any device, log in there, then paste the code it gives you here.' : s.gate === 'login' || s.role === 'login' ? 'Press Enter to pick the subscription login, open the link it shows on any device, then paste the code here.' : 'Answer it in the terminal: click into it and type, or use the keys under it.'}</div>
+          {link && <LoginLink href={link} />}
         </div>
       )}
       {online && (s.state === 'limited' || s.limitHit) && (

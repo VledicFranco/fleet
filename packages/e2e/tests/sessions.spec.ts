@@ -25,16 +25,30 @@ test('add an account and log in through the browser terminal (onboarding -> OAut
   await page.waitForURL(/#\/session\//);
   await page.waitForFunction(() => !!(window as unknown as { __fleetTerm?: unknown }).__fleetTerm);
   await expectScreen(page, /Choose the text style that looks best with your terminal/);
+  await expect(page.getByTestId('login-open')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('01-onboarding.png') });
   await page.getByTestId('terminal').click();
   await page.keyboard.press('Enter');
   await expectScreen(page, /Select login method:/);
   await page.keyboard.press('Enter');
   await expectScreen(page, /Paste code here if prompted/);
+  // The address in the terminal is a button, with its host in sight, and can be copied whole. Nothing here leaves the machine.
+  const address = 'https://claude.ai/oauth/authorize?fake=1&code=true';
+  await page.context().route('https://claude.ai/**', (r) => r.fulfill({ contentType: 'text/html', body: 'the login page' }));
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await expect(page.getByTestId('login-open')).toHaveText(/Open the login page\s*claude\.ai$/);
+  const popup = page.waitForEvent('popup');
+  await page.getByTestId('login-open').click();
+  await expect.poll(async () => (await popup).url()).toBe(address);
+  await (await popup).close();
+  await page.getByTestId('login-copy').click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(address);
   await page.screenshot({ path: test.info().outputPath('02-oauth-url.png') });
+  await page.getByTestId('terminal').click();
   await page.keyboard.type('CODE-FROM-MY-PHONE');
   await page.keyboard.press('Enter');
   await expectScreen(page, /Login successful/);
+  await expect(page.getByTestId('login-open')).toHaveCount(0);
   await page.keyboard.press('Enter');
   // The node auto-trusts its own scratch dir, sees the main screen, checks `claude auth status`, closes the login session.
   await expect.poll(async () => (await fleet.account('personal')).status, { timeout: 15_000 }).toBe('ready');

@@ -108,7 +108,8 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   dialog that chooses, makes or changes a persona.
 - `session` owns the xterm.js terminal (`Terminal.tsx`), which the keyboard enters with Enter and leaves with F6, and what a
   session asks above it (`Asks.tsx`), what Claude said last beside it (`LastAnswer.tsx`), whether its prompt box has a use
-  (`box.ts`: not once it ended), and the end of a login (`login.ts`). `list` is the canvas as rows, with the finished sessions and the
+  (`box.ts`: not once it ended), the page a login asks to open
+  (`link.ts` reads it from the terminal, `LoginLink.tsx` offers it), and the end of a login (`login.ts`). `list` is the canvas as rows, with the finished sessions and the
   running tasks (`Tasks.tsx`; RFC 002 A-4).
 
 ## Verification
@@ -123,7 +124,7 @@ form, and an opened card whose list moves or changes; `plugins/accounts.test.ts`
 `measure/measure.test.ts`: when a page counts as looked at, what is kept while the hub is away, and the week's line;
 `data/data.test.ts`: reconnect delays, when a page is stale, a reveal without a password, a 401 asking for a new cookie,
 whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's place, the domains, when a new or restarted page has been greeted); what a second tap, a busy fleet or a half-typed line does over time, on a page without a browser
-(`page.testkit.ts`, which also lets a test import the canvas's cards, whose plugin faces import stylesheets: `kit/moved.test.ts`, `kit/route.test.ts` (the history as the page walks it), `decisions/tray.test.ts`, `decisions/asked-here.test.ts`, `session/asks.test.ts`, `session/composer.test.ts` (words that a move to another account cut are back in the box), `session/last-answer.test.ts`, `kit/question.test.ts`, `list/ListView.test.ts`, `new-session/NewSession.test.ts` (a refused start brought into view), `new-session/form.test.ts` (what it remembers), `audit/audit.test.ts`, and `thread`, `dock` (her panel's messages on their way among them) and `composer.test.ts` in
+(`page.testkit.ts`, which also lets a test import the canvas's cards, whose plugin faces import stylesheets: `kit/moved.test.ts`, `kit/route.test.ts` (the history as the page walks it), `decisions/tray.test.ts`, `decisions/asked-here.test.ts`, `session/asks.test.ts`, `session/composer.test.ts` (words that a move to another account cut are back in the box), `session/last-answer.test.ts`, `session/link.test.ts` (which addresses are a login's), `kit/question.test.ts`, `list/ListView.test.ts`, `new-session/NewSession.test.ts` (a refused start brought into view), `new-session/form.test.ts` (what it remembers), `audit/audit.test.ts`, and `thread`, `dock` (her panel's messages on their way among them) and `composer.test.ts` in
 `lysica/`); with another commander chosen through
 `commander.testkit.ts`, Fleet's own words say her name and follow a switch while what they quote keeps its words, the word
 "Lysica" in it too and her session, which keeps the name Lysica, is shown by hers (`words.test.ts` in `decisions/`, `mission/`, `list/`, `vault/`,

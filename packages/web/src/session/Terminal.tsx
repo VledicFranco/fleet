@@ -11,6 +11,7 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import type { TermSnapshot } from '@fleet/protocol';
 import { wsManager, type TermHandler } from '../data/index.ts';
 import { chunkInput } from '@fleet/protocol/browser';
+import { loginLink } from './link.ts';
 
 declare global {
   interface Window {
@@ -18,12 +19,11 @@ declare global {
   }
 }
 
-function screenText(term: Terminal): string {
+function screenRows(term: Terminal): string[] {
   const buf = term.buffer.active;
-  const lines: string[] = [];
-  for (let i = buf.baseY; i < buf.baseY + term.rows; i++) lines.push((buf.getLine(i)?.translateToString(true) ?? '').replace(/\s+$/, ''));
-  return lines.join('\n').replace(/\n+$/, '');
+  return Array.from({ length: term.rows }, (_, i) => (buf.getLine(buf.baseY + i)?.translateToString(true) ?? '').replace(/\s+$/, ''));
 }
+const screenText = (term: Terminal): string => screenRows(term).join('\n').replace(/\n+$/, '');
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
@@ -56,7 +56,10 @@ function followEnd(term: Terminal, frame: HTMLElement): { follow: () => void; st
   return { follow, stop: () => { sized.disconnect(); frame.removeEventListener('scroll', look); } };
 }
 
-export function TerminalPane({ sessionId, cols, rows, title, ended }: { sessionId: string; cols: number; rows: number; title?: string; /** Nothing more comes: with nothing in it, it is not shown. */ ended: boolean }) {
+export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin }: {
+  sessionId: string; cols: number; rows: number; title?: string; /** Nothing more comes: with nothing in it, it is not shown. */ ended: boolean;
+  /** For a login's terminal alone: told the page it asks to open, and null once that is gone from it. */ onLogin?: (href: string | null) => void;
+}) {
   const hostRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -64,6 +67,8 @@ export function TerminalPane({ sessionId, cols, rows, title, ended }: { sessionI
   const [error, setError] = useState<string | null>(null);
   const [attached, setAttached] = useState(false);
   const [blank, setBlank] = useState(false);
+  const login = useRef(onLogin);
+  login.current = onLogin;
 
   useEffect(() => {
     const host = hostRef.current, frame = frameRef.current;
@@ -109,6 +114,7 @@ export function TerminalPane({ sessionId, cols, rows, title, ended }: { sessionI
     const written = () => {
       end.follow();
       setBlank(term.buffer.active.baseY === 0 && lastLine(term) < 0);
+      login.current?.(loginLink(screenRows(term)));
     };
 
     let lastSeq = -1;
@@ -146,6 +152,7 @@ export function TerminalPane({ sessionId, cols, rows, title, ended }: { sessionI
       input.dispose();
       resized.dispose();
       end.stop();
+      login.current?.(null);
       term.dispose();
       termRef.current = null;
       fitRef.current = null;
