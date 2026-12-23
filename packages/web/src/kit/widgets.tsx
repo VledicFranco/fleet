@@ -1,6 +1,6 @@
 // Small presentational pieces the views share: the session state badge, the usage meter, the event list, the button that
 // answers something, the modal shell, the confirm dialog, toasts and keyboard hints.
-import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ComponentPropsWithoutRef, type KeyboardEvent as KeyPress, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import { errorText, named, ui, useUi } from '../data/index.ts';
@@ -154,6 +154,10 @@ export function Modal({ title, icon, onClose, children, wide, testId }: { title:
   );
 }
 
+/** A key still held down from the button that opened the dialog answers nothing in it. */
+const freshKey = (e: KeyPress<HTMLButtonElement>) => { if (e.repeat) e.preventDefault(); };
+
+/** The keyboard starts on the yes, and where that cannot be undone on «Cancel». */
 export function ConfirmDialog() {
   const { dialog } = useUi();
   const [busy, setBusy] = useState(false);
@@ -169,8 +173,8 @@ export function ConfirmDialog() {
       <p className="modal-text">{dialog.body}</p>
       {error && <div className="error" data-testid="confirm-error">{error}</div>}
       <footer className="modal-foot">
-        <button className="btn" onClick={() => ui.close()} data-testid="confirm-no">Cancel</button>
-        <button className={`btn ${dialog.danger ? 'btn-danger-solid' : 'btn-primary'}`} disabled={busy} onClick={() => void yes()} data-testid="confirm-yes" autoFocus>{busy ? 'Working…' : dialog.confirmLabel}</button>
+        <button className="btn" onClick={() => ui.close()} onKeyDown={freshKey} data-testid="confirm-no" autoFocus={!!dialog.danger}>Cancel</button>
+        <button className={`btn ${dialog.danger ? 'btn-danger-solid' : 'btn-primary'}`} disabled={busy} onClick={() => void yes()} onKeyDown={freshKey} data-testid="confirm-yes" autoFocus={!dialog.danger}>{busy ? 'Working…' : dialog.confirmLabel}</button>
       </footer>
     </Modal>
   );

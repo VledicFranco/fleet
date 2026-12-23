@@ -68,9 +68,14 @@ test('add an already logged-in account with a button, then remove it with a butt
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('account-remove-adopted')).toBeHidden();
   await expect(menu).toBeFocused();
+  // With the keyboard, and the key held a moment too long: what cannot be undone starts on «Cancel», and neither is pressed by it.
   await menu.press('Enter');
-  await page.getByTestId('account-remove-adopted').click();
+  await page.getByTestId('account-remove-adopted').focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
   await expect(page.getByTestId('confirm-dialog')).toContainText('left exactly as it is');
+  await expect(page.getByTestId('confirm-no')).toBeFocused();
+  await expect(page.getByTestId('account-row-adopted')).toHaveCount(1);
   await page.getByTestId('confirm-yes').click();
   await expect(page.getByTestId('account-row-adopted')).toHaveCount(0);
   expect(fs.existsSync(path.join(existing, '.fake-credentials.json'))).toBe(true);

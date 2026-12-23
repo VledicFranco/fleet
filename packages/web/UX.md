@@ -146,6 +146,8 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   says what it wants in place of its last answer. A row's time never has a line of its own.
 - **A long form keeps its main button in sight**: its foot stays at the bottom of the screen and the fields fade under it
   (`.form-foot`). What has the focus, or is refused, comes to rest above it.
+- **A dialog that asks about what cannot be undone starts on «Cancel»**, any other on its yes. A key still held from the
+  button that opened it presses neither.
 - A folder in the list of folders is named whole; on a phone where it is stands under its name.
 
 ## Words other people or a model wrote
