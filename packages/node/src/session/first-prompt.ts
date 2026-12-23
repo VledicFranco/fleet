@@ -7,8 +7,8 @@ import { sleep } from '../util.ts';
 const IDLE_MS = 5 * 60_000;
 /** Between idle and the paste. */
 const PAUSE_MS = 300;
-/** Why it is given up. */
-const GIVEN_UP = 'its session was stopped, or ended, before it went in';
+/** Why it is given up: it was not typed, or it was and may have gone with that claude. */
+const GIVEN_UP = 'its session was stopped, or ended, before it went in', NOT_TAKEN = 'its session was stopped, or ended, before anything said that it was taken';
 
 /** What it needs of its session, whose claude is a `P`. */
 export interface FirstPrompt<P> {
@@ -34,6 +34,7 @@ export async function typeFirst<P>(s: FirstPrompt<P>): Promise<void> {
     if (s.moved(from)) continue;
     const r = await s.type().catch(() => null);
     if (r === null && s.over()) continue;
-    if (r?.accepted || s.over() || !s.moved(from)) { s.event('session.initial-prompt', { accepted: r?.accepted ?? false }); return; }
+    if (!r?.accepted && s.over()) { s.event('session.initial-prompt.skipped', { reason: NOT_TAKEN }); return; }
+    if (r?.accepted || !s.moved(from)) { s.event('session.initial-prompt', { accepted: r?.accepted ?? false }); return; }
   }
 }

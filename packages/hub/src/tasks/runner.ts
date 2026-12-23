@@ -3,16 +3,17 @@
 // worker says. Decisions are rules/tasks.ts; this file does them: spawn, check, prompt again, record, announce
 // (`task.*` events). Every write names the statuses it may change, so a stale step (a tick that read the task before a
 // Stop decided it) never brings a task back; a final task stays final. A step that fails is logged and retried on a
-// later tick; nothing here throws into the hub. What becomes of the worker once its task ended is workers.ts.
+// later tick; nothing here throws into the hub. What becomes of the worker once its task ended is workers.ts; how Fleet prompts it, prompts.ts.
 import { DoneCheck, supervisorWordsRefusal, type Actor, type FleetEvent, type SessionInfo, type TaskInfo, type TaskStatus, type WrittenWith } from '@fleet/protocol';
 import { HttpError, noRoom, saysNoRoom } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import {
-  afterCheck, afterLapse, arbitrate, cancelStops, checkVerdict, deadlineReason, DRIVE_ALL, endStops, FINAL, leaseStep, lowest, pastDeadline, retryPrompt, roomReason,
-  TASK_LIMITS, promptOfHersRefusal, taskCharter, taskPrompt, trustOfWords, type TaskMove,
+  afterCheck, afterLapse, cancelStops, checkVerdict, deadlineReason, DRIVE_ALL, endStops, FINAL, leaseStep, lowest, pastDeadline, retryPrompt, roomReason,
+  TASK_LIMITS, taskCharter, taskPrompt, trustOfWords, type TaskMove,
 } from '../rules/index.ts';
 import { ACTIVE_TASKS, type TaskStore } from '../store/index.ts';
 import { TaskFolders } from './folders.ts';
+import { promptsAs, TaskPrompts } from './prompts.ts';
 import { TaskWorkers } from './workers.ts';
 
 export interface TaskInput {
@@ -58,12 +59,15 @@ export class TaskRunner {
   readonly folders: TaskFolders;
   /** The tasks' workers: told by the routes that the owner wrote in one, or that one is stopped by hand. */
   readonly workers: TaskWorkers;
+  /** What Fleet types into them. */
+  private readonly prompts: TaskPrompts;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
   private readonly onEvent = (ev: FleetEvent) => {
     this.folders.settled(ev);
     if (ev.kind === 'hook.Stop' && ev.sessionId) void this.stopped(ev.sessionId);
     if (ev.kind === 'session.exited' && ev.sessionId && ev.nodeId) this.workers.ended(ev.sessionId, ev.nodeId, ev.at);
+    if (ev.kind === 'session.initial-prompt.skipped' && ev.sessionId) this.workers.untold(ev.sessionId);
   };
   private readonly onTyped = (sessionId: string) => { this.workers.ownerWrote(sessionId); };
 
@@ -72,6 +76,7 @@ export class TaskRunner {
     this.folders = new TaskFolders(hub, store, this.now);
     this.log = o.log ?? ((l) => console.log(`[fleet-hub] ${l}`));
     this.workers = new TaskWorkers(hub, store, this.now, this.log);
+    this.prompts = new TaskPrompts(hub, store, this.now, this.log, (t, kind) => { this.announce(t, kind); });
   }
 
   start(): void {
@@ -203,7 +208,9 @@ export class TaskRunner {
     // The same for one whose work a restart cut, until it goes on or the owner said: a retry would start it again, and cost an attempt.
     const nodeReady = Boolean(node?.online && this.hub.reported.has(t.nodeId) && !(t.sessionId && (this.hub.unread.has(t.sessionId) || this.o.held?.(t.sessionId))));
     if (t.suggestionId !== null && !this.retryPending(t)) { this.retryDecided(t); return; } // the worker's next stop decides
-    switch (leaseStep(t, { session, nodeReady }, this.now())) {
+    const step = leaseStep(t, { session, nodeReady }, this.now());
+    if (session && (step === 'renew' || step === 'recheck') && this.store.owesBrief(t.id)) { this.prompts.tell(t, session); return; } // nothing it did is of this task yet
+    switch (step) {
       case 'deadline': this.finish(t, 'residual', { reason: deadlineReason(t) }); return;
       case 'claim': await this.claim(t); return;
       case 'renew': case 'hold': this.store.update(t.id, { attempts: t.attempts, from: RUNNING }, { leaseUntil: this.leaseEnd() }, this.iso()); return;
@@ -300,6 +307,7 @@ export class TaskRunner {
     const t = this.store.bySession(sessionId);
     if (t?.status !== 'working' || this.o.held?.(sessionId)) return;
     if (t.suggestionId !== null && !this.retryPending(t) && this.retryDecided(t)) return; // the owner dismissed its retry
+    if (this.store.owesBrief(t.id)) return; // a turn of somebody else's: the next tick tells it the task
     await this.verify(this.store.get(t.id) ?? t);
   }
 
@@ -365,10 +373,7 @@ export class TaskRunner {
   private sendBack(t: TaskInfo, why: string): void {
     const s = t.sessionId ? this.hub.sessions.get(t.sessionId) : undefined;
     if (!s) return;
-    const actor = t.createdBy === 'supervisor' ? 'supervisor' : 'human';
-    const a = arbitrate(actor, s, this.hub.humanIsActive(s.id), 'prompt', this.hub.db.setting(DRIVE_ALL) === 'true');
-    const prompt = retryPrompt(t, why);
-    const waits = a.verdict === 'refuse' ? a.reason : this.hub.telling.has(s.id) ? 'a note of Fleet\'s goes first' : a.verdict === 'ok' && actor === 'supervisor' ? promptOfHersRefusal(s, prompt) : null;
+    const actor = promptsAs(t), a = this.prompts.may(actor, s), prompt = retryPrompt(t, why), waits = this.prompts.waits(actor, s, a, a.verdict === 'suggest' ? null : prompt);
     if (waits !== null) {
       this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', reason: `retry waits: ${waits}`, checkedAt: this.iso() }, this.iso());
       return;

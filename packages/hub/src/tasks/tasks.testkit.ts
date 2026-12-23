@@ -11,8 +11,8 @@ import { TaskRunner } from './index.ts';
 /** `ms`: how long the hub waits for its answer, where it says so. */
 type Call = { method: string; params: Record<string, unknown>; ms?: number };
 
-/** A hub with one computer and one ready account; `check` answers the done-check, `spawnFails` fails spawns, `refuses` is the node's refusal of one, `says` the one in its last reading, `lost` what a lost link gives, `unprompted` its refusal of a prompt, the error a submit fails with, or why nothing says that one it typed was sent (`reason`); `slowSubmit` holds a submit's answer; `stops` says how the nth stop asked of it goes: it fails with this error, is answered yes while the session runs on (`runs`), is answered once a promise says how, or ends it (null, and without `stops`). */
-export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; refuses?: () => string | null; says?: () => string | null; lost?: () => HttpError | null; unprompted?: () => string | HttpError | { reason: string } | null; slowSubmit?: () => Promise<void> | null; slowSpawn?: Promise<void>; stops?: (n: number) => Error | 'runs' | null | Promise<Error | 'runs' | null>; full?: string[]; pick?: string | null; budget?: { full: boolean; holds: string[] } } = {}) {
+/** A hub with one computer and one ready account; `check` answers the done-check, `spawnFails` fails spawns, `refuses` is the node's refusal of one, `says` the one in its last reading, `lost` what a lost link gives, `unprompted` its refusal of a prompt, the error a submit fails with, or why nothing says that one it typed was sent (`reason`); `slowSubmit` holds a submit's answer; `took` gives the nth one, or fails it; `stops` says how the nth stop asked of it goes: it fails with this error, is answered yes while the session runs on (`runs`), is answered once a promise says how, or ends it (null, and without `stops`). */
+export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean; refuses?: () => string | null; says?: () => string | null; lost?: () => HttpError | null; unprompted?: () => string | HttpError | { reason: string } | null; slowSubmit?: () => Promise<void> | null; took?: (n: number) => unknown; slowSpawn?: Promise<void>; stops?: (n: number) => Error | 'runs' | null | Promise<Error | 'runs' | null>; full?: string[]; pick?: string | null; budget?: { full: boolean; holds: string[] } } = {}) {
   let clock = Date.UTC(2026, 11, 14, 10, 0);
   const calls: Call[] = [];
   const events: FleetEvent[] = [];
@@ -24,6 +24,7 @@ export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean;
   let spawned = 0;
   let checks = 0;
   let stops = 0;
+  let submits = 0;
   const settings = new Map<string, string>();
   const humans = new Set<string>();
   const suggestions: Array<{ id: number; sessionId: string; text: string; status: string; integrity?: string }> = [];
@@ -68,7 +69,7 @@ export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean;
       }
       if (method === 'workdirs.resolve') return { cwd: String(params.cwd).replace(/\/\.\//g, '/').replace(/\/+$/, '') };
       if (method === 'session.check') { const a = o.check?.(++checks); if (a instanceof Error) throw a; return a; }
-      if (method === 'session.submit') { await o.slowSubmit?.(); const refused = o.unprompted?.(); if (refused instanceof HttpError) throw refused; if (typeof refused === 'string') throw nodeError(refused); if (refused) return { accepted: false, ...refused }; }
+      if (method === 'session.submit') { await o.slowSubmit?.(); const refused = o.unprompted?.(); if (refused instanceof HttpError) throw refused; if (typeof refused === 'string') throw nodeError(refused); if (refused) return { accepted: false, ...refused }; const a = o.took?.(++submits); if (a instanceof Error) throw a; if (a) return a; }
       if (method === 'session.kill') {
         const how = await (o.stops?.(++stops) ?? null);
         if (how instanceof Error) throw how;

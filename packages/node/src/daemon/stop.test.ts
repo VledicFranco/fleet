@@ -182,7 +182,7 @@ test('the first prompt of a worker that is stopped, or whose claude ends, before
   const { all, spawner } = stubs(), f = fixture(spawner);
   type W = { s: ManagedSession; claude: Stub };
   const idle = (w: W) => { w.s.handleHook({ hook_event_name: 'SessionStart' }); };
-  /** What happens to a worker that was given «build it», what its claude was typed by then, and whether the timeline says that its first prompt was not sent. */
+  /** What happens to a worker that was given «build it», what its claude was typed by then, and whether that prompt was still not typed: the timeline says that it was not sent, and which. */
   const ways: Array<[string, (w: W) => unknown, RegExp | null, boolean]> = [
     ['stopped before it was idle', (w) => { w.claude.obeys = true; return w.s.stop(); }, null, true],
     ['ended by itself before it was idle', (w) => { w.claude.end(); }, null, true],
@@ -198,7 +198,7 @@ test('the first prompt of a worker that is stopped, or whose claude ends, before
     ['a stop that failed', (w) => assert.rejects(w.s.stop(), /the stop failed/), null, true],
   ];
   try {
-    const done = await Promise.allSettled(ways.map(async ([way, happens, typed, skipped]) => {
+    const done = await Promise.allSettled(ways.map(async ([way, happens, typed, given]) => {
       const { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: way, prompt: 'build it' }), s = f.d.session(id), claude = all.find((p) => p.pid === s.pty!.pid)!;
       await happens({ s, claude });
       if (claude.exit) await f.d.handoff({ sessionId: id, toAccountId: 'acc_2' });
@@ -211,7 +211,7 @@ test('the first prompt of a worker that is stopped, or whose claude ends, before
       assert.deepEqual([claude.written.filter((x) => x !== KEYS.enter).length, typed?.test(claude.written[0]) ?? true], [typed ? 1 : 0, true], way);
       const said = () => f.of(id).filter((e) => e.kind.startsWith('session.initial-prompt')).map((e) => [e.kind, e.data]);
       await until(() => said().length > 0);
-      assert.deepEqual(said(), [skipped ? ['session.initial-prompt.skipped', { reason: 'its session was stopped, or ended, before it went in' }] : ['session.initial-prompt', { accepted: false }]], way);
+      assert.deepEqual(said(), [['session.initial-prompt.skipped', { reason: `its session was stopped, or ended, before ${given ? 'it went in' : 'anything said that it was taken'}` }]], way);
     }));
     assert.deepEqual(done.flatMap((d) => (d.status === 'rejected' ? [String((d.reason as Error).message)] : [])), []);
   } finally { for (const p of all) p.end(); f.cleanup(); }

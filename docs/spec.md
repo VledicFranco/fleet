@@ -948,6 +948,13 @@ in `store/tasks.ts` (the hub's SQLite file).
   in a way the hub cannot read («Node <-> hub» 10), nothing lapses. A task waiting for
   the owner holds no lease: closing its worker changes nothing. Every write names the statuses it may change, so a
   step that read a task before another decided it never brings it back.
+- **A worker that was never told its task.** Its computer gives the objective up where the worker was stopped or ended before that was seen taken, or was not idle within 5
+  minutes («A spawn's first prompt»), since it cannot tell a canceled task from one still at work. The hub can: it keeps on the task's record that the worker is still to be told (`brief_owed`: that session; not in
+  `TaskInfo`), and where that session runs while the task does, it sends the objective again at the first tick that finds it idle (`session.submit`, `wait: false`; for a task Lysica filed `by: 'supervisor'`, and
+  no suggestion though she only observes the worker, as at its start). Until then nothing is checked, neither at a `Stop` nor after a minute, and no attempt is spent. The timeline says `task.started` again
+  once its computer took it, or might have. It waits, with the reason `its worker is not told the task yet: …`, for what a retry waits for, and is sent again where its computer refused it with nothing typed, or
+  a handoff or a stop cut it. A worker that stays gone for a lease is replaced as above, and the new one is told as it starts. Not certain: where the hub went away before the answer, or none came, it is
+  not sent a second time, so that it never stands there twice; if it was lost, the next check judges a worker that was told nothing.
 - **Deciding:** when the worker stops (Claude Code's `Stop` hook) the hub checks: a file check goes to the node
   (`session.check {sessionId, path, contains?, since?}` → `{exists, bytes, contains, fresh, refused}`: read-only,
   confined to the session's folder through symlinks, opened without following a link or blocking, 1 MB read for
@@ -1652,7 +1659,8 @@ one joins it (a spawn's first prompt, typed again there, joins itself), though b
 **A spawn's first prompt** (a task's objective among them) belongs to the run it was given to. A handoff carries it on, as above. A stop for good (the owner's, the supervisor's, Fleet's own as its task ended), also one
 that fails, gives it up, and so does an end of its `claude` whose place no other takes (`/exit`, a crash, a start on the other account that failed): whatever is started in that session later, and however soon, is typed
 nothing of it. The event `session.initial-prompt.skipped` says so, with the reason `its session was stopped, or ended, before it went in` (`session never became idle` after 5 minutes); where it was pasted by then,
-`session.initial-prompt {accepted: false}` does. Only the node's memory holds it: a restart of the node before it went in loses it, and no event says so.
+`… before anything said that it was taken`. The hub then sends a task's objective again as long as that task is at work («Tasks», «A worker that was never told its task»); any other session's
+first prompt is sent again by nobody, and its timeline says «First prompt was not sent». Only the node's memory holds it: a restart of the node before it went in loses it, and no event says so.
 
 **A note of Fleet's** (`session.note {sessionId, text}` → the same answer as `session.submit`): what the hub types by itself (release
 news and that outside events wait for Lysica, the end of a decision card for the session that asked, what has a session go on whose work a restart cut) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and

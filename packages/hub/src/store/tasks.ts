@@ -24,10 +24,11 @@ export interface NewTask {
 }
 
 /**
- * Two things stay on this record, and nobody outside the hub is told (A-24). `stopOwed`: Fleet ended the task and its worker
- * is still to be stopped. `ownerWrote`: '' as a hub that notes where the owner writes starts a worker for it.
+ * Three things stay on this record, and nobody outside the hub is told. `stopOwed`: Fleet ended the task and its worker
+ * is still to be stopped (A-24). `ownerWrote`: '' as a hub that notes where the owner writes starts a worker for it.
+ * `briefOwed`: the worker that was never told the task (`briefUntold`), null once it is.
  */
-export type TaskPatch = Partial<Pick<TaskInfo, 'status' | 'sessionId' | 'accountId' | 'attempts' | 'leaseUntil' | 'reason' | 'verified' | 'finishedAt' | 'cwd' | 'startedAt' | 'checkedAt' | 'suggestionId' | 'startLost'> & { stopOwed: boolean; ownerWrote: '' }>;
+export type TaskPatch = Partial<Pick<TaskInfo, 'status' | 'sessionId' | 'accountId' | 'attempts' | 'leaseUntil' | 'reason' | 'verified' | 'finishedAt' | 'cwd' | 'startedAt' | 'checkedAt' | 'suggestionId' | 'startLost'> & { stopOwed: boolean; ownerWrote: ''; briefOwed: string | null }>;
 
 /**
  * An ended task whose worker is still to be stopped. `asked`: Fleet's last stop may end it, or did. `ownerWrote`: the
@@ -38,6 +39,7 @@ export type OwedStop = TaskInfo & { asked: boolean; ownerWrote: string | null };
 const COLS: Record<keyof TaskPatch, string> = {
   status: 'status', sessionId: 'session_id', accountId: 'account_id', attempts: 'attempts', leaseUntil: 'lease_until',
   reason: 'reason', verified: 'verified', finishedAt: 'finished_at', cwd: 'cwd', startedAt: 'started_at', checkedAt: 'checked_at', suggestionId: 'suggestion_id', startLost: 'start_lost', stopOwed: 'stop_owed', ownerWrote: 'owner_wrote',
+  briefOwed: 'brief_owed',
 };
 
 export const ACTIVE: readonly TaskStatus[] = ['queued', 'working', 'verifying', 'suspended'];
@@ -49,11 +51,11 @@ export class TaskStore {
         output TEXT NOT NULL, done TEXT NOT NULL, node_id TEXT NOT NULL, cwd TEXT NOT NULL, account_id TEXT, model TEXT,
         session_id TEXT, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL,
         lease_until TEXT, deadline_at TEXT NOT NULL, reason TEXT, verified INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL,
-        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT, started_at TEXT, checked_at TEXT, suggestion_id INTEGER, start_lost INTEGER, stop_owed INTEGER, owner_wrote TEXT);
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT, started_at TEXT, checked_at TEXT, suggestion_id INTEGER, start_lost INTEGER, stop_owed INTEGER, owner_wrote TEXT, brief_owed TEXT);
       CREATE INDEX IF NOT EXISTS tasks_status ON tasks(status, id);
     `);
     // A table made before these columns existed gets them.
-    addColumns(db, 'tasks', { started_at: 'TEXT', checked_at: 'TEXT', suggestion_id: 'INTEGER', start_lost: 'INTEGER', integrity: 'TEXT', stop_owed: 'INTEGER', owner_wrote: 'TEXT' });
+    addColumns(db, 'tasks', { started_at: 'TEXT', checked_at: 'TEXT', suggestion_id: 'INTEGER', start_lost: 'INTEGER', integrity: 'TEXT', stop_owed: 'INTEGER', owner_wrote: 'TEXT', brief_owed: 'TEXT' });
     db.exec('CREATE INDEX IF NOT EXISTS tasks_stop_owed ON tasks(id) WHERE stop_owed > 0'); // 1: owed; 2: and asked for
   }
 
@@ -115,6 +117,16 @@ export class TaskStore {
   ownerWrote(id: number, sessionId: string): void {
     this.db.prepare(`UPDATE tasks SET owner_wrote = ? WHERE id = ? AND (session_id IS NULL OR session_id = ?) AND owner_wrote IS NOT ?
       AND (stop_owed > 0 OR status IN (${ACTIVE.map(() => '?').join(',')}))`).run(sessionId, id, sessionId, sessionId, ...ACTIVE);
+  }
+
+  /** This session's first prompt never went in: the task's brief, where it is the worker of one at work. By the session, as `ownerWrote`: another worker has its own. */
+  briefUntold(id: number, sessionId: string): void {
+    this.db.prepare(`UPDATE tasks SET brief_owed = ? WHERE id = ? AND status IN (${ACTIVE.map(() => '?').join(',')})`).run(sessionId, id, ...ACTIVE);
+  }
+
+  /** Whether the task's worker was never told it. */
+  owesBrief(id: number): boolean {
+    return this.db.prepare('SELECT 1 FROM tasks WHERE id = ? AND brief_owed = session_id').get(id) !== undefined;
   }
 
   /** How many tasks were filed since `since` (an ISO time). */

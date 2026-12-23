@@ -43,11 +43,20 @@ export class TaskWorkers {
   }
 
   /** The owner wrote in this session (keys in its terminal, a prompt of theirs): a task's worker then stays when the task ends. */
-  ownerWrote(sessionId: string): void {
+  ownerWrote(sessionId: string): void { this.noted(sessionId, 'the owner wrote in its worker', (id) => { this.store.ownerWrote(id, sessionId); }); }
+
+  /**
+   * This session's first prompt never went in, as its computer says, which gives it up with the run it was for, or after five minutes. It cannot
+   * tell whether the task it is from was canceled: where that is still at work, its worker is told it again (prompts.ts `tell`).
+   */
+  untold(sessionId: string): void { this.noted(sessionId, 'its worker was never told it', (id) => { this.store.briefUntold(id, sessionId); }); }
+
+  /** Writes this down on the task whose worker the session is, by its name, if it is one's. */
+  private noted(sessionId: string, what: string, write: (id: number) => void): void {
     const s = this.hub.sessions.get(sessionId);
     const task = s?.role === 'worker' ? /^task-([1-9]\d*)$/.exec(s.name ?? '')?.[1] : undefined;
     if (!task) return;
-    try { this.store.ownerWrote(Number(task), sessionId); } catch (e) { this.log(`task ${task}: it could not be written down that the owner wrote in its worker (${said(e)})`); }
+    try { write(Number(task)); } catch (e) { this.log(`task ${task}: it could not be written down that ${what} (${said(e)})`); }
   }
 
   /**
