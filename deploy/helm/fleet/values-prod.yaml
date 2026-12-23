@@ -10,9 +10,9 @@ hub:
   nodePort: 30300
   env:
     FLEET_KEEPER_WATCH_MS: "15000"
-    # No FLEET_SUPERVISOR_MAX_WORKERS (her workers at once, on all computers). Fleet stops a worker when its task ends (A-24, #359), but on a
-    # Windows computer that ends nothing yet (N-14, #358), and one she started outside a task stays until somebody stops it, which she may not
-    # while «drives every worker» is off: such ones would fill it. Each computer's FLEET_MAX_SESSIONS holds.
+    # No FLEET_SUPERVISOR_MAX_WORKERS (her workers at once, on all computers). Fleet stops a worker when its task ends (A-24, #359; on a
+    # Windows computer too, N-14, #358), but one she started outside a task stays until somebody stops it, which she may not while «drives
+    # every worker» is off: such ones would fill it. Each computer's FLEET_MAX_SESSIONS holds.
     # First value: her starts in any 60 minutes, sessions and tasks: how fast she starts, not how many still run. 20 is a guess: no day
     # of use says it is right.
     FLEET_SUPERVISOR_STARTS_PER_HOUR: "20"

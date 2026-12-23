@@ -952,13 +952,14 @@ in `store/tasks.ts` (the hub's SQLite file).
   - The timeline has it as `audit.kill` (actor `system`) as the stop is settled, by the hub that settles it: `{task, reason}`, the reason
     `its task is solved`, `its task ended unsolved` or `its task was canceled`. The first stop that does not go through is there too, once for each task
     and hub: `{task, failed}`; every other reason after it is in the hub's log only. No stop is written down where the session ended another way: before one
-    was asked for, after its computer refused the last one, after its computer said of one that it was done and it was not, after the owner or Lysica
+    was asked for, after its computer refused the last one or answered that it failed (also where the worker ends of it later), after its computer said of one that it was done and it was not, after the owner or Lysica
     had the session stopped themself since Fleet last asked (their own `audit.kill` tells of it, and that hub asks for none in the 10 seconds or so after), or, where the
     owner wrote in it, after a stop that did not go through.
   - A task that ended while its worker was starting has it stopped once the start is answered; with that answer lost, once the
     worker shows under its name (`task-<id>`), for as long as a lease (2 minutes) after the end and until its computer has reported.
-  - Not done: on a Windows computer the stop does not end Claude Code yet (N-14): it stays owed, and is asked for until it does. A worker that a release
-    before this one started stays, also when its task ends under this one, as nobody noted whether the owner wrote in it: that is so once, for the tasks at work as this
+  - On a Windows computer the stop ends the worker too («Stopping and cleanup», N-14). A node there from before N-14 answers that it is done while the worker runs on: the
+    stop stays owed, and is asked for until it has ended.
+  - Not done: a worker that a release before this one started stays, also when its task ends under this one, as nobody noted whether the owner wrote in it: that is so once, for the tasks at work as this
     release goes live. Tasks that ended before it keep their worker too. A hub gone back to such a release stops none and does not note where the owner
     writes: a worker they wrote in only then is stopped if this release comes back and its task ends, where this release had started that worker or an earlier
     one of the same task.
@@ -1573,8 +1574,9 @@ there or it takes a prompt, and then decides as above. Whether it may go to that
 nothing typed. A prompt already on its way in as the handoff begins goes with the claude that is stopped: if its Enter was not pressed yet it is not pressed any more, and the answer is `{accepted: false}`, never
 `queued`, also where that claude just took it or had it in its queue. Whoever sent it keeps the words, and can send them again. A spawn's first prompt the node types again itself, once the session is idle on the
 new account; the event `session.initial-prompt` comes only then. Known limits: keys typed into its terminal meanwhile still go into the claude that is stopped, and what they sent is cut with it. A prompt that claude
-took just before it stopped stands in the conversation already, so sent again it stands there twice. And where the handoff is refused after its wait, as that account is gone or needs a login by then, the claude runs
-on: a prompt whose Enter was pressed can still be taken there, and one whose Enter was not stands in its box, where the next one joins it, though both were answered `{accepted: false}`.
+took just before it stopped stands in the conversation already, so sent again it stands there twice. And where the handoff is refused after its wait, as that account is gone or needs a login by then, or its stop failed
+(«Stopping and cleanup»), the claude runs on: a prompt whose Enter was pressed can still be taken there, and one whose Enter was not stands in its box, where the next one joins it, though both were answered
+`{accepted: false}`. A spawn's first prompt is then typed again there. On Windows nothing typed reaches a claude whose stop failed: its console is closed by then.
 
 **A note of Fleet's** (`session.note {sessionId, text}` → the same answer as `session.submit`): what the hub types by itself (release
 news and that outside events wait for Lysica, the end of a decision card for the session that asked) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and

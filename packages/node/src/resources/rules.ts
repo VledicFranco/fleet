@@ -88,7 +88,7 @@ const YOUNG_MS = 60_000;
 export const isYoung = (startedAt: number, readAt: number) => readAt - startedAt < YOUNG_MS;
 /** Longer than any check of Fleet's own lasts, with a margin: a reader is over in some 210 s, a usage check sooner (docs/spec.md, «What sessions take»). */
 const CHECK_MS = 240_000;
-/** Whether a hidden session no longer ends by itself: its stop is over and it runs on (on Windows a stop does not end `claude` yet), or it is older than any check lasts. */
+/** Whether a hidden session no longer ends by itself: its stop failed and it runs on, or it is older than any check lasts. */
 export const isLeftover = (startedAt: number, at: number, outlived: boolean) => outlived || at - startedAt >= CHECK_MS;
 /**
  * The least a young session counts as. A claude holds a few MB as it starts and some 430 MB at work (one measured, on

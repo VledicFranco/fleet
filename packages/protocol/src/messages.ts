@@ -165,7 +165,7 @@ export const RpcMethods = {
   'account.remove': z.object({ accountId: z.string() }),
   /**
    * One answer to one text, from a hidden session with no tools at all (ADR-017 §10), on the account's usage. A node from
-   * before it answers "unknown method", and one on Windows refuses (it cannot end the session yet): no summary there, and nothing else
+   * before it answers "unknown method", and one on Windows refuses (not a supported computer yet, docs/hosting.md): no summary there, and nothing else
    * changes.
    */
   'account.read': z.object({ accountId: z.string(), text: z.string().min(1).max(60_000), model: z.string().max(100).optional() }),

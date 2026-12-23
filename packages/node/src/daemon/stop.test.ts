@@ -5,24 +5,29 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AccountInfo, NodeToHub } from '@fleet/protocol';
+import { KEYS, type AccountInfo, type NodeToHub } from '@fleet/protocol';
 import { isAlive, nodePtySpawner, type PtyExit, type PtyOptions, type PtyProcess } from '@fleet/terminal';
+import { sleep } from '../util.ts';
 import { AccountBook, type AccountHost } from './account-book.ts';
 import { Daemon } from './daemon.ts';
 import { dispatchRpc, rpcAnswer } from './rpc.ts';
 
-interface Stub extends PtyProcess { account: string; asked: string[]; obeys: boolean; end(): void }
+interface Stub extends PtyProcess { account: string; asked: string[]; written: string[]; obeys: boolean; draw(screen: string): void; end(): void }
+
+/** Claude Code's prompt box. */
+const BOX = `${'─'.repeat(60)}\r\n❯ \r\n${'─'.repeat(60)}`;
+const until = async (what: () => boolean, ms = 10_000) => { for (const t = Date.now(); !what() && Date.now() - t < ms;) await sleep(20); };
 
 /** A process that ends only where it `obeys`. Pids past any real one: a stop looks its pid up on the real computer. */
 function stubs() {
   const all: Stub[] = [];
   const spawner = (o: PtyOptions): PtyProcess => {
     const exits = new Set<(e: PtyExit) => void>();
-    let exit: PtyExit | null = null;
+    let exit: PtyExit | null = null, print = (_: string) => {};
     const p: Stub = {
-      account: path.basename(o.env.CLAUDE_CONFIG_DIR ?? ''), asked: [], obeys: false, pid: 2 ** 24 + all.length, get exit() { return exit; }, write() {}, resize() {},
+      account: path.basename(o.env.CLAUDE_CONFIG_DIR ?? ''), asked: [], written: [], obeys: false, pid: 2 ** 24 + all.length, get exit() { return exit; }, write(d) { p.written.push(d); }, draw(screen) { print(screen); }, resize() {},
       kill(s = '') { p.asked.push(s); if (p.obeys) p.end(); },
-      onData: () => () => {}, onExit: (cb) => { exits.add(cb); return () => { exits.delete(cb); }; },
+      onData: (f) => { print = f; return () => {}; }, onExit: (cb) => { exits.add(cb); return () => { exits.delete(cb); }; },
       end() { exit ??= { exitCode: 0 }; for (const cb of [...exits]) cb(exit); },
     };
     all.push(p);
@@ -41,8 +46,8 @@ function fixture(spawner: (o: PtyOptions) => PtyProcess) {
   (d as unknown as { send: (m: NodeToHub) => void }).send = (m) => { if (m.t === 'event') events.push({ kind: m.event.kind, data: m.event.data }); };
   /** What the hub is sent for a call of its own. */
   const answer = (method: 'session.kill' | 'session.handoff', params: object) => rpcAnswer(1, () => dispatchRpc(d, method, params as never), () => {}, () => {});
-  const exits = () => events.filter((e) => e.kind === 'session.exited').map((e) => e.data);
-  return { d, work, answer, exits, kinds: () => events.map((e) => e.kind), cleanup: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20 }) }; // Windows keeps the folder of a process that just ended for a moment
+  const said = (kind: string) => events.filter((e) => e.kind === kind).map((e) => e.data), exits = () => said('session.exited');
+  return { d, work, answer, said, exits, kinds: () => events.map((e) => e.kind), cleanup: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20 }) }; // Windows keeps the folder of a process that just ended for a moment
 }
 
 test('N-14 AC-1, AC-2: a session whose process ignores the hang-up has ended within 10 seconds of its stop, and is shown as ended', { timeout: 60_000 }, async () => {
@@ -96,6 +101,32 @@ test('N-14 AC-4: a session whose stop failed is not started on the account it wa
     assert.equal((await f.answer('session.handoff', { sessionId: s.id, toAccountId: 'acc_2' })).ok, true);
     assert.deepEqual(all.map((p) => p.account), ['acc_1', 'acc_2']);
   } finally { f.cleanup(); }
+});
+
+// As where there are signals. On Windows its console is closed by then, and its terminal passes nothing on (pty.ts).
+test('N-14 AC-4: a handoff whose stop failed leaves a session whose terminal still takes keys open to prompts: nothing is typed meanwhile, then its first prompt goes in there, and the next one', async () => {
+  const { all, spawner } = stubs(), f = fixture(spawner);
+  try {
+    const { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: 'w', prompt: 'build it' });
+    const s = f.d.session(id), claude = all[0];
+    s.handleHook({ hook_event_name: 'SessionStart' });
+    claude.draw(BOX);
+    assert.equal((await f.answer('session.handoff', { sessionId: id, toAccountId: 'acc_2' })).ok, false);
+    assert.deepEqual([claude.written, s.handingOff, s.info.accountId, all.length], [[], false, 'acc_1', 1]);
+    /** Typed there, whole and once, with its Enter; then taken. */
+    const goesIn = async (text: string, from: number) => {
+      await until(() => claude.written.length >= from + 2);
+      assert.deepEqual([claude.written.length, claude.written[from]?.includes(text), claude.written[from + 1]], [from + 2, true, KEYS.enter], text);
+      s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt: text });
+    };
+    await goesIn('build it', 0);
+    await until(() => f.kinds().includes('session.initial-prompt'));
+    assert.deepEqual(f.said('session.initial-prompt'), [{ accepted: true }]);
+    s.handleHook({ hook_event_name: 'Stop' });
+    const next = s.submit('and then this');
+    await goesIn('and then this', 2);
+    assert.deepEqual(await next, { accepted: true });
+  } finally { all[0]?.end(); f.cleanup(); }
 });
 
 test('N-14 AC-3: a check of Fleet\'s own whose stop failed still gives its answer, its conversation is deleted all the same, and the node\'s log says that it runs on', async (t) => {

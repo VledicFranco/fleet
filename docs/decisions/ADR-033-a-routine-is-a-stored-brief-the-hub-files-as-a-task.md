@@ -10,9 +10,9 @@
 - A run is one worker with one brief and one check. The task record has its states already, and a step changes one only from
   the attempt it read (`packages/hub/src/store/tasks.ts`, `update`). Its key is unique, so one key starts one task.
 - Two hubs share `fleet.db` during a release, and a rollback reads what the newer one wrote (ADR-006, ADR-016).
-- **Nothing stops a worker when its task ends.** Run with the hub's test kit at `d86f45fe`: after `solved` the worker sat idle
-  and the next task in its folder got 409; after the deadline, and 48 hours after a cancel, it was still busy. No
-  `session.kill` was sent.
+- **Nothing stopped a worker when its task ended** when this was decided. Run with the hub's test kit at `d86f45fe`: after `solved` the
+  worker sat idle and the next task in its folder got 409; after the deadline, and 48 hours after a cancel, it was still busy. No
+  `session.kill` was sent. Since A-24 one is (`packages/hub/src/tasks/workers.ts`).
 - **On Windows a stop ended nothing** when this was decided: `stopPty` sent signals, which node-pty refuses there. Measured twice on
   2026-12-22 with a child process: after about 6 s it answered `{exitCode: -1, signal: 9}`, the process alive. Since N-14 it ends the process, and
   a stop that did not says so (`packages/terminal/src/winstop.ts`).

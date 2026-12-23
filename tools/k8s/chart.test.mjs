@@ -74,7 +74,7 @@ test('production: the owner\'s secret, real Claude, data that must exist already
 
 /** What Compose sets that production's chart does not, and why: a setting that is neither here nor in the chart never arrives. */
 const NOT_IN_PROD = {
-  'hub FLEET_SUPERVISOR_MAX_WORKERS': 'a worker whose task ended does not stop on a Windows computer yet (N-14, #358), one started outside a task stays, and Lysica can stop none while «drives every worker» is off: such ones would fill it',
+  'hub FLEET_SUPERVISOR_MAX_WORKERS': 'a worker stops when its task ends (A-24, #359), but one started outside a task stays, and Lysica can stop none while «drives every worker» is off: such ones would fill it',
   'hub FLEET_REPO_URL': 'the image holds the default, the public repository (deploy/docker/Dockerfile)',
   'node FLEET_REPO_URL': 'the image holds the default, the public repository (deploy/docker/Dockerfile)',
   'node FLEET_BROWSER': 'the image says which browser it installed (deploy/docker/entrypoint.sh)',
