@@ -25,7 +25,7 @@ the port types, never those libraries.
 `PtySpawner` is the port: the node gets `nodePtySpawner`, a test can hand in a fake. The process table is read from
 `ps`; on Windows the cleanup helpers do nothing. There node-pty takes no signal, and its insides are used, which is
 why its version is pinned: how it ends a process (`winstop.ts`, `WindowsPty`), and how it loads its native part, so that each terminal gets a copy of
-its own (`winnative.ts`, `Native`; written beside the original in `node_modules`). An upgrade that moves them fails `winstop.test.ts` or
+its own (`winnative.ts`, `Native`; written beside the original in `node_modules`, compared with it, and loaded by its whole path). An upgrade that moves them fails `winstop.test.ts` or
 `winnative.test.ts`, on Linux too. On Windows the adapter builds the command line itself (`winargs.ts`,
 every argument quoted the C runtime's way, a NUL refused) instead of trusting node-pty's quoting, so free text such as
 a session name stays one argument.
@@ -47,7 +47,7 @@ each file is one concern.
 termination against real child processes from `fixtures/tree.mjs` (`proctree.test.ts`). `winstop.test.ts` stops real processes in
 real terminals on Windows, beside others that must live on, and on every system runs node-pty's own Windows code against a system
 that is played. `winnative.test.ts` ends eight together, again and again, in a process of their own (`fixtures/together.mjs`, Windows only: before, it
-crashed), and everywhere checks who gets which copy. The e2e hygiene suite
+crashed), and everywhere checks who gets which copy, and that the file loaded is the one compared. The e2e hygiene suite
 (`packages/e2e/tests/hygiene.spec.ts`) checks the same rules through the node.
 
 ## Observability

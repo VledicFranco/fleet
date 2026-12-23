@@ -69,6 +69,23 @@ test('node-pty\'s own Windows code takes its native part from there, and nothing
   assert.throws(() => new WindowsPtyAgent('x', [], [], '.', 80, 24, false, true), /^Error: asked the first copy$/);
 });
 
+test('the copy that is loaded is the very file that was compared, by its whole path, never one of that name that node-pty would find elsewhere first', (t) => {
+  const utils = require('node-pty/lib/utils.js') as { loadNativeModule: (name: string) => { module: Native } };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-native-')), file = path.join(dir, 'conpty.node'), asked: string[] = [];
+  const module = { startProcess: () => ({ pty: 1 }) };
+  // As where node-pty has the original in `dir`, and one of the copy's name in a folder it looks in before that.
+  t.mock.method(utils, 'loadNativeModule', (name: string) => { asked.push(name); return { dir: path.relative(path.dirname(require.resolve('node-pty/lib/utils.js')), dir), module }; });
+  try {
+    fs.writeFileSync(file, 'no library');
+    nativeForEach();
+    const each = utils.loadNativeModule('conpty').module;
+    each.startProcess();
+    // Nothing that can be loaded: the system refuses it by the path it was asked for.
+    assert.throws(() => each.startProcess(), (e: Error) => e.message.includes(path.join(dir, 'conpty.1.node')));
+    assert.deepEqual(asked, ['conpty'], 'node-pty is asked for its own alone');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('a copy is made beside the file once, and anew where it is not the same: an older version\'s, or half of one', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-native-')), file = path.join(dir, 'conpty.node');
   const files = () => fs.readdirSync(dir).sort();

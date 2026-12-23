@@ -58,6 +58,13 @@ export function copyOf(file: string, n: number): string {
   return copy;
 }
 
+/** Loads this very file: node-pty finds a copy by its name, in build/Release and build/Debug first, where another of that name was compared with nothing. */
+function loaded(file: string): Native {
+  const module = { exports: {} as Native };
+  process.dlopen(module, path.toNamespacedPath(file));
+  return module.exports;
+}
+
 /** From here on node-pty gives each terminal a copy. To be called before the first one: node-pty loads its native part once. */
 export function nativeForEach(): void {
   const utils = require('node-pty/lib/utils.js') as { loadNativeModule(name: string): { dir: string; module: Native } };
@@ -66,6 +73,6 @@ export function nativeForEach(): void {
     const found = load(name);
     if (name !== 'conpty') return found;
     const file = path.join(path.dirname(require.resolve('node-pty/lib/utils.js')), found.dir, 'conpty.node'), copies = [found.module];
-    return { ...found, module: oneEach((n) => copies[n] ??= load(path.basename(copyOf(file, n), '.node')).module) };
+    return { ...found, module: oneEach((n) => copies[n] ??= loaded(copyOf(file, n))) };
   };
 }
