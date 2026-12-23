@@ -11,12 +11,15 @@ import { expectScreen, login, openPanel, openSession, picture } from '../src/ui.
 test.use({ serviceWorkers: 'block' });
 
 let fleet: Fleet;
+/** Sixty letters, with nothing to break at. */
+const LONG = 'TheStorefrontOfTheCornerShopOnTheSquareAndItsVansForEveryDay';
 test.beforeAll(async () => {
   fleet = await Fleet.start({ nodes: ['alpha'] });
   const root = fleet.root('alpha');
   fs.mkdirSync(path.join(root, 'zeta-repo', '.git'), { recursive: true });
   fs.mkdirSync(path.join(root, 'apps', 'web-app', '.git'), { recursive: true });
   fs.mkdirSync(path.join(root, 'notes'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'apps', LONG, '.git'), { recursive: true });
 });
 test.afterAll(async () => { await fleet?.stop(); });
 test.describe.configure({ mode: 'serial' });
@@ -110,6 +113,37 @@ test('repo picker: git repos first, type to filter, arrow keys to choose; the se
   await expect(page.getByTestId('ns-cwd')).toHaveValue(s.cwd);
   await page.getByTestId('ns-cwd-toggle').click();
   await expect(page.getByTestId('ns-cwd-option').first()).toContainText('recent');
+});
+
+test('New session on a phone: Start is in sight from the first moment and covers nothing that has the focus, and a long folder is named whole', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, fleet);
+  await page.getByTestId('new-session').click();
+  const start = page.getByTestId('ns-submit'), foot = page.locator('.form-foot');
+  await expect(start).toBeInViewport({ ratio: 1 });
+  await expect(start).toBeEnabled();
+  await page.getByTestId('ns-cwd-toggle').click();
+  const option = page.getByTestId('ns-cwd-option').filter({ hasText: LONG }), list = (await page.getByTestId('ns-cwd-list').boundingBox())!;
+  await option.scrollIntoViewIfNeeded();
+  for (const part of ['.combo-name', '.combo-sub', '.combo-time']) {
+    const drawn = await option.locator(part).evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return { right: r.getBoundingClientRect().right, width: r.getBoundingClientRect().width, cut: e.scrollWidth - e.clientWidth }; });
+    expect(drawn.width, `${part} is there`).toBeGreaterThan(0);
+    expect([drawn.right <= list.x + list.width, drawn.cut <= 0], `${part} is whole inside the list`).toEqual([true, true]);
+  }
+  await page.screenshot({ path: test.info().outputPath('05b-new-session-phone.png'), animations: 'disabled' });
+
+  // The smallest phone, field by field with the keyboard, as a phone's «next» walks them. Escape closes the list alone.
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('ns-cwd-list')).toHaveCount(0);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.getByTestId('ns-cwd').focus();
+  for (let i = 0; i < 40 && !(await start.evaluate((e) => e === document.activeElement)); i++) {
+    await page.keyboard.press('Tab');
+    const at = await foot.evaluate((e) => { const a = document.activeElement!; return { what: a.getAttribute('data-testid') ?? a.textContent, inFoot: e.contains(a), under: Math.round(a.getBoundingClientRect().bottom - e.getBoundingClientRect().top) }; });
+    if (!at.inFoot) expect(at.under, `how far ${at.what} reaches under the foot`).toBeLessThanOrEqual(6);
+  }
+  await expect(start).toBeFocused();
+  await expect(start).toBeInViewport({ ratio: 1 });
 });
 
 test('"Needs you": trust a folder and approve a permission over the canvas, without opening the session', async ({ page }) => {

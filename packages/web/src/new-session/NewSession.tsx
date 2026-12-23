@@ -246,7 +246,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
         {blocked && blocked !== 'no-account' && <div className="hint hint-warn">{blocked}</div>}
         {error && <div ref={errorRef} className="error" role="alert" data-testid="form-error">{error}</div>}
 
-        <footer className="modal-foot">
+        <footer className="modal-foot form-foot">
           <span className="foot-summary" title={cwd.trim()}>{name.trim() || derivedName} · {shortPath(cwd.trim()) || 'no folder'}</span>
           <button type="button" className="btn" onClick={() => ui.close()}>Cancel</button>
           <button ref={submitRef} className="btn btn-primary btn-glow" type="submit" disabled={busy || !!blocked} data-testid="ns-submit">
