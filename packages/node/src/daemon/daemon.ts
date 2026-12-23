@@ -175,6 +175,7 @@ export class Daemon implements RpcTarget {
     this.resources.start();
     this.link = new HubLink(`${this.cfg.hubUrl.replace(/\/$/, '')}/ws/node`, this.cfg.nodeToken, {
       onOpen: () => this.onHubOpen(),
+      onWelcome: () => this.onWelcome(),
       onMessage: (m) => { this.onHubMessage(m).catch((e) => console.error('[fleet-node] hub message failed:', e)); },
       onClose: () => { this.digests.unlinked(); this.watched.leaveAll(); },
     }, this.cfg.heartbeatMs);
@@ -227,6 +228,10 @@ export class Daemon implements RpcTarget {
   // ================================================================== hub link
   private onHubOpen(): void {
     this.send(hello({ nodeId: this.nodeId, name: this.cfg.name, version: this.cfg.version, claudeVersion: this.claudeVersion, roots: this.roots, release: this.cfg.release ?? null, keeper: Boolean(this.cfg.keeper), worktreesRefusal: this.worktreesRefusal }));
+  }
+
+  /** The events that waited go right behind the inventory: from then on the hub takes what it knows of a session for all there is. */
+  private onWelcome(): void {
     this.send({ t: 'inventory', accounts: this.accounts.list(), sessions: [...this.sessions.values()].map((s) => s.info), starting: this.worktrees.spawnIds() });
     this.outbox.flush();
   }

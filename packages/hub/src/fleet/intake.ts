@@ -3,11 +3,12 @@
 // inventory is read one session and one account at a time, so what is wrong with one costs no other, and it still names all the computer has.
 // Of events a computer tells only what happened on it, by nobody's name: who acted, a card's end and a release's are the hub's own to write.
 import { DropLog, NodeToHub, PROTOCOL_VERSION } from '@fleet/protocol';
+import { unreadSession, type UnreadSession } from './unread.ts';
 
 type Refused = NonNullable<ReturnType<typeof NodeToHub.safeParse>['error']>;
 type Inventory = Extract<NodeToHub, { t: 'inventory' }>;
-/** The ids of all an inventory names, what cannot be read of it included: only what is not among them is gone from the computer. */
-export interface Listed { accounts: ReadonlySet<string>; sessions: ReadonlySet<string> }
+/** The ids of all an inventory names, what cannot be read of it included: only what is not among them is gone from the computer. `unread`: the sessions that could not be. */
+export interface Listed { accounts: ReadonlySet<string>; sessions: ReadonlySet<string>; unread: readonly UnreadSession[] }
 /** A message as the hub takes it. */
 export type FromNode = Exclude<NodeToHub, Inventory> | (Inventory & { listed: Listed });
 
@@ -26,7 +27,8 @@ function readable(raw: unknown, error: Refused): unknown {
   return { ...m, accounts: kept('accounts'), sessions: kept('sessions'), starting: kept('starting') };
 }
 
-const idsOf = (list: unknown): Set<string> => new Set((list as Array<{ id?: unknown } | null>).flatMap((x) => (typeof x?.id === 'string' ? [x.id] : [])));
+const named = (list: unknown): Array<{ id: string }> => (list as Array<{ id?: unknown } | null>).filter((x): x is { id: string } => typeof x?.id === 'string');
+const idsOf = (list: unknown): Set<string> => new Set(named(list).map((x) => x.id));
 
 export class Intake {
   private readonly log = new DropLog((line) => console.error(`[fleet-hub] ${line}`));
@@ -43,12 +45,16 @@ export class Intake {
       if (!read.success) return null;
     }
     const m = read.data;
-    if (m.t === 'inventory') { const all = raw as Inventory; return { ...m, listed: { accounts: idsOf(all.accounts), sessions: idsOf(all.sessions) } }; }
-    if (m.t === 'hello' && m.protocol !== PROTOCOL_VERSION) this.log.once(`${computer(m.name)} speaks version ${m.protocol} of the protocol and this hub version ${PROTOCOL_VERSION}: its link stays, and what this hub cannot read of it is left out and logged`);
+    if (m.t === 'inventory') {
+      const all = raw as Inventory;
+      const taken = idsOf(m.sessions);
+      return { ...m, listed: { accounts: idsOf(all.accounts), sessions: idsOf(all.sessions), unread: named(all.sessions).filter((s) => !taken.has(s.id)).map(unreadSession) } };
+    }
+    if (m.t === 'hello' && m.protocol !== PROTOCOL_VERSION) this.log.once(computer(m.name), `${computer(m.name)} speaks version ${m.protocol} of the protocol and this hub version ${PROTOCOL_VERSION}: its link stays, and what this hub cannot read of it is left out and logged`);
     if (m.t !== 'event') return m;
     const { kind } = m.event;
     if (ITS_EVENTS.test(kind)) return { ...m, event: { ...m.event, actor: 'system' } };
-    this.log.once(`${from} sent an event a computer may not write (only hook.*, session.*, account.* and node.*), so it is refused: ${/^[\w.-]{1,60}$/.test(kind) ? kind : 'one of no kind Fleet has'}`);
+    this.log.once(`${from} (events it may not write)`, `${from} sent an event a computer may not write (only hook.*, session.*, account.* and node.*), so it is refused: ${/^[\w.-]{1,60}$/.test(kind) ? kind : 'one of no kind Fleet has'}`);
     return null;
   }
 }

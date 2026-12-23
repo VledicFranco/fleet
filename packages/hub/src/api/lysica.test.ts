@@ -31,7 +31,7 @@ function setup(opts: { gemini?: Partial<Gemini> | null; sessions?: SessionInfo[]
   ]);
   const sessions = new Map((opts.sessions ?? []).map((s) => [s.id, s]));
   const hub = {
-    db, nodes, sessions, cfg: { publicUrl: 'http://hub' }, budget: new SupervisorBudget({}, db, sessions, { allReported: () => true, reported: () => true }),
+    db, nodes, sessions, cfg: { publicUrl: 'http://hub' }, budget: new SupervisorBudget({}, db, sessions, { allReported: () => true, reported: () => true, unread: () => [] }),
     pickAccount: (nodeId: string) => (nodeId === 'n1' ? { id: 'acc-best' } : null),
     audit: (_a: Actor, kind: string, _r: unknown, data: unknown) => { audits.push({ kind, data }); },
     rpc: async (_n: string, _m: string, p: Record<string, unknown>) => { spawns.push(p); return { id: 'lys', name: p.name, role: p.role, model: null } as unknown as SessionInfo; },

@@ -52,3 +52,16 @@ test('a sender that makes up kinds fills no log: past a limit one line says that
   assert.equal(lines.length, DROPLOG_MOST + 1);
   assert.match(lines.at(-1)!, /^no more of what is left out is logged/);
 });
+
+test('the limit is each sender\'s own: one that fills it hides no other\'s, nor what counts apart', () => {
+  const { lines, log, hear } = receiver();
+  for (let k = 0; k < DROPLOG_MOST + 50; k++) hear('one computer', { t: `kind${k}` });
+  hear('another', { t: 'nap' });
+  log.once('one computer (its events)', 'it sent an event it may not');
+  log.once('one computer (its events)', 'it sent an event it may not');
+  assert.deepEqual(lines.slice(DROPLOG_MOST), [
+    `no more of what is left out is logged of one computer: ${DROPLOG_MOST} different things were`,
+    'another sent what this version cannot read, so it is left out: nap (a kind it does not know)',
+    'it sent an event it may not',
+  ]);
+});

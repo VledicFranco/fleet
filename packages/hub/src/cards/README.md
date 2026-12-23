@@ -47,7 +47,7 @@ Fleet's goes into a session), `lysica/` (which session is Lysica now, `findLysic
 - **At most 5 open cards per asker, 20 in all.** The next is refused (429) and none is dropped: a card the owner never saw
   must not vanish, and an asker that floods spends only its own places.
 - **Its asker is gone.** Its session was removed, or ended ten minutes ago: the card is taken back, since nobody would act
-  on the answer. A session on a computer that is away still waits, and so does Lysica's while she is down, as Fleet wakes
+  on the answer. A session on a computer that is away, or that lists it in a way this hub cannot read, still waits (`Hub.gone`), and so does Lysica's while she is down, as Fleet wakes
   her; not once another has her place.
 - **A card of Lysica's own is hers, not her session's** (V-8, `isHers`: made with the supervisor's credential). It is not taken back when her
   session ends, and goes on to the one that takes her place (`follow`), with the sessions it was typed into before (`into`): one that took the note

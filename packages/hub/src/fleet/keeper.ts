@@ -7,7 +7,7 @@
 // retried after the back-off, and the owner decides whether to start her afresh (startFresh).
 import { createHash } from 'node:crypto';
 import type { Persona, SessionInfo } from '@fleet/protocol';
-import { LYSICA_NAME, type Superseded, addToList, handoffRefusal, isLysica, keepBackoffMs, letIn, lysicaCharter, planKeep, readLaunched, readList, readSuperseded, retiredRunning, staleLaunch, startsTooFast, supersedable, type KeepPlan } from '../lysica/index.ts';
+import { LYSICA_NAME, type Superseded, addToList, handoffRefusal, isLysica, keepBackoffMs, letIn, lysicaCharter, maybeLysica, planKeep, readLaunched, readList, readSuperseded, retiredRunning, staleLaunch, startsTooFast, supersedable, type KeepPlan } from '../lysica/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub, Relaunch } from './hub.ts';
 import { NewsTeller } from './teller.ts';
@@ -165,7 +165,9 @@ export class LysicaKeeper {
     const cur = this.current();
     // And those still waiting for their computer's report (after a hub restart the hub does not list them).
     const waiting = this.superseding().map((x) => x.id);
-    this.retire([...ids, ...(cur ? [cur.id] : []), ...waiting]);
+    // And one that may be hers and cannot be read (Hub.unread): stopped once it can.
+    const unread = this.hub.unread.all().filter(maybeLysica).map((s) => s.id);
+    this.retire([...ids, ...(cur ? [cur.id] : []), ...waiting, ...unread]);
     if (waiting.length) this.hub.db.setSetting(LYSICA_SUPERSEDING, '[]');
     return this.wakeNow();
   }
@@ -279,7 +281,7 @@ export class LysicaKeeper {
       const plan = planKeep({
         sessions: [...hub.sessions.values()], nodes: [...hub.nodes.values()], accounts: [...hub.accounts.values()],
         asleep: hub.db.setting(LYSICA_ASLEEP) === 'true',
-        reported: hub.reported, retired: readList(hub.db.setting(LYSICA_RETIRED)), current: this.current(), startedAt: hub.startedAt, trusted: readList(hub.db.setting(LYSICA_TRUSTED)), now,
+        reported: hub.reported, unread: hub.unread.all(), retired: readList(hub.db.setting(LYSICA_RETIRED)), current: this.current(), startedAt: hub.startedAt, trusted: readList(hub.db.setting(LYSICA_TRUSTED)), now,
         humanActive: typing,
         booting: now - hub.startedAt < (this.o.bootGraceMs ?? 20_000) && [...hub.nodes.keys()].some((id) => !hub.reported.has(id)),
         strandedGraceMs: this.o.strandedGraceMs ?? 120_000,

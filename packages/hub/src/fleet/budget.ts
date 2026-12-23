@@ -22,6 +22,8 @@ export interface StartHold { spawnId: string; done(started?: SessionInfo): void;
 export interface BudgetLinks {
   /** Every online node has reported its sessions: until then the hub cannot count its workers. */
   allReported(): boolean;
+  /** The sessions a node lists and the hub can neither read nor knows (unread.ts): a worker of hers among them still runs. */
+  unread(): ReadonlyArray<{ id: string; nodeId: string }>;
   /** This node is linked and has reported its sessions: the hub's map shows what runs there. */
   reported(nodeId: string): boolean;
 }
@@ -34,7 +36,7 @@ export interface StudioHold { sent(): void; refund(): void; done(): void }
 /** Task statuses that wait for a worker of their own: queued, or claimed while the node starts one. */
 const WAITING = new Set(['queued', 'working']);
 
-const keysOf = (s: SessionInfo) => [`session:${s.id}`, ...(s.spawnId ? [`spawn:${s.spawnId}`] : [])];
+const keysOf = (s: Pick<SessionInfo, 'id' | 'spawnId'>) => [`session:${s.id}`, ...(s.spawnId ? [`spawn:${s.spawnId}`] : [])];
 
 export class SupervisorBudget {
   /** Starts of its own (spawns, filings, restarts) not settled yet: each holds a worker's place meanwhile. */
@@ -88,14 +90,15 @@ export class SupervisorBudget {
 
   /**
    * Its live workers (started for it by a spawn, a task or a restart; or working a task of its own): on a reported node
-   * from the hub's map, elsewhere as last recorded (for two days at most); its starts the node did not answer (`unsure`,
+   * from the hub's map and what that node lists unread, elsewhere as last recorded (for two days at most); its starts the node did not answer (`unsure`,
    * those not known as a session yet); and how many of its tasks wait for one (each holds a place).
    */
   workers(): { live: Set<string>; unsure: number; waiting: number; waitingTasks: Set<number> } {
     const t = this.now();
     const live = [...this.sessions.values()].filter((s) => s.role === 'worker' && s.state !== 'exited' && this.links.reported(s.nodeId));
-    const keys = this.db.budget.workers(live.flatMap(keysOf));
-    const mine = new Set(live.filter((s) => keysOf(s).some((k) => keys.has(k))).map((s) => s.id));
+    const unread = this.links.unread().filter((s) => this.links.reported(s.nodeId));
+    const keys = this.db.budget.workers([...live, ...unread].flatMap(keysOf));
+    const mine = new Set([...live, ...unread].filter((s) => keysOf(s).some((k) => keys.has(k))).map((s) => s.id));
     let unsure = 0;
     for (const r of this.db.budget.running()) {
       if (this.links.reported(r.nodeId)) {

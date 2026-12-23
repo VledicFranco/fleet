@@ -95,7 +95,7 @@ range is said in the log and its default holds. Where a typo must not lift a lim
 ### Node data dir
 
 - `state.json`: node id, accounts, resumable sessions with their launch extras, without an open question and without the preview of a screen (written atomically, mode 0600: it holds a supervisor's API token and sessions' vault tokens). Unreadable: the node refuses to start and says so.
-- `outbox.json` (mode 0600): the events the node could not send (the hub is down), written about 0.1 s after each; sent and deleted on reconnect, or by the next start (ADR-016).
+- `outbox.json` (mode 0600): the events the node could not send (the hub is down, or did not take this node in), written about 0.1 s after each; sent and deleted once a hub welcomes it, or by the next start (ADR-016).
 - `node.lock`: `{pid, command, keeper?}` of the running daemon (`keeper`: the pid of the fleet-keeper running it). A second daemon on the same data dir exits with code 2 (`another fleet-node ... is already running`) and writes nothing; with code 3 when the daemon holding it was run by a keeper that is gone (no longer its parent, or without `ps` no longer alive: it is stopping). A lock whose pid is dead or runs another command is stale and taken over.
 - `removing.json` (mode 0600): removed sessions' own worktrees not yet said (session, account, folder, branch, its last commit, and `phase`: `deciding`, written as the session is removed, before anything of it is read; `decided`, before the forget is answered `removing`; then `removing` once anything of it is deleted); each dropped once its `session.worktree` is sent or written down in `outbox.json`, and said and dropped at the next start when a stop or a kill cut one short («A session's own worktree»). Absent while none is under way.
 - `procs.json` (mode 0600): per session, the processes its `claude` has started (pid and full command line), refreshed about 1.5 s after each state change and every 30 s. Used only after a crash (see "Stopping and cleanup").
@@ -258,7 +258,7 @@ DELETE /api/vault/:name                 (human only) -> {ok:true}  (404 none)
 GET    /api/vault/agent                 -> {secrets: VaultEntry[]}  (the supervisor only, else 403: those with agents:true, not tampered)
 GET    /api/vault/agent/:name           -> {value}  (the supervisor only, else 403; 403 its agents flag is off; 404 none)
 GET    /api/vault/session/:name         -> {value}; with ?raw, the bare value as text/plain  (a session's vault token
-                                            only: 401 a token of no live session; 503 its node has not reported in; 403 not granted; 404 none)
+                                            only: 401 a token of no live session; 503 its node has not reported in, or lists it unreadably; 403 not granted; 404 none)
 GET    /api/vault/profiles              -> {profiles: {nodeId, name, inUse: session id|null, agents}[]}  (browser profiles
                                             on record or that sessions have used; agents false without a record)
 POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {nodeId, name, agents}  (opens a browser
@@ -331,7 +331,8 @@ POST   /api/webhooks/:origin            (a sender's signature only) -> {ok:true}
   `-f` makes an error answer fail the read, and the paragraph says to stop then, never to use a failed read's output).
   A secret granted to a session is readable by whatever can read that session: its screen and transcript, the
   supervisor, and other sessions on the same node (the node's `state.json` holds the vault token). The token answers 503
-  while its session's node has not reported in since the hub started or the link last dropped.
+  while its session's node has not reported in since the hub started or the link last dropped, or lists the session in a way
+  the hub cannot read («Node <-> hub» 10).
 - A session browser: the node adds `playwright` to the session's MCP config (`@playwright/mcp`, `--user-data-dir
   <data>/browser-profiles/<key>` (the key: the name case-folded, a trailing dot dropped, `profileKey` in
   `@fleet/protocol`, so `Work` and `work` are one folder and one record; a folder made under the name before, on a
@@ -580,7 +581,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   when its next place frees; the one on workers, that a worker whose task has ended counts until it is stopped); with a workers limit, a start waits (503) until every online node has reported its
   sessions. Where each of its workers runs, and whether it was live, is recorded as its node reports it, so after a
   restart or a release of the hub, or while a node's link is down, its workers there still count as last recorded,
-  until that node's inventory says what runs there now; a node away for two days (counted from when its link closed,
+  until that node's inventory says what runs there now (one it lists and the hub cannot read runs, «Node <-> hub» 10); a node away for two days (counted from when its link closed,
   or, if no hub saw it close, from when the next hub began to serve) no longer holds its places, whatever hubs start meanwhile.
   A handoff counts as a restart when the hub sees the session exited; one that exited in the instant before its node
   said so is moved as if running, uncounted. Its spends are recorded in the hub's database apart from the events (never pruned with them; spends past two
@@ -619,7 +620,8 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   the first online node), on the account with the most headroom, in the node's first root, `autoRotate` on, her charter
   (`packages/hub/src/lysica/persona.ts`) as `--append-system-prompt`, and the fleet MCP server. It waits (event
   `lysica.waiting` with the reason) for 20 s after the hub starts while a known node has not reported its sessions,
-  for a node whose inventory has not arrived, and 2 minutes for a computer that went offline with her on it (counted from the later of when it was last seen
+  for a node whose inventory has not arrived, while an online one lists a session that may be her and that the hub can neither read nor knows
+  («Node <-> hub» 10; not once it is retired, as «Start her afresh» does), and 2 minutes for a computer that went offline with her on it (counted from the later of when it was last seen
   and when the hub started: a computer's saved last-seen time can predate a hub restart by days). A failed
   attempt (`lysica.wake.failed`) backs off 5 s doubling to 5 minutes, then the same session is tried again: **the keeper
   never gives up her conversation by itself.** Three starts inside a minute that Fleet did not ask to stop (the node's
@@ -890,7 +892,8 @@ in `store/tasks.ts` (the hub's SQLite file).
   (`task-<id>`, `observe` grant, auto-rotate on) with the objective as its prompt and a charter stating the output, the
   check, and that saying «done» does not make it done; a live observed worker already named `task-<id>` in its folder (a spawn whose answer
   was lost) is adopted instead. Its lease (2 minutes) is renewed each tick (5 s) while the session lives; a session gone
-  for a whole lease is replaced while attempts remain. While its computer is away, nothing lapses. A task waiting for
+  for a whole lease is replaced while attempts remain. While its computer is away, or lists its session
+  in a way the hub cannot read («Node <-> hub» 10), nothing lapses. A task waiting for
   the owner holds no lease: closing its worker changes nothing. Every write names the statuses it may change, so a
   step that read a task before another decided it never brings it back.
 - **Deciding:** when the worker stops (Claude Code's `Stop` hook) the hub checks: a file check goes to the node
@@ -910,7 +913,7 @@ in `store/tasks.ts` (the hub's SQLite file).
   Confirm and Reject among what needs the owner). A worker's words never decide.
 - **Statuses:** `queued`, `working`, `verifying`, `suspended`, then `solved`, `residual` or `canceled`, which never
   change. Residual reasons (closed): `check_failed`, `check_unavailable` (a node that predates `session.check`),
-  `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `retry_dismissed`; noted while a task waits: `no_account`, `folder_busy` (another worker is in its folder), `worktree_removing` (git still removes a removed session's worktree there; N-7), `supervisor_budget` (a task Lysica filed, while her budget has no worker free; V-4),
+  `worker_exited`, `spawn_failed`, `deadline`, `owner_rejected`, `retry_dismissed`; noted while a task waits: `no_account`, `folder_busy` (another worker is in its folder, or one that may be and cannot be read), `worktree_removing` (git still removes a removed session's worktree there; N-7), `supervisor_budget` (a task Lysica filed, while her budget has no worker free; V-4),
   or the first sentence of its computer's refusal while that has no room (`node session cap reached (8)`, `node memory cap reached: its
   sessions take 4600 MB and may take 4000 MB together (FLEET_MAX_MEMORY_MB)`; O-12): the task stays `queued` and no attempt is charged, until
   its deadline. A task that reaches its deadline with no attempt made keeps what it waited for last: `deadline: it never had room (node
@@ -1144,7 +1147,7 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
 - **The answer:** the first one counts, kept with who and when (`answer {option, by, at}`); the same one again changes nothing, another
   is refused (409). Nobody answered by `until`: `expired`, and the asker is told that silence is no yes. Its session removed, or ended
   ten minutes ago: `withdrawn` (Lysica's waits while Fleet wakes her, not once another took her place); a session on a computer
-  that is away still waits.
+  that is away, or that lists it in a way the hub cannot read («Node <-> hub» 10), still waits.
 - **Its asker hears it** as a note of Fleet's (`session.note`, § «A note of Fleet's»), sent and audited as the hub's (`audit.prompt`
   as `system`, reason `decision card`): it begins `[Fleet] This is Fleet itself, about decision card <id>` and quotes the question and the
   chosen option, never `outside`; an `@` that starts a word of theirs goes as `\@`, so Claude Code attaches no file it names. The page
@@ -1219,14 +1222,16 @@ How long the owner looked at Fleet, what was asked of them and what the supervis
 
 ## Node <-> hub `/ws/node`
 
-1. The node sends `hello`, then `inventory` (its accounts and sessions, and in `starting` the `spawnId`s of spawns whose worktree git is still making; an older node sends none).
-2. The hub replies `welcome {hubVersion, release, digest?}` (`release`: what it runs, null from a checkout; `digest: true`: it answers `digest.ask` and reads a supervisor's long prompt's `whole`, which an older hub does not say: it is neither asked nor sent one), then sends `rpc` (see `RpcMethods`) and `term.sub` / `term.unsub`.
+1. The node sends `hello`, and nothing else but answers until the hub said something: a hub that could not take it in says nothing (11).
+   Then it sends `inventory` (its accounts and sessions, and in `starting` the `spawnId`s of spawns whose worktree git is still making; an older node sends none),
+   and right behind it the events that waited, in their order. A node from before this sends all of it with its `hello`.
+2. The hub replies to a `hello` it kept with `welcome {hubVersion, release, digest?}` (`release`: what it runs, null from a checkout; `digest: true`: it answers `digest.ask` and reads a supervisor's long prompt's `whole`, which an older hub does not say: it is neither asked nor sent one), then sends `rpc` (see `RpcMethods`) and `term.sub` / `term.unsub`.
 3. The node answers each `rpc` with `rpc.result` (same id): `{ok: true, result}` or `{ok: false, error, ownerError?}`. `error` is
    for anyone; `ownerError`, when there, is the same refusal with words a repository may have written (git's own line, a
    folder git named), which the hub gives the owner alone (N-7). An older node sends none; an older hub drops it.
 4. While subscribed, the node streams binary term frames for that session.
 5. Session and account changes go up as `session` / `account` messages.
-6. Hook-derived and lifecycle events go up as `event`. What its sessions take goes up as `resources` every 10 s, only while the link is up (never queued: the next one replaces it). A hub from before it drops the message and keeps the link; a node from before it sends none. As a supervisor's conversation starts, the node, once the events before
+6. Hook-derived and lifecycle events go up as `event`; one raised while the link is down, or not welcomed yet, waits (`outbox.json`). What its sessions take goes up as `resources` every 10 s, only while the link is up (never queued: the next one replaces it). A hub from before it drops the message and keeps the link; a node from before it sends none. As a supervisor's conversation starts, the node, once the events before
    it are sent, asks `digest.ask {id, sessionId, source, idleSeconds?}` and the hub answers `digest {id, text|null}` («Her working memory»).
    Neither waits for the other: an older peer ignores the message, and an answer that comes late goes nowhere.
 7. **Keep-alive:** both sides ping every `FLEET_HEARTBEAT_MS` (their own setting). The hub terminates a node that missed a pong for a whole interval, so its 'close' runs (node offline, pending RPCs fail with 503). The node terminates and redials a link that was silent for two intervals (laptop sleep, network change, a hung hub).
@@ -1245,18 +1250,26 @@ How long the owner looked at Fleet, what was asked of them and what the supervis
    one on Windows refuses it before it starts anything, since a stop does not end `claude` there yet.
 10. **What cannot be read** is left out and logged, and the link goes on. Versions differ every day: a release moves the hub first,
     and never a Windows computer. Each receiver logs the kind of the message and the fields that are wrong, each once until its process
-    starts again, never what stood in them (`DropLog`, `packages/protocol/src/droplog.ts`): the hub of a computer, a page and
-    fleet-keeper, the node of the hub and fleet-keeper, fleet-keeper of what it runs. An `inventory` is read one session and one account
+    starts again (in fleet-keeper, until it starts what it runs again), never what stood in them (`DropLog`, `packages/protocol/src/droplog.ts`): the hub of a computer, a page and
+    fleet-keeper, the node of the hub and fleet-keeper, fleet-keeper of what it runs. After 200 different things of one sender it says so
+    once and logs no more of that one. An `inventory` is read one session and one account
     at a time (`packages/hub/src/fleet/intake.ts`): one that cannot be read is left out, the others are taken, and the computer counts as
     having reported. What is left out is still on the list, so what the hub knew of it stays as last read, and only what a computer no
-    longer lists is taken for removed. A `hello` whose `protocol` is not the hub's own (`PROTOCOL_VERSION`) is logged once; its link stays.
-11. **What cannot be kept.** When the hub fails on a message of a node, its `hello` included (a full disk, a database another program
-    holds), it stays up, logs what is lost and closes that link with one more code, 4500: the node redials after 5 s (one of an older
-    release after its backoff) and its inventory says what it has now. A failed `hello` gets no `welcome`, and nothing more is taken from
-    such a link but answers: the event that failed is lost, and so are those on their way behind it. The same failure of one computer is logged once until a `hello` of it is kept.
+    longer lists is taken for removed. A session the hub did not know either (it went back to an older release, and cannot read what the newer
+    one wrote of it) is on no page, and counts as there (`Hub.gone`, `packages/hub/src/fleet/unread.ts`): its vault token answers 503 and its grant
+    stays, a task it works on and a card it asked wait, no task gets a worker in its folder (in any on that computer, when its folder cannot be
+    read either), it holds its place in the supervisor's budget, and while it may be Lysica no second one is started. A `hello` whose `protocol` is not the hub's own (`PROTOCOL_VERSION`) is logged once; its link stays.
+11. **What cannot be kept.** When the database does not take what a node sent, its `hello` included (a full disk, another program that
+    holds it), the hub stays up, logs what is lost and closes that link with one more code, 4500: the node redials after 5 s (one of an older
+    release after its backoff) and its inventory says what it has now. A failed `hello` gets no `welcome`, so the events that waited on the
+    computer wait on (1). Nothing more is taken from such a link but answers: the event that failed is lost, and so are those on their way
+    behind it, whose number the hub logs as the link closes (no event is confirmed; with a node that waits for no `welcome`, that is all
+    that waited there). The same failure of one computer is logged once until a `hello` of it is kept. A session or an account that is
+    gone is told to the pages, and to whoever waits for it, before it is written. Any other failure on a message is the hub's own fault and
+    ends it, as one anywhere else in it does: a release that fails so is given back by its keeper («Releases»).
 12. **What an event may say.** The hub takes from a node only events of the kinds `hook.*`, `session.*`, `account.*` and `node.*`, and
     writes their `nodeId` and their `actor` itself: the link's own node, and always `system`. Any other kind (`audit.*`, `card.*`,
-    `release.*` …) is the hub's own to write: it is refused, logged once by its kind, and the link goes on.
+    `release.*` …) is the hub's own to write: it is refused, logged once by its kind (200 kinds of one computer, counted apart from what cannot be read), and the link goes on.
 
 ## Releases (ADR-006)
 

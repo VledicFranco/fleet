@@ -99,7 +99,7 @@ when it sends none, and renew a session's record on trial with its new account (
 (`daemon/digest.test.ts`); the reader: launched with no tool, MCP server or grant, its words in no event, opened by
 nobody, its transcript deleted and no other, one at a time on a computer, none started on Windows (`daemon/reader.test.ts`);
 the memory limit and the session cap, one written wrong too, who they refuse and who they never do (`daemon/memory-limit.test.ts`); that the process says so (`main.test.ts`); what a
-session takes, the systems' own texts, a real busy process on this computer and (on Windows) a paged-out one, a slow or failing question and a limit that cannot be measured (`resources/*.test.ts`); the hub link's redial rule, a message of the hub's or its keeper's it cannot read, and the events kept for the next start (`link/*.test.ts`, `keeper/channel.test.ts`); the data dir's lock, a holder
+session takes, the systems' own texts, a real busy process on this computer and (on Windows) a paged-out one, a slow or failing question and a limit that cannot be measured (`resources/*.test.ts`); the hub link's redial rule, a message of the hub's or its keeper's it cannot read, and the events kept for the next start, or for a hub that takes this node in (`link/*.test.ts`, `daemon/welcome.test.ts`, `keeper/channel.test.ts`); the data dir's lock, a holder
 whose keeper is gone included
 (`store/lock.test.ts`); account rules and folders
 (`accounts/accounts.test.ts`), workdir listing (`workdirs/workdirs.test.ts`), a folder's one spelling (`workdirs/real-path.test.ts`), inside the roots, and one on a server that is off holding up nothing else (`daemon/folders.test.ts`);
@@ -125,7 +125,7 @@ updates under `fleet-keeper`, the rolled-back one included (`release.spec.ts`), 
 (`resources.spec.ts`).
 
 ## Observability
-Everything that happens is an event sent to the hub (queued while the link is down): session states, hooks, a prompt whose held Enter
+Everything that happens is an event sent to the hub (queued while the link is down, or the hub has not welcomed this node on it): session states, hooks, a prompt whose held Enter
 could never be pressed (`session.submit.undelivered`),
 handoffs, account depletion and recovery, leftovers reaped (`session.orphan.reaped`), what became of a removed session's
 worktree (`session.worktree`, once for each, however it went), an update's steps (`node.update.*`). What each session and the computer take goes up every 10 s as `resources`, with how long the reading took. The process logs to stderr with

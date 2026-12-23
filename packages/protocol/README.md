@@ -101,7 +101,7 @@ end.
 
 ## Observability
 Nothing to observe: no state of its own and no I/O. A message that fails its schema is left out by its receiver, which logs it
-through `DropLog`: its kind and the fields that are wrong, each once, never what stood in them. The six receivers are the hub (of a
+through `DropLog`: its kind and the fields that are wrong, each once and 200 of one sender at most, never what stood in them. The six receivers are the hub (of a
 computer, a page and fleet-keeper), the node (of the hub and fleet-keeper) and fleet-keeper (of the process it runs).
 
 ## Documentation

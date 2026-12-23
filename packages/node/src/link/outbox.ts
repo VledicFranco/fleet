@@ -1,6 +1,7 @@
-// What the node sends the hub. Straight down the link when it is up. Events raised while it is down (startup
-// resume, a hub restart) are queued, at most 1000, oldest dropped first, and flushed on reconnect; other messages
-// are dropped, because the inventory sent on reconnect carries the current state. What waits is
+// What the node sends the hub. Straight down the link once the hub welcomed this node on it; before that only its hello and its
+// answers to calls, which a hub that cannot take it in settles too. Events raised meanwhile (startup resume, a hub restart) are
+// queued, at most 1000, oldest dropped first, and flushed on the welcome; other messages are dropped, because the inventory sent
+// then carries the current state. What waits is
 // in <data>/outbox.json a moment later (it quotes prompts and replies: mode 0600), since a node may be killed outright (on
 // Windows every stop is), and the next start sends it (ADR-016).
 import fs from 'node:fs';
@@ -19,7 +20,7 @@ export class Outbox {
   private dirty = false;
 
   /** `mayWrite`: this daemon holds the data dir (one that lost the race for it writes nothing there). */
-  constructor(private readonly link: () => Pick<HubLink, 'connected' | 'send'> | null, private readonly file: string, private readonly mayWrite: () => boolean) {}
+  constructor(private readonly link: () => Pick<HubLink, 'connected' | 'welcomed' | 'send'> | null, private readonly file: string, private readonly mayWrite: () => boolean) {}
 
   /** At the start: what the last run could not send goes first. An unreadable file is dropped with a message, not fatal. */
   load(): void {
@@ -49,7 +50,7 @@ export class Outbox {
 
   send(m: NodeToHub): void {
     const l = this.link();
-    if (l?.connected) { l.send(m); return; }
+    if (l?.connected && (l.welcomed || m.t === 'hello' || m.t === 'rpc.result')) { l.send(m); return; }
     if (m.t !== 'event') return;
     this.pending.push(m);
     this.dirty = true;
@@ -57,7 +58,7 @@ export class Outbox {
     if (!this.timer) { this.timer = setTimeout(() => this.save(), SAVE_MS); this.timer.unref(); }
   }
 
-  /** On reconnect, after hello and inventory: the events that waited. */
+  /** On the hub's welcome, after the inventory: the events that waited. */
   flush(): void {
     const queued = this.pending;
     this.pending = [];

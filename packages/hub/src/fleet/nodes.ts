@@ -5,7 +5,8 @@
 // across a reconnect; they fail with 503 when the node's last link closes, or 504 at their deadline. Handing over to a
 // new hub (ADR-006), each link closes with 1012 once its node's RPCs have their answers (a few seconds at most). Right
 // after the public port is routed to this hub, an RPC to a node that is still redialling waits for it a few seconds first.
-// What the hub fails to keep of a message (a full disk, a database another program holds) ends that link with 4500, never the hub.
+// What the database does not take of a message (a full disk, another program that holds it) ends that link with 4500, never the hub; any
+// other failure is the hub's own fault and ends it, as one anywhere else does, so that its keeper gives a broken release back (ADR-006).
 import type { WebSocket } from 'ws';
 import type { HubToNode, RpcMethod, RpcParams, RpcResults } from '@fleet/protocol';
 import { HttpError, nodeError } from '../errors.ts';
@@ -29,6 +30,9 @@ export interface NodeLinkEvents {
   frame(raw: Buffer): void;
   closed(nodeId: string): void;
 }
+
+/** The database said no. It may take the same again later. */
+const ofTheDatabase = (e: unknown): e is Error => e instanceof Error && (e as { code?: unknown }).code === 'ERR_SQLITE_ERROR';
 
 export class NodeLinks {
   private readonly conns = new Map<string, NodeConn>();
@@ -56,10 +60,13 @@ export class NodeLinks {
   accept(ws: WebSocket): void {
     guardSocket(ws, 'node', this.heartbeatMs);
     let conn: NodeConn | null = null;
-    /** The hub failed on a message of it: it is closing, and its computer says all it has on the next one. */
+    /** A message of it could not be kept: it is closing, and its computer says all it has on the next one. */
     let failed = false;
+    /** The events that still came on it: a computer sends each once. */
+    let lost = 0;
     const kept = (nodeId: string, what: string, keep: () => void): boolean => {
       try { keep(); return true; } catch (e) {
+        if (!ofTheDatabase(e)) throw e;
         failed = true;
         this.failed(nodeId, what, e, '. Its link is closed (4500); it dials again and says what it has now');
         ws.close(4500, 'the hub could not keep what this computer sent: its log says why');
@@ -101,27 +108,32 @@ export class NodeLinks {
         return;
       }
       const { nodeId } = conn;
+      if (failed && msg.t === 'event') lost++;
       if (current) kept(nodeId, msg.t === 'event' ? `its event ${JSON.stringify(msg.event.kind.slice(0, 80))} could not be kept and is lost` : `its ${msg.t} could not be kept`, () => this.events.message(nodeId, msg));
     });
     ws.on('close', () => {
       clearTimeout(helloTimer);
+      if (conn && lost) console.error(`[fleet-hub] ${computer(this.nameOf(conn.nodeId))}: ${lost} more ${lost === 1 ? 'event was on its' : 'events were on their'} way behind that, and ${lost === 1 ? 'is' : 'are'} lost with its link`);
       // A replaced link's close says nothing: the node is still there on its newer link, which may answer its calls.
       if (!conn || this.conns.get(conn.nodeId) !== conn) return;
       this.conns.delete(conn.nodeId);
       const waiting = this.pending.get(conn.nodeId);
       this.pending.delete(conn.nodeId);
       for (const p of waiting?.values() ?? []) { clearTimeout(p.timer); p.reject(new HttpError(503, 'node disconnected')); }
-      try { this.events.closed(conn.nodeId); } catch (e) { this.failed(conn.nodeId, 'that it went offline could not be recorded', e); }
+      try { this.events.closed(conn.nodeId); } catch (e) {
+        if (!ofTheDatabase(e)) throw e;
+        this.failed(conn.nodeId, 'that it went offline could not be recorded', e);
+      }
     });
   }
 
-  /** Logs what the hub could not keep of a computer, with where in the code unless it is the database that says no. */
-  private failed(nodeId: string, what: string, e: unknown, then = ''): void {
-    const line = `[fleet-hub] ${computer(this.nameOf(nodeId))}: ${what} (${e instanceof Error ? e.message : String(e)})${then}`;
+  /** Logs what the database did not keep of a computer. */
+  private failed(nodeId: string, what: string, e: Error, then = ''): void {
+    const line = `[fleet-hub] ${computer(this.nameOf(nodeId))}: ${what} (${e.message})${then}`;
     const said = this.failing.get(nodeId) ?? new Set();
     if (said.has(line)) return;
     this.failing.set(nodeId, said.add(line));
-    if ((e as { code?: unknown } | null)?.code === 'ERR_SQLITE_ERROR') console.error(line); else console.error(line, e);
+    console.error(line);
   }
 
   /** Sends a message on the node's link; false when the node is offline. */

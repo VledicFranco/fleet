@@ -4,7 +4,7 @@ import type { ZodError } from 'zod';
 
 /** A kind or a field as Fleet writes one. Any other is the sender's own text, and is not repeated. */
 const NAME = /^[A-Za-z][A-Za-z0-9_.?-]{0,59}$/;
-/** So many different things are said at most: a sender that makes them up fills no log. */
+/** So many different things are said of one sender at most: one that makes them up fills no log, and hides no other's. */
 export const DROPLOG_MOST = 200;
 
 /** The kind (`t`) a message says it is of, or that it names none. */
@@ -18,7 +18,8 @@ const placeOf = (path: ReadonlyArray<PropertyKey>): string =>
   path.map((p) => (typeof p === 'number' ? '[]' : NAME.test(String(p)) ? `.${String(p)}` : '.?')).join('').replace(/^\./, '');
 
 export class DropLog {
-  private readonly said = new Set<string>();
+  /** What was said, by whose limit it counts under. */
+  private readonly said = new Map<string, Set<string>>();
 
   /** `write` puts one line in the receiver's log. */
   constructor(private readonly write: (line: string) => void) {}
@@ -27,20 +28,21 @@ export class DropLog {
   unread(from: string, raw: unknown, error: ZodError | null): void {
     const kind = error ? kindOf(raw) : 'something that is not JSON';
     const places = [...new Set((error?.issues ?? []).map((i) => placeOf(i.path)))];
-    const fresh = (places.length ? places : ['']).filter((p) => this.first(`${from}\n${kind}\n${p}`));
+    const fresh = (places.length ? places : ['']).filter((p) => this.first(from, `${kind}\n${p}`));
     if (!fresh.length) return;
     const where = fresh.filter(Boolean).map((p) => (p === 't' ? 'a kind it does not know' : p)).join(', ');
     this.write(`${from} sent what this version cannot read, so it is left out: ${kind}${where ? ` (${where})` : ''}`);
   }
 
-  /** Any other line of the same sort, once. */
-  once(line: string): void { if (this.first(line)) this.write(line); }
+  /** Any other line of the same sort, once; it counts under the limit of `of`. */
+  once(of: string, line: string): void { if (this.first(of, line)) this.write(line); }
 
-  private first(key: string): boolean {
-    if (this.said.has(key) || this.said.size > DROPLOG_MOST) return false;
-    this.said.add(key);
-    if (this.said.size <= DROPLOG_MOST) return true;
-    this.write('no more of what is left out is logged until this process starts again');
+  private first(of: string, key: string): boolean {
+    const said = this.said.get(of) ?? new Set<string>();
+    if (said.has(key) || said.size > DROPLOG_MOST) return false;
+    this.said.set(of, said.add(key));
+    if (said.size <= DROPLOG_MOST) return true;
+    this.write(`no more of what is left out is logged of ${of}: ${DROPLOG_MOST} different things were`);
     return false;
   }
 }

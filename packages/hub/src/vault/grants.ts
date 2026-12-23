@@ -1,7 +1,7 @@
 // Sessions' vault tokens (ADR-010): a random token minted at spawn, kept only as its SHA-256, bound to the session the
 // node started, checked when the session reads a secret (refused while the session is exited: ending a session ends
-// its token; a resume brings it back), and dropped when the session is removed (the node said so, or its inventory no
-// longer lists it). A hub on standby during a release prunes nothing: the database is shared with the
+// its token; a resume brings it back), and dropped when the session is gone (the node said so, or its inventory no
+// longer lists it: Hub.gone). A hub on standby during a release prunes nothing: the database is shared with the
 // hub that replaced it, which knows sessions this one does not.
 import crypto from 'node:crypto';
 import type { SessionInfo } from '@fleet/protocol';
@@ -16,20 +16,13 @@ export type TokenCheck =
   | { ok: false; status: 401 | 503; error: string };
 
 export class SessionGrants {
-  private readonly onRemoved = (id: string) => { if (!this.hub.handingOver) this.store.dropSession(id); };
   private readonly onChanged = () => this.prune();
 
   constructor(private readonly hub: Hub, private readonly store: GrantStore) {}
 
-  start(): void {
-    this.hub.bus.on('session.removed', this.onRemoved);
-    this.hub.bus.on('changed', this.onChanged);
-  }
+  start(): void { this.hub.bus.on('changed', this.onChanged); }
 
-  stop(): void {
-    this.hub.bus.off('session.removed', this.onRemoved);
-    this.hub.bus.off('changed', this.onChanged);
-  }
+  stop(): void { this.hub.bus.off('changed', this.onChanged); }
 
   /** A new token and its hash. The token goes to the node once, in SpawnParams.vault; the hub keeps the hash. */
   mint(): { token: string; hash: string } {
@@ -48,7 +41,7 @@ export class SessionGrants {
   /**
    * The session a token belongs to, while it runs: 401 for a token the hub never issued, whose session has exited or is
    * gone; 503 while the session's computer has not reported in since the hub started (the hub cannot yet tell whether
-   * the session still runs, even one it remembers as running: no value until it can).
+   * the session still runs, even one it remembers as running: no value until it can), or lists it in a way the hub cannot read.
    */
   check(token: string): TokenCheck {
     const g = token ? this.store.byHash(hashToken(token)) : null;
@@ -56,6 +49,7 @@ export class SessionGrants {
     if (!this.hub.reported.has(g.nodeId)) return { ok: false, status: 503, error: 'the session\'s computer is reconnecting to the hub' };
     const s = this.hub.sessions.get(g.sessionId);
     if (s) return s.state === 'exited' ? { ok: false, status: 401, error: 'not logged in' } : { ok: true, ...g };
+    if (!this.hub.gone(g.nodeId, g.sessionId)) return { ok: false, status: 503, error: 'the session\'s computer tells of it in a way this release of Fleet cannot read' };
     this.prune();
     return { ok: false, status: 401, error: 'not logged in' };
   }
@@ -63,6 +57,6 @@ export class SessionGrants {
   /** Drops the grants of sessions their node, having reported, no longer lists. */
   prune(): void {
     if (this.hub.handingOver) return;
-    for (const g of this.store.sessions()) if (this.hub.reported.has(g.nodeId) && !this.hub.sessions.has(g.sessionId)) this.store.dropSession(g.sessionId);
+    for (const g of this.store.sessions()) if (this.hub.gone(g.nodeId, g.sessionId)) this.store.dropSession(g.sessionId);
   }
 }

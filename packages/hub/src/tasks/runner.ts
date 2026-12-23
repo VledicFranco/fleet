@@ -165,7 +165,8 @@ export class TaskRunner {
     if (!t || FINAL.includes(t.status)) return;
     const session = t.sessionId ? this.hub.sessions.get(t.sessionId) ?? null : null;
     const node = this.hub.nodes.get(t.nodeId);
-    const nodeReady = Boolean(node?.online && this.hub.reported.has(t.nodeId));
+    // Its worker listed and not read (Hub.unread) is no worker gone: the task is held as while its computer has not reported.
+    const nodeReady = Boolean(node?.online && this.hub.reported.has(t.nodeId) && !(t.sessionId && this.hub.unread.has(t.sessionId)));
     if (t.suggestionId !== null && !this.retryPending(t)) { this.retryDecided(t); return; } // the worker's next stop decides
     switch (leaseStep(t, { session, nodeReady }, this.now())) {
       case 'deadline': this.finish(t, 'residual', { reason: deadlineReason(t) }); return;

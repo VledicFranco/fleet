@@ -6,7 +6,10 @@ import type { HubToNode, NodeToHub } from '@fleet/protocol';
 import { DropLog, HubToNode as HubToNodeSchema } from '@fleet/protocol';
 
 export interface HubLinkHandlers {
+  /** The link is up: this node says hello. */
   onOpen(): void;
+  /** The hub took this node in: it hears all that goes from here on. */
+  onWelcome(): void;
   onMessage(m: HubToNode): void;
   onClose(): void;
 }
@@ -36,6 +39,8 @@ export class HubLink {
   private timer: NodeJS.Timeout | null = null;
   private readonly log = new DropLog((line) => console.error(`[fleet-node] ${line}`));
   connected = false;
+  /** The hub on this link took this node in. One that could not (a database that takes no write) closes it on the hello, and keeps nothing. */
+  welcomed = false;
 
   constructor(private readonly url: string, private readonly token: string, private readonly h: HubLinkHandlers, private readonly heartbeatMs = 15_000) {}
 
@@ -46,12 +51,15 @@ export class HubLink {
     let heartbeat: NodeJS.Timeout | null = null;
     ws.on('open', () => {
       this.connected = true;
+      this.welcomed = false;
       this.backoff = 500;
       heartbeat = this.keepAlive(ws);
       this.h.onOpen();
     });
     ws.on('message', (data, isBinary) => {
       if (isBinary) return;
+      // A hub says nothing before it took this node in, so the first thing it says tells of it, whether this version can read it or not.
+      if (!this.welcomed) { this.welcomed = true; this.h.onWelcome(); }
       let raw: unknown;
       try { raw = JSON.parse(data.toString()); } catch { this.log.unread('the hub', undefined, null); return; }
       const parsed = HubToNodeSchema.safeParse(raw);

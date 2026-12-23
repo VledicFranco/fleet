@@ -50,6 +50,18 @@ test('her account is out and her computer has no other with headroom: she waits 
   assert.ok(plan.do === 'wait' && /n1/.test(plan.reason) && /start her afresh/.test(plan.reason));
 });
 
+test('a session her computer lists and the hub cannot read may be her: nobody is started beside it, unless it is a worker, retired, or on a computer that is away', () => {
+  const mine = lys('a', 'n1', { state: 'exited' });
+  const at = (unread: KeepInput['unread'], more: Partial<Parameters<typeof input>[0]> = {}) => planKeep(input({ nodes: [node('n1'), node('n2')], sessions: [mine], unread, ...more })).do;
+  assert.equal(at([]), 'revive');
+  assert.equal(at([{ id: 'x', nodeId: 'n2', role: 'supervisor' }]), 'wait', 'also on another computer than the one she was last on');
+  assert.equal(at([{ id: 'x', nodeId: 'n1' }]), 'wait', 'a role that cannot be told may be hers');
+  assert.equal(at([{ id: 'x', nodeId: 'n1', role: 'worker' }]), 'revive');
+  assert.equal(at([{ id: 'x', nodeId: 'n1', role: 'supervisor' }], { retired: new Set(['x']) }), 'revive');
+  assert.equal(at([{ id: 'x', nodeId: 'n2', role: 'supervisor' }], { nodes: [node('n1'), node('n2', false)] }), 'revive');
+  assert.equal(at([{ id: 'x', nodeId: 'n2', role: 'supervisor' }], { sessions: [lys('b', 'n1')] }), 'nothing', 'she runs where she can be read');
+});
+
 test('put to sleep by the owner: a running Lysica is retired, and none is started', () => {
   const a = lys('a', 'n1');
   assert.deepEqual(planKeep(input({ nodes: [node('n1')], sessions: [a], asleep: true })), { do: 'retire', keep: null, retire: [a], why: 'asleep' });

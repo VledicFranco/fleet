@@ -140,11 +140,11 @@ test('an RPC failure says whether the node may have acted: offline never sent it
   await assert.rejects(lost, (e: { status?: number; unsent?: boolean }) => e.status === 503 && e.unsent === false);
 });
 
-test('a message the hub fails on ends its link with 4500: nothing more is taken from it but answers, and a failed hello is not welcomed', async (t) => {
+test('a message the database does not take ends its link with 4500: nothing more is taken from it but answers, and a failed hello is not welcomed', async (t) => {
   t.mock.method(console, 'error', () => {});
   const said: string[] = [];
   const failing = new Set(['session.removed']);
-  const take = (what: string) => { said.push(what); if (failing.has(what)) throw new Error('disk full'); };
+  const take = (what: string) => { said.push(what); if (failing.has(what)) throw Object.assign(new Error('disk full'), { code: 'ERR_SQLITE_ERROR' }); };
   const links = new NodeLinks({ hello: () => take('hello'), message: (_n, m) => take(m.t), frame: () => take('frame'), closed: () => take('closed') }, 60_000, (n) => n);
   const a = new FakeWs();
   a.close = (code: number) => { a.readyState = 2; a.closed = code; }; // as a real socket: closing, with what was on its way still to come
@@ -164,4 +164,26 @@ test('a message the hub fails on ends its link with 4500: nothing more is taken 
   links.accept(b as unknown as WebSocket);
   b.say(hello);
   assert.deepEqual([b.closed, b.sent], [4500, []]);
+});
+
+test('a failure of the hub\'s own on a message, a hello or a close is not caught: it ends the hub, so that its keeper gives a broken release back', (t) => {
+  const lines: unknown[] = [];
+  t.mock.method(console, 'error', (l: unknown) => lines.push(l));
+  let broken = '';
+  const take = (what: string) => { if (what === broken) (undefined as unknown as { a: { b: 1 } }).a.b; };
+  const links = new NodeLinks({ hello: () => take('hello'), message: () => take('message'), frame: () => {}, closed: () => take('closed') }, 60_000, (n) => n);
+  const a = new FakeWs();
+  links.accept(a as unknown as WebSocket);
+  broken = 'hello';
+  assert.throws(() => a.say(hello), TypeError);
+  broken = '';
+  a.emit('close');
+  const b = new FakeWs();
+  links.accept(b as unknown as WebSocket);
+  b.say(hello);
+  broken = 'message';
+  assert.throws(() => b.say({ t: 'session.removed', sessionId: 's' }), TypeError);
+  broken = 'closed';
+  assert.throws(() => b.emit('close'), TypeError);
+  assert.deepEqual([b.closed, lines], [null, []], 'nor is it told as something the database did');
 });

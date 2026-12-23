@@ -88,6 +88,7 @@ export class Recall {
 
   /** A computer said all it has: what is stored of it and not among these goes, the rows never recalled included. */
   inventory(nodeId: string, sessions: ReadonlySet<string>, accounts: ReadonlySet<string>): void {
+    for (const [id, s] of this.dirty) if (s.nodeId === nodeId && !sessions.has(id)) this.dirty.delete(id);
     if (!this.writes()) return;
     for (const [id, s] of this.storedSessions.all()) if (s.nodeId === nodeId && !sessions.has(id)) this.storedSessions.delete(id);
     for (const [id, a] of this.storedAccounts.all()) if (a.nodeId === nodeId && !accounts.has(id)) this.storedAccounts.delete(id);

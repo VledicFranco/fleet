@@ -190,7 +190,7 @@ export class CardDesk {
 
   /**
    * A card of Lysica's own goes on to the session that took her place: once the one it was asked from was replaced by her
-   * keeper, ended, or is gone from a computer that has reported. Where it was typed already is kept, so that a session of hers
+   * keeper, ended, or is gone from its computer (Hub.gone). Where it was typed already is kept, so that a session of hers
    * that took it is still heard; the next one gets its three typings anew.
    */
   private follow(k: Kept): void {
@@ -199,7 +199,7 @@ export class CardDesk {
     const her = this.lysica();
     if (!her || her.id === asker.sessionId) return;
     const was = this.hub.sessions.get(asker.sessionId!);
-    const left = replacedSessions(this.hub).has(asker.sessionId!) || (was ? was.state === 'exited' : this.hub.reported.has(asker.nodeId!));
+    const left = replacedSessions(this.hub).has(asker.sessionId!) || (was ? was.state === 'exited' : this.hub.gone(asker.nodeId!, asker.sessionId!));
     if (!left) return;
     if (k.typed > 0) k.into = [...(k.into ?? []), asker.sessionId!];
     k.typed = 0;
@@ -209,13 +209,13 @@ export class CardDesk {
 
   /**
    * Why nobody is there to hear an answer, or null. Only a computer that has reported to this hub says that a session is
-   * gone. One that ended is given a while, as it may be moving, and Lysica's for as long as no other took her place: Fleet
+   * gone, by no longer listing it (Hub.gone). One that ended is given a while, as it may be moving, and Lysica's for as long as no other took her place: Fleet
    * wakes her again.
    */
   private gone({ kind, sessionId, nodeId }: CardAsker): string | null {
     if (kind !== 'session' || !sessionId || !nodeId || !this.hub.reported.has(nodeId)) return null;
     const s = this.hub.sessions.get(sessionId);
-    if (!s) return 'the session that asked was removed';
+    if (!s) return this.hub.gone(nodeId, sessionId) ? 'the session that asked was removed' : null;
     if (s.state !== 'exited' || (s.role === 'supervisor' && !findLysica(this.hub.sessions.values()))) { this.ended.delete(sessionId); return null; }
     if (!this.ended.has(sessionId)) this.ended.set(sessionId, this.now());
     return this.now() - this.ended.get(sessionId)! >= CARD_RULES.endedMs ? 'the session that asked has ended' : null;
@@ -295,7 +295,8 @@ export class CardDesk {
     // Taken by a session of hers from before: heard, and not to be told again to the one she is now.
     if (k.into?.some((was) => this.heard(was, k.card))) return 'told';
     if (!s && isHers(k.card)) return { waits: `${this.hub.commander()} is not running` };
-    if (!s) return this.hub.reported.has(asker.nodeId!) ? { lost: 'the session that asked was removed' } : { waits: 'its computer is away' };
+    if (!s && this.hub.gone(asker.nodeId!, asker.sessionId!)) return { lost: 'the session that asked was removed' };
+    if (!s) return { waits: this.hub.reported.has(asker.nodeId!) ? 'its computer tells of it in a way this release of Fleet cannot read' : 'its computer is away' };
     // Typed before, by this hub or one that died or timed out meanwhile: the session itself says whether it took it.
     if (k.typed > 0 && this.heard(s.id, k.card)) return 'told';
     const waits = noteRefusal(this.hub, s);

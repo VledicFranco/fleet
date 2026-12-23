@@ -15,11 +15,11 @@ test('what the hub says that this node cannot read is logged once, by its kind a
     for (const m of [{ t: 'rpc', id: 'secret', method: 'x' }, { t: 'rpc', id: 'secret', method: 'x' }, { t: 'nap', until: 'secret' }, { t: 'term.sub', sessionId: 's' }]) ws.send(JSON.stringify(m));
   });
   const heard: unknown[] = [];
-  const link = new HubLink(`ws://127.0.0.1:${(hub.address() as AddressInfo).port}`, 'token', { onOpen: () => undefined, onMessage: (m) => heard.push(m), onClose: () => undefined });
+  const link = new HubLink(`ws://127.0.0.1:${(hub.address() as AddressInfo).port}`, 'token', { onOpen: () => undefined, onWelcome: () => heard.push('welcomed'), onMessage: (m) => heard.push(m), onClose: () => undefined });
   try {
     link.connect();
-    for (const end = Date.now() + 10_000; !heard.length && Date.now() < end; await new Promise((r) => setTimeout(r, 10)));
-    assert.deepEqual(heard, [{ t: 'term.sub', sessionId: 's' }]);
+    for (const end = Date.now() + 10_000; heard.length < 2 && Date.now() < end; await new Promise((r) => setTimeout(r, 10)));
+    assert.deepEqual(heard, ['welcomed', { t: 'term.sub', sessionId: 's' }], 'its first word tells that it took this node in, read or not');
     assert.deepEqual(lines, [
       '[fleet-node] the hub sent what this version cannot read, so it is left out: rpc (id)',
       '[fleet-node] the hub sent what this version cannot read, so it is left out: nap (a kind it does not know)',

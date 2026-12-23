@@ -7,5 +7,5 @@ export { AURORA, BUILT_INS, filled, isBuiltIn, LAYERS, LYSICA_NAME, layer, lysic
 export { PersonaFile, type PersonaRead } from './persona-file.ts';
 export { findLysica } from './session.ts';
 export { releaseNews, tidyChanges, type ReleaseNote } from './news.ts';
-export { addToList, campKey, isLysica, keepBackoffMs, handoffRefusal, letIn, planKeep, readLaunched, readList, readSuperseded, retiredRunning, staleLaunch, supersedable, type Superseded, startsTooFast, type KeepInput, type KeepPlan } from './keep.ts';
+export { addToList, campKey, isLysica, keepBackoffMs, handoffRefusal, letIn, maybeLysica, planKeep, readLaunched, readList, readSuperseded, retiredRunning, staleLaunch, supersedable, type Superseded, startsTooFast, type KeepInput, type KeepPlan } from './keep.ts';
 export { AUDIO_TYPES, IMAGE_TYPES, MAX_PICTURE, MediaStore, NotAPicture, baseType, isMediaId, type MediaInfo, type MediaKind } from './media.ts';

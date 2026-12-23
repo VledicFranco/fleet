@@ -22,6 +22,7 @@ import { outcome } from './outcome.ts';
 import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
 import { LatestResources } from './resources.ts';
+import { UnreadSessions } from './unread.ts';
 import { SessionWaits } from './waits.ts';
 
 /** After the public port is routed to this hub, how long an RPC waits for a known node to redial before saying it is offline. */
@@ -42,8 +43,10 @@ export class Hub {
   readonly sessions = new Map<string, SessionInfo>();
   /** What each node's sessions take, as it last measured (O-12). */
   readonly resources = new LatestResources(this.sessions);
-  /** Online nodes whose inventory arrived since they connected: for those the hub knows every session. */
+  /** Online nodes whose inventory arrived since they connected: for those the hub knows every session, but for those in `unread`. */
   readonly reported = new Set<string>();
+  /** Sessions their computers list and this hub can neither read nor knows: there, and not among `sessions`. */
+  readonly unread = new UnreadSessions(this.sessions);
   /** When this hub started (the keeper gives nodes a moment to report in). */
   readonly startedAt = Date.now();
   /** Sessions whose last exit was asked for (the node's session.exited says requested): not a crash. The keeper reads it. */
@@ -106,6 +109,7 @@ export class Hub {
     this.budget = new SupervisorBudget(cfg.supervisor ?? {}, db, this.sessions, {
       allReported: () => [...this.nodes.values()].every((n) => !n.online || this.reported.has(n.id)),
       reported: (nodeId) => this.reported.has(nodeId),
+      unread: () => this.unread.all(),
     });
     this.rotation = new Rotation({
       sessions: this.sessions, accounts: this.accounts, nodes: this.nodes, db, caps: this.caps,
@@ -265,6 +269,9 @@ export class Hub {
   /** This hub serves now: it sends the resume prompts of rotations a hub before it started, and records the domains of the sessions on links it still has. */
   resumePending(): void { this.rotation.resumePending(); this.domains.serving(); }
 
+  /** Its computer has reported and does not list it: gone. Not in `sessions` alone is no proof (`unread`). */
+  gone(nodeId: string, sessionId: string): boolean { return this.reported.has(nodeId) && !this.sessions.has(sessionId) && !this.unread.has(sessionId); }
+
   /** The ids of the nodes linked to this hub right now. */
   linkedNodes(): string[] { return this.links.linked(); }
 
@@ -306,8 +313,9 @@ export class Hub {
   private onNodeMessage(nodeId: string, m: FromNode): void {
     switch (m.t) {
       case 'inventory': {
-        for (const [id, a] of this.accounts) if (a.nodeId === nodeId && !m.listed.accounts.has(id)) this.dropAccount(id);
-        for (const [id, s] of this.sessions) if (s.nodeId === nodeId && !m.listed.sessions.has(id)) { this.sessions.delete(id); this.recall.forgetSession(id); this.forgetChoice(id); this.broadcast({ t: 'session.removed', sessionId: id }); this.bus.emit('session.removed', id); this.bus.emit(`session:${id}`); }
+        this.unread.inventory(nodeId, m.listed.unread);
+        for (const [id, a] of this.accounts) if (a.nodeId === nodeId && !m.listed.accounts.has(id)) this.accountGone(id);
+        for (const [id, s] of this.sessions) if (s.nodeId === nodeId && !m.listed.sessions.has(id)) this.sessionGone(id);
         for (const a of m.accounts) this.setAccount(a);
         // Every session is recorded before any reacts (a rotation counts every account's sessions, H-3).
         const prevs = m.sessions.map((s) => this.heard(s.id));
@@ -327,21 +335,9 @@ export class Hub {
         break;
       }
       case 'account': this.setAccount(m.account); break;
-      case 'account.removed': this.dropAccount(m.accountId); this.changed(); break;
+      case 'account.removed': this.accountGone(m.accountId); this.recall.forgetAccount(m.accountId); this.changed(); break;
       case 'session': this.setSession(m.session); break;
-      case 'session.removed': {
-        this.stopRequested.delete(m.sessionId);
-        this.sessions.delete(m.sessionId);
-        this.recall.forgetSession(m.sessionId);
-        this.forgetChoice(m.sessionId);
-        if (!this.standingBy) this.budget.gone(m.sessionId);
-        this.broadcast({ t: 'session.removed', sessionId: m.sessionId });
-        this.bus.emit(`session:${m.sessionId}`);
-        this.bus.emit('session.removed', m.sessionId);
-        this.placeFreed(nodeId);
-        this.changed();
-        break;
-      }
+      case 'session.removed': this.sessionGone(m.sessionId); this.forget(m.sessionId); this.placeFreed(nodeId); this.changed(); break;
       case 'resources': this.resources.take(nodeId, m.reading); break;
       // The link says which node this is: an event naming another one (a rollout outcome, say) is not taken from it.
       case 'event':
@@ -355,10 +351,20 @@ export class Hub {
     }
   }
 
-  private dropAccount(id: string): void {
+  // What is gone is told to whoever shows it or waits for it first, and only then written: a database that takes no write hides it
+  // from nobody, and what stays written goes with its computer's next inventory.
+  private accountGone(id: string): void {
     this.accounts.delete(id);
-    this.recall.forgetAccount(id);
     this.broadcast({ t: 'account.removed', accountId: id });
+  }
+
+  private sessionGone(id: string): void {
+    this.sessions.delete(id);
+    this.unread.forget(id);
+    this.stopRequested.delete(id);
+    this.broadcast({ t: 'session.removed', sessionId: id });
+    this.bus.emit(`session:${id}`);
+    this.bus.emit('session.removed', id);
   }
 
   /** A session as its computer last told this hub; undefined for one only recalled, whose first report is news. */
@@ -371,13 +377,11 @@ export class Hub {
     this.changed();
   }
 
-  /**
-   * A removed session's browser-profile chooser and domain go with it, but not on standby: the database is shared with the hub
-   * that replaced this one, which may know the session still (as SessionGrants does for grants).
-   */
-  private forgetChoice(sessionId: string): void {
-    if (!this.standingBy) this.db.profiles.forgetSession(sessionId);
-    this.domains.forget(sessionId);
+  /** Deletes what is written of a removed session, never on standby: the hub that replaced this one shares the database and may know it still. */
+  private forget(id: string): void {
+    this.recall.forgetSession(id);
+    this.domains.forget(id);
+    if (!this.standingBy) { this.db.profiles.forgetSession(id); this.budget.gone(id); }
   }
 
   private setSession(s: SessionInfo, react = true): void {

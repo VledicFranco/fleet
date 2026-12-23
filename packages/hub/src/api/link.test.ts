@@ -7,7 +7,8 @@ import { once } from 'node:events';
 import type { DatabaseSync } from 'node:sqlite';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION, type SessionInfo } from '@fleet/protocol';
-import { owner, sleep, until, world } from './world.testkit.ts';
+import { SessionGrants } from '../vault/index.ts';
+import { owner, sleep, soon, until, world } from './world.testkit.ts';
 
 /** The lines the hub writes into its log from now on. */
 function logged(t: TestContext): string[] {
@@ -153,6 +154,71 @@ test('a database that takes no writes ends the link of the computer it failed fo
   } finally { await w.done(); }
 });
 
+test('a session or an account that is gone is told to every page and whoever waits for it before it is written, so also when the database takes no writes; the next inventory clears what stayed written', async (t) => {
+  logged(t);
+  const gone = {
+    'session.removed': { t: 'session.removed', sessionId: 's-n1' },
+    'an inventory without the session': { t: 'inventory', accounts: [], sessions: [] },
+    'account.removed': { t: 'account.removed', accountId: 'a1' },
+  };
+  for (const [what, message] of Object.entries(gone)) {
+    let grants!: SessionGrants;
+    const w = await world(undefined, null, (hub, db) => { grants = new SessionGrants(hub, db.grants); grants.start(); return { vault: null, key: null, grants }; });
+    try {
+      const n = await w.node('idle', { accounts: [{ id: 'a1', status: 'ready' }] });
+      grants.bind('hash', { id: 's-n1', nodeId: 'n1' }, ['KEY'], 'human');
+      const { base, cookie } = await owner(w);
+      const page = new WebSocket(`ws://${base}/ws`, { headers: { cookie, origin: `http://${base}` } });
+      const heard: string[] = [];
+      page.on('message', (m) => { const x = JSON.parse(String(m)) as { t: string; sessionId?: string; accountId?: string }; if (x.t.endsWith('.removed')) heard.push(`${x.t} ${x.sessionId ?? x.accountId}`); });
+      await once(page, 'open');
+      const removed: string[] = [];
+      w.hub.bus.on('session.removed', (id: string) => removed.push(id));
+      const waits = what === 'account.removed' ? null : w.hub.waitSession('s-n1', () => false, 60_000);
+
+      writes(w, false);
+      n.send(message);
+      await n.left();
+      writes(w, true);
+      const told = what === 'account.removed' ? 'account.removed a1' : 'session.removed s-n1';
+      await until(`${what}: the page to hear of it`, () => heard.includes(told), 2000);
+      if (waits) assert.deepEqual([removed, await soon(waits)], [['s-n1'], false], what);
+
+      const back = await w.node('idle');
+      back.forget();
+      await back.heard();
+      const kept = (feature: string) => w.db.state(feature, (v) => v).count();
+      assert.deepEqual([w.hub.sessions.size, w.hub.accounts.size, kept('registry.sessions'), kept('registry.accounts'), w.db.grants.sessions()], [0, 0, 0, 0, []], what);
+      page.close();
+    } finally { grants.stop(); await w.done(); }
+  }
+});
+
+test('the events that were on their way behind what the hub could not keep are counted in its log, for they are lost with that link', async (t) => {
+  const lines = logged(t);
+  const w = await world();
+  try {
+    const n = await w.node('idle');
+    const { base } = await owner(w);
+    const stop = { t: 'event', event: { at, kind: 'hook.Stop', sessionId: 's-n1', data: {} } };
+    writes(w, false);
+    for (let k = 0; k < 4; k++) n.send(stop);
+    await n.left();
+    // A computer of a release that did not wait for its welcome sends all it had right behind its hello.
+    const old = new WebSocket(`ws://${base}/ws/node`, { headers: { authorization: 'Bearer node-token' } });
+    await once(old, 'open');
+    for (const m of [{ t: 'hello', protocol: PROTOCOL_VERSION, nodeId: 'n1', name: 'n1', hostname: 'h', os: 'test', version: '0', claudeVersion: null, roots: [] }, { t: 'inventory', accounts: [], sessions: [] }, stop]) old.send(JSON.stringify(m));
+    await once(old, 'close');
+    await until('both links to be told of', () => lines.filter((l) => l.includes('behind')).length === 2);
+    assert.deepEqual(lines.filter((l) => l.includes('behind')), [
+      '[fleet-hub] computer "n1": 3 more events were on their way behind that, and are lost with its link',
+      '[fleet-hub] computer "n1": 1 more event was on its way behind that, and is lost with its link',
+    ]);
+    assert.deepEqual(w.db.sessionEvents('s-n1'), []);
+    writes(w, true);
+  } finally { await w.done(); }
+});
+
 test('a computer writes nothing into the log but what happened on it, and never as the owner: a forged audit, card, release or memory event changes neither the audit nor the memory, and is logged', async (t) => {
   const lines = logged(t);
   const w = await world(undefined, null, undefined, {}, { digest: true });
@@ -178,6 +244,15 @@ test('a computer writes nothing into the log but what happened on it, and never 
     assert.equal(JSON.stringify(await get('/api/audit')), before);
     assert.equal(await remembered(), 1);
     assert.deepEqual(w.db.recentEvents(500).filter((e) => forged.includes(e.kind)), []);
-    assert.deepEqual(lines, forged.map((k) => `[fleet-hub] computer "n2" sent an event a computer may not write (only hook.*, session.*, account.* and node.*), so it is refused: ${k}`), 'each once');
+    const refused = (from: string, kind: string) => `[fleet-hub] computer "${from}" sent an event a computer may not write (only hook.*, session.*, account.* and node.*), so it is refused: ${kind}`;
+    assert.deepEqual(lines, forged.map((k) => refused('n2', k)), 'each once');
+
+    // One that fills the log with kinds nobody knows hides neither its own forgery nor another's.
+    for (let k = 0; k < 205; k++) n1.send({ t: `made-up-${k}` });
+    event(n1, 'audit.forget');
+    await n1.heard();
+    event(n2, 'audit.trust');
+    await n2.heard();
+    assert.deepEqual(lines.slice(-2), [refused('n1', 'audit.forget'), refused('n2', 'audit.trust')]);
   } finally { await w.done(); }
 });

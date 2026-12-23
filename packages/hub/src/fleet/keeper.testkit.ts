@@ -5,6 +5,7 @@ import type { AccountInfo, NodeInfo, Persona, SessionInfo } from '@fleet/protoco
 import type { Hub } from './hub.ts';
 import { LysicaKeeper, LYSICA_LAUNCHED } from './keeper.ts';
 import { ReleaseNews, type NewsState } from './news.ts';
+import { UnreadSessions } from './unread.ts';
 
 /** Marks session `id` as launched by this keeper with what it launches her with now (no refresh due). */
 export const launchedNow = (t: { keeper: LysicaKeeper; settings: Map<string, string> }, id: string) =>
@@ -26,6 +27,7 @@ export function stub(opts: { fail?: string; exitAtOnce?: boolean; failHandoff?: 
     accounts: new Map([['a1', { id: 'a1', nodeId: 'n1', name: 'main', status: 'ready' } as AccountInfo]]),
     sessions: new Map<string, SessionInfo>(),
     reported: new Set(['n1']),
+    unread: new UnreadSessions(new Map()),
     stopRequested: new Set<string>(),
     news: new ReleaseNews({ get: (k) => kept.get(k) ?? null, set: (k, v) => { kept.set(k, structuredClone(v)); } }),
     humanIsActive: (_id: string) => false,

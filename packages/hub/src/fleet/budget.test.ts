@@ -17,8 +17,8 @@ import { SupervisorBudget, UNSURE_START_MS } from './budget.ts';
 const w = (id: string, over: Partial<SessionInfo> = {}) => ({ id, nodeId: 'n1', accountId: 'a1', role: 'worker', state: 'busy', ...over }) as SessionInfo;
 const is429 = (re: RegExp) => (e: unknown) => e instanceof HttpError && e.status === 429 && re.test(e.message);
 
-type Reported = { all: boolean; nodes: Set<string> };
-const linksOf = (r: Reported) => ({ allReported: () => r.all, reported: (n: string) => r.nodes.has(n) });
+type Reported = { all: boolean; nodes: Set<string>; unread?: Array<{ id: string; nodeId: string }> };
+const linksOf = (r: Reported) => ({ allReported: () => r.all, reported: (n: string) => r.nodes.has(n), unread: () => r.unread ?? [] });
 /** A hub that starts and serves (the public port is its own), seeing no node reported yet. */
 const serving = (db: Db, now: () => number, limits = {}) => { const b = new SupervisorBudget(limits, db, new Map(), linksOf({ all: true, nodes: new Set() }), now); b.serving(); return b; };
 
@@ -37,6 +37,22 @@ function setup(limits = {}, reported: Reported = { all: true, nodes: new Set(['n
   const done = () => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); };
   return { db, sessions, budget, task, done, now, advance: (ms: number) => { clock += ms; } };
 }
+
+test('a worker of hers that its computer lists and the hub cannot read holds its place, and so its task holds none beside it; the owner\'s holds none', () => {
+  const reported: Reported = { all: true, nodes: new Set(['n1']) };
+  const { db, budget, task, done } = setup({ workers: 2 }, reported);
+  try {
+    for (const id of ['hers', 'her-task']) db.budget.worker(`session:${id}`);
+    task('her-task', 'supervisor');
+    budget.inventory('n1');
+    assert.deepEqual([budget.workers().live.size, budget.workers().waiting], [0, 1], 'neither is there');
+    reported.unread = ['hers', 'her-task', 'owners'].map((id) => ({ id, nodeId: 'n1' }));
+    assert.deepEqual([[...budget.workers().live].sort(), budget.workers().waiting], [['her-task', 'hers'], 0]);
+    assert.throws(() => budget.start('supervisor', 'spawn'), is429(/2/));
+    reported.nodes.clear();
+    assert.equal(budget.workers().live.size, 0, 'away: as last recorded, like any other');
+  } finally { done(); }
+});
 
 test('her workers: started for her (spawn id, restart), or working her active tasks; her waiting tasks hold places; not the owner\'s', () => {
   const reported: Reported = { all: true, nodes: new Set() };
