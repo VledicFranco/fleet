@@ -49,14 +49,14 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 ### UC-5 · Several long matters at once · part
 - «Keep the trip, the claim and the release moving.» → each with its steps and smaller matters; one card when one is stuck.
 - **Today:** up to 8 tasks at once, one writer per folder (`packages/hub/src/rules/tasks.ts:14`); since A-21, workstreams
-  and sub-workstreams with their timeline, next step and what they wait for (`workstreams.spec.ts`). **Missing:** V-13, H-13, E-3, U-10. **Owner:** A-12 (UC-6).
+  and sub-workstreams with their timeline, next step and what they wait for (`workstreams.spec.ts`). **Missing:** V-13, H-13, A-12, U-10.
 - **Passes when** `[free]` two workstreams, one with two sub-workstreams, survive a hub restart, and an event for one adds
   to its timeline, starts its next step and leaves the others unchanged.
 
 ### UC-6 · Routines and reminders · nothing yet
 - «Check this every Monday, and tell me only if it is off.» → silence, or one card.
-- **Today:** nothing starts work at a set time; a task does not repeat. **Missing:** A-12, A-13, E-3. **Owner:** A-12's open
-  question (a state-machine library, or the task records).
+- **Today:** a schedule can tell Lysica that its time has come (E-3); no work starts by itself and a task does not repeat.
+  How it will: ADR-033. **Missing:** N-14, A-24, A-12, A-13.
 - **Passes when** `[free]` with the clock moved four weeks the routine ran four times, one of them due while the hub was
   down, and a run that fails its check raises one card.
 
@@ -116,7 +116,7 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 
 ### UC-14 · Workflows that repair themselves · nothing yet
 - A site changed → one line: it changed, it is repaired, it was tested.
-- **Today:** nothing. **Missing:** W-4 (on a failure or a weekly schedule), W-5. **Owner:** A-12's question (UC-6).
+- **Today:** nothing. **Missing:** W-4 (on a failure or a weekly schedule), W-5.
 - **Passes when** `[free]` a renamed button on a test site fails a run and starts one repair, whose script replaces the old
   one only after passing on the replica, and the weekly walk finds a second change before a run fails; `[tokens]` a real
   session writes that repair.
@@ -230,7 +230,7 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 ### UC-29 · She gets better by herself · nothing yet
 - «What did you improve this week?» → a few lines: what changed, and which number moved.
 - **Today:** the hub keeps an audit log, and none of her 29 tools reads it (`supervisor.spec.ts:40`). **Missing:** O-4,
-  V-5, A-9, V-14, A-10. **Owner:** A-12's question (UC-6), and the table below.
+  V-5, A-9, V-14, A-10. **Owner:** the table below.
 - **Passes when** `[free]` after a scripted day in which one question was asked three times, the review proposes the rule
   for it, and a change followed by a worse number is undone.
 
