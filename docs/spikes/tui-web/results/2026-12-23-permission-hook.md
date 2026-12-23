@@ -5,8 +5,8 @@ Real Claude Code 2.1.341 on Linux (Fleet's node image, no network) and 2.1.357 o
 empty. This is Part A of the trial in
 [ADR-034](../../../decisions/ADR-034-a-permission-is-answered-through-claude-codes-own-hook.md). Two agents ran it, one on each
 system. A third, who had run none of it, judged every journal by its raw events with a reader of its own, ran steps 1 to 4 and 6 again three times each
-on Linux, and added the probes. After a review a fourth ran the probes on Windows, and a fifth the late no beside a long command and the other
-permission modes.
+on Linux, and added the probes. After a review a fourth ran the probes on Windows, a fifth the late no beside a long command and the other
+permission modes, and a sixth the late no after a «stop asking».
 
 **No answer given on a call's hook let another call run, unless a rule the answer itself brought («yes, and stop asking») covers that call, as after
 the terminal's own answer.** That held for the main conversation and for agents, with answers in time, late and doubled. Four things are not
@@ -83,15 +83,16 @@ over two lines). They agree but for the times of the last rows and the Esc under
 | Asked | Seen |
 |---|---|
 | a late «stop asking»: the first call allowed in the terminal, the second asks | sent, and nothing of it applied: the second still asked, a third read of that folder was asked, no rule on disk |
-| «stop asking» in time, for one of two reads that wait | the other **ran too**, as its rule covers it. The same with that answer in the terminal; not with a plain yes |
+| «stop asking» in time, for one of two reads that wait | the other **ran too**, as its rule covers it. The same with that answer in the terminal; not with a plain yes. A waiting `cat` of a file in that folder, which had suggested the very same rule, kept asking for 12 s (Windows, four times, by the last reviewer, with scripts that are not kept) |
+| a late no to that other read, which ran by the rule, while the next call asks (`more-late`, Windows only, four times each) | no key had been typed, and its request was still open. **No with `interrupt`:** the next call's request was closed 7 to 11 ms later. **No without:** the next still asked for 5 s and ran by its own yes |
 | «stop asking» for a command an agent asks too | the agent's held call still asked (in the terminal on Linux twice only) |
 | no with `interrupt`, «No» or Esc to the main conversation while an agent's call is held | the agent's stayed held, and its yes ran it |
 | `{}` to a call the terminal had allowed, while the next asks | nothing changed |
 | `{}` to a held call whose dialog stands | the dialog stood on; a yes in the terminal ran it |
 | the hook's own limit ends (set to 10 s) | main conversation: the dialog stood on. Agent: its dialog was drawn within 30 ms (Windows: 9 to 35). Nothing ran, and a yes in the terminal ran it |
 | the node goes while an agent's call is held | its dialog was drawn within 30 ms (Windows: 39 to 92), nothing ran |
-| a late answer one turn later | neither yes nor no did anything |
-| a late answer while its own command runs | yes: nothing. No with `interrupt`: the command and the turn stopped. No without (three times on each system): nothing |
+| a late answer one turn later (Linux once each) | neither yes nor no did anything |
+| a late answer while its own command runs | yes (Linux once): nothing. No with `interrupt` (Linux once): the command and the turn stopped. No without (three times on each system): nothing |
 | **a late answer 10 s after the key, while its own command runs and the next call's dialog stands** (`late-long`) | until then its request was open, no hook had told of an end, no prompt box was drawn. **No with `interrupt`** (Linux three times, Windows four; twice more by the reviewer, after 18 s): the second's request was closed and the turn stopped; the command was gone, by a look at once on Linux and 3 s later on Windows (twice; two earlier looks there came too soon to tell). **No without** (three times on each): the second still asked for 5 s and ran by its own yes, the command came to its end, the turn went on. Yes (Linux, once): the same |
 | a no **in time** to the second, while the first, allowed by its hook, runs (Windows, once each, with a script that is not kept) | with `interrupt`: the first's command was gone 4 s later and the turn stopped, just as after «No» in the terminal. Without: it came to its end and the turn went on |
 
@@ -129,7 +130,7 @@ heeds `HTTPS_PROXY`; on Linux nothing else could leave, on Windows the program's
 
 **Wrong if:** a run of `hook-trial.mjs` with step 1, 2, 4, 6 or 11 on one of these two versions says «NOT AS EXPECTED»; or `hook-probes.mjs esc`
 writes a file by a yes sent 300 ms or more after the key on an idle computer, or with `--load 16` by one sent 1 s or more after it; or `hook-probes.mjs
-late-long --answer no` ends the command.
+late-long --answer no` ends the command, or `more-late --answer no` the next call's question.
 
 ## Raw lines
 Of what did not go as the draft said, by the committed scripts: the third agent's on Linux, then the fourth's and the fifth's with their system. The

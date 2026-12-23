@@ -6,10 +6,11 @@
 - **Date:** 2026-12-23
 - **Decided by:** nobody yet. Drafted, attacked, tried on both systems and reviewed by agents, each another one.
 - **It would amend** decisions 1 and 7 of [ADR-029](ADR-029-what-the-supervisor-types-goes-only-where-the-screen-takes-it.md): at a held call Lysica
-  loses every key, **the Esc that is always taken today included**, and a question is no longer matched to its dialog and asked anew. With them go the
-  table in `packages/protocol/src/hers.ts`; in `docs/spec.md` the keys route («Esc alone always»), «What of the supervisor's goes in» («Esc alone goes
-  everywhere, at once», and no prompt at a permission) and «A question ends»; and T-20 of the threat model with its test of «Esc alone always». N-11
-  (#351) would be needless.
+  loses every key, **the Esc that is always taken today included**, and a question is no longer matched to its dialog and asked anew. With them go, in
+  `packages/protocol/src/`, the table in `hers.ts` and `promptRefusal` in `asks.ts`, by which the page refuses too; in `docs/spec.md` the prompt route
+  (409 for anybody's while the session asks for a permission), the keys route («Esc alone always»), what `fleet_keys` takes at a permission without a
+  read («`esc` alone»), «What of the supervisor's goes in» («Esc alone goes everywhere, at once», and no prompt at a permission) and «A question ends»;
+  and T-20 of the threat model with its test of «Esc alone always». N-11 (#351) would be needless.
 
 Paths are at `0512e71e`. Versions are Claude Code's. A step or a probe is the trial's, and the results page has what each saw.
 
@@ -37,8 +38,9 @@ Paths are at `0512e71e`. Versions are Claude Code's. A step or a probe is the tr
 ## Decision
 ### 1. Which calls the hook answers
 A request is **held** (its connection stays open until somebody answers) or **let go** (`{}` at once, and its dialog is answered on the screen). One
-call has one way: into the dialog of a held one Fleet types nothing, **but for one key: the Esc of `session.interrupt`**, the owner's Stop or Lysica's
-`fleet_interrupt`, which is a no there and stops the turn. A request is held only where all of this is true:
+call has one way: into the dialog of a held one Fleet types nothing, **but for one key: the Esc of `session.interrupt`**
+(`POST /api/sessions/:id/interrupt`), which is a no there and stops the turn. Lysica's `fleet_interrupt` sends it. No button does at a held question: a
+worker's «Stop» ends its session, and the stop button of her chat is there only while she works. A request is held only where all of this is true:
 - the version is on this system's list, or newer than all of it (decision 7);
 - the hook's own `permission_mode` is `default` or `acceptEdits`, the two in which the trial answered calls. A fork's says `bubble` (step 13), which does
   not tell its conversation's mode: it counts as the main conversation's latest;
@@ -48,7 +50,7 @@ call has one way: into the dialog of a held one Fleet types nothing, **but for o
 
 | Goes by the screen | Why |
 |---|---|
-| mode `plan`, but for the plan itself | auto mode decides there by default. In the trial it let reads outside the folder through unasked; what it could not check got a dialog and no hook |
+| mode `plan`, but for the plan itself | auto mode decides there by default. In the trial it let reads outside the folder through unasked; what it could not check got a dialog and no hook. `classifyScreen` does not know that dialog: as today it gets no card and is answered in its terminal, until slice 3 |
 | mode `auto` | Claude Code [can ignore the hook's yes](https://code.claude.com/docs/en/permission-modes#critical-path-removals-in-each-permission-mode) to a dangerous `rm`, whose dialog [says no by itself after two minutes](https://code.claude.com/docs/en/permission-modes#time-limits-and-denials-in-auto-and-bypasspermissions-modes). Part B tries it |
 | modes `bypassPermissions`, `dontAsk` and any Fleet does not know | the first has the same two minutes and was not tried; the second refuses and does not ask |
 | the sandbox's network question; a teammate's question, asked in its lead's terminal ([#82418](https://github.com/anthropics/claude-code/issues/82418)) | no hook comes |
@@ -114,15 +116,18 @@ its turn ends).
 ### 4. What each answer says to Claude Code
 - **Yes:** `allow`, the input untouched; for a plan the input sent back unchanged, as a bare yes is dropped.
 - **More:** the same with the entries Claude Code suggested, each named on the card («adds the rule `npm test` to this project»). They are [not an
-  exact list](https://code.claude.com/docs/en/hooks#permissionrequest-input) of what the dialog offers. What already waits in the main conversation and
-  is covered by such a rule then runs too, as after the same answer in the terminal, and its own request stays open; an agent's held call still asks.
-  Where there are none, or one is anything but an allow rule, a folder or `acceptEdits`, that button is not there.
+  exact list](https://code.claude.com/docs/en/hooks#permissionrequest-input) of what the dialog offers. A read that already waits in the main
+  conversation and is covered by such a rule then runs too, as after the same answer in the terminal, and its own request stays open. A waiting
+  command that suggested the very same rule kept asking, and so does an agent's held call. Where there are none, or one is anything but an allow rule,
+  a folder or `acceptEdits`, that button is not there.
 - **No:** `deny`. To an agent never with `interrupt`, so it goes on with the rest. In the main conversation with `interrupt`, so the turn stops as today,
   and with it what else still runs in it, as after «No» in the terminal. **But only while nothing else can have settled the call:** once a key went into
   the terminal or a «more» was given in that session, from one second before the request came on, the no goes without:
   - if the call was allowed meanwhile, that no does nothing: it goes on running, and the next question stands (step 2-no; probes `late-running` and
-    `late-long`, on both systems). With `interrupt` the same no killed the running command and closed the next question;
-  - if it still asks, that one call is refused and the turn goes on (step 1). Who wants it stopped too presses Stop.
+    `late-long`, on both systems; after a «more» `more-late`, on Windows only). With `interrupt` the same no killed the running command and closed the
+    next question;
+  - if it still asks, that one call is refused and the turn goes on (step 1). Who wants it stopped too presses Esc in its terminal (on the key bar
+    under it, from a phone), not «Stop», which ends the session.
 
 ### 5. Keys in the terminal
 **The owner's** go in at once, as today, and Claude Code takes whichever answer comes first. But it takes a bare Esc only some 60 ms after the key, on a
@@ -182,11 +187,12 @@ Fleet sends none.
 Before this can be accepted:
 - **A night's hold,** for the main conversation and for an agent. The longest so far are 61 and 12 minutes. If it fails, a command hook is tried the same
   way; else the limit is what held.
-- **Part B, which needs the owner's yes, for this one act,** as an account's own feature flags can change what a stand-in shows. The owner logs in once
-  with `/login` in a new, empty config folder made for it, which nobody reads and which is removed afterwards; never `~/.claude`, never `e2e:live`. Haiku,
-  each held 20 s: a write; two reads outside the folder in one message; a background agent's write; a plan; and in auto mode a write under an `ask` rule
-  and, in a throwaway container, an `rm -rf` of the trial's own empty working folder without one, once with the hook's yes and once left to run out. A
-  wrong call let run ends the idea here too. Auto mode is held only if both its yeses are taken. Note there what `permission_mode` a fork's hook gives.
+- **Part B, which needs the owner's yes, for this one act,** as an account's own feature flags can change what a stand-in shows. The owner logs in
+  once with `/login` in a new, empty config folder made for it, which nobody reads and which is removed afterwards; never `~/.claude`, never
+  `e2e:live`. Haiku, each held 20 s: a write; two reads outside the folder in one message; a background agent's write; a plan; a command in mode
+  `plan`, to see whether that dialog without a hook comes there too; and in auto mode a write under an `ask` rule and, in a throwaway container, an
+  `rm -rf` of the trial's own empty working folder without one, once with the hook's yes and once left to run out. A wrong call let run ends the idea
+  here too. Auto mode is held only if both its yeses are taken. Note there what `permission_mode` a fork's hook gives.
 
 ## The way there
 Each slice goes out alone and leaves nothing half wired. Two days each is a guess.
@@ -194,13 +200,16 @@ Each slice goes out alone and leaves nothing half wired. Two days each is a gues
 1. **The main conversation's yes, no and «stop asking» by the hook.** The port and the wire first, with a test for each side; then the held request,
    its limit, the pairing, the version list, decision 5's second with its own test, a fake-claude that reads the hook's answer and closes or leaves its
    request as the real one does, and Lysica's keys refused there. Decision 4's no has two tests: a long command allowed in the terminal while a second
-   dialog stands, and one let run by the «more» to another; after the card's no both still run, and the second question stands.
+   dialog stands, and a read let run by the «more» to another while the next call's dialog stands. After the card's no that command still runs, and in
+   both the question that stands still asks.
    *Useful alone:* a yes to such a call cannot reach another, and one whose dialog is taller than the screen is answered from the phone. It does nothing
    for agents.
 2. **Agents.** First the card shows the whole call: a write's content, an edit's two sides, every argument of an MCP tool, no cut at 4,000 characters,
    kept out of events and the log; one too long for that is let go. With it «Show it in its terminal». Then their requests are held, and T-4 and T-20
    of the threat model say so.
-3. **Plans, the screen's rule and the deletion** above. The spec and N-11 are brought in step (closing N-11 is the owner's yes).
+3. **Plans, the screen's rule and the deletion** above. `classifyScreen` learns the dialog of plan mode that has no hook. Its options have no numbers
+   for `answerKey`, so until another key was tried its card says «answer in its terminal». The spec and N-11 are brought in step (closing N-11 is the
+   owner's yes).
 
 Answering Claude's own questions on the page is a new ability and gets its own task, on the owner's yes.
 
@@ -224,8 +233,9 @@ Answering Claude's own questions on the page is a new ability and gets its own t
   for each version added to a list.
 - **It no longer catches** that a card's words differ from what the dialog shows. Until slice 2 the card of a write shows only its path, as today; the
   dialog has the rest.
-- The terminal is still needed for: a dialog taller than the screen in plan or auto mode or with no hook, and what Claude Code keeps for a person. After
-  slice 3 such a card has the dialog's words, no longer the hook's: in those modes that is less than today.
+- The terminal is still needed for: a dialog taller than the screen in plan or auto mode or with no hook, plan mode's dialog that has no hook, of any
+  height, and what Claude Code keeps for a person. After slice 3 such a card has the dialog's words, no longer the hook's: in those modes that is less
+  than today.
 - Slices 1 and 2 have both ways at once. What is let go is as safe as ADR-029 makes it, no safer.
 - After a key in its terminal, or a «more», the card's no refuses one call and no longer stops the turn.
 - On Windows a `claude` that outlives its node (N-14) asks at a port another local process could take, and that one could say yes, as it could

@@ -11,6 +11,7 @@
 //   late-long      the same with another call's dialog standing: is the first's request still open, and what does the answer reach?   --answer yes | no | stop
 //   more-beside    «stop asking» for one of two reads that wait: does the other run?                                 --by hook | terminal | plain
 //   more-agent     the same for a command that a background agent asks too                                           --by hook | terminal
+//   more-late      more-beside by the hook, then a late answer to the other read, while the next call asks            --answer yes | no | stop
 //   esc            the terminal's no, then the hook's yes so many ms later     --at 0,50 --form esc | code | no --load 16 (busy threads)
 //   main-no        a no to the main conversation while a background agent's call is held                             --by hook | no | esc
 //   let-go         a held call is let go ({}) with its dialog on the screen
@@ -132,6 +133,14 @@ const probes = {
     await rig.until('the main one to run', () => rig.ran('same') > 0); await sleep(5000);
     const runs = rig.ran('same'), sent = held.closed === null && held.yes();
     return `${opt.by}: 5 s later the agent's same command had run unasked: ${runs > 1}; its own yes ran it: ${sent && await seen(rig, 'it', () => rig.ran('same') === 2)}`;
+  },
+  async 'more-late'(rig) {
+    const [first, second] = await twoReads(rig, [bash(rig.mark('after'))]);
+    second.yes(suggested(second));
+    const next = await rig.ask('the next call', 'after'); await rig.until('its dialog', asks(rig, 'after')); await sleep(1500);
+    const before = `the first had run by the other's rule: ${ran(rig, 'one.txt')}, its request was ${first.closed === null ? 'open' : 'closed'}`, sent = answer(first);
+    const waits = await rig.stays(() => asks(rig, 'after')() && next.closed === null && rig.ran('after') === 0, 5000), own = next.closed === null && next.yes();
+    return `${opt.answer}: ${before}; sent: ${sent}; the next still asked for 5 s: ${waits}; its own yes ran it: ${own && await seen(rig, 'it', () => rig.ran('after') === 1)}`;
   },
   async esc(rig) {
     const said = [], busy = Number(opt.load) ? spawn(process.execPath, ['-e', `const { Worker } = require('node:worker_threads');
