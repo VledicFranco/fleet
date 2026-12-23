@@ -17,6 +17,7 @@ export const DAY = 24 * HOUR;
 export const LIMIT: RuleLimit = { idleHours: 24, perDay: 2, days: 30 };
 export const WORDS = 'Without asking you, end any worker of The bakery, one you started too, once it has done nothing for 24 hours. What it left running ends with it. At most 2 in 24 hours, for 30 days.';
 
+const OPTIONS = [{ id: 'end', label: 'End it', cost: 'nothing' }, { id: 'keep', label: 'Leave it', cost: 'its memory' }];
 const domain = (id: string, name: string) => ({ id, name, folders: [{ path: `/${id}` }], accounts: [], secrets: [], tools: [], channels: [] });
 
 export function desk(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-rules-')), clock = { t: Date.parse('2027-01-10T12:00:00Z') }, cards = new Map<string, DecisionCard>(), domains = [domain('bakery', 'The bakery')]) {
@@ -49,7 +50,7 @@ export function desk(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-rules-')
     drive: (on: boolean) => { db.setSetting(DRIVE_ALL, String(on)); hub.audit('human', 'lysica.drive', {}, { driveAll: on }); },
     /** A card of hers about `session`, asked with a rule drafted from it, or none (null). */
     ask: (id: string, session = 's1', rule: RuleLimit | null = LIMIT) => {
-      const card = { id, state: 'open', by: 'supervisor', options: [{ id: 'end' }, { id: 'keep' }] } as DecisionCard;
+      const card = { id, state: 'open', by: 'supervisor', options: OPTIONS } as DecisionCard;
       cards.set(id, card);
       return w.rules.drafted(card, readProposal({ kind: 'session.stop', option: 'end', session }, rule ?? undefined));
     },
@@ -60,6 +61,8 @@ export function desk(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-rules-')
     /** The same question again, now about `session`: she gets the card that is there. `differs`: in what this request is not that card. */
     again: (id: string, session: string, differs: AskedCard['differs'] = []) =>
       w.rules.drafted({ ...cards.get(id)!, already: true, differs }, readProposal({ kind: 'session.stop', option: 'end', session }, LIMIT)),
+    /** The same question once more, now about `session`, after she heard how the owner answered it: `yes` is what the option says that is the yes now. */
+    heed: (id: string, session: string, yes = 'End it') => w.rules.heed(cards.get(id)!, { kind: 'session.stop', option: 'end', session }, yes),
     /** The whole way to a rule that stands: asked, answered, granted by its words. */
     granted: (id = 'c1', limit: RuleLimit = LIMIT): Rules => {
       w.ask(id, 's1', limit);

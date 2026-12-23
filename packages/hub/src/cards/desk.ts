@@ -4,12 +4,12 @@
 // (api/feature.ts): a hub on trial, or one that was replaced, shares the file with the one that has the port. Why it does what
 // it does: README.md.
 import crypto from 'node:crypto';
-import { DecisionCard, promptWords, type Actor, type CardAsker, type AskedCard, type CardState, type HubToBrowser, type ReadCard, type SessionInfo } from '@fleet/protocol';
+import { DecisionCard, promptWords, type Actor, type CardAsker, type AskedCard, type CardState, type DecisionOption, type HubToBrowser, type ReadCard, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { noteRefusal, replacedSessions, typeNote, type Hub } from '../fleet/index.ts';
 import { findLysica } from '../lysica/index.ts';
 import type { FeatureState } from '../store/index.ts';
-import { askedAlready, CARD_RULES, endedAt, forgotten, fullRefusal, isHers, readCard } from './rules.ts';
+import { answeredLast, askedAlready, CARD_RULES, endedAt, forgotten, fullRefusal, isHers, readCard } from './rules.ts';
 import { endNote } from './words.ts';
 
 const CARDS = 'cards';
@@ -99,10 +99,13 @@ export class CardDesk {
     return this.create(input, 'supervisor', { kind: 'session', name: her.name, sessionId: her.id, nodeId: her.nodeId });
   }
 
-  /** What a request of Lysica's is, with nothing written: its options, and whether she asks this already (`askAsLysica`): then the answer is the owner's, and no rule's (H-10). */
-  lookUp(input: unknown): { options: string[]; asked: boolean } {
-    const card = readCard(input, this.now());
-    return { options: card.options.map((o) => o.id), asked: askedAlready(this.all().map((k) => this.settle(k).card), card, this.now()) !== undefined };
+  /**
+   * What a request of Lysica's is, before any rule is looked at (H-10): its options, whether she asks this already (`askAsLysica`: then the
+   * answer is the owner's, and no rule's), and the last card with this very question that they answered.
+   */
+  lookUp(input: unknown): { options: DecisionOption[]; asked: boolean; answered?: DecisionCard } {
+    const card = readCard(input, this.now()), all = this.all().map((k) => this.settle(k).card);
+    return { options: card.options, asked: askedAlready(all, card, this.now()) !== undefined, answered: answeredLast(all, card) };
   }
 
   private create(input: unknown, by: Actor, asker: CardAsker): DecisionCard {

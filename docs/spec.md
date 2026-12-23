@@ -1339,7 +1339,9 @@ The owner's yes to a kind of act, so that the next one is done and not asked (`d
 - **An act that a rule covers is done, not asked.** The next `POST /api/cards` of hers with such an `act` ends the worker and answers `{done: true, rule, session,
   used, perDay}`; no card is made. **A rule gives no power:** arbitration and the gate decide as on `DELETE /api/sessions/:id`. Where she may not end that worker (403
   there) the owner is asked as without a rule (`uncovered: 'not-allowed'`), and a rule for workers she may not end says so (`problem: 'not-allowed'`). A question she asks
-  already is the owner's to answer, and no rule goes past it. A second request for a worker that is being ended is a 409. The use is counted, with its audit, before the act is sent, and stays counted.
+  already is the owner's to answer, and no rule goes past it. Nor past a no she has heard: when she asks the very same question again («The same question is not asked twice»), the last
+  card of hers with it that the owner answered is looked at first, for as long as that card is kept. Where they chose any option but the yes to the act, an act the rule would cover is asked all the same
+  (`asked`), and that no is from then on about the worker she names now too. Which option was the yes, that card's `act` says; where it had none, or its record is spent, it is the one with the label that the yes has now. A second request for a worker that is being ended is a 409. The use is counted, with its audit, before the act is sent, and stays counted.
 - **In any doubt it is asked,** and `uncovered` says why (`RULE_WHYS`): `no-limit`, `changed` (the domain is renamed or gone, or Fleet words the rule otherwise now),
   `used-up`, `not-idle` (or its computer does not say since when; a restart of its Fleet does not start the time anew), `task`, `asked` (a card that named that worker waits, or the owner chose
   otherwise on one: that no holds for as long as the worker is on record, also once the card is forgotten), `in-use` (something is on its way to it, or the

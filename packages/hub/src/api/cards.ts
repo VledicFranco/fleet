@@ -23,8 +23,11 @@ export function cardRoutes(r: Router, hub: Hub, cards: CardDesk | null, rules: R
     const p = readProposal(act, rule);
     // An act that moves money makes it a card that does, whatever the card says: refused as one (H-11).
     const card = p.act.kind === 'money' ? { ...asked, money: true } : asked;
-    const { options, asked: already } = desk().lookUp(card);
-    if (!options.includes(p.act.option)) throw new HttpError(400, `not an act: "act.option" must be one of ${options.join(', ')}`);
+    const { options, asked: already, answered } = desk().lookUp(card);
+    const yes = options.find((o) => o.id === p.act.option);
+    if (!yes) throw new HttpError(400, `not an act: "act.option" must be one of ${options.map((o) => o.id).join(', ')}`);
+    // What the owner said to this very question comes before any rule: a no to it is one about the worker she names now too.
+    if (answered) rulesOf(rules).heed(answered, p.act, yes.label);
     // What she asks already is the owner's to answer, or answered: no rule goes past them.
     const went = already ? {} : await rulesOf(rules).act(p.act, held(c), (s) => { guard(hub, c, s, 'act', 'kill'); });
     if ('done' in went) return went;

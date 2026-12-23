@@ -38,6 +38,9 @@ export const isHers = (c: DecisionCard): boolean => c.by === 'supervisor';
  */
 const asCompared = (what: string): string => { const t = oneLine(what).normalize('NFC'); return t.replace(/[\s.?!…]+$/u, '') || t; };
 
+/** Whether this card is one of hers that asks this very question. */
+const asksThis = (c: DecisionCard, asked: NewDecisionCard): boolean => isHers(c) && asCompared(c.what) === asCompared(asked.what);
+
 /** What the owner reads of each field, to be compared: the options by their id, as their order says nothing. */
 const READ: Record<CardReadField, (c: NewDecisionCard) => unknown> = {
   why: (c) => c.why,
@@ -59,11 +62,15 @@ const unheard = (c: DecisionCard, now: number): boolean =>
  * of a question. Answered and not heard, only when nothing they read differs: their yes is to what they were shown.
  */
 export function askedAlready(cards: readonly DecisionCard[], asked: NewDecisionCard, now: number): { card: DecisionCard; differs: CardReadField[] } | undefined {
-  const card = cards.filter((c) => isHers(c) && asCompared(c.what) === asCompared(asked.what)).at(-1);
+  const card = cards.filter((c) => asksThis(c, asked)).at(-1);
   if (!card) return undefined;
   const differs = differing(card, asked);
   return card.state === 'open' || (differs.length === 0 && unheard(card, now)) ? { card, differs } : undefined;
 }
+
+/** The last card of hers with this question that the owner answered, heard or not (H-10). One that nobody answered since takes nothing of it back. */
+export const answeredLast = (cards: readonly DecisionCard[], asked: NewDecisionCard): DecisionCard | undefined =>
+  cards.filter((c) => c.state === 'answered' && asksThis(c, asked)).at(-1);
 
 /** Every text on one line and without what prints as nothing; somebody else's words keep their lines. */
 function cleaned(c: NewDecisionCard): NewDecisionCard {

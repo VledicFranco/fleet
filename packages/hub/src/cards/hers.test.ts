@@ -328,3 +328,23 @@ test('V-8 AC-3: an answer given up on and given back after she was replaced was 
     assert.equal(w.db.auditEvents().find((e) => e.kind === 'audit.card.told')?.sessionId, 'l2');
   } finally { w.done(); }
 });
+
+test('H-10 AC-2: before a rule is looked at, her request gets the last answer of the owner\'s to its very question, heard or not: a card nobody answered since hides none, and no other card counts', async () => {
+  const w = hers();
+  try {
+    const last = (what = asked.what) => { const { answer } = w.cards.lookUp(other({ what })).answered ?? {}; return answer?.option; };
+    w.cards.answer(w.cards.ask(asked, 'human', her.id).id, 'later', 'human');
+    w.cards.answer(w.cards.askAsLysica(other({ what: 'Put the old page online?' })).id, 'later', 'human');
+    assert.equal(last(), undefined, 'one that is not hers, and one of another question');
+    const ask = () => { w.clock.t += MIN; const { id, already } = w.cards.askAsLysica(asked); assert.equal(already, undefined); return id; };
+    w.cards.answer(ask(), 'later', 'human');
+    assert.equal(last('  Put the new  page online'), 'later', 'her session has not heard it yet');
+    // One note at a time goes in, and there are three.
+    for (let i = 0; i < 3; i++) { w.clock.t += MIN; await w.cards.tick(); }
+    ask();
+    w.clock.t += 8 * DAY;
+    assert.deepEqual([w.cards.lookUp(asked).asked, last()], [false, 'later'], 'and the card after it ended without an answer');
+    w.cards.answer(ask(), 'now', 'human');
+    assert.equal(last(), 'now');
+  } finally { w.done(); }
+});

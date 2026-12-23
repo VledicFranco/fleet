@@ -313,6 +313,10 @@ test('H-10 AC-2: the owner\'s no about a worker holds as long as that worker is 
     ['nobody can say how its card ended', (w) => { w.ask('no', 's2'); w.cards.delete('no'); w.clock.t += 31 * DAY; }],
     ['asked without its act first', (w) => { w.ask('no', 's2'); w.db.state('rules.standing', (v) => v).delete('no'); assert.deepEqual(w.again('no', 's2'), { rule: 'not-taken' }); w.answer('no', 'keep'); }],
     ['asked for another worker first', (w) => { w.ask('no', 's3'); w.again('no', 's2'); w.again('no', 's2'); w.answer('no', 'keep'); }],
+    ['on this very question, on a card that named no act', (w) => { w.ask('no', 's2'); w.db.state('rules.standing', (v) => v).delete('no'); w.answer('no', 'keep'); w.heed('no', 's2'); w.cards.delete('no'); }],
+    ['on this very question, about another worker', (w) => { w.ask('no', 's3'); w.answer('no', 'keep'); w.heed('no', 's2'); w.heed('no', 's2'); }],
+    ['on this very question, its options in other words then', (w) => { w.ask('no', 's2'); w.db.state('rules.standing', (v) => v).delete('no'); w.answer('no', 'end'); w.heed('no', 's2', 'End it now'); }],
+    ['on this very question, the yes under the id of the no now', (w) => { w.ask('no', 's3'); w.answer('no', 'keep'); w.heed('no', 's2', 'Leave it'); }],
     ['on a card whose options were others', (w) => { w.ask('no', 's2'); w.db.state('rules.standing', (v) => v).delete('no'); w.again('no', 's2', ['options']); w.answer('no', 'end'); }],
     ['before its computer is back', (w) => { w.ask('no', 's2'); w.answer('no', 'keep'); w.hub.reported.delete('n1'); w.hub.sessions.delete('s2'); w.clock.t += 40 * DAY; w.rules.tick(); w.hub.reported.add('n1'); w.session('s2'); w.takes({ s2: 0 }); }],
   ];
@@ -330,6 +334,57 @@ test('H-10 AC-2: the owner\'s no about a worker holds as long as that worker is 
       assert.deepEqual([...w.db.state('rules.standing', (v) => v).all().keys()], ['c1'], `${what}: with the workers it was about goes the record`);
     } finally { w.done(); }
   }
+});
+
+test('H-10 AC-2: the owner\'s yes to this very question is no no: the next worker she asks it for is ended under the rule, and nothing is kept of it', async () => {
+  const w = desk();
+  try {
+    w.granted();
+    w.ask('yes', 's3');
+    w.answer('yes');
+    for (const record of ['kept', 'spent']) {
+      if (record === 'spent') w.db.state('rules.standing', (v) => v).delete('yes');
+      w.heed('yes', 's2');
+      assert.equal((w.db.state('rules.standing', (v) => v as { about: unknown[] }).get('yes')?.about ?? [0]).length, 1, record);
+    }
+    // What is no worker, or no act a rule may cover, is not written down: the request is refused or asked for that.
+    w.answer('yes', 'keep');
+    w.session('her', { role: 'supervisor' });
+    for (const session of ['her', 'gone']) w.heed('yes', session);
+    w.rules.heed(w.cards.get('yes')!, { kind: 'message', option: 'end' }, 'End it');
+    assert.equal(w.db.state('rules.standing', (v) => v).get('yes'), null);
+    assert.equal((await w.act('s2') as { done?: true }).done, true);
+  } finally { w.done(); }
+});
+
+test('H-10 AC-1 AC-2: with «drives every worker» off, one worker granted to her by itself makes a rule possible in its domain, for as long as it runs', () => {
+  const w = desk();
+  try {
+    w.drive(false);
+    assert.deepEqual(w.ask('c1'), { rule: 'not-allowed' });
+    w.answer('c1');
+    w.session('s2', { cwd: '/elsewhere', grant: 'drive' });
+    assert.deepEqual([w.ask('c2'), w.rules.list().offers], [{ rule: 'not-allowed' }, []], 'one of another domain says nothing about the bakery');
+    w.session('s2', { grant: 'drive' });
+    assert.deepEqual([w.ask('c3'), w.rules.list().offers.map((o) => o.id)], [{ rule: 'offered' }, ['c1']]);
+    assert.equal(w.rules.grant('c1', WORDS, 'page-cookie').rules[0].problem, undefined);
+    w.session('s2', { grant: 'drive', state: 'exited' });
+    assert.equal(w.rules.list().rules[0].problem, 'not-allowed');
+  } finally { w.done(); }
+});
+
+test('H-10 AC-1: a rule granted on another hub while this one writes down how its card ended still stands', () => {
+  const w = desk(), next = w.beside();
+  try {
+    w.ask('c1');
+    w.cards.set('c1', { ...w.cards.get('c1')!, state: 'answered', answer: { option: 'end', by: 'human', at: new Date(w.clock.t).toISOString() } });
+    // This hub has read its records and now asks how the card ended: the owner grants over there, before it writes.
+    const get = w.cards.get.bind(w.cards);
+    let granted = false;
+    w.cards.get = (id) => { if (!granted) { granted = true; next.rules.grant('c1', WORDS, 'page-cookie'); } return get(id); };
+    w.rules.tick();
+    assert.deepEqual([granted, w.rules.list().rules.map((r) => r.id)], [true, ['c1']]);
+  } finally { next.close(); w.done(); }
 });
 
 test('H-10 AC-1: a rule is offered a whole day after an answer that came as late as a card can wait, also once the desk of cards forgot it', () => {

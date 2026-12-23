@@ -11,6 +11,7 @@ the owner is offered once they answered it, their grant, the acts done under it,
 
 | Who | How | What comes of it |
 |---|---|---|
+| Lysica, asking again what the owner answered before | `heed(card, act, yes)` | nothing is said: where they answered no, that is kept for the worker she names now too |
 | Lysica, before a card of hers is made | `act(act, credential, allow)` | done under a rule, or why one that stands does not cover it, or nothing: it is asked |
 | Lysica, once it is made | `drafted(card, proposal)` | what became of the rule she drafted (`DRAFT_SAID`) |
 | The owner | `grant(id, words, credential)`, `decline(id, credential)` | the rules and offers as they are now |
@@ -42,8 +43,12 @@ bound to the card desk in `parts.ts`, which knows nothing of rules), and the clo
 - **Offered once they chose that act** on the card, for a day; to one kind and domain only the newest. «Not now» silences that kind and domain for
   thirty days, and what was taken back is offered only on a card asked since. There is never more than one rule for a kind and a domain.
 - **The owner's no holds** for as long as the worker it was about is on record. How each card ended is written in the desk's own record, as the desk of cards forgets its
-  oldest, and a card nobody can say the end of counts as a no. A question asked again for another worker is about that one too. One first asked without its act
-  is about the worker she names as she asks again, and where its options were others than now, any answer to it is a no.
+  oldest, and a card nobody can say the end of counts as a no. A question asked again while its card waits is about the worker she names now too. Where
+  that card named no act and its options were others than now, any answer to it is a no.
+- **A no she has heard is still one** (`heed`). The last card of hers with this very question (`what`, as the desk of cards compares it) that the owner answered is looked at before any rule is,
+  heard or not. If they chose any option but the yes to the act, the owner is asked again, and that no is kept for the worker she names now too. Which option was the yes, that card's own record
+  says; without one (it named no act, or its record is spent) the option they chose must have the label that the yes has now, and any other counts as a no: one card more is
+  the cheaper mistake. A later yes to the question lets a rule cover the next worker she asks it for, never one that a no is kept for.
 - **Every doubt asks** (`whyAsk`): the worker is not idle, not for long enough, or its computer does not say since when; a task has it; a card about it waits, or
   the owner chose otherwise on one; something is on its way in, or the owner writes there; what it started takes more than a tenth of a core, or nobody can say what it takes.
 - **The use is written before the act is sent**, in one transaction with its audit, and never given back, whatever came of the act: `perDay` is the most that is
@@ -53,7 +58,7 @@ bound to the card desk in `parts.ts`, which knows nothing of rules), and the clo
 
 ## Inside
 `desk.ts` (asking, granting, acting, taking back), `rules.ts` (what is kept, what covers what, when a record is spent; pure), `words.ts` (a rule in
-words; pure), `desk.testkit.ts` (the tests' desk on a real hub, with cards and a clock). One record per card that named an act, by the card's id, which is the
+words; pure), `desk.testkit.ts` (the tests' desk on a real hub, with cards and a clock). One record per card that named an act, or whose question was asked again with one, by the card's id, which is the
 rule's too. One that offers no rule and holds no worker back is dropped at the next look (a minute at most), so what stays has a tap of the owner's behind it.
 What narrows a rule later goes in `limit`, which an older release reads whole or not at all: never beside it, where it would be missed.
 
@@ -68,7 +73,9 @@ Events: `rule.refused` (a rule stands and the owner is asked: `why`), `rule.fail
 (`RULE_LOG`), and the page has words for each.
 
 **What it does not see:** words the owner left unsent in a worker's prompt box, unless typed a moment ago; what a worker started that runs apart from it and takes no CPU; a no
-the owner said in the conversation, or on a card that named no worker (`act`) and was not asked again with one: Lysica's charter alone holds her to those. How long a worker
+the owner said in the conversation, on a card that was not hers, or on one of hers that did not name this worker (`act`), unless she asks that very question again for this one
+while the desk of cards keeps the card (it goes only once 200 others ended later). In other words, or after that, Lysica's charter alone holds her to such a no.
+Which option of a card is the yes to its act is her word. How long a worker
 has done nothing is its computer's word (`stateAt`). A restart of its Fleet keeps it (`@fleet/node`'s `IdleSince`), but a Fleet from before H-10, or one restarted again while
 the worker still starts, begins anew: then the owner is asked, and the log says `not-idle`. A record this release cannot read does nothing and is on no list.
 

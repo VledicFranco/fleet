@@ -15,9 +15,14 @@ const asks = (what: string, session: string) => ({
   recommend: 'end', undo: 'Start it again from its page.', act: { kind: 'session.stop', option: 'end', session }, rule: LIMIT,
 });
 
+/** The same card without its act and its rule, as from an MCP server from before H-10. */
+const bare = (what: string) => { const { act: _act, rule: _rule, ...card } = asks(what, ''); return card; };
+
 /** A hub with Lysica and two workers idle for two days, on a computer that says they take nothing; the three credentials, and a page. */
 async function fleet(o: { drive?: boolean; refuse?: Record<string, Refusal> } = {}) {
-  const w = await world(undefined, null, undefined, { humanActiveMs: 0 }, { cards: {}, tasks: true });
+  /** How much later than now it is for the two desks. */
+  const late = { ms: 0 };
+  const w = await world(undefined, null, undefined, { humanActiveMs: 0 }, { cards: { now: () => Date.now() + late.ms }, tasks: true });
   if (o.drive !== false) w.db.setSetting(DRIVE_ALL, 'true');
   const n1 = await w.node('idle', { refuse: o.refuse, results: { 'session.kill': { ok: true }, 'session.revive': { id: 's-n1', nodeId: 'n1', accountId: 'a2', name: 'w', role: 'worker', state: 'spawning', cwd: '/w' } } });
   const stateAt = new Date(Date.now() - 48 * HOUR).toISOString();
@@ -36,8 +41,16 @@ async function fleet(o: { drive?: boolean; refuse?: Record<string, Refusal> } = 
   const ws = new WebSocket(`ws://${base}/ws`, { headers: { cookie, origin: `http://${base}` } });
   ws.on('message', (raw, binary) => { const m = binary ? null : JSON.parse(String(raw)) as HubToBrowser; if (m?.t === 'rules') page.push({ rules: m.rules, offers: m.offers }); });
   await until('the page to be greeted with the rules', () => page.length === 1);
+  const her = by({ authorization: `Bearer ${apiToken}` }), me = by({ cookie, origin: `http://${base}` });
   return {
-    w, n1, page, her: by({ authorization: `Bearer ${apiToken}` }), me: by({ cookie, origin: `http://${base}` }), script: by({ authorization: `Bearer ${ownerToken}` }),
+    w, n1, page, late, her, me, script: by({ authorization: `Bearer ${ownerToken}` }),
+    /** A card of hers that the owner answered with `option`, once she has heard it. */
+    heard: async (card: Record<string, unknown>, option: string): Promise<string> => {
+      const { id } = (await her<AskedCard>('POST', '/api/cards', card)).body;
+      assert.equal((await me('POST', `/api/cards/${id}/answer`, { option })).status, 200);
+      await until('her to hear the answer', () => w.cards!.get(id).told === 'told');
+      return id;
+    },
     ended: () => n1.calls.filter((c) => c.method === 'session.kill').map((c) => c.params.sessionId),
     log: (kind: string) => w.db.recentEvents(500).filter((e: FleetEvent) => e.kind === kind),
     done: async () => { ws.close(); n1.close(); await w.done(); },
@@ -93,6 +106,18 @@ test('H-10 AC-2: a rule gives no power she has not: while she may end no worker 
   } finally { await f.done(); }
 });
 
+test('H-10 AC-1 AC-2: with her switch off, the page hears at once that a worker granted to her makes a rule possible, and that its end stops it', async () => {
+  const f = await fleet({ drive: false });
+  try {
+    const id = await f.heard(asks('End w?', 's-n1'), 'end');
+    f.n1.session('idle', { id: 's2', grant: 'drive' });
+    await until('the page to be offered the rule', () => f.page.at(-1)!.offers.length === 1);
+    assert.equal((await f.me<Rules>('POST', `/api/cards/${id}/rule`, { grant: true, words: WORDS })).body.rules[0].problem, undefined);
+    f.n1.session('exited', { id: 's2', grant: 'drive' });
+    await until('the page to say that it does nothing now', () => f.page.at(-1)!.rules[0]?.problem === 'not-allowed');
+  } finally { await f.done(); }
+});
+
 test('H-10 AC-2: a question the owner has before them stays theirs, in other words too, and their no holds', async () => {
   const f = await fleet();
   try {
@@ -109,6 +134,46 @@ test('H-10 AC-2: a question the owner has before them stays theirs, in other wor
     await f.me('POST', `/api/cards/${other.id}/answer`, { option: 'keep' });
     assert.equal((await f.her<AskedCard>('POST', '/api/cards', asks('And s2 today?', 's2'))).body.uncovered, 'asked');
     assert.deepEqual(f.ended(), []);
+  } finally { await f.done(); }
+});
+
+test('H-10 AC-2: a no she has heard holds when she asks the very same question again, now with its act: it is a card, and stays a no about that worker', async () => {
+  const f = await fleet();
+  try {
+    const no = await f.heard(bare('End s2?'), 'keep');
+    await f.me('POST', `/api/cards/${await f.heard(asks('End w?', 's-n1'), 'end')}/rule`, { grant: true, words: WORDS });
+    const again = (await f.her<AskedCard>('POST', '/api/cards', asks('End s2?', 's2'))).body;
+    assert.deepEqual([again.state, again.uncovered, again.already, again.id === no, f.ended()], ['open', 'asked', undefined, false, []]);
+    assert.deepEqual(f.log('rule.refused').map((e) => [e.sessionId, e.data.why]), [['s2', 'asked']]);
+    // Nobody answers that card in time: what they said before stands, for the same question and for one in other words.
+    f.late.ms += 8 * 24 * HOUR;
+    for (const what of ['End s2?', 'And s2 today?']) {
+      const { state, uncovered } = (await f.her<AskedCard>('POST', '/api/cards', asks(what, 's2'))).body;
+      assert.deepEqual([state, uncovered, f.ended()], ['open', 'asked', []], what);
+      f.late.ms += 8 * 24 * HOUR;
+    }
+    assert.equal((await f.her<DoneUnderRule>('POST', '/api/cards', asks('End w now?', 's-n1'))).body.done, true, 'it says nothing about another');
+  } finally { await f.done(); }
+});
+
+test('H-10 AC-2: a no she has heard holds when she asks the very same question again for another worker, until the owner says yes to it', async () => {
+  const f = await fleet();
+  try {
+    await f.heard(asks('End w and s2?', 's-n1'), 'keep');
+    await f.me('POST', `/api/cards/${await f.heard(asks('End one?', 's-n1'), 'end')}/rule`, { grant: true, words: WORDS });
+    const again = (await f.her<AskedCard>('POST', '/api/cards', asks('End w and s2?', 's2'))).body;
+    assert.deepEqual([again.state, again.uncovered, f.ended()], ['open', 'asked', []]);
+    f.late.ms += 8 * 24 * HOUR;
+    const other = (await f.her<AskedCard>('POST', '/api/cards', asks('And s2 today?', 's2'))).body;
+    assert.deepEqual([other.uncovered, f.ended()], ['asked', []], 'it is kept for that worker, in other words too');
+    // Their last answer to a question counts: after a yes to it, the rule covers the next worker she asks it for.
+    await f.heard(asks('End w and s2?', 's2'), 'end');
+    assert.equal((await f.her<AskedCard>('POST', '/api/cards', asks('End s2 then?', 's2'))).body.uncovered, 'asked', 'not for one a no is kept for: she has their yes, and ends it by that');
+    f.n1.session('idle', { id: 's3', stateAt: new Date(Date.now() - 48 * HOUR).toISOString() });
+    f.n1.send({ t: 'resources', reading: { at: new Date().toISOString(), tookMs: 1, node: { memMb: 1, totalMb: 2, cpuPct: 1, cores: 8, sessionsMb: 1, limitMb: null }, sessions: [{ sessionId: 's3', memMb: 1, cpuPct: 0, procs: 1 }] } });
+    await f.n1.heard();
+    assert.equal((await f.her<DoneUnderRule>('POST', '/api/cards', asks('End w and s2?', 's3'))).body.done, true);
+    assert.deepEqual(f.ended(), ['s3']);
   } finally { await f.done(); }
 });
 

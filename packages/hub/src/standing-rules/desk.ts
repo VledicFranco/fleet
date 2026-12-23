@@ -4,7 +4,7 @@
 // a rule taken back holds for the next act whichever hub took it. It acts only between `serve` and `standby`. Why: README.md.
 import {
   DEFAULT_DOMAIN, type Actor, type AskedCard, type CardAct, type DecisionCard, type DoneUnderRule, type DraftSaid, type FleetEvent, type HeldCredential,
-  type HubToBrowser, type NewFleetEvent, type RuleLimit, type RuleOffer, type Rules, type RuleWhy, type SessionInfo, type StandingRule,
+  type HubToBrowser, type NewFleetEvent, type RuleKind, type RuleLimit, type RuleOffer, type Rules, type RuleWhy, type SessionInfo, type StandingRule,
 } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { noteRefusal, outcome, type Hub } from '../fleet/index.ts';
@@ -23,6 +23,7 @@ export interface RulePorts {
 export interface RuleDeskOptions { tickMs?: number; now?: () => number }
 
 type All = ReadonlyMap<string, Kept>;
+type Asked = Pick<Kept, 'kind' | 'domain' | 'at' | 'about' | 'uses'>;
 /** What changes what a page shows of the rules: an answer to a card, and the switch that says whether she may end workers at all. */
 const TURNS: readonly string[] = ['audit.card.answer', 'audit.lysica.drive'];
 
@@ -39,6 +40,14 @@ export class RuleDesk {
   /** The acts whose computer has not answered yet: taken back meanwhile, it is said that they are on their way, and no worker is ended twice. */
   private readonly underWay = new Set<{ rule: string; session: string }>();
   private readonly onEvent = (e: FleetEvent): void => { if (TURNS.includes(e.kind)) this.tick(); };
+  /** The domains of the workers granted to her one by one, as they were last looked at: no event says when that changed. */
+  private granted = '';
+  private readonly onChanged = (): void => {
+    const now = this.grantedIn().join('\n');
+    if (now === this.granted) return;
+    this.granted = now;
+    this.tick();
+  };
 
   constructor(private readonly hub: Hub, private readonly port: RulePorts, private readonly o: RuleDeskOptions = {}) {
     this.state = hub.db.state('rules.standing', readKept);
@@ -50,12 +59,14 @@ export class RuleDesk {
     if (this.timer) return;
     this.timer = setInterval(() => this.tick(), this.o.tickMs ?? 60_000).unref();
     this.hub.bus.on('event', this.onEvent);
+    this.hub.bus.on('changed', this.onChanged);
   }
 
   standby(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.hub.bus.off('event', this.onEvent);
+    this.hub.bus.off('changed', this.onChanged);
   }
 
   /** Writes down how each card ended, forgets what is spent, and tells the pages what changed, also by time alone. Never throws. */
@@ -121,9 +132,12 @@ export class RuleDesk {
    * would do nothing: none is offered, and one that stands says so. Each act is allowed by the route all the same (`allow`).
    */
   private mayEnd(domain: string): boolean {
-    const driveAll = this.hub.db.setting(DRIVE_ALL) === 'true';
-    const may = (s: Pick<SessionInfo, 'role' | 'grant'>) => arbitrate('supervisor', s, false, 'act', driveAll).verdict === 'ok';
-    return may({ role: 'worker', grant: 'observe' }) || [...this.hub.sessions.values()].some((s) => s.role === 'worker' && s.state !== 'exited' && domainOf(s) === domain && may(s));
+    return mayAct({ role: 'worker', grant: 'observe' }, this.hub.db.setting(DRIVE_ALL) === 'true') || this.grantedIn().includes(domain);
+  }
+
+  /** The domains where a worker runs that the owner granted her by itself. */
+  private grantedIn(): string[] {
+    return [...new Set([...this.hub.sessions.values()].filter((s) => s.role === 'worker' && s.state !== 'exited' && mayAct(s, false)).map(domainOf))].sort();
   }
 
   private show(): void {
@@ -195,17 +209,39 @@ export class RuleDesk {
     });
   }
 
+  /**
+   * `card`: the last one with the very question she asks now that the owner answered. Where that was no yes to this act, it holds for the worker she
+   * names now too, for as long as every no does, and `act` then finds it. The card's own record says which option was the yes; where there is none (it
+   * named no act, or its record was spent) the one they chose must read as the yes does now (`yes`, its label): the label is what they read, an id is not.
+   */
+  heed(card: DecisionCard, act: CardAct, yes: string): void {
+    this.mustServe();
+    if (!ruled(act)) return;
+    const s = this.hub.sessions.get(act.session), k = this.all().get(card.id);
+    if (s?.role !== 'worker') return; // `act` says so
+    if (k ? holdsBack(k) : card.options.find((o) => o.id === card.answer?.option)?.label !== yes) this.aboutToo(card.id, this.asked(s, act.kind), '');
+  }
+
+  /** What the owner answers to that card is about this worker too. `option`: the one that is its yes, where no record of it says; '' when nobody can say. */
+  private aboutToo(card: string, asked: Asked, option: string): void {
+    const [worker] = asked.about;
+    this.state.update(card, (k) => (!k ? { ...asked, option, state: 'asked', limit: null } : k.about.some((w) => w.session === worker.session) ? k : { ...k, about: [...k.about, worker] }));
+  }
+
+  /** A new record's part that is the same whatever becomes of it. */
+  private asked(s: SessionInfo, kind: RuleKind): Asked {
+    return { kind, domain: domainOf(s), at: new Date(this.now()).toISOString(), about: [{ session: s.id, node: s.nodeId }], uses: [] };
+  }
+
   /** What becomes of the rule she drafted on this card, which was just asked: kept until the owner answers it. */
   drafted(card: AskedCard, p: Proposal): { rule?: DraftSaid } {
     if (!('limit' in p)) return p.drafted ? { rule: 'refused' } : {};
     const s = this.hub.sessions.get(p.act.session);
     if (!s) return {};
-    const worker = { session: s.id, node: s.nodeId }, asked = { kind: p.act.kind, domain: domainOf(s), at: new Date(this.now()).toISOString(), about: [worker], uses: [] };
+    const asked = this.asked(s, p.act.kind);
     if (card.already) {
-      // The owner's answer to that card is about this worker too, whatever she named when she asked it first; and where its options are others
-      // than those she named now, nobody can say which of them is the yes.
-      this.state.update(card.id, (k) => (!k ? { ...asked, option: card.differs?.includes('options') ? '' : p.act.option, state: 'asked', limit: null }
-        : k.about.some((w) => w.session === s.id) ? k : { ...k, about: [...k.about, worker] }));
+      // Whatever she named when she asked it first; and where its options are others than those she named now, nobody can say which is the yes.
+      this.aboutToo(card.id, asked, card.differs?.includes('options') ? '' : p.act.option);
       return p.limit ? { rule: 'not-taken' } : {};
     }
     const bar = this.bars(this.all()).get(keyOf(asked)) ?? NO_BAR;
@@ -299,6 +335,9 @@ export class RuleDesk {
   private serving(): boolean { return this.timer !== null && !this.hub.handingOver; }
   private mustServe(): void { if (!this.serving()) throw new HttpError(503, 'another hub serves now: ask again'); }
 }
+
+/** Whether arbitration lets the supervisor act on such a session, nobody typing there. */
+const mayAct = (s: Pick<SessionInfo, 'role' | 'grant'>, driveAll: boolean): boolean => arbitrate('supervisor', s, false, 'act', driveAll).verdict === 'ok';
 
 /** Null, or that she may not do the act at all, by the route's own say. Any other refusal of the route's stays one. */
 function mayNot(allow: () => void): RuleWhy | null {
