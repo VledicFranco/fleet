@@ -131,7 +131,7 @@ export class HubKeeper {
   private async launch(release: string | null): Promise<Child> {
     // Once stop() has taken its list of hubs, a hub started now would outlive the keeper.
     if (this.stopping) throw new Error('the keeper is stopping');
-    const child = new Child('hub', release, this.releases.root(release), this.cfg.env);
+    const child = new Child('hub', release, this.releases.root(release), this.cfg.env, this.cfg.log);
     this.children.add(child);
     child.onMessage((m) => this.onMessage(child, m));
     void child.exited.then((e) => { this.children.delete(child); this.onExit(child, e.code === 0 ? 'it stopped' : describeExit(e)); });

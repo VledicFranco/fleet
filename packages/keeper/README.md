@@ -81,14 +81,14 @@ keepers' state machines against stand-in hubs and nodes: a rollback whose hub th
 exit, a rolled-back node that needs several starts, a node refused (exit 2) or held up (exit 3), a forced stop, a stop while the first hub loads, a switch asked
 during a canary, a dying hub whose connections go to the one it replaced, a rolled-back hub that still answers on its connections before it is stopped, a release asked for meanwhile, a committed hub that keeps dying and the one
 before told so, a hub that dies during a release and the next one told how it ended, a hub that refuses its configuration at a start, after a crash, in a canary and in place of a release
-that would not start (`run/run.test.ts`); what waits, and what is said again, to a hub that gets the port (`run/teller.test.ts`).
+that would not start (`run/run.test.ts`); what waits, and what is said again, to a hub that gets the port (`run/teller.test.ts`); a message of the process it runs that it cannot read (`run/child.test.ts`).
 `packages/e2e/tests/release.spec.ts` runs real keepers, hubs and nodes. A good release reaches the hub and the node
 with no dropped request and no lost session. A hub that will not start, a hub that dies after the switch, a node that
 does not start and a node whose resumed session dies are each rolled back (that session resumed on the release
 before). The supervisor may release only once the owner allows it, and only the tip of the release branch.
 
 ## Observability
-It logs to stderr with a `[fleet-keeper]` prefix (what runs, every switch, every rollback and why); the process it runs
+It logs to stderr with a `[fleet-keeper]` prefix (what runs, every switch, every rollback and why, and a message it cannot read, by its kind and field); the process it runs
 logs to the same stream. Each step of a release is a `release.*` event recorded by the hub, and each step of a node's
 update is a `node.update.*` event, in the timeline and in `GET /api/release`.
 

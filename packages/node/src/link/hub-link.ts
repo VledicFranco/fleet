@@ -3,7 +3,7 @@
 // silently (sleep, network change, a hub that hangs) and redials.
 import WebSocket from 'ws';
 import type { HubToNode, NodeToHub } from '@fleet/protocol';
-import { HubToNode as HubToNodeSchema } from '@fleet/protocol';
+import { DropLog, HubToNode as HubToNodeSchema } from '@fleet/protocol';
 
 export interface HubLinkHandlers {
   onOpen(): void;
@@ -30,6 +30,7 @@ export class HubLink {
   private closed = false;
   private backoff = 500;
   private timer: NodeJS.Timeout | null = null;
+  private readonly log = new DropLog((line) => console.error(`[fleet-node] ${line}`));
   connected = false;
 
   constructor(private readonly url: string, private readonly token: string, private readonly h: HubLinkHandlers, private readonly heartbeatMs = 15_000) {}
@@ -47,9 +48,10 @@ export class HubLink {
     });
     ws.on('message', (data, isBinary) => {
       if (isBinary) return;
-      let parsed;
-      try { parsed = HubToNodeSchema.safeParse(JSON.parse(data.toString())); } catch { return; }
-      if (parsed.success) this.h.onMessage(parsed.data);
+      let raw: unknown;
+      try { raw = JSON.parse(data.toString()); } catch { this.log.unread('the hub', undefined, null); return; }
+      const parsed = HubToNodeSchema.safeParse(raw);
+      if (parsed.success) this.h.onMessage(parsed.data); else this.log.unread('the hub', raw, parsed.error);
     });
     ws.on('unexpected-response', (_req, res) => {
       console.error(`[fleet-node] hub refused connection: HTTP ${res.statusCode}${res.statusCode === 401 ? ' (check FLEET_NODE_TOKEN)' : ''}`);

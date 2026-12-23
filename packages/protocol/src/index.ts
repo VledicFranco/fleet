@@ -4,6 +4,7 @@
 // supervisor's tools may tell her as trusted (supervisor). The protocol is the source of truth for docs/spec.md.
 export * from './model.ts';
 export * from './messages.ts';
+export * from './droplog.ts'; // what a receiver's log says of a message it cannot read
 export * from './cards.ts'; // one question for the owner, whoever asks it, answered in one tap (H-9)
 export * from './cardlog.ts'; // what the hub logs of one
 export * from './plugin.ts';

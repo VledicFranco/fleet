@@ -1,7 +1,7 @@
 // The node's end of the keeper channel (ADR-006), when fleet-keeper runs it. It is the KeeperPort the daemon updates
 // through (build a release, ask to switch to it and then stop, say the hub accepted the link), and it hands the
 // keeper's questions and verdicts to the daemon: health, committed, rolled back.
-import { FromKeeper, RELEASE_PREPARE_MS, type ToKeeper } from '@fleet/protocol';
+import { DropLog, FromKeeper, RELEASE_PREPARE_MS, type ToKeeper } from '@fleet/protocol';
 import type { Daemon, KeeperPort, SwitchAnswer } from '../daemon/index.ts';
 
 /** The process side of the channel: Node's own `process` when a keeper started this node with an IPC channel. */
@@ -21,12 +21,13 @@ export class KeeperChannel implements KeeperPort {
   private readonly switches = new Map<number, { resolve: (a: SwitchAnswer) => void; timer: NodeJS.Timeout }>();
   private daemon: Daemon | null = null;
   private exiting = false;
+  private readonly log = new DropLog((line) => console.error(`[fleet-node] ${line}`));
 
   /** `onExit` stops the node (sessions saved), once the keeper said yes to a switch. */
   constructor(private readonly proc: KeeperProcess, private readonly onExit: (release: string) => void) {
     proc.on('message', (raw) => {
       const p = FromKeeper.safeParse(raw);
-      if (!p.success) return;
+      if (!p.success) { this.log.unread('fleet-keeper', raw, p.error); return; }
       const m = p.data;
       if (m.t === 'prepared') {
         const w = this.pending.get(m.id);

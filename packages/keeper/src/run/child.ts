@@ -1,11 +1,11 @@
 // One hub or node process the keeper runs from a release (ADR-006), with the IPC channel between them. It covers the
-// process's messages (checked against ToKeeper), a health question with a deadline, waiting for one message, and a
-// stop that ends it. It runs in its own process group, so a Ctrl-C in the keeper's terminal reaches only the keeper,
-// which stops it in order.
+// process's messages (checked against ToKeeper, one that cannot be read logged), a health question with a deadline,
+// waiting for one message, and a stop that ends it. It runs in its own process group, so a Ctrl-C in the keeper's
+// terminal reaches only the keeper, which stops it in order.
 import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import type net from 'node:net';
-import { ToKeeper, type FromKeeper } from '@fleet/protocol';
+import { DropLog, ToKeeper, type FromKeeper } from '@fleet/protocol';
 import { childEnv, label, type HubHealth } from '../rules.ts';
 
 export type Role = 'hub' | 'node';
@@ -24,7 +24,7 @@ export class Child {
   private readonly answers = new Map<number, (m: Msg<'health'>) => void>();
   private readonly listeners = new Set<(m: ToKeeper) => void>();
 
-  constructor(readonly role: Role, readonly release: string | null, root: string, env: NodeJS.ProcessEnv) {
+  constructor(readonly role: Role, readonly release: string | null, root: string, env: NodeJS.ProcessEnv, log: (line: string) => void) {
     const bin = path.join(root, 'packages', role, 'bin', `fleet-${role}.mjs`);
     this.proc = spawn(process.execPath, [bin], {
       cwd: process.cwd(),
@@ -38,9 +38,10 @@ export class Child {
       this.proc.once('exit', (code, signal) => done({ code, signal }));
       this.proc.once('error', () => done({ code: -1, signal: null }));
     });
+    const dropped = new DropLog(log);
     this.proc.on('message', (raw) => {
       const p = ToKeeper.safeParse(raw);
-      if (!p.success) return;
+      if (!p.success) { dropped.unread(`the ${role}`, raw, p.error); return; }
       const m = p.data;
       if (m.t === 'health') { this.answers.get(m.id)?.(m); this.answers.delete(m.id); return; }
       for (const fn of this.listeners) fn(m);

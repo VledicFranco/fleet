@@ -74,7 +74,7 @@ export class NodeKeeper {
   private spawn(release: string | null, settled: boolean): Child {
     if (this.stopping) throw new Error('the keeper is stopping');
     // A canary knows it is on trial: until it is committed it keeps the saved state the release before needs.
-    const c = new Child('node', release, this.releases.root(release), settled ? this.cfg.env : { ...this.cfg.env, FLEET_KEEPER_CANARY: '1' });
+    const c = new Child('node', release, this.releases.root(release), settled ? this.cfg.env : { ...this.cfg.env, FLEET_KEEPER_CANARY: '1' }, this.cfg.log);
     this.children.add(c);
     if (settled) this.child = c;
     c.onMessage((m) => this.onMessage(c, m));

@@ -2,8 +2,8 @@
 // session gets the node's snapshot, then exactly the frames after it (sequence splice, RFC §4.2); a viewer whose
 // socket backs up past 8 MiB is resynced instead of buffered forever. Browser input marks the owner as typing.
 import type { WebSocket } from 'ws';
-import type { BrowserToHub as BrowserToHubMsg, FleetState, HubToBrowser, HubToNode, RpcMethod, RpcParams, RpcResults, SessionInfo, TermSnapshot } from '@fleet/protocol';
-import { BrowserToHub, decodeTermFrame } from '@fleet/protocol';
+import type { FleetState, HubToBrowser, HubToNode, RpcMethod, RpcParams, RpcResults, SessionInfo, TermSnapshot } from '@fleet/protocol';
+import { BrowserToHub, decodeTermFrame, DropLog } from '@fleet/protocol';
 import { guardSocket } from './sockets.ts';
 
 interface Attachment { live: boolean; lastSeq: number; buffer: Array<{ seq: number; raw: Buffer }> }
@@ -22,6 +22,7 @@ export interface RelayHost {
 export class TermRelay {
   private readonly browsers = new Set<BrowserConn>();
   private readonly viewers = new Map<string, Set<BrowserConn>>();
+  private readonly log = new DropLog((line) => console.error(`[fleet-hub] ${line}`));
 
   /** What else a browser is told when it connects, after the fleet (a feature adds its own: ADR-017). */
   readonly greetings: Array<() => HubToBrowser> = [];
@@ -41,8 +42,11 @@ export class TermRelay {
     for (const greet of this.greetings) this.sendTo(b, greet());
     ws.on('message', (data, isBinary) => {
       if (isBinary) return;
-      let m: BrowserToHubMsg;
-      try { const p = BrowserToHub.safeParse(JSON.parse(data.toString())); if (!p.success) return; m = p.data; } catch { return; }
+      let raw: unknown;
+      try { raw = JSON.parse(data.toString()); } catch { this.log.unread('a page', undefined, null); return; }
+      const p = BrowserToHub.safeParse(raw);
+      if (!p.success) { this.log.unread('a page', raw, p.error); return; }
+      const m = p.data;
       if (m.t === 'ping') { this.sendTo(b, { t: 'pong' }); return; }
       const s = this.host.session(m.sessionId);
       if (m.t === 'attach') void this.attach(b, m.sessionId);

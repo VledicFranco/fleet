@@ -3,7 +3,7 @@
 // node links (nodes.ts) and the browsers' terminal relay (relay.ts); the rules it applies are in rules/.
 import { EventEmitter } from 'node:events';
 import type { WebSocket } from 'ws';
-import { typedKeys, type AccountInfo, type NodeInfo, type SessionInfo, type FleetEvent, type NewFleetEvent, type HubToBrowser, type FleetState, type RpcMethod, type RpcParams, type RpcResults, type Actor, type Suggestion, type NodeToHub, type DigestAsk } from '@fleet/protocol';
+import { typedKeys, type AccountInfo, type NodeInfo, type SessionInfo, type FleetEvent, type NewFleetEvent, type HubToBrowser, type FleetState, type RpcMethod, type RpcParams, type RpcResults, type Actor, type Suggestion, type DigestAsk } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
 import { SessionDomains } from '../domains/index.ts';
 import { HttpError } from '../errors.ts';
@@ -17,7 +17,7 @@ import { Recall } from './recall.ts';
 import { Rotation } from './rotation.ts';
 import { NEWS, readNews, ReleaseNews } from './news.ts';
 import { DRAFTS, OlderHubDrafts, readDraft } from './older-hub.ts';
-import { NodeLinks, type NodeHello } from './nodes.ts';
+import { NodeLinks, type FromNode, type NodeHello } from './nodes.ts';
 import { outcome } from './outcome.ts';
 import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
@@ -302,11 +302,11 @@ export class Hub {
     this.event({ kind: 'node.disconnected', nodeId, actor: 'system', data: { name: n?.name, ...(release ? { update: true, reason: `restarting into release ${release.slice(0, 12)}` } : {}) } });
   }
 
-  private onNodeMessage(nodeId: string, m: NodeToHub): void {
+  private onNodeMessage(nodeId: string, m: FromNode): void {
     switch (m.t) {
       case 'inventory': {
-        for (const [id, a] of this.accounts) if (a.nodeId === nodeId && !m.accounts.some((x) => x.id === id)) this.dropAccount(id);
-        for (const [id, s] of this.sessions) if (s.nodeId === nodeId && !m.sessions.some((x) => x.id === id)) { this.sessions.delete(id); this.recall.forgetSession(id); this.forgetChoice(id); this.broadcast({ t: 'session.removed', sessionId: id }); this.bus.emit('session.removed', id); this.bus.emit(`session:${id}`); }
+        for (const [id, a] of this.accounts) if (a.nodeId === nodeId && !m.listed.accounts.has(id)) this.dropAccount(id);
+        for (const [id, s] of this.sessions) if (s.nodeId === nodeId && !m.listed.sessions.has(id)) { this.sessions.delete(id); this.recall.forgetSession(id); this.forgetChoice(id); this.broadcast({ t: 'session.removed', sessionId: id }); this.bus.emit('session.removed', id); this.bus.emit(`session:${id}`); }
         for (const a of m.accounts) this.setAccount(a);
         // Every session is recorded before any reacts (a rotation counts every account's sessions, H-3).
         const prevs = m.sessions.map((s) => this.heard(s.id));
@@ -314,12 +314,12 @@ export class Hub {
         if (!this.standingBy) this.budget.inventory(nodeId, m.starting);
         for (const s of m.sessions) this.setSession(s, false);
         m.sessions.forEach((s, k) => this.sessionChanged(prevs[k], s));
-        this.relay.reattach(m.sessions.map((s) => s.id));
+        this.relay.reattach([...m.listed.sessions]);
         this.reported.add(nodeId);
-        this.recall.inventory(nodeId, new Set(m.sessions.map((s) => s.id)), new Set(m.accounts.map((a) => a.id)));
+        this.recall.inventory(nodeId, m.listed.sessions, m.listed.accounts);
         // Choices of sessions it no longer has (removed while this hub was not listening) go too, as grants do, and domains.
-        if (!this.standingBy) this.db.profiles.prune(nodeId, new Set(m.sessions.map((s) => s.id)));
-        this.domains.prune(nodeId, new Set(m.sessions.map((s) => s.id)));
+        if (!this.standingBy) this.db.profiles.prune(nodeId, m.listed.sessions);
+        this.domains.prune(nodeId, m.listed.sessions);
         this.rotation.rotateMissed(nodeId);
         this.placeFreed(nodeId); // it may have dropped sessions that held places under the cap
         this.changed();

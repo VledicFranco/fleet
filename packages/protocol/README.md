@@ -20,6 +20,7 @@ when the two disagree, this package wins.
   - the wire messages (`src/messages.ts`): `NodeToHub`, `HubToNode`, `BrowserToHub`, `HubToBrowser`, `FleetState`, the
     RPC table `RpcMethods` with `RpcParams`/`RpcResults`, `SpawnParams` and `TermSnapshot`, and how long the hub waits
     for a spawn or a forget that involves a worktree (`WORKTREE_SPAWN_MS`, `WORKTREE_FORGET_MS`);
+  - what a receiver logs of a message it cannot read (`src/droplog.ts`): `DropLog`, used by all six;
   - what plugins show (`src/plugin.ts`, ADR-017): the six states everything on the canvas is in (`Tone`), a card
     (`CardDraft` as a plugin gives it, `PluginCard` as the page gets it) and its closed set of blocks (`CardBlock`,
     `CardItem`, `CardAction`), a connection (`PluginInstance`, `Health`, `WordsGrant`), the form that sets one up
@@ -80,27 +81,32 @@ None. A schema validates what a caller hands it; where the bytes come from is th
 
 ## Domain
 The vocabulary of the whole system: session states and their meaning, account status, roles, grants, the RPC methods
-a hub may call on a node, and the versioned `hello` handshake (`PROTOCOL_VERSION`). A plugin's shapes grow by optional
+a hub may call on a node, and the versioned `hello` handshake (`PROTOCOL_VERSION`: the hub logs a computer that says
+another one, and keeps its link). A plugin's shapes grow by optional
 fields and only its blocks by new kinds, since an old page may meet a new hub: the page skips a block it does not know.
 
 ## Inside
 Files with one reason to change each: `names.ts` (names the owner gives, those the vault keeps for plugins, and the form of a session's own branch) ← `model.ts` (entities) ← `cards.ts` (a decision card, as asked and as kept) and `domains.ts` (the shape of the owner's domains file) ← `messages.ts` (who
-sends what) and `keeper.ts` (the keeper channel); `plugin.ts` (what plugins show, in `zod/v4` as the plugins are; the rest
+sends what) and `keeper.ts` (the keeper channel); `droplog.ts` (what a receiver's log says of a message it cannot read); `plugin.ts` (what plugins show, in `zod/v4` as the plugins are; the rest
 is zod 3) ← `messages.ts` and `connections.ts` (the owner's accounts; on `domains.ts` and `names.ts` too); `media.ts` (picture types), `resources.ts` (memory and CPU readings) ← `messages.ts`, `workstreams.ts` (an objective and its timeline), `measure.ts` (time looked at Fleet, and a week in numbers), `events.ts` (outside events and their triage) ← `time-place.ts` (the shape of the owner's schedules and weather file, on `domains.ts` too), `persona.ts` (her persona's shape), `supervisor.ts` (the states-only list and the identifier guard; it imports nothing), `env.ts` (a number in the environment, a typo told and never taken; it imports nothing), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
 terminal bytes, and which input is keys), `asks.ts` (what a session waits for), `prompts.ts` (how a prompt a session took is read), `cardlog.ts` (what the hub logs of a decision card), `room.ts` (how a node's refusal for want of memory opens, and its kind), `shell.ts` (the command that removes a session's copy by hand, and a folder as one word of it, or none). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts`, `names.ts`, `asks.ts`, `prompts.ts`, `cardlog.ts`, `room.ts` and `shell.ts`.
 
 ## Verification
 `npm --workspace @fleet/protocol test`: frame round trips and key encoding (`frames.test.ts`), the browser door
-staying zod-free (`browser.test.ts`), the name rules (`names.test.ts`), a number in the environment (`env.test.ts`), the identifier guard, the supervisor's name rule and the states-only list (`supervisor.test.ts`), what a session waits for and a question's tool as the status names it (`asks.test.ts`), how a prompt is read, long pastes and prompts cut short included (`prompts.test.ts`), the kinds of a refusal for want of memory (`room.test.ts`), what goes into a command to paste and what never does (`shell.test.ts`), picture signatures (`media.test.ts`), what an outside event and a decision about it may hold (`events.test.ts`), what a decision card must say (`cards.test.ts`), a node's
+staying zod-free (`browser.test.ts`), what is logged of a message nobody can read (`droplog.test.ts`), the name rules (`names.test.ts`), a number in the environment (`env.test.ts`), the identifier guard, the supervisor's name rule and the states-only list (`supervisor.test.ts`), what a session waits for and a question's tool as the status names it (`asks.test.ts`), how a prompt is read, long pastes and prompts cut short included (`prompts.test.ts`), the kinds of a refusal for want of memory (`room.test.ts`), what goes into a command to paste and what never does (`shell.test.ts`), picture signatures (`media.test.ts`), what an outside event and a decision about it may hold (`events.test.ts`), what a decision card must say (`cards.test.ts`), a node's
 exit codes keeping their numbers (`keeper.test.ts`) and a session's worktree as nodes, hubs and pages of other releases
 read it (`worktree.test.ts`). The shapes of `plugin.ts` are tested where they are used: by the kit's
 `checkCards` (`packages/plugin-kit/src/kit.test.ts`) and every plugin's suite. `packages/e2e` exercises the messages end to
 end.
 
 ## Observability
-Nothing to observe: no state and no I/O. Messages that fail their schema are dropped by the receiver, which logs it.
+Nothing to observe: no state of its own and no I/O. A message that fails its schema is left out by its receiver, which logs it
+through `DropLog`: its kind and the fields that are wrong, each once, never what stood in them. The six receivers are the hub (of a
+computer, a page and fleet-keeper), the node (of the hub and fleet-keeper) and fleet-keeper (of the process it runs).
 
 ## Documentation
 [`docs/spec.md`](../../docs/spec.md) (messages, routes, close codes). To change the contract: edit the
 schema here, update `docs/spec.md` in the same commit, run `/auto-boundary protocol` first, and bump
-`PROTOCOL_VERSION` when an old node could no longer talk to a new hub.
+`PROTOCOL_VERSION` when an old node could no longer talk to a new hub. The number closes no link: a release moves the hub first and
+never a Windows computer, so versions differ there every day. It is what the hub's log names when such a computer dials in; a change
+that an old node must not meet needs a rule of its own, such as the `worktrees` of its `hello`.

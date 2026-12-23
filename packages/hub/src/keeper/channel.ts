@@ -7,7 +7,7 @@
 // goes away, this hub stops (main.ts).
 import type http from 'node:http';
 import type net from 'node:net';
-import { FromKeeper, RELEASE_ANSWER_MS, type ToKeeper } from '@fleet/protocol';
+import { DropLog, FromKeeper, RELEASE_ANSWER_MS, type ToKeeper } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub, KeeperPort } from '../fleet/index.ts';
 
@@ -83,10 +83,11 @@ export function attachKeeper(hub: Hub, server: http.Server, proc: KeeperProcess,
     }),
   };
   hub.releases.keeper = port;
+  const log = new DropLog((line) => console.error(`[fleet-hub] ${line}`));
 
   proc.on('message', (raw, handle) => {
     const p = FromKeeper.safeParse(raw);
-    if (!p.success) return;
+    if (!p.success) { log.unread('fleet-keeper', raw, p.error); return; }
     const m = p.data;
     switch (m.t) {
       case 'conn': {

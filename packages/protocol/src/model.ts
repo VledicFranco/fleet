@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { VAULT_NAME } from './names.ts';
 
+/** What a node's `hello` says it speaks. Another number than the hub's is logged there and closes nothing (README, Documentation). */
 export const PROTOCOL_VERSION = 1;
 
 export const SessionState = z.enum(['spawning', 'gate', 'idle', 'busy', 'awaiting-permission', 'limited', 'exited']);

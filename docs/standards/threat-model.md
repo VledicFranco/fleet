@@ -129,7 +129,7 @@ under its data dir, Lysica's API token when she runs there, and her hook events.
 **(a) Its own computer's.** Only a holder of the node token joins at all; whoever holds it, a session on that node
 among them, has what that node holds. In a container ADR-012 accepts that a session has the node's full rights, the
 token included; on a bare install the node runs as the owner's user, and what a session reads there is T-29 (b).
-- Mitigation: a wrong token is refused at the upgrade (`packages/hub/src/api/server.ts#checkNodeToken`); every message is schema-checked (`packages/hub/src/fleet/nodes.ts#safeParse`); a vault token reads nothing while its session's computer has not reported in (`packages/hub/src/vault/grants.ts#reported`); arbitration and the budget still bind the API token.
+- Mitigation: a wrong token is refused at the upgrade (`packages/hub/src/api/server.ts#checkNodeToken`); every message is schema-checked (`packages/hub/src/fleet/intake.ts#safeParse`); a vault token reads nothing while its session's computer has not reported in (`packages/hub/src/vault/grants.ts#reported`); arbitration and the budget still bind the API token.
 - Test: `packages/e2e/tests/platform.spec.ts` — a node with the wrong enrollment token is rejected and never joins
 - Test: `packages/hub/src/api/vault.test.ts` — a session token answers 503, not a value, while its session's computer has not reported in
 - Accepted by: [ADR-012 Consequences, «A session has the node's full rights»](../decisions/ADR-012-fleet-in-docker-and-the-master-datastores.md) (the owner)

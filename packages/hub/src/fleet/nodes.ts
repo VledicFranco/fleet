@@ -6,9 +6,9 @@
 // new hub (ADR-006), each link closes with 1012 once its node's RPCs have their answers (a few seconds at most). Right
 // after the public port is routed to this hub, an RPC to a node that is still redialling waits for it a few seconds first.
 import type { WebSocket } from 'ws';
-import type { HubToNode, NodeToHub as NodeToHubMsg, RpcMethod, RpcParams, RpcResults } from '@fleet/protocol';
-import { NodeToHub } from '@fleet/protocol';
+import type { HubToNode, RpcMethod, RpcParams, RpcResults } from '@fleet/protocol';
 import { HttpError, nodeError } from '../errors.ts';
+import { Intake, type FromNode } from './intake.ts';
 import { guardSocket } from './sockets.ts';
 
 interface NodeConn {
@@ -18,12 +18,13 @@ interface NodeConn {
 
 type Pending = Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; taken?: (v: unknown) => void }>;
 
-export type NodeHello = Extract<NodeToHubMsg, { t: 'hello' }>;
+export type { FromNode };
+export type NodeHello = Extract<FromNode, { t: 'hello' }>;
 
 /** What the links report to the hub. */
 export interface NodeLinkEvents {
   hello(m: NodeHello): void;
-  message(nodeId: string, m: NodeToHubMsg): void;
+  message(nodeId: string, m: FromNode): void;
   frame(raw: Buffer): void;
   closed(nodeId: string): void;
 }
@@ -40,6 +41,7 @@ export class NodeLinks {
   /** Until then, an RPC to a node with no link waits for its hello. */
   private graceUntil = 0;
   private readonly helloWaiters = new Map<string, Set<() => void>>();
+  private readonly intake = new Intake();
   /** Bumped by each hand-over and each return to service: a hand-over still draining stops when it changes. */
   private handOvers = 0;
 
@@ -57,12 +59,8 @@ export class NodeLinks {
       // it still settles its call (ids are unique).
       const current = !!conn && this.conns.get(conn.nodeId) === conn;
       if (isBinary) { if (current) this.events.frame(data as Buffer); return; }
-      let msg: NodeToHubMsg;
-      try {
-        const parsed = NodeToHub.safeParse(JSON.parse(data.toString()));
-        if (!parsed.success) return;
-        msg = parsed.data;
-      } catch { return; }
+      const msg = this.intake.take(conn && this.nameOf(conn.nodeId), data.toString());
+      if (!msg) return;
       if (!conn) {
         if (msg.t !== 'hello') { ws.close(4400, 'expected hello'); return; }
         clearTimeout(helloTimer);

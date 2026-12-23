@@ -1243,6 +1243,13 @@ How long the owner looked at Fleet, what was asked of them and what the supervis
    `session.*` RPC on it is refused but `session.kill`, and `term.sub` streams nothing of it. A full computer starts one all the same
    («What sessions take»). A node from before it answers `unknown method`;
    one on Windows refuses it before it starts anything, since a stop does not end `claude` there yet.
+10. **What cannot be read** is left out and logged, and the link goes on. Versions differ every day: a release moves the hub first,
+    and never a Windows computer. Each receiver logs the kind of the message and the fields that are wrong, each once until its process
+    starts again, never what stood in them (`DropLog`, `packages/protocol/src/droplog.ts`): the hub of a computer, a page and
+    fleet-keeper, the node of the hub and fleet-keeper, fleet-keeper of what it runs. An `inventory` is read one session and one account
+    at a time (`packages/hub/src/fleet/intake.ts`): one that cannot be read is left out, the others are taken, and the computer counts as
+    having reported. What is left out is still on the list, so what the hub knew of it stays as last read, and only what a computer no
+    longer lists is taken for removed. A `hello` whose `protocol` is not the hub's own (`PROTOCOL_VERSION`) is logged once; its link stays.
 
 ## Releases (ADR-006)
 
@@ -1384,7 +1391,7 @@ folder without its marker).
   `release.again {at, ended}` (`ended`: a `release.event` or a `committed`; a hub from before it drops it),
   `prepared {id, ok, error?}`, `switched {id, ok, retry?, error?}`, `committed {release, previous, changes?, id?}` and
   `rolled-back {release, reason}`.
-  A child whose keeper goes away stops. A second signal to the keeper sends a second SIGTERM (a node then kills its
+  A message either side cannot read is left out and logged, as on the node link (10). A child whose keeper goes away stops. A second signal to the keeper sends a second SIGTERM (a node then kills its
   sessions at once), then SIGKILLs the child's group 3 s later.
 - **Events:**
   - `release.preparing`, `release.starting`, `release.switched {from}`, `release.failed {stage, error, running}`,
