@@ -139,19 +139,19 @@ test('while its note waits, other work, a stop or its end takes it back', async 
 
 test('it waits while the owner types there and while words stand in its box, tried again; where it cannot go in, the owner is asked and hears why', async () => {
   const refuse: Record<string, string> = { 'session.note': 'words stand in its prompt box' };
+  // By the clock, not by a count of ticks: however slow this computer is, no note comes before the owner's last key is that long ago.
+  const humanActiveMs = 1500;
   await run(async (w, n) => {
+    const key = Date.now();
     w.hub.markHuman(ID);
     cut(n);
-    const typing = setInterval(() => w.hub.markHuman(ID), 50);
-    await sleep(900);
-    assert.equal(typed(n), 0, 'the owner is typing there');
-    clearInterval(typing);
     await until('it to be offered', () => notes(n).length === 1);
+    assert.ok(Date.now() - key >= humanActiveMs, 'the owner is typing there');
     assert.equal(w.hub.hasPendingResume(ID), true, 'refused with nothing typed, it waits on');
     delete refuse['session.note'];
     await until('it to go on', () => log(w, 'cut.resumed').length === 1);
     assert.equal(notes(n).length, 2);
-  }, { node: { refuse } });
+  }, { cfg: { humanActiveMs }, node: { refuse } });
   await run(async (w, n) => {
     cut(n, 'question');
     await until('the cut to be known', () => kept(w)?.phase === 'going');
