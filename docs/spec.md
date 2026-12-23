@@ -139,7 +139,7 @@ POST   /api/sessions/:id/trust          (human only) -> {ok}  answers the folder
 POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}, worktree?: boolean, spawnId?: string}
                                          -> SessionInfo. With no accountId the hub picks the ready account on that node
                                             with the most headroom; 409 if there is none. spawnId: the page's own id for this start, which is done once
-                                            however often it is sent («A start sent twice»; 409 with another body, 400 not a text of 1 to 64 characters,
+                                            however often it is sent («A start sent twice»; 409 with another body or when a session has it already, 400 not a text of 1 to 64 characters,
                                             403 for the supervisor). secrets: vault secrets the session
                                             may read (400 unknown; 409 a tampered one; 403 one kept for a plugin, and for the supervisor one whose agents flag is off);
                                             browser: its Playwright browser (403 for the supervisor a named profile the owner
@@ -322,11 +322,12 @@ its session runs. So the page gives each start a random id of its own, `spawnId`
 - **At most one session starts for an id.** The same request sent again while the first is under way waits for the same answer.
   Later it gets the session as it is by then, or the first one's refusal, status and words, though it might go through by now. A
   computer lost over a start (503, 504) may still begin it: sent again, that answer stands until the session turns up. With
-  another body the id is refused, 409.
+  another body the id is refused, 409, and so is one that a session has though the hub remembers no start by it.
 - **The session carries it** (`SessionInfo.spawnId`, for its life): by that alone the page knows a session it asked for, whenever it appears.
 - **Kept for 30 days**, through `db.state('sessions.starts')` (ADR-016): a hash of the body, never its words, when it came, and how it
   ended if not with a session. It is written before anything is started, so it holds through a restart and a release: a hub that
-  finds an id with no end waits up to 10 s for the hub before it, then answers 504 (so it does for a session removed since).
+  finds an id with no end waits up to 10 s for the hub before it, then answers 504. So it does for a session removed since, and
+  for a refusal that a full disk kept it from writing down (the first request had that refusal all the same).
 - A hub of an older release takes no notice of it. The supervisor may not give one (403): her starts carry the hub's own, by which
   her budget knows them («Arbitration»). A request without one is a start each time it comes.
 

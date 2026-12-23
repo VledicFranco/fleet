@@ -93,7 +93,7 @@ export class Worktrees {
    */
   removals(): string[] { return this.removing.map((r) => r.branch); }
 
-  /** The hub's ids of the spawns under way (SpawnParams.spawnId), for the inventory. */
+  /** The ids of the spawns under way (SpawnParams.spawnId: the page's own, else the hub's), for the inventory. */
   spawnIds(): string[] { return [...this.spawns].flatMap((e) => e.spawnId ?? []); }
 
   /** The worktree being settled that `cwd` lies in, if any: nothing may start there now. */

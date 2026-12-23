@@ -52,6 +52,7 @@ const AT = '2027-01-01T00:00:00.000Z';
 const SHA = 'a'.repeat(40);
 
 const ID = 'an id a node or the hub made';
+const START_ID = 'the id of a start, which the hub or the owner\'s page made: she may not give one';
 const TIME = 'a clock\'s ISO time';
 const OWNER = 'the owner\'s configuration';
 /**
@@ -60,7 +61,7 @@ const OWNER = 'the owner\'s configuration';
  */
 const CLEAN: Record<string, readonly [unknown, string]> = {
   'DecisionCard.id': ['c1', ID], 'DecisionCard.until': [AT, TIME],
-  'SessionInfo.id': ['s1', ID], 'SessionInfo.nodeId': ['n1', ID], 'SessionInfo.accountId': ['a1', ID], 'SessionInfo.spawnId': ['spawn-1', ID],
+  'SessionInfo.id': ['s1', ID], 'SessionInfo.nodeId': ['n1', ID], 'SessionInfo.accountId': ['a1', ID], 'SessionInfo.spawnId': ['spawn-1', START_ID],
   'NodeInfo.id': ['n1', ID], 'AccountInfo.id': ['a1', ID], 'AccountInfo.nodeId': ['n1', ID],
   'TaskInfo.nodeId': ['n1', ID], 'TaskInfo.sessionId': ['s1', ID], 'Suggestion.sessionId': ['s1', ID], 'ResourceReading.sessions[].sessionId': ['s1', ID],
   ...Object.fromEntries([

@@ -19,6 +19,7 @@ const ELSEWHERE_MS = 10_000;
 /** `asked`: a hash of what was sent with the id, never its words. `failed`: how the start ended if not with a session, in the words its sender got. */
 const Start = z.object({ asked: z.string(), at: z.number(), failed: z.object({ status: z.number(), message: z.string() }).optional() });
 type Start = z.infer<typeof Start>;
+const said = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export class Starts {
   /** Those this hub is about. */
@@ -27,14 +28,17 @@ export class Starts {
   constructor(private readonly hub: Pick<Hub, 'db' | 'sessions'>, private readonly elsewhereMs = ELSEWHERE_MS) {}
 
   private get kept(): FeatureState<Start> { return this.hub.db.state('sessions.starts', (v) => Start.parse(v)); }
+  private session(id: string): SessionInfo | undefined { return [...this.hub.sessions.values()].find((s) => s.spawnId === id); }
 
   /**
    * Starts what `body` asks for with `start`, the first time the id `given` comes. Sent again it gets what became of that: the same answer
-   * while it is on its way, then the session as it is by now, or the refusal in the same words. An id that came with another body is refused.
+   * while it is on its way, then the session as it is by now, or the refusal in the same words. An id that came with another body is refused,
+   * and so is one that a session has though no start is remembered by it: whose that session is cannot be told.
    */
   async once(given: unknown, body: unknown, start: (id: string) => Promise<SessionInfo>): Promise<SessionInfo> {
     const { data: id } = SpawnId.safeParse(given);
     if (id === undefined) throw new HttpError(400, 'spawnId is a text of 1 to 64 characters');
+    if (!this.kept.get(id) && this.session(id)) throw new HttpError(409, 'a session has this spawnId already: give each start its own');
     const mine: Start = { asked: crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex'), at: Date.now() };
     const first = this.kept.update(id, (was) => was ?? mine)!;
     if (first.asked !== mine.asked) throw new HttpError(409, 'this spawnId came with another start: give each its own');
@@ -45,7 +49,9 @@ export class Starts {
     try {
       return await started;
     } catch (e) {
-      this.kept.set(id, { ...mine, failed: e instanceof HttpError ? { status: e.status, message: e.forOwner ?? e.message } : { status: 500, message: e instanceof Error ? e.message : String(e) } });
+      const failed = e instanceof HttpError ? { status: e.status, message: e.forOwner ?? e.message } : { status: 500, message: said(e) };
+      // A disk that is full by now takes nothing from the answer: sent again, nobody knows then how it ended.
+      try { this.kept.set(id, { ...mine, failed }); } catch (w) { console.error(`[fleet-hub] how a start ended could not be written down: ${said(w)}`); }
       throw e;
     } finally { this.flying.delete(id); }
   }
@@ -53,7 +59,7 @@ export class Starts {
   /** A start whose computer did not answer may still have its session: that comes before how it failed. */
   private async became(id: string): Promise<SessionInfo> {
     for (const end = Date.now() + this.elsewhereMs; ; await sleep(100)) {
-      const there = [...this.hub.sessions.values()].find((s) => s.spawnId === id);
+      const there = this.session(id);
       if (there) return there;
       const failed = this.kept.get(id)?.failed;
       if (failed) throw new HttpError(failed.status, failed.message);

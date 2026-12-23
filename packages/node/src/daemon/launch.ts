@@ -104,8 +104,9 @@ export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser
 }
 
 /**
- * A new session's first record: its browser, the names of its secrets (never the vault token), the hub's id for the
- * spawn (it matches a session the hub got no answer for to the spawn that asked, ADR-010 §7) and its own worktree (N-7).
+ * A new session's first record: its browser, the names of its secrets (never the vault token), the spawn's id (the page's
+ * own, else the hub's: it matches a session from a spawn that got no answer to that spawn, ADR-010 §7) and its own
+ * worktree (N-7).
  */
 export function newSessionInfo(p: SpawnParams, o: { id: string; nodeId: string; accountId: string; cwd: string; name: string; at: string; worktree?: SessionWorktree }): SessionInfo {
   return {

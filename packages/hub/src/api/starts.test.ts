@@ -1,5 +1,7 @@
 // A start whose sender gave it an id, on a real hub and server with a stand-in node: sent again, as a browser does by itself
 // when its line is cut, it is not done again, whatever became of it, nor by the hub that takes over.
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
@@ -65,6 +67,53 @@ test('a refused start stays refused, in the same words, though it would go throu
     await until('another start, which is done', () => spawns(n).length === 2);
     answers(n, { result: session('s-new', { spawnId: 'mark-3' }) });
     assert.equal((await next).status, 200);
+  } finally { await w.done(); }
+});
+
+test('a refusal that quotes git: sent again the owner reads git\'s own line again', async () => {
+  const w = await world();
+  try {
+    const ownerError = 'could not make a worktree in /w: fatal: bad object HEAD';
+    const refuse = { 'session.spawn': { error: 'could not make a worktree in the repository of /w', ownerError } };
+    const n = await w.node('idle', { accounts, hello: { worktrees: true }, refuse }), start = await asOwner(w);
+    const refused = { status: 400, body: { error: ownerError } }, tree = { ...ASK, worktree: true };
+    assert.deepEqual([await start(tree), await start(tree), spawns(n)], [refused, refused, ['mark-1']]);
+  } finally { await w.done(); }
+});
+
+test('a refusal that cannot be written down, for the disk is full by then, is still what the owner is told', async () => {
+  const w = await world();
+  const file = new DatabaseSync(path.join(w.dir, 'fleet.db'));
+  try {
+    file.exec("CREATE TRIGGER full BEFORE UPDATE ON feature_state BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END");
+    const n = await w.node('idle', { accounts, refuse: { 'session.spawn': 'node session cap reached (4)' } }), start = await asOwner(w);
+    assert.deepEqual([await start(ASK), spawns(n)], [{ status: 409, body: { error: 'node session cap reached (4)' } }, ['mark-1']]);
+    assert.equal(w.db.state('sessions.starts', (v) => v as { failed?: unknown }).get('mark-1')?.failed, undefined, 'it was not written');
+  } finally { file.close(); await w.done(); }
+});
+
+test('a start under way for longer than a hub waits for the one before it, as while git makes a worktree: sent again it gets the same answer', async () => {
+  const w = await world();
+  try {
+    const starts = new Starts(w.hub, 50);
+    let begun = (_: SessionInfo): void => undefined;
+    const first = starts.once('mark-1', ASK, () => new Promise((is) => { begun = is; }));
+    const again = starts.once('mark-1', ASK, () => assert.fail('started again'));
+    assert.equal(await soon(again, 400), 'still waiting');
+    begun(session('s-new', { spawnId: 'mark-1' }));
+    assert.deepEqual([(await first).id, (await again).id], ['s-new', 's-new']);
+  } finally { await w.done(); }
+});
+
+test('an id that a session has, though no start is remembered by it, is refused, however often it is sent', async () => {
+  const w = await world();
+  try {
+    const n = await w.node('idle', { accounts, results: { 'session.spawn': session('s-new') } }), start = await asOwner(w);
+    n.send({ t: 'session', session: session('s-hers', { spawnId: 'mark-1' }) });
+    await n.heard();
+    const refused = { status: 409, body: { error: 'a session has this spawnId already: give each start its own' } };
+    assert.deepEqual([await start(ASK), await start(ASK), spawns(n)], [refused, refused, []]);
+    assert.equal((await start({ ...ASK, spawnId: 'mark-2' })).status, 200);
   } finally { await w.done(); }
 });
 

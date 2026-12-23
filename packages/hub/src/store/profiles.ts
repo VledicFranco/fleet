@@ -3,9 +3,9 @@
 // the folded name the caller gives (rules' profileKey: `Gmail`, `gmail` and `gmail.` are one folder) and keep the name
 // as first used. Also who chose each live session's profile at spawn (the owner or the supervisor), dropped with the
 // session or once its node's inventory no longer lists it: a profile Lysica chose is not started again on a relaunch
-// once the owner closes it; and the chooser of each spawn under way (or one the node did not answer), by the hub's id
-// for that spawn, adopted only by the session that carries that id. Pure storage: who may set the flag and what it
-// allows are decided in api/ and rules/.
+// once the owner closes it; and the chooser of each spawn under way (or one the node did not answer), by the id of
+// that spawn (the page's own, else the hub's), adopted only by the session that carries it. Pure storage: who may set
+// the flag and what it allows are decided in api/ and rules/.
 import type { DatabaseSync } from 'node:sqlite';
 import { addColumns } from './columns.ts';
 
@@ -56,10 +56,10 @@ export class ProfileStore {
   }
 
   /**
-   * Who is starting a session with a named profile, by the hub's id for that one spawn (SpawnParams.spawnId), recorded
-   * before the node is asked and kept until `until` (ms since the epoch): a spawn the node did not answer (it may
-   * still start it) leaves it, and only the session that turns up with that spawn id adopts it (adopt). Rows past
-   * their time are dropped here.
+   * Who is starting a session with a named profile, by the id of that one spawn (SpawnParams.spawnId: the page's own,
+   * else the hub's), recorded before the node is asked and kept until `until` (ms since the epoch): a spawn the node did
+   * not answer (it may still start it) leaves it, and only the session that turns up with that spawn id adopts it
+   * (adopt). Rows past their time are dropped here.
    */
   pending(spawnId: string, nodeId: string, by: 'human' | 'supervisor', until: number, now = Date.now()): void {
     this.db.prepare('DELETE FROM browser_spawns WHERE expires_at <= ?').run(now);
