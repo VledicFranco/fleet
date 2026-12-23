@@ -74,6 +74,7 @@ test('production: the owner\'s secret, real Claude, data that must exist already
 
 /** What Compose sets that production's chart does not, and why: a setting that is neither here nor in the chart never arrives. */
 const NOT_IN_PROD = {
+  'hub FLEET_SUPERVISOR_MAX_WORKERS': 'until a worker stops when its task ends (A-24, #359): finished ones would fill it, and Lysica can stop none while «drives every worker» is off',
   'hub FLEET_REPO_URL': 'the image holds the default, the public repository (deploy/docker/Dockerfile)',
   'node FLEET_REPO_URL': 'the image holds the default, the public repository (deploy/docker/Dockerfile)',
   'node FLEET_BROWSER': 'the image says which browser it installed (deploy/docker/entrypoint.sh)',
@@ -111,9 +112,11 @@ test('production\'s limits are numbers, or left out with a reason, and the one o
   const env = Object.fromEntries(['hub', 'node'].flatMap((d) => Object.entries(chartEnv(o[`Deployment/${d}`])).map(([name, v]) => [`${d} ${name}`, v])));
   const podMb = Number(/limits:\s+memory: (\d+)Gi/.exec(o['Deployment/node'])[1]) * 1024;
   assert.deepEqual(limitsWrong(env, podMb, NOT_IN_PROD), []);
+  // Each limit on its own, with every other one set, the ones production leaves out too.
+  const all = { ...Object.fromEntries(LIMITS.filter((v) => NOT_IN_PROD[v]).map((v) => [v, '6'])), ...env };
   for (const v of LIMITS) {
-    const { [v]: _, ...without } = env;
-    assert.deepEqual([limitsWrong(without, podMb, {}), limitsWrong(without, podMb, { [v]: 'the owner wants none' }), limitsWrong({ ...env, [v]: '8x' }, podMb, { [v]: 'the owner wants none' })], [[v], [], [v]], v);
+    const { [v]: _, ...without } = all;
+    assert.deepEqual([limitsWrong(without, podMb, {}), limitsWrong(without, podMb, { [v]: 'the owner wants none' }), limitsWrong({ ...all, [v]: '8x' }, podMb, { [v]: 'the owner wants none' })], [[v], [], [v]], v);
   }
-  assert.deepEqual(limitsWrong({ ...env, 'node FLEET_MAX_MEMORY_MB': String(podMb - 1023) }, podMb, {}), ['node FLEET_MAX_MEMORY_MB']);
+  assert.deepEqual(limitsWrong({ ...all, 'node FLEET_MAX_MEMORY_MB': String(podMb - 1023) }, podMb, {}), ['node FLEET_MAX_MEMORY_MB']);
 });

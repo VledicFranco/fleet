@@ -59,8 +59,10 @@ test('E-5 AC-1: what the owner adds is refused with what is wrong in it, so that
 });
 
 test('E-5 AC-1: a browser is one domain\'s: another domain\'s account is refused there, and a new domain takes all of them along', () => {
-  const { b } = ground();
+  const { b, raw } = ground();
   const a = b.add(bank), beside = b.add({ ...bank, title: 'The cards', profile: 'BANK' }), other = b.add({ ...bank, title: 'Elsewhere', nodeId: 'n2', domain: 'home' });
+  // The refusal names the older of the two. Added within one millisecond they are the same age, and a random id decides: the cards came later.
+  raw.set(beside.id, { ...raw.get(beside.id), createdAt: new Date(Date.parse(String(raw.get(a.id)!.createdAt)) + 1000).toISOString() });
   for (const domain of ['home', null, 'default']) assert.throws(() => b.add({ ...bank, domain }), refuses(409, /«The bank» is in that browser too, and in the domain bakery/), String(domain));
   assert.deepEqual(b.change(a.id, { domain: 'home' }).moved, [beside.id]);
   assert.deepEqual(new Map(b.accounts().accounts.map((x) => [x.id, x.domain])), new Map([[a.id, 'home'], [beside.id, 'home'], [other.id, 'home']]));

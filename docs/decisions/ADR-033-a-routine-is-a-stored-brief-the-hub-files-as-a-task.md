@@ -90,7 +90,8 @@
   could persuade her to make one, and it would come back every day. A rule of the owner's (H-10) may cover it later.
 
 ## Consequences
-- No dependency. On acceptance the vision's open line keeps only workflows: W-3 and W-4 decide for themselves.
+- No dependency. This settles routines only: W-3 and W-4 decide workflows for themselves. On 2026-12-23 `docs/vision.md` still lists
+  both as undecided; taking routines out of that line is the owner's.
 - **A time limit bounds minutes, not usage.** A run can still take a large part of an account's allowance, and a broken one is tried twice.
 - **The check reads a file the worker wrote.** It proves that the run finished and what it claims, not that the claim is true.
 - **Outside text can at most put a card before the owner,** who reads the routine's exact words. What bounds one they said yes to:
