@@ -132,7 +132,8 @@ npm run k8s -- env restore drill --from D:/fleet-backups/fleet-backup-20260101T0
 npm run k8s -- env down drill
 ```
 With a backup of production in it, that environment is as private as production: take it down when you have looked. Leave the
-vault's key out unless the vault is what you check: with it, the plugins send their real keys to the stand-ins.
+vault's key out unless the vault is what you check: with it, the plugins send their real keys to the stand-ins. A restore that
+fails removes what it brought into the pod; one you stop with Ctrl-C leaves it in `/data/restored`, until the next one or `env down`.
 
 **Restore production** by hand (the owner's: it replaces the live data, so no command does it). On a new computer, «Setup» first.
 Fleet must run the release `backup.json` names, or a newer one. In this repository's folder, in Git Bash or any shell but
