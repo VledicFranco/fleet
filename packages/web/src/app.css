@@ -257,7 +257,7 @@ section { margin-bottom: 22px; }
 /* What a yes allows, wherever it is asked (kit/asked.tsx): its lines as they are, and broken as a terminal breaks it: where the line is
    full, whatever stands there, and never sooner because of a dash. */
 .asked-for { margin: 0; display: flex; flex-direction: column; flex: 0 1 auto; min-height: 1lh; font-size: 12px; font-weight: 400; line-height: 1.45; }
-.asked-lines { min-height: 0; color: var(--text); font-family: var(--mono); white-space: pre-wrap; word-break: break-all; }
+.asked-lines { min-height: 0; color: var(--text); font-family: var(--mono); font-size: inherit; white-space: pre-wrap; word-break: break-all; }
 .asked-lines > span { display: block; }
 /* A plan, and what is said of a website, are words (kit/attention.ts, askedClass): in the page's letters, and broken between them. */
 .asked-words { font-size: 13px; }
@@ -271,8 +271,13 @@ section { margin-bottom: 22px; }
 /* As high as a press must be, over the last lines and not under itself, where the answers are; it takes 22 px. */
 .asked-more { position: relative; flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; height: var(--press); margin: calc(22px - var(--press)) 0 0 -4px; padding: calc(var(--press) - 22px) 14px 0 4px; border: 0; background: none; color: var(--accent-2); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .asked-more:hover { color: var(--text); }
+/* What the yes that stops the asking allows of a website (kit/attention.ts, lastingText): by itself under what is asked, and near to it. It
+   never scrolls, and is no part of what is cut and counted. */
+.asked-lasting { margin: -4px 0 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 /* In a session's panel: what its bar, its card, the answers, the prompt box and, in one column, the keys leave of the screen, and never less than five lines. */
 .permission .asked-lines:not(.open) { max-height: max(5lh, 100vh - var(--rest, 520px)); max-height: max(5lh, 100dvh - var(--rest, 520px)); }
+/* What a lasting yes allows takes its place from it, about three lines, and leaves it two at least. */
+.permission .asked-for:has(+ .asked-lasting) > .asked-lines:not(.open) { max-height: max(2lh, 100vh - var(--rest, 520px) - 3lh); max-height: max(2lh, 100dvh - var(--rest, 520px) - 3lh); }
 /* A question or a card that was answered, or is over by itself (kit/moved.ts): it keeps its place a moment and takes no tap.
    The animation it came with would hold it at full strength. */
 .gone { opacity: .5; animation: none; }

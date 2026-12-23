@@ -6,7 +6,7 @@ import { createElement } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { draw, newPage, put } from '../page.testkit.ts';
 import { AskedFor, restOf } from './asked.tsx';
-import { askedClass, askedText, attention } from './attention.ts';
+import { askedClass, askedText, attention, lastingText } from './attention.ts';
 
 const network = (summary: string, always?: string | null) => ({ tool: 'the network', summary, at: '1', ...(always === undefined ? {} : { always }) });
 const [one, two] = ['files.example.com', 'other.example.com'].map((host) => network(host, `Yes, and don't ask again for ${host}`));
@@ -21,11 +21,11 @@ test('the tray\'s card says which website a worker wants to reach, so that two a
 });
 
 test('beside the button that stops the asking it says what that one would allow of a website, or that it cannot be read; nothing where the question has no such answer', () => {
-  assert.deepEqual([one, once, unread, plan, command].map(askedText), [
-    'Wants to reach files.example.com\nThe yes that stops asking: «Yes, and don\'t ask again for files.example.com»',
-    'Wants to reach files.example.com',
-    'Wants to reach a website whose name Fleet cannot read whole on its screen\nFleet cannot read what the yes that stops asking would allow: see its terminal',
-    'Wants to go ahead with its plan:\n# The plan\n\n1. Write one file.', 'npm test',
+  assert.deepEqual([one, once, unread, plan, command].map((p) => [askedText(p), lastingText(p)]), [
+    ['Wants to reach files.example.com', 'The yes that stops asking: «Yes, and don\'t ask again for files.example.com»'],
+    ['Wants to reach files.example.com', null],
+    ['Wants to reach a website whose name Fleet cannot read whole on its screen', 'Fleet cannot read what the yes that stops asking would allow: see its terminal'],
+    ['Wants to go ahead with its plan:\n# The plan\n\n1. Write one file.', null], ['npm test', null],
   ]);
 });
 

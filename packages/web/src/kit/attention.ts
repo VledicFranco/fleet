@@ -18,10 +18,11 @@ type Asked = NonNullable<SessionInfo['pendingPermission']>;
 /** What a session asks to be allowed, whole and in plain words. */
 const wants = ({ tool, summary }: Asked): string =>
   (tool === NETWORK ? `Wants to reach ${summary}` : tool === 'ExitPlanMode' ? `Wants to go ahead with its plan:\n${summary}` : `Wants to use ${tool}: ${summary}`);
-/** The same under a heading that names the tool, beside a button that stops the asking: of a website, what that one would allow. */
-export const askedText = (p: Asked): string =>
-  (p.tool === NETWORK ? wants(p) + (p.always === undefined ? '' : p.always ? `\nThe yes that stops asking: «${p.always}»` : '\nFleet cannot read what the yes that stops asking would allow: see its terminal')
-    : p.tool === 'ExitPlanMode' ? wants(p) : p.summary);
+/** The same under a heading that names the tool. */
+export const askedText = (p: Asked): string => (p.tool === NETWORK || p.tool === 'ExitPlanMode' ? wants(p) : p.summary);
+/** Of a website, what the button that stops the asking would allow; null where the question has no such answer. It stands by itself over the answers and never scrolls (app.css, .asked-lasting): that button is not to be seen without it. */
+export const lastingText = (p: Asked): string | null =>
+  (p.tool !== NETWORK || p.always === undefined ? null : p.always ? `The yes that stops asking: «${p.always}»` : 'Fleet cannot read what the yes that stops asking would allow: see its terminal');
 /** How `shown` of it is set (app.css): a plan and what is said of a website are words; a command, a file and a website's name alone stand as a terminal sets them. */
 export const askedClass = (p: Asked, shown: string): string => (p.tool === 'ExitPlanMode' || (p.tool === NETWORK && shown.includes(' ')) ? 'asked-for asked-words' : 'asked-for');
 

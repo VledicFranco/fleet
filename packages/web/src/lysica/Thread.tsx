@@ -90,6 +90,7 @@ function Asks({ q }: { q: NonNullable<ReturnType<typeof useQuestion>> }) {
     <div className={`lys-ask${q.gone ? ' gone' : ''}`} data-testid={q.gone ? undefined : 'lys-permission'}>
       <div><b>{named('Lysica wants permission')}</b>{q.asked ? <> for <code>{q.asked.tool}</code></> : null}</div>
       {q.asked?.summary && <p className={q.asked.className} data-testid="lys-asked">{q.asked.summary}</p>}
+      {q.asked?.lasting && <p className="asked-lasting" data-testid="lys-lasting">{q.asked.lasting}</p>}
       <div className="answers">
         <AnswerButton className="btn btn-primary btn-small" {...q.press(1)} data-testid="lys-allow">Approve</AnswerButton>
         <AnswerButton className="btn btn-danger btn-small" {...q.press(3)} data-testid="lys-deny">Deny</AnswerButton>

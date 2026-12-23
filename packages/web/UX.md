@@ -321,10 +321,16 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
   room for all of it, the words scroll by themselves, «3 more lines» stands under them, and **the answers never leave the
   screen**: in the folded sheet, in a session's own panel as it opens, and in hers. In the opened tray, which is a list and
   scrolls, a long one says the same. In a window lower than any phone held upright the panel scrolls to the answers too.
+- **«Approve and stop asking» is never seen without what it allows.** Of a website, what that yes allows, or that Fleet cannot read
+  it, stands by itself over the answers: it does not scroll, and is no part of what is cut and counted (`.asked-lasting`). In hers all
+  three answers are in sight with it on a phone of 320x568 too (names of up to 84 letters were tried).
 - **Every page holds in letters 15% wider than Segoe UI, Arial or Roboto**, as a Linux desktop's or somebody's own font has
   them, and local CI draws in such a font (`docs/standards/local-ci.md`). A row goes on in a second line, or its least
   important word gives way whole: the count beside a computer's name before a letter of the name, and on a short phone,
-  while Lysica asks, what stands under her switch, for her question and its answers come first.
+  while Lysica asks, what stands under her switch, for her question and its answers come first; on one no higher than 680 px
+  the switch too («Stop driving», at the panel's head while it is on, stays), and where something is said there, the tabs. Beside
+  a yes that stops the asking the line to her gives way on any phone, and on one no higher than 800 px her picture, her name and
+  how she is: the panel's title and the question say those. Her buttons stay, for the question may send to her terminal.
 - On a card a list shows whole items only, and «and N more» for the rest.
 - A name somebody made up wraps in a panel. On a card, where it has no room, it is cut with «…» and read whole in its
   tooltip and opened. A menu (a `select`) is the one control that cuts its own line, being drawn by the browser: it is
