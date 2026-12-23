@@ -3,7 +3,7 @@
 // it (hers.ts); an Enter that has to wait is held-enter.ts's. Told by what it needs of its session (TypingSession, managed-session.ts).
 import type { Asked, RpcResults } from '@fleet/protocol';
 import { bracketedPaste, KEYS, pasteable, typedKeys } from '@fleet/protocol';
-import { BOX_HAS_WORDS } from '@fleet/claude';
+import { BOX_HAS_WORDS, BOX_QUEUED } from '@fleet/claude';
 import type { PtyProcess } from '@fleet/terminal';
 import { sleep } from '../util.ts';
 import { stopsTurn } from './cut.ts';
@@ -56,7 +56,7 @@ export class Typing {
     const p = this.s.pty();
     if (!p) throw new Error('session is not running');
     const typed = opts.human ? typedKeys(data) : ''; // what xterm sends by itself (focus, the mouse) is no key typed there
-    if (typed || !opts.human) this.hers.typed(Date.now(), typed !== '' || data === KEYS.esc); // an Esc or an answer of Fleet's too: what it opens may not show yet
+    if (typed || !opts.human) this.hers.typed(Date.now(), data === KEYS.esc ? data : typed); // an Esc or an answer of Fleet's too: what it opens may not show yet
     this.notes.keys(typed !== ''); this.keyed(typed);
     if (stopsTurn(data)) this.stopKeyAt = Date.now();
     p.write(data); // at once, the owner's too, also while a prompt of Fleet's goes in: never held (docs/spec.md «Submitting a prompt»)
@@ -160,8 +160,12 @@ export class Typing {
     // By what was typed, never by what the box shows: their words can show late, or a frame be half drawn. An Enter of their own can have sent both: its hook, or their words, are given the time to come.
     const mixed = () => hers && !this.hers.alone;
     const left = async (): Promise<RpcResults['session.submit']> => {
-      if (this.notes.boxWithout()) await this.s.wait(() => settled() || this.notes.box() === BOX_HAS_WORDS, THEIRS_MS);
+      const sent = () => this.hers.sentByThem, stand = () => this.notes.box() === BOX_HAS_WORDS;
+      if (sent() || this.notes.boxWithout()) await this.s.wait(() => settled() || (!sent() && stand()), THEIRS_MS);
       if (taken() || this.s.pty() !== p || this.s.moved(p)) return { accepted: taken() && !this.s.moved(p) };
+      // Sent by them while it works: it waits in Claude Code's queue, whose hook comes only as the turn ends. Said not sent, she would order it twice. (Words that
+      // stand there with no key after that Enter are these: it was a new line.)
+      if (sent() && !(stand() && sent() === 'sent') && (this.s.info().state === 'busy' || this.asking() !== null || this.notes.box() === BOX_QUEUED)) return { accepted: false, queued: true };
       const reason = this.notes.boxWithout() ? EMPTIED : STANDS;
       this.s.event('session.submit.undelivered', { reason });
       return { accepted: false, reason };

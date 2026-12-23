@@ -95,6 +95,7 @@ export function claude(t: { after(f: () => void): void }, opts: { echoMs?: numbe
       return;
     }
     if (d.startsWith('\x1b')) { later(); return; } // an Esc, an arrow, the mouse, focus: nothing written
+    if (/^\x7f+$/.test(d)) { box = box.slice(0, -d.length); later(); return; }
     if (d === KEYS['ctrl-c']) { box = ''; later(); return; } // «emptied by ctrl+c», as recorded; what it brings back of a queue the test draws
     box += d.replaceAll('\r', '\n');
     later();

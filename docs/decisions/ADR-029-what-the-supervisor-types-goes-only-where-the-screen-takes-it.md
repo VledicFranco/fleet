@@ -69,8 +69,10 @@
   keys that do would answer something. The refusal sends the owner to that terminal.
 - **g. Nobody's half sentence goes with hers** (F12, 2026-12-23). A box that is drawn says that nothing is asked, not whose words stand in
   it: what the owner left there turned hers around. Her keys and prompts go in only where the box is empty or holds hers alone, and no Enter of hers is
-  pressed once somebody typed a key there: by that key, never by what the box shows as the Enter is due, since their words can show late and a frame be half drawn. After an Esc or a ctrl-c
+  pressed once somebody typed a key there: by that key, never by what the box shows as the Enter is due, since their words can show late and a frame be half drawn. Where an Enter of theirs then sent both,
+  she is told that it is in, or queued while the session works: told that it is not sent, she would order the work twice. After an Esc or a ctrl-c
   there, anyone's, what stands in it is nobody's known: those stop a turn, which can bring a message of the owner's back from Claude Code's queue (of ctrl-c not tried on a real one). So a ctrl-c of hers goes alone in its call.
+  An Esc of hers behind words of hers that show, in a session at rest, stops no turn, and leaves them hers: she closes with it what a `/` opened.
   Up and down bring back what was sent there before, and are no keys of hers at the box: she could then neither send it nor take it away, and the owner had to open the terminal for it. The refusal sends her back until
   those words are sent or cleared; Fleet clears nothing itself (f). Grey text is a hint where it begins with a letter, a digit or a quote, wrapped or not, and words where a sign comes first (`/compact`, `@src/a.ts`), with a caret or none.
 - **h. A question that no hook tells of is told once it stood there 5 s with nobody typing** (F13, 2026-12-23), as `gate`, over the state that goes on
@@ -118,7 +120,11 @@
   - words that somebody typed, drawn all in one colour of their own, that begin with a letter, and with no caret behind them, as where the terminal lost focus: they pass for a hint, and hers goes in behind them. 2.1.353 drew what is typed in the
     terminal's own colour; how it draws a slash command was never recorded, and one is told by its sign;
   - words typed there that show later than 2 s after the last key, and a box still being drawn 2 s on: hers is pasted as into a box without words. What is typed after her paste holds her Enter whatever shows;
-  - an Esc or a ctrl-c that brings back a prompt of hers: it counts as nobody's, and what is hers is refused there until somebody sends or clears it;
+  - an Esc or a ctrl-c that brings back a prompt of hers, and an Esc of hers over words she typed while the session works, or before those show: they count as nobody's, and what is hers is refused there until somebody sends or clears them;
+  - what became of a prompt of hers behind which somebody typed is told by their keys, as nothing on the screen tells the queue from a box that was cleared. She is told `queued` though it is not, where they took hers away with keys after which the
+    box was not seen empty as the next one came, and sent words of their own while it works; and where that Enter was a new line (behind a `\`, or read with other keys) and they typed on, or a question opened, until they send or clear it;
+  - an Enter of theirs that comes after she was told how the box stands: hers goes in with it, and nobody tells her. She is told to look first; a task's retry looks at nothing, and its worker can be told twice what its check missed;
+  - words of theirs typed into the middle of hers and sent at rest: she is told `queued` while that turn runs, and that nothing says that Claude has it once it is over;
   - a message of the owner's that waits in Claude Code's queue ahead of one of hers, if something that is no key at the box brings both back, such as a no to a permission (not tried on a real one): they count as hers;
   - Esc still always goes, so where two of them empty Claude Code's box, she can clear what the owner typed there (not tried on a real one);
   - keys the owner typed while the box was not drawn, that Claude Code put into it as it came back, behind words of hers whose Enter was held: they count as hers;

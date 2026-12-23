@@ -260,6 +260,21 @@ test('a retry its computer refused with nothing typed (`wait: false`, behind ano
   assert.deepEqual([w.store.get(t.id)!.status, w.store.get(t.id)!.reason], ['residual', 'check_failed'], 'the retry that went in was its last');
 });
 
+test('F12: a retry of a task Lysica filed, behind whose words somebody typed before anything said that it was taken, waits as one refused: no attempt spent, not said sent back, and the next failed check sends it again', async () => {
+  const reason = 'somebody typed into its prompt box before anything said that it was taken: what stands there now has to be sent or cleared, in its terminal';
+  let typed = true;
+  const w = world({ check: () => missing, unprompted: () => (typed ? { reason } : null) });
+  const t = (await w.runner.create(brief, 'supervisor')).task;
+  await w.runner.tick();
+  w.sessions.get('w1')!.grant = 'drive';
+  const now = () => { const x = w.store.get(t.id)!; return [x.status, x.attempts, x.reason, w.kinds().filter((k) => k === 'task.retried').length]; };
+  await w.stop('w1');
+  assert.deepEqual(now(), ['working', 1, `retry waits: ${reason}`, 0]);
+  typed = false;
+  await w.stop('w1');
+  assert.deepEqual([w.calls.filter((c) => c.method === 'session.submit').length, ...now()], [2, 'working', 2, 'file missing', 1]);
+});
+
 test('a retry is said sent back only while its task has not ended, and a submit lost on its way counts as sent: its attempt is kept', async () => {
   // Lost mid-call (a timeout, a link gone): the computer may have typed it.
   const lost = world({ check: () => missing, unprompted: () => new HttpError(504, 'session.submit timed out', false) });

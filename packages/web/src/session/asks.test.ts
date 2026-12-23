@@ -93,6 +93,22 @@ test('a permission answered, and the suggestion that takes its place: a second t
   await p.close();
 });
 
+test('F12: a suggestion that was sent, behind whose words somebody typed in that terminal before anything said it was taken, says so: its card is gone by then', async () => {
+  const p = await draw(view(idle, suggestion(1))), toasts = () => ui.get().toasts.map((t) => [t.tone, t.title, t.body]), reason = 'somebody typed into its prompt box before anything said that it was taken: that box is empty now, and nothing says that Claude has it';
+  await wait(500);
+  hub.set('/api/suggestions/1/accept', () => ({ ok: true, accepted: false, reason }));
+  await p.tap('suggestion-accept');
+  await p.show(view(idle));
+  assert.deepEqual([sent(), toasts()], [['suggestions/1/accept'], [['warn', 'Nothing says that it was sent', reason]]]);
+  await p.show(view(idle, suggestion(2)));
+  await wait(1500);
+  hub.set('/api/suggestions/2/accept', () => ({ ok: true, accepted: false, queued: true }));
+  await p.tap('suggestion-accept');
+  assert.deepEqual([sent().length, toasts().length], [2, 1], 'one that waits in its queue is no news');
+  for (const { id } of ui.get().toasts) ui.dismiss(id);
+  await p.close();
+});
+
 test('F32: a yes to its folder is given once: its button stays off for as long as its computer refuses a second one, and says nothing red; one that was refused can be given again at once', async () => {
   const p = await draw(view(session({ state: 'gate', gate: 'trust' }))), yeses = () => sent().filter((x) => x === 'sessions/s/trust').length, toasts = () => ui.get().toasts.length;
   await wait(500);

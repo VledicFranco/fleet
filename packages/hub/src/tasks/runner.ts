@@ -384,13 +384,15 @@ export class TaskRunner {
       return;
     }
     // Never held at its computer behind another prompt of Fleet's (`wait: false`): the owner may begin to type, or take the grant back, meanwhile.
-    // Refused there with nothing typed (`unsent`), it waits like one the hub held back: its attempt is given back, and the next failed check sends it again.
+    // Refused there with nothing typed (`unsent`), or typed and not known to be in, as somebody typed behind it (`reason`, F12), it waits like one the hub
+    // held back: its attempt is given back, and the next failed check sends it again.
     // So it is said sent back only once its computer took it, or might have (any other failure), and only while the task has
     // not ended (the owner may cancel it, its deadline end it, while the computer answers): a later retry is said on its own.
     const said = () => { const now = this.store.get(t.id); if (now && !FINAL.includes(now.status)) this.announce({ ...now, attempts: again.attempts }, 'task.retried'); };
-    void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text: prompt, wait: false, ...(actor === 'supervisor' ? { by: 'supervisor' } : {}) }).then(said, (e: unknown) => {
+    const waitsStill = (why: string) => { this.store.update(t.id, { attempts: again.attempts, from: ['working'] }, { attempts: t.attempts, reason: `retry waits: ${why}` }, this.iso()); };
+    void this.hub.rpc(t.nodeId, 'session.submit', { sessionId: s.id, text: prompt, wait: false, ...(actor === 'supervisor' ? { by: 'supervisor' } : {}) }).then((r) => (r.reason ? waitsStill(r.reason) : said()), (e: unknown) => {
       this.log(`task ${t.id}: could not send the retry (${e instanceof Error ? e.message : e}); checked again later`);
-      if (e instanceof HttpError && e.unsent) this.store.update(t.id, { attempts: again.attempts, from: ['working'] }, { attempts: t.attempts, reason: `retry waits: ${e.message}` }, this.iso());
+      if (e instanceof HttpError && e.unsent) waitsStill(e.message);
       else said();
     });
   }

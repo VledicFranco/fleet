@@ -3,7 +3,7 @@
 // it comes by itself, over a page the owner is about to tap: so every answer is an AnswerButton (UX.md rule 2). While the hub
 // is out of reach none can be given: what is shown is old, and an answer would not arrive.
 import { useEffect, useRef, useState } from 'react';
-import type { SessionInfo, Suggestion } from '@fleet/protocol';
+import type { RpcResults, SessionInfo, Suggestion } from '@fleet/protocol';
 import { del, errorText, named, notAnswered, post, ui } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
 import { AnswerButton, asksItsFolder, Icon, navigate, sessionPath, shortPath, TrustButton, useLost, useQuestion, useSteady, type Stuck } from '../kit/index.ts';
@@ -99,7 +99,10 @@ function SuggestionRow({ id, text, sending, gone, asks, lost }: { id: number; te
   const act = async (what: 'accept' | 'dismiss') => {
     setError(null);
     setBusy(true);
-    try { await post(`/api/suggestions/${id}/${what}`); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+    try {
+      const { reason } = await post<Partial<RpcResults['session.submit']>>(`/api/suggestions/${id}/${what}`);
+      if (reason) ui.toast('warn', 'Nothing says that it was sent', reason); // this card is gone by now: somebody typed behind it (F12)
+    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   const off = busy || sending || gone || lost;
   return (

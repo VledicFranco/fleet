@@ -44,11 +44,20 @@ export class Hers {
   /** What stands in the prompt box is hers alone: her words went into an empty one, or behind her own, and nobody else typed there since. */
   private own = false;
   get alone(): boolean { return this.own; }
+  /**
+   * What somebody's keys, typed into the box behind a prompt of hers since its paste, did with it (null: none came): it stands there with theirs; an Enter of
+   * theirs sent both; more was typed after that Enter, so what stands there now is another text; or it was cleared before any Enter of theirs.
+   */
+  private theirs: 'joined' | 'sent' | 'went on' | 'cleared' | null = null;
+  /** The box was seen with words in it as one of those keys came: seen without any at a later one, those were cleared. */
+  private stood = false;
+  /** An Enter of somebody's sent her prompt with what they typed (`went on`: and they typed on), as far as their keys tell: one read together with other keys is a new line. */
+  get sentByThem(): 'sent' | 'went on' | null { return this.theirs === 'sent' || this.theirs === 'went on' ? this.theirs : null; }
 
   constructor(private readonly s: HersSession) {}
 
   /** Another claude runs: nothing was typed into it. */
-  starts(): void { this.at = this.hersAt = this.setupAt = -Infinity; this.toldUnknown = this.own = false; }
+  starts(): void { this.at = this.hersAt = this.setupAt = -Infinity; this.toldUnknown = this.own = false; this.theirs = null; }
 
   shows(): Showing {
     const q = this.s.questions(), c = q.screen, { state } = this.s.info();
@@ -91,11 +100,20 @@ export class Hers {
     return refused;
   }
 
-  /** Something that can open something is typed there, whoever's; `key`: a key of somebody's at the terminal, or an Esc, which can write into the prompt box where that is drawn, in shell mode too (a dialog takes it otherwise). */
-  typed(now: number, key = false): void { this.at = now; if (key && this.own && (this.s.notes.box() !== BOX_NOT_DRAWN || this.s.notes.inShell())) this.own = false; }
+  /** Something that can open something is typed there, whoever's; `keys`: what somebody typed at the terminal, or an Esc, which can write into the prompt box where that is drawn, in shell mode too (a dialog takes it otherwise). */
+  typed(now: number, keys = ''): void {
+    this.at = now;
+    if (!keys || !(this.own || this.theirs === 'joined' || this.theirs === 'sent')) return;
+    const box = this.s.notes.box();
+    if (box === BOX_NOT_DRAWN && !this.s.notes.inShell()) return;
+    this.own = false;
+    if (this.theirs === 'sent') this.theirs = 'went on';
+    else this.theirs = keys === KEYS['ctrl-c'] || (this.stood && EMPTY.includes(box)) ? 'cleared' : keys === KEYS.enter ? 'sent' : 'joined';
+    this.stood ||= box === BOX_HAS_WORDS;
+  }
 
   /** A prompt of Fleet's is pasted into its box, in this very step: `hers`, the supervisor's. */
-  pasted(hers: boolean): void { this.own = hers; }
+  pasted(hers: boolean): void { this.own = hers; this.theirs = null; this.stood = false; }
 
   private settlesIn(now: number): number { return Math.max(0, this.at + ECHO_MS - now); }
 
@@ -135,9 +153,14 @@ export class Hers {
 
   /** (The session says that something was typed, `typed`, as it does of anyone's.) */
   private put(data: string): void {
-    const own = this.own || EMPTY.includes(this.s.notes.box());
+    const box = this.s.notes.box(), own = this.own || EMPTY.includes(box);
+    // An Esc or a ctrl-c stops a turn, which can bring back words of the owner's (a message that waited in Claude Code's queue). An Esc behind words of hers at rest stops none: it closes what a `/` of hers opened.
+    const stops = data === KEYS['ctrl-c'] || (data === KEYS.esc && !(this.own && box === BOX_HAS_WORDS && this.atRest() && !this.s.notes.held()));
     this.s.write(data);
-    if (data !== KEYS.esc && data !== KEYS['ctrl-c']) this.own = own; // (those stop a turn, which can bring back words of the owner's: a message that waited in Claude Code's queue)
+    if (!stops) this.own = own;
     this.hersAt = Date.now();
   }
+
+  /** No turn runs in it, by its hooks and by its screen. */
+  private atRest(): boolean { return this.s.info().state === 'idle' && this.s.questions().screen?.busy === false; }
 }
