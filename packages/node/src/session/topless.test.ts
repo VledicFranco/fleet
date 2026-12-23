@@ -2,9 +2,12 @@
 // neither give it to another question nor take it from its own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { classifyScreen } from '@fleet/claude';
+import type { SessionInfo } from '@fleet/protocol';
 import { sleep } from '../util.ts';
-import { DIALOG_GONE_MS } from './questions.ts';
-import { answer, asks, bash, card, CONNECTS, menu, PAY, PLANNED, plans, RM, runs, tall, typed, until, uses, whole } from './typed.testkit.ts';
+import { DIALOG_GONE_MS, HOOK_GIVEN_MS, Questions } from './questions.ts';
+import { hookOutcome } from './signals.ts';
+import { answer, asks, bash, BOX, card, CONNECTS, menu, PAY, PLANNED, plans, RM, runs, tall, typed, until, uses, whole } from './typed.testkit.ts';
 
 const paid = JSON.stringify(PAY.tool_input);
 
@@ -171,4 +174,69 @@ test('a dialog that is taller than the screen is the only question there is', as
   assert.equal(card(w)[1], 'npm test', 'also where it was read before its hook came');
   await answer(w, 1);
   assert.deepEqual(w.written, ['1']);
+});
+
+test('A-23 AC-6: a command that is taller than the screen, answered and asked again, its dialog drawn before its hook: a yes read for the call that waits beside it is not typed into it', async (t) => {
+  const long = Array.from({ length: 40 }, (_, i) => `echo "line ${i}" >> /srv/live.conf`).join('\n'), cut = tall(runs(long), 20);
+  await Promise.all([1, 3].flatMap((first) => [600, 3000, null].map(async (hookAfter) => {
+    const w = typed(t), says = `${first === 1 ? 'let run' : 'refused'}, its hook ${hookAfter ?? 'never'}`;
+    w.draw(BOX);
+    w.hook('PermissionRequest', bash(long));
+    w.draw(cut);
+    await menu(w);
+    await answer(w, first);
+    await until(() => w.s.lastClass?.box === true);
+    if (first === 1) w.hook('PostToolUse', bash(long));
+    await sleep(DIALOG_GONE_MS + 300);
+    w.hook('PermissionRequest', bash('npm test'));
+    await asks(w, 'npm test');
+    w.draw(cut); // hookAfter null: that one's own, which looks the same as far as it is on the screen
+    await menu(w);
+    const since = Date.now(), yes = answer(w, 1).then(() => null, (e: Error) => e.message);
+    if (hookAfter !== null) { await sleep(hookAfter); w.hook('PermissionRequest', bash(long)); }
+    const why = await yes;
+    if (hookAfter !== null) assert.deepEqual([/more than one thing at once/.test(why ?? ''), w.written], [true, [String(first)]], `${says}: ${why}`);
+    else assert.deepEqual([why, w.written, Date.now() - since > HOOK_GIVEN_MS - 300], [null, [String(first), '1'], true], `${says}: it waited, and was typed`);
+  })));
+});
+
+test('A-23 changes none of the owner\'s answers: their no is typed at once also where the top of the dialog is off the screen and a call before it is over', async (t) => {
+  const w = typed(t);
+  w.draw(BOX);
+  w.hook('PermissionRequest', bash('npm run build'));
+  w.draw(runs('npm run build'));
+  await menu(w);
+  await answer(w, 1);
+  w.hook('PostToolUse', bash('npm run build'));
+  await until(() => w.s.lastClass?.box === true);
+  w.hook('PermissionRequest', bash('npm test'));
+  w.draw(tall(runs('npm test')));
+  await menu(w);
+  const since = Date.now();
+  await answer(w, 3);
+  assert.deepEqual([w.written, Date.now() - since < 2000], [['1', '3'], true]);
+});
+
+test('A-23 AC-6: an answer from a card and keys of the supervisor\'s are typed only once they waited and are looked at again: a dialog that came meanwhile, and can be another call\'s, takes neither', async (t) => {
+  const { q, see, hook } = (() => {
+    const q = new Questions(), T = Date.now(), hook = (ms: number, name: string, call: object) => q.hook(hookOutcome({ state: 'busy', limitHit: null } as SessionInfo, { hook_event_name: name, ...call })!, T + ms);
+    return { q, hook, see: (ms: number, screen: string) => { q.see(classifyScreen(screen.replaceAll('\r', '')), T + ms); return { waits: q.settlesIn(T + ms), yes: q.refusesTyping(q.card!, T + ms), no: q.refusesTyping(q.card!, T + ms, true) }; } };
+  })();
+  hook(0, 'PermissionRequest', bash('npm run build'));
+  see(100, runs('npm run build'));
+  q.answer(true, Date.now());
+  hook(300, 'PostToolUse', bash('npm run build'));
+  hook(400, 'PermissionRequest', bash('npm test'));
+  see(500, CONNECTS); // what the sandbox asks: an answer waits only for a hook that is on its way
+  const then = see(700, tall(runs('npm run build')));
+  assert.deepEqual([then.waits > 5000, /^It asks in a dialog that can be that of a call asked before/.test(then.yes ?? ''), then.no], [true, true, null]);
+  // And that is what both ask as they type.
+  const w = typed(t);
+  w.draw(BOX);
+  w.hook('PermissionRequest', bash('npm test'));
+  w.draw(runs('npm test'));
+  await menu(w);
+  const looks = t.mock.method(Questions.prototype, 'refusesTyping', () => 'It is looked at again');
+  for (const type of [() => answer(w, 1), () => answer(w, 3), () => w.s.hers.type('1', w.s.info.pendingPermission!)]) await assert.rejects(type(), /It is looked at again/);
+  assert.deepEqual([w.written, looks.mock.calls.map((c) => c.arguments[2])], [[], [false, true, undefined]]);
 });

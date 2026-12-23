@@ -1,10 +1,10 @@
 # ADR-029 · What Lysica types goes into a session only where its screen, looked at in that moment, takes it
 
-- **Status:** Accepted (2026-12-22, by the owner, «yes to the risk, V-10, O-2's description and A-23») for what the six criteria of
-  A-23 (#357) say. The five points under «Decided while building», and what 5 and 7 say of answers from a card, are the agents'
-  and wait for the owner's reading; none is undone by a line of its own.
+- **Status:** Accepted 2026-12-23 by Lysica, on the owner's word of 2026-12-22 to take the product decisions for them. The owner named
+  A-23 (#357) themselves; how it is built, the points under «Decided while building» among it, is Lysica's choice. AC-6 is not met to
+  the letter: the first two points of «Not closed» say where.
 - **Date:** 2026-12-22
-- **Decided by:** the owner (the task), an agent (how, and this text)
+- **Decided by:** Lysica and the agents that built it, for task A-23
 
 ## Context
 - A-3 held her yes back at one screen only: a permission whose words the hub holds (ADR-024, decision 7). Everywhere else her keys
@@ -15,7 +15,8 @@
 - Claude Code draws a dialog without waiting for the hook that tells of it (anthropics/claude-code#12176). When the same call was
   asked again, its dialog could take the answer given to the first.
 - `/cd` and `/add-dir` ask whether to trust a folder too. Their words were read out of the program (2.1.355), never seen drawn, so
-  whether their options have numbers is not known. Menus Fleet cannot name, an offer to buy more usage among them, are the same.
+  whether their options have numbers is not known. So were those that ask to trust a repository (2.1.357).
+  Menus Fleet cannot name, an offer to buy more usage among them, are the same.
 
 ## Decision
 1. **The drawn prompt box is what says that nothing is asked.** Her text and prompts go only where the node sees it. At a permission
@@ -31,6 +32,8 @@
    the worker of a task she filed. A suggestion stays pending and a retry waits, with no attempt spent.
 5. **At a trust question that is no start's, nobody's prompt is typed,** the owner's neither: its Enter would be the yes to a folder
    she may have chosen. At any trust question no answer to a card is typed either, whoever gives it: the card asks something else.
+   Only Claude Code's own words make a question one of trust: no path, no call written out, and nothing under the title of a
+   permission Fleet knows, of «Tool use» or of a skill. Those hold what a call was given.
 6. **A yes to trust belongs to one start** (`packages/node/src/session/trust.ts`): a handoff carries it only for a session this node
    saw past the question on the account it leaves, and it ends at the prompt box, at a prompt taken, or as it is typed.
 7. **A question can be asked anew:** where its dialog is drawn again after the prompt box stood, or still stands 5 s after keys or an
@@ -38,6 +41,9 @@
    answer given to another call it could be the dialog of. While the first one's end is not known that holds for 10 minutes. Once it is
    (its call ended, or Fleet typed the answer), it holds until the repeated call's hook can no longer come, 5 s after the dialog was
    drawn: an answer given sooner waits those seconds. For longer it would refuse the owner every retry that looks the same.
+   A dialog whose top is off the screen says too little to tell calls apart. There a yes to a call that waits waits out those 5 s
+   wherever a call of the last 10 minutes that is over could be the one shown, and is looked at once more as it is typed. A no goes
+   at once: it allows nothing, whichever call it reaches.
 8. **A node says that it does this** (`guardsTrust` in its hello). For one that does not, the hub refuses her keys at a setup screen
    and her handoff of a session not known to be past the trust question.
 
@@ -49,8 +55,9 @@
 - **d. A handoff of a session that was not seen past the question asks the owner on the new account,** whoever hands it off, a
   rotation and the keeper included. So does one that exited before the node last started.
 - **e. She types no shell command:** Claude Code runs what follows a `!` that stands first in its box, with no permission asked. A
-  prompt of hers that starts with `!` is refused, and so is every call of keys that holds one, wherever it stands: moves and
-  deletions, in that call or the next, can put it first. Up or down with an Enter in one call is refused too, as they can bring back
+  prompt of hers that starts with `!` is refused, also behind spaces, control characters or others that show nothing, as a terminal
+  can drop those on the way (Windows' drops NUL and U+0080 to U+009F). So is every call of keys that
+  holds one, wherever it stands: moves and deletions, in that call or the next, can put it first. Up or down with an Enter in one call is refused too, as they can bring back
   a shell command of the owner's. In shell mode Claude Code draws no box Fleet knows, so nothing of hers goes in meanwhile.
 
 ## Alternatives rejected
@@ -65,11 +72,17 @@
 - What the owner types goes in as before, on every screen. One thing changes for their card: for 5 s after a key typed in the
   terminal that could have answered a question (a digit in a text line too), a yes from the page is refused, and then the question has
   a new `at`. A no is typed at once, and the card keeps its place in the tray and since when it waits (`seenAt`). And an answer to a
-  call that looks just like one that is over waits up to 5 s after its dialog was drawn (decision 7).
+  call that looks just like one that is over waits up to 5 s after its dialog was drawn (decision 7). So does a yes, never a no, at a
+  dialog taller than its terminal, where a call of the last 10 minutes could be it.
 - Not closed:
+  - **AC-6, a no:** at a dialog whose top is off the screen a no goes at once, so it can reach the repeated call instead of the one it
+    was given to. That call is then refused, and nothing is allowed. Waiting would hold back every no of the owner's there;
+  - **AC-6, two equal calls:** a yes read for the first can go into the second's dialog where the first one's question still stands as
+    that is drawn (late hooks, calls asked close together). It allows the same call with the same words. In a random test that asks
+    calls again all the time it was 1 in 400 of such yeses, as before this rule;
   - a question that opens by itself between the node's look and the key, a few milliseconds;
   - a question drawn later than 2 s after what opened it: text of hers with its Enter goes to it. A bare Enter goes nowhere;
-  - a repeated call's dialog whose top is off the screen, or whose hook never comes: another call it could be takes an answer there;
+  - a repeated call whose hook never comes, or comes more than 5 s after its dialog: another call it could be takes an answer there;
   - a menu that no hook tells of and that has a setup screen's words in it, such as a form of an MCP server's, takes one answer of hers;
   - an older node, until it is updated: it types her keys at a prompt without a look, and still keeps an unused yes;
   - at the box she can open `/cd` or change the mode with shift-tab. She cannot answer what that asks;
@@ -78,7 +91,8 @@
     prompt box between;
   - where a login takes longer than 5 s to go on, a second answer of hers can reach what comes next;
   - the other way round, a yes-or-no question of a worker's own about trusting a folder reads as Claude Code's: only the owner answers
-    it, in its terminal;
+    it, in its terminal. So does a permission under a title Fleet does not know, if Claude Code's own words in it speak of trust and
+    of a folder;
   - a Claude Code whose box Fleet does not recognise stops all that is hers, in every session, until Fleet learns it;
   - a process with the free cookie acts as the owner (ADR-013, ADR-028), and the findings of review round 11 (N-11).
 

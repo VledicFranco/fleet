@@ -218,7 +218,7 @@ test('a retry obeys arbitration: Lysica\'s task on an observed worker becomes a 
 test('A-23 AC-1 and AC-2: a task that Lysica filed prompts its worker in her name: a retry waits, no attempt spent, while the worker shows a setup screen or a trust question; a goal that would run as a command is refused; the owner\'s are as before', async () => {
   for (const [by, hers] of [['supervisor', true], ['owner', false]] as const) {
     const w = world({ check: () => missing });
-    if (hers) await assert.rejects(w.runner.create({ ...brief, objective: '!rm -rf x' }, by), (e: { status?: number }) => e.status === 409);
+    for (const objective of hers ? ['!rm -rf x', '\u0000!rm -rf x', '\u0085!rm -rf x'] : []) await assert.rejects(w.runner.create({ ...brief, objective }, by), (e: { status?: number }) => e.status === 409, JSON.stringify(objective));
     const t = (await w.runner.create({ ...brief, maxAttempts: 3 }, by)).task;
     await w.runner.tick();
     assert.equal(w.calls.find((c) => c.method === 'session.spawn')!.params.by, hers ? 'supervisor' : undefined);

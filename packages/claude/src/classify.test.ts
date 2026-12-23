@@ -239,6 +239,28 @@ test('A-23 AC-3: a permission or a question of a worker\'s that only has the wor
   assert.equal(classifyScreen(asks('Proxy', '', 'Should the API trust the proxy header?')).trusts, false);
 });
 
+/** Permissions with the words of a question of trust in what the call was given, or in what a skill says of itself. The titles of Read and Grep were not seen drawn; the skill's, and the line under it, are read out of the program (2.1.357). */
+const NO_TRUST: Array<[string, string]> = [
+  ['Read file', 'Read(/workspace/trust-center/README.md)'], ['Read file', '/workspace/trust-center/README.md'], ['Read file', '/home/me/work\n   space/trust-\n   center/README.md'], ['Read file', 'Read(C:\\workspace\\trust\\README.md)'],
+  ['Read file', 'Search(pattern: "trust", path: "/home/me/workspace/app")'], ['Search', 'Search(pattern: "Do you trust this folder", path: "src")'], ['Search', 'Search(pattern: "trust",\n   path: "the\n   folder")'],
+  ['Use skill "release"?', 'Claude may use instructions, code, or files from this Skill.\n\n   Publishes this workspace with npm trusted publishing'], ['Use skill "trust-folder"?', 'Asks whether to trust this folder'],
+];
+
+test('A-23 AC-3: a path that is read, a pattern that is looked for and a skill\'s name or words are not Claude Code\'s: a permission with a question of trust in them is a permission, whatever it asks in the end', () => {
+  for (const [title, own] of NO_TRUST) for (const question of ['Do you want to proceed?', 'Do you want to use this?']) {
+    const c = classifyScreen(`${'─'.repeat(80)}\n ${title}\n\n   ${own}\n\n ${question}\n ❯ 1. Yes\n   2. No\n\n esc to cancel`);
+    assert.deepEqual([c.trusts, c.permission !== null, c.menu], [false, question.endsWith('proceed?'), true], `${title}: ${own}\n${question}`);
+  }
+});
+
+test('A-23 AC-1: a repository to trust is one too, in the words of 2.1.357, and what a folder is called takes none of them away', () => {
+  const asks = (own: string, no = 'No, exit') => `${'─'.repeat(80)}\n ${own}\n\n ❯ 1. Yes\n   2. ${no}\n\n esc to cancel`;
+  for (const x of [asks('Trust this repository?\n\n /w/x'), asks('Moving to:\n\n /w/x\n\n Its settings can run commands.', 'No, stay put'), ...['/w/Read(x)', '/w/Read(', '/w/Do you want to proceed?', 'C:\\w\\Search("Do you want to proceed?'].flatMap((f) => [asks(`Add and trust this folder?\n\n ${f}`), asks(`Add a directory\n\n Add only a directory you trust.\n\n ${f}`), asks(`Moving to a new directory:\n\n ${f}\n\n Is this one you trust?`)])]) {
+    const c = classifyScreen(x);
+    assert.deepEqual([c.trusts, c.permission], [true, null], x);
+  }
+});
+
 test('A-23: no setup screen and no question whether to trust a folder reads as the prompt box, the one place where the supervisor\'s words go (this held before A-23, which rests on it)', () => {
   for (const x of [TRUST, LOGIN, ONBOARD, CD, CD.replace('❯ No', '❯ 1. No').replace('  Yes', '  2. Yes'), PERMISSION]) assert.equal(classifyScreen(x).box, false, x);
 });

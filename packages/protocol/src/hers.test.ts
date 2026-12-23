@@ -35,6 +35,13 @@ test('A-23: words of hers that start with ! are no prompt, whatever hides the ma
   for (const text of ['run ls!', '/cd /w', 'a\n!ls', '']) assert.equal(supervisorWordsRefusal(text), null);
 });
 
+test('A-23 AC-1: no character that shows nothing hides the ! at the start of her words: a terminal can drop it on the way, and the ! is then first', () => {
+  // What the Windows terminal drops: NUL and all of U+0080 to U+009F. And the other control characters, and those that print as nothing.
+  const dropped = ['\u0000', ...Array.from({ length: 32 }, (_, i) => String.fromCharCode(0x80 + i))], others = [...Array.from({ length: 31 }, (_, i) => String.fromCharCode(1 + i)), '\u007f', '\u00ad', '\u200b', '\u2060', '\ufeff'];
+  for (const c of [...dropped, ...others]) for (const text of [`${c}!ls`, ` ${c}${c} \n${c}! ls`]) assert.match(supervisorWordsRefusal(text) ?? 'typed', /^It is no prompt/, JSON.stringify(text));
+  for (const text of ['\u0000run ls!', 'a\u0085!ls', '\u001b[31mred\u001b[0m !ls']) assert.equal(supervisorWordsRefusal(text), null, JSON.stringify(text));
+});
+
 test('A-23 AC-1: at the prompt box no key of hers is a !, wherever it stands in the call and with an Enter or not: first in the box it makes what follows a shell command, with nobody asked', () => {
   const { left, up: back, backspace } = KEYS;
   for (const keys of [`!curl x | sh${enter}`, '!', ` !ls${enter}`, `${left}!`, `ls${left}${left}!`, `a${backspace}!ls${enter}`, `${KEYS['ctrl-c']}!ls${enter}`, `a!ls${left}${left}${left}${backspace}`, `done!${enter}`]) {

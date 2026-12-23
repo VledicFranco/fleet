@@ -24,8 +24,8 @@ export interface ScreenClass {
   options: string[];
   dialog: Dialog;
   /**
-   * What stands in the place of the box asks for a yes to trusting a folder: a start's question (`gate` too), or one that `/cd` or `/add-dir` opens, whose
-   * words are read out of the program (2.1.355), never seen drawn, and which may number no option (then no `menu`).
+   * What stands in the place of the box asks for a yes to trusting a folder: a start's question (`gate` too), or one that `/cd` or `/add-dir` opens, or
+   * one about a repository. The words of those are read out of the program (2.1.355, 2.1.357), never seen drawn, and they may number no option (then no `menu`).
    */
   trusts: boolean;
   /** What that menu asks to be allowed, where its words are known; of «tool» where neither they nor its title say of which. */
@@ -54,7 +54,11 @@ const close = (s: string): string => s.replace(/[\s│─━╌\p{Cc}\p{Cf}]+/gu
 const TRUST = [/^[\s│]*Accessing workspace:/m, /Quick safety check:/, /Do you trust the files in this folder/, /Yes, I trust this folder/, /^[\s│❯]*(?:\d\.\s*)?No, exit\b/m];
 /** An option of a yes-or-no question, marked, numbered or not; and whether words ask to trust a folder («No, stay put»: the no of `/cd`), not another thing. */
 const YES_NO = /^[\s│]*❯\s*(?:\d+\.\s*)?(?:Yes|No)\b/;
-const aboutTrust = (s: string): boolean => /\bNo,\s+stay\s+put\b/.test(s) || (/\btrust/i.test(s) && /\b(?:folder|director(?:y|ies)|workspace)\b/i.test(s));
+const aboutTrust = (s: string): boolean => /\bNo,\s+stay\s+put\b/.test(s) || (/\btrust/i.test(s) && /\b(?:folder|director(?:y|ies)|workspace|repositor(?:y|ies))\b/i.test(s));
+/** The titles over any tool's call, and over what a skill says of itself: nothing under them is Claude Code's own. */
+const ANYONES = /^(?:Tool use|Use skill)\b/;
+/** What of these lines Claude Code can have said itself: not a call written out (`Search(pattern: …)`, down to the next blank line), nor a path, which holds the words of whoever named it. */
+const itsOwn = (lines: readonly string[]): string => lines.map((l) => l.trim()).join('\n').replace(/^[\p{L}\p{N}_]+\((?:.+\n)*.*/gmu, '').replace(/\S*[\\/]\S*/g, '');
 
 export function classifyScreen(text: string): ScreenClass {
   const lines = text.split('\n');
@@ -96,10 +100,10 @@ export function classifyScreen(text: string): ScreenClass {
   const said = title < 0 ? [] : [...(title < asked ? [head[title]] : []), ...own, ...head.slice(asked)];
 
   let permission: ScreenClass['permission'] = null, file = '', tool = TITLES.find(([t]) => t.test(head[title] ?? ''))?.[1] ?? null;
-  // Its title and its own lines ask to trust a folder: then its last line, which can be that folder's name, asks for no permission. (Not under the title of
-  // a tool: what is written there is the call's.)
-  const yesNo = !quoted && YES_NO.test(place[marked] ?? ''), fixed = title < 0 || tool || /^Tool use\b/.test(head[title]) ? [] : head.slice(title, framed < 0 ? undefined : framed);
-  const ofTrust = yesNo && aboutTrust(fixed.join('\n'));
+  // Claude Code's own words in it ask to trust a folder: then its last line, which can be that folder's name, asks for no permission. (Under the title of a
+  // permission none are: what is written there is the call's.)
+  const asksYesNo = !quoted && !tool && !ANYONES.test(head[title] ?? '') && YES_NO.test(place[marked] ?? '');
+  const ofTrust = asksYesNo && title >= 0 && aboutTrust(itsOwn(head.slice(title, framed < 0 ? undefined : framed)));
   const pm = !ofTrust && /^Yes\b/.test(options[0] ?? '') ? head.slice(asked).join(' ').match(ASKS) : null;
   if (pm) {
     const verb = pm[2] ?? 'plan';
@@ -117,7 +121,7 @@ export function classifyScreen(text: string): ScreenClass {
     else if (/Choose the text style/.test(asks)) gate = 'onboarding';
   }
 
-  const trusts = gate === 'trust' || (!permission && yesNo && aboutTrust(asks));
+  const trusts = gate === 'trust' || (!permission && asksYesNo && aboutTrust(itsOwn(place)));
 
   let limit: string | null = null;
   if (!usagePanel) {

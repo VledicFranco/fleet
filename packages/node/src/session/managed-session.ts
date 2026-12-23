@@ -254,8 +254,8 @@ export class ManagedSession {
   async answerPermission(choice: number, asked?: Asked): Promise<void> {
     // Judged against the card the caller saw: a dialog that takes its place meanwhile is another one's.
     asked ??= this.info.pendingPermission ?? undefined;
-    await this.settled();
-    const refused = this.info.state === 'awaiting-permission' ? this.questions.refusesAnswer(asked, Date.now(), choice === 3) : 'It asks for nothing now';
+    await this.settled(choice === 3);
+    const refused = this.info.state === 'awaiting-permission' ? this.questions.refusesTyping(asked, Date.now(), choice === 3) : 'It asks for nothing now';
     if (refused) throw new Error(refused);
     this.write(answerKeys(choice, this.lastClass?.options ?? []));
     this.questions.answer(choice !== 3, Date.now());
@@ -263,14 +263,14 @@ export class ManagedSession {
   }
 
   /** Reads the screen, once a dialog whose hook came was drawn and the hook of one that was drawn could come. */
-  private async settled(): Promise<void> {
+  private async settled(no = false): Promise<void> {
     await this.classify();
     if (!this.lastClass?.menu && this.info.state === 'awaiting-permission') {
       await this.waiters.wait(() => this.lastClass?.menu === true || this.info.state !== 'awaiting-permission', DRAWN_MS);
       await this.classify();
     }
-    const settle = this.questions.settlesIn(Date.now());
-    if (settle > 0) { await sleep(settle); await this.classify(); }
+    const settle = this.questions.settlesIn(Date.now(), no);
+    if (settle > 0) { await sleep(settle + 20); await this.classify(); } // (a timer can ring a few ms early)
   }
 
   /** Why nothing may be typed into it, as last read. */

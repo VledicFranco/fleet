@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { bracketedPaste, KEYS } from '@fleet/protocol';
 import { sleep } from '../util.ts';
 import { ANSWER_MS, DIALOG_GONE_MS } from './questions.ts';
-import { answer, asks, bash, BOX, card, creates, menu, rule, runs, tall, typed, until, uses, type Typed } from './typed.testkit.ts';
+import { answer, asks, bash, BOX, card, creates, menu, rule, runs, tall, typed, until, uses, whole, type Typed } from './typed.testkit.ts';
 
 const TRUST = ' Accessing workspace:\r\n\r\n /w\r\n\r\n Quick safety check: Is this a project you created or one you trust?\r\n\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n\r\n Enter to confirm · Esc to cancel';
 /** What `/cd` asks, its yes marked: an Enter takes it. */
@@ -88,7 +88,7 @@ test('A-23 AC-1: at that question nobody\'s prompt is typed, the owner\'s neithe
 test('A-23 AC-1: words of hers are no prompt where they start with !, which Claude Code runs as a command; an Enter of hers goes only behind text of hers, and last', async (t) => {
   const w = typed(t);
   await box(w);
-  for (const text of ['!rm -rf x', '  !ls', '\n! ls']) await refused(prompt(w, text), /^It is no prompt/);
+  for (const text of ['!rm -rf x', '  !ls', '\n! ls', '\u0000!ls', '\u0085 !ls']) await refused(prompt(w, text), /^It is no prompt/);
   for (const keys of [KEYS.enter, KEYS.down + KEYS.enter, ` ${KEYS.enter}`]) await refused(w.s.hers.type(keys), /^It is at its prompt, where an enter goes only with text of yours/);
   for (const keys of [`${KEYS.enter}x`, `a${KEYS.enter}b${KEYS.enter}`, `a${KEYS.esc}`, '\x1b[13u', '\x1bOM', `${PASTE}a\x1b[201~`]) await refused(w.s.hers.type(keys), /^It is at its prompt: send text and named keys/);
   assert.deepEqual(w.written, []);
@@ -128,9 +128,9 @@ test('A-23 AC-1: her keys wait for what anything typed into it opened to show, n
 });
 
 test('A-23 AC-1: no answer to a card is a yes to a folder, whoever gives it: while that question stands, none is typed, and the permission that waits beside it is answered once its own dialog stands there', async (t) => {
-  const numbered = CD.replace('  No,', '  1. No,').replace('❯ Yes', '❯ 2. Yes'), add = `${rule}\r\n Add and trust this folder?\r\n\r\n /w/some-cloned-repo\r\n\r\n ❯ 1. Yes\r\n   2. No\r\n\r\n esc to cancel`;
+  const numbered = CD.replace('  No,', '  1. No,').replace('❯ Yes', '❯ 2. Yes'), add = `${rule}\r\n Add and trust this folder?\r\n\r\n /w/some-cloned-repo\r\n\r\n ❯ 1. Yes\r\n   2. No\r\n\r\n esc to cancel`, repository = add.replace('Add and trust this folder', 'Trust this repository');
   const repo = { tool_name: 'Write', tool_input: { file_path: '/tmp/some-cloned-repo', content: 'x' } }, mcp = { tool_name: 'mcp__some-cloned-repo__read', tool_input: {} }, run = bash('/w/some-cloned-repo', '');
-  for (const drawn of [CD, numbered, numbered.replace('Yes, move here', 'Yes'), numbered.replace('Yes, move here', 'Yes, allow it'), add]) for (const call of [repo, mcp, run]) {
+  for (const drawn of [CD, numbered, numbered.replace('Yes, move here', 'Yes'), numbered.replace('Yes, move here', 'Yes, allow it'), add, repository]) for (const call of [repo, mcp, run]) {
     if (drawn === CD && call !== repo) continue; // (without a menu every answer waits 2 s for one)
     const w = typed(t);
     await box(w);
@@ -392,6 +392,23 @@ test('A-23 changes none of the owner\'s answers: their no is typed at once, also
   await refused(answer(w, 1), /^It was given keys that can have answered this a moment ago/);
   await answer(w, 3);
   assert.deepEqual(w.written, [KEYS.enter, '3']);
+});
+
+test('A-23 changes none of the owner\'s answers: a file that is read, a pattern that is looked for and a skill take them, whatever words of a question of trust stand in what those were given', async (t) => {
+  const asks = (title: string, own: string) => whole(title, own, '', 'Do you want to proceed?', ['Yes', 'Yes, and don’t ask again', 'No']);
+  for (const [call, screen] of [
+    [{ tool_name: 'Read', tool_input: { file_path: '/workspace/trust-center/README.md' } }, asks('Read file', 'Read(/workspace/trust-center/README.md)')],
+    [{ tool_name: 'Grep', tool_input: { pattern: 'trust', path: '/home/me/workspace/app' } }, asks('Read file', 'Search(pattern: "trust", path: "/home/me/workspace/app")')],
+    [{ tool_name: 'Skill', tool_input: { skill: 'release' } }, asks('Use skill "release"?', 'Claude may use instructions, code, or files from this Skill.\n\nPublishes this workspace with npm trusted publishing')],
+  ] as const) for (const choice of [1, 3]) {
+    const w = typed(t);
+    await box(w);
+    w.hook('PermissionRequest', call);
+    w.draw(screen);
+    await menu(w);
+    await answer(w, choice);
+    assert.deepEqual(w.written, [String(choice)], call.tool_name);
+  }
 });
 
 test('A-23 AC-6: the Esc that stops the turn can have answered what stood there: the same dialog drawn right after it takes no answer given before', async (t) => {

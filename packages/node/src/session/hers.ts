@@ -64,7 +64,7 @@ export class Hers {
   /** What the table cannot tell: at a permission only the dialog of the question she read takes them, a setup screen one answer, and the box none beside a prompt. */
   private atThis(shows: Showing, asked: Asked | undefined, now: number): string | null {
     const q = this.s.questions();
-    if (shows === 'permission') return !asked ? UNTOLD : q.screen?.menu ? q.refusesAnswer(asked, now) : UNDRAWN;
+    if (shows === 'permission') return !asked ? UNTOLD : q.screen?.menu ? q.refusesTyping(asked, now) : UNDRAWN;
     if (shows === 'trust') return null;
     if (asked) return MOVED; // they were for a question that is over: in its prompt box they would send what somebody left there, and at a login choose
     if (shows === 'setup') return now - this.setupAt < ANSWER_MS ? ONCE : null;

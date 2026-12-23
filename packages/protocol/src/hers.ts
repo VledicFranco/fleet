@@ -1,7 +1,7 @@
 // What of the supervisor's (Lysica's) words and keys may be typed into a session, by what the session shows (A-23, ADR-029): one table, which the
 // hub reads with what it was told the session shows, and the node with the screen as it is that moment. What no row names is refused to her, with
 // why. The owner's are held to none of it. Zod-free.
-import { KEYS, pasteable } from './keys.ts';
+import { KEYS } from './keys.ts';
 
 /**
  * What a session shows. `box`: its prompt box. `menu`: a menu no hook told of and Fleet cannot name; `unknown`: neither a prompt box nor
@@ -42,8 +42,10 @@ export function supervisorKeysRefusal(shows: Showing, data: string): string | nu
   return typed.replace(NO_TEXT, '') === '' ? ENTER_ALONE : BRINGS_BACK.test(typed) ? BROUGHT_BACK : null;
 }
 
+/** A ! with nothing before it but what shows nothing: spaces, control characters (the paste leaves some out, and the Windows terminal NUL and U+0080 to U+009F) and those that print as nothing. */
+const FIRST_MARK = /^[\s\p{Cc}\p{Cf}]*!/u;
 /** Why words of hers are no prompt, whatever a session shows, or null: pasted into an empty box, they would run as a command (Claude Code's shell mode). */
-export const supervisorWordsRefusal = (text: string): string | null => (pasteable(text).trimStart().startsWith('!') ? SHELL : null);
+export const supervisorWordsRefusal = (text: string): string | null => (FIRST_MARK.test(text) ? SHELL : null);
 
 /** Why no prompt of hers is typed where it shows this, or null: only into its prompt box. */
 export const supervisorPromptRefusal = (shows: Showing): string | null =>

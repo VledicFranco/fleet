@@ -118,6 +118,8 @@ export class Questions {
   private then: 'busy' | 'idle' | null = null;
 
   private get waiting(): Question[] { return this.all.filter((q) => q.goneAt === null); }
+  /** Those that are not asked any more, as far as they are kept in mind. */
+  private get past(): Question[] { return [...this.over, ...this.all.filter((q) => q.goneAt !== null)]; }
   private get asking(): Question[] { return this.waiting.filter((q) => !q.passed); }
   private get current(): Question | null { const a = this.asking, sure = a.filter((q) => !q.unsure); return sure.find((q) => q === this.shown) ?? sure[0] ?? a[0] ?? null; }
   /** What the owner is asked: the question on the screen, else the first one that waits; one that was answered and may still stand there comes last. */
@@ -143,9 +145,9 @@ export class Questions {
     // knows, and the answer to either allows the same. A dialog that came back is asked anew (`anew`), so no answer given before is typed into it. And a call that
     // left can have been let run in the terminal, whose end must not end this one.)
     const s = this.shown;
-    // The dialog that stands there was taken for another one's before this hook came, and this call's words stand there too: it can be this one's, and
-    // that one was not surely seen.
-    if (c && f !== null && f > 1 && s && !s.answered && !s.read && s.goneAt === null && this.still(s, c) && !same(s.asked, asked)) Object.assign(s, { dialog: null, boxSince: false });
+    // The dialog that stands there was taken for another one's before this hook came, and this call's words stand there too, or its top is off the screen
+    // and this call was asked before: it can be this one's, and that one was not surely seen.
+    if (c && f !== null && (f > 1 || (this.again && !c.dialog.text && this.past.some((o) => sameCall({ ...o.asked, ...o.given }, call)))) && s && !s.answered && !s.read && s.goneAt === null && this.still(s, c) && !same(s.asked, asked)) Object.assign(s, { dialog: null, boxSince: false });
     if (!this.waiting.length) this.then = null;
     this.all.push({ asked, given, read: false, answered: null, keyedAt: null, boxSince: false, unsure: false, maybeAt: null, ended: false, dialog: null, drawn: null, passed: false, goneAt: null });
   }
@@ -158,10 +160,10 @@ export class Questions {
     if (q) this.finish(q, now);
   }
 
-  /** Nothing more is asked of it. If its dialog stood there, what stands there from now on is another's, or its own call's, asked again. */
+  /** Nothing more is asked of it. If its dialog stood there, or one without its top that is not told to be anyone's, what stands there from now on is another's, or its own call's, asked again. */
   private finish(q: Question, now: number): void {
     this.all = this.all.filter((x) => x !== q);
-    if (q === this.shown) this.dialogAt = now;
+    if (q === this.shown || !(this.told || this.screen?.dialog.text)) this.dialogAt = now;
     this.remember(q, now);
   }
   private remember(q: Question, now: number): void { q.goneAt ??= now; if (!q.read) this.over.add(q); }
@@ -280,8 +282,9 @@ export class Questions {
     const [lone, more] = this.asking, mine = lone && c.dialog.tool === lone.asked.tool && this.fits(lone, c) === null;
     const only = lone && !more && !lone.answered && !mine && (lone.dialog === null || this.still(lone, c)) && mayAskFor(c, { ...lone.asked, ...lone.given }) ? lone : null;
     this.again = this.askedAgain(c, now, open.length ? open.map((o) => o.q) : only ? [only] : []);
-    const q = this.again ? null : !open.length ? only : open.every((o) => !o.doubt && alike(o.q, open[0].q)) ? open[0].q : null;
-    this.kept = this.again || (!q && open.some((o) => o.gone));
+    const again = this.again && c.dialog.text !== ''; // (without its top it says too little to be taken from the one that waits: only a yes to that one waits)
+    const q = again ? null : !open.length ? only : open.every((o) => !o.doubt && alike(o.q, open[0].q)) ? open[0].q : null;
+    this.kept = again || (!q && open.some((o) => o.gone));
     if (q) this.seen(q, c);
     else if (open.some((o) => o.q.unsure)) for (const o of open) if (!o.gone && o.q.dialog === null) o.q.maybeAt = this.menuAt;
     return q;
@@ -290,11 +293,12 @@ export class Questions {
   /**
    * Whether this is the very dialog of one that is over, where it could be another call's too (`could`: one that waits, or that left and is kept in mind):
    * then the same call can be asked again, and until its hook came or no longer can, the dialog is not that other one's. (Where it could be no other's it is
-   * read from the screen, as any whose hook has not come. One whose top is off the screen does not tell, and one that stood there before that call was over
-   * is not its next one. Of a call whose dialog nobody knew, it can be any that does not speak against it.)
+   * read from the screen, as any whose hook has not come. One that stood there before that call was over is not its next one. Of a call whose dialog nobody
+   * knew, it can be any that does not speak against it. And one whose top is off the screen can be that of every call that it does not speak against.)
    */
   private askedAgain(c: ScreenClass, now: number, could: Question[]): boolean {
-    return could.some((q) => !q.read) && c.dialog.text !== '' && now - this.dialogAt < HOOK_GIVEN_MS && [...this.over].some((o) => o.goneAt! <= this.dialogAt && (o.drawn ? this.still(o, c, o.drawn) : (this.fits(o, c) ?? 0) >= 1) && ![...this.waiting, ...could].some((q) => alike(q, o)));
+    const its = (o: Question) => (!c.dialog.text ? this.fits(o, c) !== null : o.drawn ? this.still(o, c, o.drawn) : (this.fits(o, c) ?? 0) >= 1);
+    return could.some((q) => !q.read) && now - this.dialogAt < HOOK_GIVEN_MS && this.past.some((o) => o.goneAt! <= this.dialogAt && its(o) && ![...this.waiting, ...could].some((q) => alike(q, o)));
   }
 
   /** How well this dialog says that it asks this. */
@@ -316,8 +320,11 @@ export class Questions {
   }
 
   // ------------------------------------------------------------------ what may be typed
-  /** How long an answer waits before it is looked at: a dialog that has only just come can be one whose hook is on its way, which can change whose it is. */
-  settlesIn(now: number): number { return this.screen?.menu ? Math.max(0, this.dialogAt + (this.again ? HOOK_GIVEN_MS : HOOK_MS) - now) : 0; }
+  /** How long an answer waits before it is looked at: a dialog that has only just come can be one whose hook is on its way, which can change whose it is. (A `no` is
+   *  not waited for where nothing but the missing top puts that in doubt: it allows nothing, whichever call it goes to.) */
+  settlesIn(now: number, no = false): number {
+    return this.screen?.menu ? Math.max(0, this.dialogAt + (this.again && !(no && !this.screen.dialog.text) ? HOOK_GIVEN_MS : HOOK_MS) - now) : 0;
+  }
 
   /** Why an answer must not be typed now, or null. `asked`: the question it was given to. `no`: it allows nothing, whatever keys came before it. */
   refusesAnswer(asked: Asked | undefined, now: number, no = false): string | null {
@@ -329,6 +336,11 @@ export class Questions {
     if (now - this.lostAt < REMEMBERED_MS) return LOST;
     if (this.screen?.menu && this.kept) return KEPT;
     return (this.screen?.menu ? this.told && q === this.shown : this.asking.length === 1) ? null : WHICH;
+  }
+
+  /** The same for one that is typed now, having waited (`settlesIn`): a yes that would have to wait again, as what stands there came only meanwhile, is refused. */
+  refusesTyping(asked: Asked | undefined, now: number, no = false): string | null {
+    return this.refusesAnswer(asked, now, no) ?? (this.again && !no && this.settlesIn(now) > 0 ? KEPT : null);
   }
 
   /**
