@@ -1183,7 +1183,7 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
 - **Who asks.** The owner's credential, for a worker or supervisor session (`sessionId`, `asker.kind: session`), which is told the
   answer, or for nobody (`asker.kind: owner`). The supervisor's token, for Lysica herself (next). It never answers one, her own included
   (403). The hub itself (`by: system`), for a session whose work a restart of its computer cut («Work a restart cut»), 10 at once at most; it takes such a card back
-  (`withdrawn`) once the session is given other work, is stopped or ends, or its task does. At most 5 wait from one asker and 20 in all; the next is refused (429) and none is dropped.
+  (`withdrawn`) once the session is given other work, is stopped or ends, or its task does. Answered already and not heard yet as the session is stopped or its task ends, the answer is not typed any more (`told: lost`, `untold` says why). At most 5 wait from one asker and 20 in all; the next is refused (429) and none is dropped.
 - **A card of Lysica's own (V-8):** made with the supervisor's token (`by: supervisor`), by her tool `fleet_card_ask`, which answers with the
   card's id, state and end, `already` and `differs` alone (it is in `STATES_ONLY_TOOLS`). Whose it is the credential says: the hub fills in her session (`findLysica`),
   and a request that names a session (403), an asker, an answer or who made it (400) is refused; with no session of hers running, 409. The hub

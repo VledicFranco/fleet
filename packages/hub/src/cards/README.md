@@ -16,7 +16,7 @@ contract is [`docs/spec.md`](../../../../docs/spec.md) «Decision cards».
 | The owner's credential, for a worker or Lysica's session | `ask(card, 'human', sessionId)` | Fleet types the session a note |
 | The supervisor's credential: Lysica, for herself (V-8) | `askAsLysica(card)` | Fleet types a note to the session that is hers by then |
 | The owner's credential, for nobody | `ask(card, 'human')` | it is read back: `get(id)` |
-| The hub itself, for a session whose work a restart cut and that does not go on by itself (`cuts/`) | `ask(card, 'system', sessionId)`; `takeBack(id, why)` once the answer is of no use | Fleet types the session a note |
+| The hub itself, for a session whose work a restart cut and that does not go on by itself (`cuts/`) | `ask(card, 'system', sessionId)`; `takeBack(id, why)` once the answer is of no use, with `true` behind it also an answer that was not heard yet | Fleet types the session a note |
 
 On a hub
 that does not serve (replaced, or just started by fleet-keeper) `ask` and `answer` throw a 503 and write nothing: ask again,
@@ -48,7 +48,7 @@ Fleet's goes into a session), `lysica/` (which session is Lysica now, `findLysic
 - **At most 5 open cards per asker, 20 in all.** The next is refused (429) and none is dropped: a card the owner never saw
   must not vanish, and an asker that floods spends only its own places.
 - **Its asker is gone.** Its session was removed, or ended ten minutes ago: the card is taken back, since nobody would act
-  on the answer; so is one the hub itself asked, once the session was given other work. A session on a computer that is away, or that lists it in a way this hub cannot read, still waits (`Hub.gone`), and so does Lysica's while she is down, as Fleet wakes
+  on the answer; so is one the hub itself asked, once the session was given other work, and once it was stopped its answer is not told any more either. A session on a computer that is away, or that lists it in a way this hub cannot read, still waits (`Hub.gone`), and so does Lysica's while she is down, as Fleet wakes
   her; not once another has her place.
 - **A card of Lysica's own is hers, not her session's** (V-8, `isHers`: made with the supervisor's credential). It is not taken back when her
   session ends, and goes on to the one that takes her place (`follow`), with the sessions it was typed into before (`into`): one that took the note

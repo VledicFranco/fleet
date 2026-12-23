@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { goOnNote } from '../cuts/index.ts';
-import { cut, cutOnce, cutWorld, ID, kept, late, log, notes, PENDING, run, says, typed, type Node, type World } from './cuts.testkit.ts';
+import { cut, cutOnce, cutTwice, cutWorld, ID, kept, late, log, notes, PENDING, run, says, typed, type Node, type World } from './cuts.testkit.ts';
 import { closeAll, sleep, until } from './world.testkit.ts';
 
 test('a session whose turn or question a restart cut is told once to look at what is done and go on, as soon as it is idle, by the system and into an empty box', async () => {
@@ -269,4 +269,37 @@ test('a task\'s worker that waits for the owner after two cuts is not sent back 
     says(n, 'hook.Stop');
     await until('its check', () => checks() === 1);
   }, { more: { tasks: true }, node: { results } });
+});
+
+test('the owner\'s yes that the session has not heard yet is not typed once they stopped it, or its task ended, also where the stop did not go through', async () => {
+  for (const [end, why] of [[(w: World) => w.hub.audit('human', 'kill', { sessionId: ID, nodeId: 'n1' }, { failed: 'its computer said no' }), 'somebody had stopped it'],
+    [(w: World) => { w.hub.event({ kind: 'task.canceled', actor: 'system', sessionId: ID, nodeId: 'n1', data: {} }); }, 'its task has ended']] as Array<[(w: World) => void, string]>) {
+    await run(async (w, n) => {
+      const card = await cutTwice(w, n);
+      n.session('busy');
+      await until('it to be busy', () => w.hub.sessions.get(ID)?.state === 'busy');
+      w.cards!.answer(card.id, 'go-on', 'human');
+      await w.cards!.tick();
+      assert.equal(w.cards!.get(card.id).told, 'waiting');
+      end(w);
+      assert.deepEqual([w.cards!.get(card.id).told, w.cards!.get(card.id).untold, w.cards!.get(card.id).answer?.option], ['lost', why, 'go-on']);
+      n.session('idle');
+      await until('it to be idle', () => w.hub.sessions.get(ID)?.state === 'idle');
+      await w.cards!.tick();
+      assert.deepEqual([typed(n), log(w, 'cut.left').at(-1)?.why, w.db.auditEvents().filter((e) => e.kind === 'audit.card.lost').length], [1, why, 1]);
+    });
+  }
+  // Refused at its computer in that very moment, it is not offered again either.
+  await run(async (w, n) => {
+    const held = n.held.length;
+    cut(n, 'turn', {}, 61 * 60_000 + 2000);
+    await until('the card', () => w.cards!.open().length === 1);
+    const [card] = w.cards!.open();
+    w.cards!.answer(card.id, 'go-on', 'human');
+    await until('the answer to be on its way', () => n.held.length === held + 1);
+    w.hub.audit('human', 'kill', { sessionId: ID, nodeId: 'n1' }, { failed: 'its computer said no' });
+    n.send({ t: 'rpc.result', id: n.held.at(-1)!.id, ok: false, error: 'words stand in its prompt box' });
+    await until('it to be given up', () => w.cards!.get(card.id).told === 'lost');
+    assert.equal(w.cards!.get(card.id).untold, 'somebody had stopped it');
+  }, { node: { hold: ['session.note'] } });
 });

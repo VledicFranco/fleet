@@ -149,7 +149,7 @@ export class Cuts {
     if (hub.gone(k.nodeId, id)) { this.drop(id, k, 'the session was removed'); this.state.delete(id); return; }
     if (k.phase === 'over' || k.phase === 'left') { if (Math.abs(Date.now() - k.heard) > KEPT_MS) this.state.delete(id); return; }
     const over = this.overSince(id, k), prompt = this.typing.has(id) ? null : this.promptedSince(id, k);
-    if (over) { this.drop(id, k, leftWhy(over)); this.left(id, k, over); return; }
+    if (over) { this.drop(id, k, leftWhy(over), true); this.left(id, k, over); return; }
     if (k.phase === 'going') {
       if (prompt) this.took(id, k, prompt); else void this.goOn(id, k);
     } else if (prompt) {
@@ -282,9 +282,9 @@ export class Cuts {
     this.hub.event({ kind, actor: 'system', sessionId: id, nodeId: k.nodeId, data: { cut: k.cut, ...data } });
   }
 
-  /** What waited for this cut waits no more: its note, its card. */
-  private drop(id: string, k: Kept, why: string): void {
+  /** What waited for this cut waits no more: its note, its card, and, where its work is `over`, an answer of the owner's that it has not heard. */
+  private drop(id: string, k: Kept, why: string, over = false): void {
     this.hub.rotation.queueCut(id, null);
-    if (k.phase === 'asked' && k.card) this.cards.takeBack(k.card, why);
+    if (k.phase === 'asked' && k.card) this.cards.takeBack(k.card, why, over);
   }
 }

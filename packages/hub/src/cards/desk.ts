@@ -114,10 +114,17 @@ export class CardDesk {
     return card;
   }
 
-  /** Takes back a card the hub itself asked, once its answer is of no use any more; one that ended stays as it ended. */
-  takeBack(id: string, why: string): void {
+  /**
+   * Takes back a card the hub itself asked, once its answer is of no use any more; one that ended stays as it ended. `unheard`: nor is
+   * its session told that end any more, where it has not heard it (the owner stopped it after their answer).
+   */
+  takeBack(id: string, why: string, unheard = false): void {
     const k = this.serving() ? this.state.get(id) : null;
-    if (k?.card.state === 'open') this.withdraw(k, why);
+    if (k?.card.state === 'open') return this.withdraw(k, why);
+    if (!unheard || k?.card.told !== 'waiting') return;
+    // On its way in this very moment: what comes of that is written first.
+    const telling = this.telling.get(id);
+    if (telling) void telling.then(() => this.takeBack(id, why, true)); else this.giveUp(k, why);
   }
 
   // ================================================================== reading and answering
@@ -261,12 +268,7 @@ export class CardDesk {
       // Replaced meanwhile: the hub that serves now finds out for itself whether it was heard.
       if (!this.serving()) return;
       if (r === 'told') return this.heardOf(k);
-      if ('lost' in r) {
-        this.later.delete(id);
-        this.save(k, { told: 'lost', untold: r.lost });
-        this.hub.audit('system', 'card.lost', refs(k.card), { card: id, asker: asker.name, why: r.lost });
-        return;
-      }
+      if ('lost' in r) return this.giveUp(k, r.lost);
       const untold = 'failed' in r ? r.failed : r.waits;
       // Tried and failed, or refused: said in the log, a refusal once for as long as it is the same.
       if ('failed' in r || (r.refused && untold !== k.card.untold)) this.hub.event({ kind: 'card.untold', actor: 'system', ...refs(k.card), data: { card: id, asker: asker.name, error: untold } });
@@ -281,6 +283,13 @@ export class CardDesk {
     } catch (e) {
       console.error(`[fleet-hub] decision card ${id}: ${said(e)}`);
     }
+  }
+
+  /** Its asker is not told any more how it ended. */
+  private giveUp(k: Kept, why: string): void {
+    this.later.delete(k.card.id);
+    this.save(k, { told: 'lost', untold: why });
+    this.hub.audit('system', 'card.lost', refs(k.card), { card: k.card.id, asker: k.card.asker.name, why });
   }
 
   /** Its asker knows how it ended. `asked`: Lysica's session that got it by asking the same again, which the audit says too: she has the answer from then on (measure/). */
