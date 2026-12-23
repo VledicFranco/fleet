@@ -209,9 +209,17 @@ test('a checkout that ends well but leaves a helper holding its output: the work
   const beat = path.join(root, 'beat');
   const pid = path.join(root, 'pid');
   const ended = path.join(root, 'ended');
-  // It lives 12 s, well past git's drain (1.5 s) and a slow checkout on a busy computer, then says so and ends: the
-  // test waits for that, and never signals it.
-  const helper = `setTimeout(() => { require('node:fs').writeFileSync(${JSON.stringify(ended)}, ''); process.exit(0); }, 12000)`;
+  const go = path.join(root, 'go');
+  // It lives until the test says `go`, so past git's drain (1.5 s) and a slow checkout on a busy computer, then says so and
+  // ends: the test waits for that, and never signals it. A test that fails before never says it: then 60 s at most, or until
+  // the test's folder is gone.
+  const helper = `const fs = require('node:fs'), end = Date.now() + 60000;
+setInterval(() => {
+  if (!fs.existsSync(${JSON.stringify(root)})) process.exit(0);
+  if (!fs.existsSync(${JSON.stringify(go)}) && Date.now() < end) return;
+  fs.writeFileSync(${JSON.stringify(ended)}, '');
+  process.exit(0);
+}, 50)`;
   const body = `import { spawn } from 'node:child_process';
 const h = spawn(process.execPath, ['-e', ${JSON.stringify(helper)}], { cwd: ${JSON.stringify(os.tmpdir())}, detached: true, windowsHide: true, stdio: ['ignore', 'ignore', 'inherit'] });
 h.unref();
@@ -223,10 +231,11 @@ process.stdin.pipe(process.stdout);
   await slowCheckout(repo, beat, async () => { w = await add(); }, body);
   assert.ok(Date.now() - t0 < 20_000);
   assert.equal(fs.readFileSync(path.join(w.info.path, 'a.txt'), 'utf8').trim(), 'one');
-  // Only looked at, never signalled: it ends by itself 12 s after it started, and a pid is not this test's to end once its
-  // process may be gone (a pid is used again, on Windows soon).
+  // Only looked at, never signalled: it ends by itself once told, and a pid is not this test's to end once its process may
+  // be gone (a pid is used again, on Windows soon).
   const helperPid = Number(fs.readFileSync(pid, 'utf8'));
   assert.equal(isAlive(helperPid), true, 'the helper lives on, so the wait was for git alone');
+  fs.writeFileSync(go, '');
   // Nothing outlives the test: its own word that it ends (a pid alone could be another's by then), then its pid gone.
   for (let i = 0; i < 400 && !fs.existsSync(ended); i++) await sleep(50);
   assert.ok(fs.existsSync(ended), 'the helper ended by itself');
