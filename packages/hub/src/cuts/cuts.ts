@@ -219,13 +219,17 @@ export class Cuts {
     return prompt.startsWith(NOTE_OPENING) && (p.data.sentBy === 'system' || this.hub.sessions.get(id)?.role === 'worker');
   }
 
-  /** What ended its work since its last prompt: somebody's stop, also one that did not go through (its computer was going away), its task's end, or, since it came back, its own. */
+  /**
+   * What ended its work since its last prompt: somebody's stop, also one that did not go through (its computer was going away), its task's end, or, since it came back, its own.
+   * Lysica's is none: her keeper starts her again in the same conversation, and ends her itself for a new charter, so her work and the question about it are still there (as her card is, cards/desk.ts).
+   * Nor is that of a session its computer has not told this hub of yet: whose it is shows then.
+   */
   private overSince(id: string, k: Kept): OverWhy | null {
-    const { db } = this.hub, away = this.putAway(id);
+    const { db, sessions } = this.hub, s = sessions.get(id), away = this.putAway(id);
     if (away) return away;
-    const prompt = db.lastOf(id, PROMPT)?.id ?? 0;
+    const prompt = db.lastOf(id, PROMPT)?.id ?? 0, ends = s !== undefined && !isLysica(s);
     const after = (kinds: string[], since: number): boolean => db.lastOf(id, kinds, undefined, since) !== null;
-    return after(STOPS, prompt) ? 'stopped' : after(TASK_ENDS, prompt) ? 'task' : after(EXITS, Math.max(prompt, k.event)) ? 'ended' : null;
+    return after(STOPS, prompt) ? 'stopped' : after(TASK_ENDS, prompt) ? 'task' : ends && after(EXITS, Math.max(prompt, k.event)) ? 'ended' : null;
   }
 
   /** Lysica's session that her keeper stops as soon as it runs (fleet/keeper.ts): the owner put her to sleep, or another took her place. Its log does not say so. */
