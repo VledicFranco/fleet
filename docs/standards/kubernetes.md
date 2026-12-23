@@ -94,25 +94,27 @@ nothing takes one by the day yet.
 Each backup is a folder, `fleet-backup-<UTC time>`:
 - **In it:** `hub/`, with each SQLite database as it was at one moment (`VACUUM INTO`: the files of a running hub, copied as
   they are, can come out broken) and the small files (tokens, persona, pictures, domains, schedules); `mongo.archive.gz`, with every
-  database of MongoDB (its users too, their passwords hashed; a restore leaves those alone); `postgres.dump`, with
-  Postgres's `fleet` (another one you made is named, not copied); `backup.json`, with the release it was taken from,
-  every file's SHA-256 and every table's rows; `READ-ME.txt`.
+  database of MongoDB (its users too, their passwords hashed; a restore leaves them out: make those you made yourself again);
+  `postgres.dump`, with Postgres's `fleet` (another one you made is named, not copied); `postgres.roles.sql`, with Postgres's
+  users but Fleet's own, their passwords hashed: a restore brings them back with what belongs to them; `backup.json`, with the
+  release it was taken from, every file's SHA-256 and every table's rows; `READ-ME.txt`.
 - **It counts only when it opens:** from the copy in your folder, every file is compared, every database checked and counted, and
-  every dump read to its end. One that fails is removed, and says why. A database of the hub that is damaged, or gone since the
-  backup before, fails it too. One that was emptied, or that the hub made anew at its start, opens like any other: only its rows,
-  which the output prints, show that.
+  the dumps of both datastores read to their end. One that fails is removed, and says why. A database of the hub that is damaged,
+  or gone since the backup before, fails it too. One that was emptied, or that the hub made anew at its start, opens like any
+  other: only its rows, which the output prints, show that.
 - **The last 7 are kept,** of each hub: a new, empty Fleet never removes those of the one before. An older one is removed only when
   Fleet can show that it made it and everything in it: a folder you added a file to stays, and is named.
 - **It holds secrets in clear:** the hub's tokens, and all that you and your sessions wrote. Only your user of the computer may
   open it (an access list on Windows, modes 0700 and 0600 elsewhere). The rights are read back, and it says so when the disk did
   not keep them; that has not been tried on a FAT or exFAT disk, as many external ones are. A folder that syncs to a cloud sends
   all of that there.
-- **The vault's key** is looked for in the hub's files and databases (not in the datastores' dumps). A file with it in it stays out; when somebody wrote it into a
-  database (a prompt, an answer), the output and `READ-ME.txt` say that this backup can open its own vault.
-- **Not in it, and yours to keep somewhere else:** the vault's key (below), and the file you gave `prod secrets`. Never in it:
-  anything of a node, whose volume holds the accounts' Claude logins (P-3); log them in again.
+- **Never in it, and yours to keep somewhere else:** the file of the vault's key, `/data/hub/vault.key` (below), and the file you
+  gave `prod secrets`. Nor anything of a node, whose volume holds the accounts' Claude logins (P-3): log them in again.
+- **The vault's key written somewhere else** (its bytes, or their base64) is looked for in the hub's other files, and one with it
+  stays out and is named. It is looked for in the hub's databases too: one with it (you typed it into a prompt) is copied all the
+  same, and the output and `READ-ME.txt` say that this backup can open its own vault. The datastores' dumps are not searched.
 
-**Keep the vault's key** once, in a terminal of your own, never through an agent (its transcript would hold it): without the key,
+**Keep the vault's key** once, in a terminal of your own, never through an agent (its transcript would hold it): without that file,
 the vault in a backup never opens. It prints 44 characters for your password manager; the key stays the same as long as the vault does.
 ```bash
 MSYS_NO_PATHCONV=1 npm run k8s -- kubectl -n fleet-prod exec deploy/hub -- base64 /data/hub/vault.key
@@ -131,21 +133,30 @@ vault's key out unless the vault is what you check: with it, the plugins send th
 Fleet must run the release `backup.json` names, or a newer one. In this repository's folder, in Git Bash or any shell but
 PowerShell, whose pipes can break files:
 ```bash
-export MSYS_NO_PATHCONV=1
 b=/d/fleet-backups/fleet-backup-20260101T000000Z
+(set -e              # the first step that fails ends it
+export MSYS_NO_PATHCONV=1
 k() { npm run -s k8s -- kubectl -n fleet-prod "$@"; }
-k exec deploy/hub -- mkdir -m 700 /data/restored
+k exec deploy/hub -- sh -c 'rm -rf /data/restored && mkdir -m 700 /data/restored'
 tar -C "$b" -cf - backup.json hub | k exec -i deploy/hub -- tar -xf - -C /data/restored
 read -rs key         # paste the vault's key: nothing shows it
 printf %s "$key" | k exec -i deploy/hub -- sh -c 'umask 077; base64 -d > /data/restored/hub/vault.key'
+# all of it is checked first: nothing is replaced yet
+k exec -i deploy/hub -- node --input-type=module - check /data/restored < tools/k8s/backup-in-pod.mjs
+k exec -i deploy/postgres -- pg_restore -f /dev/null < "$b/postgres.dump"
+gzip -t "$b/mongo.archive.gz"
+k exec -i deploy/mongo -- sh -c 'mongorestore --archive --gzip --dryRun -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' < "$b/mongo.archive.gz"
+# from here on it is replaced
+k exec -i deploy/postgres -- psql -U fleet -d fleet -qX -v ON_ERROR_STOP=1 --single-transaction -f - < "$b/postgres.roles.sql"
+k exec -i deploy/postgres -- pg_restore --clean --if-exists --exit-on-error --single-transaction -U fleet -d fleet < "$b/postgres.dump"
 k exec -i deploy/mongo -- sh -c 'mongorestore --archive --gzip --drop --nsExclude "admin.*" --nsExclude "config.*" -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' < "$b/mongo.archive.gz"
-k exec -i deploy/postgres -- pg_restore --clean --if-exists -U fleet -d fleet < "$b/postgres.dump"
 k exec -i deploy/hub -- node --input-type=module - swap /data/restored < tools/k8s/backup-in-pod.mjs   # prints where the old data is
-k exec deploy/hub -- sh -c 'kill 1'      # only once that said so: the hub starts again on the restored data
+k exec deploy/hub -- sh -c 'kill 1')     # the hub starts again on the restored data
 npm run k8s -- prod status       # half a minute later: the vault is open
 ```
-`swap` compares every file with `backup.json` first: when one did not arrive whole it names it, and the hub's data is as it was.
-What was there is in `/data/hub.before-<a number>` until you remove it. A node that kept its own data reconnects by itself.
+`check` compares each of the hub's files with `backup.json`: when one did not arrive whole it names it, and nothing was replaced.
+`swap` does the same again. What was there of the hub is in `/data/hub.before-<a number>` until you remove it; what was in the
+datastores is gone. A node that kept its own data reconnects by itself.
 
 ## Setup
 Once per computer: Docker, `kubectl`, `helm` and `k3d` (5.9 or newer) installed, then:
@@ -192,5 +203,5 @@ The same volumes serve both, so nothing is copied; only one of the two may run a
 | `the backup failed, so production was not changed` | The folder's disk is away or full, or the hub or a datastore does not answer | What it says; `--even-without-backup` when the change is the cure |
 | A pod stays `ContainerCreating`, `hostPath type check failed` | The cluster was made without production's volumes | `docker inspect k3d-fleet-server-0` shows what is mounted; make the cluster again |
 
-**Wrong if:** a folder `prod backup` made does not restore into a new environment, or holds the vault's key; or `env up` in a worktree with an uncommitted edit shows a page without that edit; or `curl` from a test
+**Wrong if:** a folder `prod backup` made does not restore into a new environment, or holds the file of the vault's key, or the key in one of the hub's files or databases without saying so; or `env up` in a worktree with an uncommitted edit shows a page without that edit; or `curl` from a test
 environment's pod gets an answer from production; or `npm run k8s -- kubectl --context <another> get ns` runs.

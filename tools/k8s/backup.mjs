@@ -1,7 +1,7 @@
 // A backup of a Fleet in the cluster (docs/standards/kubernetes.md, «Back up and restore»): one folder per backup, with a
 // consistent copy of the hub's data taken while it runs, a dump of each datastore, and the list that proves them. It holds
-// secrets, so only its user may open it; never the vault's key, nor anything of a node, whose volume has the accounts'
-// Claude logins (P-3): nothing here ever names one.
+// secrets, so only its user may open it; never the file of the vault's key, nor anything of a node, whose volume has the
+// accounts' Claude logins (P-3): nothing here ever names one.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,15 +22,30 @@ const HOW = 'docs/standards/kubernetes.md, «Back up and restore»';
 export const NO_FOLDER = `set FLEET_BACKUP_DIR to a folder on another disk, outside any git repository (${HOW})`;
 
 const MONGO_USER = '-u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin';
+const PSQL = 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"';
 /**
- * The datastores, by the name of their deployment: how one is dumped, how its dump is read whole, how it is put back.
- * MongoDB makes a database on the first write to it, so all are dumped; its own two (its users and their passwords) stay
- * as they are where the dump is put back. A dump of Postgres is of one database: `others` names the rest.
+ * The datastores, by the name of their deployment: how one is dumped, how its dump is read to its end (MongoDB's tool
+ * does not: prove() does, and `tries` asks it before a restore, with nothing changed), how it is put back. Postgres goes
+ * back first: it takes all of a dump or nothing. A dump of it is of one database, and has none of its users: `others` names
+ * the other databases, `roles` are the users. MongoDB makes a database on the first write to it, so all are dumped; its own
+ * two (its users and their passwords) stay as they are where the dump is put back.
  */
 export const STORES = {
-  mongo: { file: 'mongo.archive.gz', dump: `mongodump --archive --gzip ${MONGO_USER}`, back: `mongorestore --archive --gzip --drop --nsExclude 'admin.*' --nsExclude 'config.*' ${MONGO_USER}` },
-  postgres: { file: 'postgres.dump', dump: 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"', others: `psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT datname FROM pg_database WHERE NOT datistemplate AND datname NOT IN (current_database(), 'postgres') ORDER BY 1"`, read: 'pg_restore -f /dev/null', back: 'pg_restore --clean --if-exists --exit-on-error --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' },
+  postgres: {
+    file: 'postgres.dump', dump: 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"', read: 'pg_restore -f /dev/null',
+    back: 'pg_restore --clean --if-exists --exit-on-error --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"',
+    others: `${PSQL} -Atc "SELECT datname FROM pg_database WHERE NOT datistemplate AND datname NOT IN (current_database(), 'postgres') ORDER BY 1"`,
+    roles: { file: 'postgres.roles.sql', dump: 'pg_dumpall -U "$POSTGRES_USER" --roles-only', back: `${PSQL} -qX -v ON_ERROR_STOP=1 --single-transaction -f -` },
+  },
+  mongo: { file: 'mongo.archive.gz', dump: `mongodump --archive --gzip ${MONGO_USER}`, tries: `mongorestore --archive --gzip --dryRun ${MONGO_USER}`, back: `mongorestore --archive --gzip --drop --nsExclude 'admin.*' --nsExclude 'config.*' ${MONGO_USER}` },
 };
+
+/**
+ * What pg_dumpall wrote of the users of Postgres, to be put back anywhere: without Fleet's own, whose password is in the
+ * settings of the Fleet it goes to, and each made only where it is not there yet.
+ */
+export const otherRoles = (sql) => sql.split('\n').filter((line) => !/^(CREATE|ALTER) ROLE fleet( WITH .*)?;$/.test(line))
+  .map((line) => (/^CREATE ROLE .*;$/.test(line) ? `DO $fleet$ BEGIN ${line} EXCEPTION WHEN duplicate_object THEN NULL; END $fleet$;` : line)).join('\n');
 
 const dumpsIn = (list) => Object.keys(STORES).filter((s) => list.files.some((f) => f.path === STORES[s].file));
 
@@ -52,13 +67,17 @@ export function backupFolder(asked, env = process.env) {
 export function onlyMine(dir, { windows = process.platform === 'win32', call = run } = {}) {
   if (!windows) { fs.chmodSync(dir, 0o700); return (fs.statSync(dir).mode & 0o077) === 0; }
   const system = (exe) => path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', exe);
+  const icacls = (...args) => call(system('icacls.exe'), ['.', ...args], { cwd: dir }), saved = path.join(dir, 'rights');
   try {
-    const [, name, number] = /"([^"]+)","(S-1-[\d-]+)"/.exec(call(system('whoami.exe'), ['/user', '/fo', 'csv', '/nh']));
-    // By number: a name can be another account's in another domain.
-    call(system('icacls.exe'), [dir, '/inheritance:r', '/grant:r', `*${number}:(OI)(CI)F`]);
-    const [rights] = call(system('icacls.exe'), [dir]).replace(dir, '').split(/\r?\n\r?\n/);
-    return [name, number].some((me) => rights.trim().toLowerCase() === `${me}:(OI)(CI)(F)`.toLowerCase());
-  } catch { return false; }
+    // By number: a name can be another account's in another domain, and what these tools print of a name or a path with
+    // other letters than English ones cannot be compared.
+    const [me] = /S-1-[\d-]+/.exec(call(system('whoami.exe'), ['/user', '/fo', 'csv', '/nh']));
+    icacls('/inheritance:r', '/grant:r', `*${me}:(OI)(CI)F`);
+    icacls('/save', path.basename(saved));
+    // One entry, not inherited: all rights, for me. Windows writes its built-in Administrator (number 500) as LA.
+    const [, whose] = /^D:P(?:AR|AI)*\(A;OICI;FA;;;([^;()]+)\)\s*$/m.exec(fs.readFileSync(saved, 'utf16le'));
+    return whose === me || (whose === 'LA' && me.endsWith('-500'));
+  } catch { return false; } finally { fs.rmSync(saved, { force: true }); }
 }
 
 /** Throws unless the copy in `dir` is whole and opens: every file as listed, every database sound and with its rows. */
@@ -132,29 +151,31 @@ const alsoNot = ({ leftOut, notDumped = [] }) => {
 const readme = (list) => `A backup of Fleet (${list.from}), taken ${list.takenAt} from release ${list.release}.
 
 IT HOLDS SECRETS. In clear: the hub's tokens (hub/secrets.json), and all that you and your sessions wrote
-(hub/fleet.db, hub/memory.db, the datastores). ${list.keyIn.length
+(hub/fleet.db, hub/memory.db, the datastores).
+${list.keyIn.length
     ? `THE VAULT'S KEY IS IN IT: it was written into ${list.keyIn.join(', ')},
 so whoever opens this folder can read your vault too.`
-    : 'The values in your vault (hub/vault.db) are sealed.'}
+    : `The values in your vault (hub/vault.db) are sealed. Their key was looked for in the hub's files and databases, and is in
+none of those here; the datastores' dumps were not searched for it.`}
 
 NOT IN IT, so keep them somewhere else:
-- ${list.keyIn.length ? "the file of the vault's key" : "the vault's key"}, /data/hub/vault.key in the hub's pod: without it, the vault in this backup never opens again;
+- the file of the vault's key, /data/hub/vault.key in the hub's pod: the vault in this backup opens only with it;
 - the file you gave \`prod secrets\`: the passwords of the datastores and your settings.
 Nor the Claude logins of your accounts: log each one in again.
-${alsoNot(list).map((x) => `Nor ${x}.\n`).join('')}
+${alsoNot(list).map((x) => `Nor ${x}.\n`).join('')}${dumpsIn(list).includes('mongo') ? 'A restore leaves out the users of MongoDB you made yourself: make them again.\n' : ''}
 How to keep the key, and how to restore: ${HOW}.
 A file you add to this folder keeps Fleet from removing it when it is old.
 `;
 
 /** Takes one backup of `from` into `folder`: `fetch` fills the new folder and says what it put there. Returns the folder, proven. */
-export async function take({ from, folder, fetch, say = console.log, now = new Date() }) {
+export async function take({ from, folder, fetch, say = console.log, now = new Date(), close = onlyMine }) {
   const takenAt = now.toISOString(), name = `fleet-backup-${takenAt.replace(/[-:]|\.\d+/g, '')}`, dir = path.join(folder, name);
   let made = false, list;
   try {
     fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
     fs.mkdirSync(dir, { mode: 0o700 });
     made = true;
-    const mine = onlyMine(dir);
+    const mine = close(dir);
     list = { kind: KIND, name, from, takenAt, ...await fetch(dir) };
     list.hub = hubOf(dir);
     for (const { file } of filesIn(dir)) fs.chmodSync(path.join(dir, file), 0o600);
@@ -170,7 +191,7 @@ export async function take({ from, folder, fetch, say = console.log, now = new D
     say(`  secrets   it holds the hub's tokens and all you wrote, in clear. ${mine ? 'Only your user of this computer may open it' : 'THIS DISK KEEPS NO RIGHTS: whoever can open it can read them'}`);
     say(list.keyIn.length
       ? `  THE KEY   the vault's key is written in ${list.keyIn.join(', ')}: whoever opens this backup can read your vault. Keep /data/hub/vault.key somewhere else all the same (${HOW})`
-      : `  not in it the vault's key, without which its vault never opens: keep /data/hub/vault.key somewhere else (${HOW})`);
+      : `  not in it the file of the vault's key, without which its vault never opens: keep /data/hub/vault.key somewhere else (${HOW})`);
     for (const x of alsoNot(list)) say(`  nor       ${x}`);
   } catch (e) {
     if (made) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
@@ -186,33 +207,46 @@ function withFile(file, flags, use) {
   const fd = fs.openSync(file, flags, 0o600);
   try { return use(fd); } finally { fs.closeSync(fd); }
 }
-const storesOf = (ns) => { const there = kubeJson(['-n', ns, 'get', 'deploy']).items.map((d) => d.metadata.name); return Object.keys(STORES).filter((s) => there.includes(s)); };
-function inStore(ns, store, command, files = {}) {
-  try { return kubectl(['-n', ns, 'exec', ...(files.stdin ? ['-i'] : []), `deploy/${store}`, '--', 'sh', '-c', command], files); } catch (e) { throw new Failure(`the datastore ${store}: ${e.message}`); }
+const storesOf = (ns, kube) => { const there = kubeJson(['-n', ns, 'get', 'deploy'], kube).items.map((d) => d.metadata.name); return Object.keys(STORES).filter((s) => there.includes(s)); };
+function inStore(ns, store, command, { kube, ...files }) {
+  try { return kube(['-n', ns, 'exec', ...(files.stdin ? ['-i'] : []), `deploy/${store}`, '--', 'sh', '-c', command], files); } catch (e) { throw new Failure(`the datastore ${store}: ${e.message}`); }
 }
 
-function fetchFrom(ns, dir) {
-  const { at, pod, ...list } = JSON.parse(inPod(ns, ['stage'], { script: 'backup-in-pod.mjs', show: false }));
+/** Fills `dir` from the hub's pod and the datastores of `ns`; returns what is in it (take). */
+export function fetchFrom(ns, dir, kube = kubectl) {
+  const { at, pod, ...list } = JSON.parse(inPod(ns, ['stage'], { script: 'backup-in-pod.mjs', show: false, kube }));
   if (!/^\/tmp\/fleet-backup-\w+$/.test(at)) throw new Failure(`the hub's pod copied to ${at}, not where it was told`);
   // cp takes the C: of a whole Windows path for a pod's name, so it starts in the folder.
-  try { kubectl(['-n', ns, 'cp', '--retries=5', `${pod}:${at}/hub`, 'hub'], { cwd: dir }); } finally {
-    try { kubectl(['-n', ns, 'exec', pod, '--', 'rm', '-rf', at]); } catch { /* what failed before it is what matters, and a later backup removes it */ }
+  try { kube(['-n', ns, 'cp', '--retries=5', `${pod}:${at}/hub`, 'hub'], { cwd: dir }); } finally {
+    try { kube(['-n', ns, 'exec', pod, '--', 'rm', '-rf', at]); } catch { /* what failed before it is what matters, and a later backup removes it */ }
   }
-  for (const s of storesOf(ns)) {
-    const { file, dump, others, read } = STORES[s];
-    withFile(path.join(dir, file), 'wx', (out) => inStore(ns, s, dump, { out }));
-    if (read) withFile(path.join(dir, file), 'r', (stdin) => inStore(ns, s, read, { stdin }));
-    if (others) list.notDumped = inStore(ns, s, others).split('\n').filter(Boolean);
-    list.files.push(listed(dir, file));
+  for (const s of storesOf(ns, kube)) {
+    const { file, dump, others, read, roles } = STORES[s];
+    withFile(path.join(dir, file), 'wx', (out) => inStore(ns, s, dump, { out, kube }));
+    if (read) withFile(path.join(dir, file), 'r', (stdin) => inStore(ns, s, read, { stdin, kube }));
+    if (others) list.notDumped = inStore(ns, s, others, { kube }).split('\n').filter(Boolean);
+    if (roles) fs.writeFileSync(path.join(dir, roles.file), otherRoles(inStore(ns, s, roles.dump, { kube })), { flag: 'wx', mode: 0o600 });
+    list.files.push(...[file, roles?.file].filter(Boolean).map((f) => listed(dir, f)));
   }
   return list;
 }
 
 export const backup = (ns, folder) => take({ from: ns, folder, fetch: (dir) => fetchFrom(ns, dir) });
 
-/** Puts the dumps of a backup back into the datastores `ns` has; returns those it has none for. */
-export function restoreStores(ns, dir, list) {
-  const there = storesOf(ns), dumped = dumpsIn(list);
-  for (const s of dumped.filter((x) => there.includes(x))) withFile(path.join(dir, STORES[s].file), 'r', (stdin) => inStore(ns, s, STORES[s].back, { stdin }));
-  return dumped.filter((x) => !there.includes(x));
+/** The dumps of a backup and the datastores of `ns`: `check` changes nothing, `putBack` replaces. `without`: the ones it has not. */
+export function storesFor(ns, dir, list, kube = kubectl) {
+  const there = storesOf(ns, kube), dumped = dumpsIn(list), both = dumped.filter((s) => there.includes(s));
+  const give = (s, file, command) => withFile(path.join(dir, file), 'r', (stdin) => inStore(ns, s, command, { stdin, kube }));
+  return {
+    without: dumped.filter((s) => !there.includes(s)),
+    check: () => { for (const s of both) give(s, STORES[s].file, STORES[s].read ?? STORES[s].tries); },
+    putBack: () => {
+      for (const s of both) {
+        const { file, back, roles } = STORES[s];
+        // First: what is in the dump may belong to them. An older backup has none.
+        if (roles && list.files.some((f) => f.path === roles.file)) give(s, roles.file, roles.back);
+        give(s, file, back);
+      }
+    },
+  };
 }

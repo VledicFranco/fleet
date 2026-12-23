@@ -67,8 +67,8 @@ export function gc() {
 }
 
 /** Runs one of this folder's scripts in the hub's pod. */
-export function inPod(ns, args, { script = 'in-pod.mjs', ...opts } = {}) {
-  return kubectl(['-n', ns, 'exec', '-i', 'deploy/hub', '--', 'node', '--input-type=module', '-', ...args], { input: fs.readFileSync(path.join(ROOT, 'tools/k8s', script)), show: true, ...opts });
+export function inPod(ns, args, { script = 'in-pod.mjs', kube = kubectl, ...opts } = {}) {
+  return kube(['-n', ns, 'exec', '-i', 'deploy/hub', '--', 'node', '--input-type=module', '-', ...args], { input: fs.readFileSync(path.join(ROOT, 'tools/k8s', script)), show: true, ...opts });
 }
 
 /** Helm's word on the release in a namespace (`deployed`, `pending-upgrade`, …); null when there is none. */

@@ -65,5 +65,6 @@ function needCluster() {
 export function kubectl(args, opts = {}) { needCluster(); return run('kubectl', [...kubectlPin(), ...args], { ...opts, env: cleanEnv() }); }
 export function helm(args, opts = {}) { needCluster(); return run('helm', [...helmPin(), ...args], { ...opts, env: cleanEnv() }); }
 export function kubectlAsync(args, opts = {}) { needCluster(); return runAsync('kubectl', [...kubectlPin(), ...args], { ...opts, env: cleanEnv() }); }
-export const kubeJson = (args) => JSON.parse(kubectl([...args, '-o', 'json']));
+/** `kube`: another way to reach a cluster, for the tests (so in backup.mjs and restore.mjs). */
+export const kubeJson = (args, kube = kubectl) => JSON.parse(kube([...args, '-o', 'json']));
 export const git = (args, opts) => run('git', args, opts).trim();

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { LIST } from './backup-in-pod.mjs';
-import { prove, readList, restoreStores } from './backup.mjs';
+import { prove, readList, storesFor } from './backup.mjs';
 import { PREFIX, inPod } from './env.mjs';
 import { Failure, kubeJson, kubectl } from './kube.mjs';
 
@@ -17,27 +17,31 @@ export function readKey(file) {
   return key;
 }
 
-export async function restore(ns, { from, keyFile }) {
+export async function restore(ns, { from, keyFile }, kube = kubectl) {
   if (!ns.startsWith(PREFIX)) throw new Failure(`${ns} is not a test environment, and a restore replaces a hub's data`);
   if (!from) throw new Failure('which backup? env restore [name] --from <its folder>');
   const dir = path.resolve(from), list = readList(dir), key = keyFile ? readKey(keyFile) : null;
   await prove(dir, list);
-  const pods = () => kubeJson(['-n', ns, 'get', 'pod', '-l', 'app=hub']).items;
+  const pods = () => kubeJson(['-n', ns, 'get', 'pod', '-l', 'app=hub'], kube).items;
   const pod = pods()[0].metadata.name;
-  const sh = (script, input) => kubectl(['-n', ns, 'exec', ...(input ? ['-i'] : []), pod, '--', 'sh', '-c', script], { input });
+  const inHub = (...args) => JSON.parse(inPod(ns, args, { script: 'backup-in-pod.mjs', show: false, kube }));
+  const sh = (script, input) => kube(['-n', ns, 'exec', ...(input ? ['-i'] : []), pod, '--', 'sh', '-c', script], { input });
   sh(`rm -rf ${ARRIVES} && mkdir -m 700 ${ARRIVES}`);
-  for (const f of ['hub', LIST]) kubectl(['-n', ns, 'cp', f, `${pod}:${ARRIVES}/${f}`], { cwd: dir });
+  for (const f of ['hub', LIST]) kube(['-n', ns, 'cp', f, `${pod}:${ARRIVES}/${f}`], { cwd: dir });
   if (key) sh(`umask 077; cat > ${ARRIVES}/hub/vault.key`, key);
-  const without = restoreStores(ns, dir, list);
-  const { release } = JSON.parse(inPod(ns, ['swap', ARRIVES], { script: 'backup-in-pod.mjs', show: false }));
+  // All of it is checked before any of it is replaced: a hub's data and its datastores belong together.
+  const stores = storesFor(ns, dir, list, kube);
+  try { inHub('check', ARRIVES); stores.check(); } catch (e) { throw new Failure(`nothing was replaced: ${e.message}`); }
+  stores.putBack();
+  const { release } = inHub('swap', ARRIVES);
   // The hub has the old files open until it ends. The container starts again in the same pod, whose data stays.
   const hub = () => pods()[0]?.status.containerStatuses?.[0];
   const before = hub().restartCount;
   sh('kill 1');
   for (const end = Date.now() + 300_000; !((now) => now?.ready && now.restartCount > before)(hub()); await new Promise((r) => setTimeout(r, 1000))) if (Date.now() > end) throw new Failure('the hub did not start on the restored data in 5 minutes: npm run k8s -- env logs');
-  inPod(ns, ['providers', release]);
-  inPod(ns, ['status']);
+  inPod(ns, ['providers', release], { kube });
+  inPod(ns, ['status'], { kube });
   console.log(`restored    ${list.name}, taken from release ${list.release.slice(0, 12)}; this environment runs ${release.slice(0, 12)}`);
-  if (without.length) console.log(`not restored: ${without.join(', ')}, which this environment does not have (env up --stores)`);
-  if (!key) console.log("the vault stays closed: its key is not in a backup. --vault-key <the file you keep it in> opens it");
+  if (stores.without.length) console.log(`not restored: ${stores.without.join(', ')}, which this environment does not have (env up --stores)`);
+  if (!key) console.log("the vault stays closed: the file of its key is in no backup. --vault-key <the file you keep it in> opens it");
 }

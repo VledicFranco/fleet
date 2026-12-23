@@ -1,14 +1,15 @@
 // The part of a backup that works beside the hub's files. backup.mjs and restore.mjs pipe this file to `node -` in the
 // hub's pod, and use its parts on this computer too (so do the tests, on plain folders).
 //   stage           copies the hub's data, while the hub runs, into a new folder under /tmp and prints the copy's list
-//   swap <folder>   checks a backup put there against its list, then puts it in the place of the hub's data (restore.mjs)
+//   check <folder>  compares a backup put there with its list, and changes nothing: before anything is replaced
+//   swap <folder>   the same, then puts it in the place of the hub's data (restore.mjs)
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const DATA = '/data/hub';
+const HOME = '/data';
 const STAGE = 'fleet-backup-';
 /** The list of a backup's files, in its folder. */
 export const LIST = 'backup.json';
@@ -31,10 +32,11 @@ export const listed = (dir, file) => ({ path: file, bytes: fs.statSync(path.join
 
 /** How the files under `dir` are not what the list says, in words; null when each is there, whole, and no other is. `also`: may be there. */
 export function differs(dir, files, also = []) {
-  const known = new Set([...files.map((f) => f.path), ...also]);
-  const wrong = filesIn(dir).filter((f) => f.odd || !known.has(f.file)).map((f) => `${f.file} does not belong there`);
+  const known = new Set([...files.map((f) => f.path), ...also]), there = filesIn(dir);
+  const plain = new Set(there.filter((f) => !f.odd).map((f) => f.file));
+  const wrong = there.filter((f) => f.odd || !known.has(f.file)).map((f) => `${f.file} does not belong there`);
   for (const f of files) {
-    if (!fs.existsSync(path.join(dir, f.path))) wrong.push(`${f.path} is missing`);
+    if (!plain.has(f.path)) wrong.push(`${f.path} is missing`);
     else if (listed(dir, f.path).sha256 !== f.sha256) wrong.push(`${f.path} is not what was copied`);
   }
   return wrong.length ? wrong.slice(0, 5).join('; ') : null;
@@ -122,14 +124,16 @@ export function stage(data, out) {
   return { databases, files, keyIn, leftOut: [...leftOut].sort() };
 }
 
-/**
- * Puts the backup at `from` in the place of `data`, which stays beside it under the name this returns. Nothing changes
- * unless every file is what the list says; only the vault's key may have been added.
- */
-export function swap(from, data) {
+/** Throws unless each of the hub's files in the backup at `from` is what its list says; only the vault's key may have been added. */
+export function check(from) {
   const { files } = JSON.parse(fs.readFileSync(path.join(from, LIST), 'utf8'));
   const wrong = differs(from, files.filter((f) => f.path.startsWith('hub/')), [LIST, 'hub/vault.key']);
   if (wrong) throw new Error(`the backup did not arrive whole: ${wrong}. The hub's data is as it was`);
+}
+
+/** Puts the backup at `from`, once checked, in the place of `data`, which stays beside it under the name this returns. */
+export function swap(from, data) {
+  check(from);
   for (const { file } of filesIn(from)) fs.chmodSync(path.join(from, file), 0o600);
   const before = `${data}.before-${Date.now()}`;
   fs.renameSync(data, before);
@@ -139,25 +143,31 @@ export function swap(from, data) {
 }
 
 /** The commit the hub runs: the release its keeper committed, else the image's own checkout. */
-function release() {
+function release(home) {
   let kept = null;
-  try { kept = JSON.parse(fs.readFileSync('/data/keeper/hub.json', 'utf8')).current; } catch { /* nothing was released yet */ }
+  try { kept = JSON.parse(fs.readFileSync(path.join(home, 'keeper/hub.json'), 'utf8')).current; } catch { /* nothing was released yet */ }
   return kept ?? execFileSync('git', ['-C', '/opt/fleet', 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 }
 
-function stageHere() {
-  const tmp = os.tmpdir();
+/** Copies the data of the hub at `home` into a new folder in `tmp`, for backup.mjs to fetch and then remove. */
+export function stageHere(home = HOME, tmp = os.tmpdir()) {
+  const data = path.join(home, 'hub');
   // What a copy cut short left behind.
   for (const n of fs.readdirSync(tmp)) if (n.startsWith(STAGE) && Date.now() - fs.statSync(path.join(tmp, n)).mtimeMs > 3_600_000) fs.rmSync(path.join(tmp, n), { recursive: true });
   const { bavail, bsize } = fs.statfsSync(tmp);
-  const needed = filesIn(DATA).reduce((sum, { file }) => sum + (fs.statSync(path.join(DATA, file), { throwIfNoEntry: false })?.size ?? 0), 0);
+  const needed = filesIn(data).reduce((sum, { file }) => sum + (fs.statSync(path.join(data, file), { throwIfNoEntry: false })?.size ?? 0), 0);
   if (bavail * bsize < needed * 1.5) throw new Error(`the copy needs ${Math.ceil(needed / 1e6)} MB, and the pod's disk is almost full: a full one would stop the hub`);
   const at = fs.mkdtempSync(path.join(tmp, STAGE));
-  try { return { at, pod: os.hostname(), release: release(), ...stage(DATA, at) }; } catch (e) { fs.rmSync(at, { recursive: true, force: true }); throw e; }
+  try { return { at, pod: os.hostname(), release: release(home), ...stage(data, at) }; } catch (e) { fs.rmSync(at, { recursive: true, force: true }); throw e; }
 }
 
 if (process.argv[1] === '-') {
   process.umask(0o077);
   const [cmd, folder] = process.argv.slice(2);
-  try { console.log(JSON.stringify(cmd === 'swap' ? { before: swap(folder, DATA), release: release() } : stageHere())); } catch (e) { console.error(e.message); process.exitCode = 1; }
+  const does = {
+    stage: () => stageHere(),
+    check: () => { check(folder); return { whole: folder }; },
+    swap: () => ({ before: swap(folder, path.join(HOME, 'hub')), release: release(HOME) }),
+  };
+  try { console.log(JSON.stringify(does[cmd]())); } catch (e) { console.error(e.message); process.exitCode = 1; }
 }

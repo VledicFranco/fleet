@@ -1,5 +1,5 @@
-// The parts of a backup, on plain folders (no cluster): a copy of databases that are being written is whole, the vault's
-// key is never in it, one that is not whole is never called a backup, and nothing is removed but what Fleet made.
+// The parts of a backup, on plain folders (no cluster): a copy of databases that are being written is whole, the file
+// of the vault's key is never in it, one that is not whole is never called a backup, and nothing is removed but what Fleet made.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -9,48 +9,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { gzipSync } from 'node:zlib';
-import { LIST, filesIn, listed, stage, swap } from './backup-in-pod.mjs';
+import { LIST, listed, stage, swap } from './backup-in-pod.mjs';
 import { KEEP, STORES, backupFolder, keepLast, onlyMine, prove, take } from './backup.mjs';
+import { KEY, RELEASE, atRest, hubData, names, open, put, scratch } from './backup.testkit.mjs';
 import { ROOT } from './kube.mjs';
 import { backupFirst, release } from './prod.mjs';
 import { readKey, restore } from './restore.mjs';
 
-const RELEASE = 'a'.repeat(40);
-const KEY = Buffer.from(Array.from({ length: 32 }, (_, i) => 200 - i));
-const put = (dir, file, bytes) => { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), bytes); };
-const names = (dir) => filesIn(dir).map((f) => f.file).sort();
-
-/** A folder for one test, removed after it, once the databases left open in it are closed. */
-const open = [];
-function scratch(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-backup-test-'));
-  t.after(() => { for (const db of open.splice(0)) db.close(); });
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
-  return dir;
-}
-
-/** A hub's data folder as a running hub keeps it: its databases open, their last rows only in the -wal. */
-function hubData(dir) {
-  const data = path.join(dir, 'data');
-  fs.mkdirSync(data);
-  for (const [name, table] of [['fleet.db', 'events'], ['memory.db', 'episodes'], ['vault.db', 'secrets'], ['later.state', 'things']]) {
-    const db = new DatabaseSync(path.join(data, name));
-    open.push(db);
-    db.exec(`PRAGMA journal_mode = WAL; CREATE TABLE ${table} (id INTEGER PRIMARY KEY, text TEXT); INSERT INTO ${table} (text) VALUES ('one'), ('two')`);
-  }
-  put(data, 'secrets.json', '{"nodeToken":"stand-in","cookieSecret":"stand-in-too"}');
-  put(data, 'persona.json', '{}');
-  put(data, 'lysica/media/0123456789abcdef.png', 'a picture');
-  put(data, 'models/embedding.bin', 'large, and downloaded again');
-  put(data, 'vault.key', KEY);
-  return data;
-}
-/** The same, once the hub has ended: each database whole in its file, and nothing beside it. */
-function atRest(dir) {
-  const data = hubData(dir);
-  for (const db of open.splice(0)) db.close();
-  return data;
-}
 const fetchOf = (data) => (dir) => ({ release: RELEASE, ...stage(data, dir) });
 const takeOf = (data, folder, say = () => {}) => take({ from: 'fleet-prod', folder, fetch: fetchOf(data), say });
 
@@ -96,12 +61,13 @@ test('a backup has every database by its content, and every small file; never th
   assert.deepEqual([list.release, list.from, list.databases['hub/later.state']], [RELEASE, 'fleet-prod', { things: 2 }]);
   for (const f of names(made)) for (const k of [KEY, KEY.toString('base64')]) assert.ok(!fs.readFileSync(path.join(made, f)).includes(k), f);
   for (const text of [said.join('\n'), fs.readFileSync(path.join(made, 'READ-ME.txt'), 'utf8')]) {
-    assert.match(text, /not in it/i);
+    assert.match(text, /not in it:?[^]*the file of the vault's key/i);
     assert.match(text, /\/data\/hub\/vault\.key/, 'it says where the key is');
     assert.match(text, /tokens/, 'and that it holds secrets');
     assert.doesNotMatch(text, /stand-in/);
   }
   assert.match(said.join('\n'), /old\/copy\.bin/, 'what else was left out is said');
+  assert.match(fs.readFileSync(path.join(made, 'READ-ME.txt'), 'utf8'), /dumps were not searched for it/, 'no more is said of the key than was looked at');
 });
 
 test('a copy that is not whole, or does not open, is no backup: it is removed, and the ones before it stay', async (t) => {
@@ -141,6 +107,21 @@ test('a copy that is not whole, or does not open, is no backup: it is removed, a
   put(to, 'keep/me', '');
   await take({ from: 'fleet-prod', folder: to, fetch: fetchOf(data), say: () => {} });
   assert.equal(fs.readdirSync(to).length, 2);
+});
+
+test('a database at rest is known by its first bytes, a link is no file of the hub\'s, and a file that goes away meanwhile stops nothing', (t) => {
+  const dir = scratch(t), data = atRest(dir), looked = fs.readdirSync;
+  put(dir, 'elsewhere/of-another', 'x');
+  fs.symlinkSync(path.join(dir, 'elsewhere'), path.join(data, 'link'), 'junction');
+  t.mock.method(fs, 'readdirSync', (at, ...o) => {
+    if (path.resolve(String(at)) !== data) return looked(at, ...o);
+    put(data, 'going.tmp', 'x');
+    try { return looked(at, ...o); } finally { fs.rmSync(path.join(data, 'going.tmp')); }
+  });
+  const list = stage(data, path.join(dir, 'out'));
+  assert.deepEqual(list.databases['hub/later.state'], { things: 2 });
+  assert.deepEqual(list.leftOut, ['link', 'models/', 'vault.key']);
+  assert.ok(!list.files.some((f) => /link|going/.test(f.path)));
 });
 
 test('a database that lost its first page, all its bytes, or itself is never passed over: no backup is made, and it is named', async (t) => {
@@ -206,7 +187,7 @@ test('the vault\'s key written into a database is found there, and the backup sa
     assert.match(text, /THE VAULT'S KEY IS IN IT/);
     assert.doesNotMatch(text, /are sealed|^- the vault's key,/m);
     assert.match(text, name);
-    assert.match(text, /\/data\/hub\/vault\.key/, 'where to find it is still said');
+    assert.match(text, /^- the file of the vault's key, \/data\/hub\/vault\.key/m, 'where to find it is still said');
     assert.ok(![...said, text].some((x) => x.includes(KEY.toString('base64'))));
   }
 });
@@ -232,14 +213,17 @@ test('the last seven of the same Fleet are kept, and only a folder Fleet can sho
   };
   const kept = [
     made(1, { more: 'vault-key-note.txt' }), made(2, { list: null }), made(3, { from: 'fleet-env-x' }), made(4, { list: { kind: 'other' } }),
-    made(5, { list: { name: 'fleet-backup-20250101T000000Z' } }), made(0, { name: 'fleet-backup-old' }), made(0, { name: 'photos' }),
+    made(5, { list: { name: 'fleet-backup-20250101T000000Z' } }), made(0, { name: 'fleet-backup-old' }), made(0, { name: 'photos' }), made(0),
   ];
+  // A link in the place of a file it made: what is behind it is somebody's.
+  fs.rmSync(path.join(dir, kept[7], 'hub/fleet.db'));
+  fs.symlinkSync(scratch(t), path.join(dir, kept[7], 'hub/fleet.db'), 'junction');
   const old = [made(6), made(7)];
   const last = Array.from({ length: KEEP }, (_, i) => made(10 + i));
   const { removed, leftAlone } = keepLast(dir, 'fleet-prod', last.at(-1));
   assert.deepEqual(removed, old);
   assert.deepEqual(fs.readdirSync(dir).sort(), [...kept, ...last].sort());
-  assert.deepEqual(leftAlone, [kept[0], kept[1], kept[3], kept[4]], 'and it names what it left for the owner to remove');
+  assert.deepEqual(leftAlone, [kept[7], kept[0], kept[1], kept[3], kept[4]], 'and it names what it left for the owner to remove');
   // One that is in use takes nothing from the new one.
   const busy = made(8), rm = t.mock.method(fs, 'rmSync', () => { throw new Error('EBUSY'); });
   assert.deepEqual(keepLast(dir, 'fleet-prod', last.at(-1)), { removed: [], leftAlone: [...leftAlone, busy] });
@@ -271,18 +255,35 @@ test('an empty Fleet under the same name, on a new computer or a new volume, rem
   assert.doesNotMatch(list, /made anew|stand-in/, 'what tells them apart is no secret');
 });
 
-test('a disk that says it set the rights and did not is found out', (t) => {
-  const me = '"pc\\someone","S-1-5-21-1-2-3-1001"\r\n', dir = 'E:\\backups\\fleet-backup-x', done = '\r\n\r\nSuccessfully processed 1 files; Failed processing 0 files\r\n';
-  // What icacls answers when it is asked, after a set that it said went well.
-  const asked = (rights) => onlyMine(dir, { windows: true, call: (exe, args) => (/whoami/.test(exe) ? me : args.length > 1 ? done : `${dir} ${rights}${done}`) });
-  assert.equal(asked('PC\\Someone:(OI)(CI)(F)'), true);
-  assert.equal(asked('S-1-5-21-1-2-3-1001:(OI)(CI)(F)'), true, 'a user whose name is not found');
-  for (const rights of ['Everyone:(F)', 'Everyone:(OI)(CI)(F)', '', 'PC\\Someone:(I)(OI)(CI)(F)', 'PC\\Someone else:(OI)(CI)(F)', `PC\\Someone:(OI)(CI)(F)\r\n${' '.repeat(dir.length + 1)}Everyone:(OI)(CI)(R)`]) assert.equal(asked(rights), false, rights);
-  if (process.platform !== 'win32') return;
-  // The real tools, on a folder whose rights were not set.
-  const own = scratch(t);
-  assert.equal(onlyMine(own, { call: (exe, args) => (/icacls/.test(exe) && args.length > 1 ? done : execFileSync(exe, args, { encoding: 'utf8' })) }), false);
+test('a disk that says it set the rights and did not is found out; one that did is not blamed for the letters of its path or its user', (t) => {
+  const dir = scratch(t), me = 'S-1-5-21-1-2-3-1001', done = '\r\nSuccessfully processed 1 files; Failed processing 0 files\r\n';
+  // What icacls saves when it is asked for the rights, after a set that it said went well. A user's name comes in letters nobody can read back.
+  const asked = (rights, user = me) => onlyMine(dir, { windows: true, call: (exe, args, { cwd } = {}) => {
+    if (/whoami/.test(exe)) return `"pc\\jos\ufffd","${user}"\r\n`;
+    if (args.includes('/save')) fs.writeFileSync(path.join(cwd, args.at(-1)), `.\r\n${rights}\r\n`, 'utf16le');
+    return done;
+  } });
+  assert.equal(asked(`D:PAI(A;OICI;FA;;;${me})`), true);
+  assert.equal(asked(`D:P(A;OICI;FA;;;${me})`), true);
+  assert.equal(asked('D:PAI(A;OICI;FA;;;LA)', 'S-1-5-21-1-2-3-500'), true, "Windows' own Administrator");
+  for (const rights of ['D:(A;;FA;;;WD)', 'D:PAI(A;OICI;FA;;;WD)', 'D:NO_ACCESS_CONTROL', '', `D:(A;OICIID;FA;;;${me})`, 'D:PAI(A;OICI;FA;;;S-1-5-21-1-2-3-1002)', 'D:PAI(A;OICI;FA;;;LA)', `D:PAI(A;OICI;0x1200a9;;;${me})`, `D:PAI(A;OICI;FA;;;${me})(A;OICI;FR;;;WD)`, `D:PAI(A;OICI;FA;;;WD)(A;OICI;FA;;;${me})`]) assert.equal(asked(rights), false, rights);
+  assert.deepEqual(fs.readdirSync(dir), [], 'and it leaves nothing in the folder');
+  // The real tools: in a folder whose name no code page of Windows' has whole, then where the rights were not set.
+  const own = path.join(dir, 'José ñ 日本');
+  fs.mkdirSync(own);
   assert.equal(onlyMine(own), true);
+  if (process.platform !== 'win32') return;
+  const other = scratch(t);
+  assert.equal(onlyMine(other, { call: (exe, args, o) => (args.includes('/grant:r') ? done : execFileSync(exe, args, { encoding: 'utf8', ...o })) }), false);
+});
+
+test('a backup on a disk that keeps no rights says that whoever can open it can read it', async (t) => {
+  const dir = scratch(t), data = atRest(dir);
+  for (const [close, says] of [[() => true, /Only your user of this computer may open it/], [() => false, /THIS DISK KEEPS NO RIGHTS/]]) {
+    const said = [];
+    await take({ from: 'fleet-prod', folder: path.join(dir, `to-${close()}`), fetch: fetchOf(data), say: (line) => said.push(line), close });
+    assert.match(said.find((line) => /secrets/.test(line)), says);
+  }
 });
 
 test('a backup is its user\'s alone to open', async (t) => {
@@ -332,7 +333,9 @@ test('a restore puts a whole backup in the place of a hub\'s data and keeps what
   const dir = scratch(t), made = await takeOf(hubData(dir), path.join(dir, 'to'));
   const data = path.join(dir, 'other'), arrive = () => { const at = path.join(dir, 'arrived'); fs.rmSync(at, { recursive: true, force: true }); fs.cpSync(made, at, { recursive: true }); fs.rmSync(path.join(at, 'READ-ME.txt')); return at; };
   put(data, 'fleet.db', 'what was there');
-  for (const harm of [(at) => fs.appendFileSync(path.join(at, 'hub/fleet.db'), 'x'), (at) => put(at, 'hub/other', ''), (at) => fs.rmSync(path.join(at, 'hub/vault.db'))]) {
+  for (const harm of [(at) => fs.appendFileSync(path.join(at, 'hub/fleet.db'), 'x'), (at) => put(at, 'hub/other', ''), (at) => fs.rmSync(path.join(at, 'hub/vault.db')),
+    (at) => { fs.rmSync(path.join(at, 'hub/persona.json')); fs.symlinkSync(dir, path.join(at, 'hub/persona.json'), 'junction'); },
+    (at) => fs.symlinkSync(dir, path.join(at, 'hub/vault.key'), 'junction')]) {
     const at = arrive();
     harm(at);
     assert.throws(() => swap(at, data), /did not arrive whole/);
@@ -340,7 +343,10 @@ test('a restore puts a whole backup in the place of a hub\'s data and keeps what
   }
   const at = arrive();
   put(at, 'hub/vault.key', KEY);
+  fs.chmodSync(path.join(at, 'hub/fleet.db'), 0o644);
   const before = swap(at, data);
+  assert.ok(!fs.existsSync(at), 'no second copy of it is left');
+  if (process.platform !== 'win32') for (const f of names(data)) assert.equal(fs.statSync(path.join(data, f)).mode & 0o077, 0, f);
   assert.equal(fs.readFileSync(path.join(before, 'fleet.db'), 'utf8'), 'what was there');
   const db = new DatabaseSync(path.join(data, 'vault.db'));
   try { assert.deepEqual(db.prepare('SELECT text FROM secrets ORDER BY id').all().map((r) => r.text), ['one', 'two']); } finally { db.close(); }
@@ -350,6 +356,7 @@ test('a restore puts a whole backup in the place of a hub\'s data and keeps what
 test('a restore is for a test environment only, and takes the vault\'s key as it was kept', async (t) => {
   const dir = scratch(t);
   await assert.rejects(restore('fleet-prod', { from: dir }), /not a test environment/);
+  await assert.rejects(restore('fleet-env-x', {}), /which backup\?/);
   await assert.rejects(restore('fleet-env-x', { from: dir }), /not a finished backup/);
   put(dir, 'raw', KEY);
   put(dir, 'text', `${KEY.toString('base64')}\r\n`);

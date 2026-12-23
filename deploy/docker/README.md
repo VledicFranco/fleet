@@ -141,11 +141,12 @@ if [ -z "$(docker ps -q --filter volume=fleet-master_fleet-hub-data)" ]; then
 else echo 'something else has the volume open: nothing was copied, and the hub stays stopped'; fi
 docker compose -p fleet-master exec -T mongo sh -c 'mongodump --archive --gzip -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' > mongo.archive.gz
 docker compose -p fleet-master exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc fleet' > fleet.pgdump
+docker compose -p fleet-master exec -T postgres sh -c 'pg_dumpall -U "$POSTGRES_USER" --roles-only | grep -vE "^(CREATE|ALTER) ROLE $POSTGRES_USER( WITH .*)?;$"' > fleet.pgroles.sql
 ```
 
 While anything else has the volume open, nothing is copied and this hub is not started on it; the cluster has, when production
 runs there. `fleet-release.txt` names the release it came from (`current`). `mongo.archive.gz` has every database of MongoDB,
-`fleet.pgdump` only Postgres's `fleet`. They hold all you wrote and the hub's tokens, in clear: keep them where
+`fleet.pgdump` only Postgres's `fleet`, `fleet.pgroles.sql` Postgres's users but Fleet's own, their passwords hashed. They hold all you wrote and the hub's tokens, in clear: keep them where
 your secrets go. Keep the vault's key in another place, or the vault in the archive never opens. This prints it, for your eyes only:
 `docker run --rm -v fleet-master_fleet-hub-data:/data:ro debian:bookworm-slim base64 /data/hub/vault.key`.
 
@@ -154,12 +155,15 @@ volume open: what was there is then in place, or in `/data/hub.before`):
 
 ```bash
 (set -e
+gzip -t fleet-hub-data.tgz mongo.archive.gz      # what is cut short is found before anything is replaced
+docker compose -p fleet-master exec -T postgres pg_restore -f /dev/null < fleet.pgdump
 docker compose -p fleet-master stop hub
 test -z "$(docker ps -q --filter volume=fleet-master_fleet-hub-data)"
 docker run --rm -i -v fleet-master_fleet-hub-data:/data debian:bookworm-slim sh -c 'mv /data/hub /data/hub.before && tar -C /data -xzf -' < fleet-hub-data.tgz
 read -rs key         # paste the vault's key: nothing shows it
 printf %s "$key" | docker run --rm -i -u 1000 -v fleet-master_fleet-hub-data:/data debian:bookworm-slim sh -c 'umask 077; base64 -d > /data/hub/vault.key'
 docker compose -p fleet-master exec -T mongo sh -c 'mongorestore --archive --gzip --drop --nsExclude "admin.*" --nsExclude "config.*" -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' < mongo.archive.gz
+docker compose -p fleet-master exec -T postgres sh -c 'psql -qX -U "$POSTGRES_USER" -d fleet' < fleet.pgroles.sql      # «already exists» of a user is no error
 docker compose -p fleet-master exec -T postgres sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_USER" -d fleet' < fleet.pgdump
 docker compose -p fleet-master start hub)
 ```
