@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo, WorkdirItem } from '@fleet/protocol';
 import { errorText, get, recentCwds, rememberCwd, ui, useDraft, useSaved } from '../data/index.ts';
 import { baseName, browserProblem, COPY_GOES, Icon, Kbd, Modal, navigate, outOfUsage, relTime, shortPath, burstFrom, usageNow, useHere, vaultSpawnFields, WordsBack, worktreeProblem, type BrowserChoice } from '../kit/index.ts';
-import { another, begun, inBox, keepUnsent, LOST, NoAnswer, opens, putInBox, started, WORDS, type Doubt, type Unsent } from './start.ts';
+import { another, begun, inBox, keepUnsent, LOST, NoAnswer, opens, putInBox, started, taken, WORDS, type Doubt, type Unsent } from './start.ts';
 import { useVaultChoices, VaultFields } from './VaultFields.tsx';
 
 export const MODELS: Array<{ value: string; label: string; hint: string }> = [
@@ -28,6 +28,9 @@ export const MODES: Array<{ value: string; label: string }> = [
 const noAnswer = (these: Doubt[]) => `No answer came back about ${these.at(-1)!.name}: if it started, it is on the map. Look there before you start it again.${notThat(these)}`;
 /** Who looks for it by its name would take that one for it. */
 const notThat = (these: Doubt[]) => (another(these) ? ` The ${these.at(-1)!.name} there now is another one.` : '');
+
+/** Said of words that the session of this start has. */
+const hasThem = (d: Doubt) => `${d.name} started after all, with these words`;
 
 interface Option { path: string; name: string; sub: string; git: boolean; tag?: 'recent' | 'root'; mtime?: number }
 
@@ -65,7 +68,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   const [prompt, setPrompt] = useDraft(WORDS);
   useDraft(LOST);
   /** The starts they went with that nobody answered: they may be read already. */
-  const { doubts } = inBox();
+  const inIt = inBox(), { doubts } = inIt, came = taken(inIt);
   const [sending, setSending] = useState<string | null>(null);
   /** What the owner wrote in it last: other words in it are from before, or were put back. */
   const [wrote, setWrote] = useState('');
@@ -90,7 +93,6 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   /** The line over them has its place from when it is first needed. */
   const lined = useRef(false);
   lined.current ||= over;
-  const came = doubts.find((d) => begun(d.id));
   const submitRef = useRef<HTMLButtonElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   // On a phone the form is longer than the screen, and what refused the start would open below it.
@@ -174,7 +176,11 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
     ui.undoable('Started over', async () => {
       const since = inBox().words;
       // Another form's words are another session's, and so are those a start of this one went with.
-      if (since && (!here.current || starts.current !== at)) { keepUnsent(was); ui.toast('ok', 'Kept for your next New session'); return; }
+      if (since && (!here.current || starts.current !== at)) {
+        const has = keepUnsent(was) ? undefined : taken(was);
+        ui.toast('ok', has ? hasThem(has) : 'Kept for your next New session');
+        return;
+      }
       putInBox(was);
       if (since) setPrompt(`${was.words}\n${since}`);
     });
@@ -278,7 +284,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
 
         <div className="field">
           <label className="field-label" htmlFor="ns-prompt">First prompt <span className="optional">optional</span></label>
-          {lined.current && <WordsBack shown={over && !busy} says={came ? `${came.name} started after all, with these words.` : doubts.length ? noAnswer(doubts) : undefined} onOver={startOver} testId="ns-kept" />}
+          {lined.current && <WordsBack shown={over && !busy} says={came ? `${hasThem(came)}.` : doubts.length ? noAnswer(doubts) : undefined} onOver={startOver} testId="ns-kept" />}
           <textarea id="ns-prompt" rows={3} value={sending ?? prompt} readOnly={busy} onChange={(e) => write(e.target.value)} placeholder="What should Claude do? Leave empty to just open the session." data-testid="ns-prompt" />
         </div>
 

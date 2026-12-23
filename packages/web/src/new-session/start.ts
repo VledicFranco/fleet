@@ -80,8 +80,10 @@ export function inBox(): Unsent {
   }) };
 }
 
+/** The start whose session is there by now, with these very words. */
+export const taken = ({ words, doubts }: Unsent): Doubt | undefined => doubts.find((d) => d.words === words && begun(d.id));
 /** What is still to be sent: nothing of words that a session has by now, only what the owner made of them since. */
-const left = ({ words, doubts }: Unsent): Unsent => (doubts.some((d) => begun(d.id) && d.words === words) ? { words: '', doubts: [] } : { words, doubts: doubts.filter((d) => !begun(d.id)) });
+const left = (u: Unsent): Unsent => (taken(u) ? { words: '', doubts: [] } : { ...u, doubts: u.doubts.filter((d) => !begun(d.id)) });
 
 /** For the next form that opens empty. False when nothing of it is still to be sent. */
 export function keepUnsent(u: Unsent): boolean {

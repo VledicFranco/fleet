@@ -343,6 +343,32 @@ test('mended between two presses that nobody answered, the first one\'s session 
   }
 }));
 
+test('«Start over» undone once a session has those words: nothing is kept, and the toast says why', () => listening(async (socket) => {
+  await socket.opens({ sessions: [] });
+  for (const comes of [false, true]) {
+    const { ends, id } = await left(WORDS);
+    await ends(NOTHING());
+    await wait(11_000);
+    dismissAll();
+    let p = await open();
+    await p.tap('ns-kept-over');
+    await p.close();
+    p = await open();
+    await type(p, 'ns-prompt', 'Another one.');
+    if (comes) await socket.says({ t: 'session', session: at('late', { spawnId: id }) });
+    await undo();
+    assert.deepEqual(told().at(-1), ['ok', comes ? 'w started after all, with these words' : 'Kept for your next New session', undefined]);
+    assert.deepEqual([reads(p), stored().includes(WORDS)], ['Another one.', !comes]);
+    await type(p, 'ns-prompt', '');
+    await p.close();
+    p = await open();
+    assert.equal(reads(p), comes ? '' : WORDS);
+    await type(p, 'ns-prompt', '');
+    await p.close();
+    dismissAll();
+  }
+}));
+
 test('one of its name that has ended is not on the map: no other is spoken of', () => listening(async (socket) => {
   // Yesterday's, from the folder whose name is proposed again today.
   await socket.opens({ sessions: [at('old', { spawnId: 'old', state: 'exited' })] });
