@@ -235,7 +235,7 @@ button.hud-count:focus-visible { outline: 2px solid var(--accent); }
 }
 .mission-setup .connect-computer { display: grid; gap: 8px; }
 .mission-setup .card { margin: 0; border-radius: var(--r-4); }
-/* On its side, under a dock that says why she cannot wake, there is room for what to press and not for why. */
+/* On its side, under a dock that says why she cannot wake, there is room for what to press and not for what it is good for. Why a button is off stays. */
 .mission[data-shape='low'] .onboarding-why { display: none; }
 @media (max-width: 1000px) {
   .mission .hud-controls { top: calc(68px + env(safe-area-inset-top)); bottom: auto; }

@@ -11,7 +11,7 @@ export function NoComputers() {
   return (
     <section className="card onboarding" data-testid="no-computers">
       <h2><Icon name="computer" size={22} /> Connect a computer</h2>
-      <p className="muted">Run the Fleet node on each computer that should run Claude Code. It dials out to this hub; nothing is opened to the network.</p>
+      <p className="muted">Run the Fleet node on each computer that should run Claude Code. <span className="onboarding-why">It dials out to this hub; nothing is opened to the network.</span></p>
       <ConnectComputer />
     </section>
   );
@@ -31,7 +31,7 @@ export function Onboarding({ nodes }: { nodes: NodeInfo[] }) {
   return (
     <section className="card onboarding" data-testid="onboarding">
       <h2><Icon name="user" size={22} /> Connect your first Claude account</h2>
-      <p className="muted onboarding-why">Sessions run on your own Claude subscription. <b>{node.name}</b> is {node.online ? 'online' : 'offline'}{node.claudeVersion ? <> with Claude Code {node.claudeVersion}</> : null}.</p>
+      <p className="muted"><span className="onboarding-why">Sessions run on your own Claude subscription. </span><b>{node.name}</b> is {node.online ? 'online' : 'offline'}{node.claudeVersion ? <> with Claude Code {node.claudeVersion}</> : null}.</p>
       <div className="row gap wrap">
         <button className="btn btn-primary btn-glow btn-big" disabled={busy || !node.online} onClick={() => void adopt()} data-testid="onboard-adopt">
           <Icon name="bolt" /> {busy ? 'Connecting…' : `Use the Claude login on ${node.name}`}

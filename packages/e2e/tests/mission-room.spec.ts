@@ -77,6 +77,21 @@ test.describe('the first steps', () => {
     await shot(page, 'computer');
     await page.context().close();
   });
+
+  test('then its account, but the computer went away: also where a phone on its side leaves words out, the step says why its button is off', async ({ browser }) => {
+    await fleet.ok('POST', '/api/lysica/personas/choose', { id: 'lysica' });
+    await fleet.startNode('alpha');
+    await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online), 30_000, 'alpha there');
+    await fleet.stopNode('alpha');
+    for (const size of [SMALL, SIDE, { width: 640, height: 360 }]) {
+      const page = await open(browser, fleet, size), why = page.getByTestId('onboarding').locator('p').first();
+      await expect(page.getByTestId('onboard-adopt')).toBeDisabled();
+      await expect(why, `at ${size.width}x${size.height}`).toHaveText(size === SMALL ? /own Claude subscription\. alpha is offline/ : /^alpha is offline/, { useInnerText: true });
+      await expect(why).toBeInViewport({ ratio: 1 });
+      await shot(page, `account-offline-${size.width}`);
+      await page.context().close();
+    }
+  });
 });
 
 test.describe('with a fleet', () => {
