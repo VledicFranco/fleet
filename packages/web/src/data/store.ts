@@ -17,7 +17,7 @@ export type Dialog =
   | { kind: 'confirm'; title: string; body: string; confirmLabel: string; danger?: boolean; onConfirm: () => Promise<unknown> | void };
 
 export type ToastTone = 'ok' | 'warn' | 'err' | 'info';
-export interface Toast { id: number; tone: ToastTone; title: string; body?: string; /** Takes back what it tells of. */ undo?: () => Promise<unknown>; /** It takes the place of one with the same key. */ key?: string }
+export interface Toast { id: number; tone: ToastTone; title: string; body?: string; /** Takes back what it tells of. */ undo?: () => Promise<unknown>; /** It takes the place of one with the same key. */ key?: string; /** Goes to it. */ open?: () => void }
 
 interface UiState { dialog: Dialog; toasts: Toast[] }
 
@@ -46,6 +46,8 @@ export const ui = {
   },
   /** Something was done that can be taken back, while the toast stands. */
   undoable(title: string, undo: () => Promise<unknown>) { add({ tone: 'ok', title, undo }, 8000); },
+  /** Something is there now that the owner asked for and did not wait for: they go to it if they want to. */
+  made(title: string, open: () => void) { add({ tone: 'ok', title, open }, 12_000); },
   dismiss(id: number) { set({ toasts: state.toasts.filter((t) => t.id !== id) }); },
 };
 

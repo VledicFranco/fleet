@@ -59,7 +59,7 @@ function Page({ dialog }: { dialog: boolean }) {
   return createElement('p', { 'data-testid': 'route' }, useRoute().name);
 }
 export let page: Drawn;
-/** The page, drawn where the address says (the canvas, as a case starts). */
+/** The page, drawn where the address says (the canvas, as a case starts), with no dialog open. */
 export async function canvas(): Promise<void> {
   page = await draw(createElement(Page, { dialog: false }));
 }
@@ -101,6 +101,13 @@ export function fresh(): void {
 export function onCanvas(): void {
   entries = [{ hash: '#/', state: null }];
   at = 0;
+}
+/** The browser loads the page again: its history is as it was, and what the page knew is gone. */
+export async function reload(): Promise<void> {
+  await page.close();
+  newPage();
+  freshPage();
+  await canvas();
 }
 /** The step on its way left the page, and Forward brought it back from the browser's cache: no popstate comes for it. */
 export function leftPage(): void { asked = 0; }

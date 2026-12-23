@@ -4,8 +4,8 @@
 // and a git worktree of its own (N-7).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo, WorkdirItem } from '@fleet/protocol';
-import { errorText, get, post, recentCwds, rememberCwd, ui, useSaved } from '../data/index.ts';
-import { baseName, browserProblem, COPY_GOES, Icon, Kbd, Modal, navigate, outOfUsage, relTime, shortPath, burstFrom, usageNow, vaultSpawnFields, worktreeProblem, type BrowserChoice } from '../kit/index.ts';
+import { errorText, get, post, recentCwds, rememberCwd, ui, useDraft, useSaved } from '../data/index.ts';
+import { baseName, browserProblem, COPY_GOES, Icon, Kbd, Modal, navigate, outOfUsage, relTime, shortPath, burstFrom, usageNow, vaultSpawnFields, WordsBack, worktreeProblem, type BrowserChoice } from '../kit/index.ts';
 import { useVaultChoices, VaultFields } from './VaultFields.tsx';
 
 export const MODELS: Array<{ value: string; label: string; hint: string }> = [
@@ -53,7 +53,11 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   const customModel = typedModel ?? kept ?? '';
   const [mode, setMode] = useSaved('ns.mode', 'default');
   const [autoRotate, setAutoRotate] = useSaved('ns.autoRotate', true);
-  const [prompt, setPrompt] = useState('');
+  // Kept as every prompt box's text is: a wrong tap closes the form and takes no words. While they are on their way they are
+  // only shown here, so a form opened meanwhile for the next session begins empty.
+  const [prompt, setPrompt] = useDraft('new-session');
+  const [sending, setSending] = useState<string | null>(null);
+  const [again, setAgain] = useState(prompt !== '');
   // Secrets and the browser start empty every time: a grant is decided per session, never remembered (UX rule 12). A browser
   // the owner just asked for, to log in to an account there (E-5), is that decision.
   const [secrets, setSecrets] = useState<string[]>([]);
@@ -68,6 +72,9 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   // On a phone the form is longer than the screen, and what refused the start would open below it.
   useEffect(() => { if (error) errorRef.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
   const cwdRef = useRef<HTMLInputElement>(null);
+  /** This very form is still open: a start can take as long as a copy of the repository does. */
+  const here = useRef(false);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
 
   /** Another computer has other accounts and folders. */
   const setNodeId = (id: string) => {
@@ -131,7 +138,10 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   }, [cwd, sessions]);
   const selected = items.find((d) => d.path === cwd.trim());
   const sessionName = (id: string) => sessions.find((s) => s.id === id)?.name ?? id.slice(0, 8);
-  const blocked = !node ? 'No computer is connected.' : !node.online ? `${node.name} is offline.` : ready.length === 0 ? 'no-account' : !cwd.trim() ? 'Choose a folder.'
+  /** A session needs an account that is logged in there: said with the way to add one before the first field, for the form may wait for it. */
+  const noAccount = node?.online && ready.length === 0 ? `No account is ready on ${node.name}.` : null;
+  /** Why it cannot start: said beside Start, which is always in sight. */
+  const blocked = !node ? 'No computer is connected.' : !node.online ? `${node.name} is offline.` : noAccount !== null ? noAccount : !cwd.trim() ? 'Choose a folder.'
     : isCustom && !customModel.trim() ? 'Write the model\'s id, or pick one above.'
     : browserProblem(browser, vaultChoices.profiles, nodeId, sessionName) ?? worktreeProblem(worktree, node);
 
@@ -140,30 +150,37 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
     if (busy || blocked) return;
     setBusy(true);
     setError(null);
+    const words = prompt, called = name.trim() || derivedName;
+    setSending(words);
+    setPrompt('');
     try {
-      const body: Record<string, unknown> = { nodeId, cwd: cwd.trim(), permissionMode: mode, autoRotate, name: name.trim() || derivedName };
+      const body: Record<string, unknown> = { nodeId, cwd: cwd.trim(), permissionMode: mode, autoRotate, name: called };
       if (accountId) body.accountId = accountId;
       const m = isCustom ? customModel.trim() : model;
       if (m) body.model = m;
-      if (prompt.trim()) body.prompt = prompt;
+      if (words.trim()) body.prompt = words;
       if (worktree) body.worktree = true;
       Object.assign(body, vaultSpawnFields(secrets, browser));
       const s = await post<SessionInfo>('/api/sessions', body);
       rememberCwd(nodeId, cwd.trim());
       if (isCustom) setModel(m);
+      const go = () => navigate(`/session/${encodeURIComponent(s.id)}`);
+      if (!here.current) { ui.made(`${s.name} started`, go); return; }
       burstFrom(submitRef.current);
       ui.close();
-      navigate(`/session/${encodeURIComponent(s.id)}`);
+      go();
     } catch (err) {
-      setError(errorText(err));
+      if (words) setPrompt((now) => (now ? `${words}\n${now}` : words));
+      if (here.current) setError(errorText(err)); else ui.toast('err', `${called} did not start`, errorText(err));
     } finally {
+      setSending(null);
       setBusy(false);
     }
   };
 
   return (
     <Modal title="New session" icon="terminal" onClose={() => ui.close()} wide testId="new-session-dialog">
-      <form className="form" onSubmit={submit} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void submit(); } }}>
+      <form className="form" data-testid="ns-form" onSubmit={submit} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void submit(); } }}>
         {nodes.length > 1 && (
           <div className="field">
             <span className="field-label">Computer</span>
@@ -174,6 +191,14 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
                 </button>
               ))}
             </div>
+          </div>
+        )}
+
+        {noAccount !== null && (
+          <div className="callout" data-testid="ns-no-account">
+            <Icon name="user" />
+            <span><b>{noAccount}</b> {spent ? `${spent}.` : 'A session needs a logged-in Claude account.'}</span>
+            <button type="button" className="btn btn-primary btn-small" onClick={() => ui.open({ kind: 'add-account', nodeId })} data-testid="ns-add-account">Add an account</button>
           </div>
         )}
 
@@ -206,7 +231,8 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
 
         <div className="field">
           <label className="field-label" htmlFor="ns-prompt">First prompt <span className="optional">optional</span></label>
-          <textarea id="ns-prompt" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="What should Claude do? Leave empty to just open the session." data-testid="ns-prompt" />
+          {again && !busy && <WordsBack onOver={() => { setPrompt(''); setAgain(false); }} testId="ns-kept" />}
+          <textarea id="ns-prompt" rows={3} value={sending ?? prompt} readOnly={busy} onChange={(e) => setPrompt(e.target.value)} placeholder="What should Claude do? Leave empty to just open the session." data-testid="ns-prompt" />
         </div>
 
         <div className="field">
@@ -259,18 +285,11 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
           </span>
         </label>
 
-        {blocked === 'no-account' && (
-          <div className="callout" data-testid="ns-no-account">
-            <Icon name="user" />
-            <span><b>No account is ready on {node?.name}.</b> {spent ? `${spent}.` : 'A session needs a logged-in Claude account.'}</span>
-            <button type="button" className="btn btn-primary btn-small" onClick={() => ui.open({ kind: 'add-account', nodeId })} data-testid="ns-add-account">Add an account</button>
-          </div>
-        )}
-        {blocked && blocked !== 'no-account' && <div className="hint hint-warn">{blocked}</div>}
         {error && <div ref={errorRef} className="error" role="alert" data-testid="form-error">{error}</div>}
 
-        <footer className="modal-foot form-foot">
-          <span className="foot-summary" title={cwd.trim()}>{name.trim() || derivedName} · {shortPath(cwd.trim()) || 'no folder'}</span>
+        <footer className="modal-foot form-foot" data-testid="ns-foot">
+          {blocked !== null ? <span className="foot-why hint-warn" role="status" data-testid="ns-why">{blocked}</span>
+            : <span className="foot-summary" title={cwd.trim()}>{name.trim() || derivedName} · {shortPath(cwd.trim()) || 'no folder'}</span>}
           <button type="button" className="btn" onClick={() => ui.close()}>Cancel</button>
           <button ref={submitRef} className="btn btn-primary btn-glow" type="submit" disabled={busy || !!blocked} data-testid="ns-submit">
             <Icon name="bolt" />{busy ? (worktree ? 'Copying the repository…' : 'Starting…') : 'Start session'} <Kbd>⌘↵</Kbd>

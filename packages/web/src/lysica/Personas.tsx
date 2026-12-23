@@ -3,8 +3,8 @@
 // persona wears its built-in persona's pictures (its look). A choice is undone from its toast; a change and a removal too.
 import { useEffect, useRef, useState } from 'react';
 import type { PersonaChoice } from '@fleet/protocol';
-import { canChoose, errorText, personas, ui, undoTo, unreadable, useCommander, type PersonaDraft } from '../data/index.ts';
-import { burst, burstFrom, Icon, Modal } from '../kit/index.ts';
+import { canChoose, errorText, personas, ui, undoTo, unreadable, useCommander, useDraft, type PersonaDraft } from '../data/index.ts';
+import { burst, burstFrom, Icon, Modal, WordsBack } from '../kit/index.ts';
 import { Portrait } from './Avatar.tsx';
 import { useManifest } from './useLysica.ts';
 
@@ -114,14 +114,28 @@ export function PersonasDialog({ edit }: { edit?: string }) {
   );
 }
 
+/**
+ * What is written in one field and not saved: kept as a prompt box's words are, so that a tap beside the form takes nothing.
+ * `saved`: what it says without that. A field that was only emptied reads as saved the next time.
+ */
+function useKept(box: string, saved = ''): { value: string; set: (v: string) => void; /** It opened with words that were never saved. */ kept: boolean; over: () => void } {
+  const [draft, setDraft] = useDraft(box);
+  const [value, setValue] = useState(draft || saved);
+  const [kept] = useState(draft !== '');
+  const set = (v: string) => { setValue(v); setDraft(v === saved ? '' : v); };
+  return { value, set, kept, over: () => set(saved) };
+}
+
 /** A persona of the owner's: the built-in one it starts from (its pictures, and every field left empty), and its own name,
  *  who she is, how she speaks and her voice. */
 function PersonaForm({ saved, builtIns, onBack }: { saved: PersonaChoice | null; builtIns: PersonaChoice[]; onBack: () => void }) {
-  const [base, setBase] = useState(saved?.base ?? builtIns[0]?.id ?? 'lysica');
-  const [name, setName] = useState(saved?.own.name ?? '');
-  const [identity, setIdentity] = useState(saved?.own.identity ?? '');
-  const [style, setStyle] = useState(saved?.own.style ?? '');
-  const [voice, setVoice] = useState(saved?.own.voice ?? '');
+  const box = `persona.${saved?.id ?? 'new'}`;
+  const start = useKept(`${box}.base`, saved?.base ?? builtIns[0]?.id ?? 'lysica'), base = start.value;
+  const name = useKept(`${box}.name`, saved?.own.name), identity = useKept(`${box}.identity`, saved?.own.identity);
+  const style = useKept(`${box}.style`, saved?.own.style), voice = useKept(`${box}.voice`, saved?.own.voice);
+  const fields = [start, name, identity, style, voice];
+  const [again, setAgain] = useState(fields.some((f) => f.kept));
+  const startOver = () => { for (const f of fields) f.over(); setAgain(false); };
   const [now, setNow] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -129,15 +143,16 @@ function PersonaForm({ saved, builtIns, onBack }: { saved: PersonaChoice | null;
   const from = builtIns.find((b) => b.id === base) ?? builtIns[0];
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy || !name.trim()) return;
+    if (busy || !name.value.trim()) return;
     setBusy(true);
     setError(null);
-    const draft: PersonaDraft = { base, name: name.trim() };
-    if (identity.trim()) draft.identity = identity.trim();
-    if (style.trim()) draft.style = style.trim();
-    if (voice.trim()) draft.voice = voice.trim();
+    const draft: PersonaDraft = { base, name: name.value.trim() };
+    if (identity.value.trim()) draft.identity = identity.value.trim();
+    if (style.value.trim()) draft.style = style.value.trim();
+    if (voice.value.trim()) draft.voice = voice.value.trim();
     try {
       await personas.save(draft, saved ? { id: saved.id } : { choose: now });
+      for (const f of fields) f.over();
       burstFrom(submitRef.current);
       // Changed, she can be put back as she was; new, she is removed from the list.
       if (saved) ui.undoable(`Saved ${draft.name}`, () => personas.save({ base: saved.base, ...saved.own }, { id: saved.id }));
@@ -147,12 +162,13 @@ function PersonaForm({ saved, builtIns, onBack }: { saved: PersonaChoice | null;
   };
   return (
     <Modal title={saved ? `Change ${saved.name}` : 'Make your own commander'} icon="moon" onClose={() => ui.close()} testId="persona-form" wide>
-      <form className="form" onSubmit={submit}>
+      <form className="form" onSubmit={submit} data-testid="persona-fields">
+        {again && <WordsBack onOver={startOver} testId="persona-kept" />}
         <div className="field">
           <span className="field-label">Starts from</span>
           <div className="persona-bases" role="radiogroup" aria-label="Starts from">
             {builtIns.map((b) => (
-              <button type="button" key={b.id} role="radio" aria-checked={base === b.id} className={`persona-base${base === b.id ? ' on' : ''}`} onClick={() => setBase(b.id)} data-testid={`persona-base-${b.id}`}>
+              <button type="button" key={b.id} role="radio" aria-checked={base === b.id} className={`persona-base${base === b.id ? ' on' : ''}`} onClick={() => start.set(b.id)} data-testid={`persona-base-${b.id}`}>
                 <LookPortrait look={b.look} size={44} /><span>{b.name}</span>
               </button>
             ))}
@@ -161,20 +177,20 @@ function PersonaForm({ saved, builtIns, onBack }: { saved: PersonaChoice | null;
         </div>
         <div className="field">
           <label className="field-label" htmlFor="persona-name">Name</label>
-          <input id="persona-name" value={name} autoFocus maxLength={40} placeholder={from?.name === 'Lysica' ? 'Nova' : 'Vega'} onChange={(e) => setName(e.target.value)} data-testid="persona-name" />
+          <input id="persona-name" value={name.value} autoFocus maxLength={40} placeholder={from?.name === 'Lysica' ? 'Nova' : 'Vega'} onChange={(e) => name.set(e.target.value)} data-testid="persona-name" />
         </div>
         <div className="field">
           <label className="field-label" htmlFor="persona-identity">Who she is <span className="optional">optional</span></label>
-          <textarea id="persona-identity" rows={3} maxLength={4000} value={identity} placeholder={from?.identity} onChange={(e) => setIdentity(e.target.value)} data-testid="persona-identity" />
+          <textarea id="persona-identity" rows={3} maxLength={4000} value={identity.value} placeholder={from?.identity} onChange={(e) => identity.set(e.target.value)} data-testid="persona-identity" />
         </div>
         <div className="field">
           <label className="field-label" htmlFor="persona-style">How she speaks <span className="optional">optional</span></label>
-          <textarea id="persona-style" rows={3} maxLength={4000} value={style} placeholder={from?.style} onChange={(e) => setStyle(e.target.value)} data-testid="persona-style" />
+          <textarea id="persona-style" rows={3} maxLength={4000} value={style.value} placeholder={from?.style} onChange={(e) => style.set(e.target.value)} data-testid="persona-style" />
           <span className="field-hint">Her rules of safety, scope and truth are Fleet's: nothing here changes them.</span>
         </div>
         <div className="field">
           <label className="field-label" htmlFor="persona-voice">Voice <span className="optional">optional</span></label>
-          <input id="persona-voice" maxLength={40} value={voice} placeholder={from?.voice} autoComplete="off" spellCheck={false} onChange={(e) => setVoice(e.target.value)} data-testid="persona-voice" />
+          <input id="persona-voice" maxLength={40} value={voice.value} placeholder={from?.voice} autoComplete="off" spellCheck={false} onChange={(e) => voice.set(e.target.value)} data-testid="persona-voice" />
           <span className="field-hint">A Gemini prebuilt voice, such as Kore, Puck or Sulafat.</span>
         </div>
         {!saved && (
@@ -186,7 +202,7 @@ function PersonaForm({ saved, builtIns, onBack }: { saved: PersonaChoice | null;
         {error && <div className="error" data-testid="persona-form-error">{error}</div>}
         <footer className="modal-foot">
           <button type="button" className="btn" onClick={onBack}>Back</button>
-          <button ref={submitRef} className="btn btn-primary" type="submit" disabled={busy || !name.trim()} data-testid="persona-save"><Icon name="check" />{busy ? 'Saving…' : 'Save'}</button>
+          <button ref={submitRef} className="btn btn-primary" type="submit" disabled={busy || !name.value.trim()} data-testid="persona-save"><Icon name="check" />{busy ? 'Saving…' : 'Save'}</button>
         </footer>
       </form>
     </Modal>

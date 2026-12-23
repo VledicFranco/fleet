@@ -3,7 +3,7 @@
 // lives only in this dialog's state and is gone when it closes.
 import { useRef, useState } from 'react';
 import { errorText, named, ui, vault } from '../data/index.ts';
-import { burstFrom, Icon, Modal, vaultNameProblem } from '../kit/index.ts';
+import { AnswerButton, burstFrom, Icon, Modal, vaultNameProblem } from '../kit/index.ts';
 
 export function SecretDialog({ name: fixedName, note: oldNote, agents: oldAgents, taken, onSaved }: { name?: string; note?: string; agents?: boolean; taken: string[]; onSaved: () => void }) {
   const replacing = fixedName !== undefined;
@@ -125,10 +125,10 @@ export function RevealDialog({ name }: { name: string }) {
   return (
     <Modal title={`Reveal ${name}`} icon="eye" onClose={() => ui.close()} testId="vault-reveal-dialog">
       {value === null ? (
-        <form className="form" onSubmit={reveal}>
+        <form className="form" onSubmit={reveal} data-testid="vault-reveal-form">
           <p className="modal-text">Show this value on screen? It shows here only, until you close this.</p>
           {error && <div className="error" data-testid="vault-reveal-error">{error}</div>}
-          <footer className="modal-foot">
+          <footer className="modal-foot" data-testid="vault-reveal-foot">
             <button type="button" className="btn" onClick={() => ui.close()}>Cancel</button>
             <button className="btn btn-primary" type="submit" autoFocus disabled={busy} data-testid="vault-reveal-submit"><Icon name="eye" />{busy ? 'Opening…' : 'Reveal'}</button>
           </footer>
@@ -138,9 +138,10 @@ export function RevealDialog({ name }: { name: string }) {
           <div className="combo">
             <input ref={valueRef} className="mono grow" readOnly value={value} onFocus={(e) => e.currentTarget.select()} aria-label={`${name} value`} data-testid="vault-reveal-value" />
           </div>
-          <footer className="modal-foot">
-            <button type="button" className="btn" onClick={() => void copy()} data-testid="vault-copy"><Icon name="copy" /> Copy</button>
-            <button type="button" className="btn btn-primary" onClick={() => ui.close()} data-testid="vault-hide">Hide</button>
+          {/* A second press on «Reveal» lands where it stood: on «Copy», which takes none for a moment, and never on «Hide». */}
+          <footer className="modal-foot" data-testid="vault-reveal-foot">
+            <button type="button" className="btn" onClick={() => ui.close()} data-testid="vault-hide">Hide</button>
+            <AnswerButton type="button" answers={name} className="btn btn-primary" onClick={() => void copy()} data-testid="vault-copy"><Icon name="copy" /> Copy</AnswerButton>
           </footer>
         </div>
       )}

@@ -134,6 +134,8 @@ export function useBackCloses(open: boolean, close: () => void): void {
       });
     };
   }, [open]);
+  // Loaded again while a dialog stood open: its entry is still the one on show, and a Back from it would do nothing to see.
+  useEffect(offDialog, []);
 }
 
 /**
@@ -174,7 +176,7 @@ function replaceInTurn(): void {
   if (stepping) { if (!stepping.includes(replaceInTurn)) stepping.push(replaceInTurn); return; }
   if (dialogs || closeAfter !== null) return;
   if (!onShow(replacing.from)) { replacing = null; return; }
-  // A dialog's entry still there with no dialog open (closed just now, or come back to by Forward or a reload): off it
+  // A dialog's entry still there with no dialog open (closed just now, or come back to by Forward): off it
   // first, so that the page under it is the one replaced.
   if (entry().dialog) { stepBack(); inTurn(replaceInTurn); return; }
   const { path } = replacing;
@@ -194,7 +196,7 @@ export function closePanel(): void { closing(dialogs > 0); }
 function closing(under: boolean): void {
   if (inTurn(() => closing(under))) return;
   if (under && dialogs) { closeAfter = location.hash; return; }
-  // A dialog's entry still there (closed just now, or come back to by Back, Forward or a reload): off it first, for a step
+  // A dialog's entry still there (closed just now, or come back to by Back or Forward): off it first, for a step
   // back from it lands on this panel and does not leave it.
   if (entry().dialog) { stepBack(); inTurn(() => closing(false)); return; }
   if (parseRoute(location.hash).name === 'fleet') return;

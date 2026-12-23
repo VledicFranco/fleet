@@ -135,6 +135,14 @@ export function useHeldFocus(box: RefObject<HTMLElement>): void {
 }
 
 /** A dialog over everything, outside the page it was opened from: what is behind it is out of reach meanwhile (app/App.tsx). */
+/** Over the words a form was left with the last time, which are back in it: that they are, and the way to be without them. */
+export const WordsBack = ({ onOver, testId }: { onOver: () => void; testId: string }) => (
+  <div className="words-back" data-testid={testId}>
+    <span>What you wrote last time is still here.</span>
+    <button type="button" className="btn btn-small" onClick={onOver} data-testid={`${testId}-over`}>Start over</button>
+  </div>
+);
+
 export function Modal({ title, icon, onClose, children, wide, testId }: { title: string; icon?: IconName; onClose: () => void; children: ReactNode; wide?: boolean; testId?: string }) {
   const box = useRef<HTMLDivElement>(null);
   useHeldFocus(box);
@@ -145,7 +153,8 @@ export function Modal({ title, icon, onClose, children, wide, testId }: { title:
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return createPortal(
-    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    // The second half of a double click on what opened it lands beside it as well as in it.
+    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !arriving) onClose(); }}>
       <div ref={box} className={`modal${wide ? ' modal-wide' : ''}${arriving}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} data-testid={testId}>
         <header className="modal-head">
           <h2>{icon && <Icon name={icon} size={18} />}{title}</h2>
@@ -192,6 +201,8 @@ export function Toasts() {
         <div key={t.id} className={`toast toast-${t.tone}`} data-testid="toast" onClick={() => ui.dismiss(t.id)}>
           <Icon name={t.tone === 'ok' ? 'check' : t.tone === 'info' ? 'sparkles' : 'alert'} />
           <div><b>{t.title}</b>{t.body && <div className="muted small">{t.body}</div>}</div>
+          {/* It comes by itself, over what is being done: a tap that was on its way neither goes there nor takes it off. */}
+          {t.open && <span onClick={(e) => e.stopPropagation()}><AnswerButton answers={t.title} className="btn btn-small" onClick={() => { ui.dismiss(t.id); t.open!(); }} data-testid="toast-open">Open</AnswerButton></span>}
           {t.undo && <button className="btn btn-small" onClick={(e) => { e.stopPropagation(); ui.dismiss(t.id); t.undo!().catch((why) => ui.toast('err', 'That could not be undone', errorText(why))); }} data-testid="toast-undo">Undo</button>}
         </div>
       ))}

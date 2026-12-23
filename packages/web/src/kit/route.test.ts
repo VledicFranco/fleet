@@ -9,7 +9,7 @@ import { createElement } from 'react';
 import { draw, happens, wait } from '../page.testkit.ts';
 import { closePanel, navigate } from './route.ts';
 import { PageLink } from './widgets.tsx';
-import { asked, at, canvas, closed, dialog, fresh, land, leftPage, onCanvas, page, settled, tell, vault } from './history.testkit.ts';
+import { asked, at, canvas, closed, dialog, fresh, land, leftPage, onCanvas, page, reload, settled, tell, vault } from './history.testkit.ts';
 
 beforeEach(fresh);
 
@@ -112,7 +112,38 @@ test('a panel closed once its dialog closed is closed once: opened again, a dial
   await settled('vault', 1);
 });
 
-test('a dialog\'s entry come back to by Forward or a reload, with no dialog open: Escape steps off it, then out', async () => {
+test('the page loaded again with a dialog open: it steps off the dialog\'s entry by itself, and one Back then leaves the page', async () => {
+  await vault();
+  await dialog(true);
+  await reload();
+  assert.equal(page.text('route'), 'vault');
+  assert.equal(asked, 1, 'off the entry of a dialog that is not there any more');
+  await land();
+  history.back(); // the owner's
+  await land();
+  await settled('fleet', 0);
+});
+
+test('a dialog opened before that step has landed keeps an entry of its own; a page loaded again with none open takes no step', async () => {
+  await vault();
+  await dialog(true);
+  await reload();
+  await dialog(true); // N
+  await land();
+  assert.deepEqual([closed, page.text('route'), (history.state as { dialog?: boolean }).dialog, at], [0, 'vault', true, 2]);
+  await dialog(false);
+  await wait(10);
+  await land();
+  await page.close();
+
+  fresh();
+  await vault();
+  await reload();
+  assert.equal(asked, 0);
+  await settled('vault', 1);
+});
+
+test('a dialog\'s entry come back to by Forward, with no dialog open: Escape steps off it, then out', async () => {
   await vault();
   history.pushState({ ...(history.state as object), dialog: true }, '');
   closePanel();
