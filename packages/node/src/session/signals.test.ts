@@ -47,6 +47,8 @@ test('a plan asks as the text it is, and with whatever else a yes to it would al
   assert.deepEqual(ask({ plan: 'Test it', allowedPrompts: [{ tool: 'Bash', prompt: 'run the tests' }] }), ['Test it\n\nWith it: {"allowedPrompts":[{"tool":"Bash","prompt":"run the tests"}]}', '{plan, allowedPrompts}']);
   assert.equal(ask({ plan: 'Push\u202e it' })[0], 'Push\\u{202e} it');
   assert.match(ask({ plan: 'x'.repeat(4100) })[0]!, /^x{4000}… \(100 more characters/);
+  // A long plan is cut by itself: what a yes would allow beside it is still there.
+  assert.match(ask({ plan: 'x'.repeat(4100), allowedPrompts: ['delete everything'] })[0]!, /^x{4000}… \(100 more characters: read them in the terminal\)\n\nWith it: \{"allowedPrompts":\["delete everything"\]\}$/);
   assert.deepEqual([{ plan: ' ' }, { plan: 7 }, {}, null].map((x) => ask(x)[0]), ['{"plan":" "}', '{"plan":7}', '', '']);
 });
 

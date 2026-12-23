@@ -36,11 +36,11 @@ const whole = (s: string): string => {
   return s.length > MAX_ASKED ? `${shown}… (${s.length - MAX_ASKED} more characters: read them in the terminal)` : shown;
 };
 
-/** What a yes would allow, for whoever answers: a plan as its text, then whatever else was given with it. (Where it is kept is nothing that a yes allows.) */
+/** What a yes would allow, for whoever answers: a plan as its text, then whatever else was given with it, each cut by itself. (Where it is kept is nothing that a yes allows.) */
 const askedFor = (tool: unknown, input: unknown): string => {
   const { plan, planFilePath: _, ...more } = (tool === 'ExitPlanMode' && input ? input : {}) as Record<string, unknown>;
   if (typeof plan !== 'string' || !plan.trim()) return whole(inputOf(input, JSON.stringify));
-  return whole(plan.replaceAll('\r\n', '\n').trim() + (Object.keys(more).length ? `\n\nWith it: ${JSON.stringify(more)}` : ''));
+  return whole(plan.replaceAll('\r\n', '\n').trim()) + (Object.keys(more).length ? `\n\nWith it: ${whole(JSON.stringify(more))}` : '');
 };
 /** The same for the audit log, which keeps it. */
 const briefOf = (input: unknown): string => whole(inputOf(input, namesOnly));
