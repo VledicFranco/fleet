@@ -175,16 +175,20 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - **A wrong tap takes no words.** The first prompt of a session and what is written about a commander stay on this device
   until Start or until they are saved, however the form was closed. The form says that they are from last time until something
   is written in it, with «Start over», which its toast undoes. In New session it never joins them to another session's: with
-  those in the form they wait for the next one, and a toast says so. No other form keeps what was typed in it, a secret least of
-  all.
+  those in the form, also those that a start of it went with, they wait for the next one, and a toast says so. No other form keeps
+  what was typed in it, a secret least of all.
 - **Words that were sent are not shown as unsent.** A page loaded again while a session starts forgets them, for they may be
   read already, and does not hear it if that start is refused. Those of a refused start come back into its form or, once that
   was left, into the next New session that opens empty, never into the one where another session is being written. When no
-  answer comes the page looks for the session for 10 s (3 s where it was without the hub as it asked: it cannot tell which
-  are new). Its form says meanwhile, beside Start, to keep the page open: closed then, it loses the words. Still not there,
-  it says only that («No answer about shop»), and the form says so over the words while half of them are in it.
-- **Two starts of one page are never taken for each other.** A form opened while one is on its way proposes another name;
-  where the owner gives both one name, one of them that gets no answer is said to have none, and its words are kept.
+  answer comes the page waits 10 s more for the session. Its form says meanwhile, beside Start, to keep the page open: closed then,
+  it loses the words. Still not there, it says only that («No answer about shop»), and a form that has the words later says so over
+  them while half of them are in it. Should the session come after all, a toast says that it started, and its words are kept no
+  more, but for what the owner made of them since. A page loaded again meanwhile says it over the words it shows, or opens the
+  next form without them.
+- **Pressed once, a start starts one session, and only that one is taken for it.** The page gives it an id, which the hub starts
+  once however often the browser sends it, and which the session carries («A start sent twice», `docs/spec.md`). Another session
+  of its name, the commander's or another start's, is never said to be it. Start pressed again is another start: the form has said
+  by then to look at the map first.
 - **A form that was left takes its owner nowhere.** A session that started, a commander who was saved and an account that was
   added since are a toast, with «Open» where there is something to go to, and one that failed says why. What is open by then
   stays open.

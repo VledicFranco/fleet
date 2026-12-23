@@ -1,84 +1,90 @@
-// What becomes of a start that did not end well. When no answer came the session may be there all the same: it is looked for.
+// What becomes of a start that did not end well. The page gives each start an id of its own, which its computer keeps with the
+// session: by that alone a session is known as the one that was asked for, whatever the line did and whenever it appears.
 // The words of one whose form was left wait here, in this browser, for the next form that opens empty: in one that is being
 // written in they would be another session's too.
 import type { SessionInfo } from '@fleet/protocol';
 import { draftOf, post, unanswered, wsManager } from '../data/index.ts';
 
-/** How long it is looked for: a phone has its hub again in less, most times. */
-const LOOK_MS = 10_000, STEP_MS = 250;
-/** A page being loaded again cuts its own requests, and is gone in less than this: it brings nothing back as unsent. */
-const LEAVING_MS = 3000;
+/** How long a form waits for its session once the request failed without an answer: a phone has its hub again in less, most times. A page that was loaded again is gone by then: it brings nothing back as unsent. */
+const LOOK_MS = 10_000;
 
-/** A start of this page whose session is not known: on its way, looked for or, once `over`, never heard of. `alike`: another of them has its name. */
-interface Start { nodeId: string; name: string; asked: string; over: boolean; alike: boolean }
-const unknown = new Set<Start>();
-/** The names of those on their way: a form opened meanwhile proposes another, for the hub may have the session already. */
-export const namesOnTheirWay = (): string[] => [...unknown].filter((s) => !s.over).map((s) => s.name);
+/** Nobody said what became of a start: its session, should there be one, has this id. */
+export class NoAnswer extends Error {
+  readonly id: string;
+  constructor(id: string) { super('no answer'); this.id = id; }
+}
+
+/** The page may be served by plain http inside the VPN, where a browser has no crypto.randomUUID. */
+const newId = (): string => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+/** The session of the start with this id, once it is on the page's map. */
+export const begun = (id: string | undefined): SessionInfo | undefined => (id ? wsManager.getState().sessions.find((s) => s.spawnId === id) : undefined);
 
 /**
- * Starts a session: the one in the hub's answer or, when none came, the one of that name which its computer has since. A page that
- * was without the hub as it asked cannot tell which are new; nor, when two starts of its own had one name there, whose it is: then
- * none is taken. An earlier one that was never heard of does not count if it asked for exactly the same: whichever of the two is
- * found does that. `waits` is called once the request failed without an answer. Throws the hub's refusal, or that nobody answered.
+ * Starts a session, at most one however often the browser sends the request (the hub knows it by its id): the one in the hub's
+ * answer, or the one with that id once the page hears of it, whichever is first. `waits` is called when the request failed without
+ * an answer. Throws the hub's refusal, or `NoAnswer` when nothing came of it in LOOK_MS more; should its session appear after that,
+ * as long as this page lives, its words are no longer kept, for it has them, and `late` is called.
  *
- * Known limit: the hub gives a start no mark that its page could know it by. Another session of that name, begun on that
- * computer after this one was asked for (by the commander, or in another page or on another device; a request can hang for
- * minutes), is taken for it; and one that comes later than it is looked for (a copy of a large repository) is not seen as it:
- * then its words are offered again, with the doubt said over them. And a browser sends a request again by itself when its line
- * is cut before any answer (Chrome, up to nine times as measured): the hub then starts one session for each, and the page goes
- * to one of them.
+ * What the page cannot know: a start that never reached the hub, and one that was refused with the answer lost, look the same as
+ * one that is still to begin. It says then that nobody answered, never that it started or did not.
  */
-export async function started(body: Record<string, unknown> & { nodeId: string; name: string }, waits: () => void): Promise<SessionInfo> {
-  const { connected, sessions } = wsManager.getState(), before = new Set(sessions.map((s) => s.id));
-  const mine: Start = { nodeId: body.nodeId, name: body.name, asked: JSON.stringify(body), over: false, alike: false };
-  for (const s of unknown) if (s.nodeId === mine.nodeId && s.name === mine.name && !(s.over && s.asked === mine.asked)) s.alike = mine.alike = true;
-  unknown.add(mine);
-  try {
-    const made = await post<SessionInfo>('/api/sessions', body);
-    unknown.delete(mine);
-    return made;
-  } catch (e) {
-    if (!unanswered(e)) { unknown.delete(mine); throw e; }
+export async function started(body: Record<string, unknown>, waits: () => void, late: (s: SessionInfo) => void): Promise<SessionInfo> {
+  const id = newId();
+  let off = (): void => undefined;
+  const appears = new Promise<SessionInfo>((is) => {
+    off = wsManager.subscribe(() => { const s = begun(id); if (s) { off(); is(s); } });
+  });
+  const answer = post<SessionInfo>('/api/sessions', { ...body, spawnId: id }).catch(async (e: unknown) => {
+    if (!unanswered(e)) { off(); throw e; }
     waits();
-    for (let left = connected ? LOOK_MS : LEAVING_MS; left > 0; left -= STEP_MS) {
-      await new Promise((r) => { setTimeout(r, STEP_MS); });
-      const made = connected && !mine.alike && wsManager.getState().sessions.find((s) => s.nodeId === mine.nodeId && s.name === mine.name && !before.has(s.id));
-      if (made) { unknown.delete(mine); return made; }
-    }
-    mine.over = true;
+    await new Promise((r) => { setTimeout(r, LOOK_MS); });
+    throw new NoAnswer(id);
+  });
+  try { return await Promise.race([appears, answer]); } catch (e) {
+    if (e instanceof NoAnswer) void appears.then((s) => { drop(); late(s); });
     throw e;
   }
 }
 
-/** Words of New session, and the name of the start they went with, if nobody answered that one. */
-export interface Unsent { words: string; lost: string }
+/** A start that nobody answered: the words that went with it, its name and its id. */
+interface Doubt { words: string; name: string; id: string }
+/** Words of New session, as the owner has them now, and the start they went with, if nobody answered that one. */
+export interface Unsent { words: string; doubt?: Doubt }
 const read = <T>(raw: string, none: T): T => { try { return JSON.parse(raw) as T; } catch { return none; } };
-/** The boxes of New session: its first prompt, and the `Unsent` in it whose start nobody answered. */
+/** The boxes of New session: its first prompt, and the `Doubt` over it. */
 export const WORDS = 'new-session', LOST = 'new-session.lost';
 const waiting = draftOf('new-session.unsent');
 const all = (): Unsent[] => read(waiting.get(), []);
+const keep = (these: Unsent[]): void => waiting.set(these.length ? JSON.stringify(these) : '');
+const box = (): Unsent => ({ words: draftOf(WORDS).get(), doubt: read<Doubt | undefined>(draftOf(LOST).get(), undefined) });
 
-export function putInBox(u: Unsent): void {
-  draftOf(WORDS).set(u.words);
-  draftOf(LOST).set(u.lost && JSON.stringify(u));
+export function putInBox({ words, doubt }: Unsent): void {
+  draftOf(WORDS).set(words);
+  draftOf(LOST).set(doubt ? JSON.stringify(doubt) : '');
 }
 
-/** The start that nobody answered whose words `box` holds, as LOST has it: half of them (as spaces divide them) are enough, for the owner may have mended them. */
-export function lostIn(box: string, raw: string): string {
-  const { words, lost } = read<Unsent>(raw, { words: '', lost: '' });
-  if (!lost) return '';
-  const sent = words.split(/\s+/), now = new Set(box.split(/\s+/));
-  return sent.filter((w) => now.has(w)).length * 2 >= sent.length ? lost : '';
+/** What the box holds. It is still about that start while half of the words that went (as spaces divide them) are in it, for the owner may have mended them; once that one's session is there, all of them. */
+export function inBox(): Unsent {
+  const { words, doubt } = box();
+  if (!doubt) return { words };
+  const went = doubt.words.split(/\s+/), here = new Set(words.split(/\s+/));
+  return (begun(doubt.id) ? words === doubt.words : went.filter((w) => here.has(w)).length * 2 >= went.length) ? { words, doubt } : { words };
 }
 
-export function keepUnsent(u: Unsent): void { waiting.set(JSON.stringify([...all(), u])); }
+export function keepUnsent(u: Unsent): void { keep([...all(), u]); }
 
-/** For a form that opens: whether it does so with words. With none written since, they are those that were kept last. */
-export function opensWithWords(): boolean {
-  const box = draftOf(WORDS), kept = box.get() ? [] : all(), next = kept.pop();
-  if (next) {
-    putInBox(next);
-    waiting.set(kept.length ? JSON.stringify(kept) : '');
-  }
-  return box.get() !== '';
+/** Words whose session is known by now are no longer kept, for it has them: only what the owner made of them since. */
+function drop(): void {
+  const left = (u: Unsent): Unsent => (begun(u.doubt?.id) ? { words: u.words === u.doubt?.words ? '' : u.words } : u);
+  keep(all().map(left).filter((u) => u.words));
+  putInBox(left(box()));
+}
+
+/** For a form that opens: with no words in it, it does so with those that were kept last. */
+export function opens(): void {
+  drop();
+  const kept = all(), next = box().words ? undefined : kept.pop();
+  if (!next) return;
+  putInBox(next);
+  keep(kept);
 }

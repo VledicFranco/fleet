@@ -1,6 +1,7 @@
 // A form on the smallest phone: it says why it cannot start where the owner looks, a wrong tap takes no words with it, the
 // tap that opened a dialog does not close it, a reload costs no second Back, and what a start does when it ends later than
 // the owner waited. And a login from the phone alone: the way to its page comes into sight above the keys that asked for it.
+import net from 'node:net';
 import { test, expect, type Page } from '@playwright/test';
 import type { AccountInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
@@ -106,7 +107,7 @@ test('a wrong tap takes no words: a first prompt is there again, after a reload 
   await expect(page.getByTestId('ns-prompt')).toHaveValue(WORDS);
   await expect(page.getByTestId('ns-kept')).toBeVisible();
   // As after a start nobody answered, of a session with a long name: said in full beside a whole button, and gone without moving the box.
-  await page.evaluate((words) => localStorage.setItem('fleet.draft.new-session.lost', JSON.stringify({ words, lost: 'x'.repeat(64) })), WORDS);
+  await page.evaluate((words) => localStorage.setItem('fleet.draft.new-session.lost', JSON.stringify({ words, name: 'x'.repeat(64), id: 'lost' })), WORDS);
   await page.reload();
   await page.getByTestId('new-session').click();
   await expect(page.getByTestId('ns-kept')).toContainText('No answer came back about xxx');
@@ -139,7 +140,7 @@ test('a start that ends after the owner went on leaves them where they are, and 
   await login(page, fleet);
   let go = () => {};
   const held = new Promise<void>((r) => { go = r; });
-  const sent: Array<{ prompt?: string; name?: string }> = [];
+  const sent: Array<{ prompt?: string }> = [];
   await page.route('**/api/sessions', async (route) => {
     if (route.request().method() === 'POST') { sent.push(route.request().postDataJSON() as (typeof sent)[number]); await held; }
     await route.continue();
@@ -152,7 +153,6 @@ test('a start that ends after the owner went on leaves them where they are, and 
   await expect(page.getByTestId('new-session-dialog')).toHaveCount(0);
   await page.getByTestId('new-session').click();
   await expect(page.getByTestId('ns-prompt')).toHaveValue('');
-  await expect(page.getByTestId('ns-name'), 'not the name of the one on its way').toHaveAttribute('placeholder', `${sent[0].name}-2`);
   await page.getByTestId('ns-prompt').fill(WORDS);
   go();
   const told = page.getByTestId('toast').filter({ hasText: 'started' });
@@ -169,39 +169,70 @@ test('a start that ends after the owner went on leaves them where they are, and 
 test('a start whose answer never came: found where it runs, and never there as unsent, not in a page loaded again either', async ({ page }) => {
   await ready();
   await login(page, fleet);
-  let go = () => {}, taken = () => {}, cut = () => {}, lose = false;
-  const held = new Promise<void>((r) => { go = r; }), took = new Promise<void>((r) => { taken = r; }), left = new Promise<void>((r) => { cut = r; });
+  // A start waits on the line until it is let go: the hub starts it then, and its answer is lost.
+  const onTheirWay: Array<() => void> = [];
   await page.route('**/api/sessions', async (route) => {
     if (route.request().method() !== 'POST') { await route.continue(); return; }
-    const answer = await route.fetch(); // the hub has it
-    taken();
-    if (lose) { await left; await route.abort('connectionreset'); return; }
-    await held;
-    await route.fulfill({ response: answer }).catch(() => undefined); // to a page that is gone
+    await new Promise<void>((r) => { onTheirWay.push(r); });
+    await route.fetch();
+    await route.abort('connectionreset').catch(() => undefined); // to a page that is gone
   });
+  const went = (n: number) => expect.poll(() => onTheirWay.length).toBe(n);
   const form = async () => { await page.getByTestId('new-session').click(); await expect(page.getByTestId('ns-prompt')).toBeVisible(); };
   await form();
   await page.getByTestId('ns-name').fill('reloaded');
   await page.getByTestId('ns-prompt').fill(WORDS);
   await page.getByTestId('ns-submit').click();
-  await took;
+  await went(1);
   await expect(page.getByTestId('ns-submit')).toHaveText(/Starting/);
   await page.reload();
   await form();
   await expect(page.getByTestId('ns-prompt')).toHaveValue('');
   await expect(page.getByTestId('ns-kept')).toHaveCount(0);
-  go();
-  lose = true;
+  onTheirWay[0]();
   await page.getByTestId('ns-name').fill('answerless');
   await page.getByTestId('ns-prompt').fill('hello from the phone');
   await page.getByTestId('ns-submit').click();
+  await went(2);
   await page.goBack();
   await expect(page.getByTestId('new-session-dialog')).toHaveCount(0);
-  cut();
+  onTheirWay[1]();
   await expect(page.getByTestId('toast').filter({ hasText: 'answerless started' })).toBeVisible();
   await form();
   await expect(page.getByTestId('ns-prompt')).toHaveValue('');
   await expect(page.getByTestId('ns-kept')).toHaveCount(0);
   const { sessions } = await fleet.state();
   expect(sessions.filter((s) => s.name === 'reloaded' || s.name === 'answerless').map((s) => s.name).sort()).toEqual(['answerless', 'reloaded']);
+});
+
+test('a line that is cut before any answer: the browser sends the start again by itself, and one session starts', async ({ page }) => {
+  await ready();
+  // Between the page and the hub: what asks for a start goes through, and the first three times nothing comes back.
+  let came = 0;
+  const open = new Set<net.Socket>();
+  const line = net.createServer((from) => {
+    const to = net.connect(fleet.port, '127.0.0.1');
+    for (const [a, b] of [[from, to], [to, from]]) { open.add(a); a.on('error', () => undefined).on('close', () => { open.delete(a); b.destroy(); }); }
+    to.pipe(from);
+    from.on('data', (d) => {
+      to.write(d);
+      if (!d.toString('latin1', 0, 19).startsWith('POST /api/sessions ') || ++came > 3) return;
+      to.unpipe(from);
+      setTimeout(() => from.resetAndDestroy(), 200);
+    });
+  });
+  await new Promise<void>((r) => { line.listen(0, '127.0.0.1', r); });
+  try {
+    await page.goto(`http://127.0.0.1:${(line.address() as net.AddressInfo).port}`);
+    await page.getByTestId('new-session').click();
+    await page.getByTestId('ns-name').fill('cut');
+    await page.getByTestId('ns-prompt').fill('hello from the phone');
+    await page.getByTestId('ns-submit').click();
+    await page.waitForURL(/#\/session\//);
+    await expect.poll(() => came, 'the browser sent it again').toBeGreaterThan(1);
+    await page.waitForTimeout(1500); // for the sessions that must not come
+    const { sessions } = await fleet.state(), cut = sessions.filter((s) => s.name === 'cut');
+    expect(cut).toHaveLength(1);
+    expect(page.url()).toContain(cut[0].id);
+  } finally { line.close(); for (const s of open) s.destroy(); }
 });
