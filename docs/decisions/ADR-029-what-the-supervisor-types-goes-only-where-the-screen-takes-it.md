@@ -33,7 +33,9 @@
 5. **At a trust question that is no start's, nobody's prompt is typed,** the owner's neither: its Enter would be the yes to a folder
    she may have chosen. At any trust question no answer to a card is typed either, whoever gives it: the card asks something else.
    Only Claude Code's own words make a question one of trust: no path, no call written out, and nothing under the title of a
-   permission Fleet knows, of «Tool use» or of a skill. Those hold what a call was given.
+   permission Fleet knows, as that holds what a call was given: those of the tools with a dialog of their own, «Tool use», a skill's,
+   «Read file», «Monitor» and the sandbox's «Network request outside of sandbox». In 2.1.112's published source every tool's permission
+   has one of these titles but «Enter plan mode?», where nobody else has words. Under any other title nobody can tell whose words they are («Not closed»).
 6. **A yes to trust belongs to one start** (`packages/node/src/session/trust.ts`): a handoff carries it only for a session this node
    saw past the question on the account it leaves, and it ends at the prompt box, at a prompt taken, or as it is typed.
 7. **A question can be asked anew:** where its dialog is drawn again after the prompt box stood, or still stands 5 s after keys or an
@@ -55,10 +57,15 @@
 - **d. A handoff of a session that was not seen past the question asks the owner on the new account,** whoever hands it off, a
   rotation and the keeper included. So does one that exited before the node last started.
 - **e. She types no shell command:** Claude Code runs what follows a `!` that stands first in its box, with no permission asked. A
-  prompt of hers that starts with `!` is refused, also behind spaces, control characters or others that show nothing, as a terminal
-  can drop those on the way (Windows' drops NUL and U+0080 to U+009F). So is every call of keys that
-  holds one, wherever it stands: moves and deletions, in that call or the next, can put it first. Up or down with an Enter in one call is refused too, as they can bring back
-  a shell command of the owner's. In shell mode Claude Code draws no box Fleet knows, so nothing of hers goes in meanwhile.
+  prompt of hers that starts with `!` is refused, also behind what is known to be taken out on the way: spaces, control characters and
+  others that show nothing (Windows' terminal drops NUL and U+0080 to U+009F), control strings (U+0090, U+0098 and U+009D to U+009F,
+  each up to its end, which Bun's `stripANSI` takes out), and lines that end as an image's path does (2.1.112's source attaches the
+  image and pastes the rest). So is every call of keys that holds one, wherever it stands: moves and deletions, in that call or the
+  next, can put it first. Up or down with an Enter in one call is refused too, as they can bring back a shell command of the owner's.
+- **f. Where a `!` gets first in some other way, the box says so.** The Enter of her words waits until the box shows them, 2 s at most,
+  and then goes only into the prompt box: in shell mode it is held. Nor is anybody's prompt pasted into a box in shell mode, the
+  owner's neither: it would run behind what stands there. Fleet does not clear that box itself: on a screen it misread, the
+  keys that do would answer something. The refusal sends the owner to that terminal.
 
 ## Alternatives rejected
 - **A list of screens where her keys are dangerous** (8f3c3d1e): each new Claude Code screen is a hole until somebody lists it.
@@ -73,7 +80,8 @@
   terminal that could have answered a question (a digit in a text line too), a yes from the page is refused, and then the question has
   a new `at`. A no is typed at once, and the card keeps its place in the tray and since when it waits (`seenAt`). And an answer to a
   call that looks just like one that is over waits up to 5 s after its dialog was drawn (decision 7). So does a yes, never a no, at a
-  dialog taller than its terminal, where a call of the last 10 minutes could be it.
+  dialog taller than its terminal, where a call of the last 10 minutes could be it. A prompt they send from the page into a box in shell
+  mode is refused, where it ran as a command before. One that starts with `!` runs as before.
 - Not closed:
   - **AC-6, a no:** at a dialog whose top is off the screen a no goes at once, so it can reach the repeated call instead of the one it
     was given to. That call is then refused, and nothing is allowed. Waiting would hold back every no of the owner's there;
@@ -84,15 +92,20 @@
   - a question drawn later than 2 s after what opened it: text of hers with its Enter goes to it. A bare Enter goes nowhere;
   - a repeated call whose hook never comes, or comes more than 5 s after its dialog: another call it could be takes an answer there;
   - a menu that no hook tells of and that has a setup screen's words in it, such as a form of an MCP server's, takes one answer of hers;
-  - an older node, until it is updated: it types her keys at a prompt without a look, and still keeps an unused yes;
+  - an older node, until it is updated: it types her keys at a prompt without a look, still keeps an unused yes, and has none of (f):
+    there only the hub's look at her words holds;
+  - words of hers that become a shell command in a way (e) does not name, and show in the box later than 2 s after their paste: their
+    Enter can run them. Where Claude Code takes no Enter meanwhile, as while it reads an image, they stay in the box, unrun, until
+    somebody clears or sends them there;
+  - a box in shell mode that is drawn otherwise than 2.1.353 drew it, or is taller than the screen: the owner's prompts go into it as before;
   - at the box she can open `/cd` or change the mode with shift-tab. She cannot answer what that asks;
   - Claude Code's agent view reads as the prompt box too;
   - a dialog that ends by something other than a key or an answer through Fleet, and is replaced by the same call's within 5 s with no
     prompt box between;
   - where a login takes longer than 5 s to go on, a second answer of hers can reach what comes next;
   - the other way round, a yes-or-no question of a worker's own about trusting a folder reads as Claude Code's: only the owner answers
-    it, in its terminal. So does a permission under a title Fleet does not know, if Claude Code's own words in it speak of trust and
-    of a folder;
+    it, in its terminal. So does a permission under a title Fleet does not know, if the words in it, a worker's among them, speak of
+    trust and of a folder or a repository: no card takes its answer then;
   - a Claude Code whose box Fleet does not recognise stops all that is hers, in every session, until Fleet learns it;
   - a process with the free cookie acts as the owner (ADR-013, ADR-028), and the findings of review round 11 (N-11).
 

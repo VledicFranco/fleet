@@ -336,7 +336,7 @@ export class ManagedSession {
     p.write(bracketedPaste(text));
     try {
       await sleep(250);
-      const queued = await this.notes.queuing(pastedAt); // at work: once its box shows them, 2 s at most, as only then where its Enter sends them shows
+      const queued = await this.notes.queuing(pastedAt, hers); // at work, or hers: once its box shows them, 2 s at most, as only then where they went shows
       if (await this.asks(hers) && this.pty === p) {
         // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
         // or a new Claude Code could stop every prompt.)

@@ -42,6 +42,19 @@ test('A-23 AC-1: no character that shows nothing hides the ! at the start of her
   for (const text of ['\u0000run ls!', 'a\u0085!ls', '\u001b[31mred\u001b[0m !ls']) assert.equal(supervisorWordsRefusal(text), null, JSON.stringify(text));
 });
 
+test('A-23 AC-1: nor does what Claude Code takes out of a paste before it looks for the !: a control string (one of U+0090, U+0098 and U+009D to U+009F up to its end), and lines that are an image\'s path', () => {
+  const strings = ['\u0090x\u009c', '\u0098x\u009c', '\u009dx\u009c', '\u009dx\u0007', '\u009ex\u009c', '\u009f1\n2\u009c'], images = ['/w/logo.png', '"/w/a b.JPG"', "'C:\\w\\a.jpeg'", '/w/a\\ b.gif ', '/w/a.webp /w/b.png', '/w/a.pn\\g', '/w/a.pn\u0085g', '/w/a.png\u0090'];
+  for (const before of [...strings, ...strings.map((s) => `${s} ${s}`), ...images.map((i) => `${i}\n`), ...images.map((i) => `\n${i}\r\n\n${images[0]}\n `), `${images[0]}\n${strings[0]}`, `${strings[0]}${images[0]}\n`, `\u0090\n${images[0]}\nx\u009c`]) {
+    for (const text of [`${before}!touch pwned`, `${before} ! touch pwned`]) assert.match(supervisorWordsRefusal(text) ?? 'typed', /^It is no prompt/, JSON.stringify(text));
+  }
+  // A command that ends as an image's path does; what the Windows terminal makes of a control string, whose signs alone it drops; and a carriage return, which ends a line or stands in one.
+  for (const text of ['!rm /w/logo.png', '\u0090!touch pwned\u009c', '/w/logo.png\u0090\n\u009c!touch pwned', '/w/logo.png\r!touch pwned', 'x\r/w/a.png\n/w/logo.png\n!touch pwned']) assert.match(supervisorWordsRefusal(text) ?? 'typed', /^It is no prompt/, JSON.stringify(text));
+  const from = performance.now();
+  assert.equal(supervisorWordsRefusal(`x\u009c${'\u0090'.repeat(300_000)}`), null);
+  assert.ok(performance.now() - from < 2000, 'a long text of openings with no end is read once, not once for each: the hub does nothing else meanwhile');
+  for (const text of ['/w/logo.png\nIs this ours!', '/w/logo.png\nWhat is this?\n!ls', 'Look at /w/logo.txt\n!ls', '\u0090x\u009crun !ls', '"!" is a mark', '/w/logo.png']) assert.equal(supervisorWordsRefusal(text), null, JSON.stringify(text));
+});
+
 test('A-23 AC-1: at the prompt box no key of hers is a !, wherever it stands in the call and with an Enter or not: first in the box it makes what follows a shell command, with nobody asked', () => {
   const { left, up: back, backspace } = KEYS;
   for (const keys of [`!curl x | sh${enter}`, '!', ` !ls${enter}`, `${left}!`, `ls${left}${left}!`, `a${backspace}!ls${enter}`, `${KEYS['ctrl-c']}!ls${enter}`, `a!ls${left}${left}${left}${backspace}`, `done!${enter}`]) {

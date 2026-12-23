@@ -510,13 +510,17 @@ GitHub's protection of the branch stands in the way, a setting outside Fleet and
 ADR-005 §3 makes drive on every worker the owner's switch; what a steered supervisor does with it, its Consequences
 leave to this document (T-3). Whether to trust a folder stays the owner's: her keys, prompts and handoffs say no yes to it, and
 at a setup screen one answer of hers goes at a time (ADR-029). What ADR-029 leaves open is named there: a question drawn too late
-to be seen, and a computer with an older Fleet until it is updated.
+to be seen, words of hers that became a shell command in a way Fleet does not know and showed too late, and a computer with an older
+Fleet until it is updated.
 - Mitigation: the switch is owner-only and audited, and never reaches a supervisor, login or probe session; the owner typing wins (`packages/hub/src/rules/arbitration.ts#DRIVE_ALL`).
 - Mitigation: what is hers is typed only where the screen takes it (`packages/protocol/src/hers.ts#supervisorKeysRefusal`, `packages/node/src/session/hers.ts#refusesKeys`), and a yes to trust belongs to one start (`packages/node/src/session/trust.ts#TrustGate`).
 - Test: `packages/node/src/session/hers.test.ts` — A-23 AC-1: at a start's question whether to trust the folder the node types none of the supervisor's keys but Esc, and no prompt of hers, also where it is drawn while the session works
 - Test: `packages/node/src/session/hers.test.ts` — A-23 AC-1: no answer to a card is a yes to a folder, whoever gives it: while that question stands, none is typed, and the permission that waits beside it is answered once its own dialog stands there
 - Test: `packages/node/src/session/hers.test.ts` — A-23 AC-1: no key of hers is a ! at the prompt box, whatever stands before it, and nothing of hers goes in while that is in shell mode
 - Test: `packages/protocol/src/hers.test.ts` — A-23 AC-1: no character that shows nothing hides the ! at the start of her words: a terminal can drop it on the way, and the ! is then first
+- Test: `packages/protocol/src/hers.test.ts` — A-23 AC-1: nor does what Claude Code takes out of a paste before it looks for the !: a control string (one of U+0090, U+0098 and U+009D to U+009F up to its end), and lines that are an image's path
+- Test: `packages/node/src/session/shell-mode.test.ts` — A-23 AC-1: words of hers that the box shows in shell mode get no Enter, however late in the 2 s they have to show; the owner's prompt is not typed behind them, and their Enter goes once the prompt box is back
+- Test: `packages/node/src/session/shell-mode.test.ts` — A-23 AC-1: nor is anybody's prompt typed into a box in shell mode where they show later than that, as behind an image that is slow to read: it would run with them
 - Test: `packages/node/src/session/hers.test.ts` — A-23 AC-2: a login and the text style take one answer of the supervisor's at a time, of two sent together too, and no prompt
 - Test: `packages/node/src/session/trust.test.ts` — A-23 AC-4: a handoff's yes ends with its start: at the prompt box, as a prompt is taken, with its Enter, and at the next start
 - Test: `packages/hub/src/api/lysica.test.ts` — the drive switch is the owner's, persists and is audited

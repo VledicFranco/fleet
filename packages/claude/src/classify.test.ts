@@ -239,11 +239,17 @@ test('A-23 AC-3: a permission or a question of a worker\'s that only has the wor
   assert.equal(classifyScreen(asks('Proxy', '', 'Should the API trust the proxy header?')).trusts, false);
 });
 
-/** Permissions with the words of a question of trust in what the call was given, or in what a skill says of itself. The titles of Read and Grep were not seen drawn; the skill's, and the line under it, are read out of the program (2.1.357). */
+/**
+ * Permissions with the words of a question of trust in what the call was given, or in what a skill says of itself. Their titles are read out of the program, never seen drawn: those of
+ * a file read, a skill, a Monitor and the sandbox's own question out of 2.1.112's published source; «Search» is a title Fleet does not know.
+ */
 const NO_TRUST: Array<[string, string]> = [
   ['Read file', 'Read(/workspace/trust-center/README.md)'], ['Read file', '/workspace/trust-center/README.md'], ['Read file', '/home/me/work\n   space/trust-\n   center/README.md'], ['Read file', 'Read(C:\\workspace\\trust\\README.md)'],
   ['Read file', 'Search(pattern: "trust", path: "/home/me/workspace/app")'], ['Search', 'Search(pattern: "Do you trust this folder", path: "src")'], ['Search', 'Search(pattern: "trust",\n   path: "the\n   folder")'],
   ['Use skill "release"?', 'Claude may use instructions, code, or files from this Skill.\n\n   Publishes this workspace with npm trusted publishing'], ['Use skill "trust-folder"?', 'Asks whether to trust this folder'],
+  ['Read file', 'Search(pattern: "one\n\n   Do you trust this folder", path: "src")'],
+  ['Monitor', 'gh run watch 4711 --exit-status\n   Trusted publishing run of this repository'], ['Monitor', 'tail -f app.log | grep --line-buffered "workspace trust"\n   Watches the log'],
+  ['Network request outside of sandbox', 'Host: trusted-workspace.example.com'],
 ];
 
 test('A-23 AC-3: a path that is read, a pattern that is looked for and a skill\'s name or words are not Claude Code\'s: a permission with a question of trust in them is a permission, whatever it asks in the end', () => {
@@ -259,6 +265,12 @@ test('A-23 AC-1: a repository to trust is one too, in the words of 2.1.357, and 
     const c = classifyScreen(x);
     assert.deepEqual([c.trusts, c.permission], [true, null], x);
   }
+});
+
+test('A-23 AC-1: the prompt box in shell mode is told from the prompt box and from all else: «!» where its mark was, as 2.1.353 drew it', () => {
+  const rule = '─'.repeat(80), box = (inside: string, under = '  ! for shell mode') => `⏺ Done.\n${rule}\n${inside}\n${rule}\n${under}`;
+  for (const x of [box('! '), box('!\u00a0touch pwned'), box('!\u00a0for f in *; do\n  echo $f; done', '  ⏸ manual mode on'), box('!\u00a0ls').replace(rule, `── w ${'─'.repeat(20)}`)]) assert.deepEqual([classifyScreen(x).shell, classifyScreen(x).box], [true, false], x);
+  for (const x of [IDLE, TRUST, LOGIN, ONBOARD, PERMISSION, CD, box('❯ !ls'), box('❯ one\n  ! two'), `! ls\n  ⎿ a.txt\n${IDLE}`, `⏺ Done.\n! pwd\n${rule}\n  Settings\n\n  esc to close`, `${rule}\n! pwd\n${rule}\n Run it?\n ❯ Yes\n   No`, `${rule}\n Bash command\n\n   ! grep x y\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n esc to cancel`]) assert.equal(classifyScreen(x).shell, false, x);
 });
 
 test('A-23: no setup screen and no question whether to trust a folder reads as the prompt box, the one place where the supervisor\'s words go (this held before A-23, which rests on it)', () => {

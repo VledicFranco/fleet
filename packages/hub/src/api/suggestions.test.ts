@@ -98,7 +98,7 @@ test('A-23 AC-1 and AC-2: a suggestion of the supervisor\'s that the owner accep
   }
   const w = setup(async () => ({ accepted: true }));
   try {
-    for (const text of ['!ls', '\u0000!ls', '\u0085!ls']) await assert.rejects(async () => w.accept(w.db.addSuggestion('s1', text).id), /It is no prompt/, JSON.stringify(text));
+    for (const text of ['!ls', '\u0000!ls', '\u0085!ls', '/w/logo.png\n!ls']) await assert.rejects(async () => w.accept(w.db.addSuggestion('s1', text).id), /It is no prompt/, JSON.stringify(text));
     await w.accept(w.db.addSuggestion('s1', 'run the tests').id);
     assert.deepEqual(w.sent, [{ sessionId: 's1', text: 'run the tests', by: 'supervisor' }]);
   } finally { w.done(); }

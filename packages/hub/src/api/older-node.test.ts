@@ -60,7 +60,7 @@ test('A-23 AC-1 and AC-2: a prompt of hers goes only to a session at its prompt 
       else { assert.deepEqual([r.status, r.asked], [409, []], at.join()); assert.match(r.error, /^It /); }
     }
     for (const at of [...BOX, SETUP[0], ['spawning', null] as At]) assert.deepEqual((await post('owner', at, 'prompt', { text: 'go on' })).asked, [{ sessionId: 's-n1', text: 'go on' }], at.join());
-    for (const text of ['!ls', ' !ls', '\u0000!ls', '\u0085!ls', '\u009f !ls']) assert.deepEqual([(await post('supervisor', BOX[0], 'prompt', { text })).status, (await post('owner', BOX[0], 'prompt', { text })).status], [409, 200], text);
+    for (const text of ['!ls', ' !ls', '\u0000!ls', '\u0085!ls', '\u009f !ls', '\u0090x\u009c!ls', '\u009dx\u0007!ls', '/w/logo.png\n!ls']) assert.deepEqual([(await post('supervisor', BOX[0], 'prompt', { text })).status, (await post('owner', BOX[0], 'prompt', { text })).status], [409, 200], text);
   });
 });
 
@@ -84,7 +84,7 @@ test('A-23 AC-1 and AC-2: the first prompt of a worker she starts goes to its co
       return [r.status, n.calls.slice(before).filter((c) => c.method === 'session.spawn').map((c) => [c.params.prompt, c.params.by])];
     };
     assert.deepEqual(await spawn('supervisor', 'go'), [200, [['go', 'supervisor']]]);
-    for (const prompt of ['!ls', '\u0000!ls', '\u0085!ls', '\u009f !ls']) assert.deepEqual(await spawn('supervisor', prompt), [409, []], JSON.stringify(prompt));
+    for (const prompt of ['!ls', '\u0000!ls', '\u0085!ls', '\u009f !ls', '\u0090x\u009c!ls', '\u009dx\u0007!ls', '/w/logo.png\n!ls']) assert.deepEqual(await spawn('supervisor', prompt), [409, []], JSON.stringify(prompt));
     assert.deepEqual(await spawn('owner', '!ls'), [200, [['!ls', undefined]]]);
   });
 });
@@ -139,6 +139,6 @@ test('A-23: every refusal of the node\'s to keys and words of hers reaches her a
   const { supervisorKeysRefusal, supervisorPromptRefusal, supervisorWordsRefusal } = await import('@fleet/protocol');
   const shows = ['box', 'permission', 'setup', 'trust', 'starting', 'ended', 'menu', 'unknown'] as const;
   const said = [...shows.flatMap((s) => [supervisorKeysRefusal(s, '\r\r'), supervisorKeysRefusal(s, '\r'), supervisorKeysRefusal(s, '!'), supervisorKeysRefusal(s, '\x1b[Ax\r'), supervisorPromptRefusal(s)]), supervisorWordsRefusal('!ls'),
-    'It was given your answer to a setup screen a moment ago', 'It has the owner\'s keys: they typed in it', 'It has keys or a prompt of yours on the way in', 'It was given keys that can have answered this a moment ago', 'It no longer asks that: look at what it asks now', 'It asks in a dialog that can be that of a call asked before'];
+    'It was given your answer to a setup screen a moment ago', 'It has the owner\'s keys: they typed in it', 'It has keys or a prompt of yours on the way in', 'It was given keys that can have answered this a moment ago', 'It no longer asks that: look at what it asks now', 'It asks in a dialog that can be that of a call asked before', 'It is in shell mode, where whatever is sent runs as a shell command'];
   for (const m of said) if (m !== null) assert.equal(nodeError(m).status, 409, m);
 });

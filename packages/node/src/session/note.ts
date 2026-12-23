@@ -41,6 +41,11 @@ export const ON_ITS_WAY = 'another prompt of Fleet\'s is already under way into 
 export const IN_ITS_BOX = 'another prompt of Fleet\'s is already under way into it and may stand in its prompt box until a key is pressed there, where one typed now would join it: open its terminal to send or clear what stands there, then send it again';
 /** Why a prompt that is no note is refused when keys came into its terminal since it was sent: they may stand in its box, and its Enter would send them. */
 export const KEYS_MEANWHILE = 'typing into its terminal is already under way: keys came in since this prompt was sent, and it would go in with what they wrote as one: send it again once that is sent or cleared';
+/**
+ * Why no prompt that is no note is pasted, whoever's it is, while its prompt box is in shell mode: it would run, behind whatever command stands there. (Asked before a paste
+ * alone, never before an Enter: a prompt of the owner's that starts with ! is a shell command of theirs.)
+ */
+export const SHELL_MODE = 'It is in shell mode, where whatever is sent runs as a shell command: send or clear what stands there first, in its terminal';
 
 /**
  * What the guard reads of its session. `look` brings what the screen shows up to date; `wait` waits until `until` holds, as far as `ms`,
@@ -188,7 +193,7 @@ export class NoteGuard {
    * once it is its turn (`held`), as far as `ms` (TURN_MS, or 0: refused at once where it is not its turn), else it is refused with why. A question (`asked`, as last read) ends the wait, and the
    * screen as it is then says whether one is asked (refused at once) or was answered meanwhile. Keys typed into its terminal since it was
    * sent refuse it as its turn comes, in the same step as the paste: they may stand in its box, and its Enter would send them, though its
-   * sender was judged before them (the hub: a human typing wins).
+   * sender was judged before them (the hub: a human typing wins). So does a box in shell mode (SHELL_MODE), by the screen as drawn in that step.
    */
   inTurn<P, T>(asked: () => boolean, typable: () => Promise<P>, type: (p: P) => Promise<T>, ms = TURN_MS): Promise<T> {
     return this.carrying(async () => {
@@ -197,6 +202,7 @@ export class NoteGuard {
         const p = await typable();
         if (this.inputAt >= sent) throw new Error(KEYS_MEANWHILE);
         const refused = this.held();
+        if (!refused && classifyScreen(this.s.mirror().screenText()).shell) throw new Error(SHELL_MODE);
         if (!refused) return type(p);
         if (Date.now() >= end) throw new Error(refused);
       }
@@ -207,11 +213,12 @@ export class NoteGuard {
    * Called before the Enter of words pasted (at `pastedAt`) into a session at work: waits until its box shows them, as far as ECHO_MS from
    * their paste (a loaded machine draws them late), and gives whether they are in Claude Code's queue since: the box that showed them drawn
    * without them after the Enter (empty, or with its hint that a message is queued). Never where they did not show: a box drawn before their
-   * paste is empty too. An idle session's Enter waits for nothing (it takes them, or the Enter is pressed again: managed-session.ts typeIn).
+   * paste is empty too. An idle session's Enter waits for nothing (it takes them, or the Enter is pressed again: managed-session.ts typeIn), but
+   * the supervisor's (`hers`) does, as long: only the box shows whether her words became a shell command (hers.ts), and it is looked at next.
    * From then on they are typed no more (`typed`), and no Enter is pressed for them again: one would send what stands in the box by then.
    */
-  async queuing(pastedAt: number): Promise<() => boolean> {
-    if (this.s.info().state !== 'busy') return () => false;
+  async queuing(pastedAt: number, hers = false): Promise<() => boolean> {
+    if (this.s.info().state !== 'busy' && !hers) return () => false;
     const shown = await this.s.wait(() => this.box() === BOX_HAS_WORDS, pastedAt + ECHO_MS - Date.now());
     return () => shown && this.boxWithout();
   }

@@ -22,7 +22,7 @@ const ENTER_LAST = 'It is at its prompt: send text and named keys, with enter on
 const ENTER_ALONE = 'It is at its prompt, where an enter goes only with text of yours before it in the same call: alone it sends what somebody else left there, or answers what opens there in that moment';
 const NO_SHELL = 'It is at its prompt, where no key of yours is a !: first in the prompt box it makes Claude Code run what follows as a shell command, with nobody asked. Words with a ! in them go with fleet_send_prompt';
 const BROUGHT_BACK = 'It is at its prompt, where up and down bring back what was sent there before, a shell command too: send those without enter, then look at its screen';
-const SHELL = 'It is no prompt: Claude Code runs words that start with ! as a shell command, with nobody asked. Ask the session to run it instead';
+const SHELL = 'It is no prompt: Claude Code runs words that start with ! as a shell command, with nobody asked, also behind lines that only name an image. Ask the session to run it instead';
 
 /** Up and down, then at most one enter or digit. */
 const ONE = /^(?:\x1b\[[AB])*[\r\d]?$/;
@@ -42,10 +42,22 @@ export function supervisorKeysRefusal(shows: Showing, data: string): string | nu
   return typed.replace(NO_TEXT, '') === '' ? ENTER_ALONE : BRINGS_BACK.test(typed) ? BROUGHT_BACK : null;
 }
 
-/** A ! with nothing before it but what shows nothing: spaces, control characters (the paste leaves some out, and the Windows terminal NUL and U+0080 to U+009F) and those that print as nothing. */
-const FIRST_MARK = /^[\s\p{Cc}\p{Cf}]*!/u;
-/** Why words of hers are no prompt, whatever a session shows, or null: pasted into an empty box, they would run as a command (Claude Code's shell mode). */
-export const supervisorWordsRefusal = (text: string): string | null => (FIRST_MARK.test(text) ? SHELL : null);
+/** What shows nothing: spaces, control characters (the paste leaves some out, and the Windows terminal NUL and U+0080 to U+009F) and those that print as nothing. */
+const UNSEEN = /[\s\p{Cc}\p{Cf}]+/gu;
+/** The control strings that Claude Code takes out of a paste, with Bun's `stripANSI` (1.5.0, measured): each whole, one without its end to the end of the text. Those that begin with ESC are none once pasted (`pasteable`). */
+const STRINGS = /\x9d[^\x07\x9c]*(?:[\x07\x9c]|$)|[\x90\x98\x9e\x9f][^\x9c]*(?:\x9c|$)/g;
+/** How an image's path ends, its quotes and backslashes taken out. Claude Code attaches such an image and pastes the other lines alone. */
+const IMAGE = /\.(?:png|jpe?g|gif|webp)$/i;
+/** Whether the first line that shows something, those that end as an image's path left out, starts with a !. (A carriage return can end a line, or stand in one.) */
+const startsWithMark = (text: string): boolean => [/\n/, /[\r\n]/].some((end) => {
+  const lines = text.split(end).map((l) => l.replace(UNSEEN, '')).filter(Boolean);
+  return lines.find((l) => l.startsWith('!') || !IMAGE.test(l.replace(/["'\\]/g, '')))?.startsWith('!') === true;
+});
+/**
+ * Why words of hers are no prompt, whatever a session shows, or null: pasted into an empty box, they would run as a command (Claude Code's shell mode). It looks for the !
+ * where a terminal and Claude Code can have taken out what stood before it. What else either may do to them only the box shows, which the node looks at before their Enter.
+ */
+export const supervisorWordsRefusal = (text: string): string | null => (startsWithMark(text) || startsWithMark(text.replace(STRINGS, '')) ? SHELL : null);
 
 /** Why no prompt of hers is typed where it shows this, or null: only into its prompt box. */
 export const supervisorPromptRefusal = (shows: Showing): string | null =>

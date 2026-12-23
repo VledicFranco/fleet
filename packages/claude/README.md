@@ -14,7 +14,7 @@ package builds its command line, environment and per-session settings, and reads
 - **What a conversation starts with** (`src/context.ts`, A-17): `startOf(hook)` (where a SessionStart hook says it starts from, and how long
   ago its last reply was) and `sessionStartAnswer(text)` (the answer that adds a text to it; the relay prints it).
 - **Screens** (`src/classify.ts`): `classifyScreen(text)` → gate (trust, onboarding, login), whether the prompt box is drawn (the only
-  proof that nothing is asked), whether it works, whether a menu stands open in the box's place, its options, the words that tell
+  proof that nothing is asked) or stands there in shell mode, where whatever is sent runs as a command, whether it works, whether a menu stands open in the box's place, its options, the words that tell
   it from another one, what it asks to be allowed if its words are known, limit notice, `/usage` panel; `asksFor(screen, call)`: how well the
   open dialog says that it asks for this call, or that it does not: by the title or question that one tool's dialog has, and by the call's own words
   as the hook gave them (`Given`: every value, and each name with its value): a command under the title (whole only where no line that begins with

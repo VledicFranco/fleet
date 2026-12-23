@@ -16,6 +16,8 @@ export interface ScreenClass {
   gate: GateKind | null;
   /** The prompt box is drawn, also while it works: the only proof that nothing is asked. A question Fleet cannot read is not «no question». */
   box: boolean;
+  /** The prompt box is drawn in shell mode, «!» in the place of its mark: whatever is sent there runs as a shell command. */
+  shell: boolean;
   /** The spinner above the box, or the line under it, says that it works. The same words in the conversation say nothing. */
   busy: boolean;
   /** A menu stands open in the place of the box: an option that is marked and numbered, as Claude Code draws every question, whatever its words. */
@@ -37,7 +39,7 @@ export interface ScreenClass {
 export const RULE = /^\s*[─━]{10,}/;
 /** The rule above the prompt box: the session's name stands in it, which on a phone leaves little of the rule. */
 export const TOP = /^\s*[─━]/;
-export const MARK = /^[\s│]*❯/;
+export const MARK = /^[\s│]*❯/, SHELL_MARK = /^[\s│]*!/;
 const OPTION = /^[\s│❯]*(\d+)\.\s+(.*)/;
 const MARKED = /^[\s│]*❯\s*\d+\.\s/;
 const INTERRUPT = /esc\s+to\s+interrupt/i;
@@ -55,8 +57,11 @@ const TRUST = [/^[\s│]*Accessing workspace:/m, /Quick safety check:/, /Do you 
 /** An option of a yes-or-no question, marked, numbered or not; and whether words ask to trust a folder («No, stay put»: the no of `/cd`), not another thing. */
 const YES_NO = /^[\s│]*❯\s*(?:\d+\.\s*)?(?:Yes|No)\b/;
 const aboutTrust = (s: string): boolean => /\bNo,\s+stay\s+put\b/.test(s) || (/\btrust/i.test(s) && /\b(?:folder|director(?:y|ies)|workspace|repositor(?:y|ies))\b/i.test(s));
-/** The titles over any tool's call, and over what a skill says of itself: nothing under them is Claude Code's own. */
-const ANYONES = /^(?:Tool use|Use skill)\b/;
+/**
+ * The titles of the other permissions (any tool's, a skill's, a file read, a Monitor's, the sandbox's own): what stands under them is what a call was given, or a skill says of
+ * itself, not Claude Code's own words. In 2.1.112's published source every tool's permission has one of these titles or of TITLES, but «Enter plan mode?», where nobody else has words.
+ */
+const ANYONES = /^(?:Tool use|Use skill|Read file|Monitor|Network request outside of sandbox)\b/;
 /** What of these lines Claude Code can have said itself: not a call written out (`Search(pattern: …)`, down to the next blank line), nor a path, which holds the words of whoever named it. */
 const itsOwn = (lines: readonly string[]): string => lines.map((l) => l.trim()).join('\n').replace(/^[\p{L}\p{N}_]+\((?:.+\n)*.*/gmu, '').replace(/\S*[\\/]\S*/g, '');
 
@@ -70,6 +75,7 @@ export function classifyScreen(text: string): ScreenClass {
   const footer = below.filter((l) => l.trim());
   const cut = (start < 0 ? lines.slice(0, end).some((l) => l.trim()) : prompt && start === 0) && footer.length > 0 && footer.every((l) => column(l) > edge + 1);
   const drawn = end >= 0 && !below.some((l) => MARK.test(l) || OPTION.test(l)) && (cut || (prompt && TOP.test(lines[start - 1] ?? '')));
+  const shell = !drawn && SHELL_MARK.test(lines[start] ?? '') && TOP.test(lines[start - 1] ?? '') && !below.some((l) => MARK.test(l) || OPTION.test(l));
   // Claude Code asks in the place of the box, never beside it: while the box is drawn, the words of a question are somebody's, in
   // the conversation or being typed. Where it is not, the last «❯» is the mark, and the rule above it is where the dialog begins.
   const mark = drawn ? -1 : lines.findLastIndex((l) => MARK.test(l));
@@ -141,6 +147,7 @@ export function classifyScreen(text: string): ScreenClass {
   return {
     gate,
     box,
+    shell,
     busy,
     menu,
     options,

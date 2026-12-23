@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { bracketedPaste, KEYS } from '@fleet/protocol';
 import { sleep } from '../util.ts';
 import { ANSWER_MS, DIALOG_GONE_MS } from './questions.ts';
-import { answer, asks, bash, BOX, card, creates, menu, rule, runs, tall, typed, until, uses, whole, type Typed } from './typed.testkit.ts';
+import { answer, asks, bash, BOX, card, CONNECTS, creates, menu, rule, runs, tall, typed, until, uses, whole, type Typed } from './typed.testkit.ts';
 
 const TRUST = ' Accessing workspace:\r\n\r\n /w\r\n\r\n Quick safety check: Is this a project you created or one you trust?\r\n\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n\r\n Enter to confirm · Esc to cancel';
 /** What `/cd` asks, its yes marked: an Enter takes it. */
@@ -408,6 +408,22 @@ test('A-23 changes none of the owner\'s answers: a file that is read, a pattern 
     await menu(w);
     await answer(w, choice);
     assert.deepEqual(w.written, [String(choice)], call.tool_name);
+  }
+});
+
+test('A-23 changes none of the owner\'s answers: a permission of the Monitor tool and the sandbox\'s own question, which no hook tells of, get a card that takes them, though a worker\'s words in them speak of trust and a repository', async (t) => {
+  const monitor = { command: 'gh run watch 4711 --exit-status', description: 'Trusted publishing run of this repository' }, log = { command: 'tail -f app.log | grep --line-buffered "workspace trust"', description: 'Watches the log' };
+  const connects = CONNECTS.replace('example.com', 'trusted-workspace.example.com');
+  for (const given of [monitor, log, null]) for (const choice of [1, 3]) {
+    const w = typed(t);
+    await box(w);
+    if (given) w.hook('PermissionRequest', { tool_name: 'Monitor', tool_input: given });
+    w.draw(given ? whole('Monitor', `${given.command}\n${given.description}`, '', 'Do you want to proceed?', ['Yes', 'Yes, and don’t ask again', 'No']) : connects);
+    await menu(w);
+    await until(() => w.s.info.state === 'awaiting-permission');
+    assert.equal(w.s.info.state, 'awaiting-permission', 'the owner is told that it waits');
+    await answer(w, choice);
+    assert.deepEqual(w.written, [String(choice)], given?.command ?? 'the sandbox');
   }
 });
 

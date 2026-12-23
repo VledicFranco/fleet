@@ -1,0 +1,64 @@
+// Words of the supervisor's that Claude Code's prompt box shows in shell mode after all (A-23, ADR-029, e), on a PTY that is none: the test draws the
+// screens. What of a text can end there is judged before it is typed (@fleet/protocol's hers.ts); these are the ways nobody foresaw. As 2.1.353
+// draws it (docs/spikes/tui-web, 2026-12-20): «!» stands where the box's mark was.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { bracketedPaste, KEYS } from '@fleet/protocol';
+import { IN_ITS_BOX, SHELL_MODE } from './note.ts';
+import { BOX, typed, until, type Typed } from './typed.testkit.ts';
+
+/** Words that Fleet takes for a prompt, and what the box shows of them in these tests. */
+const WORDS = 'touch pwned', SHELL = BOX.replace('❯ ', '!\u00a0touch pwned');
+const refused = (p: Promise<unknown>, why: RegExp | string) => assert.rejects(p, (e: Error) => { if (typeof why === 'string') assert.equal(e.message, why); else assert.match(e.message, why); return true; });
+const box = async (w: Typed) => { w.draw(BOX); await until(() => w.s.lastClass?.box === true); };
+/** Her prompt, its paste typed; `ms` after that the box shows it as a shell command. */
+const hers = async (w: Typed, ms: number) => {
+  const sent = w.s.submit(WORDS, { hers: true, wait: false });
+  await until(() => w.written.length > 0);
+  setTimeout(() => w.draw(SHELL), ms);
+  return sent;
+};
+
+test('A-23 AC-1: words of hers that the box shows in shell mode get no Enter, however late in the 2 s they have to show; the owner\'s prompt is not typed behind them, and their Enter goes once the prompt box is back', async (t) => {
+  for (const ms of [30, 600, 1500]) {
+    const w = typed(t);
+    await box(w);
+    assert.deepEqual(await hers(w, ms), { accepted: false, queued: true });
+    assert.equal(w.enters(), 0, `shown ${ms} ms after their paste`);
+    await refused(w.s.submit('please go on', { wait: false }), IN_ITS_BOX);
+    await refused(w.s.submit('go on', { hers: true, wait: false }), /^It shows no prompt box that Fleet can see/);
+    assert.deepEqual(w.written, [bracketedPaste(WORDS)]);
+    await box(w); // somebody cleared it there
+    await until(() => w.enters() > 0);
+    assert.deepEqual(w.written, [bracketedPaste(WORDS), KEYS.enter]);
+  }
+});
+
+test('A-23 AC-1: nor is anybody\'s prompt typed into a box in shell mode where they show later than that, as behind an image that is slow to read: it would run with them', async (t) => {
+  const w = typed(t);
+  await box(w);
+  assert.deepEqual(await hers(w, 2600), { accepted: false }); // Claude Code took no Enter meanwhile
+  const typedIn = [...w.written];
+  await until(() => w.s.lastClass?.shell === true);
+  for (const only of [{}, { wait: false }]) await refused(w.s.submit('please go on', only), SHELL_MODE);
+  assert.deepEqual(w.written, typedIn);
+  await box(w);
+  w.hook('UserPromptSubmit', { prompt: 'x' });
+  void w.s.submit('please go on');
+  await until(() => w.written.length > typedIn.length);
+  assert.equal(w.written.at(-1), bracketedPaste('please go on'), 'and into the prompt box it goes again');
+});
+
+test('A-23 changes none of the owner\'s shell commands: a prompt of theirs that starts with ! is typed into the prompt box and gets its Enter, though the box then shows shell mode', async (t) => {
+  const w = typed(t);
+  await box(w);
+  const sent = w.s.submit('!ls');
+  await until(() => w.written.length > 0);
+  const pasted = Date.now();
+  w.draw(BOX.replace('❯ ', '!\u00a0ls'));
+  await until(() => w.enters() > 0);
+  assert.ok(Date.now() - pasted < 1800, 'at once: only hers waits until the prompt box shows it');
+  assert.deepEqual(w.written, [bracketedPaste('!ls'), KEYS.enter]);
+  w.hook('UserPromptSubmit', { prompt: '!ls' });
+  assert.deepEqual(await sent, { accepted: true });
+});
