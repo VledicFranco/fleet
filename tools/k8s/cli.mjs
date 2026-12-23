@@ -2,9 +2,11 @@
 // `npm run k8s -- <command>`: Fleet on the local Kubernetes cluster (ADR-015, docs/standards/kubernetes.md).
 import { parseArgs } from 'node:util';
 import { backup, backupFolder } from './backup.mjs';
-import { Failure, helm, kubectl, refuseOtherCluster } from './kube.mjs';
+import { Failure, kubectl } from './kube.mjs';
 import { clusterUp } from './cluster.mjs';
 import { down, inPod, ls, namespaceOf, ownEnv, up } from './env.mjs';
+import { allow, passThrough } from './guard.mjs';
+import { look } from './look.mjs';
 import { PROD, deploy, release, secrets, status } from './prod.mjs';
 import { restore } from './restore.mjs';
 
@@ -16,6 +18,7 @@ Test environments (yours to use; they never touch production)
                       --stores: MongoDB and Postgres too. --ttl 8h: when it is removed
   env ls              every environment, its address and when it expires
   env status [name]   what its hub, nodes and datastores say
+  env look [name]     its computers, sessions, Lysica and the hub's failures of the last hour
   env logs [name]     the hub's log (--node: the node's)
   env sh [name]       a shell in the hub's pod (--node: the node's); after --: one command instead
   env backup [name]   a backup of it, taken as production's is, in the folder --to <folder>
@@ -24,6 +27,8 @@ Test environments (yours to use; they never touch production)
 
 Production (the owner's live Fleet: ask first, CLAUDE.md «Irreversible»)
   prod status         what runs (read only)
+  prod look           for who checks a release: its computers, sessions, Lysica and the hub's failures of the last hour,
+                      with no secret, no word of a session, no account's name and no path (read only)
   prod logs           the hub's log (--node: the node's; read only)
   prod release [ref]  canary release of Fleet's code, origin/main by default
   prod deploy         a new image or chart, from a commit on origin/main: rehearsed, then rolled out or rolled back
@@ -32,18 +37,19 @@ Production (the owner's live Fleet: ask first, CLAUDE.md «Irreversible»)
                       defaults to FLEET_BACKUP_DIR. Once that is set, release and deploy take one first, and stop when
                       it fails (--even-without-backup: go on). To restore one: docs/standards/kubernetes.md
 
+  prod allow          a person's yes to changing it by hand (below), asked at a terminal, for one shell, until 15 minutes
+                      after the last command: FLEET_PROD_ALLOWED=$(npm run -s k8s -- prod allow) && export FLEET_PROD_ALLOWED
+
   cluster up          create or start the cluster (--prod-port, --work; --data <prefix>: other volumes
                       than production's, to rehearse)
-  kubectl ... | helm ...   the real tools, pinned to Fleet's cluster (never run them bare)`;
+  kubectl ... | helm ...   the real tools, pinned to Fleet's cluster (never run them bare). They read production, but for
+                      its Secrets; what changes it, or could, is refused until «prod allow». In a test environment: -n fleet-env-<name>`;
 
 const argv = process.argv.slice(2);
 // Never INIT_CWD: everything started under an `npm run` inherits it, and it can name another checkout.
 const cwd = process.cwd();
 async function main() {
-  if (argv[0] === 'kubectl' || argv[0] === 'helm') {
-    refuseOtherCluster(argv);
-    return (argv[0] === 'kubectl' ? kubectl : helm)(argv.slice(1), { show: true, stdin: true });
-  }
+  if (argv[0] === 'kubectl' || argv[0] === 'helm') return passThrough(argv[0], argv.slice(1));
   const dash = argv.indexOf('--');
   const rest = dash === -1 ? [] : argv.slice(dash + 1);
   const { values: o, positionals: [area, cmd, arg] } = parseArgs({ args: dash === -1 ? argv : argv.slice(0, dash), allowPositionals: true, options: {
@@ -57,11 +63,14 @@ async function main() {
     case 'env ls': return ls();
     case 'env down': return down(arg, cwd);
     case 'env status': return inPod(namespaceOf(arg, cwd), ['status']);
+    case 'env look': return look(namespaceOf(arg, cwd));
     case 'env logs': return kubectl(['-n', namespaceOf(arg, cwd), 'logs', pod, '--tail=200'], { show: true });
     case 'env sh': return kubectl(['-n', namespaceOf(arg, cwd), 'exec', '-i', ...(rest.length ? [] : ['-t']), pod, '--', ...(rest.length ? rest : ['bash'])], { show: true, stdin: true });
     case 'env backup': if (o.to) return backup(ownEnv(arg, cwd), backupFolder(o.to)); break;
     case 'env restore': return restore(ownEnv(arg, cwd), { from: o.from, keyFile: o['vault-key'] });
     case 'prod status': return status();
+    case 'prod look': return look(PROD);
+    case 'prod allow': return allow();
     case 'prod logs': return kubectl(['-n', PROD, 'logs', pod, '--tail=200'], { show: true });
     case 'prod backup': return backup(PROD, backupFolder(arg));
     case 'prod release': return release(arg, { goOn });

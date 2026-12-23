@@ -137,7 +137,12 @@ CI's verdicts (`<git common dir>/fleet-ci/`).
 - **Landing:** someone may reach `main` before you: fetch, rebase your branch on `origin/main`, and run local CI again
   for the new tree (Law 7) before `git push origin HEAD:main`.
 - **To see your change run**, `npm run k8s -- env up` from your worktree ([`kubernetes.md`](kubernetes.md)): no clone, no
-  ports to pick. What follows is only for a change to the Compose files themselves.
+  ports to pick. The Docker commands below are only for a change to the Compose files themselves.
+- **Production is behind a lock for what is typed by hand:** `npm run k8s -- kubectl …` and `… helm …` read it, and run nothing that could
+  change it until a person typed its name at a terminal ([`kubernetes.md`](kubernetes.md) «By hand»). You have no terminal: ask the owner,
+  and never make yourself one. The lock stops accidents, not somebody who calls `kubectl` itself. To try a recipe that names production,
+  first change the namespace in it to an environment of your own; and use a stand-in command only once `command -v` shows that it is
+  the one that runs (in Git Bash a PATH entry is `/c/…`: one that begins with `C:/` is cut at the colon). To check a release: `prod look`.
 - **Docker** ([ADR-012](../decisions/ADR-012-fleet-in-docker-and-the-master-datastores.md)): the image builds only from a
   clone whose `.git` is a folder (`deploy/docker/Dockerfile:32`), which no worktree has, and the clone's checkout is not
   yours. The compose projects `fleet-master` and `fleet-node`, with their images (`fleet-master-hub`,

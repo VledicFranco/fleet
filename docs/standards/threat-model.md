@@ -224,7 +224,9 @@ whose dependencies' code T-31 already counts as running with Fleet's rights.
 process, and so is any other program the owner runs. It does all that (a) does: reads Fleet's tokens, the vault's key
 and every account dir, forges any session's hook events, opens the hub's debugger before its first plugin child and the
 node's at any time. It also writes Fleet's releases and the checkout the keeper releases from
-(`packages/keeper/src/main.ts#FLEET_KEEPER_REPO`). What it reads of the owner's other credentials is T-29 (b). ADR-006
+(`packages/keeper/src/main.ts#FLEET_KEEPER_REPO`). On the computer of the cluster it reaches production with `kubectl` and the
+cluster's kubeconfig (`tools/k8s/kube.mjs#KUBECONFIG`); that `npm run k8s` runs no change by hand until a person allowed it
+(`tools/k8s/guard.mjs#whyAsk`) stops an accident, not such a process. What it reads of the owner's other credentials is T-29 (b). ADR-006
 names it («Fleet has no sandbox between the owner's sessions and the owner's files») and leaves it to this document
 («the risk is left open here»); ADR-012 covers a container alone. The owner accepts it until N-10 ships.
 - Accepted by: [ADR-026 §2](../decisions/ADR-026-the-owner-accepts-eleven-known-risks.md) (the owner)

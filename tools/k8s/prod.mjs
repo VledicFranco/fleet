@@ -71,7 +71,7 @@ export async function deploy({ cwd, goOn }) {
   try { git(['merge-base', '--is-ancestor', sha, 'origin/main'], { cwd }); } catch { throw new Failure(`${sha.slice(0, 12)} is not on origin/main: production runs only what is there`); }
   needProdData();
   const was = helmStatus(PROD);
-  if (was?.startsWith('pending')) throw new Failure(`an earlier deploy was cut short (${was}), or is running now. Once none is: npm run k8s -- helm ${wayOn(JSON.parse(helm(['history', 'fleet', '-n', PROD, '-o', 'json'])))} -n ${PROD} --wait (the data stays), then deploy again`);
+  if (was?.startsWith('pending')) throw new Failure(`an earlier deploy was cut short (${was}), or is running now. Once none is (it asks for your yes first, «prod allow»): npm run k8s -- helm ${wayOn(JSON.parse(helm(['history', 'fleet', '-n', PROD, '-o', 'json'])))} -n ${PROD} --wait (the data stays), then deploy again`);
   // By commit, and deployed by digest: an environment's image holds the checkout of whoever built it first.
   const image = await ensureImages(sha, `main-${sha}`, cwd);
   console.log('rehearsal: the same image and chart in a throwaway environment');

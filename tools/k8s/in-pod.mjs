@@ -1,6 +1,7 @@
 // Runs inside a hub pod (piped to `node -`), where the owner token already is: no token ever leaves the pod.
 //   release <ref>   asks for a release and follows it until the hub and every node run it (exit 1 when it fails)
 //   status          what the hub, the nodes and the datastores say
+//   look            the same for whoever checks a release, as JSON for look.mjs (every session and why Lysica is not awake)
 //   seed            a logged-in fake account, one idle worker and a connection of every plugin (test environments only)
 //   providers <sha> the stand-ins for what the plugins read, from that release's code (test environments only)
 import { spawn } from 'node:child_process';
@@ -58,6 +59,22 @@ async function status() {
   console.log(`datastores ${JSON.stringify(await api('GET', '/api/datastores').catch((e) => e.message))}`);
 }
 
+/**
+ * Picked field by field: no path, no secret and no word of a session leaves the pod. `names`: what may not be said of a line
+ * of the log either; look.mjs prints none. Lysica's `lastError` is an error's text, of which it says only the kind.
+ */
+async function look() {
+  const { hub, nodes, sessions, accounts } = await api('GET', '/api/fleet'), { session, asleep, keeper } = await api('GET', '/api/lysica');
+  const computer = Object.fromEntries(nodes.map((n) => [n.id, n.name]));
+  console.log(JSON.stringify({
+    hub: { release: hub.release, releasing: !!hub.releasing },
+    computers: nodes.map(({ name, online, release, connectedAt, lastSeen }) => ({ name, online, release, connectedAt, lastSeen })),
+    sessions: sessions.map(({ id, role, nodeId, state, gate, stateAt, updatedAt }) => ({ id, role, computer: computer[nodeId], state, gate, at: stateAt ?? updatedAt })),
+    lysica: { session: session?.id, asleep, enabled: keeper.enabled, state: keeper.state, reason: keeper.reason, lastError: keeper.lastError, nextTryAt: keeper.nextTryAt },
+    names: [...accounts.flatMap((a) => [a.name, a.email]), ...sessions.map((s) => s.name)].filter(Boolean),
+  }));
+}
+
 async function seed() {
   const state = () => api('GET', '/api/fleet');
   const session = (id, ok) => until(`session ${id}`, 30, async () => (await state()).sessions.find((x) => x.id === id && ok(x)));
@@ -104,4 +121,4 @@ async function providers(sha) {
   await until('the stand-ins', 20, async () => (await fetch(STAND_INS)).ok);
 }
 
-try { await { release, status, seed, providers }[cmd](arg); } catch (e) { console.error(`${cmd}: ${e.message}`); process.exit(1); }
+try { await { release, status, look, seed, providers }[cmd](arg); } catch (e) { console.error(`${cmd}: ${e.message}`); process.exit(1); }

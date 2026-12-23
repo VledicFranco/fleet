@@ -24,12 +24,19 @@ test('every kubectl and helm call is pinned to Fleet\'s kubeconfig and context',
   }
 });
 
+test('a failure names the command without the pin, which holds the home folder', () => {
+  assert.throws(() => run(process.execPath, ['--kubeconfig', KUBECONFIG, '--context', CONTEXT, '-n', 'x', 'get', 'pods']), (e) => /-n x get pods … failed \(9\)/.test(e.message.split('\n')[0]) && !e.message.split('\n')[0].includes('fleet.yaml'));
+  assert.throws(() => run(process.execPath, ['-e', 'process.exit(3)']), /-e process\.exit\(3\) … failed \(3\)/);
+});
+
 test('a pass-through command cannot undo the pin', () => {
   for (const a of ['--context', '--context=x', '--kubeconfig=/x', '--kube-context', '--server=https://x', '-s', '--token=x', '--cluster']) assert.throws(() => refuseOtherCluster(['kubectl', 'get', 'ns', a]), /only ever reach/, a);
   for (const a of [['-n', '--', 'get', 'ns', '--context=x'], ['get', 'ns', '-Ashttps://x'], ['-Rshttps://x'], ['config', 'set', 'clusters.k3d-fleet.server', 'x']]) assert.throws(() => refuseOtherCluster(['kubectl', ...a]), /only ever reach/, a.join(' '));
   refuseOtherCluster(['kubectl', '-n', 'fleet-env-s', 'get', 'pods', '-ojson', '-lapp=postgres']);
   refuseOtherCluster(['kubectl', '-n', 'x', 'get', 'pods', '--show-labels']);
   refuseOtherCluster(['kubectl', 'exec', 'p', '--', 'curl', '-s', 'http://hub:7300']);
+  for (const flag of ['-it', '--container=hub']) refuseOtherCluster(['kubectl', 'exec', 'p', flag, '--', 'curl', '-s', 'http://hub:7300']);
+  for (const flag of ['-n', '-c', '-itn', '--namespace']) assert.throws(() => refuseOtherCluster(['kubectl', 'get', 'ns', flag, '--', '--context=x']), /only ever reach/, flag);
 });
 
 test('a program reads an open file and writes to one, whole, and its failure is still said', () => {
