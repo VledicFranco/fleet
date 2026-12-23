@@ -1,15 +1,18 @@
 // The rules of the form that connects an account (Form.tsx): where each field starts, which are shown, what is still
-// missing, and what is sent. The hub checks it all again. Pure.
+// missing, and what is sent. The hub checks it all again. Pure, but for the pointer (`onPhone`).
 import type { ConfigField, PluginInstance } from '@fleet/protocol';
 
 export type Values = Record<string, string | number | boolean | undefined>;
 
-export function startValues(fields: readonly ConfigField[], instance: PluginInstance | null): Values {
+/** Between scanning a code and typing one, on a phone: it cannot scan its own screen, whatever the plugin starts with. */
+const byCode = (f: ConfigField, onPhone: boolean) => (onPhone && f.kind === 'choice' && f.required ? f.options?.find((o) => o.value === 'code')?.value : undefined);
+
+export function startValues(fields: readonly ConfigField[], instance: PluginInstance | null, onPhone = globalThis.matchMedia?.('(pointer: coarse)').matches ?? false): Values {
   return Object.fromEntries(fields.map((f) => {
     if (f.kind === 'secret') return [f.name, '']; // never sent to the page, so never shown: only that it is set
     const kept = instance?.config[f.name];
     if (typeof kept === 'string' || typeof kept === 'number' || typeof kept === 'boolean') return [f.name, kept];
-    return [f.name, f.initial ?? (f.kind === 'toggle' || f.kind === 'accept' ? false : f.kind === 'choice' && f.required ? f.options?.[0]?.value ?? '' : '')];
+    return [f.name, byCode(f, onPhone) ?? f.initial ?? (f.kind === 'toggle' || f.kind === 'accept' ? false : f.kind === 'choice' && f.required ? f.options?.[0]?.value ?? '' : '')];
   }));
 }
 

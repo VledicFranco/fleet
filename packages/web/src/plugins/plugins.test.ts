@@ -6,6 +6,7 @@ import type { ConfigField, PluginCard, PluginInstance, PluginState } from '@flee
 import { calls, draw, newPage, wait } from '../page.testkit.ts';
 import { ActButton } from './ActButton.tsx';
 import { Blocks, qrPath } from './Blocks.tsx';
+import { firstSentence } from './Connections.tsx';
 import { missing, shownFields, startValues, valuesToSend } from './form.ts';
 
 const FIELDS: ConfigField[] = [
@@ -24,6 +25,17 @@ test('a new account: the first choice is taken, only its fields show, and the fi
   assert.deepEqual([missing(FIELDS, v, null), missing(FIELDS, { ...v, token: ' x ' }, null), missing(FIELDS, { ...v, token: 'x', risk: true }, null)], ['Token', 'I accept', null]);
   assert.equal(missing(FIELDS, { ...v, token: 'x', risk: true, days: 'ten' }, null), 'Days, as a number');
   assert.deepEqual(valuesToSend(FIELDS, { ...v, token: ' x ', risk: true, days: '9', address: 'left over' }, null), { how: 'login', token: 'x', days: 9, risk: true });
+});
+
+test('on a phone, which cannot scan its own screen, a new account starts at the code to type; a kept one, and any other choice, as it is', () => {
+  const link: ConfigField[] = [{ name: 'how', label: 'How', kind: 'choice', required: true, initial: 'qr', options: [{ value: 'qr', label: 'Scan' }, { value: 'code', label: 'Type' }] }];
+  const how = (fields: ConfigField[], instance: PluginInstance | null, onPhone: boolean) => startValues(fields, instance, onPhone).how;
+  assert.deepEqual([how(link, null, true), how(link, null, false), how(link, { config: { how: 'qr' }, secrets: [] } as unknown as PluginInstance, true), how(FIELDS, null, true)], ['code', 'qr', 'qr', 'login']);
+});
+
+test('a tool says what it does in its first sentence', () => {
+  assert.equal(firstSentence('Puts a card on the canvas, e.g. a plan or v1.2 of it. It stays until you take it off.'), 'Puts a card on the canvas, e.g. a plan or v1.2 of it.');
+  assert.equal(firstSentence('The cards on the board now'), 'The cards on the board now');
 });
 
 test('a kept account: its secret is never shown, stays when left empty, and an emptied field is taken away', () => {

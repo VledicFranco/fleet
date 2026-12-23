@@ -221,6 +221,9 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   and lists with the numbers she gave them in her panel, never HTML, with pictures only from her studio and her art. On a
   narrow panel a table's row stands as its cells, each after its column's name. The dock shows her replies as plain lines: only
   the marks go, and a sticker is its name.
+- **A card's own buttons stand over what is in it** when it is opened («Summarise», «All seen»), for its list may be long.
+- On a phone an account that is linked by scanning or by typing a code starts at the code: a phone cannot scan its own screen.
+- What Lysica can do with a plugin is said in the first sentence of each tool, the rest of it in the tooltip.
 - A plugin's card is drawn from its blocks, or by the plugin's own face. A face that throws is replaced by the card's
   blocks, until the card is read again; the rest of the page never notices
   ([Backstage: a boundary around each extension](https://backstage.io/docs/frontend-system/architecture/extensions)).

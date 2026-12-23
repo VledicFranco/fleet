@@ -9,8 +9,8 @@ import { dayFace, hours, placed, type DayBanner, type DayBlock, type DayFace, ty
 import { addDays, dayOf, instantOf, MINUTE_MS } from '../zone.ts';
 
 const HOUR_MS = 60 * MINUTE_MS;
-/** On the canvas no block is drawn lower than this: its name would not fit. */
-const LOW_MS = 30 * MINUTE_MS;
+/** On the canvas no block is drawn lower than this, a line of its name in the lowest card. */
+const LOW_MS = 55 * MINUTE_MS;
 /** Each account's own hue, none of them the page's amber or red: those mean something. */
 const HUES = [236, 158, 200, 286, 112, 322, 182, 262];
 const hue = (account: number): CSSProperties => ({ '--cal-hue': HUES[account % HUES.length] }) as CSSProperties;

@@ -22,6 +22,9 @@ const WORDS: Record<WordsGrant, string> = {
   lysica: 'You, and Lysica may read them',
 };
 
+/** What a tool does; the rest of its description tells the model how to use it. */
+export const firstSentence = (text: string): string => text.split(/(?<=[.!?])\s+(?=\p{Lu})/u)[0];
+
 export function Connections({ connect, edit }: { connect: string | null; edit: string | null }) {
   const { plugins, loaded } = useFleet();
   const accounts = useAccounts();
@@ -48,7 +51,7 @@ export function Connections({ connect, edit }: { connect: string | null; edit: s
           {p.info?.multiple === false && p.instances.map((i) => <PluginRow key={i.id} plugin={p} instance={i} />)}
           {!!p.info?.tools.length && (
             <details className="plugin-tools"><summary>{named('What Lysica can do with it')} <span className="count">{p.info.tools.length}</span></summary>
-              <ul>{p.info.tools.map((t) => <li key={t.name}><code>{t.name}</code> {t.description}{t.words && <span className="chip">words</span>}</li>)}</ul>
+              <ul>{p.info.tools.map((t) => <li key={t.name} title={t.description}><code>{t.name}</code> {firstSentence(t.description)}{t.words && <span className="chip">words</span>}</li>)}</ul>
             </details>
           )}
         </section>

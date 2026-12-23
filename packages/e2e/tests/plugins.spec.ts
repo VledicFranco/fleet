@@ -316,13 +316,42 @@ test('on a phone every card opens in full, and nothing is wider than the screen'
   const page = await ctx.newPage();
   await login(page, fleet);
   await page.screenshot({ path: test.info().outputPath('phone-canvas.png'), animations: 'disabled' });
+  const own: string[] = [];
   for (const p of await plugins()) for (const c of p.cards) {
     await page.goto(`${fleet.url}/#/card/${p.id}/${encodeURIComponent(c.instance ?? '-')}/${encodeURIComponent(c.id)}`);
     await expect(page.getByTestId(`card-panel-${p.id}`)).toBeVisible();
     const wide = await page.evaluate(() => { const b = document.querySelector('.panel-body')!; return b.scrollWidth > b.clientWidth + 1 || document.scrollingElement!.scrollWidth > innerWidth; });
     expect(wide, `${p.id} ${c.id}`).toBe(false);
     await page.screenshot({ path: test.info().outputPath(`phone-${p.id}.png`), animations: 'disabled' });
+    // What the card can do as a whole stands over what is in it.
+    if (c.actions?.length) {
+      own.push(p.id);
+      const [button, first] = [page.getByTestId(`card-${c.actions[0].id}`), page.locator('.plugin-open .pb').first()];
+      expect((await button.boundingBox())!.y, `${p.id}: its own buttons`).toBeLessThan((await first.boundingBox())!.y);
+    }
+    if (p.id !== 'calendar') continue;
+    // The longest time an invitation can have is lent to each that asks something.
+    const asks = await page.locator('.cal-item:has(button) .cal-when').evaluateAll((all) => all.map((e) => { e.textContent = 'Wednesday 30 September 10:30 to Thursday 1 October 11:45 · A second calendar'; }).length);
+    expect(asks, 'invitations with buttons').toBeGreaterThan(0);
+    for (const width of [390, 360]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.locator('.cal-item').evaluateAll((all) => all.flatMap((item) => {
+        const words = document.createRange();
+        return [...item.querySelectorAll('.cal-when, .cal-title')].filter((e) => !e.closest('button')).flatMap((e) => {
+          words.selectNodeContents(e);
+          const at = [...words.getClientRects()], edge = item.getBoundingClientRect().right;
+          const under = [...item.querySelectorAll('button')].map((b) => b.getBoundingClientRect())
+            .some((b) => at.some((r) => r.left < b.right - 1 && r.right > b.left + 1 && r.top < b.bottom - 1 && r.bottom > b.top + 1));
+          return under || at.some((r) => r.right > edge + 1) ? [e.textContent] : [];
+        });
+      })), `words under a button or out of their box at ${width} px`).toEqual([]);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
   }
+  expect(own, 'cards with buttons of their own').toContain('slack');
+  // A phone cannot scan its own screen: linking it starts at the code to type.
+  await page.goto(`${fleet.url}/#/plugins/new/whatsapp`);
+  await expect(page.getByTestId('pf-how')).toHaveValue('code');
   await ctx.close();
 });
 

@@ -88,6 +88,14 @@ test('on the canvas three whole days fit, and how many more there are is said', 
   assert.deepEqual([open.of('cal-banner').length, open.of('cal-rest').length], [5, 0]);
 });
 
+test('on the canvas a short meeting is as high as a line of its name, in the lowest card too, and the one after it keeps its own', () => {
+  const short = [{ id: 'a', title: 'Stand-up', start: at(30), end: at(45), by: [0] }, { id: 'b', title: 'Lunch', start: at(60), end: at(90), by: [0] }];
+  const box = draw('card', { data: { ...face, blocks: short } }).of('cal-block').map((e) => e.props.style as { height: string; left: string; width: string });
+  // The timeline of the lowest card is 96 px for six hours; a line of a name is 14.
+  for (const b of box) assert.ok((parseFloat(b.height) / 100) * 96 >= 14, b.height);
+  assert.deepEqual(box.map((b) => [b.left, b.width]), [['0%', '50%'], ['50%', '50%']]);
+});
+
 test('a clash is said in shape and in words, what is not settled too, and an account nobody knows is marked', () => {
   const { of } = draw('card');
   assert.equal(of('cal-clash').length, 2);

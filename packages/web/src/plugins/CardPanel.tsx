@@ -32,10 +32,11 @@ function Opened({ plugin, card, lost }: { plugin: PluginState; card: PluginCard;
       {trouble && (
         <div className="callout" data-testid="card-trouble"><ToneIcon tone={trouble.tone} label="" /><span>{trouble.says}</span>{trouble.fix && <button className="btn btn-small btn-primary" disabled={lost && trouble.fix !== 'settings'} onClick={() => void mend(instance!.id, trouble.fix!)}>{trouble.label}</button>}</div>
       )}
-      <Body plugin={plugin} card={card} where="panel" now={new Date()} lost={lost} />
+      {/* What it can do as a whole stands over what is in it, which may be long. */}
       {!!card.actions?.length && (
-        <div className="row gap wrap">{card.actions.map((a) => <ActButton key={a.id} plugin={plugin.id} card={card} item={null} action={a} lost={lost} testId={`card-${a.id}`} />)}</div>
+        <div className="row gap wrap" data-testid="card-actions">{card.actions.map((a) => <ActButton key={a.id} plugin={plugin.id} card={card} item={null} action={a} lost={lost} testId={`card-${a.id}`} />)}</div>
       )}
+      <Body plugin={plugin} card={card} where="panel" now={new Date()} lost={lost} />
       <footer className="plugin-open-foot muted small">
         <span><Icon name="clock" size={13} /> {card.at ? `Read ${relTime(card.at)}` : 'Not read yet'}{card.coverage ? `. ${card.coverage}` : ''}</span>
         <button className="link-btn" onClick={() => navigate(instance ? connectionPath(instance.id) : '/plugins')}>Settings</button>
