@@ -10,7 +10,6 @@ export const LOCAL_MODEL = {
   dtype: 'q8',
   /** The name memory stores with each vector: a different model or size rebuilds them. */
   name: 'embeddinggemma-300m-q8',
-  native: 768,
   cuts: [768, 512, 256, 128] as readonly number[],
   prefix: { query: 'task: search result | query: ' },
   /** Memory's similarity floor for this model: related text measured 0.57–0.87, unrelated 0.11–0.46 (the spike). */

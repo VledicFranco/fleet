@@ -19,7 +19,7 @@ export type HubCalls = Pick<FleetClient, 'call'>;
 export interface PluginRelay { refresh(): Promise<void>; stop(): void }
 
 /** Adds the hub's plugin tools to those registered on `server`. Call it after those are registered, before connecting. */
-export function relayPluginTools(server: McpServer, client: HubCalls, o: { everyMs?: number; log?: (line: string) => void } = {}): PluginRelay {
+export function relayPluginTools(server: McpServer, client: HubCalls, o: { log?: (line: string) => void } = {}): PluginRelay {
   const log = o.log ?? ((l) => console.error(`fleet MCP: ${l}`));
   // The SDK's own two handlers, kept for this server's tools: McpServer takes zod shapes only, and these are JSON Schemas.
   const own = (server.server as unknown as { _requestHandlers?: Map<string, Handler> })._requestHandlers;
@@ -63,7 +63,7 @@ export function relayPluginTools(server: McpServer, client: HubCalls, o: { every
     tools = next;
     if (server.isConnected()) server.sendToolListChanged();
   };
-  const timer = setInterval(() => void refresh(), o.everyMs ?? ASK_EVERY_MS);
+  const timer = setInterval(() => void refresh(), ASK_EVERY_MS);
   timer.unref();
   return { refresh, stop: () => clearInterval(timer) };
 }

@@ -27,8 +27,6 @@ export interface ScreenClass {
   permission: { tool: string; summary: string } | null;
   limit: string | null;
   usagePanel: boolean;
-  loginUrl: string | null;
-  loginSuccess: boolean;
 }
 
 export const RULE = /^\s*[─━]{10,}/;
@@ -122,7 +120,6 @@ export function classifyScreen(text: string): ScreenClass {
   const busy = (/^[^\s\w⏺●❯─━]/.test(spinner) && INTERRUPT.test(spinner)) || (drawn && INTERRUPT.test(below.join('\n')));
   const box = drawn && !gate && !menu && !usagePanel;
 
-  const url = text.replace(/\n/g, '').match(/(https:\/\/[^\s]*oauth[^\s]*)/);
   return {
     gate,
     box,
@@ -133,8 +130,6 @@ export function classifyScreen(text: string): ScreenClass {
     permission,
     limit,
     usagePanel,
-    loginUrl: url ? url[1] : null,
-    loginSuccess: /Login successful/.test(text),
   };
 }
 

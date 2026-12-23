@@ -25,7 +25,7 @@ time but `tsx`, which its program loads.
 ## Boundary
 - It listens on 127.0.0.1 alone and opens no connection itself.
 - The people, the messages and the work in it are invented. What a plugin sends arrives whole, its keys included, and a
-  request stays in `seen` until the process ends: a hub that holds a real key must not be pointed at it.
+  request's address and body stay in `seen` until the process ends: a hub that holds a real key must not be pointed at it.
 
 ## Ports
 Its port, and the clock: a `World` gives each stand-in the time, so a test can hold it still.

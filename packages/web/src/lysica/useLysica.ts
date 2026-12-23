@@ -7,7 +7,7 @@ import { lysicaApi, personas, useCommander, type LysicaManifest, type LysicaStat
 import { useFleet } from '../kit/index.ts';
 import { herSession } from './her.ts';
 
-export function useLysica(): { s: SessionInfo | null; status: LysicaStatus | null; refresh: () => void; setStatus: (f: (st: LysicaStatus | null) => LysicaStatus | null) => void } {
+export function useLysica(): { s: SessionInfo | null; status: LysicaStatus | null; setStatus: (f: (st: LysicaStatus | null) => LysicaStatus | null) => void } {
   const fleet = useFleet();
   const [status, setStatus] = useState<LysicaStatus | null>(null);
   const s = herSession(fleet.sessions, fleet.nodes, status?.retired);
@@ -20,7 +20,7 @@ export function useLysica(): { s: SessionInfo | null; status: LysicaStatus | nul
     const t = setInterval(refresh, 4000);
     return () => clearInterval(t);
   }, [s, refresh]);
-  return { s, status, refresh, setStatus };
+  return { s, status, setStatus };
 }
 
 /** A look's art manifest (which portraits and stickers exist): the look of the persona in force, unless one is named.

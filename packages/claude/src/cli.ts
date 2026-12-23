@@ -10,7 +10,6 @@ export interface AuthStatus {
   email: string | null;
   plan: string | null;
   loginExpiresAt: string | null;
-  projectsDirectory: string | null;
   /** Set when `claude auth status` could not run or said nothing readable: the login state is unknown, not "logged out". */
   error?: string;
 }
@@ -37,10 +36,9 @@ export async function authStatus(bin: string, configDir: string): Promise<AuthSt
       email: j.email ?? null,
       plan: j.planTier ?? j.subscriptionType ?? null,
       loginExpiresAt: j.loginExpiresAt ?? null,
-      projectsDirectory: j.projectsDirectory ?? null,
     };
   } catch (e) {
-    return { loggedIn: false, email: null, plan: null, loginExpiresAt: null, projectsDirectory: null, error: `could not read \`claude auth status\`: ${e instanceof Error ? e.message : e}` };
+    return { loggedIn: false, email: null, plan: null, loginExpiresAt: null, error: `could not read \`claude auth status\`: ${e instanceof Error ? e.message : e}` };
   }
 }
 

@@ -7,7 +7,7 @@ import type { Asked, ChildProvider, Mode, Provider } from './provider.ts';
 const FOR = 'x-fleet-upstream';
 const MODES: readonly Mode[] = ['ok', 'auth', 'slow', 'down'];
 
-export interface Seen { provider: string; method: string; url: string; body: string; headers: Record<string, string> }
+export interface Seen { provider: string; method: string; url: string; body: string }
 
 export class FakeProviders {
   /** Every request, for a test to look at. */
@@ -56,7 +56,7 @@ export class FakeProviders {
     const asked: Asked = { url: new URL(req.url ?? '/', target), method: req.method ?? 'GET', headers: req.headers as Record<string, string>, body };
     const p = this.providers.find((x) => x.hosts.includes(asked.url.hostname));
     if (!p) return send(502, { error: `no stand-in answers for ${asked.url.hostname}` });
-    this.seen.push({ provider: p.name, method: asked.method, url: asked.url.href, body, headers: asked.headers });
+    this.seen.push({ provider: p.name, method: asked.method, url: asked.url.href, body });
     const mode = this.modes.get(p.name) ?? 'ok';
     if (mode !== 'ok') {
       const own = p.fails?.(mode, asked);

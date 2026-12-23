@@ -9,7 +9,7 @@ import { DRIVE_ALL_TITLE, herStatus, takesOrders } from './her.ts';
 import { useLysica, useManifest } from './useLysica.ts';
 
 /** Her face, her name and her state in a few words. One click opens the conversation. */
-export function LysicaFace({ size = 132 }: { size?: number }) {
+export function LysicaFace() {
   const manifest = useManifest();
   const fleet = useFleet();
   const { s, status } = useLysica();
@@ -17,7 +17,7 @@ export function LysicaFace({ size = 132 }: { size?: number }) {
   const st = herStatus(s, { keeper: status?.keeper ?? null, hour: new Date().getHours(), cards: fleet.cards });
   return (
     <button className={`lys-face tone-${st.tone}`} onClick={() => navigate('/lysica')} title={`${name}: ${st.text}`} aria-label={`${name}: ${st.text}. Open the conversation`} data-testid="lys-face">
-      <Portrait manifest={manifest} size={size} mood={st.tone === 'busy' ? 'thinking' : 'happy'} />
+      <Portrait manifest={manifest} size={132} mood={st.tone === 'busy' ? 'thinking' : 'happy'} />
       <b className="lys-face-name" data-testid="lys-face-name">{name}</b>
       {/* While she cannot take an order the dock says why. */}
       {s && takesOrders(s) && <small data-testid="lys-face-status">{st.text}</small>}

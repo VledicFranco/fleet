@@ -19,7 +19,6 @@ export function describeExit(e: ChildExit): string {
 export class Child {
   readonly proc: ChildProcess;
   readonly exited: Promise<ChildExit>;
-  readonly startedAt = Date.now();
   exit: ChildExit | null = null;
   private nextId = 1;
   private readonly answers = new Map<number, (m: Msg<'health'>) => void>();
