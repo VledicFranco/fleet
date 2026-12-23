@@ -257,6 +257,8 @@ section { margin-bottom: 22px; }
 /* What a yes allows, wherever it is asked: all of it, its lines as they are, and broken as a terminal breaks it: where the line is
    full, whatever stands there, and never sooner because of a dash. */
 .asked-for { margin: 0; font: 400 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-all; }
+/* A plan, and what is said of a website, are words (kit/attention.ts, askedClass): in the page's letters, and broken between them. */
+.asked-words { font-family: inherit; font-size: 13px; word-break: normal; overflow-wrap: anywhere; }
 /* Where there is no room for all of it, it scrolls by itself and its answers stay in sight. It is faded where it goes on, so that nobody
    answers half of it; the fade is no higher than the space under the last line, so at its end it lies on nothing. */
 :is(.lys-ask, .permission, .tray-sheet:not(.open) .decision-permission) .asked-for { --fade: 12px; flex: 0 1 auto; min-height: calc(1lh + var(--fade)); margin-bottom: -6px; padding-bottom: var(--fade); overflow-y: auto; overscroll-behavior: contain; -webkit-mask: linear-gradient(#000 calc(100% - var(--fade)), transparent); mask: linear-gradient(#000 calc(100% - var(--fade)), transparent); }

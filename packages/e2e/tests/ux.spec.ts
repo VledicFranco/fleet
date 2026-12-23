@@ -139,7 +139,7 @@ test('New session on a phone: Start is in sight from the first moment and covers
     expect(drawn.width, `${part} is there`).toBeGreaterThan(0);
     expect([drawn.right <= list.x + list.width, drawn.cut <= 0], `${part} is whole inside the list`).toEqual([true, true]);
   }
-  await page.screenshot({ path: test.info().outputPath('05b-new-session-phone.png'), animations: 'disabled' });
+  await picture(page, '05b-new-session-phone.png');
 
   // The smallest phone, field by field with the keyboard, as a phone's «next» walks them. Escape closes the list alone.
   await page.keyboard.press('Escape');

@@ -85,6 +85,7 @@ test('a website she wants to reach is named, with what the yes that stops the as
   const asks = { ...her('files.example.com', '1'), pendingPermission: { tool: 'the network', summary: 'files.example.com', always: 'Yes, and don\'t ask again for files.example.com', at: '1' } };
   const p = await draw(thread(asks));
   assert.equal(p.text('lys-asked'), 'Wants to reach files.example.com\nThe yes that stops asking: «Yes, and don\'t ask again for files.example.com»');
+  assert.equal(p.props('lys-asked').className, 'asked-for asked-words', 'words, not a command');
   await p.close();
 });
 

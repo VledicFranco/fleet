@@ -17,7 +17,7 @@ test('«Other…» asks for the id before it can start, and remembers it once a 
   let selected = 0;
   page.body.ownerDocument = page;
   page.querySelector = () => null;
-  page.createElement = (name) => Object.assign(make(name), { options: [], select: () => { selected++; }, contains: () => true, scrollIntoView: () => undefined });
+  page.createElement = (name) => Object.assign(make(name), { select: () => { selected++; }, contains: () => true, scrollIntoView: () => undefined });
   const find = (id: string) => page.body.all().find((e) => e.attributes['data-testid'] === id);
   const props = (e: El) => Object.entries(e).find(([k]) => k.startsWith('__reactProps$'))![1] as unknown as Record<string, (e: object) => void> & { disabled?: boolean; value?: string };
   const form = () => page.body.all().find((e) => e.nodeName === 'FORM')!;

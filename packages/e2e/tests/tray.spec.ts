@@ -1,6 +1,6 @@
 // The tray while the page moves under a finger (UX.md rule 2): the sheet on a phone shares the foot of the page with what
 // Lysica says, so her words push it up and closing them lets it down, and no tap that was on its way answers another question.
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
@@ -220,8 +220,11 @@ test('a worker that wants to reach two websites asks for each by its name on a p
   await login(page, fleet);
   const card = page.getByTestId('needs-you').getByTestId('need-site'), yes = card.getByTestId('quick-approve');
   const tap = async () => { await expect(yes).not.toHaveAttribute('aria-disabled', 'true'); await yes.tap(); };
+  /** Whether it is set in a terminal's letters, and where its lines break. */
+  const letters = (what: Locator) => what.evaluate((e) => [getComputedStyle(e).fontFamily.includes('monospace'), getComputedStyle(e).wordBreak]);
   await ask('reach files.example.com other.example.com', 'the network');
   await expect(card).toContainText('Wants to reach files.example.com');
+  expect(await letters(card.getByTestId('decision-exact')), 'a name alone stands as a command does').toEqual([true, 'break-all']);
   await page.screenshot({ path: test.info().outputPath('phone-website.png'), animations: 'disabled' });
   await tap();
   await expect(card).toContainText('Wants to reach other.example.com');
@@ -229,6 +232,7 @@ test('a worker that wants to reach two websites asks for each by its name on a p
   await page.goto(`${fleet.url}/#/session/${id}`);
   const more = page.getByTestId('perm-2');
   await expect(page.getByTestId('perm-asked')).toHaveText('Wants to reach other.example.com\nThe yes that stops asking: «Yes, and don\'t ask again for other.example.com»');
+  expect(await letters(page.getByTestId('perm-asked')), 'and so is what is said of a website').toEqual([false, 'normal']);
   await expect(more).not.toHaveAttribute('aria-disabled', 'true');
   await page.screenshot({ path: test.info().outputPath('phone-website-panel.png'), animations: 'disabled' });
   await more.tap();
@@ -240,6 +244,7 @@ test('a worker that wants to reach two websites asks for each by its name on a p
   await page.goto(`${fleet.url}/#/`);
   await ask('plan fill the table', 'ExitPlanMode');
   await expect(card).toContainText('Wants to go ahead with its plan:\nfill the table');
+  expect(await letters(card.getByTestId('decision-exact')), 'a plan is words').toEqual([false, 'normal']);
   await page.screenshot({ path: test.info().outputPath('phone-plan.png'), animations: 'disabled' });
   await tap();
   await fleet.waitFor((st) => st.sessions.some((s) => s.id === id && s.lastMessage === 'Plan approved'), 20_000, 'the plan goes on');

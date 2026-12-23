@@ -6,7 +6,7 @@
 // this file draws them and sends the answer to the hub.
 import { useEffect, useRef, useState } from 'react';
 import { answer, errorText, notAnswered, post, ui, type Press } from '../data/index.ts';
-import { Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, whenText, useSteady, AnswerButton, type Fix } from '../kit/index.ts';
+import { Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, whenText, useSteady, AnswerButton, askedClass, type Fix } from '../kit/index.ts';
 import type { SessionInfo } from '@fleet/protocol';
 import type { Answer, Decision, Option } from './decide.ts';
 
@@ -99,10 +99,10 @@ const when = (d: Decision): string => (d.kind === 'plugin' ? spanText(d.at, d.un
 /** A longer question is read, not seen at a glance: it keeps the size of the words around it, so that the answers keep their room. */
 const LONG = 100;
 
-/** What is asked. The command or the file a permission is about is set as one, word for word, under what is wanted with it. */
+/** What is asked. The command, the file or the plan a permission is about is set as one, word for word, under what is wanted with it. */
 function Asked({ d }: { d: Decision }) {
   const exact = d.asked?.summary;
-  return exact && d.what.endsWith(exact) ? <>{d.what.slice(0, -exact.length)}<code className="asked-for" data-testid="decision-exact">{exact}</code></> : <>{d.what}</>;
+  return exact && d.what.endsWith(exact) ? <>{d.what.slice(0, -exact.length)}<code className={askedClass(d.asked!, exact)} data-testid="decision-exact">{exact}</code></> : <>{d.what}</>;
 }
 
 /** One card: in the tray, and in the panel of the session that asks (AskedHere.tsx). */

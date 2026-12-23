@@ -191,5 +191,10 @@ test('the command a permission is about is set apart from what is wanted with it
   const p = await draw(tray(true, session('api', command)));
   assert.equal(p.text('decision-exact'), command);
   assert.ok(p.text('needs-you')?.includes(`api Wants to use Bash: ${command}`), p.text('needs-you') ?? '');
+  assert.equal(p.props('decision-exact').className, 'asked-for');
+  // A plan is set apart as well, and is words, not a command.
+  const plan = '# The plan\n\n1. Write one file.', planning = session('api', plan);
+  await p.show(tray(true, { ...planning, pendingPermission: { ...planning.pendingPermission!, tool: 'ExitPlanMode' } }));
+  assert.deepEqual([p.text('decision-exact'), p.props('decision-exact').className], [plan, 'asked-for asked-words']);
   await p.close();
 });

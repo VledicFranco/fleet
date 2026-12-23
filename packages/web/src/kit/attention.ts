@@ -22,6 +22,8 @@ const wants = ({ tool, summary }: Asked): string =>
 export const askedText = (p: Asked): string =>
   (p.tool === NETWORK ? wants(p) + (p.always === undefined ? '' : p.always ? `\nThe yes that stops asking: «${p.always}»` : '\nFleet cannot read what the yes that stops asking would allow: see its terminal')
     : p.tool === 'ExitPlanMode' ? wants(p) : p.summary);
+/** How `shown` of it is set (app.css): a plan and what is said of a website are words; a command, a file and a website's name alone stand as a terminal sets them. */
+export const askedClass = (p: Asked, shown: string): string => (p.tool === 'ExitPlanMode' || (p.tool === NETWORK && shown.includes(' ')) ? 'asked-for asked-words' : 'asked-for');
 
 /**
  * Why a session needs the owner right now, or null. Nothing can be answered on a computer that is not `online`: until it is back its sessions ask for nothing.
