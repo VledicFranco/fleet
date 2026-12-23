@@ -973,7 +973,8 @@ in `store/tasks.ts` (the hub's SQLite file).
   - The stop is owed on the task's record (`stop_owed`: 2 while the last one Fleet asked for may be what ends the session, else 1) from the write that ends the
     task until the session has ended or is left running. The live hub settles it as soon as the session's computer says that it ended (`session.exited`, or its answer
     to the stop once the session is exited), so one the owner starts again or hands to another account right after is not stopped again. A `session.exited` that its computer wrote before its
-    last word of the session, which has it running, settles nothing: the computer kept it while it was away and runs the session since, so that one is stopped. An end it was not told that way (such
+    last word of the session, which has it running, settles nothing: the computer kept it while it was away and runs the session since, so that one is stopped. So it is where the hub cannot
+    read that word («Node <-> hub» 10); where it cannot read when it was written either, no `session.exited` settles anything, and the next tick does once the session reads as ended. An end it was not told that way (such
     as one told to a hub that was handing over or going away, or lost with the link) is settled at its next tick once that computer has reported: a session that runs again
     before that tick is stopped all the same. The record also keeps where the owner wrote (`owner_wrote`: the session; empty from a worker's start until they do; NULL
     where a release before A-24 started it). Neither is in `TaskInfo`. Each tick (5 s) asks for what is owed. A computer that is away is asked once it has reported its sessions

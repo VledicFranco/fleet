@@ -53,12 +53,13 @@ export class TaskWorkers {
   /**
    * This session ended, as its computer says: a stop owed of it is settled now, not at the next tick, as the owner may have it running
    * again by then. A hub handing over leaves that to the next one, as its ticks do. `at`: when its computer wrote that down. One it kept
-   * while it was away, and has the session running since, is not the end of what runs now (both times are that computer's clock).
+   * while it was away, and has the session running since, is not the end of what runs now (both times are that computer's clock), whether
+   * or not this hub can read what it told of the session since. In doubt nothing is settled here: the next tick sees whether it runs.
    */
   ended(sessionId: string, nodeId: string, at?: string): void {
     if (this.hub.handingOver) return;
-    const s = this.hub.sessions.get(sessionId);
-    if (at && s && s.state !== 'exited' && Date.parse(s.updatedAt) > Date.parse(at)) return;
+    const runsSince = (s?: Partial<SessionInfo>) => s !== undefined && s.state !== 'exited' && !(Date.parse(s.updatedAt ?? '') <= Date.parse(at ?? ''));
+    if (at && (runsSince(this.hub.sessions.get(sessionId)) || runsSince(this.hub.unread.told(sessionId)))) return;
     this.owing(sessionId, (t) => { if (t.nodeId === nodeId) this.hasEnded(t, sessionId); });
   }
 

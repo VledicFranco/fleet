@@ -6,12 +6,12 @@
 import { SessionInfo } from '@fleet/protocol';
 
 /** All but `id`: undefined where this hub cannot read it either. */
-export type UnreadSession = Pick<SessionInfo, 'id'> & Partial<Pick<SessionInfo, 'role' | 'cwd' | 'state' | 'spawnId'>>;
+export type UnreadSession = Pick<SessionInfo, 'id'> & Partial<Pick<SessionInfo, 'role' | 'cwd' | 'state' | 'spawnId' | 'updatedAt'>>;
 
 /** What can be told of one a computer tells of: each field read on its own. */
 export function unreadSession(told: { id: string } & { [k in keyof UnreadSession]?: unknown }): UnreadSession {
-  const { role, cwd, state, spawnId } = SessionInfo.shape;
-  return { id: told.id, role: role.safeParse(told.role).data, cwd: cwd.safeParse(told.cwd).data, state: state.safeParse(told.state).data, spawnId: spawnId.safeParse(told.spawnId).data };
+  const { role, cwd, state, spawnId, updatedAt } = SessionInfo.shape;
+  return { id: told.id, role: role.safeParse(told.role).data, cwd: cwd.safeParse(told.cwd).data, state: state.safeParse(told.state).data, spawnId: spawnId.safeParse(told.spawnId).data, updatedAt: updatedAt.safeParse(told.updatedAt).data };
 }
 
 export class UnreadSessions {
@@ -41,6 +41,9 @@ export class UnreadSessions {
 
   /** Those that run, as far as can be told: all but the ended. */
   running(): Array<UnreadSession & { nodeId: string }> { return this.all().filter((s) => s.state !== 'exited'); }
+
+  /** What its computer last told of this one that could not be read, whether or not the hub knows it from before. */
+  told(sessionId: string): UnreadSession | undefined { return this.listed.find((s) => s.id === sessionId); }
 
   has(sessionId: string): boolean { return this.all().some((s) => s.id === sessionId); }
 }

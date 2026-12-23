@@ -153,6 +153,35 @@ test('A-24 AC-3: an end that a computer kept while it was away, of a worker it h
   assert.deepEqual([w.db.tasks.owed(), told()], [[], [['system', 's-task', 'its task was canceled']]]);
 }));
 
+test('A-24 AC-3: nor does such an end of a worker this hub cannot read, as its computer runs a newer release: known from before or not, it is stopped, and its own end settles it', async () => {
+  const later = (t: string, ms: number) => new Date(Date.parse(t) + ms).toISOString();
+  for (const known of [true, false]) for (const readsWhen of [true, false]) {
+    const way = `${known ? 'known' : 'not known'}, its last word's time ${readsWhen ? '' : 'not '}read`;
+    await atWork('owner', async ({ w, node, post, t, at, link, exits, told }) => {
+      node.close();
+      await node.left();
+      await post('owner', '/api/tasks/1/cancel');
+      const back = await link(), newer = { ...at('idle', later(t, 2000)), state: 'a state of a newer release', ...(readsWhen ? {} : { updatedAt: 7 }) };
+      // Known: as it was before that release. Not known: as after a rollback of the hub, which cannot read what the newer one wrote of it either.
+      if (known) back.send({ t: 'inventory', accounts: [], sessions: [at('idle')] });
+      back.send({ t: 'inventory', accounts: [], sessions: [newer] });
+      exits(back, later(t, 1000));
+      await back.heard();
+      assert.deepEqual([w.hub.sessions.has('s-task'), w.db.tasks.owed().map((x) => x.id)], [known, [1]], way);
+      await w.tasks!.tick();
+      await back.heard();
+      assert.deepEqual(stopsAsked(back), ['s-task'], way);
+      exits(back, later(t, 3000)); // before the session itself reads as ended
+      await back.heard();
+      assert.deepEqual(w.db.tasks.owed().length, readsWhen ? 0 : 1, `${way}: at once, or once it reads as ended`);
+      back.send({ t: 'session', session: { ...newer, state: 'exited', gate: 7 } });
+      await back.heard();
+      await w.tasks!.tick();
+      assert.deepEqual([w.db.tasks.owed(), told()], [[], [['system', 's-task', 'its task was canceled']]], way);
+    });
+  }
+});
+
 test('A-24 AC-2: a prompt of the owner\'s or their keys in the worker\'s session keep it running; a prompt of Lysica\'s does not, accepted by them or sent where she may drive', async () => {
   const none = { kills: [], told: [] };
   assert.deepEqual(await canceledTask('owner', 'owner', (post) => post('owner', '/api/sessions/s-task/prompt', { text: 'Also say who tested it' })), none);

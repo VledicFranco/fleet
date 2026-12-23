@@ -29,7 +29,7 @@ export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean;
   const suggestions: Array<{ id: number; sessionId: string; text: string; status: string; integrity?: string }> = [];
   const bus = new EventEmitter();
   const hub = {
-    bus, sessions, nodes, reported, unread: { running: () => [...unread].map((id) => ({ id })), has: (id: string) => unread.has(id) }, telling: new Map(),
+    bus, sessions, nodes, reported, unread: { running: () => [...unread].map((id) => ({ id })), has: (id: string) => unread.has(id), told: (id: string) => (unread.has(id) ? { id } : undefined) }, telling: new Map(),
     humanIsActive: (id: string) => humans.has(id),
     db: {
       setting: (k: string) => settings.get(k) ?? null,
