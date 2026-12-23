@@ -162,8 +162,9 @@ other. The owner accepts it until O-17 (the sessions), O-2 (the hello) and A-22 
 Lysica reads worker screens and replies, which a repository or a page can shape, and she can type into sessions (ADR-007
 Context). Since A-3 those words reach her from the session tools only through two fenced reads, which count; her status
 tells states, counts and identifiers. Three ways round that are ADR-007's known gaps: an MCP server on her computer
-older than the hub, a session's name or folder that passes the guard and is still words somebody chose, and an error of
-a node's, which her acting tools pass on whole. Every mitigation below guards against steering *text*, not against a
+older than the hub, a name or a line that passes the guard and is still words somebody chose (a session's name or folder; an
+account's name and the 160 characters that say what it is for, which `fleet_connections` gives her as the owner's words and which stay
+until the owner changes them, `packages/hub/src/connections/rules.ts#placeAsked`), and an error of a node's, which her acting tools pass on whole. Every mitigation below guards against steering *text*, not against a
 steered session with a shell: such a session gets the owner's cookie (ADR-013), and the prompts it sends Lysica with it
 are recorded as the owner's (`packages/hub/src/fleet/prompts.ts#sentBy`). Those prompts do not taint her conversation,
 arbitration passes the owner always (`packages/hub/src/rules/arbitration.ts#arbitrate`), and by typing as the owner the
@@ -711,7 +712,7 @@ its number («needs TM-3»).
 | ID | Condition | Proved by | Delivered by | Needs |
 |---|---|---|---|---|
 | TM-1 | Answering a money card, or granting a rule on money, people, the irreversible or an outside login, takes a fresh passkey assertion from a device the owner enrolled | H-11's AC-1 to AC-4 tests | H-11, O-2 (the enrolled device), S-12 | — |
-| TM-2 | A credential got without the owner's enrolled device (today the cookie from `POST /api/login`) cannot reveal, put or grant a secret or change its `agents` flag; open a browser profile to agents; change a grant, a switch (drive-all, the release switch) or a rule; release a ref other than the release branch's tip; send a prompt that counts as the owner's words; or answer a decision card, one Lysica made (T-5 (b)) or one that frees a held act | O-2's AC-5 test: a fresh `/api/login` cookie is refused on each; an ADR amending ADR-013 | O-2 | TM-1, TM-4 |
+| TM-2 | A credential got without the owner's enrolled device (today the cookie from `POST /api/login`) cannot reveal, put or grant a secret or change its `agents` flag; open a browser profile to agents; change a grant, a switch (drive-all, the release switch) or a rule; release a ref other than the release branch's tip; send a prompt that counts as the owner's words; write what Lysica reads as the owner's words about an account (its name, what it is for), or read the list of accounts; or answer a decision card, one Lysica made (T-5 (b)) or one that frees a held act | O-2's AC-5 test: a fresh `/api/login` cookie is refused on each (AC-5 as it is written does not name the accounts yet: E-5, ADR-031); an ADR amending ADR-013 | O-2 | TM-1, TM-4 |
 | TM-3 | The hub is unreachable from outside the VPN on every way it runs: bare, under the keeper, Docker, k3d | the Compose test below, plus O-15's tests | O-15 | — |
 | TM-4 | A session reads no credential it was not granted: Fleet's tokens, `secrets.json`, `vault.key`, other accounts' dirs, other sessions' vault tokens and hook secrets, browser profiles it was not given, variables of the node's environment it was not given, the owner's other credentials on that computer | N-10's tests: a worker's shell fails each read | N-10 | — |
 | TM-5 | The provenance gate is enforced: a supervisor write after outside text becomes a card, and status tools return no worker text | A-2's tests; A-3's hold the second half today (T-3) | A-2, A-3 (built) | TM-2, TM-4, TM-7 |

@@ -2,13 +2,14 @@
 // Its login is made by the owner, on that computer's own screen, and stays there: this page never asks for it.
 import { useEffect, useState } from 'react';
 import type { ConnectionInfo, ConnectionKind } from '@fleet/protocol';
-import { CONNECTION_KINDS, CONNECTION_TITLE_MAX } from '@fleet/protocol/browser';
+import { CONNECTION_KINDS, CONNECTION_TITLE_MAX, profileKey } from '@fleet/protocol/browser';
 import { connectionsApi, errorText, named, ui, vault, type BrowserProfile } from '../data/index.ts';
-import { connectionPath, Icon, navigate, profilesOn, useFleet, useLost, vaultNameProblem } from '../kit/index.ts';
+import {
+  accountsIn, addToOpen, closeToHer, connectionPath, holderOf, Icon, inBrowser, listed, navigate, openToHer, profilesOn, useFleet, useLost, vaultNameProblem, type BrowserAccount,
+} from '../kit/index.ts';
 import { AccountRow } from './AccountRow.tsx';
-import { accountsIn, inBrowser, KIND_WORDS, listed, removalText, type BrowserAccount } from './place.ts';
+import { afterRemoval, KIND_WORDS, removalText } from './place.ts';
 import { PlaceFields } from './PlaceFields.tsx';
-import { closeToHer, openToHer } from './switch.ts';
 import type { Accounts } from './useAccounts.ts';
 
 /** `was` null: a new one. */
@@ -47,9 +48,15 @@ export function BrowserForm({ accounts, was }: { accounts: Accounts; was: Browse
     const text = { title: title.trim(), kind, purpose: purpose.trim(), ...(domains?.length ? { domain: theirs ?? domain } : {}) };
     try {
       if (was) { await connectionsApi.change(was.id, text); ui.toast('ok', `${text.title} changed`); accounts.reload(); navigate('/plugins'); return; }
-      const { id } = await connectionsApi.add({ ...text, nodeId, profile: profile.trim() });
-      accounts.reload();
-      navigate(connectionPath(id), location.hash.slice(1));
+      const add = async () => {
+        const { id } = await connectionsApi.add({ ...text, nodeId, profile: profile.trim() });
+        accounts.reload();
+        navigate(connectionPath(id), location.hash.slice(1));
+      };
+      // Its switch as it is now: a browser that is open to her would be so to this account too, and nobody was asked.
+      const open = profilesOn(await vault.profiles(), nodeId).some((p) => p.agents && profileKey(p.name) === profileKey(profile.trim()));
+      if (!open) { await add(); return; }
+      addToOpen({ nodeId, node: nodes.find((n) => n.id === nodeId)?.name ?? null, profile: profile.trim() }, text.title, beside.map((a) => a.title), add);
     } catch (err) { setError(errorText(err)); } finally { setBusy(false); }
   };
 
@@ -101,19 +108,25 @@ export function BrowserSettings({ account: a, accounts }: { account: ConnectionI
   const others = mine ? accountsIn(all, mine.reach.nodeId, mine.reach.profile).filter((x) => x.id !== a.id) : [];
   const close = async (x: BrowserAccount) => {
     setBusy(true);
-    try { await closeToHer(x); accounts.reload(); } catch (e) { ui.toast('err', 'That did not work', errorText(e)); } finally { setBusy(false); }
+    try { await closeToHer(x.reach); accounts.reload(); } catch (e) { ui.toast('err', 'That did not work', errorText(e)); } finally { setBusy(false); }
   };
   const remove = () => ui.open({
-    kind: 'confirm', danger: true, title: `Remove ${a.title}?`, confirmLabel: 'Remove', body: mine ? removalText(mine, others) : 'Fleet forgets the account.',
-    onConfirm: async () => { await connectionsApi.remove(a.id); ui.toast('ok', `${a.title} removed`); accounts.reload(); navigate('/plugins'); },
+    kind: 'confirm', danger: true, title: `Remove ${a.title}?`, confirmLabel: 'Remove', body: mine ? removalText(mine, others, holderOf(mine.reach)) : 'Fleet forgets the account.',
+    onConfirm: async () => {
+      await connectionsApi.remove(a.id);
+      // The session that has its browser by now, which may not be the one the question named.
+      ui.toast('ok', `${a.title} removed`, (mine && afterRemoval(mine, others, holderOf(mine.reach))) ?? undefined);
+      accounts.reload();
+      navigate('/plugins');
+    },
   });
   return (
     <div className="plugins">
       <section className="card plugin" data-testid="connection-panel">
         <AccountRow account={a} accounts={accounts} settings={false} />
         {mine && (
-          <label className="switch-row"><input type="checkbox" className="switch" checked={mine.reach.agents} disabled={busy || lost} onChange={(e) => { if (e.target.checked) openToHer(mine, all, accounts.reload); else void close(mine); }} data-testid="connection-agents" />
-            <span><b>{named('Lysica may use this browser')}</b><small className="muted">{others.length ? `One switch for everything in it: ${listed([a, ...others].map((x) => x.title))}.` : 'She can start a session that is signed in here.'}</small></span></label>
+          <label className="switch-row"><input type="checkbox" className="switch" checked={mine.reach.agents} disabled={busy || lost} onChange={(e) => { if (e.target.checked) openToHer(mine.reach, accountsIn(all, mine.reach.nodeId, mine.reach.profile).map((x) => x.title), accounts.reload); else void close(mine); }} data-testid="connection-agents" />
+            <span><b>{named('Lysica may use this browser')}</b><small className="muted">{others.length ? `One switch for everything in it, such as ${listed([a, ...others].map((x) => x.title))}.` : 'She can start a session that is signed in here.'}</small></span></label>
         )}
         <button className="btn btn-small btn-danger" disabled={lost} onClick={remove} data-testid="connection-remove"><Icon name="trash" size={14} /> Remove</button>
       </section>

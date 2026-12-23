@@ -43,7 +43,8 @@ promise nobody awaits) ends the call it came from and nothing else.
 ### Writing one
 1. Copy `packages/plugin-github` (an account, a token, a list, a tool); `plugin-board` is the one without an account. Rename
    it in its `package.json`, name it in the `dependencies` of `packages/hub` (and of `packages/web` when it has a `./web`),
-   and run `npm install`.
+   and run `npm install`. In its manifest set `kind` to what its account is (`CONNECTION_KINDS` in `packages/protocol/src/connections.ts`), or leave it out for
+   `other`: Lysica reads it in the list of the owner's accounts, and the copy says `code`.
 2. Its line in `packages/hub/src/plugins/registry.ts`, and in `packages/web/src/plugins/registry.ts` for a `./web`.
 3. `pluginSuite` with an upstream that answers, and a stand-in with its `seeds` in `packages/fake-providers`: then
    `npm run k8s -- env up --seed` shows it on a canvas.

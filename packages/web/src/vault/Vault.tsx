@@ -1,10 +1,10 @@
 // The Vault page (ADR-010): the owner's secrets as names and notes (never values), where their key lives, adding,
 // replacing, revealing (on a deliberate click) and deleting one, and the browser profiles sessions keep their logins in,
-// each with a one-click switch for whether Lysica may use it (off until the owner opens it; closed, the session still
-// holding it is named so the owner can stop it). A secret whose record was changed in the vault file shows as such.
+// each with a switch for whether Lysica may use it (off until the owner opens it, with one click, or a yes to a question that
+// names their accounts in it; closed, the session still holding it is named so the owner can stop it). A secret whose record was changed in the vault file shows as such.
 import { useEffect, useMemo, useState } from 'react';
-import { errorText, named, ui, useUi, vault, type BrowserProfile, type VaultList } from '../data/index.ts';
-import { Icon, keySourceText, PageLink, ownSecrets, profileSwitchText, relTime, useFleet, useTick } from '../kit/index.ts';
+import { connectionsApi, errorText, named, ui, useUi, vault, type BrowserProfile, type VaultList } from '../data/index.ts';
+import { accountsIn, Icon, keySourceText, openToHer, PageLink, ownSecrets, profileSwitchText, relTime, useFleet, useTick } from '../kit/index.ts';
 import { RevealDialog, SecretDialog } from './Dialogs.tsx';
 
 export function VaultView() {
@@ -108,10 +108,13 @@ function Profiles({ profiles, error, onChanged }: { profiles: BrowserProfile[] |
   const nodeName = (id: string) => fleet.nodes.find((n) => n.id === id)?.name ?? id;
   const session = (id: string) => fleet.sessions.find((s) => s.id === id);
   const [busy, setBusy] = useState<string | null>(null);
-  // One click, and explicit: the switch says what it allows (UX rule 9). Lysica can then start a session signed in there.
+  // One click, and explicit: the switch says what it allows (UX rule 9). Lysica can then start a session signed in there. Where
+  // the owner's accounts are in it (E-5), a question names them first, as on their own page: they are read now, not remembered.
   const setAgents = async (p: BrowserProfile, agents: boolean) => {
     setBusy(`${p.nodeId}:${p.name}`);
     try {
+      const inIt = agents ? accountsIn((await connectionsApi.list()).connections ?? [], p.nodeId, p.name) : [];
+      if (inIt.length) { openToHer({ nodeId: p.nodeId, node: nodeName(p.nodeId), profile: p.name }, inIt.map((a) => a.title), onChanged); return; }
       await vault.profileAgents(p.nodeId, p.name, agents);
       const t = profileSwitchText(p, agents, (id) => session(id)?.name ?? id.slice(0, 8));
       ui.toast('ok', t.title, t.body);
@@ -132,7 +135,7 @@ function Profiles({ profiles, error, onChanged }: { profiles: BrowserProfile[] |
         <li>Ask it to open the site. The browser opens on that computer's screen.</li>
         <li>Sign in there yourself (or scan the QR code) once. Later sessions with that profile are already signed in.</li>
       </ol>
-      <p className="fineprint"><Icon name="alert" size={13} /><span>{named('A profile holds live logins: treat it like a password. One session at a time can use a profile. Lysica can start a session with a profile only after you switch it on here; switched off, she can no longer start, restart or move a session with it, and a session open now keeps it until you stop it.')}</span></p>
+      <p className="fineprint"><Icon name="alert" size={13} /><span>{named('A profile holds live logins: treat it like a password. One session at a time can use a profile. Lysica can start a session with a profile only after you switch it on, here or in the settings of an account in Plugins; switched off, she can no longer start, restart or move a session with it, and a session open now keeps it until you stop it.')}</span></p>
       {error && <div className="error" data-testid="vault-profiles-error">Could not read the profiles: {error}</div>}
       {profiles && !error && rows.length === 0 && (
         <div className="empty" data-testid="vault-profiles-empty">

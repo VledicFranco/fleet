@@ -3,7 +3,7 @@
 // Form.tsx), the way back from a provider's login (login.ts), and the buttons (act.ts). What of them waits and what is
 // wrong is kit's (plugins.ts). The owner's accounts as one list by domain (E-5) are there too: a plugin's, and those in a
 // browser (BrowserAccount.tsx), which useAccounts.ts reads. Inside, in one direction: act, form ← Blocks ← Body ← CardPanel;
-// place ← switch ← AccountRow ← BrowserAccount ← Connections; PlaceFields ← Form ← Connections.
+// place ← AccountRow ← BrowserAccount ← Connections; PlaceFields ← Form ← Connections.
 export { mend, openLink, press, pressOf } from './act.ts';
 export { Body } from './Body.tsx';
 export { CardPanel } from './CardPanel.tsx';

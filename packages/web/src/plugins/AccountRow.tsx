@@ -2,10 +2,9 @@
 // of a plugin says how its reading goes; one in a browser, whether it was logged in to and who may use it.
 import type { ConnectionInfo, PluginInstance, PluginState } from '@fleet/protocol';
 import { ui } from '../data/index.ts';
-import { connectionPath, navigate, relTime, ToneIcon, troubleOf, useLost } from '../kit/index.ts';
+import { accountsIn, connectionPath, inBrowser, navigate, openToHer, relTime, ToneIcon, troubleOf, useLost } from '../kit/index.ts';
 import { mend } from './act.ts';
-import { inBrowser, standing } from './place.ts';
-import { openToHer } from './switch.ts';
+import { standing } from './place.ts';
 import type { Accounts } from './useAccounts.ts';
 
 const Settings = ({ id, title }: { id: string; title: string }) => <button className="btn btn-small" onClick={() => navigate(connectionPath(id))} aria-label={`Settings of ${title}`} data-testid="connection-settings">Settings</button>;
@@ -35,7 +34,7 @@ export function AccountRow({ account: a, accounts, settings = true }: { account:
       <div className="grow min0"><b className="name">{a.title}</b><p className="muted small">{s.says}</p></div>
       <span className="plugin-acts">
         {inBrowser(a) && s.fix === 'session' && <button className="btn btn-small btn-primary" disabled={lost} onClick={() => ui.open({ kind: 'new-session', nodeId: a.reach.nodeId, profile: a.reach.profile })} data-testid="connection-session">New session</button>}
-        {inBrowser(a) && s.fix === 'open' && settings && <button className="btn btn-small" disabled={lost} onClick={() => openToHer(a, accounts.list ?? [], accounts.reload)} data-testid="connection-open">Open it</button>}
+        {inBrowser(a) && s.fix === 'open' && settings && <button className="btn btn-small" disabled={lost} onClick={() => openToHer(a.reach, accountsIn(accounts.list ?? [], a.reach.nodeId, a.reach.profile).map((x) => x.title), accounts.reload)} data-testid="connection-open">Open it</button>}
         {settings && <Settings id={a.id} title={a.title} />}
       </span>
     </div>

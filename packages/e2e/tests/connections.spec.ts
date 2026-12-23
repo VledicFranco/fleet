@@ -1,7 +1,7 @@
 // The owner's accounts outside Fleet as one list (E-5, ADR-031), on a phone: one of a plugin and two that are used in a
 // browser, in two domains. The owner adds one, logs in there once and opens that browser to Lysica; she finds an account by
 // what it is for, through the fleet MCP server, and reaches it as the list says; the page shows them by domain, and one act
-// and a yes ends one everywhere.
+// and a yes ends one everywhere, but for a session that has its browser then, which both name.
 import { test, expect, type Page } from '@playwright/test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -86,10 +86,24 @@ test('E-5 AC-1: the owner adds an account in a browser with its domain and what 
   await loggedInOnce(folder('house'), 'bills');
   await expect(row, 'the page follows by itself').toHaveAttribute('data-state', 'closed');
   await panel.getByTestId('connection-agents').click();
-  await expect(page.getByTestId('confirm-dialog')).toContainText('signed in to everything in it: The power company.');
+  await expect(page.getByTestId('confirm-dialog')).toContainText('signed in to everything in it, such as The power company.');
   await page.getByTestId('confirm-yes').click();
   await expect(row).toHaveAttribute('data-state', 'ready');
   await expect(panel.getByTestId('connection-agents')).toBeChecked();
+
+  // Another account for that browser, which is open to her now: asked first, and nothing is added without the yes.
+  await page.goto(`${fleet.url}/#/plugins/new/_browser`);
+  await page.getByTestId('pf-title').fill('The water company');
+  await page.getByTestId('pf-kind').selectOption('utility');
+  await page.getByTestId('pf-purpose').fill('the water bill of the house');
+  await page.getByTestId('pf-profile').fill('Bills');
+  await expect(page.getByTestId('pf-domain'), 'a browser is in one domain').toBeDisabled();
+  await page.getByTestId('pf-submit').click();
+  await expect(page.getByTestId('confirm-dialog')).toContainText('such as The power company. From your first login to The water company there, she can use that too.');
+  await shot(page, 'connections-02-into-an-open-browser.png');
+  await page.getByTestId('confirm-no').click();
+  await expect(page.getByTestId('browser-form')).toBeVisible();
+  expect((await fleet.ok<ConnectionList>('GET', '/api/connections')).connections.map((c) => c.title)).toEqual(['The power company']);
 
   // A plugin's account, by its own form.
   await page.goto(`${fleet.url}/#/plugins/new/slack`);
@@ -151,16 +165,27 @@ test('E-5 AC-3: the page lists the accounts by domain, and one act and a yes end
   await expect(page.getByTestId('accounts-of-home').locator('.name')).toHaveText(['The power company']);
   for (const title of ['Studio', BANK.title, 'The power company']) await whole(page, title);
   await shot(page, 'connections-03-by-domain.png');
-  const remove = async (title: string) => {
+  const remove = async (title: string, holder?: string) => {
     await page.getByTestId(`connection-${title}`).getByTestId('connection-settings').click();
     await page.getByTestId('connection-remove').click();
+    const still = `${holder} still has it open: stop that session to end its use now.`, toast = page.getByTestId('toast').filter({ hasText: `${title} removed` });
+    if (holder) await expect(page.getByTestId('confirm-dialog')).toContainText(still);
     await shot(page, `connections-04-remove-${title.replaceAll(' ', '-')}.png`);
     await page.getByTestId('confirm-yes').click();
-    await expect(page.getByTestId('toast').filter({ hasText: `${title} removed` })).toBeVisible();
+    await expect(toast).toBeVisible();
+    if (holder) { await expect(toast).toContainText(still); await shot(page, 'connections-05-still-open.png'); }
     await expect(page.getByTestId('accounts-elsewhere')).toBeVisible();
     await expect(page.getByTestId(`connection-${title}`)).toHaveCount(0);
   };
-  await remove(BANK.title);
+  // Her worker is in the bank's browser as the owner removes the account: it is named, and only stopping it ends its use.
+  const made = await call('fleet_spawn', { node: nodeId, cwd: folder('shop'), name: 'pays-bills', browser: { profile: BANK.profile } });
+  expect(made.isError, made.text).toBe(false);
+  await expect(page.getByTestId(`connection-${BANK.title}`)).toHaveAttribute('data-state', 'busy');
+  await remove(BANK.title, 'pays-bills');
+  const inside = await fleet.session('pays-bills');
+  expect(inside.state, 'the removal stops nobody').not.toBe('exited');
+  await fleet.ok('DELETE', `/api/sessions/${inside.id}`);
+  await fleet.waitFor((s) => !s.sessions.some((x) => x.id === inside.id && x.state !== 'exited'), 15_000, 'pays-bills ended');
   expect((await hers()).connections.map((c) => c.title).sort()).toEqual(['Studio', 'The power company']);
   const again = await call('fleet_spawn', { node: nodeId, cwd: folder('shop'), browser: { profile: BANK.profile } });
   expect([again.isError, /not opened/.test(again.text)], again.text).toEqual([true, true]);
@@ -169,4 +194,16 @@ test('E-5 AC-3: the page lists the accounts by domain, and one act and a yes end
   const vault = await fleet.ok<{ secrets: VaultEntry[] }>('GET', '/api/vault');
   expect(vault.secrets.filter((s) => s.name.startsWith('plugin.'))).toEqual([]);
   expect((await hers()).connections.map((c) => c.title)).toEqual(['The power company']);
+
+  // The Vault page has the same switch: it asks the same before it opens a browser that keeps one of the owner's accounts.
+  await page.goto(`${fleet.url}/#/vault`);
+  const row = page.getByTestId('vault-profile-bills');
+  await row.getByTestId('vault-profile-agents').click();
+  await expect(row).toHaveAttribute('data-agents', 'false');
+  await row.getByTestId('vault-profile-agents').click();
+  await expect(page.getByTestId('confirm-dialog')).toContainText('signed in to everything in it, such as The power company.');
+  await shot(page, 'connections-06-vault-asks.png');
+  await expect(row).toHaveAttribute('data-agents', 'false');
+  await page.getByTestId('confirm-yes').click();
+  await expect(row).toHaveAttribute('data-agents', 'true');
 });

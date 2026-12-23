@@ -59,9 +59,9 @@ test('E-5 AC-1: the owner adds an account of a plugin and one in a browser, each
     assert.deepEqual((await g.list()).connections.map((c) => [c.title, c.domain]).sort(), [['Bank', null], ['Till', 'home']]);
     assert.deepEqual(g.audited().sort(), [
       ['audit.connection.add', 'human', { connection: added.body.id, kind: 'bank', domain: 'bakery' }],
-      ['audit.connection.update', 'human', { connection: added.body.id, kind: 'bank', domain: null }],
+      ['audit.connection.update', 'human', { connection: added.body.id, kind: 'bank', domain: null, changed: ['title', 'domain'] }],
       ['audit.plugin.connect', 'human', { plugin: 'thing', connection: made.body.id }],
-      ['audit.plugin.update', 'human', { connection: made.body.id, domain: 'home' }],
+      ['audit.plugin.update', 'human', { connection: made.body.id, changed: ['domain', 'purpose'], domain: 'home' }],
     ].sort());
     const said = JSON.stringify([g.audited(), await g.list(), (await g.mine('GET', '/api/plugins')).body]);
     assert.ok(!said.includes('secret-'), 'no secret is told to anybody');
@@ -108,6 +108,28 @@ test('E-5 AC-3: one call removes any account, with its secret; a browser no othe
     assert.equal((await g.mine('DELETE', `/api/connections/${sold}`)).status, 404);
     assert.deepEqual(g.audited().map(([k]) => k).filter((k) => /remove|profile/.test(k)).sort(), ['audit.connection.remove', 'audit.plugin.remove', 'audit.vault.profile', 'audit.vault.profile']);
     assert.deepEqual(g.audited().find(([k, , d]) => k === 'audit.vault.profile' && d.agents === false)?.[2], { name: 'bank', agents: false });
+  } finally { await g.done(); }
+});
+
+test('E-5 AC-3: a session that has the browser as its account is removed keeps it until it is stopped; no other start, restart or move of hers gets there', async () => {
+  const g = await ground();
+  try {
+    const at = String((await g.mine('POST', '/api/connections', bank)).body.id);
+    await g.mine('POST', '/api/vault/profiles/n1/bank', { agents: true });
+    const spawn = () => g.hers('POST', '/api/sessions', { nodeId: 'n1', cwd: '/srv/shop', browser: { profile: 'bank' } });
+    assert.equal((await spawn()).status, 200);
+    g.node.session('idle', { browser: { profile: 'bank' }, grant: 'drive' });
+    await g.node.heard();
+    assert.equal((await g.mine('DELETE', `/api/connections/${at}`)).status, 200);
+    assert.deepEqual((await g.list()).connections, []);
+    const prompt = await g.hers('POST', '/api/sessions/s-n1/prompt', { text: 'go on' });
+    assert.deepEqual([prompt.status, g.node.calls.filter((c) => c.method === 'session.kill').length], [200, 0], 'it was not stopped, and still does as she says');
+    const move = await g.hers('POST', '/api/sessions/s-n1/handoff', { accountId: 'a2' });
+    assert.deepEqual([(await spawn()).status, move.status], [403, 403], JSON.stringify(move.body));
+    g.node.session('exited', { browser: { profile: 'bank' }, grant: 'drive' });
+    await g.node.heard();
+    const again = await g.hers('POST', '/api/sessions/s-n1/handoff', {});
+    assert.deepEqual([(await spawn()).status, again.status], [403, 403], JSON.stringify(again.body));
   } finally { await g.done(); }
 });
 

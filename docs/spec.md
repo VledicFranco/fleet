@@ -269,8 +269,8 @@ POST   /api/measure {zone, looked: {page, from, to}[]} (human only) -> {ok:true}
 GET    /api/connections?domain=         -> ConnectionList {connections, noDomain, left}  (the owner's accounts outside Fleet, whatever keeps each, all of them
                                             or one domain's; `default`: those in none; see «Connections»; 400 no such domain in the file)
 POST   /api/connections {title, kind, purpose, nodeId, profile, domain?} (human only) -> {id}  (an account used in a browser; 400 a text
-                                            missing, too long or with a character Lysica is never shown, no such kind or domain, or a bad profile name; 404 no such computer; 409
-                                            that browser has an account of another domain, or 40 already; 503 on standby)
+                                            missing, too long, with a character Lysica is never shown or shaped like a secret, no such kind or domain, or a bad profile name; 404 no such computer; 409
+                                            that browser has an account of another domain, or 40 already; 503 on standby; without `domain`, that of the accounts in that browser)
 POST   /api/connections/:id {title?, kind?, domain?, purpose?} (human only) -> {ok:true}  (of an account in a browser: only what is sent changes; a new
                                             domain, or null for none, takes the other accounts in that browser along; 400 as above; 404 none; 503 on standby)
 DELETE /api/connections/:id             (human only) -> {ok:true}  (any account, whatever keeps it; 404 none; 503 on standby, or not found while some
@@ -281,7 +281,7 @@ GET    /api/plugins/tools               -> {tools: PluginTool[]}  (what Lysica c
 POST   /api/plugins/tools/:tool {input?} -> {result: string}  (404 no such tool; 400 the input does not fit; 409 nothing connected there, or no
                                             running connection of that name; 429 her summaries of the day are used up; 502 it failed)
 POST   /api/plugins/connections {plugin, title?, values?, domain?, purpose?} (human only) -> {id}  (connects an account; 400 a value that does not fit the plugin's
-                                            form, values that do not fit together, one the vault refuses, no such domain in the file, or a purpose that is too long or has a character Lysica is never shown; 404 no such plugin; 409 a plugin with one connection that is always there, or 40 already)
+                                            form, values that do not fit together, one the vault refuses, no such domain in the file, a purpose that is too long or has a character Lysica is never shown, or a title or a purpose shaped like a secret; 404 no such plugin; 409 a plugin with one connection that is always there, or 40 already)
 POST   /api/plugins/connections/:id {title?, enabled?, words?: 'kept'|'summary'|'lysica', values?, domain?, purpose?} (human only) -> {ok:true}  (only what is sent
                                             changes; an empty secret keeps the one that is set; null takes the domain or the purpose away; enabled or values start it again; 400 as above; 404 none)
 DELETE /api/plugins/connections/:id     (human only) -> {ok:true}  (404 none; 409 one that is always there)
@@ -341,8 +341,8 @@ POST   /api/webhooks/:origin            (a sender's signature only) -> {ok:true}
   ignored, `agents`, created at, and `used`: 0 when the owner's switch made the row and no session had the profile since),
   a row made when a session first uses a profile, `agents` off. The supervisor may start
   a session with a named profile, or hand off (relaunch) one that has it, only when its row says `agents` (403
-  otherwise, and for a name with no row); an isolated browser (`{profile: null}`) is always allowed. The owner sets it on the Vault page
-  (`POST /api/vault/profiles/:nodeId/:name`). The hub records who chose each session's profile at spawn (`browser_choices`:
+  otherwise, and for a name with no row); an isolated browser (`{profile: null}`) is always allowed. The owner sets it on the Vault page, or on the
+  Plugins page for one an account of theirs is in («Connections»): both by `POST /api/vault/profiles/:nodeId/:name`. The hub records who chose each session's profile at spawn (`browser_choices`:
   session, node, `human` or `supervisor`; dropped with the session, or once its node's inventory no longer lists it,
   never by a hub on standby). A spawn with a named profile carries `SpawnParams.spawnId`, a random id the hub makes for
   that one spawn; the node keeps it in the session's `SessionInfo.spawnId` (state.json too) for the session's life. The
@@ -456,16 +456,26 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   kind, purpose, domain?, nodeId, profile, createdAt}`, at most 40); its login lies in the profile's folder on that computer, which Fleet never reads.
   A plugin that is always there (`board`) is nobody's account and is not listed.
 - **A browser is one domain's:** whoever gets a profile is logged in to everything in it, so the accounts in one are all in the
-  same domain, or all in none. The grant is the profile's switch, read where it is kept, and it opens all of them.
+  same domain, or all in none. One added beside others takes theirs, also when the file dropped it. The grant is the profile's switch,
+  read where it is kept, and it opens all of them: the pages ask first, with the name of each, before they open one that has accounts
+  or add an account to one that is open. The hub does not: whoever has the owner's cookie switches it with one call.
+- **The domain of a browser is not enforced yet:** a domain is a label («Domains») until A-15 and W-7. Once a browser is open to her, a
+  start of Lysica's with it in a folder of any domain is answered 200, with that domain in the answer. That she keeps an account's login
+  to workers of its domain is an instruction in her tool's text, and nothing else holds her to it.
+- **No secret in a name or a purpose:** the owner's routes refuse (400) a text that the memory would redact (`redact` in
+  `packages/memory/src/text.ts`): the shapes of known keys, and `password: …` and its like. A password written with no such word is not seen.
 - **The list:** `noDomain` counts the accounts in none of the file's domains, also when one domain was asked for; one whose domain the file dropped is
   among them, with the id it has. `left`: why some cannot be listed now, `vault-closed` or `plugins-off`. Then an id that is not found is a
   503, never «no such account».
-- **Removing one** ends all Fleet has of it. A plugin's: as in «Plugins». One in a browser: its row, and, when no other account is in that
-  profile, Lysica's use of the profile. The login stays on that computer until the owner signs out there.
+- **Removing one:** a plugin's ends all Fleet has of it, as in «Plugins». One in a browser: its row goes, and, when no other account is in
+  that profile, its switch is closed: Lysica can start, restart or move no session there. A session that has the profile then keeps it, logged in, until it is
+  stopped, and does what it is asked; the page names it before the yes and after. With another account in it the profile stays as it
+  was, this login in it too. The login stays on that computer until the owner signs out there.
 - **Lysica finds one by what it is for:** `fleet_connections {domain?}` (`packages/mcp/src/connections.ts`) gives her the whole list, or one
   domain's, as states («Her tools»): a name or a purpose the guard withholds is null. The owner's routes refuse such a text as it is written, but for the name of
   a plugin's account, which may have been given before. For a browser she starts a session with that computer and profile, in a folder of the account's domain. Only the owner adds, changes or removes one.
-- **Audited** by ids, kind and domain: `connection.add`, `connection.update` (`moved`: the accounts that went along), `connection.remove`, and
+- **Audited** by ids, kind and domain: `connection.add`, `connection.update` (`changed`: which of `title`, `kind`, `domain` and `purpose` are
+  different now, left out when none is; `moved`: the accounts that went along), `connection.remove`, and
   `plugin.remove` or `vault.profile` for what a removal ends there. Never a name or a purpose.
 
 ### Arbitration
@@ -992,7 +1002,7 @@ in `packages/protocol/src/plugin.ts`.
   characters each and 55,000 together with the instructions; the rest is left out. Its answer counts only in one closed
   shape: at most 40 items, each about notes it was given, with a line of at most 200 characters, and a headline of at
   most 140, every web address in them replaced by `(link)`.
-- **Audited**, by name: `plugin.connect`, `plugin.update` (with the names of the fields sent), `plugin.remove`,
+- **Audited**, by name: `plugin.connect`, `plugin.update` (with the names of the fields sent, and in `changed` which of `title`, `domain` and `purpose` are different now), `plugin.remove`,
   `plugin.again`, `plugin.login`, `plugin.logged-in`, `plugin.act`, `plugin.undo` (the plugin and its connection), `plugin.tool` (every call, with its `effect`) and
   `plugin.read` (how many notes, on which account; once the computer answered or failed, and not for one that refused as still at an
   earlier summary, which read nothing). Never a setting's value, a tool's input or answer, or a word that was read.

@@ -57,8 +57,8 @@ export function pluginRoutes(r: Router, hub: Hub, deps: PluginDeps): void {
   r.route('POST', '/api/plugins/connections/:id', async (c) => {
     const { title, enabled, words, values } = c.body;
     const put = place(c.body, c.params[0]);
-    await host().update(c.params[0], { title, enabled, words, values, place: put });
-    audit(c, 'update', { connection: c.params[0], ...(put.domain === undefined ? {} : { domain: put.domain }), ...(enabled === undefined ? {} : { enabled }), ...(words === undefined ? {} : { words }), ...(values === undefined ? {} : { fields: Object.keys(bag(values)) }) });
+    const changed = await host().update(c.params[0], { title, enabled, words, values, place: put });
+    audit(c, 'update', { connection: c.params[0], ...(changed.length ? { changed } : {}), ...(put.domain === undefined ? {} : { domain: put.domain }), ...(enabled === undefined ? {} : { enabled }), ...(words === undefined ? {} : { words }), ...(values === undefined ? {} : { fields: Object.keys(bag(values)) }) });
     return { ok: true };
   }, true);
   r.route('DELETE', '/api/plugins/connections/:id', async (c) => { await host().remove(c.params[0]); audit(c, 'remove', { connection: c.params[0] }); return { ok: true }; }, true);

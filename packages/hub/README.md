@@ -126,7 +126,7 @@ through the changes of a zone's clock (`when.ts`, pure) and the source `clock` (
 (`open-meteo.ts`) and the source `weather` (`weather.ts`). It has no routes.
 
 `connections/` (E-5, ADR-031): the owner's accounts outside Fleet as one list over whoever keeps each (`registry.ts`, with the port
-`AccountKeeper`: what it has, and removing one). `rules.ts` says what the owner may write of an account and how one in a browser
+`AccountKeeper`: what it has, and removing one). `rules.ts` says what the owner may write of an account (nothing shaped like a secret, as `@fleet/memory` tells) and how one in a browser
 stands; `browser.ts` keeps those. The plugin host is the other keeper; this folder never imports it, and `api/features.ts` joins them.
 
 `plugins/`, in one direction: `rules.ts` and `store.ts` (the connections: their settings in the clear, what they read and

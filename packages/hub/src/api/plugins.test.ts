@@ -38,10 +38,10 @@ test('every call of a tool is audited by its name, never by what was asked or an
 });
 
 test('a setting that changed is audited by its name; a refused change is not audited as done', async () => {
-  const { call, audits } = ground({ update: async (id: string) => { if (id === 'c2') throw new HttpError(404, 'no such connection'); } });
-  await call('human', 'POST', '/api/plugins/connections/c1', { values: { token: 'xyz' }, words: 'lysica' });
+  const { call, audits } = ground({ update: async (id: string) => { if (id === 'c2') throw new HttpError(404, 'no such connection'); return ['title']; } });
+  await call('human', 'POST', '/api/plugins/connections/c1', { values: { token: 'xyz' }, words: 'lysica', title: 'Family' });
   await assert.rejects(call('human', 'POST', '/api/plugins/connections/c2', { title: 'x' }), refuses(404));
-  assert.deepEqual(audits, [['human', 'plugin.update', { connection: 'c1', words: 'lysica', fields: ['token'] }]]);
+  assert.deepEqual(audits, [['human', 'plugin.update', { connection: 'c1', changed: ['title'], words: 'lysica', fields: ['token'] }]]);
 });
 
 test('a login is begun with the page\'s own address and finished with its state and code', async () => {

@@ -1,8 +1,8 @@
 // The owner's accounts on the page (E-5), pure: in which domain each is shown, and how one that is reached in a browser
 // stands, in the owner's words, with the one thing that takes it further.
-import type { ConnectionInfo, ConnectionKind, ConnectionReach, DomainBrief, Tone } from '@fleet/protocol';
-import { profileKey } from '@fleet/protocol/browser';
+import type { ConnectionInfo, ConnectionKind, DomainBrief, Tone } from '@fleet/protocol';
 import { named } from '../data/index.ts';
+import { closedText, listed, type BrowserAccount } from '../kit/index.ts';
 
 /** `name` null: the fleet has no domains, so the accounts are not told apart by them. */
 export interface Group<T> { id: string; name: string | null; items: T[] }
@@ -16,15 +16,8 @@ export function byDomain<T extends { domain?: string | null }>(items: readonly T
     .filter((g) => g.items.length > 0);
 }
 
-export type BrowserReach = Extract<ConnectionReach, { by: 'browser' }>;
-export type BrowserAccount = ConnectionInfo & { reach: BrowserReach };
 /** Of the hub's list, those no plugin reaches: a plugin's are on the page already, over the socket. */
 export const notOfPlugins = (all: readonly ConnectionInfo[]): ConnectionInfo[] => all.filter((a) => a.reach.by !== 'plugin');
-export const inBrowser = (a: ConnectionInfo): a is BrowserAccount => a.reach.by === 'browser';
-
-/** The accounts in that browser: whoever is given it is logged in to all of them. */
-export const accountsIn = (all: readonly ConnectionInfo[], nodeId: string, profile: string): BrowserAccount[] =>
-  all.filter(inBrowser).filter((a) => a.reach.nodeId === nodeId && profileKey(a.reach.profile) === profileKey(profile));
 
 export interface Standing { tone: Tone; says: string; fix: 'session' | 'open' | null }
 /** How an account that no plugin reaches stands. A way or a state this page does not know is said to be one. */
@@ -46,13 +39,17 @@ export const KIND_WORDS: Record<ConnectionKind, string> = {
   mail: 'Mail', calendar: 'Calendar', chat: 'Chat', code: 'Code', files: 'Files', bank: 'Bank', shop: 'Shop', utility: 'Utility (power, water, phone)', other: 'Something else',
 };
 
-/** «A», «A and B», «A, B and C». */
-export const listed = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+/**
+ * What becomes of that browser once the account is off the list, or null when nobody but the owner could use it. `others`: the
+ * accounts left in it, for which it stays as open as it was. `holder`: the session that has it now: closing it stops nobody.
+ */
+export function afterRemoval({ title, reach: { profile, agents } }: BrowserAccount, others: readonly ConnectionInfo[], holder: string | null): string | null {
+  if (agents && others.length) return `${named('Lysica may still use that browser, for')} ${listed(others.map((o) => o.title))}, and with it the login of ${title} until you sign out there.`;
+  return agents || holder ? closedText(profile, holder).body : null;
+}
 
-/** What removing it does, before the owner says yes. `others`: the accounts left in that browser. */
-export function removalText(a: BrowserAccount, others: readonly ConnectionInfo[]): string {
-  const { profile, node, agents } = a.reach;
-  const login = `Fleet forgets the account. Its login stays in the browser «${profile}» on ${node ?? 'its computer'}: sign out there to end it.`;
-  if (!agents) return login;
-  return `${login} ${others.length ? `${named('Lysica may still use that browser, for')} ${listed(others.map((o) => o.title))}.` : named('Lysica can no longer use that browser.')}`;
+/** What removing it does, before the owner says yes. */
+export function removalText(a: BrowserAccount, others: readonly ConnectionInfo[], holder: string | null): string {
+  const login = `Fleet forgets the account. Its login stays in the browser «${a.reach.profile}» on ${a.reach.node ?? 'its computer'}: sign out there to end it.`;
+  return [login, afterRemoval(a, others, holder)].filter(Boolean).join(' ');
 }

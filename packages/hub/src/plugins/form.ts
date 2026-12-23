@@ -2,11 +2,17 @@
 // vault. What is wrong with it is a 400 in words, while the owner still has the form open.
 import { plain, type AnyPlugin } from '@fleet/plugin-kit';
 import { CONNECTION_TITLE_MAX } from '@fleet/protocol';
+import { noSecretIn } from '../connections/index.ts';
 import { HttpError } from '../errors.ts';
 import { readForm, shownConfig, type Form } from './rules.ts';
 import type { PluginStore, Row } from './store.ts';
 
-export const titleOf = (v: unknown): string | null => (typeof v === 'string' && plain(v, CONNECTION_TITLE_MAX)) || null;
+/** The name the owner gives it, null for none: Lysica reads it, so it holds no secret (E-5). */
+export function titleOf(v: unknown): string | null {
+  const title = typeof v === 'string' ? plain(v, CONNECTION_TITLE_MAX) : null;
+  if (title) noSecretIn(title, 'the name');
+  return title || null;
+}
 
 export function formOf(p: AnyPlugin, values: unknown, was: Row | undefined): Form {
   if (values !== undefined && (values === null || typeof values !== 'object' || Array.isArray(values))) throw new HttpError(400, 'values is an object');

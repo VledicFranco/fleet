@@ -3,7 +3,7 @@
 // The routes (api/plugins.ts) are thin over it: who may call what is decided there.
 import { plain, z, type ActionResult, type AnyPlugin, type Reading, type ReadRequest, type ToolDef } from '@fleet/plugin-kit';
 import type { Health, HubToBrowser, PluginCard, PluginState, PluginTool, WordsGrant } from '@fleet/protocol';
-import { placed, type AccountKeeper, type Kept, type Place } from '../connections/index.ts';
+import { changedIn, placed, type AccountKeeper, type Kept, type Place } from '../connections/index.ts';
 import { HttpError } from '../errors.ts';
 import type { FeatureState } from '../store/index.ts';
 import { accountOf, cardsOf, infoOf, missingOf, schemaOf } from './drawn.ts';
@@ -264,12 +264,14 @@ export class PluginHost implements AccountKeeper {
     return row.id;
   }
 
-  async update(id: string, o: { title?: unknown; enabled?: unknown; words?: unknown; values?: unknown; place?: Place }): Promise<void> {
+  /** Which of its name, its domain and what it is for are different now, by name. */
+  async update(id: string, o: { title?: unknown; enabled?: unknown; words?: unknown; values?: unknown; place?: Place }): Promise<string[]> {
     const c = this.mustConnection(id);
     const store = this.mustStore();
     this.mustRun();
     const row = placed<Row>(c.row, o.place ?? {});
-    if (o.title !== undefined) row.title = titleOf(o.title) ?? row.title;
+    // A form comes back whole: the name it has already is not asked about again.
+    if (o.title !== undefined && o.title !== row.title) row.title = titleOf(o.title) ?? row.title;
     if (o.words !== undefined) { if (!['kept', 'summary', 'lysica'].includes(String(o.words))) throw new HttpError(400, 'words is kept, summary or lysica'); row.words = o.words as WordsGrant; }
     if (o.enabled !== undefined) row.enabled = o.enabled === true;
     if (o.values !== undefined) {
@@ -278,11 +280,12 @@ export class PluginHost implements AccountKeeper {
       for (const [name, value] of Object.entries(form.secrets)) keepSecret(store, row, c.plugin, name, value);
       row.secrets = [...new Set([...row.secrets, ...Object.keys(form.secrets)])];
     }
-    const restart = row.enabled !== c.row.enabled || o.values !== undefined;
+    const restart = row.enabled !== c.row.enabled || o.values !== undefined, changed = changedIn(c.row, row, ['title', 'domain', 'purpose']);
     store.put(row);
     c.row = row;
     this.tellNow(row.plugin);
     if (restart) { await this.restart(c); this.tellNow(row.plugin); }
+    return changed;
   }
 
   async remove(id: string): Promise<void> {

@@ -1,5 +1,7 @@
 // What the owner may write about an account, and how one in a browser stands (E-5, ADR-031), pure. The words are held to
-// what Lysica's states-only list can show whole (`asIdentifier`): refused here, while the form is open, never dropped there.
+// what Lysica's states-only list can show whole (`asIdentifier`), and hold nothing shaped like a secret, for she reads them:
+// refused here, while the form is open, never dropped there.
+import { redact } from '@fleet/memory';
 import {
   asIdentifier, CONNECTION_KINDS, CONNECTION_PURPOSE_MAX, CONNECTION_TITLE_MAX, DEFAULT_DOMAIN, withheldFor,
   type BrowserState, type ConnectionKind,
@@ -15,7 +17,16 @@ function lineOf(v: unknown, name: string, max: number): string {
   const text = v.trim();
   if (text.length > max) throw new HttpError(400, `${name} is at most ${max} characters`);
   if (text && asIdentifier(text, max) === null) throw new HttpError(400, `${name} holds a character that Lysica is never shown (${withheldFor(text) ?? 'markup or an invisible one'}), so she would not see it at all: leave it out`);
+  noSecretIn(text, name);
   return text;
+}
+
+/**
+ * 400 for a text that holds what the memory would keep out of itself (P-3). It knows shapes: a password without a word like
+ * `password:` before it is a word like any other to it, and only the owner can leave that out.
+ */
+export function noSecretIn(text: string, name: string): void {
+  if (redact(text).redacted) throw new HttpError(400, `${name} holds what looks like a password or a key, and Lysica reads all of it: leave it out, and keep it in the vault`);
 }
 
 /**
@@ -43,6 +54,9 @@ export function placed<T extends { domain?: string; purpose?: string }>(record: 
   if (purpose === null) delete out.purpose; else if (purpose !== undefined) out.purpose = purpose;
   return out;
 }
+
+/** Which of these the owner's change made different: what the log says of it, for it never has the words themselves. */
+export const changedIn = <T>(was: T, now: T, names: readonly (keyof T & string)[]): string[] => names.filter((n) => was[n] !== now[n]);
 
 export function titleAsked(v: unknown): string {
   const title = lineOf(v, 'the name', CONNECTION_TITLE_MAX);

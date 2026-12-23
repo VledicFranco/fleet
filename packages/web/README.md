@@ -83,7 +83,8 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   link, the boundary round what may fail to draw, when what asks takes no tap (a button that came, changed or
   moved: `moved.ts`, worn by `AnswerButton`) and what keeps its place in a list, the question a panel asks
   (`question.ts`), routing, icons, widgets (`AnswerButton`, `PageLink` for a link to a page of Fleet, a dialog, and how a dialog or a panel holds the keyboard), particles, the bend at the rim of a small bar of glass (`lens.ts`), the vault's
-  name and spawn rules, a session's domain, `DomainTag`, which its card, its row and its panel show beside its account, and
+  name and spawn rules, the browsers that keep logins (`browsers.ts`: the owner's accounts in one, the session that has it, and its switch, for
+  the Vault and the Plugins page), a session's domain, `DomainTag`, which its card, its row and its panel show beside its account, and
   `sessionAbout`, what the pointer shows over its card or its row, and a session's own git worktree: the one Remove both
   buttons call, what it says became of the copy, and the line that stays (`worktree.ts`, N-7), with the command to remove one by hand and its button (`CopyCommand`), and what a session or a computer takes (`takes.tsx`, O-12)).
 - `mission`: the canvas. `scene.ts` and `layout.ts` (pure), and `moves.ts` ← `cards.tsx` (one card, drawn both as a name with its
@@ -112,7 +113,7 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
 `npm --workspace @fleet/web test`: the pure rules (`kit/kit.test.ts`: no event the hub's code logs for a decision card shows as its raw name, `kit/plugins.test.ts`, `kit/vault.test.ts`, `kit/format.test.ts`,
 `kit/worktree.test.ts`: a Remove that always says what became of a session's own worktree, in a toast that stays long enough and a line that says all of it with the command to copy, and a New session that never means the shared folder instead,
 `accounts/accounts.test.ts`: a new account's name, and no figure of usage that is over, `lysica/lysica.test.ts`, `lysica/voice.test.ts`: the microphone is never left open, `decisions/decide.test.ts` (the hub's decision cards first, the other kinds as before), `plugins/plugins.test.ts`: a connection's
-form, and an opened card whose list moves or changes; `mission/scene.test.ts` and `mission/layout.test.ts`: what is on the canvas, that nothing overlaps and nothing moves, and that a tie crosses no card where Fleet placed the zones;
+form, and an opened card whose list moves or changes; `plugins/accounts.test.ts` and `vault/profiles.test.ts`: the owner's accounts, and what is asked and said when a browser with some in it is opened to Lysica, closed, or its account removed; `mission/scene.test.ts` and `mission/layout.test.ts`: what is on the canvas, that nothing overlaps and nothing moves, and that a tie crosses no card where Fleet placed the zones;
 `mission/ties.test.ts` and `mission/moves.test.ts`: which account a session's card says and what an account's says of its usage, and for how long a move shows;
 `kit/takes.test.ts` and `mission/takes.test.ts`: what sessions take, in words, following each reading, and nothing where it is not known;
 `mission/domains.test.ts`: a session's domain on its card, under the pointer over it and on its row, and nothing of domains without them;
