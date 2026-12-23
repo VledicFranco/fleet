@@ -2,8 +2,9 @@
 // Test fixture: a PTY leader that leaves a process tree behind, like a claude whose MCP server or tool
 // shell does not exit with it. Child "group" stays in the leader's process group and ignores SIGHUP and
 // SIGTERM (only SIGKILL ends it); child "detached" runs in its own session and process group.
-// usage: tree.mjs [normal|stubborn|hook|late] [marker]
+// usage: tree.mjs [normal|stubborn|deaf|hook|late] [marker]
 //   stubborn: the leader itself ignores SIGHUP
+//   deaf:     the same, but its child "group" ignores nothing
 //   hook:     the leader takes 300ms after a SIGHUP, as for a SessionEnd hook, then exits with 7; its child "group" ignores nothing
 //             (Windows tells the newest in a console first, and the leader only once that one has ended)
 //   late:     the leader ignores SIGHUP, prints READY, and only starts its children 500ms after that SIGHUP came
@@ -16,7 +17,7 @@ if (mode !== 'normal') process.on('SIGHUP', () => { if (mode === 'late') setTime
 setTimeout(() => process.exit(0), 60000);
 const linger = (ignore) => `${ignore.map((s) => `process.on('${s}',()=>{});`).join('')}setTimeout(()=>{},60000)`;
 const start = () => {
-  const group = spawn(process.execPath, ['-e', linger(mode === 'hook' ? [] : ['SIGHUP', 'SIGTERM']), `${marker}-group`], { stdio: 'ignore' });
+  const group = spawn(process.execPath, ['-e', linger(mode === 'hook' || mode === 'deaf' ? [] : ['SIGHUP', 'SIGTERM']), `${marker}-group`], { stdio: 'ignore' });
   const detached = spawn(process.execPath, ['-e', linger(['SIGHUP']), `${marker}-detached`], { stdio: 'ignore', detached: true });
   detached.unref();
   setTimeout(() => process.stdout.write(`PIDS ${process.pid} ${group.pid} ${detached.pid}\r\n`), 200);

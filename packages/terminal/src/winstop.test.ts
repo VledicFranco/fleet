@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { isAlive, nodePtySpawner, stopPty, type PtyExit, type PtyProcess } from './index.ts';
-import { stopTurn, windowsEnd, type WindowsPty } from './winstop.ts';
+import { windowsEnd, type WindowsPty } from './winstop.ts';
 
 const FIXTURE = fileURLToPath(new URL('../fixtures/tree.mjs', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -15,7 +15,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const windows = { skip: process.platform !== 'win32' && 'Windows only', timeout: 60_000 };
 
 /** A terminal of this test's own with a process that starts two: one that shares its console, one that left it. */
-async function start(mode: 'normal' | 'stubborn' | 'hook') {
+async function start(mode: 'normal' | 'stubborn' | 'deaf' | 'hook') {
   const p = nodePtySpawner({ file: process.execPath, args: [FIXTURE, mode], cwd: process.cwd(), env: process.env as Record<string, string>, cols: 80, rows: 10 });
   let out = '';
   p.onData((d) => { out += d; });
@@ -45,6 +45,24 @@ test('N-14 AC-1: on Windows a stop ends the process and what shares its console,
     assert.equal(isAlive(stopped.shares), false, 'and what shares its console');
     assert.deepEqual([beside.leader, beside.shares, beside.left, stopped.left].map(isAlive), [true, true, true, true], 'and nothing else');
   } finally { await stopped.cleanup(); await beside.cleanup(); }
+});
+
+test('N-14 AC-1: on Windows it is the closed console that ends what shares it, while the process itself still ignores the hang-up; nothing typed reaches that one any more', windows, async (t) => {
+  const s = await start('deaf');
+  const { WindowsTerminal } = require('node-pty/lib/windowsTerminal.js') as { WindowsTerminal: { prototype: { _write(): void; resize(): void } } };
+  try {
+    s.p.write('a'); s.p.resize(81, 10);
+    const reached = [t.mock.method(WindowsTerminal.prototype, '_write'), t.mock.method(WindowsTerminal.prototype, 'resize')];
+    s.p.write('a'); s.p.resize(82, 10);
+    assert.deepEqual(reached.map((m) => m.mock.callCount()), [1, 1], 'before the stop both reach node-pty');
+    const stopping = stopPty(s.p);
+    for (let i = 0; i < 60 && isAlive(s.shares); i++) await sleep(50); // 3 s: the process itself is ended after 4
+    assert.deepEqual([s.shares, s.leader].map(isAlive), [false, true], 'a child ends with its parent on Windows, so only while that one runs does this say anything');
+    s.p.write('late'); s.p.resize(83, 10);
+    assert.deepEqual(reached.map((m) => m.mock.callCount()), [1, 1], 'what they would use is freed');
+    assert.ok(await stopping);
+    assert.equal(isAlive(s.leader), false);
+  } finally { await s.cleanup(); }
 });
 
 test('N-14 AC-1: on Windows a process that needs a moment to end by itself gets it, as a SessionEnd hook does', windows, async () => {
@@ -148,11 +166,4 @@ test('N-14 AC-3: a stop answers that the process still runs when it does, on eve
   const p: PtyProcess = { pid: 2 ** 26, exit: null, write() {}, resize() {}, kill: (s) => { asked.push(s); }, onData: () => () => {}, onExit: () => () => {} };
   assert.equal(await stopPty(p, 100), null);
   assert.deepEqual(asked, ['SIGHUP', 'SIGKILL'], 'asked, given time, then ended');
-});
-
-test('stops take turns: node-pty can crash this process where two end in one moment', async () => {
-  const at: number[] = [];
-  await Promise.all(Array.from({ length: 4 }, async () => { await stopTurn(); at.push(performance.now()); }));
-  const gaps = at.slice(1).map((x, i) => x - at[i]);
-  assert.ok(gaps.every((g) => g > 120), gaps.map(Math.round).join(', '));
 });

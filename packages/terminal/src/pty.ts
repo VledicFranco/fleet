@@ -2,7 +2,10 @@
 import pty, { type IPty } from 'node-pty';
 import { processTable, terminateTree, treeOf, type ProcInfo } from './proctree.ts';
 import { windowsCommandLine } from './winargs.ts';
-import { stopTurn, windowsEnd, type WindowsPty } from './winstop.ts';
+import { nativeForEach } from './winnative.ts';
+import { windowsEnd, type WindowsPty } from './winstop.ts';
+
+if (process.platform === 'win32') nativeForEach();
 
 export interface PtyOptions {
   file: string;
@@ -80,10 +83,9 @@ function waitExit(p: PtyProcess, ms: number): Promise<PtyExit | null> {
  * ended too: its process group and every descendant seen before the stop (MCP servers, tool shells and
  * background jobs, including ones that moved to their own process group), SIGTERM then SIGKILL.
  * On Windows its console is closed for the SIGHUP, which reaches what shares that console too; what left it is not
- * ended (winstop.ts, proctree.ts), and stops take turns. Answers with the exit, or null: the process still runs.
+ * ended (winstop.ts, proctree.ts). Answers with the exit, or null: the process still runs.
  */
 export async function stopPty(p: PtyProcess, graceMs = 4000): Promise<PtyExit | null> {
-  if (process.platform === 'win32' && !p.exit) await stopTurn();
   const known = new Map<number, ProcInfo>();
   const remember = async () => { if (!p.exit) for (const x of treeOf(await processTable(), p.pid)) known.set(x.pid, x); };
   await remember();

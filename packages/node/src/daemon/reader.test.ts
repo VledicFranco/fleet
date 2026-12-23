@@ -115,7 +115,7 @@ test('a turn that fails ends the reading at once: nobody waits for an answer tha
   }
 });
 
-test('a computer that could not end it starts none: on Windows a reading is refused, and the hub asks the next one', async () => {
+test('a computer where no reader was ever ended starts none: on Windows a reading is refused, and the hub asks the next one', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-reader-'));
   try {
     let spawned = 0;

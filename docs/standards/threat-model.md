@@ -631,7 +631,8 @@ plugin is the owner's code in this repository.
 
 ### T-31 A dependency's code runs with Fleet's rights
 A release's `npm ci` runs every package's install scripts, and the libraries the hub and the node load (node-pty, ws,
-`effect`, the plugins' libraries) and the `@playwright/mcp` a session starts run with that process's full rights.
+`effect`, the plugins' libraries) and the `@playwright/mcp` a session starts run with that process's full rights. On Windows the node also loads copies of node-pty's native part that it
+writes beside the original, each only while it is the same as that one, byte for byte: who can change a copy can change the original.
 - Mitigation: a build runs with an allowlisted environment, in its own process group (`packages/keeper/src/rules.ts#buildEnv`); the lockfile pins every version exactly, and only the owner ships a change to it (`tools/ops/autonomy.mjs#package-lock`).
 - Test: `packages/keeper/src/rules.test.ts` — a build sees what git and npm need, and no credential (P-3)
 - Accepted by: [ADR-006 §7](../decisions/ADR-006-canary-releases-through-fleet-keeper.md) (the owner)

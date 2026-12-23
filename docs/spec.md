@@ -1806,13 +1806,16 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   first, each with 5 s before Windows ends it and tells the next. After the same 4 s `claude` alone is ended by its pid, which is its own
   for as long as node-pty holds the process open; a process beside it that ignored the hang-up can have used up those 4 s, and then its
   SessionEnd hooks do not run. What left the console (started detached, or with a console of its own) is not ended: `terminateTree` does
-  nothing there. Stops asked for together begin 150 ms apart, since two processes that end in one moment can crash the node inside
-  node-pty. Before Windows 11 24H2 (build 26100), where closing a console holds up the whole node until all in it have ended, `claude` is
-  ended at once instead: those hooks never run, and what shares its console lives on.
+  nothing there. Before Windows 11 24H2 (build 26100), where closing a console holds up the whole node until all in it have ended, `claude` is
+  ended at once instead: those hooks never run, and what shares its console can live on.
+- **On Windows each terminal has a copy of node-pty's native part to itself** while its process runs (`packages/terminal/src/winnative.ts`).
+  In the one list that node-pty 1.1.0 keeps for all of them, two processes that ended in one moment crashed the node, whether stopped or ended by
+  themselves. The copies (`conpty.1.node`, …) are written beside the original in `node_modules` as they are needed, and stay there; where one cannot
+  be written, that session does not start, and the refusal says why.
 - **A stop that is over while `claude` still runs has failed.** `session.kill` is answered with 409 `the stop failed: its claude is still running
   on this computer (process 4242)`; the session stays in the state it was in (so a restart of the node brings it back), and another stop tries again. A handoff then starts nothing on
   the other account and changes nothing: 409 `handoff failed: the stop failed: …`. If that `claude` ends later, the session is shown `exited`
-  then. For a login, a usage check or a reader the node's log says it, and what was asked of it is answered as ever.
+  then. On Windows nothing typed reaches it any more, a prompt neither, though the session still shows its state: its console is closed. For a login, a usage check or a reader the node's log says it, and what was asked of it is answered as ever.
 - When `claude` exits by itself (`/exit`, a crash), its process group and the processes the last scan saw are ended
   the same way: the session is over and nothing can reach them.
 - Stop is idempotent. A kill (owner or supervisor) always wins over a handoff or node shutdown already under way: the

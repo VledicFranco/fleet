@@ -23,8 +23,10 @@ the port types, never those libraries.
 
 ## Ports
 `PtySpawner` is the port: the node gets `nodePtySpawner`, a test can hand in a fake. The process table is read from
-`ps`; on Windows the cleanup helpers do nothing. There node-pty takes no signal, and three things of its insides are used, which is
-why its version is pinned (`winstop.ts`, `WindowsPty`); an upgrade that moves them fails `winstop.test.ts`, on Linux too. On Windows the adapter builds the command line itself (`winargs.ts`,
+`ps`; on Windows the cleanup helpers do nothing. There node-pty takes no signal, and its insides are used, which is
+why its version is pinned: how it ends a process (`winstop.ts`, `WindowsPty`), and how it loads its native part, so that each terminal gets a copy of
+its own (`winnative.ts`, `Native`; written beside the original in `node_modules`). An upgrade that moves them fails `winstop.test.ts` or
+`winnative.test.ts`, on Linux too. On Windows the adapter builds the command line itself (`winargs.ts`,
 every argument quoted the C runtime's way, a NUL refused) instead of trusting node-pty's quoting, so free text such as
 a session name stays one argument.
 
@@ -35,7 +37,8 @@ who is in a terminal's console, so closing it ends those and nobody else, and a 
 process open; what left the console lives on.
 
 ## Inside
-`pty.ts` (port and adapter), `winargs.ts` (Windows command lines), `winstop.ts` (how a process ends on Windows), `mirror.ts`
+`pty.ts` (port and adapter), `winargs.ts` (Windows command lines), `winstop.ts` (how a process ends on Windows), `winnative.ts`
+(a native part for each terminal there, until node-pty has a stable version with its lock), `mirror.ts`
 (screen model), `proctree.ts` (process tables and termination). No folders:
 each file is one concern.
 
@@ -43,7 +46,8 @@ each file is one concern.
 `npm --workspace @fleet/terminal test`: the mirror's snapshot and splice (`mirror.test.ts`), and process-tree
 termination against real child processes from `fixtures/tree.mjs` (`proctree.test.ts`). `winstop.test.ts` stops real processes in
 real terminals on Windows, beside others that must live on, and on every system runs node-pty's own Windows code against a system
-that is played. The e2e hygiene suite
+that is played. `winnative.test.ts` ends eight together, again and again, in a process of their own (`fixtures/together.mjs`, Windows only: before, it
+crashed), and everywhere checks who gets which copy. The e2e hygiene suite
 (`packages/e2e/tests/hygiene.spec.ts`) checks the same rules through the node.
 
 ## Observability

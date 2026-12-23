@@ -5,12 +5,11 @@
 // itself to that very console. One that left it (started detached, or with a console of its own) is not in it and lives on. A terminal's
 // process that has not ended after its grace is ended by its pid, which is its own as long as node-pty holds the process open (conpty.cc,
 // SetupExitCallback: until it has seen it end).
-// Three things of node-pty 1.1.0 are kept away from here, each seen on Windows 11 build 26300 with processes of a test's own:
+// Two things of node-pty 1.1.0 are kept away from here, each seen on Windows 11 build 26300 with processes of a test's own (a third is in
+// winnative.ts):
 //   - its kill() also ends a list of pids it asks another process for. Where this terminal's process ended before that one could ask, it ends
 //     its bare pid 5 s later; a freed pid was another process's again after 2.3 s. And where it could ask, it ends all of it within some 40 ms.
 //   - it says that the terminal exited a second after that kill(), whether or not the process has (`exitCode` is undefined then).
-//   - two processes ending in one moment can crash this one (conpty.cc, remove_pty_baton, called by a thread each with no lock): eight consoles
-//     closed at once did within three rounds, eight closed 150 ms apart did not in 20.
 import os from 'node:os';
 
 /** What is used of node-pty's Windows terminal, its insides (`_agent`) included: its version is pinned, and winstop.test.ts runs its own code. */
@@ -40,8 +39,6 @@ export interface WindowsEnd {
 
 /** How often an end is looked for once one was asked for, or node-pty said no more than that the terminal closed. */
 const LOOK_MS = 100;
-/** Time between the starts of two stops. */
-const TURN_MS = 150;
 
 /**
  * Whether closing a console returns at once: from Windows 11 24H2 (build 26100) on. Before, it waits until all in the console have ended,
@@ -82,12 +79,4 @@ export function windowsEnd(p: WindowsPty, o: { release?: string; terminate?: (pi
     },
     onExit(cb) { told.add(cb); return () => { told.delete(cb); }; },
   };
-}
-
-let turns = Promise.resolve();
-/** Waits for this stop's turn: sessions stopped together, as when the node stops, end one after another, each with its whole grace. */
-export function stopTurn(): Promise<void> {
-  const mine = turns;
-  turns = mine.then(() => new Promise((r) => { setTimeout(r, TURN_MS); }));
-  return mine;
 }

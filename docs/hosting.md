@@ -8,7 +8,8 @@ installable app»).
 **Windows is outside v1's scope.** The hub and the node run on Windows, and stopping a session, or the node, ends its `claude` there and what
 shares its console (`packages/terminal/src/winstop.ts`), but not what was started in it detached or with a console of its own (a dev server,
 say): the node's process cleanup does nothing there (`packages/terminal/src/proctree.ts`), and a restarted node does not clean up after the
-previous run either. Before Windows 11 24H2 a stopped session leaves what shares its console too. Check for such leftovers yourself. Making Windows supported is an owner
+previous run either. Before Windows 11 24H2 what shares a stopped session's console can live on too. A session that ended by itself, or was stopped before 24H2, also
+leaves one `conhost.exe` (some 8 MB) until the node ends: node-pty can no longer close it. Check for such leftovers yourself. Making Windows supported is an owner
 decision (an ADR); this guide does not make it.
 
 ```

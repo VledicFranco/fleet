@@ -49,6 +49,7 @@ const OWNER_ONLY = [
   { re: /^tsconfig\.json$/i, why: 'what the typecheck checks' },
   { re: /^packages\/terminal\/src\/proctree\.ts$/i, why: 'which processes Fleet may signal (the owner\'s live Fleet runs on this machine)' },
   { re: /^packages\/terminal\/src\/winstop\.ts$/i, why: 'which processes Fleet ends on Windows, as proctree.ts elsewhere: those of the session\'s own console, and its own process while node-pty holds it (N-14)' },
+  { re: /^packages\/terminal\/src\/winnative\.ts$/i, why: 'whose console a close reaches on Windows, and which native code the node loads there: a copy of node-pty\'s for each terminal (N-14)' },
   { re: /^packages\/node\/src\/workdirs\/git\.ts$/i, why: 'which processes Fleet may signal when it ends git, as proctree.ts (endTree, startedBy, stillTheSame: git\'s process group, or on Windows only the exact pids git started), and what git runs with in the owner\'s repositories: no hook script of theirs, none of Fleet\'s or Claude\'s variables (gitEnv, P-3)' },
   { re: /^packages\/node\/src\/workdirs\/worktree-rules\.ts$/i, why: 'the owner\'s rule for what a removal deletes with a session\'s own git worktree: the six rebuildable names (REBUILDABLE, rule (b), ADR-025 decision 1), rebuildable(), and the verdict that keeps or removes it (statusRefusal, worktreeVerdict)' },
   { re: /^packages\/node\/src\/workdirs\/repo-settings\.ts$/i, why: 'which settings a repository may bring for Fleet\'s git to work in it as the owner\'s user, before any folder is trusted (HARMLESS, firstUnlisted; ADR-025 decision 10)' },
