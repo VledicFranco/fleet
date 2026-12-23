@@ -332,7 +332,7 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
   a yes that stops the asking the line to her gives way on any phone, and on one no higher than 800 px her picture, her name and
   how she is: the panel's title and the question say those. Her buttons stay, for the question may send to her terminal.
 - On a card a list shows whole items only, and «and N more» for the rest.
-- A name somebody made up wraps in a panel. On a card, where it has no room, it is cut with «…» and read whole in its
+- A name somebody made up wraps in a panel, and in a dialog, whose cross stays in it. On a card, where it has no room, it is cut with «…» and read whole in its
   tooltip and opened. A menu (a `select`) is the one control that cuts its own line, being drawn by the browser: it is
   never wider than its place, and its list shows each name whole.
 - A toast stands where nothing is pressed: at the left of the foot, and up to 1000 px under the top bar, and under the notes there. One that says what

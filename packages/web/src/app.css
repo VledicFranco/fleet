@@ -130,9 +130,10 @@ section { margin-bottom: 22px; }
 .modal:focus { outline: none; }
 .modal-wide { max-width: 700px; }
 @keyframes modal-in { from { opacity: 0; transform: translateY(14px) scale(.975); } to { opacity: 1; transform: none; } }
-.modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-.modal-head h2 { font-size: 17px; }
-.modal-text { color: var(--muted); margin-bottom: 4px; }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+/* A name somebody made up wraps inside the dialog, and leaves the cross its place. */
+.modal-head h2 { min-width: 0; font-size: 17px; overflow-wrap: anywhere; }
+.modal-text { color: var(--muted); margin-bottom: 4px; overflow-wrap: anywhere; }
 .modal-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .choices { display: flex; flex-direction: column; gap: 10px; }
 .choice { display: flex; align-items: flex-start; gap: 14px; text-align: left; padding: 14px; border-radius: var(--r-2); border: 1px solid var(--box); background: var(--glass); color: var(--text); font: inherit; cursor: pointer; transition: background .15s; }

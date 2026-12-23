@@ -141,6 +141,34 @@ test('a session\'s panel and the list keep what somebody named on a phone\'s scr
   expect(next.beside, `«${next.char}» in the banner's sentence beside the account, in no box of its own`).toBe(true);
 });
 
+test('a dialog about a secret with the longest name says it whole, and keeps its close button and its words inside it, on a phone and on a computer', async ({ page }) => {
+  const name = long('A_VERY_LONG_SECRET_NAME_FOR_THE_WAREHOUSE_API_');
+  await fleet.ok('PUT', `/api/vault/${name}`, { value: 'x' });
+  await login(page, fleet);
+  for (const [width, height] of [[360, 640], [390, 844], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto(`${fleet.url}/#/vault`);
+    for (const [opens, dialog] of [['vault-reveal', 'vault-reveal-dialog'], ['vault-delete', 'confirm-dialog']]) {
+      await page.getByTestId(`vault-row-${name}`).getByTestId(opens).click();
+      const box = page.getByTestId(dialog);
+      await expect(box.getByRole('heading')).toContainText(name);
+      const past = await box.evaluate(async (e) => {
+        await Promise.all(e.getAnimations().map((a) => a.finished));
+        const st = getComputedStyle(e), right = Math.min(e.getBoundingClientRect().right, innerWidth) - parseFloat(st.paddingRight);
+        const words = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), ends: Array<[string, number]> = [];
+        for (let t = words.nextNode(); t; t = words.nextNode()) { const r = document.createRange(); r.selectNodeContents(t); for (const c of r.getClientRects()) ends.push([t.textContent!.slice(0, 20), c.right]); }
+        for (const b of e.querySelectorAll('button')) ends.push([b.getAttribute('aria-label') ?? b.textContent!, b.getBoundingClientRect().right]);
+        return ends.filter(([, x]) => x > right + 1);
+      });
+      expect(past, `${dialog} at ${width} × ${height}: what stands past its edge`).toEqual([]);
+      await page.screenshot({ path: test.info().outputPath(`dialog-${opens}-${width}.png`), animations: 'disabled' });
+      await box.getByTestId('modal-close').click();
+      await expect(box).toHaveCount(0);
+    }
+  }
+  await fleet.ok('DELETE', `/api/vault/${name}`);
+});
+
 test('the list on a phone: who asks you stands first and says what for, and no line of a row holds only its time', async ({ page }) => {
   const account = await fleet.loggedInAccount('alpha', 'main');
   const asks = await fleet.readyWorker('alpha', 'shop', { accountId: account.id });
