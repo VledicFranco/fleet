@@ -50,13 +50,17 @@ export async function started(body: Record<string, unknown>, waits: () => void, 
 export interface Doubt { words: string; name: string; id: string }
 /** Words of New session, as the owner has them now, and the starts they went with that nobody answered, newest last. One that is refused did nothing: what is not known of those before it stays so. */
 export interface Unsent { words: string; doubts: Doubt[] }
-const read = <T>(raw: string, none: T): T => { try { return JSON.parse(raw) as T; } catch { return none; } };
+const has = (x: unknown, ...texts: string[]): boolean => typeof x === 'object' && x !== null && texts.every((k) => typeof (x as Record<string, unknown>)[k] === 'string');
+const isDoubt = (x: unknown): x is Doubt => has(x, 'words', 'name', 'id');
+const isUnsent = (x: unknown): x is Unsent => has(x, 'words') && Array.isArray((x as Unsent).doubts) && (x as Unsent).doubts.every(isDoubt);
+/** The list of these that this browser has. Another version of the page may have kept another shape: what this one does not know, or no list at all, is nothing kept. */
+const read = <T>(raw: string, is: (x: unknown) => x is T): T[] => { try { return (JSON.parse(raw) as unknown[]).filter(is); } catch { return []; } };
 /** The boxes of New session: its first prompt, and the doubts over it. */
 export const WORDS = 'new-session', LOST = 'new-session.lost';
 const waiting = draftOf('new-session.unsent');
-const all = (): Unsent[] => read(waiting.get(), []);
+const all = (): Unsent[] => read(waiting.get(), isUnsent);
 const keep = (these: Unsent[]): void => waiting.set(these.length ? JSON.stringify(these) : '');
-const box = (): Unsent => ({ words: draftOf(WORDS).get(), doubts: read<Doubt[]>(draftOf(LOST).get(), []) });
+const box = (): Unsent => ({ words: draftOf(WORDS).get(), doubts: read(draftOf(LOST).get(), isDoubt) });
 /**
  * Whether the map, which draws no ended session, has one of the newest one's name that does another job, as its id says; one
  * without an id says nothing. An earlier press with the same words asked for the same job.

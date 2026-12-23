@@ -369,6 +369,33 @@ test('«Start over» undone once a session has those words: nothing is kept, and
   }
 }));
 
+test('what this browser keeps in a shape the page does not know is nothing kept, and the form opens', async () => {
+  const doubt = { words: WORDS, name: 'w', id: 'again' };
+  // As pages of before wrote them, and what no page wrote.
+  for (const lost of ['w', JSON.stringify({ words: WORDS, lost: 'w' }), JSON.stringify(doubt), 'null', '[null]', JSON.stringify([{ ...doubt, words: undefined }])]) {
+    localStorage.setItem('fleet.draft.new-session', WORDS);
+    localStorage.setItem('fleet.draft.new-session.lost', lost);
+    const p = await open();
+    assert.deepEqual([reads(p), p.text('ns-kept')], [WORDS, 'What you wrote last time is still here.Start over'], lost);
+    await type(p, 'ns-prompt', '');
+    await p.close();
+  }
+  for (const unsent of [{ words: WORDS, lost: 'w' }, { words: WORDS, doubt }, { words: WORDS }, { doubts: [] }, { words: WORDS, doubts: ['w'] }, null]) {
+    // One it knows beside it is still there.
+    localStorage.setItem('fleet.draft.new-session.unsent', JSON.stringify([{ words: 'Another one.', doubts: [] }, unsent]));
+    for (const has of ['Another one.', '']) {
+      const p = await open();
+      assert.equal(reads(p), has, JSON.stringify(unsent));
+      await type(p, 'ns-prompt', '');
+      await p.close();
+    }
+  }
+  localStorage.setItem('fleet.draft.new-session.unsent', JSON.stringify({ words: WORDS, doubts: [] }));
+  const p = await open();
+  assert.equal(reads(p), '');
+  await p.close();
+});
+
 test('one of its name that has ended is not on the map: no other is spoken of', () => listening(async (socket) => {
   // Yesterday's, from the folder whose name is proposed again today.
   await socket.opens({ sessions: [at('old', { spawnId: 'old', state: 'exited' })] });
