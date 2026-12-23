@@ -65,6 +65,8 @@ export class ManagedSession {
   private stopPromise: Promise<void> | null = null;
   /** Set when the process is being replaced (handoff, node shutdown) so exit doesn't mark the session exited. */
   private replacing = false;
+  /** Tells the end of a claude whose place another was to take, which nobody was told: called by a stop that comes before that one is started. */
+  private untold: (() => void) | null = null;
   private disposed = false;
   /** When a hook last said that its turn goes on, and what the stop that replaces its claude cut, from the moment it began (`cut`). */
   private workedAt = 0;
@@ -179,24 +181,34 @@ export class ManagedSession {
       // so that goes too, as on a stop. (A stop does this itself, with a fresher view of the tree.)
       if (!this.stopping) terminateTree(p.pid, { known: this.knownTree, rootExited: true }).catch(() => undefined);
       this.knownTree = [];
+      ended(e);
+    });
+    const ended = (e: Parameters<typeof exitCodeOf>[0]) => {
+      this.untold = this.replacing ? () => { ended(e); } : null;
       if (this.replacing) return;
+      this.typing.stopped();
       const exitCode = exitCodeOf(e);
       this.set({ ...this.uncovered(), state: 'exited', exitCode, pid: null, pendingPermission: null });
       this.host.event(this, 'session.exited', { exitCode, requested: this.stopping });
       this.host.exited(this);
-    });
+    };
     this.host.event(this, 'session.started', { resume, pid: p.pid, accountId: this.info.accountId });
   }
 
   /**
    * Stops the process and everything it started. Idempotent: a second call joins the stop under way.
    * A kill always wins over a replace (handoff, node shutdown) already in progress, never the other way
-   * round, so a session the owner stopped is never brought back by a concurrent handoff. Rejects when the process still
+   * round, so a session the owner stopped is never brought back by a concurrent handoff: also where its claude has ended
+   * already, and what that one started is still being ended. Rejects when the process still
    * runs once the stop is over: the session stays as it is, and another stop tries again.
    */
   stop(opts: { replacing?: boolean } = {}): Promise<void> {
     const p = this.pty;
-    if (!p) return Promise.resolve();
+    if (!opts.replacing) this.typing.stopped();
+    if (!p) {
+      if (!opts.replacing) { this.replacing = false; this.untold?.(); }
+      return this.stopPromise ?? Promise.resolve();
+    }
     if (this.stopping && this.stopPromise) {
       if (!opts.replacing) this.replacing = false;
       return this.stopPromise;
@@ -242,6 +254,8 @@ export class ManagedSession {
   failed(reason: string, error: string): void {
     this.set({ ...this.uncovered(), state: 'exited', pid: null, exitCode: null, pendingPermission: null, gate: null });
     this.host.event(this, 'session.start.failed', { reason, error });
+    this.untold = null;
+    this.typing.stopped();
   }
 
   set(patch: Partial<SessionInfo>): void {

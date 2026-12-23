@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { KEYS, type AccountInfo, type NodeToHub } from '@fleet/protocol';
 import { isAlive, nodePtySpawner, type PtyExit, type PtyOptions, type PtyProcess } from '@fleet/terminal';
+import type { ManagedSession } from '../session/index.ts';
 import { sleep } from '../util.ts';
 import { AccountBook, type AccountHost } from './account-book.ts';
 import { Daemon } from './daemon.ts';
@@ -42,12 +43,12 @@ function fixture(spawner: (o: PtyOptions) => PtyProcess) {
   const d = new Daemon({ name: 't', dataDir: path.join(dir, 'data'), hubUrl: 'ws://127.0.0.1:1', nodeToken: 'x', roots: [work], claudeBin: process.execPath, maxSessions: 8, version: '0' }, spawner);
   d.nodeId = 'node_t';
   d.accounts.load(['acc_1', 'acc_2'].map((id) => ({ id, nodeId: 'node_t', name: id, configDir: path.join(dir, id), status: 'ready', usage: null, adopted: false }) as AccountInfo));
-  const events: Array<{ kind: string; data: unknown }> = [];
-  (d as unknown as { send: (m: NodeToHub) => void }).send = (m) => { if (m.t === 'event') events.push({ kind: m.event.kind, data: m.event.data }); };
+  const events: Array<{ session?: string | null; kind: string; data: unknown }> = [];
+  (d as unknown as { send: (m: NodeToHub) => void }).send = (m) => { if (m.t === 'event') events.push({ session: m.event.sessionId, kind: m.event.kind, data: m.event.data }); };
   /** What the hub is sent for a call of its own. */
   const answer = (method: 'session.kill' | 'session.handoff', params: object) => rpcAnswer(1, () => dispatchRpc(d, method, params as never), () => {}, () => {});
   const said = (kind: string) => events.filter((e) => e.kind === kind).map((e) => e.data), exits = () => said('session.exited');
-  return { d, work, answer, said, exits, kinds: () => events.map((e) => e.kind), cleanup: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20 }) }; // Windows keeps the folder of a process that just ended for a moment
+  return { d, work, answer, said, exits, of: (id: string) => events.filter((e) => e.session === id), kinds: () => events.map((e) => e.kind), cleanup: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20 }) }; // Windows keeps the folder of a process that just ended for a moment
 }
 
 test('N-14 AC-1, AC-2: a session whose process ignores the hang-up has ended within 10 seconds of its stop, and is shown as ended', { timeout: 60_000 }, async () => {
@@ -127,6 +128,93 @@ test('N-14 AC-4: a handoff whose stop failed leaves a session whose terminal sti
     await goesIn('and then this', 2);
     assert.deepEqual(await next, { accepted: true });
   } finally { all[0]?.end(); f.cleanup(); }
+});
+
+test('a stop that comes once the claude a handoff or a restart of the node takes away has ended, before another is started, ends the session: nothing is started, and its end is told once', async () => {
+  const { all, spawner } = stubs(), f = fixture(spawner);
+  try {
+    /** A worker with a first prompt whose claude a handoff ends, and what `then` does in that very moment, as what that one started is still being ended. */
+    const leaving = async <T,>(name: string, then: (id: string) => T) => {
+      const { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name, prompt: 'build it' }), s = f.d.session(id), claude = all.at(-1)!;
+      const moved = f.answer('session.handoff', { sessionId: id, toAccountId: 'acc_2' });
+      s.handleHook({ hook_event_name: 'SessionStart' });
+      claude.draw(BOX);
+      await until(() => claude.asked.length > 0);
+      claude.end();
+      assert.deepEqual([s.pty, s.info.state], [null, 'idle'], 'nothing is said of it: the next one takes its place');
+      const started = all.length, exits = f.exits().length;
+      return { id, s, started, exits, said: await Promise.all([then(id), moved]) };
+    };
+    const ended = { exitCode: 0, requested: true };
+    const givenUp = async (id: string) => {
+      const said = () => f.of(id).filter((e) => e.kind.startsWith('session.initial-prompt')).map((e) => e.kind);
+      await until(() => said().length > 0);
+      assert.deepEqual(said(), ['session.initial-prompt.skipped']);
+    };
+    const w = await leaving('stopped', (sessionId) => f.answer('session.kill', { sessionId }));
+    assert.deepEqual(w.said.map((x) => (x.t === 'rpc.result' && !x.ok ? x.error : 'ok')), ['ok', 'the session was stopped during the handoff']);
+    assert.deepEqual([all.length, w.s.info.state, w.s.info.pid, w.s.info.accountId, f.exits().slice(w.exits)], [w.started, 'exited', null, 'acc_1', [ended]]);
+    await w.s.stop();
+    assert.equal(f.exits().length, w.exits + 1, 'told once');
+    await givenUp(w.id);
+    assert.equal((await f.answer('session.handoff', { sessionId: w.id, toAccountId: 'acc_2' })).ok, true, 'and it can be started again');
+    assert.deepEqual([all.length, all.at(-1)!.account, w.s.info.state], [w.started + 1, 'acc_2', 'spawning']);
+
+    // The start on the other account failed, which ended the session: a stop after that has no other end to tell.
+    const lost = await leaving('lost', () => { fs.rmSync(f.work, { recursive: true }); });
+    assert.equal(lost.said[1].ok, false);
+    await givenUp(lost.id);
+    await lost.s.stop();
+    assert.deepEqual([lost.s.info.state, f.exits().length, f.said('session.start.failed').length], ['exited', lost.exits, 1]);
+    fs.mkdirSync(f.work);
+
+    // A restart of the node takes it away: the next start does not bring it back.
+    const { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: 'restarted' }), s = f.d.session(id), before = f.exits().length;
+    const stopped = s.stop({ replacing: true });
+    await until(() => all.at(-1)!.asked.length > 0);
+    all.at(-1)!.end();
+    await Promise.all([s.stop(), stopped]);
+    assert.deepEqual([s.info.state, s.killRequested, f.exits().slice(before)], ['exited', true, [ended]]);
+  } finally { for (const p of all) p.end(); f.cleanup(); }
+});
+
+test('the first prompt of a worker that is stopped, or whose claude ends, before it went in is given up, and said to be: what is started there later is typed nothing, as where its task was canceled', async () => {
+  const { all, spawner } = stubs(), f = fixture(spawner);
+  type W = { s: ManagedSession; claude: Stub };
+  const idle = (w: W) => { w.s.handleHook({ hook_event_name: 'SessionStart' }); };
+  /** What happens to a worker that was given «build it», what its claude was typed by then, and whether the timeline says that its first prompt was not sent. */
+  const ways: Array<[string, (w: W) => unknown, RegExp | null, boolean]> = [
+    ['stopped before it was idle', (w) => { w.claude.obeys = true; return w.s.stop(); }, null, true],
+    ['ended by itself before it was idle', (w) => { w.claude.end(); }, null, true],
+    ['ended between idle and the paste', async (w) => { idle(w); await sleep(0); w.claude.end(); }, null, true],
+    ['ended as it waited for its turn', async (w) => {
+      idle(w);
+      void w.s.submit('and then this').catch(() => undefined);
+      await until(() => w.claude.written.length === 2);
+      await sleep(200);
+      w.claude.end();
+    }, /and then this/, true],
+    ['ended between the paste and its Enter', async (w) => { idle(w); await until(() => w.claude.written.length === 1); w.claude.end(); }, /build it/, false],
+    ['a stop that failed', (w) => assert.rejects(w.s.stop(), /the stop failed/), null, true],
+  ];
+  try {
+    const done = await Promise.allSettled(ways.map(async ([way, happens, typed, skipped]) => {
+      const { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: way, prompt: 'build it' }), s = f.d.session(id), claude = all.find((p) => p.pid === s.pty!.pid)!;
+      await happens({ s, claude });
+      if (claude.exit) await f.d.handoff({ sessionId: id, toAccountId: 'acc_2' });
+      const now = all.find((p) => p.pid === s.pty!.pid)!, before = now === claude ? claude.written.length : 0;
+      assert.equal(now === claude, way === 'a stop that failed', way);
+      idle({ s, claude: now });
+      now.draw(BOX);
+      await sleep(900);
+      assert.deepEqual(now.written.slice(before), [], `${way}: nothing is typed there`);
+      assert.deepEqual([claude.written.filter((x) => x !== KEYS.enter).length, typed?.test(claude.written[0]) ?? true], [typed ? 1 : 0, true], way);
+      const said = () => f.of(id).filter((e) => e.kind.startsWith('session.initial-prompt')).map((e) => [e.kind, e.data]);
+      await until(() => said().length > 0);
+      assert.deepEqual(said(), [skipped ? ['session.initial-prompt.skipped', { reason: 'its session was stopped, or ended, before it went in' }] : ['session.initial-prompt', { accepted: false }]], way);
+    }));
+    assert.deepEqual(done.flatMap((d) => (d.status === 'rejected' ? [String((d.reason as Error).message)] : [])), []);
+  } finally { for (const p of all) p.end(); f.cleanup(); }
 });
 
 test('N-14 AC-3: a check of Fleet\'s own whose stop failed still gives its answer, its conversation is deleted all the same, and the node\'s log says that it runs on', async (t) => {

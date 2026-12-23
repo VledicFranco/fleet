@@ -1648,6 +1648,11 @@ into that one, also while it starts. A prompt that claude took just before it st
 is gone or needs a login by then, or its stop failed («Stopping and cleanup»), the claude runs on: a prompt whose Enter was pressed can still be taken there, and one whose Enter was not stands in its box, where the next
 one joins it (a spawn's first prompt, typed again there, joins itself), though both were answered `cut`. On Windows nothing typed reaches a claude whose stop failed: its console is closed by then.
 
+**A spawn's first prompt** (a task's objective among them) belongs to the run it was given to. A handoff carries it on, as above. A stop for good (the owner's, the supervisor's, Fleet's own as its task ended), also one
+that fails, gives it up, and so does an end of its `claude` whose place no other takes (`/exit`, a crash, a start on the other account that failed): whatever is started in that session later, and however soon, is typed
+nothing of it. The event `session.initial-prompt.skipped` says so, with the reason `its session was stopped, or ended, before it went in` (`session never became idle` after 5 minutes); where it was pasted by then,
+`session.initial-prompt {accepted: false}` does. Only the node's memory holds it: a restart of the node before it went in loses it, and no event says so.
+
 **A note of Fleet's** (`session.note {sessionId, text}` → the same answer as `session.submit`): what the hub types by itself (release
 news and that outside events wait for Lysica, the end of a decision card for the session that asked, what has a session go on whose work a restart cut) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and
 its reason as the error, unless the session is idle, no other prompt of Fleet's is on its way (one being typed, an Enter held for a
@@ -1916,8 +1921,9 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   then. On Windows nothing typed reaches it any more, a prompt neither, though the session still shows its state: its console is closed. For a login, a usage check or a reader the node's log says it, and what was asked of it is answered as ever.
 - When `claude` exits by itself (`/exit`, a crash), its process group and the processes the last scan saw are ended
   the same way: the session is over and nothing can reach them.
-- Stop is idempotent. A kill (owner or supervisor) always wins over a handoff or node shutdown already under way: the
-  session ends `exited` and the handoff fails with 409 `the session was stopped during the handoff`.
+- Stop is idempotent. A kill (owner, supervisor, or Fleet's own as a task ended) always wins over a handoff or node shutdown already under way: the
+  session ends `exited` and the handoff fails with 409 `the session was stopped during the handoff`. So it is until the `claude` on the other account is
+  started, also where the one it leaves has ended and what that one started is still being ended; from then on the stop ends the new one.
 - One handoff of a session at a time: a second one meanwhile (asked by another hub during a release, say) fails with
   409 `a handoff of this session is already under way`.
 - While the node shuts down it refuses spawn, handoff, login and probe (`node is shutting down`, 503).

@@ -120,11 +120,12 @@ export class Typing {
    * asks something (promptRefusal): the question stays open and the words stay with whoever wrote them. `emptyBox`: a note of
    * Fleet's (session.note), refused unless its box is empty (note.ts), looked at last in the same step as the paste. Any other is on its
    * way from its start, so no note slips in, and first waits for its turn, or is refused (note.ts, inTurn): one at a time, never one prompt with another.
+   * `over`: whether it was given up while it waited (a spawn's first prompt, `promptWhenReady`): then nothing is typed.
    * `wait: false`: refused at once where it is not its turn, nothing typed: its sender may lose the right to prompt it while it waits.
    * `hers`: the supervisor's words, whoever sends them: only into a prompt box Fleet sees with no words of somebody else's in it, looked at once what was last typed there
    * shows (hers.ts), and no Enter once somebody typed there since her paste (`mixed`, `left`): `reason` says so to whoever sent them.
    */
-  async submit(text: string, only: { emptyBox?: boolean; wait?: boolean; hers?: boolean } = {}): Promise<RpcResults['session.submit']> {
+  async submit(text: string, only: { emptyBox?: boolean; wait?: boolean; hers?: boolean; over?: () => boolean } = {}): Promise<RpcResults['session.submit']> {
     if (only.hers) this.hers.mustBePrompt(text);
     if (only.emptyBox) {
       await this.notes.firstLook();
@@ -132,7 +133,8 @@ export class Typing {
       if (refused) throw new Error(refused);
       return this.typeIn(p, text, true);
     }
-    return this.notes.inTurn(() => this.asking() !== null, () => this.typable(only.hers), (p) => this.typeIn(p, text, false, only.hers), only.wait === false ? 0 : TURN_MS);
+    const type = (p: PtyProcess) => { if (only.over?.()) throw new Error('it was given up while it waited'); return this.typeIn(p, text, false, only.hers); };
+    return this.notes.inTurn(() => this.asking() !== null, () => this.typable(only.hers), type, only.wait === false ? 0 : TURN_MS);
   }
 
   /** Its process, if nothing is asked by the screen as it is this moment; throws why not. */
@@ -210,10 +212,16 @@ export class Typing {
     } finally { typed(); }
   }
 
+  /** How often it was stopped for good, or its claude ended and no other took its place. */
+  private ends = 0;
+  /** It was, now: a first prompt that did not go in is given up, whatever is started there later. */
+  stopped(): void { this.ends++; this.s.changed(); }
+
   /** A spawn's first prompt (SpawnParams.prompt), typed once the session is idle (first-prompt.ts); the supervisor's (`hers`), at its prompt box. */
   promptWhenReady(prompt: string, hers = false): Promise<void> {
-    const idle = (ms: number) => this.s.wait(() => this.s.info().state === 'idle' && (!hers || this.hers.shows() === 'box'), ms);
-    return this.notes.carrying(() => typeFirst({ idle, claude: () => this.s.pty(), moved: (p) => this.s.moved(p), type: () => this.submit(prompt, { hers }),
+    const ends = this.ends, over = () => this.ends !== ends;
+    const idle = (ms: number) => this.s.wait(() => over() || (this.s.info().state === 'idle' && (!hers || this.hers.shows() === 'box')), ms);
+    return this.notes.carrying(() => typeFirst({ idle, over, claude: () => this.s.pty(), moved: (p) => this.s.moved(p), type: () => this.submit(prompt, { hers, over }),
       event: (kind, data) => this.s.event(kind, data) }), true);
   }
 }
