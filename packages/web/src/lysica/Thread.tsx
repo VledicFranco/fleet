@@ -38,7 +38,22 @@ function Sticker({ manifest, id, lively = false }: { manifest: LysicaManifest | 
 export function Rich({ text, manifest }: { text: string; manifest: LysicaManifest | null }) {
   return <>{blocks(text).map((b, i) => {
     if (b.t === 'p') return <p key={i}><Inl parts={b.inl} /></p>;
-    if (b.t === 'ul') return <ul key={i}>{b.items.map((it, j) => <li key={j}><Inl parts={it} /></li>)}</ul>;
+    if (b.t === 'head') return <p key={i} className="lys-head" role="heading" aria-level={3}><Inl parts={b.inl} /></p>;
+    if (b.t === 'quote') return <blockquote key={i}><Inl parts={b.inl} /></blockquote>;
+    if (b.t === 'ul' || b.t === 'ol') {
+      const items = b.items.map((it, j) => <li key={j}><Inl parts={it} /></li>);
+      return b.t === 'ul' ? <ul key={i}>{items}</ul> : <ol key={i} start={b.start}>{items}</ol>;
+    }
+    if (b.t === 'table') {
+      // On a narrow panel each cell says its column's name before it (lysica.css), so a row reads without its head.
+      const label = (k: number) => (b.head[k] ?? []).map((p) => p.v).join('');
+      return (
+        <table key={i} className="lys-table">
+          <thead><tr>{b.head.map((c, k) => <th key={k}><Inl parts={c} /></th>)}</tr></thead>
+          <tbody>{b.rows.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k} data-label={label(k) ? `${label(k)}: ` : ''}><Inl parts={c} /></td>)}</tr>)}</tbody>
+        </table>
+      );
+    }
     if (b.t === 'code') return <pre key={i}><code>{b.v}</code></pre>;
     if (b.t === 'img') return <a key={i} className="lys-pic" href={b.src} target="_blank" rel="noopener"><img src={b.src} alt={b.alt} loading="lazy" data-testid="lys-picture" /></a>;
     return <Sticker key={i} manifest={manifest} id={b.id} />;

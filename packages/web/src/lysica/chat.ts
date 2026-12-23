@@ -198,8 +198,12 @@ export function unasked(items: readonly ThreadItem[], reply: number): boolean {
 // ---------------------------------------------------------------- safe markdown
 export type Inline = { t: 'text' | 'b' | 'i' | 'code'; v: string } | { t: 'link'; v: string; href: string };
 export type Block =
-  | { t: 'p'; inl: Inline[] }
+  /** A paragraph (its line breaks are in its words), a heading, or what she quotes. */
+  | { t: 'p'; inl: Inline[] } | { t: 'head'; inl: Inline[] } | { t: 'quote'; inl: Inline[] }
   | { t: 'ul'; items: Inline[][] }
+  /** `start`: the number she gave the first, for a list goes on after what she wrote in between. */
+  | { t: 'ol'; start: number; items: Inline[][] }
+  | { t: 'table'; head: Inline[][]; rows: Inline[][][] }
   | { t: 'code'; v: string }
   | { t: 'img'; src: string; alt: string }
   | { t: 'sticker'; id: string };
@@ -208,42 +212,80 @@ export type Block =
 export const safeImage = (src: string): boolean => /^\/api\/lysica\/media\/[a-f0-9]{16}$/.test(src) || /^\/lysica\/[\w/.-]+\.(webp|png|jpg)$/.test(src) && !src.includes('..');
 export const STICKER_LINE = /^\[sticker:\s*([a-z0-9-]+)\]$/i;
 
+/** An address she wrote as it is, without the marks of the sentence around it: a full stop, a bracket it did not open. */
+function bareLink(found: string): string {
+  const url = found.replace(/[.,;:!?'*_…]+$/, '');
+  return url.endsWith(')') && url.split(')').length > url.split('(').length ? bareLink(url.slice(0, -1)) : url;
+}
+
 /** A mark stands around words: the _ in my_config_file.ts or in an address, and the * in 2*3*4 or *.ts, are none. */
 export function inline(text: string): Inline[] {
   const out: Inline[] = [];
-  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|((?<![\p{L}\p{N}*/])\*[^*\s](?:[^*]*[^*\s])?\*(?![\p{L}\p{N}*/])|(?<![\p{L}\p{N}_/])_[^_\s](?:[^_]*[^_\s])?_(?![\p{L}\p{N}_/]))|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gu;
+  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|((?<![\p{L}\p{N}*/])\*[^*\s](?:[^*]*[^*\s])?\*(?![\p{L}\p{N}*/])|(?<![\p{L}\p{N}_/])_[^_\s](?:[^_]*[^_\s])?_(?![\p{L}\p{N}_/]))|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>«»"`|]+)/gu;
   let at = 0;
   for (let m = re.exec(text); m; m = re.exec(text)) {
     if (m.index > at) out.push({ t: 'text', v: text.slice(at, m.index) });
     if (m[1]) out.push({ t: 'code', v: m[1].slice(1, -1) });
     else if (m[2]) out.push({ t: 'b', v: m[2].slice(2, -2) });
     else if (m[3]) out.push({ t: 'i', v: m[3].slice(1, -1) });
-    else out.push({ t: 'link', v: m[4], href: m[5] });
+    else if (m[4]) out.push({ t: 'link', v: m[4], href: m[5] });
+    else {
+      const url = bareLink(m[6]);
+      out.push({ t: 'link', v: url, href: url });
+      at = re.lastIndex = m.index + url.length;
+      continue;
+    }
     at = m.index + m[0].length;
   }
   if (at < text.length) out.push({ t: 'text', v: text.slice(at) });
   return out;
 }
 
+/** The cells of a table's row, or null: `| a | b |`. */
+const cells = (line: string | undefined): string[] | null => (line && /^\|.*\|$/.test(line) ? line.slice(1, -1).split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|')) : null);
+const isRule = (row: string[] | null): boolean => row !== null && row.every((c) => /^:?-+:?$/.test(c));
+
 export function blocks(text: string): Block[] {
   const out: Block[] = [];
   const parts = text.replace(/\r/g, '').split(/```[\w-]*\n?([\s\S]*?)```/g);
   parts.forEach((part, i) => {
     if (i % 2 === 1) { out.push({ t: 'code', v: part.replace(/\n$/, '') }); return; }
-    let list: Inline[][] | null = null;
+    let list: string[] | null = null; // the words of the list that goes on: an item goes on in an indented line
     let para: string[] = [];
-    const flush = () => { if (para.length) out.push({ t: 'p', inl: inline(para.join(' ')) }); para = []; };
-    for (const raw of part.split('\n')) {
-      const line = raw.trim();
+    let kind: 'p' | 'quote' = 'p';
+    const flush = () => { if (para.length) out.push({ t: kind, inl: inline(para.join('\n')) }); para = []; kind = 'p'; };
+    const grow = (words: string[]) => { (out.at(-1) as Extract<Block, { t: 'ul' | 'ol' }>).items = words.map(inline); };
+    const lines = part.split('\n');
+    for (let n = 0; n < lines.length; n++) {
+      const raw = lines[n], line = raw.trim();
       const img = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(line);
       const sticker = STICKER_LINE.exec(line);
-      const bullet = /^(?:[-*•]|\d+[.)])\s+(.*)$/.exec(line);
+      const bullet = /^(?:[-*•]|(\d{1,9})[.)])\s+(.*)$/.exec(line);
+      const heading = /^#{1,6}\s+(.*)$/.exec(line), quoted = /^>\s?(.*)$/.exec(line), head = cells(line);
       if (!line) { flush(); list = null; continue; }
       if (sticker) { flush(); list = null; out.push({ t: 'sticker', id: sticker[1].toLowerCase() }); continue; }
       if (img) { flush(); list = null; if (safeImage(img[2])) out.push({ t: 'img', src: img[2], alt: img[1] }); else para.push(img[1] || 'picture'); continue; }
-      if (bullet) { flush(); if (!list) { list = []; out.push({ t: 'ul', items: list }); } list.push(inline(bullet[1])); continue; }
+      if (bullet) {
+        flush();
+        const t = bullet[1] ? 'ol' : 'ul';
+        if (!list || out.at(-1)?.t !== t) { list = []; out.push(t === 'ol' ? { t, start: Number(bullet[1]), items: [] } : { t, items: [] }); }
+        list.push(bullet[2]);
+        grow(list);
+        continue;
+      }
+      if (heading) { flush(); list = null; out.push({ t: 'head', inl: inline(heading[1]) }); continue; }
+      if (head && isRule(cells(lines[n + 1]?.trim()))) {
+        flush();
+        list = null;
+        const rows: Inline[][][] = [];
+        for (n++; ; n++) { const row = cells(lines[n + 1]?.trim()); if (!row) break; rows.push(row.map(inline)); }
+        out.push({ t: 'table', head: head.map(inline), rows });
+        continue;
+      }
+      if (list && /^\s{2,}/.test(raw)) { list.push(`${list.pop()}\n${line}`); grow(list); continue; }
       list = null;
-      para.push(line.replace(/^#{1,6}\s+/, ''));
+      if ((quoted ? 'quote' : 'p') !== kind) { flush(); kind = quoted ? 'quote' : 'p'; }
+      para.push(quoted ? quoted[1] : line);
     }
     flush();
   });

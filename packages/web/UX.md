@@ -194,8 +194,10 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - What a model wrote about someone's words carries a violet mark and «Written by a model», in sight over a text and said
   to whoever hears the page beside an item. It stands apart from the words themselves
   ([Apple paused its news summaries after false alerts](https://techcrunch.com/2025/01/16/apple-pauses-ai-notification-summaries-for-news-after-generating-false-alerts)).
-- Lysica's own replies keep their bold, lists, code and links in her panel, never HTML, with pictures only from her studio
-  and her art. The dock shows them as plain lines: only the marks go, and a sticker is its name.
+- Lysica's own replies keep their bold, headings, line breaks, code, links (an address she wrote as it is, too), quotes, tables
+  and lists with the numbers she gave them in her panel, never HTML, with pictures only from her studio and her art. On a
+  narrow panel a table's row stands as its cells, each after its column's name. The dock shows her replies as plain lines: only
+  the marks go, and a sticker is its name.
 - A plugin's card is drawn from its blocks, or by the plugin's own face. A face that throws is replaced by the card's
   blocks, until the card is read again; the rest of the page never notices
   ([Backstage: a boundary around each extension](https://backstage.io/docs/frontend-system/architecture/extensions)).

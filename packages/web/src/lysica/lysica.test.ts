@@ -279,7 +279,8 @@ test('markdown: paragraphs, lists, code, links; pictures only from her studio or
 
 test('only marks are marks: file names, sums, issue numbers and addresses keep every character, in the thread and in the dock', () => {
   const said = 'I changed my_config_file.ts for issue #58: a > b, 2*3*4, *.ts and *.tsx, a_b_ or _a_b, x*y* or *x*y, and __init__.py. See https://example.com/a_b_c#top';
-  assert.deepEqual(inline(said), [{ t: 'text', v: said }]);
+  const address = 'https://example.com/a_b_c#top';
+  assert.deepEqual(inline(said), [{ t: 'text', v: said.slice(0, -address.length) }, { t: 'link', v: address, href: address }]);
   const nameOf = (id: string) => (id === 'wave' ? 'Hi!' : id);
   assert.equal(plainText(said, nameOf), said);
   assert.equal(plainText('# Done\n\n**All** _three_ *tests* in (_año_) `a_b`.\n> quoted\n- one\n```ts\nconst a = b * c * d;\n```\n![moon](/api/lysica/media/0123456789abcdef)\n[the PR](https://x.dev/1)', nameOf),
