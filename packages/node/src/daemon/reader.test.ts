@@ -74,10 +74,12 @@ test('nobody opens or types into a reader, Lysica or a browser: it can only be e
 test('words on its screen that read like a notice of Claude Code\'s change nothing', async () => {
   const events: Array<{ kind: string; data: Record<string, unknown> }> = [], said: string[] = [];
   for (const text of ['Weekly limit reached, so the bank holds it', 'Do you want to proceed with flat 4?\r\n 1. Yes', 'You\'ve hit your weekly limit', 'Do you trust the files in this folder']) {
-    const { s } = session(events);
+    const { s, typed } = session(events);
     (s as unknown as { host: { limit(_: unknown, m: string): void } }).host.limit = (_, m) => { said.push(m); };
     const asked = readerAnswer(s, 'Summarise.');
-    await new Promise((r) => setTimeout(r, 400));
+    // Their words are on its screen only once they are typed. Drawn 400 ms after the call, they were there before the paste on a computer
+    // that held this process up (its own wait before it is 300 ms), and were read as the notice they look like.
+    while (!typed.length) await new Promise((r) => setTimeout(r, 20));
     s.mirror.write(`\x1b[2J\x1b[H${text}\r\n`);
     (s as unknown as { scheduleClassify(): void }).scheduleClassify();
     await new Promise((r) => setTimeout(r, 300));
