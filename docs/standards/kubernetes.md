@@ -55,9 +55,10 @@ The namespace `fleet-prod`: hub, one node (`docker`), MongoDB and Postgres. Its 
 since when (one that ended over an hour ago is only counted); whether Lysica is awake, and why not; how long the hub's container
 runs; and the hub's log of the last hour, each kind of failure once, with how often and when last. It says no secret, no word of a
 conversation, no account's or session's name and no path: of a line of the log it gives the beginning, up to the first detail, and
-the kind of error (`TypeError`, `ECONNREFUSED`); while the hub does not answer, of its own lines only that kind. It finds failures by their words, so
-a line that says one in other words is missed, and it reads the log of the container that runs now. The whole line is in `prod logs`,
-which holds all of that.
+the kind of error (`TypeError`, `ECONNREFUSED`) or how the process ended (`killed by SIGKILL`). While the hub does not answer, of its own lines it gives
+only that kind, and why it does not start (its domains file, a port it cannot listen on, a fatal error). It finds failures by their words, so
+a line that says one in other words is missed, and it reads the log of the container that runs now. The whole lines, with all of that in them:
+`npm run k8s -- kubectl -n fleet-prod logs deploy/hub --since=1h` (`prod logs` gives the last 200 only).
 
 **Your limits** (Lysica's starts and paid Gemini calls (pictures, looks, questions); how many sessions run and what memory they take) are plain numbers in
 `deploy/helm/fleet/values-prod.yaml`, the first ones with their reasons: edit, bring it to `main`, `prod deploy`. In the file `prod secrets` loads they do nothing, and it says so.

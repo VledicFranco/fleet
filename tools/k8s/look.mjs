@@ -10,6 +10,12 @@ const HOUR = 3_600_000;
 const MOST = 20;
 const FAILED = /\b(fail\w*|\w*error|could not|cannot|not|lost|refused|ignored|exited|killing|dying|gone|is down|missed|unhandled|stopped answering|left out|going back|no (digest|schedule))\b/i;
 const CODES = new Set([...Object.keys(os.constants.errno), 'ENOTFOUND', 'EAI_AGAIN']);
+/** Taken out of a line first: a process's pid, which would end its beginning before what became of it, and what the owner called a secret, a schedule or a threshold of the weather. */
+const NOT_SAID = [[/ \(pid [\d?]+\)/g, ''], [/^(vault: the secret) .* (cannot be decrypted)\b/, '$1 … $2'], [/^(schedule|weather) [^:]*/, '$1 …']];
+/** The beginning of a line: up to its first detail, or past it where the code writes what follows and nobody else. */
+const BEGINNING = /^(datastores: \w+ is \w+|plugins: [\w-]+(?: \w+)?: [^:=("{«“`]*|vault: the secret … cannot be decrypted|task [\w-]+: (?:spawn failed|the check could not run|could not send the retry)|[^:=("{«“`]*)/;
+/** Why a hub does not start, in lines that hold nobody's name. */
+const NAMELESS = /^(the hub does not start until its domains file is right|cannot listen|fatal error|unhandled rejection)\b/;
 
 /** How long since then, in one unit. */
 export function age(at, now) {
@@ -19,22 +25,28 @@ export function age(at, now) {
   return `${Math.max(0, Math.floor(s / size))} ${unit}`;
 }
 
-/** The kinds of error a text names (TypeError, ECONNREFUSED), and nothing else of it. */
-const kindsIn = (text) => [...new Set(String(text ?? '').match(/\b[A-Z][A-Za-z]*Error\b|\bE[A-Z0-9_]{3,}\b/g) ?? [])].filter((x) => x.endsWith('Error') || CODES.has(x));
+/** The kinds of error a text names (TypeError, ECONNREFUSED) and how a process of the keeper's ended (killed by SIGKILL), and nothing else of it. */
+function kindsIn(text = '') {
+  const found = (what) => String(text).match(what) ?? [];
+  return [...new Set([...found(/\b[A-Z][A-Za-z]*Error\b|\bE[A-Z0-9_]{3,}\b/g).filter((x) => x.endsWith('Error') || CODES.has(x)), ...found(/\bkilled by SIG[A-Z0-9]+\b|\bexit code \d+\b/g)])];
+}
 
 /**
  * One line of the log without what may be the owner's: its beginning, up to the first detail, and the kinds of error in it.
- * `names`: the accounts' and sessions'. While the hub cannot be asked for them, no beginning of a line of its own is said;
- * the keeper, whose lines are in the same log, knows none.
+ * `names`: the accounts' and sessions'. While the hub cannot be asked for them, no beginning of a line of its own is said but
+ * the NAMELESS; the keeper, whose lines are in the same log, knows none.
  */
 function bare(line, names) {
-  const [, who, text] = /^(?:\[fleet-(hub|keeper)\] (?:hub: )?)?(.*)$/s.exec(line);
-  let head = !who ? '' : who === 'hub' && !names ? 'a line of the hub' : /^(datastores: \w+ is \w+|plugins: [\w-]+(?: \w+)?: [^:=("{«“`]*|[^:=("{«“`]*)/.exec(text)[0];
+  const [, who, whole] = /^(?:\[fleet-(hub|keeper)\] (?:hub: )?)?(.*)$/s.exec(line), text = NOT_SAID.reduce((t, [what, instead]) => t.replace(what, instead), whole);
+  const hidden = who === 'hub' && !names && !NAMELESS.test(text);
+  let head = !who || hidden ? '' : BEGINNING.exec(text)[0];
   for (const n of [...names ?? []].sort((a, b) => b.length - a.length)) head = head.replace(new RegExp(`(?<![\\p{L}\\p{N}])${RegExp.escape(n)}(?![\\p{L}\\p{N}])`, 'giu'), '…');
   const words = head.replace(/\/api\/([a-z-]+)\S*/g, '/api/$1…').trim().split(' '), detail = words.findIndex((w) => /[\\/@]/.test(w) && !w.startsWith('/api/'));
   head = (detail === -1 ? words : [...words.slice(0, detail), '…']).join(' ').slice(0, 120);
   const kinds = kindsIn(text).filter((k) => !head.includes(k));
-  return `${head || 'an error'}${kinds.length ? ` (${kinds.join(', ')})` : ''}`;
+  // A beginning that only names something says at least that it failed.
+  const said = hidden ? 'a line of the hub' : !head ? 'an error' : FAILED.test(head) ? head : `${head}: an error`;
+  return `${said}${kinds.length ? ` (${kinds.join(', ')})` : ''}`;
 }
 
 /** The failures in a log written with its times: each kind once, the latest first, with how often and when last. `lines`: how many lines were read. */

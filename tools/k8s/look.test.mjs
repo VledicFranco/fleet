@@ -69,7 +69,7 @@ test('a look says what runs, since when and what failed, and nothing that is the
     '           10 min ago: an error (TypeError)',
     '           11 min ago: plugins: slack c2: auth-failed (TypeError)',
     '           12 min ago: … of … is not logged in',
-    '           15 min ago: The persona file …',
+    '           15 min ago: The persona file …: an error',
     '           20 min ago: datastores: mongo is down (ECONNREFUSED)',
     '           30 min ago: release bbbbbbbbbbbb failed its canary',
     '           40 min ago, 2 times: POST /api/sessions… failed (TypeError)',
@@ -77,6 +77,19 @@ test('a look says what runs, since when and what failed, and nothing that is the
   assert.doesNotMatch(said.join('\n'), MINE);
   // It asks the pod for these three and changes nothing.
   assert.deepEqual(asked.map((a) => a.replace(/(-) look$/, '$1 LOOK')), ['get pod -l app=hub -o json', 'exec -i deploy/hub -- node --input-type=module - LOOK', 'logs hub-0 --since=1h --timestamps']);
+});
+
+test('what became of the hub, a task or a secret is said, not only its name', () => {
+  const said = (names, ...lines) => failuresIn(lines.map((l) => `${before(1)} ${l}\n`).join(''), names).failures.map((f) => f.what);
+  assert.deepEqual(said(['private plan'],
+    '[fleet-keeper] hub: hub bbbbbbbbbbbb (pid 209) exited (killed by SIGKILL); restarting it', '[fleet-keeper] hub: hub bbbbbbbbbbbb (pid 210) exited (exit code 1); restarting it', '[fleet-keeper] hub: hub bbbbbbbbbbbb (pid 211) exited (exit code 1); restarting it',
+    '[fleet-keeper] hub: hub bbbbbbbbbbbb (pid ?) could not be stopped: private', '[fleet-hub] task t12: spawn failed (private)', '[fleet-hub] task t12: the check could not run (private); it runs again on a later tick', '[fleet-hub] task t13: private words, not found',
+    '[fleet-hub] vault: the secret my private: key cannot be decrypted (wrong-key)', '[fleet-hub] decision card 0f-1: private words failed', '[fleet-hub] weather casa-private: failed to open', '[fleet-hub] schedule private-habit: SqliteError: private words', '[fleet-hub] fatal error: Error: private'), [
+    'hub bbbbbbbbbbbb exited (killed by SIGKILL)', 'hub bbbbbbbbbbbb exited (exit code 1)', 'hub bbbbbbbbbbbb could not be stopped', 'task t12: spawn failed', 'task t12: the check could not run', 'task t13: an error', 'vault: the secret … cannot be decrypted',
+    'decision card 0f-1: an error', 'weather …: an error', 'schedule …: an error (SqliteError)', 'fatal error']);
+  // A hub that does not answer: why it does not start is said, and no other line, which may begin with a name.
+  assert.deepEqual(said(undefined, '[fleet-hub] private: a folder that is not there', '[fleet-hub] the hub does not start until its domains file is right (docs/spec.md «Domains»)', '[fleet-hub] cannot listen: EADDRINUSE', '[fleet-hub] unhandled rejection: TypeError: private'),
+    ['a line of the hub', 'the hub does not start until its domains file is right', 'cannot listen (EADDRINUSE)', 'unhandled rejection (TypeError)']);
 });
 
 test('why Lysica is not awake is said, and of an error only its kind', async () => {
