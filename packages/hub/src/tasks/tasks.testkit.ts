@@ -70,7 +70,6 @@ export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean;
       if (method === 'workdirs.resolve') return { cwd: String(params.cwd).replace(/\/\.\//g, '/').replace(/\/+$/, '') };
       if (method === 'session.check') { const a = o.check?.(++checks); if (a instanceof Error) throw a; return a; }
       if (method === 'session.submit') { await o.slowSubmit?.(); const refused = o.unprompted?.(); if (refused instanceof HttpError) throw refused; if (typeof refused === 'string') throw nodeError(refused); if (refused) return { accepted: false, ...refused }; }
-      if (method === 'session.note') { await o.slowSubmit?.(); const a = o.took?.(++notes); if (a instanceof Error) throw a; if (a) return a; }
       if (method === 'session.kill') {
         const how = await (o.stops?.(++stops) ?? null);
         if (how instanceof Error) throw how;
@@ -78,6 +77,7 @@ export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean;
         if (how === null && s) s.state = 'exited';
         return { ok: true };
       }
+      if (method === 'session.note') { await o.slowSubmit?.(); const a = o.took?.(++notes); if (a instanceof Error) throw a; if (a) return a; }
       return { accepted: true };
     },
   } as unknown as Hub;
