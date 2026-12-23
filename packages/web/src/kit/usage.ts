@@ -45,18 +45,23 @@ const others = (s: Pick<SessionInfo, 'nodeId' | 'accountId'>, accounts: readonly
 export const canTake = (s: Pick<SessionInfo, 'nodeId' | 'accountId'>, accounts: readonly AccountInfo[], now = Date.now()): AccountInfo[] =>
   others(s, accounts).filter((a) => hasUsage(a, now));
 
-/** What of it was used up when it was last read, each with its end: the hour, or only Claude Code's words for it. */
-function spent(a: AccountInfo | undefined): Array<{ of: 'week' | 'hours'; at: number | null; text?: string | null }> {
-  const u = a?.usage, at = (iso: string | null | undefined) => (iso ? Date.parse(iso) : null);
+const HOUR = 3_600_000;
+/** One of the two an account's figures are about, as it was last read: whether it was used up, how long one lasts, and its end, the hour or only Claude Code's words for it. */
+interface Window { of: 'week' | 'hours'; spent: boolean; long: number; at: number | null; text?: string | null }
+
+function windows(a: AccountInfo | undefined): Window[] {
+  const u = a?.usage;
+  /** /usage gives words alone, and the hour beside them is what a statusline said before: over by then, it was the end of another window. */
+  const at = (iso: string | null | undefined) => (iso && !(u?.source === 'probe' && Date.parse(iso) <= Date.parse(u.observedAt)) ? Date.parse(iso) : null);
   return [
-    ...((u?.weekPct ?? 0) >= 100 ? [{ of: 'week' as const, at: at(u?.weekResetsAt), text: u?.weekResetsText }] : []),
-    ...((u?.sessionPct ?? 0) >= 100 ? [{ of: 'hours' as const, at: at(u?.sessionResetsAt), text: u?.sessionResetsText }] : []),
+    { of: 'week', spent: (u?.weekPct ?? 0) >= 100, long: 7 * 24 * HOUR, at: at(u?.weekResetsAt), text: u?.weekResetsText },
+    { of: 'hours', spent: (u?.sessionPct ?? 0) >= 100, long: 5 * HOUR, at: at(u?.sessionResetsAt), text: u?.sessionResetsText },
   ];
 }
 
 /** Of what is still used up, what ends last, as its computer counts it (@fleet/claude, depletedUntil); the week where an hour is missing. */
-function last(a: AccountInfo | undefined, now: number) {
-  const [one, two] = spent(a).filter((x) => x.at === null || x.at > now);
+function last(a: AccountInfo | undefined, now: number): Window | undefined {
+  const [one, two] = windows(a).filter((w) => w.spent && (w.at === null || w.at > now));
   return one?.at != null && two?.at != null && two.at > one.at ? two : one;
 }
 
@@ -76,19 +81,41 @@ function limitOf(said: string): 'week' | 'hours' | 'any' | null {
  *  computer's: without it an owner in another would wait for the wrong hour. */
 const resets = (said: string): string => /\bresets [^()\n]*[^()\s.](?: \([^()\n]+\))?/.exec(said)?.[0] ?? '';
 
+type Limit = NonNullable<SessionInfo['limitHit']>;
+
+/** The limit a session ran into, then those its account ran into since, as its other sessions were told. A model's own stops only who uses that model. */
+function limits(s: Pick<SessionInfo, 'accountId' | 'limitHit'>, sessions: readonly SessionInfo[]): Limit[] {
+  const own = s.limitHit;
+  if (!own) return [];
+  const later = sessions.flatMap((x) => (x.accountId === s.accountId && x.limitHit && x.limitHit.at > own.at && limitOf(x.limitHit.message) ? [x.limitHit] : []));
+  return [own, ...later.sort((x, y) => x.at.localeCompare(y.at))];
+}
+
+/** What Claude Code said last of the limit that holds a session up, to it or to another session of its account: the hour in its own words may be over by now. */
+export const saidLast = (s: Pick<SessionInfo, 'accountId' | 'limitHit'>, sessions: readonly SessionInfo[]): string => limits(s, sessions).at(-1)?.message ?? '';
+
+/** Whether a limit is known to be over: nothing is used up as last read, and what it named has ended, or a look at /usage since found some left. */
+function over(hit: Limit, a: AccountInfo, now: number): boolean {
+  const since = Date.parse(hit.at), of = limitOf(hit.message), all = windows(a), u = a.usage;
+  if (!of || last(a, now)) return false;
+  // A window that began since is told only with an answer to somebody who went on. One that was running then may have ended: its end was told, and is past.
+  const begun = (w: Window) => w.at !== null && w.at - w.long >= since;
+  const ended = (w: Window) => begun(w) || (w.at !== null && w.at > since && w.at <= now);
+  const named = all.filter((w) => (of === 'any' ? w.spent : w.of === of));
+  return (named.length > 0 && named.every(ended)) || (of === 'any' && all.some(begun))
+    || (u?.source === 'probe' && (u.weekPct ?? u.sessionPct) != null && Date.parse(u.observedAt) > since);
+}
+
 /**
  * Whether the account a session ran out on has usage again. `ready` alone does not say it: where nobody told its computer when
- * a limit ends, that calls the account ready after an hour, to try. `known`: the end of what was used up was told, and is past;
- * or a look at /usage since found some left (a statusline drawn again may only repeat what it said before). `maybe`: only the
- * hour of that guess is over, and no words say when. Null: it has none, or Claude Code's words are all there is to go by.
+ * a limit ends, that calls the account ready after an hour, to try. `known`: every limit it ran into since then is over. `maybe`:
+ * only the hour of that guess is over, and no words say when. Null: it has none, or Claude Code's words are all there is to go by.
  */
-export function usageAgain(s: Pick<SessionInfo, 'limitHit'>, a: AccountInfo | undefined, now = Date.now()): 'known' | 'maybe' | null {
+export function usageAgain(s: Pick<SessionInfo, 'accountId' | 'limitHit'>, a: AccountInfo | undefined, sessions: readonly SessionInfo[], now = Date.now()): 'known' | 'maybe' | null {
   if (!a || !hasUsage(a, now)) return null;
-  const hit = s.limitHit, u = a.usage, all = spent(a), of = hit ? limitOf(hit.message) : null;
-  const known = hit && of && (all.length === 0
-    ? u?.source === 'probe' && (u.weekPct ?? u.sessionPct) != null && Date.parse(u.observedAt) > Date.parse(hit.at)
-    : (of === 'any' || all.some((x) => x.of === of)) && all.every((x) => x.at !== null && x.at > Date.parse(hit.at) && x.at <= now));
-  return known ? 'known' : last(a, now)?.text || resets(hit?.message ?? '') ? null : 'maybe';
+  const hits = limits(s, sessions);
+  if (hits.length > 0 && hits.every((h) => over(h, a, now))) return 'known';
+  return last(a, now)?.text || hits.some((h) => resets(h.message)) ? null : 'maybe';
 }
 
 /** «out of usage until 17:40»; in Claude Code's words where Fleet has no hour. `said`: what it said as the limit was hit. */
@@ -107,15 +134,23 @@ export interface Stuck {
 }
 
 /** Null while another account can take it on. Nothing starts it again by itself (hub fleet/rotation.ts). */
-export function stuckOnUsage(s: Pick<SessionInfo, 'nodeId' | 'accountId' | 'limitHit'>, accounts: readonly AccountInfo[], now = Date.now()): Stuck | null {
+export function stuckOnUsage(s: Pick<SessionInfo, 'nodeId' | 'accountId' | 'limitHit'>, accounts: readonly AccountInfo[], sessions: readonly SessionInfo[], now = Date.now()): Stuck | null {
   if (canTake(s, accounts, now).length > 0) return null;
-  const own = accounts.find((a) => a.id === s.accountId), again = usageAgain(s, own, now);
+  const own = accounts.find((a) => a.id === s.accountId), again = usageAgain(s, own, sessions, now);
   if (again === 'known') return { says: 'Its account has usage again: tell it to go on.', goOn: true };
-  const text = last(own, now)?.text, end = usageBack(own, now) || (text && !s.limitHit?.message.includes(text) ? `resets ${text}` : '');
+  // When is said only where its own words, which stand beside this, do not say it.
+  const text = last(own, now)?.text, said = text ? `resets ${text}` : resets(saidLast(s, sessions)), end = usageBack(own, now) || (s.limitHit?.message.includes(said) ? '' : said);
   const go = again === 'maybe' ? 'tell it to go on: its own may have some again' : `tell it to go on once its own has some again${end ? ` (${end})` : ''}`;
   if (own?.status === 'needs-login') return { says: `${own.name} is not logged in to Claude. Log it in, then ${go}.`, logIn: own };
   const rest = others(s, accounts), logIn = rest.find((a) => a.status === 'needs-login'), checked = rest.find((a) => a.status === 'unknown');
   if (logIn) return { says: `${logIn.name} is not logged in to Claude. Logged in, it can take this on if it has usage left. Or ${go}.`, logIn };
   if (checked) return { says: `${checked.name} is still being checked: it may be able to take this on. Or ${go}.` };
   return { says: `${rest.length ? 'No other account on its computer has usage left' : 'Its computer has no other account'}. Add one in Claude accounts, or ${go}.`, ...(again === 'maybe' ? { goOn: true } : {}) };
+}
+
+/** What «Move to» says first: that Fleet picks the account, or why there is none to pick. */
+export function moveFirst(s: Pick<SessionInfo, 'nodeId' | 'accountId'>, accounts: readonly AccountInfo[], now = Date.now()): string {
+  const rest = others(s, accounts);
+  if (canTake(s, accounts, now).length > 0) return 'Most headroom';
+  return !rest.length ? 'No other account' : rest.some((a) => a.status === 'needs-login' || a.status === 'unknown') ? 'None is ready now' : 'None has usage left';
 }

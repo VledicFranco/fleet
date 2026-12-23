@@ -309,3 +309,40 @@ test('no account left: the page says so and offers no switch, in the tray, on th
   if ((await fleet.session('placed-after-depletion')).accountId !== personal.id) await card.getByTestId('quick-handoff').click();
   await expect.poll(async () => (await fleet.session('placed-after-depletion')).accountId, { timeout: 20_000 }).toBe(personal.id);
 });
+
+test('two ran out on one account and the first goes on: the other is still told that a word is enough, in the tray, on its page and under Lysica, until that account runs out once more', async ({ page }) => {
+  const hour = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString(), hit = (h: number, message: string) => ({ at: hour(h), message });
+  const worker = await fleet.session('placed-after-depletion'), first = await fleet.session('auto-picked');
+  /** What the hub says, five hours later: the account's figures are of the window that the first one's word began. */
+  let again: ReturnType<typeof hit> | null = null;
+  const later = <T extends { id: string }>(x: T): T => (x.id === personal.id ? { ...x, status: 'ready', depletedUntil: null, usage: { sessionPct: 2, sessionResetsAt: hour(4.5), weekPct: 60, weekResetsAt: hour(50), observedAt: hour(0), source: 'statusline' } }
+    : x.id === work.id ? { ...x, status: 'depleted', depletedUntil: hour(3), usage: null }
+      : x.id === first.id ? { ...x, accountId: personal.id, state: 'exited', limitHit: again }
+        : x.id === worker.id || (x as { role?: string }).role === 'supervisor' ? { ...x, accountId: personal.id, state: 'limited', limitHit: hit(-2, "You've hit your session limit · resets 3am (UTC)") } : x);
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const hub = ws.connectToServer();
+    hub.onMessage((m) => {
+      if (typeof m !== 'string') { ws.send(m); return; }
+      const said = JSON.parse(m) as { t: string; accounts?: AccountInfo[]; sessions?: SessionInfo[]; account?: AccountInfo; session?: SessionInfo };
+      if (said.t === 'fleet') { said.accounts = said.accounts!.map(later); said.sessions = said.sessions!.map(later); }
+      if (said.t === 'account') said.account = later(said.account!);
+      if (said.t === 'session') said.session = later(said.session!);
+      ws.send(JSON.stringify(said));
+    });
+  });
+  await login(page, fleet);
+  for (const [ran, helps, hers] of [
+    [null, 'Its account has usage again: tell it to go on.', 'Has usage again'],
+    [hit(-0.1, "You've hit your session limit · resets 8am (UTC)"), 'once its own has some again (resets 8am (UTC)).', 'Out of usage · resets 8am (UTC), no other account is free'],
+  ] as const) {
+    again = ran;
+    await page.goto(`${fleet.url}/#/`);
+    await page.reload();
+    await expect(page.getByTestId('needs-you').locator('.decision').filter({ hasText: worker.name })).toContainText(helps);
+    await expect(page.getByTestId('lys-dock')).toContainText(hers);
+    await page.screenshot({ path: test.info().outputPath(`${ran ? 'once-more' : 'goes-on'}.png`), animations: 'disabled' });
+    await openSession(page, fleet, worker.id);
+    await expect(page.getByTestId('limit-banner')).toContainText(helps);
+    await expect(page.getByTestId('handoff-account').locator('option').first()).toHaveText('None has usage left');
+  }
+});

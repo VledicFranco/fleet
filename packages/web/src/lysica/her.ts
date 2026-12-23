@@ -5,7 +5,7 @@
 // one supervisor and the hub keeps her awake (ADR-008). Pure but for her name in what the hub says of her (`named`).
 import type { AccountInfo, DecisionCard, FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
 import { isHerSession, named, save, saved, type KeeperStatus, type LysicaStatus, type Reply } from '../data/index.ts';
-import { answerWaits, askedBy, hasUsage, outOfUsage, stuckOnUsage, usageAgain } from '../kit/index.ts';
+import { answerWaits, askedBy, hasUsage, outOfUsage, saidLast, stuckOnUsage, usageAgain } from '../kit/index.ts';
 import { isNight } from './mood.ts';
 
 export const isLysica: (s: SessionInfo) => boolean = isHerSession;
@@ -25,11 +25,14 @@ export function canWake(nodes: readonly NodeInfo[], accounts: readonly AccountIn
   return accounts.some((a) => online.has(a.nodeId) && hasUsage(a, now));
 }
 
+/** What the page holds of the owner's fleet: by it her line says when she has usage again, and whether another account is free. */
+type Known = { readonly accounts: readonly AccountInfo[]; readonly sessions: readonly SessionInfo[] };
+
 /** Out of usage: until when, and what keeps another account from taking her on, once the page knows the accounts. That one can is no promise: Fleet moves her, or says why not. */
-function usedUp(s: SessionInfo, accounts: readonly AccountInfo[] | undefined): string {
-  const own = accounts?.find((a) => a.id === s.accountId), again = usageAgain(s, own), stuck = accounts?.length ? stuckOnUsage(s, accounts) : null;
+function usedUp(s: SessionInfo, { accounts, sessions }: Known = { accounts: [], sessions: [] }): string {
+  const own = accounts.find((a) => a.id === s.accountId), again = usageAgain(s, own, sessions), stuck = accounts.length ? stuckOnUsage(s, accounts, sessions) : null;
   if (again) return `${again === 'known' ? 'Has' : 'May have'} usage again: tell her to go on in her terminal`;
-  return `O${outOfUsage(own, s.limitHit?.message).slice(1)}${!stuck ? '' : stuck.logIn ? `, ${stuck.logIn.name} is not logged in` : ', no other account is free'}`;
+  return `O${outOfUsage(own, saidLast(s, sessions)).slice(1)}${!stuck ? '' : stuck.logIn ? `, ${stuck.logIn.name} is not logged in` : ', no other account is free'}`;
 }
 
 /** What the drive switch really allows (it is granted to the API token, which only Lysica holds). */
@@ -56,7 +59,7 @@ export type Tone = 'ok' | 'busy' | 'speak' | 'listen' | 'warn' | 'rest';
  * her yet says why in place of her idle line, as on a worker's card. `lost`: the hub is out of reach, so nothing known of her
  * is still true. `reasoned`: why she cannot wake stands under it (her page).
  */
-export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | null; lost?: boolean; reasoned?: boolean; commanding?: boolean; speaking?: boolean; recording?: boolean; hour: number; cards: readonly DecisionCard[]; /** The owner's, once known. */ accounts?: readonly AccountInfo[] }): { text: string; tone: Tone } {
+export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | null; lost?: boolean; reasoned?: boolean; commanding?: boolean; speaking?: boolean; recording?: boolean; hour: number; cards: readonly DecisionCard[]; fleet?: Known }): { text: string; tone: Tone } {
   if (o.lost) return { text: 'Out of reach', tone: 'rest' };
   if (!s) {
     const k = o.keeper;
@@ -70,7 +73,7 @@ export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | nu
   switch (s.state) {
     case 'awaiting-permission': return { text: 'Waiting for your permission', tone: 'warn' };
     case 'gate': return { text: s.gate === 'trust' ? 'Asks to enter her base camp' : 'Needs you in her terminal', tone: 'warn' };
-    case 'limited': return { text: usedUp(s, o.accounts), tone: 'warn' };
+    case 'limited': return { text: usedUp(s, o.fleet), tone: 'warn' };
     case 'spawning': case 'exited': return { text: 'Waking up', tone: 'busy' }; // Fleet starts her again
   }
   const asks = askedBy(o.cards).get(s.id);

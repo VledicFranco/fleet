@@ -20,7 +20,7 @@ export { lens } from './lens.ts';
 export { taskReasonText, taskStatusText } from './tasks.ts';
 export * from './vault.ts';
 export { accountsIn, addToOpen, closedText, closeToHer, holderOf, inBrowser, listed, openToHer, type BrowserAccount, type BrowserAt } from './browsers.ts';
-export { canTake, hasUsage, outOfUsage, stuckOnUsage, usageAgain, usageBack, usageLine, usageNow, type Stuck } from './usage.ts';
+export { canTake, hasUsage, moveFirst, outOfUsage, saidLast, stuckOnUsage, usageAgain, usageBack, usageLine, usageNow, type Stuck } from './usage.ts';
 export { domainShown, DomainTag, sessionAbout, type DomainShown } from './domains.tsx';
 export { COPY_GOES, forgetSession, removeTitle, worktreeProblem } from './worktree.ts';
 export { useActiveTasks } from './useTasks.ts';

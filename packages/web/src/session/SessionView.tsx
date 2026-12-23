@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { KEYS, promptRefusal, type KeyName } from '@fleet/protocol/browser';
 import { del, errorText, named, post, sessionName, wsManager } from '../data/index.ts';
-import { askedBy, baseName, browserLabel, canTake, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, SessionTakes, shortPath, StateBadge, stuckOnUsage, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
+import { askedBy, baseName, browserLabel, canTake, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, moveFirst, SessionTakes, shortPath, StateBadge, stuckOnUsage, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
 import { Composer } from './Composer.tsx';
@@ -57,14 +57,14 @@ export function SessionView({ id }: { id: string }) {
   const asks = promptRefusal(s);
   return (
     <div>
-      <Header s={s} online={online} suggestions={suggestions.length} cardAsks={askedBy(fleet.cards).get(s.id) ?? null} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} domain={domainShown(s, fleet.domains)} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})`, free: free.includes(a), spent: a.status === 'depleted' }))} />
+      <Header s={s} online={online} suggestions={suggestions.length} cardAsks={askedBy(fleet.cards).get(s.id) ?? null} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} domain={domainShown(s, fleet.domains)} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})`, free: free.includes(a) }))} first={moveFirst(s, fleet.accounts)} />
 
       {!online && live && (
         <div className="banner" data-testid="session-offline">
           <div><ToneIcon tone="unknown" label="" /> <span className="grow min0"><b>{node?.name ?? 'Its computer'} is offline.</b> This is how it was.</span></div>
         </div>
       )}
-      <Asks s={s} online={online} node={node?.name ?? 'this computer'} account={account?.name ?? s.accountId} stuck={stuckOnUsage(s, fleet.accounts)} suggestions={suggestions} asks={asks} link={link} />
+      <Asks s={s} online={online} node={node?.name ?? 'this computer'} account={account?.name ?? s.accountId} stuck={stuckOnUsage(s, fleet.accounts, fleet.sessions)} suggestions={suggestions} asks={asks} link={link} />
 
       <div className="session-main">
         <div className="session-term">
@@ -103,7 +103,7 @@ function StopLysica({ busy, stop }: { busy: boolean; stop: () => void }) {
 /** A secret the session may read, by its name. */
 const secret = (n: string) => <span key={n} className="chip mono name" data-testid="session-secret">{n}</span>;
 
-function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domain, others }: { s: SessionInfo; online: boolean; suggestions: number; /** What it asks by a decision card (H-9). */ cardAsks: string | null; nodeName: string; accountName: string; domain: DomainShown | null; others: { id: string; label: string; /** It can take the session on now. */ free: boolean; spent: boolean }[] }) {
+function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domain, others, first }: { s: SessionInfo; online: boolean; suggestions: number; /** What it asks by a decision card (H-9). */ cardAsks: string | null; nodeName: string; accountName: string; domain: DomainShown | null; others: { id: string; label: string; /** It can take the session on now. */ free: boolean }[]; /** What «Move to» says first. */ first: string }) {
   const [handoffTo, setHandoffTo] = useState(''), free = others.some((a) => a.free);
   const { accounts } = useFleet();
   /** The account it ran on before this one. */
@@ -172,7 +172,7 @@ function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domai
             <span className="control">
               <span><Icon name="user" size={13} /> Move to</span>
               <select value={handoffTo} onChange={(e) => setHandoffTo(e.target.value)} disabled={others.length === 0} data-testid="handoff-account">
-                <option value="">{free ? 'Most headroom' : !others.length ? 'No other account' : others.every((a) => a.spent) ? 'None has usage left' : 'None is ready now'}</option>
+                <option value="">{first}</option>
                 {others.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
               </select>
               <button className="btn btn-small" disabled={busy || (handoffTo === '' && !free)}

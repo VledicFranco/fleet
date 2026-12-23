@@ -38,7 +38,8 @@ test('her status line: what she does, or what the keeper does while she is not r
   // Whether another account is free is said once the accounts are known; the hour is the owner's own where Fleet knows it.
   const back = new Date(Date.now() + 3_600_000).toISOString();
   const hit = { at: new Date(Date.now() - 7_200_000).toISOString(), message: "You've hit your limit · resets 3am (UTC)" };
-  const at = (...accounts: Array<Partial<AccountInfo>>) => herStatus({ state: 'limited', nodeId: 'n', accountId: 'a', limitHit: hit } as SessionInfo, { ...noon, accounts: accounts.map((a) => ({ nodeId: 'n', ...a }) as AccountInfo) }).text;
+  const sessions: SessionInfo[] = [];
+  const at = (...accounts: Array<Partial<AccountInfo>>) => herStatus({ state: 'limited', nodeId: 'n', accountId: 'a', limitHit: hit } as SessionInfo, { ...noon, fleet: { sessions, accounts: accounts.map((a) => ({ nodeId: 'n', ...a }) as AccountInfo) } }).text;
   const spent = { id: 'a', status: 'depleted' as const, usage: { sessionPct: 100, sessionResetsAt: back, observedAt: '', source: 'statusline' as const } };
   assert.equal(at(spent), `Out of usage until ${whenText(back)}, no other account is free`);
   assert.equal(at({ ...spent, usage: null }, { id: 'b', status: 'depleted' }), 'Out of usage · resets 3am (UTC), no other account is free');
@@ -49,6 +50,10 @@ test('her status line: what she does, or what the keeper does while she is not r
   assert.equal(ready({ weekPct: 62, observedAt: hit.at, source: 'statusline' }), 'Out of usage · resets 3am (UTC), no other account is free');
   assert.equal(ready({ weekPct: 100, weekResetsText: 'Jan 6 at 10pm (UTC)', observedAt: new Date().toISOString(), source: 'probe' }), 'Out of usage · resets Jan 6 at 10pm (UTC), no other account is free');
   assert.equal(ready({ weekPct: 3, observedAt: new Date().toISOString(), source: 'probe' }), 'Has usage again: tell her to go on in her terminal');
+  assert.equal(ready({ sessionPct: 2, sessionResetsAt: new Date(Date.now() + 4.9 * 3_600_000).toISOString(), weekPct: 60, observedAt: new Date().toISOString(), source: 'statusline' }), 'Has usage again: tell her to go on in her terminal', 'a worker of the same account went on');
+  sessions.push({ id: 'w', accountId: 'a', limitHit: { at: new Date(Date.now() - 60_000).toISOString(), message: "You've hit your limit · resets 8am (UTC)" } } as SessionInfo);
+  assert.equal(at({ ...spent, usage: null }), 'Out of usage · resets 8am (UTC), no other account is free', 'the worker used that up too: her own hour is over');
+  sessions.length = 0;
   hit.message = 'Claude usage limit reached.';
   assert.equal(ready(null), 'May have usage again: tell her to go on in her terminal', 'nobody said when');
   for (const her of [s, null, { state: 'gate', gate: 'trust' } as SessionInfo]) assert.deepEqual(herStatus(her, { ...noon, keeper: waiting, lost: true }), { text: 'Out of reach', tone: 'rest' }, 'what was last known of her is old');

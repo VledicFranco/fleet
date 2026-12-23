@@ -26,7 +26,7 @@ export const useMicrophone = shared(() => recorder.cancel());
 /** Hands her the owner's words. False, and said why, when she cannot take them (words typed into a question would answer it) or did not. */
 export async function tell(sid: string | null, words: string): Promise<boolean> {
   const s = wsManager.getState().sessions.find((x) => x.id === sid);
-  if (!s || !takesOrders(s)) { ui.toast('warn', 'She cannot take an order now', herStatus(s ?? null, { hour: new Date().getHours(), cards: wsManager.getState().cards, accounts: wsManager.getState().accounts }).text); return false; }
+  if (!s || !takesOrders(s)) { ui.toast('warn', 'She cannot take an order now', herStatus(s ?? null, { hour: new Date().getHours(), cards: wsManager.getState().cards, fleet: wsManager.getState() }).text); return false; }
   // Sent now they would be lost, or come back after the owner has gone on writing.
   if (!wsManager.getState().connected) { ui.toast('warn', 'She is out of reach', 'This page has no connection to Fleet just now: nothing was sent.'); return false; }
   speaker.unlock();

@@ -77,6 +77,17 @@ test('what holds up work goes before news, whatever its kind; a session out of u
   assert.equal(holdsUp(all(spent).at(-1)!), false);
   for (const other of [account('b', 'ready'), account('b', 'needs-login')]) assert.equal(kindsOf(all(spent, other))[0], 'limited', `the owner can do something: ${other.status}`);
   assert.equal(all(spent, account('b', 'needs-login')).filter(holdsUp).length, 4, 'and the account asks for itself too');
+  // Two ran out together, and the owner told the first to go on: its reading is of the next five hours, and a word helps the other as before.
+  const hour = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+  sessions[0] = session('out', 'limited', { limitHit: { at: hour(-2), message: "You've hit your session limit · resets 3am (UTC)" } });
+  for (const usage of [{ sessionPct: 100, sessionResetsAt: hour(-0.2) }, { sessionPct: 2, sessionResetsAt: hour(4.8) }]) {
+    const [first] = all(account('a', 'ready', { usage: { ...usage, weekPct: 60, weekResetsAt: hour(50), observedAt: hour(-0.1), source: 'statusline' } }));
+    assert.deepEqual([first.kind, first.effect, first.options.map((o) => o.label)], ['limited', 'Its account has usage again: tell it to go on.', ['Open']], `${usage.sessionPct} %`);
+  }
+  // That first one used those up too, and has ended since: nothing helps now.
+  const first = session('first', 'exited', { accountId: sessions[0].accountId, limitHit: { at: hour(-0.1), message: "You've hit your session limit · resets 8am (UTC)" } });
+  const [left] = decide({ online, sessions: [sessions[0]], everyone: [sessions[0], first], suggestions: new Map(), tasks: [], accounts: [account('a', 'ready', { usage: { sessionPct: 97, sessionResetsAt: hour(4.8), observedAt: hour(-0.1), source: 'statusline' } })] });
+  assert.deepEqual([left.stuck, left.effect], ['waits', 'Its computer has no other account. Add one in Claude accounts, or tell it to go on once its own has some again (resets 8am (UTC)).']);
 });
 
 test('decisions: nothing waits, no cards; a login session at its own gate is not a decision', () => {

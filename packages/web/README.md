@@ -82,7 +82,7 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
 - `kit`: the shared pieces (every measure and control of the look, `tokens.css` and `controls.css`; format, events, attention, the six states and their badge, the plugins' rules, the host of a
   link, the boundary round what may fail to draw, when what asks takes no tap (a button that came, changed or
   moved: `moved.ts`, worn by `AnswerButton`) and what keeps its place in a list, the question a panel asks
-  (`question.ts`), routing, icons, widgets (`AnswerButton`, `PageLink` for a link to a page of Fleet, a dialog, and how a dialog or a panel holds the keyboard), particles, the bend at the rim of a small bar of glass (`lens.ts`), which account can take a session on, until when one is used up, whether it has usage again and what helps where none can (`usage.ts`, the rule of the hub's own pick), the vault's
+  (`question.ts`), routing, icons, widgets (`AnswerButton`, `PageLink` for a link to a page of Fleet, a dialog, and how a dialog or a panel holds the keyboard), particles, the bend at the rim of a small bar of glass (`lens.ts`), which account can take a session on, until when one is used up, whether it has usage again (by its figures and by what its other sessions were told) and what helps where none can (`usage.ts`, the rule of the hub's own pick), the vault's
   name and spawn rules, the browsers that keep logins (`browsers.ts`: the owner's accounts in one, the session that has it, and its switch, for
   the Vault and the Plugins page), a session's domain, `DomainTag`, which its card, its row and its panel show beside its account, and
   `sessionAbout`, what the pointer shows over its card or its row, and a session's own git worktree: the one Remove both

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, SessionInfo } from '@fleet/protocol';
-import { canTake, hasUsage, outOfUsage, stuckOnUsage, usageAgain, usageBack, whenText } from './index.ts';
+import { canTake, hasUsage, moveFirst, outOfUsage, saidLast, stuckOnUsage, usageAgain, usageBack, whenText } from './index.ts';
 
 const NOW = Date.parse('2026-01-01T12:00:00Z');
 const at = (h: number) => new Date(NOW + h * 3_600_000).toISOString();
@@ -35,7 +35,7 @@ const read = (observedAt: string, u: object, source = 'statusline') => account('
 const WEEKLY = "You've hit your weekly limit · resets Dec 30 at 10pm (UTC)";
 
 test('that an account has usage again is said only where it is known: the hour its computer guessed says nothing', () => {
-  const again = (message: string, a: AccountInfo) => usageAgain(out(message), a, NOW);
+  const again = (message: string, a: AccountInfo) => usageAgain(out(message), a, [], NOW);
   // Known: the end that was told is past, or a look at /usage since found some left.
   assert.equal(again(WEEKLY, read(RAN_OUT, { weekPct: 100, weekResetsAt: at(-0.5), sessionPct: 40 })), 'known');
   assert.equal(again("You've hit your session limit · resets 3am (UTC)", read(RAN_OUT, { weekPct: 60, sessionPct: 100, sessionResetsAt: at(-0.5) })), 'known');
@@ -54,13 +54,62 @@ test('that an account has usage again is said only where it is known: the hour i
   for (const own of ["You've hit your Opus 5.5 weekly limit · resets Dec 30 at 10pm", 'Opus weekly limit reached ∙ resets Dec 30 at 10pm']) assert.equal(again(own, read(at(-0.1), { weekPct: 3, sessionPct: 1 }, 'probe')), null, own);
   // Nobody said when: it may.
   assert.equal(again('Claude usage limit reached.', read(at(-2), { weekPct: 62 })), 'maybe');
-  assert.equal(usageAgain(out(WEEKLY), account('a', { status: 'depleted', depletedUntil: at(1) }), NOW), null);
+  assert.equal(usageAgain(out(WEEKLY), account('a', { status: 'depleted', depletedUntil: at(1) }), [], NOW), null);
+});
+
+const HOURS = "You've hit your session limit · resets 3am (UTC)", WEEK = 7 * 24;
+test('the first session to go on draws a reading of the new window over the one that was used up: the others are still told that their account has usage again', () => {
+  const again = (message: string, u: object) => usageAgain(out(message), read(at(-0.1), u), [], NOW);
+  const hours = { sessionPct: 2, sessionResetsAt: at(4.5) }, week = { weekPct: 1, weekResetsAt: at(WEEK - 0.5) };
+  assert.equal(again(HOURS, { ...hours, weekPct: 60, weekResetsAt: at(50) }), 'known');
+  assert.equal(again(WEEKLY, { ...hours, ...week }), 'known');
+  for (const u of [{ ...hours, weekPct: 60, weekResetsAt: at(50) }, { sessionPct: 40, sessionResetsAt: at(1), ...week }]) assert.equal(again("You've hit your limit · resets 3am (UTC)", u), 'known', 'it does not say which: somebody was answered since, and nothing is used up');
+  // The window it ran out in is over by its own end, read before the last of it was used.
+  assert.equal(again(HOURS, { sessionPct: 97, sessionResetsAt: at(-0.5) }), 'known');
+  for (const [why, message, u] of [
+    ['a statusline drawn again repeats the old window', HOURS, { sessionPct: 97, sessionResetsAt: at(3.9) }],
+    ['the same of the week', WEEKLY, { weekPct: 97, weekResetsAt: at(50) }],
+    ['a new five hours says nothing of the week', WEEKLY, { ...hours, weekPct: 99, weekResetsAt: at(50) }],
+    ['the week is used up now', HOURS, { ...hours, weekPct: 100, weekResetsAt: at(50) }],
+    ['a model\'s own limit', "You've hit your Opus 5.5 weekly limit · resets Dec 30 at 10pm", { ...hours, ...week }],
+    ['a window from before it ran out', HOURS, { sessionPct: 97, sessionResetsAt: at(-2) }],
+  ] as const) assert.equal(again(message, u), null, why);
+});
+
+test('its account ran out once more, as another session was told: until that is over too, nothing says that it has usage again, and the hour is that one\'s', () => {
+  const fresh = read(at(-0.1), { sessionPct: 97, sessionResetsAt: at(4.5) });
+  const later = (message: string, more: object = {}) => ({ ...out(message), id: 'later', limitHit: { at: at(-0.4), message }, ...more }) as SessionInfo;
+  const stuck = (...others: SessionInfo[]) => { const h = stuckOnUsage(out(HOURS), [fresh], [out(HOURS), ...others], NOW)!; return [h.goOn ?? false, h.says]; };
+  const again = "You've hit your session limit · resets 8am (UTC)";
+  assert.deepEqual(stuck(), [true, 'Its account has usage again: tell it to go on.']);
+  assert.deepEqual(stuck(later(again)), [false, 'Its computer has no other account. Add one in Claude accounts, or tell it to go on once its own has some again (resets 8am (UTC)).']);
+  assert.equal(saidLast(out(HOURS), [later(again)]), again);
+  // Not: on another account, since told to go on, before this one, or a model's own.
+  for (const other of [later(again, { accountId: 'b' }), later(again, { limitHit: null }), later(WEEKLY, { limitHit: { at: at(-9), message: WEEKLY } }), later("You've hit your Opus 5.5 weekly limit · resets Dec 30 at 10pm")]) assert.equal(stuck(other)[0], true, JSON.stringify(other));
+  // Both are over once the window they ran out in is.
+  assert.equal(usageAgain(out(HOURS), read(at(-0.2), { sessionPct: 97, sessionResetsAt: at(-0.1) }), [later(again)], NOW), 'known');
+});
+
+test('a look at /usage that found it used up is newer than the hour a statusline gave before: that hour is over, and nothing is known of the next', () => {
+  const a = read(at(-0.2), { sessionPct: 100, sessionResetsAt: at(-0.5), sessionResetsText: '4pm (UTC)' }, 'probe');
+  assert.equal(usageAgain(out(HOURS), a, [], NOW), null);
+  assert.equal(outOfUsage(a, '', NOW), 'out of usage · resets 4pm (UTC)');
+});
+
+test('«Move to» says first that Fleet picks the account, or why there is none to pick: used up is not the same as logged out', () => {
+  const first = (...rest: AccountInfo[]) => moveFirst({ nodeId: 'n', accountId: 'a' }, [account('a'), account('away', { nodeId: 'm' }), ...rest], NOW);
+  const spent = account('b', { status: 'depleted' });
+  assert.equal(first(), 'No other account');
+  assert.equal(first(spent), 'None has usage left');
+  assert.equal(first(spent, account('c', { depletedUntil: at(1) })), 'None has usage left');
+  for (const status of ['needs-login', 'unknown'] as const) assert.equal(first(spent, account('c', { status })), 'None is ready now', status);
+  assert.equal(first(spent, account('c')), 'Most headroom');
 });
 
 test('out of usage, what helps is told apart: to log an account in, to wait until one is checked, to tell it to go on, or to add one', () => {
   const used = account('a', { status: 'depleted', depletedUntil: at(3), usage: { weekPct: 100, weekResetsAt: at(3), observedAt: RAN_OUT, source: 'statusline' } });
   const when = whenText(at(3), new Date(NOW)), go = `tell it to go on once its own has some again (${when}).`;
-  const helps = (own: AccountInfo, ...rest: AccountInfo[]) => { const h = stuckOnUsage(out(WEEKLY), [own, ...rest], NOW); return h && [h.says, h.goOn ?? h.logIn?.id]; };
+  const helps = (own: AccountInfo, ...rest: AccountInfo[]) => { const h = stuckOnUsage(out(WEEKLY), [own, ...rest], [], NOW); return h && [h.says, h.goOn ?? h.logIn?.id]; };
   const named = (id: string, status: AccountInfo['status'], more: Partial<AccountInfo> = {}) => account(id, { name: id, status, ...more });
   assert.equal(helps(used, named('second', 'ready')), null);
   assert.deepEqual(helps(used, named('third', 'depleted'), named('second', 'needs-login')), [`second is not logged in to Claude. Logged in, it can take this on if it has usage left. Or ${go}`, 'second']);
@@ -71,7 +120,7 @@ test('out of usage, what helps is told apart: to log an account in, to wait unti
   // Its own, an hour later.
   assert.deepEqual(helps(read(at(-0.1), { weekPct: 3 }, 'probe'), named('second', 'needs-login')), ['Its account has usage again: tell it to go on.', true]);
   assert.deepEqual(helps(read(at(-2), { weekPct: 62 })), ['Its computer has no other account. Add one in Claude accounts, or tell it to go on once its own has some again.', undefined], 'when is in the words it stopped with');
-  const h = stuckOnUsage(out('Claude usage limit reached.'), [read(at(-2), { weekPct: 62 })], NOW)!;
+  const h = stuckOnUsage(out('Claude usage limit reached.'), [read(at(-2), { weekPct: 62 })], [], NOW)!;
   assert.deepEqual([h.says, h.goOn], ['Its computer has no other account. Add one in Claude accounts, or tell it to go on: its own may have some again.', true]);
-  assert.match(stuckOnUsage(out('Claude usage limit reached.'), [read(at(-0.9), { weekPct: 100, weekResetsText: 'Dec 30 at 10pm (UTC)' }, 'probe')], NOW)!.says, /once its own has some again \(resets Dec 30 at 10pm \(UTC\)\)\.$/);
+  assert.match(stuckOnUsage(out('Claude usage limit reached.'), [read(at(-0.9), { weekPct: 100, weekResetsText: 'Dec 30 at 10pm (UTC)' }, 'probe')], [], NOW)!.says, /once its own has some again \(resets Dec 30 at 10pm \(UTC\)\)\.$/);
 });

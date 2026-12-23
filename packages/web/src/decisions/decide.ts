@@ -94,7 +94,7 @@ export interface Asks {
   /** The live ones, Lysica included (logins are left out by `attention`). */
   sessions: SessionInfo[];
   /** Every session the page has, ended ones too: a card names its asker as it goes by now, her own by the commander's,
-   * also while she restarts (required, so that no caller leaves it out). Right after a hub restarts, before the computers
+   * also while she restarts, and one out of usage counts what its account ran into since (required, so that no caller leaves it out). Right after a hub restarts, before the computers
    * say what runs, the page has none: a card names its asker as it was asked, one of hers by the commander's name. */
   everyone: readonly SessionInfo[];
   /** Lysica's waiting suggestions, by session. */
@@ -118,7 +118,7 @@ export function decisions({ online, sessions, everyone, suggestions, tasks, acco
     // A session's own decision card is in the tray as itself (above): here only what it asks on its screen.
     const why = attention(s, suggestions.get(s.id) ?? 0, online.has(s.nodeId));
     if (!why) continue;
-    const stuck = why.kind === 'limited' ? stuckOnUsage(s, accounts) : null;
+    const stuck = why.kind === 'limited' ? stuckOnUsage(s, accounts, everyone) : null;
     const answerable = why.kind === 'permission' || why.kind === 'trust' || (why.kind === 'limited' && stuck === null) ? why.kind : null;
     // When it began to wait: what is last heard of it moves with everything on its screen. A node of an older release says neither.
     const since = (why.kind === 'permission' ? s.pendingPermission?.seenAt ?? s.pendingPermission?.at : undefined) ?? s.stateAt ?? s.createdAt;
