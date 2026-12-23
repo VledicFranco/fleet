@@ -71,12 +71,12 @@ its branch goes only by ancestry into a branch the main checkout is on, through 
 
 ## Inside
 Components behind their `index.ts`, in one direction: `util.ts` ← `hooks/`, `link/`,
-`session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules; `questions.ts` what it asks; `note.ts` whether a note of Fleet's may go in now, every prompt of Fleet's in its turn, and when one was taken; `launch.ts` what a start is given, which `daemon/launch.ts` resolves), `resources/` (`watch.ts` a reading every 10 s
+`session/` (`managed-session.ts` one claude in a PTY; `signals.ts` its state rules; `questions.ts` what it asks; `note.ts` whether a note of Fleet's may go in now, every prompt of Fleet's in its turn, and when one was taken; `first-prompt.ts` a spawn's first prompt, once its session is idle; `launch.ts` what a start is given, which `daemon/launch.ts` resolves), `resources/` (`watch.ts` a reading every 10 s
 and the limit, `rules.ts`, and `linux.ts`, `macos.ts`, `windows.ts`), `accounts/` (`rules.ts`,
 `dirs.ts`) ← `workdirs/`, on `resources/` (`workdirs.ts` the picker's list; `cwd.ts` the
 roots check; `real-path.ts` a folder's one spelling; `worktree.ts` a session's own git worktree, made, judged and removed;
 `worktree-rules.ts` the verdict; `repo-settings.ts` the settings a repository may bring for Fleet's git to work in it, any other keeps it away; `git.ts` the git it runs, which on Windows learns what git started from `resources/`' reading of every process), `store/`, on `session/` ← `daemon/` (`config.ts` its settings; `daemon.ts` the wiring and sessions; `restart.ts` a session started again, a revive or a
-handoff to another account, with what the hub sends now (the supervisor's `fleet` server and API token among it), a handoff of one that just started once its screen shows whether it got past the question to trust its folder (5 s at most); `account-book.ts` the accounts, their logins and their
+handoff to another account, with what the hub sends now (the supervisor's `fleet` server and API token among it), a handoff of one that just started once its screen shows whether it got past the question to trust its folder (5 s at most), and no prompt typed meanwhile; `account-book.ts` the accounts, their logins and their
 hidden sessions, the probe and the reader; `probe.ts` the `/usage` reading; `reader.ts` one answer to one text
 (`account.read`); `reaper.ts` leftover processes; `launch.ts` a session's MCP servers, charter, vault grant and browser resolved for
 each start, its first record, and the guards of a spawn and a revive; `browser.ts` the `playwright` server and its profile folder; `check.ts` a
@@ -95,7 +95,7 @@ what state.json keeps, never a question nor a preview, and a session that died o
 a vault grant and a browser through the daemon with a stub PTY: that session's environment alone, never SessionInfo or
 an event, a revive and a restart keep them, one live session per profile, forget keeps the profile
 (`daemon/vault-browser.test.ts`); a revive and a handoff start the supervisor with the `fleet` server and token the hub sends now, keep its own
-when it sends none, and renew a session's record on trial with its new account (`daemon/restart.test.ts`); who the hub is asked for as a conversation starts, and that no hub, an old or a slow one never holds her up, through the hook's own command
+when it sends none, and renew a session's record on trial with its new account (`daemon/restart.test.ts`); which session's trust in its folder a handoff carries, and that a prompt sent meanwhile is refused, one it cut is not said to be in, and a worker's first one is typed on the new account (`daemon/handoff.test.ts`); who the hub is asked for as a conversation starts, and that no hub, an old or a slow one never holds her up, through the hook's own command
 (`daemon/digest.test.ts`); the reader: launched with no tool, MCP server or grant, its words in no event, opened by
 nobody, its transcript deleted and no other, one at a time on a computer, none started on Windows (`daemon/reader.test.ts`);
 the memory limit and the session cap, one written wrong too, who they refuse and who they never do (`daemon/memory-limit.test.ts`); that the process says so (`main.test.ts`); what a

@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import type { AccountInfo, RpcParams, SessionInfo } from '@fleet/protocol';
 import { copyTranscript, transcriptPath } from '@fleet/claude';
-import type { LaunchExtras, ManagedSession } from '../session/index.ts';
+import { HANDING_OFF, type LaunchExtras, type ManagedSession } from '../session/index.ts';
 import { mcpCommand } from './extras.ts';
 import { launchExtras, profileHolder, reviveRefusal } from './launch.ts';
 
@@ -72,23 +72,37 @@ export class Restarts {
   /** Same-node account handoff (RFC §4.6): stop, copy transcript, resume under the target account. */
   async handoff(s: ManagedSession, p: RpcParams<'session.handoff'>): Promise<SessionInfo> {
     // A second hub (a release) may ask again while the first handoff runs: one at a time.
-    if (s.handingOff) throw new Error('a handoff of this session is already under way');
+    if (s.handingOff) throw new Error(HANDING_OFF);
+    this.target(s, p.toAccountId);
     s.handingOff = true;
-    try { return await this.handoffNow(s, p.toAccountId, p); } finally { s.handingOff = false; }
+    try { await this.seen(s); return await this.handoffNow(s, p.toAccountId, p); } finally { s.handingOff = false; }
   }
 
-  private async handoffNow(s: ManagedSession, toAccountId: string, p: RpcParams<'session.handoff'>): Promise<SessionInfo> {
-    const from = this.host.account(s.info.accountId);
+  /**
+   * Its start hook calls a session idle before its screen was read: until its prompt box or a question of its start stands there, or it takes a
+   * prompt, nobody knows whether it is past its folder's trust question. Whether it may be handed over is looked at again after this wait.
+   */
+  private async seen(s: ManagedSession): Promise<void> {
+    if (!s.pty) return;
+    await s.waitFor(() => s.trust.past || Boolean(s.lastClass?.gate) || !s.pty || this.host.shuttingDown(), SEEN_MS);
+    if (s.info.state === 'exited') throw new Error('the session was stopped during the handoff');
+  }
+
+  /** The account it goes to, or throws why it may not be handed over there now. */
+  private target(s: ManagedSession, toAccountId: string): AccountInfo {
     const to = this.host.account(toAccountId);
-    if (from.id === to.id) throw new Error('session already runs on that account');
+    if (s.info.accountId === to.id) throw new Error('session already runs on that account');
     if (to.status === 'needs-login') throw new Error(`account ${to.name} needs login`);
     if (s.info.role !== 'worker' && s.info.role !== 'supervisor') throw new Error('only worker/supervisor sessions can be handed off');
     if (this.host.shuttingDown()) throw new Error('node is shutting down');
     const holder = profileHolder(s.info.browser?.profile, this.host.liveSessions(), s.id);
     if (holder) throw new Error(`browser profile ${s.info.browser?.profile} is in use by session ${holder.name}`);
+    return to;
+  }
+
+  private async handoffNow(s: ManagedSession, toAccountId: string, p: RpcParams<'session.handoff'>): Promise<SessionInfo> {
+    const from = this.host.account(s.info.accountId), to = this.target(s, toAccountId);
     const wasRunning = s.pty !== null;
-    // Its start hook calls a session idle before its screen was read: until its prompt box or a question of its start stands there, nobody knows.
-    if (wasRunning) await s.waitFor(() => s.trust.past || Boolean(s.lastClass?.gate) || !s.pty || s.killRequested || this.host.shuttingDown(), SEEN_MS);
     // The new account asks again whether to trust the folder: this start may say yes there only for a session seen past that question on this one (A-23).
     const trusted = s.trust.past && s.lastClass?.gate !== 'trust';
     await s.stop({ replacing: true });

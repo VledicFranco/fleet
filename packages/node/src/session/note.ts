@@ -41,6 +41,8 @@ export const ON_ITS_WAY = 'another prompt of Fleet\'s is already under way into 
 export const IN_ITS_BOX = 'another prompt of Fleet\'s is already under way into it and may stand in its prompt box until a key is pressed there, where one typed now would join it: open its terminal to send or clear what stands there, then send it again';
 /** Why a prompt that is no note is refused when keys came into its terminal since it was sent: they may stand in its box, and its Enter would send them. */
 export const KEYS_MEANWHILE = 'typing into its terminal is already under way: keys came in since this prompt was sent, and it would go in with what they wrote as one: send it again once that is sent or cleared';
+/** Why no prompt is pasted, whoever's it is, a note too, while a handoff to another account is under way: its words would go with the claude that is stopped. */
+export const HANDING_OFF = 'a handoff of this session is already under way';
 /**
  * Why no prompt that is no note is pasted, whoever's it is, while its prompt box is in shell mode: it would run, behind whatever command stands there. (Asked before a paste
  * alone, never before an Enter: a prompt of the owner's that starts with ! is a shell command of theirs.)

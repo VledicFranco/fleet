@@ -203,7 +203,8 @@ export interface RpcResults {
   /**
    * `queued`: not to be sent again. It was typed while Claude works, which reads it when it is done; or a question opened before its
    * Enter, which then waits for the answer, or its box shows the supervisor's words in shell mode, where it waits until they are cleared
-   * (if it can never be pressed, the event `session.submit.undelivered` says so). Neither: nothing says it was taken.
+   * (if it can never be pressed, the event `session.submit.undelivered` says so). Neither: nothing says it was taken, or a handoff stopped
+   * the claude that had it.
    */
   'session.submit': { accepted: boolean; queued?: true };
   'session.note': { accepted: boolean; queued?: true };

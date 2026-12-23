@@ -9,10 +9,11 @@ import { bracketedPaste, KEYS, pasteable, typedKeys } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
 import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret, sleep } from '../util.ts';
+import { typeFirst } from './first-prompt.ts';
 import { pressWhenFree } from './held-enter.ts';
 import { Hers } from './hers.ts';
 import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
-import { NoteGuard, TURN_MS } from './note.ts';
+import { HANDING_OFF, NoteGuard, TURN_MS } from './note.ts';
 import { ANSWER_MS, answerKeys, DIALOG_GONE_MS, Questions } from './questions.ts';
 import { exitCodeOf, hookOutcome, screenOutcome, sealOutcome } from './signals.ts';
 import { TrustGate } from './trust.ts';
@@ -70,8 +71,10 @@ export class ManagedSession {
   get lastHumanInputAt(): number { return this.notes.inputAt; } // a node update waits for typing too (daemon/update.ts)
   /** When its state last changed: a turn that just ended may have a prompt queued behind it (a node update waits). */
   stateChangedAt = Date.now();
-  /** A handoff to another account is under way (the daemon's): a second one is refused, and a node update waits. */
+  /** A handoff to another account is under way (the daemon's): a second one is refused, a node update waits, and no prompt goes in. */
   handingOff = false;
+  /** Whether a handoff takes `p` away, or another claude runs in its place: what was typed into `p`, or taken by it, goes on nowhere. */
+  private moved(p: PtyProcess | null): boolean { return this.handingOff || (this.pty !== null && this.pty !== p); }
   /** Its folder's trust question, and this start's one yes to it: trust is kept per CLAUDE_CONFIG_DIR, so after a handoff the new account asks again. */
   readonly trust = new TrustGate();
   /** A sealed session's last whole answer; any other's is in info.lastMessage. */
@@ -316,7 +319,7 @@ export class ManagedSession {
   private async typable(hers = false): Promise<PtyProcess> {
     if (hers) await this.hers.settled();
     const open = await this.asks(hers), p = this.pty;
-    if (!p) throw new Error('session is not running');
+    if (!p || this.handingOff) throw new Error(this.handingOff ? HANDING_OFF : 'session is not running');
     if (open) throw new Error(open);
     return p;
   }
@@ -325,7 +328,7 @@ export class ManagedSession {
   private async typeIn(p: PtyProcess, text: string, note: boolean, hers = false): Promise<RpcResults['session.submit']> {
     const sent = pasteable(text), take = this.notes.watch(sent), taken = take.taken; // by its own UserPromptSubmit alone (note.ts)
     const wasLimited = this.info.state === 'limited', working = this.info.state === 'busy';
-    const settled = () => taken() || this.info.state === 'exited' || (!wasLimited && this.info.state === 'limited');
+    const settled = () => taken() || this.moved(p) || this.info.state === 'exited' || (!wasLimited && this.info.state === 'limited');
     // Nothing below may throw once the text is pasted: the hub reads an error answer as "not typed" and offers the
     // suggestion again (hub errors.ts, unsent). All of it goes to the process that got the words, and is nothing once that ended.
     // Always a bracketed paste: if the TUI is busy (startup, MCP init) it may read the text and the Enter in one
@@ -337,12 +340,13 @@ export class ManagedSession {
     try {
       await sleep(250);
       const queued = await this.notes.queuing(pastedAt, hers); // at work, or hers: once its box shows them, 2 s at most, as only then where they went shows
-      if (await this.asks(hers) && this.pty === p) {
+      if (await this.asks(hers) && this.pty === p && !this.handingOff) {
         // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
         // or a new Claude Code could stop every prompt.)
         void this.holdEnter(p, enter).finally(this.notes.typed(true));
         return { accepted: false, queued: true };
       }
+      if (this.moved(p)) return { accepted: false }; // no Enter for a claude that is stopped: whoever sent the words keeps them
       const entered = take.entered();
       enter();
       let behind = false; // seen behind another prompt that took its turn: its box drawn without its words while it waits
@@ -357,7 +361,7 @@ export class ManagedSession {
         if (!inQueue && !(hers && this.notes.boxWithout())) { this.host.event(this, 'session.submit.retry', {}); take.entered(); enter(); }
         await this.waiters.wait(settled, 6000);
       }
-      if (taken()) return { accepted: true };
+      if (taken() || this.moved(p)) return { accepted: !this.moved(p) }; // what a handoff takes away is not said to be in
       // Typed while it works, or behind another prompt that took its turn, its box seen without its words then or now (its Enter
       // went into no dialog): it stands in Claude Code's own queue, also when a question of that turn came meanwhile.
       const other = working || inQueue || behind || (take.others() && (await this.classify(), this.notes.boxWithout()));
@@ -365,15 +369,11 @@ export class ManagedSession {
     } finally { typed(); }
   }
 
-  /** A spawn's first prompt (SpawnParams.prompt), typed once the session is idle, after a handoff under way; the supervisor's (`hers`), at its prompt box. */
-  promptWhenReady(prompt: string, hers = false): Promise<void> { return this.notes.carrying(() => this.promptOnceIdle(prompt, hers), true); }
-
-  private async promptOnceIdle(prompt: string, hers: boolean): Promise<void> {
-    const ok = await this.waitFor((i) => i.state === 'idle' && !this.handingOff && (!hers || this.hers.shows() === 'box'), 5 * 60_000);
-    if (!ok) { this.host.event(this, 'session.initial-prompt.skipped', { reason: 'session never became idle' }); return; }
-    await sleep(300);
-    const r = await this.submit(prompt, { hers }).catch(() => ({ accepted: false }));
-    this.host.event(this, 'session.initial-prompt', { accepted: r.accepted });
+  /** A spawn's first prompt (SpawnParams.prompt), typed once the session is idle (first-prompt.ts); the supervisor's (`hers`), at its prompt box. */
+  promptWhenReady(prompt: string, hers = false): Promise<void> {
+    const idle = (ms: number) => this.waitFor((i) => i.state === 'idle' && (!hers || this.hers.shows() === 'box'), ms);
+    return this.notes.carrying(() => typeFirst({ idle, claude: () => this.pty, moved: (p) => this.moved(p), type: () => this.submit(prompt, { hers }),
+      event: (kind, data) => this.host.event(this, kind, data) }), true);
   }
 
   resize(cols: number, rows: number): void {
