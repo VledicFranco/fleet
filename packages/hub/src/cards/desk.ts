@@ -275,11 +275,11 @@ export class CardDesk {
     }
   }
 
-  /** Its asker knows how it ended: the session it was asked from, or the one of Lysica's that got it since. */
-  private heardOf(k: Kept, asker = k.card.asker): void {
+  /** Its asker knows how it ended. `asked`: Lysica's session that got it by asking the same again, which the audit says too: she has the answer from then on (measure/). */
+  private heardOf(k: Kept, asked?: CardAsker): void {
     this.later.delete(k.card.id);
-    this.save(k, { asker, told: 'told', untold: undefined });
-    this.hub.audit('system', 'card.told', refs(k.card), { card: k.card.id, asker: k.card.asker.name });
+    this.save(k, { asker: asked ?? k.card.asker, told: 'told', untold: undefined });
+    this.hub.audit('system', 'card.told', refs(k.card), { card: k.card.id, asker: k.card.asker.name, ...(asked ? { asked: true } : {}) });
   }
 
   /**

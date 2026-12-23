@@ -27,7 +27,8 @@ export class Answers {
       // act on; one of a session this hub does not know may be.
       case 'audit.card.answer': if (e.sessionId && role !== 'worker') this.file.set(card, 'answered'); break;
       // Her note went in, also with other words beside it, which leaves its prompt without the mark.
-      case 'audit.card.told': case 'audit.card.lost': this.file.update(card, (was) => (was === 'answered' ? 'taken' : was)); break;
+      // One given up on, which she gets as she asks the same again (`asked`), she has from now, whatever became of it here before.
+      case 'audit.card.told': case 'audit.card.lost': if (e.data.asked === true) this.file.set(card, 'taken'); else this.file.update(card, (was) => (was === 'answered' ? 'taken' : was)); break;
       case 'hook.UserPromptSubmit': if (role === 'supervisor') this.prompted(e.data); break;
       case 'hook.Stop': if (role === 'supervisor') this.stopped(); break;
       default:

@@ -85,7 +85,8 @@
   cards (H-9) come in through `CardSource` (`digest/records.ts`), first, by `card:<id>` and without their words (`digest/tray.ts`
   `waitingCards`, wired in `parts.ts`; *amended 2026-12-20 for H-9:* it was empty until they existed); the board's lines that need the
   owner follow, her own way to ask until V-8, as an event `carded` there says (`board:<id>`), without their words: the hub keeps no
-  integrity for them. The outside events
+  integrity for them (*amended 2026-12-22 for V-8:* she asks on decision cards of her own now, `fleet_card_ask`, listed with the others; a
+  board line that needs the owner is still listed). The outside events
   that wait for her are listed by id and source, never by what their sender wrote. **Wrong if:** a decision card that waits, a board line pinned with
   `needsOwner`, or a waiting event, is missing from a digest built after it (`packages/hub/src/parts.test.ts`, `packages/hub/src/digest/digest.test.ts`).
 - A suggestion answered, or a step taken, while she was stopped does not bring the digest back by itself: only what is still listed counts as changed.

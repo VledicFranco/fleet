@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import type { AskedCard, Measured } from '@fleet/protocol';
+import type { AskedCard, DecisionCard, Measured } from '@fleet/protocol';
 import { Measure } from '../measure/index.ts';
 import { hubFeatures } from './features.ts';
 import { arrived, owner, sleep, until, world } from './world.testkit.ts';
@@ -48,11 +48,14 @@ test('H-12 AC-2 AC-6: a page\'s report, a card, a question of Claude Code\'s and
   } finally { await r.done(true); }
 });
 
-/** A hub with Lysica's session in `state`, and the owner's week as the hub runs it; `measured` false: a hub of a release from before it. */
-async function lysicas(dir?: string, state: 'idle' | 'busy' = 'idle', measured = true) {
-  const w = await world(dir, null, undefined, { humanActiveMs: 0 }, { cards }), measure = hubFeatures(w.hub, { cards: w.cards }).find((f) => f.name === 'measure')!;
+/**
+ * A hub with Lysica's session in `state`, and the owner's week as the hub runs it; `measured` false: a hub of a release from before it.
+ * `now` is its card desk's clock, `note` what her computer answers to a note typed to her.
+ */
+async function lysicas(dir?: string, state: 'idle' | 'busy' = 'idle', measured = true, { now, note }: { now?: () => number; note?: object } = {}) {
+  const w = await world(dir, null, undefined, { humanActiveMs: 0 }, { cards: { now } }), measure = hubFeatures(w.hub, { cards: w.cards }).find((f) => f.name === 'measure')!;
   if (measured) { measure.start?.(); measure.serve?.(); }
-  const n = await w.node('idle');
+  const n = await w.node('idle', note ? { results: { 'session.note': note } } : {});
   n.session(state, { role: 'supervisor', name: 'Lysica' });
   await n.heard();
   const { base, cookie } = await owner(w);
@@ -131,6 +134,33 @@ test('H-12 AC-2: a card told by a hub that does not count, between two that do, 
     b.act();
     assert.deepEqual(b.counts(), [1, 1, 3, 1]);
   } finally { await b.end(true); }
+});
+
+test('H-12 AC-2: an answer given up on, and given back as she asks the same again, is one she may act on, though what it held had ended', async (t) => {
+  const clock = { t: Date.now() };
+  const a = await lysicas(undefined, 'idle', true, { now: () => clock.t, note: { accepted: false } });
+  t.after(() => fs.rmSync(a.w.dir, { recursive: true, force: true }));
+  const says = async (prompt: string) => { await a.w.hub.prompts.submit(a.w.hub.sessions.get('s-n1')!, prompt, 'human'); await a.hook('hook.UserPromptSubmit', { prompt }); };
+  const card = (): DecisionCard => a.w.cards!.get(id);
+  let id = '';
+  try {
+    ({ id } = await a.hers());
+    await a.tap(id);
+    for (let i = 0; i < 5; i++) { await a.w.cards!.tick(); clock.t += 5 * 60_000; }
+    assert.equal(card().told, 'lost');
+    await a.hook('hook.Stop');
+    await says('and now the garden');
+    a.act();
+    assert.deepEqual(a.counts(), [1, 1, 1, 1], 'nothing holds it any more');
+    const again = await a.hers();
+    assert.deepEqual([again.id, again.already, again.answer?.option, card().told], [id, true, 'now', 'told']);
+    a.act();
+    assert.deepEqual(a.counts(), [1, 1, 2, 1], 'she has the yes now');
+    await a.hook('hook.Stop');
+    await says('and the roof');
+    a.act();
+    assert.deepEqual(a.counts(), [1, 1, 3, 2]);
+  } finally { await a.end(true); }
 });
 
 test('H-12 AC-6 AC-2: what a computer refuses of the supervisor\'s is no act, and the question the owner then answers in its terminal is theirs', async (t) => {

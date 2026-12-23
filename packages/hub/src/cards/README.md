@@ -92,7 +92,7 @@ and the socket; the digest's list in `../parts.test.ts`; `packages/e2e/tests/car
 answered in the tray, read back, heard by its session, and read by Lysica's `fleet_card`; one asked with her `fleet_card_ask` and heard as her next prompt.
 
 ## Observability
-Audited: `card.create`, `card.answer` (who, which option), `card.withdraw`, `card.told`, `card.lost`. Events:
+Audited: `card.create`, `card.answer` (who, which option), `card.withdraw`, `card.told` (`asked`: she got it by asking the same again), `card.lost`. Events:
 `card.expired`, `card.untold` (it was tried and failed, or the session's computer refused it, once for each reason; what it
 only waits for is on the card). None carries what somebody outside wrote.
 

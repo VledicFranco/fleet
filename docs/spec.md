@@ -1056,7 +1056,7 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
       (never quotes) what the owner reads there that is not as in this request, of `why`, `options` (id, label, cost; not their order),
       `recommend`, `undo` and `outside`. `until` is not compared: it says nothing of what a yes is to.
     - Answered, and she has not heard it: she gets it only when nothing differs; otherwise it is a new card, as a yes is only to what the owner was
-      shown. An answer given up on (`lost`) is given back so too, for a week after it was given, and only once: that tells the session that is hers now (`asker.sessionId`, `told`, `card.told`).
+      shown. An answer given up on (`lost`) is given back so too, for a week after it was given, and only once: that tells the session that is hers now (`asker.sessionId`, `told`, `card.told` with `asked: true`).
   - **It outlives her session:** it is never taken back because her session ended. Once her keeper replaced that session, or it ended or is gone and
     another is hers, the card is that one's (`asker.sessionId` changes, and nothing else of the card). The answer is typed there with
     three typings anew, unless a session of hers it was typed into before took it.
@@ -1090,7 +1090,7 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
 - **Seen:** every open page gets them first in its tray (`cards`, «Browser WebSocket»), each option with its cost, the recommended one
   said so, and the undo line; a session waits on the map while its card is open («Asks you: …»), and says why an answer has not
   reached it. Lysica's digest lists those that wait by `card:<id>` («Her working memory»), and an outside event is `carded` to one by it.
-- **Logged:** `audit.card.create`, `audit.card.answer` `{option, label}`, `audit.card.withdraw`, `audit.card.told`, `audit.card.lost`; the
+- **Logged:** `audit.card.create`, `audit.card.answer` `{option, label}`, `audit.card.withdraw`, `audit.card.told` (`asked: true` when she got an answer given up on by asking the same again), `audit.card.lost`; the
   events `card.expired` and `card.untold` (tried and failed, or refused by its computer, once for each reason). None holds `outside`.
   These are all the hub logs of a card (`CARD_LOG`, `packages/protocol/src/cardlog.ts`), and the page says each in plain words.
 
@@ -1110,7 +1110,7 @@ How long the owner looked at Fleet, what was asked of them and what the supervis
 - **`uncarded`:** those of `acts` done without a card, which is what the page shows: written down while the supervisor had no answer of the owner's
   that she could still be acting on.
   - **An answer holds from** the owner's tap on a card asked for a session of hers (she can read it before Fleet's note brings it), or from her prompt
-    with `ownerAnswer` if the hub missed the tap. A question Claude Code asks the owner in her own session (a folder's trust they gave with the button too) holds the same way, from when it is asked and again from when they answered.
+    with `ownerAnswer` if the hub missed the tap, or from when she gets one given up on by asking the same again (`card.told` with `asked: true`), though it had ended before. A question Claude Code asks the owner in her own session (a folder's trust they gave with the button too) holds the same way, from when it is asked and again from when they answered.
   - **Until** her next prompt from the owner or from Fleet (`sentBy` `human` or `system`) that comes after the turn that took the answer stopped (`hook.Stop`).
     A turn took it when its prompt has `ownerAnswer`, or when the card was told by the time it stopped: a note taken together with another prompt has no mark.
     That is heard as `card.told` or `card.lost`, and at each `hook.Stop` of hers read off the card itself, so one told unheard (by a hub of an older
