@@ -317,6 +317,18 @@ test('where the map has another session of its name, it is said that it is anoth
   await p.close();
 }));
 
+test('one of its name that has ended is not on the map: no other is spoken of', () => listening(async (socket) => {
+  // Yesterday's, from the folder whose name is proposed again today.
+  await socket.opens({ sessions: [at('old', { spawnId: 'old', state: 'exited' })] });
+  const { ends } = await left(WORDS);
+  await ends(NOTHING());
+  await wait(11_000);
+  assert.deepEqual(told(), [NO_ANSWER('w')]);
+  const p = await open({ sessions: wsManager.getState().sessions });
+  assert.equal(p.text('ns-kept'), `${NOBODY_KNOWS('w')}Start over`);
+  await p.close();
+}));
+
 test('nowhere to be seen, nothing is said that is not known, and the form says it over the words until they go', async () => {
   const says = /No answer came back about w: if it started, it is on the map/;
   let p = await open();
