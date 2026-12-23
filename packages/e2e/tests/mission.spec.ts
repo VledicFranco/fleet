@@ -74,7 +74,8 @@ const tooSmall = (page: Page, min: number, letters: number) => page.evaluate(({ 
 const fits = async (page: Page, s: Pick<Size, 'touch'>, where: string) => {
   // Once everything stands where it goes: a panel slides in, takes its first tap a moment after (kit, useArriving), and the
   // buttons of the canvas move beside it.
-  await expect(page.locator('.arriving')).toHaveCount(0);
+  // Asked in every frame: `toHaveCount` would look after 100, 350 and 850 ms, and a panel arrives in 450.
+  await page.waitForFunction(() => !document.querySelector('.arriving'), undefined, { timeout: 15_000 });
   await page.waitForFunction(() => !document.getAnimations().some((a) => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity));
   if (!(await page.locator('.modal, [data-testid="panel"][aria-modal="true"]').count())) await atRest(page);
   expect.soft(await tooSmall(page, s.touch ? 44 : 24, s.touch ? 16 : 0), `too small to press: ${where}`).toEqual([]);
