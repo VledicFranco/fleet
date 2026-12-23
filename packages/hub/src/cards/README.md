@@ -52,9 +52,10 @@ Fleet's goes into a session), `lysica/` (which session is Lysica now, `findLysic
 - **A card of Lysica's own is hers, not her session's** (V-8, `isHers`: made with the supervisor's credential). It is not taken back when her
   session ends, and goes on to the one that takes her place (`follow`), with the sessions it was typed into before (`into`): one that took the note
   has heard it. What nobody can know: a session that took it and whose computer never said so; then her next one is told too.
-- **The same question is asked once** (`askedAlready`): the same `what`, letter case, spacing and its last marks aside, on a card of hers that
-  is open, or answered and not heard yet. Nothing cleverer: a wrong match would give the owner's yes to something they were not asked, and
-  her tool tells her to name in `what` the very thing that is decided.
+- **The same question is asked once** (`askedAlready`): the last card of hers with the same `what`, spacing, its last marks and the encoding of an accent aside. While
+  it is open she gets it back, with the names of what differs (`differs`); answered and not heard yet, or given up on this week (`lost`, once: giving it back tells
+  her), only when nothing the owner read differs, else it is a new card. Nothing cleverer: a wrong match would give the owner's yes to something they were not asked, and
+  her tool tells her that an answer covers the card as first asked, and to name in `what` the very thing that is decided. One card more is the cheaper mistake.
 - **The owner's answer is marked by the hub's record, not by words** (V-8): her note says it in a line of Fleet's own, by the option's id, and its event has `ownerAnswer`
   (`fleet/prompts.ts`). All else of the card in it is quoted, and the prompt stays untrusted.
 - **The asker hears it at least once, and can tell a repeat.** The answer goes as a note of Fleet's, through `fleet/note.ts` and
@@ -86,7 +87,7 @@ session is seen to have ended. A hub that does not serve writes nothing: the pag
 
 ## Verification
 [`cards.test.ts`](cards.test.ts) (what a card must be, how it ends) and [`telling.test.ts`](telling.test.ts) (who hears
-of it) and [`hers.test.ts`](hers.test.ts) (Lysica's own: whose, heard once by whichever session is hers, not asked twice) on a real hub and its file with a clock of their own; [`../api/cards.test.ts`](../api/cards.test.ts) over HTTP
+of it) and [`hers.test.ts`](hers.test.ts) (Lysica's own: whose, heard once by whichever session is hers, not asked twice, no yes to what was not shown) on a real hub and its file with a clock of their own; [`../api/cards.test.ts`](../api/cards.test.ts) over HTTP
 and the socket; the digest's list in `../parts.test.ts`; `packages/e2e/tests/cards.spec.ts` against fake-claude: a card
 answered in the tray, read back, heard by its session, and read by Lysica's `fleet_card`; one asked with her `fleet_card_ask` and heard as her next prompt.
 

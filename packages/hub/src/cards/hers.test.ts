@@ -2,7 +2,7 @@
 // answers, once, and never asked twice. Any session's card: cards.test.ts and telling.test.ts. Over HTTP: api/cards.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { SessionInfo } from '@fleet/protocol';
+import type { NewDecisionCard, SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { LYSICA_RETIRED } from '../fleet/index.ts';
 import { asked, boxHolds, DAY, desk, MIN, other, refused } from './desk.testkit.ts';
@@ -156,16 +156,22 @@ test('V-8 AC-2: her new session gets its three typings anew, and one that took t
   } finally { w.done(); }
 });
 
-test('V-8 AC-3: the same question while its card is open gives that card back, whatever its case, spacing and last marks; nothing new is written', () => {
+test('V-8 AC-3: the same question while its card is open gives that card back, whatever its spacing and last marks; another letter case or digit is another question; nothing new is written', () => {
   const w = hers();
   try {
     const first = w.cards.askAsLysica(asked);
-    for (const what of [asked.what, '  put the NEW page   online ', 'Put the new page online ?!']) {
+    for (const what of [asked.what, '  Put the new   page online ', 'Put the new page online ?!']) {
       const again = w.cards.askAsLysica(other({ what, why: 'Another reason.', recommend: 'later' }));
-      assert.deepEqual(again, { ...first, already: true }, what);
+      assert.deepEqual(again, { ...first, already: true, differs: ['why', 'recommend'] }, what);
     }
     assert.deepEqual([w.cards.list().length, w.audits()], [1, ['card.create']]);
-    for (const what of ['Put version 1.2 online?', 'Put version 12 online?']) assert.equal(w.cards.askAsLysica(other({ what })).already, undefined, what);
+    for (const pair of [['Put version 1.2 online?', 'Put version 12 online?'], ['Delete the 10² MB file?', 'Delete the 102 MB file?'], ['Delete branch Fix?', 'Delete branch fix?']]) {
+      const made = pair.map((what) => w.cards.askAsLysica(other({ what })));
+      assert.deepEqual(made.map((c) => c.already), [undefined, undefined], pair.join(' '));
+      for (const c of made) w.cards.answer(c.id, 'later', 'human');
+    }
+    const accent = w.cards.askAsLysica(other({ what: 'Open the caf\u00e9 page?' }));
+    assert.equal(w.cards.askAsLysica(other({ what: 'Open the cafe\u0301 page?' })).id, accent.id, 'one letter, written two ways');
     for (let i = w.cards.open().length; i < CARD_RULES.openPerAsker; i++) w.cards.askAsLysica(other({ what: `Question ${i}?` }));
     assert.equal(refused(() => w.cards.askAsLysica(other({ what: 'One more?' })))[0], 429);
     assert.equal(w.cards.askAsLysica(asked).id, first.id, 'her places full, she still gets the open one');
@@ -191,4 +197,65 @@ test('V-8 AC-3: replaced, she gets her open card and never the owner\'s own; ans
     const later = w.cards.askAsLysica(asked);
     assert.deepEqual([later.id === first.id, later.already], [false, undefined]);
   } finally { w.done(); }
+});
+
+const draft = (to: string, over: Partial<NewDecisionCard> = {}) => other({
+  what: 'Send it?', options: [{ id: 'send', label: `Send to ${to}`, cost: 'nothing' }, { id: 'wait', label: 'Wait', cost: 'nothing' }],
+  recommend: 'send', outside: [{ from: 'draft', text: `Dear ${to}` }], ...over,
+});
+
+test('V-8 AC-3: an open card given back names what differs from what is asked now, field by field, and stands as the owner reads it', () => {
+  const w = hers();
+  try {
+    const first = w.cards.askAsLysica(draft('Ana'));
+    const [send, wait] = draft('Ana').options;
+    const cases: Array<[Partial<NewDecisionCard>, string[]]> = [
+      [{}, []], [{ options: [wait, send] }, []], [{ until: '2027-01-02T00:00:00Z' }, []],
+      [{ options: [{ ...send, label: 'Send to Bob' }, wait] }, ['options']], [{ options: [{ ...send, id: 'go' }, wait], recommend: 'wait' }, ['options', 'recommend']],
+      [{ options: [{ ...send, cost: 'a day' }, wait] }, ['options']], [{ outside: [{ from: 'draft', text: 'Dear Bob' }] }, ['outside']], [{ outside: undefined }, ['outside']],
+      [{ why: 'Another reason.' }, ['why']], [{ undo: 'It cannot be.' }, ['undo']], [{ recommend: 'wait' }, ['recommend']],
+    ];
+    for (const [over, differs] of cases) assert.deepEqual(w.cards.askAsLysica(draft('Ana', over)), { ...first, already: true, differs }, JSON.stringify(over));
+    assert.deepEqual([w.cards.list().length, w.audits()], [1, ['card.create']]);
+  } finally { w.done(); }
+});
+
+test('V-8 AC-3: the owner\'s yes to one draft is never given to another: answered and not heard, a request that differs in anything they read is a new card', async () => {
+  const changes: Array<Partial<NewDecisionCard>> = [
+    { options: draft('Bob').options }, { outside: draft('Bob').outside }, { why: 'Another reason.' }, { undo: 'It cannot be.' }, { recommend: 'wait' },
+  ];
+  for (const over of changes) {
+    const w = hers({ state: 'busy' });
+    try {
+      const first = w.cards.askAsLysica(draft('Ana'));
+      w.cards.answer(first.id, 'send', 'human');
+      const same = w.cards.askAsLysica(draft('Ana'));
+      assert.deepEqual([same.id, same.state, same.differs], [first.id, 'answered', []]);
+      w.clock.t += MIN;
+      const next = w.cards.askAsLysica(draft('Ana', over));
+      assert.deepEqual([next.id === first.id, next.state, next.already], [false, 'open', undefined], JSON.stringify(over));
+      w.clock.t += MIN;
+      const back = w.cards.askAsLysica(draft('Ana'));
+      assert.deepEqual([back.id, back.state, back.differs], [next.id, 'open', Object.keys(over)], 'the last card of the question counts');
+    } finally { w.done(); }
+  }
+});
+
+test('V-8 AC-3: an answer given up on after three typings is given back when nothing differs, once and within a week; else the question is new', async () => {
+  for (const [over, later, back] of [[{}, 0, true], [{ why: 'Another reason.' }, 0, false], [{}, 8 * DAY, false]] as const) {
+    const w = hers();
+    try {
+      const { id } = w.cards.askAsLysica(asked);
+      w.note = async () => ({ accepted: false });
+      w.cards.answer(id, 'now', 'human');
+      for (let i = 0; i <= CARD_RULES.typings; i++) { await w.cards.tick(); w.clock.t += 5 * MIN; }
+      assert.deepEqual([w.typed.length, w.cards.get(id).told], [CARD_RULES.typings, 'lost']);
+      w.clock.t += later;
+      const again = w.cards.askAsLysica(other(over));
+      assert.deepEqual([again.id === id, again.state, w.cards.get(id).told], back ? [true, 'answered', 'told'] : [false, 'open', 'lost'], JSON.stringify([over, later]));
+      if (!back) continue;
+      assert.deepEqual([again.answer?.option, again.untold, w.audits().at(-1)], ['now', undefined, 'card.told']);
+      assert.equal(w.cards.askAsLysica(asked).already, undefined, 'she has it now: asked once more, it is a new question');
+    } finally { w.done(); }
+  }
 });

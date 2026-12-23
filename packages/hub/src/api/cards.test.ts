@@ -153,7 +153,9 @@ test('V-8 AC-1 AC-3: the supervisor\'s token makes a card of Lysica\'s own and g
     assert.deepEqual([status, card.by, card.asker.sessionId, card.already], [200, 'supervisor', 's-n2', undefined]);
     await until('the page to have it', () => p.cards().some((c) => c.id === card.id));
     const again = (await supervisor<AskedCard>('POST', '/api/cards', asked)).body;
-    assert.deepEqual([again.id, again.already], [card.id, true]);
+    assert.deepEqual([again.id, again.already, again.differs], [card.id, true, []]);
+    const changed = (await supervisor<AskedCard>('POST', '/api/cards', { ...asked, undo: 'It cannot be.' })).body;
+    assert.deepEqual([changed.id, changed.undo, changed.differs], [card.id, asked.undo, ['undo']]);
     assert.equal((await supervisor('POST', '/api/cards', { ...asked, what: 'Another?', sessionId: 's-n1' })).status, 403, 'as another session');
     assert.equal((await supervisor('POST', '/api/cards', { ...asked, what: 'Another?', by: 'human' })).status, 400, 'as the owner');
     assert.equal((await supervisor('POST', `/api/cards/${card.id}/answer`, { option: 'now' })).status, 403);

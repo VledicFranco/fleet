@@ -232,7 +232,7 @@ POST   /api/cards {what, why, options, recommend, undo, until?, outside?, sessio
                                             or probe session, 409 it has ended); 400 with all that is missing or wrong at once; 403 `money`; 429
                                             five wait from that asker, or twenty in all; 503 on standby; audited `card.create`.
                                             The supervisor's token (Lysica's `fleet_card_ask`) makes a card of her own, and gets it with `already: true`
-                                            where she asks that question already; 403 with a `sessionId`; 409 no session of hers runs)
+                                            where she asks that question already, and `differs`, the names of the fields that are not as in this request; 403 with a `sessionId`; 409 no session of hers runs)
 POST   /api/cards/:id/answer {option}   (human only) -> DecisionCard  (the first answer counts and the same one again changes nothing; 400 no
                                             such option; 404 no such card; 409 answered otherwise, taken back or over; 503 on standby; audited
                                             `card.answer` {option, label})
@@ -1045,12 +1045,16 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
   answer, or for nobody (`asker.kind: owner`). The supervisor's token, for Lysica herself (next). It never answers one, her own included
   (403). A part of the hub asking is E-1's. At most 5 wait from one asker and 20 in all; the next is refused (429) and none is dropped.
 - **A card of Lysica's own (V-8):** made with the supervisor's token (`by: supervisor`), by her tool `fleet_card_ask`, which answers with the
-  card's id, state and end alone (it is in `STATES_ONLY_TOOLS`). Whose it is the credential says: the hub fills in her session (`findLysica`),
+  card's id, state and end, `already` and `differs` alone (it is in `STATES_ONLY_TOOLS`). Whose it is the credential says: the hub fills in her session (`findLysica`),
   and a request that names a session (403), an asker, an answer or who made it (400) is refused; with no session of hers running, 409. The hub
   cannot tell supervisors apart (one token), so a card any of them asks is Lysica's. It passes no provenance gate: what the gate would do is ask the owner.
-  - **The same question is not asked twice:** while a card of hers with the same `what` is open, or answered and she has not heard it yet, she gets
-    that card (`already: true`) and nothing is written. The same is: letter case, spacing and the marks at its end (`. ? ! …`) aside, those very
-    characters. `why`, options and end are not compared: the card stands as first asked.
+  - **The same question is not asked twice:** the last card of hers with the same `what` counts. The same is: spacing, the marks at its end
+    (`. ? ! …`) and how an accented letter is encoded (NFC) aside, those very characters, letter case included (branch names and paths have it).
+    - Open, she gets that card (`already: true`) and nothing is written. It stands as first asked, and so does the answer to it: `differs` names
+      (never quotes) what the owner reads there that is not as in this request, of `why`, `options` (id, label, cost; not their order),
+      `recommend`, `undo` and `outside`. `until` is not compared: it says nothing of what a yes is to.
+    - Answered, and she has not heard it: she gets it only when nothing differs; otherwise it is a new card, as a yes is only to what the owner was
+      shown. An answer given up on (`lost`) is given back so too, for a week after it was given, and only once: that tells her (`told`, `card.told`).
   - **It outlives her session:** it is never taken back because her session ended. Once her keeper replaced that session, or it ended or is gone and
     another is hers, the card is that one's (`asker.sessionId` changes, and nothing else of the card). The answer is typed there with
     three typings anew, unless a session of hers it was typed into before took it.
@@ -1065,7 +1069,7 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
 - **Its asker hears it** as a note of Fleet's (`session.note`, § «A note of Fleet's»), sent and audited as the hub's (`audit.prompt`
   as `system`, reason `decision card`): it begins `[Fleet] This is Fleet itself, about decision card <id>` and quotes the question and the
   chosen option, never `outside`; an `@` that starts a word of theirs goes as `\@`, so Claude Code attaches no file it names. The page
-  shows it as a note of Fleet's («A note from Fleet») by the hub's record (`sentBy: system`) in Lysica's conversation, and word for word as the last prompt on a session's panel; never as the owner's words. Its words prove nothing (anyone can type them into a session), so Lysica takes it as news to check: her charter has her act only once, and only on the option `fleet_card` shows the owner chose on a card asked for her (`packages/mcp/src/cards.ts`, `GET /api/cards/:id` with her token: the options' ids, the session it was asked for and `forYou`, which the hub sets by her session's id and never by a name, the state and the answer, then the question and the labels, inside the fence her reads of a worker have (A-3), never `outside`; the gate counts it as reading text from outside, as its maker wrote the question). A card it does not find, that has not been answered or was asked for another session, and one she acted on already, is no answer; an answer on her own card is the owner's yes to that option, once, for the act that card asked, as their word in her conversation is. It is no read of a worker's question: her yes to a permission still needs that (A-3). It goes in only when nothing is in its way: its computer has reported and takes no release, the
+  shows it as a note of Fleet's («A note from Fleet») by the hub's record (`sentBy: system`) in Lysica's conversation, and word for word as the last prompt on a session's panel; never as the owner's words. Its words prove nothing (anyone can type them into a session), so Lysica takes it as news to check: her charter has her act only once, and only on the option `fleet_card` shows the owner chose on a card asked for her (`packages/mcp/src/cards.ts`, `GET /api/cards/:id` with her token: the options' ids, the session it was asked for and `forYou`, which the hub sets by her session's id and never by a name, the state and the answer, then the question and the labels, inside the fence her reads of a worker have (A-3), never `outside`; the gate counts it as reading text from outside, as its maker wrote the question). A card it does not find, that has not been answered or was asked for another session, and one she acted on already, is no answer; an answer on her own card is the owner's yes to that option, once, for the act that card asked, as it was asked there, as their word in her conversation is; never to spending money, which waits for H-11 and is asked in her conversation. `told` is shown too, so a session that did not ask sees that an answer was handed over before. It is no read of a worker's question: her yes to a permission still needs that (A-3). It goes in only when nothing is in its way: its computer has reported and takes no release, the
   session is idle, the owner is not writing there, no other prompt of Fleet's nor a resume prompt goes first, and its computer finds
   its prompt box empty. A note its computer refused was surely not typed: it waits and is offered again 10 s later. One that may have
   gone in counts as heard once the session's log shows a prompt that holds every word of it, in its order, however long ago (spaces, characters that

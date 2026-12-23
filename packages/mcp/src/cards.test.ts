@@ -8,9 +8,10 @@ import type { FleetClient } from './client.ts';
 import { registerCardTools } from './cards.ts';
 
 function tools(answer: (path: string) => unknown) {
+  const about = new Map<string, string>();
   const run = new Map<string, (a: Record<string, unknown>) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>>();
   const calls: unknown[][] = [];
-  const server = { tool: (name: string, _d: string, _s: unknown, fn: never) => { run.set(name, fn); } } as unknown as McpServer;
+  const server = { tool: (name: string, d: string, _s: unknown, fn: never) => { about.set(name, d); run.set(name, fn); } } as unknown as McpServer;
   const call = async (...a: unknown[]) => {
     calls.push(a);
     const data = answer(String(a[1]));
@@ -18,7 +19,7 @@ function tools(answer: (path: string) => unknown) {
     return { status: 200, data };
   };
   registerCardTools(server, { call } as unknown as FleetClient);
-  return { names: [...run.keys()], calls, call: (a: Record<string, unknown>) => run.get('fleet_card')!(a), ask: (a: Record<string, unknown>) => run.get('fleet_card_ask')!(a) };
+  return { names: [...run.keys()], calls, about: (name: string) => about.get(name)!, call: (a: Record<string, unknown>) => run.get('fleet_card')!(a), ask: (a: Record<string, unknown>) => run.get('fleet_card_ask')!(a) };
 }
 
 /** The answer in its two parts: Fleet's own JSON, and the fenced words, a line each. Anything else is no answer of this tool. */
@@ -46,7 +47,7 @@ test('H-9: fleet_card reads one card from the hub, by its id or as card:<id>, an
   assert.deepEqual(parts(r.content[0].text), {
     ours: {
       id: ID, options: ['now', 'later'], askedFor: 'Lysica', forYou: true, state: 'answered', until: card.until,
-      answer: { option: 'later', by: 'the owner', at: '2026-12-20T10:00:00.000Z' },
+      answer: { option: 'later', by: 'the owner', at: '2026-12-20T10:00:00.000Z' }, told: 'told',
     },
     theirs: [{ what: 'Release tonight?' }, { option: 'now', label: 'Put it online' }, { option: 'later', label: 'Wait for tonight' }],
   });
@@ -61,9 +62,17 @@ test('V-8 AC-1 AC-3: fleet_card_ask hands the hub the card as she wrote it and a
   const said = async (r: Promise<{ content: Array<{ text: string }> }>) => JSON.parse((await r).content[0].text) as unknown;
   assert.deepEqual(await said(t.ask(mine)), { id: ID, state: 'open', until: card.until, already: false });
   assert.deepEqual(t.calls, [['POST', '/api/cards', mine]], 'money too: the hub refuses it, nothing here drops it');
-  assert.deepEqual(await said(tools(() => ({ ...open, already: true })).ask(mine)), { id: ID, state: 'open', until: card.until, already: true });
+  assert.deepEqual(await said(tools(() => ({ ...open, already: true, differs: ['outside', PLANTED, 'options'] })).ask(mine)), { id: ID, state: 'open', until: card.until, already: true, differs: ['options', 'outside'] }, 'names it knows, and no other word');
+  assert.deepEqual(await said(tools(() => ({ ...open, already: true, differs: [] })).ask(mine)), { id: ID, state: 'open', until: card.until, already: true, differs: [] });
+  assert.match(t.about('fleet_card_ask'), /answer covers only that card as first asked: differs names the fields/);
   const no = await tools(() => new Error('400: not a decision card: "undo" (how it is undone) is missing')).ask(mine);
   assert.deepEqual([no.isError, no.content[0].text], [true, '400: not a decision card: "undo" (how it is undone) is missing']);
+});
+
+test('V-8 AC-2: fleet_card says whether an answer was handed over before, so an old one never looks fresh to a new session', async () => {
+  for (const told of ['waiting', 'told', 'lost'] as const) assert.equal(parts((await tools(() => ({ ...card, told })).call({ id: ID })).content[0].text).ours.told, told);
+  const { told: _t, ...open } = card;
+  assert.equal('told' in parts((await tools(() => open).call({ id: ID })).content[0].text).ours, false);
 });
 
 test('H-9: a card the hub says was asked for another session reads forYou false, whatever name it was asked for; so does one from a hub that does not say', async () => {

@@ -82,15 +82,20 @@ export class CardDesk {
 
   /**
    * A card of Lysica's own (V-8), by the supervisor's credential: its answer goes to whichever session is hers by then. The
-   * question she asks already is not asked twice (`already`): she gets that card as it stands, and nothing is written.
+   * question she asks already is not asked twice (`already`, `differs`: askedAlready): she gets that card as it stands. Nothing is
+   * written, but that one whose answer was given up on (`lost`) is told by this: once, and asked again later it is a new question.
    */
   askAsLysica(input: unknown): AskedCard {
     this.mustServe();
     const her = this.lysica();
     if (!her) throw new HttpError(409, 'no session of Lysica\'s runs: nobody would hear the answer');
-    const { what } = readCard(input, this.now());
-    const same = askedAlready(this.all().map((k) => this.settle(k).card), what);
-    if (same) return { ...same, already: true };
+    const all = this.all().map((k) => this.settle(k));
+    const same = askedAlready(all.map((k) => k.card), readCard(input, this.now()), this.now());
+    if (same) {
+      const k = all.find((x) => x.card.id === same.card.id)!;
+      if (k.card.told === 'lost') this.heardOf(k);
+      return { ...k.card, already: true, differs: same.differs };
+    }
     return this.create(input, 'supervisor', { kind: 'session', name: her.name, sessionId: her.id, nodeId: her.nodeId });
   }
 
@@ -247,10 +252,11 @@ export class CardDesk {
         : await this.tellSession(k);
       // Replaced meanwhile: the hub that serves now finds out for itself whether it was heard.
       if (!this.serving()) return;
-      if (r === 'told' || 'lost' in r) {
+      if (r === 'told') return this.heardOf(k);
+      if ('lost' in r) {
         this.later.delete(id);
-        this.save(k, r === 'told' ? { told: 'told', untold: undefined } : { told: 'lost', untold: r.lost });
-        this.hub.audit('system', r === 'told' ? 'card.told' : 'card.lost', refs(k.card), { card: id, asker: asker.name, ...(r === 'told' ? {} : { why: r.lost }) });
+        this.save(k, { told: 'lost', untold: r.lost });
+        this.hub.audit('system', 'card.lost', refs(k.card), { card: id, asker: asker.name, why: r.lost });
         return;
       }
       const untold = 'failed' in r ? r.failed : r.waits;
@@ -267,6 +273,13 @@ export class CardDesk {
     } catch (e) {
       console.error(`[fleet-hub] decision card ${id}: ${said(e)}`);
     }
+  }
+
+  /** Its asker knows how it ended. */
+  private heardOf(k: Kept): void {
+    this.later.delete(k.card.id);
+    this.save(k, { told: 'told', untold: undefined });
+    this.hub.audit('system', 'card.told', refs(k.card), { card: k.card.id, asker: k.card.asker.name });
   }
 
   /**

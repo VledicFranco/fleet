@@ -1,7 +1,7 @@
 // What a card must be, how long it waits and how many may (H-9), pure. What is refused is refused whole and says everything
 // that is missing, so an asker mends it in one go; the numbers are the owner's attention, which is what a card spends.
 import { oneLine } from '@fleet/harness';
-import { NewDecisionCard, type CardAsker, type DecisionCard } from '@fleet/protocol';
+import { CARD_READ_FIELDS, NewDecisionCard, type CardAsker, type CardReadField, type DecisionCard } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 
 const DAY_MS = 86_400_000;
@@ -32,15 +32,38 @@ export const askerKey = (a: CardAsker): string => (a.kind === 'session' ? `sessi
 /** Whether a card is Lysica's own (V-8): made with her credential, whichever of her sessions it was. */
 export const isHers = (c: DecisionCard): boolean => c.by === 'supervisor';
 
-/** A question as it is compared: its letters' case, its spacing and the marks it ends with aside. Nothing cleverer: "1.2" is not "12". */
-const asCompared = (what: string): string => { const t = oneLine(what).normalize('NFKC').toLowerCase(); return t.replace(/[\s.?!…]+$/u, '') || t; };
+/**
+ * A question as it is compared: its spacing and the marks it ends with aside, and the two ways to write one accented letter (NFC).
+ * Nothing cleverer: "1.2" is not "12", nor "10²" "102", and `Fix` and `fix` are two branches.
+ */
+const asCompared = (what: string): string => { const t = oneLine(what).normalize('NFC'); return t.replace(/[\s.?!…]+$/u, '') || t; };
+
+/** What the owner reads of each field, to be compared: the options by their id, as their order says nothing. */
+const READ: Record<CardReadField, (c: NewDecisionCard) => unknown> = {
+  why: (c) => c.why,
+  options: (c) => c.options.map((o) => [o.id, o.label, o.cost]).sort(([a], [b]) => (a < b ? -1 : 1)),
+  recommend: (c) => c.recommend,
+  undo: (c) => c.undo,
+  outside: (c) => (c.outside ?? []).map((w) => [w.from, w.text]),
+};
+const differing = (a: NewDecisionCard, b: NewDecisionCard): CardReadField[] =>
+  CARD_READ_FIELDS.filter((f) => JSON.stringify(READ[f](a)).normalize('NFC') !== JSON.stringify(READ[f](b)).normalize('NFC'));
+
+/** Whether the owner answered it and she does not know: its note is on its way, or was given up on, and not so long ago that the answer is stale. */
+const unheard = (c: DecisionCard, now: number): boolean =>
+  c.state === 'answered' && (c.told === 'waiting' || (c.told === 'lost' && now - Date.parse(endedAt(c)) <= CARD_RULES.untoldMs));
 
 /**
- * The card of hers that asks this question already, or undefined: one that waits for the owner, or that they answered and she
- * has not heard yet, so they are never asked twice. The same question is the same `what` (asCompared); why, options and end may differ.
+ * The card of hers that asks this question already, and in what it differs from what she asks now; or undefined, and then it is a
+ * new card. Only the last card with this `what` (asCompared) counts. Open, it is given back whatever differs, so the owner has one card
+ * of a question. Answered and not heard, only when nothing they read differs: their yes is to what they were shown.
  */
-export const askedAlready = (cards: readonly DecisionCard[], what: string): DecisionCard | undefined =>
-  cards.find((c) => isHers(c) && (c.state === 'open' || (c.state === 'answered' && c.told === 'waiting')) && asCompared(c.what) === asCompared(what));
+export function askedAlready(cards: readonly DecisionCard[], asked: NewDecisionCard, now: number): { card: DecisionCard; differs: CardReadField[] } | undefined {
+  const card = cards.filter((c) => isHers(c) && asCompared(c.what) === asCompared(asked.what)).at(-1);
+  if (!card) return undefined;
+  const differs = differing(card, asked);
+  return card.state === 'open' || (differs.length === 0 && unheard(card, now)) ? { card, differs } : undefined;
+}
 
 /** Every text on one line and without what prints as nothing; somebody else's words keep their lines. */
 function cleaned(c: NewDecisionCard): NewDecisionCard {
