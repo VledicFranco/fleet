@@ -29,6 +29,19 @@ export const endedAt = (c: DecisionCard): string => c.answer?.at ?? c.withdrawn?
 /** Whose cards count together: one session's, the owner's. */
 export const askerKey = (a: CardAsker): string => (a.kind === 'session' ? `session:${a.sessionId}` : 'owner');
 
+/** Whether a card is Lysica's own (V-8): made with her credential, whichever of her sessions it was. */
+export const isHers = (c: DecisionCard): boolean => c.by === 'supervisor';
+
+/** A question as it is compared: its letters' case, its spacing and the marks it ends with aside. Nothing cleverer: "1.2" is not "12". */
+const asCompared = (what: string): string => { const t = oneLine(what).normalize('NFKC').toLowerCase(); return t.replace(/[\s.?!…]+$/u, '') || t; };
+
+/**
+ * The card of hers that asks this question already, or undefined: one that waits for the owner, or that they answered and she
+ * has not heard yet, so they are never asked twice. The same question is the same `what` (asCompared); why, options and end may differ.
+ */
+export const askedAlready = (cards: readonly DecisionCard[], what: string): DecisionCard | undefined =>
+  cards.find((c) => isHers(c) && (c.state === 'open' || (c.state === 'answered' && c.told === 'waiting')) && asCompared(c.what) === asCompared(what));
+
 /** Every text on one line and without what prints as nothing; somebody else's words keep their lines. */
 function cleaned(c: NewDecisionCard): NewDecisionCard {
   const lines = (s: string) => s.split('\n').map(oneLine).join('\n').replace(/\n{3,}/g, '\n\n');

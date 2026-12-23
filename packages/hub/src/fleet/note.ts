@@ -7,6 +7,7 @@
 import type { SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from './hub.ts';
+import type { OwnerAnswer } from './prompts.ts';
 
 /**
  * `taken`: Claude Code has it. `maybe`: it was typed, or may have been, and nothing says it was taken; `queued` where its Enter waits for a
@@ -31,10 +32,10 @@ export function noteRefusal(hub: Hub, s: SessionInfo): string | null {
   return hub.submitRefusal(s);
 }
 
-/** Types it where its box is empty, sent and audited as the system's. A prompt of the owner's waits for it meanwhile (`Hub.telling`). Never throws. */
-export async function typeNote(hub: Hub, s: SessionInfo, text: string, reason: string): Promise<Typed> {
+/** Types it where its box is empty, sent and audited as the system's. `answer`: the owner's tap it brings, for the hub's record of the prompt. A prompt of the owner's waits for it meanwhile (`Hub.telling`). Never throws. */
+export async function typeNote(hub: Hub, s: SessionInfo, text: string, reason: string, answer?: OwnerAnswer): Promise<Typed> {
   try {
-    const sent = hub.prompts.submit(s, text, 'system', 'session.note');
+    const sent = hub.prompts.submit(s, text, 'system', 'session.note', answer);
     const landed = sent.then(() => undefined, () => undefined).finally(() => hub.telling.delete(s.id));
     hub.telling.set(s.id, landed);
     await landed;

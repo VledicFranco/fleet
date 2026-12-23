@@ -15,10 +15,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AnyZodObject, ZodTypeAny } from 'zod';
 import {
-  AccountInfo, Domain, NodeInfo, OutsideEvent, ResourceReading, SessionInfo, STATES_ONLY_TOOLS, Suggestion, TaskInfo, Workstream, WorkstreamEntry,
+  AccountInfo, DecisionCard, Domain, NodeInfo, OutsideEvent, ResourceReading, SessionInfo, STATES_ONLY_TOOLS, Suggestion, TaskInfo, Workstream, WorkstreamEntry,
   type FleetState,
 } from '@fleet/protocol';
-import { registerEventTools, registerFleetTools, registerMemoryTools, registerStudioTools, registerTaskTools, registerVaultTools, registerWorkstreamTools } from './index.ts';
+import { registerCardTools, registerEventTools, registerFleetTools, registerMemoryTools, registerStudioTools, registerTaskTools, registerVaultTools, registerWorkstreamTools } from './index.ts';
 import { fakeServer, stubClient } from './stub.testkit.ts';
 
 /** No separators, so no spelling of the plant (a tool's name, a slug, JSON) can carry its words without it. */
@@ -59,6 +59,7 @@ const OWNER = 'the owner\'s configuration';
  * Every other string field of the schemas below is planted.
  */
 const CLEAN: Record<string, readonly [unknown, string]> = {
+  'DecisionCard.id': ['c1', ID], 'DecisionCard.until': [AT, TIME],
   'SessionInfo.id': ['s1', ID], 'SessionInfo.nodeId': ['n1', ID], 'SessionInfo.accountId': ['a1', ID], 'SessionInfo.spawnId': ['spawn-1', ID],
   'NodeInfo.id': ['n1', ID], 'AccountInfo.id': ['a1', ID], 'AccountInfo.nodeId': ['n1', ID],
   'TaskInfo.nodeId': ['n1', ID], 'TaskInfo.sessionId': ['s1', ID], 'Suggestion.sessionId': ['s1', ID], 'ResourceReading.sessions[].sessionId': ['s1', ID],
@@ -156,6 +157,7 @@ function plantedHub(choice: Choice, plant: Plant = MARKED): { fleet: FleetState;
   const workstream = fill(Workstream, 'Workstream', choice, plant);
   const entry = fill(WorkstreamEntry, 'WorkstreamEntry', choice, plant);
   const event = fill(OutsideEvent, 'OutsideEvent', choice, plant);
+  const card = fill(DecisionCard, 'DecisionCard', choice, plant);
   // GET /api/resources adds the node's id to its reading (NodeResources, a TypeScript type over the schema): an id, clean.
   const reading = { ...(fill(ResourceReading, 'ResourceReading', choice, plant) as object), nodeId: 'n1' };
   const fleet = {
@@ -178,6 +180,7 @@ function plantedHub(choice: Choice, plant: Plant = MARKED): { fleet: FleetState;
     const [p] = path.split('?');
     const s = /^\/api\/sessions\/[^/]+\/([a-z]+)$/.exec(p)?.[1];
     if (p === '/api/events' && method === 'GET') return { waiting: 1, sources: [{ id: 'webhook.ci', waiting: 1, problem: plant('/api/events.sources[].problem') }], events: [event] };
+    if (p === '/api/cards' && method === 'POST') return card;
     if (p === '/api/resources') return { nodes: [reading] };
     if (p === '/api/sessions' && method === 'POST') return sessions[0];
     if (s === 'wait') return { session: sessions[0], timedOut: false };
@@ -207,7 +210,7 @@ const plainHubs = choices.map((choice) => plantedHub(choice, PLAIN));
 function registered({ fleet, route }: ReturnType<typeof plantedHub>) {
   const { tools, server } = fakeServer();
   const c = stubClient([], (method, path) => ({ status: 200, data: route(method, path) }), fleet);
-  for (const register of [registerFleetTools, registerTaskTools, registerWorkstreamTools, registerEventTools, registerMemoryTools, registerStudioTools, registerVaultTools]) register(server as never, c);
+  for (const register of [registerFleetTools, registerTaskTools, registerWorkstreamTools, registerEventTools, registerCardTools, registerMemoryTools, registerStudioTools, registerVaultTools]) register(server as never, c);
   return tools;
 }
 
@@ -221,6 +224,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   fleet_workstream_open: { objective: 'o', done: 'd' }, fleet_workstream_add: { id: 3, kind: 'note', text: 'x' }, fleet_workstream_next: { id: 3, next: 'n' },
   fleet_workstream_close: { id: 3, lesson: 'l' }, fleet_workstream_reopen: { id: 3 },
   fleet_event_triage: { id: 3, outcome: 'noted' },
+  fleet_card_ask: { what: 'w', why: 'y', options: [], recommend: 'a', undo: 'u' },
 };
 
 /** The tools of the list whose answer is the hub's to keep clean, and why: this stub would only test itself there. */

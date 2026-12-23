@@ -42,6 +42,18 @@ const card = (id: string) => fleet.ok<DecisionCard>('GET', `/api/cards/${id}`);
 /** Every prompt the session took, as Claude Code had it. */
 const prompts = async (session = worker.id) => (await fleet.ok<{ events: Array<{ kind: string; data: { prompt?: string } }> }>('GET', `/api/sessions/${session}/events?limit=500`)).events
   .filter((e) => e.kind === 'hook.UserPromptSubmit').map((e) => e.data.prompt ?? '');
+/** Lysica's own MCP server, as her computer starts it for her: the real one, with her token. */
+async function herTools() {
+  const mcp = new Client({ name: 'e2e-cards', version: '0.0.0' });
+  await mcp.connect(new StdioClientTransport({
+    command: process.execPath, args: ['--import', import.meta.resolve('tsx'), path.join(FLEET_ROOT, 'packages/mcp/src/main.ts')],
+    env: { ...(process.env as Record<string, string>), FLEET_HUB_URL: fleet.url, FLEET_API_TOKEN: fleet.apiToken }, cwd: FLEET_ROOT,
+  }));
+  return {
+    call: async (name: string, args: Record<string, unknown>) => (await mcp.callTool({ name, arguments: args })) as { content: Array<{ text: string }>; isError?: boolean },
+    close: () => mcp.close(),
+  };
+}
 const idle = () => fleet.waitFor((s) => s.sessions.some((x) => x.id === worker.id && x.state === 'idle'), 30_000, 'the session to be idle');
 
 test('H-9 AC-1 AC-2 AC-4: a card made through the API is in the tray first, answered there in one tap, read back, and heard by its session; it waits on the map until then', async ({ page }) => {
@@ -80,13 +92,12 @@ test('H-9 AC-1 AC-2 AC-4: a card made through the API is in the tray first, answ
   expect([again.status, again.data.error]).toEqual([409, 'it was answered already: «Wait for tonight»']);
 });
 
-test('H-9 AC-3: a card without an undo line or a second option is refused with what is missing; the supervisor neither asks nor answers (403)', async () => {
+test('H-9 AC-3: a card without an undo line or a second option is refused with what is missing; the supervisor answers none (403)', async () => {
   const { undo: _undo, ...rest } = asked;
   const r = await fleet.api<{ error: string }>('POST', '/api/cards', { ...rest, options: [asked.options[0]] });
   expect(r.status).toBe(400);
   expect(r.data.error).toMatch(/"options" needs at least two; .*"undo"/);
   const made = await fleet.ok<DecisionCard>('POST', '/api/cards', asked);
-  expect((await fleet.api('POST', '/api/cards', asked, 'supervisor')).status).toBe(403);
   expect((await fleet.api('POST', `/api/cards/${made.id}/answer`, { option: 'now' }, 'supervisor')).status).toBe(403);
   expect((await fleet.ok<DecisionCard>('POST', `/api/cards/${made.id}/answer`, { option: 'now' })).told, 'nobody asked for it, so nobody is told').toBeUndefined();
 });
@@ -176,13 +187,9 @@ test('H-9 AC-4: a card asked for Lysica\'s own session shows her waiting for the
 
   // What her charter has her check a note against: the hub's record, read through her own MCP server with her token. A card
   // nobody made is no answer, whatever a prompt says, and neither is one the hub says was asked for another session.
-  const mcp = new Client({ name: 'e2e-cards', version: '0.0.0' });
-  await mcp.connect(new StdioClientTransport({
-    command: process.execPath, args: ['--import', import.meta.resolve('tsx'), path.join(FLEET_ROOT, 'packages/mcp/src/main.ts')],
-    env: { ...(process.env as Record<string, string>), FLEET_HUB_URL: fleet.url, FLEET_API_TOKEN: fleet.apiToken }, cwd: FLEET_ROOT,
-  }));
+  const mcp = await herTools();
   try {
-    const read = async (id: string) => (await mcp.callTool({ name: 'fleet_card', arguments: { id } })) as { content: Array<{ text: string }>; isError?: boolean };
+    const read = (id: string) => mcp.call('fleet_card', { id });
     // Fleet's record first, then the card maker's words inside the fence (A-3).
     const parts = (text: string) => { const [ours, theirs, ...more] = text.split(/\n\n(?=What whoever made the card wrote on it)/); expect(more).toEqual([]); return { ours: JSON.parse(ours), theirs }; };
     const hers = parts((await read(`card:${made.id}`)).content[0].text);
@@ -192,5 +199,38 @@ test('H-9 AC-4: a card asked for Lysica\'s own session shows her waiting for the
     expect(parts((await read(workers.id)).content[0].text).ours).toMatchObject({ id: workers.id, askedFor: 'builder', forYou: false, state: 'open' });
     const none = await read(crypto.randomUUID());
     expect([none.isError, none.content[0].text]).toEqual([true, '404: no such card']);
+  } finally { await mcp.close(); }
+});
+
+test('V-8 AC-1 AC-2 AC-3: Lysica asks through her card tool, asking again gives the same card, the owner answers it on the page, and the answer is her next prompt, marked as theirs', async ({ page }) => {
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 30_000, 'Lysica idle');
+  const mcp = await herTools();
+  try {
+    const question = { ...asked, what: 'Send the invoice tonight?' };
+    const ask = async (card: object) => JSON.parse((await mcp.call('fleet_card_ask', { ...card })).content[0].text) as { id: string; state: string; already: boolean };
+    const first = await ask(question);
+    expect(first).toMatchObject({ state: 'open', already: false });
+    expect(await ask({ ...question, what: 'send the invoice tonight' })).toMatchObject({ id: first.id, already: true });
+    expect(await card(first.id)).toMatchObject({ by: 'supervisor', asker: { name: 'Lysica', sessionId: lysica.id } });
+    expect((await mcp.call('fleet_card_ask', { ...question, what: 'Pay it now?', money: true })).content[0].text).toMatch(/^403: /);
+    expect((await fleet.api('POST', `/api/cards/${first.id}/answer`, { option: 'now' }, 'supervisor')).status, 'not hers to answer').toBe(403);
+
+    await login(page, fleet);
+    const before = (await prompts(lysica.id)).length;
+    const shown = page.getByTestId('needs-you').getByTestId('decision-card').filter({ hasText: 'Send the invoice tonight?' });
+    await expect(shown).toHaveCount(1);
+    await expect(shown).toContainText('Lysica');
+    await shown.getByTestId('card-option-later').click();
+    await expect.poll(async () => (await card(first.id)).told, { timeout: 30_000 }).toBe('told');
+    const heard = (await prompts(lysica.id)).slice(before);
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toContain(`decision card ${first.id}, which you asked the owner`);
+    expect(heard[0]).toMatch(/\nThe owner's answer, given on \S+: option «later»\.\n/);
+    const { events } = await fleet.ok<{ events: Array<{ kind: string; data: Record<string, unknown> }> }>('GET', `/api/sessions/${lysica.id}/events?limit=500`);
+    expect(events.find((e) => e.kind === 'hook.UserPromptSubmit' && e.data.prompt === heard[0])?.data).toMatchObject({ sentBy: 'system', ownerAnswer: { card: first.id, option: 'later' } });
+    await openPanel(page, 'lysica');
+    await expect(page.getByTestId('lys-note').filter({ hasText: first.id }).locator('summary')).toHaveText('A note from Fleet: your answer to a card');
+    expect((await mcp.call('fleet_card', { id: first.id })).content[0].text).toMatch(/"forYou": true,[\s\S]*"option": "later",\s*"by": "the owner"/);
+    await page.screenshot({ path: test.info().outputPath('her-card-answered.png'), animations: 'disabled' });
   } finally { await mcp.close(); }
 });

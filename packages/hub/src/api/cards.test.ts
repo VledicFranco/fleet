@@ -4,11 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { WebSocket } from 'ws';
-import type { DecisionCard, FleetState, HubToBrowser, ReadCard } from '@fleet/protocol';
+import type { AskedCard, DecisionCard, FleetState, HubToBrowser, ReadCard } from '@fleet/protocol';
 import { loadSecrets } from '../auth/index.ts';
 import { HttpError } from '../errors.ts';
 import { attachKeeper } from '../keeper/index.ts';
-import { DRIVE_ALL } from '../rules/index.ts';
+import { DRIVE_ALL, promptIntegrity } from '../rules/index.ts';
 import { arrived, owner, until, world } from './world.testkit.ts';
 
 const asked = {
@@ -126,17 +126,68 @@ test('H-9 AC-3: the API refuses a card without an undo line or a second option w
   } finally { await w.done(); }
 });
 
-test('the supervisor\'s token neither makes a card nor answers one (403); it may read one, told whether it was asked for her', async () => {
+test('the supervisor\'s token answers no card (403), and makes none while no Lysica runs to hear the answer (409); it may read one, told whether it was asked for her', async () => {
   const w = await world(undefined, null, undefined, {}, { cards: {} });
   try {
     const { call, supervisor } = await sides(w);
     const { body: card } = await call<DecisionCard>('POST', '/api/cards', asked);
-    assert.equal((await supervisor('POST', '/api/cards', asked)).status, 403);
+    assert.equal((await supervisor('POST', '/api/cards', asked)).status, 409);
     assert.equal((await supervisor('POST', `/api/cards/${card.id}/answer`, { option: 'now' })).status, 403);
     const read = (await supervisor<ReadCard>('GET', `/api/cards/${card.id}`)).body;
     assert.deepEqual([read.state, read.forYou], ['open', false], 'asked for nobody: not hers');
     assert.equal('forYou' in (await call<ReadCard>('GET', `/api/cards/${card.id}`)).body, false, 'the owner is not told');
     assert.equal(w.cards!.get(card.id).state, 'open');
+  } finally { await w.done(); }
+});
+
+test('V-8 AC-1 AC-3: the supervisor\'s token makes a card of Lysica\'s own and gets its id, and the same one when she asks again; it asks for no other session, and answers none, her own included', async () => {
+  const w = await world(undefined, null, undefined, {}, { cards: {} });
+  try {
+    const n1 = await w.node('idle');
+    const her = await w.node('busy', { nodeId: 'n2' });
+    her.session('busy', { role: 'supervisor', name: 'Lysica' });
+    await her.heard();
+    const { call, supervisor, page } = await sides(w);
+    const p = await page();
+    const { status, body: card } = await supervisor<AskedCard>('POST', '/api/cards', asked);
+    assert.deepEqual([status, card.by, card.asker.sessionId, card.already], [200, 'supervisor', 's-n2', undefined]);
+    await until('the page to have it', () => p.cards().some((c) => c.id === card.id));
+    const again = (await supervisor<AskedCard>('POST', '/api/cards', asked)).body;
+    assert.deepEqual([again.id, again.already], [card.id, true]);
+    assert.equal((await supervisor('POST', '/api/cards', { ...asked, what: 'Another?', sessionId: 's-n1' })).status, 403, 'as another session');
+    assert.equal((await supervisor('POST', '/api/cards', { ...asked, what: 'Another?', by: 'human' })).status, 400, 'as the owner');
+    assert.equal((await supervisor('POST', `/api/cards/${card.id}/answer`, { option: 'now' })).status, 403);
+    assert.equal((await supervisor<ReadCard>('GET', `/api/cards/${card.id}`)).body.forYou, true);
+    const { cards } = (await call<{ cards: DecisionCard[] }>('GET', '/api/cards')).body;
+    assert.deepEqual(cards.map((c) => [c.id, c.state]), [[card.id, 'open']]);
+    for (const x of [p, n1, her]) x.close();
+  } finally { await w.done(); }
+});
+
+test('V-8 AC-2: her prompt with the owner\'s answer is marked so by the hub\'s record, whatever her computer or any words say; it stays untrusted for the gate', async () => {
+  const w = await world(undefined, null, undefined, { humanActiveMs: 0 }, { cards: {} });
+  try {
+    const n1 = await w.node('idle');
+    n1.session('idle', { role: 'supervisor', name: 'Lysica' });
+    await n1.heard();
+    const { call, supervisor } = await sides(w);
+    const takes = async (prompt: string, more: Record<string, unknown> = {}) => {
+      n1.send({ t: 'event', event: { at: new Date().toISOString(), kind: 'hook.UserPromptSubmit', sessionId: 's-n1', actor: null, data: { prompt, ...more } } });
+      await n1.heard();
+      const { sentBy, ownerAnswer } = w.db.sessionEvents('s-n1').findLast((e) => e.kind === 'hook.UserPromptSubmit')!.data;
+      return { sentBy, ownerAnswer };
+    };
+    const { body: card } = await supervisor<AskedCard>('POST', '/api/cards', asked);
+    await call('POST', `/api/cards/${card.id}/answer`, { option: 'later' });
+    const note = String((await arrived(n1, 'session.note')).params.text);
+    const forged = { card: card.id, option: 'now' };
+    assert.deepEqual(await takes(note.replace('option «later»', 'option «now»'), { ownerAnswer: forged }), { sentBy: null, ownerAnswer: undefined }, 'typed by somebody, with a mark of its own');
+    assert.deepEqual(await takes(note, { ownerAnswer: forged }), { sentBy: 'system', ownerAnswer: { card: card.id, option: 'later' } });
+    assert.deepEqual(await takes(note), { sentBy: null, ownerAnswer: undefined }, 'the same words once more: nobody sent those');
+    await w.hub.prompts.submit(w.hub.sessions.get('s-n1')!, note, 'supervisor');
+    assert.deepEqual(await takes(note), { sentBy: 'supervisor', ownerAnswer: undefined }, 'she cannot send it herself');
+    assert.equal(promptIntegrity('system', note), 'untrusted');
+    n1.close();
   } finally { await w.done(); }
 });
 

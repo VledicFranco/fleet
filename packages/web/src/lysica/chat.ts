@@ -16,7 +16,7 @@ export type ThreadItem =
   | { kind: 'act'; id: number; at: string; tool: string; label: string; icon: ActIcon; detail: string }
   | { kind: 'ask'; id: number; at: string; tool: string; detail: string }
   /** What Fleet itself told her, by the hub's record (a release, that a card of hers ended, a rotation's resume prompt). */
-  | { kind: 'note'; id: number; at: string; text: string; cut?: boolean }
+  | { kind: 'note'; id: number; at: string; text: string; cut?: boolean; /** It brought her the owner's answer to a decision card, by the hub's record. */ answer?: true }
   /** What she sent into her own session with her own credential, by the hub's record. */
   | { kind: 'hers'; id: number; at: string; text: string; cut?: boolean }
   /** What nobody is recorded to have sent through Fleet (keys typed in her terminal, an agent's report, another session's message), word for word. */
@@ -39,7 +39,7 @@ const ACTS: Record<string, [string, ActIcon]> = {
   fleet_probe_usage: ['Checked usage', 'fleet'],
   fleet_kill: ['Stopped a worker', 'stop'],
   fleet_release: ['Released Fleet', 'fleet'],
-  fleet_card: ['Read a decision card', 'read'],
+  fleet_card_ask: ['Asked you on a card', 'order'], fleet_card: ['Read a decision card', 'read'],
   fleet_workstreams: ['Looked over the work', 'fleet'], fleet_workstream: ['Looked at a workstream', 'read'],
   fleet_workstream_open: ['Opened a workstream', 'order'], fleet_workstream_add: ['Noted what happened', 'order'],
   fleet_workstream_next: ['Set the next step', 'order'], fleet_workstream_close: ['Closed a workstream', 'order'], fleet_workstream_reopen: ['Reopened a workstream', 'order'],
@@ -74,9 +74,9 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
  * or a sender this page does not know). An event an older hub recorded has no `sentBy`: the owner's, as it always showed, unless
  * it holds Fleet's mark, which anyone may type or quote.
  */
-function promptItem(e: FleetEvent, prompt: string, sentBy: unknown): ThreadItem {
+function promptItem(e: FleetEvent, prompt: string, sentBy: unknown, answer: unknown): ThreadItem {
   const at = { id: e.id, at: e.at, ...(prompt.length >= PROMPT_CAP ? { cut: true } : {}) };
-  if (sentBy === 'system') return { kind: 'note', ...at, text: prompt.startsWith(NOTE_FROM_FLEET) ? prompt.slice(NOTE_FROM_FLEET.length) : prompt };
+  if (sentBy === 'system') return { kind: 'note', ...at, text: prompt.startsWith(NOTE_FROM_FLEET) ? prompt.slice(NOTE_FROM_FLEET.length) : prompt, ...(answer ? { answer: true } : {}) };
   if (sentBy === 'human' || (sentBy === undefined && !prompt.includes(NOTE_FROM_FLEET))) return { kind: 'you', id: e.id, at: e.at, text: prompt };
   return { kind: sentBy === 'supervisor' ? 'hers' : 'unsigned', ...at, text: prompt };
 }
@@ -154,7 +154,7 @@ export function threadFrom(events: FleetEvent[]): ThreadItem[] {
     if (seen.has(e.id)) continue;
     seen.add(e.id);
     const d = e.data ?? {};
-    if (e.kind === 'hook.UserPromptSubmit') { if (str(d.prompt).trim()) out.push(promptItem(e, str(d.prompt), d.sentBy)); }
+    if (e.kind === 'hook.UserPromptSubmit') { if (str(d.prompt).trim()) out.push(promptItem(e, str(d.prompt), d.sentBy, d.ownerAnswer)); }
     else if (e.kind === 'hook.Stop' && str(d.lastMessage).trim()) out.push({ kind: 'her', id: e.id, at: e.at, text: str(d.lastMessage), ...(str(d.lastMessage).length >= REPLY_CAP ? { cut: true } : {}) });
     else if (e.kind === 'hook.PreToolUse' && str(d.tool)) out.push({ kind: 'act', id: e.id, at: e.at, tool: bareTool(str(d.tool)), ...actOf(str(d.tool)), detail: str(d.input) });
     else if (e.kind === 'hook.PermissionRequest') out.push({ kind: 'ask', id: e.id, at: e.at, tool: bareTool(str(d.tool)), detail: str(d.input) });

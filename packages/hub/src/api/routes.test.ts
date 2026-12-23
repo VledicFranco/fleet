@@ -33,7 +33,6 @@ const OWNER_ONLY = [
   'POST /api/lysica/speech',
   'POST /api/lysica/transcribe',
   'POST /api/tasks/:id/confirm',
-  'POST /api/cards',
   'POST /api/cards/:id/answer',
   'GET /api/vault',
   'PUT /api/vault/:name',

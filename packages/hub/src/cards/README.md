@@ -14,18 +14,19 @@ contract is [`docs/spec.md`](../../../../docs/spec.md) «Decision cards».
 | Who asks | How | How it hears the end |
 |---|---|---|
 | The owner's credential, for a worker or Lysica's session | `ask(card, 'human', sessionId)` | Fleet types the session a note |
+| The supervisor's credential: Lysica, for herself (V-8) | `askAsLysica(card)` | Fleet types a note to the session that is hers by then |
 | The owner's credential, for nobody | `ask(card, 'human')` | it is read back: `get(id)` |
 
-No part of the hub asks yet: the one that will (the event door, E-1) adds its kind of asker then, with how it hears. On a hub
+No other part of the hub asks yet: the one that will (the event door, E-1) adds its kind of asker then, with how it hears. On a hub
 that does not serve (replaced, or just started by fleet-keeper) `ask` and `answer` throw a 503 and write nothing: ask again,
 and the hub that serves takes it. `stateOf(id)` says how a card stands, or that none is kept, for whoever names one (an outside
 event is `carded` only to one that waits, `events/`). `read(id, actor)` is `get` as a credential reads it back: the supervisor's
-with `forYou`, whether it was asked for the session that is Lysica now. What somebody outside wrote goes in `outside` and nowhere else: every other text of a card is shown as
+with `forYou`, whether it is her own or was asked for the session that is Lysica now. What somebody outside wrote goes in `outside` and nowhere else: every other text of a card is shown as
 the asker's own.
 
 ## Boundary
 It decides nothing for the owner, and an unanswered card changes nothing. It does not know who may ask: the routes do
-(the owner's credential alone until V-8). It keeps no copy of the questions Claude Code's own sessions ask: those live in
+(the owner's credential for any session, the supervisor's for Lysica alone). Only the owner answers: `answer` refuses any other (403), as the route does. It keeps no copy of the questions Claude Code's own sessions ask: those live in
 the session (`SessionInfo.pendingPermission`) and are answered on their own route, and a second copy here would go stale
 when someone answers in the terminal. The page draws both alike.
 
@@ -48,6 +49,14 @@ Fleet's goes into a session), `lysica/` (which session is Lysica now, `findLysic
 - **Its asker is gone.** Its session was removed, or ended ten minutes ago: the card is taken back, since nobody would act
   on the answer. A session on a computer that is away still waits, and so does Lysica's while she is down, as Fleet wakes
   her; not once another has her place.
+- **A card of Lysica's own is hers, not her session's** (V-8, `isHers`: made with the supervisor's credential). It is not taken back when her
+  session ends, and goes on to the one that takes her place (`follow`), with the sessions it was typed into before (`into`): one that took the note
+  has heard it. What nobody can know: a session that took it and whose computer never said so; then her next one is told too.
+- **The same question is asked once** (`askedAlready`): the same `what`, letter case, spacing and its last marks aside, on a card of hers that
+  is open, or answered and not heard yet. Nothing cleverer: a wrong match would give the owner's yes to something they were not asked, and
+  her tool tells her to name in `what` the very thing that is decided.
+- **The owner's answer is marked by the hub's record, not by words** (V-8): her note says it in a line of Fleet's own, by the option's id, and its event has `ownerAnswer`
+  (`fleet/prompts.ts`). All else of the card in it is quoted, and the prompt stays untrusted.
 - **The asker hears it at least once, and can tell a repeat.** The answer goes as a note of Fleet's, through `fleet/note.ts` and
   nothing else: what the hub knows refuses it first (its computer away or taking a release, the session not idle, another
   prompt of Fleet's on its way in or a resume prompt waiting, the owner writing there), then the session's computer, which
@@ -72,14 +81,14 @@ Fleet's goes into a session), `lysica/` (which session is Lysica now, `findLysic
 
 ## Inside
 `desk.ts` (asking, answering, ending, telling), `rules.ts` (what a card must be, the numbers; pure), `words.ts` (the note
-a session gets; pure), `desk.testkit.ts` (the tests' desk on a real hub). Nothing is kept in memory that a restart would miss: only when to try again, and since when a
+a session gets, and Lysica's for a card of her own; pure), `desk.testkit.ts` (the tests' desk on a real hub). Nothing is kept in memory that a restart would miss: only when to try again, and since when a
 session is seen to have ended. A hub that does not serve writes nothing: the pages hang on another.
 
 ## Verification
 [`cards.test.ts`](cards.test.ts) (what a card must be, how it ends) and [`telling.test.ts`](telling.test.ts) (who hears
-of it) on a real hub and its file with a clock of their own; [`../api/cards.test.ts`](../api/cards.test.ts) over HTTP
+of it) and [`hers.test.ts`](hers.test.ts) (Lysica's own: whose, heard once by whichever session is hers, not asked twice) on a real hub and its file with a clock of their own; [`../api/cards.test.ts`](../api/cards.test.ts) over HTTP
 and the socket; the digest's list in `../parts.test.ts`; `packages/e2e/tests/cards.spec.ts` against fake-claude: a card
-answered in the tray, read back, heard by its session, and read by Lysica's `fleet_card`.
+answered in the tray, read back, heard by its session, and read by Lysica's `fleet_card`; one asked with her `fleet_card_ask` and heard as her next prompt.
 
 ## Observability
 Audited: `card.create`, `card.answer` (who, which option), `card.withdraw`, `card.told`, `card.lost`. Events:
@@ -87,5 +96,5 @@ Audited: `card.create`, `card.answer` (who, which option), `card.withdraw`, `car
 only waits for is on the card). None carries what somebody outside wrote.
 
 ## Documentation
-This file says why; the spec says what. Who else may ask is V-8's to add (in `api/`), answers that become rules are
+This file says why; the spec says what. Answers that become rules are
 H-10's, money is H-11's.

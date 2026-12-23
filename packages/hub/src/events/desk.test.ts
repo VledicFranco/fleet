@@ -225,7 +225,7 @@ test('H-9: an event is carded to a decision card that waits for the owner as car
     assert.deepEqual(b.one.triage(1, { outcome: 'carded', ref: `card:${card}` }, 'supervisor').decided?.ref, `card:${card}`);
     assert.deepEqual(b.one.triage(2, { outcome: 'carded', ref: 'board:trip' }, 'supervisor').decided?.ref, 'board:trip');
     assert.deepEqual([b.one.get(1).state, b.one.get(2).state], ['carded', 'carded']);
-    assert.match(CARDED_WHERE, /card:<id> for a decision card that still waits for the owner, board:<id> for a card of your board that asks the owner \(board_pin, a line with needsOwner\)/);
+    assert.match(CARDED_WHERE, /card:<id> for a decision card that still waits for the owner, board:<id> for a card of your board that asks the owner \(board_pin, a line with needsOwner\)\. You ask the owner yourself with fleet_card_ask/);
   } finally { b.close(); }
 });
 

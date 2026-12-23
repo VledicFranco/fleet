@@ -4,18 +4,24 @@
 // (api/feature.ts): a hub on trial, or one that was replaced, shares the file with the one that has the port. Why it does what
 // it does: README.md.
 import crypto from 'node:crypto';
-import { DecisionCard, promptWords, type Actor, type CardAsker, type CardState, type HubToBrowser, type ReadCard } from '@fleet/protocol';
+import { DecisionCard, promptWords, type Actor, type CardAsker, type AskedCard, type CardState, type HubToBrowser, type ReadCard, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import { LYSICA_RETIRED, noteRefusal, typeNote, type Hub } from '../fleet/index.ts';
-import { findLysica, readList } from '../lysica/index.ts';
+import { noteRefusal, replacedSessions, typeNote, type Hub } from '../fleet/index.ts';
+import { findLysica } from '../lysica/index.ts';
 import type { FeatureState } from '../store/index.ts';
-import { CARD_RULES, endedAt, forgotten, fullRefusal, readCard } from './rules.ts';
+import { askedAlready, CARD_RULES, endedAt, forgotten, fullRefusal, isHers, readCard } from './rules.ts';
 import { endNote } from './words.ts';
 
 const CARDS = 'cards';
-/** `typed`: how many times its end was typed, or may have been, into the session that asked. */
-interface Kept { card: DecisionCard; typed: number }
-const readKept = (v: unknown): Kept => ({ card: DecisionCard.parse((v as Kept).card), typed: Number((v as Kept).typed) || 0 });
+/**
+ * `typed`: how many times its end was typed, or may have been, into the session that asked. `into`: the sessions of Lysica's
+ * from before, for a card of hers that went on to her next one: any of them may have taken it.
+ */
+interface Kept { card: DecisionCard; typed: number; into?: string[] }
+const readKept = (v: unknown): Kept => {
+  const { card, typed, into } = v as Kept;
+  return { card: DecisionCard.parse(card), typed: Number(typed) || 0, ...(Array.isArray(into) ? { into: into.map(String) } : {}) };
+};
 
 /**
  * What came of telling a session. `waits`: why it cannot hear now; `refused` when its computer said so (its prompt box holds
@@ -74,6 +80,20 @@ export class CardDesk {
     return this.create(input, by, { kind: 'session', name: s.name, sessionId: s.id, nodeId: s.nodeId });
   }
 
+  /**
+   * A card of Lysica's own (V-8), by the supervisor's credential: its answer goes to whichever session is hers by then. The
+   * question she asks already is not asked twice (`already`): she gets that card as it stands, and nothing is written.
+   */
+  askAsLysica(input: unknown): AskedCard {
+    this.mustServe();
+    const her = this.lysica();
+    if (!her) throw new HttpError(409, 'no session of Lysica\'s runs: nobody would hear the answer');
+    const { what } = readCard(input, this.now());
+    const same = askedAlready(this.all().map((k) => this.settle(k).card), what);
+    if (same) return { ...same, already: true };
+    return this.create(input, 'supervisor', { kind: 'session', name: her.name, sessionId: her.id, nodeId: her.nodeId });
+  }
+
   private create(input: unknown, by: Actor, asker: CardAsker): DecisionCard {
     const now = this.now();
     const { money: _refused, ...asked } = readCard(input, now);
@@ -97,16 +117,19 @@ export class CardDesk {
   get(id: string): DecisionCard { return this.kept(id).card; }
 
   /**
-   * A card as `by` reads it back. The supervisor is told whether it was asked for her session now (`forYou`), by that
+   * A card as `by` reads it back. The supervisor is told whether it is her own (made with her credential) or was asked for her session now (`forYou`), by that
    * session's id, never a name: a worker may be called Lysica too, and a note of Fleet's about a card asked for another
    * session, or for one of hers that was retired, is no answer for her (her charter).
    */
   read(id: string, by: Actor): ReadCard {
     const { card } = this.kept(id);
     if (by !== 'supervisor') return card;
-    const her = findLysica(this.hub.sessions.values(), undefined, readList(this.hub.db.setting(LYSICA_RETIRED)));
-    return { ...card, forYou: her !== null && card.asker.sessionId === her.id };
+    const her = this.lysica();
+    return { ...card, forYou: her !== null && (isHers(card) || card.asker.sessionId === her.id) };
   }
+
+  /** The session that is Lysica now: never one her keeper replaced. */
+  private lysica(): SessionInfo | null { return findLysica(this.hub.sessions.values(), undefined, replacedSessions(this.hub)); }
 
   /** How the card by this id stands, or null when none is kept: an outside event is carded only to one that waits (events/). */
   stateOf(id: string): CardState | null { return this.state.get(id)?.card.state ?? null; }
@@ -116,6 +139,8 @@ export class CardDesk {
 
   /** The owner's tap. The first one counts: the same again changes nothing (an answer that was lost on its way), another is refused. */
   answer(id: string, option: unknown, by: Actor): DecisionCard {
+    // The route is the owner's alone; said here too, as what goes to the asker calls it the owner's answer.
+    if (by !== 'human') throw new HttpError(403, 'only the owner answers a decision card');
     this.mustServe();
     const k = this.kept(id);
     const { card } = this.settle(k);
@@ -144,14 +169,35 @@ export class CardDesk {
 
   /** The card as it is at this moment: one past its end, or whose asker is gone, waits for the owner no more. */
   private settle(k: Kept): Kept {
+    this.follow(k);
     if (k.card.state !== 'open') return k;
-    const gone = this.gone(k.card.asker);
+    // One of Lysica's own outlives her session: Fleet wakes her, or starts her again, and it is hers still.
+    const gone = isHers(k.card) ? null : this.gone(k.card.asker);
     if (gone) this.withdraw(k, gone);
     else if (Date.parse(k.card.until) <= this.now()) {
       this.end(k, { state: 'expired' });
       this.hub.event({ kind: 'card.expired', actor: 'system', ...refs(k.card), data: { card: k.card.id } });
     }
     return k;
+  }
+
+  /**
+   * A card of Lysica's own goes on to the session that took her place: once the one it was asked from was replaced by her
+   * keeper, ended, or is gone from a computer that has reported. Where it was typed already is kept, so that a session of hers
+   * that took it is still heard; the next one gets its three typings anew.
+   */
+  private follow(k: Kept): void {
+    const { id, asker, state, told } = k.card;
+    if (!isHers(k.card) || !(state === 'open' || told === 'waiting') || this.telling.has(id)) return;
+    const her = this.lysica();
+    if (!her || her.id === asker.sessionId) return;
+    const was = this.hub.sessions.get(asker.sessionId!);
+    const left = replacedSessions(this.hub).has(asker.sessionId!) || (was ? was.state === 'exited' : this.hub.reported.has(asker.nodeId!));
+    if (!left) return;
+    if (k.typed > 0) k.into = [...(k.into ?? []), asker.sessionId!];
+    k.typed = 0;
+    this.later.delete(id);
+    this.save(k, { asker: { ...asker, sessionId: her.id, nodeId: her.nodeId } });
   }
 
   /**
@@ -231,6 +277,9 @@ export class CardDesk {
   private async tellSession(k: Kept): Promise<Told> {
     const { id, asker } = k.card;
     const s = this.hub.sessions.get(asker.sessionId!);
+    // Taken by a session of hers from before: heard, and not to be told again to the one she is now.
+    if (k.into?.some((was) => this.heard(was, k.card))) return 'told';
+    if (!s && isHers(k.card)) return { waits: 'Lysica is not running' };
     if (!s) return this.hub.reported.has(asker.nodeId!) ? { lost: 'the session that asked was removed' } : { waits: 'its computer is away' };
     // Typed before, by this hub or one that died or timed out meanwhile: the session itself says whether it took it.
     if (k.typed > 0 && this.heard(s.id, k.card)) return 'told';
@@ -238,7 +287,7 @@ export class CardDesk {
     if (waits !== null) return { waits };
     if (k.typed >= CARD_RULES.typings) return { lost: `typed ${k.typed} times, and never taken` };
     this.countTyped(k, 1);
-    const r = await typeNote(this.hub, s, endNote(k.card), 'decision card');
+    const r = await typeNote(this.hub, s, endNote(k.card), 'decision card', k.card.answer?.by === 'human' ? { card: id, option: k.card.answer.option } : undefined);
     if (r.how === 'taken') return 'told';
     return r.how === 'no' ? { waits: r.error ?? 'it was not typed', refused: true } : { failed: r.error ?? 'typed, but it was not taken' };
   }

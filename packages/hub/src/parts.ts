@@ -40,7 +40,7 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
   // What is asked of the owner (H-9): kept in the hub's file, told to every page, and its answer to whoever asked.
   const cards = new CardDesk(hub);
   // What Lysica needs to go on when Claude Code starts her conversation (A-17): her computer asks for it, or her tool does.
-  // What the owner's tray shows is in it: the decision cards, and of the plugins the board's lines that ask the owner, her own way to ask until V-8.
+  // What the owner's tray shows is in it: the decision cards, and of the plugins the board's lines that ask the owner.
   const digest = new Digest(hub, feed?.store ?? null, { cards: { unanswered: () => waitingCards(cards.open()) }, plugins: () => plugins.host?.state() ?? [] });
   hub.digestFor = (nodeId, ask) => digest.forStart(nodeId, ask);
   return {

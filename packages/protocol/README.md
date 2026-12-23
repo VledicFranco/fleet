@@ -37,7 +37,7 @@ when the two disagree, this package wins.
     `FleetEvent`, the log of what Fleet did;
   - what is asked of the owner (`src/cards.ts`, H-9): `NewDecisionCard` as an asker hands it in (all that is missing refused at
     once), `DecisionCard` as the hub keeps it and sends it to every page (`cards` on connect, then `card`), `ReadCard` (a card
-    read back, `GET /api/cards/:id`, with `forYou` for the supervisor's token alone: whether it was asked for her session), `DecisionOption`,
+    read back, `GET /api/cards/:id`, with `forYou` for the supervisor's token alone: whether it is hers), `AskedCard` (what asking answers the supervisor), `DecisionOption`,
     `CardAsker`, `CardState`, `OutsideWords` and `CARD_LIMITS`; and what the hub logs of a card (`src/cardlog.ts`): `CARD_AUDITS`,
     `CARD_EVENTS`, `CARD_LOG`, which the page has words for;
   - the frame codec, keys, names, what a session waits for and how a prompt it took is read, below;

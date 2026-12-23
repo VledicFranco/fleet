@@ -103,7 +103,7 @@ reloads on its own: a half-typed prompt to a session or to Lysica survives a rel
 - **A browser's request** (`/api/login`, any request with the cookie, any without a bearer token) gets 403 unless its `Host` is one the hub answers to (an IP address, `localhost`, `*.ts.net`, the public URL's host, `FLEET_HUB_ALLOWED_HOSTS`: against DNS rebinding), its `Origin`, when sent, matches `Host` (another port on the same computer is the same site to the cookie; http or https only, names compared in lower case without a trailing dot, ports equal with an unwritten Origin port taken as its scheme's default; a `Host` without a port matches only an `https` Origin without one, since that is `tailscale serve` and an http page on port 80 must not pass for it; a hub on plain port 80 is not supported), and a POST is `content-type: application/json` (no form). That 403 is `{error, refused: true}`. A request with a bearer token and no cookie is not checked.
 - **Supervisor (MCP):** `Authorization: Bearer <FLEET_API_TOKEN>`. The actor is always `supervisor`; no header changes it. Her `fleet` MCP server also sends `x-fleet-mcp: states-only` (A-3): it says that server answers states only. It widens nothing: without it, the fleet's state the hub serves her counts as a read of outside text, and each `gate.shadow` audit says whether the write carried it («Provenance gate, shadow mode»).
 - **Owner scripts (and e2e):** `Authorization: Bearer <FLEET_OWNER_TOKEN>`. The actor is `human`. This token is never given to a session.
-- **Human-only endpoints:** grant changes, autoRotate changes, accepting suggestions, account creation, removal and login, making and answering a decision card. A supervisor bearer gets 403 on these.
+- **Human-only endpoints:** grant changes, autoRotate changes, accepting suggestions, account creation, removal and login, answering a decision card. A supervisor bearer gets 403 on these.
 - **Nodes:** connect to `/ws/node` with `Authorization: Bearer <FLEET_NODE_TOKEN>`. A wrong token gets 401 at upgrade.
 - **A session granted vault secrets:** `Authorization: Bearer <its vault token>` on `GET /api/vault/session/:name` only; it reads the names granted to that session while it exists, nothing else (every other route: 401).
 - **A sender of outside events:** the signature of its own request (Standard Webhooks, ADR-020), on `POST /api/webhooks/:origin` only. It makes the caller nobody: its event is kept, nothing else (every other route: 401), and no Fleet credential takes its place there. The check on a browser's request above applies to it too, so a sender calls the hub by a `Host` it answers to, with `content-type: application/json`.
@@ -226,11 +226,13 @@ POST   /api/tasks/:id/confirm {ok}      (human only) -> TaskInfo  (the owner's w
 GET    /api/cards                       -> {cards: DecisionCard[]}  (every card kept, the newest first: those that wait, and how the others ended and
                                             whether their asker heard; see «Decision cards»)
 GET    /api/cards/:id                   -> DecisionCard  (404 none; Lysica's `fleet_card`; to the supervisor's token with `forYou`: whether it
-                                            was asked for the session that is Lysica now, by its id)
-POST   /api/cards {what, why, options, recommend, undo, until?, outside?, sessionId?} (human only) -> DecisionCard  (asks the owner; with
+                                            is a card of hers, or was asked for the session that is Lysica now, by its id)
+POST   /api/cards {what, why, options, recommend, undo, until?, outside?, sessionId?} -> DecisionCard  (asks the owner; the owner's credential with
                                             `sessionId` for that worker or supervisor, which is told the answer (404 no such session, 400 a login
                                             or probe session, 409 it has ended); 400 with all that is missing or wrong at once; 403 `money`; 429
-                                            five wait from that asker, or twenty in all; 503 on standby; audited `card.create`)
+                                            five wait from that asker, or twenty in all; 503 on standby; audited `card.create`.
+                                            The supervisor's token (Lysica's `fleet_card_ask`) makes a card of her own, and gets it with `already: true`
+                                            where she asks that question already; 403 with a `sessionId`; 409 no session of hers runs)
 POST   /api/cards/:id/answer {option}   (human only) -> DecisionCard  (the first answer counts and the same one again changes nothing; 400 no
                                             such option; 404 no such card; 409 answered otherwise, taken back or over; 503 on standby; audited
                                             `card.answer` {option, label})
@@ -504,6 +506,8 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
     and the hub that took over finds it taken.
   - **At a gate** (`state: gate`, a login screen, where the page tells the owner to paste the code), a prompt is typed and nothing of its words is
     kept (P-3): it never waits in `prompts.sent`, and `audit.prompt` is `{gate, reason, accepted}`, without `text`. That goes for every session.
+  - **The owner's answer to a decision card** (V-8): a note that brings one is kept with it, and the event of the prompt that is that note alone has `ownerAnswer: {card, option}`
+    beside `sentBy: system`; what a node writes under that name is dropped. It says whose answer it is, and lifts no integrity.
   - A worker's prompts are not told apart (`null`). Events from before this have no `sentBy`: after the update, too, her conversation counts
     as `untrusted` until its next fresh start.
 - **The supervisor's budget (V-4)**, `packages/hub/src/rules/budget.ts` and `fleet/budget.ts`. Three limits, each off
@@ -599,8 +603,8 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
     anything marked `outside`. Built from the hub's records each time, never from a transcript.
   - **What waits for the owner** is every kind the page's tray shows (`packages/web/src/decisions/decide.ts`, `packages/web/UX.md` rule 2), from
     the same records by the same rules: first the cards that ask the owner: the decision cards that wait (`card card:<id>` and when it was
-    asked, never a word of it: whoever asked may have been steered by what they read), then the board's lines with `needsOwner`, her own
-    way to ask until V-8 (`card board:<id>`, as an event `carded` there names it, with how many of its lines wait and when she
+    asked, never a word of it: whoever asked may have been steered by what they read), then the board's lines with `needsOwner`
+    (`card board:<id>`, as an event `carded` there names it, with how many of its lines wait and when she
     pinned it); then the accounts to log in to Claude on a computer that answers; suggestions, tasks waiting for their word, and
     workers and supervisors at a permission question (with its tool as her status names it, `askedTool`: Claude Code's own name,
     `an MCP tool` or `a tool`; never what it wants to run), at a gate or limited,
@@ -959,7 +963,7 @@ source), `packages/hub/src/time-place/` (the clock and the weather), routes in `
 - **Outcomes:** `ignored`, `noted`, `attached`, `started`, `carded`; the last three need `ref` (`workstream:3`, `task:12`,
   `session:<id>`, `card:<id>`, `board:<id>`). A workstream and a decision card must be there (404); `attached` takes a workstream and
   nothing else (400), and only an open one (409), and `card:` only a card that still waits for the owner (409); the others are not checked. A carded event names its card: `card:<id>` a decision card («Decision cards»), `board:<id>` a
-  card of the board that asks the owner (`board_pin`, a line with `needsOwner`), which is how Lysica asks herself until V-8. A task
+  card of the board that asks the owner (`board_pin`, a line with `needsOwner`). Lysica asks the owner herself with `fleet_card_ask` («Decision cards»). A task
   counts as `started` once it is filed, also while it waits for room on its computer («Tasks»); a worker refused for lack of room
   (409, «What sessions take») started nothing, so its event goes on waiting. Who decided is the credential's. A decision can be
   changed, never back to waiting, and the owner's never by Lysica; the same one sent again changes nothing. A decided event goes
@@ -1038,8 +1042,22 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
   and `money: true` is refused (403) until the owner's device can prove the tap (H-11). A card never changes: another question is
   another card.
 - **Who asks.** The owner's credential, for a worker or supervisor session (`sessionId`, `asker.kind: session`), which is told the
-  answer, or for nobody (`asker.kind: owner`). The supervisor's token may read cards, never make or answer one (403): who else may
-  ask is V-8's, and a part of the hub asking is E-1's. At most 5 wait from one asker and 20 in all; the next is refused (429) and none is dropped.
+  answer, or for nobody (`asker.kind: owner`). The supervisor's token, for Lysica herself (next). It never answers one, her own included
+  (403). A part of the hub asking is E-1's. At most 5 wait from one asker and 20 in all; the next is refused (429) and none is dropped.
+- **A card of Lysica's own (V-8):** made with the supervisor's token (`by: supervisor`), by her tool `fleet_card_ask`, which answers with the
+  card's id, state and end alone (it is in `STATES_ONLY_TOOLS`). Whose it is the credential says: the hub fills in her session (`findLysica`),
+  and a request that names a session (403), an asker, an answer or who made it (400) is refused; with no session of hers running, 409. The hub
+  cannot tell supervisors apart (one token), so a card any of them asks is Lysica's. It passes no provenance gate: what the gate would do is ask the owner.
+  - **The same question is not asked twice:** while a card of hers with the same `what` is open, or answered and she has not heard it yet, she gets
+    that card (`already: true`) and nothing is written. The same is: letter case, spacing and the marks at its end (`. ? ! …`) aside, those very
+    characters. `why`, options and end are not compared: the card stands as first asked.
+  - **It outlives her session:** it is never taken back because her session ended. Once her keeper replaced that session, or it ended or is gone and
+    another is hers, the card is that one's (`asker.sessionId` changes, and nothing else of the card). The answer is typed there with
+    three typings anew, unless a session of hers it was typed into before took it.
+  - **Her prompt** says the answer first, in Fleet's words: `The owner's answer, given on <time>: option «<id>».`, then the question and that option's label
+    as quotes from her card. The hub marks that prompt's event with `ownerAnswer: {card, option}` when she took it alone and whole («Who sent a prompt»): its own record,
+    which no words and no node can write, only for a card the owner's credential answered. Her page says so («A note from Fleet: your answer to a card»).
+    `sentBy` stays `system`, and the gate counts the prompt as `untrusted` as every note, since it quotes the card.
 - **The answer:** the first one counts, kept with who and when (`answer {option, by, at}`); the same one again changes nothing, another
   is refused (409). Nobody answered by `until`: `expired`, and the asker is told that silence is no yes. Its session removed, or ended
   ten minutes ago: `withdrawn` (Lysica's waits while Fleet wakes her, not once another took her place); a session on a computer

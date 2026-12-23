@@ -79,7 +79,7 @@ export const DecisionCard = z.object({
   undo: z.string(),
   outside: z.array(OutsideWords).optional(),
   asker: CardAsker,
-  /** Whose credential made it: the owner's (`human`) until V-8 says who else may. */
+  /** Whose credential made it: the owner's (`human`), or the supervisor's, and then it is Lysica's own (V-8) and goes on to the session that takes her place. */
   by: Actor,
   createdAt: z.string(),
   until: z.string(),
@@ -93,8 +93,11 @@ export const DecisionCard = z.object({
 });
 export type DecisionCard = z.infer<typeof DecisionCard>;
 
+/** What `POST /api/cards` answers the supervisor: her card, or with `already` the one of hers that asks this question already (V-8). */
+export type AskedCard = DecisionCard & { already?: boolean };
+
 /**
- * A card read back (`GET /api/cards/:id`). To the supervisor's token alone the hub adds `forYou`: whether it was asked for the
+ * A card read back (`GET /api/cards/:id`). To the supervisor's token alone the hub adds `forYou`: whether it is her own or was asked for the
  * session that is Lysica now, by that session's id, never by a name (a worker may be called Lysica too).
  */
 export type ReadCard = DecisionCard & { forYou?: boolean };

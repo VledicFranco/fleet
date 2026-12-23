@@ -18,7 +18,7 @@ function tools(answer: (path: string) => unknown) {
     return { status: 200, data };
   };
   registerCardTools(server, { call } as unknown as FleetClient);
-  return { names: [...run.keys()], calls, call: (a: Record<string, unknown>) => run.get('fleet_card')!(a) };
+  return { names: [...run.keys()], calls, call: (a: Record<string, unknown>) => run.get('fleet_card')!(a), ask: (a: Record<string, unknown>) => run.get('fleet_card_ask')!(a) };
 }
 
 /** The answer in its two parts: Fleet's own JSON, and the fenced words, a line each. Anything else is no answer of this tool. */
@@ -40,7 +40,7 @@ const card: ReadCard & { later: string } = {
 
 test('H-9: fleet_card reads one card from the hub, by its id or as card:<id>, and says how it ended and that the owner chose it', async () => {
   const t = tools(() => card);
-  assert.deepEqual(t.names, ['fleet_card']);
+  assert.deepEqual(t.names, ['fleet_card_ask', 'fleet_card']);
   const r = await t.call({ id: `card:${ID}` });
   assert.deepEqual(t.calls, [['GET', `/api/cards/${ID}`]]);
   assert.deepEqual(parts(r.content[0].text), {
@@ -51,6 +51,19 @@ test('H-9: fleet_card reads one card from the hub, by its id or as card:<id>, an
     theirs: [{ what: 'Release tonight?' }, { option: 'now', label: 'Put it online' }, { option: 'later', label: 'Wait for tonight' }],
   });
   assert.ok(!r.content[0].text.includes('PLANTED'), 'nothing outside wrote, no cost, why or undo, nor a field a newer hub adds');
+});
+
+test('V-8 AC-1 AC-3: fleet_card_ask hands the hub the card as she wrote it and answers with its id and state alone, and whether she asked it already', async () => {
+  const { what, why, options, recommend, undo, outside } = card;
+  const mine = { what, why, options, recommend, undo, outside, money: true };
+  const open = { ...card, state: 'open', answer: undefined };
+  const t = tools(() => open);
+  const said = async (r: Promise<{ content: Array<{ text: string }> }>) => JSON.parse((await r).content[0].text) as unknown;
+  assert.deepEqual(await said(t.ask(mine)), { id: ID, state: 'open', until: card.until, already: false });
+  assert.deepEqual(t.calls, [['POST', '/api/cards', mine]], 'money too: the hub refuses it, nothing here drops it');
+  assert.deepEqual(await said(tools(() => ({ ...open, already: true })).ask(mine)), { id: ID, state: 'open', until: card.until, already: true });
+  const no = await tools(() => new Error('400: not a decision card: "undo" (how it is undone) is missing')).ask(mine);
+  assert.deepEqual([no.isError, no.content[0].text], [true, '400: not a decision card: "undo" (how it is undone) is missing']);
 });
 
 test('H-9: a card the hub says was asked for another session reads forYou false, whatever name it was asked for; so does one from a hub that does not say', async () => {

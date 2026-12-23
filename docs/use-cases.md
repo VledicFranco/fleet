@@ -71,7 +71,7 @@ opinion: nothing counts the owner's minutes until H-12 is built.
 ### UC-8 · One card, wherever I am · part
 - «What do you need from me?» → one card: what, why, options, cost, her advice, how it is undone; one tap.
 - **Today:** one tap answers Claude Code's own questions (`packages/e2e/tests/ux.spec.ts:110`), suggestions and tasks
-  (`supervisor.spec.ts:54`, `:130`), with no cost, advice or undo, and she cannot raise such a card. **Missing:** H-9, V-8;
+  (`supervisor.spec.ts:54`, `:130`), with no cost, advice or undo; a decision card has them (H-9), and she asks by one herself (V-8, `cards.spec.ts`);
   **no issue:** a phone whose page is closed. The service worker never listens for a push (`packages/web/src/sw.js:10-23`),
   and H-9 sends a card «to every open page». **Owner:** whether a push service may carry it.
 - **Passes when** `[free]` a card made through the API is answered in one tap, its asker reads the answer, and one without

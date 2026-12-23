@@ -6,7 +6,7 @@ import type { CardItem, DecisionCard, PluginCard, PluginState } from '@fleet/pro
 import type { TroubledConnection, WaitingCard } from './records.ts';
 
 /**
- * Lysica's own board. Until she may ask by a decision card (V-8), a line of hers there that needs the owner is how she asks
+ * Lysica's own board. She asks by a decision card (V-8); a line of hers there that needs the owner still asks
  * them, and an event she sends them is `carded` as `board:<its card>` (@fleet/protocol CARDED_WHERE): her questions, listed first.
  */
 export const BOARD = 'board';

@@ -15,8 +15,10 @@ import { HttpError } from '../errors.ts';
 import type { FeatureState } from '../store/index.ts';
 
 export const SENT = 'prompts.sent';
+/** The owner's tap on a decision card that a note of Fleet's brings (V-8): ids alone, never a word of the card. */
+export interface OwnerAnswer { card: string; option: string }
 /** A prompt on its way: when it was sent (ms), by whom, and its words alone, one space between each (`promptWords`, @fleet/protocol). */
-export interface Sent { at: number; by: Actor; text: string }
+export interface Sent { at: number; by: Actor; text: string; answer?: OwnerAnswer }
 export const readSent = (v: unknown): Sent[] => {
   const one = (s: Partial<Sent> | null): boolean => typeof s?.at === 'number' && typeof s.by === 'string' && typeof s.text === 'string';
   if (!Array.isArray(v) || !v.every(one)) throw new Error('not a list of sent prompts');
@@ -76,8 +78,8 @@ export class SentPrompts {
    * supervisor's never waits at its computer for its turn behind another prompt of Fleet's (`waits` false: session.submit `wait: false`):
    * whether she may prompt it was judged as she sent it, and the owner may take her grant back meanwhile; refused, sent again, it is judged again.
    */
-  async submit(s: SessionInfo, text: string, by: Actor, how: PromptMethod = 'session.submit'): Promise<RpcResults['session.submit']> {
-    const takeBack = this.sent(s, text, by); // first: she may take it before her computer has answered
+  async submit(s: SessionInfo, text: string, by: Actor, how: PromptMethod = 'session.submit', answer?: OwnerAnswer): Promise<RpcResults['session.submit']> {
+    const takeBack = this.sent(s, text, by, answer); // first: she may take it before her computer has answered
     try { return await this.h.type(s, text, how, by !== 'supervisor'); } catch (e) {
       if (e instanceof HttpError && e.unsent) takeBack();
       throw e;
@@ -87,13 +89,15 @@ export class SentPrompts {
   /**
    * An event's data as the hub records it. A prompt's says who sent it (`sentBy`; null: nobody did through Fleet, or the
    * session is not a supervisor, whose prompts are not told apart). It is this hub's word, whatever the node wrote there.
-   * The whole of a long prompt (`whole`) serves this alone, and is not kept.
+   * The whole of a long prompt (`whole`) serves this alone, and is not kept. A note of Fleet's that brings the owner's answer to a
+   * decision card, and nothing else with it, is marked with that answer (`ownerAnswer`), which no words can write.
    */
   signed(nodeId: string, e: NewFleetEvent): NewFleetEvent['data'] {
     if (e.kind !== 'hook.UserPromptSubmit') return e.data;
-    const { whole, ...data } = e.data;
+    const { whole, ownerAnswer: _notTheNodes, ...data } = e.data;
     const prompt = all(String(data.prompt ?? ''), whole);
-    return { ...data, sentBy: prompt !== null && e.sessionId && this.hers(e.sessionId, nodeId) ? this.taken(e.sessionId, prompt) : null };
+    const took = prompt !== null && e.sessionId && this.hers(e.sessionId, nodeId) ? this.taken(e.sessionId, prompt) : null;
+    return { ...data, sentBy: took?.by ?? null, ...(took?.answer ? { ownerAnswer: took.answer } : {}) };
   }
 
   /** Her session, on the computer it is on. A worker's events and prompts never reach the file, not even to find nothing there. */
@@ -113,10 +117,10 @@ export class SentPrompts {
   }
 
   /** Keeps that `by` sends these words to her. Call what this returns if they never left. At a gate, nothing is kept. */
-  private sent(s: SessionInfo, text: string, by: Actor): () => void {
+  private sent(s: SessionInfo, text: string, by: Actor, answer?: OwnerAnswer): () => void {
     const words = promptWords(text);
     if (s.role !== 'supervisor' || s.state === 'gate' || !words) return () => {};
-    const sent: Sent = { at: Date.now(), by, text: words };
+    const sent: Sent = { at: Date.now(), by, text: words, ...(answer ? { answer } : {}) };
     this.guarded(() => this.change(s.id, (all) => [...all, sent]));
     return () => this.guarded(() => this.change(s.id, (all) => {
       const i = all.findIndex((x) => x.at === sent.at && x.by === sent.by && x.text === sent.text);
@@ -124,16 +128,18 @@ export class SentPrompts {
     }));
   }
 
-  /** She took this whole prompt: who sent it, or null when its words are not, every one of them, what somebody sent. */
-  private taken(id: string, prompt: string): Actor | null {
+  /** She took this whole prompt: who sent it (null when its words are not, every one of them, what somebody sent), and the owner's answer it is, if it is that alone. */
+  private taken(id: string, prompt: string): { by: Actor | null; answer?: OwnerAnswer } | null {
     return this.guarded(() => {
       let by = null as Actor | null;
+      let answer: OwnerAnswer | undefined;
       this.change(id, (all) => {
         const took = made(prompt, all);
         by = LEAST.find((x) => took?.some((s) => s.by === x)) ?? null;
+        answer = took?.length === 1 && by === 'system' ? took[0].answer : undefined;
         return took ? all.filter((s) => !took.includes(s)) : all;
       });
-      return by; // only once what she took is no longer waiting
+      return { by, answer }; // only once what she took is no longer waiting
     }) ?? null;
   }
 

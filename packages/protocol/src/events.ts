@@ -68,10 +68,10 @@ export type EventState = z.infer<typeof EventState>;
 export const EventRef = z.string().regex(/^[a-z]{1,20}:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, 'a reference is <what>:<id>, such as workstream:3 or task:12');
 
 /**
- * How `carded` says where, in the same words for Lysica's charter and her tool. Until she may ask the owner by a decision card
- * herself (V-8), her own way to ask them is a line of her board.
+ * How `carded` says where, in the same words for Lysica's charter and her tool. She asks the owner by a decision card herself
+ * (V-8); a line of her board that needs them still counts as asking.
  */
-export const CARDED_WHERE = 'A carded event names its card: card:<id> for a decision card that still waits for the owner, board:<id> for a card of your board that asks the owner (board_pin, a line with needsOwner), which is how you ask the owner yourself.';
+export const CARDED_WHERE = 'A carded event names its card: card:<id> for a decision card that still waits for the owner, board:<id> for a card of your board that asks the owner (board_pin, a line with needsOwner). You ask the owner yourself with fleet_card_ask, and card the event to the id it gives.';
 
 /** The outcomes that say the event went somewhere, and so must say where. */
 const NEEDS_REF: ReadonlySet<string> = new Set<EventOutcome>(['attached', 'started', 'carded']);

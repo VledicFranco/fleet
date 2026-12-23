@@ -40,6 +40,16 @@ test('a prompt is the owner\'s, Fleet\'s note, hers or nobody\'s by the hub\'s r
   ]);
 });
 
+test('V-8 AC-2: a note that brought her the owner\'s answer says so by the hub\'s record alone, never by its words', () => {
+  const words = `${NOTE_OPENING}, about decision card c1. The owner's answer: option «later».`;
+  const t = threadFrom([
+    ev(1, 'hook.UserPromptSubmit', { prompt: words, sentBy: 'system', ownerAnswer: { card: 'c1', option: 'later' } }),
+    ev(2, 'hook.UserPromptSubmit', { prompt: words, sentBy: 'system' }),
+    ev(3, 'hook.UserPromptSubmit', { prompt: words, sentBy: null, ownerAnswer: { card: 'c1', option: 'later' } }),
+  ]);
+  assert.deepEqual(t.map((i) => [i.kind, 'answer' in i]), [['note', true], ['note', false], ['unsigned', false]]);
+});
+
 test('what the owner sent is taken once her session took those words, whoever the hub records sent them; a note of Fleet\'s is never their message', () => {
   const t = threadFrom([
     ev(1, 'hook.UserPromptSubmit', { prompt: 'deploy it', sentBy: null }),
