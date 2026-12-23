@@ -50,7 +50,7 @@ worker's «Stop» ends its session, and the stop button of her chat is there onl
 
 | Goes by the screen | Why |
 |---|---|
-| mode `plan`, but for the plan itself | auto mode decides there by default. In the trial it let reads outside the folder through unasked; what it could not check got a dialog and no hook. `classifyScreen` does not know that dialog: as today it gets no card and is answered in its terminal, until slice 3 |
+| mode `plan`, but for the plan itself | auto mode decides there by default. In the trial it let reads outside the folder through unasked; what it could not check got a dialog and no hook. `classifyScreen` does not know that dialog: it is answered in its terminal, and until slice 3 it gets no card, as today |
 | mode `auto` | Claude Code [can ignore the hook's yes](https://code.claude.com/docs/en/permission-modes#critical-path-removals-in-each-permission-mode) to a dangerous `rm`, whose dialog [says no by itself after two minutes](https://code.claude.com/docs/en/permission-modes#time-limits-and-denials-in-auto-and-bypasspermissions-modes). Part B tries it |
 | modes `bypassPermissions`, `dontAsk` and any Fleet does not know | the first has the same two minutes and was not tried; the second refuses and does not ask |
 | the sandbox's network question; a teammate's question, asked in its lead's terminal ([#82418](https://github.com/anthropics/claude-code/issues/82418)) | no hook comes |
@@ -202,9 +202,9 @@ Each slice goes out alone and leaves nothing half wired. Two days each is a gues
 
 1. **The main conversation's yes, no and «stop asking» by the hook.** The port and the wire first, with a test for each side; then the held request,
    its limit, the pairing, the version list, decision 5's second with its own test, a fake-claude that reads the hook's answer and closes or leaves its
-   request as the real one does, and Lysica's keys refused there. Decision 4's no has two tests: a long command allowed in the terminal while a second
-   dialog stands, and a read let run by the «more» to another while the next call's dialog stands. After the card's no that command still runs, and in
-   both the question that stands still asks.
+   request as the real one does, and Lysica's keys refused there. Decision 4's no has two tests. A long command allowed in the terminal, while a second
+   dialog stands: after the card's no it still runs, and the second still asks. And a read let run by the «more» to another, in the moment before the
+   node hears that it ran: the no that goes then has no `interrupt`. Once the node has heard, nothing is sent (decision 3).
    *Useful alone:* a yes to such a call cannot reach another, and one whose dialog is taller than the screen is answered from the phone. It does nothing
    for agents.
 2. **Agents.** First the card shows the whole call: a write's content, an edit's two sides, every argument of an MCP tool, no cut at 4,000 characters,
