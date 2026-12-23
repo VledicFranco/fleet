@@ -24,6 +24,7 @@ export function Dock({ lost }: { lost: boolean }) {
   const [asked, setAsked] = useState<{ text: string; about: typeof shown } | null>(null);
   const { looking } = useOnItsWay(LINE);
   const [busy, setBusy] = useState(false);
+  /** The session of hers that was let into its folder, for as long as it is not known whether that counted. */
   const speaking = useSyncExternalStore(speaker.subscribe, speaker.getSpeaking);
   const recording = useSyncExternalStore(recorder.subscribe, recorder.getRecording);
   useVoice();

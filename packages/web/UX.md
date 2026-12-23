@@ -251,7 +251,8 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - An answer that was not taken says so («Your answer did not go through»), with the hub's reason under it, wherever it was given: in
   the tray, on that card elsewhere, in a session's panel, to her folder in the dock. One whose reply was
   lost stands as given until the hub and the computer it was for are both back: no longer asked there, it counted, and nothing is
-  said; still asked, it says so. That its card left the page meanwhile is a sign of neither.
+  said; still asked, it says so. That its card left the page meanwhile is a sign of neither. No more than that one question stands as answered
+  meanwhile: every other button works.
   Where the page cannot look for that, on a plugin's card and a connection to try again, it says no more than is known: «Your answer
   may not have arrived». A suggestion, and a question asked in a dialog, keep the reason, alone, where they stand. A login is no answer:
   one that did not open says that. Neither is «Read now» of a connection that asks for nothing: «It was not read», or that it may not have been.

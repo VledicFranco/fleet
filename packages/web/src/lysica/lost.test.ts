@@ -126,6 +126,29 @@ for (const [where, view, button] of [['dock', Dock, 'lys-dock-trust'], ['panel',
   });
 }
 
+test('while it is looked for whether she was let in, the dock takes other taps: her computer may never come back, and she be started on another', async (t) => {
+  still(t);
+  remembers(10, 'All green.');
+  await (await open()).close();
+  const gate = { ...her, state: 'gate', gate: 'trust', cwd: '/camp' }, elsewhere = { ...gate, id: 'l2', nodeId: 'm', createdAt: '2026-01-02T00:00:00Z' };
+  hub.set('/api/sessions/l/trust', () => { throw new TypeError('Failed to fetch'); });
+  await socket.says({ t: 'session', session: gate });
+  const p = await draw(createElement(Dock, { lost: false })), off = (id: string) => p.props(id).disabled;
+  await wait(1000);
+  await p.tap('lys-dock-trust');
+  await wait(1000);
+  assert.equal(off('lys-dock-trust'), true, 'this one was answered');
+  hub.set('/api/lysica', () => ({ session: null, gemini: true, retired: [], keeper: { state: 'asleep' }, lastReply: null }));
+  await socket.says({ t: 'node', node: { id: 'n', name: 'desk', online: false } });
+  await wait(5000);
+  assert.equal(off('lys-dock-wake'), false);
+  await socket.says({ t: 'node', node: { id: 'm', name: 'lap', online: true } });
+  await socket.says({ t: 'session', session: elsewhere });
+  await wait(1000);
+  assert.equal(off('lys-dock-trust'), false);
+  await p.close();
+});
+
 test('what a page before this one sent her: a sticker that never arrived is no words in the line; a command she did not take is back, and said to be that', async () => {
   for (const [text, records, line, title, body] of [
     ['[sticker: wave]', [], '', 'No sign that your message arrived', 'No answer came back.'],
