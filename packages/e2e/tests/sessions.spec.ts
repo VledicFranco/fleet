@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { SessionInfo, WorktreeFate } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { login, openPanel, openSession, expectScreen, expectBrowserMatchesServer, browserScreen } from '../src/ui.ts';
+import { covered, login, openPanel, openSession, expectScreen, expectBrowserMatchesServer, browserScreen } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => { fleet = await Fleet.start({ nodes: ['alpha'] }); });
@@ -261,11 +261,9 @@ test('a session opens where it is: the end of its terminal and the prompt box in
   await page.screenshot({ path: test.info().outputPath('07-wide.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   await ends();
-  // As it opens, on a small phone too: the keys and the prompt box are both in sight, and none of the page lies over them.
-  const free = () => page.locator('.keybar .btn-key, [data-testid="composer"]').evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return x > innerWidth - 16 || (e.contains(document.elementFromPoint(x, y)) && r.bottom <= innerHeight) ? '' : e.getAttribute('data-testid'); }).filter(Boolean));
   for (const [width, height] of [[360, 640], [390, 844]]) {
     await page.setViewportSize({ width, height });
-    await expect.poll(free, { message: `what cannot be tapped at ${width} × ${height}` }).toEqual([]);
+    await expect.poll(() => covered(page), { message: `what cannot be tapped at ${width} × ${height}` }).toEqual([]);
   }
   const frame = page.getByTestId('terminal-frame');
   // More comes: it stays at the end. Who scrolled away from there stays where they are.

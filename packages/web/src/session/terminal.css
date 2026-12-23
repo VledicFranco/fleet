@@ -1,6 +1,7 @@
 /* The terminal of a session's panel (session/Terminal.tsx): its window, toolbar and title, and the room it takes beside
    what is under it. Imported after app.css and the list's sheet (styles.css). */
-.term-pane { position: relative; background: #0a0c11; border: 1px solid var(--box); border-radius: var(--radius); padding: 0 8px 8px; }
+/* Isolated: the field that takes the terminal's keys stands at its cursor and above its page (xterm), so where the prompt box lies over that it would take the tap. */
+.term-pane { position: relative; isolation: isolate; background: #0a0c11; border: 1px solid var(--box); border-radius: var(--radius); padding: 0 8px 8px; }
 .term-toolbar { display: flex; align-items: center; gap: 12px; padding: 8px 0 8px 8px; }
 .term-lights { display: inline-flex; gap: 6px; }
 .term-lights i { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; }
@@ -42,7 +43,7 @@ button.last-prompt { display: block; width: 100%; min-height: var(--press); padd
   .control > span > .icon { flex: none; }
 }
 @media (max-width: 700px) {
-  /* With an answer of a line or two over it, all of the page is in sight on a phone of 844. */
+  /* With an answer of one line over it, the end of the terminal too is in sight on a phone of 844: longer, or on a lower phone, that is a swipe away. */
   .term-wrap { height: 36vh; height: 36dvh; overflow-x: auto; }
   /* The seven that answer a question, in one hand's width: 6 × 44, Enter and what is between them. */
   .keybar { gap: 4px; }

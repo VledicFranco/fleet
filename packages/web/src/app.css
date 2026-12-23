@@ -262,8 +262,8 @@ section { margin-bottom: 22px; }
 /* Where there is no room for all of it, it scrolls by itself and its answers stay in sight. It is faded where it goes on, so that nobody
    answers half of it; the fade is no higher than the space under the last line, so at its end it lies on nothing. */
 :is(.lys-ask, .permission, .tray-sheet:not(.open) .decision-permission) .asked-for { --fade: 12px; flex: 0 1 auto; min-height: calc(1lh + var(--fade)); margin-bottom: -6px; padding-bottom: var(--fade); overflow-y: auto; overscroll-behavior: contain; -webkit-mask: linear-gradient(#000 calc(100% - var(--fade)), transparent); mask: linear-gradient(#000 calc(100% - var(--fade)), transparent); }
-/* In a session's panel: what its bar, its card, the answers and the prompt box leave of the screen, and never less than five lines. */
-.permission .asked-for { max-height: max(5lh + var(--fade), 100vh - 500px); max-height: max(5lh + var(--fade), 100dvh - 500px); }
+/* In a session's panel: what its bar, its card, the answers, the prompt box and, in one column, the keys leave of the screen, and never less than five lines. */
+.permission .asked-for { max-height: max(5lh + var(--fade), 100vh - var(--rest, 500px)); max-height: max(5lh + var(--fade), 100dvh - var(--rest, 500px)); }
 /* A question or a card that was answered, or is over by itself (kit/moved.ts): it keeps its place a moment and takes no tap.
    The animation it came with would hold it at full strength. */
 .gone { opacity: .5; animation: none; }
@@ -318,14 +318,16 @@ section { margin-bottom: 22px; }
   .session-side .events { max-height: none; }
 }
 @container panel (max-width: 900px) {
-  /* One column: what Claude said, then its terminal and the prompt box, then the history. */
-  .session-main { grid-template-columns: minmax(0, 1fr); }
-  .session-side { display: contents; }
+  /* One column: what Claude said, then its terminal and the prompt box, then the history. All in one box, so that what stays at the foot
+     of the screen may stand over any of it; never over what the session asks, which comes before (session/SessionView.tsx). */
+  .session-main { display: flex; flex-direction: column; }
+  .session-term, .session-side { display: contents; }
+  .permission { --rest: 560px; }
   .session-side .card { margin-bottom: 0; }
   .session-answer { order: -1; }
   .session-answer.none { display: none; }
   /* The keys and the prompt box, one piece that stays in sight. Its place is counted from the panel's padding, which the terminal under it runs through. */
-  .session-foot { position: sticky; z-index: 2; bottom: -12px; margin-top: 12px; }
+  .session-foot { position: sticky; z-index: 2; bottom: -12px; }
   .session-foot > .keybar { margin: 0; padding: 8px 8px 0; }
 }
 @container panel (max-width: 640px) {

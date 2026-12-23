@@ -95,3 +95,10 @@ export function drawnIn(el: Locator): Promise<{ lines: number; past: number; hid
     return { lines: new Set(rects.map((r) => Math.round(r.top))).size, past, hidden };
   });
 }
+
+/** Which of the keys, the prompt box and what a permission is answered with are not wholly in sight, with nothing over them from top to bottom. A key past the bar's edge is scrolled to. */
+export const covered = (page: Page): Promise<Array<string | null>> => page.locator('.keybar .btn-key, [data-testid="composer"], [data-testid="composer-send"], [data-testid="composer-waits"], .permission .btn').evaluateAll((all) => all.map((e) => {
+  const r = e.getBoundingClientRect(), x = r.x + r.width / 2;
+  if (x > innerWidth - 16) return '';
+  return Array.from({ length: 12 }, (_, i) => r.y + r.height * (i + 0.5) / 12).every((y) => e.contains(document.elementFromPoint(x, y))) && r.bottom <= innerHeight ? '' : e.getAttribute('data-testid');
+}).filter(Boolean));

@@ -2,13 +2,13 @@
 // cut text): the Move-to menu beside a long account, a long browser profile's and secrets' chips, the terminal's title, what
 // the timeline says of a long prompt, Continue login for a long account, and the banners of a folder to trust and of an
 // account out of usage. A menu is the one thing that cuts, by itself, and its list shows each account whole (UX.md). Then
-// what a phone's screen has room for: who asks first in the list, an audit log to read, and, with the hub away, since when beside why.
+// what a phone's screen has room for: who asks first in the list, an audit log to read, a session's keys and prompt box, and, with the hub away, since when beside why.
 import { test, expect, type Locator } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AccountInfo, SessionInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { drawnIn, login, openSession } from '../src/ui.ts';
+import { covered, drawnIn, login, openSession } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => { fleet = await Fleet.start({ nodes: ['alpha'] }); });
@@ -198,6 +198,29 @@ test('the audit log on a phone: what was done, by whom, to which session and whe
     expect(details.says, 'the question before the card\'s id').toMatch(new RegExp(`^what=Put the new page online\\?.*${card.id}`));
   }
   expect(await page.getByTestId('panel').locator('.panel-body').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('as a session\'s page opens on a phone its keys and its prompt box are in sight, whole: under a long answer, on a phone on its side, and with a permission asked, whose answers they never cover', async ({ page }) => {
+  await login(page, fleet);
+  const s = await fleet.readyWorker('alpha', 'foot');
+  const opens = async (what: string, sizes: Array<[number, number]>) => {
+    for (const [width, height] of sizes) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`${fleet.url}/#/`);
+      await openSession(page, fleet, s.id);
+      for (const id of what === 'a permission' ? ['composer', 'perm-1'] : ['composer']) await expect(page.getByTestId(id)).toBeAttached();
+      await expect.poll(() => covered(page), { message: `${what}, at ${width} × ${height}` }).toEqual([]);
+      expect(await page.locator('.panel-body').evaluate((e) => e.scrollTop), 'as it opens').toBe(0);
+      await page.screenshot({ path: test.info().outputPath(`foot-${what.replaceAll(' ', '-')}-${width}.png`), animations: 'disabled' });
+    }
+  };
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `The shelves\n\n${'It lists each lamp with its price and the shelf it stands on. '.repeat(9)}` });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle' && !!x.lastMessage?.startsWith('Echo: The shelves')), 20_000, 'its long answer');
+  await opens('a long answer', [[360, 640], [390, 664], [390, 844], [844, 390]]);
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${'shelves-and-lamps/'.repeat(30)}list.txt` });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'awaiting-permission'), 20_000, 'its permission');
+  await opens('a permission', [[360, 640], [390, 664], [390, 844]]);
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`);
 });
 
 test('a phone on its side: nothing of a dialog or a panel is under the camera or the rounded corners, and a quiet button keeps its words on one line', async ({ page }) => {

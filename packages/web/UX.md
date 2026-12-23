@@ -185,9 +185,12 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   is there, with what can still be done with it, and its terminal only when something is left on that.
 - What a session was told last is two lines under its last answer, and where they cut it a tap opens the rest. A last answer
   too long for its place is faded where it goes on.
-- **The keys and the prompt box are one piece at the foot of a narrow panel**, in sight wherever the page stands: neither ever
-  lies over the other. What they cover, the end of the terminal on a phone lower than 844 px, is blurred, so their words are
-  never read over it. At every width the page fades under the bar.
+- **The keys and the prompt box are one piece at the foot of a narrow panel**, whole and in sight as the page opens and wherever
+  it stands: neither ever lies over the other. On a phone the last answer and the prompt box come first: the terminal's end is under
+  them, a swipe away, once the answer is more than a line or two, and on a phone lower than 844 px always. On its side it has no room
+  for both: they stand over the answer, which a swipe brings out. They never lie over what the session asks: where that fills the
+  screen (a phone on its side, a long decision card) they come right after it. What they cover is blurred, so their words are never
+  read over it. At every width the page fades under the bar.
 - **What is chosen keeps its colour under the pointer**: a hover answers only on what can still be chosen.
 - Where the keyboard is has one look, a line of 2 px in the accent, on whatever has no mark of its own.
 - **A phone on its side keeps what is read and pressed clear of the camera and the corners** (`safe-area-inset`), in a panel and
