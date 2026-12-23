@@ -84,10 +84,12 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
 
   const online = useMemo(() => new Set(nodes.filter((n) => n.online).map((n) => n.id)), [nodes]);
   const commander = useCommander();
+  // A limit ends by the clock alone, with no word from the hub (kit/usage.ts): the page draws again every 30 s, and the cards with each new minute.
+  const minute = Math.floor(Date.now() / 60_000);
   // Fleet's own words on a card say the commander's name: kept by the name she goes by.
   const items = useMemo(() => decisions({
     online, sessions: [...live.hers, ...live.work], everyone: sessions, logins: live.logins, suggestions, tasks, accounts, plugins, cards,
-  }), [online, live, sessions, suggestions, tasks, accounts, plugins, cards, commander.name]);
+  }), [online, live, sessions, suggestions, tasks, accounts, plugins, cards, commander.name, minute]);
   // Her folder question is answered beside her name, in the dock: it is counted with the rest, and not asked a second time in the tray.
   const inDock = items.find((d) => d.kind === 'trust' && d.sessionId === live.her?.id);
   const inTray = inDock ? items.filter((d) => d !== inDock) : items;

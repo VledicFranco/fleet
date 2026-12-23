@@ -2,8 +2,8 @@
 // own decision cards (H-9: whoever asked, with each option's cost, the recommendation and the undo line), a permission, a folder's trust, an account out of usage or logged out, a setup screen, Lysica's suggestions, a task whose
 // check is the owner, and what the plugins found in the owner's calendars and chats. Each card says who asks, what, what
 // each answer does, and carries its answers. Everything that waits is here and nowhere else counted: the canvas can be
-// panned away from a card, the tray cannot. Pure but for the commander's name in Fleet's own words (a memo of the cards
-// depends on it): the view runs the answers.
+// panned away from a card, the tray cannot. Pure but for the commander's name in Fleet's own words and the time, by which a
+// limit is over (a memo of the cards depends on both): the view runs the answers.
 import type { AccountInfo, CardAction, DecisionCard, OutsideWords, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { sessionName, type Press } from '../data/index.ts';
 import { accountTone, attention, cardPath, sessionPath, shortPath, stuckOnUsage, taskTone, troubleOf, waits, type Fix, type Waits } from '../kit/index.ts';

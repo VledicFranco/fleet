@@ -118,7 +118,7 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
 `accounts/accounts.test.ts`: a new account's name, and no figure of usage that is over, `lysica/lysica.test.ts`, `lysica/voice.test.ts`: the microphone is never left open, `decisions/decide.test.ts` (the hub's decision cards first, the other kinds as before), `plugins/plugins.test.ts`: a connection's
 form, and an opened card whose list moves or changes; `plugins/accounts.test.ts` and `vault/profiles.test.ts`: the owner's accounts, and what is asked and said when a browser with some in it is opened to Lysica, closed, or its account removed; `mission/scene.test.ts` and `mission/layout.test.ts`: what is on the canvas, that nothing overlaps and nothing moves, and that a tie crosses no card where Fleet placed the zones;
 `mission/ties.test.ts` and `mission/moves.test.ts`: which account a session's card says and what an account's says of its usage, and for how long a move shows;
-`mission/cards.test.ts`: which lines a session's card has room for;
+`mission/cards.test.ts`: which lines a session's card has room for; `mission/Mission.test.ts`: the tray follows the clock while the hub says nothing;
 `kit/usage.test.ts`: which account can take a session on, until when one is used up and whether it has usage again, never a guess told as known, and what helps where none can;
 `kit/takes.test.ts` and `mission/takes.test.ts`: what sessions take, in words, following each reading, and nothing where it is not known;
 `kit/timeline.test.ts`: a session's timeline says each thing once;
