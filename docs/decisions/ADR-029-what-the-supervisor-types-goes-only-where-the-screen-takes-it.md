@@ -37,7 +37,8 @@
    «Read file», «Monitor» and the sandbox's «Network request outside of sandbox». In 2.1.112's published source every tool's permission
    has one of these titles but «Enter plan mode?», where nobody else has words. Under any other title nobody can tell whose words they are («Not closed»).
 6. **A yes to trust belongs to one start** (`packages/node/src/session/trust.ts`): a handoff carries it only for a session this node
-   saw past the question on the account it leaves, and it ends at the prompt box, at a prompt taken, or as it is typed.
+   saw past the question on the account it leaves, and it ends at the prompt box, at a prompt taken, or as it is typed. A session
+   that just started is idle by its hook before its screen was read: its handoff waits for the screen, 5 s at most, then decides.
 7. **A question can be asked anew:** where its dialog is drawn again after the prompt box stood, or still stands 5 s after keys or an
    answer that could have ended it, it gets a new `at`, and an answer that names the old one is refused. Nor does that dialog take an
    answer given to another call it could be the dialog of. While the first one's end is not known that holds for 10 minutes. Once it is

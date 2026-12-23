@@ -14,6 +14,8 @@ import { limitsOf, memoryLimitOf, type ProcUse, type ResourceReader } from '../r
 import { Daemon } from './daemon.ts';
 
 const MB = 1024 * 1024;
+/** Claude Code's prompt box, drawn as each claude starts: a handoff waits for the screen of one that shows nothing yet. */
+const BOX = `${'─'.repeat(60)}\r\n❯ \r\n${'─'.repeat(60)}`;
 
 /** A computer whose every claude holds 1000 MB, unless told otherwise. Pids past any real one: a stop looks its pid up on the real computer. */
 function computer() {
@@ -28,7 +30,7 @@ function computer() {
     const me = ++pid;
     live.set(me, { pid: me, ppid: 1, pgid: me, started: 1, memBytes: startsWith * MB, cpuMs: 0, endedCpuMs: 0 });
     const end = () => { if (exit) return; live.delete(me); exit = { exitCode: 0 }; for (const cb of exits) cb(exit); };
-    return { pid: me, get exit() { return exit; }, write() {}, resize() {}, kill: end, onData: () => () => {}, onExit: (cb) => { exits.push(cb); return () => {}; }, end };
+    return { pid: me, get exit() { return exit; }, write() {}, resize() {}, kill: end, onData: (f) => { queueMicrotask(() => f(BOX)); return () => {}; }, onExit: (cb) => { exits.push(cb); return () => {}; }, end };
   };
   const reader: ResourceReader = {
     processes: async () => new Map(live),

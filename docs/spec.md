@@ -1532,7 +1532,9 @@ sends neither, and they are typed as the owner's.
 
 **A handoff and trust** (A-23): Claude Code keeps trust per account, so the new one can ask again whether to trust the folder. The node says yes there, once (event `session.trust.auto`),
 only for a session whose prompt box it saw, or a prompt taken, since it last started on the account it leaves, and which does not ask it now; else the owner is asked. The yes ends with that start: as its prompt box
-stands, as it takes a prompt, or as it is typed. A session that exited before the node last started was not seen, so the owner is asked.
+stands, as it takes a prompt, or as it is typed. A session that exited before the node last started was not seen, so the owner is asked. One that just started, after a restart of the node too, is
+`idle` by its `SessionStart` hook before the node read its screen: a handoff of a running session waits, 5 s at most, until its prompt box or a question of its start (trust, login, text style) stands
+there or it takes a prompt, and then decides as above. Stopped or ended meanwhile, it is not handed off (409). A spawn's first prompt that still waits for `idle` waits for a handoff to end too.
 
 **A note of Fleet's** (`session.note {sessionId, text}` → the same answer as `session.submit`): what the hub types by itself (release
 news and that outside events wait for Lysica, the end of a decision card for the session that asked) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and

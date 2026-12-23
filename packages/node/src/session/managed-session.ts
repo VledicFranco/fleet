@@ -365,11 +365,11 @@ export class ManagedSession {
     } finally { typed(); }
   }
 
-  /** A spawn's first prompt (SpawnParams.prompt), typed once the session is idle; the supervisor's (`hers`), at its prompt box. */
+  /** A spawn's first prompt (SpawnParams.prompt), typed once the session is idle, after a handoff under way; the supervisor's (`hers`), at its prompt box. */
   promptWhenReady(prompt: string, hers = false): Promise<void> { return this.notes.carrying(() => this.promptOnceIdle(prompt, hers), true); }
 
   private async promptOnceIdle(prompt: string, hers: boolean): Promise<void> {
-    const ok = await this.waitFor((i) => i.state === 'idle' && (!hers || this.hers.shows() === 'box'), 5 * 60_000);
+    const ok = await this.waitFor((i) => i.state === 'idle' && !this.handingOff && (!hers || this.hers.shows() === 'box'), 5 * 60_000);
     if (!ok) { this.host.event(this, 'session.initial-prompt.skipped', { reason: 'session never became idle' }); return; }
     await sleep(300);
     const r = await this.submit(prompt, { hers }).catch(() => ({ accepted: false }));

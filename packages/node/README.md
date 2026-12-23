@@ -76,7 +76,7 @@ and the limit, `rules.ts`, and `linux.ts`, `macos.ts`, `windows.ts`), `accounts/
 `dirs.ts`) ← `workdirs/`, on `resources/` (`workdirs.ts` the picker's list; `cwd.ts` the
 roots check; `real-path.ts` a folder's one spelling; `worktree.ts` a session's own git worktree, made, judged and removed;
 `worktree-rules.ts` the verdict; `repo-settings.ts` the settings a repository may bring for Fleet's git to work in it, any other keeps it away; `git.ts` the git it runs, which on Windows learns what git started from `resources/`' reading of every process), `store/`, on `session/` ← `daemon/` (`config.ts` its settings; `daemon.ts` the wiring and sessions; `restart.ts` a session started again, a revive or a
-handoff to another account, with what the hub sends now (the supervisor's `fleet` server and API token among it); `account-book.ts` the accounts, their logins and their
+handoff to another account, with what the hub sends now (the supervisor's `fleet` server and API token among it), a handoff of one that just started once its screen shows whether it got past the question to trust its folder (5 s at most); `account-book.ts` the accounts, their logins and their
 hidden sessions, the probe and the reader; `probe.ts` the `/usage` reading; `reader.ts` one answer to one text
 (`account.read`); `reaper.ts` leftover processes; `launch.ts` a session's MCP servers, charter, vault grant and browser resolved for
 each start, its first record, and the guards of a spawn and a revive; `browser.ts` the `playwright` server and its profile folder; `check.ts` a

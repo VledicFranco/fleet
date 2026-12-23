@@ -2,7 +2,8 @@
 // and writes down every key typed into it: trust is kept per account, so the new account asks again, and the node answers yes
 // there only for a session it saw get past that question on the account it left (at its prompt). One still starting, at an
 // earlier gate, at the question, or stopped or exited before its prompt, waits for the owner; so does one that this run of the
-// node has not seen past it. The last test is of another start through the Daemon: a worker the supervisor gives its first prompt.
+// node has not seen past it. One that only its start hook calls idle is not handed off before its screen was read. The last test is of
+// another start through the Daemon: a worker the supervisor gives its first prompt.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -192,6 +193,67 @@ test('A-23 AC-4: a yes that was not needed is over as the session takes a prompt
   back.draw(TRUST);
   assert.deepEqual(await f.typedIn(back), []);
   assert.deepEqual(f.autoTrusted(), []);
+});
+
+test('A-23 AC-4: a session its start hook calls idle before the node read its screen is handed off once that shows its prompt box, trust with it, or the question, without; stopped or ended meanwhile, it is not', async (t) => {
+  const f = fixture(t);
+  /** Idle by its hook alone, as after a node's restart, and handed off in that moment: nothing of its screen was read yet. */
+  const handedAtOnce = async (name: string) => {
+    const { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name });
+    const s = f.d.session(id), first = f.claudes.at(-1)!, started = f.claudes.length;
+    s.handleHook({ hook_event_name: 'SessionStart', source: 'resume' });
+    assert.deepEqual([s.info.state, s.trust.past, s.lastClass], ['idle', false, null], name);
+    const moved = f.d.handoff({ sessionId: id, toAccountId: 'acc_2' });
+    await sleep(50);
+    assert.deepEqual([f.claudes.length, s.pty !== null, s.handingOff], [started, true, true], `${name}: it runs on while nothing is known, and no node update comes between`);
+    return { s, first, moved, started };
+  };
+  /** Its screen is read, and in that very step the handoff goes on to stop it: it waits for nothing more. */
+  const shows = async ({ s, first, moved }: Awaited<ReturnType<typeof handedAtOnce>>, screen: string, read: () => boolean) => {
+    first.draw(screen);
+    assert.equal(await s.waitFor(read, 60_000), true);
+    assert.equal((s as unknown as { stopping: boolean }).stopping, true);
+    await moved;
+  };
+  const box = await handedAtOnce('box');
+  await shows(box, BOX, () => box.s.trust.past);
+  assert.deepEqual([box.s.info.accountId, box.s.trust.given], ['acc_2', true], 'seen at its prompt box: past the question on the account it left');
+  const next = f.claudes.at(-1)!;
+  next.draw(TRUST);
+  await until(() => next.written.length > 0);
+  assert.deepEqual(next.written, [KEYS.down], 'Fleet answers for the owner, who trusts it');
+  const asks = await handedAtOnce('asks');
+  await shows(asks, TRUST, () => asks.s.info.gate === 'trust');
+  assert.deepEqual([asks.s.info.accountId, asks.s.trust.given, asks.first.written], ['acc_2', false, []], 'the question stood there: the yes is the owner\'s');
+  for (const [name, over] of [['killed', (h) => h.s.stop()], ['ended by itself', async (h) => h.first.end()]] as Array<[string, (h: Awaited<ReturnType<typeof handedAtOnce>>) => Promise<void>]>) {
+    const h = await handedAtOnce(name);
+    await Promise.all([assert.rejects(h.moved, /^Error: the session was stopped during the handoff$/), over(h)]);
+    assert.deepEqual([h.s.info.state, h.s.info.accountId, f.claudes.length], ['exited', 'acc_1', h.started], `${name}: not brought back`);
+  }
+  const down = await handedAtOnce('down');
+  await Promise.all([assert.rejects(down.moved, /^Error: node is shutting down$/), f.d.shutdown()]);
+  assert.deepEqual([down.s.info.accountId, f.claudes.length], ['acc_1', down.started]);
+});
+
+test('A-23 AC-4: the first prompt of a worker that is handed off as it starts waits for the new account, whose prompt box takes it', async (t) => {
+  const f = fixture(t);
+  for (const by of ['supervisor', undefined] as const) {
+    const { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: by ?? 'owner', prompt: 'build it', by });
+    const s = f.d.session(id), first = f.claudes.at(-1)!, end = first.end;
+    first.end = () => {}; // told to stop, it runs on for a moment, as Claude Code does
+    const moved = f.d.handoff({ sessionId: id, toAccountId: 'acc_2' });
+    s.handleHook({ hook_event_name: 'SessionStart' });
+    first.draw(BOX);
+    await until(() => s.trust.past);
+    await sleep(600);
+    end();
+    await moved;
+    const next = f.claudes.at(-1)!;
+    next.draw(BOX);
+    await until(() => next.written.length > 0);
+    assert.deepEqual([first.written, next.written.length > 0 && /build it/.test(next.written[0])], [[], true], by ?? 'the owner');
+    s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt: 'build it' }); // taken: else its wait for this hook outlives the test
+  }
 });
 
 test('A-23 AC-4: after a restart of the node a session carries trust once it is seen at its prompt again, and one that has not drawn it yet asks the owner', async (t) => {

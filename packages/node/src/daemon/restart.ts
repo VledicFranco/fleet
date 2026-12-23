@@ -9,6 +9,9 @@ import type { LaunchExtras, ManagedSession } from '../session/index.ts';
 import { mcpCommand } from './extras.ts';
 import { launchExtras, profileHolder, reviveRefusal } from './launch.ts';
 
+/** How long a handoff waits, at most, for the screen of a session that just started to show whether it got past its folder's trust question. */
+const SEEN_MS = 5000;
+
 /** What a restart needs from the daemon. */
 export interface RestartHost {
   /** The account, or throws `no account <id>`. */
@@ -84,6 +87,8 @@ export class Restarts {
     const holder = profileHolder(s.info.browser?.profile, this.host.liveSessions(), s.id);
     if (holder) throw new Error(`browser profile ${s.info.browser?.profile} is in use by session ${holder.name}`);
     const wasRunning = s.pty !== null;
+    // Its start hook calls a session idle before its screen was read: until its prompt box or a question of its start stands there, nobody knows.
+    if (wasRunning) await s.waitFor(() => s.trust.past || Boolean(s.lastClass?.gate) || !s.pty || s.killRequested || this.host.shuttingDown(), SEEN_MS);
     // The new account asks again whether to trust the folder: this start may say yes there only for a session seen past that question on this one (A-23).
     const trusted = s.trust.past && s.lastClass?.gate !== 'trust';
     await s.stop({ replacing: true });
