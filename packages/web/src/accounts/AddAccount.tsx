@@ -16,7 +16,10 @@ export function suggestAccountName(accounts: AccountInfo[], nodeId: string): str
 
 export function AddAccountDialog({ nodes, accounts, initialNodeId }: { nodes: NodeInfo[]; accounts: AccountInfo[]; initialNodeId?: string }) {
   const online = nodes.filter((n) => n.online);
-  const [nodeId, setNodeId] = useState(initialNodeId ?? online[0]?.id ?? nodes[0]?.id ?? '');
+  const start = initialNodeId ?? online[0]?.id ?? nodes[0]?.id ?? '';
+  const [nodeId, setNodeId] = useState(start);
+  // Opened while the page still learns its computers, it starts from one as soon as it is known.
+  useEffect(() => { if (!nodeId && start) setNodeId(start); }, [nodeId, start]);
   const [name, setName] = useState('');
   const [adoptDir, setAdoptDir] = useState('');
   const [advanced, setAdvanced] = useState(false);

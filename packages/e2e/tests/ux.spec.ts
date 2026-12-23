@@ -124,6 +124,26 @@ test('repo picker: git repos first, type to filter, arrow keys to choose; the se
   await expect(page.getByTestId('ns-cwd-option').first()).toContainText('recent');
 });
 
+test('New session opens with its folder in the field, chosen whole: what is typed takes its place, however soon it comes, and never stands behind it', async ({ page }) => {
+  await login(page, fleet);
+  const cwd = page.getByTestId('ns-cwd'), offered = (await fleet.session('web-app')).cwd;
+  /** What the field held at each change of the page, from its very first drawing on. */
+  await page.evaluate(() => {
+    const seen: string[] = (window as unknown as { seen: string[] }).seen = [];
+    new MutationObserver(() => { const e = document.querySelector<HTMLInputElement>('[data-testid="ns-cwd"]'); if (e) seen.push(e.value); }).observe(document.body, { childList: true, subtree: true });
+  });
+  for (const atOnce of [false, true]) {
+    await (atOnce ? page.getByTestId('new-session').click() : page.keyboard.press('n'));
+    await cwd.waitFor();
+    if (!atOnce) await expect(cwd).toHaveValue(offered);
+    await page.keyboard.type('notes');
+    await expect(cwd).toHaveValue('notes');
+    await page.getByTestId('modal-close').click();
+    await expect(cwd).toHaveCount(0);
+  }
+  expect((await page.evaluate(() => (window as unknown as { seen: string[] }).seen))[0], 'as it is first drawn').toBe(offered);
+});
+
 test('New session on a phone: Start is in sight from the first moment and covers nothing that has the focus, and a long folder is named whole', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page, fleet);

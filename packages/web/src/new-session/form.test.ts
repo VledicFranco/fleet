@@ -5,6 +5,7 @@ import { act, createElement } from 'react';
 import type { AccountInfo, NodeInfo } from '@fleet/protocol';
 import { calls, draw, hub, newPage, put } from '../page.testkit.ts';
 import { whenText } from '../kit/index.ts';
+import { AddAccountDialog } from '../accounts/index.ts';
 import { NewSessionDialog } from './index.ts';
 
 interface El { attributes: Record<string, string>; nodeName: string; textContent: string; ownerDocument: unknown; all(): El[] }
@@ -76,4 +77,31 @@ test('«Other…» asks for the id before it can start, and remembers it once a 
     page.createElement = make;
     put('matchMedia', () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined }));
   }
+});
+
+test('opened while the page still learns its computers, each form starts from one as soon as it is known, and keeps what was typed meanwhile', async () => {
+  newPage();
+  const make = page.createElement;
+  page.body.ownerDocument = page;
+  page.querySelector = () => null;
+  page.createElement = (name) => Object.assign(make(name), { select: () => undefined, contains: () => true, scrollIntoView: () => undefined });
+  const props = (id: string) => Object.entries(page.body.all().find((e) => e.attributes['data-testid'] === id)!).find(([k]) => k.startsWith('__reactProps$'))![1] as unknown as { value: string; disabled: boolean; onChange(e: object): void };
+  for (const path of ['/api/workdirs', '/api/vault', '/api/vault/profiles']) hub.set(path, () => ({ items: [], dirs: [], secrets: [], profiles: [] }));
+  const session = (known: boolean) => createElement(NewSessionDialog, { nodes: known ? nodes : [], accounts: known ? accounts : [], sessions: [] });
+  const account = (known: boolean) => createElement(AddAccountDialog, { nodes: known ? nodes : [], accounts: [] });
+  try {
+    for (const typed of [null, '/w/shop']) {
+      const p = await draw(session(false));
+      assert.deepEqual([props('ns-cwd').value, props('ns-submit').disabled], ['', true]);
+      if (typed) await act(async () => props('ns-cwd').onChange({ target: { value: typed } }));
+      await p.show(session(true));
+      assert.deepEqual([props('ns-cwd').value, props('ns-submit').disabled], [typed ?? '/w', false], String(typed));
+      await p.close();
+    }
+    const p = await draw(account(false));
+    assert.equal(props('acc-adopt-default').disabled, true);
+    await p.show(account(true));
+    assert.equal(props('acc-adopt-default').disabled, false);
+    await p.close();
+  } finally { page.createElement = make; }
 });

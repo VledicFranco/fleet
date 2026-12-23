@@ -2,7 +2,7 @@
 // Start. The repo picker lists the folders on that computer (recently used first, then git repos by
 // last activity); it also accepts a typed path. Optional: vault secrets and a browser for the session (VaultFields.tsx),
 // and a git worktree of its own (N-7).
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo, WorkdirItem } from '@fleet/protocol';
 import { errorText, get, post, recentCwds, rememberCwd, ui, useSaved } from '../data/index.ts';
 import { baseName, browserProblem, COPY_GOES, Icon, Kbd, Modal, navigate, outOfUsage, relTime, shortPath, burstFrom, usageNow, vaultSpawnFields, worktreeProblem, type BrowserChoice } from '../kit/index.ts';
@@ -28,12 +28,15 @@ interface Option { path: string; name: string; sub: string; git: boolean; tag?: 
 export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, initialProfile }: { nodes: NodeInfo[]; accounts: AccountInfo[]; sessions: SessionInfo[]; initialNodeId?: string; initialProfile?: string }) {
   const [savedNode, saveNode] = useSaved('ns.node', '');
   const firstOnline = nodes.find((n) => n.online) ?? nodes[0];
-  const [nodeId, setNodeIdRaw] = useState(() => initialNodeId ?? (nodes.some((n) => n.id === savedNode && n.online) ? savedNode : firstOnline?.id ?? ''));
-  const setNodeId = (id: string) => { setNodeIdRaw(id); saveNode(id); };
+  const start = initialNodeId ?? (nodes.some((n) => n.id === savedNode && n.online) ? savedNode : firstOnline?.id ?? '');
+  const [nodeId, setNodeIdRaw] = useState(start);
   const node = nodes.find((n) => n.id === nodeId);
+  /** The folder offered on a computer: the last one used there, else its first root (e.g. ~/Repositories). */
+  const offered = (id: string) => recentCwds(id)[0] ?? nodes.find((n) => n.id === id)?.roots[0] ?? '';
 
   const [accountId, setAccountId] = useState('');
-  const [cwd, setCwd] = useState('');
+  // There from the first drawing on. Written after it, it took the choice of the whole field away (below), and what the owner typed stood behind it: two paths in one.
+  const [cwd, setCwd] = useState(() => offered(nodeId));
   const [typed, setTyped] = useState(false);
   const [items, setItems] = useState<WorkdirItem[]>([]);
   const [listOpen, setListOpen] = useState(false);
@@ -66,15 +69,23 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   useEffect(() => { if (error) errorRef.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
   const cwdRef = useRef<HTMLInputElement>(null);
 
-  // Default folder: the last one used on this computer, else its first root (e.g. ~/Repositories).
-  useEffect(() => {
+  /** Another computer has other accounts and folders. */
+  const setNodeId = (id: string) => {
+    saveNode(id);
+    if (id === nodeId) return;
+    setNodeIdRaw(id);
     setAccountId('');
     setTyped(false);
-    setCwd(recentCwds(nodeId)[0] ?? node?.roots[0] ?? '');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nodeId]);
-  // Not under a finger: the keyboard would come up over the form before anything is asked for.
-  useEffect(() => { if (matchMedia('(pointer: fine)').matches) cwdRef.current?.select(); }, []);
+    setCwd(offered(id));
+  };
+  // Opened while the page still learns its computers, it starts from one as soon as it is known.
+  useLayoutEffect(() => {
+    if (nodeId || !start) return;
+    setNodeIdRaw(start);
+    if (!typed) setCwd(offered(start));
+  }, [nodeId, start]);
+  // The whole folder is chosen, so that what is typed takes its place. Not under a finger: the keyboard would come up over the form before anything is asked for.
+  useLayoutEffect(() => { if (!typed && matchMedia('(pointer: fine)').matches) cwdRef.current?.select(); }, [nodeId === '']);
 
   useEffect(() => {
     if (!nodeId) return;
