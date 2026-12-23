@@ -40,6 +40,7 @@ export class Restarts {
    */
   revive(s: ManagedSession, p: RpcParams<'session.revive'>): SessionInfo {
     if (s.pty) return s.info;
+    if (s.handingOff && s.info.state !== 'exited') throw new Error(HANDING_OFF); // between its two claudes: the next one is about to be started
     const acc = this.host.account(s.info.accountId);
     const profileHeldBy = profileHolder(s.info.browser?.profile, this.host.liveSessions())?.name;
     const refused = reviveRefusal({
@@ -74,8 +75,11 @@ export class Restarts {
     // A second hub (a release) may ask again while the first handoff runs: one at a time.
     if (s.handingOff) throw new Error(HANDING_OFF);
     this.target(s, p.toAccountId);
+    // Someone stopped it since, or it ended by itself: do not bring it back. Nor take away what somebody started there after that (a revive, by the
+    // hub for Lysica). One that had ended before may be handed off: that resumes it on the new account.
+    const over = s.overSince(), stopped = () => { if (over()) throw new Error('the session was stopped during the handoff'); };
     s.handingOff = true;
-    try { await this.seen(s); return await this.handoffNow(s, p.toAccountId, p); } finally { s.handingOff = false; }
+    try { await this.seen(s); stopped(); return await this.handoffNow(s, p.toAccountId, p, stopped); } finally { s.handingOff = false; }
   }
 
   /**
@@ -85,7 +89,6 @@ export class Restarts {
   private async seen(s: ManagedSession): Promise<void> {
     if (!s.pty) return;
     await s.waitFor(() => s.trust.past || Boolean(s.lastClass?.gate) || !s.pty || this.host.shuttingDown(), SEEN_MS);
-    if (s.info.state === 'exited') throw new Error('the session was stopped during the handoff');
   }
 
   /** The account it goes to, or throws why it may not be handed over there now. */
@@ -100,20 +103,19 @@ export class Restarts {
     return to;
   }
 
-  private async handoffNow(s: ManagedSession, toAccountId: string, p: RpcParams<'session.handoff'>): Promise<SessionInfo> {
+  private async handoffNow(s: ManagedSession, toAccountId: string, p: RpcParams<'session.handoff'>, stopped: () => void): Promise<SessionInfo> {
     const from = this.host.account(s.info.accountId), to = this.target(s, toAccountId);
     const wasRunning = s.pty !== null;
     // The new account asks again whether to trust the folder: this start may say yes there only for a session seen past that question on this one (A-23).
     const trusted = s.trust.past && s.lastClass?.gate !== 'trust';
-    // One that did not end stays where it is: two of one session would write into the same work (N-14).
-    await s.stop({ replacing: true }).catch((e: Error) => { throw new Error(`handoff failed: ${e.message}`); });
+    // One that did not end stays where it is: two of one session would write into the same work (N-14). One that had ended is started at once,
+    // though what it had started may still be being ended: a stop finds the new one then, and never the wait before it.
+    if (wasRunning) await s.stop({ replacing: true }).catch((e: Error) => { throw new Error(`handoff failed: ${e.message}`); });
     // Nothing waits between here and the start, so of several asked for at once each counts the ones before it.
     // A running one is replaced, and Lysica is let through: the owner reaches the fleet through her.
     const full = !wasRunning && s.info.role === 'worker' ? this.host.noRoom(s.info.role) : null;
     if (full) throw new Error(full);
-    // Someone stopped the session while we waited, or the node is going down: do not bring it back.
-    // (A session that had already exited may still be handed off: that resumes it on the new account.)
-    if (wasRunning && (s.killRequested || s.info.state === 'exited')) throw new Error('the session was stopped during the handoff');
+    stopped();
     if (this.host.shuttingDown()) throw new Error('node is shutting down');
     const src = s.info.transcriptPath && fs.existsSync(s.info.transcriptPath) ? s.info.transcriptPath : transcriptPath(from.configDir, s.info.cwd, s.id);
     let copied: string | null;

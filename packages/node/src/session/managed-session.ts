@@ -240,6 +240,8 @@ export class ManagedSession {
 
   /** True once stop() was called without replacing (the owner, or the supervisor, ended the session). */
   get killRequested(): boolean { return this.stopping && !this.replacing; }
+  /** Tells whether, since this was called, it was stopped for good or its claude ended and no other took its place: also where one runs there again. */
+  overSince(): () => boolean { return this.typing.overSince(); }
 
   /**
    * What the node's end would cut of its work now (cut.ts). Once its claude is being ended for that, what was at work as the stop began: a

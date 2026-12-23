@@ -1933,7 +1933,9 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   the same way: the session is over and nothing can reach them.
 - Stop is idempotent. A kill (owner, supervisor, or Fleet's own as a task ended) always wins over a handoff or node shutdown already under way: the
   session ends `exited` and the handoff fails with 409 `the session was stopped during the handoff`. So it is until the `claude` on the other account is
-  started, also where the one it leaves has ended and what that one started is still being ended; from then on the stop ends the new one.
+  started, also where the one it leaves has ended and what that one started is still being ended; from then on the stop ends the new one. A session that somebody
+  started again after such a stop, as the hub does with Lysica (`session.revive`), runs on where it was, and the handoff fails the same way; one that was not stopped is not revived between its two `claude`s (409, as for a second handoff).
+  A session that had ended before is started on the other account at once, though what its last `claude` started may still be being ended, so a stop after that ends the new one too.
 - One handoff of a session at a time: a second one meanwhile (asked by another hub during a release, say) fails with
   409 `a handoff of this session is already under way`.
 - While the node shuts down it refuses spawn, handoff, login and probe (`node is shutting down`, 503).

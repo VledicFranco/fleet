@@ -178,6 +178,80 @@ test('a stop that comes once the claude a handoff or a restart of the node takes
   } finally { for (const p of all) p.end(); f.cleanup(); }
 });
 
+test('a session stopped as a handoff moves it and started again before the handoff has gone on is not moved: it runs on where it was, and is shown so', async () => {
+  const { all, spawner } = stubs(), f = fixture(spawner);
+  try {
+    const { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'supervisor', name: 'lysica' }), s = f.d.session(id);
+    const refused = { t: 'rpc.result', id: 1, ok: false, error: 'the session was stopped during the handoff' };
+    /** As the hub does for Lysica as soon as it hears that she ended. */
+    const again = () => { void s.stop(); return f.d.revive({ sessionId: id }); };
+    // In the second half, as what her claude started is still being ended.
+    s.handleHook({ hook_event_name: 'SessionStart' });
+    all[0].draw(BOX);
+    await until(() => s.trust.past);
+    const second = f.answer('session.handoff', { sessionId: id, toAccountId: 'acc_2' });
+    await until(() => all[0].asked.length > 0);
+    all[0].end();
+    assert.throws(() => f.d.revive({ sessionId: id }), /a handoff of this session is already under way/, 'not stopped: the handoff starts it');
+    again();
+    assert.deepEqual(await second, refused);
+    assert.deepEqual([all.map((p) => p.account), s.info.state, s.info.pid, s.info.accountId], [['acc_1', 'acc_1'], 'spawning', all[1].pid, 'acc_1']);
+    // In the first, as it waits for her screen.
+    const first = f.answer('session.handoff', { sessionId: id, toAccountId: 'acc_2' });
+    void s.stop();
+    all[1].end();
+    f.d.revive({ sessionId: id }); // in that very moment: the handoff has not looked again yet
+    assert.deepEqual(await first, refused);
+    assert.deepEqual([all.map((p) => p.account), s.info.state, s.info.pid, s.info.accountId], [['acc_1', 'acc_1', 'acc_1'], 'spawning', all[2].pid, 'acc_1']);
+    assert.deepEqual([all[2].asked, f.kinds().includes('session.handoff')], [[], false], 'and nothing ends that one');
+  } finally { for (const p of all) p.end(); f.cleanup(); }
+});
+
+const noSignals = process.platform === 'win32' && 'nothing a claude started is ended there but with its console (docs/spec.md «Stopping and cleanup»)';
+test('as what a stopped claude started is still being ended: a Stop, and the node going down, wait for it, also in a handoff; and a session handed over meanwhile is ended by the next Stop', { timeout: 60_000, skip: noSignals }, async () => {
+  /** What each claude started, which only a SIGKILL ends: a stop sends that a second after it asked. */
+  const helpers: number[] = [];
+  const f = fixture((o) => {
+    const helper = 'for (const s of ["SIGHUP", "SIGTERM"]) process.on(s, () => {}); console.log(`HELPER ${process.pid} `); setTimeout(() => {}, 60000)';
+    const p = nodePtySpawner({ ...o, file: process.execPath, args: ['-e', `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(helper)}], { stdio: "inherit" }); setTimeout(() => {}, 60000)`] });
+    let drew = '', known = false;
+    p.onData((x) => { drew += x; const pid = /HELPER (\d+) /.exec(drew)?.[1]; if (pid && !known) { known = true; helpers.push(Number(pid)); } });
+    return p;
+  });
+  /** A session at work, and the moment its claude has ended after `ends` was asked for, as its helper runs on. */
+  const ending = async (name: string, ends: (id: string) => Promise<unknown>) => {
+    const n = helpers.length, { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name }), s = f.d.session(id);
+    await until(() => helpers.length > n);
+    const over = ends(id);
+    await until(() => s.pty === null);
+    assert.deepEqual([s.pty, isAlive(helpers[n])], [null, true], name);
+    return { id, s, over, helper: helpers[n] };
+  };
+  const kill = (sessionId: string) => f.answer('session.kill', { sessionId }), move = (sessionId: string) => f.answer('session.handoff', { sessionId, toAccountId: 'acc_2' });
+  try {
+    for (const [name, ends, stop] of [
+      ['a second Stop', kill, (w) => kill(w.id)], ['a Stop in a handoff', (id) => { const m = move(id); f.d.session(id).handleHook({ hook_event_name: 'UserPromptSubmit', prompt: 'x' }); return m; }, (w) => kill(w.id)],
+      ['the node going down', kill, (w) => w.s.stop({ replacing: true })],
+    ] as Array<[string, (id: string) => Promise<unknown>, (w: { id: string; s: ManagedSession }) => Promise<unknown>]>) {
+      const w = await ending(name, ends);
+      await stop(w);
+      assert.deepEqual([isAlive(w.helper), w.s.info.state], [false, 'exited'], `${name}: answered once that is over`);
+      await w.over;
+    }
+    const w = await ending('stopped, handed over, stopped', kill), before = f.exits().length;
+    assert.equal(((await move(w.id)) as { ok: boolean }).ok, true);
+    assert.deepEqual([w.s.pty !== null, w.s.info.accountId, isAlive(w.helper)], [true, 'acc_2', true], 'it does not wait for that');
+    const runs = w.s.pty!.pid;
+    assert.equal(((await kill(w.id)) as { ok: boolean }).ok, true);
+    assert.deepEqual([isAlive(runs), w.s.pty, w.s.info.state, f.exits().length], [false, null, 'exited', before + 1]);
+    await w.over;
+  } finally {
+    for (const s of f.d.sessions.values()) await s.stop().catch(() => undefined);
+    for (const pid of helpers) if (isAlive(pid)) process.kill(pid, 'SIGKILL');
+    f.cleanup();
+  }
+});
+
 test('the first prompt of a worker that is stopped, or whose claude ends, before it went in is given up, and said to be: what is started there later is typed nothing, as where its task was canceled', async () => {
   const { all, spawner } = stubs(), f = fixture(spawner);
   type W = { s: ManagedSession; claude: Stub };

@@ -216,10 +216,12 @@ export class Typing {
   private ends = 0;
   /** It was, now: a first prompt that did not go in is given up, whatever is started there later. */
   stopped(): void { this.ends++; this.s.changed(); }
+  /** Tells whether it was since this was called: also where one runs there again. */
+  overSince(): () => boolean { const ends = this.ends; return () => this.ends !== ends; }
 
   /** A spawn's first prompt (SpawnParams.prompt), typed once the session is idle (first-prompt.ts); the supervisor's (`hers`), at its prompt box. */
   promptWhenReady(prompt: string, hers = false): Promise<void> {
-    const ends = this.ends, over = () => this.ends !== ends;
+    const over = this.overSince();
     const idle = (ms: number) => this.s.wait(() => over() || (this.s.info().state === 'idle' && (!hers || this.hers.shows() === 'box')), ms);
     return this.notes.carrying(() => typeFirst({ idle, over, claude: () => this.s.pty(), moved: (p) => this.s.moved(p), type: () => this.submit(prompt, { hers, over }),
       event: (kind, data) => this.s.event(kind, data) }), true);
