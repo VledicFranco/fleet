@@ -91,9 +91,11 @@ ${'╌'.repeat(120)}
    3. No, and tell Claude what to do differently
 
  enter to confirm · esc to cancel`;
+/** What the program's strings have right behind that dialog's own (2.1.341, 2.1.355 to 2.1.357): behind the name, where that yes is for every project. Never seen drawn. */
+export const EVERYWHERE = ' in any project (user settings)';
 export const CONNECTS_2_OF_2 = CONNECTS.replace('sandbox\n', `sandbox${' '.repeat(78)}2 of 2\n`);
-/** The same for another host, on a terminal of `cols` columns: a word that is longer than a line goes on in the next one, set in as its own line is. How 2.1.341 breaks it was not seen. */
-export const connects = (host: string, cols = 120) => CONNECTS.replaceAll('beside.invalid', host).split('\n').flatMap((l) => {
+/** The same for another host, on a terminal of `cols` columns: a word that is longer than a line goes on in the next one, set in as its own line is. How 2.1.341 breaks it was not seen. `behind`: what stands behind the name in the option that stops the asking. */
+export const connects = (host: string, cols = 120, behind = '') => CONNECTS.replace(/(?<=again for )beside\.invalid/, () => host + behind).replace('beside.invalid', () => host).split('\n').flatMap((l) => {
   if (/^[─╌]/.test(l)) return [l.slice(0, cols)];
   const edge = /^[\s❯]*(?:\d\. )?/.exec(l)![0].length, out = [''];
   for (const word of l.slice(edge).split(' ')) {

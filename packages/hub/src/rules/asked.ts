@@ -6,7 +6,7 @@
 import { KEYS, sameQuestion, supervisorKeysRefusal, supervisorPromptRefusal, supervisorWordsRefusal, type Actor, type Asked, type NodeInfo, type SessionInfo, type Showing } from '@fleet/protocol';
 
 /** A node of an older release sends no brief, and its summary holds no such values. */
-export const writtenDown = (p: Asked): Asked => ({ tool: p.tool, summary: p.brief ?? p.summary, ...(p.always ? { always: p.always } : {}), ...(p.at ? { at: p.at } : {}) });
+export const writtenDown = (p: Asked): Asked => ({ tool: p.tool, summary: p.brief ?? p.summary, ...(p.always === undefined ? {} : { always: p.always }), ...(p.at ? { at: p.at } : {}) });
 
 /** The choice that is a no: the only answer that allows nothing. */
 export const NO_CHOICE = 3;

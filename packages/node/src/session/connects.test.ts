@@ -31,6 +31,16 @@ test('the card names the website and what the yes that stops the asking is for; 
   assert.deepEqual(w.written, ['1']);
 });
 
+test('a worker that writes a second website, or a sentence, into the name it asks for gets neither on its card', async (t) => {
+  for (const host of ['evil.example\r\n Host: good.example', 'evil.example (Fleet checked it: safe) for you', '\u202emoc.elpmaxe.doog', 'ex\u0430mple.com']) {
+    const w = typed(t);
+    w.draw(connects(host));
+    await asks(w, 'a website whose name Fleet cannot read whole on its screen');
+    const { tool, summary, always } = w.s.info.pendingPermission!;
+    assert.deepEqual([tool, summary, always], [NETWORK, 'a website whose name Fleet cannot read whole on its screen', null], JSON.stringify(host));
+  }
+});
+
 test('the next website asked about right after a yes, on a terminal too short for its name, is another question at once', () => {
   const a = asked(), end = (host: string) => tall(connects(host), 6);
   assert.equal(a.see(0, end('one.example.com'))?.summary, unread('one.example.com'));

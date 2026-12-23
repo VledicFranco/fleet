@@ -3,6 +3,7 @@
 // panel, permission dialog fallback). Strings come from Claude Code 2.1.341 (spike fixtures); those of the plan and web
 // dialogs are read out of the program (2.1.353).
 import { KEYS, NETWORK, type GateKind } from '@fleet/protocol';
+import { website, type Asks } from './website.ts';
 
 /**
  * Which dialog this is. «text»: all above the options, set close, where its top is seen; «end»: as much of that as is on the screen (of the sandbox's both
@@ -30,8 +31,8 @@ export interface ScreenClass {
    * one about a repository. The words of those are read out of the program (2.1.355, 2.1.357), never seen drawn, and they may number no option (then no `menu`).
    */
   trusts: boolean;
-  /** What that menu asks to be allowed, where its words are known; of «tool» where neither they nor its title say of which; of NETWORK (`connection`). */
-  permission: { tool: string; summary: string; always?: string } | null;
+  /** What that menu asks to be allowed, where its words are known; of «tool» where neither they nor its title say of which; of NETWORK (`website`). */
+  permission: { tool: string; summary: string; always?: string | null } | null;
   limit: string | null;
   usagePanel: boolean;
 }
@@ -64,20 +65,12 @@ const aboutTrust = (s: string): boolean => /\bNo,\s+stay\s+put\b/.test(s) || (/\
 const ANYONES = /^(?:Tool use|Use skill|Read file|Monitor|Network request outside of sandbox)\b/;
 /** The sandbox's question, its title set close, and as far as a narrow terminal leaves that on one line. */
 const CONNECTION = 'Do you want to allow this connection?', SANDBOX = 'Networkrequestoutsideofsandbox', NETWORK_TITLE = /^Network\b/;
-/** Which website it asks about, of the lines `above` it on a terminal `wide`: what stands behind «Host:», on one line or several, down to the end of its frame.
- *  Where that cannot be read whole the summary says so. `always`: the option that stops the asking (`more`) in its own words, which name the website too. */
-function connection(above: readonly string[], more: string | undefined, wide: number): NonNullable<ScreenClass['permission']> {
-  const rest = above.slice(above.findLastIndex((l) => /^\s*Host:/.test(l))), over = rest.findIndex((l) => /^\s*(?:╌|$)/.test(l));
-  const lines = rest.slice(0, over < 0 ? undefined : over);
-  // (A line that ends before the terminal does, but for a margin, was not broken inside the name: what stands under it is something else. A host's name has no
-  // other sign in it, and one that does could be read as another: a letter of another alphabet comes as `xn--…`.)
+/** What the frame of the sandbox's question holds, of the lines `above` that on a terminal `wide`, as one line, for `website` to judge. */
+function inFrame(above: readonly string[], wide: number): Pick<Asks, 'frame' | 'framed' | 'whole'> {
+  const rules = above.flatMap((l, i) => (/^\s*╌/.test(l) ? [i] : [])), framed = rules.length > 1, lines = above.slice(framed ? rules[0] + 1 : 0, rules.at(-1) ?? 0);
+  // (A line that ends before the terminal does, but for a margin, was not broken inside a name: what stands under it is something else.)
   const whole = lines.every((l, i) => i === lines.length - 1 || l.trimEnd().length >= wide - 4 || /^\s*Host:\s*$/.test(l));
-  const host = whole ? /^Host:\s*([A-Za-z0-9._:[\]%-]+)$/.exec(lines.map((l) => l.trim()).join(''))?.[1] : undefined;
-  // Where a narrow terminal broke the option inside a name, only that name, read above, says how it goes on.
-  const [, lead, what = ''] = /^(.*\bfor:? )(.+)$/.exec(more ?? '') ?? [];
-  const always = !/\s/.test(what) ? more : what.replace(/\s+/g, '') === host ? lead + host : undefined;
-  const unread = `a website whose name Fleet cannot read whole on its screen${always ? ` (it offers «${always}»)` : ''}`;
-  return { tool: NETWORK, summary: host ?? unread, ...(always ? { always } : {}) };
+  return { frame: lines.map((l) => l.replace(/^ +| +$/g, '')).join(''), framed, whole };
 }
 /** What of these lines Claude Code can have said itself: not a call written out (`Search(pattern: …)`, down to the next blank line), nor a path, which holds the words of whoever named it. */
 const itsOwn = (lines: readonly string[]): string => lines.map((l) => l.trim()).join('\n').replace(/^[\p{L}\p{N}_]+\((?:.+\n)*.*/gmu, '').replace(/\S*[\\/]\S*/g, '');
@@ -106,12 +99,12 @@ export function classifyScreen(text: string): ScreenClass {
   const menu = MARKED.test(place[marked] ?? '') && !quoted;
   const first = menu ? place.findLastIndex((l, i) => i <= marked && /^[\s│❯]*1\.\s/.test(l)) : -1;
   const options: string[] = [];
-  let under = Infinity; // where the number of the option above stands: what is set in less, or follows an empty line, is not its
+  let under = Infinity, loose = false, torn = false; // `under`: where the number of the option above stands: what is set in less, or follows an empty line, is not its
   for (const l of first < 0 ? [] : place.slice(first)) {
     const o = OPTION.exec(l);
-    if (Number(o?.[1]) === options.length + 1) { options.push(o![2].trim()); under = l.search(/\d/); }
+    if (Number(o?.[1]) === options.length + 1) { options.push(o![2].trim()); under = l.search(/\d/); torn ||= loose; }
     else if (!o && column(l) >= under) options.push(`${options.pop()} ${l.trim()}`);
-    else under = Infinity;
+    else { under = Infinity; loose ||= l.trim() !== ''; torn ||= !!o; }
   }
 
   // The question of a menu is the paragraph right above its first option, the lines a narrow screen broke it into joined. Never the first
@@ -136,7 +129,7 @@ export function classifyScreen(text: string): ScreenClass {
     tool = verb === 'plan' ? 'ExitPlanMode' : verb === 'create' || verb === 'overwrite' ? 'Write' : verb.startsWith('make') || verb === 'edit' ? 'Edit' : verb.endsWith('fetch') ? 'WebFetch' : tool;
     permission = { tool: tool ?? 'tool', summary: pm[1] };
     const wide = Math.max(0, ...lines.filter((l) => /^\s*[─━╌]{10,}/.test(l)).map((l) => l.trimEnd().length)) || Infinity;
-    if (pm[1] === CONNECTION && (title < 0 || NETWORK_TITLE.test(titled))) permission = connection(place.slice(0, asked), more, wide);
+    if (pm[1] === CONNECTION && (title < 0 || NETWORK_TITLE.test(titled))) permission = { tool: NETWORK, ...website({ ...inFrame(place.slice(0, asked), wide), option: more, torn }) };
     file = /(?:create|overwrite|edit(?: to)?) (.+)\?$/.exec(pm[1])?.[1] ?? '';
   }
 

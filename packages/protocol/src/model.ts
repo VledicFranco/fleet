@@ -116,8 +116,8 @@ export type SupervisorGrant = z.infer<typeof SupervisorGrant>;
  */
 export const PendingPermission = z.object({
   tool: z.string(), summary: z.string(), brief: z.string().optional(), at: z.string().optional(),
-  /** Of what the sandbox asks by itself (`tool`: NETWORK, asks.ts; its `summary` is the website): the option that stops the asking, in Claude Code's own words, where the node read it whole. Absent of any other question and from an older node. */
-  always: z.string().optional(),
+  /** Of what the sandbox asks by itself (`tool`: NETWORK, asks.ts; its `summary` is the website): the option that stops the asking, in Claude Code's own words; null: it has one that the node could not read. Absent: it has none, any other question, or an older node. */
+  always: z.string().nullable().optional(),
   /** When it was first asked, where that was told under this as `at` before it got a later one (its hook came after its dialog, or it is asked anew in its place: A-23): one question, for who counts them and says since when it waits. No answer is judged by it. */
   seenAt: z.string().optional(),
 });

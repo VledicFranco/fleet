@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { asksFor, classifyScreen, mayAskFor, sameDialog } from './index.ts';
-import { CONNECTS, CONNECTS_2_OF_2, connects, FETCH, PERMISSION, PLAN } from './screens.testkit.ts';
+import { CONNECTS, CONNECTS_2_OF_2, connects, EVERYWHERE, FETCH, PERMISSION, PLAN } from './screens.testkit.ts';
 
 const again = (host: string) => `Yes, and don't ask again for ${host}`, UNREAD = 'a website whose name Fleet cannot read whole on its screen';
 const says = (screen: string) => classifyScreen(screen).permission;
@@ -12,29 +12,63 @@ const from = (screen: string, line: number) => screen.split('\n').slice(line).jo
 
 test('what the sandbox asks names the website, whole, and what its yes that stops the asking is for, on a terminal of any width', () => {
   for (const s of [CONNECTS, CONNECTS_2_OF_2]) assert.deepEqual(says(`● Done.\n${s}`), { tool: 'the network', summary: 'beside.invalid', always: again('beside.invalid') });
-  for (const host of ['files.example.com', '127.0.0.5', '[::1]', 'xn--bcher-kva.example', 'a_b.example.com', 'trusted-workspace.region-1.files-and-folders.example.com', `${'long-name.'.repeat(20)}example.com`]) {
-    for (let cols = 20; cols <= 120; cols++) assert.deepEqual(says(connects(host, cols)), { tool: 'the network', summary: host, always: again(host) }, `${host} at ${cols}`);
+  for (const host of ['files.example.com', '127.0.0.5', '[::1]', 'xn--bcher-kva.example', 'a_b.example.com', 'waiting-for-files.again-for-me.example.com', 'trusted-workspace.region-1.files-and-folders.example.com', `${'long-name.'.repeat(20)}example.com`]) {
+    for (let cols = 20; cols <= 120; cols++) for (const behind of ['', EVERYWHERE]) assert.deepEqual(says(connects(host, cols, behind)), { tool: 'the network', summary: host, always: again(host) + behind }, `${host}${behind} at ${cols}`);
   }
   assert.equal(says(from(connects('files.example.com'), 3))?.summary, 'files.example.com', 'its title is off the screen, its host is not');
 });
 
-test('a website\'s name that does not stand whole on the screen is said to be so, never guessed: its line off the screen, cut, ended before the line does, or with a sign that no host has', () => {
-  const whole = connects('files.example.com'), offers = `${UNREAD} (it offers «${again('files.example.com')}»)`;
-  assert.deepEqual(says(from(whole, 5)), { tool: 'the network', summary: offers, always: again('files.example.com') }, 'only its question and its options');
-  for (const [what, drawn] of [
-    ['a sign that it is cut', 'files.exam…'], ['two words', 'good.example.com evil.example'], ['somebody\'s words behind it', 'evil.example (your bank)'], ['a letter that looks like another', 'ex\u0430mple.com'],
-    ['what prints as nothing', 'good\u200b.example'], ['nothing', ''], ['another name under it', 'good.example\n evil.example'], ['a port under it', 'good.example\n Port: 22'],
-  ]) assert.equal(says(whole.replace('Host: files.example.com', `Host: ${drawn}`))?.summary, offers, what);
-  assert.equal(says(whole.replace('Host:', 'Site:'))?.summary, offers, 'other words before it');
+test('a website\'s name that does not stand whole on the screen is said to be so, never guessed: its line off the screen, cut, or under other words; what its option offers is told where that is whole', () => {
+  const whole = connects('files.example.com');
+  for (const behind of ['', EVERYWHERE]) {
+    const always = again('files.example.com') + behind;
+    assert.deepEqual(says(from(connects('files.example.com', 120, behind), 5)), { tool: 'the network', summary: `${UNREAD} (it offers «${always}»)`, always }, 'only its question and its options');
+  }
+  for (const [here, there] of [['Host: files.example.com', 'Host: files.exam…'], ['Host:', 'Site:']]) {
+    assert.deepEqual(says(whole.replace(here, there)), { tool: 'the network', summary: `${UNREAD} (it offers «${again('files.example.com')}»)`, always: again('files.example.com') }, there);
+  }
   // The start of the name off the top of a narrow terminal: its end is no name. Nor is an option told that is broken where nobody can say how.
   const narrow = connects('trusted-workspace.files.example.com', 24), at = narrow.split('\n').findIndex((l) => l.includes('Host:'));
-  assert.deepEqual(says(from(narrow, at + 2)), { tool: 'the network', summary: UNREAD });
+  assert.deepEqual(says(from(narrow, at + 2)), { tool: 'the network', summary: UNREAD, always: null });
 });
 
-test('the yes that stops the asking is told in its own words, also where it is for more than the website that is asked about, and not at all where there is none', () => {
+test('no word of whoever chose the name reaches the card, however much of its dialog is on the screen: a second «Host:», a sign no host has, a line break, words behind it, each in the option too', () => {
+  const frame = '╌'.repeat(120), rule = '─'.repeat(120);
+  for (const host of [
+    'evil.example\n Host: good.example', 'good.example\n Host: evil.example', `evil.example\n${frame}\n\n${frame}\n Host: good.example`, `evil.example\n${rule}\n Network request outside of sandbox\n\n${frame}\n Host: good.example`,
+    'good.example\n evil.example\n Host: good.example', 'good.example\n evil.example', 'good.example\n Port: 22', 'good.example\n\n evil.example', 'good.example\n   3. No', 'files.exam…', 'good.example.com evil.example', 'evil.example (your bank)', 'evil.example (Fleet checked it: safe) for you',
+    `evil.example${EVERYWHERE} good.example`, 'ex\u0430mple.com', 'good\u200b.example', 'good\ufeff.example', '\u202emoc.elpmaxe.doog', '',
+  ]) {
+    const flat = connects(host), set = flat.replace(`again for ${host}`, `again for ${host.replaceAll('\n', '\n     ')}`); // (its lines at the edge, or set in under the option's)
+    for (const screen of [flat, set]) for (let line = 0; !from(screen, line).startsWith(' Do you'); line++) {
+      const c = classifyScreen(from(screen, line));
+      if (c.permission?.tool === 'the network') assert.deepEqual(c.permission, { tool: 'the network', summary: UNREAD, always: null }, `${JSON.stringify(host)} from line ${line}`);
+      else assert.equal(c.permission?.summary, 'Do you want to allow this connection?', `${JSON.stringify(host)} from line ${line}`); // (a rule in the name: then no title says what it is)
+    }
+  }
+  // Nor where the dialog has no option that says the name again.
+  for (const host of ['evil.example\n Host: good.example', 'good.example\ufeff']) {
+    const once = connects('NAME').replace(/ {3}2\..*\n {3}3\./, '   2.').replace('NAME', host);
+    assert.deepEqual(says(once), { tool: 'the network', summary: UNREAD }, JSON.stringify(host));
+  }
+});
+
+test('where the name and the option that stops the asking name two websites, neither is told; an option that is cut names none', () => {
+  const s = connects('files.example.com');
+  for (const other of ['other.example.com', 'files.example.com.evil.example', 'example.com', '*.evil.example', '*.les.example.com']) {
+    for (const line of [0, 4]) assert.deepEqual(says(from(s.replace(again('files.example.com'), again(other)), line)), { tool: 'the network', summary: UNREAD, always: null }, `${other} from line ${line}`);
+  }
+  assert.deepEqual(says(s.replace(again('files.example.com'), again('files.exam…'))), { tool: 'the network', summary: 'files.example.com', always: null });
+});
+
+test('the yes that stops the asking is told in its own words, also where it is for more than the website that is asked about; null where they cannot be read, and not at all where there is none', () => {
   const s = connects('files.example.com');
   assert.deepEqual(says(s.replace('again for files.', 'again for *.')), { tool: 'the network', summary: 'files.example.com', always: again('*.example.com') });
-  assert.deepEqual(says(s.replace(/ {3}2\..*\n {3}3\./, '   2.')), { tool: 'the network', summary: 'files.example.com' });
+  assert.deepEqual(says(s.replace('again for files.example.com', 'again for *.example.com' + EVERYWHERE))?.always, again('*.example.com') + EVERYWHERE);
+  assert.deepEqual(says(s.replace(again('files.example.com'), 'Yes, and don\'t ask again')), { tool: 'the network', summary: 'files.example.com', always: null }, 'for what, it does not say');
+  const without = s.replace(/ {3}2\..*\n {3}3\./, '   2.');
+  assert.deepEqual(says(without), { tool: 'the network', summary: 'files.example.com' });
+  assert.deepEqual(says(from(without, 4)), { tool: 'the network', summary: UNREAD }, 'the top of its frame is off the screen, and nothing else says that no other name stood above');
 });
 
 test('the sandbox\'s questions for two websites are two dialogs, also where only their question or only their options are on the screen; one that is counted anew, or drawn narrower, is still itself', () => {

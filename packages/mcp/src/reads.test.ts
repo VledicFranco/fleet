@@ -124,6 +124,11 @@ test('a worker that wants to reach a website: Lysica\'s status says that it asks
   assert.deepEqual([JSON.parse(status).sessions[0].pendingPermission, status.includes('example.com')], [{ tool: 'the network', at: 'now' }, false]);
   const said = parts(await read('fleet_last_message', { session: 'builder' }));
   assert.deepEqual([said.said.asks, said.theirs, said.ours.includes('example.com')], [{ tool: 'the network', at: 'now' }, [{ asks: asked }], false]);
+  // A yes for good that Fleet cannot read is said to be one; where the dialog has none, nothing is said of it.
+  const { always: _, ...none } = asked;
+  const others = [];
+  for (const pendingPermission of [{ ...asked, always: null }, none]) others.push(parts(await tools([session({ state: 'awaiting-permission', pendingPermission })], '')('fleet_last_message', { session: 'builder' })).theirs);
+  assert.deepEqual(others, [[{ asks: { ...asked, always: 'Fleet cannot read what it would allow' } }], [{ asks: none }]]);
 });
 
 test('A-3 AC-2: fleet_last_message tells the question as the hub serves it to that read, the one her yes may answer; a hub from before it, the state\'s copy', async () => {

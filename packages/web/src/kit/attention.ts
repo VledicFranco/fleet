@@ -20,7 +20,7 @@ const wants = ({ tool, summary }: Asked): string =>
   (tool === NETWORK ? `Wants to reach ${summary}` : tool === 'ExitPlanMode' ? `Wants to go ahead with its plan:\n${summary}` : `Wants to use ${tool}: ${summary}`);
 /** The same under a heading that names the tool, beside a button that stops the asking: of a website, what that one would allow. */
 export const askedText = (p: Asked): string =>
-  (p.tool === NETWORK ? `${wants(p)}\n${p.always ? `The yes that stops asking: «${p.always}»` : 'Fleet cannot read what the yes that stops asking would allow: see its terminal'}`
+  (p.tool === NETWORK ? wants(p) + (p.always === undefined ? '' : p.always ? `\nThe yes that stops asking: «${p.always}»` : '\nFleet cannot read what the yes that stops asking would allow: see its terminal')
     : p.tool === 'ExitPlanMode' ? wants(p) : p.summary);
 
 /**

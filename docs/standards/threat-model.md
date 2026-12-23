@@ -471,11 +471,13 @@ without it the node answers whatever stands (`packages/node/src/session/typing.t
 stands is worked out from hooks that most often come before their dialog. Where the same call is asked again and its dialog
 comes first, that dialog takes no yes given to another call that waits, its top on the screen or not. A no can reach it where its top is
 off the screen, and a yes read for the first of two equal calls can reach the second (ADR-029, which names what else stays open).
-Which website the sandbox asks about no hook says: it is read off the screen alone, and where it is not there whole the card says so instead of a name.
+Which website the sandbox asks about no hook says: it is read off the screen alone, and whoever asks chose it. The card names it only where all
+that the question's frame holds is one host's name and the option that stops the asking names no other; else it says that the name cannot be read (what this cannot tell: `docs/spec.md`, «What the sandbox asks by itself»).
 - Mitigation: which question stands is worked out from hooks and the screen (`packages/node/src/session/questions.ts#sameQuestion`); the hub refuses a yes of Lysica's to a question no read showed her (`packages/hub/src/rules/asked.ts#blindRefusal`, `packages/hub/src/api/shown.ts#ShownQuestions`), and her tool may name the question she read (`at`), and is then refused when the session asks something else (`packages/mcp/src/tools.ts#fleet_answer_permission`).
 - Test: `packages/hub/src/api/routes.test.ts` — an answer that says what was asked is for that question alone; one that does not is as it always was
 - Test: `packages/node/src/session/questions.test.ts` — an answer is typed only into the question it was given to, and once, unless its key was lost
-- Test: `packages/claude/src/connects.test.ts` — a website's name that does not stand whole on the screen is said to be so, never guessed: its line off the screen, cut, ended before the line does, or with a sign that no host has
+- Test: `packages/claude/src/connects.test.ts` — a website's name that does not stand whole on the screen is said to be so, never guessed: its line off the screen, cut, or under other words; what its option offers is told where that is whole
+- Test: `packages/claude/src/connects.test.ts` — no word of whoever chose the name reaches the card, however much of its dialog is on the screen: a second «Host:», a sign no host has, a line break, words behind it, each in the option too
 - Test: `packages/node/src/session/connects.test.ts` — the card names the website and what the yes that stops the asking is for; the next website is another question, and a yes to the first is none to it
 - Test: `packages/node/src/session/side-by-side.test.ts` — two agents ask side by side: the card is the question whose dialog stands on the screen, and the other is asked after it
 - Test: `packages/hub/src/api/asks.test.ts` — A-3 AC-2: the hub takes Lysica's yes only to the question her fenced read showed her; a no, and the owner's answer, stay free
