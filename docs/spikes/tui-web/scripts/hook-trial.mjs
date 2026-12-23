@@ -11,6 +11,7 @@
 //   --minutes 11      how long step 5 holds               --seconds 60  how long step 10 does
 //   --sandbox         steps 5 and 9 with the sandbox on   --load 16     so many busy threads beside step 9
 //   --late 500        in steps 2, 2-no, 2-stop, 3 and 12: ms from the moment the terminal's answer was taken to the hook's
+//   --mode plan       the permission mode, where a step does not name its own (7-plan). In acceptEdits no write asks: 1, 2, 2-no, 2-stop, 10 and 11
 //   --close           in step 4 the connections are closed, as a process killed on Linux leaves them, not reset
 //   --killed          in step 4 the hooks go to a process of their own, and that one is killed
 // The last line is the result. Exit: 0 as expected, 2 not as expected, 3 not run here (it says why), 1 the rig failed or did not end cleanly.
@@ -23,6 +24,8 @@
 //   rest three times; the holds once each (11 and 61 minutes). It asked for no host outside.
 // - NOT as expected, on both: «2-stop»: a no with `interrupt` is taken even after its call was allowed in the terminal and has run: it stops the
 //   turn and closes the next call's question. «3-race»: up to some 60 ms after an Esc the hook's yes still wins, and the file is written.
+// - `--mode acceptEdits`: the same, for 1, 2, 2-no, 2-stop, 10 and 11. `--mode plan`: none can run, as auto mode answers there: the reads ran unasked,
+//   and what it could not check (its check needs Claude's servers) got a dialog with no PermissionRequest.
 // - The load of step 9 was in the rig's own process in Linux's first runs, whose clock starved with it: those times may be too short.
 //
 // Windows:  node hook-trial.mjs <...>/claude.exe <folder> 1
@@ -43,7 +46,7 @@ import { sleep, tool, withRig } from './hook-rig.mjs';
 const { positionals: [bin, base, step], values: opt } = parseArgs({ allowPositionals: true, options: {
   minutes: { type: 'string', default: '11' }, seconds: { type: 'string', default: '60' },
   sandbox: { type: 'boolean', default: false }, close: { type: 'boolean', default: false }, killed: { type: 'boolean', default: false }, load: { type: 'string', default: '0' },
-  late: { type: 'string' }, work: { type: 'string' }, offline: { type: 'boolean', default: false } } });
+  late: { type: 'string' }, mode: { type: 'string' }, work: { type: 'string' }, offline: { type: 'boolean', default: false } } });
 
 /** The sandbox, for a container; the hooks' address is let through, as Claude Code asks for (docs, «HTTP hook fields»). */
 const SANDBOX = { sandbox: { enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: false, enableWeakerNestedSandbox: true, network: { allowedDomains: ['127.0.0.1'] } } };
@@ -486,7 +489,7 @@ if (s.sandbox?.() && (process.platform === 'win32' || !onPath('bwrap') || !onPat
   result = { ok: null, says: process.platform === 'win32' ? 'Claude Code has no sandbox on Windows' : 'the sandbox needs bwrap and socat on the PATH' };
 } else {
   try {
-    result = await withRig({ bin, base, work: opt.work, name: `step-${step}`, mode: s.mode, settings: s.settings?.(), agents: s.agents, env: s.env, relay: s.relay?.(), offline: opt.offline }, async (rig) => {
+    result = await withRig({ bin, base, work: opt.work, name: `step-${step}`, mode: s.mode ?? opt.mode, settings: s.settings?.(), agents: s.agents, env: s.env, relay: s.relay?.(), offline: opt.offline }, async (rig) => {
       version = rig.version;
       const r = await s.run(rig);
       rig.log(`seen: ${r.says}`, r);
