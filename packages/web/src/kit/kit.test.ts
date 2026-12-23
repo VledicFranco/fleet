@@ -16,6 +16,9 @@ test('paths and times read as the owner would say them', () => {
   assert.equal(relTime(null), '—');
   assert.equal(relTime(new Date(Date.now() - 2 * 3600_000).toISOString()), '2h ago');
   assert.equal(compactData({ a: 1, b: '', c: null, d: 'x'.repeat(100) }), `a=1 · d=${'x'.repeat(77)}…`);
+  const card = '7069d24c-99cd-4f4d-9f75-db988c493836';
+  assert.equal(compactData({ card, taskId: 7, what: 'Publish it?', asker: 'shop', decided: true, accepted: true }), 'what=Publish it? · asker=shop · decided=true · accepted=true', 'what can be read comes before the ids');
+  assert.equal(compactData({ card, what: 'Publish it?' }), `what=Publish it? · card=${card}`, 'and an id is whole');
 });
 
 test('attention orders what needs the owner: permission, limit, trust, setup, suggestions', () => {

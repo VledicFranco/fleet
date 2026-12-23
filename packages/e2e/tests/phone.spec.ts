@@ -2,7 +2,7 @@
 // cut text): the Move-to menu beside a long account, a long browser profile's and secrets' chips, the terminal's title, what
 // the timeline says of a long prompt, Continue login for a long account, and the banners of a folder to trust and of an
 // account out of usage. A menu is the one thing that cuts, by itself, and its list shows each account whole (UX.md). Then
-// what a phone's screen has room for: who asks first in the list, and, with the hub away, since when beside why.
+// what a phone's screen has room for: who asks first in the list, an audit log to read, and, with the hub away, since when beside why.
 import { test, expect, type Locator } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -149,6 +149,31 @@ test('the list on a phone: who asks you stands first and says what for, and no l
     }).map((meta) => meta.textContent));
     expect(alone, `rows whose time has a line of its own at ${width} px`).toEqual([]);
   }
+});
+
+test('the audit log on a phone: what was done, by whom, to which session and when each have room, and Fleet\'s own name for it stays on a wide screen', async ({ page }) => {
+  const account = await fleet.loggedInAccount('alpha', 'books');
+  const s = await fleet.readyWorker('alpha', 'storefront', { accountId: account.id });
+  const card = await fleet.ok<{ id: string }>('POST', '/api/cards', {
+    sessionId: s.id, what: 'Put the new page online?', why: 'Its tests pass.', recommend: 'now', undo: 'One click puts the old page back.',
+    options: [{ id: 'now', label: 'Put it online', cost: 'a minute offline' }, { id: 'later', label: 'Wait', cost: 'nothing' }],
+  });
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/audit`);
+  const row = page.locator('[data-testid="audit-row"][data-kind="audit.card.create"]').filter({ hasText: 'storefront' });
+  await expect(row.getByTestId('audit-kind')).toBeVisible();
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(row.getByTestId('audit-kind')).toBeHidden();
+    const cells = await row.locator('td').evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return { says: e.textContent!, left: Math.round(r.left), right: Math.round(r.right), width: r.width }; }));
+    const [when, who, what, session, details] = cells;
+    for (const c of [when, what, session, details]) expect(c.width, `«${c.says}» at ${width} px`).toBeGreaterThanOrEqual(60);
+    for (const i of [0, 3]) expect((await drawnIn(row.locator('td').nth(i))).lines, `the lines of «${cells[i].says}» at ${width} px`).toBe(1);
+    expect([who.right, when.right], 'who and when end where the details do').toEqual([details.right, details.right]);
+    expect([what.left, session.left], 'what and where begin where they do').toEqual([details.left, details.left]);
+    expect(details.says, 'the question before the card\'s id').toMatch(new RegExp(`^what=Put the new page online\\?.*${card.id}`));
+  }
+  expect(await page.getByTestId('panel').locator('.panel-body').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('the hub away: a phone says since when, in words, and what failed for it stands under that, never over it', async ({ page }) => {

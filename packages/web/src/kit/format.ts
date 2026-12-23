@@ -83,9 +83,13 @@ export function accountLabel(a: AccountInfo | undefined, fallback: string): stri
   return a ? a.name : fallback;
 }
 
+const isId = ([k, v]: [string, unknown]): boolean => /(^id|Ids?)$/.test(k) || (typeof v === 'string' && /^[0-9a-f-]{12,}$/.test(v));
+
+/** What an event holds, in one line: up to four of it, what can be read before the ids. */
 export function compactData(data: Record<string, unknown>): string {
   const parts: string[] = [];
-  for (const [k, v] of Object.entries(data)) {
+  const all = Object.entries(data);
+  for (const [k, v] of [...all.filter((x) => !isId(x)), ...all.filter(isId)]) {
     if (v === null || v === undefined || v === '') continue;
     let s = typeof v === 'string' ? v : JSON.stringify(v);
     if (s.length > 80) s = `${s.slice(0, 77)}…`;

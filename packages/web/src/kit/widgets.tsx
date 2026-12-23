@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import { errorText, named, ui, useUi } from '../data/index.ts';
 import { Icon, type IconName } from './icons.tsx';
-import { clockTime, compactData } from './format.ts';
+import { compactData, whenText } from './format.ts';
 import { navigate } from './route.ts';
 import { eventDetail, eventText, eventTone } from './events.ts';
 import { useArriving, useStill } from './moved.ts';
@@ -76,7 +76,7 @@ export function EventList({ events, sessionName, isHers, testId }: { events: Fle
             {e.actor && e.actor !== 'system' ? <span className={`chip actor-${e.actor}`}>{e.actor === 'human' ? 'you' : e.actor === 'supervisor' ? named('Lysica') : e.actor}</span> : null}
             {detail(e)}
           </span>
-          <time className="ev-time">{clockTime(e.at)}</time>
+          <time className="ev-time" title={new Date(e.at).toLocaleString()}>{whenText(e.at)}</time>
         </li>
       ))}
       {events.length === 0 && <li className="muted small">Nothing yet.</li>}

@@ -9,6 +9,7 @@ import { draw, newPage } from '../page.testkit.ts';
 import { commands } from '../commander.testkit.ts';
 import { attention } from './attention.ts';
 import { momentToast } from './events.ts';
+import { whenText } from './format.ts';
 import { taskReasonText } from './tasks.ts';
 import { profileSwitchText } from './vault.ts';
 import { EventList } from './widgets.tsx';
@@ -61,7 +62,8 @@ test('an event of her own session that she did herself names her once; the owner
     const p = await draw(createElement(EventList, { events: [e], sessionName: (id) => names[id], isHers: (id) => id === 'her', testId: 'events' }));
     const text = p.text('events') ?? '';
     await p.close();
-    return /^A decision card asks you(.*?)\d/.exec(text)?.[1];
+    const [says, when] = ['A decision card asks you', whenText(e.at)];
+    return text.startsWith(says) && text.endsWith(when) ? text.slice(says.length, -when.length) : text;
   };
   assert.deepEqual([await line('supervisor', 'her'), await line('human', 'her'), await line('supervisor', 'notes'), await line('supervisor', 'twin'), await line('system', 'her')], ['Aurora', 'Aurorayou', 'Lysica-notesAurora', 'AuroraAurora', 'Aurora']);
 });

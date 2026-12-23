@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import { commands } from '../commander.testkit.ts';
 import { wsManager } from '../data/index.ts';
+import { whenText } from '../kit/index.ts';
 import { draw, hub, newPage, put } from '../page.testkit.ts';
 import { ListView } from './index.ts';
 
@@ -51,6 +52,8 @@ test('a burst of events from outside pushes nothing out of the last events; a de
   const list = p.text('list-view') ?? '';
   assert.match(list, /Decided about something from outside/);
   assert.doesNotMatch(list, /Something from outside waits/);
+  const at = '2026-01-01T00:00:00Z';
+  assert.equal(p.text(new Date(at).toLocaleString()), whenText(at), 'when, as the owner would say it, over the exact moment');
   await p.close();
   wsManager.stop();
 });
@@ -65,7 +68,8 @@ test('what she did in her own session names her once; in a worker\'s that is cal
     wsManager.start();
     await act(async () => says({ t: 'fleet', nodes: [], accounts: [], sessions, suggestions: [], hub: null, events }));
     const p = await draw(createElement(ListView));
-    const said = [...(p.text('list-view') ?? '').matchAll(/Stopped a session(\D*)\d/g)].map((m) => m[1]);
+    // Each line ends with when it was.
+    const said = (p.text('list-view') ?? '').split(whenText('2026-01-01T00:00:00Z')).filter((l) => l.includes('Stopped a session')).map((l) => l.split('Stopped a session')[1]);
     await p.close();
     wsManager.stop();
     return said;

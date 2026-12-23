@@ -144,6 +144,8 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 
 - **In the list what needs the owner is first**, the most urgent state before the others and then the newest, and its row
   says what it wants in place of its last answer. A row's time never has a line of its own.
+- What happened says when as the owner would («1:06 AM», «yesterday 9:30 AM»), the exact moment under the pointer. The audit
+  log keeps the exact moment in sight; on a phone it is what was done and by whom, to which session and when, then the details.
 - **A long form keeps its main button in sight**: its foot stays at the bottom of the screen and the fields fade under it
   (`.form-foot`). What has the focus, or is refused, comes to rest above it.
 - **A dialog that asks about what cannot be undone starts on «Cancel»**, any other on its yes. A key still held from the

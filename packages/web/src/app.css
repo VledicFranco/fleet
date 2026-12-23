@@ -318,14 +318,17 @@ section { margin-bottom: 22px; }
   .table thead { display: none; }
   .table tr { border-bottom: 1px solid var(--line); padding: 6px 0; }
   .table td { border: none; padding: 3px 0; }
+  .table td:empty { display: none; }
   .vault-actions { flex-wrap: wrap; justify-content: flex-start; padding-top: 4px; }
-  /* What was done, to which session and by whom; under it when, and the details. */
-  .audit tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; padding: 10px 0; }
-  .audit td { width: auto; }
-  .audit td:nth-child(3) { order: -2; }
-  .audit td:nth-child(4) { order: -2; flex: 1; min-width: 0; }
-  .audit td:nth-child(2) { order: -1; }
-  .audit td:nth-child(1), .audit td:nth-child(5) { width: 100%; }
+  /* What was done and by whom; under it to which session and when; then the details. */
+  .audit tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 10px 0; }
+  .audit td { width: auto; min-width: 0; overflow-wrap: anywhere; }
+  .audit td:nth-child(3) { order: -3; flex: 1 1 60%; }
+  .audit td:nth-child(2) { order: -2; }
+  .audit td:nth-child(4) { order: -1; flex: 1 1 35%; }
+  .audit td:nth-child(5) { flex-basis: 100%; }
+  /* Fleet's own name for it is for a wide screen, beside the words. */
+  .audit b + .mono { display: none; }
   .audit .audit-none { visibility: hidden; }
   .section-head { flex-wrap: wrap; }
 }
