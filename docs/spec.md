@@ -621,7 +621,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   (`packages/hub/src/lysica/persona.ts`) as `--append-system-prompt`, and the fleet MCP server. It waits (event
   `lysica.waiting` with the reason) for 20 s after the hub starts while a known node has not reported its sessions,
   for a node whose inventory has not arrived, while an online one lists a session that may be her and that the hub can neither read nor knows
-  («Node <-> hub» 10; not one that says it ended, nor once it is retired, as «Start her afresh» does), and 2 minutes for a computer that went offline with her on it (counted from the later of when it was last seen
+  («Node <-> hub» 10; one that says it ended only when it is her current session, `lysica.current`, or when none is remembered; none once it is retired, as «Start her afresh» does), and 2 minutes for a computer that went offline with her on it (counted from the later of when it was last seen
   and when the hub started: a computer's saved last-seen time can predate a hub restart by days). A failed
   attempt (`lysica.wake.failed`) backs off 5 s doubling to 5 minutes, then the same session is tried again: **the keeper
   never gives up her conversation by itself.** Three starts inside a minute that Fleet did not ask to stop (the node's
@@ -1261,7 +1261,7 @@ How long the owner looked at Fleet, what was asked of them and what the supervis
     one wrote of it) is on no page, and counts as there (`Hub.gone`, `packages/hub/src/fleet/unread.ts`): its vault token answers 503 and its grant
     stays, and a task it works on and a card it asked wait. Unless it says `exited`, it runs too: no task gets a worker in its folder (in any on
     that computer, when its folder cannot be read either), it holds its place in the supervisor's budget if it is the supervisor's (by its `id` or its `spawnId`; once
-    the link is down as last recorded, like any other), and while it may be Lysica no second one is started. A `hello` whose `protocol` is not the hub's own (`PROTOCOL_VERSION`) is logged once; its link stays.
+    the link is down as last recorded, like any other), and while it may be Lysica no second one is started. One that says `exited` does none of that, but it too holds back a new Lysica when it may be her and is her current session, or none is remembered: her conversation may be in it. A `hello` whose `protocol` is not the hub's own (`PROTOCOL_VERSION`) is logged once; its link stays.
 11. **What cannot be kept.** When the database does not take what a node sent, its `hello` included, for a cause outside the hub (SQLite says
     busy, locked, read-only, I/O error, full or cannot be opened: its results 5, 6, 8, 10, 13 and 14), the hub stays up, logs what is lost and closes that link with one more code, 4500: the node redials after 5 s (one of an older
     release after its backoff) and its inventory says what it has now. A failed `hello` gets no `welcome`, so the events that waited on the

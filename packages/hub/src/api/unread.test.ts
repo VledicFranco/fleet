@@ -1,6 +1,7 @@
 // A session its computer lists in a way this hub can neither read nor knows from before: after a rollback, one the newer hub wrote down in
 // a state this release has no name for. It runs there, so nothing that belongs to it is given up, and nobody starts a second one of it.
-// (One this hub knew stays as it was last read, but for its end: link.test.ts.) One that says it ended runs no more: it holds up nobody.
+// (One this hub knew stays as it was last read, but for its end: link.test.ts.) One that says it ended runs no more: it holds up nobody but a
+// new Lysica, when it is her current session: her conversation is in it.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { NewDecisionCard } from '@fleet/protocol';
@@ -154,7 +155,7 @@ test('a worker of Lysica\'s that cannot be read holds its place in her budget, b
   } finally { await w.done(); }
 });
 
-test('a session that ended and cannot be read holds no folder and no new Lysica back, while its grant and its card stay', async (t: TestContext) => {
+test('a session that ended and cannot be read holds no folder, and no new Lysica back when another was her current one, while its grant and its card stay', async (t: TestContext) => {
   t.mock.method(console, 'error', () => {});
   const newer = await hubOn();
   const { token, hash } = newer.grants.mint();
@@ -173,7 +174,7 @@ test('a session that ended and cannot be read holds no folder and no new Lysica 
   try {
     const keeper = new LysicaKeeper(w.hub, { apiToken: 'token', enabled: false, bootGraceMs: 0 });
     const n = await w.node(NEWER as never, { accounts, hello: { roots: ['/w'] }, results: { 'session.spawn': session('new', 'idle', { name: 'Lysica', role: 'supervisor' }) } });
-    n.send({ t: 'inventory', accounts: listed, sessions: [session('s-n1', '', ENDED), session('her', '', { ...ENDED, name: 'Lysica', role: 'supervisor' })] });
+    n.send({ t: 'inventory', accounts: listed, sessions: [session('s-n1', '', ENDED), session('before', '', { ...ENDED, name: 'Lysica', role: 'supervisor' })] });
     await n.heard();
     await w.cards.tick();
     assert.equal(w.tasks.folders.folderBusy('n1', '/w/app', null), null);
@@ -181,6 +182,29 @@ test('a session that ended and cannot be read holds no folder and no new Lysica 
     assert.equal(spawns(n), 1, 'she is started');
     assert.deepEqual([w.hub.sessions.has('s-n1'), (w.grants.check(token) as { status?: number }).status, w.db.grants.sessions().length, w.cards.stateOf(asked)], [false, 503, 1, 'open']);
   } finally { await w.stop(); }
+});
+
+test('Lysica\'s current session, or one that may be hers with none remembered, is waited for also when it ended and cannot be read; once it can, her conversation goes on in it', async (t: TestContext) => {
+  t.mock.method(console, 'error', () => {});
+  const w = await world();
+  try {
+    const keeper = new LysicaKeeper(w.hub, { apiToken: 'token', enabled: false, bootGraceMs: 0 });
+    const her = (state: string, more: Record<string, unknown> = {}) => session('her', state, { name: 'Lysica', role: 'supervisor', ...more });
+    const n = await w.node('idle', { accounts, hello: { roots: ['/w'] }, results: { 'session.spawn': session('new', 'idle', { name: 'Lysica', role: 'supervisor' }), 'session.revive': her('idle') } });
+    n.send({ t: 'inventory', accounts: listed, sessions: [her('', ENDED)] });
+    await n.heard();
+    for (const current of ['null', JSON.stringify({ id: 'her', nodeId: 'n1' })]) {
+      w.db.setSetting('lysica.current', current);
+      const waits = await keeper.settle();
+      assert.deepEqual([waits.state, spawns(n), w.db.setting('lysica.current')], ['waiting', 0, current]);
+      assert.match(waits.reason ?? '', /^n1 lists a session this release of Fleet cannot read, which may be hers; .* or start her afresh$/);
+    }
+
+    n.send({ t: 'session', session: her('exited') });
+    await n.heard();
+    await keeper.settle();
+    assert.deepEqual([n.calls.filter((c) => c.method === 'session.revive').map((c) => c.params.sessionId), spawns(n)], [['her'], 0]);
+  } finally { await w.done(); }
 });
 
 test('a session told of by itself, which cannot be read and is not known, is there as one of an inventory is', async (t: TestContext) => {

@@ -2,7 +2,7 @@
 // hub knows stays as it was last read, but for its end; one it does not know (a rollback, and it cannot read what the newer hub wrote of it
 // either) is kept here, by what can be told of it. It is there, so nobody takes it for gone (Hub.gone): its secrets, its task and its card
 // wait. Unless its state reads as ended it runs (`running`): it holds its place in the supervisor's budget, nobody writes beside it in its
-// folder, and while it may be Lysica no second one of her is started.
+// folder, and while it may be Lysica no second one of her is started; nor beside one that ended and is her current session, or may be (lysica/keep.ts).
 import { SessionInfo } from '@fleet/protocol';
 
 /** All but `id`: undefined where this hub cannot read it either. */

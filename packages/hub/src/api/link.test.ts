@@ -61,11 +61,12 @@ test('a session its computer lists in a way this hub cannot read is not taken fo
   } finally { await w.done(); }
 });
 
-test('a list with an entry that has no id to read says of nothing that it is gone, and the log says what is wrong with it; the other list does', async (t) => {
+test('a list with an entry that has no id to read says of nothing that it is gone, also once its computer is away, and the log says what is wrong with it; the other list does', async (t) => {
   const lines = logged(t);
   const w = await world();
   try {
     const n = await w.node('busy', { accounts: [{ id: 'a1', status: 'ready' }] });
+    w.db.budget.worker('session:s-n1');
     const kept = () => [states(w.hub.sessions.values()), [...w.hub.accounts.keys()], w.db.state('registry.sessions', (v) => v).count()];
     for (const nameless of [{ ...session('s-n1', 'busy'), id: 42 }, null]) {
       n.send({ t: 'inventory', accounts: [{ id: 'a1', status: 'ready', nodeId: 'n1', name: 'a1', configDir: '/c' }], sessions: [nameless] });
@@ -76,6 +77,9 @@ test('a list with an entry that has no id to read says of nothing that it is gon
     await n.heard();
     assert.deepEqual(kept(), [{ 's-n1': 'busy' }, [], 1]);
     assert.equal(lines[0], '[fleet-hub] computer "n1" sent what this version cannot read, so it is left out: inventory (sessions[].id)');
+    n.close();
+    await n.left();
+    assert.equal(w.hub.budget.usage().workers.used, 1, 'a worker of the supervisor\'s holds its place');
   } finally { await w.done(); }
 });
 

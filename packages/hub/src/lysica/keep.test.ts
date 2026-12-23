@@ -50,7 +50,7 @@ test('her account is out and her computer has no other with headroom: she waits 
   assert.ok(plan.do === 'wait' && /n1/.test(plan.reason) && /start her afresh/.test(plan.reason));
 });
 
-test('a session her computer lists and the hub cannot read may be her: nobody is started beside it, unless it is a worker, retired, or on a computer that is away', () => {
+test('a session her computer lists and the hub cannot read may be her: nobody is started beside it, unless it is a worker, retired, on a computer that is away, or ended while another is her current one', () => {
   const mine = lys('a', 'n1', { state: 'exited' });
   const at = (unread: KeepInput['unread'], more: Partial<Parameters<typeof input>[0]> = {}) => planKeep(input({ nodes: [node('n1'), node('n2')], sessions: [mine], unread, ...more })).do;
   assert.equal(at([]), 'revive');
@@ -60,6 +60,11 @@ test('a session her computer lists and the hub cannot read may be her: nobody is
   assert.equal(at([{ id: 'x', nodeId: 'n1', role: 'supervisor' }], { retired: new Set(['x']) }), 'revive');
   assert.equal(at([{ id: 'x', nodeId: 'n2', role: 'supervisor' }], { nodes: [node('n1'), node('n2', false)] }), 'revive');
   assert.equal(at([{ id: 'x', nodeId: 'n2', role: 'supervisor' }], { sessions: [lys('b', 'n1')] }), 'nothing', 'she runs where she can be read');
+  const ended = { id: 'x', nodeId: 'n2', role: 'supervisor', state: 'exited' } as const;
+  assert.equal(at([ended], { current: { id: 'x', nodeId: 'n2' } }), 'wait', 'ended, and her current one: her conversation is in it');
+  assert.equal(at([ended]), 'wait', 'ended, and none remembered: it may be the one');
+  assert.equal(at([ended], { current: { id: 'a', nodeId: 'n1' } }), 'revive', 'ended, and another is her current one');
+  assert.equal(at([ended], { current: { id: 'x', nodeId: 'n2' }, retired: new Set(['x']) }), 'revive');
 });
 
 test('put to sleep by the owner: a running Lysica is retired, and none is started', () => {

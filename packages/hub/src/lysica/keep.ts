@@ -37,7 +37,7 @@ export interface KeepInput {
   asleep: boolean;
   /** Online nodes whose inventory the hub has received: only for those does it know every session. */
   reported: ReadonlySet<string>;
-  /** ...but for these, which run there and the hub can neither read nor knows. Optional: none. */
+  /** ...but for these, which are there and the hub can neither read nor knows. Optional: none. */
   unread?: ReadonlyArray<Listed>;
   /** The hub only just started and a known node has not reported yet: it may be holding her. */
   booting: boolean;
@@ -65,8 +65,8 @@ export interface KeepInput {
 }
 
 export const isLysica = (s: SessionInfo): boolean => s.role === 'supervisor' && s.name === LYSICA_NAME;
-/** A session listed by its computer that the hub cannot read; `role`: undefined where it cannot be told. */
-export interface Listed { id: string; nodeId: string; role?: SessionInfo['role'] }
+/** A session listed by its computer that the hub cannot read; `role`, `state`: undefined where it cannot be told. */
+export interface Listed { id: string; nodeId: string; role?: SessionInfo['role']; state?: SessionInfo['state'] }
 /** Whether it may be her: only a supervisor is. */
 export const maybeLysica = (s: Listed): boolean => s.role === undefined || s.role === 'supervisor';
 export const campKey = (nodeId: string, cwd: string): string => `${nodeId}\n${cwd}`;
@@ -109,14 +109,16 @@ export function planKeep(i: KeepInput): KeepPlan {
   const onlineNodes = [...nodes.values()].filter((n) => n.online);
   if (i.booting) return { do: 'wait', reason: 'waiting for your computers to report in' };
   if (onlineNodes.some((n) => !i.reported.has(n.id))) return { do: 'wait', reason: 'waiting for a computer to report its sessions' };
-  // She may be running there: a second one is never started on a guess. The owner may ("start her afresh").
-  const unread = (i.unread ?? []).find((s) => online(s.nodeId) && !i.retired.has(s.id) && maybeLysica(s));
+  // She may be running there: a second one is never started on a guess. Nor is her conversation given up on one: a session
+  // that ended holds a new one back too when it is her current one, or may be with none remembered. The owner may ("start her afresh").
+  const current = i.current && !i.retired.has(i.current.id) ? i.current : null;
+  const unread = (i.unread ?? []).find((s) => online(s.nodeId) && !i.retired.has(s.id) && maybeLysica(s) && (s.state !== 'exited' || !current || current.id === s.id));
   if (unread) return { do: 'wait', reason: `${nodes.get(unread.nodeId)?.name ?? 'a computer'} lists a session this release of Fleet cannot read, which may be hers; she goes on once it can, or start her afresh` };
 
   // Her session on a computer that went offline: the one the hub still lists, or (after a hub restart, when it lists
   // none) the one the keeper last saw running.
   // (Listed or not, running or exited: her current session on an offline computer is waited for.)
-  const known = i.current && !i.retired.has(i.current.id) && nodes.has(i.current.nodeId) && !online(i.current.nodeId) ? i.current : null;
+  const known = current && nodes.has(current.nodeId) && !online(current.nodeId) ? current : null;
   const stranded = running.find((s) => !online(s.nodeId)) ?? known;
   if (stranded) {
     const n = nodes.get(stranded.nodeId);
@@ -129,7 +131,6 @@ export function planKeep(i: KeepInput): KeepPlan {
   // Her own session first: reviving it keeps her conversation. While her current session is known, only it continues
   // (an older one left behind is superseded, never revived in its place); with none remembered, her newest.
   const revivable = (s: SessionInfo) => s.state === 'exited' && online(s.nodeId) && i.reported.has(s.nodeId);
-  const current = i.current && !i.retired.has(i.current.id) ? i.current : null;
   const exited = current ? hers.find((s) => s.id === current.id && revivable(s)) : hers.find(revivable);
   if (exited) {
     const own = i.accounts.find((a) => a.id === exited.accountId);

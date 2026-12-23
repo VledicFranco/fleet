@@ -152,6 +152,21 @@ test('V-8 AC-2: a card still open when she is replaced stays open and is hers; i
   } finally { w.done(); }
 });
 
+test('V-8 AC-2: a card stays with the session that asked while its computer lists it in a way this hub cannot read, also beside another of hers; once that is gone, it goes on to the other', async () => {
+  let w = hers();
+  try {
+    const { id } = w.cards.askAsLysica(asked);
+    w = w.restart();
+    w.hub.unread.take('n1', { id: her.id });
+    w.session(next);
+    await w.cards.tick();
+    assert.equal(w.cards.get(id).asker.sessionId, 'l1');
+    w.hub.unread.forget(her.id);
+    await w.cards.tick();
+    assert.equal(w.cards.get(id).asker.sessionId, 'l2');
+  } finally { w.done(); }
+});
+
 test('V-8 AC-2: answered and typed as she was replaced: told again to her new session only when the old one never took it', async () => {
   for (const taken of [true, false]) {
     let w = hers();

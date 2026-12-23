@@ -56,13 +56,15 @@ export class SupervisorBudget {
   serving(linked: readonly string[] = []): void { this.db.budget.hubStarted(new Date(this.now()), linked); }
 
   /**
-   * A node's inventory arrived: its sessions are known from it now (each is seen as the hub records it). A start it is
+   * A node's inventory arrived: its sessions are known from it now (each is seen as the hub records it; until then, and when its
+   * entry has no id to read, as last read: the hub has let go of those the node lists no more). A start it is
    * still making a worktree for (`starting`, by spawn id) is settled by neither: it keeps its place for as long as a
    * worktree may take, dated ahead so that UNSURE_START_MS ends then. One the hub still waits on holds its place already.
    */
   inventory(nodeId: string, starting: readonly string[] = []): void {
     this.db.budget.nodeReported(nodeId);
     this.db.budget.stillStarting(starting.filter((id) => !this.flyingSpawns.has(id)).map((id) => `spawn:${id}`), nodeId, new Date(this.now() + WORKTREE_SPAWN_MS - UNSURE_START_MS));
+    for (const s of this.sessions.values()) if (s.nodeId === nodeId) this.seen(s);
   }
 
   /** A node's link closed: her workers there count as last seen. */
