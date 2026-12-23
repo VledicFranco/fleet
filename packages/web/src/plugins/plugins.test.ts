@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { ConfigField, PluginCard, PluginInstance, PluginState } from '@fleet/protocol';
 import { ui } from '../data/index.ts';
-import { calls, draw, newPage, wait } from '../page.testkit.ts';
-import { press } from './act.ts';
+import { calls, draw, hub, newPage, put, wait } from '../page.testkit.ts';
+import { mend, press } from './act.ts';
 import { ActButton } from './ActButton.tsx';
 import { Blocks, qrPath } from './Blocks.tsx';
 import { firstSentence } from './Connections.tsx';
@@ -57,6 +57,25 @@ test('what a plugin asks about before it does it cannot be undone: its question 
   await asked.onConfirm();
   assert.equal(calls.length, 1);
   ui.close();
+});
+
+test('an answer to a plugin\'s card that was refused, or that nothing came back for, says so in the words of every answer; so does trying its connection again', async () => {
+  const was = globalThis.fetch, says = () => { const t = ui.get().toasts.at(-1); return [t?.title, t?.body]; };
+  try {
+    for (const [path, ask] of [
+      ['/api/plugins/act/calendar', () => press({ plugin: 'calendar', instance: 'i', card: 'c', item: null, action: 'fine' } as never, 'It\'s fine')],
+      ['/api/plugins/connections/i/again', () => mend('i', 'again')],
+    ] as const) {
+      newPage();
+      put('fetch', was);
+      hub.set(path, () => { throw new Error('somebody else answered it'); });
+      await ask();
+      assert.deepEqual([calls.map((c) => c.path), says()], [[path], ['Your answer did not go through', 'somebody else answered it']]);
+      put('fetch', async () => { throw new TypeError('Failed to fetch'); });
+      await ask();
+      assert.deepEqual(says(), ['Your answer may not have arrived', 'Fleet is out of reach: nothing came back.'], path);
+    }
+  } finally { put('fetch', was); }
 });
 
 test('a QR code is drawn as runs of squares', () => {

@@ -70,6 +70,10 @@ test('out of usage with no other account that can take it on: it says what helps
   await wait(500);
   await p.tap('limit-login');
   assert.deepEqual(sent(), ['accounts/b/login']);
+  // A login is no answer: one that did not open says that, as in the tray.
+  hub.set('/api/accounts/b/login', () => { throw new Error('its computer is away'); });
+  await p.tap('limit-login');
+  assert.deepEqual([ui.get().toasts.at(-1)?.title, ui.get().toasts.at(-1)?.body], ['«Log in to second» did not work', 'its computer is away']);
   await p.close();
 });
 

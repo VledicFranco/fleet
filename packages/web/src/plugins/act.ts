@@ -2,7 +2,7 @@
 // item, a link (opened in a tab of its own, with no way back to this page), and the one button that mends a connection.
 import { useSyncExternalStore } from 'react';
 import type { CardAction, PluginCard } from '@fleet/protocol';
-import { errorText, pluginsApi, ui, type Press } from '../data/index.ts';
+import { errorText, notAnswered, pluginsApi, ui, type Press } from '../data/index.ts';
 import { connectionPath, navigate, type Fix } from '../kit/index.ts';
 
 export const openLink = (href: string): void => { window.open(href, '_blank', 'noopener,noreferrer'); };
@@ -39,7 +39,7 @@ export async function press(p: Press, label: string, confirm?: string): Promise<
     } finally { mark(of, null); }
   };
   if (confirm) { ui.open({ kind: 'confirm', danger: true, title: `${label}?`, body: confirm, confirmLabel: label, onConfirm: run }); return; }
-  try { await run(); } catch (e) { ui.toast('err', 'That did not work', errorText(e)); }
+  try { await run(); } catch (e) { ui.toast('err', notAnswered(e), errorText(e)); }
 }
 
 export function pressOf(plugin: string, card: PluginCard, action: CardAction, item: string | null): Promise<void> {
@@ -58,5 +58,5 @@ export async function logIn(id: string): Promise<void> {
 export async function mend(id: string, fix: Fix): Promise<void> {
   if (fix === 'settings') { navigate(connectionPath(id)); return; }
   if (fix === 'login') { await logIn(id); return; }
-  try { await pluginsApi.again(id); } catch (e) { ui.toast('err', 'That did not work', errorText(e)); }
+  try { await pluginsApi.again(id); } catch (e) { ui.toast('err', notAnswered(e), errorText(e)); }
 }

@@ -42,7 +42,7 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link 
           {stuck && <span className="small" data-testid="limit-stuck">{stuck.says}</span>}
           {(!stuck || stuck.logIn) && <div className="row gap wrap">
             {!stuck && <AnswerButton answers={s.accountId} className="btn btn-primary" disabled={lost} onClick={() => void run(() => post(`${base}/handoff`, {}))} data-testid="limit-handoff"><Icon name="swap" /> Switch to another account and continue</AnswerButton>}
-            {stuck?.logIn && <AnswerButton answers={stuck.logIn.id} className="btn btn-primary" disabled={lost} onClick={() => void run(async () => navigate(sessionPath((await post<SessionInfo>(`/api/accounts/${encodeURIComponent(stuck.logIn!.id)}/login`)).id)))} data-testid="limit-login"><Icon name="login" /> Log in to {stuck.logIn.name}</AnswerButton>}
+            {stuck?.logIn && <AnswerButton answers={stuck.logIn.id} className="btn btn-primary" disabled={lost} onClick={() => void run(async () => navigate(sessionPath((await post<SessionInfo>(`/api/accounts/${encodeURIComponent(stuck.logIn!.id)}/login`)).id)), `«Log in to ${stuck.logIn!.name}» did not work`)} data-testid="limit-login"><Icon name="login" /> Log in to {stuck.logIn.name}</AnswerButton>}
           </div>}
         </div>
       )}
@@ -52,8 +52,9 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link 
   );
 }
 
-async function run(fn: () => Promise<unknown>): Promise<void> {
-  try { await fn(); } catch (e) { ui.toast('err', notAnswered(e), errorText(e)); }
+/** `failed`: what did not happen; without it, it was an answer. */
+async function run(fn: () => Promise<unknown>, failed?: string): Promise<void> {
+  try { await fn(); } catch (e) { ui.toast('err', failed ?? notAnswered(e), errorText(e)); }
 }
 
 /** `s`: the session while it asks and its computer is there. */
