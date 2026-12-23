@@ -48,8 +48,7 @@ type Of<K extends Card['kind']> = Extract<Card, { kind: K }>;
 function Session({ c }: { c: Of<'session'> }) {
   const s = c.session;
   const why = attention(s, c.suggestions, c.tone !== 'unknown', c.asks);
-  // Idle as it may be, it waits for the owner's answer.
-  const says = why?.kind === 'card' ? 'asks you' : sessionWords(s, c.tone);
+  const says = sessionWords(s, c.tone, why);
   return (
     <Frame tone={c.tone} name={s.name} says={says} gist={<AccountWords on={c} />} about={sessionAbout(s, c.account, c.domain)} open={() => navigate(sessionPath(s.id))} testId={`session-card-${s.name}`} className="mc-session">
       <Head tone={c.tone} name={s.name} icon={s.role === 'supervisor' ? <Icon name="bot" size={14} /> : undefined}>

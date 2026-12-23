@@ -34,3 +34,17 @@ for (const [name, has, shows] of [
     await p.close();
   });
 }
+
+test('beside the sign that it needs the owner a session\'s card says for what, whatever it is doing besides; on a computer that is away only that nothing is known', async () => {
+  const says = async (state: string, tone: 'needs-you' | 'unknown', more: { suggestions?: number; asks?: string }) => {
+    const card: Card = { id: 's:s1', rows: 1, tone, kind: 'session', session: session({ state }), account: 'main', suggestions: 0, task: null, domain: null, asks: null, answerWaits: null, ...more };
+    const p = await draw(createElement(CardView, { card })), said = p.text('state-badge');
+    await p.close();
+    return said;
+  };
+  for (const state of ['idle', 'busy']) {
+    assert.equal(await says(state, 'needs-you', { suggestions: 1 }), 'has a suggestion', state);
+    assert.equal(await says(state, 'needs-you', { suggestions: 1, asks: 'Put it online?' }), 'asks you', state);
+    assert.equal(await says(state, 'unknown', { suggestions: 1 }), 'not known', state);
+  }
+});
