@@ -36,12 +36,13 @@ export class Answers {
   }
 
   /**
-   * Her next prompt from the owner or from Fleet ends what the turns before it were about, once those stopped. Not one of her own, nor
-   * one that nobody sent through Fleet: a background agent she started for the answer reports back so. Nor does a new process or
-   * session of hers: it goes on with the work.
+   * Her next prompt from the owner, or the next answer of theirs that Fleet brings her, ends what the turns before it were about, once
+   * those stopped. Not a note of Fleet's about anything else (a release, outside events: E-12), which comes in the middle of her work; nor
+   * one of her own, nor one that nobody sent through Fleet: a background agent she started for the answer reports back so. Nor does a new
+   * process or session of hers: it goes on with the work.
    */
   private prompted({ sentBy, ownerAnswer }: FleetEvent['data']): void {
-    if (sentBy === 'human' || sentBy === 'system') this.move('stopped', null);
+    if (sentBy === 'human' || (sentBy === 'system' && ownerAnswer)) this.move('stopped', null);
     const card = (ownerAnswer as { card?: unknown } | undefined)?.card;
     if (typeof card === 'string') this.file.set(card, 'taken');
   }

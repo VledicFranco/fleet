@@ -165,6 +165,18 @@ test('H-12 AC-2: a prompt nobody sent, one of her own or one before her turn sto
   assert.equal(a.alone(), true);
 });
 
+test('H-12 AC-2: a note of Fleet\'s about anything else, as that outside events wait (E-12), does not end what an answer led to; another answer does', (t) => {
+  const a = desk(t).open();
+  a.lysica();
+  a.prompt('system', answer);
+  a.stop();
+  a.prompt('system');
+  assert.equal(a.alone(), false, 'she is told of something else while she still works on it');
+  a.stop();
+  a.prompt('system', { card: 'c2', option: 'now' });
+  assert.deepEqual([...a.db.state('measure.answers', String).all()], [['c2', 'taken']]);
+});
+
 test('H-12 AC-2: a hub that restarts in the middle of such a turn, her session that ends and the one that takes its place keep the answer; both hubs of a release know it', (t) => {
   const d = desk(t), a = d.open();
   a.lysica();

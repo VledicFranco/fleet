@@ -1122,14 +1122,14 @@ How long the owner looked at Fleet, what was asked of them and what the supervis
   that she could still be acting on.
   - **An answer holds from** the owner's tap on a card asked for a session of hers (she can read it before Fleet's note brings it), or from her prompt
     with `ownerAnswer` if the hub missed the tap, or from when she gets one given up on by asking the same again (`card.told` with `asked: true`), though it had ended before. A question Claude Code asks the owner in her own session (a folder's trust they gave with the button too) holds the same way, from when it is asked and again from when they answered.
-  - **Until** her next prompt from the owner or from Fleet (`sentBy` `human` or `system`) that comes after the turn that took the answer stopped (`hook.Stop`).
+  - **Until** her next prompt from the owner (`sentBy: human`), or the next answer of theirs that a note of Fleet's brings (`ownerAnswer`), that comes after the turn that took the answer stopped (`hook.Stop`).
     A turn took it when its prompt has `ownerAnswer`, or when the card was told by the time it stopped: a note taken together with another prompt has no mark.
     That is heard as `card.told` or `card.lost`, and at each `hook.Stop` of hers read off the card itself, so one told unheard (by a hub of an older
-    release, or as a hub died or could not write) holds until her next turn stopped and the prompt after it, not for good. None of these ends it: a prompt nobody sent through
+    release, or as a hub died or could not write) holds until her next turn stopped and the prompt after it, not for good. None of these ends it: a note of Fleet's about anything else (a release, outside events), a prompt nobody sent through
     Fleet (a background agent she started reports so; words typed in her terminal look the same), one of her own, a turn that broke off, her
     session ending, restarting or being replaced (the next goes on with the work), the hub restarting.
   - **Where it cannot tell, the act is left out:** every act while an answer holds is, whatever it was for, and a week's record from before this counts none.
-  - **What it misses:** what the owner answered while a hub from before this served, if that hub also gave her the answer; and an act she does for an answer after the owner or Fleet sent her something else counts as without a card. So do acts the
+  - **What it misses:** what the owner answered while a hub from before this served, if that hub also gave her the answer; and an act she does for an answer after the owner sent her something else counts as without a card. So do acts the
     owner asked for in words, and those after a card nobody answered in time.
 - **A week** is Monday to Sunday in the time zone the owner's page last said (UTC until then). Kept through `db.state` (ADR-016):
   `measure.days`, `measure.weeks`, `measure.questions`, `measure.answers`, `measure.zone`.
