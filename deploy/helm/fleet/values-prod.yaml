@@ -2,14 +2,28 @@
 # 127.0.0.1:7300, published by `tailscale serve`.
 secretName: fleet-secrets
 dataPath: /fleet-data/prod
+# What Lysica may start and spend, and what sessions may take (docs/spec.md «Configuration»), are plain numbers here: no secret. The four
+# marked «first value» were set by the orchestrating agent on 2026-12-23, from what the code allows and one measured session, not from
+# use: change them once you know better. To change one: edit it here, bring it to main, `npm run k8s -- prod deploy`. Of hers, 0 allows
+# none. One of the four taken out is no limit, and tools/k8s/chart.test.mjs then asks for the reason.
 hub:
   nodePort: 30300
   env:
     FLEET_KEEPER_WATCH_MS: "15000"
+    # First value: her workers at once, on all computers. Of the node's 8 places one is hers and one stays yours.
+    FLEET_SUPERVISOR_MAX_WORKERS: "6"
+    # First value: her starts in any 60 minutes. Six workers with a new task every 20 minutes are 18.
+    FLEET_SUPERVISOR_STARTS_PER_HOUR: "20"
+    # First value: her paid Gemini calls in any 24 hours. A picture cost $0.13 to $0.24 that day, so
+    # 40 of them are $5 to $10.
+    FLEET_SUPERVISOR_STUDIO_PER_DAY: "40"
 node:
   name: docker
   claude: real
   workPath: /fleet-work
   env:
     FLEET_MAX_SESSIONS: "8"
+    # First value: the memory of all its sessions together, past which no new worker starts: some 900 MB for each of 8. Keep it 1 GB
+    # under the pod's limit (values.yaml, 8Gi), past which the kernel ends the node and every session at once.
+    FLEET_MAX_MEMORY_MB: "7168"
     FLEET_KEEPER_WATCH_MS: "15000"

@@ -1,10 +1,11 @@
-// The chart's security properties (docs/standards/kubernetes.md, «What keeps it safe»), read from what helm renders for
-// each profile.
+// The chart's security properties (docs/standards/kubernetes.md, «What keeps it safe») and the settings it hands on, read from
+// what helm renders for each profile.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
-import { CHART } from './kube.mjs';
+import { CHART, ROOT } from './kube.mjs';
 
 const found = spawnSync('helm', ['version'], { stdio: 'ignore' }).status === 0;
 // Local CI's image and GitHub's runners have helm: there, its absence is a failure, not a skip.
@@ -69,4 +70,38 @@ test('production: the owner\'s secret, real Claude, data that must exist already
   assert.doesNotMatch(all, /FLEET_CLAUDE_BIN|env-owner-token/);
   for (const d of ['hub', 'node', 'mongo', 'postgres']) assert.ok(o[`Deployment/${d}`].includes(`hostPath: { path: /fleet-data/prod/${d}, type: Directory }`), d);
   assert.doesNotMatch(all, /type: DirectoryOrCreate/, 'missing data must never become an empty Fleet');
+});
+
+/** What Compose sets that production's chart does not, and why: a setting that is neither here nor in the chart never arrives. */
+const NOT_IN_PROD = {
+  'hub FLEET_REPO_URL': 'the image holds the default, the public repository (deploy/docker/Dockerfile)',
+  'node FLEET_REPO_URL': 'the image holds the default, the public repository (deploy/docker/Dockerfile)',
+  'node FLEET_BROWSER': 'the image says which browser it installed (deploy/docker/entrypoint.sh)',
+};
+
+/** The variables each service of a Compose file is given, as «service NAME». */
+function composeEnv(file) {
+  const services = fs.readFileSync(path.join(ROOT, 'deploy/docker', file), 'utf8').replaceAll('\r', '').split(/^services:\n/m)[1].split(/^(?=\w)/m)[0];
+  return services.split(/^ {2}(?=\w)/m).slice(1).flatMap((s) => {
+    const env = /^ {4}environment:\n((?: {6}.*\n)+)/m.exec(s)?.[1] ?? '';
+    return [...env.matchAll(/^ {6}- (\w+)/gm)].map((m) => `${/^\w+/.exec(s)[0]} ${m[1]}`);
+  });
+}
+/** The variables a rendered container is given: a plain one with its value, a secret's undefined. */
+const chartEnv = (deployment) => Object.fromEntries([...deployment.matchAll(/- (?:\{ )?name: ([A-Z][A-Z0-9_]+)(?:, |\n\s+)(?:value: "?([^"}\n]*)|valueFrom:)/g)].map((m) => [m[1], m[2]?.trim()]));
+
+test('every setting Compose hands to a container reaches production through the chart, or is on the list with its reason', { skip }, () => {
+  const o = render('prod');
+  const compose = ['compose.master.yml', 'compose.node.yml'].flatMap(composeEnv);
+  for (const known of ['hub FLEET_NODE_TOKEN', 'hub FLEET_KEEPER_WATCH_MS', 'mongo MONGO_INITDB_ROOT_USERNAME', 'postgres POSTGRES_DB', 'node FLEET_HUB_URL', 'node FLEET_KEEPER_WATCH_MS']) assert.ok(compose.includes(known), `read from Compose: ${known}`);
+  const chart = ['hub', 'node', 'mongo', 'postgres'].flatMap((d) => Object.keys(chartEnv(o[`Deployment/${d}`])).map((name) => `${d} ${name}`));
+  assert.deepEqual(compose.filter((v) => !chart.includes(v)).sort(), Object.keys(NOT_IN_PROD).sort());
+});
+
+test('production\'s limits are numbers, and the one on memory holds before the kernel would end the node and every session with it', { skip }, () => {
+  const o = render('prod');
+  const [hub, node] = ['hub', 'node'].map((d) => chartEnv(o[`Deployment/${d}`]));
+  for (const v of [hub.FLEET_SUPERVISOR_MAX_WORKERS, hub.FLEET_SUPERVISOR_STARTS_PER_HOUR, hub.FLEET_SUPERVISOR_STUDIO_PER_DAY, node.FLEET_MAX_SESSIONS, node.FLEET_MAX_MEMORY_MB]) assert.match(v ?? 'none', /^\d+$/);
+  const podMb = Number(/limits:\s+memory: (\d+)Gi/.exec(o['Deployment/node'])[1]) * 1024;
+  assert.ok(podMb - Number(node.FLEET_MAX_MEMORY_MB) >= 1024, '1 GB for the node itself, its keeper and a release');
 });

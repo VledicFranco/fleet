@@ -49,6 +49,10 @@ The namespace `fleet-prod`: hub, one node (`docker`), MongoDB and Postgres. Its 
 
 By hand, the last resort: `npm run k8s -- helm rollback fleet -n fleet-prod`.
 
+**Your limits** (Lysica's workers, starts and paid pictures; how many sessions run and what memory they take) are plain numbers in
+`deploy/helm/fleet/values-prod.yaml`, the first ones with their reasons: edit, bring it to `main`, `prod deploy`. In the file `prod secrets` loads they do nothing, and it says so.
+`tools/k8s/chart.test.mjs` fails when Compose hands a container a setting that production's chart does not.
+
 **Your domains** ([`docs/spec.md`](../spec.md) «Domains») go beside the hub's other data, and it reads them when it starts (about
 10 s without the page; sessions go on). Before the first file, `prod deploy` once (a release does not bring the keeper): a
 keeper from before domains takes a hub that refuses the file for a broken release and starts the one before it, which knows
