@@ -19,6 +19,8 @@ test.beforeAll(async () => {
   repo.commit('main', 'README.md', (t) => `${t}\nA newer main.\n`, 'main moves on');
 });
 test.afterAll(async () => { await fleet?.stop(); repo?.remove(); });
+// What fleet-keeper, its hubs and the node said, when a test failed: local CI keeps only what a run printed.
+test.afterEach(async ({}, info) => { if (info.status !== info.expectedStatus) console.log(fleet.logTails()); });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const hubInfo = () => fleet.ok<HubInfo>('GET', '/api/release');
@@ -111,6 +113,8 @@ test('a session started by a node release inherits none of the keeper\'s variabl
 });
 
 test('a release that leaves the UI as it was asks no page to reload', async ({ page }) => {
+  // Red twice on 2026-12-20 with `read ECONNRESET`, on code where the hub that a release replaces still cut its idle
+  // connections, and with them a request on its way to it. The hub cuts none since 49e933d1 (ADR-006).
   await login(page, fleet);
   const before = (await hubInfo()).web!;
   await expect(page.locator('html')).toHaveAttribute('data-build', before);
@@ -122,7 +126,7 @@ test('a release that leaves the UI as it was asks no page to reload', async ({ p
   await openPanel(page, 'computers');
   await expect(page.getByTestId('hub-release')).toHaveText(next.slice(0, 8));
   await expect(page.getByTestId('new-release')).toHaveCount(0);
-  await expect.poll(async () => (await hubInfo()).rollout?.state, { timeout: 90_000 }).toBe('done');
+  await expect.poll(async () => { const r = (await hubInfo()).rollout; return r?.release === next ? r.state : 'not yet'; }, { timeout: 90_000 }).toBe('done');
 });
 
 test('a page left open through a release that changes the UI says Fleet was updated, and Reload loads the new UI', async ({ page }) => {
@@ -152,5 +156,5 @@ test('a page left open through a release that changes the UI says Fleet was upda
   await expect(page.locator('html')).toHaveAttribute('data-build', after, { timeout: 20_000 });
   await expect(page.getByTestId('new-release')).toHaveCount(0);
   await expect(page.getByTestId('ws-status')).toHaveText(/live/);
-  await expect.poll(async () => (await hubInfo()).rollout?.state, { timeout: 90_000 }).toBe('done');
+  await expect.poll(async () => { const r = (await hubInfo()).rollout; return r?.release === next ? r.state : 'not yet'; }, { timeout: 90_000 }).toBe('done');
 });
