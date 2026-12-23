@@ -5,7 +5,7 @@ import type { Manifest } from '@fleet/plugin-kit';
 const google = { field: 'how', is: 'google' } as const;
 
 export const manifest: Manifest = {
-  api: 1, id: 'calendar', title: 'Calendar', icon: 'calendar', multiple: true,
+  api: 1, id: 'calendar', title: 'Calendar', icon: 'calendar', kind: 'calendar', multiple: true,
   summary: 'Your day over every Google account, what clashes, and when you are free',
   hosts: ['oauth2.googleapis.com', 'calendarmcp.googleapis.com', 'calendar.google.com'],
   // A meeting's video call can be on any host: nobody can list them.

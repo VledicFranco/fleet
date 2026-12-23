@@ -196,7 +196,7 @@ function Shell() {
       {page && <div {...under(dialog !== null)}><Panel key={page.key} title={page.title} icon={page.icon} size={page.size} modal={modal} notes={modal ? <><LostNote /><Notes /></> : null}>
         <Safe name={`the page «${page.title}»`} instead={(again) => <Undrawn what={`«${page.title}»`} again={again} />}>{page.body}</Safe>
       </Panel></div>}
-      {dialog?.kind === 'new-session' && <NewSessionDialog nodes={fleet.nodes} accounts={fleet.accounts} sessions={fleet.sessions} initialNodeId={dialog.nodeId} />}
+      {dialog?.kind === 'new-session' && <NewSessionDialog nodes={fleet.nodes} accounts={fleet.accounts} sessions={fleet.sessions} initialNodeId={dialog.nodeId} initialProfile={dialog.profile} />}
       {dialog?.kind === 'add-account' && <AddAccountDialog nodes={fleet.nodes} accounts={fleet.accounts} initialNodeId={dialog.nodeId} />}
       {dialog?.kind === 'shortcuts' && <Shortcuts />}
       {dialog?.kind === 'personas' && <PersonasDialog edit={dialog.edit} />}

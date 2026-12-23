@@ -1,7 +1,7 @@
 // A plugin's shape (ADR-017): its manifest (data), how it reads (refresh on a timer, or listen on an open connection), the
 // cards it draws from what all its connections read, the tools it gives Lysica and the buttons it gives the owner. The hub
 // calls all of it; a plugin never starts a timer, registers a route or sends to a person.
-import type { CardDraft, ConfigField, ToolEffect } from '@fleet/protocol';
+import type { CardDraft, ConfigField, ConnectionKind, ToolEffect } from '@fleet/protocol';
 import type { z } from 'zod/v4';
 import type { AskedContext, Connection, Live, PluginContext } from './context.ts';
 
@@ -16,6 +16,8 @@ export interface Manifest {
   /** One line: what the owner gets. */
   summary: string;
   icon: string;
+  /** What kind of account it connects, in the list of all the owner's accounts (E-5); left out, `other`. */
+  kind?: ConnectionKind;
   /** `life` (default), or Lysica's `board`. */
   place?: 'life' | 'board';
   /** true: one connection per account. false: exactly one, always there, nothing to connect. */

@@ -218,6 +218,12 @@ test('V-10 AC-3: the repository holds a persona\'s pictures for the built-in one
   assert.match(fs.readFileSync(path.join(root, 'packages/web/build.mjs'), 'utf8'), new RegExp(`const LOOKS = \\[${BUILT_INS.map((l) => `'${l}'`).join(', ')}\\];`), 'the page is built with every look');
 });
 
+test('E-5 AC-2: whoever the owner made her, she looks among the owner\'s accounts before she says she cannot see something, and gives a domain\'s worker only that domain\'s', () => {
+  const tools = layer('tools');
+  assert.match(tools, /^- The owner's accounts outside Fleet \(mail, .* a bank, a shop, a utility\): fleet_connections lists each with what it is for, its domain and how you reach it\. When the owner asks for something one of them could answer, look there before you say you cannot see it or ask where it is; if you have no such tool, .* For a worker of one domain, use only that domain's accounts\.$/m);
+  assert.ok(lysicaCharter(NOVA).includes(tools));
+});
+
 test('N-7: her tools say when workers get their own worktrees, that Fleet merges nothing, and when removing a session removes one', () => {
   const tools = layer('tools');
   assert.match(tools, /^- Start work with fleet_spawn: .* Two or more that change one git repository at once: worktree: true for each; tell the owner each one's branch\. Fleet merges nothing; removing a session removes its worktree only when nothing in it is uncommitted and its work is in the main checkout's branch, and otherwise says where it stays\.$/m);

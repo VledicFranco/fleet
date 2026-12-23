@@ -65,9 +65,14 @@
 .plugins { display: flex; flex-direction: column; gap: var(--gap); }
 .plugins .plugin { margin: 0; display: flex; flex-direction: column; gap: 12px; }
 .plugin-head h2 { font-size: 15px; }
-.plugin-row { display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.plugin-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .plugin-row:first-child { padding-top: 0; border-top: 0; }
 .plugin-row b { display: block; }
+/* Two buttons beside a long name leave it a column of single words: they go under it, together. */
+.plugin-row > .grow { flex: 1 1 170px; }
+.plugin-acts { display: flex; gap: 8px; margin-left: auto; }
+.plugin-domain { display: flex; flex-direction: column; gap: 10px; }
+.plugin-domain h3 { margin: 6px 0 0; }
 .plugin-tools { font-size: 12px; color: var(--muted); }
 .plugin-tools summary { cursor: pointer; }
 .plugin-tools ul { margin: 8px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 6px; }

@@ -3,7 +3,7 @@
 import type { Manifest } from '@fleet/plugin-kit';
 
 export const manifest: Manifest = {
-  api: 1, id: 'whatsapp', title: 'WhatsApp', icon: 'chat', multiple: true,
+  api: 1, id: 'whatsapp', title: 'WhatsApp', icon: 'chat', kind: 'chat', multiple: true,
   summary: 'Who waits for your answer in WhatsApp: people who wrote to you, and groups where you were named',
   // Nothing goes through the hub's own fetch: the linked device holds the connection.
   hosts: [], links: ['wa.me'],

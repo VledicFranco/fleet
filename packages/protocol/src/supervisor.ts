@@ -15,7 +15,7 @@ export const STATES_ONLY_TOOLS = [
   'fleet_spawn', 'fleet_send_prompt', 'fleet_answer_permission', 'fleet_interrupt', 'fleet_keys', 'fleet_handoff', 'fleet_probe_usage', 'fleet_kill',
   'fleet_task_start', 'fleet_tasks', 'fleet_task', 'fleet_task_cancel',
   'fleet_workstream_open', 'fleet_workstream_add', 'fleet_workstream_next', 'fleet_workstream_close', 'fleet_workstream_reopen',
-  'fleet_event_triage', 'fleet_card_ask',
+  'fleet_event_triage', 'fleet_card_ask', 'fleet_connections',
   'memory_remember', 'memory_forget', 'gemini_design_image', 'gemini_edit_image',
 ] as const;
 
@@ -48,6 +48,15 @@ export function asIdentifier(text: string | null | undefined, max: number): stri
   if (typeof text !== 'string' || text.length === 0 || text.length > max) return null;
   if (NOT_AN_IDENTIFIER.test(text) || NOT_AN_IDENTIFIER.test(text.normalize('NFKC'))) return null;
   return text;
+}
+
+/**
+ * The first character of `text` that `asIdentifier` withholds it for, as its code point (`U+FE0F`), or null when it holds
+ * none: to tell the owner, while they still have the form open, which one Lysica would never be shown.
+ */
+export function withheldFor(text: string): string | null {
+  for (const c of text) if (asIdentifier(c, c.length) === null) return `U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`;
+  return null;
 }
 
 /**

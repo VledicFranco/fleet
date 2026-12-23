@@ -108,7 +108,8 @@ export const CardDraft = z.object({
 export type CardDraft = z.infer<typeof CardDraft>;
 
 /** `off`: the owner switched it off. `setup`: it cannot run as configured. `auth`: the login has to be renewed. */
-export const Health = z.enum(['off', 'setup', 'starting', 'ok', 'stale', 'auth', 'error']);
+export const HEALTHS = ['off', 'setup', 'starting', 'ok', 'stale', 'auth', 'error'] as const;
+export const Health = z.enum(HEALTHS);
 export type Health = z.infer<typeof Health>;
 
 /** A card as the page gets it. `at` null: never read. */
@@ -154,7 +155,8 @@ export interface PluginInfo {
  * How far the words other people wrote in an account may go. `kept`: to the owner's own screen. `summary`: also to a reader
  * with no tools, on the owner's Claude account, when the owner or Lysica asks. `lysica`: also to Lysica herself.
  */
-export type WordsGrant = 'kept' | 'summary' | 'lysica';
+export const WORDS_GRANTS = ['kept', 'summary', 'lysica'] as const;
+export type WordsGrant = (typeof WORDS_GRANTS)[number];
 
 /** One connection: an account of a plugin. Never a secret, only which ones are set. */
 export interface PluginInstance {
@@ -168,6 +170,10 @@ export interface PluginInstance {
   at: string | null; nextAt: string | null;
   config: Record<string, unknown>;
   secrets: string[];
+  /** The owner's domain it is in, by its id in their file (E-5). Absent: in none. */
+  domain?: string;
+  /** What the owner wrote it is for. Absent: nothing, and Lysica reads the plugin's own summary. */
+  purpose?: string;
 }
 
 /**

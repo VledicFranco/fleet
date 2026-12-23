@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
-import { asIdentifier, FOLDER_SHOWN_MAX, NAME_BY_SUPERVISOR, NAME_SHOWN_MAX, STATES_ONLY_TOOLS } from './supervisor.ts';
+import { asIdentifier, FOLDER_SHOWN_MAX, NAME_BY_SUPERVISOR, NAME_SHOWN_MAX, STATES_ONLY_TOOLS, withheldFor } from './supervisor.ts';
 
 test('A-3 AC-1: a session\'s name and folder are shown as identifiers, and withheld when they hold a control, format, invisible or line character, a < or a > or what looks like one, or run too long', () => {
   // Shown as they are: the owner's names may hold spaces and any letter (an accent written as a combining mark too, and an
@@ -48,4 +48,9 @@ test('the states-only list names each tool once, and never one that reads a work
 test('supervisor.ts imports nothing: the hub\'s gate and the MCP server both read it', () => {
   const src = fs.readFileSync(new URL('supervisor.ts', import.meta.url), 'utf8');
   assert.deepEqual(ts.preProcessFile(src, true, true).importedFiles, []);
+});
+
+test('E-5 AC-1: what the guard withholds a text for is named by its code point, so the owner can take it out while they write', () => {
+  assert.deepEqual(['the bill ❤️ of the house', 'a <b>', 'line\nbreak', 'tag\u{e0041}'].map(withheldFor), ['U+FE0F', 'U+003C', 'U+000A', 'U+E0041']);
+  assert.deepEqual(['', 'the electricity bill of the house', 'Café, 100% «mine» 🔥'].map(withheldFor), [null, null, null]);
 });

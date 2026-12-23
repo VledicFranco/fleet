@@ -16,8 +16,15 @@ const Row = z.object({
   /** The secret fields that are set: their values are in the vault. */
   secrets: z.array(z.string()),
   createdAt: z.string(),
+  /** Its domain, by the id in the owner's file, and what the owner wrote it is for (E-5): absent on every row from before. */
+  domain: z.string().optional(),
+  purpose: z.string().optional(),
 });
 export type Row = z.infer<typeof Row>;
+/** A row whole: what a later release added to it stays through a change made here. */
+const readRow = (v: unknown): Row => Row.loose().parse(v);
+/** Its domain and purpose as the page is told them: left out where the owner gave none. */
+export const placeOf = ({ domain, purpose }: Row): Pick<Row, 'domain' | 'purpose'> => ({ ...(domain === undefined ? {} : { domain }), ...(purpose === undefined ? {} : { purpose }) });
 
 const Sealed = z.object({ n: z.string(), c: z.string() });
 type Sealed = z.infer<typeof Sealed>;
@@ -33,7 +40,7 @@ export class PluginStore {
   private readonly rows: FeatureState<Row>;
   private readonly keys = new Map<string, Buffer>();
 
-  constructor(private readonly db: StateOf, private readonly vault: Secrets) { this.rows = db.state('plugins.connections', (v) => Row.parse(v)); }
+  constructor(private readonly db: StateOf, private readonly vault: Secrets) { this.rows = db.state('plugins.connections', readRow); }
 
   connections(): Row[] { return [...this.rows.all().values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)); }
   get(id: string): Row | null { return this.rows.get(id); }

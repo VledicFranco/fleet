@@ -53,6 +53,9 @@ const OWNER_ONLY = [
   'POST /api/plugins/act/:plugin',
   'POST /api/plugins/undo/:name',
   'PUT /api/plugins/zone',
+  'POST /api/connections',
+  'POST /api/connections/:id',
+  'DELETE /api/connections/:id',
 ].sort();
 
 // The routes a session's vault token opens (ADR-010): this one alone. Every other route takes an actor's credential.

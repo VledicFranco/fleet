@@ -21,7 +21,8 @@ the hub's policy, grants, arbitration and audit apply, and the supervisor can ne
   event tools (`fleet_events`, `fleet_event_triage`) on `/api/events*` (ADR-020); `registerCardTools(server, client)` registers
   `fleet_card_ask`, which asks the owner by a decision card of Lysica's own and answers with its id and state alone and, for a question asked already, the names of what differs, on `POST /api/cards` (V-8), and
   `fleet_card`, one decision card as the hub records it, its question and labels fenced (A-3), with the hub's word on whether it is hers (`forYou`), on
-  `GET /api/cards/:id` (H-9);
+  `GET /api/cards/:id` (H-9); `registerConnectionTools(server, client)` registers `fleet_connections`, the owner's accounts outside
+  Fleet with what each is for and how she reaches it, as states, on `GET /api/connections` (E-5, ADR-031);
   `FleetClient(hubUrl, token)` is the hub REST client they share.
 - `@fleet/mcp/main` (`src/main.ts`): the stdio server process, with all of these and the plugins' tools. The node starts it
   for a supervisor session through `--mcp-config` with `FLEET_HUB_URL` and `FLEET_API_TOKEN`; it exits with its session
@@ -78,7 +79,7 @@ Fleet's; when the list is asked and what a hub that is away means is in the spec
 ## Inside
 `client.ts` (REST client and name resolution: `findSession`, `findSessionOrHeld`), `fence.ts` (the fence around words Fleet did not write), `register.ts` (the tool helper: JSON results, errors as tool errors) ←
 `tools.ts` (the fleet tool table), `studio.ts`, `memory.ts`, `tasks.ts`, `workstreams.ts`, `events.ts` (what other people wrote
-fenced and apart), `cards.ts` (asking by a decision card, and reading one: Fleet's record of it, its maker's words fenced, never what somebody outside wrote on it) and `vault.ts` (the tools of each), `plugins.ts`
+fenced and apart), `cards.ts` (asking by a decision card, and reading one: Fleet's record of it, its maker's words fenced, never what somebody outside wrote on it), `connections.ts` (the owner's accounts outside Fleet) and `vault.ts` (the tools of each), `plugins.ts`
 (the relay of the plugins' tools) ← `main.ts` (process wiring and exit). `stub.testkit.ts` is what `tools.test.ts`,
 `reads.test.ts` and `states-only.test.ts` share (a server that collects tools, a stub hub client); the other tests bring their own.
 

@@ -54,3 +54,8 @@ export function profileKey(name: string): string {
 export const WORKTREE_BRANCH = /^fleet\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** How long the name of a connection can be, where the owner writes it and where it is kept. */
 export const CONNECTION_TITLE_MAX = 60;
+/** How long what the owner wrote an account is for can be: one line. */
+export const CONNECTION_PURPOSE_MAX = 160;
+/** What kind of account it is (E-5). A list that only grows: a reader shows one it does not know as `other`. */
+export const CONNECTION_KINDS = ['mail', 'calendar', 'chat', 'code', 'files', 'bank', 'shop', 'utility', 'other'] as const;
+export type ConnectionKind = (typeof CONNECTION_KINDS)[number];

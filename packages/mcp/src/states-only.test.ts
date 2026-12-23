@@ -10,15 +10,15 @@
 // folder are planted and must come out withheld; one with no control, markup or invisible character still comes out, a
 // sentence with spaces included, which is ADR-007's known gap, pinned below. The walk runs twice: with markup the guard
 // withholds (a field shown raw fails), then with a slug that names its field (a field shown through the guard fails, but
-// for the name and folder of a session, that gap).
+// for the name and folder of a session, and the name and the purpose of an account of the owner's, that gap).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AnyZodObject, ZodTypeAny } from 'zod';
 import {
-  AccountInfo, DecisionCard, Domain, NodeInfo, OutsideEvent, ResourceReading, SessionInfo, STATES_ONLY_TOOLS, Suggestion, TaskInfo, Workstream, WorkstreamEntry,
+  AccountInfo, ConnectionInfo, DecisionCard, Domain, NodeInfo, OutsideEvent, ResourceReading, SessionInfo, STATES_ONLY_TOOLS, Suggestion, TaskInfo, Workstream, WorkstreamEntry,
   type FleetState,
 } from '@fleet/protocol';
-import { registerCardTools, registerEventTools, registerFleetTools, registerMemoryTools, registerStudioTools, registerTaskTools, registerVaultTools, registerWorkstreamTools } from './index.ts';
+import { registerCardTools, registerConnectionTools, registerEventTools, registerFleetTools, registerMemoryTools, registerStudioTools, registerTaskTools, registerVaultTools, registerWorkstreamTools } from './index.ts';
 import { fakeServer, stubClient } from './stub.testkit.ts';
 
 /** No separators, so no spelling of the plant (a tool's name, a slug, JSON) can carry its words without it. */
@@ -81,6 +81,8 @@ const CLEAN: Record<string, readonly [unknown, string]> = {
   'TaskInfo.reason': ['check_failed', 'the hub\'s own word (hub rules/tasks.ts)'],
   'OutsideEvent.source': ['webhook.ci', 'the hub\'s name for a sender the owner set up'],
   'OutsideEvent.decided.ref': ['task:12', 'a typed kind:id reference (EventRef)'],
+  'ConnectionInfo.id': ['p1', ID], 'ConnectionInfo.reach.nodeId': ['n1', ID],
+  'ConnectionInfo.reach.node': ['alpha', OWNER], 'ConnectionInfo.reach.profile': ['bank', 'the owner\'s name for a browser, letters, digits, _ . - alone (VAULT_NAME)'],
 };
 
 /**
@@ -91,6 +93,7 @@ const NAMED = [
   'SessionInfo.preview', 'SessionInfo.lastPrompt', 'SessionInfo.lastMessage', 'SessionInfo.pendingPermission.tool', 'SessionInfo.pendingPermission.summary',
   'SessionInfo.pendingPermission.brief', 'SessionInfo.limitHit.message', 'SessionInfo.name', 'SessionInfo.cwd',
   'AccountInfo.usage.weekResetsText', 'AccountInfo.usage.sessionResetsText', 'AccountInfo.depletedReason', 'Suggestion.text',
+  'ConnectionInfo.title', 'ConnectionInfo.purpose',
 ];
 
 const plantedAt = new Set<string>();
@@ -158,6 +161,7 @@ function plantedHub(choice: Choice, plant: Plant = MARKED): { fleet: FleetState;
   const entry = fill(WorkstreamEntry, 'WorkstreamEntry', choice, plant);
   const event = fill(OutsideEvent, 'OutsideEvent', choice, plant);
   const card = fill(DecisionCard, 'DecisionCard', choice, plant);
+  const connection = fill(ConnectionInfo, 'ConnectionInfo', choice, plant);
   // GET /api/resources adds the node's id to its reading (NodeResources, a TypeScript type over the schema): an id, clean.
   const reading = { ...(fill(ResourceReading, 'ResourceReading', choice, plant) as object), nodeId: 'n1' };
   const fleet = {
@@ -181,6 +185,7 @@ function plantedHub(choice: Choice, plant: Plant = MARKED): { fleet: FleetState;
     const s = /^\/api\/sessions\/[^/]+\/([a-z]+)$/.exec(p)?.[1];
     if (p === '/api/events' && method === 'GET') return { waiting: 1, sources: [{ id: 'webhook.ci', waiting: 1, problem: plant('/api/events.sources[].problem') }], events: [event] };
     if (p === '/api/cards' && method === 'POST') return card;
+    if (p === '/api/connections' && method === 'GET') return { connections: [connection], noDomain: 1, left: [plant('/api/connections.left[]')] };
     if (p === '/api/resources') return { nodes: [reading] };
     if (p === '/api/sessions' && method === 'POST') return sessions[0];
     if (s === 'wait') return { session: sessions[0], timedOut: false };
@@ -210,7 +215,7 @@ const plainHubs = choices.map((choice) => plantedHub(choice, PLAIN));
 function registered({ fleet, route }: ReturnType<typeof plantedHub>) {
   const { tools, server } = fakeServer();
   const c = stubClient([], (method, path) => ({ status: 200, data: route(method, path) }), fleet);
-  for (const register of [registerFleetTools, registerTaskTools, registerWorkstreamTools, registerEventTools, registerCardTools, registerMemoryTools, registerStudioTools, registerVaultTools]) register(server as never, c);
+  for (const register of [registerFleetTools, registerTaskTools, registerWorkstreamTools, registerEventTools, registerCardTools, registerConnectionTools, registerMemoryTools, registerStudioTools, registerVaultTools]) register(server as never, c);
   return tools;
 }
 
@@ -225,6 +230,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   fleet_workstream_close: { id: 3, lesson: 'l' }, fleet_workstream_reopen: { id: 3 },
   fleet_event_triage: { id: 3, outcome: 'noted' },
   fleet_card_ask: { what: 'w', why: 'y', options: [], recommend: 'a', undo: 'u' },
+  fleet_connections: {},
 };
 
 /** The tools of the list whose answer is the hub's to keep clean, and why: this stub would only test itself there. */
@@ -267,10 +273,10 @@ test('A-3 AC-3: no tool of the states-only list answers with words a worker, a p
   assert.deepEqual(shown.sessions.map(({ name, cwd }) => ({ name, cwd })), [sentence]);
 });
 
-test('A-3 AC-3: words shaped like an identifier come out of the states-only list only at a session\'s name and folder, the known gap; any other field shown through the guard fails', async () => {
+test('A-3 AC-3: words shaped like an identifier come out of the states-only list only at a session\'s name and folder and an account\'s name and purpose, the known gap; any other field shown through the guard fails', async () => {
   assert.equal(plainHubs.length, choices.length, 'a plain hub for every choice the walk found');
-  /** The fields the guard lets through by design (ADR-007, «Names and folders that pass the guard»; A-2 closes or accepts it, #259 AC-3). */
-  const GAP = ['SessionInfo.cwd', 'SessionInfo.name'];
+  /** The fields the guard lets through by design (ADR-007, «Names and folders that pass the guard»; A-2 closes or accepts it, #259 AC-3). An account's two are the owner's own words (ADR-031). */
+  const GAP = ['ConnectionInfo.purpose', 'ConnectionInfo.title', 'SessionInfo.cwd', 'SessionInfo.name'];
   const seen = new Set<string>();
   for (const [k, hub] of plainHubs.entries()) {
     const tools = registered(hub);

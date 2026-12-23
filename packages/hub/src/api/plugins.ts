@@ -2,6 +2,7 @@
 // provider's page and presses a card's buttons; the supervisor lists and calls their tools, and nothing else. A write of
 // hers passes the provenance gate, and every write and every tool call is audited by name (a tool and a button
 // before they run, for one that fails may have done its work): never a setting's value, a tool's input or a word of what it read.
+import { placeAsked, type Place } from '../connections/index.ts';
 import { HttpError } from '../errors.ts';
 import { outcome, type Hub } from '../fleet/index.ts';
 import type { PluginHost } from '../plugins/index.ts';
@@ -30,6 +31,8 @@ export function pluginRoutes(r: Router, hub: Hub, deps: PluginDeps): void {
   const host = (): PluginHost => { if (!deps.host) throw new HttpError(503, deps.problem ?? 'no plugins'); return deps.host; };
   const audit = (c: Ctx, action: string, data: Record<string, unknown>) => hub.audit(c.actor, `plugin.${action}`, {}, data);
   const bag = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+  /** Its domain and what it is for (E-5), as far as the request says. `id`: the connection's, once it has one. */
+  const place = ({ domain, purpose }: Ctx['body'], id?: string): Place => (domain === undefined && purpose === undefined ? {} : placeAsked({ domain, purpose }, hub.domains.config.domains, id === undefined ? undefined : host().domainOf(id)));
   const orNull = (v: unknown) => (typeof v === 'string' && v ? v : null);
 
   r.route('GET', '/api/plugins', () => ({ plugins: deps.host?.state() ?? [], ...(deps.host ? {} : { problem: deps.problem }) }), true);
@@ -47,14 +50,15 @@ export function pluginRoutes(r: Router, hub: Hub, deps: PluginDeps): void {
   // ---- the owner's
   r.route('POST', '/api/plugins/connections', async (c) => {
     const plugin = str(c.body.plugin, 'plugin');
-    const id = await host().create(plugin, { title: c.body.title, values: c.body.values });
+    const id = await host().create(plugin, { title: c.body.title, values: c.body.values, place: place(c.body) });
     audit(c, 'connect', { plugin, connection: id });
     return { id };
   }, true);
   r.route('POST', '/api/plugins/connections/:id', async (c) => {
     const { title, enabled, words, values } = c.body;
-    await host().update(c.params[0], { title, enabled, words, values });
-    audit(c, 'update', { connection: c.params[0], ...(enabled === undefined ? {} : { enabled }), ...(words === undefined ? {} : { words }), ...(values === undefined ? {} : { fields: Object.keys(bag(values)) }) });
+    const put = place(c.body, c.params[0]);
+    await host().update(c.params[0], { title, enabled, words, values, place: put });
+    audit(c, 'update', { connection: c.params[0], ...(put.domain === undefined ? {} : { domain: put.domain }), ...(enabled === undefined ? {} : { enabled }), ...(words === undefined ? {} : { words }), ...(values === undefined ? {} : { fields: Object.keys(bag(values)) }) });
     return { ok: true };
   }, true);
   r.route('DELETE', '/api/plugins/connections/:id', async (c) => { await host().remove(c.params[0]); audit(c, 'remove', { connection: c.params[0] }); return { ok: true }; }, true);

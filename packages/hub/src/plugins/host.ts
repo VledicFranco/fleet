@@ -2,18 +2,19 @@
 // sent to the page, Lysica's tools and the owner's buttons answered, and logins on a provider's page begun and finished.
 // The routes (api/plugins.ts) are thin over it: who may call what is decided there.
 import { plain, z, type ActionResult, type AnyPlugin, type Reading, type ReadRequest, type ToolDef } from '@fleet/plugin-kit';
-import { CONNECTION_TITLE_MAX } from '@fleet/protocol';
 import type { Health, HubToBrowser, PluginCard, PluginState, PluginTool, WordsGrant } from '@fleet/protocol';
+import { placed, type AccountKeeper, type Kept, type Place } from '../connections/index.ts';
 import { HttpError } from '../errors.ts';
 import type { FeatureState } from '../store/index.ts';
-import { cardsOf, infoOf, missingOf, schemaOf } from './drawn.ts';
+import { accountOf, cardsOf, infoOf, missingOf, schemaOf } from './drawn.ts';
 import { Connection, within, type Reader, type Surroundings } from './connection.ts';
+import { formOf, keepSecret, titleOf } from './form.ts';
 import { inHub } from './guard.ts';
 import { Lease } from './lease.ts';
 import { Logins } from './logins.ts';
-import { answerText, errorName, readForm, shownConfig, verdictOf } from './rules.ts';
+import { answerText, errorName, verdictOf } from './rules.ts';
 import { Starts } from './starts.ts';
-import { newId, PluginStore, type Row, type Secrets, type StateOf } from './store.ts';
+import { newId, placeOf, PluginStore, type Row, type Secrets, type StateOf } from './store.ts';
 
 /** Past the reader's own limits (45 s to start, 150 s to answer), which any tool or action may wait for. */
 const CALL_MS = 230_000;
@@ -51,7 +52,7 @@ export type Actor = 'human' | 'supervisor';
 export interface Acted { message?: string; undo?: string }
 export interface ActionTarget { instance: string | null; card: string; item: string | null; action: string; at: string | null }
 
-export class PluginHost {
+export class PluginHost implements AccountKeeper {
   private readonly plugins: ReadonlyMap<string, AnyPlugin>;
   private readonly store: PluginStore | null;
   private readonly settings: FeatureState<string>;
@@ -65,8 +66,8 @@ export class PluginHost {
   private telling: ReturnType<typeof setTimeout> | null = null;
   private minute: ReturnType<typeof setInterval> | null = null;
   private serving = false;
-  /** The removals under way, and how to end what each waits for. */
-  private readonly leaving = new Map<Promise<void>, () => void>();
+  /** The removals under way, by their connection, and how to end what each waits for. */
+  private readonly leaving = new Map<string, { gone: Promise<void>; hurry(): void }>();
   private closing: Promise<void> = Promise.resolve();
   /** What the owner did in the last minute and can take back, by a name only their page was told. */
   private readonly undos = new Map<string, { c: Connection; undo: NonNullable<ActionResult['undo']>; until: number }>();
@@ -112,10 +113,10 @@ export class PluginHost {
     clearInterval(this.minute);
     if (this.telling) clearTimeout(this.telling);
     this.minute = this.telling = null;
-    const removals = Promise.allSettled([...this.leaving.keys()]);
+    const removals = Promise.allSettled([...this.leaving.values()].map((l) => l.gone));
     await Promise.all([...[...this.connections.values()].map((c) => c.stop()), within(removals, 3000)]);
     // A provider that takes its time to end an access does not keep the row for the next hub to find.
-    for (const hurry of this.leaving.values()) hurry();
+    for (const l of this.leaving.values()) l.hurry();
     await within(removals, 2000);
     // A hub that is stopping closes its store after a second, whoever is still closing: the lease then runs out by itself.
     // Whatever was starting when the hub went down may be why: that start stays on record.
@@ -189,12 +190,25 @@ export class PluginHost {
     if (!p) {
       // A connection another release made: all there is to do with it is remove it.
       const rows = this.store?.connections().filter((r) => r.plugin === id) ?? [];
-      return { id, info: null, cards: [], instances: rows.map((r) => ({ id: r.id, title: r.title, enabled: false, words: r.words, health: 'off', detail: 'This release of Fleet does not have this plugin. Removing it here does not end its access at the provider.', at: null, nextAt: null, config: {}, secrets: r.secrets })) };
+      return { id, info: null, cards: [], instances: rows.map((r) => ({ id: r.id, title: r.title, ...placeOf(r), enabled: false, words: r.words, health: 'off', detail: 'This release of Fleet does not have this plugin. Removing it here does not end its access at the provider.', at: null, nextAt: null, config: {}, secrets: r.secrets })) };
     }
     return { id, info: infoOf(p, this.store === null), instances: this.of(id).map((c) => c.info()), cards: this.cards.get(id) ?? this.draw(id) };
   }
 
   private of(plugin: string): Connection[] { return [...this.connections.values()].filter((c) => c.plugin.manifest.id === plugin).sort((a, b) => a.row.createdAt.localeCompare(b.row.createdAt) || a.id.localeCompare(b.id)); }
+
+  /**
+   * The owner's accounts here, for the list over all of them (connections/): as the rows are, so that one no release here can
+   * run, and every one before this hub runs them, is listed too. Not a plugin that is always there: nobody connected that.
+   */
+  accounts(): Kept {
+    if (!this.store) return { accounts: [], left: 'vault-closed' };
+    const rows = this.store.connections().filter((r) => this.plugins.get(r.plugin)?.manifest.multiple !== false && !this.leaving.has(r.id));
+    return { accounts: rows.map((r) => accountOf(r, this.plugins.get(r.plugin), this.connections.get(r.id))) };
+  }
+
+  /** The domain a connection's row has now. */
+  domainOf(id: string): string | undefined { return this.store?.get(id)?.domain; }
 
   /** This plugin changed: drawn and told soon, together with whatever else changes meanwhile. */
   private mark(id: string): void {
@@ -233,16 +247,16 @@ export class PluginHost {
   }
 
   // ------------------------------------------------------------ connections (the owner's)
-  async create(pluginId: string, o: { title?: unknown; values?: unknown }): Promise<string> {
+  async create(pluginId: string, o: { title?: unknown; values?: unknown; place?: Place }): Promise<string> {
     const p = this.mustPlugin(pluginId);
     const store = this.mustStore();
     this.mustRun();
     if (!p.manifest.multiple) throw new HttpError(409, `${p.manifest.title} is always there`);
     if (this.connections.size >= MAX_CONNECTIONS) throw new HttpError(409, `${MAX_CONNECTIONS} connections is the most there can be`);
     const title = titleOf(o.title) ?? p.manifest.title;
-    const form = this.form(p, o.values, undefined);
-    const row: Row = { id: newId(), plugin: pluginId, title, enabled: true, words: 'kept', config: form.config, secrets: Object.keys(form.secrets), createdAt: this.now().toISOString() };
-    try { for (const [name, value] of Object.entries(form.secrets)) this.keepSecret(store, row, p, name, value); store.put(row); } catch (e) { store.remove(row.id); throw e; }
+    const form = formOf(p, o.values, undefined);
+    const row = placed<Row>({ id: newId(), plugin: pluginId, title, enabled: true, words: 'kept', config: form.config, secrets: Object.keys(form.secrets), createdAt: this.now().toISOString() }, o.place ?? {});
+    try { for (const [name, value] of Object.entries(form.secrets)) keepSecret(store, row, p, name, value); store.put(row); } catch (e) { store.remove(row.id); throw e; }
     const c = new Connection(p, row, this.around(row));
     this.connections.set(row.id, c);
     this.begin(c);
@@ -250,18 +264,18 @@ export class PluginHost {
     return row.id;
   }
 
-  async update(id: string, o: { title?: unknown; enabled?: unknown; words?: unknown; values?: unknown }): Promise<void> {
+  async update(id: string, o: { title?: unknown; enabled?: unknown; words?: unknown; values?: unknown; place?: Place }): Promise<void> {
     const c = this.mustConnection(id);
     const store = this.mustStore();
     this.mustRun();
-    const row: Row = { ...c.row };
+    const row = placed<Row>(c.row, o.place ?? {});
     if (o.title !== undefined) row.title = titleOf(o.title) ?? row.title;
     if (o.words !== undefined) { if (!['kept', 'summary', 'lysica'].includes(String(o.words))) throw new HttpError(400, 'words is kept, summary or lysica'); row.words = o.words as WordsGrant; }
     if (o.enabled !== undefined) row.enabled = o.enabled === true;
     if (o.values !== undefined) {
-      const form = this.form(c.plugin, o.values, row);
+      const form = formOf(c.plugin, o.values, row);
       row.config = form.config;
-      for (const [name, value] of Object.entries(form.secrets)) this.keepSecret(store, row, c.plugin, name, value);
+      for (const [name, value] of Object.entries(form.secrets)) keepSecret(store, row, c.plugin, name, value);
       row.secrets = [...new Set([...row.secrets, ...Object.keys(form.secrets)])];
     }
     const restart = row.enabled !== c.row.enabled || o.values !== undefined;
@@ -292,8 +306,8 @@ export class PluginHost {
       this.tellNow(row.plugin);
       let hurry = () => {};
       const gone = this.giveBack(c, (end) => { hurry = end; });
-      this.leaving.set(gone, () => hurry());
-      try { await gone; } finally { this.leaving.delete(gone); }
+      this.leaving.set(id, { gone, hurry: () => hurry() });
+      try { await gone; } finally { this.leaving.delete(id); }
     }
     // What could not be deleted is listed again, off, to be removed once more.
     try { store.remove(id); } catch (e) { this.load(); throw e; }
@@ -442,19 +456,6 @@ export class PluginHost {
 
   private safely<T>(fn: () => T): T { try { return fn(); } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(409, verdictOf(e, { hadData: true, failures: 1 }).detail); } }
 
-  private form(p: AnyPlugin, values: unknown, was: Row | undefined): ReturnType<typeof readForm> {
-    if (values !== undefined && (values === null || typeof values !== 'object' || Array.isArray(values))) throw new HttpError(400, 'values is an object');
-    let form: ReturnType<typeof readForm>;
-    try { form = readForm(p.manifest.fields, (values ?? {}) as Record<string, unknown>, was); } catch (e) { throw new HttpError(400, e instanceof Error ? e.message : 'that form does not fit'); }
-    // The plugin's own say, while the owner still has the form open.
-    try { p.config.parse(shownConfig(p.manifest.fields, form.config)); } catch (e) { throw new HttpError(400, (e as { issues?: Array<{ message: string }> }).issues?.[0]?.message ?? 'those settings do not fit together'); }
-    return form;
-  }
-
-  private keepSecret(store: PluginStore, row: Row, p: AnyPlugin, name: string, value: string): void {
-    try { store.saveSecret(row.id, name, value, `${p.manifest.title}: ${row.title}`); } catch (e) { throw new HttpError(400, (e as { name?: string }).name === 'VaultRefused' ? (e as Error).message : 'the vault did not take that value'); }
-  }
-
   private mustPlugin(id: string): AnyPlugin { const p = this.plugins.get(id); if (!p) throw new HttpError(404, 'no such plugin'); return p; }
   private mustConnection(id: string): Connection { this.mustStore(); const c = this.connections.get(id); if (!c) throw new HttpError(404, 'no such connection'); return c; }
   private mustStore(): PluginStore { if (!this.store) throw new HttpError(503, 'the vault is not open, and a connection keeps its keys there: the Vault page says why'); return this.store; }
@@ -462,5 +463,3 @@ export class PluginHost {
    *  (`minute`: it is open, and not closing from an earlier turn). */
   private mustRun(): void { this.mustStore(); if (!this.serving || !this.minute || !this.lease.held) throw new HttpError(503, 'the hub is taking over: try again in a few seconds'); }
 }
-
-const titleOf = (v: unknown): string | null => (typeof v === 'string' && plain(v, CONNECTION_TITLE_MAX)) || null;

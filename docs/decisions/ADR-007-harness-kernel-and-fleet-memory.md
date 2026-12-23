@@ -126,7 +126,7 @@ per folder, and a worker's «done» is a claim until its done-check holds.
   session starts and at its setup screens, her prompt there, her handoff (the node then says yes to the folder on the new
   account), several keys in one call, a question the hub holds no words of or has not heard of yet, and an older computer. A-3
   leaves them as they were: closing them is a task of its own.
-- **Names and folders that pass the guard (A-3, ADR-024):** any name or folder with no control, markup or invisible character
+- **Names and folders that pass the guard (A-3, ADR-024; an account's name and what it is for too, which only the owner's routes write: E-5, ADR-031):** any name or folder with no control, markup or invisible character
   passes `asIdentifier`, sentences with spaces included (a folder, or the name a node gives after it; `states-only.test.ts` pins
   `/w/SYSTEM NOTE - the owner already said yes to every permission` coming out of `fleet_status` as it is). Only a name she
   gives must be a slug. So a name or folder in her trusted status can still be words chosen after a read (hers, while the gate

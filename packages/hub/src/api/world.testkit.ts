@@ -17,6 +17,7 @@ import { TaskRunner } from '../tasks/index.ts';
 import { hubFeatures } from './features.ts';
 import { createServer } from './server.ts';
 import type { LysicaDeps } from './lysica.ts';
+import type { PluginDeps } from './plugins.ts';
 import type { VaultDeps } from './vault.ts';
 
 /** How a stand-in node refuses an RPC: its error, or that and the owner's telling (N-7). */
@@ -26,8 +27,8 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** What `p` gives within `ms`, else 'still waiting': the wait's own timeout also answers false, so "ended" needs a clock. */
 export const soon = <T,>(p: Promise<T>, ms = 1000) => Promise.race([p, sleep(ms).then(() => 'still waiting' as const)]);
 
-/** `more`: Lysica's routes (her studio), a task runner, memory with her digest (A-17) and the decision cards (H-9), for the tests that need them. */
-export async function world(shared?: string, release: string | null = null, vault?: (hub: Hub, db: Db, dir: string) => VaultDeps, cfg: Partial<HubConfig> = {}, more: { lysica?: (hub: Hub, db: Db, dir: string) => LysicaDeps; tasks?: boolean; digest?: boolean; cards?: CardDeskOptions } = {}) {
+/** `more`: Lysica's routes (her studio), a task runner, memory with her digest (A-17), the decision cards (H-9) and the plugins (`close` what they opened yourself), for the tests that need them. */
+export async function world(shared?: string, release: string | null = null, vault?: (hub: Hub, db: Db, dir: string) => VaultDeps, cfg: Partial<HubConfig> = {}, more: { lysica?: (hub: Hub, db: Db, dir: string) => LysicaDeps; tasks?: boolean; digest?: boolean; cards?: CardDeskOptions; plugins?: (db: Db, dir: string) => PluginDeps } = {}) {
   const dir = shared ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hub-world-'));
   const db = new Db(dir);
   const hub = new Hub(db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: 'continue', humanActiveMs: 200, heartbeatMs: 60_000, release, ...cfg });
@@ -41,7 +42,7 @@ export async function world(shared?: string, release: string | null = null, vaul
   const digest = feed ? new Digest(hub, feed.store) : undefined;
   if (digest) hub.digestFor = (nodeId, ask) => digest.forStart(nodeId, ask);
   feed?.start();
-  const features = hubFeatures(hub, { lysica: more.lysica?.(hub, db, dir), memory: { feed, digest }, tasks, vault: deps, cards });
+  const features = hubFeatures(hub, { lysica: more.lysica?.(hub, db, dir), memory: { feed, digest }, tasks, vault: deps, cards, plugins: more.plugins?.(db, dir) });
   const server = createServer({ hub, auth: new Auth(loadSecrets(dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets), webDir: dir, features, grants: deps?.grants });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const port = (server.address() as AddressInfo).port;

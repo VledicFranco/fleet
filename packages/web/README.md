@@ -49,7 +49,7 @@ a page or the canvas that throws by a word about it (`kit/safe.tsx`): the rest o
 plugins' cards, the hub's decision cards (gone with a hub that greets without them), whether the hub has said all it greets a new page with (`greeted`: both of these, or 3 s), terminal streams, reconnect and re-attach; at once when a new release of the hub takes over, 1012; one that
 has gone quiet is checked, and while the hub is away `asOf` says when the state was last true), `lysica.ts` (her routes, her
 speech as audio bytes, the art manifest), `plugins.ts` (connecting, changing and removing a plugin's accounts, logins, a
-card's buttons), `vault.ts` (the vault and browser profiles: names and notes, one value at a time, on a deliberate Reveal;
+card's buttons), `connections.ts` (the owner's accounts as one list, and those in a browser added, changed and removed; E-5), `vault.ts` (the vault and browser profiles: names and notes, one value at a time, on a deliberate Reveal;
 ADR-010), `saved.ts` (what the page keeps on the hub for every device, the places of the zones among it; ADR-016), `measure.ts` (how long this page was looked at, and the week's numbers; H-12), `resources.ts` (what each
 session and computer takes, asked once every 10 s for the whole page, while it is looked at; O-12),
 `store.ts` (UI-only state, and the one draft of each prompt box), `persona.ts` (who commands, from the hub), `name.ts`
@@ -95,7 +95,8 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   can no longer show: a new build, Lysica's switch, the hub out of reach), `TopBar.tsx`. The canvas stays mounted under
   every panel.
 - `plugins`: a card's inside, on the canvas or opened (`Body.tsx`: the face `registry.ts` names for its plugin, else the common
-  `Blocks.tsx`), the accounts and the form that connects one, drawn from the fields the plugin declares.
+  `Blocks.tsx`), the form that connects an account, drawn from the fields the plugin declares, and the owner's accounts by domain, a
+  plugin's and those used in a browser (`place.ts`, pure: where each is shown and how one in a browser stands; E-5).
 - `decisions`: the tray. `decide.ts` (pure) builds its cards, the hub's decision cards first (H-9, `StoreState.cards` from the `cards` and `card`
   messages), and `Decisions.tsx` sends their answers (a decision card's to the owner-only `POST /api/cards/:id/answer`); a plugin's buttons are
   handed to it, so it knows nothing of `plugins`.
@@ -126,7 +127,7 @@ whose saved value wins; `data/ws.test.ts`: a socket that died, a suggestion's pl
 Chrome's criteria and the build id the hub reads (`pwa.test.ts`), and the real `sw.js` run in a fake worker scope
 (`sw.test.ts`: the cached shell on a hung or 502 response, also for the content-named bundle, no timeout outside the shell, the API untouched). The views are verified in a real browser by the e2e suite
 (`packages/e2e/tests/mission.spec.ts`: the canvas and its camera in eight window sizes, that everything is large enough to
-press, how panels close, a computer and the hub away; `measure.spec.ts`: a page looked at for a known time, in the hub's total; `resources.spec.ts`: what sessions take, on the map, in the list and in the panels, on a phone too; `tray.spec.ts`: a tap on a sheet that her words moved; `glass.spec.ts`: what is glass and what is not, that words on it read over something bright, and solid ground for who asks for it; `rotation.spec.ts`: the ties between sessions and accounts in four window sizes, and a move, from far too; `cards.spec.ts`: a decision card answered in the tray and heard by its session; `domains.spec.ts`: a session's domain on its card, row and panel, which name of a card's line gives way first, with or without domains, a letter and a whole «…» of each it cuts, every card's line as it is seen, and what the pointer shows over a row, and a session's own names (its name, folder, account and domain) whole and wrapping inside their cards on a phone, in its panel and in the list; `plugins.spec.ts`, `sessions.spec.ts`, `ux.spec.ts`,
+press, how panels close, a computer and the hub away; `measure.spec.ts`: a page looked at for a known time, in the hub's total; `resources.spec.ts`: what sessions take, on the map, in the list and in the panels, on a phone too; `tray.spec.ts`: a tap on a sheet that her words moved; `glass.spec.ts`: what is glass and what is not, that words on it read over something bright, and solid ground for who asks for it; `rotation.spec.ts`: the ties between sessions and accounts in four window sizes, and a move, from far too; `cards.spec.ts`: a decision card answered in the tray and heard by its session; `domains.spec.ts`: a session's domain on its card, row and panel, which name of a card's line gives way first, with or without domains, a letter and a whole «…» of each it cuts, every card's line as it is seen, and what the pointer shows over a row, and a session's own names (its name, folder, account and domain) whole and wrapping inside their cards on a phone, in its panel and in the list; `connections.spec.ts`: the owner's accounts by domain on a phone, one added, opened to Lysica and removed; `plugins.spec.ts`, `sessions.spec.ts`, `ux.spec.ts`,
 `lysica.spec.ts`, `vault.spec.ts`, …), which also takes screenshots for review.
 
 ## Observability

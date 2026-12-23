@@ -4,7 +4,8 @@ import { ApiError } from './api.ts';
 
 export type Dialog =
   | null
-  | { kind: 'new-session'; nodeId?: string }
+  /** `profile`: the browser it starts with, to log in there. */
+  | { kind: 'new-session'; nodeId?: string; profile?: string }
   | { kind: 'add-account'; nodeId?: string }
   | { kind: 'shortcuts' }
   /** Add a secret (no name) or replace one. The value lives only in the dialog, never here. */

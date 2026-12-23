@@ -10,6 +10,7 @@ import { registerWorkstreamTools } from './workstreams.ts';
 import { registerVaultTools } from './vault.ts';
 import { registerEventTools } from './events.ts';
 import { registerCardTools } from './cards.ts';
+import { registerConnectionTools } from './connections.ts';
 import { relayPluginTools } from './plugins.ts';
 
 const hubUrl = process.env.FLEET_HUB_URL;
@@ -26,6 +27,7 @@ registerWorkstreamTools(server, client);
 registerVaultTools(server, client);
 registerEventTools(server, client);
 registerCardTools(server, client);
+registerConnectionTools(server, client);
 const plugins = relayPluginTools(server, client);
 // The MCP server lives exactly as long as the Claude Code session that started it: when claude exits (or is
 // killed) our stdin closes, and nothing should keep this process around.

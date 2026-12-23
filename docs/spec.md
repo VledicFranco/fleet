@@ -266,15 +266,24 @@ PUT    /api/state/:key {value}          (human only) -> {ok:true}  (400 a bad ke
 DELETE /api/state/:key                  (human only) -> {ok:true}
 GET    /api/measure                     (human only) -> {week: MeasuredWeek, before: MeasuredWeek}  (this week and last: {from, seconds, pages: {[page]: seconds}, asked, answered, acts, uncarded}; see «The owner's week»)
 POST   /api/measure {zone, looked: {page, from, to}[]} (human only) -> {ok:true}  (what a page was looked at, in ms since 1970, and the owner's time zone; at most 1,000 stretches of at most an hour; the same again changes nothing; 400 otherwise; not audited)
+GET    /api/connections?domain=         -> ConnectionList {connections, noDomain, left}  (the owner's accounts outside Fleet, whatever keeps each, all of them
+                                            or one domain's; `default`: those in none; see «Connections»; 400 no such domain in the file)
+POST   /api/connections {title, kind, purpose, nodeId, profile, domain?} (human only) -> {id}  (an account used in a browser; 400 a text
+                                            missing, too long or with a character Lysica is never shown, no such kind or domain, or a bad profile name; 404 no such computer; 409
+                                            that browser has an account of another domain, or 40 already; 503 on standby)
+POST   /api/connections/:id {title?, kind?, domain?, purpose?} (human only) -> {ok:true}  (of an account in a browser: only what is sent changes; a new
+                                            domain, or null for none, takes the other accounts in that browser along; 400 as above; 404 none; 503 on standby)
+DELETE /api/connections/:id             (human only) -> {ok:true}  (any account, whatever keeps it; 404 none; 503 on standby, or not found while some
+                                            accounts cannot be listed)
 GET    /api/plugins                     (human only) -> {plugins: PluginState[], problem?}  (every plugin with its connections and cards, never a
                                             secret; without plugins the list is empty and problem says why)
 GET    /api/plugins/tools               -> {tools: PluginTool[]}  (what Lysica can call now: the tools of the plugins with a connection that is on and set up)
 POST   /api/plugins/tools/:tool {input?} -> {result: string}  (404 no such tool; 400 the input does not fit; 409 nothing connected there, or no
                                             running connection of that name; 429 her summaries of the day are used up; 502 it failed)
-POST   /api/plugins/connections {plugin, title?, values?} (human only) -> {id}  (connects an account; 400 a value that does not fit the plugin's
-                                            form, values that do not fit together, or one the vault refuses; 404 no such plugin; 409 a plugin with one connection that is always there, or 40 already)
-POST   /api/plugins/connections/:id {title?, enabled?, words?: 'kept'|'summary'|'lysica', values?} (human only) -> {ok:true}  (only what is sent
-                                            changes; an empty secret keeps the one that is set; enabled or values start it again; 400 as above; 404 none)
+POST   /api/plugins/connections {plugin, title?, values?, domain?, purpose?} (human only) -> {id}  (connects an account; 400 a value that does not fit the plugin's
+                                            form, values that do not fit together, one the vault refuses, no such domain in the file, or a purpose that is too long or has a character Lysica is never shown; 404 no such plugin; 409 a plugin with one connection that is always there, or 40 already)
+POST   /api/plugins/connections/:id {title?, enabled?, words?: 'kept'|'summary'|'lysica', values?, domain?, purpose?} (human only) -> {ok:true}  (only what is sent
+                                            changes; an empty secret keeps the one that is set; null takes the domain or the purpose away; enabled or values start it again; 400 as above; 404 none)
 DELETE /api/plugins/connections/:id     (human only) -> {ok:true}  (404 none; 409 one that is always there)
 POST   /api/plugins/connections/:id/again (human only) -> {ok:true}  (starts it again, so it reads within 3 s whatever it was waiting for; 404 none)
 POST   /api/plugins/connections/:id/login {page} (human only) -> {url: string|null}  (the provider's login page, null when it has none; page: the
@@ -329,7 +338,8 @@ POST   /api/webhooks/:origin            (a sender's signature only) -> {ok:true}
   node log; something at the key that is no folder, such as a link to nothing, refuses the start by name) or `--isolated`, plus `--browser $FLEET_BROWSER` when set) and allows
   `mcp__playwright`. The browser is the session's child: stopping the session ends it.
 - Browser profiles on record: the hub's `browser_profiles` table (node, name compared case-folded with a trailing dot
-  ignored, `agents`, created at), a row made when a session first uses a profile, `agents` off. The supervisor may start
+  ignored, `agents`, created at, and `used`: 0 when the owner's switch made the row and no session had the profile since),
+  a row made when a session first uses a profile, `agents` off. The supervisor may start
   a session with a named profile, or hand off (relaunch) one that has it, only when its row says `agents` (403
   otherwise, and for a name with no row); an isolated browser (`{profile: null}`) is always allowed. The owner sets it on the Vault page
   (`POST /api/vault/profiles/:nodeId/:name`). The hub records who chose each session's profile at spawn (`browser_choices`:
@@ -430,6 +440,33 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   have. Without domains it shows nothing of them. It does not show the warnings and the way back yet; the events
   `session.domain` and `audit.domain` have words there.
   **Not enforced yet:** a domain is a label until the walls (A-15).
+
+### Connections (E-5, ADR-031)
+- **What:** the owner's accounts outside Fleet as one list, `ConnectionInfo` in `packages/protocol/src/connections.ts`: `{id, title,
+  kind, domain, purpose, reach}`, never a secret. `kind`: `mail`, `calendar`, `chat`, `code`, `files`, `bank`, `shop`, `utility` or `other`,
+  a list that only grows. `domain`: the id of one of the owner's («Domains»), as the account's own record has it, or null.
+  `purpose`: what it is for, in the owner's words, at most 160 characters; for a plugin's account without one, the plugin's summary.
+- **`reach` says how Fleet gets there.** `by: plugin` («Plugins»): `plugin`, `health`, `words` (who may read the words in it) and `tools`, by
+  the names Lysica calls. `by: browser`: `nodeId`, `node` (its name, null when the hub does not know it), `profile` (the browser profile
+  that keeps the login), `agents` (the owner opened that profile to Lysica: «Vault») and `state`, the first that applies: `gone` (its computer is not in Fleet),
+  `unused` (no session ever had that profile), `closed` (to her), `away` (its computer is offline), `busy` (a session has it) or `ready`. None says that
+  anybody is logged in. A saved workflow (W-3) will be a third `by`: a reader that does not know one says «another way».
+- **Who keeps what** (`packages/hub/src/connections/` lists over them and keeps nothing itself): a plugin's account is its connection, whose row
+  has the `domain` and the `purpose`, with its secrets in the vault. One in a browser is a row of `db.state('connections.browser')` (`{id, title,
+  kind, purpose, domain?, nodeId, profile, createdAt}`, at most 40); its login lies in the profile's folder on that computer, which Fleet never reads.
+  A plugin that is always there (`board`) is nobody's account and is not listed.
+- **A browser is one domain's:** whoever gets a profile is logged in to everything in it, so the accounts in one are all in the
+  same domain, or all in none. The grant is the profile's switch, read where it is kept, and it opens all of them.
+- **The list:** `noDomain` counts the accounts in none of the file's domains, also when one domain was asked for; one whose domain the file dropped is
+  among them, with the id it has. `left`: why some cannot be listed now, `vault-closed` or `plugins-off`. Then an id that is not found is a
+  503, never «no such account».
+- **Removing one** ends all Fleet has of it. A plugin's: as in «Plugins». One in a browser: its row, and, when no other account is in that
+  profile, Lysica's use of the profile. The login stays on that computer until the owner signs out there.
+- **Lysica finds one by what it is for:** `fleet_connections {domain?}` (`packages/mcp/src/connections.ts`) gives her the whole list, or one
+  domain's, as states («Her tools»): a name or a purpose the guard withholds is null. The owner's routes refuse such a text as it is written, but for the name of
+  a plugin's account, which may have been given before. For a browser she starts a session with that computer and profile, in a folder of the account's domain. Only the owner adds, changes or removes one.
+- **Audited** by ids, kind and domain: `connection.add`, `connection.update` (`moved`: the accounts that went along), `connection.remove`, and
+  `plugin.remove` or `vault.profile` for what a removal ends there. Never a name or a purpose.
 
 ### Arbitration
 
@@ -720,7 +757,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   looks like them: a fullwidth or small one, one Unicode's confusables data maps to them, an angle bracket; any other name or
   folder passes, a sentence with spaces included), a worker's own branch (N-7) only in the form its node makes it,
   `fleet/` and a slug of its name and id, through the same guard (null, withheld, in any other), a question's tool only as Claude Code's own
-  name, `an MCP tool` or `a tool` (`askedTool`), a release's rollout and changes as states and counts, `fleet_probe_usage`'s
+  name, `an MCP tool` or `a tool` (`askedTool`), an account's name and purpose («Connections») through that guard too, a release's rollout and changes as states and counts, `fleet_probe_usage`'s
   usage as figures and times. Among the session tools, a worker's words come only from `fleet_last_message` (its last prompt
   and answer, the whole question, her suggestions to it, a withheld name or folder) and `fleet_read_screen` (a row a line):
   Fleet's JSON first, then, under a label that says they are data, one JSON line each between two marks made for that answer.
@@ -888,7 +925,8 @@ A plugin is one ability on the owner's canvas: `calendar`, `slack`, `whatsapp` a
 `board` holds the cards Lysica pins. Each is a package `packages/plugin-<id>` written against `packages/plugin-kit`. The
 hub runs them (`packages/hub/src/plugins/`, which lists them in `registry.ts`), and what the page gets is data: `PluginState`
 in `packages/protocol/src/plugin.ts`.
-- **A connection** is one account of one plugin, with a title of at most 60 characters; at most 40 in all. `board` has
+- **A connection** is one account of one plugin, with a title of at most 60 characters, and, when the owner says so, its domain and
+  what it is for («Connections»); at most 40 in all. `board` has
   exactly one, always there: it can be switched off, never removed.
 - **Who runs them:** the hub that holds the port, and only while it also holds a lease in the database (20 s, renewed
   every 5 s), so two hubs of a release never have one account open at once. A connection in whose first 30 s this
@@ -905,7 +943,7 @@ in `packages/protocol/src/plugin.ts`.
   whose output is dropped. With `FLEET_PLUGIN_UPSTREAM` set both go to the stand-in, with what they were for in the header
   `x-fleet-upstream`.
 - **What the hub keeps**, through `db.state` (ADR-016): in the clear, one row a connection: its title, whether it is on,
-  its `words`, its settings and the names of the secrets that are set; and the owner's time zone, the logins under way,
+  its `words`, its domain and purpose, its settings and the names of the secrets that are set; and the owner's time zone, the logins under way,
   the lease and when Lysica asked for a summary. All a connection read (at most 4 MiB) and what the plugin itself keeps
   is sealed (AES-256-GCM) with a key of the connection's own. In the vault, closed to agents: that key
   (`plugin-key.<connection>`) and each secret (`plugin.<connection>.<name>`). No answer holds a secret, only which ones

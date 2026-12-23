@@ -93,7 +93,7 @@ terminal splice; `resources.ts` what sessions take, as each node last said; `wai
 events becomes memory, the feed that records it, embeds and prunes; RFC 002 §3), `tasks/` (the task runner: briefs
 to workers, leases, outcomes by done-check; one writer per folder, `folders.ts`, which the session and account routes ask too, and no task where git still removes a worktree; RFC 002 A-4), `vault/` (sessions' vault tokens: minted, hashed, checked,
 dropped with their session; ADR-010), `datastores/` (MongoDB and Postgres opened lazily, their health with a timeout, errors
-redacted; ADR-012), `plugins/`, `workstreams/`, `events/`, `webhook/` and `time-place/` (below), `cards/` (the decision cards, H-9: `desk.ts` asks, takes the answer once and
+redacted; ADR-012), `connections/` (below), `plugins/`, `workstreams/`, `events/`, `webhook/` and `time-place/` (below), `cards/` (the decision cards, H-9: `desk.ts` asks, takes the answer once and
 tells whoever asked through `fleet/note.ts`, `rules.ts` what a card must be, `words.ts` the note; [README](src/cards/README.md)) and `keeper/` (`channel.ts` the hub's end of the keeper
 channel) ← `api/` (`server.ts` plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `suggestions.ts`,
 `lysica.ts`, `persona.ts`, `memory.ts`, `digest.ts`, `workstreams.ts`, `tasks.ts`, `cards.ts`, `release.ts`, `vault.ts`, `domains.ts`, `datastores.ts`, `state.ts`, `measure.ts`, `resources.ts`, `events.ts`, `webhooks.ts`, `plugins.ts` the routes;
@@ -125,11 +125,15 @@ pure, and `source.ts`). Their routes are `api/events.ts` and `api/webhooks.ts`. 
 through the changes of a zone's clock (`when.ts`, pure) and the source `clock` (`clock.ts`); whether a forecast is past a threshold (`crossing.ts`, pure), who is asked for it
 (`open-meteo.ts`) and the source `weather` (`weather.ts`). It has no routes.
 
+`connections/` (E-5, ADR-031): the owner's accounts outside Fleet as one list over whoever keeps each (`registry.ts`, with the port
+`AccountKeeper`: what it has, and removing one). `rules.ts` says what the owner may write of an account and how one in a browser
+stands; `browser.ts` keeps those. The plugin host is the other keeper; this folder never imports it, and `api/features.ts` joins them.
+
 `plugins/`, in one direction: `rules.ts` and `store.ts` (the connections: their settings in the clear, what they read and
 keep sealed) ← `reach.ts` (a plugin's `fetch`), `child.ts` (its child process), `logins.ts` (a login on a provider's page),
 `lease.ts` (which of two hubs runs the connections), `starts.ts` (those that take the hub down as they start), `reader.ts` and `desk.ts` (a summary: what is asked of which node,
 and what of the answer is believed) ← `connection.ts` (the life of one, and the context its plugin gets) ← `drawn.ts`
-(its cards, checked and with their age) ← `host.ts` (all of them: buttons, tools, logins). `registry.ts` names every plugin.
+(its cards, checked and with their age, and an account as the list over all of them has it) and `form.ts` (a form the owner sent) ← `host.ts` (all of them: buttons, tools, logins). `registry.ts` names every plugin.
 
 ## Verification
 `npm --workspace @fleet/hub test`: credentials and actors (`auth/auth.test.ts`), the rules and node-error mapping
@@ -168,7 +172,9 @@ The plugins: what one that fails, hangs or lies does to its own card and to noth
 used once, whose words reach Lysica, what is left of a connection that was removed (`plugins/host.test.ts`), which run and where
 (`plugins/running.test.ts`), a disk that takes no writes and a lease that is lost (`plugins/trouble.test.ts`), what a plugin
 and its child process can reach (`plugins/reach.test.ts`), who reads for it (`plugins/desk.test.ts`), the decisions
-(`plugins/rules.test.ts`), and the routes' audit and login address (`api/plugins.test.ts`).
+(`plugins/rules.test.ts`), a connection's domain and purpose on its own row, through an edit and a hub of another release (`plugins/place.test.ts`), and the routes' audit and login address (`api/plugins.test.ts`).
+The owner's accounts: one in a browser, its states, its one domain and what removing it ends (`connections/browser.test.ts`), and the
+list's routes, over plugins, a vault and a computer (`api/connections.test.ts`; on real servers `connections.spec.ts`).
 The page's door without a password, against DNS rebinding, other origins and forms (`api/login.test.ts`, its rules in `auth/browser.test.ts`). The e2e suite runs the real hub: auth boundaries (`platform.spec.ts`), arbitration and audit (`supervisor.spec.ts`),
 Lysica with a fake Gemini (`lysica.spec.ts`), her conversation reset (`digest.spec.ts`), her persona (`persona.spec.ts`), workstreams (`workstreams.spec.ts`), the domains (`domains.spec.ts`), rotation (`rotation.spec.ts`), restarts (`durability.spec.ts`), clean
 shutdown (`hygiene.spec.ts`), canary releases under `fleet-keeper` (`release.spec.ts`) and the plugins against

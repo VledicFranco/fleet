@@ -9,10 +9,12 @@ const at = (id: string) => `/api/plugins/connections/${enc(id)}`;
 
 /** The button of a card, or of one of its items. `at`: how old what the owner saw was, so nothing newer is answered. */
 export interface Press { plugin: string; instance: string | null; card: string; item: string | null; action: string; at: string | null }
-export interface ConnectionChange { title?: string; enabled?: boolean; words?: WordsGrant; values?: Record<string, unknown> }
+/** Where an account belongs and what it is for (E-5); '' takes it away. */
+export interface Place { domain?: string; purpose?: string }
+export interface ConnectionChange extends Place { title?: string; enabled?: boolean; words?: WordsGrant; values?: Record<string, unknown> }
 
 export const pluginsApi = {
-  connect: (plugin: string, title: string, values: Record<string, unknown>) => post<{ id: string }>('/api/plugins/connections', { plugin, title, values }),
+  connect: (plugin: string, title: string, values: Record<string, unknown>, place: Place = {}) => post<{ id: string }>('/api/plugins/connections', { plugin, title, values, ...place }),
   change: (id: string, change: ConnectionChange) => post(at(id), change),
   remove: (id: string) => del(at(id)),
   /** Start it again, or read it now. */

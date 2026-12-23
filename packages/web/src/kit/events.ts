@@ -112,6 +112,11 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.vault.read': 'Read a secret for an agent',
   'audit.vault.use': 'A session read a secret',
   'audit.vault.grant': 'Gave a session secrets',
+  'audit.vault.profile': 'Changed whether Lysica may use a browser',
+  // The owner's accounts in a browser (E-5): by id, never by name.
+  'audit.connection.add': 'Added an account in a browser',
+  'audit.connection.update': 'Changed an account in a browser',
+  'audit.connection.remove': 'Removed an account in a browser',
   // Plugins (ADR-017): an audit names the plugin and its connection, never what was read.
   'audit.plugin.connect': 'Connected an account',
   'audit.plugin.update': 'Changed a connection',

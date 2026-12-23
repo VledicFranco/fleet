@@ -69,6 +69,8 @@ class Node {
   matches() { return false; }
   get textContent(): string { return this.words + this.nodeValue + this.childNodes.map((c) => c.textContent).join(''); }
   set textContent(v: string) { this.childNodes = []; this.words = v; }
+  /** A <select>'s: React picks among them by their value. */
+  get options(): Node[] { return this.all().filter((n) => n.nodeName === 'OPTION'); }
   all(): Node[] { return [this, ...this.childNodes.flatMap((c) => c.all())]; }
 }
 

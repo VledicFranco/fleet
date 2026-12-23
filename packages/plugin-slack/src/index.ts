@@ -15,7 +15,7 @@ const APP = {
 };
 
 export const manifest: Manifest = {
-  api: 1, id: 'slack', title: 'Slack', icon: 'M10 3 8 21M16 3l-2 18M4 9h17M3 15h17', multiple: true,
+  api: 1, id: 'slack', title: 'Slack', icon: 'M10 3 8 21M16 3l-2 18M4 9h17M3 15h17', kind: 'chat', multiple: true,
   summary: 'Who waits for your answer in a workspace: direct messages, mentions and your threads',
   hosts: ['slack.com'], links: ['*.slack.com'],
   fields: [{

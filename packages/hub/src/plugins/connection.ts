@@ -7,7 +7,7 @@ import { runChild, standInChild } from './child.ts';
 import { inHub, inPlugin, type Stray } from './guard.ts';
 import { reach } from './reach.ts';
 import { errorName, said, shownConfig, verdictOf } from './rules.ts';
-import type { PluginStore, Row } from './store.ts';
+import { placeOf, type PluginStore, type Row } from './store.ts';
 
 /** A read takes at most this long: a workspace of a hundred conversations is read in two to four minutes. */
 const READ_MS = 6 * 60_000;
@@ -322,6 +322,7 @@ export class Connection {
     return {
       id: this.id, title: this.row.title, enabled: this.row.enabled, words: this.row.words, health: this.health, detail: this.detail,
       at: iso(this.at), nextAt: iso(this.nextAt), config: shownConfig(this.plugin.manifest.fields, this.row.config), secrets: this.row.secrets,
+      ...placeOf(this.row),
     };
   }
 }

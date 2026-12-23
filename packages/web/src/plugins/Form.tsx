@@ -5,8 +5,9 @@ import { useMemo, useState } from 'react';
 import type { ConfigField, PluginInstance, PluginState } from '@fleet/protocol';
 import { CONNECTION_TITLE_MAX } from '@fleet/protocol/browser';
 import { errorText, pluginsApi, ui } from '../data/index.ts';
-import { Glyph, Host, Icon } from '../kit/index.ts';
+import { Glyph, Host, Icon, useFleet } from '../kit/index.ts';
 import { openLink } from './act.ts';
+import { PlaceFields } from './PlaceFields.tsx';
 import { startValues, missing, shownFields, valuesToSend, type Values } from './form.ts';
 
 /** Where a provider sends the owner back to: this page's own address. A login comes back only to https, or to this computer. */
@@ -14,8 +15,10 @@ const redirect = () => `${location.origin}/oauth`;
 const comesBack = () => location.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
 export function ConnectionForm({ plugin, instance, onDone }: { plugin: PluginState; instance: PluginInstance | null; onDone: (id: string | null) => void }) {
-  const info = plugin.info!;
+  const info = plugin.info!, { domains } = useFleet();
   const [title, setTitle] = useState(instance?.title ?? '');
+  const [domain, setDomain] = useState(instance?.domain ?? '');
+  const [purpose, setPurpose] = useState(instance?.purpose ?? '');
   const [values, setValues] = useState<Values>(() => startValues(info.fields, instance));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,8 +33,10 @@ export function ConnectionForm({ plugin, instance, onDone }: { plugin: PluginSta
     setError(null);
     try {
       const send = valuesToSend(info.fields, values, instance);
-      const id = instance?.id ?? (await pluginsApi.connect(plugin.id, title.trim() || info.title, send)).id;
-      if (instance) await pluginsApi.change(id, { title: title.trim() || instance.title, values: send });
+      // Without domains there is no field for one: what the account has stays. A plugin that is always there is nobody's account.
+      const place = info.multiple ? { purpose: purpose.trim(), ...(domains?.length ? { domain } : {}) } : {};
+      const id = instance?.id ?? (await pluginsApi.connect(plugin.id, title.trim() || info.title, send, place)).id;
+      if (instance) await pluginsApi.change(id, { title: title.trim() || instance.title, values: send, ...place });
       const login = info.oauth && comesBack() && (!instance || instance.health === 'auth' || instance.health === 'setup') ? await pluginsApi.login(id) : null;
       if (login?.url) { location.assign(login.url); return; }
       if (instance) ui.toast('ok', `${title.trim() || instance.title} changed`);
@@ -47,6 +52,7 @@ export function ConnectionForm({ plugin, instance, onDone }: { plugin: PluginSta
         <label className="field-label" htmlFor="pf-title">Name <span className="optional">how you call this account</span></label>
         <input id="pf-title" value={title} maxLength={CONNECTION_TITLE_MAX} onChange={(e) => setTitle(e.target.value)} placeholder="Personal, work, family…" data-testid="pf-title" />
       </div>
+      {info.multiple && <PlaceFields domain={domain} setDomain={setDomain} purpose={purpose} setPurpose={setPurpose} optional placeholder={info.summary} />}
       {fields.map((f) => <Field key={f.name} f={f} value={values[f.name]} kept={!!instance?.secrets.includes(f.name)} set={(v) => set(f.name, v)} />)}
       {info.oauth && fields.some((f) => f.name === 'clientId') && <RedirectAddress />}
       {error && <div className="error" data-testid="pf-error">{error}</div>}

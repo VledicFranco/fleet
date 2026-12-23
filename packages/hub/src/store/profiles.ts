@@ -7,36 +7,39 @@
 // for that spawn, adopted only by the session that carries that id. Pure storage: who may set the flag and what it
 // allows are decided in api/ and rules/.
 import type { DatabaseSync } from 'node:sqlite';
+import { addColumns } from './columns.ts';
 
 type Row = Record<string, unknown>;
 
-export interface ProfileRow { nodeId: string; name: string; agents: boolean; createdAt: string }
+/** `used`: a session ever had it, as far as this record says. The owner's switch alone puts one on record too. */
+export interface ProfileRow { nodeId: string; name: string; agents: boolean; createdAt: string; used: boolean }
 
 export class ProfileStore {
   constructor(private readonly db: DatabaseSync) {
     db.exec('CREATE TABLE IF NOT EXISTS browser_profiles (node_id TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, agents INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, PRIMARY KEY (node_id, key))');
+    addColumns(db, 'browser_profiles', { used: 'INTEGER' }); // since E-5; empty: from before, or an older hub's, which wrote one at a first use
     db.exec('CREATE TABLE IF NOT EXISTS browser_choices (session_id TEXT PRIMARY KEY, node_id TEXT NOT NULL, chosen_by TEXT NOT NULL)');
     db.exec('CREATE TABLE IF NOT EXISTS browser_spawns (spawn_id TEXT PRIMARY KEY, node_id TEXT NOT NULL, chosen_by TEXT NOT NULL, expires_at INTEGER NOT NULL)');
   }
 
   private toRow(r: Row): ProfileRow {
-    return { nodeId: String(r.node_id), name: String(r.name), agents: Number(r.agents) === 1, createdAt: String(r.created_at) };
+    return { nodeId: String(r.node_id), name: String(r.name), agents: Number(r.agents) === 1, createdAt: String(r.created_at), used: r.used !== 0 };
   }
 
   get(nodeId: string, key: string): ProfileRow | null {
-    const r = this.db.prepare('SELECT node_id, name, agents, created_at FROM browser_profiles WHERE node_id = ? AND key = ?').get(nodeId, key) as Row | undefined;
+    const r = this.db.prepare('SELECT node_id, name, agents, created_at, used FROM browser_profiles WHERE node_id = ? AND key = ?').get(nodeId, key) as Row | undefined;
     return r ? this.toRow(r) : null;
   }
 
-  /** Records a profile a session used, closed to agents; one already on record is left as it is. */
+  /** Records a profile a session used, closed to agents; one already on record is left as it is, but for that it was used. */
   ensure(nodeId: string, key: string, name: string, at = new Date()): void {
-    this.db.prepare('INSERT INTO browser_profiles (node_id, key, name, agents, created_at) VALUES (?, ?, ?, 0, ?) ON CONFLICT(node_id, key) DO NOTHING')
+    this.db.prepare('INSERT INTO browser_profiles (node_id, key, name, agents, created_at, used) VALUES (?, ?, ?, 0, ?, 1) ON CONFLICT(node_id, key) DO UPDATE SET used = 1')
       .run(nodeId, key, name, at.toISOString());
   }
 
   /** Opens or closes a profile to agents, recording it first if it is not yet. */
   setAgents(nodeId: string, key: string, name: string, agents: boolean, at = new Date()): ProfileRow {
-    this.db.prepare('INSERT INTO browser_profiles (node_id, key, name, agents, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(node_id, key) DO UPDATE SET agents = excluded.agents')
+    this.db.prepare('INSERT INTO browser_profiles (node_id, key, name, agents, created_at, used) VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT(node_id, key) DO UPDATE SET agents = excluded.agents')
       .run(nodeId, key, name, agents ? 1 : 0, at.toISOString());
     return this.get(nodeId, key)!;
   }
@@ -95,6 +98,6 @@ export class ProfileStore {
   }
 
   all(): ProfileRow[] {
-    return (this.db.prepare('SELECT node_id, name, agents, created_at FROM browser_profiles ORDER BY node_id, key').all() as Row[]).map((r) => this.toRow(r));
+    return (this.db.prepare('SELECT node_id, name, agents, created_at, used FROM browser_profiles ORDER BY node_id, key').all() as Row[]).map((r) => this.toRow(r));
   }
 }

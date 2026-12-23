@@ -3,7 +3,7 @@
 import type { Manifest } from '@fleet/plugin-kit';
 
 export const manifest: Manifest = {
-  api: 1, id: 'github', title: 'GitHub', icon: 'git', multiple: true,
+  api: 1, id: 'github', title: 'GitHub', icon: 'git', kind: 'code', multiple: true,
   summary: 'What waits for you there: reviews, your pull requests, issues',
   hosts: ['api.github.com'], links: ['github.com'],
   fields: [{

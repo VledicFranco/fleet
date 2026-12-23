@@ -2,6 +2,7 @@
 // given its part of the hub; a hub that runs without one (no key, switched off, a test) leaves it out of `parts`, and
 // its routes answer so.
 import type { CardDesk } from '../cards/index.ts';
+import { BrowserAccounts, Connections, without } from '../connections/index.ts';
 import type { Digest } from '../digest/index.ts';
 import type { Hub, LysicaKeeper } from '../fleet/index.ts';
 import { Measure } from '../measure/index.ts';
@@ -10,6 +11,7 @@ import type { TaskRunner } from '../tasks/index.ts';
 import { followTasks } from '../workstreams/index.ts';
 import { accountRoutes } from './accounts.ts';
 import { cardRoutes } from './cards.ts';
+import { connectionRoutes } from './connections.ts';
 import { datastoreRoutes, NO_DATASTORES, type DatastoresDeps } from './datastores.ts';
 import { digestRoutes } from './digest.ts';
 import { domainRoutes } from './domains.ts';
@@ -58,6 +60,10 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
   const shown = new ShownQuestions();
   let unfollowShown = (): void => {};
   const measure = new Measure(hub, { waits: (id) => cards?.shown().some((c) => c.id === id) ?? false });
+  // The owner's accounts as one list over whoever keeps each (E-5): the plugins, and those in a browser.
+  const domains = () => hub.domains.config.domains;
+  const browserAccounts = new BrowserAccounts(hub, domains);
+  const connections = new Connections([plugins.host ?? without('plugins-off'), browserAccounts], domains);
   return [
     { name: 'fleet', routes: (r) => fleetRoutes(r, hub, shown) },
     { name: 'sessions', routes: (r) => sessionRoutes(r, hub, shown, tasks, vault), start: () => { unfollowShown = shown.follow(hub.bus, (id) => hub.sessions.get(id)); }, serve: () => shown.clear(), stop: () => unfollowShown() },
@@ -86,6 +92,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'outside events', routes: (r) => { eventRoutes(r, events.desk); webhookRoutes(r, hub, events.webhooks); }, serve: () => { events.desk?.serve(); events.teller?.serve(); }, standby: () => { events.teller?.standby(); events.desk?.standby(); } },
     // Only on the hub that holds the port: never two readers on one account (feature.ts).
     { name: 'plugins', routes: (r) => pluginRoutes(r, hub, plugins), serve: () => plugins.host?.serve(), standby: (fatal) => { void plugins.host?.standby(fatal); }, close: () => plugins.host?.closed() },
+    { name: 'connections', routes: (r) => connectionRoutes(r, hub, connections, browserAccounts) },
   ];
 }
 

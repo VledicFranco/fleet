@@ -7,6 +7,7 @@ export * from './messages.ts';
 export * from './cards.ts'; // one question for the owner, whoever asks it, answered in one tap (H-9)
 export * from './cardlog.ts'; // what the hub logs of one
 export * from './plugin.ts';
+export * from './connections.ts'; // the owner's accounts outside Fleet, whatever reaches each (E-5)
 export * from './keeper.ts';
 export * from './events.ts'; // what happened outside Fleet and waits for a decision (E-1, ADR-020)
 export * from './domains.ts'; // the owner's lives, as they describe them in a file (A-14)

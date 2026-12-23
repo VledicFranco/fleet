@@ -1,9 +1,10 @@
 // What the page and Lysica are shown of a plugin: its cards, checked and with their age, what it is, and its tools' inputs.
 import { checkCards, z, type AnyPlugin, type ToolDef } from '@fleet/plugin-kit';
-import type { CardDraft, PluginCard, PluginInfo, Tone } from '@fleet/protocol';
+import type { CardDraft, ConnectionInfo, PluginCard, PluginInfo, Tone } from '@fleet/protocol';
 import type { Connection } from './connection.ts';
 import { inPlugin } from './guard.ts';
 import { errorName } from './rules.ts';
+import type { Row } from './store.ts';
 
 const CALM: ReadonlySet<Tone> = new Set(['quiet', 'working', 'done']);
 
@@ -45,7 +46,20 @@ export function infoOf(p: AnyPlugin, noVault: boolean): PluginInfo {
   const m = p.manifest;
   return {
     title: m.title, icon: m.icon, summary: noVault ? `${m.summary} (needs the vault, which is not open)` : m.summary, multiple: m.multiple, place: m.place ?? 'life', fields: [...m.fields], oauth: p.oauth !== undefined,
-    tools: Object.entries(p.tools ?? {}).map(([name, t]) => ({ name: `${m.id.replaceAll('-', '_')}_${name}`, description: t.description, effect: t.effect, words: t.words })),
+    tools: Object.entries(p.tools ?? {}).map(([name, t]) => ({ name: toolName(p, name), description: t.description, effect: t.effect, words: t.words })),
+  };
+}
+
+const toolName = (p: AnyPlugin, name: string): string => `${p.manifest.id.replaceAll('-', '_')}_${name}`;
+
+/**
+ * An account of a plugin as the list over all the owner's accounts has it (E-5). `p` undefined: this release does not have
+ * its plugin. `c` undefined: this hub does not run it, or not yet.
+ */
+export function accountOf(row: Row, p: AnyPlugin | undefined, c: Connection | undefined): ConnectionInfo {
+  return {
+    id: row.id, title: row.title, kind: p?.manifest.kind ?? 'other', domain: row.domain ?? null, purpose: row.purpose ?? p?.manifest.summary ?? null,
+    reach: { by: 'plugin', plugin: row.plugin, health: c?.health ?? (p && row.enabled ? 'starting' : 'off'), words: row.words, tools: p ? Object.keys(p.tools ?? {}).map((name) => toolName(p, name)) : [] },
   };
 }
 

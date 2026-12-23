@@ -25,7 +25,7 @@ export const MODES: Array<{ value: string; label: string }> = [
 
 interface Option { path: string; name: string; sub: string; git: boolean; tag?: 'recent' | 'root'; mtime?: number }
 
-export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: { nodes: NodeInfo[]; accounts: AccountInfo[]; sessions: SessionInfo[]; initialNodeId?: string }) {
+export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, initialProfile }: { nodes: NodeInfo[]; accounts: AccountInfo[]; sessions: SessionInfo[]; initialNodeId?: string; initialProfile?: string }) {
   const [savedNode, saveNode] = useSaved('ns.node', '');
   const firstOnline = nodes.find((n) => n.online) ?? nodes[0];
   const [nodeId, setNodeIdRaw] = useState(() => initialNodeId ?? (nodes.some((n) => n.id === savedNode && n.online) ? savedNode : firstOnline?.id ?? ''));
@@ -44,9 +44,10 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId }: {
   const [mode, setMode] = useSaved('ns.mode', 'default');
   const [autoRotate, setAutoRotate] = useSaved('ns.autoRotate', true);
   const [prompt, setPrompt] = useState('');
-  // Secrets and the browser start empty every time: a grant is decided per session, never remembered (UX rule 12).
+  // Secrets and the browser start empty every time: a grant is decided per session, never remembered (UX rule 12). A browser
+  // the owner just asked for, to log in to an account there (E-5), is that decision.
   const [secrets, setSecrets] = useState<string[]>([]);
-  const [browser, setBrowser] = useState<BrowserChoice>({ mode: 'none' });
+  const [browser, setBrowser] = useState<BrowserChoice>(initialProfile ? { mode: 'profile', name: initialProfile } : { mode: 'none' });
   const vaultChoices = useVaultChoices();
   // Off every time too: remembered, the next session's work would land on a branch nobody asked for (UX rule 5).
   const [worktree, setWorktree] = useState(false);

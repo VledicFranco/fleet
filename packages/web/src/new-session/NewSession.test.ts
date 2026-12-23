@@ -19,7 +19,7 @@ async function withForm(run: (form: () => { textContent: string }, shown: Array<
   page.querySelector = () => null;
   page.createElement = (name) => {
     const made = Object.assign(make(name), {
-      options: [], select: () => undefined, contains: () => true,
+      select: () => undefined, contains: () => true,
       scrollIntoView(this: { textContent: string }, how: unknown) { shown.push([this.textContent, how]); },
     });
     if (name === 'form') form = made as unknown as typeof form;

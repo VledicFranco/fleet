@@ -25,6 +25,8 @@ when the two disagree, this package wins.
     `CardItem`, `CardAction`), a connection (`PluginInstance`, `Health`, `WordsGrant`), the form that sets one up
     (`ConfigField`), a whole plugin (`PluginState`, `PluginInfo`; `HubToBrowser` carries them all as a page
     connects, then each one that changed) and Lysica's tools (`PluginTool`, `PluginToolAnswer`);
+  - the owner's accounts outside Fleet as one list (`src/connections.ts`, E-5, ADR-031): `ConnectionInfo` with how each is
+    reached (`ConnectionReach`, whose values of `by` only grow), `BrowserState` and `ConnectionList`;
   - the keeper channel (`src/keeper.ts`, ADR-006): `ToKeeper` and `FromKeeper`, the IPC messages between
     `fleet-keeper` and the hub or node it runs; `RELEASE_ID` (a release is a full commit sha) and `validRef`; what a
     release changes (`ReleaseChanges`, at most `RELEASE_SUBJECTS` subjects); the
@@ -53,7 +55,7 @@ when the two disagree, this package wins.
     and `PersonaInfo` (the one in force);
   - what the supervisor's tools may tell her as trusted (`src/supervisor.ts`, A-3, ADR-024): `STATES_ONLY_TOOLS` (the fleet tools
     that answer states, counts and identifiers only, which the hub's gate counts as steering nothing), `asIdentifier` with
-    `NAME_SHOWN_MAX` and `FOLDER_SHOWN_MAX` (the one guard on a session's name and folder there), `NAME_BY_SUPERVISOR` (the
+    `NAME_SHOWN_MAX` and `FOLDER_SHOWN_MAX` (the one guard on a session's name and folder there, and on an account's name and purpose), `withheldFor` (which character it withholds), `NAME_BY_SUPERVISOR` (the
     only name the hub lets her give a session), and `MCP_HEADER` with `MCP_STATES_ONLY` (how her MCP server tells the hub it answers states only); and,
     in `src/asks.ts`, `askedTool` (a question's tool as such an answer names it, by a closed list of Claude Code's own).
 - `@fleet/protocol/browser` (`src/browser.ts`): the zod-free part, for the browser bundle: `encodeTermFrame`,
@@ -84,7 +86,7 @@ fields and only its blocks by new kinds, since an old page may meet a new hub: t
 ## Inside
 Files with one reason to change each: `names.ts` (names the owner gives, those the vault keeps for plugins, and the form of a session's own branch) ← `model.ts` (entities) ← `cards.ts` (a decision card, as asked and as kept) and `domains.ts` (the shape of the owner's domains file) ← `messages.ts` (who
 sends what) and `keeper.ts` (the keeper channel); `plugin.ts` (what plugins show, in `zod/v4` as the plugins are; the rest
-is zod 3) ← `messages.ts`; `media.ts` (picture types), `resources.ts` (memory and CPU readings) ← `messages.ts`, `workstreams.ts` (an objective and its timeline), `measure.ts` (time looked at Fleet, and a week in numbers), `events.ts` (outside events and their triage) ← `time-place.ts` (the shape of the owner's schedules and weather file, on `domains.ts` too), `persona.ts` (her persona's shape), `supervisor.ts` (the states-only list and the identifier guard; it imports nothing), `env.ts` (a number in the environment, a typo told and never taken; it imports nothing), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
+is zod 3) ← `messages.ts` and `connections.ts` (the owner's accounts; on `domains.ts` and `names.ts` too); `media.ts` (picture types), `resources.ts` (memory and CPU readings) ← `messages.ts`, `workstreams.ts` (an objective and its timeline), `measure.ts` (time looked at Fleet, and a week in numbers), `events.ts` (outside events and their triage) ← `time-place.ts` (the shape of the owner's schedules and weather file, on `domains.ts` too), `persona.ts` (her persona's shape), `supervisor.ts` (the states-only list and the identifier guard; it imports nothing), `env.ts` (a number in the environment, a typo told and never taken; it imports nothing), `frames.ts` (the binary terminal frame), `keys.ts` (named keys to
 terminal bytes, and which input is keys), `asks.ts` (what a session waits for), `prompts.ts` (how a prompt a session took is read), `cardlog.ts` (what the hub logs of a decision card), `room.ts` (how a node's refusal for want of memory opens, and its kind), `shell.ts` (the command that removes a session's copy by hand, and a folder as one word of it, or none). `browser.ts` re-exports the zod-free `frames.ts`, `keys.ts`, `names.ts`, `asks.ts`, `prompts.ts`, `cardlog.ts`, `room.ts` and `shell.ts`.
 
 ## Verification
