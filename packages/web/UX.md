@@ -182,13 +182,16 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   was left, into the next New session that opens empty, never into the one where another session is being written. When no
   answer comes the page waits 10 s more for the session. Its form says meanwhile, beside Start, to keep the page open: closed then,
   it loses the words. Still not there, it says only that («No answer about shop»), and a form that has the words later says so over
-  them while half of them are in it. Should the session come after all, a toast says that it started, and its words are kept no
-  more, but for what the owner made of them since. A page loaded again meanwhile says it over the words it shows, or opens the
-  next form without them.
-- **Pressed once, a start starts one session, and only that one is taken for it.** The page gives it an id, which the hub starts
-  once however often the browser sends it, and which the session carries («A start sent twice», `docs/spec.md`). Another session
-  of its name, the commander's or another start's, is never said to be it. Start pressed again is another start: the form has said
-  by then to look at the map first.
+  them while half of them are in it. Start pressed again and refused changes nothing of that: the refusal stands above the foot,
+  what is not known of the start before it over the words. Should the session of any start they went with come after all, a toast says
+  that it started, and its words are kept no more, but for what the owner made of them since. A page loaded again meanwhile, or a
+  form whose next start was on its way, says it over the words it shows, or opens the next form without them.
+- **Pressed once, a start starts at most one session, and only that one is taken for it.** The page gives it an id, which the hub
+  starts once however often the browser sends it, and which the session carries («A start sent twice», `docs/spec.md`). Another
+  session of its name, the commander's or another start's, is never said to be it: with one there, what is said of a start nobody
+  answered says that it is another. Start pressed again is another start: the form has said by then to look at the map first. A
+  start that never reached the hub, or whose refusal was lost on the way, starts nothing, and the page cannot tell it from one
+  that is still to begin.
 - **A form that was left takes its owner nowhere.** A session that started, a commander who was saved and an account that was
   added since are a toast, with «Open» where there is something to go to, and one that failed says why. What is open by then
   stays open.

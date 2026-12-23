@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo, WorkdirItem } from '@fleet/protocol';
 import { errorText, get, recentCwds, rememberCwd, ui, useDraft, useSaved } from '../data/index.ts';
 import { baseName, browserProblem, COPY_GOES, Icon, Kbd, Modal, navigate, outOfUsage, relTime, shortPath, burstFrom, usageNow, useHere, vaultSpawnFields, WordsBack, worktreeProblem, type BrowserChoice } from '../kit/index.ts';
-import { begun, inBox, keepUnsent, LOST, NoAnswer, opens, putInBox, started, WORDS, type Unsent } from './start.ts';
+import { another, begun, inBox, keepUnsent, LOST, NoAnswer, opens, putInBox, started, WORDS, type Doubt, type Unsent } from './start.ts';
 import { useVaultChoices, VaultFields } from './VaultFields.tsx';
 
 export const MODELS: Array<{ value: string; label: string; hint: string }> = [
@@ -24,8 +24,10 @@ export const MODES: Array<{ value: string; label: string }> = [
   { value: 'dontAsk', label: 'Never ask (deny what is not pre-approved)' },
 ];
 
-/** Said of a start nobody answered. */
-const noAnswer = (name: string) => `No answer came back about ${name}: if it started, it is on the map. Look there before you start it again.`;
+/** Said of the newest of these starts, which nobody answered. */
+const noAnswer = (these: Doubt[]) => `No answer came back about ${these.at(-1)!.name}: if it started, it is on the map. Look there before you start it again.${notThat(these)}`;
+/** Who looks for it by its name would take that one for it. */
+const notThat = (these: Doubt[]) => (another(these) ? ` The ${these.at(-1)!.name} there now is another one.` : '');
 
 interface Option { path: string; name: string; sub: string; git: boolean; tag?: 'recent' | 'root'; mtime?: number }
 
@@ -62,15 +64,12 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   useState(opens);
   const [prompt, setPrompt] = useDraft(WORDS);
   useDraft(LOST);
-  /** The start they went with, if nobody answered that one: they may be read already. */
-  const { doubt } = inBox();
+  /** The starts they went with that nobody answered: they may be read already. */
+  const { doubts } = inBox();
   const [sending, setSending] = useState<string | null>(null);
   /** What the owner wrote in it last: other words in it are from before, or were put back. */
   const [wrote, setWrote] = useState('');
   const asLeft = prompt !== '' && prompt !== wrote;
-  /** The line over them has its place from when it is first needed. */
-  const lined = useRef(false);
-  lined.current ||= asLeft;
   /** How many starts were asked for in this form. */
   const starts = useRef(0);
   // Secrets and the browser start empty every time: a grant is decided per session, never remembered (UX rule 12). A browser
@@ -83,13 +82,19 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   const [busy, setBusy] = useState(false);
   /** The name of the start whose request failed without an answer, while it is waited for. */
   const [waits, setWaits] = useState('');
-  /** Why the last start asked for here did not go; `about`: the id of one that nobody answered, of which it is said until its session is there. */
-  const [failed, setFailed] = useState<{ says: string; about?: string } | null>(null);
-  const error = failed && !begun(failed.about) ? failed.says : null;
+  /** Why the last start asked for here did not go: the hub's refusal or, of one nobody answered, that, until its session is there. */
+  const [failed, setFailed] = useState<{ refused: string } | { about: Doubt[] } | null>(null);
+  const error = !failed ? null : 'refused' in failed ? failed.refused : begun(failed.about.at(-1)?.id) ? null : noAnswer(failed.about);
+  /** A refusal says nothing of the start before it, which nobody answered: that is said over the words. */
+  const over = asLeft || (failed !== null && 'refused' in failed && doubts.length > 0);
+  /** The line over them has its place from when it is first needed. */
+  const lined = useRef(false);
+  lined.current ||= over;
+  const came = doubts.find((d) => begun(d.id));
   const submitRef = useRef<HTMLButtonElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   // On a phone the form is longer than the screen, and what refused the start would open below it.
-  useEffect(() => { if (error) errorRef.current?.scrollIntoView({ block: 'nearest' }); }, [error]);
+  useEffect(() => { if (failed) errorRef.current?.scrollIntoView({ block: 'nearest' }); }, [failed]);
   const cwdRef = useRef<HTMLInputElement>(null);
   const here = useHere();
 
@@ -162,7 +167,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
     : isCustom && !customModel.trim() ? 'Write the model\'s id, or pick one above.'
     : browserProblem(browser, vaultChoices.profiles, nodeId, sessionName) ?? worktreeProblem(worktree, node);
 
-  const write = (words: string) => { setWrote(words); if (words) setPrompt(words); else putInBox({ words }); };
+  const write = (words: string) => { setWrote(words); if (words) setPrompt(words); else putInBox({ words, doubts: [] }); };
   const startOver = () => {
     const was = inBox(), at = starts.current;
     write('');
@@ -183,7 +188,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
     const words = prompt, called = name.trim() || derivedName;
     starts.current++;
     setSending(words);
-    putInBox({ words: '' });
+    putInBox({ words: '', doubts: [] });
     const goTo = (s: SessionInfo) => () => navigate(`/session/${encodeURIComponent(s.id)}`);
     const tell = (s: SessionInfo) => ui.made(`${s.name} started`, goTo(s));
     try {
@@ -202,18 +207,17 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
       ui.close();
       goTo(s)();
     } catch (err) {
-      const doubt = err instanceof NoAnswer, unsent: Unsent = { words, doubt: doubt ? { words, name: called, id: err.id } : undefined };
+      const lost = err instanceof NoAnswer, unsent: Unsent = { words, doubts: lost ? [...doubts, { words, name: called, id: err.id }] : doubts };
       if (here.current) {
         // «Start over» undone while these were on their way: that is another session's, and stays where there were none.
         const since = inBox();
         if (words && since.words) keepUnsent(since);
         if (words) putInBox(unsent);
-        setFailed(doubt ? { says: noAnswer(called), about: err.id } : { says: errorText(err) });
+        setFailed(lost ? { about: unsent.doubts } : { refused: errorText(err) });
         return;
       }
-      if (words) keepUnsent(unsent);
-      const why = doubt ? 'If it started, it is on the map.' : errorText(err).replace(/[^.!?]$/, '$&.');
-      ui.toast('err', doubt ? `No answer about ${called}` : `${called} did not start`, words ? `${why} What you wrote is kept for your next New session.` : why);
+      const why = lost ? `If it started, it is on the map.${notThat(unsent.doubts)}` : errorText(err).replace(/[^.!?]$/, '$&.');
+      ui.toast('err', lost ? `No answer about ${called}` : `${called} did not start`, keepUnsent(unsent) ? `${why} What you wrote is kept for your next New session.` : why);
     } finally {
       setSending(null);
       setWaits('');
@@ -274,7 +278,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
 
         <div className="field">
           <label className="field-label" htmlFor="ns-prompt">First prompt <span className="optional">optional</span></label>
-          {lined.current && <WordsBack shown={asLeft && !busy} says={doubt && (begun(doubt.id) ? `${doubt.name} started after all, with these words.` : noAnswer(doubt.name))} onOver={startOver} testId="ns-kept" />}
+          {lined.current && <WordsBack shown={over && !busy} says={came ? `${came.name} started after all, with these words.` : doubts.length ? noAnswer(doubts) : undefined} onOver={startOver} testId="ns-kept" />}
           <textarea id="ns-prompt" rows={3} value={sending ?? prompt} readOnly={busy} onChange={(e) => write(e.target.value)} placeholder="What should Claude do? Leave empty to just open the session." data-testid="ns-prompt" />
         </div>
 

@@ -107,7 +107,7 @@ test('a wrong tap takes no words: a first prompt is there again, after a reload 
   await expect(page.getByTestId('ns-prompt')).toHaveValue(WORDS);
   await expect(page.getByTestId('ns-kept')).toBeVisible();
   // As after a start nobody answered, of a session with a long name: said in full beside a whole button, and gone without moving the box.
-  await page.evaluate((words) => localStorage.setItem('fleet.draft.new-session.lost', JSON.stringify({ words, name: 'x'.repeat(64), id: 'lost' })), WORDS);
+  await page.evaluate((words) => localStorage.setItem('fleet.draft.new-session.lost', JSON.stringify([{ words, name: 'x'.repeat(64), id: 'lost' }])), WORDS);
   await page.reload();
   await page.getByTestId('new-session').click();
   await expect(page.getByTestId('ns-kept')).toContainText('No answer came back about xxx');

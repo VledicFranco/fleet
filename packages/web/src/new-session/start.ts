@@ -47,35 +47,44 @@ export async function started(body: Record<string, unknown>, waits: () => void, 
 }
 
 /** A start that nobody answered: the words that went with it, its name and its id. */
-interface Doubt { words: string; name: string; id: string }
-/** Words of New session, as the owner has them now, and the start they went with, if nobody answered that one. */
-export interface Unsent { words: string; doubt?: Doubt }
+export interface Doubt { words: string; name: string; id: string }
+/** Words of New session, as the owner has them now, and the starts they went with that nobody answered, newest last. One that is refused did nothing: what is not known of those before it stays so. */
+export interface Unsent { words: string; doubts: Doubt[] }
 const read = <T>(raw: string, none: T): T => { try { return JSON.parse(raw) as T; } catch { return none; } };
-/** The boxes of New session: its first prompt, and the `Doubt` over it. */
+/** The boxes of New session: its first prompt, and the doubts over it. */
 export const WORDS = 'new-session', LOST = 'new-session.lost';
 const waiting = draftOf('new-session.unsent');
 const all = (): Unsent[] => read(waiting.get(), []);
 const keep = (these: Unsent[]): void => waiting.set(these.length ? JSON.stringify(these) : '');
-const box = (): Unsent => ({ words: draftOf(WORDS).get(), doubt: read<Doubt | undefined>(draftOf(LOST).get(), undefined) });
+const box = (): Unsent => ({ words: draftOf(WORDS).get(), doubts: read<Doubt[]>(draftOf(LOST).get(), []) });
+/** Whether the map has one of the newest one's name that is of none of these starts, as its id says; one without an id says nothing. */
+export const another = (these: Doubt[]): boolean => wsManager.getState().sessions.some((s) => s.name === these.at(-1)?.name && s.spawnId !== undefined && !these.some((d) => d.id === s.spawnId));
 
-export function putInBox({ words, doubt }: Unsent): void {
+export function putInBox({ words, doubts }: Unsent): void {
   draftOf(WORDS).set(words);
-  draftOf(LOST).set(doubt ? JSON.stringify(doubt) : '');
+  draftOf(LOST).set(doubts.length ? JSON.stringify(doubts) : '');
 }
 
-/** What the box holds. It is still about that start while half of the words that went (as spaces divide them) are in it, for the owner may have mended them; once that one's session is there, all of them. */
+/** What the box holds. It is still about a start while half of the words that went (as spaces divide them) are in it, for the owner may have mended them; once that one's session is there, all of them. */
 export function inBox(): Unsent {
-  const { words, doubt } = box();
-  if (!doubt) return { words };
-  const went = doubt.words.split(/\s+/), here = new Set(words.split(/\s+/));
-  return (begun(doubt.id) ? words === doubt.words : went.filter((w) => here.has(w)).length * 2 >= went.length) ? { words, doubt } : { words };
+  const { words, doubts } = box(), here = new Set(words.split(/\s+/));
+  return { words, doubts: doubts.filter((d) => {
+    const went = d.words.split(/\s+/);
+    return begun(d.id) ? words === d.words : went.filter((w) => here.has(w)).length * 2 >= went.length;
+  }) };
 }
 
-export function keepUnsent(u: Unsent): void { keep([...all(), u]); }
+/** What is still to be sent: nothing of words that a session has by now, only what the owner made of them since. */
+const left = ({ words, doubts }: Unsent): Unsent => (doubts.some((d) => begun(d.id) && d.words === words) ? { words: '', doubts: [] } : { words, doubts: doubts.filter((d) => !begun(d.id)) });
 
-/** Words whose session is known by now are no longer kept, for it has them: only what the owner made of them since. */
+/** For the next form that opens empty. False when nothing of it is still to be sent. */
+export function keepUnsent(u: Unsent): boolean {
+  const still = left(u);
+  if (still.words) keep([...all(), still]);
+  return still.words !== '';
+}
+
 function drop(): void {
-  const left = (u: Unsent): Unsent => (begun(u.doubt?.id) ? { words: u.words === u.doubt?.words ? '' : u.words } : u);
   keep(all().map(left).filter((u) => u.words));
   putInBox(left(box()));
 }
