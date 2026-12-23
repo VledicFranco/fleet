@@ -78,7 +78,7 @@ export const TOLD_AFTER: ReadonlySet<string> = new Set(['audit.answer', 'audit.k
 
 /**
  * Whether this record is of something the supervisor did. One that failed was not done; an event she put on a card was asked.
- * Not whether a card's answer led to it: no record says so.
+ * Whether a card's answer can have led to it: answers.ts.
  */
 export function isAct({ kind, actor, data }: Pick<FleetEvent, 'kind' | 'actor' | 'data'>): boolean {
   if (actor !== 'supervisor' || !kind.startsWith('audit.') || NO_ACT.test(kind)) return false;

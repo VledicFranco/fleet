@@ -3,6 +3,6 @@
 .week b { color: var(--text); font-weight: 600; }
 .week i { font-style: normal; }
 @media (max-width: 700px) {
-  .week { gap: 5px; padding: 0 2px; font-size: min(11px, 2.9vw); letter-spacing: -.01em; }
+  .week { gap: 5px; padding: 0 2px; font-size: min(11px, 2.8vw); letter-spacing: -.01em; }
   .week i { display: none; }
 }

@@ -118,14 +118,14 @@ test('H-12 AC-4: in a browser that keeps no cookie the report waits, and asks fo
 });
 
 test('H-12 AC-3: this week\'s numbers stand beside last week\'s in one line, read again as the owner comes back, and nothing from a hub that does not say', async () => {
-  const numbers = (seconds: number): Measured => ({ week: { from: '2026-12-21', seconds, pages: {}, asked: 8, answered: 7, acts: 23 }, before: { from: '2026-12-14', seconds: 7500, pages: {}, asked: 12, answered: 11, acts: 9 } });
+  const numbers = (seconds: number): Measured => ({ week: { from: '2026-12-21', seconds, pages: {}, asked: 8, answered: 7, acts: 30, uncarded: 23 }, before: { from: '2026-12-14', seconds: 7500, pages: {}, asked: 12, answered: 11, acts: 14, uncarded: 9 } });
   const p = await draw(createElement(Week));
   assert.equal(p.text('week'), null);
   hub.set('/api/measure', () => numbers(4320));
   await seen(true);
   await wait(10);
-  assert.deepEqual(['looked', 'asked', 'answered', 'acts'].map((x) => p.text(`week-${x}`)), ['1h 12m (last 2h 5m) looking at Fleet', '8 (12) asked', '7 (11) answered', '23 (9) commander acts']);
-  assert.match(String(p.props('week').title), /^This week, and last week in brackets: 1h 12m \(2h 5m\) looking at Fleet, 8 \(12\) asked of you, .*acts of your commander, the ones after a card you answered included$/);
+  assert.deepEqual(['looked', 'asked', 'answered', 'acts'].map((x) => p.text(`week-${x}`)), ['1h 12m (last 2h 5m) looking at Fleet', '8 (12) asked', '7 (11) answered', '23 (9) commander acts, no card']);
+  assert.match(String(p.props('week').title), /^This week, and last week in brackets: 1h 12m \(2h 5m\) looking at Fleet, 8 \(12\) asked of you, .*23 \(9\) acts of your commander without a card: what may follow from a card you answered is left out, what you told it in words is not$/);
   hub.set('/api/measure', () => numbers(4380));
   await wait(MIN);
   assert.equal(p.text('week-looked'), '1h 13m (last 2h 5m) looking at Fleet');

@@ -6,12 +6,14 @@ import { z } from '@fleet/plugin-kit';
 import { HttpError } from '../errors.ts';
 import { onOutcome, type Hub } from '../fleet/index.ts';
 import { keysCanAnswer } from '../rules/index.ts';
+import { Answers } from './answers.ts';
 import { addDays, dayIn, isAct, isZone, merged, mondayOf, quarters, seconds, TOLD_AFTER, union, type Span } from './rules.ts';
 
-/** What another release adds to a record is written back with it. */
-const Counts = z.looseObject({ asked: z.number(), answered: z.number(), acts: z.number() });
+/** What another release adds to a record is written back with it. A week from before `uncarded` was counted has no act known to be one. */
+const Counts = z.looseObject({ asked: z.number(), answered: z.number(), acts: z.number(), uncarded: z.number().default(0) });
+const NONE = { asked: 0, answered: 0, acts: 0, uncarded: 0 };
 type Counts = z.infer<typeof Counts>;
-type Count = 'asked' | 'answered' | 'acts';
+type Count = keyof typeof NONE;
 /** The stretches looked at in one day, by page, each page's without overlap. A list, by page. */
 const Day = z.array(z.tuple([z.string(), z.array(z.tuple([z.number(), z.number()]))]));
 /** The questions a session put to the owner since it last went on, by when each was asked, with the week it counts in. `hers`: the last answer that went through was the supervisor's. */
@@ -26,9 +28,10 @@ const ANSWERS: ReadonlySet<string> = new Set(['audit.answer', 'audit.keys', 'aud
 export class Measure {
   /** Answers under way, by their record: to which session. How one ended can come after the session went on. */
   private readonly trying = new Map<FleetEvent, string>();
+  private readonly answers: Answers;
   private serving = false;
 
-  constructor(private readonly hub: Pick<Hub, 'db' | 'bus' | 'sessions'>, private readonly now: () => number = Date.now) {}
+  constructor(private readonly hub: Pick<Hub, 'db' | 'bus' | 'sessions'>, private readonly now: () => number = Date.now) { this.answers = new Answers(hub); }
 
   private get days() { return this.hub.db.state('measure.days', (v) => Day.parse(v)); }
   private get weeks() { return this.hub.db.state('measure.weeks', (v) => Counts.parse(v)); }
@@ -41,20 +44,23 @@ export class Measure {
 
   // ================================================================== what is heard
   private readonly heard = (e: FleetEvent): void => this.safely(() => {
+    this.answers.hear(e);
     if (e.kind === 'audit.card.create') this.count(this.week, 'asked');
     if (e.kind === 'audit.card.answer') this.count(this.week, 'answered');
     // Whether to trust a folder is a question of Claude Code's too. Fleet answers some itself, so it counts when the owner did.
     if (e.kind === 'audit.trust' && e.actor === 'human') { this.count(this.week, 'asked'); this.count(this.week, 'answered'); }
-    if (!TOLD_AFTER.has(e.kind)) { if (isAct(e)) this.count(this.week, 'acts'); return; }
+    // As it is written down: an answer that comes while it runs did not lead to it.
+    const uncarded = isAct(e) && !this.answers.any();
+    if (!TOLD_AFTER.has(e.kind)) { if (isAct(e)) this.acted(uncarded); return; }
     const s = ANSWERS.has(e.kind) && e.sessionId ? this.hub.sessions.get(e.sessionId) : undefined, at = s ? asks(s) : null;
     if (s && at !== null) this.trying.set(e, s.id);
-    onOutcome(e, (done) => this.ended(e, done, at));
+    onOutcome(e, (done) => this.ended(e, done, at, uncarded));
   });
   /** What was written down before it ran did, or did not. */
-  private ended(e: FleetEvent, done: boolean, at: string | null): void {
+  private ended(e: FleetEvent, done: boolean, at: string | null, uncarded: boolean): void {
     const id = this.trying.get(e);
     this.trying.delete(e);
-    if (done) this.safely(() => { if (isAct(e)) this.count(this.week, 'acts'); });
+    if (done) this.safely(() => { if (isAct(e)) this.acted(uncarded); });
     if (id === undefined || at === null) return;
     if (done) this.safely(() => this.answered(id, at, e.actor === 'supervisor'));
     if (this.serving) this.changed();
@@ -80,8 +86,13 @@ export class Measure {
   /** `by` more of it; one transaction, or part of the one it is called in. */
   private count(week: string, what: Count, by = 1, whole = true): void {
     if (whole) { this.hub.db.atomic(() => this.count(week, what, by, false)); return; }
-    const was: Counts = this.weeks.get(week) ?? { asked: 0, answered: 0, acts: 0 };
+    const was: Counts = this.weeks.get(week) ?? NONE;
     this.weeks.set(week, { ...was, [what]: Math.max(0, was[what] + by) });
+  }
+
+  private acted(uncarded: boolean): void {
+    const week = this.week;
+    this.hub.db.atomic(() => { this.count(week, 'acts', 1, false); if (uncarded) this.count(week, 'uncarded', 1, false); });
   }
 
   // ================================================================== Claude Code's questions
@@ -100,6 +111,7 @@ export class Measure {
     const week = this.week;
     this.questions.set(id, [...(this.questions.get(id) ?? []), { at, week }]);
     this.count(week, 'asked', 1, false);
+    if (this.hub.sessions.get(id)?.role === 'supervisor') this.answers.asked(id);
   }
 
   /** Nobody but the owner and the supervisor answers. One she answered did not need the owner: it is taken back. */
@@ -146,10 +158,10 @@ export class Measure {
   }
 
   private measured(from: string): MeasuredWeek {
-    const { asked, answered, acts } = this.weeks.get(from) ?? { asked: 0, answered: 0, acts: 0 };
+    const { asked, answered, acts, uncarded } = this.weeks.get(from) ?? NONE;
     const pages = new Map<string, Span[]>();
     for (let i = 0; i < 7; i++) for (const [page, spans] of this.days.get(addDays(from, i)) ?? []) pages.set(page, [...(pages.get(page) ?? []), ...spans]);
-    return { from, seconds: seconds([...pages.values()].flat()), pages: Object.fromEntries([...pages].map(([page, spans]) => [page, seconds(spans)])), asked, answered, acts };
+    return { from, seconds: seconds([...pages.values()].flat()), pages: Object.fromEntries([...pages].map(([page, spans]) => [page, seconds(spans)])), asked, answered, acts, uncarded };
   }
 }
 

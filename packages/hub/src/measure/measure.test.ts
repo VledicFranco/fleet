@@ -35,7 +35,13 @@ function desk(t: TestContext) {
       bus.emit('changed');
     };
     const counts = () => { const { asked, answered, acts } = measure.read().week; return [asked, answered, acts]; };
-    return { bus, sessions, measure, heard, ended, did, session, counts, db };
+    /** Lysica's session, and what it does. */
+    const lysica = (id = 'l1', state: SessionInfo['state'] = 'idle') => sessions.set(id, { id, state, role: 'supervisor', pendingPermission: state === 'awaiting-permission' ? { tool: 'Bash', summary: 'ls', at: 't1' } : null } as unknown as SessionInfo);
+    const prompt = (sentBy: string | null, ownerAnswer?: { card: string; option: string }, id = 'l1') => heard('system', 'hook.UserPromptSubmit', { prompt: 'p', sentBy, ...(ownerAnswer ? { ownerAnswer } : {}) }, id);
+    const stop = (id = 'l1') => heard('system', 'hook.Stop', {}, id);
+    /** Whether an act of hers now counts as one without a card. */
+    const alone = () => { const was = measure.read().week; heard('supervisor', 'audit.spawn'); const now = measure.read().week; assert.equal(now.acts, was.acts + 1); return now.uncarded - was.uncarded === 1; };
+    return { bus, sessions, measure, heard, ended, did, session, counts, db, lysica, prompt, stop, alone };
   };
   /** The hub's process ends, and another opens the same file. */
   const restart = () => { db.close(); db = new Db(dir); return open(); };
@@ -95,6 +101,123 @@ test('H-12 AC-2: cards asked and answered, and the supervisor\'s acts, are count
   d.clock.now += 7 * DAY;
   b.heard('supervisor', 'audit.spawn');
   assert.deepEqual([b.counts(), b.measure.read().before.acts], [[0, 0, 1], 2]);
+});
+
+const answer = { card: 'c1', option: 'now' };
+
+test('H-12 AC-2: acts of a turn that began with the owner\'s answer to a card are not without a card; those after her next prompt are', (t) => {
+  const a = desk(t).open();
+  a.lysica();
+  a.prompt('human');
+  assert.equal(a.alone(), true);
+  a.stop();
+  a.prompt('system', answer);
+  assert.deepEqual([a.alone(), a.alone()], [false, false]);
+  a.stop();
+  assert.equal(a.alone(), false, 'what it left running acts on');
+  a.prompt('system', { card: 'c2', option: 'now' });
+  assert.equal(a.alone(), false, 'another answer');
+  a.stop();
+  a.prompt('human');
+  assert.equal(a.alone(), true);
+  assert.deepEqual([a.measure.read().week.acts, a.measure.read().week.uncarded], [6, 2]);
+});
+
+test('H-12 AC-2: an answer holds from the owner\'s tap, before her note brings it, and also when the note went in with other words; one to a worker\'s card does not', (t) => {
+  const a = desk(t).open();
+  a.lysica();
+  a.session('busy');
+  a.heard('human', 'audit.card.answer', { card: 'w1' }, 's1');
+  a.heard('human', 'audit.card.answer', { card: 'n1' });
+  assert.equal(a.alone(), true, 'a worker\'s, and one asked for nobody');
+  a.heard('human', 'audit.card.answer', { card: 'c1' }, 'l1');
+  assert.equal(a.alone(), false, 'her own tool reads it');
+  a.stop();
+  a.prompt('human');
+  assert.equal(a.alone(), false, 'she has not been told');
+  a.stop();
+  a.prompt('system'); // the note and a message as one: no mark
+  a.heard('system', 'audit.card.told', { card: 'c1' }, 'l1');
+  assert.equal(a.alone(), false);
+  a.stop();
+  a.prompt('human');
+  assert.equal(a.alone(), true);
+  a.heard('system', 'audit.card.told', { card: 'c1' }, 'l1'); // told late: it is over
+  assert.equal(a.alone(), true);
+});
+
+test('H-12 AC-2: a prompt nobody sent, one of her own or one before her turn stopped does not end what an answer led to', (t) => {
+  const a = desk(t).open();
+  a.lysica();
+  a.prompt('system', answer);
+  a.prompt('human');
+  assert.equal(a.alone(), false, 'in the middle of the turn, or after one that broke off');
+  a.stop();
+  for (const by of [null, 'supervisor']) { a.prompt(by); assert.equal(a.alone(), false, String(by)); a.stop(); }
+  a.session('busy');
+  a.prompt('human', undefined, 's1');
+  assert.equal(a.alone(), false, 'a worker\'s prompt');
+  a.prompt('human');
+  assert.equal(a.alone(), true);
+});
+
+test('H-12 AC-2: a hub that restarts in the middle of such a turn, her session that ends and the one that takes its place keep the answer; both hubs of a release know it', (t) => {
+  const d = desk(t), a = d.open();
+  a.lysica();
+  a.prompt('system', answer);
+  const b = d.restart(); // no session is known until her computer reports
+  assert.equal(b.alone(), false);
+  b.lysica('l1', 'exited');
+  b.heard('system', 'session.exited', {}, 'l1');
+  b.lysica('l2');
+  b.heard('system', 'session.started', {}, 'l2');
+  b.prompt('system', undefined, 'l2');
+  assert.equal(b.alone(), false, 'it goes on with the work');
+  const next = d.open();
+  assert.equal(next.alone(), false);
+  b.stop('l2');
+  b.prompt('human', undefined, 'l2');
+  assert.deepEqual([b.alone(), next.alone()], [true, true]);
+});
+
+test('H-12 AC-2: an act is judged as it is written down, not as it ends, and one that failed is none', async (t) => {
+  const a = desk(t).open();
+  a.lysica();
+  const before = a.heard('supervisor', 'audit.handoff');
+  a.prompt('system', answer);
+  const during = a.heard('supervisor', 'audit.handoff'), failed = a.heard('supervisor', 'audit.handoff');
+  const counts = () => { const { acts, uncarded } = a.measure.read().week; return [acts, uncarded]; };
+  await a.ended(before);
+  assert.deepEqual(counts(), [1, 1], 'begun before the answer');
+  a.stop();
+  a.prompt('human');
+  await a.ended(during);
+  await a.ended(failed, false);
+  assert.deepEqual(counts(), [2, 1], 'begun for the answer');
+});
+
+test('H-12 AC-2 AC-6: what she does after a question the owner answered in her own session is not without a card; after a worker\'s it is', (t) => {
+  const a = desk(t).open();
+  a.session('awaiting-permission', 't1');
+  a.session('busy');
+  assert.equal(a.alone(), true);
+  a.lysica('l1', 'awaiting-permission');
+  a.bus.emit('changed');
+  a.lysica('l1', 'busy');
+  a.bus.emit('changed');
+  assert.equal(a.alone(), false);
+  a.stop();
+  a.prompt('human');
+  assert.equal(a.alone(), true);
+});
+
+test('H-12 AC-2: a week counted before acts without a card were told apart has none known to be, and goes on from there', (t) => {
+  const d = desk(t), a = d.open();
+  a.db.state('measure.weeks', (v) => v).set('2026-12-21', { asked: 3, answered: 2, acts: 9, later: 'kept' });
+  const { asked, answered, acts, uncarded } = a.measure.read().week;
+  assert.deepEqual([asked, answered, acts, uncarded], [3, 2, 9, 0]);
+  a.heard('supervisor', 'audit.spawn');
+  assert.deepEqual(a.db.state('measure.weeks', (v) => v).get('2026-12-21'), { asked: 3, answered: 2, acts: 10, uncarded: 1, later: 'kept' });
 });
 
 test('H-12 AC-2: two hubs of a release count on one file, and neither writes over the other', (t) => {

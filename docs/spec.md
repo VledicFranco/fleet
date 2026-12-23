@@ -259,7 +259,7 @@ POST   /api/vault/profiles/:nodeId/:name {agents: boolean} (human only) -> {node
 GET    /api/state                       (human only) -> {values: {[key]: JSON}}  (what the page keeps on the hub, ADR-016)
 PUT    /api/state/:key {value}          (human only) -> {ok:true}  (400 a bad key, no value, or one over 16 KiB; 409 at 200 keys; not audited: the page's own memory)
 DELETE /api/state/:key                  (human only) -> {ok:true}
-GET    /api/measure                     (human only) -> {week: MeasuredWeek, before: MeasuredWeek}  (this week and last: {from, seconds, pages: {[page]: seconds}, asked, answered, acts}; see «The owner's week»)
+GET    /api/measure                     (human only) -> {week: MeasuredWeek, before: MeasuredWeek}  (this week and last: {from, seconds, pages: {[page]: seconds}, asked, answered, acts, uncarded}; see «The owner's week»)
 POST   /api/measure {zone, looked: {page, from, to}[]} (human only) -> {ok:true}  (what a page was looked at, in ms since 1970, and the owner's time zone; at most 1,000 stretches of at most an hour; the same again changes nothing; 400 otherwise; not audited)
 GET    /api/plugins                     (human only) -> {plugins: PluginState[], problem?}  (every plugin with its connections and cards, never a
                                             secret; without plugins the list is empty and problem says why)
@@ -1106,10 +1106,20 @@ How long the owner looked at Fleet, what was asked of them and what the supervis
   answered: the last answer that went through was hers, and the owner typed no answer in the terminal since; answered when the session goes on); and folders the owner let a session into with the button.
 - **`acts`:** what the hub audited of the supervisor, less what asks the owner, only reads, is her own notes (memory, workstreams) or stands
   beside an act with its own record (`gate.*`, `vault.grant`), and less what was refused or failed: an answer, keys, an interrupt, a handoff, a
-  plugin's tool and a usage check are audited before they run and count once they went through. **It is not «acts without a card»:** nothing
-  records which act a card's answer led to, so those are among them, and the page says so.
+  plugin's tool and a usage check are audited before they run and count once they went through. With or without a card.
+- **`uncarded`:** those of `acts` done without a card, which is what the page shows: written down while the supervisor had no answer of the owner's
+  that she could still be acting on.
+  - **An answer holds from** the owner's tap on a card asked for a session of hers (she can read it before Fleet's note brings it), or from her prompt
+    with `ownerAnswer` if the hub missed the tap. A question Claude Code asks the owner in her own session holds the same way, from when it is asked.
+  - **Until** her next prompt from the owner or from Fleet (`sentBy` `human` or `system`) that comes after the turn that took the answer stopped (`hook.Stop`).
+    A note taken together with another prompt has no `ownerAnswer`: `card.told` stands for it. None of these ends it: a prompt nobody sent through
+    Fleet (a background agent she started reports so; words typed in her terminal look the same), one of her own, a turn that broke off, her
+    session ending, restarting or being replaced (the next goes on with the work), the hub restarting.
+  - **Where it cannot tell, the act is left out:** every act while an answer holds is, whatever it was for, and a week's record from before this counts none.
+  - **What it misses:** an act she does for an answer after the owner or Fleet sent her something else counts as without a card. So do acts the
+    owner asked for in words, and those after a card nobody answered in time.
 - **A week** is Monday to Sunday in the time zone the owner's page last said (UTC until then). Kept through `db.state` (ADR-016):
-  `measure.days`, `measure.weeks`, `measure.questions`, `measure.zone`.
+  `measure.days`, `measure.weeks`, `measure.questions`, `measure.answers`, `measure.zone`.
 - **Seen:** one line under the dock on the canvas, this week's numbers with last week's in brackets.
 
 ## Browser WebSocket `/ws`

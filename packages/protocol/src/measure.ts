@@ -32,8 +32,10 @@ export interface MeasuredWeek {
   /** Decision cards, and questions of Claude Code's that reached the owner. */
   asked: number;
   answered: number;
-  /** What the supervisor did. An act that a card's answer led to is among them: nothing tells it apart. */
+  /** What the supervisor did, with or without a card. */
   acts: number;
+  /** Those of them done without a card. Where the hub cannot tell, an act is not among them; what the owner told her in words is. */
+  uncarded: number;
 }
 
 /** `GET /api/measure`. */

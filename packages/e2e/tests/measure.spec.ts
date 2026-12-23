@@ -96,12 +96,13 @@ test('H-12 AC-3: the canvas says this week\'s numbers beside last week\'s in one
   await expect(line.getByTestId('week-asked')).toHaveText(`${week.asked} (${before.asked}) asked`);
   await expect(line.getByTestId('week-answered')).toHaveText(`${week.answered} (${before.answered}) answered`);
   // Weeks as full as one gets.
-  const full = { ...week, seconds: 35_940, asked: 138, answered: 127, acts: 423 };
+  const full = { ...week, seconds: 35_940, asked: 138, answered: 127, acts: 512, uncarded: 423 };
   await page.route('**/api/measure', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: { week: full, before: full } }) : r.continue()));
   for (const [width, height] of [[1440, 900], [1001, 700], [800, 1100], [390, 844], [360, 780], [844, 390]]) {
     await page.setViewportSize({ width, height });
     await page.reload();
     await expect(line.getByTestId('week-looked')).toContainText('9h 59m (last 9h 59m)');
+    expect.soft(await line.getByTestId('week-acts').innerText(), `${width}x${height}`).toBe(width > 700 ? '423 (423) commander acts, no card' : '423 (423) no card');
     const at = await line.evaluate((e) => {
       const b = e.getBoundingClientRect(), dock = document.querySelector('.lys-dock-row')!.getBoundingClientRect();
       return { cut: e.scrollWidth - e.clientWidth, lines: new Set([...e.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width).map((r) => Math.round(r.top))).size, inside: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, clear: b.top >= dock.bottom - 0.5 };

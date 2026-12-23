@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import type { Measured } from '@fleet/protocol';
+import type { AskedCard, Measured } from '@fleet/protocol';
 import { Measure } from '../measure/index.ts';
-import { owner, sleep, world } from './world.testkit.ts';
+import { arrived, owner, sleep, until, world } from './world.testkit.ts';
 
 const cards = {};
 const asked = { what: 'Put it online?', why: 'Its tests pass.', options: [{ id: 'now', label: 'Now', cost: 'a minute offline' }, { id: 'later', label: 'Later', cost: 'nothing' }], recommend: 'now', undo: 'One click puts the old one back.' };
@@ -33,7 +33,7 @@ test('H-12 AC-2 AC-6: a page\'s report, a card, a question of Claude Code\'s and
     await n.heard();
     w.hub.audit('supervisor', 'spawn', {});
     was = (await call<Measured>('GET', '/api/measure')).data;
-    assert.deepEqual([was.week.asked, was.week.answered, was.week.acts], [2, 1, 1]);
+    assert.deepEqual([was.week.asked, was.week.answered, was.week.acts, was.week.uncarded], [2, 1, 1, 1]);
     // The stretch can have begun on Sunday.
     assert.equal(was.week.seconds + was.before.seconds, 2);
     for (const method of ['GET', 'POST']) assert.equal((await call(method, '/api/measure', method === 'POST' ? { zone: 'UTC', looked: [] } : undefined, { authorization: `Bearer ${apiToken}` })).status, 403);
@@ -45,6 +45,61 @@ test('H-12 AC-2 AC-6: a page\'s report, a card, a question of Claude Code\'s and
     const { base, cookie } = await owner(r);
     assert.deepEqual(await (await fetch(`http://${base}/api/measure`, { headers: { cookie } })).json(), was);
   } finally { await r.done(true); }
+});
+
+test('H-12 AC-2 AC-6: a card of Lysica\'s own is asked once and answered once, however often she asks, the owner taps or the hub restarts; what she does for the answer is not without a card', async (t) => {
+  const run = async (dir?: string) => {
+    const w = await world(dir, null, undefined, { humanActiveMs: 0 }, { cards }), measure = new Measure(w.hub);
+    measure.start();
+    measure.serve();
+    const n = await w.node('idle');
+    n.session('idle', { role: 'supervisor', name: 'Lysica' });
+    await n.heard();
+    const { base, cookie } = await owner(w);
+    const { apiToken } = JSON.parse(fs.readFileSync(`${w.dir}/secrets.json`, 'utf8')) as { apiToken: string };
+    const post = async <T,>(headers: Record<string, string>, path: string, body: unknown) => (await fetch(`http://${base}${path}`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) })).json() as Promise<T>;
+    return {
+      w, n,
+      hers: () => post<AskedCard>({ authorization: `Bearer ${apiToken}` }, '/api/cards', asked),
+      tap: (id: string) => post({ cookie }, `/api/cards/${id}/answer`, { option: 'now' }),
+      hook: async (kind: string, data: object = {}) => { n.send({ t: 'event', event: { at: new Date().toISOString(), kind, sessionId: 's-n1', actor: null, data } }); await n.heard(); },
+      act: () => w.hub.audit('supervisor', 'spawn', {}),
+      counts: () => { const { asked, answered, acts, uncarded } = measure.read().week; return [asked, answered, acts, uncarded]; },
+      end: async (keep: boolean) => { measure.standby(); measure.stop(); n.close(); await w.done(keep); },
+    };
+  };
+  const a = await run();
+  t.after(() => fs.rmSync(a.w.dir, { recursive: true, force: true }));
+  let id = '';
+  try {
+    a.act();
+    ({ id } = await a.hers());
+    assert.equal((await a.hers()).id, id);
+    assert.deepEqual(a.counts(), [1, 0, 1, 1]);
+  } finally { await a.end(true); }
+  const b = await run(a.w.dir);
+  try {
+    assert.equal((await b.hers()).id, id);
+    assert.deepEqual(b.counts(), [1, 0, 1, 1]);
+    await b.tap(id);
+    await b.tap(id);
+    const note = String((await arrived(b.n, 'session.note')).params.text);
+    await b.hook('hook.UserPromptSubmit', { prompt: note });
+    await until('the card to be told', () => b.w.cards!.get(id).told === 'told');
+    b.act();
+    assert.deepEqual(b.counts(), [1, 1, 2, 1]);
+  } finally { await b.end(true); }
+  const c = await run(a.w.dir); // in the middle of her turn
+  try {
+    await c.tap(id);
+    c.act();
+    assert.deepEqual(c.counts(), [1, 1, 3, 1]);
+    await c.hook('hook.Stop');
+    await c.w.hub.prompts.submit(c.w.hub.sessions.get('s-n1')!, 'and now the garden', 'human');
+    await c.hook('hook.UserPromptSubmit', { prompt: 'and now the garden' });
+    c.act();
+    assert.deepEqual(c.counts(), [1, 1, 4, 2]);
+  } finally { await c.end(true); }
 });
 
 test('H-12 AC-6 AC-2: what a computer refuses of the supervisor\'s is no act, and the question the owner then answers in its terminal is theirs', async (t) => {
