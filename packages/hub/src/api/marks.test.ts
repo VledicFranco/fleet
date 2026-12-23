@@ -46,6 +46,8 @@ test('sent again while the first is on its way, and after: typed once, one answe
     assert.deepEqual([asked(n), n.calls[0]?.params.mark], [['build it'], 'm1']);
     assert.deepEqual(written(w), [{ text: 'build it', accepted: false, queued: true, waitedMs: undefined }]);
     assert.equal((await send({ ...IT, words: 'delete it' })).status, 409);
+    w.db.state('prompts.marks', (v) => v as object).set('m9', { session: 'another', at: Date.now() });
+    assert.equal((await send({ ...IT, mark: 'm9' })).status, 409);
     assert.equal(asked(n).length, 1);
     assert.equal(onFile(w).includes('"words":"build it"'), false);
   } finally { await w.done(); }
@@ -155,8 +157,9 @@ test('a computer of an older release, which knows no marks, is given a message o
     n.close();
     await n.left();
     const held = await w.node('idle', { refuse: OLDER, hold: ['session.submit'] });
-    const lost = send({ ...IT, mark: 'm2' });
+    const lost = send({ ...IT, mark: 'm2' }), kept = w.db.state('prompts.marks', (v) => v as { old?: boolean });
     await arrived(held, 'session.submit');
+    assert.equal(kept.get('m2')?.old, true, 'written down before it goes: that computer may be a newer one, and know nothing of it, when this hub is another');
     held.close();
     const unknown = { status: 409, body: { ...UNKNOWN.body, mark: 'm2' } };
     assert.deepEqual([await lost, await send({ ...IT, mark: 'm2' })], [unknown, unknown]);

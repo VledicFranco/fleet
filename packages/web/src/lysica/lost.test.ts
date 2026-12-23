@@ -4,7 +4,7 @@ import { beforeEach, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import { ui, wsManager } from '../data/index.ts';
-import { draw, hub, hubSocket, microphone, newPage, put, wait } from '../page.testkit.ts';
+import { draw, hub, hubSocket, microphone, newPage, put, refusal, takesPrompts, wait } from '../page.testkit.ts';
 import { Dock } from './Dock.tsx';
 import { LysicaView } from './LysicaView.tsx';
 import { tell } from './talk.ts';
@@ -35,16 +35,17 @@ test('words she read whose record died with the hub do not stand as «sending…
   await (await open()).close();
   const p = await draw(createElement(LysicaView));
   await wait(100);
-  hub.set('/api/sessions/l/prompt', () => { throw new TypeError('Failed to fetch'); });
+  const at = takesPrompts('l');
+  at.lost = 'back';
   await p.fire('lys-input', 'onChange', { target: { value: 'start the tests' } });
   await p.tap('lys-send');
   await socket.gone();
-  await wait(2000);
+  await wait(60_000);
   assert.equal(p.text('lys-pending'), 'start the testssending…');
+  at.lost = null;
   await socket.opens(fleet([stop(10, 'All green.'), stop(12, 'They run.')]));
-  await socket.says({ t: 'session', session: { ...her, lastPrompt: 'start the tests' } });
-  await wait(1000);
-  assert.deepEqual([p.text('lys-pending'), p.props('lys-input').value], [null, '']);
+  await wait(3500);
+  assert.deepEqual([p.text('lys-pending'), p.props('lys-input').value, at.typed], [null, '', ['start the tests']]);
   await p.close();
 });
 
@@ -53,22 +54,24 @@ test('her dock and her panel, opened anew, show what the page before them sent h
   remembers(10, 'All green.');
   hub.set('/api/sessions/l/events', () => ({ events: [stop(10, 'All green.')] }));
   await (await open()).close();
-  localStorage.setItem('fleet.sending', JSON.stringify([{ id: '1', box: 'lysica', session: 'l', text: 'start the tests', after: 10, at: Date.now() }]));
+  localStorage.setItem('fleet.sending', JSON.stringify([{ mark: '1', box: 'lysica', session: 'l', text: 'start the tests', at: Date.now() }]));
+  const at = takesPrompts('l');
+  at.lost = 'there';
   const dock = await draw(createElement(Dock, { lost: false })), panel = await draw(createElement(LysicaView));
   await wait(1000);
   assert.deepEqual([dock.text('lys-dock')?.includes('start the tests'), panel.text('lys-pending')], [true, 'start the testssending…']);
-  await socket.says({ t: 'event', event: { id: 12, at: '2026-01-01T00:00:00Z', kind: 'hook.UserPromptSubmit', sessionId: 'l', data: { prompt: 'start the tests' } } });
-  await wait(500);
-  assert.deepEqual([dock.text('lys-dock')?.includes('start the tests'), panel.text('lys-pending'), dock.props('lys-input').value], [false, null, '']);
+  at.lost = null;
+  await wait(3500);
+  assert.deepEqual([dock.text('lys-dock')?.includes('start the tests'), panel.text('lys-pending'), dock.props('lys-input').value, at.typed], [false, null, '', ['start the tests']]);
   for (const p of [dock, panel]) await p.close();
 });
 
 for (const [where, view] of [['dock', Dock], ['panel', LysicaView]] as const) {
-  test(`words to her whose reply was lost as the hub died are never said to be unsent once she read them, and are back in the line if she never got them (${where})`, async (t) => {
+  test(`words to her whose answer was lost as the hub died are not said to be unsent: she has them once, and they are back in the line only where nobody can tell (${where})`, async (t) => {
     still(t);
     remembers(10, 'All green.');
-    const events = (...more: object[]) => hub.set('/api/sessions/l/events', () => ({ events: [stop(10, 'All green.'), ...more] }));
-    events();
+    hub.set('/api/sessions/l/events', () => ({ events: [stop(10, 'All green.')] }));
+    const at = takesPrompts('l');
     await (await open()).close();
     const p = await draw(createElement(view as typeof Dock, { lost: false }));
     await wait(100);
@@ -76,21 +79,24 @@ for (const [where, view] of [['dock', Dock], ['panel', LysicaView]] as const) {
     for (const x of ui.get().toasts) ui.dismiss(x.id); // the same words said again would stand there once
     const before = said().length, value = () => p.props('lys-input').value;
     const asItDies = async (words: string) => {
-      hub.set('/api/sessions/l/prompt', () => { throw new TypeError('Failed to fetch'); });
+      at.lost = words === 'start the tests' ? 'back' : 'there';
       await p.fire('lys-input', 'onChange', { target: { value: words } });
       await p.tap('lys-send');
       await socket.gone();
-      await wait(4000);
+      await wait(60_000);
       assert.deepEqual([localStorage.getItem('fleet.draft.lysica'), said().length], [null, before], 'not known yet, so not said');
     };
-    const back = async () => { await socket.opens(fleet([stop(10, 'All green.')])); await wait(3500); };
+    const back = async () => { at.lost = null; await socket.opens(fleet([stop(10, 'All green.')])); await wait(3500); };
     await asItDies('start the tests');
-    events({ id: 11, at: '2026-01-01T00:00:00Z', kind: 'hook.UserPromptSubmit', sessionId: 'l', data: { prompt: 'start the tests' } });
     await back();
     assert.deepEqual([value(), said().length], ['', before]);
     await asItDies('and the docs');
     await back();
-    assert.deepEqual([value(), said().slice(before)], ['and the docs', ['No sign that your message arrived']]);
+    assert.deepEqual([value(), said().length, at.typed], ['', before, ['start the tests', 'and the docs']]);
+    await asItDies('and the shop');
+    at.says = () => { throw refusal('nobody can tell', 409, { unknown: true }); };
+    await back();
+    assert.deepEqual([value(), said().slice(before)], ['and the shop', ['Nobody can tell whether your message arrived']]);
     await p.fire('lys-input', 'onChange', { target: { value: '' } });
     await p.close();
   });
@@ -149,17 +155,18 @@ test('while it is looked for whether she was let in, the dock takes other taps: 
   await p.close();
 });
 
-test('what a page before this one sent her: a sticker that never arrived is no words in the line; a command she did not take is back, and said to be that', async () => {
-  for (const [text, records, line, title, body] of [
-    ['[sticker: wave]', [], '', 'No sign that your message arrived', 'No answer came back.'],
-    ['/nothing-takes-this', [{ id: 12, at: '', kind: 'audit.prompt', actor: 'human', sessionId: 'l', data: { text: '/nothing-takes-this', accepted: false } }], '/nothing-takes-this', 'She did not take that up', 'Nothing says she read it. A command for Claude Code (/…) belongs in her terminal.'],
+test('what a page before this one sent her: a sticker of which nobody can tell is no words in the line; a command she did not take is back, and said to be that', async () => {
+  for (const [text, says, line, title, body] of [
+    ['[sticker: wave]', () => { throw refusal('nobody can tell', 409, { unknown: true }); }, '', 'Nobody can tell whether your message arrived', 'Look at what she does before you send it again.'],
+    ['/nothing-takes-this', () => ({ accepted: false }), '/nothing-takes-this', 'She did not take that up', 'Nothing says she read it. A command for Claude Code (/…) belongs in her terminal.'],
   ] as const) {
     remembers(10, 'All green.');
-    hub.set('/api/sessions/l/events', () => ({ events: [stop(10, 'All green.'), ...records] }));
+    hub.set('/api/sessions/l/events', () => ({ events: [stop(10, 'All green.')] }));
+    takesPrompts('l').says = says;
     for (const x of ui.get().toasts) ui.dismiss(x.id);
-    localStorage.setItem('fleet.sending', JSON.stringify([{ id: text, box: 'lysica', session: 'l', text, after: 10, at: Date.now(), ...(line ? {} : { own: false }) }]));
+    localStorage.setItem('fleet.sending', JSON.stringify([{ mark: text, box: 'lysica', session: 'l', text, at: Date.now(), ...(line ? {} : { own: false }) }]));
     const p = await open();
-    await wait(line ? 1000 : 40_000);
+    await wait(1000);
     assert.deepEqual([p.props('lys-input').value, ui.get().toasts.map((x) => [x.title, x.body])], [line, [[title, body]]]);
     await p.fire('lys-input', 'onChange', { target: { value: '' } });
     await p.close();
@@ -180,22 +187,19 @@ test('a sticker whose reply is lost is kept as one, so that a page opened anew d
   await p.close();
 });
 
-test('that nothing says a message to her arrived is said no longer than it is so: she read it after all, or the owner took it out', async () => {
+test('that nobody can tell whether a message to her arrived is said no longer than it stands in the line', async () => {
   remembers(10, 'All green.');
   hub.set('/api/sessions/l/events', () => ({ events: [stop(10, 'All green.')] }));
-  hub.set('/api/sessions/l/prompt', () => { throw new TypeError('Failed to fetch'); });
-  const p = await open(), said = () => ui.get().toasts.filter((x) => x.title === 'No sign that your message arrived').length;
+  takesPrompts('l').says = () => { throw refusal('nobody can tell', 409, { unknown: true }); };
+  const p = await open(), said = () => ui.get().toasts.filter((x) => x.title === 'Nobody can tell whether your message arrived').length;
   for (const x of ui.get().toasts) ui.dismiss(x.id);
   await wait(100);
-  for (const late of [true, false]) {
-    await p.fire('lys-input', 'onChange', { target: { value: 'start the tests' } });
-    await p.tap('lys-send');
-    await wait(4000);
-    assert.deepEqual([p.props('lys-input').value, said()], ['start the tests', 1]);
-    if (late) await socket.says({ t: 'event', event: { id: 12, at: '2026-01-01T00:00:00Z', kind: 'hook.UserPromptSubmit', sessionId: 'l', data: { prompt: 'start the tests' } } });
-    else await p.fire('lys-input', 'onChange', { target: { value: '' } });
-    await wait(500);
-    assert.deepEqual([p.props('lys-input').value, said()], ['', 0]);
-  }
+  await p.fire('lys-input', 'onChange', { target: { value: 'start the tests' } });
+  await p.tap('lys-send');
+  await wait(1000);
+  assert.deepEqual([p.props('lys-input').value, said()], ['start the tests', 1]);
+  await p.fire('lys-input', 'onChange', { target: { value: '' } });
+  await wait(500);
+  assert.deepEqual([p.props('lys-input').value, said()], ['', 0]);
   await p.close();
 });

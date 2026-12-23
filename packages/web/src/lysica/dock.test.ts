@@ -66,7 +66,7 @@ test('an answer read over the dock and answered is seen, and stays known once th
   assert.deepEqual([p.props('lys-dock-open').title, p.text('lys-unread')], ['Two workers.', null]);
   await p.fire('lys-input', 'onChange', { target: { value: 'go on' } });
   await p.tap('lys-send');
-  assert.deepEqual([calls.at(-1)?.body.text, p.text('lys-dock-last'), p.text('lys-unread'), saved('lysica.seen', 0)], ['go on', null, null, 50]);
+  assert.deepEqual([calls.at(-1)?.body.words, p.text('lys-dock-last'), p.text('lys-unread'), saved('lysica.seen', 0)], ['go on', null, null, 50]);
   await p.close();
 });
 
@@ -99,7 +99,7 @@ test('an answer that comes while the owner talks is not marked read by those wor
   await wait(200);
   await p.tap('lys-mic');
   await wait(50);
-  assert.deepEqual([calls.filter((c) => c.path.endsWith('/prompt')).map((c) => c.body.text), p.text('lys-dock-last'), saved('lysica.seen', 0)], [['and check the docs'], 'The build is broken: shall I roll back?', before]);
+  assert.deepEqual([calls.filter((c) => c.path.endsWith('/prompt')).map((c) => c.body.words), p.text('lys-dock-last'), saved('lysica.seen', 0)], [['and check the docs'], 'The build is broken: shall I roll back?', before]);
   await p.tap('lys-mic');
   await wait(200);
   await p.tap('lys-mic');
@@ -316,7 +316,7 @@ test('her panel keeps each message of the owner\'s as its own: one failed takes 
   const p = await draw(createElement(LysicaView));
   const send = async (text: string) => { await p.fire('lys-input', 'onChange', { target: { value: text } }); await p.tap('lys-send'); await wait(50); };
   const sending = () => (p.text('lys-thread') ?? '').split('sending…').length - 1;
-  const told = () => calls.filter((c) => c.path.endsWith('/prompt')).map((c) => c.body.text);
+  const told = () => calls.filter((c) => c.path.endsWith('/prompt')).map((c) => c.body.words);
   await wait(50);
   await send('yes');
   await send('yes');

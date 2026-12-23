@@ -6,7 +6,7 @@
 // she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck and a try can help.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DecisionCard, FleetState, SessionInfo } from '@fleet/protocol';
-import { ApiError, errorText, lysicaApi, named, NotArrived, stillAsked, ui, useCommander, useLocal, useOnItsWay, whyNotAnswered, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
+import { ApiError, errorText, lysicaApi, named, NotKnown, stillAsked, ui, useCommander, useLocal, useOnItsWay, whyNotAnswered, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
 import { askedBy, asksItsFolder, Icon, PageLink, StateBadge, accountLabel, burst, navigate, stateWords, TrustButton, useFleet, useLost, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
@@ -94,7 +94,7 @@ export function LysicaView() {
     const drop = () => setPending((p) => withUnsent(p, mine.id));
     setLastTouch(Date.now());
     setPending((p) => withSent(p, mine));
-    try { const told = await tell(sid, text); if (!told || told === 'unrecorded') drop(); return !!told; } catch (e) {
+    try { const told = await tell(sid, text); if (!told || told === 'resent') drop(); return !!told; } catch (e) {
       drop();
       const record = e instanceof ApiError ? refusedEvent(e.body) : null; // every caller toasts what it throws
       if (record !== null) setToasted((x) => [...x, record]);
@@ -102,7 +102,7 @@ export function LysicaView() {
     }
   };
   const fail = (what: string, why?: string) => ui.toast('err', what, why);
-  const send = (text: string) => void say(text).catch((e) => (e instanceof NotArrived ? fail(UNHEARD, noAnswer(e.back)) : fail(UNSENT, errorText(e))));
+  const send = (text: string) => void say(text).catch((e) => (e instanceof NotKnown ? fail(UNHEARD, noAnswer(e.back)) : fail(UNSENT, errorText(e))));
   const shut = async (e: unknown, her: SessionInfo) => { const why = await whyNotAnswered(e, stillAsked.trust(her)); if (why !== null) fail('Your answer did not go through', why); };
   const workers = fleet.sessions.filter((x) => x.role === 'worker' && x.state !== 'exited');
   const asked = askedBy(fleet.cards);

@@ -3,7 +3,7 @@
 // or send her a sticker. While she works and nothing is written, the stop button stands in the place of Send and interrupts her
 // turn: with words in the line, or being said, the button there sends them. `compact` is the canvas's dock: one line, the microphone and send.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { errorText, lysicaApi, named, NotArrived, ui, useDraft, useOnItsWay, type LysicaManifest } from '../data/index.ts';
+import { errorText, lysicaApi, named, NotKnown, ui, useDraft, useOnItsWay, type LysicaManifest } from '../data/index.ts';
 import { Icon } from '../kit/index.ts';
 import { ArtImage } from './Avatar.tsx';
 import { LINE, noAnswer, STICKER_LINE, UNHEARD, UNSENT, withSaid } from './chat.ts';
@@ -27,12 +27,12 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
   compact?: boolean; away?: boolean; onSend: (text: string, begun: number) => Promise<boolean>; onStop: () => void; busy: boolean; disabled: boolean; voice: boolean;
   manifest: LysicaManifest | null; /** What did not happen, and why. */ onError: (what: string, why: string) => void;
 }) {
-  /** `unsure`: it begins with words that came back because nothing says that they arrived. */
+  /** `unsure`: words are back in it of which nobody can tell whether they arrived. */
   const [text, setText, putBack, unsure] = useDraft(LINE);
-  const failed = (e: unknown) => (e instanceof NotArrived ? onError(UNHEARD, noAnswer(e.back)) : onError(UNSENT, errorText(e)));
+  const failed = (e: unknown) => (e instanceof NotKnown ? onError(UNHEARD, noAnswer(e.back)) : onError(UNSENT, errorText(e)));
   // What a page before this one sent her and never heard of.
   useOnItsWay(LINE, { failed, taken: (words, r, sid) => { if (!taken(sid, r) && !STICKER_LINE.test(words)) putBack(words); } });
-  // Said for no longer than it is so: she read them after all, or the owner sent them again or took them out.
+  // Said for no longer than it is so: the owner sent them again or took them out.
   const said = useRef(false);
   useEffect(() => {
     if (said.current && !unsure) for (const t of ui.get().toasts) if (t.title === UNHEARD && t.body === noAnswer(true)) ui.dismiss(t.id);
@@ -69,7 +69,7 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
   const hand = async (words: string, begun: number, own = true) => {
     if (own) typed.current = begun; // where they are again if she does not take them
     try { if (!(await onSend(words, begun)) && own) putBack(words); } catch (e) {
-      if (own && !(e instanceof NotArrived)) putBack(words);
+      if (own && !(e instanceof NotKnown)) putBack(words);
       failed(e);
     }
   };

@@ -329,10 +329,10 @@ shows there for the canvas; on a phone that note keeps its words, the others onl
 what is shown is old. What needs the hub is disabled in the tray, in the permission a panel asks, on
 the canvas's cards and in an opened one, and a plugin's own face is told so (`lost`): of its buttons only the links work.
 A click that got no answer says «Fleet is out of reach: nothing came back.», never the browser's own words. **Of a message
-whose reply was lost nothing is said that is not known**: it is looked for once the hub is back («Fleet looks whether this
-arrived», with two lines of its words at most: it lies over a phone's page), and only one that nothing says was read is back in its
-box, before what was written since. That is said for as long as the box begins with those words, and of no others; a page
-opened anew has the words without it. **Keys that
+whose answer was lost nothing is said that is not known**: the page sends it again until it has one, and it goes in only once
+(«Fleet keeps trying. It goes in only once», with two lines of its words at most: it lies over a phone's page).
+Words come back to their box only when they were refused, with why, or when nobody can tell whether they arrived, and then that is
+said, with where to look, for as long as the box begins with them, and of no others; a page opened anew has the words without it. **Keys that
 may be lost** are said on the prompt box, the one place of a session's page that is in sight wherever a phone is scrolled, and the
 terminal's end is brought into sight over it; none follow them until «Go on typing» or a tap on the terminal, so that no command
 with a hole in it is run. The button is there from the start and rests for a moment once the hub is back.

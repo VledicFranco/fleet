@@ -322,7 +322,7 @@ const seen = (el: Locator) => el.evaluate((e) => {
   return on.length / 25;
 });
 
-test('the network goes while the owner types in a session on a phone: what became of the keys is in sight, and so is the line to look at; a long message that is looked for leaves the page its room', async ({ page, context }) => {
+test('the network goes while the owner types in a session on a phone: what became of the keys is in sight, and so is the line to look at; a long message that is sent again leaves the page its room', async ({ page, context }) => {
   const account = await fleet.loggedInAccount('alpha', 'van');
   const s = await fleet.readyWorker('alpha', 'oven', { accountId: account.id });
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'Say in a few words how the build of the shop went, and what is left to do' });
@@ -368,18 +368,20 @@ test('the network goes while the owner types in a session on a phone: what becam
     await page.keyboard.type(' all');
     await expect.poll(typed).toBe(`${stands} all`);
     await fleet.ok('POST', `/api/sessions/${s.id}/keys`, { data: '\x7f'.repeat(20) });
-    // A message of nine sentences that never got there: while it is looked for, its words lie over no more than a corner of the page.
+    // A message of many sentences that never gets there: while it is sent again, its words lie over no more than a corner of the page.
     const long = 'The build of the shop went well, but for the till: look at it once more, and tell me what is left to do before we open. '.repeat(11);
-    await page.route('**/api/sessions/*/prompt', (r) => r.abort(), { times: 1 });
+    await page.route('**/api/sessions/*/prompt', (r) => r.abort());
     await page.getByTestId('composer').fill(long);
     await page.getByTestId('composer-send').click();
     const looking = page.getByTestId('composer-looking');
-    await expect(looking).toContainText('looks whether this arrived');
-    await expect(looking.getByRole('status'), 'a screen reader is not read all of it').toHaveText('Fleet looks whether this arrived:');
+    await expect(looking).toContainText('The build of the shop went well');
+    await expect(looking.getByRole('status'), 'a screen reader is not read all of it').toHaveText('Fleet keeps trying. It goes in only once:');
     await page.screenshot({ path: test.info().outputPath(`looking-${at}.png`) });
     expect((await page.locator('.composer-wrap').boundingBox())!.height, at).toBeLessThan(180);
-    await expect(page.getByTestId('composer')).toHaveValue(long);
-    await page.getByTestId('composer').fill('');
+    await page.unroute('**/api/sessions/*/prompt');
+    await expect(looking).toHaveCount(0);
+    await expect(page.getByTestId('composer')).toHaveValue('');
+    await expect.poll(async () => { const now = await fleet.session('oven'); return now.state === 'idle' && now.lastPrompt?.startsWith('The build of the shop went well'); }).toBe(true);
   }
   await fleet.ok('DELETE', `/api/sessions/${s.id}`); // the computer takes eight, and the next test needs one
 });

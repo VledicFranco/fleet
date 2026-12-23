@@ -152,15 +152,43 @@ export function withoutStylesheets(): void {
 
 /** What the page asked the hub, oldest first. */
 export const calls: Array<{ at: number; path: string; body: Record<string, unknown> }> = [];
-/** What the hub answers by path; anything else gets `{}`. A thrown error is a refusal in the hub's words, with what its `body` holds besides; a TypeError is no answer at all, as a browser's fetch throws it. */
+/** What the hub answers by path; anything else gets `{}`. A thrown error is a refusal in the hub's words (409, or its `status`), with what its `body` holds besides; a TypeError is no answer at all, as a browser's fetch throws it. */
 export const hub = new Map<string, (body: Record<string, unknown>, query: URLSearchParams) => unknown>();
 /** Rejects once the page gives its request up. */
 const givenUp = (signal?: AbortSignal) => new Promise<never>((_, no) => signal?.addEventListener('abort', () => no(new TypeError('given up'))));
 put('fetch', async (url: string, init?: { body?: string; signal?: AbortSignal }) => {
   const [path, query] = url.split('?'), body = JSON.parse(init?.body ?? '{}') as Record<string, unknown>;
   calls.push({ at: Date.now(), path, body });
-  try { return new Response(JSON.stringify((await Promise.race([hub.get(path)?.(body, new URLSearchParams(query)), givenUp(init?.signal)])) ?? {})); } catch (e) { if (e instanceof TypeError) throw e; return new Response(JSON.stringify({ ...(e as { body?: object }).body, error: (e as Error).message }), { status: 409 }); }
+  try { return new Response(JSON.stringify((await Promise.race([hub.get(path)?.(body, new URLSearchParams(query)), givenUp(init?.signal)])) ?? {})); } catch (e) { if (e instanceof TypeError) throw e; return new Response(JSON.stringify({ ...(e as { body?: object }).body, error: (e as Error).message }), { status: (e as { status?: number }).status ?? 409 }); }
 });
+
+/** A refusal of the hub's, for what answers in `hub`. */
+export const refusal = (error: string, status = 409, body: object = {}): Error => Object.assign(new Error(error), { status, body });
+
+/**
+ * What the hub does with the prompts of one session, each with a mark (hub api/marks.ts): it `says` what became of one as it is typed, or throws
+ * why it was not, and says that again to the same mark. `lost`: the network goes, before one is `there`, or as its answer comes `back`.
+ */
+export function takesPrompts(session: string): { typed: string[]; asked: Array<Record<string, unknown>>; lost: 'there' | 'back' | null; says: (words: string) => object } {
+  const at: ReturnType<typeof takesPrompts> = { typed: [], asked: [], lost: null, says: () => ({ accepted: true }) }, became = new Map<string, () => object>();
+  const first = (words: string, mark: string, late: boolean): (() => object) => {
+    try {
+      if (late) throw refusal('It never arrived, and that is too long ago to send it now by itself');
+      const r = at.says(words);
+      at.typed.push(words);
+      return () => ({ ...r, mark });
+    } catch (e) { return () => { throw refusal((e as Error).message, (e as { status?: number }).status, { ...(e as { body?: object }).body, mark }); }; }
+  };
+  hub.set(`/api/sessions/${session}/prompt`, (body) => {
+    at.asked.push(body);
+    if (at.lost === 'there') throw new TypeError('Failed to fetch');
+    const { mark, words, late } = body as { mark: string; words: string; late?: boolean };
+    if (!became.has(mark)) became.set(mark, first(words, mark, late === true));
+    if (at.lost === 'back') throw new TypeError('Failed to fetch');
+    return became.get(mark)!();
+  });
+  return at;
+}
 
 /** The hub's socket, for who starts the store (`wsManager.start`): it opens and greets with this fleet, says something, or is gone. */
 export function hubSocket(): { opens(fleet: object): Promise<void>; says(message: object): Promise<void>; gone(): Promise<void> } {

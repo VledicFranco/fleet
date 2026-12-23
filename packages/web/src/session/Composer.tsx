@@ -1,11 +1,11 @@
 // The box under a session's terminal: what the owner tells Claude next. What they wrote stays until it was taken, also across
 // pages, and while the session asks something nothing is sent. What was sent and is not known to have arrived is said to be
-// just that, and comes back only once nothing can come of it any more (data sent.ts). It stays in sight on a phone too, so what the
+// just that, and is sent again until it is (data sent.ts). It stays in sight on a phone too, so what the
 // terminal's keys need said stands on it (KeysLost.tsx), and what it says is short: it lies over the page. On Lysica's own session it
 // tells the hub that they write to her (E-12).
 import { useEffect, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { errorText, NotArrived, reads, sendPrompt, useDraft, useOnItsWay, type Sent } from '../data/index.ts';
+import { errorText, NotKnown, reads, sendPrompt, useDraft, useOnItsWay, type Sent } from '../data/index.ts';
 import { Icon, Kbd, useLost } from '../kit/index.ts';
 import { isLysica, useWriting } from '../lysica/index.ts';
 import { KeysLost } from './KeysLost.tsx';
@@ -18,13 +18,13 @@ const SAID = {
 };
 
 export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing can be sent now; what is written stays. */ asks: string | null; /** Into the terminal, whose keys were lost. */ onGoOn: () => void }) {
-  /** `unsure`: it begins with words that came back because nothing says that they arrived. */
+  /** `unsure`: words are back in it of which nobody can tell whether they arrived. */
   const [text, setText, putBack, unsure] = useDraft(s.id);
   useWriting(text, false, isLysica(s));
   const [error, setError] = useState<string | null>(null);
   /** What became of the words that were sent, until it is settled. */
   const [sent, setSent] = useState<{ text: string; how: keyof typeof SAID } | null>(null);
-  const failed = (e: unknown) => { if (!(e instanceof NotArrived)) setError(errorText(e)); };
+  const failed = (e: unknown) => { if (!(e instanceof NotKnown)) setError(errorText(e)); };
   const taken = (words: string, r: Sent) => {
     if (r.accepted || s.role === 'login' || s.gate === 'login') return; // a login's code is no prompt: nothing ever says it was read
     if (r.cut) putBack(words);
@@ -43,7 +43,7 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
     setSent(null);
     setText(''); // before the answer: leaving the page meanwhile must not bring a sent prompt back as a draft
     try { taken(text, await sendPrompt(s.id, s.id, text)); } catch (e) {
-      if (!(e instanceof NotArrived)) putBack(text);
+      if (!(e instanceof NotKnown)) putBack(text);
       failed(e);
     }
   };
@@ -58,13 +58,13 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
       </div>
       {looking.length > 0 && (
         <div className="muted small" data-testid="composer-looking">
-          <span role="status">Fleet looks whether {looking.length === 1 ? 'this' : `these ${looking.length} messages`} arrived:</span>
+          <span role="status">Fleet keeps trying. {looking.length === 1 ? 'It' : 'Each'} goes in only once:</span>
           <span className="two-lines">{looking.map((words) => `«${words}»`).join(' ')}</span>
         </div>
       )}
       {sent && <div className="muted small" role="status" data-testid="composer-sent">{sent.how === 'queued' && asks ? 'Sent. Claude reads it once you have answered what it asks.' : SAID[sent.how]}</div>}
       {waits && (text.trim() || !sent) && <div className="muted small" role="status" data-testid="composer-waits">{waits}.{text.trim() ? ' What you wrote stays here.' : ''}</div>}
-      {unsure && <div className="error" data-testid="composer-error">No answer came back, and Fleet found no sign that this arrived: it is back in the box.</div>}
+      {unsure && <div className="error" data-testid="composer-error">Nobody can tell whether this arrived: it is back in the box. Look at the terminal before you send it again.</div>}
       {error && <div className="error" data-testid="composer-error">{error}</div>}
     </div>
   );

@@ -5,7 +5,7 @@
 import type { SessionInfo, TaskInfo } from '@fleet/protocol';
 import { sameQuestion } from '@fleet/protocol/browser';
 import { ApiError, errorText, get, post, unanswered } from './api.ts';
-import { sleep, SLEPT_MS, TICK_MS } from './sent.ts';
+import { sleep, TICK_MS } from './sent.ts';
 import { wsManager, type StoreState } from './ws.ts';
 
 /** 1: yes. 2: the yes that also allows what comes after («don't ask again», accepted edits, auto mode for a plan). 3: no. */
@@ -40,6 +40,8 @@ export const stillAsked = {
   },
 };
 
+/** A page that looks this much later than it meant to slept meanwhile, in a pocket: what it knew is old. Longer than the hub may take to answer it, and than a dead socket takes to be found out (ws.ts). */
+const SLEPT_MS = 6000;
 /** How long what was answered has to go once that can be told; and a session that moves to another account, which starts Claude Code anew. */
 const GOES_MS = 6000;
 export const MOVES_MS = 20_000;

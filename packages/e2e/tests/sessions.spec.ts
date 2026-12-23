@@ -194,56 +194,6 @@ test('late join: a second browser attaching mid-session sees the identical scree
   await ctx2.close();
 });
 
-test('the network goes in the middle of a line and of a message: no command with a hole in it runs, and only words that were not read come back', async ({ page, context }) => {
-  await login(page, fleet);
-  const s = await fleet.session('w1');
-  await openSession(page, fleet, s.id);
-  const read = async () => (await fleet.session('w1')).lastPrompt;
-  await page.getByTestId('terminal').click();
-  await page.keyboard.type('put out');
-  await expectScreen(page, /❯ put out/);
-  await context.setOffline(true);
-  await page.keyboard.type(' none of');
-  await expect(page.getByTestId('keys-lost')).toContainText('may be lost, and none are sent now');
-  await context.setOffline(false);
-  await expect(page.getByTestId('keys-go-on')).toBeEnabled();
-  await page.keyboard.type(' the lamps');
-  await page.keyboard.press('Enter');
-  await page.screenshot({ path: test.info().outputPath('07-keys-lost.png') });
-  await expect(page.getByTestId('keys-lost')).toContainText('none were sent since: look first');
-  // What was typed as the network went may have got there or not; what followed it did not.
-  const stands = /❯ (put out.*?)\s*$/m.exec(await browserScreen(page))![1];
-  expect(' none of'.startsWith(stands.slice('put out'.length)), `no hole in «${stands}»`).toBe(true);
-  await page.getByTestId('keys-go-on').click();
-  await expect(page.getByTestId('keys-lost')).toHaveCount(0);
-  await page.keyboard.type(' no lamp');
-  await page.keyboard.press('Enter');
-  await expect.poll(read, 'what stood there, and what was typed after it was looked at').toBe(`${stands} no lamp`);
-  // The hub gets the message, and its reply is lost.
-  await page.route('**/api/sessions/*/prompt', async (r) => { await r.fetch(); await r.abort(); }, { times: 1 });
-  await page.getByTestId('composer').fill('read all the same');
-  await page.getByTestId('composer-send').click();
-  await expect(page.getByTestId('session-last-message')).toContainText('Echo: read all the same');
-  await expect(page.getByTestId('composer-looking')).toHaveCount(0);
-  await page.waitForTimeout(3500); // it came back into the box after three seconds
-  await expect(page.getByTestId('composer')).toHaveValue('');
-  await expect(page.getByTestId('composer-error')).toHaveCount(0);
-  // This one never gets there.
-  await page.route('**/api/sessions/*/prompt', (r) => r.abort(), { times: 1 });
-  await page.getByTestId('composer').fill('never got there');
-  await page.getByTestId('composer-send').click();
-  await expect(page.getByTestId('composer-looking')).toContainText(/looks whether this arrived:\s*«never got there»/);
-  await page.screenshot({ path: test.info().outputPath('07-looking.png') });
-  await expect(page.getByTestId('composer')).toHaveValue('never got there');
-  await expect(page.getByTestId('composer-error')).toContainText('found no sign that this arrived');
-  await page.screenshot({ path: test.info().outputPath('07-back.png') });
-  await page.getByTestId('composer').fill('');
-  await page.getByTestId('composer').fill('quite another thing');
-  await expect(page.getByTestId('composer-error'), 'said of its own words alone').toHaveCount(0);
-  await page.getByTestId('composer').fill('');
-  expect(await read()).toBe('read all the same');
-});
-
 test('Claude\'s last answer beside the terminal is set as Lysica\'s replies are: its heading, its lines, its table and its link, in the narrow column of a computer and on a phone', async ({ page }) => {
   await login(page, fleet);
   const s = await fleet.readyWorker('alpha', 'words');

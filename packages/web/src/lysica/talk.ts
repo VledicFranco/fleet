@@ -24,19 +24,19 @@ export const useVoice = shared(() => speaker.stop());
 export const useMicrophone = shared(() => recorder.cancel());
 
 /** Says what became of words that reached her. False when she did not take them, though they were typed. */
-export function taken(sid: string, r: Sent): boolean | 'unrecorded' {
+export function taken(sid: string, r: Sent): boolean | 'resent' {
   const asks = wsManager.getState().sessions.find((x) => x.id === sid)?.state === 'awaiting-permission';
   if (r.queued) ui.toast('ok', asks ? 'She will read it once you have answered her' : 'She will read it when she is done');
   else if (!r.accepted) ui.toast('warn', 'She did not take that up', 'Nothing says she read it. A command for Claude Code (/…) belongs in her terminal.');
-  return r.unrecorded ? 'unrecorded' : r.accepted || r.queued === true;
+  return r.accepted && r.resent ? 'resent' : r.accepted || r.queued === true;
 }
 
 /**
  * Hands her the owner's words. False, and said why, when she cannot take them (words typed into a question would answer it) or did not. When
- * the reply is lost it is known only once the page has the hub again whether she read them: until then they are on their way (sent.ts).
- * `unrecorded`: she read them, and no event of hers will ever show them.
+ * the reply is lost they are sent again until there is one: until then they are on their way (sent.ts). `resent`: she read them, and the event
+ * of hers that shows them has been, or never comes.
  */
-export async function tell(sid: string | null, words: string): Promise<boolean | 'unrecorded'> {
+export async function tell(sid: string | null, words: string): Promise<boolean | 'resent'> {
   const s = wsManager.getState().sessions.find((x) => x.id === sid);
   if (!s || !takesOrders(s)) { ui.toast('warn', 'She cannot take an order now', herStatus(s ?? null, { hour: new Date().getHours(), cards: wsManager.getState().cards, fleet: wsManager.getState() }).text); return false; }
   // Sent now they would be lost, or come back after the owner has gone on writing.
