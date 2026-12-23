@@ -130,7 +130,7 @@ export class Cuts {
     const { hub } = this, work = cutIn(e), s = this.cutOff(e);
     if (!work || !s) return;
     const was = this.state.get(s.id);
-    if (was && (was.event >= e.id || was.at === e.at)) return; // told twice: a computer that was killed sends again what it did not know was heard
+    if ((was && was.event >= e.id) || hub.db.toldBefore(e)) return;
     if (was) this.drop(s.id, was, 'its computer restarted again');
     const now = Date.now(), k: Kept = { event: e.id, at: e.at, heard: now, nodeId: s.nodeId, cut: work.cut, since: work.since, phase: 'going' };
     const v = verdict({

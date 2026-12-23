@@ -2,7 +2,7 @@
 // written once, whatever that is; what a computer tells again is no other cut.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cut, ID, log, notes, run, says, typed, type World } from './cuts.testkit.ts';
+import { ID, log, notes, run, takes, typed, type World } from './cuts.testkit.ts';
 import { sleep, until } from './world.testkit.ts';
 
 /** `f` runs with this hub's cuts not serving; then they serve, and what that wrote is given: how often the last event looked at, and the rows of the log and of the hub's file. */
@@ -38,5 +38,25 @@ test('however many cuts of a session the log holds from before, the last two alo
     assert.deepEqual([wrote, w.cards!.open().length, log(w, 'cut.asked').length], [{ seen: 1, events: 2 }, 1, 1], 'its card, and that it was asked');
     await sleep(700);
     assert.equal(typed(n), 0);
+  });
+});
+
+test('two cuts that a computer which was killed tells again, both of them, change nothing: the card that waits is still that card', async () => {
+  await run(async (w, n) => {
+    const t = Date.now(), told = (ms: number) => n.send({ t: 'event', event: { at: new Date(t - ms).toISOString(), kind: 'session.resumed', sessionId: ID, data: { cut: 'turn' } } });
+    told(2000);
+    await until('it to go on', () => log(w, 'cut.resumed').length === 1);
+    takes(n, notes(n)[0]);
+    told(1000);
+    await until('the card', () => w.cards!.open().length === 1);
+    const [card] = w.cards!.open();
+    told(2000);
+    told(1000);
+    await n.heard();
+    w.cuts!.tick();
+    assert.deepEqual([w.cards!.list().map((c) => [c.id, c.state]), log(w, 'cut.asked').length, typed(n)], [[[card.id, 'open']], 1, 1]);
+    // A clock that was set back makes a cut look older than the one before: it is another one all the same.
+    told(500_000);
+    await until('that one to be asked about', () => log(w, 'cut.asked').length === 2);
   });
 });
