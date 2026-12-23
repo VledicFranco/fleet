@@ -254,7 +254,7 @@ The same volumes serve both, so nothing is copied; only one of the two may run a
 | `the cluster exists and is another one` | It was made with other volumes or another port, e.g. to rehearse | What it says; the volumes stay |
 | `the cluster's data is in use by …` | Docker Compose runs production now | Leave it, or move («Moving from Docker Compose») |
 | `an earlier deploy was cut short` | helm was killed halfway, or runs in another terminal | The command it prints, once allowed («By hand»); the data stays |
-| `not run: it does more than read, …`, `it may do more …`, `what it does is not known here, …` or `--raw can ask for anything, …` | The command could change production, or may reach it for want of a namespace, or a flag before its verb hides what it does, or no list here has its verb | In a test environment, `-n fleet-env-<name>`; the verb first; on production, «By hand» |
+| `not run: it does more than read, …`, `it may do more …`, `no list here has this verb, …`, `a file can name anything …` or `--raw can ask for anything, …` | The command could change production, or may reach it for want of a namespace, or a flag before its verb hides what it does, or the lock does not know its verb | In a test environment, `-n fleet-env-<name>`; the verb first; on production, «By hand» |
 | `the backup failed, so production was not changed` | The folder's disk is away or full, or the hub or a datastore does not answer | What it says; `--even-without-backup` when the change is the cure |
 | A pod stays `ContainerCreating`, `hostPath type check failed` | The cluster was made without production's volumes | `docker inspect k3d-fleet-server-0` shows what is mounted; make the cluster again |
 

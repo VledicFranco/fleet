@@ -158,7 +158,7 @@ test('A-24 AC-1: the timeline says how a worker ended: by a stop that may have e
 });
 
 /** Its computer says that a session ended: up to 40 ms before the session itself reads as ended. */
-const exits = (w: World, id: string, nodeId = 'n1') => { w.hub.bus.emit('event', { kind: 'session.exited', sessionId: id, nodeId, data: {} }); };
+const exits = (w: World, id: string, nodeId = 'n1', at?: string) => { w.hub.bus.emit('event', { kind: 'session.exited', sessionId: id, nodeId, at, data: {} }); };
 
 test('A-24 AC-1: a session started again or handed to another account right after its stop worked is not stopped again, and its end is told once', async () => {
   const stopped = (id: string) => [['system', id, 'its task is solved']];
@@ -167,6 +167,8 @@ test('A-24 AC-1: a session started again or handed to another account right afte
     ['the stop is answered and the session is exited', {}, (w, id) => { assert.equal(w.sessions.get(id)!.state, 'exited'); }],
     ['the end is told, and the stop never answered', { stops: () => new Promise(() => undefined) }, exits],
     ['the end is told before the stop is answered', { stops: () => new Promise((r) => { answer = r; }) }, exits],
+    ['the end is told in the moment of the session\'s last word', { stops: () => new Promise(() => undefined) }, (w, id) => { w.sessions.get(id)!.updatedAt = '2026-12-14T11:00:00.000Z'; exits(w, id, 'n1', '2026-12-14T11:00:00.000Z'); }],
+    ['the end is told behind later word of the session, ended', { stops: () => new Promise(() => undefined) }, (w, id) => { Object.assign(w.sessions.get(id)!, { state: 'exited', updatedAt: '2026-12-14T11:00:01.000Z' }); exits(w, id, 'n1', '2026-12-14T11:00:00.000Z'); }],
   ];
   for (const [way, o, end] of ways) {
     const w = world({ check: () => found, ...o });
@@ -232,6 +234,34 @@ test('A-24 AC-1: a session somebody stopped themself after Fleet asked is not to
   assert.equal(await after(f, 5, () => asked(f).length > 0), null, 'theirs is under way');
   assert.ok(await after(f, 25, ended(f, v.worker)));
   assert.deepEqual(told(f), [['system', v.worker, 'its task is solved']]);
+});
+
+test('A-24 AC-1: a stop of somebody\'s that did nothing changes nothing of what is told of Fleet\'s, and one of Fleet\'s refused meanwhile stays refused', async () => {
+  const refused = () => new HttpError(409, 'the stop failed: its claude is still running', true);
+  const done = ['its task is solved'];
+  const ways: Array<[string, (w: World, id: string, answer: (how: Error) => void) => unknown, string[]]> = [
+    ['theirs was refused, Fleet\'s is not answered', (w, id) => { w.runner.workers.stoppedByHand(id)(); }, done],
+    ['both were refused, Fleet\'s first', async (w, id, answer) => { const undone = w.runner.workers.stoppedByHand(id); answer(refused()); await turn(); undone(); }, [`failed: ${refused().message}`]],
+    ['both were refused, theirs first', async (w, id, answer) => { w.runner.workers.stoppedByHand(id)(); answer(refused()); await turn(); }, [`failed: ${refused().message}`]],
+    ['they pressed twice, and only the second never went', (w, id) => { w.runner.workers.stoppedByHand(id); w.runner.workers.stoppedByHand(id)(); }, []],
+  ];
+  for (const [way, happens, says] of ways) {
+    let answer: (how: Error) => void = () => {};
+    const w = world({ check: () => found, stops: () => new Promise((r) => { answer = r; }) });
+    const t = await atWork(w);
+    await w.stop(t.worker);
+    await after(w, 5, () => false);
+    await happens(w, t.worker, answer);
+    exits(w, t.worker);
+    assert.deepEqual([told(w).map((x) => x[2]), w.store.owed()], [says, []], way);
+  }
+  // None of Fleet's was asked for yet: theirs that never went does not make it so.
+  const w = world({ check: () => found });
+  const t = await atWork(w);
+  await w.stop(t.worker);
+  w.runner.workers.stoppedByHand(t.worker)();
+  exits(w, t.worker);
+  assert.deepEqual([told(w), w.store.owed()], [[], []]);
 });
 
 test('A-24 AC-1: a worker its computer lists and this hub cannot read is running: its stop is asked for, and stays owed', async () => {

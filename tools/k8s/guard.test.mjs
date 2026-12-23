@@ -88,14 +88,21 @@ test('what could reach production without naming it is asked about', () => {
   for (const line of ['apply -f x.yaml', 'delete -f x.yaml', 'create -f -', 'apply -k x', 'apply --filename=x.yaml', 'get -f x.yaml']) asks(`kubectl -n fleet-env-a ${line}`, /a file can name anything/);
   // A chart can name a namespace of its own, and so can settings under another name than production's.
   for (const line of ['install x ./my-chart', 'install -g my-chart', 'upgrade x my-chart --install', 'install x deploy/helm/fleet -f my-values.yaml', 'install x deploy/helm/fleet --values=deploy/helm/fleet/values-env.yaml,my-values.yaml', 'install x deploy/helm/fleet --post-renderer x', 'install x -- my-chart']) asks(`helm -n fleet-env-a ${line}`, /a chart, or a file of settings, can name anything/);
-  for (const line of ['kubectl -n fleet-env-a conjure pods', 'kubectl -n fleet-env-a drain x', 'kubectl -n fleet-env-a proxy', 'helm conjure x -n fleet-env-a',
-    // A flag it does not know may have the next word as its value: which word is the verb is then a guess.
-    'kubectl -n fleet-env-a --conjured get delete pod x', 'kubectl -n fleet-env-a --as exec drain x', 'kubectl -n fleet-env-a delete --conjured pods ns x', 'kubectl -n fleet-env-a rollout --revision status restart deploy/x']) asks(line, /is not known here/);
+  for (const [line, verb] of [['kubectl -n fleet-env-a conjure pods', 'conjure'], ['kubectl -n fleet-env-a drain x', 'drain'], ['kubectl -n fleet-env-a proxy', 'proxy'], ['kubectl -n fleet-env-a --as exec drain x', 'drain'], ['helm conjure x -n fleet-env-a', 'conjure']])
+    asks(line, new RegExp(`^no list here has \`${verb}\`, so it counts as a change to production$`));
+  // A flag it does not know may have the next word as its value: which word is the verb is then a guess.
+  for (const line of ['kubectl -n fleet-env-a --conjured get delete pod x', 'kubectl -n fleet-env-a delete --conjured pods ns x', 'kubectl -n fleet-env-a rollout --revision status restart deploy/x']) asks(line, /is not known here/);
 });
 
 test('the reason is a true one: a command that may well only read is not said to do more', () => {
-  for (const line of ['kubectl auth can-i --list', 'kubectl cluster-info', 'helm plugin list']) asks(line, /^what it does is not known here, and it names no namespace$/);
-  asks('kubectl -n fleet-prod conjure pods', /^what it does is not known here, and it names production$/);
+  for (const line of ['kubectl auth can-i --list', 'kubectl cluster-info', 'helm plugin list', 'kubectl cordon k3d-fleet-server-0', 'kubectl taint nodes x a=b:NoSchedule', 'kubectl certificate approve x']) asks(line, /^no list here has this verb, so it counts as a change, and it names no namespace$/);
+  asks('kubectl -n fleet-prod conjure pods', /^no list here has this verb, so it counts as a change, and it names production$/);
+  // What a file can do is known, whatever the verb.
+  for (const line of ['apply -f x.yaml', 'replace -f x.yaml', 'apply -k x', 'diff -f x.yaml', 'get -f x.yaml']) {
+    asks(`kubectl ${line}`, /^a file can name anything in the cluster, and it names no namespace$/);
+    asks(`kubectl -n fleet-prod ${line}`, /^a file can name anything in the cluster, and it names production$/);
+  }
+  asks('kubectl -n fleet-prod delete -f x.yaml', /^it does more than read, and it names production$/);
   asks('kubectl get --raw /version', /^--raw can ask for anything, and it names no namespace$/);
   for (const line of ['get --raw /version', 'get --raw=/api/v1/secrets', 'delete pod x --raw=/api/v1/nodes/x']) asks(`kubectl -n fleet-env-a ${line}`, /^--raw can ask for anything$/);
 });

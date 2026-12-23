@@ -20,9 +20,10 @@ const ENDED: Partial<Record<TaskStatus, string>> = { solved: 'its task is solved
 
 /**
  * The stop this hub last asked for: when (or when somebody else's came after it, `stoppedByHand`), what it last heard against one,
- * whether its computer said it is done, and whether one it said that of was not.
+ * whether its computer said it is done, whether one it said that of was not, and how often this hub wrote down whether Fleet's may end it.
  */
-interface Ask { at: number; why: string | null; done: boolean; vain: boolean }
+interface Ask { at: number; why: string | null; done: boolean; vain: boolean; noted: number }
+const FIRST: Ask = { at: 0, why: null, done: false, vain: false, noted: 0 };
 
 const said = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -51,20 +52,41 @@ export class TaskWorkers {
 
   /**
    * This session ended, as its computer says: a stop owed of it is settled now, not at the next tick, as the owner may have it running
-   * again by then. A hub handing over leaves that to the next one, as its ticks do.
+   * again by then. A hub handing over leaves that to the next one, as its ticks do. `at`: when its computer wrote that down. One it kept
+   * while it was away, and has the session running since, is not the end of what runs now (both times are that computer's clock).
    */
-  ended(sessionId: string, nodeId: string): void {
+  ended(sessionId: string, nodeId: string, at?: string): void {
     if (this.hub.handingOver) return;
+    const s = this.hub.sessions.get(sessionId);
+    if (at && s && s.state !== 'exited' && Date.parse(s.updatedAt) > Date.parse(at)) return;
     this.owing(sessionId, (t) => { if (t.nodeId === nodeId) this.hasEnded(t, sessionId); });
   }
 
-  /** The owner or Lysica has this session stopped: if it ends, that is told as theirs alone. Fleet asks for no stop while theirs is under way. */
-  stoppedByHand(sessionId: string): void {
+  /**
+   * The owner or Lysica has this session stopped: if it ends, that is told as theirs alone. Fleet asks for no stop while theirs is under way.
+   * What it gives is to be called where theirs did nothing (its computer never got it, or refused it): what was written of Fleet's own
+   * stands again, unless more was written of it since.
+   */
+  stoppedByHand(sessionId: string): () => void {
+    let undo = () => {};
     this.owing(sessionId, (t) => {
-      this.store.stopAsked(t.id, sessionId, false);
-      this.asks.set(t.id, Object.assign(this.asks.get(t.id) ?? { why: null, done: false, vain: false }, { at: this.now() }));
+      const a = this.asked(t);
+      this.note(t, a, sessionId, false);
+      a.at = this.now();
+      const mine = a.noted;
+      if (t.asked) undo = () => { this.owing(sessionId, () => { if (a.noted === mine) this.note(t, a, sessionId, true); }); };
     });
+    return undo;
   }
+
+  private asked(t: OwedStop): Ask {
+    const a = this.asks.get(t.id) ?? { ...FIRST };
+    this.asks.set(t.id, a);
+    return a;
+  }
+
+  /** Writes down whether the last stop Fleet asked for may be what ends the session. */
+  private note(t: OwedStop, a: Ask, sessionId: string, may: boolean): void { a.noted++; this.store.stopAsked(t.id, sessionId, may); }
 
   /** Does this with the task that owes a stop of the session, if one does. */
   private owing(sessionId: string, act: (t: OwedStop) => void): void {
@@ -106,16 +128,15 @@ export class TaskWorkers {
 
   /** Has its computer stop the session. The answer can be there before the session's own end: that is then told by itself, or shows at a later tick. */
   private ask(t: OwedStop, id: string): void {
-    const a = this.asks.get(t.id) ?? { at: 0, why: null, done: false, vain: false };
-    this.asks.set(t.id, a);
+    const a = this.asked(t);
     if (a.done) { a.vain = true; this.failed(t, id, 'its computer says it stopped, and it still runs'); }
     Object.assign(a, { at: this.now(), done: false });
-    this.store.stopAsked(t.id, id, !a.vain);
+    this.note(t, a, id, !a.vain);
     this.hub.rpc(t.nodeId, 'session.kill', { sessionId: id }, STOP_MS).then(() => {
       a.done = true;
       if (!this.runs(id)) this.ended(id, t.nodeId);
     }, (e: unknown) => {
-      if (e instanceof HttpError && e.unsent) this.store.stopAsked(t.id, id, false); // its computer refused or was not asked; without an answer it may have done it
+      if (e instanceof HttpError && e.unsent) this.note(t, a, id, false); // its computer refused or was not asked; without an answer it may have done it
       this.failed(t, id, said(e));
     }).catch((e: unknown) => this.log(`task ${t.id}: ${said(e)}`)); // the store went away (shutting down)
   }

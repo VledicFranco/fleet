@@ -9,7 +9,7 @@ import { TaskStore } from '../store/index.ts';
 import { TaskRunner } from '../tasks/index.ts';
 import { apiRouter } from './features.ts';
 import type { Ctx } from './router.ts';
-import { owner, world } from './world.testkit.ts';
+import { owner, until, world } from './world.testkit.ts';
 
 function setup(withTasks = true) {
   const audits: Array<{ actor: Actor; action: string; data: Record<string, unknown> }> = [];
@@ -50,18 +50,20 @@ test('task routes: Lysica files a task (audited, gated), anyone reads it, only t
   await assert.rejects(async () => off.r.match('GET', '/api/tasks')!.route.h(ctx('human', '/api/tasks')), (e: { status?: number }) => e.status === 503);
 });
 
-/**
- * On a real hub with a stand-in computer: a task `filedBy` files is at work, `meanwhile` happens, `canceledBy` cancels it
- * and the runner ticks; `then` happens before the worker ends. Whether its computer was asked to stop its worker, and what the timeline then says of that.
- */
 type Send = (as: 'owner' | 'supervisor', path: string, body?: object, method?: string) => Promise<Record<string, unknown>>;
-async function canceledTask(filedBy: 'owner' | 'supervisor', canceledBy: 'owner' | 'supervisor', meanwhile: (post: Send) => Promise<unknown> = async () => {}, then: (post: Send) => Promise<unknown> = async () => {}) {
+type World = Awaited<ReturnType<typeof world>>;
+type Computer = Awaited<ReturnType<World['node']>>;
+/** What a test does with a task at work: `at` is its worker as its computer tells of it, `link` that computer (again), `exits` its word that the worker ended (then), `told` what the timeline says of stops. */
+interface AtWork { w: World; node: Computer; post: Send; t: string; at(state: SessionInfo['state'], updatedAt?: string): SessionInfo; link(): Promise<Computer>; exits(node: Computer, when?: string): void; told(): unknown[] }
+/** On a real hub with a stand-in computer: a task `filedBy` files is at work, and `run` happens. The computer never answers the calls in `hold`. */
+async function atWork<T>(filedBy: 'owner' | 'supervisor', run: (x: AtWork) => Promise<T>, hold: string[] = []): Promise<T> {
   const w = await world(undefined, null, undefined, {}, { tasks: true });
   try {
     w.tasks!.start(); // its own timer is an hour away; it hears the owner's keys
     const t = new Date().toISOString();
-    const at = (state: SessionInfo['state']): SessionInfo => ({ id: 's-task', nodeId: 'n1', accountId: 'a1', name: 'task-1', cwd: '/w/a', role: 'worker', state, createdAt: t, updatedAt: t, cols: 80, rows: 24, autoRotate: true, grant: 'observe' });
-    const node = await w.node('exited', { accounts: [{ id: 'a1', status: 'ready' }], results: { 'workdirs.resolve': { cwd: '/w/a' }, 'session.spawn': at('idle') } });
+    const at = (state: SessionInfo['state'], updatedAt = t): SessionInfo => ({ id: 's-task', nodeId: 'n1', accountId: 'a1', name: 'task-1', cwd: '/w/a', role: 'worker', state, createdAt: t, updatedAt, cols: 80, rows: 24, autoRotate: true, grant: 'observe' });
+    const link = () => w.node('exited', { accounts: [{ id: 'a1', status: 'ready' }], hold, results: { 'workdirs.resolve': { cwd: '/w/a' }, 'session.spawn': at('idle') } });
+    const node = await link();
     const { base, cookie } = await owner(w);
     const post: Send = async (as, path, body = {}, method = 'POST') => {
       const who: Record<string, string> = as === 'owner' ? { cookie, origin: `http://${base}` } : { authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` };
@@ -72,21 +74,31 @@ async function canceledTask(filedBy: 'owner' | 'supervisor', canceledBy: 'owner'
     const filed = await post(filedBy, '/api/tasks', { objective: 'o', output: 'f', nodeId: 'n1', cwd: '/w/a', done: { kind: 'owner' } });
     assert.equal((filed.task as { id: number }).id, 1, 'the id its worker is named by');
     await w.tasks!.tick();
-    await meanwhile(post);
-    await post(canceledBy, '/api/tasks/1/cancel');
-    await w.tasks!.tick();
-    await node.heard();
-    await then(post);
-    const kills = node.calls.filter((c) => c.method === 'session.kill').map((c) => c.params.sessionId);
-    node.send({ t: 'event', event: { at: t, nodeId: 'n1', sessionId: 's-task', accountId: 'a1', kind: 'session.exited', actor: 'system', data: { exitCode: 0, requested: true } } });
-    node.send({ t: 'session', session: at('exited') });
-    await node.heard();
-    await w.tasks!.tick();
-    assert.deepEqual(w.db.tasks.owed(), [], 'nothing is left owed');
-    const told = w.db.sessionEvents('s-task', 100).filter((e) => e.kind === 'audit.kill').map((e) => [e.actor, e.sessionId, e.data.reason]);
-    return { kills, told };
+    const exits = (n: Computer, when = t) => { n.send({ t: 'event', event: { at: when, nodeId: 'n1', sessionId: 's-task', accountId: 'a1', kind: 'session.exited', actor: 'system', data: { exitCode: 0, requested: true } } }); };
+    const told = () => w.db.sessionEvents('s-task', 100).filter((e) => e.kind === 'audit.kill').map((e) => [e.actor, e.sessionId, e.data.failed ? `failed: ${e.data.failed}` : e.data.reason]);
+    return await run({ w, node, post, t, at, link, exits, told });
   } finally { await w.done(); }
 }
+const stopsAsked = (node: Computer) => node.calls.filter((c) => c.method === 'session.kill').map((c) => c.params.sessionId);
+
+/**
+ * `meanwhile` happens while a task `filedBy` files is at work, `canceledBy` cancels it and the runner ticks; `then` happens before the
+ * worker ends. Whether its computer was asked to stop its worker, and what the timeline then says of that.
+ */
+const canceledTask = (filedBy: 'owner' | 'supervisor', canceledBy: 'owner' | 'supervisor', meanwhile: (post: Send) => Promise<unknown> = async () => {}, then: (post: Send) => Promise<unknown> = async () => {}) => atWork(filedBy, async ({ w, node, post, at, exits, told }) => {
+  await meanwhile(post);
+  await post(canceledBy, '/api/tasks/1/cancel');
+  await w.tasks!.tick();
+  await node.heard();
+  await then(post);
+  const kills = stopsAsked(node);
+  exits(node);
+  node.send({ t: 'session', session: at('exited') });
+  await node.heard();
+  await w.tasks!.tick();
+  assert.deepEqual(w.db.tasks.owed(), [], 'nothing is left owed');
+  return { kills, told: told() };
+});
 
 test('A-24 AC-1: the cancel route has the hub stop the worker, and the timeline says who did it and why', async () => {
   assert.deepEqual(await canceledTask('owner', 'owner'), { kills: ['s-task'], told: [['system', 's-task', 'its task was canceled']] });
@@ -99,6 +111,47 @@ test('A-24 AC-1: a worker the owner or Lysica stops themself after Fleet asked i
     assert.deepEqual(own, { kills: ['s-task', 's-task'], told: [[actor, 's-task', undefined]] });
   }
 });
+
+test('A-24 AC-1: a Stop of the owner\'s that never reached the computer leaves it told that Fleet\'s own ended the worker; one that may have reached it does not', async () => {
+  const pressed = (sent: boolean) => atWork('owner', async ({ w, node, post, at, link, exits, told }) => {
+    await post('owner', '/api/tasks/1/cancel');
+    await w.tasks!.tick();
+    await node.heard();
+    const press = () => assert.rejects(post('owner', '/api/sessions/s-task', undefined, 'DELETE'), /: 503$/);
+    const theirs = sent ? press() : null;
+    if (sent) await until('their stop to be there', () => stopsAsked(node).length === 2);
+    node.close(); // before it answered either
+    await node.left();
+    await (theirs ?? press());
+    const back = await link();
+    exits(back);
+    back.send({ t: 'session', session: at('exited') });
+    await back.heard();
+    await w.tasks!.tick();
+    assert.deepEqual(w.db.tasks.owed(), []);
+    return told();
+  }, ['session.kill']);
+  const lost = 'failed: node disconnected';
+  assert.deepEqual(await pressed(false), [['system', 's-task', lost], ['human', 's-task', 'failed: node n1 is offline'], ['system', 's-task', 'its task was canceled']]);
+  assert.deepEqual((await pressed(true)).map(String).sort(), [`human,s-task,${lost}`, `system,s-task,${lost}`]);
+});
+
+test('A-24 AC-3: an end that a computer kept while it was away, of a worker it has started again since, does not settle the stop: the worker that runs is stopped', () => atWork('owner', async ({ w, node, post, t, at, link, exits, told }) => {
+  node.close();
+  await node.left();
+  await post('owner', '/api/tasks/1/cancel');
+  const back = await link(), later = (ms: number) => new Date(Date.parse(t) + ms).toISOString();
+  back.send({ t: 'inventory', accounts: [], sessions: [at('spawning', later(2000))] });
+  exits(back, later(1000)); // it waited there, and comes right behind the inventory
+  await back.heard();
+  assert.deepEqual(w.db.tasks.owed().map((x) => x.id), [1]);
+  await w.tasks!.tick();
+  await back.heard();
+  assert.deepEqual(stopsAsked(back), ['s-task']);
+  exits(back, later(3000)); // before the session itself reads as ended
+  await back.heard();
+  assert.deepEqual([w.db.tasks.owed(), told()], [[], [['system', 's-task', 'its task was canceled']]]);
+}));
 
 test('A-24 AC-2: a prompt of the owner\'s or their keys in the worker\'s session keep it running; a prompt of Lysica\'s does not, accepted by them or sent where she may drive', async () => {
   const none = { kills: [], told: [] };

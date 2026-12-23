@@ -62,7 +62,7 @@ export class TaskRunner {
   private readonly onEvent = (ev: FleetEvent) => {
     this.folders.settled(ev);
     if (ev.kind === 'hook.Stop' && ev.sessionId) void this.stopped(ev.sessionId);
-    if (ev.kind === 'session.exited' && ev.sessionId && ev.nodeId) this.workers.ended(ev.sessionId, ev.nodeId);
+    if (ev.kind === 'session.exited' && ev.sessionId && ev.nodeId) this.workers.ended(ev.sessionId, ev.nodeId, ev.at);
   };
   private readonly onTyped = (sessionId: string) => { this.workers.ownerWrote(sessionId); };
 

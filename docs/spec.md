@@ -944,7 +944,8 @@ in `store/tasks.ts` (the hub's SQLite file).
     and of a task the owner filed and Lysica canceled, unless the session has the `drive` grant or she drives every worker at that moment.
   - The stop is owed on the task's record (`stop_owed`: 2 while the last one Fleet asked for may be what ends the session, else 1) from the write that ends the
     task until the session has ended or is left running. The live hub settles it as soon as the session's computer says that it ended (`session.exited`, or its answer
-    to the stop once the session is exited), so one the owner starts again or hands to another account right after is not stopped again. An end it was not told that way (such
+    to the stop once the session is exited), so one the owner starts again or hands to another account right after is not stopped again. A `session.exited` that its computer wrote before its
+    last word of the session, which has it running, settles nothing: the computer kept it while it was away and runs the session since, so that one is stopped. An end it was not told that way (such
     as one told to a hub that was handing over or going away, or lost with the link) is settled at its next tick once that computer has reported: a session that runs again
     before that tick is stopped all the same. The record also keeps where the owner wrote (`owner_wrote`: the session; empty from a worker's start until they do; NULL
     where a release before A-24 started it). Neither is in `TaskInfo`. Each tick (5 s) asks for what is owed. A computer that is away is asked once it has reported its sessions
@@ -954,7 +955,8 @@ in `store/tasks.ts` (the hub's SQLite file).
     `its task is solved`, `its task ended unsolved` or `its task was canceled`. The first stop that does not go through is there too, once for each task
     and hub: `{task, failed}`; every other reason after it is in the hub's log only. No stop is written down where the session ended another way: before one
     was asked for, after its computer refused the last one or answered that it failed (also where the worker ends of it later), after its computer said of one that it was done and it was not, after the owner or Lysica
-    had the session stopped themself since Fleet last asked (their own `audit.kill` tells of it, and that hub asks for none in the 10 seconds or so after), or, where the
+    had the session stopped themself since Fleet last asked (their own `audit.kill` tells of it, and that hub asks for none in the 10 seconds or so after; where theirs never reached the computer
+    or was refused there, it changes nothing of what is told of Fleet's), or, where the
     owner wrote in it, after a stop that did not go through.
   - A task that ended while its worker was starting has it stopped once the start is answered; with that answer lost, once the
     worker shows under its name (`task-<id>`), for as long as a lease (2 minutes) after the end and until its computer has reported.

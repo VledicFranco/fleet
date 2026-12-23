@@ -63,21 +63,21 @@ export function whyAsk(tool, args) {
   const file = tool === 'kubectl' && verb !== 'logs' && given('-f', '--filename', '-k', '--kustomize').length > 0;
   const reads = known && !file && !raw && READS[tool].has(verb === 'rollout' ? `rollout-${words[1]}` : verb);
   if (reads && !(tool === 'kubectl' && args.some((a) => a.split(',').some((x) => /^secrets?([./]|$)/i.test(x))))) return null;
-  const listed = CHANGES[tool].has(verb);
+  const listed = CHANGES[tool].has(verb), anything = 'a file can name anything in the cluster';
   const does = reads ? 'it reads out a Secret'
     : !known ? `it may do more than read (\`${stopped}\` stands before its verb)`
     : raw ? '--raw can ask for anything'
-    : listed ? 'it does more than read' : 'what it does is not known here';
+    : listed ? 'it does more than read' : file ? anything : 'no list here has this verb, so it counts as a change';
   const spaces = given('-n', '--namespace'), another = spaces.find((s) => !s.startsWith(PREFIX));
   if (args.some((a) => PRODUCTION.test(a))) return `${does}, and it names production`;
   if (!spaces.length) return `${does}, and it names no namespace`;
   if (given('-A', '--all-namespaces').length) return `${does}, in every namespace`;
   if (another !== undefined) return `${does}, and ${another || 'an empty name'} is not a test environment`;
   if (reads) return null;
-  if (file) return 'a file can name anything in the cluster';
+  if (file) return anything;
   if (!known) return `what it does is not known here, with \`${stopped}\` before its verb`;
   if (raw) return '--raw can ask for anything';
-  if (!listed) return `what \`${verb}\` does is not known here, so it counts as a change to production`;
+  if (!listed) return `no list here has \`${verb}\`, so it counts as a change to production`;
   if (unknown) return `\`${unknown}\` is not known here, nor whether the next word is its value (write that after a =)`;
   if (tool === 'helm') return !['install', 'upgrade'].includes(verb) || ownChart(words.at(-1), given) ? null : 'a chart, or a file of settings, can name anything in the cluster (this repository\'s chart with its values-env.yaml is not asked about)';
   return staysInside(words) ? null : 'it names what does not lie in a test environment, or a kind of object that is not known here';
