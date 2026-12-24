@@ -40,7 +40,7 @@ export function AuditView() {
   return (
     <div className="card">
       <div className="section-head">
-        <p className="muted small">{named('Every action taken through the hub, by you, by Lysica or by Fleet itself.')}</p>
+        <p className="muted small">Every action taken through the hub.</p>
         <div className="pills" role="radiogroup" aria-label="Filter by who acted">
           {(['all', 'human', 'supervisor', 'system'] as Who[]).map((w) => (
             <button key={w} role="radio" aria-checked={who === w} className={`pill${who === w ? ' on' : ''}`} onClick={() => setWho(w)} data-testid={`audit-filter-${w}`}>{w === 'all' ? 'Everyone' : w === 'human' ? 'You' : w === 'supervisor' ? named('Lysica') : 'Fleet'}</button>
