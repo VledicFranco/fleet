@@ -252,7 +252,9 @@ test('H-9: what she asks on a decision card is answered on her own page, which c
   await says({ t: 'card', card: { ...card('c1', 'l', 'Release tonight?'), state: 'answered' } });
   await wait(1000);
   assert.equal(p.text('asked-here'), null);
-  await says({ t: 'card', card: card('c2', 'l', 'And tomorrow?') });
+  // One Fleet itself made, of her work that a restart cut twice (ADR-035): hers as any other.
+  await says({ t: 'card', card: { ...card('c2', 'l', 'Lysica was cut twice. Should it go on?'), by: 'system' } });
+  assert.match(p.text('asked-here') ?? '', /Should it go on\?.*Release it Recommended/);
   assert.equal(brought.length, 1, 'nobody writes');
   await p.tap('lys-tab-chat');
   await p.focus('lys-input');

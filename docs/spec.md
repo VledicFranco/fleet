@@ -958,6 +958,7 @@ in `store/tasks.ts` (the hub's SQLite file).
   the task by hand. With the file there the task is solved and is not told any more; without it nothing changes. Where the check is the owner's, a task given by hand in that moment is told again.
   A worker that stays gone for a lease is replaced as above, and the new one is told as it starts. Not certain: where the hub went away before the answer, or none came, it is
   not sent a second time, so that it never stands there twice; if it was lost, the next check judges a worker that was told nothing.
+  A hub of an older release than its computer's (the computer updated first, or the hub alone put back) does not send it again: a worker stopped before it was told, and started again then, is told nothing.
   Not done: at a worker's start the objective of a task the owner filed goes in with what they type in its terminal in that moment.
 - **Deciding:** when the worker stops (Claude Code's `Stop` hook) the hub checks: a file check goes to the node
   (`session.check {sessionId, path, contains?, since?}` → `{exists, bytes, contains, fresh, refused}`: read-only,

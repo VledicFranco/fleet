@@ -277,8 +277,8 @@ A session whose turn or question a restart of its computer cut goes on by itself
 
 - **It goes on: a toast**, one for all the sessions of a computer that do so within a minute («3 sessions on laptop go on by themselves»).
 - **The owner is asked: a decision card**, which Fleet makes and which stands under the session's name («… Should it go on?»). It is as any other
-  (rule 2): in the tray, on the session's own page, over its terminal, and «Asks you: …» on the map. Lysica's page, her conversation,
-  says «Asks you: …» as well, and leaves the answer to the tray. No toast repeats it.
+  (rule 2): in the tray, on the session's own page, over its terminal, and «Asks you: …» on the map. One about Lysica's own work stands
+  first on her page and is answered there, as any card of hers. No toast repeats it.
 - **It stays cut: a toast only where nothing else tells the owner**: the session came back without its conversation, or they could not be
   asked yet. Where it is left for any other reason (other work, a stop, its end or its task's, another session in Lysica's place), only its
   timeline says so, as it says each of the others.
