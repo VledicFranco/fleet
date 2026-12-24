@@ -15,8 +15,9 @@ keys (A10), every session can reach the owner's other credentials on its compute
 page can send whatever credential it holds to any host (T-33). The owner accepted eleven
 risks on 2026-12-22, each until its task ships (ADR-026): nothing stops ten of them today, and the code stops the eleventh,
 T-19 (b), though no test in a real page proves it yet. ADR-028 accepts one more, T-5 (b), a forged answer to a card of
-Lysica's, until a credential got without the owner's enrolled device can answer no card (O-2's AC-5). [Open risks](#open-risks)
-lists what nothing stops and no decision accepts: now one, T-5 (c), a forged grant of a standing rule (H-10). [Before an outside login or
+Lysica's, until a credential got without the owner's enrolled device can answer no card (O-2's AC-5), and ADR-030 another, T-5 (c), a forged
+grant of a standing rule (H-10), within the rule's limits and with no day named on which that ends. [Open risks](#open-risks)
+lists what nothing stops and no decision accepts: now none. [Before an outside login or
 money](#before-an-outside-login-or-money) lists what changes that.
 
 How to read it: code is cited as `path#anchor` (a symbol or string the file holds), a test by its file and its exact
@@ -25,8 +26,8 @@ where it can, `path#!text`: text the file must not hold, which the fix would add
 it holds once, outside its Context, the alternatives it rejected and the tasks it leaves open, that do not leave the
 risk to this document. A risk nothing mitigates and no decision accepts is a case of its own, which says «no decision
 accepts it» and holds no evidence, so that evidence for a risk beside it cannot pass it; [Open risks](#open-risks)
-lists each such case, and the test fails on each until the owner decides it. A case whose only evidence is ADR-026 or
-ADR-028 is one nothing stops yet.
+lists each such case, and the test fails on each until the owner decides it. A case whose only evidence is ADR-026,
+ADR-028 or ADR-030 is one nothing stops yet.
 `tools/docs/threat-model.test.mjs` checks that every citation resolves; a task ID (`A-15`, `#222`) it checks by its
 shape only. Whether the roadmap has that task and the task holds what the line says, whether the cited code still does
 what the line says, every claim of a missing thing that has no `#!` citation, and a risk the text leaves open in other
@@ -301,13 +302,15 @@ Once A-2 turns held writes into cards, the same tap would also free the very act
 - Gap: O-2, H-11
 - Planned: A-2
 
-**(c) A forged grant of a standing rule.** The cookie grants a rule Lysica drafted as the owner, and nothing checks who tapped: no decision accepts it.
-ADR-013 is older than rules, and ADR-028 covers a forged answer and says it covers no other case. What is new with H-10 is
+**(c) A forged grant of a standing rule.** The cookie grants a rule Lysica drafted as the owner, and nothing checks who tapped. ADR-013 is older than rules,
+and ADR-028 covers a forged answer and says it covers no other case; the owner accepts this one apart. What is new with H-10 is
 that a yes given once goes on after whoever gave it is gone, for up to ninety days, and that Lysica writes the draft, so a session
 steered by outside words needs the tap on her card and the tap on the rule. What it is worth is small: a rule can
-end idle workers of one domain, at most ten in a day, and the cookie can end any session at any time by itself (a), or switch
+end idle workers of one domain, and all rules together at most ten in a day (`packages/protocol/src/rules.ts#RULES_PER_DAY`), and the cookie can end any session at any time by itself (a), or switch
 on «drives every worker», which goes on too. Each rule stands on Lysica's page with the button that takes it back, and its
-grant is in the log with the credential that gave it. ADR-030 (proposed) asks the owner about it.
+grant is in the log with the credential that gave it. The owner's yes is for the one kind of rule there is, within its limits: another kind, or a wider
+limit, is a case of its own. It named no day on which it ends; O-2's AC-5, by which the free cookie changes no rule, closes the gap (a part of TM-2).
+- Accepted by: [ADR-030 §8](../decisions/ADR-030-a-standing-rule-covers-only-acts-from-a-closed-list.md) (the owner)
 - Gap: O-2
 
 ### T-6 A website the owner visits acts through the hub (DNS rebinding, cross-site requests, another port, framing, script)
@@ -735,7 +738,7 @@ itself, and what a filter of the user's own runs on a repository's word.
 
 ## Accepted risks
 The decisions that accept a risk this document names, without restating them:
-- [ADR-013](../decisions/ADR-013-no-owner-password-the-vpn-is-the-wall.md): whoever reaches the hub's port is the owner: the owner's devices and every process on them, Fleet's sessions included (T-1, T-3, T-4, T-5, T-12, T-14, T-19, T-21, T-32); of T-5 only case (a); case (b) is ADR-028's. It names no other user of a shared computer: T-4 (c), that user's way to the port, is accepted by ADR-026.
+- [ADR-013](../decisions/ADR-013-no-owner-password-the-vpn-is-the-wall.md): whoever reaches the hub's port is the owner: the owner's devices and every process on them, Fleet's sessions included (T-1, T-3, T-4, T-5, T-12, T-14, T-19, T-21, T-32); of T-5 only case (a); case (b) is ADR-028's and case (c) ADR-030's. It names no other user of a shared computer: T-4 (c), that user's way to the port, is accepted by ADR-026.
 - [ADR-012](../decisions/ADR-012-fleet-in-docker-and-the-master-datastores.md): a session has the node's full rights; the vault's key beside the vault in a container (T-2, T-4, T-14, T-17, T-29).
 - [ADR-007](../decisions/ADR-007-harness-kernel-and-fleet-memory.md): the gate in shadow, the memory kept in clear (T-3, T-23, T-26). Its known gaps are named there but not accepted: whoever builds A-2 closes or accepts each (T-2, T-3, T-4, T-19, T-22, T-23); ADR-029 closed most of the one on her keys and prompts.
 - [ADR-006](../decisions/ADR-006-canary-releases-through-fleet-keeper.md): the owner releases any ref; what reaches `main` through the lane is released as the owner's; builds run install scripts in an allowlisted environment (T-1, T-21, T-31). Its Consequences name what runs as the owner's user, a worker session included, as not covered and leave it to this document: they accept none of it (T-4, T-29).
@@ -746,12 +749,12 @@ The decisions that accept a risk this document names, without restating them:
 - [ADR-025](../decisions/ADR-025-removing-a-session-removes-its-worktree-only-when-nothing-would-be-lost.md): what no look of Fleet's can see while git removes a worktree (T-34).
 - [ADR-026](../decisions/ADR-026-the-owner-accepts-eleven-known-risks.md): eleven cases, each until its task ships (T-2, T-4, T-19, T-20, T-26, T-27, T-29, T-32, T-33). They are T-2 (b), T-4 (b), (c) and (e), T-19 (b), T-20 (b), T-26 (b), T-27 (b), T-29 (b), T-32 (b) and T-33 (b).
 - [ADR-028](../decisions/ADR-028-a-forged-answer-to-lysicas-card-is-accepted-for-now.md): a forged answer to a card of Lysica's own, until a credential got without the owner's enrolled device can answer no card (O-2's AC-5) (T-5). It is T-5 (b).
+- [ADR-030](../decisions/ADR-030-a-standing-rule-covers-only-acts-from-a-closed-list.md): a forged grant of a standing rule, for ending idle workers alone and within the rule's limits; the owner named no day on which this ends, and O-2's AC-5 closes the gap (T-5). It is T-5 (c).
 
 ## Open risks
-The cases nothing mitigates and no decision accepts. The twelve once listed here are ADR-026's and ADR-028's. A new one is listed here as
+The cases nothing mitigates and no decision accepts: none. The thirteen once listed here are ADR-026's, ADR-028's and ADR-030's. A new one is listed here as
 `- **T-n (x)** …` and fails AC-2 (`tools/docs/threat-model.test.mjs`) until the owner decides it: accepted until the task
 that closes it ships, or left open, and whatever needs it then waits.
-- **T-5 (c)** Whoever holds the free cookie can grant a standing rule Lysica drafted: she then ends idle workers of one domain without asking, within the rule's limit, until it ends or the owner takes it back. Asked in ADR-030.
 
 ## Before an outside login or money
 **What already holds today:** Fleet keeps one credential that could write as the owner, WhatsApp's linked-device keys,
@@ -849,7 +852,7 @@ for N-10, H-11 for N-11, and W-7 for A-22, O-17 and O-15.
   T-4 before this document was first written.
 - A new gap is filed as a task first, on the owner's yes (`/auto-roadmap-add`), and only then cited, with its line under
   [Gaps](#gaps). Closing a task there takes away its line and every «Gap:» that cites it, puts the code and the test that
-  now stop the threat in the place of the ADR-026 or ADR-028 line it ends, and moves the «Proved by» of a TM it delivers to its tests.
+  now stop the threat in the place of the ADR-026, ADR-028 or ADR-030 line it ends, and moves the «Proved by» of a TM it delivers to its tests.
 
 **Wrong if:** a threat cites a test that no longer checks what it says and the tests stay green; one of T-1 to T-4 has
 no section; a boundary `/auto-boundary` names has no row; or a task that holds an outside login or moves money closes
