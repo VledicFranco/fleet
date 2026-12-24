@@ -81,7 +81,7 @@ test('A-18 AC-6: what is kept from a session follows it into the domain the hub 
   const goes = (domain: string | undefined) => { hub.sessions.get('s1')!.domain = domain; };
   goes('default');
   memory.start();
-  hub.bus.emit('event', ev('hook.Stop', { lastMessage: 'The oven is warm' }));
+  hub.bus.emit('event', ev('hook.Stop', { lastMessage: 'The oven is warm' }, { at: new Date().toISOString() })); // an older one goes at the day's end
   store.remember({ kind: 'note', subject: 'oven', text: 'The oven is warm by ten', author: 'lysica', source: { kind: 'session', id: 's1' }, quote: 'oven is warm', session: { id: 's1', domain: null } });
   assert.deepEqual(await kept(), [null, null]);
   goes('bakery');
