@@ -34,7 +34,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Once the node's process scan has seen the helpers of `p` and written them down (procs.json, daemon/reaper.ts): what it ends them by. */
 const scanned = (p: Procs) => expect.poll(() => { try { return fs.readFileSync(path.join(fleet.nodes.get('alpha')!.dataDir, 'procs.json'), 'utf8'); } catch { return ''; } }, { message: 'the scan' })
   .toMatch(new RegExp(p.helpers.map((pid) => `(?=[\\s\\S]*"pid":\\s*${pid}\\b)`).join('')));
-const online = (want: boolean) => fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online === want), 60_000, `alpha ${want ? 'online' : 'offline'}`);
+const online = (want: boolean) => (want ? fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online), 60_000, 'alpha online') : fleet.gone('alpha'));
 const events = async (sessionId: string) => (await fleet.ok<{ events: Array<{ kind: string; data: Record<string, unknown> }> }>('GET', `/api/sessions/${sessionId}/events?limit=300`)).events;
 async function restartNode(env: Record<string, string> = {}): Promise<void> {
   await fleet.stopNode('alpha');
@@ -184,8 +184,10 @@ test('a node that stops answering is shown offline, then reconnects on its own',
   const sessionPid = (await fleet.session('w-two')).pid;
   process.kill(pid, 'SIGSTOP');
   try {
-    // The TCP connection stays open; only the missing pongs give it away.
-    await expect(await nodeBadge(page)).toHaveText(/offline/i);
+    // The TCP connection stays open; only the missing pongs give it away: within two of its heartbeats, 2 s. With the hub's own
+    // 15 s, had it not heard of HEARTBEAT, it would take 15 to 30.
+    const badge = await nodeBadge(page);
+    await fleet.soon(async () => /offline/i.test(await badge.innerText()), 'the page shows alpha offline', 100, page);
   } finally {
     process.kill(pid, 'SIGCONT');
   }

@@ -8,7 +8,8 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   // They only end a hang, so they are far from what anything takes on a quiet computer: a red says what never came, not that
-  // the computer was busy. A spec names a limit of its own only where it is longer, or is itself what the test checks.
+  // the computer was busy. A spec names a limit of its own only where it is longer. What must come at once is counted in looks
+  // (`fleet.soon`, src/harness.ts), since these see nothing that comes late.
   timeout: 300_000,
   expect: { timeout: 60_000 },
   retries: 0,

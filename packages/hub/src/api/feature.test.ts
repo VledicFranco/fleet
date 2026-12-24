@@ -39,9 +39,9 @@ test('closing waits for what closes, but not for ever', async () => {
   await new Features([slow]).close(5000);
   assert.equal(closed, true);
   const hangs: Feature = { name: 'hangs', close: () => new Promise<void>(() => {}) };
-  const t = Date.now();
-  const alive = setTimeout(() => {}, 5000); // the wait itself is unref'd
+  let late = false;
+  const alive = setTimeout(() => { late = true; }, 2000); // the wait itself is unref'd; one process rings the two in their order, however busy the computer
   await new Features([hangs]).close(50);
   clearTimeout(alive);
-  assert.ok(Date.now() - t < 2000);
+  assert.equal(late, false);
 });

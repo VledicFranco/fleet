@@ -95,6 +95,25 @@ test('H-9 AC-1 AC-2 AC-4: a card made through the API is in the tray first, answ
   expect([again.status, again.data.error]).toEqual([409, 'it was answered already: «Wait for tonight»']);
 });
 
+test('what the owner feels: a card answered with a tap leaves the tray at once, and a session that asks, or has its answer, shows so on the map at once', async ({ page }) => {
+  // Every other check waits up to a minute, so that a busy computer is no fault; here what comes seconds late is one: 3 s on a quiet computer.
+  const AT_ONCE = 30;
+  await login(page, fleet);
+  await fleet.ok('POST', '/api/cards', asked);
+  const shown = page.getByTestId('needs-you').getByTestId('decision-card');
+  await fleet.soon(async () => await shown.count() === 1, 'the card comes to the tray', AT_ONCE, page);
+  await shown.getByTestId('card-option-later').click();
+  await fleet.soon(async () => await shown.count() === 0, 'the answered card leaves the tray', AT_ONCE, page);
+  await idle();
+  const onMap = page.getByTestId('session-card-builder'), tone = () => onMap.getAttribute('data-tone');
+  await fleet.ok('POST', `/api/sessions/${worker.id}/prompt`, { text: 'create file at-once.txt' });
+  const asks = await fleet.waitFor((s) => s.sessions.some((x) => x.id === worker.id && x.pendingPermission), 60_000, 'its question');
+  await fleet.soon(async () => await tone() === 'needs-you', 'the map shows that it asks', AT_ONCE, page);
+  await fleet.ok('POST', `/api/sessions/${worker.id}/answer`, { choice: 1, asked: asks.sessions.find((x) => x.id === worker.id)!.pendingPermission });
+  await idle();
+  await fleet.soon(async () => !['needs-you', 'working'].includes(await tone() ?? ''), 'the map shows that it is done', AT_ONCE, page);
+});
+
 test('H-9 AC-3: a card without an undo line or a second option is refused with what is missing; the supervisor answers none (403)', async () => {
   const { undo: _undo, ...rest } = asked;
   const r = await fleet.api<{ error: string }>('POST', '/api/cards', { ...rest, options: [asked.options[0]] });

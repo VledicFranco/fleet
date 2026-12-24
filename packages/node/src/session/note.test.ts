@@ -1,6 +1,5 @@
 // A note of Fleet's goes only into an empty prompt box (session.note), and the guard that keeps it out of anybody else's words: read
 // through the real mirror and classifier, off a screen drawn as Claude Code draws it (box.testkit.ts says how a box line is written).
-import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { boxRefusal, classifyScreen } from '@fleet/claude';
@@ -8,10 +7,9 @@ import { bracketedPaste, KEYS, type SessionInfo } from '@fleet/protocol';
 import { TerminalMirror } from '@fleet/terminal';
 import { IN_ITS_BOX, NoteGuard, ON_ITS_WAY } from './note.ts';
 import { claude, NOTE, rule, typedIn } from './box.testkit.ts';
+import { test } from './clock.testkit.ts';
 import { ASKS, BOX, RM, typed, until } from './typed.testkit.ts';
 
-// Side by side: each test has a session of its own and spends its time waiting.
-describe('a note and the prompt box', { concurrency: 6 }, () => {
 // ---------------------------------------------------------------- the table: what the box shows, and whether a note goes in
 const EMPTY: Array<[string, string, Parameters<typeof claude>[1]?, string?]> = [
   ['as 2.1.353 draws it: the caret an inverse blank, the cursor hidden', '❯ « »', { cursor: 'hidden' }],
@@ -154,9 +152,7 @@ test('«down» and «enter» at a permission question answer it and hold nothing
   assert.deepEqual(await c.note(), { accepted: true });
   assert.deepEqual(c.prompts, [NOTE, NOTE]);
 });
-});
 
-// One after another from here: these turn on which of two things a few ms apart comes first, and other tests' work could turn them round.
 test('a spawn\'s first prompt goes first: a note right behind it is refused, never pasted beside it, and goes in after it', async (t) => {
   const c = claude(t);
   const first = c.s.promptWhenReady('build the login page');

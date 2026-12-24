@@ -171,19 +171,21 @@ export async function stack(names, { cwd, say }) {
     const when = () => `these very files were red at ${before.at} in ${before.red.join(', ')}`;
     /** By a branch's own runner, or one its line does not name: the fault may be that runner's, and main's judges here. */
     const others = () => before.runner !== runnerOf(tools());
+    /** These files have a green run that stands: main's runner made it. A branch's own full run is by the runner of the branch. */
+    const judged = () => { const r = record(built.tip); return r?.verdict === 'pass' && r.runner === runnerOf(tools()); };
     const stacked = () => {
       say(`stacked on main (${short(base)}):\n${listed()}`);
       before = redBefore(dir, tree(built.tip), runnerOf(tools()));
       if (!before) return;
       if (others()) say(`${when()}, by a runner that is not known to be main's: main's runs them now`);
       else if (record(built.tip)?.at === before.at) say(`${when()}. A second run can only hide that: node tools/ci/stack.mjs --search ${built.tip} looks for the branch that brought it`);
+      // Another run is on record since, the branch's own or a quick one, and --search would look for what that one says.
+      else if (!judged()) say(`${when()}. Main's runner runs them again now, which can only hide that`);
     };
     stacked();
-    // A green run stands only when main's runner made it. A branch's own full run is by the runner of the branch.
     const old = record(built.tip);
-    const judged = old?.verdict === 'pass' && old.runner === runnerOf(tools());
-    if (old?.verdict === 'pass' && !judged) say('these files have a green run, but not by main\'s runner, which runs them now');
-    if (!judged) {
+    if (old?.verdict === 'pass' && !judged()) say('these files have a green run, but not by main\'s runner, which runs them now');
+    if (!judged()) {
       // Early stop: branches that are green alone go red together in the gates and the types first. Found here, in less
       // than a minute and with no turn, they never cost a full run. A tree a quick run has passed has passed these.
       const early = old?.verdict === 'partial' ? 0 : (await ci(runner(), [built.tip, '--only', 'static'], { cwd })).code;

@@ -106,8 +106,9 @@ test('owner grants drive: supervisor prompts, waits, reads the result, and answe
   const asks = fence((await call('fleet_last_message', { session: 'builder' })).text);
   expect(asks?.lines).toContainEqual({ asks: { tool: 'Write', summary: expect.stringContaining('from-supervisor.txt'), at: perm.pendingPermission.at } });
   expect((await call('fleet_answer_permission', { session: 'builder', choice: 1, at: perm.pendingPermission.at })).isError).toBe(false);
-  // Until its computer has read that the question is gone, the session still counts as asking it, and a wait ends at once
-  // (seen on a busy computer: the file was looked for before it was written).
+  // Goes round a fault of the product: until its computer has read that the question is gone, the session still counts as asking it, and
+  // a wait until idle, asked right behind the answer, ends at once with awaiting-permission. Once that is fixed (packages/node/src/session,
+  // answerPermission), take this wait out: the next line then proves the fix.
   await fleet.waitFor((st) => !st.sessions.some((x) => x.id === worker.id && x.pendingPermission), 60_000, 'the question gone');
   await call('fleet_wait', { session: 'builder', timeoutSec: 20 });
   expect(fs.readFileSync(path.join(worker.cwd, 'from-supervisor.txt'), 'utf8')).toBe('ok\n');

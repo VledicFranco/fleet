@@ -26,7 +26,8 @@ const BOX = `${rule}\r\n❯ \r\n${rule}\r\n  ? for shortcuts`;
 const TRUST = ' Quick safety check: Is this a project you created or one you trust?\r\n\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n\r\n enter to confirm · esc to cancel';
 /** Claude Code's login screen (packages/claude/src/classify.test.ts LOGIN), which comes before the trust question. */
 const LOGIN = ' Claude Code can be used with your Claude subscription or billed based on API usage through your Console account.\r\n Select login method:\r\n ❯ 1. Claude account with subscription · Individual, Team, or Enterprise\r\n   2. Anthropic Console account · API usage billing';
-const until = async (what: () => boolean, ms = 3000) => { for (const t = Date.now(); !what() && Date.now() - t < ms;) await sleep(20); };
+/** `ms` long, counted in looks of 20 ms: a busy computer looks later and waits longer. */
+const until = async (what: () => boolean, ms = 3000) => { for (let n = 0; n < ms / 20 && !what(); n++) await sleep(20); };
 /** A computer with no process to read: a started daemon reads none of the real one's. */
 const reader: ResourceReader = { processes: async () => new Map(), machine: async () => ({ memBytes: 0, totalBytes: 1, cpuMs: 0, cores: 1 }), rest() {} };
 

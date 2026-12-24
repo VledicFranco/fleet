@@ -39,8 +39,9 @@ test('a message names the owner by name or by a group they are in; calling every
 });
 
 test('a text made to be slow is not: a conversation full of it would stop the whole hub', () => {
-  const began = process.hrtime.bigint();
+  const began = process.cpuUsage(); // what it costs, however long a busy computer makes it wait
   const made = ['.*a', '(*a', '*a.', ' *a', '`', '```', '<', '<@', ' *_~a', '~a ', '<!date^'].map((s) => s.repeat(40_000 / s.length));
   for (let i = 0; i < 20; i++) made.forEach(words);
-  assert.ok(Number(process.hrtime.bigint() - began) / 1e6 < 1500);
+  const { user, system } = process.cpuUsage(began);
+  assert.ok((user + system) / 1000 < 1500);
 });

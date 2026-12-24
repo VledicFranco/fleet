@@ -1,10 +1,10 @@
 // What of the supervisor's is typed into a session, and when (A-23, ADR-029), on a PTY that is none: the test draws the screens. The questions whether
 // to trust a folder that `/cd` opens and the menus nobody named are drawn without numbers too, as Fleet has never seen them drawn. The last tests
 // are the owner's keys and answers, which A-23 does not change.
-import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bracketedPaste, KEYS } from '@fleet/protocol';
 import { sleep } from '../util.ts';
+import { test } from './clock.testkit.ts';
 import { ANSWER_MS, DIALOG_GONE_MS } from './questions.ts';
 import { answer, asks, bash, BOX, card, CONNECTS, creates, menu, rule, runs, tall, typed, until, uses, whole, type Typed } from './typed.testkit.ts';
 

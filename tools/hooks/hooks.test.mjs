@@ -187,10 +187,10 @@ spawn(process.execPath, ['-e', 'process.on("SIGTERM",()=>{});setTimeout(() => {}
 setTimeout(() => {}, 300000);
 `);
   const alive = () => execFileSync('ps', ['-A', '-ww', '-o', 'command='], { encoding: 'utf8' }).split('\n').some((l) => l.includes(marker) && !l.startsWith('ps '));
-  // A limit far past the test's own waits bounds anything a failed test leaves running (two hanging steps: about two
-  // minutes), and cannot be what passes it.
+  // The steps' limit bounds what a failed test leaves running, and cannot be what passes one: it is past the 75 s this
+  // test gets, as is the child's life.
   // Only the whole-group test needs the runner in a session of its own; an interrupted test run takes it along (`live`).
-  const { p: ci, exited } = startCi(r.dir, ['--no-e2e'], { env: { TMPDIR: tmp, CI_LOCAL_TEST_LIMIT: '60' }, detached });
+  const { p: ci, exited } = startCi(r.dir, ['--no-e2e'], { env: { TMPDIR: tmp, CI_LOCAL_TEST_LIMIT: '100' }, detached });
   const stepPid = () => { try { return Number(fs.readFileSync(path.join(tmp, 'step.pid'), 'utf8')); } catch { return 0; } };
   try {
     for (let i = 0; i < 600 && !(alive() && stepPid()); i++) await new Promise((res) => setTimeout(res, 100));
@@ -244,7 +244,7 @@ test('ci-local: a step that ends in time but leaves a stubborn child passes, and
   const marker = markerOf('stubborn');
   // The leader exits 0 after a second; its child ignores TERM. The limit (5 s: a busy computer may take two over that second) passes
   // while the cleanup waits five more for that child.
-  const r = ciRepo(`// a step that ends in time and leaves a child behind\nimport { spawn } from 'node:child_process';\nspawn(process.execPath, ['-e', 'process.on("SIGTERM",()=>{});setTimeout(() => {}, 60000)', '${marker}'], { stdio: 'ignore' });\nsetTimeout(() => process.exit(0), 1000);\n`);
+  const r = ciRepo(`// a step that ends in time and leaves a child behind\nimport { spawn } from 'node:child_process';\nspawn(process.execPath, ['-e', 'process.on("SIGTERM",()=>{});setTimeout(() => {}, 300000)', '${marker}'], { stdio: 'ignore' });\nsetTimeout(() => process.exit(0), 1000);\n`);
   try {
     const res = await ranCi(r.dir, { CI_LOCAL_TEST_LIMIT: '5' });
     assert.match(res.stdout, /gates: self-tests\s+pass/, res.stdout);
@@ -256,10 +256,10 @@ test('ci-local: a step that ends in time but leaves a stubborn child passes, and
 test('ci-local: a runner killed while it ends a step\'s leftovers still has them ended (the watchdog goes last)', async () => {
   const marker = markerOf('lastdog');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hooks-test-tmp-'));
-  // The leader exits 0 at once; its child notes the cleanup's TERM, ignores it, and stays.
-  const r = ciRepo(`// a step that leaves a child that notes TERM and stays\nimport { spawn } from 'node:child_process';\nspawn(process.execPath, ['-e', 'process.on("SIGTERM",()=>{require("fs").writeFileSync(process.env.TMPDIR+"/child.term","yes")});setTimeout(() => {}, 60000)', '${marker}'], { stdio: 'ignore' });\nsetTimeout(() => process.exit(0), 500);\n`);
+  // The leader exits 0 at once; its child notes the cleanup's TERM, ignores it, and stays, far longer than this test may take.
+  const r = ciRepo(`// a step that leaves a child that notes TERM and stays\nimport { spawn } from 'node:child_process';\nspawn(process.execPath, ['-e', 'process.on("SIGTERM",()=>{require("fs").writeFileSync(process.env.TMPDIR+"/child.term","yes")});setTimeout(() => {}, 300000)', '${marker}'], { stdio: 'ignore' });\nsetTimeout(() => process.exit(0), 500);\n`);
   const alive = () => execFileSync('ps', ['-A', '-ww', '-o', 'command='], { encoding: 'utf8' }).split('\n').some((l) => l.includes(marker) && !l.startsWith('ps '));
-  const { p: ci, exited } = startCi(r.dir, ['--no-e2e'], { env: { TMPDIR: tmp, CI_LOCAL_TEST_LIMIT: '60' } });
+  const { p: ci, exited } = startCi(r.dir, ['--no-e2e'], { env: { TMPDIR: tmp, CI_LOCAL_TEST_LIMIT: '100' } });
   try {
     // Once the child noted a TERM, the runner is inside its cleanup of the step: kill it there.
     for (let i = 0; i < 600 && !fs.existsSync(path.join(tmp, 'child.term')); i++) await new Promise((res) => setTimeout(res, 100));

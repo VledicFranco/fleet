@@ -25,7 +25,8 @@ test('node restart: the session comes back with its conversation (claude --resum
   await openPanel(page, 'computers');
   await expect(page.getByTestId('node-card-beta').getByTestId('node-online')).toHaveText(/online/i);
   await fleet.endNode('beta');
-  await expect(page.getByTestId('node-card-beta').getByTestId('node-online')).toHaveText(/offline/i);
+  const badge = page.getByTestId('node-card-beta').getByTestId('node-online');
+  await fleet.soon(async () => /offline/i.test(await badge.innerText()), 'the page shows beta offline', 100, page);
   await fleet.startNode('beta');
   await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'beta' && n.online), 60_000, 'beta back');
   await expect.poll(async () => { const x = await fleet.session('survivor'); return x?.state; }).toBe('idle');
@@ -97,7 +98,7 @@ test('crash: node killed with SIGKILL -> its claude children do not linger; rest
   const pid = s.pid!;
   expect(() => process.kill(pid, 0)).not.toThrow();
   await fleet.endNode('beta', 'SIGKILL');
-  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'beta' && !n.online), 60_000, 'hub notices beta is gone');
+  await fleet.gone('beta');
   // The PTY master closed with the daemon, so the child gets SIGHUP and exits.
   await expect.poll(() => { try { process.kill(pid, 0); return 'alive'; } catch { return 'gone'; } }).toBe('gone');
   await fleet.startNode('beta');

@@ -228,31 +228,43 @@ test('files that were red in a full run before: it says when and where, before i
   } finally { r.done(); }
 });
 
-test('files that were red by a branch\'s own runner, not main\'s: it says whose red it was, blames no race and offers no search; main\'s own red before it is not hidden by it', { skip: NO_STAND_IN }, async () => {
+/** A repository, `own` the run of a stack's files by the runner they bring, as its answer asks before the push, and a `plan` whose types are red where the stack says so, and main's are not. */
+function madeWithItsOwn() {
   const r = made();
+  const own = async (tip) => { r.g('checkout', '-q', '--detach', tip); const x = await r.run(path.join(r.dir, 'tools/ci/run.mjs'), []); r.g('checkout', '-q', 'main'); return x; };
+  const plan = r.g('show', 'main:tools/ci/plan.mjs').replace("run: 'npm run typecheck'", "run: 'npm run typecheck:mine'");
+  assert.match(plan, /typecheck:mine/);
+  return { ...r, own, plan };
+}
+
+test('files that were red by a branch\'s own runner, not main\'s: it says whose red it was, blames no race and offers no search', { skip: NO_STAND_IN }, async () => {
+  const r = madeWithItsOwn();
   try {
-    /** The stack's files, run by the runner they bring, as its answer asks before the push. */
-    const own = async (tip) => { r.g('checkout', '-q', '--detach', tip); const x = await r.run(path.join(r.dir, 'tools/ci/run.mjs'), []); r.g('checkout', '-q', 'main'); return x; };
-    // What the branch's plan runs is red; what main's runs is not.
-    const plan = r.g('show', 'main:tools/ci/plan.mjs').replace("run: 'npm run typecheck'", "run: 'npm run typecheck:mine'");
-    assert.match(plan, /typecheck:mine/);
-    await r.branch('mine', [{ 'tools/ci/plan.mjs': plan, 'red/x': 'typecheck:mine' }]);
+    await r.branch('mine', [{ 'tools/ci/plan.mjs': r.plan, 'red/x': 'typecheck:mine' }]);
     await r.branch('two', [{ two: '1' }]);
     const green = await r.stack(['mine', 'two']);
     assert.equal(green.code, 0, green.out);
-    assert.equal((await own(r.pushed(green.out))).code, 1);
+    assert.equal((await r.own(r.pushed(green.out))).code, 1);
     const { code, out } = await r.stack(['mine', 'two']);
     assert.equal(code, 0, out);
     assert.match(out, /^stack: these very files were red at \S+ in typecheck, by a runner that is not known to be main's: main's runs them now$/m);
     assert.match(out, /^stack: but these very files were red at \S+ in typecheck, by a runner that is not known to be main's: the fault may be in that runner\./m);
     assert.doesNotMatch(out, /a race|--search/);
-    // Red by main's first, and by its own since: main's is the one to explain.
-    await r.branch('both', [{ 'tools/ci/plan.mjs': plan, 'red/x': `typecheck:mine\n${A} once` }]);
+  } finally { r.done(); }
+});
+
+test('files that were red by main\'s runner, and by a branch\'s own since: main\'s red is the one to explain, said before main\'s runner runs them again and beside its green', { skip: NO_STAND_IN }, async () => {
+  const r = madeWithItsOwn();
+  try {
+    await r.branch('both', [{ 'tools/ci/plan.mjs': r.plan, 'red/x': `typecheck:mine\n${A} once` }]);
+    await r.branch('two', [{ two: '1' }]);
     const first = await r.stack(['both', 'two']);
     assert.equal(first.code, 1, first.out);
-    assert.equal((await own(/--search ([0-9a-f]{40})$/m.exec(first.out)[1])).code, 1);
+    assert.equal((await r.own(/--search ([0-9a-f]{40})$/m.exec(first.out)[1])).code, 1);
     const both = await r.stack(['both', 'two']);
     assert.equal(both.code, 0, both.out);
+    const told = /^stack: these very files were red at \S+ in packages\/e2e\/tests\/a\.spec\.ts\. Main's runner runs them again now, which can only hide that$/m.exec(both.out);
+    assert.ok(told && told.index < both.out.indexOf('local-ci: '), `before it runs them:\n${both.out}`);
     assert.match(both.out, /^stack: but these very files were red at \S+ in packages\/e2e\/tests\/a\.spec\.ts, and nothing in them changed since: that is a race/m);
     assert.doesNotMatch(both.out, /--search/, 'the red on record is its own runner\'s');
   } finally { r.done(); }

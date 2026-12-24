@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { CHECKS } from './plan.mjs';
 
 const { scripts } = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
@@ -75,15 +76,24 @@ test('every unit and tools test has a time limit of its own, far under its step\
   assert.doesNotMatch(TESTS, /forceExit|isolation/, 'and never ends at once with results on their way, nor shares a process');
 });
 
+test('the page of local CI names the longest time a unit test gives itself', () => {
+  const root = fileURLToPath(new URL('../..', import.meta.url));
+  // As it stands on the test's own line, behind its name.
+  const own = fs.globSync('packages/*/src/**/*.test.ts', { cwd: root }).flatMap((file) => [...fs.readFileSync(path.join(root, file), 'utf8').matchAll(/^\s*(?:test|it)\(.*, \{[^{}\n]*\btimeout: ([\d_]+)[^{}\n]*\}, (?:async )?\(/gm)].map((m) => Number(m[1].replaceAll('_', ''))));
+  assert.ok(own.length > 5, `found ${own.length}`);
+  assert.equal(Number(/`timeout`\s+wins;\s+the\s+largest\s+today\s+is\s+(\d+)\s+s\./.exec(fs.readFileSync(path.join(root, 'docs/standards/local-ci.md'), 'utf8'))?.[1]) * 1000, Math.max(...own));
+});
+
 test('a test that never ends fails by its name, a file a test left open ends and says what holds it, and only then', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-unit-step-'));
   try {
+    // Those that must pass have 40 s of their own: only what must be cut meets the 3 s below, however busy the computer is.
     const files = {
       'hangs.test.mjs': [
         "import { test } from 'node:test';",
         "test('ends', () => {});",
         "test('never ends', () => new Promise(() => { setInterval(() => {}, 1000); }));",
-        "test('runs after it', () => {});",
+        "test('runs after it', { timeout: 40_000 }, () => {});",
       ],
       'fails.test.mjs': [
         "import { test } from 'node:test';",
@@ -100,7 +110,7 @@ test('a test that never ends fails by its name, a file a test left open ends and
       'leaks.test.mjs': [
         "import { mock, test } from 'node:test';",
         "import http from 'node:http';",
-        "test('passes with its server open', async () => {",
+        "test('passes with its server open', { timeout: 40_000 }, async () => {",
         "  const server = http.createServer();",
         "  await new Promise((r) => server.listen(0, '127.0.0.1', r));",
         "  mock.timers.enable({ apis: ['setTimeout'] });",
@@ -115,15 +125,15 @@ test('a test that never ends fails by its name, a file a test left open ends and
         "const shared = http.createServer();",
         "await new Promise((r) => shared.listen(0, '127.0.0.1', r));",
         "after(() => shared.close());",
-        "test('works on 1.5 s after its subtest', async (t) => { await t.test('a subtest', () => {}); await wait(1500); });",
-        "test('takes 2 s', () => wait(2000));",
+        "test('works on 1.5 s after its subtest', { timeout: 40_000 }, async (t) => { await t.test('a subtest', () => {}); await wait(1500); });",
+        "test('takes 2 s', { timeout: 40_000 }, () => wait(2000));",
       ],
       'cleans.test.mjs': [
         "import { afterEach, test } from 'node:test';",
         "import http from 'node:http';",
         "const wait = (ms) => new Promise((r) => setTimeout(r, ms));",
         "afterEach(() => wait(1200));",
-        "test('closes its server 1.2 s after it ends, after the afterEach', async (t) => {",
+        "test('closes its server 1.2 s after it ends, after the afterEach', { timeout: 40_000 }, async (t) => {",
         "  const server = http.createServer();",
         "  await new Promise((r) => server.listen(0, '127.0.0.1', r));",
         "  t.after(async () => { await wait(1200); server.close(); });",
@@ -134,7 +144,7 @@ test('a test that never ends fails by its name, a file a test left open ends and
       'suite.test.mjs': [
         "import { before, describe, test } from 'node:test';",
         "const wait = (ms) => new Promise((r) => setTimeout(r, ms));",
-        "test('ends before a slow suite', () => {});",
+        "test('ends before a slow suite', { timeout: 40_000 }, () => {});",
         "describe('a suite whose before outlasts the wait', () => {",
         "  before(() => wait(1500));",
         "  test('never runs', () => {});",
@@ -173,7 +183,7 @@ test('a test that never ends fails by its name, a file a test left open ends and
       'reads.test.mjs': [
         "import { test } from 'node:test';",
         "import fs from 'node:fs';",
-        "test('passes, its file reading on for 2.5 s', () => {",
+        "test('passes, its file reading on for 2.5 s', { timeout: 40_000 }, () => {",
         "  const end = Date.now() + 2500;",
         "  const next = () => { if (Date.now() < end) fs.stat('.', next); else fs.writeSync(2, 'reads.test.mjs: done reading\\n'); };",
         "  next();",
@@ -183,7 +193,7 @@ test('a test that never ends fails by its name, a file a test left open ends and
         "import { test } from 'node:test';",
         "import crypto from 'node:crypto';",
         "import fs from 'node:fs';",
-        "test('passes, its file hashing on for 2.5 s', () => {",
+        "test('passes, its file hashing on for 2.5 s', { timeout: 40_000 }, () => {",
         "  const end = Date.now() + 2500;",
         "  const next = () => { if (Date.now() < end) crypto.pbkdf2('a', 'b', 1000, 32, 'sha256', next); else fs.writeSync(2, 'hashes.test.mjs: done hashing\\n'); };",
         "  next();",
@@ -194,7 +204,7 @@ test('a test that never ends fails by its name, a file a test left open ends and
       'rearms.test.mjs': [
         "import { test } from 'node:test';",
         "import fs from 'node:fs';",
-        "test('passes, reads on for 1.5 s, then starts a timer it never stops', () => {",
+        "test('passes, reads on for 1.5 s, then starts a timer it never stops', { timeout: 40_000 }, () => {",
         "  const end = Date.now() + 1500;",
         "  const next = () => { if (Date.now() < end) fs.stat('.', next); else setInterval(() => {}, 1000); };",
         "  next();",
@@ -206,7 +216,7 @@ test('a test that never ends fails by its name, a file a test left open ends and
         "import { test } from 'node:test';",
         "import { spawn } from 'node:child_process';",
         "import fs from 'node:fs';",
-        "test('passes with its child running', async () => {",
+        "test('passes with its child running', { timeout: 40_000 }, async () => {",
         "  spawn(process.execPath, ['-e', \"setInterval(() => require('fs').appendFileSync('beats', '.'), 50); setTimeout(() => process.exit(), 30000);\"], { stdio: 'ignore' });",
         "  while (!fs.existsSync('beats')) await new Promise((r) => setTimeout(r, 20));",
         "});",
@@ -217,7 +227,7 @@ test('a test that never ends fails by its name, a file a test left open ends and
         "import { test } from 'node:test';",
         "import assert from 'node:assert/strict';",
         "import { fork } from 'node:child_process';",
-        "test('forks a helper that ends by itself and writes nothing', async () => {",
+        "test('forks a helper that ends by itself and writes nothing', { timeout: 40_000 }, async () => {",
         "  const child = fork('./helper.mjs', { silent: true });",
         "  let out = '';",
         "  for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { out += d; });",
@@ -231,7 +241,7 @@ test('a test that never ends fails by its name, a file a test left open ends and
         "import { test } from 'node:test';",
         "import fs from 'node:fs';",
         "import http from 'node:http';",
-        "test('passes with its server open, reading on', async () => {",
+        "test('passes with its server open, reading on', { timeout: 40_000 }, async () => {",
         "  const server = http.createServer();",
         "  await new Promise((r) => server.listen(0, '127.0.0.1', r));",
         "  const next = () => fs.stat('.', next);",

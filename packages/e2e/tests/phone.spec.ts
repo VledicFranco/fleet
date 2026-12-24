@@ -46,13 +46,17 @@ test('a session\'s panel and the list keep what somebody named on a phone\'s scr
   const sideways = () => body.evaluate((e) => e.scrollWidth - e.clientWidth);
   const whole = async (where: string, el: Locator, lines: 'wraps' | 'one' | 'any' = 'wraps') => {
     const said = `${where}: «${await el.textContent()}»`;
-    // As it stays: what is beside it (the terminal, still attaching) may push it for a moment.
+    // As it stays, at two looks in a row: what is beside it (the terminal, still attaching) may push it for a moment, or push it only then.
+    let fit = 0;
     await expect(async () => {
-      const drawn = await drawnIn(el);
+      const before = fit, drawn = await drawnIn(el);
+      fit = 0;
       if (lines === 'wraps') expect(drawn.lines, `${said} on more than one line`).toBeGreaterThan(1);
       if (lines === 'one') expect(drawn.lines, `${said} on one line`).toBe(1);
       expect(drawn.past, `${said} inside what holds it`).toBeLessThanOrEqual(1);
       expect(drawn.hidden, `${said} with nothing hidden at its foot`).toBeLessThanOrEqual(1);
+      fit = before + 1;
+      expect(fit, `${said} so at two looks in a row`).toBe(2);
     }).toPass({ timeout: 60_000 });
   };
 

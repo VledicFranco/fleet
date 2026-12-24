@@ -299,7 +299,8 @@ test('the runs a harness left running are stopped all at once, not one after ano
       }),
   });
   const started = Date.now();
-  await run(many, ask('Read', { region: DEALS }), world(), { timeoutMs: 50_000 });
+  const r = await run(many, ask('Read', { region: DEALS }), world(), { timeoutMs: 50_000, maxRuns: 500 });
+  assert.equal(r.trace.filter((e) => e.type === 'run' && e.harness === 'stubborn').length, 400, 'all of them ran');
   // each is waited for 50 ms: one after another takes 20 s however fast the computer, all at once a moment, and a busy one has 15 s for it
   assert.ok(Date.now() - started < 15_000, `ended after ${Date.now() - started} ms`);
 });

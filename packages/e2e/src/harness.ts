@@ -8,6 +8,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { FleetState, AccountInfo, SessionInfo } from '@fleet/protocol';
+import type { Page } from '@playwright/test';
 
 export const FLEET_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 export const FAKE_CLAUDE = path.join(FLEET_ROOT, 'packages/fake-claude/bin/fake-claude.mjs');
@@ -173,7 +174,7 @@ export class Fleet {
   async stopNode(name: string, signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {
     await this.endNode(name, signal);
     // A hub that ended by itself is asked nothing: the error to read is the one that ended it.
-    if (this.hub && this.hub.exitCode === null && this.hub.signalCode === null) await this.waitFor((s) => !s.nodes.some((n) => n.name === name && n.online), HANG_MS, `the hub to count ${name} offline`);
+    if (this.hub && this.hub.exitCode === null && this.hub.signalCode === null) await this.gone(name);
   }
 
   /**
@@ -233,6 +234,24 @@ export class Fleet {
       await sleep(150);
     }
     throw new Error(`timed out waiting for ${what}; last state: ${JSON.stringify({ nodes: last?.nodes.map((n) => [n.name, n.online]), accounts: last?.accounts.map((a) => [a.name, a.status]), sessions: last?.sessions.map((s) => [s.name, s.state, s.gate]) })}`);
+  }
+
+  /**
+   * What the owner must see at once, not some time: fails where `what` does not come within `looks` (100 ms each on a quiet computer). Between two
+   * looks the hub answers a question, asked from `page` where the page has to show it: each of them had its turn, so a busy computer
+   * takes longer over a look and is no reason to miss one. What it does not see there: a delay as long as those looks then take.
+   */
+  async soon(what: () => Promise<boolean>, said: string, looks: number, page?: Page): Promise<void> {
+    for (let n = 0; !await what(); n++) {
+      if (n === looks) throw new Error(`not within ${looks} looks: ${said}`);
+      await sleep(100);
+      if (page) await page.evaluate(() => fetch('/api/me').then((r) => r.text()));
+      else await this.ok('GET', '/api/me');
+    }
+  }
+  /** The hub counts a computer out as its link closes: a hub that misses the close says so only once no heartbeat is answered, 15 to 30 s later. */
+  gone(name: string): Promise<void> {
+    return this.soon(async () => !(await this.state()).nodes.some((n) => n.name === name && n.online), `the hub counts ${name} offline`, 100);
   }
 
   /** Waits until `words` stand on a session's screen, as its computer has it. */

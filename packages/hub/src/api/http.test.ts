@@ -132,9 +132,9 @@ test('a stopping hub lets a response being sent finish, closes idle connections 
   const port2 = (server2.address() as AddressInfo).port;
   const hung = new Promise<boolean>((resolve) => { http.get({ host: '127.0.0.1', port: port2, path: '/', agent: false }, (res) => { res.on('data', () => undefined); res.on('end', () => resolve(res.complete)); res.on('error', () => resolve(false)); res.on('aborted', () => resolve(false)); }).on('error', () => resolve(false)); });
   await once(server2, 'request');
-  const t1 = Date.now();
-  await closeServer(server2, 500);
-  assert.ok(Date.now() - t1 < 1500, 'resolved at its grace');
+  const waited = clock();
+  try { await closeServer(server2, 500); } finally { waited.stop(); }
+  assert.ok(waited.now() < 75, `resolved at its grace, not later (${waited.now()} looks)`);
   assert.equal(await hung, false, 'cut');
 });
 
