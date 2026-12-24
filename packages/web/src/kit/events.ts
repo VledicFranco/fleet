@@ -218,14 +218,17 @@ const PERSONA_ACT: Record<string, string> = { choose: 'Chose who commands', save
 
 /** What was decided about an event (ADR-020). */
 const DECIDED: Record<string, string> = { ignored: 'ignored', noted: 'noted', attached: 'added to a workstream', started: 'work started', carded: 'you are asked' };
+/** A workstream that came back to her: Fleet's own (hub reminders/), though it comes by the same door. */
+const cameBack = (e: FleetEvent): boolean => String(e.data.source).startsWith('workstream.');
 /** The owner's own schedule by its id in their file (hub time-place/), when that is where an event came from. */
 const scheduleOf = (e: FleetEvent): string | undefined => /^clock\.(.+)$/.exec(String(e.data.source))?.[1];
 
 export function eventText(e: FleetEvent): string {
   if (e.kind === 'event.kept' && scheduleOf(e)) return 'A schedule of yours came due and waits for Lysica';
+  if (e.kind === 'event.kept' && cameBack(e)) return 'A matter of yours came back to Lysica';
   if (e.kind === 'audit.event.triage') {
     const outcome = String(e.data.outcome);
-    return `${scheduleOf(e) ? 'Decided about a schedule of yours' : EVENT_TEXT[e.kind]}${Object.hasOwn(DECIDED, outcome) ? `: ${DECIDED[outcome]}` : ''}`;
+    return `${scheduleOf(e) ? 'Decided about a schedule of yours' : cameBack(e) ? 'Decided about a matter of yours that came back' : EVENT_TEXT[e.kind]}${Object.hasOwn(DECIDED, outcome) ? `: ${DECIDED[outcome]}` : ''}`;
   }
   if (e.kind === 'session.resumed') return cutText(e) ?? EVENT_TEXT[e.kind];
   if (e.kind === 'rotation.complete' && e.data.resumed === false) return 'Switched accounts'; // and waits there: for the owner, say, after a restart cut its work twice

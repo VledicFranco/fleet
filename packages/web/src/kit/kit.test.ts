@@ -131,6 +131,14 @@ test('a decision about an event says what was decided and where it came from; th
   assert.equal(eventText(event('event.kept', { event: 1, source: 'clockwork.x' })), 'Something from outside waits for Lysica');
 });
 
+test('V-13: a workstream that comes back is a matter of the owner\'s, and nothing from outside', () => {
+  for (const source of ['workstream.due', 'workstream.quiet']) {
+    assert.equal(eventText(event('event.kept', { event: 1, source })), 'A matter of yours came back to Lysica');
+    assert.equal(eventText(event('audit.event.triage', { event: 1, source, outcome: 'noted' })), 'Decided about a matter of yours that came back: noted');
+  }
+  for (const source of ['workstreams.due', 'webhook.workstream.due', 'workstream']) assert.equal(eventText(event('event.kept', { event: 1, source })), 'Something from outside waits for Lysica', source);
+});
+
 test('releases read as steps: the short commit, the reason it failed, a restart for an update is no alarm', () => {
   const sha = '0123456789abcdef0123456789abcdef01234567';
   assert.equal(eventText(event('release.switched', { release: sha })), 'Switched to the new hub; watching it');
