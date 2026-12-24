@@ -23,6 +23,7 @@ test('the charter joins every layer once, in order, each tagged', () => {
   for (const tool of ['fleet_status', 'fleet_spawn', 'fleet_wait', 'fleet_last_message', 'fleet_answer_permission', 'fleet_handoff', 'fleet_release', 'gemini_design_image', 'gemini_edit_image', 'gemini_look', 'gemini_search', 'gemini_gallery']) {
     assert.ok(c.includes(tool), `the charter names ${tool}`);
   }
+  assert.match(c, /fleet_release puts [^)]*\) on the hub, then on every computer but any that its owner updates by hand \(byHand\)/, 'one that a release leaves alone is no fault to look into');
   for (const tool of ['fleet_events', 'fleet_event_triage', 'fleet_card']) assert.ok(c.includes(tool), `the charter names ${tool}`);
   assert.match(c, /Never change grants/);
   // A note of Fleet's says a card ended; only the hub's record, which fleet_card reads, says how, and how far it goes (H-9).

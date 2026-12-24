@@ -4,6 +4,7 @@
 // Which session runs on which account is a tie between their cards (H-14).
 // Pure: layout.ts places it, cards.tsx draws it.
 import type { AccountInfo, DomainBrief, HubInfo, NodeInfo, PluginCard, PluginInstance, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
+import { byHand } from '@fleet/protocol/browser';
 import { accountTone, cardKey, cardTone, domainShown, isLoginOpen, nodeTone, sessionTone, silent, taskTone, worstTone, type DomainShown, type Tone, type Trouble } from '../kit/index.ts';
 import { herSession, isLysica } from '../lysica/index.ts';
 import type { Side } from './layout.ts';
@@ -131,7 +132,7 @@ export function sceneOf(o: SceneIn): Zone[] {
   if (o.hub) {
     const r = o.hub.rollout;
     const tone: Tone = o.hub.releasing || r?.state === 'running' ? 'working' : r?.state === 'failed' ? 'broken' : 'quiet';
-    machine.push({ id: 'release', kind: 'release', rows: 1, hub: o.hub, tone, behind: o.nodes.filter((n) => n.online && o.hub?.release && n.release !== o.hub.release).length });
+    machine.push({ id: 'release', kind: 'release', rows: 1, hub: o.hub, tone, behind: o.nodes.filter((n) => n.online && o.hub?.release && !byHand(n) && n.release !== o.hub.release).length });
   }
   if (machine.length) zones.push(zone({ id: 'machine', side: 'south', kind: 'machine', title: 'Engine room', node: null, cards: machine }));
   return zones;

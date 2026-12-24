@@ -119,7 +119,7 @@ test('a rollout moves online nodes with a keeper, the one with the least to lose
     R,
   );
   assert.deepEqual(plan.update.map((n) => n.name), ['calm', 'busy', 'lys'], 'fewest live sessions first; the supervisor\'s node last');
-  assert.deepEqual(plan.skipped.map((s) => `${s.node.name}: ${s.reason}`), ['off: offline', 'bare: not run by fleet-keeper']);
+  assert.deepEqual(plan.skipped.map((s) => `${s.node.name}: ${s.reason}`), ['off: offline', 'bare: runs from a folder of its code, which its owner updates by hand']);
 });
 
 test('a second handoff of a session while one runs is a conflict (409), not a bad request', () => {

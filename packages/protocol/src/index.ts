@@ -26,6 +26,7 @@ export * from './media.ts';
 export * from './measure.ts'; // the owner's week: time looked at Fleet, cards, acts done unasked (H-12)
 export * from './observe.ts'; // what failed, was refused and which tools the supervisor used, counted by day (O-4)
 export * from './resources.ts';
+export * from './byhand.ts'; // which computers a release leaves alone
 export * from './room.ts'; // which kind of refusal a node's words for no room are (O-12)
 export * from './shell.ts'; // the command that removes a session's copy by hand, and a folder as one word of it (N-7)
 export * from './workstreams.ts'; // an objective with a timeline, a next step and an end (A-21)

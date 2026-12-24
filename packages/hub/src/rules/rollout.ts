@@ -1,5 +1,5 @@
 // Which nodes a release moves, and in what order (ADR-006): every online node that runs another release and has a
-// keeper. The first one updated is the canary, so the order puts the node with the least to lose first: no supervisor
+// keeper; one without runs from a folder of Fleet's code, and is its owner's to update. The first one updated is the canary, so the order puts the node with the least to lose first: no supervisor
 // session (Lysica stays reachable longest), then the fewest running sessions, the name breaking ties. Pure.
 import { RELEASE_PREPARE_MS, type NodeInfo, type SessionInfo } from '@fleet/protocol';
 
@@ -16,7 +16,7 @@ export function rolloutPlan(nodes: Iterable<NodeInfo>, sessions: Iterable<Sessio
   for (const n of nodes) {
     if (n.release === release) continue;
     if (!n.online) skipped.push({ node: n, reason: 'offline' });
-    else if (!n.keeper) skipped.push({ node: n, reason: 'not run by fleet-keeper' });
+    else if (!n.keeper) skipped.push({ node: n, reason: 'runs from a folder of its code, which its owner updates by hand' });
     else update.push(n);
   }
   update.sort((a, b) => { const [as, an] = weight(a), [bs, bn] = weight(b); return as - bs || an - bn || a.name.localeCompare(b.name); });

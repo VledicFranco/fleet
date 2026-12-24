@@ -69,7 +69,8 @@ server answers states only (`MCP_HEADER`), which the hub writes into each `gate.
 the fleet's state it serves as a read of outside text, since a server from before A-3 quoted workers from it.
 `fleet_status` adds to the fleet's state how many outside events wait (`GET /api/events`, ADR-020) and what each session and node
 takes (`GET /api/resources`, O-12), each left out on a hub from before it; one that fails takes neither the other nor the
-domains with it. How a supervisor's intent maps onto the hub: a session is named by id, id prefix or name; a prompt to an observe-only
+domains with it. A computer that no release moves has `byHand` there, and one that a rollout skipped `why`: fixed words, as `release: null` and `skipped` alone read as a fault (`byhand.test.ts`).
+How a supervisor's intent maps onto the hub: a session is named by id, id prefix or name; a prompt to an observe-only
 session becomes a suggestion for the owner (`suggested: true`); a refusal (403 grant, 409 human typing) comes back as a
 tool error with the hub's words. `fleet_release` asks for a release of the release branch (ADR-006): the hub answers 403
 unless the owner has switched on «Lysica may release», and the keeper refuses the supervisor anything but the branch's
@@ -86,7 +87,7 @@ Fleet's; when the list is asked and what a hub that is away means is in the spec
 `client.ts` (REST client and name resolution: `findSession`, `findSessionOrHeld`), `fence.ts` (the fence around words Fleet did not write), `register.ts` (the tool helper: JSON results, errors as tool errors, and the names of all tools it put on a server) ←
 `tools.ts` (the fleet tool table), `studio.ts`, `memory.ts`, `tasks.ts`, `workstreams.ts`, `events.ts` (what other people wrote
 fenced and apart), `cards.ts` (asking by a decision card, and reading one: Fleet's record of it, its maker's words fenced, never what somebody outside wrote on it), `rules.ts` (the owner's standing rules), `connections.ts` (the owner's accounts outside Fleet), `observe.ts` (what fails, in numbers) and `vault.ts` (the tools of each), `plugins.ts`
-(the relay of the plugins' tools) ← `main.ts` (process wiring and exit). `stub.testkit.ts` is what `tools.test.ts`,
+(the relay of the plugins' tools) ← `main.ts` (process wiring and exit). `stub.testkit.ts` is what `tools.test.ts`, `byhand.test.ts`,
 `reads.test.ts`, `memory.test.ts` and `states-only.test.ts` share (a server that collects tools, a stub hub client); the other tests bring their own.
 
 ## Verification

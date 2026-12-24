@@ -41,7 +41,7 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
 
 - **Who stands where.** A computer is a zone, by name; in it its sessions, oldest first, and the tasks no live session
   works on. «Life» holds the plugins' cards and the connections that have a trouble and no card. «Board» is there only
-  while Lysica has put something on it. The «Engine room» holds the Claude accounts, by name, and the Fleet release.
+  while Lysica has put something on it. The «Engine room» holds the Claude accounts, by name, and the Fleet release; a computer that runs from a folder of Fleet's code is not «behind» it, and its row in Computers says that releases leave it alone and what updates it.
 - **Whose a session is.** Once the owner has domains (ADR-021), a session's card, its row and its panel say its domain by
   its name, after its folder and its account: «No domain» for one in no domain's folder, and the id of one the page does
   not know, never nothing. Without domains nothing of them shows. A card's line is read from the left and gives way from

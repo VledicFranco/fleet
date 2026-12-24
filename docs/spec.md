@@ -834,7 +834,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   kept on the hub (state `release.news`, at most 8, the newest), also while she sleeps or her computer is away. Audited
   `audit.prompt` as `system`, reason `release news`, and sent as the hub's (`sentBy: system`, «Who sent a prompt»; its mark keeps it
   `untrusted`); a prompt sent to her meanwhile waits for it. One that was never typed (`lysica.news.failed`, `again: true`, `error` the reason, said once while it is the same: `words stand in its prompt box`, or
-  `its computer runs an older Fleet, …` for a node before `session.note`) is tried again after a minute; one that waits for its Enter or her turn (`queued`) is no failure; one she did not take, or whose answer was lost, is not repeated. `fleet_status` counts what the live release changed
+  `its computer runs an older Fleet, …` for a node before `session.note`) is tried again after a minute; one that waits for its Enter or her turn (`queued`) is no failure; one she did not take, or whose answer was lost, is not repeated. `fleet_status` says in fixed words why a computer has no release (`byHand`) or was skipped (`why`; «Releases», «The rollout»), and counts what the live release changed
   (`release.changes`: `total`, `dropped`), never its commit lines (A-3). Asked what is new, she takes them from a note that fits that record (the same release, as many changes; in
   her conversation or found with `memory_search`), as quoted news and not proof, else from a worker's `git log`.
 - **Her base camp:** the first time, the owner answers Claude Code's folder question ("Let her in": the trust route).
@@ -1668,7 +1668,9 @@ folder without its marker).
   `npm run k8s -- prod deploy` in the cluster, and a restart of a bare keeper from the updated checkout.
 - **The rollout:** after the hub commits, it updates the nodes one at a time with the `node.update {release}` RPC. The
   order is the node with the fewest live sessions first, and the supervisor's node last. Skipped: nodes on that
-  release, offline nodes, nodes without a keeper. The rollout stops at the first node that fails. A hub replaced by a
+  release, offline nodes, nodes without a keeper. The last run Fleet from a folder of its code (`npm run node`; `byHand` in `@fleet/protocol`: no `keeper`, and no `release`), which is meant so and no fault:
+  their owner updates them there (pull, `npm ci`, start the node again), and which commit they run the hub is not told. So `skipped` and `release: null` are never shown alone: `fleet_status` gives such a node
+  `byHand` and each skipped one of the rollout `why`, in fixed words (an offline one: release again once it is online), and the page says it on the computer's row (once the hub runs a release) and as it asks before one, and does not count it as behind. The rollout stops at the first node that fails. A hub replaced by a
   new release stops its rollout silently (the new hub runs its own); rolled back to, it starts it again once the
   nodes it still had to move have redialled it (5 s at most). A hub that
   crashed and was restarted, or a restarted keeper, does not pick a rollout up: release again (the hub already runs

@@ -1,8 +1,10 @@
 // The owner's computers and what Fleet itself runs: one line per computer (online, its Claude Code, its release), and
 // the «Release» button with its rollout (ADR-006). The keeper builds the commit, starts it beside the running hub,
-// switches only once it is healthy, then updates each computer when its sessions are between turns.
+// switches only once it is healthy, then updates each computer when its sessions are between turns. One that runs from a folder
+// of Fleet's code is not among them: it is not behind, and its row says so and what updates it.
 import { useEffect, useState } from 'react';
 import type { HubInfo, NodeInfo } from '@fleet/protocol';
+import { byHand } from '@fleet/protocol/browser';
 import { errorText, named, post, ui } from '../data/index.ts';
 import { ComputerTakes, nodeTone, relTime, shortPath, TONE_WORDS, ToneBadge, useFull } from '../kit/index.ts';
 import { ConnectComputer } from './ConnectComputer.tsx';
@@ -14,14 +16,14 @@ export function ComputersPanel({ nodes, hub }: { nodes: NodeInfo[]; hub: HubInfo
     <section data-testid="computers-panel">
       {nodes.map((n) => <NodeRow key={n.id} node={n} hubRelease={hub?.release ?? null} />)}
       {nodes.length === 0 && <><p className="muted small">None connected yet. Run this in Fleet's folder on the computer you want to use:</p><ConnectComputer /></>}
-      {hub && <ReleaseBar hub={hub} />}
+      {hub && <ReleaseBar hub={hub} own={nodes.filter(byHand).map((n) => n.name)} />}
     </section>
   );
 }
 
 function NodeRow({ node, hubRelease }: { node: NodeInfo; hubRelease: string | null }) {
   const full = useFull().has(node.id) && node.online;
-  const behind = node.online && !!hubRelease && node.release !== hubRelease;
+  const own = !!hubRelease && byHand(node), behind = node.online && !!hubRelease && !own && node.release !== hubRelease;
   return (
     <div className="node" data-testid={`node-card-${node.name}`} title={`${node.hostname} · ${node.roots.map(shortPath).join(', ')}`}>
       <div className="grow min0">
@@ -33,15 +35,18 @@ function NodeRow({ node, hubRelease }: { node: NodeInfo; hubRelease: string | nu
           Claude Code {node.claudeVersion ?? '?'}
           {(node.keeper || node.release) && <> · <span data-testid="node-release">release <span className="mono">{short(node.release)}</span></span></>}
           {behind && <> <ToneBadge tone="quiet">behind</ToneBadge></>}
+          {own && <> · runs from a folder of Fleet's code</>}
           {!node.online && <> · seen {relTime(node.lastSeen)}</>}
         </div>
+        {own && <div className="muted small" data-testid="node-by-hand">Releases leave it as it is; which commit it runs is not known here. To update it, pull the code there, run <code>npm ci</code> and start its node again.</div>}
         {node.online && <ComputerTakes id={node.id} />}
       </div>
     </div>
   );
 }
 
-function ReleaseBar({ hub }: { hub: HubInfo }) {
+/** `own`: the computers that no release moves (protocol, byHand). */
+function ReleaseBar({ hub, own }: { hub: HubInfo; own: string[] }) {
   // Optimistic: the switch moves under the owner's finger; the hub's broadcast (or an error) settles it.
   const [allow, setAllow] = useState(hub.supervisor);
   useEffect(() => setAllow(hub.supervisor), [hub.supervisor]);
@@ -51,7 +56,8 @@ function ReleaseBar({ hub }: { hub: HubInfo }) {
   const release = () => ui.open({
     kind: 'confirm', title: `Release ${hub.branch}?`, confirmLabel: 'Release',
     body: 'Fleet builds this commit and starts the new hub beside the running one. It switches over only once the new hub is healthy, and goes back'
-      + ' if it is not. Then each computer restarts into it once its sessions are between turns; their conversations resume.',
+      + ' if it is not. Then each computer restarts into it once its sessions are between turns; their conversations resume.'
+      + (own.length ? ` ${own.join(', ')} ${own.length > 1 ? 'stay as they are: they run' : 'stays as it is: it runs'} from a folder of Fleet's code.` : ''),
     onConfirm: async () => {
       const out = await post<{ release: string; current: boolean }>('/api/release', { ref: hub.branch });
       ui.toast('ok', out.current ? `Already on ${short(out.release)}: updating the computers` : `Releasing ${short(out.release)}`);

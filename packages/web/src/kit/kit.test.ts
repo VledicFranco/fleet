@@ -148,6 +148,7 @@ test('releases read as steps: the short commit, the reason it failed, a restart 
   assert.equal(eventDetail(event('audit.release', { ref: 'origin/main', refused: 'only the owner' })), 'only the owner');
   assert.equal(eventDetail(event('audit.release', { ref: 'v2' })), 'v2');
   assert.equal(eventTone(event('node.update.failed', { release: sha })), 'err');
+  assert.equal(eventText(event('release.rollout.done', { release: sha, nodes: ['alpha'] })), 'Updating the computers is done', 'one that its owner updates by hand is not among them');
   assert.equal(eventTone(event('node.disconnected', { name: 'alpha' })), 'warn');
   const restart = event('node.disconnected', { name: 'alpha', update: true, reason: 'restarting into release 0123456789ab' });
   assert.deepEqual([eventText(restart), eventTone(restart), eventDetail(restart)], ['Computer is restarting', 'plain', 'restarting into release 0123456789ab']);

@@ -173,7 +173,7 @@ const EVENT_TEXT: Record<string, string> = {
   'release.failed': 'Release did not go out',
   'release.rolled-back': 'New hub rolled back',
   'release.rollout.started': 'Updating the computers',
-  'release.rollout.done': 'Every computer runs the new release',
+  'release.rollout.done': 'Updating the computers is done',
   'release.rollout.failed': 'A computer could not update',
   'node.update.preparing': 'Computer is getting the new release',
   'node.update.draining': 'Computer waits for its sessions to finish their turns',
