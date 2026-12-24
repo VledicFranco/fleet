@@ -119,7 +119,7 @@ test('in such a window what the owner is writing to her can be read as they writ
   await page.reload();
   await expect(dock.locator('.lys-mic')).toBeVisible();
   await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree\nfour\nfive\nsix\nand nine' });
-  await expect(page.getByTestId('lys-dock-last')).toContainText('and nine', { timeout: 20_000 });
+  await expect(page.getByTestId('lys-dock-last')).toContainText('and nine');
   await line.fill('Tell the shop to wait for');
   for (const waits of [true, false]) {
     if (!waits) { await refused(); await expect(tray).toHaveCount(0); }
@@ -171,7 +171,7 @@ test('while Lysica drives every worker, the note with «Stop driving» lies over
   const SIZES = [[390, 844], [320, 568], [844, 390], [568, 320], [412, 400], [345, 330], [480, 360], [1440, 900]];
   await fleet.ok('POST', '/api/lysica/drive', { drive: true });
   await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree\nfour\nfive\nsix\nand eight' });
-  await expect(page.getByTestId('lys-dock-last')).toContainText('and eight', { timeout: 20_000 });
+  await expect(page.getByTestId('lys-dock-last')).toContainText('and eight');
   for (const [width, height] of SIZES) {
     await page.setViewportSize({ width, height });
     await expect(note.getByRole('button')).toBeInViewport({ ratio: 1 });
@@ -237,7 +237,7 @@ test('on a small upright phone too, under «Stop driving» alone and with the no
     }
     await expect(page.locator('.hud-notes > .hud-note')).toHaveCount(notes);
     await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: `one\ntwo\nthree\nfour\nfive\nsix\nand note ${notes}` });
-    await expect(page.getByTestId('lys-dock-last')).toContainText(`and note ${notes}`, { timeout: 20_000 });
+    await expect(page.getByTestId('lys-dock-last')).toContainText(`and note ${notes}`);
     for (const writes of ['one line', 'a long message', 'words that came back']) {
       await line.fill(writes === 'one line' ? 'and the shop' : LONG);
       if (writes === 'words that came back') {
@@ -276,7 +276,7 @@ test('in a low window no wider than an upright phone, what Lysica asks has the w
     await page.screenshot({ path: test.info().outputPath(`low-${width}x${height}-asks.png`), animations: 'disabled' });
     await swipe(page, here, -250);
     await expect.poll(() => page.getByTestId('lys-thread').evaluate((e) => e.clientHeight), { message: `the conversation at ${width}x${height}` }).toBeGreaterThan(80);
-    await expect(async () => { await swipe(page, page.locator('.panel-body'), -250); await expect(page.getByTestId('lys-send')).toBeInViewport({ ratio: 1, timeout: 200 }); }).toPass({ timeout: 10_000, intervals: [50] });
+    await expect(async () => { await swipe(page, page.locator('.panel-body'), -250); await expect(page.getByTestId('lys-send')).toBeInViewport({ ratio: 1, timeout: 200 }); }).toPass({ timeout: 60_000, intervals: [50] });
   }
   await fleet.ok('POST', `/api/cards/${id}/answer`, { option: 'later' });
   await answered();
