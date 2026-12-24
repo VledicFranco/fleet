@@ -232,7 +232,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     const marked = async () => {
       const text = str(c.body.words, 'words'), age = c.body.age ?? 0;
       if (typeof age !== 'number' || !(age >= 0)) throw new HttpError(400, 'age is how long ago it was first sent, in ms');
-      return marks.once(c.body.mark, { session: c.params[0], text, age }, (type) => prompt(c, { text, type }));
+      return marks.once(c.body.mark, { session: c.params[0], text, age }, (type) => prompt(c, { text, type }), c.countOnce);
     };
     const told = await (c.body.mark === undefined ? prompt(c) : marked());
     c.res.statusCode = told.status;

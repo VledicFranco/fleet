@@ -46,11 +46,12 @@ export function createServer({ hub, auth, webDir, features, grants = null }: Ser
       res.end(JSON.stringify(body));
     };
     // Who asked, once known: a refusal with words for the owner alone (HttpError.forOwner, N-7) gives them only to the owner.
-    let actor: Actor | undefined;
+    let actor: Actor | undefined, once = false;
+    const count = (status: number) => { if (status >= 400) answered(req, status, url.pathname, actor); };
     try {
       if (!url.pathname.startsWith('/api/')) return serveStatic(webDir, url.pathname, res, hub.handingOver);
-      // Once it ended, whole or cut off. A caller who left before any answer was given none.
-      res.once('close', () => { if (res.headersSent && res.statusCode >= 400) answered(req, res.statusCode, url.pathname, actor); });
+      // Once it ended, whole or cut off. A caller who left before any answer was given none. What is done once counts as that ends (Ctx.countOnce).
+      res.once('close', () => { if (res.headersSent && !once) count(res.statusCode); });
       // No password (ADR-013): a browser's request must come from the hub's own page, by a name the hub answers to.
       const refused = auth.browserRefusal(req, url.pathname);
       if (refused) return json(403, { error: refused, refused: true });
@@ -86,7 +87,7 @@ export function createServer({ hub, auth, webDir, features, grants = null }: Ser
       // Whether her MCP server says it answers states only, and only hers: without it, what the hub serves her counts
       // stricter, never looser (ADR-007, «Her MCP may be older than the hub»).
       const mcp = actor === 'supervisor' && req.headers[MCP_HEADER] === MCP_STATES_ONLY ? MCP_STATES_ONLY : undefined;
-      const ctx: Ctx = { req, res, actor, body, params, url, apiToken: auth.apiTokenForSupervisor(), vaultSession, mcp };
+      const ctx: Ctx = { req, res, actor, body, params, url, apiToken: auth.apiTokenForSupervisor(), vaultSession, mcp, countOnce: () => { once = true; return count; } };
       const out = await hit.route.h(ctx);
       if (res.headersSent) return; // the route answered with bytes (a picture, speech)
       return json(res.statusCode && res.statusCode !== 200 ? res.statusCode : 200, out ?? { ok: true });

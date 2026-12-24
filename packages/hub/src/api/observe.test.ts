@@ -4,7 +4,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import net, { type AddressInfo } from 'node:net';
 import { WebSocket } from 'ws';
-import { COUNTED_NAMES, type Counted, type CountedDay } from '@fleet/protocol';
+import { COUNTED_NAMES, MARK_LATE_MS, type Counted, type CountedDay } from '@fleet/protocol';
 import { Auth, loadSecrets } from '../auth/index.ts';
 import { HttpError } from '../errors.ts';
 import { Observe } from '../observe/index.ts';
@@ -13,7 +13,7 @@ import { hubFeatures, routerOf } from './features.ts';
 import { observeRoutes } from './observe.ts';
 import type { Router } from './router.ts';
 import { createServer } from './server.ts';
-import { owner, until, world } from './world.testkit.ts';
+import { arrived, owner, until, world } from './world.testkit.ts';
 
 /** The API of a hub with these features (its own, unless a test has some), and the ways to call it: as the owner, the supervisor or nobody. */
 async function api(t: TestContext, routes?: (r: Router) => void, told?: Feature['answered']) {
@@ -45,8 +45,15 @@ async function api(t: TestContext, routes?: (r: Router) => void, told?: Feature[
   const lines = async () => (await counted()).days.flatMap((d) => d.calls.map((c) => `${c.feature} | ${c.route} | ${c.caller} | ${c.refused} ${c.failed}`)).sort();
   /** What is in the hub's file of it, once it is written. */
   const kept = () => { counts.standby!(false); return [...w.db.state('observe.days', (v) => v as CountedDay).all().values()]; };
-  return { w, base, call, hangUp, counted, lines, kept };
+  /** What the owner's page sends its session with a mark: it, or a browser by itself, sends the same again until it has an answer. `hangsUp`: leaves before that. */
+  const marked = async (what: 'prompt' | 'answer', mark: string, more: object = {}, hangsUp?: AbortSignal) => {
+    const body = JSON.stringify({ ...(what === 'prompt' ? { words: 'build it' } : { choice: 1 }), mark, ...more });
+    return (await fetch(`http://${base}/api/sessions/s-n1/${what}`, { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body, signal: hangsUp })).status;
+  };
+  return { w, base, call, hangUp, counted, lines, kept, marked };
 }
+/** A message, or an answer, of the owner's that was refused so often, and failed so often. */
+const line = (what: 'prompt' | 'answer', refused: number, failed = 0) => `sessions | POST /api/sessions/:id/${what} | human | ${refused} ${failed}`;
 
 test('O-4 AC-1: a call answered with an error counts under its day, its feature, its route and who called, as refused or as failed', async (t) => {
   const { w, call, counted, lines } = await api(t);
@@ -187,4 +194,51 @@ test('O-4 AC-7: the hub\'s own list runs the counts through its life: they are w
   observe.answered!({ status: 503 });
   await observe.close!();
   assert.deepEqual(kept(), [[3, 1]]);
+});
+
+test('O-4 AC-1 AC-4: a message whose computer goes away over it, sent again and again until that is back, is no fault and sets off no warning: it counts once, as it ends; a fault of that route counts', async (t) => {
+  const { w, lines, kept, marked } = await api(t), n = await w.node('idle', { hold: ['session.marked'] });
+  const warned = () => { kept(); return w.db.recentEvents().filter((e) => e.kind === 'observe.errors').map((e) => e.data.feature); };
+  const first = marked('prompt', 'm1');
+  await arrived(n, 'session.marked');
+  n.close();
+  const told = [await first];
+  await n.left();
+  for (let i = 0; i < 12; i++) told.push(await marked('prompt', 'm1'), await marked('prompt', 'm2'));
+  assert.deepEqual(told, [503, ...Array(24).fill(504)], 'what became of the one is not known, and the other waits for its computer, as the hub has just started');
+  assert.deepEqual([await lines(), warned()], [[], []]);
+  await w.node('idle', { results: { 'session.marked': { refused: 'It asks for a permission: answer that first' } } });
+  assert.deepEqual([await marked('prompt', 'm1'), await marked('prompt', 'm2'), await lines()], [409, 409, [line('prompt', 2)]]);
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(w.hub, 'audit', () => { throw new Error('a bug'); });
+  for (let i = 0; i < 10; i++) assert.equal(await marked('prompt', 'm3'), 500);
+  assert.deepEqual([await lines(), warned()], [[line('prompt', 2, 10)], ['sessions']]);
+});
+
+test('O-4 AC-1: what is told again from its mark counts no second time, a message or an answer: also where whoever sent it first had hung up by then, or the hub before this one had it', async (t) => {
+  const { w, lines, marked } = await api(t), no = 'It asks for nothing', n = await w.node('idle', { hold: ['session.marked', 'session.answer'] });
+  const answers = (says: object) => n.send({ t: 'rpc.result', id: n.held.at(-1)!.id, ...says });
+  const refuses = { prompt: { ok: true, result: { refused: no } }, answer: { ok: false, error: no } };
+  for (const [i, what] of (['prompt', 'answer'] as const).entries()) {
+    const before = await lines(), leaves = new AbortController(), first = marked(what, 'm1', {}, leaves.signal);
+    await until('the node to have it', () => n.held.length > i);
+    leaves.abort();
+    await assert.rejects(first);
+    assert.deepEqual(await lines(), before, 'nobody knows yet how it ends');
+    const again = marked(what, 'm1');
+    answers(refuses[what]);
+    assert.deepEqual([await again, await marked(what, 'm1'), await marked(what, 'm1')], [409, 409, 409]);
+  }
+  assert.deepEqual(await lines(), [line('answer', 1), line('prompt', 1)]);
+  // Too late as it first comes: that is its end, and is told again too.
+  for (let i = 0; i < 2; i++) assert.equal(await marked('prompt', 'm2', { age: MARK_LATE_MS }), 409);
+  assert.deepEqual(await lines(), [line('answer', 1), line('prompt', 2)]);
+  // The hub before this one hears of it and writes it down, and so counted it, while this one asks its computer.
+  const marks = w.db.state('prompts.marks', (v) => v as object), theirs = { session: 's-n1', at: Date.now() };
+  marks.set('m3', theirs);
+  const asks = marked('prompt', 'm3');
+  await until('the question', () => n.held.length > 2);
+  marks.set('m3', { ...theirs, became: { status: 409, body: { error: no, mark: 'm3' } } });
+  answers(refuses.prompt);
+  assert.deepEqual([await asks, await lines()], [409, [line('answer', 1), line('prompt', 2)]]);
 });

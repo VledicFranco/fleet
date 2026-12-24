@@ -9,7 +9,7 @@ import { Day, NOTHING, plus, reached, shown } from './counts.ts';
 /** How often what was counted is written: a hub that is killed loses no more. */
 const WRITE_MS = 10_000;
 
-/** A call of the API as it was answered. No feature or route: its address is no route. No caller: it held no credential the hub takes. */
+/** A call of the API as it ended. No feature or route: its address is no route. No caller: it held no credential the hub takes. */
 export interface Answered { feature?: string; route?: string; caller?: Actor; status: number }
 
 export class Observe {

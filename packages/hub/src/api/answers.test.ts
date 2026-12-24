@@ -22,6 +22,11 @@ const asOwner = async (w: World) => {
 };
 const asks = async (n: Node) => { n.session('awaiting-permission', { pendingPermission: ASKED }); await n.heard(); };
 const given = (n: Node, method: string) => n.calls.filter((c) => c.method === `session.${method}`).length;
+/** The answer YES as the server hands it over; `counted`: each end of it that is to be counted among what fails (O-4). */
+const asked = () => {
+  const counted: number[] = [];
+  return { counted, c: { actor: 'human' as const, body: YES, url: new URL('http://hub/api/sessions/s-n1/answer'), countOnce: () => (status: number) => { counted.push(status); } } };
+};
 const audited = (w: World, kind: string) => w.db.auditEvents().filter((e) => e.kind === `audit.${kind}`).length;
 
 test('sent again, an answer that counted is told as one that did, and is not given to what is asked by then: a permission, a folder, another account', async () => {
@@ -80,6 +85,18 @@ test('sent again while it is on its way, it waits for the same reply; refused, i
   } finally { await w.done(); }
 });
 
+test('an answer under way for longer than a hub waits for the one before it: sent again it gets the same reply, and not that nobody knows', async () => {
+  const w = await world();
+  try {
+    const answers = new Answers(w.hub, 50), { c, counted } = asked(), never = () => assert.fail('given again');
+    let reply = (_: object): void => undefined;
+    const first = answers.once(c, () => new Promise<object>((is) => { reply = is; }), never), again = answers.once(c, never, never);
+    assert.equal(await soon(again, 400), 'still waiting');
+    reply({ ok: true });
+    assert.deepEqual([await first, await again, counted], [{ ok: true }, { ok: true }, []]);
+  } finally { await w.done(); }
+});
+
 test('across a release: the hub that takes over tells what became of it with the one before, once that is known, and gives nothing again', async () => {
   for (const counted of [true, false]) {
     const old = await world();
@@ -105,9 +122,10 @@ test('across a release: the hub that takes over tells what became of it with the
 test('a hub that died over an answer: the next one says that nobody knows, and does not give it again; what cannot be written down is not given', async () => {
   const w = await world(), file = new DatabaseSync(path.join(w.dir, 'fleet.db'));
   try {
-    const c = { actor: 'human' as const, body: YES, url: new URL('http://hub/api/sessions/s-n1/answer') }, never = () => assert.fail('given again');
+    const { c, counted } = asked(), never = () => assert.fail('given again');
     void new Answers(w.hub).once(c, () => new Promise(() => undefined), never);
-    await assert.rejects(new Answers(w.hub, 150).once(c, never, never), (e: { status?: number }) => e.status === 504);
+    await assert.rejects(new Answers(w.hub, 150).once(c, never, never), { status: 504, message: 'what became of this is not known: look at how it stands before you do it again' });
+    assert.deepEqual(counted, [504], 'the hub that died could not count it');
     const n = await w.node('idle'), post = await asOwner(w);
     await asks(n);
     file.exec("CREATE TRIGGER full BEFORE INSERT ON feature_state BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END");

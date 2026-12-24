@@ -296,7 +296,7 @@ test('a hub that has just started waits for the computer that is dialling it aga
     await gone.left();
     assert.deepEqual(await send(IT), { status: 504, body: { error: 'not sent yet: Fleet has just started, and its computer is not back' } });
     const type = async (give: Parameters<Parameters<Marks['once']>[2]>[0]) => ({ status: 200, body: await give(w.hub.sessions.get('s-n1')!) });
-    await assert.rejects(new Marks(w.hub, Date.now() - 60_000).once('m2', { session: 's-n1', text: 'build it', age: 0 }, type), /node n1 is offline/);
+    await assert.rejects(new Marks(w.hub, Date.now() - 60_000).once('m2', { session: 's-n1', text: 'build it', age: 0 }, type, () => () => {}), /node n1 is offline/);
     assert.deepEqual(written(w), []);
     const n = await w.node('idle');
     assert.deepEqual([await send(IT), asked(n)], [ok({ accepted: true }), ['build it']]);

@@ -18,7 +18,7 @@ test('sent again to a hub whose computer is still dialling it: the computer is t
     const { hub, db } = next, marks = new Marks(hub, Date.now() - 60_000), at = Date.now() - 300;
     const type = async (give: Parameters<Parameters<Marks['once']>[2]>[0]) => ({ status: 200, body: await give(hub.sessions.get('s-n1')!) });
     db.state('prompts.marks', (v) => v as object).set('m2', { session: 's-n1', at }); // the hub before it had this one: its computer is asked first
-    const going = [marks.once('m1', { session: 's-n1', text: 'build it', age: 300 }, type), marks.once('m2', { session: 's-n1', text: 'and test it', age: 300 }, type)];
+    const going = [marks.once('m1', { session: 's-n1', text: 'build it', age: 300 }, type, () => () => {}), marks.once('m2', { session: 's-n1', text: 'and test it', age: 300 }, type, () => () => {})];
     await sleep(700);
     const back = await next.node('idle', { results: { 'session.marked': { accepted: true } } });
     await Promise.all(going);

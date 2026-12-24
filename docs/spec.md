@@ -343,7 +343,8 @@ move a session on to a third account. So the page gives each answer a random id 
 - **It is given once**, and audited once. The same request sent again while the first is under way waits for the same reply. Later it gets that it counted (of a move the session, of a task the task, as they are by
   then), or the first one's refusal, status and words, though it might count by now. With another body, or on another route, the mark is refused, 409.
 - **Kept for 7 days**, through `db.state('answers.marks')` (ADR-016): a hash of what was sent, never its words, when it came, and how it ended. It is written before anything is done: where it cannot be, 507, and nothing is done. A
-  hub that finds a mark with no end waits up to 10 s for the hub before it, then answers 504, which the page takes as no reply: it looks whether it is still asked. So it does where a full disk kept the end from being written down.
+  hub that finds a mark with no end waits up to 10 s for the hub before it, then answers 504 (`what became of this is not known: look at how it stands before you do it again`), which the page takes as no reply: it looks whether it is still asked. Of a move chosen in a session's own settings, where
+  nothing was asked, it shows those words. So the hub does where a full disk kept the end from being written down.
 - A hub of an older release takes no notice of it. The supervisor gives none (403), and an answer without one is given each time it comes. A decision card's needs none: the same one again changes nothing.
 
 ### Vault (ADR-010)
@@ -1346,6 +1347,11 @@ she asked for stands in her conversation with Claude; no outside analytics servi
   counts under `none`, and the page's login as `POST /api/login` of no feature. `caller` is who the credential makes them, also where the route is not theirs: `human`, `supervisor`,
   `system` (a session with its vault token), or `nobody` (no credential the hub takes, and every signed route). Nothing else of a call is kept: no id, no address as it was sent, no
   word of what was asked or answered.
+- **What comes with a `mark` counts once,** as it ends, however often it is sent («A message sent twice», «An answer sent twice») and also where its caller had hung up by then. Told again it counts no more, nor does an answer that
+  says only that what became of a message is not known yet (504, 503 `node disconnected`): a computer that goes away over one message is no series of faults. That nobody can tell, or that it came too late, is an end, and a refusal (409).
+  So these numbers do not show a message that nobody sends again, for its page was closed and that browser opened none since; and a computer that takes messages and never answers shows as one such refusal for each, ten minutes later.
+  Counted each time it comes is what was refused before its mark was taken (400, 401, 403, 507, 409 for the mark of another), a bug of the hub's over a message (500), an answer whose end no hub knows (504), and what ended while a full disk
+  kept that from being written down. A start sent again with its `spawnId` counts each time it is answered.
 - **`failures`:** every event whose kind ends in `.failed`, by `kind`. A computer can write any kind of `hook.*`, `session.*`, `account.*` and `node.*`, so of those only what Fleet's own
   code there tells of keeps its name (`account.refresh.failed`, `node.update.failed`, `session.start.failed`), and another counts as `other`.
 - **`tools`:** every tool call of a supervisor's session that ended, by the tool's name: `done` (`hook.PostToolUse`) or `failed` (`hook.PostToolUseFailure`). Only the
@@ -1361,7 +1367,7 @@ she asked for stands in her conversation with Claude; no outside analytics servi
 - **Kept** through `db.state` (`observe.days`, ADR-016). Counts wait in memory and are written every ten seconds, as the hub stands by, as it stops, and after its last answer: a hub
   that is killed loses the last ten seconds at most. During a release both hubs count, and add to the same days; until it writes, what one counted is not in what the other answers. A count that cannot be written is
   one line in the log, is tried again, and changes no answer.
-- **What it does not see:** the page's own files, a WebSocket refused at its upgrade, a request the HTTP parser refused, a caller who hung up before any answer, an answer that began well and
+- **What it does not see:** the page's own files, a WebSocket refused at its upgrade, a request the HTTP parser refused, a caller who hung up before any answer (but to what has a `mark`), an answer that began well and
   broke off, and a tool call of hers whose end Claude Code tells of by no hook. What a computer tells twice, because it was killed before it knew it was heard, counts
   twice. Whoever holds the node token can forge the numbers of her tools (by a session of hers it reports) and of the failures a computer tells of, and so can any session on her computer
   those of her tools ([threat model](standards/threat-model.md) T-2, T-4); neither can put a word of its own into what `fleet_counts` shows.

@@ -16,12 +16,15 @@ route's own pattern, its feature, who called and the status, never the request: 
 nothing it counts, and asks nobody.
 
 ## Ports
-What `api/server.ts` says of each answer that is an error (`Feature.answered`), the hub's bus (`event`), registry (whose session it
+What `api/server.ts` says of each answer that is an error, and of each such end of what is done once (`Feature.answered`, `Ctx.countOnce`), the hub's bus (`event`), registry (whose session it
 is), file (`db.state`: `observe.days`) and `announce`, the zone the owner is in (given by `api/features.ts`), and the clock.
 
 ## Domain
 - **Refused or failed.** A 4xx is Fleet saying no. So is a 503: a part that is off, a computer that is away, a release under way.
   Any other 5xx is a fault. Only faults are told of: refusals are mostly Fleet working as it should.
+- **Once, however often it is sent.** The owner's page sends a message until it knows what became of it, and a browser an answer once more
+  when its line is cut. Counted by what each was answered, one message whose computer was away for 45 seconds was sixteen faults, and set
+  off the day's warning. So what has a mark counts as it ends, by the hub that learns how, and `not known yet` counts as nothing. What the counts then do not show is in the spec.
 - **Ten in a day, and not a share.** Where little happens, one failure of two calls is half. The tenth writes `observe.errors`, in
   the same transaction as the count that reached it: of two hubs on one file one tells it, and after a restart nobody again.
 - **A day is the owner's,** by the zone their page last said, and a count's day is decided as it is counted, not as it is written.

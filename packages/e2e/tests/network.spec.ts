@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
-import type { SessionInfo } from '@fleet/protocol';
+import type { Counted, SessionInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
 import { browserScreen, expectScreen, login, openSession } from '../src/ui.ts';
 
@@ -110,6 +110,9 @@ test('the computer is killed as a message is typed there: nobody can tell, so th
   await page.screenshot({ path: test.info().outputPath('04-nobody-can-tell.png') });
   await page.waitForTimeout(3000);
   expect((await times('as the computer dies'))[0]).toBeLessThanOrEqual(1);
+  // However often the page asked while nobody knew, also in the tests before this one: no fault of Fleet's is counted for it (O-4).
+  const calls = (await fleet.ok<Counted>('GET', '/api/observe')).days.flatMap((d) => d.calls).filter((c) => c.route === 'POST /api/sessions/:id/prompt');
+  expect(new Set(calls.map((c) => c.failed))).toEqual(new Set([0]));
   // Said of its own words alone, and what is sent next goes in.
   await page.getByTestId('composer').fill('quite another thing');
   await expect(page.getByTestId('composer-error')).toHaveCount(0);

@@ -31,8 +31,9 @@ export class Answers {
   /**
    * Gives the answer `c` brings with `give`, the first time its mark comes. Any other time it gets what became of that: the same reply while it is
    * on its way, then its refusal in the same words, or `now`, the reply as it is by now. One without a mark is given each time it comes.
+   * Among what fails (O-4) it counts once, as it ends.
    */
-  async once<T>(c: Pick<Ctx, 'actor' | 'body' | 'url'>, give: () => T | Promise<T>, now: () => T): Promise<T> {
+  async once<T>(c: Pick<Ctx, 'actor' | 'body' | 'url' | 'countOnce'>, give: () => T | Promise<T>, now: () => T): Promise<T> {
     if (c.body.mark === undefined) return give();
     if (c.actor !== 'human') throw new HttpError(403, 'only the owner gives an answer its mark');
     const { data: mark } = MessageMark.safeParse(c.body.mark);
@@ -41,7 +42,8 @@ export class Answers {
     let first: Given;
     try { first = firstOf(this.kept, mark, mine, MARK_KEPT_MS); } catch (e) { throw new HttpError(507, `not given: Fleet could not write down that it was going to (${said(e)})`); }
     if (first.asked !== mine.asked) throw new HttpError(409, 'this mark came with another answer: give each its own');
-    if (first !== mine) return (this.flying.get(mark) as Promise<T> | undefined) ?? this.again(mark, now);
+    const ended = c.countOnce();
+    if (first !== mine) return (this.flying.get(mark) as Promise<T> | undefined) ?? this.again(mark, now, ended);
     const given = (async () => give())();
     this.flying.set(mark, given);
     try {
@@ -49,7 +51,9 @@ export class Answers {
       this.keep(mark, { ...mine, became: { status: 200 } });
       return reply;
     } catch (e) {
-      this.keep(mark, { ...mine, became: e instanceof HttpError ? { status: e.status, error: e.forOwner ?? e.message } : { status: 500, error: said(e) } });
+      const became = e instanceof HttpError ? { status: e.status, error: e.forOwner ?? e.message } : { status: 500, error: said(e) };
+      ended(became.status);
+      this.keep(mark, { ...mine, became });
       throw e;
     } finally { this.flying.delete(mark); }
   }
@@ -59,12 +63,14 @@ export class Answers {
     try { this.kept.set(mark, given); } catch (e) { console.error(`[fleet-hub] what became of an answer could not be written down: ${said(e)}`); }
   }
 
-  private async again<T>(mark: string, now: () => T): Promise<T> {
+  private async again<T>(mark: string, now: () => T, ended: (status: number) => void): Promise<T> {
     for (const end = Date.now() + this.elsewhereMs; ; await sleep(100)) {
       const became = this.kept.get(mark)?.became;
       if (became?.error !== undefined) throw new HttpError(became.status, became.error);
       if (became) return now();
-      if (Date.now() >= end) throw new HttpError(504, 'what became of this answer is not known: look whether it is still asked');
+      if (Date.now() < end) continue;
+      ended(504); // the hub that died over it, or could not write it down, may not have counted it
+      throw new HttpError(504, 'what became of this is not known: look at how it stands before you do it again');
     }
   }
 }

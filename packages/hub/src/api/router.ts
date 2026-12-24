@@ -24,6 +24,11 @@ export interface Ctx {
    * (common.ts countUnfilteredRead), and the gate's audit says it was missing.
    */
   mcp?: typeof MCP_STATES_ONLY;
+  /**
+   * For what is done once however often it is sent (marks.ts, answers.ts): from here on this call is not counted among what fails (O-4) by its own
+   * answer, which may say that nothing is known yet, or tell an end again. What it gives is called with the status it ended in, by the one call that ends it.
+   */
+  countOnce(): (status: number) => void;
 }
 export type Handler = (c: Ctx) => Promise<unknown> | unknown;
 /**

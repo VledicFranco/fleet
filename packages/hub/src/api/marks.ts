@@ -12,6 +12,7 @@ import type { Hub } from '../fleet/index.ts';
 import type { FeatureState } from '../store/index.ts';
 import { refs } from './common.ts';
 import { firstOf, hashOf } from './once.ts';
+import type { Ctx } from './router.ts';
 
 /** What a prompt's sender is told, with its status. */
 export interface Told { status: number; body: object }
@@ -83,8 +84,11 @@ export class Marks {
 
   private get kept(): FeatureState<Kept> { return this.hub.db.state('prompts.marks', (v) => Kept.parse(v)); }
 
-  /** Sends it with `send` the first time its mark comes; any other time it is told what became of it then. Throws while that is not known: to be sent again. */
-  async once(given: unknown, { session, text, age }: Message, send: Send): Promise<Told> {
+  /**
+   * Sends it with `send` the first time its mark comes; any other time it is told what became of it then. Throws while that is not known: to be sent again.
+   * Among what fails (O-4) it counts once, as what became of it is known, and until then as nothing: only a bug of the hub's counts each time.
+   */
+  async once(given: unknown, { session, text, age }: Message, send: Send, countOnce: Ctx['countOnce']): Promise<Told> {
     const { data: mark } = MessageMark.safeParse(given);
     if (mark === undefined) throw new HttpError(400, 'mark is a text of 1 to 64 characters');
     const s = this.hub.sessions.get(session), hides = s && inPlaceOfWords(s), words = hashOf(text);
@@ -92,22 +96,31 @@ export class Marks {
     let first: Kept;
     try { first = firstOf(this.kept, mark, mine, MARK_KEPT_MS); } catch (e) { throw new HttpError(507, `not sent: Fleet could not write down that it was going to (${said(e)})`); }
     if (first.session !== session || (first.words !== undefined && first.words !== words)) throw new HttpError(409, 'this mark came with another message: give each its own');
-    const going = this.flying.get(mark);
+    const ended = countOnce(), going = this.flying.get(mark);
     if (going) return going;
-    if (first.became) return first.became;
+    if (first.became) {
+      if (first === mine) ended(first.became.status);
+      return first.became;
+    }
     const m: Mine = { session, text, sentAt: Math.min(mine.at - age, first.at), late: age >= MARK_LATE_MS };
-    const became = (first === mine ? this.first(mark, first, m, send) : this.again(mark, first, m, send)).then((t) => this.keep(mark, first, t)).finally(() => this.flying.delete(mark));
+    const became = (first === mine ? this.first(mark, first, m, send) : this.again(mark, first, m, send))
+      .then((t) => this.keep(mark, first, t, ended))
+      .catch((e: unknown) => { if (!(e instanceof HttpError)) ended(500); throw e; })
+      .finally(() => this.flying.delete(mark));
     this.flying.set(mark, became);
     return became;
   }
 
   private marked(mark: string, t: Told): Told & { body: Record<string, unknown> } { return { status: t.status, body: { ...t.body, mark } }; }
 
-  private keep(mark: string, first: Kept, t: Told): Told {
+  private keep(mark: string, first: Kept, t: Told, ended: (status: number) => void): Told {
     const became = this.marked(mark, t);
     if (t.status >= 400 && !('unknown' in t.body)) this.hub.prompts.notSent(first.session, mark); // of the first try it may still wait there
     // A disk that is full by now takes nothing from the answer: sent again, the computer is asked.
-    try { this.kept.set(mark, { ...first, became }); } catch (e) { console.error(`[fleet-hub] what became of a message could not be written down: ${said(e)}`); }
+    try {
+      if (!this.kept.get(mark)?.became) ended(t.status); // else the other hub of a release heard it too, and counted it
+      this.kept.set(mark, { ...first, became });
+    } catch (e) { console.error(`[fleet-hub] what became of a message could not be written down: ${said(e)}`); }
     return became;
   }
 
