@@ -43,8 +43,8 @@ export async function world(shared?: string, release: string | null = null, vaul
   cuts?.serve();
   // The runner's own timer is an hour away: a test ticks it by hand.
   const tasks = more.tasks ? new TaskRunner(hub, db.tasks, { tickMs: 3_600_000, log: () => {}, held: (id) => cuts?.holds(id) ?? false }) : null;
-  // With the cards, bound as in parts.ts.
-  const rules = cards ? new RuleDesk(hub, rulePorts(hub, cards, cuts ?? { holds: () => false }, tasks?.workers), { tickMs: 3_600_000, now: more.cards?.now }) : null;
+  // With the cards, bound as in parts.ts; without a runner no worker has a task.
+  const rules = cards ? new RuleDesk(hub, rulePorts(hub, cards, cuts ?? { holds: () => false }, tasks?.workers ?? { stoppedByHand: () => () => {} }), { tickMs: 3_600_000, now: more.cards?.now }) : null;
   rules?.serve();
   const feed = more.digest ? new MemoryFeed(hub, new MemoryStore(':memory:'), null, { retentionDays: 1, tickMs: 3_600_000 }) : null;
   const digest = feed ? new Digest(hub, feed.store) : undefined;

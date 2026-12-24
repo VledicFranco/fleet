@@ -104,8 +104,8 @@ export function Decisions({ items, count, elsewhere = false, lost, greeted, retu
   // How far the list is scrolled: on the folded sheet the count goes up with it (decisions.css, --up). One that is drawn anew stands at its beginning.
   const listed = shown.length > 0, up = () => head.current?.style.setProperty('--up', `${list.current?.scrollTop ?? 0}px`);
   useLayoutEffect(up, [listed]);
-  // Nothing counts, so what stands there is a rule that is offered. Folded beside the canvas none of it is in sight: its head names it.
-  const named = elsewhere || (!open && !sheet);
+  // Where a rule is offered and nothing counts, the head names it: folded beside the canvas none of it is in sight. Without one, what stands there was just answered.
+  const named = items.some((d) => d.kind === 'rule') && (elsewhere || (!open && !sheet));
   // Gone from under the pointer or the focus, the tray is told of neither leaving.
   const there = rows.length > 0;
   useEffect(() => { if (!there) { byKey.current = false; forget(true); } }, [there]);

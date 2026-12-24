@@ -61,3 +61,15 @@ test('H-10 AC-1: the head of the tray names a rule that is alone in it where non
     await p.close();
   }
 });
+
+test('H-10 AC-1: the head of the tray says «A rule?» only where one is offered: not over a question that was just answered and still stands there, with her folder asked about in the dock', async () => {
+  for (const open of [false, true]) {
+    const p = await draw(tray([], { sheet: true, open, elsewhere: true }, [asks]));
+    assert.equal(p.text('needs-you-toggle'), '1thing needs you');
+    await p.show(tray([], { sheet: true, open, elsewhere: true }));
+    assert.deepEqual([p.text('needs-you-toggle'), p.text('quick-approve')], ['', 'Approve']);
+    await p.show(tray([offer], { sheet: true, open, elsewhere: true }));
+    assert.equal(p.text('needs-you-toggle'), 'A rule?');
+    await p.close();
+  }
+});

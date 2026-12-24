@@ -49,8 +49,15 @@ const asks = (worker: string) => hers<Record<string, unknown>>('fleet_card_ask',
   act: { kind: 'session.stop', option: 'end', session: worker }, rule: { idleHours: 12, perDay: 5, days: 30 },
 });
 const stateOf = async (name: string) => (await fleet.state()).sessions.find((s) => s.id === workers.get(name)!.id)?.state;
-/** Until its computer said what the worker takes: the first word on it has no CPU yet, and then nobody can say that nothing is at work. */
-const quiet = (name: string) => expect.poll(async () => (await fleet.ok<{ nodes: NodeResources[] }>('GET', '/api/resources')).nodes[0]?.sessions.find((s) => s.sessionId === workers.get(name)!.id)?.cpuPct ?? 'not known', { timeout: 60_000 }).toBeLessThan(10);
+/**
+ * Until its computer said what the worker takes, and said so by the clock that was put forward: by an older word it has not been idle for so long there.
+ * The first word on it has no CPU yet, and then nobody can say that nothing is at work.
+ */
+const quiet = (name: string) => expect.poll(async () => {
+  const [node] = (await fleet.ok<{ nodes: NodeResources[] }>('GET', '/api/resources')).nodes;
+  if (!(Date.parse(node?.at) > Date.now() + 12 * 3_600_000)) return 'nothing yet by its new clock';
+  return node.sessions.find((s) => s.sessionId === workers.get(name)!.id)?.cpuPct ?? 'not known';
+}, { timeout: 60_000 }).toBeLessThan(10);
 const WORDS = 'Without asking you, end any worker, one you started too, once it has done nothing for 12 hours. What it left running ends with it. At most 5 in 24 hours, for 30 days.';
 
 test('H-10 AC-1 AC-2 AC-6: a card is answered, its rule granted by its words, and the next act of that kind is done and logged, not asked', async ({ page }) => {

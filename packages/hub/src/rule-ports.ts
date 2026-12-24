@@ -6,7 +6,7 @@ import type { Hub } from './fleet/index.ts';
 import type { RulePorts } from './standing-rules/index.ts';
 import { stopSession, type TaskRunner } from './tasks/index.ts';
 
-export const rulePorts = (hub: Hub, cards: CardDesk, cuts: Pick<Cuts, 'holds'>, workers: TaskRunner['workers'] | undefined): RulePorts => ({
+export const rulePorts = (hub: Hub, cards: CardDesk, cuts: Pick<Cuts, 'holds'>, workers: Pick<TaskRunner['workers'], 'stoppedByHand'>): RulePorts => ({
   card: (id) => cards.find(id),
   waits: (id) => cuts.holds(id) || cards.shown().some((c) => c.asker.sessionId === id) || hub.db.pendingSuggestions().some((x) => x.sessionId === id),
   stop: (s) => stopSession(hub, workers, s),

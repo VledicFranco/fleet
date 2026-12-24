@@ -20,6 +20,8 @@ test('H-10 AC-2: whatever the rule does not cover for certain is asked, with why
     // By its own clock, which is hours behind this hub's, it has done nothing for an hour less than the rule says; or that clock tells no time.
     ['not-idle', (w) => w.takes({ s1: 0, s2: 0 }, new Date(w.clock.t - 25 * HOUR).toISOString())],
     ['not-idle', (w) => w.takes({ s1: 0, s2: 0 }, 'soon')],
+    // By this hub's clock it has not either, though by its computer's own, which is ahead, it has.
+    ['not-idle', (w) => { w.session('s2', { stateAt: new Date(w.clock.t - 23 * HOUR).toISOString() }); w.takes({ s1: 0, s2: 0 }, new Date(w.clock.t + 2 * HOUR).toISOString()); }],
     ['running', (w) => w.takes({ s1: 0, s2: RULES.quietCpuPct + 1 })],
     ['running', (w) => w.takes({ s1: 0, s2: null })],
     ['running', (w) => w.takes({ s1: 0 })],
