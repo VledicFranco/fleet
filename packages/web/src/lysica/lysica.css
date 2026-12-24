@@ -202,8 +202,8 @@
 @media (max-height: 800px) { .lys-panel:has(.lys-ask) .lys-composer:not(:has(.hearing, .lys-mic.busy, textarea:enabled)) { display: none; } }
 @container panel (max-width: 560px) { .lys-panel:has(.asked-lasting) .lys-composer:not(:has(.hearing, .lys-mic.busy, textarea:enabled)) { display: none; } }
 /* Under the conversation. A long one gives way to its answers, and says how much of it is missing (app.css, .asked-for); opened, it takes the
-   conversation's place and scrolls as a whole. It scrolls so too where there is no room for even a line of it over them: nothing in it is
-   ever out of reach. */
+   conversation's place and scrolls as a whole. It scrolls so too where there is no room for even a line of it over them, or for a website's
+   name, which stands whole: nothing in it is ever out of reach. */
 .lys-ask { flex: 0 1 auto; min-height: 0; max-height: 60%; overflow: hidden auto; margin: 0 14px 10px; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--r-2); border: 1px solid var(--box); background: rgba(242, 184, 75, .08); }
 .lys-ask > :not(.asked-for) { flex: none; }
 .lys-ask:has(.asked-lines.open) { max-height: 100%; }
@@ -349,7 +349,7 @@
   .lys-inputrow:not(:has(.lys-mic)) :is(.lys-send, .lys-stop) { margin-left: auto; }
 }
 /* A short phone, while she asks: the line to her, the words under her switch and the space around the conversation go at once;
-   the conversation shrinks next, down to nothing; only then do the question's own words scroll. Its answers never do. */
+   the conversation shrinks next, down to nothing; only then do a command's own words scroll, and last the question as a whole. */
 @media (max-height: 800px) { @container panel (max-width: 560px) {
   .lys-ask { max-height: none; }
   .lys-panel:has(.lys-ask) .lys-thread { padding-block: 0; }

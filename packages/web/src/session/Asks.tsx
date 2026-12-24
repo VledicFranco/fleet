@@ -69,9 +69,9 @@ function PermissionPanel({ s }: { s: SessionInfo | null }) {
   if (!q) return null;
   return (
     <div className={`banner banner-needs permission${q.gone ? ' gone' : ''}`} data-testid={q.gone ? undefined : 'permission-panel'}>
-      <div><Icon name="alert" /> <span className="grow min0"><b>Claude wants permission</b>{q.asked ? <> for <code>{q.asked.tool}</code></> : null}</span></div>
+      <div><Icon name="alert" /> <span className="grow min0"><b>Claude wants permission</b>{q.asked?.tool && <> for <code>{q.asked.tool}</code></>}</span></div>
       {q.asked?.summary && <p className={q.asked.className} data-testid="perm-asked">{q.asked.summary}</p>}
-      {q.asked?.lasting && <p className="asked-lasting" data-testid="perm-lasting">{q.asked.lasting}</p>}
+      {q.asked?.lasting && <p className="asked-lasting" data-testid="perm-lasting"><Icon name="shield" size={13} />{q.asked.lasting}</p>}
       <div className="answers">
         <AnswerButton className="btn btn-primary" {...q.press(1)} data-testid="perm-1"><Icon name="check" /> Approve</AnswerButton>
         <AnswerButton className="btn btn-danger" {...q.press(3)} data-testid="perm-3">Deny</AnswerButton>

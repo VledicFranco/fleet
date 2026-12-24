@@ -263,10 +263,10 @@ section { margin-bottom: 22px; }
 /* A plan, and what is said of a website, are words (kit/attention.ts, askedClass): in the page's letters, and broken between them. */
 .asked-words { font-size: 13px; }
 .asked-words > .asked-lines { font-family: inherit; word-break: normal; overflow-wrap: anywhere; }
-/* Where there is no room for all of it, it gives way before anything else does, and scrolls. Not a website's name (.asked-site), which is open from
+/* Where there is no room for all of it, it gives way before anything else does, and scrolls; read to its end, what is under it. Not a website's name (.asked-site), which is open from
    the first moment: there the panel, the tray's list or her question scrolls, and its answers come after its end. It is cut through the middle of a line
    (`--cut`, asked.tsx) at any height, and the words under it say how much is missing: never less in sight than a line and a half and they. */
-.asked-lines:not(.open) { overflow-y: auto; overscroll-behavior: contain; -webkit-mask: linear-gradient(#000 calc(var(--cut) - .35lh), transparent calc(var(--cut) + .1lh)); mask: linear-gradient(#000 calc(var(--cut) - .35lh), transparent calc(var(--cut) + .1lh)); }
+.asked-lines:not(.open) { overflow-y: auto; -webkit-mask: linear-gradient(#000 calc(var(--cut) - .35lh), transparent calc(var(--cut) + .1lh)); mask: linear-gradient(#000 calc(var(--cut) - .35lh), transparent calc(var(--cut) + .1lh)); }
 .asked-for:has(> .asked-more) { min-height: calc(1.5lh + 23px); }
 .asked-for:has(> .open) { flex: none; min-height: auto; }
 /* The keyboard goes on from here once its button is gone: its place is seen, a finger's is not. */
@@ -274,9 +274,10 @@ section { margin-bottom: 22px; }
 /* As high as a press must be, over the last lines and not under itself, where the answers are; it takes 22 px. */
 .asked-more { position: relative; flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; height: var(--press); margin: calc(22px - var(--press)) 0 0 -4px; padding: calc(var(--press) - 22px) 14px 0 4px; border: 0; background: none; color: var(--accent-2); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .asked-more:hover { color: var(--text); }
-/* What the yes that stops the asking allows of a website (kit/attention.ts, lastingText): by itself under what is asked, and near to it. It
-   never scrolls, and is no part of what is cut and counted. */
+/* What the yes that stops the asking allows of a website (kit/attention.ts, lastingText): by itself under its name, and near to it, and no part of
+   what is cut and counted. The shield before it is Fleet's: what is asked may hold the same words, but no drawing. */
 .asked-lasting { margin: -4px 0 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.asked-lasting > .icon { margin-right: 4px; vertical-align: -2px; color: var(--warn); }
 /* In a session's panel: what its bar, its card, the answers, the prompt box and, in one column, the keys leave of the screen, and never less than five lines. */
 .permission .asked-lines:not(.open) { max-height: max(5lh, 100vh - var(--rest, 520px)); max-height: max(5lh, 100dvh - var(--rest, 520px)); }
 /* A question or a card that was answered, or is over by itself (kit/moved.ts): it keeps its place a moment and takes no tap.

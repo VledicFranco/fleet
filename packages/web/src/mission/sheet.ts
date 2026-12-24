@@ -16,6 +16,8 @@ export const sheetWithin = (took: number, free: number): number => Math.min(took
 /**
  * What `read` finds on the page, looked for after every drawing. It is set only when it is another: while some other change of the page
  * still waits, React draws again for the same value too, and the page would go round until React gives it up (its error 185: no canvas, no tray).
+ * What waits is useSheet's object, made anew at each of those drawings, so both places that use this need it (useStanding, and firstHeight in
+ * Mission.tsx): where either sets the same value again, tray.spec.ts is red as a phone is turned and as its address bar moves.
  */
 export function useDrawn<T extends HTMLElement | number | null>(read: () => T, before: T): T {
   const [it, setIt] = useState(before);

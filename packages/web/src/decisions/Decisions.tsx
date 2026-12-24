@@ -4,7 +4,7 @@
 // about to answer keeps its place, and what is new waits behind it; only what holds up work passes news that nobody touches.
 // What was answered stays a moment, taking no tap. A card that moved all the same takes none either, until it stood still
 // (kit, AnswerButton). The cards are built by decide.ts; this file draws them and sends the answer to the hub.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { answer, errorText, notAnswered, post, ui, type Press } from '../data/index.ts';
 import { AskedFor, Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, whenText, useSteady, YES_MS, AnswerButton, askedClass, isSite, type Fix } from '../kit/index.ts';
 import type { SessionInfo } from '@fleet/protocol';
@@ -89,6 +89,9 @@ export function Decisions({ items, count, lost, greeted, returns, sheet, open, o
   const shown = open ? rows : sheet ? rows.slice(0, 1) : [];
   const places = shown.map((r) => `${r.key} ${r.gone}`).join('\n');
   useEffect(() => { if (byKey.current && document.activeElement === document.body) head.current?.focus(); }, [places]);
+  // How far the list is scrolled: on the folded sheet the count goes up with it (decisions.css, --up). One that is drawn anew stands at its beginning.
+  const listed = shown.length > 0, up = () => head.current?.style.setProperty('--up', `${list.current?.scrollTop ?? 0}px`);
+  useLayoutEffect(up, [listed]);
   // Gone from under the pointer or the focus, the tray is told of neither leaving.
   const there = rows.length > 0;
   useEffect(() => { if (!there) { byKey.current = false; forget(true); } }, [there]);
@@ -101,7 +104,7 @@ export function Decisions({ items, count, lost, greeted, returns, sheet, open, o
         <ToneIcon tone="needs-you" size={18} label="" /><b>{count}</b><span className="sr" role="status">{count === 1 ? 'thing needs you' : 'things need you'}</span>
         <span className="grow" />{(!sheet || items.length > 1 || rows[0].item.kind === 'card') && <Icon name={open ? (sheet ? 'down' : 'up') : sheet ? 'up' : 'down'} size={16} />}
       </button>
-      {shown.length > 0 && <div ref={list} className="tray-list">{shown.map((r) => <DecisionCard key={r.key} d={r.item} gone={r.gone} lost={lost} plugins={plugins} />)}</div>}
+      {listed && <div ref={list} className="tray-list" onScroll={up}>{shown.map((r) => <DecisionCard key={r.key} d={r.item} gone={r.gone} lost={lost} plugins={plugins} />)}</div>}
     </section>
   );
 }

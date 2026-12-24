@@ -87,7 +87,12 @@ test('a website she wants to reach is named, with what the yes that stops the as
   assert.deepEqual([p.text('lys-asked'), p.text('lys-lasting')], ['Wants to reach files.example.com', 'The yes that stops asking: «Yes, and don\'t ask again for files.example.com»']);
   assert.equal(p.props('lys-asked').className, 'asked-for asked-words asked-site', 'words, not a command');
   assert.equal(p.props('asked-lines').className, 'asked-lines open', 'and its name is never cut');
+  assert.equal(p.text('lys-allow-always'), 'Approve and stop asking');
+  assert.match(p.text('lys-permission') ?? '', /^Lysica wants permissionWants to reach files\.example\.com/);
   await p.close();
+  const plan = await draw(thread({ ...asks, pendingPermission: { tool: 'ExitPlanMode', summary: 'Write one file.', at: '2' } }));
+  assert.deepEqual([plan.text('lys-lasting'), plan.text('lys-allow-always')], [null, 'Approve and stop asking'], 'what it presses on a plan the page is not told, so nothing claims to know it');
+  await plan.close();
 });
 
 test('what comes never takes away what is being read: up in the conversation it stays, and «New» goes to it; at its end it follows', async () => {

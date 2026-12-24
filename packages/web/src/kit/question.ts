@@ -4,15 +4,15 @@ import { createElement, useState, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { answer, errorText, notAnswered, ui } from '../data/index.ts';
 import { AskedFor } from './asked.tsx';
-import { askedClass, askedText, isSite, lastingText } from './attention.ts';
+import { askedClass, askedText, isSite, lastingText, toolNamed } from './attention.ts';
 import { SETTLE_MS, useSteady } from './moved.ts';
 import { useLost } from './route.ts';
 
 export interface Question {
   /** Another key, another question: what is drawn for one is never scrolled to where the last one was left. */
   key: string;
-  /** With which tool, and what a yes allows in the panel's words (askedText), drawn as it always is (AskedFor), with how it is set (`className`). */
-  asked: { tool: string; className: string; summary: ReactNode; /** What the yes that stops the asking allows: beside its button, and never part of what is cut or counted. */ lasting: string | null } | null;
+  /** The tool its heading names (toolNamed), and what a yes allows in the panel's words (askedText), drawn as it always is (AskedFor), with how it is set (`className`). */
+  asked: { tool: string | null; className: string; summary: ReactNode; /** What the yes that stops the asking allows: beside its button, and never part of what is cut or counted. */ lasting: string | null } | null;
   /** Answered, or over by itself: drawn as it was. */
   gone: boolean;
   /** What the button of one answer needs (AnswerButton). */
@@ -39,7 +39,7 @@ export function useQuestion(s: SessionInfo | null): Question | null {
     setSaid((x) => (x === key ? null : x));
   };
   return {
-    key: row.key, gone, asked: asked ? { tool: asked.tool, className: askedClass(asked, text), summary: asked.summary && createElement(AskedFor, { key: row.key, text, whole: isSite(asked) }), lasting: lastingText(asked) } : null,
+    key: row.key, gone, asked: asked ? { tool: toolNamed(asked), className: askedClass(asked, text), summary: asked.summary && createElement(AskedFor, { key: row.key, text, whole: isSite(asked) }), lasting: lastingText(asked) } : null,
     press: (choice) => ({ answers: row.key, disabled: gone || lost, onClick: () => void say(choice) }),
   };
 }

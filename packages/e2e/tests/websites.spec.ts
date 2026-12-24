@@ -14,7 +14,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await fleet?.stop(); });
 
-test('she wants to reach a website, on a short phone: its whole name and what the yes that stops the asking allows are in sight wherever its button is, also while she drives every worker; on its side the question scrolls to every answer', async ({ browser }) => {
+test('she wants to reach a website, on a short phone: its whole name and what the yes that stops the asking allows are in sight wherever its button is, also while she drives every worker; on its side, and for the last button of the longest name, the question scrolls to every answer', async ({ browser }) => {
   const her = await fleet.session('Lysica');
   const page = await (await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 375, height: 553 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
   await login(page, fleet);
@@ -26,7 +26,11 @@ test('she wants to reach a website, on a short phone: its whole name and what th
   }), ids);
   const stops = (host: string) => `The yes that stops asking: «Yes, and don't ask again for ${host}»`, unread = `${'a-long-name.'.repeat(8)}example.com`;
   const question = page.getByTestId('lys-permission'), name = question.getByTestId('asked-lines');
-  for (const [host, says] of [...['api.github.com', 'my-shop-assets.s3.eu-central-1.amazonaws.com', `${'pictures-of-the-spring.'.repeat(3)}aws.example.com`].map((h) => [h, stops(h)]), [unread, 'Fleet cannot read what the yes that stops asking would allow: see its terminal']]) {
+  /** As a finger does it, on the middle of her question. */
+  const swipe = async (by: number) => { const b = (await question.boundingBox())!; await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.wheel(0, by); };
+  for (const [host, says] of [...['api.github.com', 'my-shop-assets.s3.eu-central-1.amazonaws.com', `${'pictures-of-the-spring.'.repeat(3)}aws.example.com`].map((h) => [h, stops(h)]), ...[unread, longHost(250)].map((h) => [h, 'Fleet cannot read what the yes that stops asking would allow: see its terminal'])]) {
+    // As long as a name can be: the last button may need a swipe.
+    const all = ['lys-lasting', 'lys-allow', 'lys-deny', 'lys-allow-always'], longest = host.length === 250;
     await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: `reach ${host}` });
     for (const drive of [false, true]) {
       await fleet.ok('POST', '/api/lysica/drive', { drive });
@@ -34,23 +38,26 @@ test('she wants to reach a website, on a short phone: its whole name and what th
       for (const [width, height] of [[375, 553], [360, 560], [320, 568], [360, 592], [360, 650], [360, 690], [360, 701], [360, 810], [390, 844]]) {
         await page.setViewportSize({ width, height });
         await expect(page.getByTestId('lys-lasting')).toHaveText(says);
-        await expect.poll(() => hidden(['lys-lasting', 'lys-allow', 'lys-deny', 'lys-allow-always']), { message: `${host} at ${width}x${height}, driving: ${drive}` }).toEqual([]);
-        expect(await question.evaluate((e) => e.scrollHeight - e.clientHeight), `nothing is scrolled to: ${host} at ${width}x${height}, driving: ${drive}`).toBeLessThan(2);
+        await expect.poll(() => hidden(longest ? all.slice(0, 3) : all), { message: `${host} at ${width}x${height}, driving: ${drive}` }).toEqual([]);
+        if (!longest) expect(await question.evaluate((e) => e.scrollHeight - e.clientHeight), `nothing is scrolled to: ${host} at ${width}x${height}, driving: ${drive}`).toBeLessThan(2);
         expect(await endInSight(name), `the end of ${host} at ${width}x${height}`).toBe(true);
+        if (!longest) continue;
+        await expect(async () => { await swipe(1000); expect(await hidden(all.slice(1))).toEqual([]); }, `its answers at ${width}x${height}, driving: ${drive}`).toPass({ timeout: 10_000 });
+        await expect(async () => { await swipe(-1000); expect(await question.evaluate((e) => e.scrollTop)).toBe(0); }).toPass({ timeout: 10_000 });
       }
       // On its side the whole question scrolls: past the end of the name to each answer, with nothing of it cut unsaid.
       for (const [width, height] of [[568, 320], [640, 360], [844, 390], [480, 360], [412, 400]]) {
         await page.setViewportSize({ width, height });
-        const seen = new Set<string>(), ids = ['lys-lasting', 'lys-allow', 'lys-deny', 'lys-allow-always'];
+        const seen = new Set<string>();
         await question.evaluate((e) => { e.scrollTop = 0; });
         await expect(question.getByTestId('asked-more')).toHaveCount(0);
         for (let i = 0; i < 60 && seen.size < 5; i++) {
           if (await endInSight(name)) seen.add('its end');
-          const under = await hidden(ids);
-          for (const id of ids) if (!under.includes(id)) seen.add(id);
+          const under = await hidden(all);
+          for (const id of all) if (!under.includes(id)) seen.add(id);
           await question.evaluate((e) => { e.scrollTop += 10; });
         }
-        expect([...seen].sort(), `${host} at ${width}x${height}, driving: ${drive}`).toEqual(['its end', ...ids].sort());
+        expect([...seen].sort(), `${host} at ${width}x${height}, driving: ${drive}`).toEqual(['its end', ...all].sort());
         await page.screenshot({ path: test.info().outputPath(`side-she-reaches-${host.length}-${drive}-${width}.png`), animations: 'disabled' });
       }
       await page.setViewportSize({ width: 375, height: 553 });
@@ -88,14 +95,50 @@ test('a worker asks for a website with a long name: on a phone, upright and on i
         await page.setViewportSize({ width, height });
         const at = `${letters} letters, ${root} at ${width}x${height}`;
         await expect(page.getByTestId(root).getByTestId('asked-more'), `${at}: nothing of it is left to count`).toHaveCount(0);
-        // Where there is no room for both, it is scrolled past, and its end is still there as the answers come. Upright that is so of the longest alone.
+        // On its side there is no room for both: it is scrolled past, and its end is still there as the answers come. Upright nothing is scrolled, also for the longest.
         const around = page.locator(where === panel ? '.panel-body' : '[data-testid="needs-you"] .tray-list');
         await around.evaluate((e) => { e.scrollTop = 0; });
-        if (sizes === side || letters > 105) for (let i = 0; i < 60 && !(await seen(root, answers)).slice(1).every(Boolean); i++) await around.evaluate((e) => { e.scrollTop += 10; });
+        if (sizes === side) for (let i = 0; i < 60 && !(await seen(root, answers)).slice(1).every(Boolean); i++) await around.evaluate((e) => { e.scrollTop += 10; });
         await expect.poll(() => seen(root, answers), { message: `${at}: its end, yes, no` }).toEqual([true, true, true]);
         if (width === 360 || sizes === side) await page.screenshot({ path: test.info().outputPath(`website-${letters}-${root}-${width}x${height}.png`), animations: 'disabled' });
       }
       if (sizes === side) await page.getByTestId('needs-you-toggle').tap();
+    }
+    // Opened on a phone, and beside the map of a laptop.
+    for (const [width, height] of [[320, 568], [1366, 600]]) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`${fleet.url}/#/`);
+      await page.reload();
+      if (width < 1000) await page.getByTestId('needs-you-toggle').tap();
+      const name = page.getByTestId('decision-exact').getByTestId('asked-lines');
+      await expect(name).toHaveText(longHost(letters));
+      await expect.poll(() => endInSight(name), { message: `${letters} letters in the open tray at ${width}x${height}` }).toBe(true);
+      await expect(page.getByTestId('asked-more')).toHaveCount(0);
+    }
+    if (letters === 250) {
+      // With an answer of hers over the dock a low phone has no room for the name and its answers: the card scrolls, and they come after it.
+      await page.setViewportSize({ width: 320, height: 480 });
+      await page.goto(`${fleet.url}/#/`);
+      await fleet.ok('POST', `/api/sessions/${(await fleet.session('Lysica')).id}/prompt`, { text: 'one\ntwo\nthree\nfour\nfive\nsix' });
+      await expect(page.getByTestId('lys-dock-last')).toContainText('six');
+      const name = page.getByTestId('decision-exact'), yes = page.getByTestId('quick-approve'), box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+      const over = async () => (await yes.boundingBox())!.y - (await name.boundingBox())!.y - (await name.boundingBox())!.height;
+      expect(await over(), 'no answer lies on the name').toBeGreaterThanOrEqual(0);
+      await expect(yes).not.toBeInViewport({ ratio: 0.5 });
+      await page.screenshot({ path: test.info().outputPath('website-under-her-words.png'), animations: 'disabled' });
+      const b = await box('needs-you'), stood = (await box('needs-you-toggle')).y - b.y;
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await expect(async () => { await page.mouse.wheel(0, 400); await expect(yes).toBeInViewport({ ratio: 1, timeout: 500 }); }).toPass({ timeout: 10_000 });
+      await page.screenshot({ path: test.info().outputPath('website-under-her-words-scrolled.png'), animations: 'disabled' });
+      const count = await box('needs-you-toggle');
+      expect((await name.boundingBox())!.y, 'the count went up with the line it stands beside, and lies over no letter of the name').toBeGreaterThanOrEqual(count.y + count.height);
+      expect(await endInSight(name.getByTestId('asked-lines')), 'its end is over them').toBe(true);
+      // Turned and turned back, the sheet is drawn anew from its beginning: the count stands beside that line again.
+      await page.setViewportSize({ width: 640, height: 360 });
+      await expect(name).toHaveCount(0);
+      await page.setViewportSize({ width: 320, height: 480 });
+      await expect(name).toBeVisible();
+      expect((await box('needs-you-toggle')).y - (await box('needs-you')).y, 'and the count is back in its place').toBeCloseTo(stood, 0);
     }
     await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
     await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle'), 20_000, 'refused');
@@ -128,6 +171,9 @@ test('a worker that wants to reach two websites asks for each by its name on a p
   await expect(page.getByTestId('perm-asked')).toHaveText('Wants to reach other.example.com');
   await expect(page.getByTestId('perm-lasting')).toHaveText('The yes that stops asking: «Yes, and don\'t ask again for other.example.com»');
   expect(await letters(page.getByTestId('perm-asked')), 'and so is what is said of a website').toEqual([false, 'normal']);
+  // What is asked can hold the same words, in the same letters, but not the shield before Fleet's own.
+  await expect(page.getByTestId('perm-lasting').locator('svg')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('perm-asked').locator('svg')).toHaveCount(0);
   await expect(more).not.toHaveAttribute('aria-disabled', 'true');
   await page.screenshot({ path: test.info().outputPath('phone-website-panel.png'), animations: 'disabled' });
   await more.tap();
@@ -138,6 +184,11 @@ test('a worker that wants to reach two websites asks for each by its name on a p
   ]);
   await page.goto(`${fleet.url}/#/`);
   await ask('plan fill the table', 'ExitPlanMode');
+  await page.goto(`${fleet.url}/#/session/${id}`);
+  await expect(more, 'which mode that yes turns on, the page is not told').toHaveText('Approve and stop asking');
+  await expect(page.getByTestId('perm-lasting')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('phone-plan-panel.png'), animations: 'disabled' });
+  await page.goto(`${fleet.url}/#/`);
   await expect(card).toContainText('Wants to go ahead with its plan:\nfill the table');
   expect(await letters(card.getByTestId('decision-exact')), 'a plan is words').toEqual([false, 'normal']);
   await page.screenshot({ path: test.info().outputPath('phone-plan.png'), animations: 'disabled' });

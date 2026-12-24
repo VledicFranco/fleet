@@ -25,9 +25,12 @@ type Asked = NonNullable<SessionInfo['pendingPermission']>;
 /** What a session asks to be allowed, whole and in plain words. */
 const wants = ({ tool, summary }: Asked): string =>
   (tool === NETWORK ? `Wants to reach ${summary}` : tool === 'ExitPlanMode' ? `Wants to go ahead with its plan:\n${summary}` : `Wants to use ${tool}: ${summary}`);
-/** The same under a heading that names the tool. */
-export const askedText = (p: Asked): string => (p.tool === NETWORK || p.tool === 'ExitPlanMode' ? wants(p) : p.summary);
-/** Of a website, what the button that stops the asking would allow; null where the question has no such answer. It stands by itself over the answers and never scrolls (app.css, .asked-lasting): that button is not to be seen without it. */
+/** The tool that the heading over what is asked names; null where what is asked says it by itself, a website and a plan: its own words need that room on a phone. */
+export const toolNamed = (p: Asked): string | null => (p.tool === NETWORK || p.tool === 'ExitPlanMode' ? null : p.tool);
+/** What is asked, under that heading. */
+export const askedText = (p: Asked): string => (toolNamed(p) === null ? wants(p) : p.summary);
+/** Of a website, what the button that stops the asking would allow; null where the question has no such answer. It stands by itself between what is asked and the answers, marked as Fleet's own words (app.css, .asked-lasting).
+ * Of any other question the node does not tell that option's words (model.ts, `always`), so nothing is said, and the button claims nothing: to a plan it can press «Yes, and use auto mode», «Yes, auto-accept edits» or another (@fleet/claude, answerKey). */
 export const lastingText = (p: Asked): string | null =>
   (p.tool !== NETWORK || p.always === undefined ? null : p.always ? `The yes that stops asking: «${p.always}»` : 'Fleet cannot read what the yes that stops asking would allow: see its terminal');
 /** Whether it is about a website. Its name says at its end whose site it is, and has 253 letters at most: it is never cut (asked.tsx, `whole`). */

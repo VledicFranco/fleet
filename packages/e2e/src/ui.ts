@@ -96,12 +96,13 @@ export function drawnIn(el: Locator): Promise<{ lines: number; past: number; hid
   });
 }
 
-/** Whether the last letter of what stands there can be read as it stands: on the screen, with nothing over it. */
+/** Whether the last letter of what stands there can be read as it stands: on the screen, with nothing over it, and not under the line it is cut through because it goes on (kit/asked.tsx). */
 export const endInSight = (what: Locator): Promise<boolean> => what.evaluate((e) => {
   const all = document.createRange();
   all.selectNodeContents(e);
-  const last = [...all.getClientRects()].at(-1)!;
-  return last.bottom <= innerHeight && e.contains(document.elementFromPoint(last.right - 3, last.bottom - 3));
+  // The mask's last stop, as the browser has it; where all of it is in sight that is no number of pixels.
+  const last = [...all.getClientRects()].at(-1)!, cut = Number(/rgba\(0, 0, 0, 0\) ([\d.]+)px\)$/.exec(getComputedStyle(e).maskImage)?.[1] ?? Infinity), foot = Math.min(e.getBoundingClientRect().top + cut, e.getBoundingClientRect().bottom);
+  return last.bottom <= Math.min(foot + 1, innerHeight) && e.contains(document.elementFromPoint(last.right - 3, last.bottom - 3));
 });
 
 /** A website's name of this many letters, of parts with a dash in them, so that it can break anywhere; its end says whose site it is. */

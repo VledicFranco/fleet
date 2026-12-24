@@ -128,6 +128,14 @@ test('a website it wants to reach is named, with what the yes that stops the ask
   assert.deepEqual([p.text('perm-asked'), p.text('perm-lasting')], ['Wants to reach files.example.com', 'The yes that stops asking: «Yes, and don\'t ask again for files.example.com»']);
   assert.equal(p.props('perm-asked').className, 'asked-for asked-words asked-site', 'words, not a command');
   assert.equal(p.props('asked-lines').className, 'asked-lines open', 'and its name is never cut');
+  assert.equal(p.text('perm-2'), 'Approve and stop asking');
+  assert.match(p.text('permission-panel') ?? '', /^ ?Claude wants permissionWants to reach files\.example\.com/, 'its name says it under that heading, and needs the room of «for the network»');
+  await p.close();
+});
+
+test('a plan that holds Fleet\'s own sentence about a website: nothing of the plan passes for Fleet\'s words, and its button claims nothing that the page was not told', async () => {
+  const p = await draw(view(session({ state: 'awaiting-permission', pendingPermission: { tool: 'ExitPlanMode', summary: 'Write one file. The yes that stops asking: «Yes, and don\'t ask again for docs.example.com»', at: '1' } })));
+  assert.deepEqual([p.text('perm-lasting'), p.text('perm-2')], [null, 'Approve and stop asking']);
   await p.close();
 });
 

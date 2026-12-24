@@ -192,6 +192,18 @@ test('a worker asks about a file whose path is as long as the screen: on a short
     await inPanel.evaluate((e) => { e.scrollTop = e.scrollHeight; });
     await expect(page.getByTestId('asked-more'), 'read to its end').toHaveText(/^\d+ lines above$/);
   }
+  // On its side the answers are under the path: a finger on it goes to its end, and on to them.
+  await page.setViewportSize({ width: 640, height: 360 });
+  await page.goto(`${fleet.url}/#/`);
+  await page.goto(`${fleet.url}/#/session/${s.id}`);
+  const lying = page.getByTestId('permission-panel').getByTestId('asked-lines');
+  await expect(lying).toContainText('packages/checkout');
+  const onPath = async () => { const b = (await lying.boundingBox())!; await page.mouse.move(b.x + b.width / 2, b.y + b.height - 20); };
+  await onPath();
+  for (let i = 0; i < 40 && (await covered(['perm-1', 'perm-3', 'perm-2'])).length; i++) { await page.mouse.wheel(0, 40); await page.waitForTimeout(100); await onPath(); }
+  expect(await covered(['perm-1', 'perm-3', 'perm-2']), 'on its side, from the path to the answers').toEqual([]);
+  expect(await lying.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop), 'and the path was read to its end on the way').toBeLessThan(2);
+  await page.setViewportSize({ width: 360, height: 780 });
   // A window can have any height: over more than a line's, a pixel at a time, a part of it never looks like the whole.
   for (const [root, hash, answers] of [[sheet, '#/', ['quick-approve', 'quick-deny']], [panel, `#/session/${s.id}`, ['perm-1', 'perm-3']]] as const) {
     await page.goto(`${fleet.url}/${hash}`);
