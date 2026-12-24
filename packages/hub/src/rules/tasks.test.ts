@@ -77,6 +77,10 @@ test('leaseStep: a verifying task whose worker is gone lapses; one with a live w
   assert.equal(leaseStep({ ...base, status: 'working' }, { session: s('idle'), nodeReady: true }, at), 'recheck');
   assert.equal(leaseStep({ ...base, status: 'working' }, { session: s('spawning'), nodeReady: true }, at), 'renew');
   assert.equal(leaseStep({ ...base, status: 'working', checkedAt: iso(at - 5_000) }, { session: s('idle'), nodeReady: true }, at), 'renew', 'not quiet yet');
+  // Its computer has yet to type the task in: nothing of it is checked, whatever its worker does meanwhile.
+  const first = (why: string | null) => ({ ...s('idle'), firstPrompt: { text: 'build it', why } });
+  for (const status of ['working', 'verifying'] as const) assert.equal(leaseStep({ ...base, status }, { session: first(null), nodeReady: true }, at), 'renew', status);
+  assert.equal(leaseStep({ ...base, status: 'working' }, { session: first('it did not come to its prompt in time'), nodeReady: true }, at), 'recheck');
 });
 
 test('sameFolder ignores separators, dots and a trailing slash, and case only on Windows', () => {

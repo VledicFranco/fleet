@@ -9,7 +9,7 @@ import { HttpError, noRoom, saysNoRoom } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import {
   afterCheck, afterLapse, cancelStops, checkVerdict, deadlineReason, DRIVE_ALL, endStops, FINAL, leaseStep, lowest, pastDeadline, retryPrompt, roomReason,
-  TASK_LIMITS, taskCharter, taskPrompt, trustOfWords, type TaskMove,
+  TASK_LIMITS, taskCharter, taskPrompt, trustOfWords, waitsForTask, type TaskMove,
 } from '../rules/index.ts';
 import { ACTIVE_TASKS, type TaskStore } from '../store/index.ts';
 import { TaskFolders } from './folders.ts';
@@ -308,9 +308,15 @@ export class TaskRunner {
     if (t?.status !== 'working' || this.o.held?.(sessionId)) return;
     if (t.suggestionId !== null && !this.retryPending(t) && this.retryDecided(t)) return; // the owner dismissed its retry
     // A turn of somebody else's: the next tick tells it the task, unless the file is there, as where the owner gave it the task by hand.
-    if (t.done.kind !== 'file' && this.store.owesBrief(t.id)) return;
+    if (t.done.kind !== 'file' && this.untold(t)) return;
     await this.verify(this.store.get(t.id) ?? t);
   }
+
+  /**
+   * Whether its worker is still to be told it: by its computer, which types it in by itself, or by Fleet, once that gave it up. As that computer last said, up to 40 ms
+   * after the fact: a turn shorter than that is taken for one of before, and the task is looked at again within `recheckMs`.
+   */
+  private untold(t: TaskInfo): boolean { return this.store.owesBrief(t.id) || waitsForTask(t.sessionId ? this.hub.sessions.get(t.sessionId) : null); }
 
   /**
    * Checks a working (or still-verifying) task's claim and applies what the rules decide. One check per task at a time.
@@ -320,6 +326,7 @@ export class TaskRunner {
   private async verify(t: TaskInfo): Promise<void> {
     if (this.checking.has(t.id) || !t.sessionId) return;
     this.checking.add(t.id);
+    const untold = this.untold(t); // as that turn ended: its computer may type it in while the file is read
     try {
       const verifying = this.store.update(t.id, { attempts: t.attempts, from: ['working', 'verifying'] }, { status: 'verifying', checkedAt: this.iso() }, this.iso());
       if (!verifying) return;
@@ -339,12 +346,13 @@ export class TaskRunner {
         const why = e instanceof Error ? e.message : String(e);
         if (/unknown method|unhandled/.test(why)) { this.finish(verifying, 'residual', { reason: 'check_unavailable' }); return; }
         this.log(`task ${t.id}: the check could not run (${why}); it runs again on a later tick`);
-        this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { reason: 'check could not run' }, this.iso());
+        // (One not told yet is not left to a later tick, which would find its worker in the middle of the task: the end of that turn is what is checked.)
+        this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { reason: 'check could not run', ...(untold ? { status: 'working' } : {}) }, this.iso());
         return;
       }
       // Whatever made the worker stop (a re-check, or a turn the owner started), a retry still waiting with the owner is
       // not suggested again nor charged again: the file is read, and only a pass changes anything. Nor is a worker that was never told the task sent back over it.
-      if (!verdict.pass && (this.retryPending(verifying) || this.store.owesBrief(t.id))) {
+      if (!verdict.pass && (this.retryPending(verifying) || untold || this.untold(t))) {
         this.store.update(t.id, { attempts: t.attempts, from: ['verifying'] }, { status: 'working', checkedAt: this.iso() }, this.iso());
         return;
       }

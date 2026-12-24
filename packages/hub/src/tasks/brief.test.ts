@@ -51,6 +51,65 @@ test('a worker stopped or ended before it was told its task, and started again b
   }
 });
 
+test('a worker that its computer has yet to type its task into, as it stands at a question of its start, however long, or as words stand in its prompt box, is judged for nothing: no attempt is spent, no end, no question to the owner, and the task is not sent beside it', async () => {
+  const ways: Array<[string, Record<string, unknown>, string]> = [
+    ['the owner checks', { done: { kind: 'owner' } }, 'human'], ['one attempt', { maxAttempts: 1 }, 'human'], ['a file, the owner\'s', {}, 'human'], ['a file, hers', {}, 'supervisor'],
+  ];
+  for (const [way, more, by] of ways) {
+    const w = world({ check: () => missing }), t = await atWork(w, more, by);
+    Object.assign(t.worker, { firstPrompt: { text: brief.objective, why: null } });
+    const waits = () => { assert.deepEqual([did(w, t.id), sent(w), sent(w, 'session.submit'), w.suggestions], [['working', 1, null], [], [], []], way); };
+    await ticks(w, 6 * 60);
+    waits();
+    now(t.worker, 'idle');
+    await ticks(w, 90);
+    waits();
+    await w.stop(t.worker.id); // a turn of the owner's own that ends
+    await ticks(w, 90);
+    waits();
+    // In: from here on as any task at work.
+    Object.assign(t.worker, { state: 'busy', firstPrompt: null });
+    await ticks(w, 90);
+    now(t.worker, 'idle');
+    await w.stop(t.worker.id);
+    const [status, attempts] = did(w, t.id);
+    assert.deepEqual([status, attempts], { 'the owner checks': ['suspended', 1], 'one attempt': ['residual', 1] }[way] ?? ['working', 2], way);
+  }
+});
+
+test('the file of a task is read at the end of a turn before its worker was told it: there it solves the task; not there, it costs nothing, also where the worker was told it as that was looked at', async () => {
+  for (const made of [true, false]) {
+    let answered = () => {};
+    const w = world({ check: () => new Promise((r) => { answered = () => { r(made ? { exists: true, bytes: 9, contains: true, refused: null, fresh: true } : missing); }; }) }), t = await atWork(w, { maxAttempts: 1 });
+    Object.assign(t.worker, { state: 'idle', gate: null, firstPrompt: { text: brief.objective, why: null } });
+    await w.stop(t.worker.id);
+    Object.assign(t.worker, { state: 'busy', firstPrompt: null });
+    answered();
+    await turn();
+    assert.deepEqual(did(w, t.id), made ? ['solved', 1, 'file found'] : ['working', 1, null]);
+  }
+});
+
+test('a file that could not be read at the end of such a turn is not read in the middle of the task\'s own: the task is checked as its worker stops', async () => {
+  const w = world({ check: (n) => (n === 1 ? new Error('the disk is away') : missing) }), t = await atWork(w, { maxAttempts: 1 });
+  Object.assign(t.worker, { state: 'idle', gate: null, firstPrompt: { text: brief.objective, why: null } });
+  await w.stop(t.worker.id);
+  assert.deepEqual(did(w, t.id), ['working', 1, 'check could not run']);
+  Object.assign(t.worker, { state: 'busy', firstPrompt: null });
+  await ticks(w, 180);
+  assert.deepEqual(did(w, t.id).slice(0, 2), ['working', 1]);
+  now(t.worker, 'idle');
+  await w.stop(t.worker.id);
+  assert.deepEqual(did(w, t.id), ['residual', 1, 'check_failed']);
+});
+
+test('a task that was typed into its worker with nothing to say that it was taken is not told again, as it may be in: it is checked as any other', async () => {
+  const w = world({ check: () => missing }), t = await atWork(w);
+  Object.assign(t.worker, { state: 'idle', gate: null, firstPrompt: { text: brief.objective, why: 'it was typed there', unsure: true } });
+  await ticks(w, 70);
+  assert.deepEqual([did(w, t.id), sent(w)], [['working', 2, 'file missing'], []]);
+});
+
 test('a task that ended, or has another worker by then, sends its words nowhere', async () => {
   const w = world({ check: () => missing, stops: () => 'runs' });
   const t = await atWork(w);

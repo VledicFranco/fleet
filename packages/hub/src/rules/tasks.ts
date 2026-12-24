@@ -69,12 +69,16 @@ export function afterCheck(t: Pick<TaskInfo, 'attempts' | 'maxAttempts'>, v: { p
   return { to: 'residual', reason: 'check_failed', detail: v.reason };
 }
 
+/** Whether the worker's computer has yet to type the task in, as it does by itself once the worker's questions are answered: it is not told it yet (docs/spec.md «A spawn's first prompt»). */
+export const waitsForTask = (s: Pick<SessionInfo, 'firstPrompt'> | null | undefined): boolean => s?.firstPrompt?.why === null;
+
 export type LeaseStep = 'claim' | 'renew' | 'hold' | 'wait' | 'lapse' | 'deadline' | 'recheck';
 
 /**
  * What a tick does to an active task. `nodeReady`: the task's computer is online and has reported its sessions, so a
  * missing session is really gone (after a hub restart, nothing lapses until the computer has reported). A task waiting
- * for the owner holds no lease: its worker may be closed, and only the owner or the deadline ends it.
+ * for the owner holds no lease: its worker may be closed, and only the owner or the deadline ends it. One its worker was
+ * not told yet (`waitsForTask`) is not checked again: however long that worker stands at a question, it did nothing for it.
  */
 export function leaseStep(t: Pick<TaskInfo, 'status' | 'leaseUntil' | 'deadlineAt' | 'updatedAt' | 'checkedAt'>, view: { session: SessionInfo | null; nodeReady: boolean }, now: number): LeaseStep {
   if (pastDeadline(t, now)) return 'deadline';
@@ -84,7 +88,7 @@ export function leaseStep(t: Pick<TaskInfo, 'status' | 'leaseUntil' | 'deadlineA
   const quiet = now - Date.parse(t.checkedAt ?? t.updatedAt) >= TASK_LIMITS.recheckMs; // renewing a lease is not a decision
   // A re-check needs the worker's session; a verifying task whose worker is gone lapses like any other.
   const live = view.session !== null && view.session.state !== 'exited';
-  if (quiet && live && (t.status === 'verifying' || (view.session?.state === 'idle' && t.status === 'working'))) return 'recheck';
+  if (quiet && live && !waitsForTask(view.session) && (t.status === 'verifying' || (view.session?.state === 'idle' && t.status === 'working'))) return 'recheck';
   if (view.session && view.session.state !== 'exited') return 'renew';
   return t.leaseUntil && Date.parse(t.leaseUntil) > now ? 'wait' : 'lapse';
 }
