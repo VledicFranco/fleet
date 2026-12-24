@@ -270,8 +270,6 @@ section { margin-bottom: 22px; }
 .asked-lines:not(.open) { overflow-y: auto; -webkit-mask: linear-gradient(#000 calc(var(--cut) - .35lh), transparent calc(var(--cut) + .1lh)); mask: linear-gradient(#000 calc(var(--cut) - .35lh), transparent calc(var(--cut) + .1lh)); }
 .asked-for:has(> .asked-more) { min-height: calc(1.5lh + 23px); }
 .asked-for:has(> .open) { flex: none; min-height: auto; }
-/* The keyboard goes on from here once its button is gone: its place is seen, a finger's is not. */
-.asked-lines:focus:not(:focus-visible) { outline: none; }
 /* As high as a press must be, over the last lines and not under itself, where the answers are; it takes 22 px. */
 .asked-more { position: relative; flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; height: var(--press); margin: calc(22px - var(--press)) 0 0 -4px; padding: calc(var(--press) - 22px) 14px 0 4px; border: 0; background: none; color: var(--accent-2); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .asked-more:hover { color: var(--text); }
