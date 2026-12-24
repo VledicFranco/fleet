@@ -918,10 +918,23 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
 - **Bounds:** 100 open at once, 60 opened in a day, 1,000 entries each; past that only a linked task's end and the close are written.
 - **Kept** through `db.state` (ADR-016): `workstreams`, one value each, and `workstream.<id>`, one value per entry. A hub on
   standby writes none: the request is sent on to the hub that has the port («Releases»), or answered 503 if the keeper routed it there.
+- **It comes back to Lysica by itself** (V-13; `packages/hub/src/reminders/`), as an outside event («Outside events») whose words are Fleet's own: the
+  workstream's number and a day, in the summary and in the payload `{workstream, day}`, never anything written on it. Nothing is written on the workstream for it.
+  - `workstream.due`: the day an open one waits for has come. A day that is over when it is set counts too.
+  - `workstream.quiet`: nothing was written on an open one in the 3 whole days before today, whatever it waits for; one that waits for a day is not quiet before
+    3 whole days have gone by since that day. `day` is the one it was last written on. An entry, a new plan or parent and the end of a linked task all count as written.
+  - **By days on the owner's clock,** so what comes back on one day comes together, as that day begins, also when summer time begins or ends. The zone is `timeZone` of
+    their `time-place.json` («Time and weather»); without that file, or with a mistake in it, the one their page last said (`PUT /api/plugins/zone`), else UTC.
+  - **Within a minute:** the hub looks every 30 s, and as it starts to serve, so a day that began while no hub ran is brought then. One closed, or set to wait
+    for another day, before the hub has looked brings nothing for the old one.
+  - **Once:** the event's key is `<id>:<day>`, or `<id>:<updatedAt>` for a silence, and the event door keeps a key once. So a restart, a release, a change of zone and the same day set
+    again bring nothing twice; an entry or a new plan begins another silence. The door forgets a key with its event, 90 days after it was decided («Outside events»): one still
+    untouched then comes back once more.
 - **Audited** by id, never with the words: `audit.workstream.open`, `.update`, `.entry`, `.close`, `.reopen`; Lysica's pass the provenance gate.
 - **Lysica's tools** (`packages/mcp/src/workstreams.ts`): `fleet_workstreams` (the list), `fleet_workstream` (one with its timeline,
   outside entries marked), `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next`,
-  `fleet_workstream_close` and `fleet_workstream_reopen`. The last five answer with ids and states, and the gate counts them as acting only; the first two return words she may have written after
+  `fleet_workstream_close` and `fleet_workstream_reopen`. `fleet_workstream_next` says that a day brings a workstream back by itself, and `fleet_workstream` what to do
+  with one that came back. The last five answer with ids and states, and the gate counts them as acting only; the first two return words she may have written after
   reading something untrusted, so they count as `untrusted`.
 
 ## Tasks (RFC 002 §4, A-4)
@@ -1128,7 +1141,8 @@ in `packages/protocol/src/plugin.ts`.
 ## Outside events (E-1, ADR-020)
 What happens outside Fleet (a build, a message, a report) comes in through one door, waits in one queue, and Lysica decides
 what it is worth. Code: `packages/hub/src/events/` (the port `EventSource` and the desk), `packages/hub/src/webhook/` (the first
-source), `packages/hub/src/time-place/` (the clock and the weather), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/protocol/src/events.ts`. An `OutsideEvent` is not a
+source), `packages/hub/src/time-place/` (the clock and the weather), `packages/hub/src/reminders/` (the workstreams that come back, «Workstreams»: the one source that
+brings something of Fleet's own, and is always there), routes in `api/events.ts` and `api/webhooks.ts`, shapes in `packages/protocol/src/events.ts`. An `OutsideEvent` is not a
 `FleetEvent`, which is a line of the log of what Fleet did.
 - **A source** implements `EventSource` in its own folder and is one element of the list in `parts.ts`; nothing in `events/`
   changes. The hub joins its name and the origin into the event's `source` (`webhook.ci`). It runs only while the hub has the port:
@@ -1193,7 +1207,7 @@ A time that comes and a forecast that crosses a threshold are outside events, fr
 both up in one file, `<FLEET_HUB_DATA>/time-place.json`; [`packages/hub/time-place.example.json`](../packages/hub/time-place.example.json)
 is a made-up one. Code: `packages/hub/src/time-place/`, the file's shape `packages/protocol/src/time-place.ts` (`TimePlace`). Without
 the file neither source is there, and nothing is asked of anybody.
-- **The file:** `timeZone` (an IANA name, required: no guess is made), `schedules` and `weather`, both optional. It is read again as it
+- **The file:** `timeZone` (an IANA name, required: no guess is made; it also says when a day begins for the workstreams that come back, «Workstreams»), `schedules` and `weather`, both optional. It is read again as it
   changes, within 15 s for a schedule and a minute for the weather. A mistake in it (a key Fleet does not know included) stops these two
   sources, never the hub: the source `clock.file` says it with its line in `GET /api/events`, the log too, both without a word of the file (the
   place is in it). Once it is right, a schedule the hub had read before, with the same times, brings what came due meanwhile. One first

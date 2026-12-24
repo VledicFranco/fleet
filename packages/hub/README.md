@@ -94,7 +94,7 @@ terminal splice; `resources.ts` what sessions take, as each node last said; `wai
 events becomes memory, the feed that records it, embeds and prunes; RFC 002 §3), `tasks/` (the task runner: briefs
 to workers, leases, outcomes by done-check; one writer per folder, `folders.ts`, which the session and account routes ask too, and no task where git still removes a worktree; `workers.ts` stops a task's worker once the task ended, unless the owner wrote in it, and writes on the timeline whether that stop ended it, A-24; `prompts.ts` is how Fleet prompts one, never while the owner types there, nor in with words that stand in its prompt box, whoever filed the task, and tells it the task where it never was, into an empty box alone; RFC 002 A-4), `vault/` (sessions' vault tokens: minted, hashed, checked,
 dropped with their session; ADR-010), `datastores/` (MongoDB and Postgres opened lazily, their health with a timeout, errors
-redacted; ADR-012), `connections/` (below), `plugins/`, `workstreams/`, `events/`, `webhook/` and `time-place/` (below), `cards/` (the decision cards, H-9: `desk.ts` asks, takes the answer once and
+redacted; ADR-012), `connections/` (below), `plugins/`, `workstreams/`, `events/`, `webhook/`, `time-place/` and `reminders/` (below), `cards/` (the decision cards, H-9: `desk.ts` asks, takes the answer once and
 tells whoever asked through `fleet/note.ts`, `rules.ts` what a card must be, `words.ts` the note; [README](src/cards/README.md)) and `keeper/` (`channel.ts` the hub's end of the keeper
 channel) ← `api/` (`server.ts` plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `suggestions.ts`,
 `lysica.ts`, `persona.ts`, `memory.ts`, `digest.ts`, `workstreams.ts`, `tasks.ts`, `cards.ts`, `release.ts`, `vault.ts`, `domains.ts`, `datastores.ts`, `state.ts`, `measure.ts`, `resources.ts`, `events.ts`, `webhooks.ts`, `plugins.ts` the routes;
@@ -131,7 +131,8 @@ decided, an event carded to a decision card only to one `cards/` keeps and that 
 `POST /api/lysica/writing`), and whether she had it is read off her session's log (`Db.turnsSince`); `words.ts` is the note, pure, made of sources and counts and never handed an event. `webhook/`, on `events/`: the signed webhook, the first source (`signature.ts`,
 pure, and `source.ts`). Their routes are `api/events.ts` and `api/webhooks.ts`. `time-place/` (E-3), on `events/` too: the owner's file (`file.ts`), when a schedule is due
 through the changes of a zone's clock (`when.ts`, pure) and the source `clock` (`clock.ts`); whether a forecast is past a threshold (`crossing.ts`, pure), who is asked for it
-(`open-meteo.ts`) and the source `weather` (`weather.ts`). It has no routes.
+(`open-meteo.ts`) and the source `weather` (`weather.ts`). It has no routes. `reminders/` (V-13), on `events/`, `workstreams/` and `time-place/` (for the day a clock shows): the source `workstream`, by
+which a workstream comes back to Lysica. `rules.ts` says when, by the days on the owner's clock, pure; `source.ts` looks at the open ones twice a minute, and keeps nothing of its own. No routes either.
 
 `connections/` (E-5, ADR-031): the owner's accounts outside Fleet as one list over whoever keeps each (`registry.ts`, with the port
 `AccountKeeper`: what it has, and removing one). `rules.ts` says what the owner may write of an account (nothing shaped like a secret, as `@fleet/memory` tells) and how one in a browser
@@ -147,7 +148,7 @@ and what of the answer is believed) ← `connection.ts` (the life of one, and th
 `npm --workspace @fleet/hub test`: credentials and actors (`auth/auth.test.ts`), the rules and node-error mapping
 (`rules/rules.test.ts`), handing node links over without dropping a call in flight and the release desk's owner switch
 (`fleet/fleet.test.ts`), decision cards (`cards/cards.test.ts` what a card must be and how it ends, `cards/hers.test.ts` Lysica's own, `cards/telling.test.ts` who hears it and when, through `fleet/note.ts`; on a real server `api/cards.test.ts`; in the digest `parts.test.ts`), outside events (`events/rules.test.ts`, `events/desk.test.ts`; who tells Lysica that some wait, `events/telling.test.ts` on `events/telling.testkit.ts`; the signature and its refusals `webhook/webhook.test.ts`; on a real
-server `api/events.test.ts`; the clock and the weather, on a clock the test moves and a stand-in forecast, never the network: `time-place/*.test.ts`, on `time-place/bench.testkit.ts`; with a webhook that reaches a hub replaced by a release: 503, never a 307), Lysica's charter and picture store (`lysica/lysica.test.ts`), what keeps her awake
+server `api/events.test.ts`; the clock and the weather, on a clock the test moves and a stand-in forecast, never the network: `time-place/*.test.ts`, on `time-place/bench.testkit.ts`; the workstreams that come back, on such a clock, through summer time, an owner who travels, days without a hub and two hubs at once: `reminders/reminders.test.ts`; with a webhook that reaches a hub replaced by a release: 503, never a 307), Lysica's charter and picture store (`lysica/lysica.test.ts`), what keeps her awake
 (`lysica/keep.test.ts`, `fleet/keeper.test.ts`; across a release, `fleet/keeper-release.test.ts`; told of a release once, `fleet/keeper-news.test.ts`, in `lysica/news.test.ts`'s words; its stand-in hub
 `fleet/keeper.testkit.ts`) and routes (`api/lysica.test.ts`),
 her persona: the built-in ones (Lysica byte for byte without a file, Aurora), the safety layers out of its reach, a rename that keeps her session, and her name in force in what the hub answers, logs and records (`hub.commander`; `lysica/persona.test.ts`, `fleet/keeper-persona.test.ts`, `api/persona.test.ts`, `rules/vault.test.ts`, `digest/digest.test.ts`, `cards/hers.test.ts`, `parts.test.ts`);
@@ -180,7 +181,7 @@ What sessions take, each node's last reading in memory only, and how long it hol
 The domains file taken, refused with its lines, and the example, `domains.example.json` (`domains/file.test.ts`), and refused before the hub writes or opens anything (`config.test.ts`, which also has the hub's numbers, a mistyped one giving way to its default); a folder's domain and the
 warnings (`domains/match.test.ts`), also while a computer looks for a folder on a server that is off, or is slow over many (`domains/ask.test.ts`); a session's domain through handoffs, restarts, an edited file, a computer's new name and a
 release, taken back by the owner, what is warned of, and who may read the file's contents (`api/domains.test.ts`).
-The order the abilities start and stop in, and one that fails holding up no other (`api/feature.test.ts`); that `parts.ts` puts the event desk in with the webhook, the clock and the weather (`parts.test.ts`).
+The order the abilities start and stop in, and one that fails holding up no other (`api/feature.test.ts`); that `parts.ts` puts the event desk in with the webhook, the clock, the weather and the workstreams that come back, by the owner's own zone (`parts.test.ts`).
 The plugins: what one that fails, hangs or lies does to its own card and to nothing else, two hubs on one database, a login
 used once, whose words reach Lysica, what is left of a connection that was removed (`plugins/host.test.ts`), which run and where
 (`plugins/running.test.ts`), a disk that takes no writes and a lease that is lost (`plugins/trouble.test.ts`), what a plugin

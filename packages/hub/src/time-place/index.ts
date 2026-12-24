@@ -4,3 +4,4 @@ export { TimePlaceFile, TIME_PLACE_FILE } from './file.ts';
 export { ClockSource } from './clock.ts';
 export { WeatherSource } from './weather.ts';
 export { openMeteo } from './open-meteo.ts';
+export { shown } from './when.ts';

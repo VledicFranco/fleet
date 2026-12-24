@@ -10,6 +10,10 @@ import { HttpError } from './errors.ts';
 import { Hub } from './fleet/index.ts';
 import { openParts } from './parts.ts';
 import { Db } from './store/index.ts';
+import { Workstreams } from './workstreams/index.ts';
+
+/** The two origins of the source that is always there (V-13): what the hub itself keeps, so nothing sets it up. */
+const BACK = [{ id: 'workstream.due', waiting: 0 }, { id: 'workstream.quiet', waiting: 0 }];
 
 test('the event desk is there with the webhook source behind it: a sender in the hub\'s vault can bring an event, carded only to a decision card the hub keeps that waits for the owner', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-parts-'));
@@ -26,7 +30,7 @@ test('the event desk is there with the webhook source behind it: a sender in the
     desk.serve();
     const signature = `v1,${crypto.createHmac('sha256', key).update(`msg_1.${at}.${body}`).digest('base64')}`;
     assert.equal(webhooks.receive('ci', { id: 'msg_1', timestamp: at, signature }, body), 'kept');
-    assert.deepEqual(desk.list().sources, [{ id: 'webhook.ci', waiting: 1 }]);
+    assert.deepEqual(desk.list().sources, [{ id: 'webhook.ci', waiting: 1 }, ...BACK]);
     const cards = parts.cards!;
     cards.serve();
     assert.throws(() => desk.triage(1, { outcome: 'carded', ref: 'card:made-up' }, 'supervisor'), (e) => e instanceof HttpError && e.status === 404);
@@ -58,7 +62,7 @@ test('E-3 AC-1, AC-2: the clock and the weather are behind the event desk: the f
   try {
     desk.serve();
     await new Promise((r) => setTimeout(r, 50));
-    assert.deepEqual([desk.list().sources, asked.mock.callCount()], [[], 0]);
+    assert.deepEqual([desk.list().sources, asked.mock.callCount()], [BACK, 0]);
     desk.standby();
     const file = path.join(dir, 'time-place.json');
     fs.writeFileSync(file, JSON.stringify({
@@ -70,6 +74,41 @@ test('E-3 AC-1, AC-2: the clock and the weather are behind the event desk: the f
     for (const end = Date.now() + 15_000; desk.list().waiting < 2 && Date.now() < end;) await new Promise((r) => setTimeout(r, 10));
     assert.deepEqual(desk.list().events.map((e) => [e.source, e.kind]), [['clock.call', 'schedule.due'], ['weather.storm', 'weather.threshold']]);
     assert.equal(asked.mock.callCount(), 1);
+  } finally {
+    desk.standby();
+    hub.closeAll();
+    parts.vault.vault?.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('V-13 AC-1: a workstream whose day has come is brought by the hub\'s own parts, on the clock of the owner\'s file, else of their page, else in UTC', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2030-01-14T20:00:00Z') });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-parts-'));
+  const db = new Db(dir);
+  const config = readHubEnv({ FLEET_HUB_DATA: dir, FLEET_VAULT_KEY: 'file', FLEET_MEMORY: 'off', FLEET_LYSICA_KEEP: 'off' }, false);
+  const hub = new Hub(db, config.hub);
+  const { parts } = openParts(hub, config, 'token');
+  const desk = parts.events.desk!;
+  const workstreams = new Workstreams(db);
+  /** What waits once a hub starts to serve now. */
+  const brought = () => { desk.standby(); desk.serve(); return desk.list().events.map((e) => [e.source, desk.get(e.id).payload]); };
+  try {
+    const [first, second] = [1, 2].map(() => workstreams.open({ objective: 'The passports', done: 'both are in the drawer' }, 'human').id);
+    workstreams.update(first, { waits: { kind: 'date', what: '2030-01-15' } }, 'supervisor');
+    assert.deepEqual(brought(), [], 'in UTC it is still the fourteenth');
+    const file = path.join(dir, 'time-place.json');
+    fs.writeFileSync(file, '{"timeZone": "Etc/GMT+8"}');
+    parts.plugins.host!.setZone('Etc/GMT-9');
+    assert.deepEqual(brought(), [], 'and where their file says they live, whatever their page says');
+    fs.rmSync(file);
+    const due = ['workstream.due', { workstream: first, day: '2030-01-15' }];
+    assert.deepEqual(brought(), [due], 'where their page is, nine hours ahead, it has come');
+    fs.writeFileSync(file, '{"timeZone": "Etc/GMT-9"}');
+    parts.plugins.host!.setZone('Etc/GMT+8');
+    workstreams.update(second, { waits: { kind: 'date', what: '2030-01-15' } }, 'supervisor');
+    assert.deepEqual(brought(), [due, ['workstream.due', { workstream: second, day: '2030-01-15' }]]);
   } finally {
     desk.standby();
     hub.closeAll();

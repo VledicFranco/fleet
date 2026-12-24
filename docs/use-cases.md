@@ -49,13 +49,15 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 ### UC-5 · Several long matters at once · part
 - «Keep the trip, the claim and the release moving.» → each with its steps and smaller matters; one card when one is stuck.
 - **Today:** up to 8 tasks at once, one writer per folder (`packages/hub/src/rules/tasks.ts:14`); since A-21, workstreams
-  and sub-workstreams with their timeline, next step and what they wait for (`workstreams.spec.ts`). **Missing:** V-13, H-13, A-12, U-10.
+  and sub-workstreams with their timeline, next step and what they wait for (`workstreams.spec.ts`); one whose day has come, or that went quiet for three
+  days, comes back to her by itself (V-13, `workstreams-back.spec.ts`). **Missing:** H-13, A-12, U-10.
 - **Passes when** `[free]` two workstreams, one with two sub-workstreams, survive a hub restart, and an event for one adds
   to its timeline, starts its next step and leaves the others unchanged.
 
 ### UC-6 · Routines and reminders · nothing yet
 - «Check this every Monday, and tell me only if it is off.» → silence, or one card.
-- **Today:** a schedule can tell Lysica that its time has come (E-3); no work starts by itself and a task does not repeat.
+- **Today:** a schedule can tell Lysica that its time has come (E-3), and a matter that waits for a day comes back to her as
+  that day begins (V-13); no work starts by itself and a task does not repeat.
   How it will: ADR-033. **Missing:** A-12, A-13.
 - **Passes when** `[free]` with the clock moved four weeks the routine ran four times, one of them due while the hub was
   down, and a run that fails its check raises one card.

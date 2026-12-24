@@ -21,7 +21,8 @@ function tools(reply: Reply) {
   const calls: Array<[string, string, unknown]> = [];
   const found = new Map<string, Handler>();
   const shapes = new Map<string, z.ZodRawShape>();
-  const server = { tool: (name: string, _d: string, shape: z.ZodRawShape, cb: Handler) => { found.set(name, cb); shapes.set(name, shape); } };
+  const says = new Map<string, string>();
+  const server = { tool: (name: string, description: string, shape: z.ZodRawShape, cb: Handler) => { found.set(name, cb); shapes.set(name, shape); says.set(name, description); } };
   const client = { call: async (method: string, path: string, body?: unknown) => { calls.push([method, path, body]); return { status: 200, data: reply(method, path) }; } };
   registerWorkstreamTools(server as never, client as unknown as FleetClient);
   const run = async (name: string, args: Record<string, unknown> = {}) => {
@@ -29,7 +30,7 @@ function tools(reply: Reply) {
     assert.ok(!r.isError, r.content[0]?.text);
     return JSON.parse(r.content[0].text) as Record<string, unknown>;
   };
-  return { calls, names: [...found.keys()], shapes, run };
+  return { calls, names: [...found.keys()], shapes, says, run };
 }
 
 test('each tool calls its route, and the request never says who is speaking', async () => {
@@ -53,6 +54,15 @@ test('each tool calls its route, and the request never says who is speaking', as
     ['POST', '/api/workstreams/4/close', { lesson: 'l' }],
     ['POST', '/api/workstreams/4/reopen', {}],
   ]);
+});
+
+test('V-13 AC-8: the tool that sets what a workstream waits for says that a day brings it back to her by itself', () => {
+  assert.match(tools(() => record).says.get('fleet_workstream_next')!, /waits for a day comes back to you by itself as that day begins for the owner/);
+});
+
+test('V-13 AC-9: the tool that shows one workstream says what to do with one that came back: its next step, a new one, or a card for the owner unless one of it waits already', () => {
+  const says = tools(() => record).says.get('fleet_workstream')!;
+  assert.match(says, /One that came back to you, by an event workstream\.due .+ or workstream\.quiet .+: take its next step, set a new one with fleet_workstream_next, or, .+, ask them with fleet_card_ask, unless a card of it waits already\./);
 });
 
 test('the mark of outside words is never lost on the way: every tool that takes words knows it, and passes it to the hub', async () => {

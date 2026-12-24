@@ -1,0 +1,62 @@
+// A workstream comes back to Lysica by itself (V-13): she sets one to wait for a day that has come, and within two minutes Fleet's
+// note is in her terminal, once, also over a restart of the hub and with the same day set again; her tool names the workstream.
+// It waits out the real times (up to 30 s until the hub looks, 30 s for what else comes, 15 s of her rest), about two minutes in all, so it is a
+// file of its own, which local CI can put beside others.
+import { test, expect } from '@playwright/test';
+import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { EVENTS_NOTE, type FleetEvent } from '@fleet/protocol';
+import { Fleet, FLEET_ROOT } from '../src/harness.ts';
+import { browserScreen, openSession } from '../src/ui.ts';
+
+const DAY = '2026-01-02'; // over, whatever the clock and the zone
+
+test('V-13 AC-1 AC-5: a workstream that waits for a day that has come has Fleet tell Lysica in her terminal, once, also over a restart of the hub, and her tool names it', async ({ page }) => {
+  test.setTimeout(330_000);
+  const f = await Fleet.start({ nodes: ['alpha'], hubEnv: { FLEET_LYSICA_KEEP: 'on' } });
+  const mcp = new Client({ name: 'e2e-workstreams-back', version: '0.0.0' });
+  const call = async (name: string, args: Record<string, unknown> = {}): Promise<string> => {
+    const r = (await mcp.callTool({ name, arguments: args })) as { content: Array<{ text: string }>; isError?: boolean };
+    if (r.isError) throw new Error(r.content[0].text);
+    return r.content[0].text;
+  };
+  const open = async (objective: string) => (JSON.parse(await call('fleet_workstream_open', { objective, done: 'both are in the drawer' })) as { id: number }).id;
+  const wait = (id: number) => call('fleet_workstream_next', { id, next: 'Call the office', waits: { kind: 'date', what: DAY } });
+  try {
+    await mcp.connect(new StdioClientTransport({
+      command: process.execPath, args: ['--import', import.meta.resolve('tsx'), path.join(FLEET_ROOT, 'packages/mcp/src/main.ts')],
+      env: { ...(process.env as Record<string, string>), FLEET_HUB_URL: f.url, FLEET_API_TOKEN: f.apiToken }, cwd: FLEET_ROOT,
+    }));
+    await f.loggedInAccount('alpha', 'main');
+    const gate = await f.waitFor((s) => s.sessions.some((x) => x.role === 'supervisor' && x.gate === 'trust'), 20_000, 'Lysica at her trust gate');
+    const her = gate.sessions.find((x) => x.role === 'supervisor')!.id;
+    await f.ok('POST', `/api/sessions/${her}/keys`, { keys: ['down', 'enter'] });
+    await f.waitFor((s) => s.sessions.some((x) => x.id === her && x.state === 'idle'), 20_000, 'Lysica idle');
+    /** The line of each note she took that says how many wait, the oldest first, as her computer reported it. */
+    const notes = async () => (await f.ok<{ events: FleetEvent[] }>('GET', `/api/sessions/${her}/events?limit=500`)).events
+      .filter((e) => e.kind === 'hook.UserPromptSubmit' && String(e.data.prompt).startsWith(EVENTS_NOTE.begins))
+      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((e) => String(e.data.prompt).split('\n')[1]);
+
+    const passports = await open('Renew the passports');
+    await wait(passports);
+    const first = '1 outside event waits, up to event 1: 1 from workstream.due.';
+    await expect.poll(notes, { timeout: 120_000, message: 'the note' }).toEqual([first]);
+    await openSession(page, f, her);
+    await expect.poll(async () => (await browserScreen(page)).replace(/\s+/g, ''), { message: 'in her terminal' }).toContain(first.replace(/\s+/g, ''));
+    const events = await call('fleet_events');
+    expect(events).toContain(`"summary":"Workstream ${passports} waited for ${DAY}, and that day has come"`);
+    expect(events, 'nothing written on it is in the event').not.toMatch(/passports|office|drawer/);
+
+    // The same day again, and another workstream: the next hub looks at both as it starts. Had the first come back a second time, its note would count three.
+    await wait(passports);
+    await wait(await open('Renew the car papers'));
+    await f.stopHub();
+    await f.startHub();
+    await f.waitFor((s) => s.sessions.some((x) => x.id === her && x.state === 'idle') && s.nodes.every((n) => n.online), 30_000, 'her computer back');
+    await expect.poll(notes, { timeout: 120_000, message: 'the second note' }).toEqual([first, '2 outside events wait, up to event 2: 2 from workstream.due.']);
+  } finally {
+    await mcp.close();
+    await f.stop();
+  }
+});

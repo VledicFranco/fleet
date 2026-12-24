@@ -27,6 +27,9 @@
      what waits, so it stops the notes only where she settles nothing.
    - **Today it is a few turns a day:** the only sources are the owner's own schedules, each at most once a day, and the weather, about one event every two hours at most for a threshold. An
      outside webhook waits for A-2 (the owner's condition in ADR-020, which no code holds).
+   - **Since 2026-12-24 there is one source more** (V-13, `packages/hub/src/reminders/`): the workstreams that come back, because the day one waits for has come or nothing was written on it for 3 whole days.
+     All that comes back on one day comes as that day begins for the owner, or as the hub starts after it, so it is one note a day at most, but for one more on a day the owner's time zone changes, for each day
+     she sets that has already come, and for one still untouched 90 days after it was settled.
 3. **After the owner's words.** She has been between turns for 15 seconds, and no page said in the last 10 that the owner writes or
    speaks to her (`POST /api/lysica/writing`, the owner's alone). A page says so every 4 seconds while the microphone is on or what was said is written down, and
    while words that changed in the last 2 minutes stand in a box of hers on a page that is looked at. It holds back these notes only: the owner's
