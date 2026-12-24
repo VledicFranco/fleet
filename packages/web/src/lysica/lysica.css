@@ -297,7 +297,7 @@
 .lys-dock-face:focus-visible { outline: 2px solid var(--lys-teal); outline-offset: 2px; }
 .lys-orb-dot { position: absolute; top: 0; right: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--lys-teal); box-shadow: 0 0 0 3px rgb(24, 19, 54); }
 .lys-dock-status { flex: 1; min-width: 0; font-size: 13px; color: var(--lys-silver); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-/* Why she cannot wake is said whole: nothing else on the canvas tells it. */
+/* Why she cannot wake is said whole, for nothing else on the canvas tells it; on a short upright screen what does not fit of it scrolls (mission/mission.css). */
 .lys-dock-status.whole { display: block; }
 .lys-dock-row > .btn { border-radius: 999px; }
 .lys-dock .lys-composer { flex: 1; min-width: 0; padding: 0; border: 0; background: none; }
