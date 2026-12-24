@@ -82,13 +82,17 @@ export class Fleet {
     }
     f.hubEnv = opts.hubEnv ?? {};
     f.keeper = opts.keeper ?? null;
-    // Whoever asked gets no Fleet to stop when it does not start: it ends what it had started itself.
+    // Whoever asked gets no Fleet to stop when it does not start: it ends what it had started itself, and says what that said last, for the logs go with its folder.
     try {
       f.port = await freePort();
       await f.startHub();
       for (const n of opts.nodes) await f.startNode(n, opts.nodeEnv);
       await f.waitFor((s) => opts.nodes.every((n) => s.nodes.some((x) => x.name === n && x.online)), HANG_MS, 'nodes online');
-    } catch (e) { await f.stop(); throw e; }
+    } catch (e) {
+      const said = f.logTails();
+      await f.stop();
+      throw new Error(`${(e as Error).message}\n${said}`, { cause: e });
+    }
     return f;
   }
 

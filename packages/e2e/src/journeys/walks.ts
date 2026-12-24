@@ -94,7 +94,8 @@ export const WAYS: Readonly<Record<number, Way>> = {
       await p.done('the file there', async () => fs.existsSync(file));
     },
   },
-  // The canvas says on which account it is now, and not that it moved: its own page does.
+  // The canvas says on which account it is now, and not that it moved: its own page does. That is read once its terminal is there: until then
+  // the page says «attaching…», a word more, for as long as the computer takes.
   7: {
     before: async (s) => {
       await s.fleet.ok('POST', `/api/sessions/${(await s.fleet.session('shop')).id}/auto-rotate`, { autoRotate: true });
@@ -105,7 +106,7 @@ export const WAYS: Readonly<Record<number, Way>> = {
     },
     walk: async (p) => {
       await looks(p);
-      await p.does('opens the session that worked on it', { taps: [p.page.getByTestId('session-card-shop')], reads: p.part('its page', 'panel'), until: /moved from first/ });
+      await p.does('opens the session that worked on it', { taps: [p.page.getByTestId('session-card-shop')], reads: p.part('its page', 'panel'), until: /^(?!.*attaching…).*moved from first/ });
     },
   },
   8: {

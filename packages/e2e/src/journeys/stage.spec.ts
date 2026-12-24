@@ -19,8 +19,8 @@ test('a walk that throws leaves no Fleet running, neither its own nor one that i
   expect(running()).toEqual([]);
 });
 
-test('a Fleet that does not start ends what it had started', async () => {
+test('a Fleet that does not start ends what it had started, and its error has what they said last: their logs go with its folder', async () => {
   // No process can be started with this: the hub is up by then, its computer never comes.
-  await expect(Fleet.start({ nodes: ['desk'], nodeEnv: { UNSENDABLE: '\0' } })).rejects.toThrow(/null bytes/);
+  await expect(Fleet.start({ nodes: ['desk'], nodeEnv: { UNSENDABLE: '\0' } })).rejects.toThrow(/null bytes[^]*last 60 lines of the hub log -----\n[^]*listening/);
   expect(running()).toEqual([]);
 });
