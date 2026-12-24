@@ -132,7 +132,7 @@ test('with motion, her earlier conversation comes while the page is on its way t
     await expect(page.getByTestId('lys-her').filter({ hasText: 'Echo: before 4' })).toBeVisible();
     await page.waitForTimeout(1000); // it has opened, and is at rest
     if (how !== 'she answers') await thread.evaluate((e) => { e.scrollTop -= 900; });
-    if (how === 'the owner sends') { await page.getByTestId('lys-input').fill(long(how)); await page.getByTestId('lys-send').click(); } else await says(long(how)); // her reply to the owner leads to the end by itself: that way is held by thread.test.ts
+    if (how === 'the owner sends') { await page.getByTestId('lys-input').fill(long(how)); await page.getByTestId('lys-send').click(); } else await says(long(how)); // her reply to the owner leads to the end by itself: that way is held by the page's reading.test.ts
     if (how === 'New is tapped') await page.getByTestId('lys-new').click();
     if (how === 'the owner sends') await expect(thread).toContainText(how); else await expect(hers).toHaveCount(1, { timeout: 20_000 });
     come();

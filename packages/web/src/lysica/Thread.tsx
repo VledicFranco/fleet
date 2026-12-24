@@ -130,7 +130,8 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
   const was = useRef<{ history: HistoryLoad; ids: ReadonlySet<number>; mine: number; height: number; view: number } | null>(null);
   /** Before what comes is drawn: how far it was scrolled, whether that is its end, and what was in view, each with where it stood, what is being read first. */
   const seen = useRef<{ top: number; end: boolean; lines: [HTMLElement, number][] } | null>(null);
-  /** A move of the page's own: over once it is `there` and `until` has passed, however long a slow phone takes for it, or at the reader's hand. */
+  /** A move of the page's own: over once it is `there` and `until` has passed, however long a slow phone or a hidden page takes for it, or at the
+   * reader's hand. Known limit: who is scrolled away during it by something else (a screen reader) is taken on by the next thing that comes. */
   const glide = useRef<{ to: number | null; until: number; there: boolean } | null>(null), moving = () => (glide.current && (!glide.current.there || Date.now() < glide.current.until) ? glide.current : null);
   /** What the last move went to, and how far down that was; null: nothing is held in place. */
   const stood = useRef<{ to: number | null; top: number } | null>(null);
@@ -140,10 +141,11 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
   const go = (id: number | null, opening = false) => {
     const b = box.current!, answer = id === null ? undefined : at.current.get(id), end = b.scrollHeight - b.clientHeight;
     const smooth = !opening && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const top = answer ? Math.min(end, answer.offsetTop - b.offsetTop - 14) : end;
+    const top = answer ? Math.max(0, Math.min(end, answer.offsetTop - b.offsetTop - 14)) : end;
     glide.current = smooth ? { to: id, until: Date.now() + GLIDE_MS, there: Math.abs(b.scrollTop - top) <= 2 } : null;
     stood.current = { to: id, top };
-    setFresh((f) => (f?.above && f.to !== id ? f : null));
+    // What lies above where it goes, or under it, is still to be read; at the end all of it is.
+    setFresh((f) => (f && f.to !== id && (f.above || (id !== null && (f.to ?? Infinity) > id)) ? f : null));
     if (smooth || Math.abs(b.scrollTop - top) >= 1) b.scrollTo({ top, behavior: smooth ? 'smooth' : 'instant' });
   };
   const grew = useRef(() => undefined as void);
@@ -195,9 +197,11 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
     else if (!then || (then.history !== stage && (!then.ids.size || from.end))) go(answer, true);
     else if (mine > then.mine) go(null);
     else if (under || from.end) {
-      go(now ?? under?.to ?? null);
-      const { top } = stood.current!, up = told.filter((i) => isAbove(i, top));
-      if (up.length) unseen(up.find((i) => i.kind === 'her') ?? up[0], top);
+      // An answer of hers that it is on its way to is unread until it is there: it goes on to that one, and what comes after it is told.
+      const kept = under && !under.there && now !== null && under.to !== null && at.current.has(under.to) ? under.to : null;
+      go(kept ?? now ?? under?.to ?? null);
+      const { top } = stood.current!, untold = told.filter((i) => isAbove(i, top) || (kept !== null && i.id >= now!));
+      if (untold.length) unseen(untold.find((i) => i.kind === 'her') ?? untold[0], top);
     } else if (told.length) unseen(told.find((i) => i.kind === 'her') ?? told.find((i) => isAbove(i, b.scrollTop)), b.scrollTop);
     was.current = { history: stage, ids: new Set(items.map((i) => i.id)), mine: Math.max(mine, then?.mine ?? 0), height: b.scrollHeight, view: b.clientHeight };
   }, [key]);
