@@ -40,7 +40,7 @@ export class Marks {
     const known = this.known(mark, sentAt);
     if (known) return known;
     const mine: Mark = { mark, at: Date.now() }, since = mine.at - MARK_KEPT_MS, { marks, lost = 0 } = this.kept();
-    this.keep({ marks: [...marks.filter((m) => m.at > since), mine], ...(lost > since ? { lost } : {}) });
+    try { this.keep({ marks: [...marks.filter((m) => m.at > since), mine], ...(lost > since ? { lost } : {}) }); } catch (e) { throw new Error(`not sent: its computer could not write down that it was going to (${said(e)})`); }
     const typed: Promise<Became> = this.keysAt() >= sentAt ? Promise.resolve({ refused: KEYS_MEANWHILE }) : type().catch((e: unknown) => ({ refused: said(e) }));
     const became = typed.then((b) => { this.tell(mine, b); return b; });
     this.typing.set(mark, became);

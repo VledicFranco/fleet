@@ -279,7 +279,7 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - Who a commander is, is said to the owner in a few words, not in those written to her; one the owner made keeps their own. On a
   phone every choice is in sight at once. A dialog where a tap on a choice is all there is to do has no «Done»: its cross closes it.
 - A failure's toast says what did not happen («She could not be woken»), with the reason under it. Where there is too little room
-  the stickers give way, never the line to her and its buttons. Why words are back in that line stands under it; on a short screen the conversation makes room for it, and a long one scrolls.
+  the stickers give way, never the line to her and its buttons. Why words are back in that line stands under it; on a short screen the conversation makes room for it, and a long one scrolls. In a window both low and narrow (two apps on one phone's screen) there may be none for it, and only its toast says it.
 - What she was about to do when Claude Code asked is told as a question, never as done. A time has no seconds, and its day when
   that is not today. On a phone the width is for her words: no portrait beside each of them.
 

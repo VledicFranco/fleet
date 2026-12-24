@@ -96,7 +96,7 @@ test('a mark that cannot be written down is refused before anything is typed; on
   const type = async () => { types++; return { accepted: true }; };
   fs.mkdirSync(path.join(dir, 'taken', 'by a folder'), { recursive: true });
   const blocked = anew(path.join(dir, 'taken')), at = Date.now() + 1000;
-  await assert.rejects(blocked.once('m1', at, type));
+  await assert.rejects(blocked.once('m1', at, type), /^Error: not sent: its computer could not write down that it was going to \(E[A-Z]+: /);
   assert.deepEqual([types, await blocked.became('m1', at)], [0, null], 'sent again it can still go in');
   const file = path.join(dir, 'marks.json'), marks = anew(file);
   const full = async () => { fs.rmSync(file); fs.mkdirSync(path.join(file, 'x'), { recursive: true }); return type(); };

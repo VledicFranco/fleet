@@ -118,7 +118,12 @@ export class Marks {
   }
 
   /** What its computer knows of it; null: it never had it. */
-  private ask(mark: string, s: SessionInfo, m: Mine): Promise<RpcResults['session.marked']> { return this.hub.rpc(s.nodeId, 'session.marked', { sessionId: s.id, mark, age: since(m.sentAt) }); }
+  private ask(mark: string, s: SessionInfo, m: Mine): Promise<RpcResults['session.marked']> { return this.give(mark, s, m, {}); }
+
+  /** `age` is read as this leaves, never before: a computer that is still redialling this hub is waited for first (fleet/nodes.ts rpc), and it judges by that which keys came since. */
+  private give(mark: string, s: SessionInfo, m: Mine, words: { text?: string }): Promise<RpcResults['session.marked']> {
+    return this.hub.rpc(s.nodeId, 'session.marked', { sessionId: s.id, ...words, mark, get age() { return since(m.sentAt); } });
+  }
 
   /** That, written down as the answer it is. */
   private async heard(first: Kept, s: SessionInfo, m: Mine, r: NonNullable<RpcResults['session.marked']>): Promise<Told> {
@@ -143,11 +148,10 @@ export class Marks {
         throw new HttpError(409, came, true);
       }
       return this.hub.prompts.marked(s, m.text, mark, async () => {
-        const to = { sessionId: s.id, text: m.text };
-        try { return answered((await this.hub.rpc(s.nodeId, 'session.marked', { ...to, mark, age: since(m.sentAt) })) ?? { unknown: true }); } catch (e) { if (!olderNode(e)) throw e; }
+        try { return answered((await this.give(mark, s, m, { text: m.text })) ?? { unknown: true }); } catch (e) { if (!olderNode(e)) throw e; }
         this.kept.set(mark, { ...first, old: true }); // before it goes: from here on it is never sent again
         old = true;
-        return this.hub.rpc(s.nodeId, 'session.submit', to);
+        return this.hub.rpc(s.nodeId, 'session.submit', { sessionId: s.id, text: m.text });
       });
     };
     /** The hub's own refusal, before anybody was asked. */

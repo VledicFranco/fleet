@@ -192,6 +192,7 @@ export class NodeLinks {
   }
 
   /**
+   * `params` are written down as they leave, after the wait for a node that is still redialling: a getter among them says what is so then.
    * `taken` is given the result as it comes off the wire, before the node's next message: a promise is heard only after
    * every message of the same read, and what it held would then replace the newer state.
    */
