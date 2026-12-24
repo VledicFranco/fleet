@@ -57,6 +57,9 @@ What would make two runs differ is held still: one day for every clock (`day.ts`
 as wide as the next one's, and each swipe comes to rest at the same place. **The numbers count only from local CI's image**, whose
 letters are always the same: with others, lines break elsewhere and other words are in sight, so a red run outside it says nothing yet.
 
+Each test ends the Fleets it began when it is over, also after an error or a timeout (`staged.ts`). A run that is killed itself leaves
+them running: what to do then is in [`packages/e2e/README.md`](../../README.md), «Documentation».
+
 ## Ports
 The owner's phone is one: 390x844, with touch, as `tests/tray.spec.ts` has it. The page is used as a hand uses it (`phone.ts`), through the
 test names of its parts; the world and Lysica are played over the API, she with the API token (`stage.ts`). Journey 9 needs
@@ -65,8 +68,9 @@ fleet-keeper, which refuses Windows: there the set runs in the container alone.
 ## Inside
 `rules.ts` (what a step costs, when a run may pass, the report's lines; pure) ← `journeys.ts` (the journeys, their limits and records)
 and `sight.ts` (the words in sight; runs in the page) ← `phone.ts` ← `walks.ts` (each journey, touch by touch), with `stage.ts` and
-`day.ts` (the Fleet and the day it is walked on) ← `journeys.spec.ts`. `report.ts` is the reporter that ends a run.
+`day.ts` (the Fleet and the day it is walked on) ← `staged.ts` (the test that hands out stages and ends them) ← `journeys.spec.ts`.
+`report.ts` is the reporter that ends a run.
 
 ## Verification
 `journeys.test.ts` and `rules.test.ts`, by `npm test`: the set is whole, this table says what the code says, and each way a run passes
-or fails. `journeys.spec.ts` and `sight.spec.ts` need a browser, and run with the set.
+or fails. `journeys.spec.ts`, `sight.spec.ts` and `stage.spec.ts` (a walk that throws leaves nothing running) run with the set.

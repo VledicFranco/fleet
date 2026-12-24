@@ -53,7 +53,7 @@ trace is made there, and the rest goes with the container.
 ## Documentation
 Each spec's first lines say what it covers. A behaviour change gets a test here or a unit test in its package
 (CLAUDE.md, Working rules); a new real Claude Code screen is first taught to fake-claude (`packages/fake-claude`).
-Test processes are ended only as CLAUDE.md ⛔ says. `Fleet.stop()` ends the hub and nodes through their child handles;
+Test processes are ended only as CLAUDE.md ⛔ says. `Fleet.stop()` ends the hub and nodes through their child handles, and a Fleet that does not start calls it itself;
 `leftovers()` only lists the processes whose command line names the run's `fleet-e2e-XXXXXX` folder, and ends nothing;
 `hygiene.spec.ts` reads fake-claude's recorded pids (`.fake-claude-procs.json`) to check that they ended. A run killed
 before `Fleet.stop()` can leave its hub and nodes running (under fleet-keeper, the keepers; their children run from the

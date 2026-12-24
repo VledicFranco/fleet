@@ -23,35 +23,52 @@ function folder(): string {
   return fs.existsSync(dir) ? folder() : dir;
 }
 
-export class Stage {
-  private constructor(readonly day: Day, readonly fleet: Fleet, private readonly standIns: FakeProviders, private readonly repo: TestRepo | null) {}
+/** `updates`: under fleet-keeper, which takes releases from a throwaway copy of this checkout. */
+export interface Needs { updates?: boolean }
 
-  /** `updates`: under fleet-keeper, which takes releases from a throwaway copy of this checkout. */
-  static async set({ updates = false }: { updates?: boolean } = {}): Promise<Stage> {
-    const day = new Day(), repo = updates ? TestRepo.snapshot() : null;
+/** A test gets its stages from staged.ts, which strikes them. */
+export class Stage {
+  readonly day = new Day();
+  fleet!: Fleet;
+  private standIns?: FakeProviders;
+  private repo?: TestRepo;
+  private started?: Promise<void>;
+
+  async set({ updates = false }: Needs = {}): Promise<this> {
+    await (this.started = this.starts(updates));
+    const { fleet } = this;
+    await fleet.waitFor((s) => s.nodes.filter((n) => n.online).length === 2, 20_000, 'the laptop online');
+    for (const [node, account] of [['desk', 'first'], ['desk', 'second'], ['laptop', 'third']]) await fleet.loggedInAccount(node, account);
+    await fleet.readyWorker('desk', 'shop');
+    await fleet.readyWorker('laptop', 'photos');
+    await fleet.readyLysica();
+    await fleet.ok('POST', '/api/lysica/drive', { drive: true });
+    await this.connect();
+    return this;
+  }
+
+  /** Starts every process of the stage; none is started later, so whoever waits for this can end them all. */
+  private async starts(updates: boolean): Promise<void> {
+    const { env } = this.day;
+    if (updates) this.repo = TestRepo.snapshot();
     // Nothing new comes in while a journey is walked: how far it is by then would be the computer's doing.
-    const standIns = await FakeProviders.start(everyProvider(world(() => DAY, { news: false })));
-    const fleet = await Fleet.start({
-      dir: folder(), nodes: ['desk'], hubEnv: { ...day.env, FLEET_PLUGIN_UPSTREAM: standIns.url }, nodeEnv: { ...day.env, FAKE_CLAUDE_ANSWERS: JSON.stringify(ANSWERS) },
-      ...(repo ? { keeper: { repo: repo.dir, watchMs: 2000, releaseBranch: 'main' } } : {}),
+    this.standIns = await FakeProviders.start(everyProvider(world(() => DAY, { news: false })));
+    this.fleet = await Fleet.start({
+      dir: folder(), nodes: ['desk'], hubEnv: { ...env, FLEET_PLUGIN_UPSTREAM: this.standIns.url }, nodeEnv: { ...env, FAKE_CLAUDE_ANSWERS: JSON.stringify(ANSWERS) },
+      ...(this.repo ? { keeper: { repo: this.repo.dir, watchMs: 2000, releaseBranch: 'main' } } : {}),
     });
-    const stage = new Stage(day, fleet, standIns, repo);
-    try {
-      await fleet.startNode('laptop', { ...day.env, FAKE_CLAUDE_DELAY_MS: String(LONG_MS) });
-      await fleet.waitFor((s) => s.nodes.filter((n) => n.online).length === 2, 20_000, 'the laptop online');
-      for (const [node, account] of [['desk', 'first'], ['desk', 'second'], ['laptop', 'third']]) await fleet.loggedInAccount(node, account);
-      await fleet.readyWorker('desk', 'shop');
-      await fleet.readyWorker('laptop', 'photos');
-      await fleet.readyLysica();
-      await fleet.ok('POST', '/api/lysica/drive', { drive: true });
-      await stage.connect();
-      return stage;
-    } catch (e) { await stage.strike(); throw e; }
+    await this.fleet.startNode('laptop', { ...env, FAKE_CLAUDE_DELAY_MS: String(LONG_MS) });
+  }
+
+  /** Ends all of it, also while it is still being set: what is set then fails, as its hub is gone. */
+  async strike(): Promise<void> {
+    await this.started?.catch(() => {}); // a Fleet that did not start has ended what it had started (harness.ts)
+    try { await this.fleet?.stop(); } finally { await this.standIns?.close(); this.repo?.remove(); }
   }
 
   /** Every stand-in, as `env up --seed` connects them (tools/k8s/in-pod.mjs). */
   private async connect(): Promise<void> {
-    const { seeds } = await (await fetch(this.standIns.url)).json() as { seeds: Seed[] };
+    const { seeds } = await (await fetch(this.standIns!.url)).json() as { seeds: Seed[] };
     for (const { plugin, title, values, code } of seeds) {
       const { id } = await this.fleet.ok<{ id: string }>('POST', '/api/plugins/connections', { plugin, title, values });
       if (!code) continue;
@@ -104,11 +121,5 @@ export class Stage {
       const known = new Set(read.flatMap((n) => n.sessions.filter((s) => s.cpuPct !== null).map((s) => s.sessionId)));
       return sessions.every((s) => s.state === 'exited' || !nodes.find((n) => n.id === s.nodeId)?.online || known.has(s.id));
     }, 240_000);
-  }
-
-  async strike(): Promise<void> {
-    await this.fleet.stop();
-    await this.standIns.close();
-    this.repo?.remove();
   }
 }

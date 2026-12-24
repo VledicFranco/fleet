@@ -5,11 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { DecisionCard } from '@fleet/protocol';
 import type { Phone } from './phone.ts';
-import { ORDER, type Stage } from './stage.ts';
+import { ORDER, type Needs, type Stage } from './stage.ts';
 
 export interface Way {
   /** The Fleet it needs, where that is more than the ordinary day. */
-  stage?: { updates: boolean };
+  stage?: Needs;
   /** What has happened before the owner looks. */
   before?: (stage: Stage) => Promise<void>;
   walk: (phone: Phone, stage: Stage) => Promise<void>;

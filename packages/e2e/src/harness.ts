@@ -77,10 +77,13 @@ export class Fleet {
     }
     f.hubEnv = opts.hubEnv ?? {};
     f.keeper = opts.keeper ?? null;
-    f.port = await freePort();
-    await f.startHub();
-    for (const n of opts.nodes) await f.startNode(n, opts.nodeEnv);
-    await f.waitFor((s) => opts.nodes.every((n) => s.nodes.some((x) => x.name === n && x.online)), 20_000, 'nodes online');
+    // Whoever asked gets no Fleet to stop when it does not start: it ends what it had started itself.
+    try {
+      f.port = await freePort();
+      await f.startHub();
+      for (const n of opts.nodes) await f.startNode(n, opts.nodeEnv);
+      await f.waitFor((s) => opts.nodes.every((n) => s.nodes.some((x) => x.name === n && x.online)), 20_000, 'nodes online');
+    } catch (e) { await f.stop(); throw e; }
     return f;
   }
 
