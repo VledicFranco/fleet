@@ -3,10 +3,10 @@
 // just that, and is sent again until it is (data sent.ts). It stays in sight on a phone too, so what the
 // terminal's keys need said stands on it (KeysLost.tsx), and what it says is short: it lies over the page. On Lysica's own session it
 // tells the hub that they write to her (E-12).
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { NOBODY_KNOWS, NOT_TAKEN, reads, sendFrom, useDraft, useOnItsWay, type Sent } from '../data/index.ts';
-import { Icon, Kbd, useLost, WhyBack, writeOn } from '../kit/index.ts';
+import { Icon, Kbd, useLost, WhyBack } from '../kit/index.ts';
 import { isLysica, useWriting } from '../lysica/index.ts';
 import { KeysLost } from './KeysLost.tsx';
 
@@ -16,7 +16,6 @@ const TAKES_MS = 1500;
 export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing can be sent now; what is written stays. */ asks: string | null; /** Into the terminal, whose keys were lost. */ onGoOn: () => void }) {
   const [text, setText, , back] = useDraft(s.id);
   useWriting(text, false, isLysica(s));
-  const box = useRef<HTMLTextAreaElement>(null);
   /** The words that were sent and typed, and may not be read yet. `queued`: once what the session asks is answered, or as it is done. */
   const [sent, setSent] = useState<{ text: string; queued: boolean } | null>(null);
   const taken = (words: string, r: Sent) => {
@@ -47,10 +46,10 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
     <div className="composer-wrap">
       {!disabled && <KeysLost session={s.id} onGoOn={onGoOn} />}
       <div className="composer">
-        <textarea ref={box} rows={2} value={text} disabled={disabled} aria-label="Tell Claude what to do next" placeholder={disabled ? 'This session has ended.' : 'Tell Claude what to do next…'} data-testid="composer"
+        <textarea rows={2} value={text} disabled={disabled} aria-label="Tell Claude what to do next" placeholder={disabled ? 'This session has ended.' : 'Tell Claude what to do next…'} data-testid="composer"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }} />
-        <button className="btn btn-primary" disabled={disabled || busy || waits !== null || !text.trim()} title={waits ?? undefined} onClick={(e) => { writeOn(e, box.current); send(); }} data-testid="composer-send"><Icon name="send" /> {busy ? 'Sending…' : 'Send'} <Kbd>⌘↵</Kbd></button>
+        <button className="btn btn-primary" disabled={disabled || busy || waits !== null || !text.trim()} title={waits ?? undefined} onClick={send} data-testid="composer-send"><Icon name="send" /> {busy ? 'Sending…' : 'Send'} <Kbd>⌘↵</Kbd></button>
       </div>
       {looking.length > 0 && (
         <div className="muted small" data-testid="composer-looking">

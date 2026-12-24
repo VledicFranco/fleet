@@ -256,7 +256,7 @@ export async function draw(view: ReactNode): Promise<Drawn> {
   const fire = (id: string, on: string, event: object = {}) => act(async () => { const p = propsOf(find(id)); if (!p.disabled) (p[on] as ((e: object) => void) | undefined)?.(event); });
   await show(view);
   return {
-    show, text: (id) => find(id)?.textContent ?? null, down: (id) => find(id)!.offsetTop, props: (id) => propsOf(find(id)), fire, tap: (id) => fire(id, 'onClick', { nativeEvent: { pointerType: 'touch' } }),
+    show, text: (id) => find(id)?.textContent ?? null, down: (id) => find(id)!.offsetTop, props: (id) => propsOf(find(id)), fire, tap: (id) => fire(id, 'onClick'),
     lay: (id, where, told = true) => act(async () => { Object.assign(find(id)!, where); if (told) for (const fn of [...watching]) fn(); }),
     focus: (id) => act(async () => {
       const was = page.activeElement!, gone = propsOf(was)?.onBlur as (() => void) | undefined;

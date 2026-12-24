@@ -3,7 +3,7 @@
 // shortcuts and the global dialogs. It owns the hub socket's life (started once the page holds its cookie).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, authAfterFailedCheck, errorText, get, loadSaved, named, onUnauthorized, pluginsApi, sessionName, takeUp, wsManager, ui, useCommander, useUi } from '../data/index.ts';
-import { closePanel, ConfirmDialog, Kbd, Logo, Modal, navigate, parseRoute, Safe, Toasts, typing, writes, useBackCloses, useFleet, useMedia, useRoute, ParticleField, burst, momentToast, type IconName, type Route } from '../kit/index.ts';
+import { closePanel, ConfirmDialog, followWriting, Kbd, leftIn, Logo, Modal, navigate, parseRoute, Safe, Toasts, typing, writeOn, writes, useBackCloses, useFleet, useMedia, useRoute, ParticleField, burst, momentToast, type IconName, type Route } from '../kit/index.ts';
 import { AccountsPanel, AddAccountDialog } from '../accounts/index.ts';
 import { AuditView } from '../audit/index.ts';
 import { ComputersPanel } from '../computers/index.ts';
@@ -171,18 +171,22 @@ function Shell() {
     // The hub reads days and free time as the owner does: where this page is open.
     void pluginsApi.zone(Intl.DateTimeFormat().resolvedOptions().timeZone).catch(() => { /* a hub without plugins */ });
   }, []);
+  useEffect(followWriting, []);
   useEffect(() => {
+    const hers = () => document.querySelector<HTMLElement>('[data-testid="lys-input"]');
     const act: Record<string, () => void> = {
       n: () => ui.open({ kind: 'new-session' }), a: () => ui.open({ kind: 'add-account' }), f: closePanel, '?': () => ui.open({ kind: 'shortcuts' }),
       0: () => mission.current?.fit(), '+': () => mission.current?.zoom('in'), '=': () => mission.current?.zoom('in'), '-': () => mission.current?.zoom('out'), '.': () => mission.current?.next(),
-      '/': () => document.querySelector<HTMLElement>('[data-testid="lys-input"]')?.focus(),
+      '/': () => { const line = hers(); if (line) writeOn(line, true); },
     };
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); ui.open({ kind: 'new-session' }); return; }
-      if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || ui.get().dialog) return;
-      // On her page what is written is said to her, wherever the focus was: it goes on in the line to her. Where that takes nothing now, it is no shortcut either.
-      const line = parseRoute(location.hash).name === 'lysica' && writes(e.key) ? document.querySelector<HTMLElement>('[data-testid="lys-input"]') : null;
-      if (line) { line.focus(); return; }
+      if (typing(e.target) || e.defaultPrevented || ui.get().dialog) return;
+      // What is written goes on in the field the focus fell off, and on her page into the line to her, wherever the focus was. Neither is ever a shortcut, also
+      // where nothing takes it just now. Only as the focus is there does the letter go in, so a key still held down from before writes nothing.
+      const left = leftIn();
+      if (writes(e) && (left || parseRoute(location.hash).name === 'lysica')) { const line = left ?? hers(); if (line && !e.repeat) writeOn(line); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const page = pageOfKey(e.key);
       if (page) { navigate(`/${page}`); return; }
       if (Object.hasOwn(act, e.key)) { e.preventDefault(); act[e.key](); }
@@ -222,7 +226,7 @@ function Shortcuts() {
   return (
     <Modal title="Keyboard shortcuts" icon="keyboard" onClose={() => ui.close()}>
       <ul className="shortcuts">{rows.map(([k, v]) => <li key={k}><Kbd>{k}</Kbd><span>{v}</span></li>)}</ul>
-      <p className="fineprint">Single-letter shortcuts are off while you type or while the terminal has focus.</p>
+      <p className="fineprint">{named('Single-letter shortcuts are off while you type or while the terminal has focus, and on Lysica\'s page, where they are words to her.')}</p>
     </Modal>
   );
 }

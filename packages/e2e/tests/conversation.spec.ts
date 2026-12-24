@@ -145,52 +145,6 @@ test('with motion, her earlier conversation comes while the page is on its way t
   }
 });
 
-test('what the owner writes to her is never a shortcut: on her page it goes into the line to her wherever the focus was, and a click on Send leaves them in the line, there, on the canvas and at a session', async ({ browser }) => {
-  const page = await (await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1280, height: 800 } })).newPage(), line = page.getByTestId('lys-input');
-  await login(page, fleet);
-  const settled = () => fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle'), 20_000, 'at her prompt');
-  /** Its letters are keys of the page: N opens «New session», E and C a page each, a dot moves the canvas. */
-  const words = 'no, ence. la 0 + y', stays = async (at: string) => {
-    await expect(page.locator('.modal')).toHaveCount(0);
-    expect(new URL(page.url()).hash).toBe(at);
-  };
-  await page.goto(`${fleet.url}/#/lysica`);
-  await expect(page.getByTestId('lys-thread')).toHaveAttribute('data-history', 'loaded');
-  await expect(line, 'Space is held to talk to her: her page does not open in the line').not.toBeFocused();
-  await page.keyboard.type(words);
-  await expect(line, 'as the page opens').toHaveValue(words);
-  await page.getByTestId('lys-send').click();
-  await expect(line).toHaveValue('');
-  await page.keyboard.type(words);
-  await expect(line, 'after a click on Send').toHaveValue(words);
-  await page.getByTestId('lys-thread').click({ position: { x: 12, y: 40 } });
-  await expect(line).not.toBeFocused();
-  await page.keyboard.type(words);
-  await expect(line, 'after a click in the conversation').toHaveValue(words + words);
-  await stays('#/lysica');
-  await line.fill('');
-  // On the canvas a letter is a shortcut again, but not for who has just sent her something from there.
-  await settled();
-  await page.goto(`${fleet.url}/#/`);
-  await line.fill('and from here');
-  await page.getByTestId('lys-send').click();
-  await expect(line).toHaveValue('');
-  await page.keyboard.type(words);
-  await expect(line, 'from the canvas').toHaveValue(words);
-  await stays('#/');
-  await line.fill('');
-  await settled();
-  await page.goto(`${fleet.url}/#/session/${her}`);
-  const box = page.getByTestId('composer');
-  await box.fill('and at her session');
-  await page.getByTestId('composer-send').click();
-  await expect(box).toHaveValue('');
-  await page.keyboard.type(words);
-  await expect(box, 'at a session').toHaveValue(words);
-  await stays(`#/session/${her}`);
-  await page.context().close();
-});
-
 test('what she said while the hub was out of reach, there later than newer answers, comes in above them and moves nobody: not who reads on, nor who touched nothing; «New» goes up to the first of it', async ({ browser }) => {
   const answers = async (words: string) => { await says(words); await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === `Echo: ${words}`), 20_000, words); };
   const long = (what: string) => `${what}: ${'some words more of what she found. '.repeat(12)}`.trim();

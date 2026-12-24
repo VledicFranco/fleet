@@ -143,6 +143,13 @@ test('a space written in a field while the microphone is on is a space: only one
   assert.equal(mic(p), 'Stop and send');
   await up(false);
   assert.notEqual(mic(p), 'Stop and send');
+  // Held to talk, it ends what it began wherever the focus went meanwhile.
+  const key = (what: string, code: string) => happens(what, { code, key: code === 'Space' ? ' ' : 'x', target: { matches: () => what === 'keyup', isContentEditable: false }, preventDefault: () => undefined });
+  await key('keydown', 'Space');
+  await wait(1000);
+  assert.equal(mic(p), 'Stop and send');
+  await key('keyup', 'Space');
+  assert.notEqual(mic(p), 'Stop and send');
   await p.close();
 });
 
