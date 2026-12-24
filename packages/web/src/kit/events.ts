@@ -15,7 +15,7 @@ const EVENT_TEXT: Record<string, string> = {
   'account.refresh.failed': 'Could not check an account\'s login',
   'session.started': 'Session started',
   'session.start.failed': 'A session did not start',
-  'session.orphan.reaped': 'Ended what a session that is gone had left running',
+  'session.orphan.reaped': 'Ended what was still running from before Fleet stopped on its computer',
   'session.resumed': 'Came back after Fleet restarted on its computer',
   // Work a restart cut (ADR-035): what became of it.
   'cut.resumed': 'Goes on by itself with the work the restart cut',
