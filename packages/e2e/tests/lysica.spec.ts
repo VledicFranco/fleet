@@ -64,10 +64,12 @@ test.afterAll(async () => {
 test('the hub wakes Lysica by itself: a supervisor on the best account; the owner lets her in once; her MCP works', async ({ page }) => {
   // Nobody asked: the keeper starts her as soon as a computer with a ready account reports in.
   await expect.poll(async () => (await lysica()).session?.name, { timeout: 20_000 }).toBe('Lysica');
+  // Counted, never opened: she hears nothing here. An open one records for as long as Space is down, and where the key came up
+  // late (a busy computer) that was no tap any more: it was sent as words, and her answer to them came before all the others.
   await page.addInitScript(() => {
-    const w = window as unknown as { __mic: number }, media = navigator.mediaDevices, open = media.getUserMedia.bind(media);
+    const w = window as unknown as { __mic: number };
     w.__mic = 0;
-    media.getUserMedia = (o) => { w.__mic++; return open(o); };
+    navigator.mediaDevices.getUserMedia = () => { w.__mic++; return new Promise(() => undefined); };
   });
   const holdSpace = async () => { await page.keyboard.down('Space'); await page.waitForTimeout(250); await page.keyboard.up('Space'); return page.evaluate(() => (window as unknown as { __mic: number }).__mic); };
   await login(page, fleet);
@@ -214,10 +216,10 @@ test('always awake: when her process exits she comes back as the same session, c
   expect(events.events.filter((e) => e.kind === 'session.started').at(-1)?.data.resume).toBe(true);
   const audit = await fleet.ok<{ events: FleetEvent[] }>('GET', '/api/audit?limit=80');
   expect(audit.events.find((e) => e.kind === 'audit.lysica.revive')?.actor).toBe('system');
-  // Her earlier words are still on her page.
+  // Her earlier words are still on her page: each answer she gave in the tests before, in that order, and no other.
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/lysica`);
-  await expect(page.getByTestId('lys-her').first()).toContainText('Echo: thank you Lysica');
+  await expect(page.getByTestId('lys-her')).toHaveText([/^Echo: thank you Lysica/, /^Echo: sleep 3000/, new RegExp(`^Echo: ${FAKE_TRANSCRIPT}`)]);
 });
 
 test('an exit Fleet did not ask for (she quits by herself) is revived too, as the same session', async () => {
