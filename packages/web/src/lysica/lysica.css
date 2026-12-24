@@ -369,9 +369,9 @@
   .lys:has(.asked-lasting) .lys-stage > :is(.ava, .lys-name, .lys-status) { display: none; }
   .lys-ask:has(> .asked-lasting) { gap: 6px; padding-block: 8px; }
 } }
-/* On the shortest her switch goes too: while it is on, «Stop driving» at the panel's head says so and turns it off. What is said there takes a line, and the tabs give theirs for it. */
+/* On the shortest her switch goes too: while it is on, «Stop driving» at the panel's head says so and turns it off. What takes a line there (app/shell.css), the tabs give theirs for. */
 @media (max-height: 680px) { @container panel (max-width: 560px) {
-  .lys:has(.lys-ask) .lys-drive, .panel-over:has(.hud-note) .lys-panel:has(.lys-ask) .lys-tabs { display: none; }
+  .lys:has(.lys-ask) .lys-drive, .panel-over:has(.hud-note-lost, .hud-note + .hud-note) .lys-panel:has(.lys-ask) .lys-tabs { display: none; }
 } }
 /* A short screen, while words are back in the line to her: why is read there before the conversation is, and more than two lines of the words scroll. */
 @media (max-height: 800px) {
@@ -393,12 +393,6 @@
   .panel-body > .lys .lys-stage .ava { --size: 72px !important; }
   .lys-tabs { padding: 2px 8px; }
   .lys-composer { padding: 6px 8px; }
-}
-/* As low, and no wider than an upright phone (two apps share its screen): beside her a command would have two letters in a line, and under
-   her none of it would be in sight. While she asks, the question has her place too. */
-@media (max-height: 480px) and (max-width: 480px) {
-  .panel-body > .lys:has(.lys-ask) { grid-template-columns: minmax(0, 1fr); }
-  .lys:has(.lys-ask) .lys-stage { display: none; }
 }
 /* Without motion she stands still, but for her mouth. What circled her has a place of its own beside her. */
 @media (prefers-reduced-motion: reduce) {
@@ -429,6 +423,15 @@
   /* No taller than the card and a place for the conversation, which scrolls by itself however long it is; so does her side, with all her workers in it. */
   .panel-body > .lys:has(> .asked-here) { height: auto; grid-template-rows: auto 20rem; }
   .lys:has(> .asked-here) > .lys-stage { contain: size; }
+}
+/* As low, and no wider than an upright phone (two apps share its screen): half the width is the conversation's, or her line has a letter in a row, and her picture
+   goes for it. While she asks, on a card too, that has her place as well: beside her a command would have two letters in a line, under her it would be out of sight. */
+@media (max-height: 480px) and (max-width: 480px) {
+  .panel-body > .lys { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .panel-body > .lys .lys-stage, .panel-body > .lys:has(.lys-ask, > .asked-here) { grid-template-columns: minmax(0, 1fr); }
+  .lys-stage .ava, .lys:has(.lys-ask, > .asked-here) .lys-stage { display: none; }
+  .lys > .asked-here, .lys:has(> .asked-here) > .lys-panel { grid-column: 1; }
+  .lys-panel textarea::placeholder { white-space: nowrap; }
 }
 .lys-voice-hint { color: var(--lys-teal); }
 .ava-base, .ava-blink, .ava-talk { -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent 99%); mask-image: linear-gradient(to bottom, #000 82%, transparent 99%); }

@@ -2,7 +2,7 @@
 // one button share the last line there, and the tray opens over it: nothing of hers takes room from an answer.
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
-import { login } from '../src/ui.ts';
+import { login, swipe } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => {
@@ -131,6 +131,68 @@ test('in such a window why words to her came back, of two messages for two reaso
     await page.screenshot({ path: test.info().outputPath(`low-${at}-open-why.png`), animations: 'disabled' });
     await toggle.tap();
   }
+  await answered();
+});
+
+test('while Lysica drives every worker, the note with «Stop driving» lies over nothing that is read or pressed, on a phone upright and on its side, in a very small window and on a wide screen: not over the opened tray\'s count and arrow, her words, her line or, on her page, Send', async ({ browser }) => {
+  const her = await fleet.session('Lysica'), { page, tray, toggle, answered } = await low(browser), note = page.getByTestId('lys-drive-warning'), send = page.getByTestId('lys-send');
+  const under = () => page.evaluate(() => {
+    const n = document.querySelector('[data-testid="lys-drive-warning"]')!.getBoundingClientRect();
+    return [...document.querySelectorAll('.tray-head > :not(.grow, .sr), .tray button:not(.tray-head), .lys-said, .lys-dock-row, body:not(:has(.panel-over)) .hud, .panel-bar > :not(.panel-notes), .panel-body')].filter((e) => {
+      const r = e.getBoundingClientRect();
+      return r.width && Math.min(n.right, r.right) - Math.max(n.left, r.left) > .5 && Math.min(n.bottom, r.bottom) - Math.max(n.top, r.top) > .5;
+    }).map((e) => e.getAttribute('data-testid') ?? e.className);
+  });
+  const SIZES = [[390, 844], [320, 568], [844, 390], [568, 320], [412, 400], [345, 330], [480, 360], [1440, 900]];
+  await fleet.ok('POST', '/api/lysica/drive', { drive: true });
+  await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree\nfour\nfive\nsix\nand eight' });
+  await expect(page.getByTestId('lys-dock-last')).toContainText('and eight', { timeout: 20_000 });
+  for (const [width, height] of SIZES) {
+    await page.setViewportSize({ width, height });
+    await expect(note.getByRole('button')).toBeInViewport({ ratio: 1 });
+    for (const open of [false, true]) {
+      if ((await toggle.getAttribute('aria-expanded')) !== String(open)) await toggle.locator('b').tap(); // on the count itself: a finger finds it
+      await expect(toggle).toHaveAttribute('aria-expanded', String(open));
+      await expect.poll(under, { message: `under it at ${width}x${height}, the tray ${open ? 'open' : 'closed'}` }).toEqual([]);
+      await page.screenshot({ path: test.info().outputPath(`drives-${width}x${height}${open ? '-open' : ''}.png`), animations: 'disabled' });
+    }
+  }
+  await page.goto(`${fleet.url}/#/lysica`);
+  await page.getByTestId('lys-input').fill('and the shop');
+  for (const [width, height] of SIZES) {
+    await page.setViewportSize({ width, height });
+    await expect(send, `at ${width}x${height}`).toBeInViewport({ ratio: 1 });
+    await expect.poll(under, { message: `under it on her page at ${width}x${height}` }).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath(`drives-${width}x${height}-hers.png`), animations: 'disabled' });
+  }
+  await page.getByTestId('lys-input').fill('');
+  // It is pressed where it stands, and the tray under it stays as it is.
+  await page.goto(`${fleet.url}/#/`);
+  await page.setViewportSize({ width: 844, height: 390 });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.locator('b').tap();
+  await note.getByRole('button').tap();
+  await expect(note).toHaveCount(0);
+  await expect(tray.getByTestId('quick-approve')).toBeAttached();
+  expect((await fleet.ok<{ driveAll: boolean }>('GET', '/api/lysica')).driveAll).toBe(false);
+  await answered();
+});
+
+test('in a low window no wider than an upright phone, what Lysica asks has the whole width of her page, and the line to her with Send is a swipe away', async ({ browser }) => {
+  const her = await fleet.session('Lysica'), { page, answered } = await low(browser), here = page.getByTestId('asked-here');
+  const { id } = await fleet.ok<{ id: string }>('POST', '/api/cards', {
+    what: 'Book the table at the corner place for Saturday at eight, for four?', why: 'It is the last free one that evening, and they hold it until noon tomorrow.', recommend: 'now', undo: 'They take a cancellation by phone until six on Saturday.',
+    options: [{ id: 'now', label: 'Book it', cost: 'nothing now; 20 euros if nobody comes' }, { id: 'later', label: 'Look for another evening', cost: 'a day of waiting for answers' }], sessionId: her.id,
+  });
+  await page.goto(`${fleet.url}/#/lysica`);
+  for (const [width, height] of [[422, 390], [345, 330]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => here.evaluate((e) => Math.round(innerWidth - e.getBoundingClientRect().width)), { message: `what is left beside it at ${width}x${height}` }).toBeLessThan(40);
+    await page.screenshot({ path: test.info().outputPath(`low-${width}x${height}-asks.png`), animations: 'disabled' });
+    await swipe(page, here, -250);
+    await expect.poll(() => page.getByTestId('lys-thread').evaluate((e) => e.clientHeight), { message: `the conversation at ${width}x${height}` }).toBeGreaterThan(80);
+    await expect(async () => { await swipe(page, page.locator('.panel-body'), -250); await expect(page.getByTestId('lys-send')).toBeInViewport({ ratio: 1, timeout: 200 }); }).toPass({ timeout: 10_000, intervals: [50] });
+  }
+  await fleet.ok('POST', `/api/cards/${id}/answer`, { option: 'later' });
   await answered();
 });
 

@@ -26,9 +26,9 @@
 :where(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .modal, .notice-card) { position: relative; }
 :is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .tray, .panel-over, .modal, .notice-card, .mission-setup .card)::before { content: ''; position: absolute; z-index: 3; inset: 0; padding: 1px; border-radius: inherit; background: var(--rim); pointer-events: none; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 
-/* A list that opens out of glass, and a note in a panel's bar, stand on it: no second glass, a near solid sheet. */
+/* A list that opens out of glass, and a note in a panel's bar or in the opened tray's head, stand on it: no second glass, a near solid sheet. */
 :is(.menu-items, .combo-list) { border-color: rgba(255, 255, 255, .13); background: rgb(34, 36, 49); box-shadow: 0 18px 44px -14px #000; }
-.panel-over .hud-note { background: rgb(40, 28, 30); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+:is(.panel-over, body:has([data-shape='low'] .tray.open)) .hud-note { background: rgb(40, 28, 30); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
 /* Glass is a layer of its own, so its open menu needs the bar over the notes that come after it. */
 .hud:has(.menu[open]) { z-index: 1; }
 /* What scrolls in a panel or the tray goes out of sight softly, with no line: within the padding, so at rest nothing fades.

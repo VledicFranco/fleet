@@ -55,26 +55,33 @@
   /* No room for them between the status and the pages: under the status, then. */
   .hud-notes { top: calc(68px + env(safe-area-inset-top)); left: calc(16px + env(safe-area-inset-left)); transform: none; flex-direction: column; align-items: flex-start; }
 }
-@media (max-height: 480px) and (min-aspect-ratio: 1/1) { .hud-notes { flex-direction: row; } }
 @media (max-width: 1000px) {
   .panel-over { top: 0; right: 0; bottom: 0; width: 100%; max-width: 640px; border-radius: 0; border-width: 0 0 0 1px; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0; }
   .panel-wide { max-width: none; padding-left: env(safe-area-inset-left); }
   .panel-bar { flex-wrap: wrap; padding: 6px 8px 0 var(--inset); }
-  /* What is said beside the panel's name has a line of its own under it. */
-  .panel-notes { order: 1; flex-basis: 100%; justify-content: flex-start; padding-bottom: 4px; }
+  /* One button stands beside the panel's name. What is long, or two, has a line of its own under it. */
+  .panel-notes:has(.hud-note-lost, .hud-note + .hud-note) { order: 1; flex-basis: 100%; justify-content: flex-start; padding-bottom: 4px; }
   .panel-bar .icon-btn { width: 44px; height: 44px; }
 }
 @media (max-width: 700px) {
-  /* Beside Lysica's face there is room for the mark and the button; the words are for whoever hears the page. */
   .hud-notes { left: calc(8px + env(safe-area-inset-left)); }
-  .hud-note { padding-left: 10px; }
-  .hud-note:not(.hud-note-lost) .hud-note-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .topbar { padding-right: calc(8px + env(safe-area-inset-right)); padding-left: calc(8px + env(safe-area-inset-left)); }
   .panel-over { max-width: none; padding-left: env(safe-area-inset-left); border: 0; }
   .panel-body { padding-bottom: 24px; }
   .nav-items { width: 250px; }
   .hud .nav-items .icon-btn { display: flex; justify-content: flex-start; width: 100%; height: 46px; gap: 12px; padding: 0 12px; color: var(--text); text-decoration: none; }
   .hud .menu > summary { width: 40px; height: 36px; }
+}
+@media (max-width: 700px), (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  /* Beside Lysica's face, or her line on a low screen, there is room for the mark and a button of two lines; the words are for whoever hears the page. */
+  .hud-note:not(.hud-note-lost) { gap: 6px; padding-left: 10px; }
+  .hud-note:not(.hud-note-lost) .hud-note-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .hud-note button { width: min-content; padding-inline: 10px; line-height: 1.15; white-space: normal; }
+}
+/* On a low screen the opened tray begins here: they stand in its head, side by side (mission/mission.css). */
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  .hud-notes { top: calc(63px + env(safe-area-inset-top)); left: calc(16px + env(safe-area-inset-left)); }
+  body:has(.tray.open) .hud-notes { flex-direction: row; }
 }
 @media (pointer: coarse) {
   /* The bar is one finger high: its buttons fill it, side by side (mission/Mission.tsx, BAR). */

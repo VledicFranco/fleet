@@ -226,6 +226,9 @@ button.hud-count:focus-visible { outline: 2px solid var(--accent); }
 @media (max-width: 1000px) {
   .mission:not([data-shape='low']) .mission-foot { position: fixed; z-index: 23; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); max-width: 560px; max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); margin: 0 auto; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
   .mission:not([data-shape='low']) .mission-foot > * { pointer-events: auto; position: relative; inset: auto; transform: none; width: 100%; }
+  /* Under «Stop driving» too (app/shell.css, .hud-notes), however much is said and asked. */
+  body:has(.hud-notes > .hud-note) .mission:not([data-shape='low']) .mission-foot { max-height: calc(100vh - 136px); max-height: calc(100dvh - 136px); }
+  body:has(.hud-notes > .hud-note + .hud-note) .mission:not([data-shape='low']) .mission-foot { max-height: calc(100vh - 190px); max-height: calc(100dvh - 190px); }
 }
 /* Never under the dock, nor under a closed sheet over it (`--foot`, Mission.tsx): on a short screen the step scrolls. */
 .mission-setup {
@@ -252,6 +255,9 @@ button.hud-count:focus-visible { outline: 2px solid var(--accent); }
 .mission[data-shape='low'] .mission-foot:has(> .tray.open) > * { position: relative; inset: auto; pointer-events: auto; }
 .mission[data-shape='low'] .mission-foot > .tray.open { flex: 1 1 0; min-height: 0; max-width: 100%; max-height: none; }
 .mission[data-shape='low'] .mission-foot:has(> .tray.open) > .lys-dock { align-self: center; transform: none; }
+/* «Stop driving» stands where it begins, so its head goes on beside that, and the count and the arrow are seen and pressed. */
+body:has(.hud-notes > .hud-note) .mission[data-shape='low'] .tray.open .tray-head { padding-left: 110px; }
+body:has(.hud-notes > .hud-note + .hud-note) .mission[data-shape='low'] .tray.open .tray-head { padding-left: 212px; }
 .mission[data-shape='low'] .tray.open ~ .lys-dock { gap: 4px; }
 .mission[data-shape='low'] .tray.open ~ .lys-dock .lys-said { align-items: center; padding-block: 0; }
 .mission[data-shape='low'] .tray.open ~ .lys-dock .lys-said-text { padding: 0; line-height: 44px; -webkit-line-clamp: 1; }
@@ -267,7 +273,8 @@ button.hud-count:focus-visible { outline: 2px solid var(--accent); }
   .mission[data-shape='low'] .mission-foot > * { flex: none; position: relative; inset: auto; pointer-events: auto; }
   .mission[data-shape='low'] .mission-foot > .lys-dock { flex: 1; min-width: 0; width: auto; transform: none; }
   .mission[data-shape='low'] .mission-foot:has(> .tray.open) > .lys-dock { flex: none; align-self: stretch; }
-  .mission[data-shape='low'] .mission-foot > .tray.open { max-width: none; margin-right: -54px; }
+  .mission[data-shape='low'] .mission-foot > .tray.open { align-self: flex-start; max-width: calc(100% + 54px); margin-right: -54px; }
+  body:has(.hud-notes > .hud-note) .mission[data-shape='low'] .mission-foot > .lys-dock:first-child .lys-said { margin-left: 104px; }
   .mission[data-shape='low'] .lys-dock-row { flex-wrap: wrap; gap: 4px; }
   .mission[data-shape='low'] .lys-dock textarea { padding-inline: 2px; }
   .mission[data-shape='low'] .lys-dock textarea::placeholder { white-space: nowrap; }

@@ -89,7 +89,7 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
 - **A low window** (a phone on its side) has them in one row, at most three cards high: «Life» and her board to her left,
   the computers and the engine room to her right. The count of what waits stands beside the dock and opens over the canvas. Open, it ends above the dock, where meanwhile
   one line of her words stands, two of why she cannot wake, two of what is being written and as many of why words are back: no answer is ever under her line.
-  Up to 600 px wide (two apps on one phone's screen, a small phone on its side) the dock takes what the count and the camera's button leave.
+  Up to 600 px wide (two apps on one phone's screen, a small phone on its side) the dock takes what the count and the camera's button leave. «Stop driving» stands under the bar at the left, in the opened tray's head beside the count: over neither her words nor an answer. On her page it is beside the title, and up to 480 px wide her picture goes for the line to her.
   In both of these shapes every card is one row; the rest is read opened. Here her lines run behind the zones, amber ones
   too: over them they would cross the names of the zone before.
 - **Three distances.** A distance is left a little later than it is entered, so a slow pinch never flickers.
@@ -264,7 +264,7 @@ After a press on what stands beside a field that was written in (Send, Stop, Pai
   from its first line, also when the page opens at it. For who reads further up nothing moves: «New» over the foot of the conversation goes to her
   first answer of what came; where there is none, to the first line that came in above the view (a note, an error), else to the end. While the page is on its way to an answer of hers, it goes on there, and «New» tells what came after it. Nor does what
   comes in above, from while the hub was out of reach, move who reads on or stands at the end: what is a third down the view, at the end the last
-  line, keeps its place. The arrow of «New» then points up, and it stays until they were there. Where «Stop driving» over her page leaves the conversation less than that button's height (24 px at 568x320, 320x568 and 412x400), it lies over the lower part of a tab until it goes: not quite half of «Stickers», at 412x400 of «Conversation». Her earlier conversation is
+  line, keeps its place. The arrow of «New» then points up, and it stays until they were there. Where the conversation is lower than that button (36 px at 320x568 while she drives every worker, 40 at 345x330), it lies over the foot of the tabs, about a quarter of them, until it goes. Her earlier conversation is
   no news, however late it comes, also when it did not load at first: it moves only who stands at the end, to her newest answer, and who is on the way somewhere arrives there. A sticker or a picture that comes after its words moves nobody from
   the end, or from the first line of a long answer. What she said stays while the page is open, however much her workers do beside her: her newest
   1,000 events (a page just opened has 400). What she said while the hub was out of reach comes to its place once it is back, and the owner's message
@@ -389,8 +389,8 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
 - **Every page holds in letters 15% wider than Segoe UI, Arial or Roboto**, as a Linux desktop's or somebody's own font has them, and local CI draws
   in such a font (`docs/standards/local-ci.md`). A row goes on in a second line, or its least important word gives way whole: the count beside a
   computer's name before a letter of the name, and on a short phone, while Lysica asks, what stands under her switch, for her question and its answers
-  come first; on one no higher than 680 px the switch too («Stop driving», at the panel's head while it is on, stays), and where something is said
-  there, the tabs. Beside a yes that stops the asking the line to her gives way on any phone, and on one no higher than 800 px her picture, her name
+  come first; on one no higher than 680 px the switch too («Stop driving», at the panel's head while it is on, stays), and where what is said there
+  takes a line of its own, the tabs. Beside a yes that stops the asking the line to her gives way on any phone, and on one no higher than 800 px her picture, her name
   and how she is: the panel's title and the question say those. Her buttons stay, for the question may send to her terminal.
 - On a card a list shows whole items only, and «and N more» for the rest.
 - A name somebody made up wraps in a panel, and in a dialog, whose cross stays in it. On a card, where it has no room, it is cut with «…» and read whole in its
@@ -411,7 +411,7 @@ The material is `glass.css` and nothing else. Apple's rules (its Human Interface
   and her words over it, the tray, a panel, a dialog, a toast and the first steps are glass. The zones and cards of the
   canvas, and the cards, rows and fields in a panel, are solid or a plain fill.
 - **Glass never lies on glass.** A menu or a list of folders that opens out of it is a near solid sheet, and so is a note in
-  a panel's bar. One thing in a panel is glass because words scroll under it: a session's keys and prompt box, with what it says under it, at the foot of a narrow one.
+  a panel's bar or an opened tray's head. One thing in a panel is glass because words scroll under it: a session's keys and prompt box, with what it says under it, at the foot of a narrow one.
 - **The larger, the less see-through.** Two weights: thin for a small bar, thick for what holds much to read. On a phone a
   panel is the whole screen, with nothing behind it to see: it is solid.
 - **What is behind is blurred and dimmed**, so the contrast above holds over the brightest thing Fleet draws, Lysica's hair
