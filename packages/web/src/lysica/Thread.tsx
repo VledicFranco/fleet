@@ -172,7 +172,9 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
     const b = box.current!, then = was.current, from = seen.current ?? { top: b.scrollTop, end: false, lines: [] };
     seen.current = null;
     const came = then ? items.filter((i) => !then.ids.has(i.id)) : [];
-    const now = came.find((i) => i.kind === 'her')?.id ?? null;
+    // Her first answer that is newer than all that was there: what comes in above is never gone to.
+    const last = Math.max(0, ...(then?.ids ?? [])), now = came.find((i) => i.kind === 'her' && i.id > last)?.id ?? null;
+    const under = glide.current && Date.now() < glide.current.until ? glide.current : null;
     const line = from.lines.find(([e]) => e.parentElement === lines.current), moved = line ? line[0].offsetTop - b.offsetTop - line[1] : 0;
     if (moved) {
       b.scrollTo({ top: from.top + moved, behavior: 'instant' });
@@ -191,10 +193,8 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
     if (items.length === 0 && mine === 0) { /* what an empty one says is read from its beginning */ }
     else if (!then || (then.history !== stage && (!then.ids.size || from.end))) go(answer, true);
     else if (mine > then.mine) go(null);
-    else if (glide.current && Date.now() < glide.current.until) go(now ?? glide.current.to);
-    else if (from.end) {
-      const last = Math.max(0, ...then.ids);
-      go(came.find((i) => i.kind === 'her' && i.id > last)?.id ?? null);
+    else if (under || from.end) {
+      go(now ?? under?.to ?? null);
       const { top } = stood.current!, up = told.filter((i) => isAbove(i, top));
       if (up.length) unseen(up.find((i) => i.kind === 'her') ?? up[0], top);
     } else if (told.length) unseen(told.find((i) => i.kind === 'her') ?? told.find((i) => isAbove(i, b.scrollTop)), b.scrollTop);

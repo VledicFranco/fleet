@@ -265,7 +265,7 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   first answer of what came; where there is none, to the first line that came in above the view (a note, an error), else to the end. Nor does what
   comes in above, from while the hub was out of reach, move who reads on or stands at the end: what is a third down the view, at the end the last
   line, keeps its place. The arrow of «New» then points up, and it stays until they were there. Where «Stop driving» over her page leaves the conversation less than that button's height (24 px at 568x320, 320x568 and 412x400), it lies over the lower part of a tab until it goes: not quite half of «Stickers», at 412x400 of «Conversation». Her earlier conversation is
-  no news, however late it comes, also when it did not load at first: it moves only who stands at the end, to her newest answer. A sticker or a picture that comes after its words moves nobody from
+  no news, however late it comes, also when it did not load at first: it moves only who stands at the end, to her newest answer, and who is on the way somewhere arrives there. A sticker or a picture that comes after its words moves nobody from
   the end, or from the first line of a long answer. What she said stays while the page is open, however much her workers do beside her: her newest
   1,000 events (a page just opened has 400). What she said while the hub was out of reach comes to its place once it is back, and the owner's message
   she took meanwhile stands there once; where it does not come, the page says that her earlier conversation did not load, with «Try again». After more

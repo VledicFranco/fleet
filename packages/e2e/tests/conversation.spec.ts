@@ -18,8 +18,8 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await fleet?.stop(); });
 
 /** Her page on a phone, with an earlier conversation of ten questions and answers. `first`: before it is opened. `late`: until when that conversation is on its way. */
-async function phone(browser: Browser, size: { width: number; height: number }, first?: (page: Page) => Promise<void>, late?: Promise<void>): Promise<Page> {
-  const ctx = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: size, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+async function phone(browser: Browser, size: { width: number; height: number }, first?: (page: Page) => Promise<void>, late?: Promise<void>, reducedMotion: 'reduce' | 'no-preference' = 'reduce'): Promise<Page> {
+  const ctx = await browser.newContext({ reducedMotion, serviceWorkers: 'block', viewport: size, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   await login(page, fleet);
   await page.route('**/api/sessions/*/events*', async (route) => {
@@ -118,6 +118,29 @@ test('her earlier conversation is slow to come: who reads further up in what is 
     await page.waitForTimeout(500);
     expect(Math.abs((await under()) - 60), `px that it moved at ${size.width}x${size.height}`).toBeLessThanOrEqual(1);
     await expect(page.getByTestId('lys-new')).toHaveCount(0);
+    await page.context().close();
+  }
+});
+
+test('with motion, her earlier conversation comes while the page is on its way to her new answer, to what the owner sent or where «New» leads: it arrives there, not at the oldest lines', async ({ browser }) => {
+  const long = (what: string) => `${what}: ${'some words more of what she found. '.repeat(20)}`.trim();
+  for (const n of [1, 2, 3, 4]) { await says(long(`before ${n}`)); await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === `Echo: ${long(`before ${n}`)}`), 20_000, `before ${n}`); }
+  for (const how of ['she answers', 'the owner sends', 'New is tapped']) {
+    let come = () => undefined as void;
+    const page = await phone(browser, { width: 390, height: 844 }, undefined, new Promise((r) => { come = r; }), 'no-preference'), thread = page.getByTestId('lys-thread');
+    const hers = page.getByTestId('lys-her').filter({ hasText: `Echo: ${how}` });
+    await expect(page.getByTestId('lys-her').filter({ hasText: 'Echo: before 4' })).toBeVisible();
+    await page.waitForTimeout(1000); // it has opened, and is at rest
+    if (how !== 'she answers') await thread.evaluate((e) => { e.scrollTop -= 900; });
+    if (how === 'the owner sends') { await page.getByTestId('lys-input').fill(long(how)); await page.getByTestId('lys-send').click(); } else await says(long(how));
+    if (how === 'New is tapped') await page.getByTestId('lys-new').click();
+    if (how === 'the owner sends') await expect(thread).toContainText(how); else await expect(hers).toHaveCount(1, { timeout: 20_000 });
+    come();
+    await expect(thread).toContainText('Question 0?');
+    await expect(hers).toHaveCount(1, { timeout: 20_000 });
+    await expect(hers, `${how}: where the page stands`).toBeInViewport({ timeout: 5000 });
+    await page.waitForTimeout(1000);
+    await expect(hers, `${how}: and stays`).toBeInViewport({ timeout: 1000 });
     await page.context().close();
   }
 });
