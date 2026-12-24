@@ -127,13 +127,19 @@ export function classifyScreen(text: string): ScreenClass {
   const marked = mark - from, quoted = place.slice(Math.max(marked, 0)).some(TALKS);
   const menu = MARKED.test(place[marked] ?? '') && !quoted;
   const offer = mark >= 0 && !menu && !quoted && CONFIRM.test(place.slice(marked + 1).join('\n').trimEnd().split(/\n\s*\n/).at(-1)!);
-  const first = menu ? place.findLastIndex((l, i) => i <= marked && /^[\s│❯]*1\.\s/.test(l)) : -1;
+  let first = menu ? place.findLastIndex((l, i) => i <= marked && /^[\s│❯]*1\.\s/.test(l)) : -1;
+  // An option can hold the name of a folder, which whoever made it chose: broken into lines, such a name can look like options, or a whole menu. Then it stands
+  // under the first letter of its option, three further in than the numbers, and the list begins at the first option above it. (What stands less far
+  // out is no such text: the question, which can hold a list of its own. Nor are they the options where no mark has room before the number.)
+  const numbered = (l: string): number => l.search(/\d/), frame = place.findLastIndex((l, i) => i < first && /^\s{0,2}╌/.test(l));
+  for (let i = first - 1; i > frame; i--) if (/^[\s│❯]*1\.\s/.test(place[i]) && numbered(place[i]) > 1 && numbered(place[i]) + 3 <= column(place[first])) first = i;
+  const at = first < 0 ? -1 : numbered(place[first]);
   const options: string[] = [];
   let under = Infinity, loose = false, torn = false; // `under`: where the number of the option above stands: what is set in less, or follows an empty line, is not its
   for (const l of first < 0 ? [] : place.slice(first)) {
     const o = OPTION.exec(l);
-    if (Number(o?.[1]) === options.length + 1) { options.push(o![2].trim()); under = l.search(/\d/); torn ||= loose; }
-    else if (!o && column(l) >= under) options.push(`${options.pop()} ${l.trim()}`);
+    if (Number(o?.[1]) === options.length + 1 && numbered(l) === at) { options.push(o![2].trim()); under = at; torn ||= loose; }
+    else if (column(l) >= under && (!o || numbered(l) > at)) { options.push(`${options.pop()} ${l.trim()}`); }
     else { under = Infinity; loose ||= l.trim() !== ''; torn ||= !!o; }
   }
 
@@ -196,7 +202,8 @@ export function classifyScreen(text: string): ScreenClass {
     menu,
     offer,
     quoted: mark >= 0 && (quoted || place.slice(0, marked).some(TALKS)),
-    options,
+    // The top of the dialog is above the screen and what is there is not one list: which of them is real, nobody can say.
+    options: torn && !from ? [] : options,
     dialog: { text: from ? words : '', end: words, asks: question, tool, own, said, file, noCall },
     trusts,
     permission,

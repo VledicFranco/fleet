@@ -175,7 +175,8 @@ POST   /api/sessions/:id/answer {choice:number, asked?: {tool, summary, brief?, 
                                             the session asks something else by now, or nothing; audited with the question's `brief` in place of its `summary`, and its `always`, before it is
                                             typed; one its computer refused or never got is on record behind that as `answer.refused {answer, choice, refused}`: `answer` the id of that record, `refused` why.
                                             choice 1: the menu's yes to this call alone; 2: its yes that also allows what comes after; 3: its no, or Esc where it has
-                                            none: found by the options' words, never by their place, an option that a narrow screen broke over several lines read as one. Also 409, with nothing typed, when the menu has no such yes, when
+                                            none: found by the options' words, never by their place, an option that a narrow screen broke over several lines read as one: an option starts only where the numbers stand, so what an option quotes (a folder's name, which
+                                            whoever made it chose) is never read as one, whatever it looks like. With the top of the dialog out of the screen and more than one list on it, a yes is refused and a no is Esc. Also 409, with nothing typed, when the menu has no such yes, when
                                             the prompt box still stands 2 s later, when that question was answered less than 5 s ago, when the screen asks whether to trust a folder, and when it shows
                                             another question or does not tell which of several it shows. It can take 5 s: «A question can be asked anew». The supervisor's yes (any choice but 3), while the hub holds
                                             the question the session asks: 409, with nothing typed, unless a read that counts last served her this very one (its
@@ -2163,7 +2164,7 @@ the task may end meanwhile; and for a task Lysica filed `by: 'supervisor'`, whic
   The relay prints what the node answers a SessionStart with, when it is `{hookSpecificOutput: {hookEventName: 'SessionStart',
   additionalContext}}` (Lysica's digest): Claude Code adds it to the conversation and holds the first prompt until the hook ends.
 - `promptSuggestionEnabled: false`: after a turn Claude Code can suggest a next prompt, grey in the empty box, which Fleet cannot tell from a draft. Its own notes would wait while it stands, and where the terminal's own cursor
-  stands in that box, what Lysica sends would be refused too. Each one is also asked of a model, on the account. (`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION` in the node's environment wins over it.)
+  stands in that box, what Lysica sends would be refused too. Each one is also asked of a model, on the account. (`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION` in the node's environment wins over it. That variable also draws the hint in a box before its first prompt; whether this setting takes that away too was not measured.)
 - `statusLine`: `{type:'command', command:'<node> <statusline-relay> <url> <secret>'}`.
 
 **State transitions**
@@ -2383,7 +2384,7 @@ the session's name can stand in its upper rule.
   - User line: `❯ <prompt>`.
   - Answer: `⏺ <text>`; done line: `✻ Baked for 1s`.
 - **Permission:** `Do you want to create <file>?` with options `❯ 1. Yes`, `2. Yes, and switch to accept edits…` and `3. No`.
-- **Command** (drawn by 2.1.271, recorded on macOS at 120 and 45 columns): `Bash command`, right under it at the same column `Tip: auto mode handles these prompts for you — choose "switch to auto mode" below`, an empty line, the command and its description set in, then `Do you want to proceed?` with `❯ 1. Yes`, `2. Yes, and always allow access to <folder>…` (not for every command), `3. Yes, and switch to auto mode · auto mode handles these prompts for you` and `4. No`. The tip is no part of the command, and choice 2 of an answer («stop asking») never takes «Yes, and switch to auto mode», in this dialog or in another: where there is no other such yes, the answer is refused.
+- **Command** (drawn by 2.1.271 on macOS at 120 and 45 columns; the record is `TIP` and `TIP_45` in `packages/claude/src/screens.testkit.ts`): `Bash command`, right under it at the same column `Tip: auto mode handles these prompts for you — choose "switch to auto mode" below`, an empty line, the command and its description set in, then `Do you want to proceed?` with `❯ 1. Yes`, `2. Yes, and always allow access to <folder>…` (not for every command), `3. Yes, and switch to auto mode · auto mode handles these prompts for you` and `4. No`. The tip is no part of the command, and choice 2 of an answer («stop asking») never takes «Yes, and switch to auto mode», in this dialog or in another: where there is no other such yes, the answer is refused.
 - **Plan** (as 2.1.341 drew it on Linux, 2026-12-23): under a `▔` line `Ready to code?`, `Here is Claude's plan:` and the plan, without the marks of its markdown, between two `╌` rules; at the foot of the screen, under a `─` rule
   that is set in, `Would you like to proceed?` with `❯ 1. Yes, and use auto mode`, `2. Yes, manually approve edits` and `3. Tell Claude what to change`, `shift+tab to approve with this feedback` under that; footer `esc to cancel`.
   fake-claude draws the strings of 2.1.353 instead, one under the other below a `─` rule: its last option is `3. No, keep planning`.

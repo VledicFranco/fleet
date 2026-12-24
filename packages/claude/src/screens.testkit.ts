@@ -92,6 +92,21 @@ export const TIP_45 = `${'─'.repeat(45)}
 
  Esc to cancel · Tab to amend`;
 
+/** `text`, its lines broken as Claude Code does on a terminal `wide`, each set in `indent`. */
+const wrapped = (text: string, indent: number, wide: number): string => text.split('\n').flatMap((part) => broken(part, wide - indent - 1)).join(`\n${' '.repeat(indent)}`);
+/** The dialogs in which the name of a folder or a file stands, or a question of Claude's own that it put `name` in, each on a terminal `wide`, the mark on option `mark`: options as in TIP_45, a file's frame as Claude Code sets it. */
+export const NAMED: Record<'command' | 'tip' | 'file' | 'question' | 'choice', (name: string, wide: number, mark?: number) => string> = {
+  command: (name, wide, mark) => asking(wide, mark, ' Bash command\n\n   ls\n   Lists it\n', 'Do you want to proceed?', ['Yes', `Yes, and always allow access to ${name} from this project`, 'No']),
+  tip: (name, wide, mark) => asking(wide, mark, ` Bash command\n ${wrapped('Tip: auto mode handles these prompts for you — choose "switch to auto mode" below', 1, wide)}\n\n   ls\n   Lists it\n`, 'Do you want to proceed?',
+    ['Yes', `Yes, and always allow access to ${name} from this project`, 'Yes, and switch to auto mode · auto mode handles these prompts for you', 'No']),
+  file: (name, wide, mark) => asking(wide, mark, ` Create file\n ${wrapped(name, 1, wide)}\n${'╌'.repeat(wide)}\n  1 hello\n${'╌'.repeat(wide)}`, `Do you want to create ${name}?`, ['Yes', 'Yes, and switch to accept edits (auto-approve file edits) for this session (shift+tab)', 'No']),
+  question: (name, wide, mark) => asking(wide, mark, ' ☐ Delete\n', `Shall I delete it? ${name}`, ['Keep', 'Delete everything', 'Type something else']),
+  choice: (name, wide, mark) => asking(wide, mark, ' ☐ Delete\n', 'Shall I delete it?', [`Keep ${name}`, 'Delete everything', 'Type something else']),
+};
+function asking(wide: number, mark = 1, above: string, question: string, options: string[]): string {
+  return `${'─'.repeat(wide)}\n${above}\n ${wrapped(question, 1, wide)}\n${options.map((o, i) => ` ${i + 1 === mark ? '❯' : ' '} ${i + 1}. ${wrapped(o, 6, wide)}`).join('\n')}\n\n Esc to cancel · Tab to amend`;
+}
+
 /** A plan as it was drawn (2.1.341 on Linux, 120 columns, 40 lines; the same trial as below): no rule of the dialogs above it, its last option another one. */
 export const PLAN_DRAWN = `${'▔'.repeat(120)}
    Ready to code?

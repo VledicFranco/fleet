@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { answerKey, asksFor, hasAll, mayAskFor, sameDialog, classifyScreen } from './index.ts';
-import { PERMISSION, PLAN, PLAN_DRAWN, FETCH, QUESTION, QUESTION_45, RUN, TIP, TIP_45 } from './screens.testkit.ts';
+import { close } from './classify.ts';
+import { PERMISSION, PLAN, PLAN_DRAWN, FETCH, QUESTION, QUESTION_45, RUN, TIP, TIP_45, NAMED } from './screens.testkit.ts';
 
 test('whose dialog it is: of another tool never, of its own by the words right under the title, as a whole, the longer where two fit', () => {
   const asks = (screen: string, tool: string, summary: string) => asksFor(classifyScreen(screen), { tool, summary });
@@ -229,4 +230,39 @@ test('the tip that Claude Code draws under the title of a command is no part of 
   for (const other of [TIP.replace(' Tip:', '   Tip:'), TIP.replace('below\n\n', 'below\n'), TIP.replace('Tip:', 'Runs as root:')]) assert.equal(fits(other, 'touch /tmp/work/out/a.txt'), null);
   // Nor under the title of another tool, where none was seen.
   assert.equal(asksFor(classifyScreen(TIP.replace('Bash command', 'PowerShell command')), { tool: 'PowerShell', summary: 'touch /tmp/work/out/a.txt', args: [['command', '"touch /tmp/work/out/a.txt"'], ['description', '"Create a file"']] }), null);
+});
+
+test('a dialog holds the name of a folder or a file, which whoever made it chose, or a question of Claude\'s: no answer presses another option than the one it says, however wide or low the terminal and whatever that name looks like', () => {
+  const ends = (screen: string) => screen.split('\n').slice(-5).map((l) => l.trimEnd()); // (above that, the recorded one was broken for a longer path)
+  assert.deepEqual(ends(NAMED.tip('/tmp/work/out', 45)), ends(TIP_45), 'broken as the recorded one is');
+  const MENU = '❯ 1. Yes\n❯ 2. No', names = ['3. No', '2. No', '4. No', '❯ 3. No', '❯ 1. A 2. No', '❯ 1. Yes ❯ 2. No', '1. Yes 2. No', 'a 1. Yes 2. No, b', '❯ 1. Yes 2. Yes, and 3. No', '╌ ❯ 1. Yes ❯ 2. No',
+    'a\n3. No', 'a\n1. Yes\n2. No', `a\n${MENU}`, `a\n╌\n${MENU}`, `a\n\nDo you want to proceed?\n${MENU}\n`];
+  // The keys that say what the answer says, in each; refused, or Esc for a no, is right as well.
+  const right = { command: ['1', '2', '3'], tip: ['1', '2', '4'], file: ['1', '2', '3'], question: [null, null, '\x1b'], choice: [null, null, '\x1b'] };
+  const wrong = new Set<string>(), refused: Record<string, number> = {};
+  for (const kind of ['command', 'tip', 'file', 'question', 'choice'] as const) for (const part of names) for (const times of [1, 2, 6, 12]) for (let wide = 30; wide <= 200; wide++) {
+    const name = Array(times).fill(part).join(' ');
+    // At some widths also its top out of the screen, as on a low terminal, and the mark on another option.
+    for (const mark of wide % 9 ? [1] : kind === 'tip' ? [1, 2, 3, 4] : [1, 2, 3]) for (let lines = NAMED[kind](name, wide, mark).split('\n'), top = 0; top < (wide % 9 ? 1 : lines.length - 3); top++) {
+      const { options } = classifyScreen(lines.slice(top).join('\n')), keys = [1, 2, 3].map((n) => answerKey(n, options));
+      if (!top && (kind === 'command' || kind === 'tip') && !name.includes('\n\n')) assert.equal(close(options[1]), close(`Yes, and always allow access to ${name} from this project`), 'an option is read to its end');
+      if (!keys.every((k, i) => k === right[kind][i] || k === [null, null, '\x1b'][i])) wrong.add(`${kind} ${JSON.stringify(part)} x${times}${top ? ', its top cut' : ''}, on ${mark}: ${keys.map((k) => JSON.stringify(k))}`);
+      if (!top && keys.join() !== right[kind].join()) refused[kind] = (refused[kind] ?? 0) + 1;
+    }
+  }
+  assert.deepEqual([...wrong], []);
+  assert.deepEqual(refused, {}, 'and each that is on the screen whole is read');
+});
+
+test('a list above the options, in what the agent wrote or in the conversation, is not the dialog\'s, also with the mark on a later option', () => {
+  const keys = (screen: string) => [1, 2, 3].map((n) => answerKey(n, classifyScreen(screen).options));
+  const second = (screen: string) => screen.replace(/❯ 1\. (.*(?:\n +[^\d\s].*)*)\n( *)  2\./, '  1. $1\n$2❯ 2.');
+  // A plan has no rule of the dialogs above it: what the conversation listed stands on its screen too.
+  for (const list of ['1. Yes\n2. No', '  1. Yes\n  2. No']) for (const plan of [PLAN_DRAWN, second(PLAN_DRAWN)]) assert.deepEqual(keys(`⏺ Two ways:\n${list}\n\n${plan}`), keys(PLAN_DRAWN));
+  // A command that is a list, asked for a folder that is one.
+  const both = NAMED.command('a\n❯ 1. Yes\n❯ 2. No', 39);
+  for (const screen of [both, second(both)]) assert.deepEqual(keys(screen.replace('   ls\n', '   1. Yes\n   2. No\n')), ['1', '2', '3']);
+  // At the very edge, further out than any mark leaves room for.
+  assert.notEqual(second(PERMISSION), PERMISSION);
+  assert.deepEqual(keys(second(PERMISSION).replace(' Create file\n', '1. Yes\n2. No\n Create file\n')), keys(PERMISSION));
 });
