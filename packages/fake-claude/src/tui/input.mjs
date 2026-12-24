@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { FILES, MODES, configDir, cwd, log, readJson, writeJson } from './config.mjs';
 import { S } from './state.mjs';
 import { render } from './render.mjs';
-import { afterOnboarding, nextAfterLogin, enterMain, processQueue, submit, exit } from './flows.mjs';
+import { afterOnboarding, nextAfterLogin, enterMain, answerAccount, processQueue, submit, exit } from './flows.mjs';
 
 function onKey(k) {
   log('key', k.type, k.ch ?? '');
@@ -55,6 +55,12 @@ function onKey(k) {
         exit(1, 'other');
         return;
       }
+      render();
+      return;
+    case 'another-account':
+      if (k.type === 'esc' || k.type === 'enter') { void answerAccount(k.type === 'esc' ? 0 : S.accountSel); return; }
+      if (k.type === 'up') S.accountSel = Math.max(0, S.accountSel - 1);
+      else if (k.type === 'down') S.accountSel = Math.min(3, S.accountSel + 1);
       render();
       return;
     default:

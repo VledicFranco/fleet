@@ -7,7 +7,7 @@
 // of is refused as unread, as before A-3, until her computer updates (ADR-007, «A yes without reading the question»).
 // Kept for her current conversation only: emptied whenever a
 // supervisor session starts fresh (a startup or a /clear; the hub cannot tell which session of hers asked), or resumes after a /clear
-// (its process brings back the conversation from before it, which never held what was read since), and whenever this
+// (that may bring back the conversation from before it, which never held what was read since: started, below), and whenever this
 // hub takes the port (`clear`: one that stood by heard none of that meanwhile, and a rollback serves again with what it held
 // before the hand-over); an entry dropped once her answer, or keys of hers that can be one, were typed, once its session no longer asks that question (answered
 // by keys, hers or the owner's, or in its terminal: the same words asked again by a node of an older release, which says no
@@ -39,8 +39,8 @@ export class ShownQuestions {
 
   /**
    * A supervisor session's conversation started: with an empty context (a startup, a /clear) what was read is gone from it; so it is with a
-   * resume after a /clear, which brings back the conversation from before that (the node pins one to a session), and one this hub cannot
-   * tell from that, having heard no start of it.
+   * resume after a /clear, which may bring back the conversation from before that (a /resume typed in her terminal, a node of an older
+   * release; a restart goes on in the one she was in: the hub cannot tell which), and one this hub heard no start of.
    */
   private started(source: unknown, sessionId: string): void {
     if (source !== 'startup' && source !== 'clear' && source !== 'resume') return;

@@ -13,5 +13,8 @@ export const FILES = {
   creds: path.join(configDir, '.fake-credentials.json'),
   trusted: path.join(configDir, '.fake-trusted.json'),
   usage: path.join(configDir, '.fake-usage.json'),
+  goesOn: path.join(configDir, '.fake-goes-on.json'),
 };
 export const readJson = (f, dflt) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return dflt; } };
+/** Whom a test logged this folder in as, or null: then its address is one made of the folder's name (commands.mjs). */
+export const email = () => readJson(FILES.creds, null)?.email ?? null;

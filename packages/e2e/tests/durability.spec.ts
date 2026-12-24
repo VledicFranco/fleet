@@ -145,3 +145,51 @@ test('a restart in the middle of a turn, or of a question, is taken up again by 
   const events = page.getByTestId('session-events');
   for (const said of ['Its computer restarted in the middle of its turn', 'Goes on by itself with the work the restart cut', 'Asks you whether to go on with the work a restart cut']) await expect(events).toContainText(said);
 });
+
+test('a session whose conversation the owner had copied to another account goes on in the copy when it is started again, and as its computer restarts, with nothing asked; after a /clear, in what that began', async ({ page }) => {
+  const [first, second] = [await fleet.account('beta-acct'), await fleet.loggedInAccount('beta', 'other-acct')];
+  // Whom each is logged in as: with that, fake-claude asks whose a conversation is, as Claude Code does.
+  for (const [a, email] of [[first, 'first@example.com'], [second, 'second@example.com']] as const) fs.writeFileSync(path.join(a.configDir, '.fake-credentials.json'), JSON.stringify({ email }));
+  const s = await fleet.readyWorker('beta', 'copied', { accountId: first.id });
+  const says = async (text: string) => { await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text }); await expect.poll(async () => { const x = await fleet.session('copied'); return `${x.state}|${x.lastMessage}`; }).toBe(`idle|Echo: ${text}`); };
+  const file = async () => path.basename((await fleet.session('copied')).transcriptPath ?? '');
+  await says('on the first account');
+  await fleet.ok('POST', `/api/sessions/${s.id}/handoff`, { accountId: second.id });
+  await login(page, fleet);
+  await openSession(page, fleet, s.id);
+  await expectScreen(page, /This session belongs to another account[^]*❯ Exit Claude Code/);
+  await expect.poll(async () => (await fleet.session('copied')).gate, 'Fleet answers it not: it waits for the owner').toBe('other');
+  await fleet.ok('POST', `/api/sessions/${s.id}/keys`, { keys: ['down', 'down', 'enter'] });
+  await expect.poll(file).not.toBe(`${s.id}.jsonl`);
+  await expect.poll(async () => (await fleet.session('copied')).state).toBe('idle');
+  await says('in the copy');
+  const copy = await file();
+  /** It stands in the copy with all that was said, and at no question. */
+  const goesOn = async () => {
+    await expect.poll(async () => { const x = await fleet.session('copied'); return `${x.state}|${x.gate ?? ''}|${path.basename(x.transcriptPath ?? '')}`; }).toBe(`idle||${copy}`);
+    await fleet.shows(s.id, 'Echo: in the copy');
+    const { text } = await fleet.ok<{ text: string }>('GET', `/api/sessions/${s.id}/screen`);
+    expect(text).toContain('Echo: on the first account');
+    expect(text).not.toContain('belongs to another account');
+  };
+
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`);
+  await expect.poll(async () => (await fleet.session('copied')).state).toBe('exited');
+  await expect(page.getByTestId('start-again')).not.toHaveAttribute('aria-disabled', 'true');
+  await page.getByTestId('start-again').click();
+  await goesOn();
+  await expectScreen(page, /Echo: in the copy/);
+  await fleet.stopNode('beta');
+  await fleet.startNode('beta');
+  await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'beta' && n.online), 60_000, 'beta back');
+  await goesOn();
+
+  await fleet.typeLine(s.id, '/clear');
+  await expect.poll(file).not.toBe(copy);
+  const cleared = await file();
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`);
+  await expect.poll(async () => (await fleet.session('copied')).state).toBe('exited');
+  await fleet.ok('POST', `/api/sessions/${s.id}/start-again`, {});
+  await expect.poll(async () => `${(await fleet.session('copied')).state}|${await file()}`, 'nothing was said since: it begins anew, and brings back nothing').toBe(`idle|${cleared}`);
+  expect((await fleet.ok<{ text: string }>('GET', `/api/sessions/${s.id}/screen`)).text).not.toContain('Echo:');
+});

@@ -6,6 +6,7 @@ import { opts, cwd, transcriptPath, FILES, readJson, COLOR } from './config.mjs'
 export const S = {
   screen: 'main', themeSel: 0, loginSel: 0, code: '', trustSel: 0,
   input: '', conv: [], busy: false, mode: opts.mode || 'default', permission: null, usagePanel: false, agentView: false, moveTo: null,
+  startedAs: null, accountSel: 0, // account.mjs: the login a resumed conversation began under, and the marked answer
   hosts: new Set(), // the websites the sandbox lets commands reach
   statusText: null, turns: 0, queue: [], interrupt: null, started: false, exiting: false, ctrlCAt: 0, note: null,
   // context.mjs: what hooks told the model, what of it the transcript does not hold yet, whether hooks of a start run.
@@ -22,6 +23,7 @@ export function restoreConversation() {
       try { history.push(JSON.parse(line)); } catch {}
     }
   }
+  S.startedAs = history.find((h) => h.account)?.account ?? null;
   for (const h of history) {
     const content = typeof h.message?.content === 'string' ? h.message.content : '';
     if (h.type === 'compacted') { S.conv = []; S.context = []; }

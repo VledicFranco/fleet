@@ -2,10 +2,12 @@
 // RFC §4.6). Both take what the hub sends now over what the session was first started with: `relaunch` rebuilds the
 // supervisor's `fleet` MCP config, with the API token, and its allowedTools from it (launch.ts `launchExtras`), and
 // keeps the session's browser and vault. The daemon (daemon.ts) wires it through `RestartHost`.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import type { AccountInfo, RpcParams, SessionInfo } from '@fleet/protocol';
-import { copyTranscript, transcriptPath } from '@fleet/claude';
+import { copyTranscript } from '@fleet/claude';
 import { HANDING_OFF, type LaunchExtras, type ManagedSession } from '../session/index.ts';
+import { othersIn, transcriptOf } from './conversation.ts';
 import { mcpCommand } from './extras.ts';
 import { launchExtras, profileHolder, reviveRefusal } from './launch.ts';
 
@@ -18,13 +20,14 @@ export interface RestartHost {
   account(id: string): AccountInfo;
   /** Sessions as profile holders: running, or between the stop and the restart of a handoff. */
   liveSessions(): Iterable<{ info: SessionInfo; running: boolean }>;
+  sessions(): Iterable<ManagedSession>;
   /** Why this computer may not start one more session with this role now, or null (launch.ts `roomRefusal`). */
   noRoom(role: SessionInfo['role']): string | null;
   shuttingDown(): boolean;
   /** What each session was started with, kept for its next start; a relaunch replaces a session's entry. */
   readonly extras: Map<string, LaunchExtras>;
-  /** Starts the session's claude, resuming its own transcript when it is there; throws if it cannot start. */
-  start(s: ManagedSession): void;
+  /** Starts the session's claude, going on in its last conversation that is there (conversation.ts); throws if it cannot start. `trusted`: ManagedSession.start. */
+  start(s: ManagedSession, trusted?: boolean): void;
   emit(s: ManagedSession, kind: string, data: Record<string, unknown>): void;
   persist(): void;
   /** The session runs on its new account now: what the daemon keeps of it is renewed (its record on trial). */
@@ -117,21 +120,25 @@ export class Restarts {
     if (full) throw new Error(full);
     stopped();
     if (this.host.shuttingDown()) throw new Error('node is shutting down');
-    const src = s.info.transcriptPath && fs.existsSync(s.info.transcriptPath) ? s.info.transcriptPath : transcriptPath(from.configDir, s.info.cwd, s.id);
+    const at = s.conversations;
+    at.back((id) => fs.existsSync(transcriptOf(s.info, from.configDir, id)));
+    // Where another session has that conversation there, this one takes a copy under an id of its own: both would write into one file.
+    const id = othersIn(at.last, to.id, s, this.host.sessions()).length ? crypto.randomUUID() : at.last;
     let copied: string | null;
     try {
-      copied = copyTranscript(src, to.configDir, s.info.cwd, s.id);
+      copied = copyTranscript(transcriptOf(s.info, from.configDir, at.last), to.configDir, s.info.cwd, id);
     } catch (e) {
       // Nothing changed yet: put the session back on its own account rather than leave it stopped.
       const error = e instanceof Error ? e.message : String(e);
-      try { s.start(true); } catch (e2) { s.failed('restart after a failed handoff', e2 instanceof Error ? e2.message : String(e2)); }
+      try { this.host.start(s); } catch (e2) { s.failed('restart after a failed handoff', e2 instanceof Error ? e2.message : String(e2)); }
       throw new Error(`handoff failed: could not copy the conversation to ${to.name}: ${error}`);
     }
+    if (id !== at.last) at.begin(id);
     s.clearLimit();
     this.relaunch(s, p);
     s.set({ accountId: to.id, previousAccounts: [...(s.info.previousAccounts ?? []), from.id], transcriptPath: copied, lastMessage: s.info.lastMessage });
     try {
-      s.start(copied !== null, trusted);
+      this.host.start(s, trusted);
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
       s.failed('handoff', error);

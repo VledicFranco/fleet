@@ -155,7 +155,7 @@ test('A-17 AC-3: a supervisor session that has exited vouches for no read: while
   } finally { await w.done(); }
 });
 
-test('A-17 AC-3: after a /clear a restart goes on with the conversation from before it: what she writes there is held back after the next /clear', async () => {
+test('A-17 AC-3: a resume after a /clear may go on with the conversation from before it: what she writes there is held back after the next /clear', async () => {
   const w = await world(undefined, null, undefined, {}, { digest: true });
   try {
     const f = await fleet(w);

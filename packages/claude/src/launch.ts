@@ -41,7 +41,15 @@ export function buildClaudeEnv(base: NodeJS.ProcessEnv, configDir: string, extra
   return { ...env, ...extra };
 }
 
+/**
+ * Why `claude --resume … --settings …` would not go on in that conversation, by what it printed before it ended with status 1: it runs in the background,
+ * or its transcript holds none (https://code.claude.com/docs/en/sessions, read 2026-12-24). Null: it says neither.
+ */
+export const resumeRefused = (printed: string): 'background' | 'none' | null =>
+  (/running in the background|claude (attach|agents)/.test(printed) ? 'background' : /No conversation found/.test(printed) ? 'none' : null);
+
 export interface ClaudeArgsInput {
+  /** The conversation's id: the session's own, until Claude Code goes on under another. */
   sessionId: string;
   resume: boolean;
   name?: string;

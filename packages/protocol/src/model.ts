@@ -126,7 +126,7 @@ export const PendingPermission = z.object({
 });
 
 export const SessionInfo = z.object({
-  /** Fleet session id == Claude Code session id (UUID, assigned by the node via --session-id). */
+  /** Fleet's id of the session (UUID), which its first conversation in Claude Code has too (--session-id). After a /clear, a /resume or a copy Claude Code goes on under another: the one in `transcriptPath`. */
   id: z.string(),
   nodeId: z.string(),
   accountId: z.string(),

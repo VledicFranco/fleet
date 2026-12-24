@@ -80,9 +80,10 @@ export const promptIntegrity = (sentBy: unknown, prompt: unknown): Integrity =>
  * (a prompt that holds its mark `[Fleet]`, wherever it stands: keys typed as it went in may come before it) counts as
  * `untrusted` whoever sent it (promptIntegrity), as `fleet_last_message` does: it quotes commit subjects and what a failed
  * build printed, which `fleet_status` only counts (A-3). A `startup` is
- * that always; a `clear` only until her process starts again: a restart resumes the conversation from before the /clear
- * (the node pins one conversation to a session), with all it had read, so the walk goes on past it. No prompt resets
- * anything. With no fresh start in sight, `untrusted`.
+ * that always; a `clear` only until her process resumes one: that may be the conversation from before the /clear (a /resume
+ * typed in her terminal, a node of an older release; the hook does not say which), with all it had read, so the walk goes on
+ * past it, and past a `startup` that began the /clear's own conversation anew (a restart with nothing said since). No prompt
+ * resets anything. With no fresh start in sight, `untrusted`.
  */
 export function conversationTaint(events: readonly FleetEvent[]): Integrity {
   let taint: Integrity = 'principal';
@@ -91,7 +92,7 @@ export function conversationTaint(events: readonly FleetEvent[]): Integrity {
     const e = events[i];
     const d = (e.data ?? {}) as Record<string, unknown>;
     if (e.kind === 'hook.SessionStart') {
-      if (d.source === 'startup' || (d.source === 'clear' && !resumed)) return taint;
+      if (d.source === 'startup' ? !resumed || !ofClear(events, i) : d.source === 'clear' && !resumed) return taint;
       if (d.source !== 'clear' && d.source !== 'compact') resumed = true;
     }
     // A tool that failed was read as well: its error can be anybody's words.
@@ -101,6 +102,12 @@ export function conversationTaint(events: readonly FleetEvent[]): Integrity {
     if (e.kind === UNFILTERED_READ) taint = meet(taint, 'untrusted');
   }
   return 'untrusted';
+}
+
+/** Whether the `startup` at `i` began a /clear's conversation anew: the start before it, other startups aside, is that `clear`. */
+function ofClear(events: readonly FleetEvent[], i: number): boolean {
+  const before = events.slice(0, i).findLast((e) => e.kind === 'hook.SessionStart' && (e.data as { source?: unknown } | undefined)?.source !== 'startup');
+  return (before?.data as { source?: unknown } | undefined)?.source === 'clear';
 }
 
 const KNOWN: readonly string[] = ['untrusted', 'model', 'principal', 'record'];

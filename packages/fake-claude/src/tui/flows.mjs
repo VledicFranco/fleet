@@ -3,11 +3,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { ANSWERS, FILES, LIMIT_MSG, DELAY, PCT_PER_PROMPT, COLOR, cwd, sessionId, transcriptPath, opts, log, sleep, readJson, writeJson } from './config.mjs';
+import { ANSWERS, FILES, LIMIT_MSG, DELAY, PCT_PER_PROMPT, COLOR, cwd, email, sessionId, transcriptPath, opts, log, sleep, readJson, writeJson } from './config.mjs';
 import { S, isTrusted, readUsage } from './state.mjs';
 import { fireHook, runStatusline } from './hooks.mjs';
 import { L, render } from './render.mjs';
-import { clearConversation, compactConversation, startConversation } from './context.mjs';
+import { clearConversation, compactConversation, copyConversation, startConversation } from './context.mjs';
+import { COPY, EXIT, LOGIN, goOn, isAnothers } from './account.mjs';
 
 function nextAfterLogin() {
   if (!isTrusted()) { S.screen = 'trust'; S.trustSel = 0; render(); return; }
@@ -17,8 +18,9 @@ function afterOnboarding() {
   if (!readJson(FILES.creds, null)) { S.screen = 'login-method'; S.loginSel = 0; render(); return; }
   nextAfterLogin();
 }
+/** The conversation, or first whose it is: its SessionStart hooks run while that question stands (a node was seen to call such a session idle, and then at a question). */
 async function enterMain() {
-  S.screen = 'main';
+  S.screen = isAnothers() ? 'another-account' : 'main';
   render();
   if (!S.started) {
     S.started = true;
@@ -28,10 +30,20 @@ async function enterMain() {
   }
 }
 
+/** An answer to «This session belongs to another account» (account.mjs). */
+async function answerAccount(i) {
+  if (i === EXIT) { exit(0, 'other'); return; }
+  if (i === LOGIN) { S.screen = 'login-method'; S.loginSel = 0; render(); return; }
+  S.screen = 'main';
+  render();
+  if (i === COPY) await copyConversation(); else goOn();
+  processQueue();
+}
+
 function appendTranscript(type, content) {
   try {
     fs.mkdirSync(path.dirname(transcriptPath), { recursive: true });
-    fs.appendFileSync(transcriptPath, JSON.stringify({ type, sessionId, timestamp: new Date().toISOString(), cwd, message: { role: type, content } }) + '\n');
+    fs.appendFileSync(transcriptPath, JSON.stringify({ type, sessionId, timestamp: new Date().toISOString(), cwd, account: email() ?? undefined, message: { role: type, content } }) + '\n');
   } catch (e) { log('transcript error', String(e)); }
 }
 
@@ -212,4 +224,4 @@ async function exit(code, reason) {
   process.exit(code);
 }
 
-export { nextAfterLogin, afterOnboarding, enterMain, processQueue, submit, exit };
+export { nextAfterLogin, afterOnboarding, enterMain, answerAccount, processQueue, submit, exit };

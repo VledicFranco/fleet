@@ -95,7 +95,7 @@ range is said in the log and its default holds. Where a typo must not lift a lim
 
 ### Node data dir
 
-- `state.json`: node id, accounts, resumable sessions with their launch extras, what the node's end would cut of their work and the last 50 usage limits each had gone on after, without an open question and without the preview of a screen (written atomically, mode 0600: it holds a supervisor's API token and sessions' vault tokens). Unreadable: the node refuses to start and says so.
+- `state.json`: node id, accounts, resumable sessions with their launch extras, what the node's end would cut of their work, the last 50 usage limits each had gone on after and the conversations of Claude Code's it was in («The conversation a session is in»), without an open question and without the preview of a screen (written atomically, mode 0600: it holds a supervisor's API token and sessions' vault tokens). Unreadable: the node refuses to start and says so.
 - `outbox.json` (mode 0600): the events the node could not send (the hub is down, or did not take this node in), written about 0.1 s after each; sent and deleted once a hub welcomes it, or by the next start (ADR-016).
 - `node.lock`: `{pid, command, keeper?}` of the running daemon (`keeper`: the pid of the fleet-keeper running it). A second daemon on the same data dir exits with code 2 (`another fleet-node ... is already running`) and writes nothing; with code 3 when the daemon holding it was run by a keeper that is gone (no longer its parent, or without `ps` no longer alive: it is stopping). A lock whose pid is dead or runs another command is stale and taken over.
 - `removing.json` (mode 0600): removed sessions' own worktrees not yet said (session, account, folder, branch, its last commit, and `phase`: `deciding`, written as the session is removed, before anything of it is read; `decided`, before the forget is answered `removing`; then `removing` once anything of it is deleted); each dropped once its `session.worktree` is sent or written down in `outbox.json`, and said and dropped at the next start when a stop or a kill cut one short («A session's own worktree»). Absent while none is under way.
@@ -573,8 +573,8 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
 - **Provenance gate, shadow mode** (RFC 002 §2, `packages/hub/src/rules/supervisor-gate.ts`): before a supervisor write
   (`prompt`, `keys`, `interrupt`, `answer`, `kill`, `forget`, `handoff`, `spawn`, `memory.remember`,
   `memory.forget`, a plugin's tool that writes, by its name), the hub reads how far the supervisor's *conversation* can be trusted from its own hook events: from
-  where Claude Code last started it fresh (`SessionStart` from `startup`, or from `clear` with no `resume` after it: a restart
-  goes on with the conversation from before a `/clear`, so the gate reads on past it; a prompt or a compaction resets nothing), the lowest
+  where Claude Code last started it fresh (`SessionStart` from `startup`, or from `clear` with no `resume` after it: a resume may be of
+  the conversation from before a `/clear` (a `/resume` typed in her terminal, a node of an older release) and the hook does not say, so the gate reads on past it, and past a `startup` that began the `/clear`'s own conversation anew; a prompt or a compaction resets nothing), the lowest
   integrity of every prompt («Who sent a prompt», below; Fleet's own note on a release, any prompt that holds `[Fleet]` wherever it stands,
   counts as `untrusted`, whoever sent it) and of what every tool called since returns (from its `PreToolUse`, and its `PostToolUse` or `PostToolUseFailure`: one that fails
   has no `PostToolUse`, and she reads its output all the same; a worker's screen or reply (`fleet_read_screen`,
@@ -1694,7 +1694,7 @@ folder without its marker).
   or exited 0 by itself; one killed by a signal records 128 + the signal, a crash); a health check that fails is asked
   again for 10 s (a hub handing over unlinks it a moment). Until it is committed, a resumed session whose process dies
   stays saved as it was when the trial began, or after a handoff during it, so the rollback resumes it (on its new
-  account); one the trial's own stop ends is saved as it is. Otherwise the keeper stops it and starts
+  account, in the conversation it was in as it died); one the trial's own stop ends is saved as it is. Otherwise the keeper stops it and starts
   the release before, which resumes the same sessions and is told why once it is up. The hub waits for word from each node it asks: 50 minutes for
   its build (a node waits 45 for its keeper, whose slowest build takes 37), then, once it says it is draining, 65
   minutes (it asks it to wait up to 60 for its turns; a node asked again while it drains says so again), then, once
@@ -1782,7 +1782,7 @@ One that was in the middle of a turn then goes on by itself, once, or the owner 
 - Arguments: `--session-id <uuid> -n <name> --settings <file>`, plus `--model` / `--permission-mode` if given, plus `--mcp-config <file> --append-system-prompt <charter>` for supervisors.
   Their `fleet` server has `alwaysLoad: true`: its tools load with the conversation, never behind `ToolSearch` («Exempt a server from deferral»,
   <https://code.claude.com/docs/en/mcp>). `--strict-mcp-config` is not passed: the servers of her account and folder load too (ADR-007, «The gate's known gaps»).
-- Resume: `--resume <uuid>` replaces `--session-id` (used after a node restart, event `session.resumed` («Work a restart cut»), a handoff, or `session.revive`: the hub
+- Resume: `--resume <uuid>` replaces `--session-id`, the uuid being that of the conversation the session is in (below; used after a node restart, event `session.resumed` («Work a restart cut»), a handoff, or `session.revive`: the hub
   starting an exited worker or supervisor session again on its own account, event `session.revived`; the charter, MCP
   server and model it sends replace what the session was first started with; `session.handoff` takes the same fields,
   and every handoff of Lysica (a rotation, the owner's, the keeper's move) carries them).
@@ -1793,8 +1793,22 @@ One that was in the middle of a turn then goes on by itself, once, or the owner 
   node's data dir, and the keeper's releases and repository. A session has the node's full rights; sessions under
   their own uid are tracked debt (ADR-012, Consequences).
 - A supervisor also gets `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`: her memory is Fleet's, never files of Claude Code's own.
-- After a `/clear` Claude Code goes on under a session id of its own, in a transcript Fleet does not follow: a later start resumes the
-  conversation under the session's id, the one before the `/clear`, if it has a transcript.
+
+**The conversation a session is in** (`packages/node/src/session/conversations.ts`, `packages/node/src/daemon/conversation.ts`). Its first one has the session's own id. Claude Code goes on
+under another id after a `/clear`, a `/resume`, a `/branch`, and where somebody answers «This session belongs to another account» with a copy; its `SessionStart` hook then names that one's
+transcript (`transcript_path`; `source` `clear`, `resume`, `fork`). Every start of the session again (a node's restart, a revive, a new launch of Lysica's, a handoff) goes on in the one it was in last:
+- **The id** is the transcript's file name, taken only where it is a plain session id (a lowercase UUID, as Claude Code gives them), and gone on in only where `<id>.jsonl` lies in one of its account's
+  own project folders: the session's folder there, else the one Claude Code last named, if that is one folder under `<account dir>/projects`. Any other name changes nothing.
+- **Where that transcript is not there** (a copy nothing was written of yet), the one before it is gone on in, back to the last `/clear` or the session's start, and no further. A `/clear` leaves none before it: until something was
+  said after one, a start begins an empty conversation under the id that `/clear` gave (`--session-id`; under a new one where a transcript of that name is there and Claude Code finds no conversation in it), and what was cleared does not come back by
+  itself (`/resume` in the terminal still finds it).
+- **A copy in the background** (`/fork`) names itself in the same hook. The next prompt taken in the terminal says which one the session is in; until then a start tries the copy, and where Claude Code answers that it
+  runs in the background and ends with status 1, the one before it is started at once. A `startup` never moves the session: it names the one Fleet asked for, or an agent of its own.
+- **Never two sessions in one conversation, as far as the node knows** (somebody typed `/resume` and chose another session's): a session goes on in one of another running session's only where it is its own first;
+  the other one then goes back to the one before. Its own first one, where another session is in it now, is refused instead: `could not revive <name>: its conversation is open in the session <other>: end that one first`.
+  On a handoff to an account where another session, an ended one too, is in it, the session takes a copy under a new id. While both run, nobody keeps the owner from choosing one conversation in two terminals.
+- **Saved** as `conversations` in `state.json`, 20 at most. A session an older node saved goes by `transcriptPath`, the last transcript its hooks named (one cleared under it, with nothing said since, comes back in what was cleared, once); a node of an older release passes the field over and resumes the session's first.
+
 
 **Submitting a prompt:** the text is pasted as one block (bracketed paste) without its escape characters (U+001B, U+009B), which
 could end the paste early and be typed as keys; then Enter. It is refused, with nothing typed, while the session asks something,
@@ -2306,6 +2320,8 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   prompt typed while those hooks run waits for them. `/clear` starts a conversation that knows nothing, under a new session id;
   `/compact` keeps the conversation without what it knew; both run the hooks again (`source` `clear`, `compact`). A `--resume`
   still knows it, and says `seconds_since_last_response`.
+- An `email` in `<configDir>/.fake-credentials.json` says whom that folder is logged in as. Then each line of a transcript names it (`account`), and a `--resume` of a conversation begun under another one asks whose it is
+  (below). Without one nothing asks: real Claude Code asks wherever the two logins differ. `<configDir>/.fake-goes-on.json` keeps the pairs it is not to ask about again.
 - `FAKE_CLAUDE_DELAY_MS` (turn delay), `FAKE_CLAUDE_ANSWERS` (JSON, `{"words": "answer"}`: what it answers to a prompt that holds these words, in place of the echo), `FAKE_CLAUDE_PCT_PER_PROMPT` (usage per prompt), `FAKE_CLAUDE_LOG` (debug log); `<configDir>/.fake-usage.json` sets usage.
 - `FAKE_CLAUDE_LINGER=1`: start two helpers that do not exit with fake-claude (one in its process group that ignores SIGHUP and SIGTERM, one detached in its own session) and write `{claude, sessionId, helpers}` to `<cwd>/.fake-claude-procs.json`.
 - `FAKE_CLAUDE_STUCK=1`: ignore SIGHUP, SIGTERM and a closed terminal (a claude hung while shutting down).
@@ -2320,6 +2336,9 @@ the session's name can stand in its upper rule.
 
 - **Trust:** `Quick safety check: Is this a project you created or one you trust?`, with options `❯ No, exit` and `Yes, I trust this folder`, and footer `enter to confirm · esc to cancel`. The default selection is "No, exit"; Down then Enter trusts.
 - **Another folder's trust** (`/cd <folder>`; the words are from the strings of 2.1.355, it was not seen drawn): in the place of the prompt box `Moving to a new directory:`, the folder, `This session hasn't worked here before. Is this a directory you created or one you trust?`, the options `❯ No, stay put` and `Yes, move here`, with no numbers, and `enter to confirm · esc to cancel`. No hook tells of it. What a yes shows is not recorded: fake-claude draws its box again and stays in its folder.
+- **Another account** (seen on 2026-12-24, on resuming a conversation begun under another login; no numbers before its options): under a `▔` line `This session belongs to another account`, `Started as    <email>` and `Logged in as  <email>`, then `❯ Exit Claude Code`,
+  `Change login`, `Copy to <email> and continue`, `Continue, and don't ask again for <email> → <email>`, and `enter to confirm · esc to exit`. The `SessionStart` hooks of the resume run while it stands (read off what the node showed that day, not measured). A copy goes on under a new id in a file of its own (`SessionStart`, `source: fork`).
+  Fleet never answers it: it is told as a question that only stands in the terminal («State transitions», `gate: other`).
 - **Onboarding:** `Let's get started.` and `Choose the text style that looks best with your terminal`, with the theme list; Enter continues.
 - **Login:** `Select login method:` with `❯ 1. Claude account with subscription · Individual, Team, or Enterprise`, `2. Anthropic Console account · API usage billing` and `3. 3rd-party platform · Bedrock, Microsoft Foundry, Google Vertex AI`.
   - After choosing 1: `Browse to the following URL to sign in:` plus a URL, then `Paste code here if prompted >`.

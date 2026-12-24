@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import type { SessionInfo } from '@fleet/protocol';
-import { launchExtras, newSessionInfo, ownTranscript, playwrightServer, profileHolder, resolveLaunch, reviveRefusal, spawnRefusal, vaultPrompt, vaultUrlFor, workerBegun } from './launch.ts';
+import { launchExtras, newSessionInfo, playwrightServer, profileHolder, resolveLaunch, reviveRefusal, spawnRefusal, vaultPrompt, vaultUrlFor, workerBegun } from './launch.ts';
 import { currentExtras } from './extras.ts';
 
 const cmd = { node: '/bin/node', tsx: 'file:///tsx', main: '/mcp/main.ts' };
@@ -31,12 +31,6 @@ test('Lysica keeps no notes outside Fleet: Claude Code\'s own memory is off for 
   assert.equal(env({ mcp: { hubUrl: 'http://hub', apiToken: 't' } }), '1');
   assert.equal(env({ browser: { profile: null } }), undefined);
   assert.equal(env({}), undefined);
-});
-
-test('a start resumes the conversation under the session\'s own id, not the file a /clear moved Claude Code to (A-17)', () => {
-  const dir = path.join(path.sep, 'acc', 'projects', '-w');
-  assert.equal(ownTranscript({ id: 's1', cwd: '/w', transcriptPath: path.join(dir, 'after-clear.jsonl') }, '/elsewhere'), path.join(dir, 's1.jsonl'));
-  assert.equal(path.basename(ownTranscript({ id: 's1', cwd: '/w', transcriptPath: null }, '/acc')), 's1.jsonl', 'before the first hook');
 });
 
 test('revive guards: shutting down, role, login, no room on the computer; otherwise allowed', () => {

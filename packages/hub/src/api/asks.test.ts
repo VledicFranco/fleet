@@ -219,9 +219,9 @@ test('A-3 AC-2: what her read showed her is hers for that conversation only: a f
   assert.equal(await after(() => g.hub.bus.emit('session.removed', 'w1')), UNREAD, 'its session removed');
   for (const source of ['resume', 'compact']) assert.equal(await after(() => start('l1', source)), 'typed', `a ${source} keeps her conversation`);
   assert.equal(await after(() => start('w1', 'startup')), 'typed', 'a worker starting is no conversation of hers');
-  // Her process restarts after a /clear: it resumes the conversation from before it, which never held what was read since.
+  // A resume after a /clear may bring back the conversation from before it (a /resume typed in her terminal, a node of an older release), which never held what was read since.
   start('l1', 'clear');
-  assert.equal(await after(() => start('l1', 'resume')), UNREAD, 'read after a /clear, then a resume of the conversation from before it');
+  assert.equal(await after(() => start('l1', 'resume')), UNREAD, 'read after a /clear, then a resume that may be of the conversation from before it');
   assert.equal(await after(() => start('l1', 'resume')), 'typed', 'read in the resumed conversation: a second resume keeps it');
   assert.equal(await after(() => { start('l1', 'compact'); start('l1', 'resume'); }), 'typed', 'a compaction is no /clear');
   assert.equal(await after(() => start('l8', 'resume')), UNREAD, 'a session of hers this hub heard no start of: it cannot tell');

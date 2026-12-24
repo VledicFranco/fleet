@@ -1,10 +1,8 @@
 // What a session is launched with beyond the account (pure, unit-tested): the `fleet` MCP server and charter a
 // supervisor gets (on spawn, and again on revive so a Fleet upgrade, a new API token or a new hub URL reaches Lysica:
 // ADR-008), a browser and vault secrets (ADR-010) resolved into its MCP config, prompt and environment at each start,
-// the session's first record and the transcript it resumes, whether the computer has room for it, and whether a new session
+// the session's first record, whether the computer has room for it, and whether a new session
 // may start (before a worktree's git works and again after it, N-7) or an exited one start again.
-import path from 'node:path';
-import { transcriptPath } from '@fleet/claude';
 import { profileKey, type SessionBrowser, type SessionInfo, type SessionWorktree, type SpawnParams } from '@fleet/protocol';
 import type { LaunchExtras, ResolvedLaunch, VaultGrant } from '../session/index.ts';
 
@@ -144,14 +142,6 @@ export function roomRefusal(role: SessionInfo['role'], sessions: Iterable<{ plac
   if (role === 'worker' && memory.unreadable) return memory.unreadable;
   const live = [...sessions].filter((s) => s.place && s.info.role !== 'probe').length;
   return live >= maxSessions ? `node session cap reached (${maxSessions})` : memory.refusal(role);
-}
-
-/**
- * The transcript `--resume` reads for this session: the one under its own id. Claude Code's last word on the path
- * (`transcriptPath`) says which folder, and after a `/clear` it names another file there, or one not written yet.
- */
-export function ownTranscript(info: Pick<SessionInfo, 'id' | 'cwd' | 'transcriptPath'>, configDir: string): string {
-  return info.transcriptPath ? path.join(path.dirname(info.transcriptPath), `${info.id}.jsonl`) : transcriptPath(configDir, info.cwd, info.id);
 }
 
 /**

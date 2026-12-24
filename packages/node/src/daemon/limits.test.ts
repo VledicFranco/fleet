@@ -9,7 +9,7 @@ import type { NodeToHub } from '@fleet/protocol';
 import type { PtyExit, PtyOptions, PtyProcess } from '@fleet/terminal';
 import { loadState, saveState } from '../store/index.ts';
 import { Daemon } from './daemon.ts';
-import { ownTranscript } from './launch.ts';
+import { transcriptOf } from './conversation.ts';
 
 const OLD = "You've hit your session limit · resets 3am (UTC)", NEW = "You've hit your session limit · resets 8am (UTC)";
 const RULE = '─'.repeat(60), BOX = `${RULE}\r\n❯ \r\n${RULE}\r\n  ? for shortcuts`;
@@ -51,7 +51,7 @@ test('a limit a session had gone on after is no news to a node that starts again
     s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt: 'go on' });
     s.handleHook({ hook_event_name: 'Stop', last_assistant_message: 'done' });
     assert.deepEqual([s.info.state, n.told], ['idle', [OLD]]);
-    const transcript = ownTranscript(s.info, path.join(dir, 'acc'));
+    const transcript = transcriptOf(s.info, path.join(dir, 'acc'), id);
     fs.mkdirSync(path.dirname(transcript), { recursive: true });
     fs.writeFileSync(transcript, '{}\n');
     n.d.accounts.must('acc_1').status = 'ready';
@@ -71,8 +71,8 @@ test('a limit a session had gone on after is no news to a node that starts again
   assert.deepEqual(await again(OLD), ['idle', null, []]);
   assert.deepEqual(await again(OLD), ['idle', null, []], 'nor to the one after it');
   assert.deepEqual(await again(OLD, NEW), ['limited', NEW, [NEW]]);
-  // A release before this one wrote the same but for that.
-  const { pastLimits, ...before } = saved.sessions[0];
+  // A release before this one wrote the same but for that, and for the conversations it was in.
+  const { pastLimits, conversations: _, ...before } = saved.sessions[0];
   assert.deepEqual([pastLimits, Object.keys(before).filter((k) => !['info', 'extras', 'cut'].includes(k))], [[OLD], []]);
   saveState(file, { ...saved, sessions: [before] });
   assert.deepEqual(await again(OLD), ['limited', OLD, [OLD]]);

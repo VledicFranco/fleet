@@ -12,11 +12,12 @@ dependencies at run time.
   `--append-system-prompt`, `--tools`; one it does not know is ignored), and `--version` and `auth status`.
 - `@fleet/fake-claude` (`src/index.ts`): `fakeClaudeBin`, its absolute path.
 - Test knobs, from the environment: `FAKE_CLAUDE_DELAY_MS`, `FAKE_CLAUDE_ANSWERS`, `FAKE_CLAUDE_PCT_PER_PROMPT`, `FAKE_CLAUDE_LOG`,
-  `FAKE_CLAUDE_LINGER`, `FAKE_CLAUDE_STUCK`; and `<configDir>/.fake-usage.json` sets usage.
+  `FAKE_CLAUDE_LINGER`, `FAKE_CLAUDE_STUCK`; and `<configDir>/.fake-usage.json` sets usage, an `email` in
+  `<configDir>/.fake-credentials.json` whom it is logged in as.
 
 ## Boundary
 It plays Claude Code inside one `CLAUDE_CONFIG_DIR` (or `~/.fake-claude`), writing only fake files there
-(`.fake-credentials.json`, `.fake-trusted.json`, `.fake-usage.json`, transcripts) and in its working directory when a
+(`.fake-credentials.json`, `.fake-trusted.json`, `.fake-usage.json`, `.fake-goes-on.json`, transcripts) and in its working directory when a
 turn creates a file. It never talks to a model.
 
 ## Ports
@@ -28,20 +29,21 @@ The behaviour Fleet relies on: onboarding → login → trust → main screen; a
 permission dialog for "create file …", the plan dialog for "plan …" (a no ends that turn with no hook), a command's for "bash …" (as 2.1.271 drew it, with its tip; the command is never run) or the sandbox's question about each website for "reach <host> …" (no hook tells of it), calls a tool for "use <tool>" (its hooks alone), answers `Echo: …` and fires `Stop`; usage at 100 % turns a prompt into the limit
 notice and `StopFailure`; the prompt box is drawn as 2.1.353 drew it (the terminal's cursor hidden, the caret an inverse blank behind what stands
 there, an empty box no hint), ← on an empty box opens the agent view, whose box holds its hint grey with its first letter inverse, and Esc returns, `/cd <folder>` asks whether to trust it in the place of the box, with no hook (either answer brings the box back, the session in the folder it was in: what a yes shows was not recorded),
-and a `!` typed first draws shell mode's `!` where the mark was; `--resume` needs the transcript in this config folder (what a handoff copies). Started with
+and a `!` typed first draws shell mode's `!` where the mark was; `--resume` needs the transcript in this config folder (what a handoff copies), and asks «This session belongs to another account» where that was begun under another `email` (real Claude Code asks
+wherever the logins differ): its copy goes on under a new id, told by a SessionStart hook with source `fork`. Started with
 `--tools ""`, as Fleet's reader is, it creates no file and calls no tool, and a prompt with a fenced `json` example is answered in
 that shape: an item for each numbered note of the prompt, or the example itself when it has none.
 
 ## Inside
 `bin/fake-claude.mjs` only starts the TUI behind `src/tui/index.mjs`. The TUI is split by what changes together:
 `config.mjs` (flags, folder, knobs, helpers), `commands.mjs` (non-interactive commands), `state.mjs` (screen state,
-trust, usage, resume), `render.mjs` (the screens, verbatim), `hooks.mjs` (hooks, each within its `timeout` or Claude Code's default, and statusline), `context.mjs` (what SessionStart hooks tell the
-conversation, `/clear` and `/compact`), `flows.mjs`
+trust, usage, resume), `account.mjs` (whose conversation it is), `render.mjs` (the screens, verbatim), `hooks.mjs` (hooks, each within its `timeout` or Claude Code's default, and statusline), `context.mjs` (what SessionStart hooks tell the
+conversation, `/clear`, `/compact` and a copy), `flows.mjs`
 (onboarding, login, trust, turns, exit), `input.mjs` (key parser and per-screen keys), `hygiene.mjs` (the
 leftover-process switches) and `main.mjs` (start-up).
 
 ## Verification
-`npm --workspace @fleet/fake-claude test` (`src/fake-claude.test.ts`, and `src/context.test.ts` for what a hook tells it, both on
+`npm --workspace @fleet/fake-claude test` (`src/fake-claude.test.ts`, `src/context.test.ts` for what a hook tells it, and `src/another-account.test.ts` for a conversation begun under another login, all on
 `src/pty.testkit.ts`): drives it through a real PTY and a headless xterm
 exactly as the node does, across onboarding, login, trust, turns, permissions, limits, `/usage`, resume, hooks and what they tell it. The
 whole e2e suite runs on it, and `npm run e2e:live` runs the same flows against real Claude Code, which keeps the two

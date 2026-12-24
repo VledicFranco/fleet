@@ -6,8 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { TRUSTS, type Asked, type RpcResults, type SessionInfo, type Usage } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
-import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, usageFromStatusline, type ScreenClass } from '@fleet/claude';
+import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, resumeRefused, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret } from '../util.ts';
+import { Conversations } from './conversations.ts';
 import { cutOf, type Cut } from './cut.ts';
 import type { Hers } from './hers.ts';
 import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
@@ -40,6 +41,8 @@ export interface SessionHost {
   usage(s: ManagedSession, u: Usage): void;
   limit(s: ManagedSession, message: string): void;
   exited(s: ManagedSession): void;
+  /** Claude Code would not go on in the conversation it was started in, and ended: starts it in another, and says whether it did. */
+  again(s: ManagedSession, why: NonNullable<ReturnType<typeof resumeRefused>>): boolean;
   /** What a start runs with, from the saved extras: the browser's MCP server and the vault grant added (ADR-010). */
   launch(extras: LaunchExtras): ResolvedLaunch;
 }
@@ -92,10 +95,16 @@ export class ManagedSession {
   /** A sealed session's last whole answer; any other's is in info.lastMessage. */
   answer: string | null = null;
 
-  /** `past`: the limits it had gone on after as the node last ran (`pastLimits`). */
-  constructor(private readonly host: SessionHost, public info: SessionInfo, private extras: LaunchExtras = {}, past: readonly string[] = []) {
+  /** The conversations of Claude Code's it was in: a start goes on in the last one (conversations.ts). */
+  readonly conversations: Conversations;
+  /** What a resume printed before its start hook came; null: it began, or resumes nothing. */
+  private printed: string | null = null;
+
+  /** `past`: the limits it had gone on after as the node last ran (`pastLimits`); `conversations`: as saved then. */
+  constructor(private readonly host: SessionHost, public info: SessionInfo, private extras: LaunchExtras = {}, past: readonly string[] = [], conversations?: readonly string[]) {
     this.mirror = new TerminalMirror(info.cols, info.rows);
     this.past = new Set(past);
+    this.conversations = new Conversations(info.id, conversations, info.transcriptPath);
   }
 
   get id(): string { return this.info.id; }
@@ -114,7 +123,7 @@ export class ManagedSession {
   get dir(): string { return path.join(this.host.dataDir, 'sessions', this.id); }
 
   /**
-   * Starts (or restarts, e.g. after handoff) the claude process. resume=true uses --resume <id>.
+   * Starts (or restarts, e.g. after handoff) the claude process in the last of its conversations. resume=true uses --resume <its id>.
    * Throws with a readable reason if it cannot start (node-pty itself would only report "exited 1"). `trusted`: this
    * start, and no later one, may say yes to its folder's trust question (a handoff of a session past it).
    */
@@ -149,7 +158,7 @@ export class ManagedSession {
       fs.writeFileSync(mcpConfigFile, JSON.stringify(launch.mcpConfig, null, 1), { mode: 0o600 });
     }
     const args = buildClaudeArgs({
-      sessionId: this.id,
+      sessionId: this.conversations.last,
       resume,
       name: this.info.name,
       model: this.info.model,
@@ -164,6 +173,7 @@ export class ManagedSession {
     this.stopPromise = null;
     this.replacing = false;
     this.cutByStop = null;
+    this.printed = resume ? '' : null;
     let p: PtyProcess;
     try {
       p = this.host.spawner({ file: claudeFile, args, cwd: this.info.cwd, env, cols: this.info.cols, rows: this.info.rows });
@@ -179,7 +189,11 @@ export class ManagedSession {
     this.trust.starts(trusted);
     this.mirror.write(WIPE);
     this.set({ ...this.uncovered(), state: 'spawning', gate: null, pid: p.pid, exitCode: null, pendingPermission: null });
-    p.onData((d) => { this.mirror.write(d); this.scheduleClassify(); });
+    p.onData((d) => {
+      if (this.printed !== null && this.pty === p) this.printed = (this.printed + d).slice(0, 4096);
+      this.mirror.write(d);
+      this.scheduleClassify();
+    });
     p.onExit((e) => {
       if (this.pty !== p) return;
       this.pty = null;
@@ -188,6 +202,8 @@ export class ManagedSession {
       // so that goes too, as on a stop. (A stop does this itself, with a fresher view of the tree.)
       if (!this.stopping) terminateTree(p.pid, { known: this.knownTree, rootExited: true }).catch(() => undefined);
       this.knownTree = [];
+      const refused = this.stopping || exitCodeOf(e) !== 1 ? null : resumeRefused(this.printed ?? '');
+      if (refused && this.host.again(this, refused)) return;
       ended(e);
     });
     const ended = (e: Parameters<typeof exitCodeOf>[0]) => {
@@ -305,6 +321,8 @@ export class ManagedSession {
   handleHook(p: Record<string, unknown>): void {
     const o = hookOutcome(this.base, p, this.host.hubReadsWhole());
     if (!o) return;
+    this.conversations.heard(p);
+    if (p.hook_event_name === 'SessionStart') this.printed = null;
     if (this.extras.sealed) this.answer = sealOutcome(o) ?? this.answer;
     if (o.patch?.state === 'busy') this.workedAt = Date.now();
     if (p.hook_event_name === 'Stop' && this.cutByStop === 'turn') this.cutByStop = null; // it had just finished

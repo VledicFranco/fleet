@@ -135,7 +135,7 @@ test('A-17 AC-3: a tool counts from its call: one that fails has no PostToolUse,
   assert.equal(conversationTaint([fresh, call('Bash'), start('clear')]), 'principal');
 });
 
-test('A-17 AC-3: a restart after a /clear resumes the conversation from before it, with all it had read', () => {
+test('A-17 AC-3: a resume after a /clear may bring back the conversation from before it, with all it had read: a node of an older release\'s, or a /resume typed in her terminal', () => {
   const screen = read('mcp__fleet__fleet_read_screen');
   const kill = read('mcp__fleet__fleet_kill');
   assert.equal(conversationTaint([start('startup'), screen, start('clear'), kill]), 'principal');
@@ -146,6 +146,10 @@ test('A-17 AC-3: a restart after a /clear resumes the conversation from before i
   assert.equal(conversationTaint([start('startup'), screen, start('startup'), start('clear'), start('resume')]), 'principal', 'a startup is empty whatever came before');
   assert.equal(conversationTaint([start('startup'), screen, start('clear'), start('resume'), start('clear')]), 'principal', 'and so is the conversation the next /clear leaves');
   assert.equal(conversationTaint([start('clear'), start('resume')]), 'untrusted', 'the conversation before the /clear is out of sight');
+  // A restart with nothing said since the /clear starts the conversation that /clear began anew: empty itself, but the one before is still there to go back to.
+  assert.equal(conversationTaint([start('startup'), screen, start('clear'), start('startup'), kill]), 'principal');
+  assert.equal(conversationTaint([start('startup'), screen, start('clear'), start('startup'), start('startup'), start('resume')]), 'untrusted');
+  assert.equal(conversationTaint([start('startup'), kill, start('clear'), start('startup'), start('resume')]), 'principal', 'nothing was read there either');
 });
 
 test('supervisorVerdict and helpers: the harness rule performs from model or better and holds from untrusted', () => {

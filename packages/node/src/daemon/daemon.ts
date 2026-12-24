@@ -13,9 +13,10 @@ import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
 import { hello, HubLink, Outbox } from '../link/index.ts';
 import { ResourceWatch, systemReader, type ResourceReader } from '../resources/index.ts';
 import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
-import { launchExtras, newSessionInfo, ownTranscript, profileHolder, resolveLaunch, roomRefusal, spawnRefusal, vaultUrlFor, workerBegun } from './launch.ts';
+import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, roomRefusal, spawnRefusal, vaultUrlFor, workerBegun } from './launch.ts';
 import { browserServer } from './browser.ts';
 import type { DaemonConfig } from './config.ts';
+import { goOn } from './conversation.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
 import { listWorkdirItems, realPath, resolveCwd, worktreeRefusal, worktreeRepository } from '../workdirs/index.ts';
 import { dropTemps, now, safely } from '../util.ts';
@@ -72,7 +73,8 @@ export class Daemon implements RpcTarget {
     noRoom: (role) => this.noRoom(role),
     shuttingDown: () => this.shuttingDown,
     extras: this.extras,
-    start: (s) => this.startSession(s),
+    sessions: () => this.sessions.values(),
+    start: (s, trusted) => this.startSession(s, trusted),
     emit: (s, kind, data) => this.emit(s, kind, data),
     persist: () => this.persist(),
     // On trial: should it die before the commit, the rollback resumes it on its new account, not the one it left.
@@ -152,11 +154,11 @@ export class Daemon implements RpcTarget {
     if (this.shuttingDown) { this.hooks.close(); return; }
     // Durability v1 (RFC §4.1): sessions that were running when the daemon stopped are resumed.
     // One session that cannot come back (workdir deleted, claude missing) must not keep the node down.
-    for (const ps of st.sessions) {
-      if (!RESUMABLE_ROLES.has(ps.info.role) || !this.accounts.has(ps.info.accountId)) continue;
-      const wasRunning = ps.info.state !== 'exited';
-      const s = this.createSession({ ...ps.info, pid: null, preview: ps.info.preview ?? '' }, currentExtras(ps.extras), ps.pastLimits);
-      if (!wasRunning) continue;
+    // All are there before the first is started: which conversation one goes on in depends on the others' (conversation.ts).
+    const last = st.sessions.filter((ps) => RESUMABLE_ROLES.has(ps.info.role) && this.accounts.has(ps.info.accountId));
+    const back = last.map((ps) => [ps, this.createSession({ ...ps.info, pid: null, preview: ps.info.preview ?? '' }, currentExtras(ps.extras), ps)] as const);
+    for (const [ps, s] of back) {
+      if (ps.info.state === 'exited') continue;
       this.resumed.add(s.id);
       if (this.cfg.onTrial) this.held.set(s.id, ps);
       try {
@@ -321,22 +323,36 @@ export class Daemon implements RpcTarget {
       usage: (s, u) => this.accounts.applyUsage(s.info.accountId, u),
       limit: (s, msg) => this.accounts.markDepleted(s.info.accountId, msg),
       exited: (s) => this.sessionExited(s),
+      again: (s, why) => this.startAgain(s, why),
       launch: (x) => resolveLaunch(x, (b) => browserServer(this.cfg.dataDir, b, this.cfg.browser), vaultUrlFor(this.cfg.hubUrl)),
     };
   }
 
-  private createSession(info: SessionInfo, extras?: LaunchExtras, pastLimits?: string[]): ManagedSession {
-    const s = new ManagedSession(this.host(), info, extras ?? {}, pastLimits);
+  private createSession(info: SessionInfo, extras?: LaunchExtras, was?: PersistedSession): ManagedSession {
+    const s = new ManagedSession(this.host(), info, extras ?? {}, was?.pastLimits, was?.conversations);
     this.sessions.set(info.id, s);
     if (extras) this.extras.set(info.id, extras);
     return s;
   }
 
   /** Throws (and leaves the session not running) if the process cannot be started. Gives whether its conversation was there to be resumed. */
-  private startSession(s: ManagedSession): boolean {
-    const kept = fs.existsSync(ownTranscript(s.info, this.accounts.must(s.info.accountId).configDir));
-    s.start(kept);
+  private startSession(s: ManagedSession, trusted = false): boolean {
+    const kept = goOn(s, this.accounts.must(s.info.accountId).configDir, this.sessions.values());
+    s.start(kept, trusted);
     return kept;
+  }
+
+  /** In the conversation before the one Claude Code would not go on in, if that is there; where a /clear began that one and it holds none, in a new one: its id is in use. */
+  private startAgain(s: ManagedSession, why: 'background' | 'none'): boolean {
+    try {
+      if (this.shuttingDown) return false;
+      const kept = goOn(s, this.accounts.must(s.info.accountId).configDir, this.sessions.values(), true);
+      if (!kept && (why === 'background' || s.conversations.last === s.id)) return false;
+      if (!kept) s.conversations.begin(crypto.randomUUID());
+      console.error(`[fleet-node] Claude Code would not resume the last conversation of session ${s.info.name} (${why}): ${kept ? 'going on in the one before' : 'beginning a new one'}`);
+      s.start(kept);
+      return true;
+    } catch { return false; } // ended then, as it is
   }
 
   /** Sessions as profile holders: running, or between the stop and the restart of a handoff. */

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { VERSION, argv, configDir, FILES, readJson } from './identity.mjs';
+import { VERSION, argv, configDir, email, FILES, readJson } from './identity.mjs';
 
 const LIMIT_MSG = "You've hit your weekly limit · resets Dec 16 at 10pm";
 const LOG = process.env.FAKE_CLAUDE_LOG;
@@ -30,7 +30,7 @@ let sessionId = opts.resume || opts.sessionId || crypto.randomUUID();
 const cwd = process.cwd();
 const slug = cwd.replace(/[^a-zA-Z0-9]/g, '-');
 let transcriptPath = path.join(configDir, 'projects', slug, `${sessionId}.jsonl`);
-/** /clear: another session id, and a transcript of its own (importers see both change). */
+/** /clear, or a copy of the conversation: another session id, and a transcript of its own (importers see both change). */
 export function newSession() {
   sessionId = crypto.randomUUID();
   transcriptPath = path.join(path.dirname(transcriptPath), `${sessionId}.jsonl`);
@@ -51,4 +51,4 @@ if (opts.mcp != null) {
 const COLOR = { orange: '\x1b[38;2;215;119;87m', gray: '\x1b[38;5;245m', dim: '\x1b[38;5;240m', red: '\x1b[38;2;255;107;128m', yellow: '\x1b[38;2;255;193;7m', blue: '\x1b[38;2;177;185;249m', bold: '\x1b[1m', reset: '\x1b[0m' };
 const MODES = ['default', 'acceptEdits', 'plan', 'auto'];
 
-export { VERSION, LIMIT_MSG, argv, configDir, FILES, log, sleep, readJson, writeJson, opts, sessionId, cwd, transcriptPath, settings, modelId, modelDisplay, DELAY, ANSWERS, PCT_PER_PROMPT, mcpLine, COLOR, MODES };
+export { VERSION, LIMIT_MSG, argv, configDir, email, FILES, log, sleep, readJson, writeJson, opts, sessionId, cwd, transcriptPath, settings, modelId, modelDisplay, DELAY, ANSWERS, PCT_PER_PROMPT, mcpLine, COLOR, MODES };

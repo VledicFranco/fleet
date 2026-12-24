@@ -4,8 +4,9 @@
 // 2.1.353 drew them in a run recorded raw (docs/spikes/tui-web/results/2026-12-20-box-windows): the terminal's cursor hidden, the
 // caret an inverse cell, an empty box no hint, the agent view's hint grey (24 bits, not dim) with its first letter under the caret.
 import path from 'node:path';
-import { VERSION, cwd, mcpLine, opts, modelDisplay, settings, COLOR } from './config.mjs';
+import { VERSION, cwd, email, mcpLine, opts, modelDisplay, settings, COLOR } from './config.mjs';
 import { S, readUsage } from './state.mjs';
+import { options } from './account.mjs';
 
 const cols = () => process.stdout.columns || 80;
 const rows = () => process.stdout.rows || 24;
@@ -64,6 +65,11 @@ function screenLines(W) {
         L(" Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this folder first."),
         L(), L(" Claude Code'll be able to read, edit, and execute files here."), L(), L(' Security guide', COLOR.gray), L(),
         sel(S.trustSel === 0, 'No, exit'), sel(S.trustSel === 1, 'Yes, I trust this folder'), L(), L(' enter to confirm · esc to cancel', COLOR.gray),
+      ]);
+    case 'another-account':
+      return gate([
+        rule('▔'), L('  This session belongs to another account', COLOR.bold), L(), L(`  Started as    ${S.startedAs}`), L(`  Logged in as  ${email()}`), L(),
+        ...options().map(({ text, on }) => ({ ...L(`  ${on ? '❯' : ' '} ${text}`, on ? COLOR.blue : undefined), edge: 4 })), L(), L('  enter to confirm · esc to exit', COLOR.gray),
       ]);
     default:
       return S.agentView ? agentLines(W) : mainLines(W, rule);

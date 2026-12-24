@@ -1,5 +1,5 @@
 // What the model knows besides what was said: the text its SessionStart hooks add, and how it goes away and comes again
-// (/clear, /compact, --resume). As Claude Code documents it (https://code.claude.com/docs/en/hooks, read 2026-12-20): the
+// (/clear, /compact, a copy, --resume). As Claude Code documents it (https://code.claude.com/docs/en/hooks, read 2026-12-20): the
 // hooks run with `source` startup, resume, clear or compact before the first prompt goes out; a hook's output is JSON with
 // `hookSpecificOutput.additionalContext`, or plain text; past 10,000 characters the conversation gets a file's path and
 // the first 2,000 instead; a resume also says how long ago the last reply was.
@@ -47,6 +47,14 @@ export async function clearConversation() {
   Object.assign(S, { conv: [], context: [], unsaved: [], lastReplyAt: null });
   render();
   await startConversation('clear');
+}
+
+/** «Copy to … and continue» (account.mjs): it goes on in a copy of its transcript, under a new session id and as this login's; the one it was given stays as it is. */
+export async function copyConversation() {
+  const lines = fs.readFileSync(config.transcriptPath, 'utf8').split('\n').filter(Boolean);
+  config.newSession();
+  fs.writeFileSync(config.transcriptPath, lines.map((l) => `${JSON.stringify({ ...JSON.parse(l), sessionId: config.sessionId, account: config.email() })}\n`).join(''));
+  await startConversation('fork');
 }
 
 /** /compact: the same conversation, of which only a summary is left. */

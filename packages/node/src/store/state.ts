@@ -6,8 +6,8 @@ import type { AccountInfo, SessionInfo } from '@fleet/protocol';
 import type { Cut, LaunchExtras } from '../session/index.ts';
 import { randomId, writeJsonAtomic } from '../util.ts';
 
-/** `cut`: what the end of this run cuts of its work, if it ends now (session/cut.ts); absent: nothing, or a release that did not save it. `pastLimits`: the limits it had gone on after (ManagedSession), absent alike. */
-export interface PersistedSession { info: SessionInfo; extras?: LaunchExtras; cut?: Cut; pastLimits?: string[] }
+/** `cut`: what the end of this run cuts of its work, if it ends now (session/cut.ts); absent: nothing, or a release that did not save it. `pastLimits`: the limits it had gone on after (ManagedSession), absent alike. `conversations`: the ones of Claude Code's it was in (session/conversations.ts); absent: a release that did not save them. */
+export interface PersistedSession { info: SessionInfo; extras?: LaunchExtras; cut?: Cut; pastLimits?: string[]; conversations?: string[] }
 export interface PersistedState { nodeId: string; accounts: AccountInfo[]; sessions: PersistedSession[] }
 
 export function loadState(file: string): PersistedState {

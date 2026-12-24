@@ -9,7 +9,7 @@ import type { NodeToHub } from '@fleet/protocol';
 import type { PtyExit, PtyOptions, PtyProcess } from '@fleet/terminal';
 import { loadState, saveState } from '../store/index.ts';
 import { Daemon } from './daemon.ts';
-import { ownTranscript } from './launch.ts';
+import { transcriptOf } from './conversation.ts';
 
 /** Pids past any real one: a stop looks its pid up on the real computer. */
 function spawner(o: PtyOptions): PtyProcess {
@@ -45,7 +45,7 @@ test('a node that starts again says of each session it resumes whether its turn 
     const spawn = async (name: string, ...hooks: Array<Record<string, unknown>>) => {
       const s = first.d.session((await first.d.spawn({ accountId: 'acc_1', cwd: path.join(dir, 'work'), role: 'worker', name })).id);
       for (const h of [{ hook_event_name: 'SessionStart' }, ...hooks]) s.handleHook(h);
-      const transcript = ownTranscript(s.info, acc.configDir);
+      const transcript = transcriptOf(s.info, acc.configDir, s.id);
       fs.mkdirSync(path.dirname(transcript), { recursive: true });
       if (name !== 'new') fs.writeFileSync(transcript, '{}\n');
       return s;
