@@ -72,6 +72,16 @@ const TITLES: ReadonlyArray<readonly [RegExp, string]> = [[/^Bash command\b/, 'B
 /** Without spaces, frames and what prints as nothing: the same words on a screen of any width. */
 export const close = (s: string): string => s.replace(/[\s│─━╌\p{Cc}\p{Cf}]+/gu, '');
 
+/**
+ * How many lines a tip of Claude Code's own takes under the title of a command («Tip: auto mode handles these prompts for you…», 2.1.271). It stands
+ * as far in as the title, right under it, and an empty line follows; the command stands further in, after an empty line, whatever its words are.
+ */
+function tipUnder(place: string[], head: string[], title: number): number {
+  if (!/^Bash command\b/.test(head[title]) || !/^Tip: /.test(head[title + 1] ?? '')) return 0;
+  const blank = head.indexOf('', title);
+  return blank > 0 && place.slice(title, blank).every((l) => column(l) === column(place[title])) ? blank - title - 1 : 0;
+}
+
 /** The lines of the trust screen, of older releases too. Two of them make it one: a phone may show only its top or its end. */
 const TRUST = [/^[\s│]*Accessing workspace:/m, /Quick safety check:/, /Do you trust the files in this folder/, /Yes, I trust this folder/, /^[\s│❯]*(?:\d\.\s*)?No, exit\b/m];
 /** An option of a yes-or-no question, marked, numbered or not; and whether words ask to trust a folder («No, stay put»: the no of `/cd`), not another thing. */
@@ -133,7 +143,7 @@ export function classifyScreen(text: string): ScreenClass {
   while (head.at(-1) === '') head.pop();
   const asked = head.findLastIndex((l) => !l || /^[─━╌]/.test(l)) + 1, title = from ? head.findIndex((l) => l) : -1;
   if (NETWORK_TITLE.test(head[title] ?? '')) head[title] = head[title].replace(/\s+\d+ of \d+$/, ''); // («1 of 2»: how many wait, no part of the question)
-  const framed = head.findIndex((l) => l.startsWith('╌')), own = title < 0 ? [] : head.slice(title + 1, framed < 0 ? asked : Math.min(framed, asked));
+  const framed = head.findIndex((l) => l.startsWith('╌')), own = title < 0 ? [] : head.slice(title + 1 + tipUnder(place, head, title), framed < 0 ? asked : Math.min(framed, asked));
   const said = title < 0 ? [] : [...(title < asked ? [head[title]] : []), ...own, ...head.slice(asked)];
   const titled = title < 0 ? '' : head.slice(title).join(' '); // its title and what follows: a narrow screen breaks a title into lines too
 
@@ -198,11 +208,12 @@ export function classifyScreen(text: string): ScreenClass {
 
 /** The yes that allows this call and no more, and the one that allows what comes after it too, by the words of the program's options (2.1.353). */
 const YES = /^Yes(?:$|, (?:manually approve|enter plan mode|run it)\b)/;
-const YES_AND_MORE = /^Yes\b(?!, clear context).*(?:don['’]t ask again|\ballow\b|accept edits|auto mode)/;
+const YES_AND_MORE = /^Yes\b(?!, clear context|, and switch to auto mode).*(?:don['’]t ask again|\ballow\b|accept edits|auto mode)/;
 
 /**
  * The key that gives an answer to the open menu, by the words of its options and never by their place: a plan's first yes turns auto mode on.
- * 1: yes, to this and no more. 2: yes, and to more. 3: no, or Esc where the menu has none. Null: it has no such yes.
+ * 1: yes, to this and no more. 2: yes, and to more, but in no dialog «Yes, and switch to auto mode», which is for all that comes after and which the card does not say.
+ * 3: no, or Esc where the menu has none. Null: it has no such yes.
  */
 export function answerKey(choice: number, options: readonly string[]): string | null {
   const says = [YES, YES_AND_MORE, /^No\b/][choice - 1], at = options.findIndex((o) => says?.test(o));

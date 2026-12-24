@@ -160,6 +160,37 @@ test('permission dialog: approve creates the file', async () => {
   } finally { await s.kill(); }
 });
 
+test('a prompt that begins with «bash» ends in the dialog of that command, a tip under its title; a yes and a no are told, and nothing is run', async () => {
+  const configDir = tmp('fc-bash-'), cwd = tmp('fc-bashcwd-');
+  seed(configDir, cwd);
+  const s = start({ cwd, configDir, args: ['--settings', JSON.stringify(settingsFor('bash'))] });
+  try {
+    await s.waitFor(MAIN);
+    await s.type('bash touch a.txt');
+    await s.type('\r');
+    await s.waitFor(/esc to cancel/);
+    assert.match(s.screen(), /\n Bash command\n Tip: auto mode handles these prompts [^]*\n\n   touch a\.txt\n   Run it\n\n Do you want to proceed\?\n ❯ 1\. Yes\n   2\. Yes, and always allow access to [^]*\n   3\. Yes, and switch to auto mode [^]*\n   4\. No/);
+    assert.deepEqual((await waitHook('bash', 'PermissionRequest'))[0].body.tool_input, { command: 'touch a.txt', description: 'Run it' });
+    await s.type('1');
+    await s.waitFor(/⏺ Ran touch a\.txt/);
+    await s.waitFor(MAIN);
+    await s.type('bash touch b.txt');
+    await s.type('\r');
+    await s.waitFor(/esc to cancel/);
+    // There is no fifth option; the arrows reach the fourth, the no.
+    for (const k of ['5', '\x1b[B', '\x1b[B', '\x1b[B', '\r']) await s.type(k);
+    await s.waitFor(/⏺ Permission denied for touch b\.txt/);
+    await s.waitFor(MAIN);
+    await s.type('bash touch c.txt');
+    await s.type('\r');
+    await s.waitFor(/esc to cancel/);
+    await s.type('3');
+    await s.waitFor(/⏺ Ran touch c\.txt/);
+    await s.waitFor(/auto mode on/);
+    assert.deepEqual(fs.readdirSync(cwd), []);
+  } finally { await s.kill(); }
+});
+
 test('a prompt that begins with «plan» ends in the plan dialog: a yes goes on in the chosen mode, a no brings the box back with no hook at all', async () => {
   const configDir = tmp('fc-plan-');
   const cwd = tmp('fc-plancwd-');

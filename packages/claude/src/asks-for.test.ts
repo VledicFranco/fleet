@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { answerKey, asksFor, hasAll, mayAskFor, sameDialog, classifyScreen } from './index.ts';
-import { PERMISSION, PLAN, PLAN_DRAWN, FETCH, QUESTION, QUESTION_45, RUN } from './screens.testkit.ts';
+import { PERMISSION, PLAN, PLAN_DRAWN, FETCH, QUESTION, QUESTION_45, RUN, TIP, TIP_45 } from './screens.testkit.ts';
 
 test('whose dialog it is: of another tool never, of its own by the words right under the title, as a whole, the longer where two fit', () => {
   const asks = (screen: string, tool: string, summary: string) => asksFor(classifyScreen(screen), { tool, summary });
@@ -211,4 +211,22 @@ test('two looks show one dialog where the end of it is the same, and more than t
   for (const [a, b, same] of [[at(one), at(one), true], [at(one), at(other), false], [at(one), end, true], [at(other), end, false], [end, end, true], [at(one), question, false], [question, question, true]] as const) {
     assert.deepEqual([sameDialog(a, b), sameDialog(b, a)], [same, same]);
   }
+});
+
+test('the tip that Claude Code draws under the title of a command is no part of the command, and nothing else there is taken for one', () => {
+  const fits = (screen: string, command: string, description = 'Create a file') => asksFor(classifyScreen(screen), { tool: 'Bash', summary: command, args: [['command', JSON.stringify(command)], ['description', JSON.stringify(description)]] });
+  for (const screen of [TIP, TIP_45]) {
+    assert.deepEqual(classifyScreen(screen).permission, { tool: 'Bash', summary: 'Do you want to proceed?' });
+    assert.ok(hasAll(fits(screen, 'touch /tmp/work/out/a.txt')!), 'its own');
+    assert.deepEqual([fits(screen, 'touch /tmp/work/out/a.txt', 'Another one'), fits(screen, 'touch /tmp/work/out/b.txt'), fits(screen, 'touch /tmp/work/out/a.txt && rm -rf data')], [null, null, null], 'another one');
+    assert.equal(fits(screen.replace('Bash command', 'Bash command (unsandboxed)'), 'touch /tmp/work/out/a.txt'), fits(screen, 'touch /tmp/work/out/a.txt'));
+  }
+  // A command that begins like the tip is the command: it stands set in, after an empty line.
+  assert.deepEqual([fits(RUN('Tip: auto\nrm -rf data', 'Clears it'), 'rm -rf data', 'Clears it'), fits(RUN('Tip: auto\n\nrm -rf data', 'Clears it'), 'rm -rf data', 'Clears it')], [null, null]);
+  assert.ok(hasAll(fits(TIP.replace('touch /tmp/work/out/a.txt', 'Tip: auto\n\n   rm -rf data'), 'Tip: auto\n\nrm -rf data')!));
+  assert.equal(fits(TIP.replace('touch /tmp/work/out/a.txt', 'Tip: auto\n\n   rm -rf data'), 'rm -rf data'), null);
+  // Set in, without the empty line after it, or with other words, it is not the tip.
+  for (const other of [TIP.replace(' Tip:', '   Tip:'), TIP.replace('below\n\n', 'below\n'), TIP.replace('Tip:', 'Runs as root:')]) assert.equal(fits(other, 'touch /tmp/work/out/a.txt'), null);
+  // Nor under the title of another tool, where none was seen.
+  assert.equal(asksFor(classifyScreen(TIP.replace('Bash command', 'PowerShell command')), { tool: 'PowerShell', summary: 'touch /tmp/work/out/a.txt', args: [['command', '"touch /tmp/work/out/a.txt"'], ['description', '"Create a file"']] }), null);
 });

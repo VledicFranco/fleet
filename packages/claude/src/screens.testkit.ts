@@ -54,8 +54,43 @@ ${'─'.repeat(80)}
 export const QUESTION_45 = QUESTION.replaceAll('─'.repeat(80), '─'.repeat(45)).replace('log in to', 'log in\nto');
 export const MENUS = { PERMISSION, PLAN, PLAN_45, FETCH, FETCH_45, QUESTION, QUESTION_45 };
 
-/** A dialog for a command, 80 columns wide. Not recorded, and its title is not in the program's strings as a whole: the real one may be drawn another way. */
+/** A dialog for a command, 80 columns wide, set as `TIP` below was recorded, without its tip and with fewer options. */
 export const RUN = (command: string, description = 'Runs it', title = 'Bash command') => `${'─'.repeat(80)}\n ${title}\n\n   ${command.replaceAll('\n', '\n   ')}\n   ${description}\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No`;
+
+/** As 2.1.271 drew it on macOS, 120 and 45 columns wide: right under the title a tip of Claude Code's own, and the option that the tip is about. */
+export const TIP = `${'─'.repeat(120)}
+ Bash command
+ Tip: auto mode handles these prompts for you — choose "switch to auto mode" below
+
+   touch /tmp/work/out/a.txt
+   Create a file
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to /tmp/work/out from this project
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+   4. No
+
+ Esc to cancel · Tab to amend`;
+export const TIP_45 = `${'─'.repeat(45)}
+ Bash command
+ Tip: auto mode handles these prompts for${' '}
+ you — choose "switch to auto mode" below
+
+   touch
+   /tmp/work/out/a.txt
+   Create a file
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to
+      /tmp/work/out from this
+      project
+   3. Yes, and switch to auto mode · auto${' '}
+      mode handles these prompts for you
+   4. No
+
+ Esc to cancel · Tab to amend`;
 
 /** A plan as it was drawn (2.1.341 on Linux, 120 columns, 40 lines; the same trial as below): no rule of the dialogs above it, its last option another one. */
 export const PLAN_DRAWN = `${'▔'.repeat(120)}

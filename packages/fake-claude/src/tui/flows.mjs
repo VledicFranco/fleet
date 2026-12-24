@@ -42,7 +42,7 @@ function busyWait(ms) {
   });
 }
 
-/** Opens a question in the place of the prompt box; resolves with 'allow', 'always' (its second yes) or 'deny'. `modes`: what an option switches to. No call: no hook tells of it. */
+/** Opens a question in the place of the prompt box; resolves with 'allow', 'always' (any yes after the first) or 'deny'. `modes`: what each yes switches to; the no comes after them. No call: no hook tells of it. */
 async function ask(question, tool_name, tool_input) {
   S.busy = false;
   const pending = new Promise((resolve) => { S.permission = { ...question, sel: 0, resolve }; });
@@ -64,13 +64,22 @@ async function doPlan(plan) {
   return 'Plan approved';
 }
 
+/** A shell command behind its dialog. It is never run: that it was allowed is all a test needs. */
+async function doBash(command) {
+  const call = { tool_name: 'Bash', tool_input: { command, description: 'Run it' }, tool_use_id: `toolu_${crypto.randomBytes(6).toString('hex')}` };
+  await fireHook('PreToolUse', call);
+  if (await ask({ command, description: 'Run it', modes: [null, null, 'auto'] }, call.tool_name, call.tool_input) === 'deny') return `Permission denied for ${command}`;
+  await fireHook('PostToolUse', call);
+  return `Ran ${command}`;
+}
+
 /** A command in the sandbox that wants to reach websites: each is asked about by the sandbox itself, the ones allowed for good no more. A no fails that one, and the turn goes on. */
 async function doReach(hosts) {
   const call = { tool_name: 'Bash', tool_input: { command: `curl -s ${hosts.map((h) => `https://${h}`).join(' ')}` } };
   await fireHook('PreToolUse', call);
   const asked = hosts.filter((h) => !S.hosts.has(h)), refused = new Set();
   for (const [i, host] of asked.entries()) {
-    const said = await ask({ host, count: asked.length > 1 ? `${i + 1} of ${asked.length}` : '', modes: [] });
+    const said = await ask({ host, count: asked.length > 1 ? `${i + 1} of ${asked.length}` : '', modes: [null, null] });
     if (said === 'always') S.hosts.add(host);
     if (said === 'deny') refused.add(host);
   }
@@ -136,6 +145,7 @@ async function runTurn(text) {
   const create = opts.sealed ? null : /create (?:a )?file (?:named )?([\w.\-\/]+)/i.exec(text);
   const plan = opts.sealed ? null : /^plan (.+)/i.exec(text);
   const reach = opts.sealed ? null : /^reach ([\w.:[\]-]+(?: [\w.:[\]-]+)*)$/.exec(text);
+  const bash = opts.sealed ? null : /^bash (.+)/.exec(text);
   const slp = /^sleep (\d+)/i.exec(text);
   const tool = opts.sealed ? null : /^use (\w+)$/.exec(text);
   const envName = /^env ([A-Z_][A-Z0-9_]*)$/.exec(text);
@@ -146,6 +156,7 @@ async function runTurn(text) {
   else if (example !== null) answer = example;
   else if (plan) answer = await doPlan(plan[1]);
   else if (reach) answer = await doReach(reach[1].split(' '));
+  else if (bash) answer = await doBash(bash[1]);
   else if (create) answer = await doCreate(create[1]);
   else if (tool) answer = await doUse(tool[1]);
   else if (envName) answer = `env ${envName[1]}=${process.env[envName[1]] ?? '(unset)'}`;

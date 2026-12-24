@@ -174,6 +174,20 @@ test('permission dialog: panel appears, words sent meanwhile never answer it, Ap
   for (const k of ['hook.SessionStart', 'hook.UserPromptSubmit', 'hook.PreToolUse', 'hook.PermissionRequest', 'hook.PostToolUse', 'hook.Stop']) expect(kinds).toContain(k);
 });
 
+test('a command is answered from its card though Claude Code draws a tip over it: allowed, allowed for good, denied', async ({ page }) => {
+  await login(page, fleet);
+  const s = await fleet.session('w1');
+  await openSession(page, fleet, s.id);
+  for (const [button, says] of [['perm-1', 'Ran touch perm-1.txt'], ['perm-2', 'Ran touch perm-2.txt'], ['perm-3', 'Permission denied for touch perm-3.txt']]) {
+    await page.getByTestId('composer').fill(`bash touch ${button}.txt`);
+    await page.getByTestId('composer-send').click();
+    await expect(page.getByTestId('permission-panel')).toContainText(`touch ${button}.txt`);
+    await page.getByTestId(button).click();
+    await expect(page.getByTestId('session-last-message')).toContainText(says);
+  }
+  await expectScreen(page, /\? for shortcuts/);
+});
+
 test('late join: a second browser attaching mid-session sees the identical screen; resize reflows', async ({ browser, page }) => {
   await login(page, fleet);
   const s = await fleet.session('w1');

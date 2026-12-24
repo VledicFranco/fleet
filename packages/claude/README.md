@@ -17,13 +17,13 @@ package builds its command line, environment and per-session settings, and reads
   proof that nothing is asked) or stands there in shell mode, where whatever is sent runs as a command, whether it works, whether a menu stands open in the box's place, or a question whose options have no numbers (`offer`), whether the conversation can have written it (`quoted`), its options, the words that tell
   it from another one, what it asks to be allowed if its words are known (of the sandbox's own question the website, or that its name cannot be read whole, and what the yes that stops the asking is for, as `src/website.ts` judges what was read of it), limit notice, `/usage` panel; `limitNotice(text)` (`src/limit.ts`): the last limit notice in a screen or in a hook's words, as the same words at any width: its limit and its time, no more; `isNotice(read, notice)` and `oneNotice(a, b)`: whether two readings are of one notice, also where the terminal cut a line inside a word, and which of the two is the fuller; `asksFor(screen, call)` (`src/asks-for.ts`, with the comparisons below): how well the
   open dialog says that it asks for this call, or that it does not: by the title or question that one tool's dialog has, and by the call's own words
-  as the hook gave them (`Given`: every value, and each name with its value): a command under the title (whole only where no line that begins with
+  as the hook gave them (`Given`: every value, and each name with its value): a command under the title and the tip that Claude Code can draw there (whole only where no line that begins with
   `…`, Claude Code's sign that it cut it, stands under it, unless that line is the call's own description), and under a shell command
   the line Claude Code draws there: its description by its first 12 letters, blank lines aside, else Claude Code's own or nothing (what prints
   as nothing is nothing); under a title Fleet knows, another tool's call only where it runs a command it was given, a plan by all of its letters, an MCP call written out by just its names and values, else every value; never by what a plan or a file in it quotes. Null
   speaks against the call; any other number only says it can be its, and `hasAll` that all of it stands there;
   `retitled(a, b)`: two looks of MCP dialogs whose titles differ; `sameCall(a, b)`: two calls given the same, a shell command's description aside;
-  `answerKey(choice, options)`: the key of the option that says yes to this alone, yes to more, or no; `parseUsagePanel(text)`. The only
+  `answerKey(choice, options)`: the key of the option that says yes to this alone, yes to more (in no dialog «Yes, and switch to auto mode»), or no; `parseUsagePanel(text)`. The only
   screen-text logic in Fleet. `boxRefusal(screen, drawn)` (`src/box.ts`): why nothing may be pasted into the prompt box now, or null where it is
   empty, the box found by `classify.ts`'s own rules (`RULE`, `TOP`, `MARK`, `column`) and read off the screen cell by cell (`Drawn`: dim, inverse, the colour, the cursor and whether it is shown), which `@fleet/terminal`'s mirror gives; its reasons are constants a caller may tell apart (`BOX_HAS_WORDS`, `BOX_QUEUED`: empty but for the hint that a message waits in its queue, `BOX_UNSURE`: greyed text that begins as a hint does, which Fleet does not know, or that has no caret before it or is broken into lines).
 - **Usage** (`src/usage.ts`): `usageFromStatusline`, `usageFromProbe`, `mergeUsage` (what a reading did not bring stays, but not from a window that was over by then), `isExhausted`, `depletedUntil`.
@@ -39,7 +39,7 @@ The binary is a parameter (`bin`), the environment is passed in (`buildClaudeEnv
 the clock are optional arguments, so every rule runs in a test with nothing real.
 
 ## Domain
-What a screen means (each string verbatim from real Claude Code 2.1.341, `docs/spikes/tui-web`, but for the plan, web, command and question
+What a screen means (each string verbatim from real Claude Code 2.1.341, `docs/spikes/tui-web`, but for a command's dialog, recorded from 2.1.271, and the plan, web and question
 dialogs, their titles and their options, whose words are the strings of the program 2.1.353 and were not seen drawn, nor was the form that a tool
 without a dialog of its own is read in, `server - tool (MCP)(key: "value")`; the limit notice's words and time, and what stands under it, are 2.1.112's published source;
 a gate or a dialog stands where the prompt box was, so while

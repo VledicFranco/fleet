@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { answerKey, classifyScreen, parseUsagePanel, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, projectSlug, usageFromProbe, usageFromStatusline, mergeUsage } from './index.ts';
-import { PERMISSION, PLAN, PLAN_45, FETCH, FETCH_45, QUESTION, QUESTION_45, MENUS, RUN } from './screens.testkit.ts';
+import { PERMISSION, PLAN, PLAN_45, FETCH, FETCH_45, QUESTION, QUESTION_45, MENUS, RUN, TIP, TIP_45 } from './screens.testkit.ts';
 
 const TRUST = `────────────────────────────────────────────────────────────────────────────────
  Accessing workspace:
@@ -179,6 +179,9 @@ test('an answer is the key of the option that says it, not of its place: a yes t
   assert.deepEqual(keys('Yes, enter plan mode', 'No, start now').slice(0, 3), ['1', null, '2']);
   assert.deepEqual(keys(...classifyScreen(QUESTION).options).slice(0, 3), [null, null, '\x1b']);
   assert.deepEqual(keys().slice(0, 3), [null, null, '\x1b']);
+  // «Allow and stop asking» is about what is asked: it never turns auto mode on for everything after a command.
+  for (const s of [TIP, TIP_45]) assert.deepEqual(keys(...classifyScreen(s).options).slice(0, 3), ['1', '2', '4']);
+  assert.deepEqual(keys('Yes', 'Yes, and switch to auto mode · auto mode handles these prompts for you', 'No').slice(0, 3), ['1', null, '3']);
   // A narrow screen breaks an option anywhere. What follows the last one is no part of it.
   const menu = (...lines: string[]) => classifyScreen([`${'─'.repeat(30)}\n Do you want to create a.md?`, ...lines, ' esc to cancel · allow all edits'].join('\n')).options;
   const narrow = menu(' ❯ 1. Yes', '   2. Yes, and switch to', '      accept edits (auto-', '      approve file edits)', '   3. No');

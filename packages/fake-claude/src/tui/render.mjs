@@ -3,6 +3,7 @@
 // dialog and what «/cd» asks are not from recorded screens: their words are the program's own strings.) The prompt box and the agent view are drawn as
 // 2.1.353 drew them in a run recorded raw (docs/spikes/tui-web/results/2026-12-20-box-windows): the terminal's cursor hidden, the
 // caret an inverse cell, an empty box no hint, the agent view's hint grey (24 bits, not dim) with its first letter under the caret.
+import path from 'node:path';
 import { VERSION, cwd, mcpLine, opts, modelDisplay, settings, COLOR } from './config.mjs';
 import { S, readUsage } from './state.mjs';
 
@@ -104,6 +105,11 @@ function mainLines(W, rule) {
       ? [
         [L(`${title}${p.count && ` ${p.count}`.padStart(W - 1 - title.length)}`, COLOR.blue), L(), ...framed(` Host: ${p.host}`), L(), L(' Do you want to allow this connection?', COLOR.bold)],
         ['Yes', `Yes, and don't ask again for ${p.host}`, 'No, and tell Claude what to do differently'], ' enter to confirm · esc to cancel',
+      ]
+      : p.command !== undefined
+      ? [
+        [L(' Bash command', COLOR.blue), L(' Tip: auto mode handles these prompts for you — choose "switch to auto mode" below', COLOR.bold), L(), L(`   ${p.command}`), L(`   ${p.description}`, COLOR.gray), L(), L(' Do you want to proceed?')],
+        ['Yes', `Yes, and always allow access to ${path.basename(cwd)} from this project`, 'Yes, and switch to auto mode · auto mode handles these prompts for you', 'No'],
       ]
       : p.plan === undefined
       ? [

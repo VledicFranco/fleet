@@ -2292,6 +2292,7 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 
 - A prompt `env NAME` answers `env NAME=<value>` (or `(unset)`): what reached the session's environment.
 - A prompt `plan …` opens the plan dialog; a no ends that turn with no hook.
+- A prompt `bash <command>` opens a command's dialog, with Claude Code's tip; the command is never run.
 - A prompt `use <tool>` fires that tool's `PreToolUse` and `PostToolUse` hooks and nothing else, as Claude Code does for its own (`ToolSearch`, for one).
 - Started with `--tools ""` (a reader's session), it answers a prompt with the first fenced `json` example in it, and creates no file and calls no tool.
 - A prompt `context` answers with what its SessionStart hooks told the conversation (or `(no context)`): a hook's
@@ -2330,6 +2331,7 @@ the session's name can stand in its upper rule.
   - User line: `❯ <prompt>`.
   - Answer: `⏺ <text>`; done line: `✻ Baked for 1s`.
 - **Permission:** `Do you want to create <file>?` with options `❯ 1. Yes`, `2. Yes, and switch to accept edits…` and `3. No`.
+- **Command** (drawn by 2.1.271, recorded on macOS at 120 and 45 columns): `Bash command`, right under it at the same column `Tip: auto mode handles these prompts for you — choose "switch to auto mode" below`, an empty line, the command and its description set in, then `Do you want to proceed?` with `❯ 1. Yes`, `2. Yes, and always allow access to <folder>…` (not for every command), `3. Yes, and switch to auto mode · auto mode handles these prompts for you` and `4. No`. The tip is no part of the command, and choice 2 of an answer («stop asking») never takes «Yes, and switch to auto mode», in this dialog or in another: where there is no other such yes, the answer is refused.
 - **Plan** (as 2.1.341 drew it on Linux, 2026-12-23): under a `▔` line `Ready to code?`, `Here is Claude's plan:` and the plan, without the marks of its markdown, between two `╌` rules; at the foot of the screen, under a `─` rule
   that is set in, `Would you like to proceed?` with `❯ 1. Yes, and use auto mode`, `2. Yes, manually approve edits` and `3. Tell Claude what to change`, `shift+tab to approve with this feedback` under that; footer `esc to cancel`.
   fake-claude draws the strings of 2.1.353 instead, one under the other below a `─` rule: its last option is `3. No, keep planning`.

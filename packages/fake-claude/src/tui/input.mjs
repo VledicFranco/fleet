@@ -75,10 +75,11 @@ function onMainKey(k) {
   }
   if (S.permission) {
     const p = S.permission;
-    const choose = (i) => { S.mode = p.modes[i] ?? S.mode; p.resolve(['allow', 'always', 'deny'][i]); };
+    const no = p.modes.length; // after its yeses, one of `modes` each
+    const choose = (i) => { S.mode = p.modes[i] ?? S.mode; p.resolve(i === no ? 'deny' : i ? 'always' : 'allow'); };
     if (k.type === 'up') { p.sel = Math.max(0, p.sel - 1); render(); }
-    else if (k.type === 'down') { p.sel = Math.min(2, p.sel + 1); render(); }
-    else if (k.type === 'char' && /^[123]$/.test(k.ch)) choose(Number(k.ch) - 1);
+    else if (k.type === 'down') { p.sel = Math.min(no, p.sel + 1); render(); }
+    else if (k.type === 'char' && /^[1-9]$/.test(k.ch) && Number(k.ch) <= no + 1) choose(Number(k.ch) - 1);
     else if (k.type === 'enter') choose(p.sel);
     else if (k.type === 'esc') p.resolve('deny');
     return;
