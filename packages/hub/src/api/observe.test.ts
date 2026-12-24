@@ -16,9 +16,9 @@ import { createServer } from './server.ts';
 import { owner, until, world } from './world.testkit.ts';
 
 /** The API of a hub with these features (its own, unless a test has some), and the ways to call it: as the owner, the supervisor or nobody. */
-async function api(t: TestContext, routes?: (r: Router) => void) {
+async function api(t: TestContext, routes?: (r: Router) => void, told?: Feature['answered']) {
   const w = await world(), observe = new Observe(w.hub, { zone: () => 'UTC' });
-  const own: Feature[] = [{ name: 'lab', routes }, { name: 'observe', routes: (r) => observeRoutes(r, observe), answered: (a) => observe.answered(a) }];
+  const own: Feature[] = [{ name: 'lab', routes, answered: told }, { name: 'observe', routes: (r) => observeRoutes(r, observe), answered: (a) => observe.answered(a) }];
   const features = routes ? own : hubFeatures(w.hub), counts = features.find((f) => f.name === 'observe')!, { cookie } = await owner(w);
   counts.start?.();
   const { secrets } = loadSecrets(w.dir, { FLEET_NODE_TOKEN: 'node-token' }), supervisor = { authorization: `Bearer ${secrets.apiToken}` };
@@ -142,6 +142,15 @@ test('O-4 AC-1: an answer the caller hung up on counts as what it had begun to b
   await until('the server to see all three gone', () => left === 3);
   await call('supervisor', 'GET', '/api/lab/4/none');
   assert.deepEqual(await lines(), ['lab | GET /api/lab/:id/bad | supervisor | 0 1', 'none | none | supervisor | 1 0']);
+});
+
+test('O-4: a feature that throws as it is told of an answer is one line in the log: the hub goes on, the caller has their answer and the features after it are told', async (t) => {
+  const log: string[] = [];
+  t.mock.method(console, 'error', (...said: unknown[]) => { log.push(said.join(' ')); });
+  const { call, lines } = await api(t, () => {}, () => { throw new Error('a bug'); });
+  assert.deepEqual(await call('human', 'GET', '/api/lab'), { status: 404, text: '{"error":"not found"}' });
+  assert.deepEqual(await lines(), ['none | none | human | 1 0']);
+  assert.deepEqual(log, ['[fleet-hub] lab could not take that a call was answered with 404: a bug']);
 });
 
 test('O-4 AC-1: a session\'s vault token counts as the system, and a signature as nobody', async (t) => {

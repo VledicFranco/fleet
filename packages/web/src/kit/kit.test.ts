@@ -68,11 +68,11 @@ test('A-3: the read of her tools from an older Fleet, said once a conversation, 
   assert.deepEqual([eventText(checkout), eventDetail(checkout)], ['Lysica\'s tools are from an older Fleet, so this conversation of hers counts as having read outside text: update her computer, which runs Fleet from a checkout', '']);
 });
 
-test('O-4 AC-4: what failed ten times in a day is one sentence that names it, in the list alone: no toast, and nothing asked', () => {
-  const said = (data: Record<string, unknown>) => { const e = event('observe.errors', { day: '2026-12-24', times: 11, ...data }); return [eventText(e), eventTone(e), eventDetail(e), momentToast(e, [], [])]; };
-  assert.deepEqual(said({ failure: 'rotation.failed' }), ['Ten times in one day: Could not switch accounts', 'warn', '', null]);
-  assert.deepEqual(said({ failure: 'something.new.failed' }), ['Ten times in one day: something.new.failed', 'warn', '', null]);
-  assert.deepEqual(said({ feature: 'memory' }), ['Ten calls failed in one day: memory', 'warn', '', null]);
+test('O-4 AC-4: what failed ten times or more in a day is one sentence that names it, in the list alone: no toast, and nothing asked', () => {
+  const said = (data: Record<string, unknown>) => { const e = event('observe.errors', { day: '2026-12-24', times: 31, ...data }); return [eventText(e), eventTone(e), eventDetail(e), momentToast(e, [], [])]; };
+  assert.deepEqual(said({ failure: 'rotation.failed' }), ['Ten or more times in one day: Could not switch accounts', 'warn', '', null]);
+  assert.deepEqual(said({ failure: 'something.new.failed' }), ['Ten or more times in one day: something.new.failed', 'warn', '', null]);
+  assert.deepEqual(said({ feature: 'memory' }), ['Ten or more calls failed in one day: memory', 'warn', '', null]);
 });
 
 test('a session that joins a domain says which, and the way back from a mistake has words (A-14)', () => {

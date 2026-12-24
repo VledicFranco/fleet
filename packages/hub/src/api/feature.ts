@@ -19,7 +19,7 @@ export interface Feature {
   stop?(): void;
   /** Last, once the server is closed. */
   close?(): void | Promise<void>;
-  /** An answer of the API's that is an error has ended, whichever feature's it was (O-4). It must not throw. */
+  /** An answer of the API's that is an error has ended, whichever feature's it was (O-4). One that throws is logged, and the others are told. */
   answered?(a: Answered): void;
 }
 

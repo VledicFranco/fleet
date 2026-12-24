@@ -33,7 +33,9 @@ export function createServer({ hub, auth, webDir, features, grants = null }: Ser
   const answered = (req: http.IncomingMessage, status: number, pathname: string, actor: Actor | undefined) => {
     const route = router.match(req.method ?? '', pathname)?.route, login = req.method === 'POST' && pathname === '/api/login'; // no feature's
     const caller = route?.credential === 'signature' ? undefined : actor ?? auth.actor(req) ?? undefined; // a signature's caller is nobody
-    for (const f of features) f.answered?.({ feature: route?.feature, route: route ? `${route.method} ${route.path}` : login ? 'POST /api/login' : undefined, caller, status });
+    const a = { feature: route?.feature, route: route ? `${route.method} ${route.path}` : login ? 'POST /api/login' : undefined, caller, status };
+    // Nobody waits for this one: what it threw would end the hub.
+    for (const f of features) try { f.answered?.(a); } catch (e) { console.error(`[fleet-hub] ${f.name} could not take that a call was answered with ${status}: ${e instanceof Error ? e.message : e}`); }
   };
 
   const server = http.createServer(async (req, res) => {

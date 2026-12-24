@@ -245,8 +245,8 @@ export function eventText(e: FleetEvent): string {
   if (e.kind === 'audit.prompt' && e.data.refused) return 'A prompt was refused: nothing was typed';
   if (e.kind === 'audit.prompt' && e.data.login) return 'Sent the login its code';
   if (e.kind === 'fleet.read.unfiltered' && e.data.checkout === true) return 'Lysica\'s tools are from an older Fleet, so this conversation of hers counts as having read outside text: update her computer, which runs Fleet from a checkout';
-  // What failed often (O-4), by a feature of Fleet's or a kind of event, in that event's own sentence.
-  if (e.kind === 'observe.errors') return e.data.failure ? `Ten times in one day: ${EVENT_TEXT[String(e.data.failure)] ?? String(e.data.failure)}` : `Ten calls failed in one day: ${String(e.data.feature)}`;
+  // What failed often (O-4), by a feature of Fleet's or a kind of event, in that event's own sentence. No number: more may have failed since.
+  if (e.kind === 'observe.errors') return e.data.failure ? `Ten or more times in one day: ${EVENT_TEXT[String(e.data.failure)] ?? String(e.data.failure)}` : `Ten or more calls failed in one day: ${String(e.data.feature)}`;
   if (e.kind === 'plugin.health') return e.data.health === 'ok' ? 'A connection reads again' : e.data.health === 'auth' ? 'A connection needs a login' : 'A connection does not read';
   return EVENT_TEXT[e.kind] ?? e.kind;
 }
