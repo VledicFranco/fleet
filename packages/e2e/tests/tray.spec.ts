@@ -104,7 +104,10 @@ test('a phone that is turned while something waits keeps its map and its tray, b
 });
 
 test('on a small phone the folded sheet says what is asked louder than who asks, and beside the button what a yes to a folder means, and the map keeps its room', async ({ browser }) => {
-  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  // On this phone it is ten in the morning, whenever the test runs: a card that ends in an hour ends today, at an hour of two digits. «Answer by
+  // tomorrow 12:30 AM» takes a line more, and for the hour before midnight the sheet is as much higher.
+  const ahead = ((10 - new Date().getUTCHours() + 36) % 24) - 12, timezoneId = `Etc/GMT${ahead < 0 ? '+' : '-'}${Math.abs(ahead)}`;
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', timezoneId, viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   await login(page, fleet);
   const tray = page.getByTestId('needs-you');
@@ -131,7 +134,7 @@ test('on a small phone the folded sheet says what is asked louder than who asks,
   // A decision card of ordinary size takes no more of the screen than it did when its name and its question ran on in one line.
   const card = await fleet.ok<{ id: string }>('POST', '/api/cards', { what: 'Put the new shop page online tonight?', why: 'Its tests pass.', recommend: 'now', undo: 'One click puts the old page back.', until: new Date(Date.now() + 3_600_000).toISOString(),
     options: [{ id: 'now', label: 'Put it online', cost: 'a minute offline' }, { id: 'later', label: 'Wait for tomorrow', cost: 'one more night of lost orders' }] });
-  await expect(tray.getByTestId('decision-card')).toContainText('Answer by');
+  await expect(tray.getByTestId('decision-card')).toContainText(/Answer by 1[12]:\d\d/);
   await page.screenshot({ path: test.info().outputPath('phone-card.png'), animations: 'disabled' });
   const asked = await drawn();
   expect([asked.louder, asked.over]).toEqual([true, true]);
