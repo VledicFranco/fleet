@@ -69,7 +69,7 @@ async function rig(t: TestContext, onSpawn: (nth: number, start: () => Started, 
   t.after(async () => {
     answer();
     await daemon.shutdown();
-    for (const s of daemon.sessions.values()) s.set({ state: 'idle' }); // what its first prompt waits for, 5 minutes long
+    for (const s of daemon.sessions.values()) s.dispose(); // or its first prompt waits on, 5 minutes long: a node that ends takes its process with it
     tasks.stop();
     hub.closeAll();
     server.closeAllConnections();
