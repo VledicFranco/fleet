@@ -20,20 +20,44 @@ function logged(sources) {
   return new Set([...all(sources, /\b(?:hub|this)\.audit\([^,]+,\s*'([\w.-]+)'/g, 'audit.'), ...all(said, /'([a-z]+\.[\w.-]+)'/g), ...all(said, /\b([A-Z_]{2,})\b/g).flatMap((name) => names.get(name) ?? [])]);
 }
 
+/**
+ * The kinds this text of kit/events.ts has a sentence for: a line of its table, or one of `eventText` that is for every event of the kind and does not fall back on
+ * the table. What a toast, a detail or a tone says of a kind is none. Each is seen on a line of its own only: written otherwise, its kind is named as one without.
+ * What a line says, and that a line of `eventText` says something for whatever the event holds, is not judged.
+ */
+function worded(text) {
+  const part = (begins) => text.slice(text.indexOf(begins)).split('\n}')[0];
+  return new Set([
+    ...all([part('const EVENT_TEXT')], /^ {2}'([\w.-]+)': '(?!')/gm),
+    ...all([part('export function eventText(')], /^ {2}if \(e\.kind === '([\w.-]+)'\) return (?!.*EVENT_TEXT\[e\.kind\])/gm),
+  ]);
+}
+
 test('a kind is seen wherever it stands whole in what logs it: first or second, one of two, and in a constant', () => {
   const hub = "hub.audit(actor, 'card.create', refs); this.hub.event({ kind: stop ? 'lysica.stop.failed' : 'lysica.wake.failed', data }); hub.event({ kind: MEMORY_READ }); export const MEMORY_READ = 'memory.read'; const OTHER = 'prompts.sent';";
   const node = "s.event('session.submit.retry', {}); this.host.emit(s, ready ? 'account.login.complete' : 'account.login.incomplete', { email }); this.settle(id, k, 'cut.resumed', {}); this.announce(t, 'task.started');";
   assert.deepEqual([...logged([hub, node])].sort(), ['account.login.complete', 'account.login.incomplete', 'audit.card.create', 'cut.resumed', 'lysica.stop.failed', 'lysica.wake.failed', 'memory.read', 'session.submit.retry', 'task.started']);
 });
 
+test('a sentence is a line of the table or one made for every event of the kind: no toast, no detail, no tone, and nothing that falls back on a table without it', () => {
+  const page = [
+    'const EVENT_TEXT = {', "  'node.connected': 'Computer came online',", "  // 'account.depleted': 'Account ran out of usage',", '};',
+    'const EVENT_TONE = {', "  'rule.failed': 'warn',", '};',
+    'export function momentToast(e) {', "  if (e.kind === 'account.depleted') return { title: 'It ran out of usage' };", '}',
+    'export function eventText(e) {', "  if (e.kind === 'session.resumed') return cutText(e) ?? EVENT_TEXT[e.kind];", "  if (e.kind === 'audit.spawn' && e.data.failed) return 'A start did not go through';",
+    "  if (e.kind === 'observe.errors') return 'Often: ' + EVENT_TEXT[String(e.data.failure)];", '  return EVENT_TEXT[e.kind] ?? e.kind;', '}',
+    'export function eventTone(e) {', "  if (e.kind === 'plugin.health') return 'ok';", '}',
+    'export function eventDetail(e) {', "  if (e.kind === 'audit.rule.act') return 'one of five';", '}',
+  ].join('\n');
+  assert.deepEqual([...worded(page)], ['node.connected', 'observe.errors']);
+});
+
 test('whatever the hub or a computer puts in the log has a sentence of its own on the page', () => {
-  const kinds = logged([...code('hub'), ...code('node')]), words = read('web/src/kit/events.ts');
+  const kinds = logged([...code('hub'), ...code('node')]), words = worded(read('web/src/kit/events.ts'));
   assert.ok(kinds.size > 130, `it finds them: ${kinds.size}`);
   // What is told within the hub or a computer and never logged, and what an event from outside is, which the log has as `event.kept`.
   for (const inside of ['session.removed', 'waits.end', 'tasks.ticked', 'schedule.due', 'weather.threshold']) assert.ok(kinds.delete(inside), inside);
-  // A sentence in the table, or one made of what the event says. A tone alone is none.
-  const table = words.slice(words.indexOf('EVENT_TEXT'), words.indexOf('EVENT_TONE'));
-  assert.deepEqual([...kinds].filter((kind) => !table.includes(`  '${kind}': '`) && !words.includes(`e.kind === '${kind}') return `)), []);
+  assert.deepEqual([...kinds].filter((kind) => !words.has(kind)), []);
 });
 
 test('each of Lysica\'s tools has words of its own in her conversation', () => {
