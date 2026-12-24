@@ -7,6 +7,13 @@ import { MemoryRefused, lower, type Fact, type Integrity, type Source } from './
 export const QUOTE_MAX = 300;
 export const ADDRESS_MAX = 500;
 
+/**
+ * The name of a parameter whose value opens what the address names, its words apart: such an address is a key. By the last word
+ * (`access_token`, `clientSecret`, `X-Amz-Signature`), so `author` and `max_tokens` are none.
+ */
+const KEYED = /(?:token|secret|password|passwd|signature|apikey|credential)$|(?:^| )(?:key|sig|pwd|pass|auth|jwt)$/;
+const keyed = (name: string): boolean => KEYED.test(name.replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z\d]+/g, ' ').trim());
+
 const RECORD = /^(?:(session):([A-Za-z0-9][A-Za-z0-9._-]{0,63})|(task|workstream):([1-9]\d{0,14}))$/;
 
 /** A source as it is written, or a refusal that says how to write one. A web address comes out as a browser would send it, with no space or control character. */
@@ -20,8 +27,16 @@ export function readSource(written: string): Source {
     throw new MemoryRefused('bad_source', 'a source is "owner", "session:<id>", "task:<number>", "workstream:<number>" or a web address (https://…, with no login in it)');
   }
   if (url.href.length > ADDRESS_MAX) throw new MemoryRefused('too_long', `a web address is at most ${ADDRESS_MAX} characters`);
+  const key = [...url.href.matchAll(/[?&#;]([^?&#;=]+)=[^&#;]{6,}/g)].find((p) => keyed(p[1]))?.[1];
+  if (key) throw new MemoryRefused('secret', `«${key}» in the address looks like a key, and memory never holds one: name the address without it`);
   return { kind: 'web', address: url.href };
 }
+
+/**
+ * Whether what a note quotes from this source is outside text (A-18 AC-12). What a session said is, whoever said it there: a
+ * prompt to a worker may repeat what the worker answered, and nothing tells those words from the prompt's own.
+ */
+export const fromOutside = (s: Source): boolean => s.kind === 'session' || s.kind === 'task' || s.kind === 'web';
 
 /** A note's or somebody's words inside Fleet's own line: they cannot close their quotes. */
 const quoted = (s: string): string => `«${s.replace(/[«»]/g, '"')}»`;
@@ -43,6 +58,7 @@ export function provenance(f: Fact, old: Fact | null, within?: string): { line: 
   const from = `(${origin(f)}, ${f.day}${f.quote ? `: ${quoted(f.quote)}` : ''}; ${domain})`;
   if (!old) return { line: from, integrity: f.integrity };
   const until = old.validTo?.slice(0, 10) ?? f.validFrom.slice(0, 10);
+  if (old.closed === 'forgotten') return { line: `${from} (until ${until} another note held, since forgotten)`, integrity: f.integrity };
   if (within !== undefined && old.domain !== within && !old.general) return { line: `${from} (until ${until} another note held, kept outside this domain)`, integrity: f.integrity };
   return { line: `${from} (until ${until}: ${quoted(old.text)})`, integrity: lower(f.integrity, old.integrity) };
 }

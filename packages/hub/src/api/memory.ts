@@ -114,7 +114,8 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
   r.route('GET', '/api/memory/facts', (c) => {
     const m = need(memory);
     const kind = kindOf(c.url.searchParams.get('kind'));
-    const facts = m.store.facts({ kind, subject: c.url.searchParams.get('subject') ?? undefined, includeClosed: c.url.searchParams.get('closed') === '1', limit: limitParam(c, 100) });
+    const id = c.url.searchParams.get('id');
+    const facts = m.store.facts({ id: id === null ? undefined : idOf(id, 'id'), kind, subject: c.url.searchParams.get('subject') ?? undefined, includeClosed: c.url.searchParams.get('closed') === '1', limit: limitParam(c, 100) });
     // What she read is counted when it is served, so forgetting a fact later cannot make her conversation trusted again.
     if (c.actor === 'supervisor') recordMemoryRead(hub, lowest(facts.map((f) => f.integrity)));
     return { facts };

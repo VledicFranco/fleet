@@ -89,11 +89,12 @@ export function rejoined(pieces: readonly string[]): string {
 }
 
 /**
- * Finds a quote's words in a rejoined text: whole words, in their order, whatever their case and spacing and whatever stands
- * around them (a full stop, an ellipsis). Null for a quote that holds no word.
+ * Finds a quote's words in a rejoined text: whole words, in their order, whatever their case and spacing and whatever
+ * punctuation the quote begins and ends with (a full stop, an ellipsis, a backtick); a symbol must have been said, as some
+ * read as words («ⓢⓚⓘⓟ», «❌»). Null for a quote that is nothing else.
  */
 export function quoteFinder(quote: string): ((text: string) => boolean) | null {
-  const said = oneLine(quote).toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+  const said = oneLine(quote).toLowerCase().replace(/^[\p{P}\p{Z}`]+|[\p{P}\p{Z}`]+$/gu, '');
   if (!said) return null;
   const whole = new RegExp(`(?<![\\p{L}\\p{N}])${said.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u');
   return (text) => whole.test(text.toLowerCase());

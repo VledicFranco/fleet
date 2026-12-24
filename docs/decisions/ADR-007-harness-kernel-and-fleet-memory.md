@@ -34,9 +34,11 @@
    it is RFC 002 A-2, the owner's call after seeing the counts.
 5. **Who decides what a fact's source and domain are** (A-18, 2026-12-24): its writer names the source (the owner, a session, a task,
    a workstream, a web address) and the words it rests on; Fleet decides whether it takes them. A fact of Lysica's from the owner or
-   a session must quote words Fleet recorded from them, else it is refused, and is stored no more trusted than those words. The hub alone decides the
-   domain: that of the session named, or of the task's; a domain in the request is not read, and what comes from neither has none. Only the
-   owner's credential says that a fact holds in every domain (`general`). No quote and no mark raises a fact's trust.
+   a session must quote words Fleet recorded from them, else it is refused. One that quotes a session, a task or a web page is `untrusted`, also when the words
+   stand in a prompt to that session: a prompt may repeat what the worker answered, and nothing tells those words from its own. The hub alone decides the
+   domain: that of the session named, or of the task's; a domain in the request is not read, and what comes from neither has none, or that of the fact it
+   replaces. Only the owner's credential says that a fact holds in every domain (`general`). No quote and no mark raises a fact's trust. What no check
+   proves: that the words quoted bear out what the fact says.
 
 ## Alternatives rejected
 - **Copy Credi's turn:** a Messages-API loop; Fleet's loop is Claude Code (P-3, P-4).

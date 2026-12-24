@@ -232,7 +232,7 @@ DELETE /api/lysica/personas/:id (human only) -> PersonasInfo  (409 while it comm
   (every change: keys this release does not know stay in the file; a file that could not be used is first copied beside it as `<file>.unusable`; 400 names what does not fit and nothing changes; 500 when the file cannot be read or written, and nothing changes; 503 while a new release takes the hub over)
 GET    /api/lysica/digest               -> {text}  (where things stand, from the hub's records, «Her working memory»; the supervisor's reading counts for the provenance gate, 503 when it could not be counted)
 GET    /api/memory/search?q=&limit=&session=&only=facts|episodes|owner&since=&domain= -> {mode: 'hybrid'|'words'|'newest', hits: Hit[]}  (default limit 8, at most 25; without `q` the newest first; `owner`: only what the owner said to Lysica; `domain`: only what is kept from it and the facts marked general, 400 for an id the domains file does not have)
-GET    /api/memory/facts?kind=&subject=&closed=1&limit= -> {facts: Fact[]}  (default limit 100, at most 500)
+GET    /api/memory/facts?id=&kind=&subject=&closed=1&limit= -> {facts: Fact[]}  (default limit 100, at most 500; `id`: that one alone, 400 when it is not a number)
 POST   /api/memory/facts {subject, text, kind?, replaces?, source?, quote?} -> {fact, replaced, existing, nearest?}  (`nearest`: to the supervisor alone; author from the credential, domain from the source: «Memory»; 404 for a session, task or workstream there is not; 403 for the supervisor's `general`)
 PUT    /api/memory/facts/:id/general {general: boolean} -> {fact}  (owner only: true in every domain, or no longer)
 POST   /api/memory/facts/:id/forget     -> {fact}  (closed and erased)
@@ -894,9 +894,11 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   edited: `replaces` closes the old one (a writer may replace their own fact; another's only from at least its
   integrity, else 409 `outranked`) (kept, as what Fleet used to believe), forget closes it and erases its subject and
   words, its source and its quote (the facts it replaced keep theirs; a trigger in the file does it, so the release before this
-  one erases them too). Lysica cannot replace
+  one erases them too). A replaced fact can be forgotten too, by its id (`closed=1` lists them): a hit tells its words («Search»). What is erased
+  this release also overwrites in the file, but for three places: the write-ahead file keeps it until SQLite writes over that, the index of
+  words keeps a fact's single words until it is merged, and what the release before this one erases stays as free space until that is used. Lysica cannot replace
   or forget the owner's facts (409). Refusals answer 400 with a closed reason (`too_short`, `too_long`, `secret`, `cap`
-  (500 standing per author), `daily_cap` (60 a day per author), `bad_kind`, `bad_source`, `not_recorded`), 404 `unknown_fact`, 409 `outranked` or `closed`. Writes are audited
+  (500 standing per author), `daily_cap` (60 a day per author), `bad_kind`, `bad_source`, `not_recorded`), 404 `unknown_fact`, 409 `outranked` or `closed` (one to replace or to mark that no longer stands, one to forget that is forgotten). Writes are audited
   (`audit.memory.remember`, `audit.memory.forget`, `audit.memory.general`: ids and marks, never the words, the quote or the source); `FLEET_MEMORY=off` makes every route but stats answer 503.
 - **Where a fact comes from** (A-18): `source` is `owner`, `session:<id>`, `task:<number>`, `workstream:<number>` or a web address
   (http or https, no login in it, ≤ 500 characters), `quote` the words it rests on (≤ 300), and `day` (UTC) the day those were
@@ -904,18 +906,24 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   `page` or `lysica`, the way it came; a quote without a source is refused. When Lysica says a fact comes from the owner or from a
   session, its quote must be words Fleet recorded from them, or it is refused (`not_recorded`, with what to do): the owner's prompts to
   her (`only=owner` below), or what that session took and answered. Whole words are compared, whatever their case and
-  spacing, over a long message as a whole; a computer passes on 2,000 characters of a prompt and 4,000 of a reply, so nothing after
-  those can be quoted. Such a fact is also stored no more trusted than the words it quotes (a reply is `untrusted`); the owner's
+  spacing and whatever punctuation the quote begins and ends with, over a long message as a whole; a computer passes on 2,000 characters of a prompt and 4,000 of a reply, so nothing after
+  those can be quoted. That the words were said is all this proves: one word is enough, and whether they bear out what the fact says is for its
+  reader to judge, who is shown them. A fact of hers that quotes a session, a task or a web page is `untrusted`, as those are outside text; in a session also the
+  words of a prompt, which may repeat what the worker answered. The owner's
   words never lift one. Nothing checks a quote from a task, a workstream or a web page, nor one in a fact the owner writes; a task's that its
-  session did say takes the day and the trust of those words all the same. Secret-shaped
-  text in either is refused. Forgetting a session leaves the facts kept from it, quotes included: each is forgotten by itself.
+  session did say takes the day of those words all the same. Without a quote such a fact is trusted as her conversation is. Secret-shaped
+  text in either is refused, and so is an address with a parameter whose name says it is a key (`access_token`, `X-Amz-Signature`, `sig`); a key in
+  its path, or under another name, is not seen. Forgetting a session leaves the facts kept from it, quotes included: each is forgotten by itself.
+  A fact that stands keeps the source it has when the same words come again (`existing`), unless `replaces` names it and the new one names a source.
 - **Domains** (ADR-021): an episode is kept in the domain the hub has its session in, and a fact in that of the session it names or of
   the one its task ran in (a session gone from the list left it on its episodes), whatever the request names. A fact from
   the owner, a workstream or a web page, or without a source, has none (`domain: null`), and so has what Lysica's own session took
-  and answered. The same words about the same subject are one fact in a domain, and another in the next. When a session's domain is recorded or
+  and answered. But one that replaces a fact and names no session, nor a task that ran in one, is filed where that fact is and moves with it, so that a search there finds the new
+  one (a trigger too, as the release before this one replaces facts as well). The same words about the same subject are one fact in a domain, and another in the next. When a session's domain is recorded or
   corrected (`session.domain`, `audit.domain`), all that is kept from it moves to the one the hub's registry has it in; a hub that starts to serve, and
   once a day, files the rest: what was kept before domains were, or by the release before this one. What came from a session that was gone
-  by then stays in none. `general`, a mark on a fact that only the owner's credential sets, makes a search in any domain find it.
+  by then stays in none. `general`, a mark on a fact that only the owner's credential sets, makes a search in any domain find it. It stays on
+  the fact the owner replaces a general one with; one Lysica replaces it with is not general until the owner marks it (her tool tells her to say so).
 - **What she is answered when she keeps one**: `nearest`, the three standing facts nearest to it, in any domain, so that she sees what it contradicts and
   can replace it; by meaning (no similarity floor) and by words, fused as a search is, and by words alone, those that share one, while the model gives no
   vector within 3 s. A fact kept from outside text (`untrusted`) is told as `{id, integrity}` alone while her conversation
@@ -929,7 +937,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   the words it rests on, and its domain or `no domain`, with `general` when it is; then, for a fact that replaced another, what that one said and until which
   day: `(from the owner, 2026-10-16: «only on Wednesdays»; no domain) (until 2026-10-16: «Tuesdays and Thursdays»)`. A fact is one line and
   quoted words have no `«»` left, so no fact can write that line. The hit's `integrity` is then the less trusted of the two. A search of one domain says
-  only that another fact held when it was kept outside that domain and is not general. What the line adds is not counted in the 9,000 characters. Vectors are made in the background (a tick every 10 s and after each new episode); until a row
+  only that another fact held when it was kept outside that domain and is not general; so does every search when it was forgotten since. What the line adds is not counted in the 9,000 characters. Vectors are made in the background (a tick every 10 s and after each new episode); until a row
   has one it is found by words, and a query whose vector takes over 3 s is answered by words (`mode: 'words'`). Without a query the
   newest rows answer, newest first (`mode: 'newest'`): «the last thing I told you» has no word to look for. `only=owner` keeps
   the prompts labelled `principal`, with no limit per session (the owner talks to Lysica in one). With

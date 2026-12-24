@@ -20,6 +20,7 @@ export function migrate(db: DatabaseSync): void {
   db.exec(`
     PRAGMA busy_timeout = 5000;
     PRAGMA journal_mode = WAL;
+    PRAGMA secure_delete = ON; -- what is erased is overwritten in the file, not only given free
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
     CREATE TABLE IF NOT EXISTS episodes (
@@ -70,6 +71,14 @@ export function migrate(db: DatabaseSync): void {
   // What moves with a session (A-18) is looked up for every session as a hub starts to serve: without reading a row that is where it belongs.
   db.exec(`CREATE INDEX IF NOT EXISTS episodes_filed ON episodes(session_id, domain);
     CREATE INDEX IF NOT EXISTS facts_filed ON facts(session_id, domain) WHERE session_id IS NOT NULL;`);
+  // What a fact replaced is looked up for every one a search finds, and facts are never aged out.
+  db.exec('CREATE INDEX IF NOT EXISTS facts_replaced_by ON facts(replaced_by) WHERE replaced_by IS NOT NULL');
+  // A fact that names no session is filed where the one it replaces is, or a search there would find neither; and one the owner
+  // marked as general stays so when the owner replaces it. A trigger too: the release before this one replaces facts as well.
+  db.exec(`CREATE TRIGGER IF NOT EXISTS facts_replaced AFTER UPDATE OF replaced_by ON facts WHEN new.replaced_by IS NOT NULL BEGIN
+    UPDATE facts SET domain = new.domain, session_id = new.session_id WHERE id = new.replaced_by AND session_id IS NULL;
+    UPDATE facts SET general = new.general WHERE id = new.replaced_by AND author = 'owner';
+  END`);
   // A forgotten note's quote and source go with its words (A-18), whoever forgets it: the release before this one, which knows
   // nothing of them, sets `closed` too, and the trigger is the file's.
   db.exec(`CREATE TRIGGER IF NOT EXISTS facts_forgotten AFTER UPDATE OF closed ON facts WHEN new.closed = 'forgotten' BEGIN

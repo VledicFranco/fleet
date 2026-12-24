@@ -81,7 +81,7 @@ export interface Fact {
   quote: string | null;
   /** The day (UTC) those words were said, when Fleet recorded them; else the day the note was kept. */
   day: string;
-  /** The owner's domain it was kept from: its session's. Null: none. */
+  /** The owner's domain it was kept from: its session's, or that of the fact it replaced when it names none. Null: none. */
   domain: string | null;
   /** The owner marked it as true in every domain. */
   general: boolean;

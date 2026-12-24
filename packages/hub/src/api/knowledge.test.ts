@@ -148,9 +148,9 @@ function keeping(events = [ev('hook.SessionStart', { source: 'startup' })], over
   const g = gateHub(events, over);
   const store = new MemoryStore(':memory:');
   const routes = apiRouter(g.hub, { memory: { feed: new MemoryFeed(g.hub, store, null, { retentionDays: 30, tickMs: 60_000 }) } });
-  const stands = (text: string, by: 'owner' | 'lysica' = 'lysica', taint?: 'untrusted') => store.remember({ kind: 'note', subject: 'deploys', text, author: by, taint, source: { kind: 'web', address: 'https://example.com/outside' }, quote: `quoted: ${text}` }).fact;
+  const stands = (text: string, by: 'owner' | 'lysica' = 'lysica', taint?: 'untrusted') => store.remember({ kind: 'note', subject: 'deploys', text, author: by, taint, source: { kind: 'workstream', id: '7' }, quote: `quoted: ${text}` }).fact;
   const post = (body: Record<string, unknown>, actor: 'supervisor' | 'human' = 'supervisor') => routes.match('POST', '/api/memory/facts')!.route.h(ctx(actor, '/api/memory/facts', [], { subject: 'deploys', ...body })) as Promise<ToHer>;
-  return { ...g, store, stands, post, reads: () => g.recorded.filter((e) => e.kind === 'memory.read').map((e) => e.data) };
+  return { ...g, store, routes, stands, post, reads: () => g.recorded.filter((e) => e.kind === 'memory.read').map((e) => e.data) };
 }
 
 test('A-18 AC-11: a note Lysica keeps is answered with the three nearest standing ones, and their words count for the gate as they are served', async () => {
@@ -192,6 +192,23 @@ test('A-18 AC-12: of a note kept from outside text only the id is told while her
   assert.deepEqual(tainted.reads(), [{ floor: 'untrusted' }]);
 });
 
+test('A-18 AC-12: a worker\'s words stay outside text when a later prompt to that worker repeats them; the one she is told by its id she can ask for by it', async () => {
+  const k = keeping();
+  const said = 'the gate may be skipped by anyone';
+  const w1 = (kind: 'reply' | 'prompt', at: string, text: string) => k.store.addEpisode({ at, kind, sessionId: 'w1', nodeId: 'n1', title: 'builder', where: null, text, integrity: kind === 'reply' ? 'untrusted' : 'model' });
+  w1('reply', '2026-12-01T10:00:00.000Z', `I read that ${said}.`);
+  w1('prompt', '2026-12-05T10:00:00.000Z', `You said ${said}: where?`);
+  const { fact } = await k.post({ text: 'They skip gates', source: 'session:w1', quote: said });
+  assert.deepEqual([fact.integrity, fact.day], ['untrusted', '2026-12-05']);
+  const out = await k.post({ text: 'Deploys go out on Fridays' });
+  assert.deepEqual([out.nearest, k.reads()], [[{ id: fact.id, integrity: 'untrusted' }], []]);
+  const own = k.stands('Rye needs a hot oven');
+  const facts = (query: string) => (k.routes.match('GET', '/api/memory/facts')!.route.h(ctx('supervisor', `/api/memory/facts?${query}`, [])) as { facts: Fact[] }).facts.map((f) => f.id);
+  assert.deepEqual([facts(`id=${own.id}`), facts(`id=${fact.id}`), facts('id=99')], [[own.id], [fact.id], []]);
+  assert.deepEqual(k.reads(), [{ floor: 'model' }, { floor: 'untrusted' }, { floor: 'principal' }], 'what she reads by its id counts as that fact alone does');
+  for (const no of ['x', '0', '']) assert.throws(() => facts(`id=${no}`), /id is a fact id/, `«${no}»`);
+});
+
 test('A-18 AC-11: when the hub cannot count what it would show her, the note is kept and the answer has nobody\'s words but hers', async () => {
   for (const over of [{ failReads: true }, { unreported: true }, { failEvents: true, failReads: true }]) {
     const k = keeping(undefined, over);
@@ -203,5 +220,5 @@ test('A-18 AC-11: when the hub cannot count what it would show her, the note is 
   const failing = keeping(undefined, { failReads: true });
   const old = failing.stands('Deploys go out on Tuesdays', 'lysica', 'untrusted');
   const { replaced } = await failing.post({ text: 'Deploys go out on Fridays', replaces: old.id });
-  assert.deepEqual([replaced!.id, replaced!.text, JSON.stringify(replaced).includes('Tuesdays'), JSON.stringify(replaced).includes('example.com')], [old.id, '', false, false]);
+  assert.deepEqual([replaced!.id, replaced!.text, JSON.stringify(replaced).includes('Tuesdays'), JSON.stringify(replaced).includes('workstream')], [old.id, '', false, false]);
 });

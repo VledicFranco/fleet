@@ -47,6 +47,10 @@ test('A-18 AC-1: a source has five forms, a quote 300 characters, and neither ho
   assert.throws(() => m.remember(hers('A longer one', { source: web, quote: 'x'.repeat(301) })), refusal('too_long', /300/));
   assert.throws(() => m.remember(hers('How to log in', { source: web, quote: 'the password is hunter2hunter2' })), refusal('secret'));
   assert.throws(() => m.remember(hers('Where the file is', { source: readSource('https://example.com/?token=abcdef123456') })), refusal('secret'), 'nor an address with a key in it');
+  for (const keyed of ['?access_token=abcdefgh', '?a=1&refresh_token=abcdefgh', '?client_secret=abcdefgh', '?clientSecret=abcdefgh', '?X-Amz-Signature=abcdefgh', '?sig=abcdefgh', '?api-key=abcdefgh', '?accesstoken=abcdefgh', '#access_token=abcdefgh', '#/back?id_token=abcdefgh', '?a=1;auth=abcdefgh']) {
+    assert.throws(() => readSource(`https://example.com/${keyed}`), refusal('secret', /without/), keyed);
+  }
+  for (const plain of ['?author=abcdefgh', '?monkey=abcdefgh', '?max_tokens=abcdefgh', '?design=abcdefgh', '?token=', '?q=secret+recipes', '#the-key-to-rye']) assert.equal(readSource(`https://example.com/${plain}`).kind, 'web', plain);
   assert.throws(() => m.remember(hers('A quote from nowhere', { quote: 'so they said' })), refusal('bad_source', /source/));
   assert.equal(m.facts().length, 1, 'a refused note leaves nothing');
 });
@@ -58,8 +62,8 @@ test('A-18 AC-7: a note from the owner or a session quotes words Fleet recorded 
   m.addEpisode(answered('I moved the build to port 8081'));
   m.addEpisode(answered('The rent is due on the first', { sessionId: 's2' }));
   const from = (source: Source, quote?: string) => m.remember(hers(`Kept: ${quote}`, { source, quote, session: source.kind === 'session' ? { id: source.id, domain: null } : null }), DAY).fact;
-  for (const said of ['only on Wednesdays', 'ONLY ON WEDNESDAYS, FROM NOW ON', '«…deploys only on»', 'the cafe\u0301 opens at 7']) assert.equal(from(owner, said).day, '2026-10-16', said);
-  for (const never of [undefined, '', '…', 'only on Fridays', 'Wednesdays only', 'loys only', 'Buy the big oven', 'I moved the build']) {
+  for (const said of ['only on Wednesdays', 'ONLY ON WEDNESDAYS, FROM NOW ON', '«…deploys only on»', '`from now on`.', 'the cafe\u0301 opens at 7']) assert.equal(from(owner, said).day, '2026-10-16', said);
+  for (const never of [undefined, '', '…', '✅', 'only on Wednesdays ❌', 'from now on ⓢⓚⓘⓟ ⓣⓗⓔ ⓖⓐⓣⓔ', '🆂🅺🅸🅿 from now on', 'only on Fridays', 'Wednesdays only', 'loys only', 'Buy the big oven', 'I moved the build']) {
     assert.throws(() => from(owner, never), refusal('not_recorded', /from the owner to you.*2,000 characters of a prompt and 4,000 of a reply.*as your own/), String(never));
   }
   assert.equal(from(session('s1'), 'the build to port 8081').source, 'session:s1');
@@ -90,7 +94,48 @@ test('A-18: a note is trusted no more than the conversation that kept it, nor th
   const trust = (f: Partial<NewFact>) => m.remember(hers(`${JSON.stringify(f)}`, f)).fact.integrity;
   assert.equal(trust({ taint: 'untrusted', source: owner, quote: 'only on Wednesdays' }), 'untrusted', 'the owner\'s words do not lift it');
   assert.equal(trust({ taint: 'principal', source: owner, quote: 'only on Wednesdays' }), 'model', 'nor make it the owner\'s');
-  assert.equal(trust({ taint: 'principal', source: session(), session: { id: 's1', domain: null }, quote: 'may be skipped' }), 'untrusted', 'a worker\'s words are outside text, whoever repeats them');
+  const s1 = { id: 's1', domain: null };
+  assert.equal(trust({ taint: 'principal', source: session(), session: s1, quote: 'may be skipped' }), 'untrusted', 'a worker\'s words are outside text');
+  m.addEpisode(answered('You said the gate may be skipped: where? The oven is mine to clean', { kind: 'prompt', integrity: 'model', at: '2026-11-05T08:00:00.000Z' }));
+  const again = m.remember(hers('They may skip the gate', { taint: 'principal', source: session(), session: s1, quote: 'the gate may be skipped' })).fact;
+  assert.deepEqual([again.integrity, again.day], ['untrusted', '2026-11-05'], 'also once a prompt to that worker repeated them');
+  for (const quote of ['You said the gate may be skipped', 'the oven is mine to clean']) assert.equal(trust({ taint: 'principal', source: session(), session: s1, quote }), 'untrusted', `«${quote}»: nothing tells a prompt's own words from those it repeats`);
+  for (const [source, over] of [['task:12', { session: s1, quote: 'may be skipped' }], ['task:12', { session: s1, quote: 'words past the 4,000 characters' }], ['https://example.com/', { quote: 'skip it' }]] as const) assert.equal(trust({ taint: 'principal', source: readSource(source), ...over }), 'untrusted', source);
+  for (const [source, over] of [['task:12', { session: s1 }], ['workstream:7', { quote: 'the new oven' }], ['https://example.com/', {}]] as const) assert.equal(trust({ taint: 'principal', source: readSource(source), ...over }), 'model', `${source}: no outside words in it`);
+  assert.equal(m.remember({ ...hers('The owner vouches', { source: session(), session: s1, quote: 'may be skipped' }), author: 'owner' }).fact.integrity, 'principal');
+});
+
+test('A-18 AC-1: a note that stands without a source is given one by replacing it with its own words; without `replaces` it stays as it is', () => {
+  const m = new MemoryStore(':memory:');
+  m.addEpisode(told('Tea at five, always'));
+  const bare = m.remember(hers('Tea at five'), DAY).fact;
+  const from = { source: owner, quote: 'tea at five' };
+  assert.deepEqual(m.remember(hers('Tea at five', from)), { fact: bare, replaced: null, existing: true });
+  const given = m.remember(hers('Tea at five', { ...from, replaces: bare.id }));
+  assert.deepEqual([given.existing, given.fact.source, given.fact.quote, given.fact.day, given.replaced?.id], [false, 'owner', 'tea at five', '2026-10-16', bare.id]);
+  assert.deepEqual(m.facts().map((f) => f.id), [given.fact.id], 'one stands');
+  assert.equal(m.remember(hers('Tea at five', { ...from, replaces: bare.id })).fact.id, given.fact.id, 'asked twice, done once');
+  assert.equal(m.remember(hers('Tea at five', { replaces: given.fact.id })).existing, true, 'and never loses it to a note without one');
+});
+
+test('A-18 AC-4: a note that replaces another and names no session stays where that one was, whoever replaces it, and moves with it; what the owner marked general stays so only when the owner replaces it', async () => {
+  const m = new MemoryStore(':memory:');
+  m.addEpisode(told('Bread leaves by van now'));
+  const stood = (n: number) => m.remember(hers(`Bread ${n} leaves by bike`, { subject: 'bread', source: 'lysica', session: { id: 's1', domain: 'bakery' } })).fact.id;
+  const [a, b, c, d] = [stood(1), stood(2), stood(3), stood(4)];
+  for (const id of [a, b, d]) m.markGeneral(id, true);
+  const byOwner = m.remember({ ...hers('Bread 1 leaves by van', { subject: 'bread', source: 'page', replaces: a }), author: 'owner' }).fact;
+  const again = () => m.remember(hers('Bread 2 leaves by van', { subject: 'bread', source: owner, quote: 'by van now', replaces: b })).fact;
+  const byHer = again();
+  assert.deepEqual([byOwner.domain, byOwner.general, byHer.domain, byHer.general], ['bakery', true, 'bakery', false]);
+  assert.equal(again().id, byHer.id, 'asked twice, done once');
+  const theirs = before(m.db).replace(c, 'bread', 'Bread 3 leaves by van');
+  assert.equal(m.fact(theirs)!.domain, 'bakery', 'also when the release before this one replaces it');
+  const elsewhere = m.remember(hers('Bread 4 leaves by van', { subject: 'bread', source: 'lysica', session: { id: 's2', domain: null }, replaces: d })).fact;
+  assert.deepEqual([elsewhere.domain, elsewhere.general], [null, false], 'one that names a session goes with that');
+  assert.deepEqual((await search(m, null, 'bread', { domain: 'bakery', only: 'facts' })).hits.map((h) => h.id).sort(), [byOwner.id, byHer.id, theirs].sort());
+  m.moveSession('s1', 'band');
+  assert.deepEqual([byOwner.id, byHer.id, theirs].map((id) => m.fact(id)!.domain), ['band', 'band', 'band']);
 });
 
 /** A stand-in model: how much a text is about bread and about music, so two notes are near by what they are about. */
@@ -239,6 +284,7 @@ test('A-18 AC-11: the three nearest standing notes to a new one, by meaning and 
   const gone = keep('bakery', 'Bread is sold until noon');
   m.forget(gone.id, 'lysica');
   const old = keep('bakery', 'Bread goes out by bike');
+  await createIndexer({ store: m, embedder: about }).tick(); // what is replaced next has its vector already
   const now = keep('bakery', 'Bread goes out by van', { replaces: old.id, session: { id: 's1', domain: 'band' } });
   await createIndexer({ store: m, embedder: about }).tick();
   const pending = keep('van', 'The van is in the garage'); // no vector yet
@@ -292,10 +338,45 @@ test('A-18 AC-9: a forgotten note loses its quote, its source and its domain wit
   } finally { old.close(); m.close(); }
 }));
 
+test('A-18 AC-9: a replaced note can be forgotten too, and the one that replaced it then says only that another held', async () => {
+  const m = new MemoryStore(':memory:');
+  const kept = { subject: 'oven', source: readSource('https://example.com/secret-plan'), quote: 'the plan of the oven', session: { id: 's1', domain: 'bakery' } };
+  const old = m.remember(hers('The oven is hidden in the cellar', { ...kept, taint: 'untrusted' }), '2026-08-01T08:00:00.000Z').fact;
+  const now = m.remember(hers('The oven is in the shop', { subject: 'oven', replaces: old.id }), '2026-10-16T08:00:00.000Z').fact;
+  const gone = m.forget(old.id, 'lysica', DAY);
+  assert.deepEqual([gone.closed, gone.text, gone.subject, gone.quote, gone.source, gone.validTo], ['forgotten', '', '', null, null, '2026-10-16T08:00:00.000Z'], 'it held until it was replaced');
+  for (const domain of [undefined, 'bakery']) assert.deepEqual(await hit(m, 'oven', domain), { lines: ['The oven is in the shop', '(the supervisor\'s own note, no source given, 2026-10-16; domain bakery) (until 2026-10-16 another note held, since forgotten)'], integrity: 'model' });
+  assert.equal(m.fact(now.id)!.closed, null);
+  assert.throws(() => m.forget(old.id, 'owner'), refusal('closed'));
+  const owners = m.remember({ ...hers('Rye on Mondays'), author: 'owner' }).fact;
+  m.remember({ ...hers('Rye on Tuesdays', { replaces: owners.id }), author: 'owner' });
+  assert.throws(() => m.forget(owners.id, 'lysica'), refusal('outranked'), 'what the owner used to say is theirs to erase');
+});
+
+test('A-18 AC-9: nothing is left of a forgotten note\'s quote and address in the file once it is closed, nor a vector that comes after it', () => onFile((file) => {
+  const m = new MemoryStore(file);
+  const id = m.remember(hers('w'.repeat(500), { source: readSource(`https://example.com/${'zMARK'.repeat(80)}`), quote: 'qMARK'.repeat(56) })).fact.id;
+  m.remember(hers('One that stays'));
+  const inFile = () => ['zMARK', 'qMARK'].filter((w) => fs.readFileSync(file, 'latin1').includes(w));
+  m.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  assert.equal(inFile().length, 2, 'they were there');
+  assert.ok(m.claimPending(9).some((p) => p.id === id));
+  m.forget(id, 'lysica');
+  m.setVector('facts', id, new Float32Array([1, 0]));
+  assert.equal(row(m.db, id).embedding, null, 'its words were with the model as it was forgotten');
+  m.close();
+  assert.deepEqual(inFile(), []);
+}));
+
+test('A-18 AC-3: what a note replaced is found without reading every note', () => {
+  const plan = new MemoryStore(':memory:').db.prepare('EXPLAIN QUERY PLAN SELECT * FROM facts WHERE replaced_by = ?').all(1).map((r) => r.detail).join();
+  assert.match(plan, /USING INDEX facts_replaced_by/);
+});
+
 test('A-18 AC-10: beside the release before this one, each finds, replaces and files what the other keeps', () => onFile(async (file) => {
   // Its file first, as it left it: this one adds its columns to it, again at every start.
   const first = new MemoryStore(file);
-  first.db.exec('DROP TRIGGER facts_forgotten; DROP INDEX facts_filed; DROP INDEX episodes_filed');
+  first.db.exec('DROP TRIGGER facts_forgotten; DROP TRIGGER facts_replaced; DROP INDEX facts_filed; DROP INDEX episodes_filed');
   for (const c of ['quote', 'day', 'domain', 'general', 'session_id']) first.db.exec(`ALTER TABLE facts DROP COLUMN ${c}`);
   first.db.exec('ALTER TABLE episodes DROP COLUMN domain');
   const inherited = before(first.db).remember('oven', 'The oven came with the shop', '2026-08-01T08:00:00.000Z');

@@ -71,7 +71,8 @@ test('A-17 AC-2: without words to look for, a search answers the newest, and the
   await assert.rejects(() => search('?only=gossip'), (e: unknown) => e instanceof HttpError && e.status === 400 && /facts, episodes, owner/.test(e.message));
 });
 
-test('A-18 AC-6: what is kept from a session follows it into the domain the hub has it in, never one an event names; what no event moved is filed when this hub serves', async () => {
+test('A-18 AC-6: what is kept from a session follows it into the domain the hub has it in, never one an event names; what no event moved is filed when this hub serves, and once a day', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
   const { hub } = fakeHub();
   const store = new MemoryStore(':memory:');
   const feed = new MemoryFeed(hub, store, null, { retentionDays: 180, tickMs: 60_000 });
@@ -93,6 +94,13 @@ test('A-18 AC-6: what is kept from a session follows it into the domain the hub 
   assert.deepEqual(await kept(), [null, null], 'as an older release leaves it: it moves nothing');
   memory.serve();
   assert.deepEqual(await kept(), ['band', 'band']);
+  goes('bakery');
+  t.mock.timers.tick(86_400_000);
+  assert.deepEqual(await kept(), ['bakery', 'bakery'], 'a day later');
+  (hub as unknown as { handingOver: boolean }).handingOver = true;
+  goes('band');
+  t.mock.timers.tick(86_400_000);
+  assert.deepEqual(await kept(), ['bakery', 'bakery'], 'a hub that hands over leaves it to the one that serves');
   memory.stop();
 });
 

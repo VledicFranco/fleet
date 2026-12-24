@@ -6,7 +6,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { visible } from '@fleet/protocol';
 import { migrate, type VectorTable } from './schema.ts';
-import { QUOTE_MAX, sourceText } from './source.ts';
+import { fromOutside, QUOTE_MAX, sourceText } from './source.ts';
 import { contextLine, digest, fragments, quoteFinder, redact, rejoined } from './text.ts';
 import { toBlob } from './rank.ts';
 import {
@@ -84,14 +84,14 @@ export class MemoryStore {
   }
 
   /**
-   * The latest recorded text that holds the quoted words (`quoteFinder`): one of the owner's to Lysica, or one a session took or
-   * answered. Null when none does.
+   * When the quoted words were last said (`quoteFinder`): in a text of the owner's to Lysica, or in one a session took or
+   * answered. Null when none that is recorded holds them.
    */
-  private said(by: 'owner' | { session: string }, quote: string): Episode | null {
+  private said(by: 'owner' | { session: string }, quote: string): string | null {
     const holds = quoteFinder(quote);
     if (!holds) return null;
     const where = by === 'owner' ? OWNER_SAID : 'session_id = ?';
-    const rows = this.db.prepare(`SELECT id, at, session_id, kind, text FROM episodes WHERE ${where} ORDER BY at DESC, session_id, kind, id`)
+    const rows = this.db.prepare(`SELECT at, session_id, kind, text FROM episodes WHERE ${where} ORDER BY at DESC, session_id, kind, id`)
       .iterate(...(by === 'owner' ? [] : [by.session])) as Iterable<Row>;
     let text: Row[] = []; // the pieces of one, read one after the other
     const inIt = () => text.length > 0 && holds(rejoined(text.map((r) => String(r.text))));
@@ -103,7 +103,7 @@ export class MemoryStore {
       }
       text.push(r);
     }
-    return inIt() ? this.episode(Number(text[0].id)) : null;
+    return inIt() ? String(text[0].at) : null;
   }
 
   /**
@@ -135,7 +135,7 @@ export class MemoryStore {
     }
   }
 
-  /** Forgets everything a session said and was told (when the owner forgets the session). */
+  /** Forgets everything a session said and was told (when the owner forgets the session); a fact kept from it stays, with the words it quotes. */
   dropSession(sessionId: string): number {
     return Number(this.db.prepare('DELETE FROM episodes WHERE session_id = ?').run(sessionId).changes);
   }
@@ -151,7 +151,8 @@ export class MemoryStore {
    * Remembers a fact, or replaces a standing one. Refused (MemoryRefused) when it is too short or long, holds a secret,
    * is over the caps, or would replace a fact written by someone more trusted (Lysica cannot overwrite the owner), or when
    * Lysica says it comes from the owner or a session and quotes no words of theirs (A-18). The same open text about the same
-   * subject from the same domain is the same fact: remembering it again returns the standing one as it is.
+   * subject from the same domain is the same fact: remembering it again returns the standing one as it is, unless `replaces` names
+   * that one and the new one a source. One that names no session is filed where the one it replaces is (a trigger: schema.ts).
    */
   remember(f: NewFact, now = new Date().toISOString()): { fact: Fact; replaced: Fact | null; existing: boolean } {
     if (!(FACT_KINDS as readonly string[]).includes(f.kind)) throw new MemoryRefused('bad_kind', `a fact's kind is one of ${FACT_KINDS.join(', ')}`);
@@ -163,15 +164,14 @@ export class MemoryStore {
     }
     if (redact(`${subject} ${text}`).redacted) throw new MemoryRefused('secret', 'memory never holds a credential, token or password');
     const from = this.origin(f);
-    let integrity = f.taint ? lower(integrityOf(f.author), f.taint) : integrityOf(f.author);
-    if (from.said && f.author === 'lysica') integrity = lower(integrity, from.said.integrity); // a worker's words are nobody's word, whoever repeats them
-    const domain = f.session?.domain ?? null;
+    const outside = f.author === 'lysica' && from.outside;
+    const integrity = outside ? 'untrusted' : f.taint ? lower(integrityOf(f.author), f.taint) : integrityOf(f.author);
+    let old = f.replaces == null ? null : this.fact(f.replaces);
+    const domain = f.session ? f.session.domain : old?.domain ?? null;
     const same = this.db.prepare('SELECT * FROM facts WHERE valid_to IS NULL AND subject = ? AND text = ? AND domain IS ?').get(subject, text, domain) as Row | undefined;
-    if (same) return { fact: factOf(same), replaced: null, existing: true };
+    if (same && !(Number(same.id) === f.replaces && from.named)) return { fact: factOf(same), replaced: null, existing: true };
 
-    let old: Fact | null = null;
     if (f.replaces != null) {
-      old = this.fact(f.replaces);
       if (!old) throw new MemoryRefused('unknown_fact', `there is no fact ${f.replaces}`);
       if (old.closed) throw new MemoryRefused('closed', `fact ${old.id} was already ${old.closed}`);
       // A writer may always replace their own fact (stored at their integrity now); another's only from as high.
@@ -186,7 +186,7 @@ export class MemoryStore {
     try {
       const id = Number(this.db.prepare(`INSERT INTO facts (kind, subject, text, author, integrity, valid_from, source, quote, day, domain, session_id)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(f.kind, subject, text, f.author, integrity, now, from.source, from.quote, (from.said?.at ?? now).slice(0, 10), domain, f.session?.id ?? null).lastInsertRowid);
+        .run(f.kind, subject, text, f.author, integrity, now, from.source, from.quote, (from.said ?? now).slice(0, 10), domain, f.session?.id ?? null).lastInsertRowid);
       if (old) this.db.prepare(`UPDATE facts SET valid_to = ?, closed = 'replaced', replaced_by = ? WHERE id = ?`).run(now, id, old.id);
       this.db.exec('COMMIT');
       return { fact: this.fact(id)!, replaced: old ? this.fact(old.id) : null, existing: false };
@@ -196,12 +196,15 @@ export class MemoryStore {
     }
   }
 
-  /** What a new note keeps of where it comes from: its source and quote as stored, and the recorded text the quote was found in. */
-  private origin(f: NewFact): { source: string | null; quote: string | null; said: Episode | null } {
+  /**
+   * What a new note keeps of where it comes from: its source and quote as stored, when Fleet recorded the quoted words, whether
+   * its writer named a source at all, and whether what it quotes is outside text.
+   */
+  private origin(f: NewFact): { source: string | null; quote: string | null; said: string | null; named: boolean; outside: boolean } {
     const quote = visible(f.quote ?? '').replace(/\s+/g, ' ').trim() || null;
     if (!f.source || typeof f.source === 'string') {
       if (quote) throw new MemoryRefused('bad_source', 'a quote needs the source it is from');
-      return { source: f.source ?? null, quote: null, said: null };
+      return { source: f.source ?? null, quote: null, said: null, named: false, outside: false };
     }
     const source = sourceText(f.source);
     if (quote && quote.length > QUOTE_MAX) throw new MemoryRefused('too_long', `a quote is at most ${QUOTE_MAX} characters: the words the note rests on, no more`);
@@ -212,7 +215,7 @@ export class MemoryStore {
       throw new MemoryRefused('not_recorded', `Fleet recorded no such words from ${f.source.kind === 'owner' ? 'the owner to you' : 'that session'}: quote exactly what was said `
         + '(it keeps the first 2,000 characters of a prompt and 4,000 of a reply), or leave out the source and the quote and keep the note as your own');
     }
-    return { source, quote, said };
+    return { source, quote, said, named: true, outside: quote !== null && fromOutside(f.source) };
   }
 
   /** Marks a standing fact as true in every domain, or takes the mark back. Whether the caller may is the hub's to decide: the owner alone. */
@@ -225,16 +228,17 @@ export class MemoryStore {
   }
 
   /**
-   * Forgets a standing fact: it is closed and its subject and words are erased at once (a forgotten thing is gone,
+   * Forgets a fact: it is closed and its subject and words are erased at once (a forgotten thing is gone,
    * unlike a replaced one, which keeps what Fleet used to believe; the facts it replaced keep theirs), its source and its
-   * quote with them (a trigger of the file's: schema.ts). Lysica forgets only what she wrote.
+   * quote with them (a trigger of the file's: schema.ts). A replaced one can be forgotten too: a hit on the one that replaced
+   * it tells its words. Lysica forgets only what she wrote.
    */
   forget(id: number, by: Fact['author'], now = new Date().toISOString()): Fact {
     const f = this.fact(id);
     if (!f) throw new MemoryRefused('unknown_fact', `there is no fact ${id}`);
-    if (f.closed) throw new MemoryRefused('closed', `fact ${id} was already ${f.closed}`);
+    if (f.closed === 'forgotten') throw new MemoryRefused('closed', `fact ${id} was already forgotten`);
     if (!atLeast(integrityOf(by), f.integrity)) throw new MemoryRefused('outranked', `fact ${id} was written by the owner; only the owner forgets it`);
-    this.db.prepare(`UPDATE facts SET valid_to = ?, closed = 'forgotten', subject = '', text = '', embedding = NULL, embed_after = ? WHERE id = ?`).run(now, NEVER, id);
+    this.db.prepare(`UPDATE facts SET valid_to = coalesce(valid_to, ?), closed = 'forgotten', subject = '', text = '', embedding = NULL, embed_after = ? WHERE id = ?`).run(now, NEVER, id);
     return this.fact(id)!;
   }
 
@@ -249,11 +253,12 @@ export class MemoryStore {
     return r ? factOf(r) : null;
   }
 
-  /** Standing facts (newest first), or also the closed ones; optionally of one kind or subject. */
-  facts(o: { kind?: FactKind; subject?: string; includeClosed?: boolean; limit?: number } = {}): Fact[] {
+  /** Standing facts (newest first), or also the closed ones; optionally of one kind or subject, or the one with this id. */
+  facts(o: { id?: number; kind?: FactKind; subject?: string; includeClosed?: boolean; limit?: number } = {}): Fact[] {
     const where: string[] = [];
     const args: Array<string | number> = [];
     if (!o.includeClosed) where.push('valid_to IS NULL');
+    if (o.id !== undefined) { where.push('id = ?'); args.push(o.id); }
     if (o.kind) { where.push('kind = ?'); args.push(o.kind); }
     if (o.subject) { where.push('subject = ?'); args.push(o.subject.trim().toLowerCase()); }
     const sql = `SELECT * FROM facts ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`;
@@ -292,8 +297,9 @@ export class MemoryStore {
     return out;
   }
 
+  /** Keeps a row's vector; not one of a fact forgotten while its words were with the model. */
   setVector(table: VectorTable, id: number, v: Float32Array): void {
-    this.db.prepare(`UPDATE ${table} SET embedding = ?, embed_after = NULL WHERE id = ?`).run(toBlob(v), id);
+    this.db.prepare(`UPDATE ${table} SET embedding = ?, embed_after = NULL WHERE id = ?${table === 'facts' ? ` AND closed IS NOT 'forgotten'` : ''}`).run(toBlob(v), id);
   }
 
   /** A failed try backs off 2^tries minutes (a day at most); after EMBED_MAX_TRIES the row stays words-only. */
