@@ -31,7 +31,16 @@ function add(t: Omit<Toast, 'id'>, ms: number): void {
   // Said again, it stands there once: a pile of the same would lie over what it is about.
   const others = state.toasts.filter((x) => (x.undo || x.title !== t.title || x.body !== t.body) && (t.key === undefined || x.key !== t.key));
   set({ toasts: [...others.slice(-3), { id, ...t }] });
-  setTimeout(() => ui.dismiss(id), ms);
+  // Its time is time the page is looked at, all of it anew each time the owner comes back: what was said behind their back is read then.
+  let timer: ReturnType<typeof setTimeout>;
+  const over = () => document.removeEventListener('visibilitychange', run);
+  const run = () => {
+    if (!state.toasts.some((x) => x.id === id)) return over();
+    clearTimeout(timer);
+    if (document.visibilityState !== 'hidden') timer = setTimeout(() => { over(); ui.dismiss(id); }, ms);
+  };
+  document.addEventListener('visibilitychange', run);
+  run();
 }
 
 export const ui = {
@@ -63,7 +72,7 @@ export function useLocal<T>(key: string, initial: T): [T, (v: T) => void] {
   return [v, setV];
 }
 
-/** Words in a box that came back. `why` they did, said for as long as they stand there; null: nobody can tell whether they arrived (sent.ts); '': who put them back says it. */
+/** Words in a box that came back. `why` they did, said under it for as long as they stand there (kit WhyBack); null: nobody can tell whether they arrived (sent.ts). */
 export interface Returned { text: string; why: string | null }
 const NONE: readonly Returned[] = [];
 
@@ -95,7 +104,7 @@ class Draft {
     for (const fn of this.drawn) fn();
   };
   /** Words that were sent return, before what is in the box by then and behind those sent before them that are back too. */
-  putBack = (sent: string, why: string | null = ''): void => {
+  putBack = (sent: string, why: string | null): void => {
     const t = this.get(), lead = this.returned.map((r) => r.text).join('\n'), it = { text: sent, why };
     const behind = this.returned.length > 0 && (t === lead || t.startsWith(`${lead}\n`)), rest = behind ? t.slice(lead.length + 1) : t;
     this.returned = behind ? [...this.returned, it] : [it, ...this.returned];

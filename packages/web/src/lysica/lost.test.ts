@@ -3,7 +3,7 @@
 import { beforeEach, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
-import { ui, wsManager } from '../data/index.ts';
+import { takeUp, ui, wsManager } from '../data/index.ts';
 import { draw, hub, hubSocket, microphone, newPage, put, refusal, takesPrompts, wait } from '../page.testkit.ts';
 import { Dock } from './Dock.tsx';
 import { LysicaView } from './LysicaView.tsx';
@@ -158,6 +158,7 @@ test('while it is looked for whether she was let in, the dock takes other taps: 
 test('what a page before this one sent her: a sticker of which nobody can tell is no words in the line; a command she did not take is back, and said to be that', async () => {
   for (const [text, says, line, title, body] of [
     ['[sticker: wave]', () => { throw refusal('nobody can tell', 409, { unknown: true }); }, '', 'Nobody can tell whether your message arrived', 'Look at what she does before you send it again.'],
+    ['[sticker: hug]', () => ({ accepted: false }), '', 'She did not take that up', 'Nothing says she read it. A command for Claude Code (/…) belongs in her terminal.'],
     ['/nothing-takes-this', () => ({ accepted: false }), '/nothing-takes-this', 'She did not take that up', 'Nothing says she read it. A command for Claude Code (/…) belongs in her terminal.'],
   ] as const) {
     remembers(10, 'All green.');
@@ -211,6 +212,74 @@ test('a sticker whose reply is lost is kept as one, so that a page opened anew d
   }
   await p.close();
 });
+
+for (const [where, view] of [['dock', Dock], ['panel', LysicaView]] as const) {
+  test(`why words to her came back stands at her line for as long as they do, long after its toast, and also where her line was not there as they came back (${where})`, async (t) => {
+    still(t);
+    remembers(10, 'All green.');
+    hub.set('/api/sessions/l/events', () => ({ events: [stop(10, 'All green.')] }));
+    const STOP = 'A Stop came after this was sent, so nothing was typed: send it again if you still want it', ASKS = 'It asks for a permission: answer that first', at = takesPrompts('l');
+    await (await open()).close();
+    const show = () => draw(createElement(view as typeof Dock, { lost: false })), toasts = () => ui.get().toasts.map((x) => x.title);
+    for (const x of ui.get().toasts) ui.dismiss(x.id);
+    let p = await show();
+    const type = (value: string) => p.fire('lys-input', 'onChange', { target: { value } }), shows = () => [p.props('lys-input').value, p.text('lys-back')];
+    for (const [title, says, why] of [
+      ['Your message was not sent', () => { throw refusal(STOP); }, STOP],
+      ['Your message was not sent', () => ({ accepted: false, cut: true }), 'The session was moving to another account, so this does not count as sent. It is back in the box: send it again once it has moved.'],
+      ['She did not take that up', () => ({ accepted: false }), 'She did not take that up. Nothing says she read it. A command for Claude Code (/…) belongs in her terminal.'],
+      ['Nobody can tell whether your message arrived', () => { throw refusal('nobody can tell', 409, { unknown: true }); }, 'Nobody can tell whether your message arrived. It is back in the line. Look at what she does before you send it again.'],
+    ] as const) {
+      at.says = says;
+      await type('start the tests');
+      await p.tap('lys-send');
+      await wait(11_000);
+      assert.deepEqual([toasts(), shows()], [[title], ['start the tests', why]]);
+      await wait(20_000);
+      assert.deepEqual([toasts(), shows()], [[], ['start the tests', why]], 'the toast is gone');
+      await type('start the tests now');
+      assert.deepEqual(shows(), ['start the tests now', why]);
+      await type('');
+      assert.deepEqual(shows(), ['', null]);
+    }
+    // Two under way at once that come back for two reasons: each by its words.
+    const route = hub.get('/api/sessions/l/prompt')!, refuse: Array<() => void> = [];
+    hub.set('/api/sessions/l/prompt', ({ mark }) => new Promise((_, no) => { const why = refuse.length ? ASKS : STOP; refuse.push(() => no(refusal(why, 409, { mark }))); }));
+    for (const words of ['start the tests', 'and the docs']) { await type(words); await p.tap('lys-send'); }
+    for (const no of refuse) { no(); await wait(100); }
+    assert.deepEqual(shows(), ['start the tests\nand the docs', `«start the tests»${STOP}«and the docs»${ASKS}`]);
+    hub.set('/api/sessions/l/prompt', route);
+    await type('');
+    // Never sent: she came to a question while the owner wrote, or the page has just lost the hub.
+    await p.focus('lys-input');
+    await type('start the tests');
+    await socket.says({ t: 'session', session: { ...her, state: 'awaiting-permission' } });
+    await p.fire('lys-input', 'onKeyDown', { key: 'Enter', nativeEvent: {}, preventDefault: () => undefined });
+    await wait(100);
+    assert.deepEqual([shows(), toasts().at(-1)], [['start the tests', 'She could not take that. Waiting for your permission'], 'She could not take that']);
+    await socket.says({ t: 'session', session: her });
+    await type('');
+    await socket.gone();
+    await type('start the tests');
+    await p.tap('lys-send');
+    await wait(100);
+    assert.deepEqual(shows(), ['start the tests', 'She was out of reach. This page had no connection to Fleet: nothing was sent.']);
+    await wait(1100); // it dials again
+    await socket.opens(fleet([stop(10, 'All green.')]));
+    await type('');
+    await p.close();
+    // Kept by a page before this one, which opens on a view without her line.
+    at.says = () => { throw refusal(STOP); };
+    localStorage.setItem('fleet.sending', JSON.stringify([{ mark: 'kept', box: 'lysica', session: 'l', text: 'start the tests', at: Date.now() }]));
+    takeUp();
+    await wait(31_000);
+    p = await show();
+    await wait(100);
+    assert.deepEqual([toasts(), shows()], [[], ['start the tests', STOP]]);
+    await type('');
+    await p.close();
+  });
+}
 
 test('that nobody can tell whether a message to her arrived is said no longer than it stands in the line', async () => {
   remembers(10, 'All green.');

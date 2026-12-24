@@ -4,10 +4,10 @@
 // turn: with words in the line, or being said, the button there sends them. `compact` is the canvas's dock: one line, the microphone and send.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { errorText, lysicaApi, named, NotKnown, ui, useDraft, useOnItsWay, type LysicaManifest } from '../data/index.ts';
-import { Icon } from '../kit/index.ts';
+import { Icon, WhyBack } from '../kit/index.ts';
 import { ArtImage } from './Avatar.tsx';
-import { LINE, noAnswer, STICKER_LINE, UNHEARD, UNSENT, withSaid } from './chat.ts';
-import { recorder, taken, useMicrophone } from './talk.ts';
+import { LINE, noAnswer, STICKER_LINE, UNHEARD, withSaid } from './chat.ts';
+import { notReached, recorder, taken, useMicrophone, whyBack } from './talk.ts';
 import { Recorder } from './voice.ts';
 import { useWriting } from './writing.ts';
 
@@ -23,14 +23,16 @@ function Stop({ compact, onStop }: { compact: boolean; onStop: () => void }) {
 }
 
 export function Composer({ compact = false, away = false, onSend, onStop, busy, disabled, voice, manifest, onError }: {
-  /** `onSend` answers false when she could not take the words: they go back into the box. `begun`: when the owner began to say them. `disabled`: she cannot take any now. `away`: nor is she there. */
-  compact?: boolean; away?: boolean; onSend: (text: string, begun: number) => Promise<boolean>; onStop: () => void; busy: boolean; disabled: boolean; voice: boolean;
+  /** `onSend` throws why when she did not take the words: they go back into the box. `begun`: when the owner began to say them. `disabled`: she cannot take any now. `away`: nor is she there. */
+  compact?: boolean; away?: boolean; onSend: (text: string, begun: number) => Promise<void>; onStop: () => void; busy: boolean; disabled: boolean; voice: boolean;
   manifest: LysicaManifest | null; /** What did not happen, and why. */ onError: (what: string, why: string) => void;
 }) {
   const [text, setText, putBack, back] = useDraft(LINE), unsure = back.some((b) => b.why === null);
-  const failed = (e: unknown) => (e instanceof NotKnown ? onError(UNHEARD, noAnswer(e.back)) : onError(UNSENT, errorText(e)));
+  const failed = (e: unknown) => onError(...notReached(e));
+  /** `own`: the owner's words, which come back to the box, with why. A sticker is picked again. */
+  const notTaken = (words: string, e: unknown, own: boolean) => { if (own && !(e instanceof NotKnown)) putBack(words, whyBack(e)); failed(e); };
   // What a page before this one sent her and never heard of. Refused, or cut off, the words are back by then.
-  useOnItsWay(LINE, { failed, taken: (words, r, sid) => { if (!taken(sid, r) && !STICKER_LINE.test(words)) putBack(words); } });
+  useOnItsWay(LINE, { failed, taken: (words, r, sid) => { try { taken(sid, r); } catch (e) { notTaken(words, e, !STICKER_LINE.test(words)); } } });
   // Said for no longer than it is so: the owner sent them again or took them out.
   const said = useRef(false);
   useEffect(() => {
@@ -64,13 +66,9 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
     return () => { for (const [what, fn] of on) window.removeEventListener(what, fn, true); };
   }, []);
 
-  /** `own`: the owner's words, which come back to the box when she did not take them. A sticker is picked again. */
   const hand = async (words: string, begun: number, own = true) => {
     if (own) typed.current = begun; // where they are again if she does not take them
-    try { if (!(await onSend(words, begun)) && own) putBack(words); } catch (e) {
-      if (own && !(e instanceof NotKnown)) putBack(words);
-      failed(e);
-    }
+    try { await onSend(words, begun); } catch (e) { notTaken(words, e, own); }
   };
   const send = async () => {
     const words = text.trim();
@@ -167,6 +165,7 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
           ? <Stop compact={compact} onStop={onStop} />
           : <button className="btn btn-primary btn-small lys-send" onClick={() => void (saying ? toggleMic() : send())} disabled={!saying && (disabled || !text.trim())} aria-label="Send" data-testid="lys-send"><Icon name="send" />{!compact && ' Send'}</button>}
       </div>
+      <WhyBack back={back} unknown={`${UNHEARD}. ${noAnswer(true)}`} testId="lys-back" />
     </div>
   );
 }

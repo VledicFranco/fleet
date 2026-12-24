@@ -838,7 +838,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - **Talking to her**: the page sends the owner's words with `POST /api/sessions/:id/prompt` and builds the
   conversation from her session's hook events (`hook.UserPromptSubmit`, `hook.PreToolUse`, `hook.Stop`), with a message of the
   owner's that was refused with nothing typed (`audit.prompt` with `refused`, the reason, and `waitedMs`, how long its sender waited for it) shown as not sent, and why: the page that sent it may have
-  been gone by then, and its toast was all that said so; on her page that sent it, its toast says it, and the conversation not again (the record the 409 names, `refusedEvent`, and no other: one refused before any record names none). Her replies are
+  been gone by then, and its toast was all that said so; on her page that sent it, its toast and the line it is back in say it, and the conversation not again (the record the 409 names, `refusedEvent`, and no other: one refused before any record names none). Her replies are
   spoken through `/api/lysica/speech` (sentence by sentence), but for one to Fleet's note that outside events wait («Outside events»); the owner's voice is recorded in the browser and turned
   into text by `/api/lysica/transcribe`, then sent as a prompt. Browsers open the microphone only on https or
   localhost: from another computer over plain http the page shows the mic disabled and says why.
@@ -1701,7 +1701,8 @@ first prompt is sent again by nobody, and its timeline says «First prompt was n
 connection to the hub, or after 35 s, and each later one is given twice as long as the one before, up to 140 s. While the page has no connection it sends nothing. Until it has the
 answer the message is kept in the browser (not one to a login or at a setup screen, P-3), and a page opened anew goes on with it as it starts, whatever it opens on; its words are shown as on their way, and nothing else is said of them.
 Then the page says what the answer says, in the box the message was sent from or, where that is not on screen, in a toast that names its session: words that were refused, cut, or of which nobody can tell are back in the box, in the
-order they were sent and before what was written since, and why is said of each for as long as they stand there, also on a page that is opened later. That a message waits to be read is said by an answer to a message sent again only where its session still works or asks, and took other words last; and no longer than its session is at work or asks. Messages to the same session go after one that is being sent again, in their order. From 10 minutes on a message goes in no more: what the owner wants may be another thing by then. An answer without the
+order they were sent and before what was written since, and why is said of each under that box for as long as they stand there, also where the box is drawn only later, until the page is loaded anew. At the line to Lysica, in her dock and in her
+panel, a toast says it as they come back too: a question of hers can take the place of that line. Words that could not go to her at all, and those she did not take though they were typed (a command of Claude Code's), are back there with why in the same way; the latter only while that line is on screen, else its toast alone has them. That a message waits to be read is said by an answer to a message sent again only where its session still works or asks, and took other words last; and no longer than its session is at work or asks. Messages to the same session go after one that is being sent again, in their order. From 10 minutes on a message goes in no more: what the owner wants may be another thing by then. An answer without the
 message's mark says nothing of one that was sent before; from 10 minutes on it ends the asking, but for a 401, and nobody can tell. To a hub from before
 marks (400) it goes once without its mark: its answer lost there, nobody can tell, and it is sent to no hub again. A message of more than a megabyte is not sent.
 
@@ -1719,6 +1720,7 @@ Known limits:
 - Keys typed into its terminal before this hub started are known to its computer alone, and one of an older release does not look for them: there the message goes in behind them.
 - A computer whose power is cut can lose the marks it wrote last, with nothing damaged (they are not forced to its disk): a message it had just typed, and whose answer the hub had not heard, is then typed again.
 - A refusal of a message to a session that is gone is said in its toast alone, with 200 characters of its words: its box cannot be opened any more.
+- At most four toasts stand at a time. What was said in one while nobody looked at the page is gone when four others came after it: the words and why are in their box all the same.
 
 **A note of Fleet's** (`session.note {sessionId, text}` → the same answer as `session.submit`): what the hub types by itself (release
 news and that outside events wait for Lysica, the end of a decision card for the session that asked, what has a session go on whose work a restart cut) goes in only where nothing would go in with it. The node types it as a prompt, but refuses it, with nothing typed and

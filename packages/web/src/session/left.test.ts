@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { takeUp, ui, wsManager } from '../data/index.ts';
-import { calls, draw, hub, refusal, sleeps, wait } from '../page.testkit.ts';
+import { calls, draw, hub, refusal, seen, sleeps, wait } from '../page.testkit.ts';
 import { ASKS, at, back, box, CUT, eachWithItsHub, fleet, kept, NEVER, NOBODY, nobodyKnows, QUEUED, send, sentAsItDies, session, shows, socket, type, view } from './lost.testkit.ts';
 
 eachWithItsHub();
@@ -76,6 +76,31 @@ test('a page opened anew on another view goes on with what the one before it sen
     await wait(1000);
     assert.deepEqual(toasts(), [[title, `«build it»: ${ASKS}`]]);
   }
+});
+
+test('what is said while nobody looks at the page is still there as the owner comes back, for as long as it takes to read', async () => {
+  for (const x of ui.get().toasts) ui.dismiss(x.id);
+  at.says = () => { throw refusal(ASKS); };
+  localStorage.setItem('fleet.sending', JSON.stringify(['build it', 'and test it'].map((text) => ({ mark: `unseen ${text}`, box: 's', session: 's', text, at: Date.now() }))));
+  await seen(false);
+  takeUp();
+  await wait(43_000);
+  const said = ['build it', 'and test it'].map((words) => ['Your message to api was not sent and is back in its box', `«${words}»: ${ASKS}`]);
+  assert.deepEqual(toasts(), said);
+  await seen(true);
+  await wait(11_000);
+  assert.deepEqual(toasts(), said, 'read from now on');
+  await seen(false);
+  await wait(60_000);
+  await seen(true);
+  await wait(11_000);
+  assert.deepEqual(toasts(), said, 'they turned away before they had read it');
+  await wait(2000);
+  assert.deepEqual(toasts(), []);
+  const p = await draw(view());
+  assert.deepEqual(shows(p), ['build it\nand test it', false, null, ASKS]);
+  await type(p, '');
+  await p.close();
 });
 
 test('a page opened anew asks for nothing before the hub has told it which sessions there are, so that it can name the one it tells of', async () => {

@@ -2,8 +2,8 @@
 // never says a thing twice and never talks while the owner does, the microphone is never opened twice, and going from one to
 // the other does not cut either off. Her voice stops once neither is on screen, the microphone once its button is not.
 import { useEffect, useRef } from 'react';
-import { lysicaApi, sendPrompt, ui, wsManager, type Sent } from '../data/index.ts';
-import { LINE, speechChunks, speechText, STICKER_LINE, unasked, type ThreadItem } from './chat.ts';
+import { CUT, errorText, lysicaApi, NotKnown, sendPrompt, ui, wsManager, type Sent } from '../data/index.ts';
+import { LINE, noAnswer, speechChunks, speechText, STICKER_LINE, unasked, UNHEARD, UNSENT, type ThreadItem } from './chat.ts';
 import { herStatus, speechStep, takesOrders, type Spoken } from './her.ts';
 import { Recorder, Speaker } from './voice.ts';
 
@@ -23,27 +23,38 @@ export const useVoice = shared(() => speaker.stop());
 /** Without its button on screen nobody could tell that the microphone is open, or shut it. */
 export const useMicrophone = shared(() => recorder.cancel());
 
-/** Says what became of words that reached her. False when she did not take them, though they were typed. */
-export function taken(sid: string, r: Sent): boolean | 'resent' {
+/** She did not take the owner's words: `title` says what did not happen, its message why. */
+export class NotTaken extends Error {
+  constructor(readonly title: string, why: string) { super(why); }
+}
+/** What a toast says of words that did not reach her, and why under it. */
+export const notReached = (e: unknown): [string, string] => (e instanceof NotTaken ? [e.title, e.message] : e instanceof NotKnown ? [UNHEARD, noAnswer(e.back)] : [UNSENT, errorText(e)]);
+/** The same at her line, where they are back. */
+export const whyBack = (e: unknown): string => (e instanceof NotTaken ? `${e.title}. ${e.message}` : errorText(e));
+
+/** Says when she reads words that reached her and wait. Throws when she did not take them, though they were typed. */
+export function taken(sid: string, r: Sent): true | 'resent' {
   const asks = wsManager.getState().sessions.find((x) => x.id === sid)?.state === 'awaiting-permission';
   if (r.queued) ui.toast('ok', asks ? 'She will read it once you have answered her' : 'She will read it when she is done');
-  else if (!r.accepted) ui.toast('warn', 'She did not take that up', 'Nothing says she read it. A command for Claude Code (/…) belongs in her terminal.');
-  return r.accepted && r.resent ? 'resent' : r.accepted || r.queued === true;
+  else if (!r.accepted) throw new NotTaken('She did not take that up', 'Nothing says she read it. A command for Claude Code (/…) belongs in her terminal.');
+  return r.accepted && r.resent ? 'resent' : true;
 }
 
 /**
- * Hands her the owner's words. False, and said why, when she cannot take them (words typed into a question would answer it) or did not. When
+ * Hands her the owner's words. Throws why when she cannot take them (words typed into a question would answer it) or did not. When
  * the reply is lost they are sent again until there is one: until then they are on their way (sent.ts). `resent`: she read them, and the event
  * of hers that shows them has been, or never comes.
  */
-export async function tell(sid: string | null, words: string): Promise<boolean | 'resent'> {
+export async function tell(sid: string | null, words: string): Promise<true | 'resent'> {
   const s = wsManager.getState().sessions.find((x) => x.id === sid);
-  if (!s || !takesOrders(s)) { ui.toast('warn', 'She cannot take an order now', herStatus(s ?? null, { hour: new Date().getHours(), cards: wsManager.getState().cards, fleet: wsManager.getState() }).text); return false; }
+  if (!s || !takesOrders(s)) throw new NotTaken('She could not take that', herStatus(s ?? null, { hour: new Date().getHours(), cards: wsManager.getState().cards, fleet: wsManager.getState() }).text);
   // Sent now they would be lost, or come back after the owner has gone on writing.
-  if (!wsManager.getState().connected) { ui.toast('warn', 'She is out of reach', 'This page has no connection to Fleet just now: nothing was sent.'); return false; }
+  if (!wsManager.getState().connected) throw new NotTaken('She was out of reach', 'This page had no connection to Fleet: nothing was sent.');
   speaker.unlock();
   speaker.stop();
-  return taken(s.id, await sendPrompt(LINE, s.id, words, !STICKER_LINE.test(words)));
+  const own = !STICKER_LINE.test(words), r = await sendPrompt(LINE, s.id, words, own);
+  if (r.cut && own) throw new Error(CUT);
+  return taken(s.id, r);
 }
 
 /**

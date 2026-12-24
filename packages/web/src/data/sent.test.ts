@@ -18,8 +18,8 @@ test('words that come back stand before what is written, in the order they were 
   box.set('');
   box.putBack('one', null);
   box.set('one now');
-  box.putBack('two');
-  assert.deepEqual([box.get(), box.back()], ['two\none now', [{ text: 'two', why: '' }, { text: 'one', why: null }]]);
+  box.putBack('two', 'it asks');
+  assert.deepEqual([box.get(), box.back()], ['two\none now', [{ text: 'two', why: 'it asks' }, { text: 'one', why: null }]]);
   box.set('');
   assert.ok(drawn > 0);
 });

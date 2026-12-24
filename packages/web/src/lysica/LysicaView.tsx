@@ -6,18 +6,18 @@
 // she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck and a try can help.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DecisionCard, FleetState, SessionInfo } from '@fleet/protocol';
-import { ApiError, errorText, lysicaApi, named, NotKnown, stillAsked, ui, useCommander, useLocal, useOnItsWay, whyNotAnswered, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
+import { ApiError, errorText, lysicaApi, named, stillAsked, ui, useCommander, useLocal, useOnItsWay, whyNotAnswered, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
 import { askedBy, asksItsFolder, Icon, PageLink, StateBadge, accountLabel, burst, navigate, stateWords, TrustButton, useFleet, useLost, useTick } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
-import { isPrompt, lastReplyId, LINE, newestId, noAnswer, refusedEvent, stillPending, threadFrom, UNHEARD, UNSENT, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
+import { isPrompt, lastReplyId, LINE, newestId, refusedEvent, stillPending, threadFrom, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
 import { Composer } from './Composer.tsx';
 import { canWake, DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
 import { isNight, moodFor } from './mood.ts';
 import { Thread } from './Thread.tsx';
 import { useLysica, useManifest } from './useLysica.ts';
-import { recorder, speaker, tell, useSaid, useVoice } from './talk.ts';
+import { notReached, recorder, speaker, tell, useSaid, useVoice } from './talk.ts';
 import { Recorder } from './voice.ts';
 
 export function LysicaView() {
@@ -94,7 +94,7 @@ export function LysicaView() {
     const drop = () => setPending((p) => withUnsent(p, mine.id));
     setLastTouch(Date.now());
     setPending((p) => withSent(p, mine));
-    try { const told = await tell(sid, text); if (!told || told === 'resent') drop(); return !!told; } catch (e) {
+    try { if (await tell(sid, text) === 'resent') drop(); } catch (e) {
       drop();
       const record = e instanceof ApiError ? refusedEvent(e.body) : null; // every caller toasts what it throws
       if (record !== null) setToasted((x) => [...x, record]);
@@ -102,7 +102,7 @@ export function LysicaView() {
     }
   };
   const fail = (what: string, why?: string) => ui.toast('err', what, why);
-  const send = (text: string) => void say(text).catch((e) => (e instanceof NotKnown ? fail(UNHEARD, noAnswer(e.back)) : fail(UNSENT, errorText(e))));
+  const send = (text: string) => void say(text).catch((e) => fail(...notReached(e)));
   const shut = async (e: unknown, her: SessionInfo) => { const why = await whyNotAnswered(e, stillAsked.trust(her)); if (why !== null) fail('Your answer did not go through', why); };
   const workers = fleet.sessions.filter((x) => x.role === 'worker' && x.state !== 'exited');
   const asked = askedBy(fleet.cards);

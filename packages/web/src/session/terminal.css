@@ -23,7 +23,6 @@
 .session-header .meta { margin-top: 0; row-gap: 6px; }
 /* What Claude was told last: two lines of it, all of it by a tap (LastAnswer.tsx). */
 button.last-prompt { display: block; width: 100%; min-height: var(--press); padding: 8px 0 0; border-width: 1px 0 0; background: none; font-family: inherit; text-align: left; cursor: pointer; }
-.two-lines { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 @container panel (min-width: 901px) {
   /* The terminal takes what the keys and the prompt box leave of the panel, so both stand in sight under it. */

@@ -82,6 +82,7 @@ section { margin-bottom: 22px; }
 .small { font-size: 12px; }
 .nowrap { white-space: nowrap; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.two-lines { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 /* A name someone gave: whole, on as many lines as it needs. */
 .name { min-width: 0; overflow-wrap: anywhere; }
 .error { color: var(--err); margin-top: 8px; font-size: 13px; }

@@ -167,6 +167,17 @@ test('an answer that does not name the message is none of its: it is asked again
     assert.deepEqual([shows(p), kept()], [['build it', false, null, NOBODY], []]);
     await type(p, '');
   }
+  // Logged out meanwhile: that can end, and the hub still knows what became of it.
+  let asks = 0;
+  hub.set('/api/sessions/s/prompt', (body, query) => { if (!asks++) { void Promise.resolve().then(() => route(body, query)).catch(() => {}); throw new TypeError('Failed to fetch'); } throw refusal('login', 401); });
+  at.says = () => { throw refusal(ASKS); };
+  await send(p, 'and test it');
+  await wait(700_000);
+  assert.deepEqual([shows(p), kept().length], [['', true, null, null], 1]);
+  hub.set('/api/sessions/s/prompt', route);
+  await wait(3500);
+  assert.deepEqual([shows(p), kept()], [['and test it', false, null, ASKS], []]);
+  await type(p, '');
   await p.close();
 });
 

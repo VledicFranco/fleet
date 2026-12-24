@@ -54,7 +54,7 @@ export function Dock({ lost }: { lost: boolean }) {
     // What is answered was read. One that came while the owner was already speaking or writing was not: it stays.
     const about = shown && shown.at <= begun ? shown : null;
     setAsked({ text, about });
-    try { const told = await tell(sid, text); if (told) read(about); if (told !== true) setAsked(null); return !!told; } catch (e) { setAsked(null); throw e; }
+    try { const told = await tell(sid, text); read(about); if (told === 'resent') setAsked(null); } catch (e) { setAsked(null); throw e; }
   };
   const dismiss = () => { read(shown); speaker.stop(); };
   const over = shown !== asked?.about ? shown : null;

@@ -1,5 +1,6 @@
 // Lysica on a phone (UX.md «What asks, and what Lysica says»): what comes never takes away what is being read, a long answer is
-// shown from its beginning, the width is for the words, why she cannot wake is said whole, and Send never leaves the screen.
+// shown from its beginning, the width is for the words, why she cannot wake is said whole, and Send never leaves the
+// screen, nor why words to her came back.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
 import { login } from '../src/ui.ts';
@@ -151,6 +152,38 @@ test('on the smallest phone Send stays at the right end of her line, also with t
   expect((await page.getByTestId('lys-stickerbar').boundingBox())!.height, 'a row of stickers is in sight').toBeGreaterThan(70);
   await page.screenshot({ path: test.info().outputPath('phone-stickers.png'), animations: 'disabled' });
   await page.context().close();
+});
+
+test('on the smallest phone and on one on its side, why words to her came back is in sight under her line once its toast is gone, and her line and Send are whole', async ({ browser }) => {
+  const STOP = 'A Stop came after this was sent, so nothing was typed: send it again if you still want it', KEYS = 'Keys came into its terminal after this was sent, and it would go in with what they wrote as one: send it again once that is sent or cleared';
+  for (const [width, height] of [[320, 568], [844, 390]]) {
+    const page = await phone(browser, { width, height }), line = page.getByTestId('lys-input'), why = page.getByTestId('lys-back');
+    const refuse: Array<() => Promise<void>> = [];
+    await page.route('**/api/sessions/*/prompt', (r) => { const { mark } = r.request().postDataJSON() as { mark: string }, error = refuse.length === 2 ? KEYS : STOP; refuse.push(() => r.fulfill({ status: 409, json: { error, mark } })); });
+    const send = async (...all: string[]) => {
+      const before = refuse.length;
+      for (const words of all) { await line.fill(words); await page.getByTestId('lys-send').tap(); }
+      await expect.poll(() => refuse.length).toBe(before + all.length);
+      for (const no of refuse.slice(before)) await no();
+      await expect(page.getByTestId('toast')).toHaveCount(0, { timeout: 30_000 });
+    };
+    /** How much of it stands in her panel, in pixels, and how much it scrolls. */
+    const inSight = (id: string) => page.getByTestId(id).evaluate((e) => { const b = e.getBoundingClientRect(), p = e.closest('.lys-panel')!.getBoundingClientRect(); return { shown: Math.round(Math.min(b.bottom, p.bottom) - Math.max(b.top, p.top)), high: Math.round(b.height), scrolls: e.scrollHeight - e.clientHeight }; });
+    const whole = async (id: string) => { const { shown, high } = await inSight(id); expect(shown, `${id} at ${width}x${height}`).toBe(high); };
+    await send('start the tests on the shop');
+    await expect(why).toHaveText(STOP);
+    for (const id of ['lys-back', 'lys-input', 'lys-send']) await whole(id);
+    expect((await inSight('lys-back')).scrolls, 'none of it is cut').toBeLessThan(2);
+    await page.screenshot({ path: test.info().outputPath(`phone-why-${width}.png`), animations: 'disabled' });
+    // Two long ones, for two reasons: more than there is room for scrolls.
+    await send('and then the docs, word for word as they are written, with every picture and every table that is in there', 'and the shop');
+    await expect(why).toContainText('«and the shop»');
+    for (const id of ['lys-back', 'lys-input', 'lys-send']) await whole(id);
+    expect((await inSight('lys-back')).shown, 'two lines of it at least').toBeGreaterThan(30);
+    await page.screenshot({ path: test.info().outputPath(`phone-why-two-${width}.png`), animations: 'disabled' });
+    await line.fill('');
+    await page.context().close();
+  }
 });
 
 test('it opens at the first line of her newest answer when that is longer than the view, on a phone and a wide screen; at its end once the owner said something since', async ({ browser }) => {

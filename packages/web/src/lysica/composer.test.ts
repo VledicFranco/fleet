@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { ApiError, type LysicaManifest } from '../data/index.ts';
 import { calls, draw, happens, hub, microphone, newPage, seen, wait, type Drawn } from '../page.testkit.ts';
 import { Composer } from './Composer.tsx';
-import { recorder, speaker } from './talk.ts';
+import { NotTaken, recorder, speaker } from './talk.ts';
 
 microphone();
 
@@ -13,7 +13,7 @@ const manifest = { avatar: { size: 1, moods: {} }, stickers: [{ id: 'wave', file
 /** What becomes of words handed to her: taken, not now (the page knows), or refused by the hub. */
 type Fate = 'taken' | 'not now' | 'refused';
 let sent: string[] = [], fate: Fate = 'taken';
-const onSend = async (words: string) => { sent.push(words); if (fate === 'refused') throw new ApiError(409, 'she is restarting', {}); return fate === 'taken'; };
+const onSend = async (words: string) => { sent.push(words); if (fate === 'refused') throw new ApiError(409, 'she is restarting', {}); if (fate === 'not now') throw new NotTaken('She could not take that', 'Waking up'); };
 let stopped = 0;
 const line = (key: string, compact = false, voice = true, disabled = false, busy = false) => createElement(Composer, { key, compact, busy, disabled, voice, manifest, onStop: () => { stopped++; }, onError: () => undefined, onSend });
 const type = (p: Drawn, value: string) => p.fire('lys-input', 'onChange', { target: { value } });

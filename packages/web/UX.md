@@ -273,7 +273,7 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - Who a commander is, is said to the owner in a few words, not in those written to her; one the owner made keeps their own. On a
   phone every choice is in sight at once. A dialog where a tap on a choice is all there is to do has no «Done»: its cross closes it.
 - A failure's toast says what did not happen («She could not be woken»), with the reason under it. Where there is too little room
-  the stickers give way, never the line to her and its buttons.
+  the stickers give way, never the line to her and its buttons. Why words are back in that line stands under it; on a short screen the conversation makes room for it, and a long one scrolls.
 - What she was about to do when Claude Code asked is told as a question, never as done. A time has no seconds, and its day when
   that is not today. On a phone the width is for her words: no portrait beside each of them.
 
@@ -332,8 +332,9 @@ A click that got no answer says «Fleet is out of reach: nothing came back.», n
 whose answer was lost nothing is said that is not known**: the page sends it again until it has one, and it goes in only once
 («Fleet keeps trying. It goes in only once», with two lines of its words at most: it lies over a phone's page).
 Words come back to their box only when they were refused, or when nobody can tell whether they arrived. Why, or that and where to look, is
-said for as long as the box begins with them, of each by its words where they came back for more than one reason; on a session's page also when it is
-opened later, but not after a reload. What becomes of a message whose box is not on screen, as when the page opened anew on the map, a toast says and names the session; that it
+said under the box for as long as it begins with them, of each by its words where they came back for more than one reason: on a session's page and at the line to
+Lysica alike, also when that page, her dock or her panel is opened later, but not after a reload. At her line a toast says it too as they come back, for a question of hers can
+take that line's place in the same moment. What becomes of a message whose box is not on screen, as when the page opened anew on the map, a toast says and names the session; that it
 went in is no news. **Keys that
 may be lost** are said on the prompt box, the one place of a session's page that is in sight wherever a phone is scrolled, and the
 terminal's end is brought into sight over it; none follow them until «Go on typing» or a tap on the terminal, so that no command
@@ -393,7 +394,7 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
   tooltip and opened. A menu (a `select`) is the one control that cuts its own line, being drawn by the browser: it is
   never wider than its place, and its list shows each name whole.
 - A toast stands where nothing is pressed: at the left of the foot, and up to 1000 px under the top bar, and under the notes there. One that says what
-  went wrong stays 12 s, the others 5, and any of them as long as it takes to read (60 ms a letter, 30 s at most). On a phone it covers «Show everything» for that long.
+  went wrong stays 12 s, the others 5, and any of them as long as it takes to read (60 ms a letter, 30 s at most). That is time the page is looked at, and begins anew as the owner comes back to it: what was said behind their back is there to be read. At most four stand. On a phone it covers «Show everything» for that long.
 
 ## Glass
 

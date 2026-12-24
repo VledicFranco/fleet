@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { NOBODY_KNOWS, NOT_TAKEN, reads, sendFrom, useDraft, useOnItsWay, type Sent } from '../data/index.ts';
-import { Icon, Kbd, useLost } from '../kit/index.ts';
+import { Icon, Kbd, useLost, WhyBack } from '../kit/index.ts';
 import { isLysica, useWriting } from '../lysica/index.ts';
 import { KeysLost } from './KeysLost.tsx';
 
@@ -23,7 +23,6 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
     setSent({ text: words, queued: r.queued === true });
   };
   const { sending: busy, looking } = useOnItsWay(s.id, { taken, failed: () => { /* why stands with the words that are back */ } });
-  const whys = [...new Set(back.map((b) => b.why))].filter((why) => why !== '');
   const lost = useLost() !== null;
   const disabled = s.state === 'exited';
   const waits = asks ?? (lost ? 'Fleet is out of reach' : null);
@@ -60,11 +59,7 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
       )}
       {sent && <div className="muted small" role="status" data-testid="composer-sent">{!sent.queued ? NOT_TAKEN : asks ? 'Sent. Claude reads it once you have answered what it asks.' : 'Sent. Claude is working and reads it when it is done.'}</div>}
       {waits && (text.trim() || !sent) && <div className="muted small" role="status" data-testid="composer-waits">{waits}.{text.trim() ? ' What you wrote stays here.' : ''}</div>}
-      {whys.length > 0 && (
-        <div className="error" data-testid="composer-error">
-          {whys.map((why) => <div key={String(why)}>{whys.length > 1 && <b className="two-lines">{back.filter((b) => b.why === why).map((b) => `«${b.text}»`).join(' ')}</b>}{why ?? NOBODY_KNOWS}</div>)}
-        </div>
-      )}
+      <WhyBack back={back} unknown={NOBODY_KNOWS} testId="composer-error" />
     </div>
   );
 }
