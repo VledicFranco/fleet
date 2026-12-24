@@ -4,7 +4,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { draw, newPage, wait } from '../page.testkit.ts';
+import { draw, frames, newPage, wait } from '../page.testkit.ts';
 import type { Pending, ThreadItem } from './chat.ts';
 import type { HistoryLoad } from './her.ts';
 import { Thread } from './Thread.tsx';
@@ -297,6 +297,35 @@ test('on its way to an answer of hers the page goes on there, whatever comes aft
   await says(120);
   assert.deepEqual([went, isNew()], [[], true]);
   await p.close();
+});
+
+test('a smooth move that the browser drops on the way to her answer is brought to its end; one that runs is not cut short, however slowly it does, and nobody is taken from where their hand or something else brought them', async () => {
+  for (const then of ['dropped at once', 'dropped on the way', 'the wheel', 'taken further away'] as const) {
+    newPage();
+    const items = [60, 61, 70].map(answer), went: [string, number][] = [], p = await draw(thread(her(null), [...items]));
+    await p.lay('lys-thread', { clientHeight: 40, scrollHeight: 5000, scrollTop: 4960, scrollTo(this: { scrollTop: number }, o: { top: number; behavior: string }) { went.push([o.behavior, o.top]); if (o.behavior === 'instant') this.scrollTop = o.top; } } as never);
+    await wait(1000);
+    await p.lay('lys-thread', { scrollHeight: 6000 }, false);
+    items.push(answer(80));
+    went.length = 0;
+    await p.show(thread(her(null), [...items]));
+    const goal = went[0][1], at = async (part: number) => { await p.lay('lys-thread', { scrollTop: goal + (4960 - goal) * part }); await p.fire('lys-thread', 'onScroll'); };
+    await frames(200);
+    assert.deepEqual(went, [['smooth', goal]], 'a move has its time to begin, on a quick screen too');
+    if (then !== 'dropped at once') for (const part of [0.9, 0.7, 0.5]) { await at(part); await frames(20); await wait(2000); }
+    assert.equal(went.length, 1, `${then}: it runs, a step in two seconds`);
+    if (then === 'the wheel') await p.fire('lys-thread', 'onWheel');
+    if (then === 'taken further away') await at(0.8);
+    await wait(1000);
+    await frames(40);
+    const brought = then.startsWith('dropped');
+    assert.deepEqual(went.slice(1), brought ? [['instant', goal]] : [], then);
+    await p.fire('lys-thread', 'onScroll');
+    await wait(5000);
+    await frames(200);
+    assert.equal(went.length, brought ? 2 : 1, `${then}: and that is all`);
+    await p.close();
+  }
 });
 
 test('what comes after her long answer before the page is there, that her turn stopped or a note, is told as well: in another app a page never arrives', async () => {

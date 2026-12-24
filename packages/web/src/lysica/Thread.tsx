@@ -104,6 +104,9 @@ function Asks({ q }: { q: NonNullable<ReturnType<typeof useQuestion>> }) {
 const NEAR_PX = 80;
 /** How long a smooth move goes on at the least: what comes until then belongs to it. */
 const GLIDE_MS = 800;
+/** Drawn frames in a row in which a smooth move stands still before it counts as dropped. Frames and not time: on one processor shared by four
+ * browsers a move that was running stood for up to 2.1 s, and for 3 frames at the most. */
+const DROPPED_FRAMES = 30;
 
 /** Calls `tell` when another `on` is about to be drawn, while all still stands where it did: no hook can read that. */
 class Before extends Component<{ on: string; tell: () => void; children: ReactNode }> {
@@ -135,7 +138,7 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
   const glide = useRef<{ to: number | null; until: number; there: boolean } | null>(null), moving = () => (glide.current && (!glide.current.there || Date.now() < glide.current.until) ? glide.current : null);
   /** What the last move went to, and how far down that was; null: nothing is held in place. */
   const stood = useRef<{ to: number | null; top: number } | null>(null);
-  const [fresh, setFresh] = useState<Fresh | null>(null);
+  const frame = useRef(0), [fresh, setFresh] = useState<Fresh | null>(null);
   const key = [items.length, items[0]?.id, items.at(-1)?.id, history, mine, rest].join(' ');
   /** To the first line of the answer `id`, or to the end when that shows all of it. */
   const go = (id: number | null, opening = false) => {
@@ -147,6 +150,21 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
     // What lies above where it goes, or under it, is still to be read; at the end all of it is.
     setFresh((f) => (f && f.to !== id && (f.above || (id !== null && (f.to ?? Infinity) > id)) ? f : null));
     if (smooth || Math.abs(b.scrollTop - top) >= 1) b.scrollTo({ top, behavior: smooth ? 'smooth' : 'instant' });
+    cancelAnimationFrame(frame.current);
+    if (smooth) arrive();
+  };
+  /** A browser can drop a smooth move and tells nobody: one that stands still short of where it goes is brought there. Not while the page is
+   * hidden, for nothing is drawn then, and not once something else took it further away from there. Known limit: who that took nearer is brought there too. */
+  const arrive = (left = Infinity, still = 0) => {
+    frame.current = requestAnimationFrame(() => {
+      const g = glide.current;
+      if (!g || g.there) return;
+      const now = Math.abs(box.current!.scrollTop - stood.current!.top);
+      if (now < left) arrive(now);
+      else if (now > left + 2) return;
+      else if (still < DROPPED_FRAMES || Date.now() < g.until) arrive(left, still + 1);
+      else go(g.to, true);
+    });
   };
   const grew = useRef(() => undefined as void);
   grew.current = () => {
@@ -162,7 +180,7 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
     const watch = new ResizeObserver(() => grew.current());
     watch.observe(box.current!);
     watch.observe(lines.current!);
-    return () => watch.disconnect();
+    return () => { watch.disconnect(); cancelAnimationFrame(frame.current); };
   }, []);
   const before = () => {
     const b = box.current!, top = b.scrollTop, all = [...at.current.values()].map((e): [HTMLElement, number] => [e, e.offsetTop - b.offsetTop]).sort((x, y) => x[1] - y[1]);

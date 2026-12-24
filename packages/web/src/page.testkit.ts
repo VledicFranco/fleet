@@ -125,6 +125,13 @@ put('ResizeObserver', class {
   disconnect() { watching.delete(this.told); }
 });
 
+const drawing = new Map<number, () => void>();
+let asked = 0;
+put('requestAnimationFrame', (fn: () => void) => { drawing.set(++asked, fn); return asked; });
+put('cancelAnimationFrame', (n: number) => { drawing.delete(n); });
+/** The page is drawn `n` times, at one moment of its clock. Without this it never is, as while it is hidden. */
+export const frames = (n: number): Promise<void> => act(async () => { for (; n > 0; n--) { const now = [...drawing.values()]; drawing.clear(); for (const fn of now) fn(); } });
+
 /** A microphone that hears a few words each time, and what writes a recording down for the hub: for who asks for it. */
 export function microphone(): void {
   put('MediaRecorder', class {
@@ -212,6 +219,7 @@ export function newPage(): void {
   mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
   kept.clear();
   hub.clear();
+  drawing.clear();
   calls.length = 0;
   scrolls.length = 0;
   brought.length = 0;
