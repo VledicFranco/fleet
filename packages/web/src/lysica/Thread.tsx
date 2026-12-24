@@ -197,11 +197,12 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
     else if (!then || (then.history !== stage && (!then.ids.size || from.end))) go(answer, true);
     else if (mine > then.mine) go(null);
     else if (under || from.end) {
-      // An answer of hers that it is on its way to is unread until it is there: it goes on to that one, and what comes after it is told.
-      const kept = under && !under.there && now !== null && under.to !== null && at.current.has(under.to) ? under.to : null;
+      // An answer of hers that it is on its way to is unread until it is there: it goes on to that one, and what comes after it is told. Known
+      // limits: one just reached is passed by the next that comes within GLIDE_MS, and a note at the end by a long answer right after it.
+      const kept = under && !under.there && under.to !== null && at.current.has(under.to) ? under.to : null;
       go(kept ?? now ?? under?.to ?? null);
-      const { top } = stood.current!, untold = told.filter((i) => isAbove(i, top) || (kept !== null && i.id >= now!));
-      if (untold.length) unseen(untold.find((i) => i.kind === 'her') ?? untold[0], top);
+      const { top } = stood.current!, untold = told.filter((i) => isAbove(i, top) || (kept !== null && i.id > kept));
+      if (untold.length) unseen(untold.find((i) => i.kind === 'her') ?? untold.find((i) => isAbove(i, top)), top);
     } else if (told.length) unseen(told.find((i) => i.kind === 'her') ?? told.find((i) => isAbove(i, b.scrollTop)), b.scrollTop);
     was.current = { history: stage, ids: new Set(items.map((i) => i.id)), mine: Math.max(mine, then?.mine ?? 0), height: b.scrollHeight, view: b.clientHeight };
   }, [key]);

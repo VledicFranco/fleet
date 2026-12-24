@@ -261,7 +261,7 @@ Single letters are off as rule 7 says, and while a dialog is open. On Lysica's p
 - **What comes never takes away what is being read.** Lysica's conversation opens at her newest answer, and at its end once the owner said something
   since. It follows what comes while the reader is at its end (within 80 px), or once they send something. An answer longer than the view is shown
   from its first line, also when the page opens at it. For who reads further up nothing moves: «New» over the foot of the conversation goes to her
-  first answer of what came; where there is none, to the first line that came in above the view (a note, an error), else to the end. Nor does what
+  first answer of what came; where there is none, to the first line that came in above the view (a note, an error), else to the end. While the page is on its way to an answer of hers, it goes on there, and «New» tells what came after it. Nor does what
   comes in above, from while the hub was out of reach, move who reads on or stands at the end: what is a third down the view, at the end the last
   line, keeps its place. The arrow of «New» then points up, and it stays until they were there. Where «Stop driving» over her page leaves the conversation less than that button's height (24 px at 568x320, 320x568 and 412x400), it lies over the lower part of a tab until it goes: not quite half of «Stickers», at 412x400 of «Conversation». Her earlier conversation is
   no news, however late it comes, also when it did not load at first: it moves only who stands at the end, to her newest answer, and who is on the way somewhere arrives there. A sticker or a picture that comes after its words moves nobody from

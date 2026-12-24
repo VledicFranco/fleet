@@ -299,6 +299,25 @@ test('on its way to an answer of hers the page goes on there, whatever comes aft
   await p.close();
 });
 
+test('what comes after her long answer before the page is there, that her turn stopped or a note, is told as well: in another app a page never arrives', async () => {
+  for (const kind of ['error', 'note'] as const) {
+    newPage();
+    const items = [60, 61, 70].map(answer), p = await draw(thread(her(null), [...items]));
+    await p.lay('lys-thread', { clientHeight: 40, scrollHeight: 5000, scrollTop: 4960, scrollTo: () => undefined } as never);
+    await wait(1000);
+    await p.lay('lys-thread', { scrollHeight: 6000 }, false);
+    items.push(answer(80));
+    await p.show(thread(her(null), [...items]));
+    assert.equal(p.text('lys-new'), null, 'the page is on its way to the answer');
+    await wait(1000);
+    await p.lay('lys-thread', { scrollHeight: 6050 }, false);
+    items.push({ kind, id: 90, at: '', text: 'Her turn stopped' });
+    await p.show(thread(her(null), [...items]));
+    assert.equal(p.text('lys-new')?.trim(), 'New', kind);
+    await p.close();
+  }
+});
+
 test('her first answers of all: one longer than the view is gone to at the top and not above it, where the page would never get to; two short ones at once are both in view, and nothing is new', async () => {
   const idle = { ...her(null), state: 'idle' } as SessionInfo, went: number[] = [];
   const p = await draw(thread(idle, []));
