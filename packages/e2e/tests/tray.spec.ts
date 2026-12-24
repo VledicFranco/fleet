@@ -1,9 +1,9 @@
 // The tray while the page moves under a finger (UX.md rule 2): the sheet on a phone shares the foot of the page with what
 // Lysica says, so her words push it up and closing them lets it down, and no tap that was on its way answers another question.
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { FleetEvent, SessionInfo } from '@fleet/protocol';
+import type { SessionInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
 import { login } from '../src/ui.ts';
 
@@ -12,11 +12,7 @@ test.beforeAll(async () => {
   fleet = await Fleet.start({ nodes: ['alpha'] });
   await fleet.loggedInAccount('alpha', 'main');
   for (const name of ['api', 'site', 'notes']) await fleet.readyWorker('alpha', name);
-  const { id } = await fleet.ok<SessionInfo>('POST', '/api/lysica', {});
-  const until = (is: (s: SessionInfo) => boolean, what: string) => fleet.waitFor((st) => st.sessions.some((s) => s.id === id && is(s)), 30_000, what);
-  await until((s) => s.gate === 'trust' || s.state === 'idle', 'Lysica at her gate');
-  if ((await fleet.session('Lysica')).gate === 'trust') await fleet.ok('POST', `/api/sessions/${id}/trust`);
-  await until((s) => s.state === 'idle', 'Lysica ready');
+  await fleet.readyLysica();
 });
 test.afterAll(async () => { await fleet?.stop(); });
 
@@ -206,12 +202,14 @@ test('a worker asks about a file whose path is as long as the screen: on a short
       await expect.poll(() => wrong(page, root, [...answers]), { message: `${root} at 360x${height}` }).toEqual([]);
     }
   }
-  // A tap on the words shows all of it where it stands, and its answers under its end.
+  // A tap on the words, or Enter, shows all of it where it stands, and its answers under its end. The keyboard goes with it, and its place is seen.
   for (const [root, hash] of [[panel, `#/session/${s.id}`], [sheet, '#/']]) {
     await page.goto(`${fleet.url}/${hash}`);
     const at = page.locator(root), lines = at.getByTestId('asked-lines');
-    await at.getByTestId('asked-more').tap();
+    if (root === panel) { await at.getByTestId('asked-more').focus(); await page.keyboard.press('Enter'); } else await at.getByTestId('asked-more').tap();
     await expect(at.getByTestId('asked-more')).toHaveCount(0);
+    await expect(lines).toBeFocused();
+    expect(await lines.evaluate((e) => { const { outlineStyle, outlineWidth } = getComputedStyle(e); return outlineStyle === 'none' ? 'no line' : `${outlineStyle} ${outlineWidth}`; })).toBe(root === panel ? 'solid 2px' : 'no line');
     expect(await lines.evaluate((e) => e.scrollHeight - e.clientHeight), 'nothing of it is hidden').toBeLessThanOrEqual(1);
     await expect(lines).toHaveText(/price\.ts$/);
     await page.screenshot({ path: test.info().outputPath(`long-path-opened-${root === sheet ? 'sheet' : 'panel'}.png`), animations: 'disabled' });
@@ -368,81 +366,5 @@ test('she asks in her own panel on a short phone: the question and its answers a
   await expect(yes).not.toHaveAttribute('aria-disabled', 'true');
   await yes.tap();
   await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.state === 'idle'), 20_000, 'and so is the long one');
-  await ctx.close();
-});
-
-test('she wants to reach a website, on a short phone: what the yes that stops the asking allows is whole in sight wherever its button is, also while she drives every worker', async ({ browser }) => {
-  const her = await fleet.session('Lysica');
-  const page = await (await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 375, height: 553 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
-  await login(page, fleet);
-  await page.goto(`${fleet.url}/#/lysica`);
-  /** What of her question is not whole in sight, of these: a finger on its first and its last line would touch something else. */
-  const hidden = (ids: string[]) => page.evaluate((all) => all.filter((id) => {
-    const e = document.querySelector(`[data-testid="${id}"]`), b = e?.getBoundingClientRect();
-    return !e || !b || ![b.top + 3, b.bottom - 3].every((y) => e.contains(document.elementFromPoint(b.x + 20, y)));
-  }), ids);
-  const stops = (host: string) => `The yes that stops asking: «Yes, and don't ask again for ${host}»`, unread = `${'a-long-name.'.repeat(8)}example.com`;
-  for (const [host, says] of [...['api.github.com', 'my-shop-assets.s3.eu-central-1.amazonaws.com', `${'pictures-of-the-spring.'.repeat(3)}aws.example.com`].map((h) => [h, stops(h)]), [unread, 'Fleet cannot read what the yes that stops asking would allow: see its terminal']]) {
-    await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: `reach ${host}` });
-    for (const drive of [false, true]) {
-      await fleet.ok('POST', '/api/lysica/drive', { drive });
-      await expect(page.getByTestId('panel').getByTestId('lys-drive-warning')).toBeVisible({ visible: drive });
-      for (const [width, height] of [[375, 553], [360, 560], [320, 568], [360, 592], [360, 650], [360, 690], [360, 701], [360, 810], [390, 844]]) {
-        await page.setViewportSize({ width, height });
-        await expect(page.getByTestId('lys-lasting')).toHaveText(says);
-        await expect.poll(() => hidden(['lys-lasting', 'lys-allow', 'lys-deny', 'lys-allow-always']), { message: `${host} at ${width}x${height}, driving: ${drive}` }).toEqual([]);
-        expect(await page.getByTestId('lys-permission').evaluate((e) => e.scrollHeight - e.clientHeight), 'nothing is scrolled to').toBeLessThan(2);
-      }
-      await page.setViewportSize({ width: 375, height: 553 });
-      await page.screenshot({ path: test.info().outputPath(`phone-she-reaches-${host.length}-${drive}.png`), animations: 'disabled' });
-    }
-    await expect(page.getByTestId('lys-deny')).not.toHaveAttribute('aria-disabled', 'true');
-    await page.getByTestId('lys-deny').tap();
-    await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.state === 'idle'), 20_000, 'refused');
-  }
-  await fleet.ok('POST', '/api/lysica/drive', { drive: false });
-  await page.context().close();
-});
-
-test('a worker that wants to reach two websites asks for each by its name on a phone, and a plan reads as a plan', async ({ browser }) => {
-  const { id } = await fleet.session('site');
-  const ask = async (text: string, tool: string) => {
-    await fleet.ok('POST', `/api/sessions/${id}/prompt`, { text });
-    await fleet.waitFor((st) => st.sessions.some((s) => s.id === id && s.pendingPermission?.tool === tool), 20_000, text);
-  };
-  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
-  const page = await ctx.newPage();
-  await login(page, fleet);
-  const card = page.getByTestId('needs-you').getByTestId('need-site'), yes = card.getByTestId('quick-approve');
-  const tap = async () => { await expect(yes).not.toHaveAttribute('aria-disabled', 'true'); await yes.tap(); };
-  /** Whether what is asked in there is set in a terminal's letters, and where its lines break. */
-  const letters = (where: Locator) => where.getByTestId('asked-lines').evaluate((e) => [getComputedStyle(e).fontFamily.includes('monospace'), getComputedStyle(e).wordBreak]);
-  await ask('reach files.example.com other.example.com', 'the network');
-  await expect(card).toContainText('Wants to reach files.example.com');
-  expect(await letters(card.getByTestId('decision-exact')), 'a name alone stands as a command does').toEqual([true, 'break-all']);
-  await page.screenshot({ path: test.info().outputPath('phone-website.png'), animations: 'disabled' });
-  await tap();
-  await expect(card).toContainText('Wants to reach other.example.com');
-  // In its own panel, beside the yes that stops the asking, what that one allows; and the audit log keeps it.
-  await page.goto(`${fleet.url}/#/session/${id}`);
-  const more = page.getByTestId('perm-2');
-  await expect(page.getByTestId('perm-asked')).toHaveText('Wants to reach other.example.com');
-  await expect(page.getByTestId('perm-lasting')).toHaveText('The yes that stops asking: «Yes, and don\'t ask again for other.example.com»');
-  expect(await letters(page.getByTestId('perm-asked')), 'and so is what is said of a website').toEqual([false, 'normal']);
-  await expect(more).not.toHaveAttribute('aria-disabled', 'true');
-  await page.screenshot({ path: test.info().outputPath('phone-website-panel.png'), animations: 'disabled' });
-  await more.tap();
-  await fleet.waitFor((st) => st.sessions.some((s) => s.id === id && s.state === 'idle' && s.lastMessage === 'Reached files.example.com, other.example.com'), 20_000, 'both reached');
-  const answers = (await fleet.ok<{ events: FleetEvent[] }>('GET', '/api/audit?limit=100')).events.filter((e) => e.kind === 'audit.answer' && e.sessionId === id && (e.data as { permission: { tool: string } }).permission.tool === 'the network').map((e) => e.data as { choice: number; permission: { summary: string; always?: string } });
-  expect(answers.map((a) => [a.choice, a.permission.summary, a.permission.always]).sort()).toEqual([
-    [1, 'files.example.com', 'Yes, and don\'t ask again for files.example.com'], [2, 'other.example.com', 'Yes, and don\'t ask again for other.example.com'],
-  ]);
-  await page.goto(`${fleet.url}/#/`);
-  await ask('plan fill the table', 'ExitPlanMode');
-  await expect(card).toContainText('Wants to go ahead with its plan:\nfill the table');
-  expect(await letters(card.getByTestId('decision-exact')), 'a plan is words').toEqual([false, 'normal']);
-  await page.screenshot({ path: test.info().outputPath('phone-plan.png'), animations: 'disabled' });
-  await tap();
-  await fleet.waitFor((st) => st.sessions.some((s) => s.id === id && s.lastMessage === 'Plan approved'), 20_000, 'the plan goes on');
   await ctx.close();
 });

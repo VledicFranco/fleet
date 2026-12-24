@@ -23,8 +23,11 @@ export const askedText = (p: Asked): string => (p.tool === NETWORK || p.tool ===
 /** Of a website, what the button that stops the asking would allow; null where the question has no such answer. It stands by itself over the answers and never scrolls (app.css, .asked-lasting): that button is not to be seen without it. */
 export const lastingText = (p: Asked): string | null =>
   (p.tool !== NETWORK || p.always === undefined ? null : p.always ? `The yes that stops asking: «${p.always}»` : 'Fleet cannot read what the yes that stops asking would allow: see its terminal');
+/** Whether it is about a website. Its name says at its end whose site it is, and has 253 letters at most: it is never cut (asked.tsx, `whole`). */
+export const isSite = (p: Asked): boolean => p.tool === NETWORK;
 /** How `shown` of it is set (app.css): a plan and what is said of a website are words; a command, a file and a website's name alone stand as a terminal sets them. */
-export const askedClass = (p: Asked, shown: string): string => (p.tool === 'ExitPlanMode' || (p.tool === NETWORK && shown.includes(' ')) ? 'asked-for asked-words' : 'asked-for');
+export const askedClass = (p: Asked, shown: string): string =>
+  `asked-for${p.tool === 'ExitPlanMode' || (isSite(p) && shown.includes(' ')) ? ' asked-words' : ''}${isSite(p) ? ' asked-site' : ''}`;
 
 /**
  * Why a session needs the owner right now, or null. Nothing can be answered on a computer that is not `online`: until it is back its sessions ask for nothing.

@@ -356,6 +356,7 @@
   .lys:has(.lys-ask) .lys-drive small { display: none; }
   /* For what the yes that stops the asking allows, her picture, her name and how she is go too: the panel's title and the question say them. Her buttons stay, for it may send to her terminal. */
   .lys:has(.asked-lasting) .lys-stage > :is(.ava, .lys-name, .lys-status) { display: none; }
+  .lys-ask:has(> .asked-lasting) { gap: 6px; padding-block: 8px; }
 } }
 /* On the shortest her switch goes too: while it is on, «Stop driving» at the panel's head says so and turns it off. What is said there takes a line, and the tabs give theirs for it. */
 @media (max-height: 680px) { @container panel (max-width: 560px) {

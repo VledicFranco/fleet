@@ -96,6 +96,17 @@ export function drawnIn(el: Locator): Promise<{ lines: number; past: number; hid
   });
 }
 
+/** Whether the last letter of what stands there can be read as it stands: on the screen, with nothing over it. */
+export const endInSight = (what: Locator): Promise<boolean> => what.evaluate((e) => {
+  const all = document.createRange();
+  all.selectNodeContents(e);
+  const last = [...all.getClientRects()].at(-1)!;
+  return last.bottom <= innerHeight && e.contains(document.elementFromPoint(last.right - 3, last.bottom - 3));
+});
+
+/** A website's name of this many letters, of parts with a dash in them, so that it can break anywhere; its end says whose site it is. */
+export const longHost = (letters: number): string => `${'a-long-name.'.repeat(Math.ceil(letters / 12)).slice(0, letters - 12).replace(/[-.]$/, 'x')}.example.com`;
+
 /** Which of the keys, the prompt box and what a permission is answered with are not wholly in sight, with nothing over them from top to bottom. A key past the bar's edge is scrolled to. */
 export const covered = (page: Page): Promise<Array<string | null>> => page.locator('.keybar .btn-key, [data-testid="composer"], [data-testid="composer-send"], [data-testid="composer-waits"], .permission .btn').evaluateAll((all) => all.map((e) => {
   const r = e.getBoundingClientRect(), x = r.x + r.width / 2;

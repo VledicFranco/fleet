@@ -1,7 +1,6 @@
 // Lysica on a phone (UX.md «What asks, and what Lysica says»): what comes never takes away what is being read, a long answer is
 // shown from its beginning, the width is for the words, why she cannot wake is said whole, and Send never leaves the screen.
 import { test, expect, type Browser, type Page } from '@playwright/test';
-import type { SessionInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
 import { login } from '../src/ui.ts';
 
@@ -13,11 +12,7 @@ let her: string;
 test.beforeAll(async () => {
   fleet = await Fleet.start({ nodes: ['alpha'] });
   await fleet.loggedInAccount('alpha', 'main');
-  her = (await fleet.ok<SessionInfo>('POST', '/api/lysica', {})).id;
-  const until = (is: (s: SessionInfo) => boolean, what: string) => fleet.waitFor((st) => st.sessions.some((s) => s.id === her && is(s)), 30_000, what);
-  await until((s) => s.gate === 'trust' || s.state === 'idle', 'Lysica at her gate');
-  if ((await fleet.session('Lysica')).gate === 'trust') await fleet.ok('POST', `/api/sessions/${her}/trust`);
-  await until((s) => s.state === 'idle', 'Lysica ready');
+  her = (await fleet.readyLysica()).id;
 });
 test.afterAll(async () => { await fleet?.stop(); });
 

@@ -364,6 +364,9 @@ test('the command a permission is about is set apart from what is wanted with it
   // A plan is set apart as well, and is words, not a command.
   const plan = '# The plan\n\n1. Write one file.', planning = session('api', plan);
   await p.show(tray(true, { ...planning, pendingPermission: { ...planning.pendingPermission!, tool: 'ExitPlanMode' } }));
-  assert.deepEqual([p.text('decision-exact'), p.props('decision-exact').className], [plan, 'asked-for asked-words']);
+  assert.deepEqual([p.text('decision-exact'), p.props('decision-exact').className, p.props('asked-lines').className], [plan, 'asked-for asked-words', 'asked-lines']);
+  // A website's name says at its end whose site it is: it is never cut.
+  await p.show(tray(true, { ...planning, pendingPermission: { ...planning.pendingPermission!, tool: 'the network', summary: 'files.example.com' } }));
+  assert.deepEqual([p.text('decision-exact'), p.props('decision-exact').className, p.props('asked-lines').className], ['files.example.com', 'asked-for asked-site', 'asked-lines open']);
   await p.close();
 });

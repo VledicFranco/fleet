@@ -263,6 +263,16 @@ export class Fleet {
     await this.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle'), 15_000, `${name} idle`);
     return this.session(name);
   }
+
+  /** Wakes Lysica and lets her into her folder; returns her idle session. */
+  async readyLysica(): Promise<SessionInfo> {
+    const { id } = await this.ok<SessionInfo>('POST', '/api/lysica', {});
+    const until = (is: (s: SessionInfo) => boolean, what: string) => this.waitFor((st) => st.sessions.some((s) => s.id === id && is(s)), 30_000, what);
+    await until((s) => s.gate === 'trust' || s.state === 'idle', 'Lysica at her gate');
+    if ((await this.session('Lysica')).gate === 'trust') await this.ok('POST', `/api/sessions/${id}/trust`);
+    await until((s) => s.state === 'idle', 'Lysica ready');
+    return this.session('Lysica');
+  }
 }
 
 async function stopProc(p: ChildProcess | null, signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {

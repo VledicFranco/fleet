@@ -4,7 +4,7 @@ import { createElement, useState, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { answer, errorText, notAnswered, ui } from '../data/index.ts';
 import { AskedFor } from './asked.tsx';
-import { askedClass, askedText, lastingText } from './attention.ts';
+import { askedClass, askedText, isSite, lastingText } from './attention.ts';
 import { SETTLE_MS, useSteady } from './moved.ts';
 import { useLost } from './route.ts';
 
@@ -39,7 +39,7 @@ export function useQuestion(s: SessionInfo | null): Question | null {
     setSaid((x) => (x === key ? null : x));
   };
   return {
-    key: row.key, gone, asked: asked ? { tool: asked.tool, className: askedClass(asked, text), summary: asked.summary && createElement(AskedFor, { key: row.key, text }), lasting: lastingText(asked) } : null,
+    key: row.key, gone, asked: asked ? { tool: asked.tool, className: askedClass(asked, text), summary: asked.summary && createElement(AskedFor, { key: row.key, text, whole: isSite(asked) }), lasting: lastingText(asked) } : null,
     press: (choice) => ({ answers: row.key, disabled: gone || lost, onClick: () => void say(choice) }),
   };
 }

@@ -6,7 +6,7 @@ import { createElement } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { draw, newPage, put } from '../page.testkit.ts';
 import { AskedFor, restOf } from './asked.tsx';
-import { askedClass, askedText, attention, lastingText } from './attention.ts';
+import { askedClass, askedText, attention, isSite, lastingText } from './attention.ts';
 
 const network = (summary: string, always?: string | null) => ({ tool: 'the network', summary, at: '1', ...(always === undefined ? {} : { always }) });
 const [one, two] = ['files.example.com', 'other.example.com'].map((host) => network(host, `Yes, and don't ask again for ${host}`));
@@ -29,10 +29,12 @@ test('beside the button that stops the asking it says what that one would allow 
   ]);
 });
 
-test('a plan and what is said of a website are set as words; a command, and a website\'s name alone, as a terminal sets them', () => {
-  const words = [...[one, once, unread, plan].map((p) => askedClass(p, askedText(p))), askedClass(unread, unread.summary), askedClass(plan, plan.summary)];
-  assert.deepEqual(words, words.map(() => 'asked-for asked-words'));
-  assert.deepEqual([askedClass(command, askedText(command)), askedClass(one, one.summary)], ['asked-for', 'asked-for']);
+test('a plan and what is said of a website are set as words, a command and a website\'s name alone as a terminal sets them; what names a website is told apart, for it is never cut', () => {
+  const site = [...[one, once, unread].map((p) => askedClass(p, askedText(p))), askedClass(unread, unread.summary)];
+  assert.deepEqual(site, site.map(() => 'asked-for asked-words asked-site'));
+  assert.deepEqual([askedClass(plan, askedText(plan)), askedClass(plan, plan.summary)], ['asked-for asked-words', 'asked-for asked-words']);
+  assert.deepEqual([askedClass(command, askedText(command)), askedClass(one, one.summary)], ['asked-for', 'asked-for asked-site']);
+  assert.deepEqual([one, once, unread, plan, command].map(isSite), [true, true, true, false, false]);
 });
 
 const LINE = 17.4;
@@ -76,6 +78,15 @@ test('the words under it say how much more there is, follow its box and its scro
   assert.equal(p.props('asked-lines').className, 'asked-lines open');
   await box(296);
   assert.equal(p.text('asked-more'), null);
+  await p.close();
+});
+
+test('what has to be read to its end, as a website\'s name, stands open from the first moment, and the next question is again as long as its place', async () => {
+  put('getComputedStyle', () => ({ lineHeight: `${LINE}px` }));
+  const p = await draw(createElement(AskedFor, { key: 'a', text: 'a-long-name.example.com', whole: true }));
+  assert.equal(p.props('asked-lines').className, 'asked-lines open');
+  await p.show(createElement(AskedFor, { key: 'b', text: 'npm test' }));
+  assert.equal(p.props('asked-lines').className, 'asked-lines');
   await p.close();
 });
 

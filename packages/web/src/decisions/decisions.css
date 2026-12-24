@@ -85,8 +85,8 @@
 .tray-sheet:not(.open) .decision-body:has(.asked-for) .decision-what > b { padding: 0 84px 3px 0; }
 .tray-sheet:not(.open) .decision-body .asked-lines:not(.open) { max-height: none; }
 .tray-sheet:not(.open) .decision:has(.asked-for) .decision-options { grid-row: 4; margin-top: 8px; }
-/* Opened, all of it scrolls past the count: that has a row of its own then, and lies over none of its lines. */
-.tray-sheet:not(.open):has(.asked-lines.open) .tray-head { position: static; align-self: flex-end; }
+/* Opened, all of it scrolls past the count: that has a row of its own then, and lies over none of its lines. A website's name mostly fits, and keeps that row. */
+.tray-sheet:not(.open):has(.asked-for:not(.asked-site) > .asked-lines.open) .tray-head { position: static; align-self: flex-end; }
 @media (pointer: coarse) {
   .decision-go { margin: -9px -9px 0 0; }
   .tray.open .asked-for { margin-right: -45px; }

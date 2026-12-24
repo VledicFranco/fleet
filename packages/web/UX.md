@@ -208,7 +208,9 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   read, not seen at a glance, and keeps the size of the words around it. A command, a file or a website's name is set as a
   terminal sets it, broken where the line is full and not sooner because of a dash; a plan, and what is said of a website beside
   the yes that stops the asking, are words and are set as words: in the tray, in a session's panel and in hers alike (`kit/asked.tsx`).
-- **Nobody approves half a command unawares.** One too long for its place is cut through the middle of a line, at every height of
+- **A website's name is never cut** (`.asked-site`): its end says whose site it is, and it has 253 letters at most. All of it stands over its
+  answers from the first moment. Where there is no room for both, the panel, the opened tray's list or her question scrolls past it.
+- **Nobody approves half a command unawares.** A command, a file or a plan too long for its place is cut through the middle of a line, at every height of
   the window, and the words under it count the lines that are not whole in sight. It scrolls there, and read to its end they say
   how many are above; a tap on them opens all of it in its place, and its answers stand under its end. Yes waits for none of this: a
   scroll asked of every long command is a tap on every one. The map and the list, where nothing is answered, show its first lines and «…».
@@ -317,15 +319,18 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
 - **A field is told by its fill, its label and its placeholder, not by a line around it**, as on Apple's systems. That is less than
   the 3:1 WCAG asks of an edge ([non-text contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)); the
   owner chose it (2026-12-22). Who asks their device for more contrast gets the edge back, on every box.
-- What has the focus shows a ring, and scrolls clear of what stays in place over it.
+- What has the focus shows a ring, also the words the keyboard has just opened, and scrolls clear of what stays in place over it.
 - **What a yes allows is never cut unsaid**: an approval shows the command with its lines as they are, what cannot be seen in it
   made visible, and its answers come after it. One of over 4,000 characters says how many are missing. Where its place has no
   room for all of it, the words scroll by themselves, «3 more lines» stands under them, and **the answers never leave the
   screen**: in the folded sheet, in a session's own panel as it opens, and in hers. In the opened tray, which is a list and
-  scrolls, a long one says the same. In a window lower than any phone held upright the panel scrolls to the answers too.
-- **«Approve and stop asking» is never seen without what it allows.** Of a website, what that yes allows, or that Fleet cannot read
-  it, stands by itself over the answers: it does not scroll, and is no part of what is cut and counted (`.asked-lasting`). In hers all
-  three answers are in sight with it on a phone of 320x568 too (names of up to 84 letters were tried).
+  scrolls, a long one says the same. In a window lower than any phone held upright the panel scrolls to the answers too. A website's
+  name is not cut and does not scroll by itself: one of over 105 letters may move the answers of a session's panel off a short phone, a scroll away.
+- **«Approve and stop asking» of a website is never offered without what it allows.** What that yes allows, or that Fleet cannot read
+  it, stands by itself over the answers: it does not scroll by itself, and is no part of what is cut and counted (`.asked-lasting`). In hers all
+  three answers are in sight with it, and with the whole name, on an upright phone of 320x568 too (names of up to 107 letters were tried). On a phone
+  on its side her question scrolls as a whole: at its end, over that button, the first line of what it allows or the name may have gone up out of
+  sight (seen at 568x320 with 84 letters). Of a command, a file or a plan Fleet does not say what that yes allows: the session's terminal does.
 - **Every page holds in letters 15% wider than Segoe UI, Arial or Roboto**, as a Linux desktop's or somebody's own font has
   them, and local CI draws in such a font (`docs/standards/local-ci.md`). A row goes on in a second line, or its least
   important word gives way whole: the count beside a computer's name before a letter of the name, and on a short phone,

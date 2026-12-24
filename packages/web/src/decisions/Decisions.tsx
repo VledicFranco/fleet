@@ -6,7 +6,7 @@
 // (kit, AnswerButton). The cards are built by decide.ts; this file draws them and sends the answer to the hub.
 import { useEffect, useRef, useState } from 'react';
 import { answer, errorText, notAnswered, post, ui, type Press } from '../data/index.ts';
-import { AskedFor, Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, whenText, useSteady, AnswerButton, askedClass, type Fix } from '../kit/index.ts';
+import { AskedFor, Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, whenText, useSteady, AnswerButton, askedClass, isSite, type Fix } from '../kit/index.ts';
 import type { SessionInfo } from '@fleet/protocol';
 import { holdsUp, type Answer, type Decision, type Option } from './decide.ts';
 
@@ -117,7 +117,7 @@ const LONG = 100;
 /** What is asked. The command, the file or the plan a permission is about is set as one, word for word, under what is wanted with it. */
 function Asked({ d }: { d: Decision }) {
   const exact = d.asked?.summary;
-  return exact && d.what.endsWith(exact) ? <>{d.what.slice(0, -exact.length)}<span className={askedClass(d.asked!, exact)} data-testid="decision-exact"><AskedFor key={exact} text={exact} /></span></> : <>{d.what}</>;
+  return exact && d.what.endsWith(exact) ? <>{d.what.slice(0, -exact.length)}<span className={askedClass(d.asked!, exact)} data-testid="decision-exact"><AskedFor key={exact} text={exact} whole={isSite(d.asked!)} /></span></> : <>{d.what}</>;
 }
 
 /** One card: in the tray, and in the panel of the session that asks (AskedHere.tsx). */

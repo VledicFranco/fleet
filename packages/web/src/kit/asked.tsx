@@ -1,6 +1,6 @@
 // What a yes allows, word for word: a command, a file, an address (UX.md rule 2). Wherever it is answered it is drawn here, so that
 // nobody approves half of one unawares: where its place has no room for all of it, it is cut through the middle of a line, and words under it say how
-// many lines more there are. A tap on them shows them all; the answers wait for neither. How high its place is, app.css says (`.asked-lines`).
+// many lines more there are. A tap on them shows them all; the answers wait for neither. A website's name is never cut. How high its place is, app.css says (`.asked-lines`).
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from './icons.tsx';
 
@@ -21,10 +21,10 @@ export function restOf({ tall, view, top, line }: { tall: number; view: number; 
 
 const lines = (n: number): string => (n === 1 ? 'line' : 'lines');
 
-/** Give it a key: the next question opens at its beginning, not where the last one was left. */
-export function AskedFor({ text }: { text: string }) {
+/** Give it a key: the next question opens at its beginning, not where the last one was left. `whole`: open from the first moment, over its answers, however long. */
+export function AskedFor({ text, whole = false }: { text: string; whole?: boolean }) {
   const box = useRef<HTMLElement>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(whole);
   const [{ below, above }, setRest] = useState({ below: 0, above: 0 });
   // Before it is drawn, and again as its box or its letters change: at no moment does a part of it look like the whole.
   useLayoutEffect(() => {
