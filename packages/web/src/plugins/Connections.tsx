@@ -127,7 +127,8 @@ function Settings({ plugin, instance: i }: { plugin: PluginState; instance: Plug
         {plugin.info && <>
           <div className="field">
             <label className="field-label" htmlFor="words">Who may read the words in it</label>
-            <select id="words" value={i.words} disabled={busy} onChange={(e) => void change(() => pluginsApi.change(i.id, { words: e.target.value as WordsGrant }))} data-testid="connection-words">
+            {/* Done with as it is chosen, like what Lysica may do in a session (SessionView): a letter that came before the page is drawn would choose again. */}
+            <select id="words" value={i.words} disabled={busy} onChange={(e) => { const words = e.target.value as WordsGrant; e.currentTarget.blur(); void change(() => pluginsApi.change(i.id, { words })); }} data-testid="connection-words">
               {(Object.keys(WORDS) as WordsGrant[]).map((w) => <option key={w} value={w}>{named(WORDS[w])}</option>)}
             </select>
             <span className="field-hint">{named("Names, times and counts are always Lysica's to use. What other people wrote is not, until you say so here: a message can try to give her orders.")}</span>

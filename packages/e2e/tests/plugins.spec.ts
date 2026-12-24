@@ -238,6 +238,27 @@ test('Lysica asks over MCP: times and counts are hers, other people\'s words onl
   expect(JSON.stringify(log.events)).not.toContain('contract');
 });
 
+test('a list that sends at once takes no letters once it is done: who may read the words stays as chosen, and a letter is a shortcut', async ({ page }) => {
+  await login(page, fleet);
+  await openPanel(page, 'plugins');
+  await page.getByTestId('connection-Studio').getByTestId('connection-settings').click();
+  const may = page.getByTestId('connection-words');
+  await expect(may).toHaveValue('lysica');
+  // Asked in the same moment: also where the answer is back before the page is drawn with the list switched off.
+  const kept = await may.evaluate((el: HTMLSelectElement) => { el.focus(); el.value = 'summary'; el.dispatchEvent(new Event('change', { bubbles: true })); return document.activeElement === el; });
+  expect(kept, 'the focus leaves it with the choice').toBe(false);
+  await expect.poll(async () => (await connection('Studio'))?.words).toBe('summary');
+  await expect(may).toBeEnabled();
+  await expect(may).toHaveValue('summary');
+  await expect(may).not.toBeFocused();
+  await page.keyboard.press('o'); // «Only you, on this page»
+  await expect(may).toHaveValue('summary');
+  await page.keyboard.press('f');
+  await expect(page.getByTestId('panel')).toHaveCount(0);
+  expect((await connection('Studio'))?.words).toBe('summary');
+  await fleet.ok('POST', `/api/plugins/connections/${(await connection('Studio'))!.id}`, { words: 'lysica' });
+});
+
 test('a summary is written once, when the owner asks, by a reader that has nothing else; the card says a model wrote it', async ({ page }) => {
   await login(page, fleet);
   await page.getByTestId('plugin-card-slack').getByRole('button', { name: /Open$/ }).click();
