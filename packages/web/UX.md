@@ -265,6 +265,9 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   something. An answer longer than the view is shown from its first line, also when the page opens at it.
   For who reads further up nothing moves: «New» over the foot of the conversation goes to what came. A sticker or a picture that
   comes after its words moves nobody from the end, or from the first line of a long answer.
+  What she said stays while the page is open, however much her workers do beside her: her newest 1,000 events (a page just opened
+  has 400). What she said while the hub was out of reach comes to its place once it is back; where it does not come, the page says that
+  her earlier conversation did not load, with «Try again». After more than 400 events of hers in that time the conversation begins with the newest 400.
 - **Her state is said as it is known.** Out of usage: until when, in the owner's own time where Fleet
   has the hour, else in Claude Code's words with the zone it says it in, for that is her computer's; that no other account is
   free, where none is, or which one only has to log in, and no other account is ever promised. New session says the same of each used-up account, not that one has to log in.

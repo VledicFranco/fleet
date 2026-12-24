@@ -216,9 +216,11 @@ test('always awake: when her process exits she comes back as the same session, c
   expect(events.events.filter((e) => e.kind === 'session.started').at(-1)?.data.resume).toBe(true);
   const audit = await fleet.ok<{ events: FleetEvent[] }>('GET', '/api/audit?limit=80');
   expect(audit.events.find((e) => e.kind === 'audit.lysica.revive')?.actor).toBe('system');
-  // Her earlier words are still on her page: each answer she gave in the tests before, in that order, and no other.
+  // Her earlier words are still on her page: each answer she gave in the tests before, in that order, and no other. Once her history is
+  // there: the hub's greeting alone may hold them all.
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/lysica`);
+  await expect(page.getByTestId('lys-thread')).toHaveAttribute('data-history', 'loaded');
   await expect(page.getByTestId('lys-her')).toHaveText([/^Echo: thank you Lysica/, /^Echo: sleep 3000/, new RegExp(`^Echo: ${FAKE_TRANSCRIPT}`)]);
 });
 

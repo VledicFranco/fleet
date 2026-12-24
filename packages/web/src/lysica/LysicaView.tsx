@@ -12,7 +12,7 @@ import { askedBy, asksItsFolder, Icon, PageLink, StateBadge, accountLabel, burst
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
 import { isPrompt, lastReplyId, LINE, newestId, refusedEvent, stillPending, threadFrom, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
 import { Composer } from './Composer.tsx';
-import { canWake, DRIVE_ALL_TITLE, herStatus, historyView, markSeen, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
+import { askHistory, canWake, DRIVE_ALL_TITLE, herStatus, HISTORY, historyView, keepCame, markSeen, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
 import { isNight, moodFor } from './mood.ts';
 import { Thread } from './Thread.tsx';
@@ -27,7 +27,8 @@ export function LysicaView() {
   useTick(1000);
   const [hist, setHist] = useState<History | null>(null);
   const [retry, setRetry] = useState(0); // a trigger for "Try again" (the load's number is `loads`)
-  const loads = useRef(0); // each history request is a new load (History.gen)
+  const loads = useRef(0); // each load of her history has its number (History.gen)
+  const load = useRef<string | null>(null); // the one on show: whose, and after which "Try again"
   const [pending, setPending] = useState<readonly Pending[]>([]);
   const sends = useRef(0); // each send's own id (Pending.id)
   // What a page before this one sent, or her dock, while it is not known whether she has it.
@@ -44,35 +45,43 @@ export function LysicaView() {
   const { name } = useCommander();
   const lost = useLost() !== null;
   const sid = s?.id ?? null;
+  const live = useMemo(() => fleet.events.filter((e) => e.sessionId === sid), [fleet.events, sid]);
+  // Asked for once she is shown, at "Try again", and each time the hub is back: it greets with the newest events of the whole fleet
+  // (hub fleet/hub.ts), and what she said meanwhile may be in none of them.
   useEffect(() => {
-    if (!sid) return;
-    const gen = ++loads.current;
-    setHist({ sid, gen, load: 'loading', events: [] });
+    const now = sid && `${sid} ${retry}`, again = now === load.current;
+    load.current = now;
+    if (!sid || (again && !fleet.connected)) return;
+    const gen = again ? loads.current : ++loads.current;
+    setHist((h) => askHistory(h, sid, gen));
     // Applied only for the session still shown (settleHistory); a request she moved off from is also aborted. One that
     // never answers fails after 15 s.
     const ctl = new AbortController();
     let moved = false;
     const timer = setTimeout(() => ctl.abort(), 15_000);
-    void lysicaApi.events(sid, 400, ctl.signal)
+    void lysicaApi.events(sid, HISTORY, ctl.signal)
       .then((events) => { if (!moved) setHist((h) => settleHistory(h, sid, gen, { events })); })
       .catch(() => { if (!moved) setHist((h) => settleHistory(h, sid, gen, { failed: true })); })
       .finally(() => clearTimeout(timer));
     return () => { moved = true; clearTimeout(timer); ctl.abort(); };
-  }, [sid, retry]);
+  }, [sid, retry, fleet.connected]);
+  // After the request, which notes how far the page had her words until then.
+  useEffect(() => { if (sid) setHist((h) => keepCame(h, sid, live)); }, [live, sid]);
   const shown = historyView(hist, sid ?? '');
   useVoice();
 
-  const items = useMemo(() => threadFrom([...shown.events, ...fleet.events.filter((e) => e.sessionId === sid)]), [shown.events, fleet.events, sid]);
+  const items = useMemo(() => threadFrom([...shown.events, ...shown.came, ...live]), [shown.events, shown.came, live]);
   // A message shows as "sending…" until her session says it received it, or that she read it inside a note of Fleet's.
   useEffect(() => { if (pending.length) setPending((p) => stillPending(p, items)); }, [items]);
 
-  // She speaks each new reply (never the ones that were there when her history loaded), from a baseline taken once per
-  // load of her history (speechBaseline).
+  // She speaks each new reply that comes to the page by itself (never the ones that were there when her history loaded, nor one that only her
+  // history brings, asked for again), from a baseline taken once per load of her history (speechBaseline).
   const lastId = lastReplyId(items);
+  const lastLive = useMemo(() => lastReplyId(threadFrom(live)), [live]);
   const historyLast = useMemo(() => lastReplyId(threadFrom(shown.events)), [shown.events]);
   useEffect(() => { markSeen(lastId); }, [lastId]);
   // Once her history settled (loaded, or failed: she still speaks what comes next).
-  useSaid(items, lastId, {
+  useSaid(items, lastLive, {
     key: shown.key, from: speechBaseline(shown.load, historyLast, lastId), aloud: voiceOn && !!status?.gemini,
     onNew: (text) => { if (/\b(done|finished|shipped|listo|terminad)/i.test(text)) burst(); },
   });

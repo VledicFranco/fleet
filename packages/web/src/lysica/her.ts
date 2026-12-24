@@ -6,6 +6,7 @@
 import type { AccountInfo, DecisionCard, FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
 import { isHerSession, named, save, saved, type KeeperStatus, type LysicaStatus, type Reply } from '../data/index.ts';
 import { answerWaits, askedBy, asksItsFolder, hasUsage, outOfUsage, saidLast, stuckOnUsage, usageAgain } from '../kit/index.ts';
+import { newestId } from './chat.ts';
 import { isNight } from './mood.ts';
 
 export const isLysica: (s: SessionInfo) => boolean = isHerSession;
@@ -102,16 +103,44 @@ export function emptyLead(state: SessionState): { lead: string; rest: string } {
 /** Whether her earlier conversation has arrived on her page. */
 export type HistoryLoad = 'loading' | 'loaded' | 'failed';
 
-/** Her earlier conversation as loaded for one session: tagged with that session, so it is never shown for another, and
- *  with which load it is (`gen`: each request, a "Try again" included, is a new one). */
-export interface History { sid: string; gen: number; load: HistoryLoad; events: FleetEvent[] }
+/** How many of her newest events the page asks the hub for, and how many it keeps while it is open: the page is drawn anew each second, all of them. */
+export const HISTORY = 400;
+export const KEPT = 1000;
+
+/**
+ * Her conversation as her page has it for one session: tagged with that session, so it is never shown for another, and with which load
+ * it is (`gen`: her page opened, her session back, or a "Try again"; asked for again because the hub is back it is the same one, so her
+ * voice goes on from where it was). `events`: what the hub answered last. `came`: what else of hers this page had, live or in an earlier
+ * answer; the newest KEPT of the two stay, for the fleet's own list (data/ws.ts) is the newest of every session and begins anew with each connection. `gap`: her
+ * newest event the page had when it asked, after which some may be missing until the hub has answered; null: none is.
+ */
+export interface History { sid: string; gen: number; load: HistoryLoad; events: FleetEvent[]; came: FleetEvent[]; gap: number | null }
 
 /** What her page shows for session `sid`: only history loaded for that very session (none, loading, for another). */
 const NO_EVENTS: FleetEvent[] = [];
 
-export function historyView(h: History | null, sid: string): { load: HistoryLoad; events: FleetEvent[]; key: string | null } {
+export function historyView(h: History | null, sid: string): { load: HistoryLoad; events: FleetEvent[]; came: FleetEvent[]; key: string | null } {
   // The same empty list every time, so a view built from it does not change on every render. `key` names this load.
-  return h?.sid === sid ? { load: h.load, events: h.events, key: `${sid}:${h.gen}` } : { load: 'loading', events: NO_EVENTS, key: null };
+  return h?.sid === sid ? { load: h.load, events: h.events, came: h.came, key: `${sid}:${h.gen}` } : { load: 'loading', events: NO_EVENTS, came: NO_EVENTS, key: null };
+}
+
+/** Her history is asked for: as a new load, or again within the one shown (the same `gen`), which stands as it is until the hub answers. What the page had of this session stays. */
+export function askHistory(h: History | null, sid: string, gen: number): History {
+  const had = h?.sid === sid ? h : { events: NO_EVENTS, came: NO_EVENTS, gap: null };
+  return { sid, gen, load: h?.sid === sid && h.gen === gen ? h.load : 'loading', events: had.events, came: had.came, gap: had.gap ?? newestId([...had.events, ...had.came]) };
+}
+
+/** Her newest KEPT events of what the page has. */
+function newest(h: History): History {
+  const from = [...h.events, ...h.came].map((e) => e.id).sort((a, b) => b - a)[KEPT - 1];
+  return from === undefined ? h : { ...h, events: h.events.filter((e) => e.id >= from), came: h.came.filter((e) => e.id >= from) };
+}
+
+/** What came of hers just now stays on her page from here on. With nothing new it is `h` itself. */
+export function keepCame(h: History | null, sid: string, live: readonly FleetEvent[]): History | null {
+  if (h?.sid !== sid) return h;
+  const had = new Set([...h.events, ...h.came].map((e) => e.id)), fresh = live.filter((e) => !had.has(e.id));
+  return fresh.length ? newest({ ...h, came: [...h.came, ...fresh] }) : h;
 }
 
 /**
@@ -139,11 +168,17 @@ export function speechStep(prev: Spoken | null, key: string | null, base: number
   return { next: { key, id: lastId }, speak: true };
 }
 
-/** A history request's result, applied only if it was made for the session still shown: one for a session she moved
- *  off (start afresh, a new session) lands nowhere. */
+/**
+ * A history request's result, applied only if it was made for the session still shown: one for a session she moved
+ * off (start afresh, a new session) lands nowhere. What the page had stays beside it, unless she did more since than was asked for
+ * (HISTORY): what is older than the answer then goes, as on a page just opened, for between the two something would be missing unsaid.
+ */
 export function settleHistory(h: History | null, sid: string, gen: number, result: { events: FleetEvent[] } | { failed: true }): History | null {
   if (h?.sid !== sid || h.gen !== gen) return h;
-  return 'events' in result ? { sid, gen, load: 'loaded', events: result.events } : { sid, gen, load: 'failed', events: [] };
+  if (!('events' in result)) return { ...h, load: 'failed' };
+  const { events } = result, oldest = events[0]?.id ?? 0, told = new Set(events.map((e) => e.id));
+  const whole = events.length < HISTORY || h.gap === null || oldest <= h.gap;
+  return newest({ sid, gen, load: 'loaded', events, came: [...h.events, ...h.came].filter((e) => !told.has(e.id) && (whole || e.id > oldest)), gap: null });
 }
 
 /** The note a thread shows, or none: while her history loads and nothing is there yet it says so (never a confident

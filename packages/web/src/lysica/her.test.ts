@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, DecisionCard, FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { canWake, emptyLead, herSession, herStatus, historyView, newestReply, settleHistory, speechBaseline, speechStep, takesOrders, threadNote, type History, type Spoken } from './her.ts';
+import { askHistory, canWake, emptyLead, herSession, herStatus, HISTORY, historyView, keepCame, KEPT, newestReply, settleHistory, speechBaseline, speechStep, takesOrders, threadNote, type History, type Spoken } from './her.ts';
 import { whenText } from '../kit/index.ts';
 import { newPage } from '../page.testkit.ts';
 import { commands } from '../commander.testkit.ts';
@@ -128,21 +128,41 @@ test('an empty thread is called empty only once her history has loaded; loading 
 
 test('her history is shown only for the session and load it was made for; a stale result lands nowhere', () => {
   const ev = { id: 1, kind: 'hook.Stop', data: {}, at: '2026-12-14T00:00:00Z', sessionId: 'a' } as FleetEvent;
-  const loadingB: History = { sid: 'b', gen: 0, load: 'loading', events: [] };
+  const loadingB: History = { sid: 'b', gen: 0, load: 'loading', events: [], came: [], gap: 0 };
   // A's slow answer arrives after she moved to b: ignored. So is an earlier load's answer after a "Try again".
   assert.equal(settleHistory(loadingB, 'a', 0, { events: [ev] }), loadingB);
   assert.equal(settleHistory({ ...loadingB, gen: 1 }, 'b', 0, { events: [ev] })?.gen, 1);
-  assert.deepEqual(settleHistory(loadingB, 'b', 0, { events: [ev] }), { sid: 'b', gen: 0, load: 'loaded', events: [ev] });
-  assert.deepEqual(settleHistory(loadingB, 'b', 0, { failed: true }), { sid: 'b', gen: 0, load: 'failed', events: [] });
+  assert.deepEqual(settleHistory(loadingB, 'b', 0, { events: [ev] }), { sid: 'b', gen: 0, load: 'loaded', events: [ev], came: [], gap: null });
+  assert.deepEqual(settleHistory(loadingB, 'b', 0, { failed: true }), { ...loadingB, load: 'failed' });
   // A's loaded history is never shown for b, not even for the render before b's request starts.
-  const loadedA: History = { sid: 'a', gen: 0, load: 'loaded', events: [ev] };
-  assert.deepEqual(historyView(loadedA, 'b'), { load: 'loading', events: [], key: null });
-  assert.deepEqual(historyView(loadedA, 'a'), { load: 'loaded', events: [ev], key: 'a:0' });
+  const loadedA: History = { sid: 'a', gen: 0, load: 'loaded', events: [ev], came: [], gap: null };
+  assert.deepEqual(historyView(loadedA, 'b'), { load: 'loading', events: [], came: [], key: null });
+  assert.deepEqual(historyView(loadedA, 'a'), { load: 'loaded', events: [ev], came: [], key: 'a:0' });
+  assert.deepEqual(askHistory(loadedA, 'b', 1), { sid: 'b', gen: 1, load: 'loading', events: [], came: [], gap: 0 }, 'nor kept for b');
+});
+
+test('asked for again, her history joins what the page had, or takes its place where what came between the two may be missing; it keeps only so many of her newest', () => {
+  const evs = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, k) => ({ id: from + k, kind: 'hook.Stop', data: {}, at: '', sessionId: 'a' }) as FleetEvent);
+  const has = (h: History | null) => [...h!.events, ...h!.came].map((e) => e.id).sort((a, b) => a - b);
+  const span = (h: History | null) => { const all = has(h); return [all[0], all.at(-1), all.length]; };
+  const had = keepCame(settleHistory(askHistory(null, 'a', 1), 'a', 1, { events: evs(1, 5) }), 'a', evs(6, 10));
+  assert.equal(keepCame(had, 'a', evs(6, 10)), had, 'nothing new changes nothing');
+  // The hub was away: 11 to 19 came meanwhile, and it greets with what is after them.
+  const again = keepCame(askHistory(had, 'a', 1), 'a', evs(20, 21));
+  assert.deepEqual([again?.load, again?.gap, has(again)], ['loaded', 10, [...evs(1, 10), ...evs(20, 21)].map((e) => e.id)]);
+  assert.deepEqual(span(settleHistory(again, 'a', 1, { events: evs(1, 21) })), [1, 21, 21]);
+  assert.deepEqual(span(settleHistory(again, 'a', 1, { events: evs(10, 9 + HISTORY) })), [1, 9 + HISTORY, 9 + HISTORY], 'the answer reaches back to what it had');
+  assert.deepEqual(span(settleHistory(again, 'a', 1, { events: evs(12, 11 + HISTORY) })), [12, 11 + HISTORY, HISTORY], 'it does not: 11 would be missing, and nobody told');
+  // It was away again before it had answered: what may be missing begins where it first did.
+  assert.equal(askHistory(again, 'a', 1).gap, 10);
+  assert.deepEqual(span(settleHistory(askHistory(again, 'a', 1), 'a', 1, { events: evs(15, 14 + HISTORY) })), [15, 14 + HISTORY, HISTORY]);
+  const long = keepCame(had, 'a', evs(11, KEPT + 7));
+  assert.deepEqual([span(long), span(settleHistory(long, 'a', 1, { events: evs(KEPT, KEPT + 20) }))], [[8, KEPT + 7, KEPT], [21, KEPT + 20, KEPT]]);
 });
 
 test('no history yet is the same empty list every time (a view built on it does not change each render)', () => {
   assert.equal(historyView(null, 'a').events, historyView(null, 'b').events);
-  assert.equal(historyView({ sid: 'x', gen: 0, load: 'loaded', events: [] }, 'a').events, historyView(null, 'a').events);
+  assert.equal(historyView({ sid: 'x', gen: 0, load: 'loaded', events: [], came: [], gap: null }, 'a').events, historyView(null, 'a').events);
 });
 
 test('her voice starts after her loaded history: an old reply is never spoken again', () => {

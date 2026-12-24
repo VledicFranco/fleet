@@ -150,13 +150,15 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
     const b = box.current!, then = was.current;
     const came = then ? items.filter((i) => i.id > then.newest) : [];
     const now = came.find((i) => i.kind === 'her')?.id ?? null;
+    // It opened as her conversation came: that it did not come once more, asked for as the hub was back, or then did, moves nobody.
+    const stage = history === 'failed' && then?.history === 'loaded' ? then.history : history;
     if (items.length === 0 && mine === 0) { /* what an empty one says is read from its beginning */ }
-    else if (!then || then.history !== history) go(answer, true);
+    else if (!then || then.history !== stage) go(answer, true);
     else if (mine > then.mine) go(null);
     else if (glide.current && Date.now() < glide.current.until) go(now ?? glide.current.to);
     else if (then.height - b.scrollTop - then.view <= NEAR_PX) go(now);
     else if (came.some((i) => i.kind !== 'act' && i.kind !== 'you')) setFresh((f) => f ?? { to: now });
-    was.current = { history, newest, mine: Math.max(mine, then?.mine ?? 0), height: b.scrollHeight, view: b.clientHeight };
+    was.current = { history: stage, newest, mine: Math.max(mine, then?.mine ?? 0), height: b.scrollHeight, view: b.clientHeight };
   }, [items.length, newest, history, mine, rest]);
   return {
     box, lines, fresh, go: () => go(fresh?.to ?? null),

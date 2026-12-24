@@ -839,7 +839,9 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - **Talking to her**: the page sends the owner's words with `POST /api/sessions/:id/prompt` and builds the
   conversation from her session's hook events (`hook.UserPromptSubmit`, `hook.PreToolUse`, `hook.Stop`), with a message of the
   owner's that was refused with nothing typed (`audit.prompt` with `refused`, the reason, and `waitedMs`, how long its sender waited for it) shown as not sent, and why: the page that sent it may have
-  been gone by then, and its toast was all that said so; on her page that sent it, its toast and the line it is back in say it, and the conversation not again (the record the 409 names, `refusedEvent`, and no other: one refused before any record names none). Her replies are
+  been gone by then, and its toast was all that said so; on her page that sent it, its toast and the line it is back in say it, and the conversation not again (the record the 409 names, `refusedEvent`, and no other: one refused before any record names none). It asks for her
+  newest 400 events (`GET /api/sessions/:id/events`) as it opens and each time it is connected again, for the `fleet` it is greeted with holds the newest 200 of all sessions together. What it had of
+  hers stays beside the answer, her newest 1,000 events at most; where more than 400 of hers came while it was not connected, it goes on from the newest 400, as a page just opened, and leaves no gap unsaid. Her replies are
   spoken through `/api/lysica/speech` (sentence by sentence), but for one to Fleet's note that outside events wait («Outside events»); the owner's voice is recorded in the browser and turned
   into text by `/api/lysica/transcribe`, then sent as a prompt. Browsers open the microphone only on https or
   localhost: from another computer over plain http the page shows the mic disabled and says why.
