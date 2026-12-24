@@ -11,6 +11,8 @@ import { childEnv, label, type HubHealth } from '../rules.ts';
 
 export type Role = 'hub' | 'node';
 export interface ChildExit { code: number | null; signal: NodeJS.Signals | null }
+/** How long a process may take to answer the keeper. */
+export const ANSWER_MS = 5000;
 type Msg<T extends ToKeeper['t']> = Extract<ToKeeper, { t: T }>;
 
 export function describeExit(e: ChildExit): string {
@@ -108,14 +110,16 @@ export class Child {
     });
   }
 
-  /** Asks how it is. A process that does not answer within `timeoutMs` is not healthy. */
-  health(timeoutMs = 5000): Promise<HubHealth> {
+  /** Asks how it is. A process that does not answer within `timeoutMs`, or ends before it does, is not healthy. */
+  health(timeoutMs = ANSWER_MS): Promise<HubHealth> {
     if (!this.alive) return Promise.resolve({ ok: false, detail: 'it is not running' });
     const id = this.nextId++;
     return new Promise((resolve) => {
-      const timer = setTimeout(() => { this.answers.delete(id); resolve({ ok: false, detail: `no answer within ${timeoutMs / 1000}s` }); }, timeoutMs);
-      this.answers.set(id, (m) => { clearTimeout(timer); resolve({ ok: m.ok, detail: m.detail, nodes: m.nodes, restarting: m.restarting }); });
-      if (!this.send({ t: 'health?', id })) { clearTimeout(timer); this.answers.delete(id); resolve({ ok: false, detail: 'it is not running' }); }
+      const heard = (h: HubHealth) => { clearTimeout(timer); this.answers.delete(id); resolve(h); };
+      const timer = setTimeout(() => heard({ ok: false, detail: `no answer within ${timeoutMs / 1000}s` }), timeoutMs);
+      this.answers.set(id, (m) => heard({ ok: m.ok, detail: m.detail, nodes: m.nodes, restarting: m.restarting }));
+      void this.exited.then(() => heard({ ok: false, detail: 'it ended before it answered' }));
+      if (!this.send({ t: 'health?', id })) heard({ ok: false, detail: 'it is not running' });
     });
   }
 

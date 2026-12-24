@@ -1129,7 +1129,9 @@ in `store/tasks.ts` (the hub's SQLite file).
   lost, the answer timed out, or the hub died as it asked, which the next hub sees when the lease ends. Every later one without an
   answer is charged, whatever the computer said in between: a start that brings its computer down is not repeated until the deadline.
   A worker that did start is adopted once the computer is back, also after the last attempt: that one is judged only when the computer
-  has reported and the lease is over, so a task never ends `spawn_failed` beside its running worker.
+  has reported and the lease is over, so a task never ends `spawn_failed` beside its running worker. A start asked again while the
+  computer still looks the folder up for the one before starts no second worker: whichever begins first is the task's, and the other is
+  answered with it (`daemon/launch.ts`, `workerBegun`).
 - **`integrity`** (optional) on a task Lysica filed: how far she could be trusted then; the digest quotes its words only from
   `model` up («Her working memory»). A retry left as a suggestion is as trusted as the task whose words it repeats.
 - **Events:** `task.created`, `task.started`, `task.verifying`, `task.suspended`, `task.retried`, `task.requeued`,

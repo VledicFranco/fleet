@@ -21,6 +21,10 @@ The computer is shared: a test may get a tenth of the CPU it gets alone, and mus
   the rule, move a clock the test holds (`t.mock.timers`, a `now` handed in, a frozen `Date.now`), or set a timer of
   the test's beside the code's: one process rings them in order, however late. A file whose tests wait for nothing outside
   their own process runs on a clock of its own, in a hundredth of the time (`packages/node/src/session/clock.testkit.ts`).
+- A limit of the product's own ends a test's wait too (a hook's command gives up after 3 s, a release's watch ends). Hand it
+  one no busy computer reaches, and hold it to its real length where no time passes (`packages/keeper/src/run/limits.test.ts`).
+- Two timers in two processes have no order: a stand-in that must act before or after what the tested code times does so
+  when it is told to (a file, a message), never some ms later.
 - Work that must be cheap is measured in CPU time (`process.cpuUsage()`), not on the wall.
 - Words typed into a terminal and their Enter are two reads only once the words are drawn: wait for them
   (`typeLine`, `packages/e2e/src/harness.ts`).

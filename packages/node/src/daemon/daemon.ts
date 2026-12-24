@@ -13,7 +13,7 @@ import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
 import { hello, HubLink, Outbox } from '../link/index.ts';
 import { ResourceWatch, systemReader, type ResourceReader } from '../resources/index.ts';
 import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
-import { launchExtras, newSessionInfo, ownTranscript, profileHolder, resolveLaunch, roomRefusal, spawnRefusal, vaultUrlFor } from './launch.ts';
+import { launchExtras, newSessionInfo, ownTranscript, profileHolder, resolveLaunch, roomRefusal, spawnRefusal, vaultUrlFor, workerBegun } from './launch.ts';
 import { browserServer } from './browser.ts';
 import type { DaemonConfig } from './config.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
@@ -355,12 +355,15 @@ export class Daemon implements RpcTarget {
   /**
    * Its one wait is the folder's lookup (A-14), before every check: two starts at once never both take the last place, the
    * last memory or one browser profile. After it nothing waits (O-12): the session is there as soon as it is judged, so a hub
-   * that lost the answer finds it once the link is back, and does not start another for the same task. A worktree (N-7) is
+   * that lost the answer finds it once the link is back, and does not start another for the same task. One that asked again
+   * while the first start still looked its folder up gets the worker of whichever begins first. A worktree (N-7) is
    * git's work, after the first check: every check is made again after it, and from then on nothing waits.
    */
   async spawn(p: SpawnParams & { cwdTrusted?: string; sealed?: boolean }): Promise<SessionInfo> {
     // The one wait, before every check: two starts at once must not both find the last place, the last memory or a browser profile free.
     const asked = p.cwdTrusted ?? await resolveCwd(this.roots, p.cwd);
+    const begun = workerBegun(p, asked, this.sessions.values());
+    if (begun) return begun;
     this.refuseSpawn(p, asked);
     const id = crypto.randomUUID();
     if (!p.worktree) return this.begin(p, id, asked, asked);

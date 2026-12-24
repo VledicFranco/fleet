@@ -163,6 +163,16 @@ test('A-21 AC-2: the timeline only grows: each entry is a row of its own, and th
   assert.equal(ws.timeline(1).total, WORKSTREAM_LIMITS.entries + 1);
 }));
 
+test('the decisions come newest first, also those written within one millisecond (A-17)', () => on((_ws, db) => {
+  let t = Date.parse('2027-01-01T00:00:00Z');
+  const ws = new Workstreams(db, () => t);
+  ws.open(trip, 'human');
+  for (const text of ['first', 'second', 'third']) ws.add(1, { kind: 'decision', text }, 'human');
+  t += 1;
+  ws.add(1, { kind: 'decision', text: 'a moment later' }, 'human');
+  assert.deepEqual(ws.decisions().map((d) => d.entry.text), ['a moment later', 'third', 'second', 'first']);
+}));
+
 test('a list is bounded and says how many there are; so is how many can be open, and opened in a day, closed ones counted', () => on((ws, _db, skip) => {
   for (let i = 1; i <= WORKSTREAM_LIMITS.perDay; i++) { ws.open(trip, 'supervisor'); ws.close(i, { lesson: 'Nothing to be learned here.' }, 'supervisor'); }
   refuses(() => ws.open(trip, 'supervisor'), 429, /at most 60 workstreams a day/);

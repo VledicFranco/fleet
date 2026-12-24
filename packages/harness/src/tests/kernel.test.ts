@@ -286,19 +286,32 @@ test('two harnesses under one id do not run: a pin, a transition and a competenc
   assert.deepEqual(systemErrors(routed('desk', [reader, reader]), POLICY), []);
 });
 
-test("a call that outlives the run's deadline is abandoned, and its backend is told to stop", async () => {
+test("a call that outlives the run's deadline is abandoned, and its backend is told to stop", async (t) => {
+  // the test holds the clock: the deadline passes only once the call is made, however long a busy computer takes to get there
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const turn = () => new Promise((next) => setImmediate(next));
   let aborted = false;
-  const slow = {
-    getDeal: (_args: unknown, opts: { signal: AbortSignal }) =>
-      new Promise((resolve) => {
-        opts.signal.addEventListener('abort', () => {
-          aborted = true;
-        });
-        setTimeout(resolve, 5_000).unref();
-      }),
+  let made = () => {};
+  const called = new Promise<void>((resolve) => {
+    made = resolve;
+  });
+  const deaf = {
+    getDeal: (_args: unknown, opts: { signal: AbortSignal }) => {
+      opts.signal.addEventListener('abort', () => {
+        aborted = true;
+      });
+      made();
+      return new Promise(() => {}); // told to stop or not, it never answers
+    },
   };
-  // the deadline is far past the time a loaded machine takes to reach the call, and far short of the five seconds the call takes
-  const r = await solve(reader, forDeal('d1'), { policy: POLICY, backends: { [CRM.name]: slow }, timeoutMs: 400 });
+  const running = solve(reader, forDeal('d1'), { policy: POLICY, backends: { [CRM.name]: deaf }, timeoutMs: 400 });
+  await called;
+  await turn();
+  t.mock.timers.tick(399);
+  await turn();
+  assert.equal(aborted, false, 'not before its time');
+  t.mock.timers.tick(1);
+  const r = await running;
   assert.equal(r.outcome.status === 'residual' && r.outcome.reason, 'budget');
   assert.equal(aborted, true);
   assert.equal(r.trace.filter((e) => e.type === 'call' && e.denial === 'past_deadline').length, 1);

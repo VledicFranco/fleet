@@ -209,15 +209,18 @@ CPU). What a full run costs since is in `runs.jsonl`.
   answer: its runs have their own). Nothing runs again because of it, no red is
   excused by it, and the shards stay as many: the kernel shares the CPU by container, so fewer would get less of it. Not
   told: what a lane that did not get to its end had, and who waited for the disk or for memory.
-- **A red on a busy computer is a fault to find,** in a test or in what it tests: the tests wait for what must happen, and
-  a limit in them only ends a hang or is counted so that a busy computer does not reach it sooner (the rule:
-  `.claude/rules/tests.md`). A browser check waits up to 60 s, so it does not see what comes late; what the owner must see
-  at once is held to it in two places: `cards.spec.ts` (a card, a session's state on the map: within 30 looks, 3 s on a
-  quiet computer) and the hub's `fleet/sockets.test.ts` (the hub tells its pages in the step in which it learns of it).
-  Seen green, no more than that: every unit test, 31 files at once, on 0.7 of a core (2026-12-24). Known to be too little:
-  a quarter of a core for the tools tests, where `stack.test.mjs` passes its 75 s. Known to go red by a fault of the
-  product, once at a quarter of a core: `packages/e2e/src/one-worker.test.ts`, where a task gets two workers when the link
-  is lost while its computer still looks the folder up.
+- **A red on a busy computer is a fault to find,** in a test or in what it tests. The rule each test must follow: it waits
+  for what must happen, and a limit in it only ends a hang or is counted so that a busy computer does not reach it sooner
+  (`.claude/rules/tests.md`). No check holds a test to it: one that breaks it shows only once it runs short of CPU. A
+  browser check waits up to 60 s, so it does not see what comes late; what the owner must see at once is held to it in two
+  places: `cards.spec.ts` (a card, a session's state on the map: within 30 looks, 3 s on a quiet computer) and the hub's
+  `fleet/sockets.test.ts` (the hub tells its pages in the step in which it learns of it).
+  Seen green, no more than that: every unit test, 31 files at once, in six runs of six on one core (2026-12-24), and in
+  five of six on 0.4 to 0.8 of one (the sixth showed a fault of the hub's, since mended), with `/tmp` in memory, as a
+  lane has it. With `/tmp` on a busy disk (a plain `npm test`, the run of one step after another)
+  `packages/hub/src/api/handover.test.ts` goes red: the writes hold its hub up past its own 2 s for a ping and 5 s for a
+  hello. Known to be too little CPU: a quarter of a core for the tools tests, where `stack.test.mjs` passes its 75 s; one
+  core for 24 copies of `packages/keeper/src/run/run.test.ts` at once (12 at once were green).
 - **A check that did not finish is a failure,** whatever the reason. Each has its time limit. A red test is said as it
   ends, with its lane (`✘`), so the fix can start while the rest goes on. Logs, whole, for two weeks:
   `<git dir>/fleet-ci/logs/<tree>-<run>/`, a folder per run.

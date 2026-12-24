@@ -88,7 +88,6 @@ test('a hub that is slow does not hold her up: after a moment she starts without
   assert.equal(said.length, 1);
   assert.match(said[0], /digest came too late .*the commander started without it/, 'so the owner\'s log says why she asks again');
   assert.doesNotMatch(said[0], /WHERE SHE WAS/, 'never its words');
-  assert.ok(DIGEST_WAIT_MS < 3000, 'inside the relay\'s own limit, so its answer still gets through');
 });
 
 test('V-10 AC-1: this computer\'s log names no commander: only the hub knows who she is now', (c) => {
@@ -99,15 +98,21 @@ test('V-10 AC-1: this computer\'s log names no commander: only the hub knows who
   assert.deepEqual(log.mock.calls.map((x) => x.arguments.join(' ')), [`[fleet-node] the hub's digest came too late (waited ${LONG} ms): the commander started without it`]);
 });
 
+/** Loaded before the relay: its own limit is by the clock, which a busy computer reaches first. So it says the limit it asks for, and gets a minute. */
+const PATIENT = `data:text/javascript,${encodeURIComponent('const { timeout } = AbortSignal; AbortSignal.timeout = (ms) => { process.stderr.write(String(ms)); return timeout.call(AbortSignal, 60_000); };')}`;
+
 /** Runs the hook's command as Claude Code does: the event on its input; what it printed. */
-function relay(url: string, secret: string, event: object): Promise<{ code: number | null; out: string }> {
-  return new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, [hookRelayScript, url, secret], { stdio: ['pipe', 'pipe', 'inherit'] });
-    let out = '';
+async function relay(url: string, secret: string, event: object): Promise<{ code: number | null; out: string }> {
+  const [ran, limit] = await new Promise<[{ code: number | null; out: string }, string]>((resolve, reject) => {
+    const p = spawn(process.execPath, ['--import', PATIENT, hookRelayScript, url, secret], { stdio: 'pipe' });
+    let out = '', said = '';
     p.stdout.setEncoding('utf8').on('data', (c: string) => { out += c; });
-    p.on('error', reject).on('close', (code) => resolve({ code, out }));
+    p.stderr.setEncoding('utf8').on('data', (c: string) => { said += c; });
+    p.on('error', reject).on('close', (code) => resolve([{ code, out }, said]));
     p.stdin.end(JSON.stringify(event));
   });
+  assert.ok(DIGEST_WAIT_MS < Number(limit), `the hub's answer is waited for less long than the relay waits (it said ${limit}), so it still gets through`);
+  return ran;
 }
 
 test('A-17 AC-1: the hook\'s command prints the digest whole for Claude Code, and nothing for any other event, a refusal or no receiver', async () => {

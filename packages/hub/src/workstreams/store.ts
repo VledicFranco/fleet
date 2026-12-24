@@ -61,7 +61,7 @@ export class Workstreams {
   decisions(): Array<{ workstream: number; entry: WorkstreamEntry }> {
     return [...this.all().values()].filter((w) => !w.closed)
       .flatMap((w) => [...this.entries(w.id).all().values()].filter((e) => e.kind === 'decision' && !e.outside).map((entry) => ({ workstream: w.id, entry })))
-      .sort((a, b) => b.entry.at.localeCompare(a.entry.at));
+      .reverse().sort((a, b) => b.entry.at.localeCompare(a.entry.at)); // reversed first: of two written in one millisecond, the later one too
   }
 
   /** `integrity`, here and in every write below: how far Lysica could be trusted when she wrote it, kept with her words (A-17). */

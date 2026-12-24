@@ -8,17 +8,22 @@ import path from 'node:path';
 import { NODE_EXIT_HELD, NODE_EXIT_REFUSED } from '@fleet/protocol';
 import { HubKeeper } from './hub-keeper.ts';
 import { NodeKeeper } from './node-keeper.ts';
-import { A, B, counted, dial, get, sleep, until, world } from './run.testkit.ts';
+import { A, B, counted, dial, get, PATIENT, sleep, tally, until, world } from './run.testkit.ts';
 
 // Side by side: each test has a keeper, releases and a folder of its own, and spends its time waiting for their processes.
 describe('the keepers', { concurrency: 6 }, () => {
-test('a look counts its gap whole up to 100 ms, and past that all but what this process waited for a CPU', () => {
-  assert.deepEqual([counted(60, 50), counted(200, 0), counted(450, 0), counted(450, 300), counted(450, 440)], [60, 200, 450, 150, 100]);
+test('a look counts all of its gap but what a process of the tests waited for a CPU, and never less than the 10 ms between two', () => {
+  assert.deepEqual([counted(8, 0), counted(60, 50), counted(200, 0), counted(450, 0), counted(450, 300), counted(450, 445)], [8, 10, 200, 450, 150, 10]);
+});
+
+test('a wait for a CPU told only once it is over is taken off the looks it lasted through, and no look counts below 10 ms', () => {
+  const count = tally();
+  assert.deepEqual([count(100, []), count(100, []), count(100, [30]), count(10, [250, 60])], [100, 200, 270, 90]);
 });
 
 test('hub: the hub that took the port back after a rollback is restarted if it dies; the port keeps answering', async () => {
   const w = world('hub', { [A]: { releaseOnFirstActive: true, dieOnActive: 2, nodes: [] }, [B]: { healthy: false, slowStopMs: 1500 } });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   try {
     await k.start();
     await until('the canary fails and A is back', () => w.logs.some((l) => /failed its canary: the new hub is not healthy: sick/.test(l)));
@@ -32,7 +37,7 @@ test('hub: the hub that took the port back after a rollback is restarted if it d
 test('hub: a hub whose release is rolled back answers a request on its way to it before it is stopped', async () => {
   const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: [] }, [B]: { healthy: false } });
   // Time enough for any computer to ask B again; the test's own stop ends it.
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, letGoMs: 60_000, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, letGoMs: 60_000, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   let got = '';
   let closed = false;
   try {
@@ -55,7 +60,7 @@ test('hub: a hub whose release is rolled back answers a request on its way to it
 
 test('hub: a hub whose release is rolled back is stopped once it had its time to let go', async () => {
   const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: [] }, [B]: { healthy: false } });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, letGoMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, letGoMs: 300, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   try {
     await k.start();
     await until('B has the port', () => w.logs.some((l) => /public port → hub bbbbbbbbbbbb/.test(l)));
@@ -68,7 +73,7 @@ test('hub: a hub whose release is rolled back is stopped once it had its time to
 
 test('hub: a release asked for as soon as one is rolled back is taken, while the hub taken back still stands by', async () => {
   const w = world('hub', { [A]: { releaseOnFirstActive: true, releaseOnRollback: true, nodes: [] }, [B]: { healthy: false } });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, letGoMs: 60_000, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, letGoMs: 60_000, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   try {
     await k.start();
     await until('the second release to be answered', () => w.told().some((t) => t.startsWith('A:answer:2:')));
@@ -155,7 +160,7 @@ test('node: a forced stop tells the daemon twice (it kills its sessions), never 
 test('hub: a keeper stopped while its first hub loads starts no other one after it (none outlives the keeper)', async () => {
   // A loads slowly; stopped, it never says ready, and the start chain would go on to the checkout ("none" here).
   const w = world('hub', { [A]: { loadMs: 1500 }, none: { name: 'S' } });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   try {
     const starting = k.start().then(() => 'returned', (e: Error) => e.message);
     await until('A is loading', () => w.started('A'));
@@ -170,7 +175,7 @@ test('hub: a hub that refuses its configuration is started again until it takes 
   // Three refusals at the start, as many as a crash loop takes to send a release back.
   const w = world('hub', { [A]: { refuses: [1, 2, 3] }, [B]: {}, none: { name: 'S' } });
   w.state.save({ current: A, previous: B });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   try {
     await k.start();
     assert.equal(await get(k.port), 'HTTP 401');
@@ -183,7 +188,7 @@ test('hub: a hub that refuses its configuration is started again until it takes 
 test('hub: one that crashed and then refuses its configuration is not a release that keeps dying', async () => {
   const w = world('hub', { [A]: { dieOnActive: 1, refuses: [2, 3] }, [B]: {} });
   w.state.save({ current: A, previous: B });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   try {
     await k.start();
     await until('A serves again', () => w.logs.filter((l) => /public port → hub aaaaaaaaaaaa/.test(l)).length >= 2, 20_000);
@@ -194,7 +199,7 @@ test('hub: one that crashed and then refuses its configuration is not a release 
 
 test('hub: a new release that refuses the configuration is not switched to', async () => {
   const w = world('hub', { [A]: { releaseOnFirstActive: true }, [B]: { refuses: [1] } });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   try {
     await k.start();
     await until('B refused it', () => w.logs.some((l) => /release bbbbbbbbbbbb did not start: it refuses its configuration/.test(l)));
@@ -219,14 +224,17 @@ test('node: a release in its canary that asks to switch hears "not yet", and is 
 
 test('hub: while a new hub that died in its watch is rolled back, the hub it replaced serves every connection', async () => {
   const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: [] }, [B]: { dyingOnActive: true } });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 3000, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  // Time enough for any computer to ask five times; B's end ends the watch.
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 120_000, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   try {
     await k.start();
-    await until('B has the port', () => w.logs.some((l) => /public port → hub bbbbbbbbbbbb/.test(l)));
-    await sleep(400);
+    await until('B to close its channel', () => w.told().includes('B:let-go'));
+    await new Promise((r) => setImmediate(r)); // the keeper, which runs in this process, has read that it closed
     const answers: string[] = [];
-    for (let i = 0; i < 5; i++) { answers.push(await get(k.port)); await sleep(100); }
+    for (let i = 0; i < 5; i++) answers.push(await get(k.port));
+    assert.ok(!w.logs.some((l) => /failed its canary/.test(l)), 'B is still dying');
     assert.deepEqual(answers, Array(5).fill('HTTP 401'), 'B is dying: A answers, nothing is refused');
+    fs.writeFileSync(path.join(w.dir, 'shared', 'die'), '');
     await until('rolled back to A', () => w.logs.some((l) => /failed its canary: the new hub exited/.test(l)));
     assert.equal(await get(k.port), 'HTTP 401');
   } finally { await k.stop(); w.done(); }
@@ -235,7 +243,8 @@ test('hub: while a new hub that died in its watch is rolled back, the hub it rep
 // Red when Node renames or drops what child.ts closes for it (_pendingMessage): the first connection then stays open.
 test('hub: connections given to a new hub that dies before it takes them end with it; those the hub before took go on', async () => {
   const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: [] }, [B]: { stuckOnActive: 1 } });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 5000, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  // Time enough for any computer to connect five times; B's end ends the watch.
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 120_000, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   try {
     await k.start();
     const [taken, cut] = [await dial(k.port), await dial(k.port)];
@@ -263,7 +272,7 @@ test('hub: connections given to a new hub that dies before it takes them end wit
 
 test('hub: connections given to a hub that is killed before it takes them end with it, not once another runs', async () => {
   const w = world('hub', { [A]: { stuckOnActive: 1 } });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, restartMs: 3000, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 500, restartMs: 3000, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   try {
     await k.start();
     const lost: Awaited<ReturnType<typeof dial>>[] = [];
@@ -277,7 +286,7 @@ test('hub: connections given to a hub that is killed before it takes them end wi
 
 test('hub: a node restarting into its own release gets longer than the others to reach the new hub', async () => {
   const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: ['n1'] }, [B]: { nodesLater: { ids: ['n1'], ms: 1500 } } });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 200, reconnectMs: 300, restartingMs: 5000, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 200, reconnectMs: 300, restartingMs: 60_000, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   try {
     await k.start();
     await until('B is committed', () => w.logs.some((l) => /release bbbbbbbbbbbb committed/.test(l)));
@@ -287,7 +296,7 @@ test('hub: a node restarting into its own release gets longer than the others to
 
 test('hub: a committed release hears what it changes; when it keeps dying, the one before runs and hears that it was taken back', async () => {
   const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: [] }, [B]: { dieOnceCommitted: true, nodes: [] } });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   try {
     await k.start();
     await until('B is committed, told what it changes against A', () => w.told().includes('B:committed:{"subjects":["a to b"],"total":1,"dropped":0}'));
@@ -312,7 +321,7 @@ test('O-18 AC-1: the running hub dies while a release is prepared; the next one 
     fs.rmSync(die);
   };
   w.releases.prepare = async () => { await until('A hears it is prepared', () => w.told().includes('A:step:preparing')); await end(1); return ''; };
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   const steps = () => w.told().filter((l) => /^A:(step|again)/.test(l));
   const heard = ['A:step:preparing', 'A:step:starting', 'A:step:failed:the running hub died meanwhile; nothing was switched'];
   try {
@@ -331,7 +340,7 @@ test('O-18 AC-2: a release\'s end no hub lived to write down is told also to the
   const P = 'none'; // the source checkout, which runs once A is given up
   // B is ready once A is gone, and A's second start once B is. From then on A dies as it gets the port, before it hears more.
   const w = world('hub', { [A]: { releaseOnFirstActive: true, dieOnActive: 1, dieAtActives: [2, 3, 4], readyOnceGone: { start: 2, name: 'B' } }, [B]: { readyOnceGone: { start: 1, name: 'A' } }, [P]: { name: 'P', nodes: [] } });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   const ends = () => w.told().filter((l) => l.startsWith('P:'));
   try {
     await k.start();
@@ -341,8 +350,9 @@ test('O-18 AC-2: a release\'s end no hub lived to write down is told also to the
 });
 
 test('O-18: two releases given up in a row are both told, and the first, tried again, hears in its canary nothing of its old commit', async () => {
-  const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: [], failStarts: [2, 3, 4] }, [B]: { dieOnceCommitted: true, nodes: [] }, none: { name: 'P', releaseOnFirstActive: true, nodes: [] } });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, restartMs: 50, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  // B dies three times and is given up; its fourth start is the source checkout's canary of it.
+  const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: [], failStarts: [2, 3, 4] }, [B]: { dieOnceCommitted: true, dieAsked: 4, nodes: [] }, none: { name: 'P', releaseOnFirstActive: true, nodes: [] } });
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, restartMs: 50, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   // The keeper goes back once, to the release before, and then to the source checkout.
   try {
     await k.start();
@@ -358,7 +368,7 @@ test('O-18: two releases given up in a row are both told, and the first, tried a
 test('hub: when the committed release does not start, the one before runs and hears why, and the committed one stays the one to try', async () => {
   const w = world('hub', { [A]: { nodes: [] }, [B]: { failStart: true } });
   w.state.save({ current: B, previous: A });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   try {
     await k.start();
     await until('A hears B could not be started', () => w.told().some((l) => /^A:rolled-back:fleet-keeper could not start it this time/.test(l)));
@@ -369,7 +379,7 @@ test('hub: when the committed release does not start, the one before runs and he
 test('hub: the one before, run in place of a release that would not start, hears why also when it first refuses its configuration', async () => {
   const w = world('hub', { [A]: { nodes: [], refuses: [1] }, [B]: { failStart: true } });
   w.state.save({ current: B, previous: A });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   try {
     await k.start();
     await until('A hears B could not be started', () => w.told().some((l) => /^A:rolled-back:fleet-keeper could not start it this time/.test(l)));
@@ -381,7 +391,7 @@ test('hub: the one before, run in place of a release that would not start, hears
 test('hub: a release whose changes cannot even be asked for is committed all the same, and the old hub stops', async () => {
   const w = world('hub', { [A]: { releaseOnFirstActive: true, nodes: [] }, [B]: { nodes: [] } });
   (w.releases as unknown as { changes: () => Promise<never> }).changes = () => Promise.reject(new Error('spawn ENOMEM'));
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   try {
     await k.start();
     await until('B hears it is committed, without changes', () => w.told().includes('B:committed:undefined'));
@@ -392,7 +402,7 @@ test('hub: a release whose changes cannot even be asked for is committed all the
 
 test('hub: a running hub that dies during the check before a switch is restarted; nothing is switched', async () => {
   const w = world('hub', { [A]: { releaseOnFirstActive: true, dieOnHealth: true }, [B]: {} });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 300, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   try {
     await k.start();
     await until('A is restarted', () => w.logs.filter((l) => /public port → hub aaaaaaaaaaaa/.test(l)).length >= 2);
@@ -404,7 +414,7 @@ test('hub: a running hub that dies during the check before a switch is restarted
 
 test('hub: a rollback whose old hub died meanwhile keeps the new one serving until the old release is back', async () => {
   const w = world('hub', { [A]: { releaseOnFirstActive: true, dieOnStandby: true, nodes: [] }, [B]: { healthy: false, sickOnceGone: 'A' } });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 400, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 400, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   try {
     await k.start();
     await until('B has the port', () => w.logs.some((l) => /public port → hub bbbbbbbbbbbb/.test(l)));
@@ -424,7 +434,7 @@ test('hub: a rollback whose old hub died meanwhile keeps the new one serving unt
 test('hub: a failed new hub standing in for a dead old one is never restarted if it dies too; the old release ends active', async () => {
   // A dies on standby; then B fails its canary, and dies while A's restart waits its 1 s.
   const w = world('hub', { [A]: { releaseOnFirstActive: true, dieOnStandby: true, nodes: [] }, [B]: { healthy: false, sickOnceGone: 'A', dieWhenAsked: true } });
-  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 400, releaseBranch: 'main', env: process.env, log: w.log }, w.releases, w.state);
+  const k = new HubKeeper({ host: '127.0.0.1', port: 0, watchMs: 400, releaseBranch: 'main', ...PATIENT, env: process.env, log: w.log }, w.releases, w.state);
   const starts = (name: string) => Number(fs.readFileSync(path.join(w.dir, 'shared', `${name}-starts`), 'utf8'));
   try {
     await k.start();
@@ -447,6 +457,9 @@ test('node: a daemon that crashes long after a yes it did not act on is restarte
   const k = new NodeKeeper({ watchMs: 300, env: process.env, log: w.log, fatal: () => assert.fail('not fatal'), switchExitMs: 400 }, w.releases, w.state);
   try {
     k.start();
+    await until('the keeper says yes', () => w.told().includes('A:switched:true'));
+    await sleep(500); // the keeper runs in this process: by its clock too, later than the 400 ms after its yes
+    fs.writeFileSync(path.join(w.dir, 'shared', 'die'), '');
     await until('A crashed and was started again', () => w.logs.some((l) => /exited .*; restarting it/.test(l)) && w.logs.filter((l) => /started node aaaaaaaaaaaa/.test(l)).length >= 2);
     assert.equal(w.started('B'), false, 'no canary of the release it was told yes for');
     assert.deepEqual(w.state.load(), { current: A, previous: null });

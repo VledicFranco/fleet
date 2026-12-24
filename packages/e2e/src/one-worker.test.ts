@@ -1,6 +1,6 @@
 // One task, one worker (O-12), whatever becomes of the link: a real hub, task runner and node daemon in one process, the
 // link between them through a proxy that a test cuts. The computer, its claude and what it answers about memory are stubs.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net, { type AddressInfo } from 'node:net';
@@ -31,7 +31,9 @@ function claudes() {
   return { spawner, live };
 }
 
-test('a link lost while a task\'s worker starts on a computer with a memory limit leaves the task one worker, and it keeps it', { timeout: 60_000 }, async () => {
+type Started = ReturnType<Daemon['spawn']>;
+/** The hub, the node and a task, once the link was lost and is back. `onSpawn` makes each start the hub asks for, the first one cutting the link. */
+async function rig(t: TestContext, onSpawn: (nth: number, start: () => Started, cut: () => void) => Started) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-one-worker-')));
   const work = path.join(dir, 'work');
   const data = path.join(dir, 'node');
@@ -63,22 +65,8 @@ test('a link lost while a task\'s worker starts on a computer with a memory limi
   daemon.accounts.refresh = async (id) => daemon.accounts.must(id); // no `claude auth status` here
   const spawn = daemon.spawn.bind(daemon);
   let asked = 0;
-  daemon.spawn = (p) => { const started = spawn(p); if (++asked === 1) cut(); return started; };
-  try {
-    await daemon.start();
-    await until('the node to report', () => hub.reported.has('node_t'));
-    const { task } = await tasks.create({ objective: 'x', output: 'y', done: { kind: 'owner' }, nodeId: 'node_t', cwd: work }, 'owner');
-    await until('the link to be lost', () => asked === 1 && db.tasks.get(task.id)!.startLost === true);
-    await until('the node to be back', () => hub.reported.has('node_t'));
-    await tasks.tick();
-    answer();
-    await tasks.tick();
-    assert.equal(pc.live.size, 1, 'claudes that run');
-    const workers = [...daemon.sessions.values()].filter((s) => s.info.name === `task-${task.id}`);
-    const t = db.tasks.get(task.id)!;
-    assert.deepEqual([workers.length, t.status, t.attempts, t.sessionId], [1, 'working', 1, workers[0].id]);
-    assert.equal(asked, 1, 'the hub found it and asked for no other');
-  } finally {
+  daemon.spawn = (p) => onSpawn(++asked, () => spawn(p), cut);
+  t.after(async () => {
     answer();
     await daemon.shutdown();
     for (const s of daemon.sessions.values()) s.set({ state: 'idle' }); // what its first prompt waits for, 5 minutes long
@@ -91,5 +79,47 @@ test('a link lost while a task\'s worker starts on a computer with a memory limi
     await until('the hub to let go of the node', () => !hub.reported.has('node_t'));
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
-  }
+  });
+  await daemon.start();
+  await until('the node to report', () => hub.reported.has('node_t'));
+  const { task } = await tasks.create({ objective: 'x', output: 'y', done: { kind: 'owner' }, nodeId: 'node_t', cwd: work }, 'owner');
+  await until('the link to be lost', () => asked === 1 && db.tasks.get(task.id)!.startLost === true);
+  await until('the node to be back', () => hub.reported.has('node_t'));
+  /** The task has one worker, which it keeps. */
+  const one = () => {
+    assert.equal(pc.live.size, 1, 'claudes that run');
+    const workers = [...daemon.sessions.values()].filter((s) => s.info.name === `task-${task.id}`);
+    const now = db.tasks.get(task.id)!;
+    assert.deepEqual([workers.length, now.status, now.attempts, now.sessionId], [1, 'working', 1, workers[0].id]);
+  };
+  return { tasks, answer, one, asked: () => asked };
+}
+
+test('a link lost while a task\'s worker starts on a computer with a memory limit leaves the task one worker, and it keeps it', { timeout: 60_000 }, async (t) => {
+  // Cut once the worker runs and before the hub hears so: a start that waited for the computer's memory would never get there.
+  const r = await rig(t, (nth, start, cut) => { const s = start(); if (nth === 1) void s.then(cut, cut); return s; });
+  await r.tasks.tick();
+  r.answer();
+  await r.tasks.tick();
+  r.one();
+  assert.equal(r.asked(), 1, 'the hub found it and asked for no other');
 });
+
+for (const [how, order] of [['the first start\'s look ends first', [[0], [1]]], ['the second start\'s ends first', [[1], [0]]], ['both end at once', [[0, 1]]]] as const) {
+  test(`a link lost while its computer still looks a task's folder up leaves the task one worker: ${how}`, { timeout: 60_000 }, async (t) => {
+    // The first thing a start does is look its folder up: held here until the test lets it go on.
+    const looks: Array<() => void> = [];
+    const starts: Started[] = [];
+    let starting = false;
+    const stat = fs.promises.stat;
+    t.mock.method(fs.promises, 'stat', async (...a: Parameters<typeof stat>) => { if (starting) await new Promise<void>((r) => { looks.push(r); }); return stat(...a); });
+    const r = await rig(t, (nth, start, cut) => { starting = true; const s = start(); starting = false; starts.push(s); if (nth === 1) cut(); return s; });
+    const again = r.tasks.tick();
+    await until('the hub to ask again', () => looks.length === 2);
+    for (const ends of order) { for (const n of ends) looks[n](); await Promise.all(ends.map((n) => starts[n])); }
+    await again;
+    await r.tasks.tick();
+    r.one();
+    assert.equal(r.asked(), 2);
+  });
+}

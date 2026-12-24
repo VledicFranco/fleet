@@ -81,7 +81,7 @@ keepers' state machines against stand-in hubs and nodes: a rollback whose hub th
 exit, a rolled-back node that needs several starts, a node refused (exit 2) or held up (exit 3), a forced stop, a stop while the first hub loads, a switch asked
 during a canary, a dying hub whose connections go to the one it replaced, connections closed when the hub given them dies or is killed before it took them, a rolled-back hub that still answers on its connections before it is stopped, a release asked for meanwhile, a committed hub that keeps dying and the one
 before told so, a hub that dies during a release and the next one told how it ended, a hub that refuses its configuration at a start, after a crash, in a canary and in place of a release
-that would not start (`run/run.test.ts`); what waits, and what is said again, to a hub that gets the port (`run/teller.test.ts`); a message of the process it runs that it cannot read (`run/child.test.ts`).
+that would not start (`run/run.test.ts`); what waits, and what is said again, to a hub that gets the port (`run/teller.test.ts`); how long a hub may take to start and to answer, and that one that ends meanwhile is not waited for (`run/limits.test.ts`); a message of the process it runs that it cannot read (`run/child.test.ts`).
 `packages/e2e/tests/release.spec.ts` runs real keepers, hubs and nodes. A good release reaches the hub and the node
 with no dropped request and no lost session. A hub that will not start, a hub that dies after the switch, a node that
 does not start and a node whose resumed session dies are each rolled back (that session resumed on the release

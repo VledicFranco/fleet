@@ -10,7 +10,7 @@ import net from 'node:net';
 import { HUB_EXIT_REFUSED, type Actor, type FromKeeper, type ToKeeper } from '@fleet/protocol';
 import type { Releases, StateFile } from '../releases/index.ts';
 import { afterCrashLoop, crashLoop, hubVerdict, label, restartDelay, startChain } from '../rules.ts';
-import { Child, describeExit } from './child.ts';
+import { ANSWER_MS, Child, describeExit } from './child.ts';
 import { Teller } from './teller.ts';
 
 export interface HubKeeperConfig {
@@ -28,6 +28,9 @@ export interface HubKeeperConfig {
   restartingMs?: number;
   /** How long a hub whose release is rolled back stands by before it is stopped. */
   letGoMs?: number;
+  /** How long a hub may take to say it is ready, and to answer the keeper (its private port, its health): more on a busy computer, for a test. */
+  readyMs?: number;
+  answerMs?: number;
   /** How long before a hub that died is started again, in place of `restartDelay` (a test of a crash loop). */
   restartMs?: number;
 }
@@ -137,8 +140,8 @@ export class HubKeeper {
     child.onMessage((m) => this.onMessage(child, m));
     void child.exited.then((e) => { this.children.delete(child); this.onExit(child, e.code === 0 ? 'it stopped' : describeExit(e)); });
     try {
-      const ready = await child.waitFor('ready', READY_MS);
-      await probe(ready.port);
+      const ready = await child.waitFor('ready', this.cfg.readyMs ?? READY_MS);
+      await probe(ready.port, this.cfg.answerMs ?? ANSWER_MS);
       return child;
     } catch (e) {
       const exit = await child.stop(5000);
@@ -249,7 +252,7 @@ export class HubKeeper {
       return;
     }
     // Not yet the hub being replaced: if it dies during this check, that is a crash, restarted as any other.
-    const before = await old.health();
+    const before = await old.health(this.cfg.answerMs);
     if (!before.ok || this.active !== old || this.stopping) {
       // Without the old hub's nodes the canary could not tell whether any came back: no switch.
       failed('start', `the running hub did not answer its health check (${before.detail || 'it was replaced meanwhile'}); nothing was switched`);
@@ -319,11 +322,12 @@ export class HubKeeper {
    */
   private watch(next: Child, before: string[], restarting: string[]): Promise<{ ok: boolean; reason: string }> {
     const died = next.exited.then((e) => ({ ok: false, reason: `the new hub exited (${describeExit(e)})` }));
-    const waited = sleep(this.cfg.watchMs).then(async () => {
+    // Not what keeps the keeper running: a hub that died has ended the watch before its time.
+    const waited = new Promise((r) => setTimeout(r, this.cfg.watchMs).unref()).then(async () => {
       const t0 = Date.now();
       for (;;) {
         if (!next.alive) return died;
-        const health = await next.health();
+        const health = await next.health(this.cfg.answerMs);
         const verdict = hubVerdict(before, health, [...restarting, ...(health.restarting ?? [])]);
         const wait = verdict.slow ? this.cfg.restartingMs ?? RESTARTING_MS : this.cfg.reconnectMs ?? RECONNECT_MS;
         if (verdict.ok || !health.ok || Date.now() - t0 >= wait) return verdict;
@@ -335,9 +339,9 @@ export class HubKeeper {
 }
 
 /** A hub that serves: without a credential the API answers 401, and `/` is the web page. */
-async function probe(port: number): Promise<void> {
+async function probe(port: number, answerMs: number): Promise<void> {
   const get = (p: string) => new Promise<{ status: number; type: string }>((resolve, reject) => {
-    const req = http.get({ host: '127.0.0.1', port, path: p, agent: false, timeout: 5000 }, (res) => {
+    const req = http.get({ host: '127.0.0.1', port, path: p, agent: false, timeout: answerMs }, (res) => {
       res.resume();
       resolve({ status: res.statusCode ?? 0, type: String(res.headers['content-type'] ?? '') });
     });

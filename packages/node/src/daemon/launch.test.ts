@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import type { SessionInfo } from '@fleet/protocol';
-import { launchExtras, newSessionInfo, ownTranscript, playwrightServer, profileHolder, resolveLaunch, reviveRefusal, spawnRefusal, vaultPrompt, vaultUrlFor } from './launch.ts';
+import { launchExtras, newSessionInfo, ownTranscript, playwrightServer, profileHolder, resolveLaunch, reviveRefusal, spawnRefusal, vaultPrompt, vaultUrlFor, workerBegun } from './launch.ts';
 import { currentExtras } from './extras.ts';
 
 const cmd = { node: '/bin/node', tsx: 'file:///tsx', main: '/mcp/main.ts' };
@@ -131,6 +131,16 @@ test('profiles compare as their folders do: case and a trailing dot ignored; a s
   assert.equal(profileHolder('GMail', [{ info, running: true }])?.name, 'one');
   assert.equal(profileHolder('gmail.', [{ info, running: true }])?.name, 'one');
   assert.equal(profileHolder('gmail', [{ info, running: true }], 'a'), null);
+});
+
+test('a start asked again is given the task\'s worker that runs in that folder, by the marks the hub takes one by; any other start begins a session', () => {
+  const s = { id: 'a', name: 'task-7', role: 'worker', grant: 'observe', state: 'busy', cwd: '/w' } as SessionInfo;
+  const asks = { name: 'task-7', role: 'worker' as const };
+  assert.equal(workerBegun(asks, '/w', [{ info: { ...s, id: 'b', name: 'task-70' } }, { info: s }])?.id, 'a');
+  for (const other of [{ state: 'exited' }, { grant: 'drive' }, { role: 'supervisor' }, { cwd: '/w/x' }]) assert.equal(workerBegun(asks, '/w', [{ info: { ...s, ...other } as SessionInfo }]), null, JSON.stringify(other));
+  // Two sessions of the owner's may bear one name.
+  assert.equal(workerBegun({ ...asks, name: 'review' }, '/w', [{ info: { ...s, name: 'review' } }]), null);
+  assert.equal(workerBegun({ role: 'worker' }, '/w', [{ info: s }]), null);
 });
 
 test('the vault URL comes from the hub address the node reaches: ws becomes http, wss https, a path prefix is kept', () => {

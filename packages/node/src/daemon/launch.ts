@@ -173,6 +173,17 @@ export function spawnRefusal(p: Pick<SpawnParams, 'accountId' | 'role' | 'browse
   return null;
 }
 
+/**
+ * The task's worker that runs here already, for a start asked again: the hub heard nothing of the one before while that still
+ * looked its folder up (a lost link, no answer in time), and one of the two has begun since (O-12). By the marks the hub takes
+ * a task's worker by (tasks/runner.ts, `adopt`); a `task-` name is the hub's alone to give, so no other session has it.
+ */
+export function workerBegun(p: Pick<SpawnParams, 'name' | 'role'>, cwd: string, sessions: Iterable<{ info: SessionInfo }>): SessionInfo | null {
+  if (p.role !== 'worker' || !p.name?.startsWith('task-')) return null;
+  for (const { info: s } of sessions) if (s.name === p.name && s.role === 'worker' && s.grant === 'observe' && s.state !== 'exited' && s.cwd === cwd) return s;
+  return null;
+}
+
 /** Why an exited session cannot be revived now, or null when it can. */
 export function reviveRefusal(o: {
   info: SessionInfo; accountName: string; accountStatus: string; shuttingDown: boolean; noRoom: string | null; profileHeldBy?: string | null;

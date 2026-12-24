@@ -1,6 +1,8 @@
 // The world the keepers' tests run in (run.test.ts): stand-in hub and node processes that read what to do from a
 // behavior.json beside their bin and count their starts in a shared dir, a stub of Releases, and a clock for waits.
 import assert from 'node:assert/strict';
+import type { ChildProcess } from 'node:child_process';
+import { subscribe } from 'node:diagnostics_channel';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -12,6 +14,8 @@ import { StateFile } from '../releases/index.ts';
 
 export const A = 'a'.repeat(40);
 export const B = 'b'.repeat(40);
+/** The keeper's limits for a hub's start and answers, out of a busy computer's reach. At their real length: limits.test.ts. */
+export const PATIENT = { readyMs: 60_000, answerMs: 60_000 };
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const COMMON = `import fs from 'node:fs';
@@ -19,6 +23,7 @@ import path from 'node:path';
 const b = JSON.parse(fs.readFileSync(new URL('./behavior.json', import.meta.url), 'utf8'));
 const count = (name) => { const f = path.join(b.shared, name); const n = (fs.existsSync(f) ? Number(fs.readFileSync(f, 'utf8')) : 0) + 1; fs.writeFileSync(f, String(n)); return n; };
 const told = (what) => fs.appendFileSync(path.join(b.shared, 'told'), b.name + ':' + what + '\\n');
+const asked = () => fs.existsSync(path.join(b.shared, 'die'));
 process.on('disconnect', () => process.exit(0));
 `;
 
@@ -28,7 +33,6 @@ const nth = count(b.name + '-starts');
 if (b.refuses?.includes(nth)) process.exit(${HUB_EXIT_REFUSED});
 fs.writeFileSync(path.join(b.shared, b.name + '-pid'), String(process.pid));
 if (nth === 1) fs.writeFileSync(path.join(b.shared, b.name + '-first-pid'), String(process.pid));
-const asked = () => fs.existsSync(path.join(b.shared, 'die'));
 const gone = (name) => { try { process.kill(Number(fs.readFileSync(path.join(b.shared, name + '-pid'), 'utf8')), 0); return false; } catch { return true; } };
 if (b.failStart || b.failStarts?.includes(nth)) process.exit(4);
 const t0 = Date.now();
@@ -44,8 +48,8 @@ process.on('message', (m, h) => {
     told('committed:' + JSON.stringify(m.changes));
     if (b.dieOnceCommitted) { count(b.name + '-committed'); setTimeout(() => process.exit(6), 100); }
   }
-  // Committed, it dies at every start from then on: a crash loop.
-  if (m.t === 'active' && b.dieOnceCommitted && fs.existsSync(path.join(b.shared, b.name + '-committed'))) setTimeout(() => process.exit(6), 100);
+  // Committed, it dies at every start from then on: a crash loop. At start dieAsked, a canary, once asked how it is: it has heard all by then, and the watch is not over.
+  if (m.t === 'active' && b.dieOnceCommitted && b.dieAsked !== nth && fs.existsSync(path.join(b.shared, b.name + '-committed'))) setTimeout(() => process.exit(6), 100);
   if (m.t === 'release.event') told('step:' + m.kind + (m.data.error ? ':' + m.data.error : ''));
   if (m.t === 'release.again') told('again:' + (m.ended.kind ?? m.ended.t));
   if (m.t === 'release.event' && m.kind === 'rolled-back') {
@@ -53,7 +57,7 @@ process.on('message', (m, h) => {
     if (b.releaseOnRollback && count(b.name + '-rollbacks') === 1) process.send({ t: 'release', id: 2, ref: 'main', actor: 'human' });
   }
   if (m.t === 'release.answer') told('answer:' + m.id + ':' + (m.ok ? 'ok' : m.error));
-  if (m.t === 'health?' && b.dieOnHealth) process.exit(5);
+  if (m.t === 'health?' && (b.dieOnHealth || b.dieAsked === nth)) process.exit(5);
   if (m.t === 'standby' && b.dieOnStandby) setTimeout(() => process.exit(4), 100);
   // nodesLater: these nodes link only that long after the start, and say meanwhile they are restarting.
   const late = b.nodesLater && Date.now() - t0 < b.nodesLater.ms;
@@ -68,8 +72,12 @@ process.on('message', (m, h) => {
     if (b.dieWhenAsked) setInterval(() => { if (asked()) process.exit(9); }, 10);
     // Stuck from then on, it takes none of the connections it is given, until it dies as asked or is killed.
     if (b.stuckOnActive === n) { while (!asked()) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10); process.exit(3); }
-    // Dying slowly: its channel closes first, the process ends a second later (the moment before a rollback).
-    if (b.dyingOnActive && n === 1) setTimeout(() => { process.removeAllListeners('disconnect'); process.disconnect(); setTimeout(() => process.exit(3), 1000); }, 200);
+    // Dying slowly: its channel closes first, the process ends once asked (the moment before a rollback).
+    if (b.dyingOnActive && n === 1) {
+      process.removeAllListeners('disconnect');
+      process.once('disconnect', () => { told('let-go'); setInterval(() => { if (asked()) process.exit(3); }, 10); });
+      process.disconnect();
+    }
   }
 });
 // A hub takes a moment to close its sockets when stopped: that moment is when the race of a rollback lived.
@@ -88,11 +96,12 @@ process.on('message', (m) => {
 });
 // refused / held: the node's exit codes its keeper reads (@fleet/protocol), as the real node exits with them.
 if (act === 'exit1' || act === 'refused' || act === 'held') setTimeout(() => process.exit(act === 'refused' ? ${NODE_EXIT_REFUSED} : act === 'held' ? ${NODE_EXIT_HELD} : 1), 100);
-else setTimeout(() => process.send({ t: 'up' }), 50);
-// Asks to switch; on yes exits 1 (a stop watchdog), as a daemon may.
-if (act === 'switch-exit1' || act === 'switch-in-canary') setTimeout(() => process.send({ t: 'switch', id: 1, release: b.to }), act === 'switch-exit1' ? 200 : 120);
-// The yes comes after the daemon stopped waiting for it: it runs on, and crashes much later.
-if (act === 'switch-late') { setTimeout(() => process.send({ t: 'switch', id: 1, release: b.to }), 100); setTimeout(() => process.exit(1), 900); }
+else setTimeout(() => { process.send({ t: 'up' }); if (act === 'switch-in-canary') ask(); }, 50);
+// Asks to switch (in its canary as soon as its watch begins); on yes exits 1 (a stop watchdog), as a daemon may.
+const ask = () => process.send({ t: 'switch', id: 1, release: b.to });
+if (act === 'switch-exit1') setTimeout(ask, 200);
+// The yes comes after the daemon stopped waiting for it: it runs on, and crashes later, when asked.
+if (act === 'switch-late') { setTimeout(ask, 100); setInterval(() => { if (asked()) process.exit(1); }, 10); }
 setInterval(() => {}, 1000);
 `;
 
@@ -125,32 +134,61 @@ export function world(role: 'hub' | 'node', behaviors: Record<string, Record<str
   return { dir, releases, state, logs, log: (l: string) => logs.push(l), told, started, done: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
-/** How long this process has waited for a CPU so far, in ms: Linux tells it (/proc/self/schedstat), elsewhere 0. */
-export function cpuWait(): number {
-  try { return Number(fs.readFileSync('/proc/self/schedstat', 'utf8').split(' ')[1]) / 1e6; } catch { return 0; }
+/** The processes that run here for the tests: this one, and the stand-in hubs and nodes, as Node tells of each it starts. */
+const running = new Set<{ pid?: number }>([process]);
+subscribe('child_process', (m) => {
+  const { process: child } = m as { process: ChildProcess };
+  running.add(child);
+  child.once('exit', () => { running.delete(child); });
+});
+/** How long each of them has waited for a CPU so far, in ms: Linux tells it (/proc/<pid>/schedstat), elsewhere nothing does. */
+function cpuWaits(): Map<object, number> {
+  const waits = new Map<object, number>();
+  for (const p of running) try { waits.set(p, Number(fs.readFileSync(`/proc/${p.pid}/schedstat`, 'utf8').split(' ')[1]) / 1e6); } catch { /* it has just ended, or this is no Linux */ }
+  return waits;
 }
 /**
- * What a look counts of the `gap` since the one before, `waited` of it for a CPU. Whole up to 100 ms: a starved
- * computer holds a look that long while the keeper's timers run on. Past that, all but the wait: the keeper blocking
- * this process counts, however it slices the block, and a busy computer holding it up does not. A busy-wait (a loop
- * spinning until a deadline) counts only the CPU it got on a starved computer, since no clock tells it from slowed
- * work: a calm run catches it.
+ * What a look counts of the `gap` since the one before, in `waited` of which one of the tests' processes stood waiting for
+ * a CPU: all but the wait, and never less than the 10 ms between two looks. The keeper blocking this process counts,
+ * however it slices the block; a busy computer that holds a stand-in's start up does not. So what comes seconds late is
+ * seen on a calm computer; on a busy one only what is late while nothing here waits for a CPU. A busy-wait (a loop
+ * spinning until a deadline) counts only the CPU it got on a starved computer, since no clock tells it from slowed work.
  */
-export const counted = (gap: number, waited: number) => Math.max(Math.min(gap, 100), gap - waited);
+export const counted = (gap: number, waited: number) => Math.max(Math.min(gap, 10), gap - waited);
+/**
+ * What the looks of one wait count together, told each look's gap and what each process waited for a CPU since the look
+ * before. Linux tells a wait only once it is over, so one longer than the gap was the looks' before too: theirs count less.
+ */
+export function tally() {
+  const looks: Array<{ gap: number; waited: number }> = [];
+  let sum = 0;
+  return (gap: number, waits: readonly number[]): number => {
+    looks.push({ gap, waited: 0 });
+    sum += counted(gap, 0);
+    for (let left of waits) for (let i = looks.length - 1; i >= 0 && left > 0; left -= looks[i--]!.gap) {
+      const look = looks[i]!, before = counted(look.gap, look.waited);
+      look.waited = Math.max(look.waited, Math.min(left, look.gap));
+      sum += counted(look.gap, look.waited) - before;
+    }
+    return sum;
+  };
+}
 /** Waits for `fn` up to `ms`, in looks 10 ms apart, each `counted`. Where nothing tells the wait, the clock counts whole. */
 export const until = async (what: string, fn: () => boolean, ms = 8000) => {
-  for (let waited = 0, last = Date.now(), held = cpuWait(); waited < ms;) {
+  const count = tally();
+  for (let waited = 0, last = Date.now(), held = cpuWaits(); waited < ms;) {
     if (fn()) return;
     await sleep(10);
-    const [now, w] = [Date.now(), cpuWait()];
-    waited += counted(now - last, w - held);
+    const [now, w] = [Date.now(), cpuWaits()];
+    waited = count(now - last, [...w].map(([p, t]) => t - (held.get(p) ?? 0)));
     [last, held] = [now, w];
   }
   assert.fail(`timed out: ${what}`);
 };
 
-export const get =(port: number) => new Promise<string>((resolve) => {
-  const req = http.get({ host: '127.0.0.1', port, path: '/api/me', agent: false, timeout: 2000 }, (res) => { res.resume(); resolve(`HTTP ${res.statusCode}`); });
+/** What the hub behind `port` answers, or the error; the minute only ends a hang. */
+export const get = (port: number) => new Promise<string>((resolve) => {
+  const req = http.get({ host: '127.0.0.1', port, path: '/api/me', agent: false, timeout: 60_000 }, (res) => { res.resume(); resolve(`HTTP ${res.statusCode}`); });
   req.on('error', (e) => resolve(`error: ${e.message}`));
   req.on('timeout', () => req.destroy(new Error('timeout')));
 });
