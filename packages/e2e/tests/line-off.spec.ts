@@ -21,7 +21,9 @@ test.afterEach(async () => {
   await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle'), 60_000, 'answered');
 });
 
-const phone = async (browser: Browser) => (await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
+/** A zone where it is late in the evening now, whenever this runs: at night what she is doing takes two lines on a narrow phone, by day one. */
+const night = (): string => { const west = (new Date().getUTCHours() + 1) % 24; return west > 12 ? `Etc/GMT-${24 - west}` : `Etc/GMT+${west}`; };
+const phone = async (browser: Browser) => (await browser.newContext({ timezoneId: night(), reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
 const comesToIt = async () => {
   await fleet.ok('POST', `/api/sessions/${her}/prompt`, { text: '/cd /w/some-cloned-repo' });
   await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'gate' && s.otherFolder === true), 60_000, 'whether to trust another folder');
@@ -87,6 +89,7 @@ test('on her page Send stays in sight under a long message on a small upright ph
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/lysica`);
   await expect(page.getByTestId('lys-rules')).toBeVisible();
+  await expect(page.getByTestId('lys-status')).toContainText('under the moon');
   await line.fill(LONG);
   /** What of these goes past the foot of the panel at each size, or stands there with a letter to a row. */
   const look = async (sizes: number[][], ...ids: string[]) => {
