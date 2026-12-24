@@ -3,7 +3,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
-import type { SessionInfo, TaskInfo } from '@fleet/protocol';
+import type { HubInfo, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { draw, newPage, withoutStylesheets } from '../page.testkit.ts';
 import type { Card } from './scene.ts';
 
@@ -47,4 +47,16 @@ test('beside the sign that it needs the owner a session\'s card says for what, w
     assert.equal(await says(state, 'needs-you', { suggestions: 1, asks: 'Put it online?' }), 'asks you', state);
     assert.equal(await says(state, 'unknown', { suggestions: 1 }), 'not known', state);
   }
+});
+
+test('Fleet\'s card claims no more than is known: a computer that its owner updates by hand is not said to be up to date', async () => {
+  const says = async (behind: number, own: number) => {
+    const card: Card = { id: 'release', rows: 1, tone: 'quiet', kind: 'release', hub: { release: 'b'.repeat(40), releasing: false, rollout: null } as unknown as HubInfo, behind, own };
+    const p = await draw(createElement(CardView, { card })), said = p.text('release-card');
+    await p.close();
+    return said;
+  };
+  assert.match((await says(0, 0))!, /up to date$/);
+  assert.match((await says(0, 1))!, /up to date, 1 updated by hand$/);
+  assert.match((await says(2, 1))!, /2 behind$/);
 });

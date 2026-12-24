@@ -21,7 +21,7 @@ export type Card = { id: string; rows: number; tone: Tone } & (
   | { kind: 'account'; account: AccountInfo; computer: string | null; running: number; login: string | null;
       /** Another computer has an account of this name: the card says whose this one is. */
       namesake?: boolean }
-  | { kind: 'release'; hub: HubInfo; behind: number }
+  | { kind: 'release'; hub: HubInfo; behind: number; /** How many computers their owner updates by hand: what those run is not known. */ own: number }
   | { kind: 'plugin'; plugin: PluginState; card: PluginCard }
   | { kind: 'trouble'; plugin: PluginState; instance: PluginInstance; trouble: Trouble }
   | { kind: 'invite'; what: 'session' | 'account' | 'plugins' | 'computer'; node: NodeInfo | null; plugins: PluginState[] });
@@ -132,7 +132,8 @@ export function sceneOf(o: SceneIn): Zone[] {
   if (o.hub) {
     const r = o.hub.rollout;
     const tone: Tone = o.hub.releasing || r?.state === 'running' ? 'working' : r?.state === 'failed' ? 'broken' : 'quiet';
-    machine.push({ id: 'release', kind: 'release', rows: 1, hub: o.hub, tone, behind: o.nodes.filter((n) => n.online && o.hub?.release && !byHand(n) && n.release !== o.hub.release).length });
+    const all = o.hub.release ? o.nodes : [], own = all.filter(byHand).length; // from a folder itself, it has no release to be behind
+    machine.push({ id: 'release', kind: 'release', rows: 1, hub: o.hub, tone, own, behind: all.filter((n) => n.online && !byHand(n) && n.release !== o.hub!.release).length });
   }
   if (machine.length) zones.push(zone({ id: 'machine', side: 'south', kind: 'machine', title: 'Engine room', node: null, cards: machine }));
   return zones;

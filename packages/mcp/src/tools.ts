@@ -47,12 +47,13 @@ function sessionState(s: SessionInfo, st?: FleetState) {
 }
 
 /** What the status says of a node that a release leaves alone (protocol, byHand): `release: null` and `skipped` alone read as a fault to look into. */
-const BY_HAND = 'It runs Fleet from a folder of its code, as its owner set it up: no release moves it, which is not a fault. Which commit it runs is not known here. Its owner brings it up to date there by hand: pull, npm ci, start its node again.';
+const BY_HAND = 'It runs Fleet from a folder of its code, as its owner set it up: no release moves it, which is not a fault. Which commit it runs is not known here. Its owner brings it up to date there by hand: stop its node, pull, npm ci, start it again.';
 const LEFT_OUT = 'Left out on purpose: see its byHand, under nodes.';
-const WAS_OFFLINE = 'It was offline then, which is not a failure: release again once it is online, and it is moved.';
-/** A rollout as the status tells it: each node's state, never what failed on it (a build prints anybody's words), and of one that was skipped why, in Fleet's fixed words. */
+const WAS_OFFLINE = 'It was offline then, which is not a failure: the next release moves it once it is online.';
+const NOT_THEN = 'It was left out then, which is not a failure: the next release moves it once it is online.';
+/** A rollout as the status tells it: each node's state, never what failed on it (a build prints anybody's words), and of one that was skipped why, in Fleet's fixed words (of the hub's `detail` only its own word `offline` is looked at). */
 const rolloutState = (r: Rollout | null, own: ReadonlySet<string>) => r && { release: r.release, state: r.state, startedAt: r.startedAt,
-  nodes: r.nodes.map(({ nodeId, name, state }) => ({ nodeId, name, state, ...(state === 'skipped' ? { why: own.has(nodeId) ? LEFT_OUT : WAS_OFFLINE } : {}) })) };
+  nodes: r.nodes.map(({ nodeId, name, state, detail }) => ({ nodeId, name, state, ...(state === 'skipped' ? { why: own.has(nodeId) ? LEFT_OUT : detail === 'offline' ? WAS_OFFLINE : NOT_THEN } : {}) })) };
 
 /** What a read tells of a session in Fleet's own words, before the fence. */
 const named = (s: SessionInfo) => ({ session: s.id, name: asIdentifier(s.name, NAME_SHOWN_MAX), state: s.state });

@@ -26,7 +26,7 @@ test('a computer that runs from a folder of Fleet\'s code is not «behind»: its
   const p = await draw(createElement(ComputersPanel, { nodes, hub }));
   const [desk, laptop] = ['desk', 'laptop'].map((n) => p.text(`node-card-${n}`) ?? '');
   assert.match(desk, /runs from a folder of Fleet's code/);
-  assert.match(desk, /releases leave it as it is.*pull.*npm ci.*start its node again/i);
+  assert.match(desk, /releases leave it as it is.*stop its node.*pull.*npm ci.*start it again/i, 'on Windows npm ci breaks the folder of a node that runs');
   assert.doesNotMatch(desk, /behind|source|null|skipped/);
   assert.match(laptop, /release aaaaaaaa.*behind/);
   assert.doesNotMatch(laptop, /folder/);

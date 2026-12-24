@@ -1670,8 +1670,8 @@ folder without its marker).
 - **The rollout:** after the hub commits, it updates the nodes one at a time with the `node.update {release}` RPC. The
   order is the node with the fewest live sessions first, and the supervisor's node last. Skipped: nodes on that
   release, offline nodes, nodes without a keeper. The last run Fleet from a folder of its code (`npm run node`; `byHand` in `@fleet/protocol`: no `keeper`, and no `release`), which is meant so and no fault:
-  their owner updates them there (pull, `npm ci`, start the node again), and which commit they run the hub is not told. So `skipped` and `release: null` are never shown alone: `fleet_status` gives such a node
-  `byHand` and each skipped one of the rollout `why`, in fixed words (an offline one: release again once it is online), and the page says it on the computer's row (once the hub runs a release) and as it asks before one, and does not count it as behind. The rollout stops at the first node that fails. A hub replaced by a
+  their owner updates them there (stop the node, pull, `npm ci`, start it again: on Windows `npm ci` beside a node that runs cannot delete the `node-pty` that one has loaded, and leaves the folder without most of its packages), and which commit they run the hub is not told. So `skipped` and `release: null` are never shown alone: `fleet_status` gives such a node
+  `byHand` and each skipped one of the rollout `why`, in fixed words (that it was offline only where the rollout's `detail` is `offline`; any other that is not by hand now was left out then, and the next release moves it), and the page says it on the computer's row (once the hub runs a release) and as it asks before one, does not count it as behind, and on the canvas counts it apart («up to date, 1 updated by hand»). The rollout stops at the first node that fails. A hub replaced by a
   new release stops its rollout silently (the new hub runs its own); rolled back to, it starts it again once the
   nodes it still had to move have redialled it (5 s at most). A hub that
   crashed and was restarted, or a restarted keeper, does not pick a rollout up: release again (the hub already runs

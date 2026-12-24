@@ -99,7 +99,7 @@ computer, started at logon, see [`docs/hosting.md`](docs/hosting.md).
    new hub beside the running one. Fleet switches only once the new hub serves, and goes back if it dies or loses a
    computer. Then each computer restarts into it once its sessions are between turns, and their conversations resume.
    A computer that fails its canary goes back too. One started with `npm run node` runs from its folder of code, and a release
-   leaves it alone: you update it there (`git pull`, `npm ci`, start its node again). **Lysica may release origin/main** (off by default) lets the
+   leaves it alone: you update it there (stop its node, `git pull`, `npm ci`, start it again). **Lysica may release origin/main** (off by default) lets the
    supervisor do the same, only with what is already on `origin/main`.
    [ADR-006](docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md), docs/spec.md «Releases».
 7. **Plugins.** In the **Plugins** panel you connect Google Calendar, Slack, WhatsApp and GitHub, several accounts of each if

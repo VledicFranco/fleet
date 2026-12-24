@@ -158,11 +158,13 @@ reach the hub", then reconnects on its own.
 
 ## 4. Update
 ```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File <home>\fleet-autostart\stop-fleet.ps1
 cd <home>\Repositories\fleet
-git pull --ff-only; npm install; npm run build:web
-powershell -NoProfile -ExecutionPolicy Bypass -File <home>\fleet-autostart\stop-fleet.ps1; Start-ScheduledTask Fleet
+git pull --ff-only; npm ci; npm run build:web
+Start-ScheduledTask Fleet
 ```
-This is the update by hand. The **Release** button in the Computers panel needs `fleet-keeper` (`npm run hub:keeper`,
+This is the update by hand. Fleet stops first: on Windows npm cannot delete a package that a running node has loaded (`node-pty`),
+and `npm ci` then leaves the folder without most of its packages. The **Release** button in the Computers panel needs `fleet-keeper` (`npm run hub:keeper`,
 `docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md`), which does not run on Windows: npm links the
 workspace packages there with absolute junctions, so a release would run the checkout's code. On Windows the button
 does not appear (the hub runs without a keeper; the keeper refuses to start there), and the scripts above run the hub

@@ -82,7 +82,9 @@ test('the machine: accounts by name with what runs on them, and what Fleet itsel
   assert.equal(acc.kind === 'account' && acc.running, 2, 'Lysica runs on an account too');
   assert.equal(release.kind === 'release' && release.behind, 1);
   const [only] = scene({ nodes: [node('a'), { ...node('desk'), release: null, keeper: false } as NodeInfo], hub: hub() }).at(-1)!.cards.filter((c) => c.kind === 'release');
-  assert.equal(only.kind === 'release' && only.behind, 0, 'one that its owner updates by hand is behind no release');
+  assert.deepEqual(only.kind === 'release' && [only.behind, only.own], [0, 1], 'one that its owner updates by hand is behind no release, and is counted apart');
+  const [source] = scene({ nodes: [{ ...node('desk'), release: null, keeper: false } as NodeInfo], hub: hub({ release: null }) }).at(-1)!.cards.filter((c) => c.kind === 'release');
+  assert.equal(source.kind === 'release' && source.own, 0, 'where Fleet itself runs from a folder there is no release to be left out of');
 });
 
 test('H-14 AC-1: every session on the map, and Lysica, is tied to the card of the account it runs on: as many as that card says run on it', () => {

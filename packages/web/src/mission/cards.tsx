@@ -106,9 +106,9 @@ function Account({ c }: { c: Of<'account'> }) {
 }
 
 function Release({ c }: { c: Of<'release'> }) {
-  const { hub, behind } = c, r = hub.rollout;
+  const { hub, behind, own } = c, r = hub.rollout;
   const done = r?.nodes.filter((n) => n.state === 'done').length ?? 0, all = r?.nodes.filter((n) => n.state !== 'skipped').length ?? 0;
-  const says = hub.releasing ? 'releasing' : r?.state === 'running' ? `updating computers ${done}/${all}` : r?.state === 'failed' ? 'a computer stayed back' : behind ? `${behind} behind` : 'up to date';
+  const says = hub.releasing ? 'releasing' : r?.state === 'running' ? `updating computers ${done}/${all}` : r?.state === 'failed' ? 'a computer stayed back' : behind ? `${behind} behind` : own ? `up to date, ${own} updated by hand` : 'up to date';
   return (
     <Frame tone={c.tone} name="Fleet" says={says} open={() => navigate('/computers')} testId="release-card" icon={<Icon name="fleet" size={28} />}>
       <Head tone={c.tone} name="Fleet" icon={<Icon name="fleet" size={14} />} />

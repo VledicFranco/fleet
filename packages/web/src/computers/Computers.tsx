@@ -38,7 +38,7 @@ function NodeRow({ node, hubRelease }: { node: NodeInfo; hubRelease: string | nu
           {own && <> · runs from a folder of Fleet's code</>}
           {!node.online && <> · seen {relTime(node.lastSeen)}</>}
         </div>
-        {own && <div className="muted small" data-testid="node-by-hand">Releases leave it as it is; which commit it runs is not known here. To update it, pull the code there, run <code>npm ci</code> and start its node again.</div>}
+        {own && <div className="muted small" data-testid="node-by-hand">Releases leave it as it is; which commit it runs is not known here. To update it, stop its node there, pull the code, run <code>npm ci</code> and start it again.</div>}
         {node.online && <ComputerTakes id={node.id} />}
       </div>
     </div>
