@@ -13,7 +13,7 @@ const CODES = new Set([...Object.keys(os.constants.errno), 'ENOTFOUND', 'EAI_AGA
 /** Taken out of a line first: a process's pid, which would end its beginning before what became of it, and what the owner called a secret, a schedule or a threshold of the weather. */
 const NOT_SAID = [[/ \(pid [\d?]+\)/g, ''], [/^(vault: the secret) .* (cannot be decrypted)\b/, '$1 … $2'], [/^(schedule|weather) [^:]*/, '$1 …']];
 /** The beginning of a line: up to its first detail, or past it where the code writes what follows and nobody else. */
-const BEGINNING = /^(datastores: \w+ is \w+|plugins: [\w-]+(?: \w+)?: [^:=("{«“`]*|vault: the secret … cannot be decrypted|task [\w-]+: (?:spawn failed|the check could not run|could not send the retry|its worker is not stopped yet)|[^:=("{«“`]*)/;
+const BEGINNING = /^(datastores: \w+ is \w+|plugins: [\w-]+(?: \w+)?: [^:=("{«“`]*|vault: the secret … cannot be decrypted|task [\w-]+: (?:spawn failed|the check could not run|could not send the retry|could not tell its worker the task|its worker is not stopped yet)|[^:=("{«“`]*)/;
 /** Why a hub does not start, in lines that hold nobody's name. */
 const NAMELESS = /^(the hub does not start until its domains file is right|cannot listen|fatal error|unhandled rejection)\b/;
 
