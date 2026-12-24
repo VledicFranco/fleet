@@ -227,6 +227,8 @@ export interface Drawn {
   show(view: ReactNode): Promise<void>;
   /** The words of what carries this test id (or, here and below, this title), or null when nothing does. */
   text(testId: string): string | null;
+  /** How far down the page it stands: from the top of the list that scrolls it, too, however far that is scrolled. */
+  down(testId: string): number;
   /** What React gave it: its value, its title, whether it is off. */
   props(testId: string): Record<string, unknown>;
   /** Calls its handler: nothing when it is not there or is off. */
@@ -248,7 +250,7 @@ export async function draw(view: ReactNode): Promise<Drawn> {
   const fire = (id: string, on: string, event: object = {}) => act(async () => { const p = propsOf(find(id)); if (!p.disabled) (p[on] as ((e: object) => void) | undefined)?.(event); });
   await show(view);
   return {
-    show, text: (id) => find(id)?.textContent ?? null, props: (id) => propsOf(find(id)), fire, tap: (id) => fire(id, 'onClick'),
+    show, text: (id) => find(id)?.textContent ?? null, down: (id) => find(id)!.offsetTop, props: (id) => propsOf(find(id)), fire, tap: (id) => fire(id, 'onClick'),
     lay: (id, where, told = true) => act(async () => { Object.assign(find(id)!, where); if (told) for (const fn of [...watching]) fn(); }),
     focus: (id) => act(async () => {
       const was = page.activeElement!, gone = propsOf(was)?.onBlur as (() => void) | undefined;

@@ -5,7 +5,7 @@
 // through that session's prompt route and reads her through its hook events. The hub keeps her awake (ADR-008): while
 // she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck and a try can help.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { DecisionCard, FleetState, SessionInfo } from '@fleet/protocol';
+import type { DecisionCard, FleetEvent, FleetState, SessionInfo } from '@fleet/protocol';
 import { ApiError, errorText, lysicaApi, named, notCounted, stillAsked, ui, useCommander, useLocal, useOnItsWay, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
 import { askedBy, asksItsFolder, Icon, PageLink, StateBadge, accountLabel, burst, navigate, stateWords, TrustButton, useFleet, useLost, useTick, YES_MS } from '../kit/index.ts';
@@ -45,7 +45,13 @@ export function LysicaView() {
   const { name } = useCommander();
   const lost = useLost() !== null;
   const sid = s?.id ?? null;
-  const live = useMemo(() => fleet.events.filter((e) => e.sessionId === sid), [fleet.events, sid]);
+  const hers = useRef<FleetEvent[]>([]);
+  // The same list until one of hers comes or goes: what is made of it is not made anew at each event of another session.
+  const live = useMemo(() => {
+    const now = fleet.events.filter((e) => e.sessionId === sid), had = hers.current;
+    if (now.length !== had.length || now.some((e, i) => e !== had[i])) hers.current = now;
+    return hers.current;
+  }, [fleet.events, sid]);
   // Asked for once she is shown, at "Try again", and each time the hub is back: it greets with the newest events of the whole fleet
   // (hub fleet/hub.ts), and what she said meanwhile may be in none of them.
   useEffect(() => {
@@ -71,6 +77,7 @@ export function LysicaView() {
   useVoice();
 
   const items = useMemo(() => threadFrom([...shown.events, ...shown.came, ...live]), [shown.events, shown.came, live]);
+  const lines = useMemo(() => withoutToasted(items, toasted), [items, toasted]);
   // A message shows as "sending…" until her session says it received it, or that she read it inside a note of Fleet's.
   useEffect(() => { if (pending.length) setPending((p) => stillPending(p, items)); }, [items]);
 
@@ -115,14 +122,14 @@ export function LysicaView() {
   const send = (text: string) => void say(text).catch((e) => fail(...notReached(e, false)));
   const workers = fleet.sessions.filter((x) => x.role === 'worker' && x.state !== 'exited');
   const asked = askedBy(fleet.cards);
-  const hers = fleet.cards.filter((c) => c.state === 'open' && c.asker.sessionId === sid).length;
+  const asking = fleet.cards.filter((c) => c.state === 'open' && c.asker.sessionId === sid).length;
   const talk = useRef<HTMLElement>(null), had = useRef(0);
   // On a phone what she asks on a decision card moves the rest down as it comes: a line that is being written to her stays in sight, with its buttons.
   useLayoutEffect(() => {
     const at = document.activeElement;
-    if (hers > had.current && talk.current?.contains(at)) (at!.closest('.lys-composer') ?? at!).scrollIntoView({ block: 'nearest' });
-    had.current = hers;
-  }, [hers]);
+    if (asking > had.current && talk.current?.contains(at)) (at!.closest('.lys-composer') ?? at!).scrollIntoView({ block: 'nearest' });
+    had.current = asking;
+  }, [asking]);
   const account = fleet.accounts.find((a) => a.id === s?.accountId);
   const node = fleet.nodes.find((n) => n.id === s?.nodeId);
   const busy = s?.state === 'busy' || s?.state === 'spawning';
@@ -197,7 +204,7 @@ export function LysicaView() {
                     <button className="btn btn-small" onClick={() => navigate(`/session/${s.id}`)}>Open her terminal</button></>}
               </div>
             )}
-            {tab === 'chat' && <Thread key={s.id} items={withoutToasted(items, toasted)} pending={[...others, ...pending]} session={s} history={shown.load} onRetry={() => setRetry((n) => n + 1)} manifest={manifest}
+            {tab === 'chat' && <Thread key={s.id} items={lines} pending={[...others, ...pending]} session={s} history={shown.load} onRetry={() => setRetry((n) => n + 1)} manifest={manifest}
               hears={!!status?.gemini && Recorder.supported()} onResend={send} />}
             {tab === 'studio' && <Studio gemini={!!status?.gemini} onError={fail} />}
             {tab === 'stickers' && <StickerBook manifest={manifest} onSend={(t) => { setTab('chat'); send(t); }} />}

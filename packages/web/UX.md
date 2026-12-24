@@ -263,8 +263,10 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - **What comes never takes away what is being read.** Lysica's conversation opens at her newest answer, and at its end
   once the owner said something since. It follows what comes while the reader is at its end (within 80 px), or once they send
   something. An answer longer than the view is shown from its first line, also when the page opens at it.
-  For who reads further up nothing moves: «New» over the foot of the conversation goes to what came. A sticker or a picture that
-  comes after its words moves nobody from the end, or from the first line of a long answer.
+  For who reads further up nothing moves: «New» over the foot of the conversation goes to her first answer of what came, or to the end
+  where there is none. Nor does what comes in above, from while the hub was out of reach, move who reads on or stands at the end: what
+  is a third down the view, at the end the last line, keeps its place. The arrow of «New» then points up, and it stays until they were
+  there. A sticker or a picture that comes after its words moves nobody from the end, or from the first line of a long answer.
   What she said stays while the page is open, however much her workers do beside her: her newest 1,000 events (a page just opened
   has 400). What she said while the hub was out of reach comes to its place once it is back; where it does not come, the page says that
   her earlier conversation did not load, with «Try again». After more than 400 events of hers in that time the conversation begins with the newest 400.

@@ -129,6 +129,114 @@ test('what comes never takes away what is being read: up in the conversation it 
   await p.close();
 });
 
+/** Her conversation as somebody reads it in the middle, in a view of 400 on 5000: they are at the trail of what she did, id 50. `stands`: how far under the top of the view that is. */
+async function readsAt(items: (more?: number[]) => ThreadItem[]) {
+  const idle = { ...her(null), state: 'idle' } as SessionInfo;
+  let top = 0;
+  const went: [string, number][] = [];
+  const p = await draw(thread(idle, items()));
+  const scroll = async (to: number) => { top = to; await p.lay('lys-thread', { scrollTop: to }); await p.fire('lys-thread', 'onScroll'); };
+  await p.lay('lys-thread', { clientHeight: 400, scrollHeight: 5000, scrollTo(this: { scrollTop: number }, o: { top: number; behavior: string }) { went.push([o.behavior, o.top]); top = this.scrollTop = o.top; } } as never);
+  await wait(1000);
+  await scroll(p.down('lys-trail') - p.down('lys-thread') - 5);
+  return { p, went, scroll, show: (...more: number[]) => p.show(thread(idle, items(more))), stands: () => p.down('lys-trail') - p.down('lys-thread') - top, top: () => top };
+}
+const answer = (id: number): ThreadItem => ({ kind: 'her', id, at: '', text: `answer ${id}` });
+const did: ThreadItem = { kind: 'act', id: 50, at: '', icon: 'read', label: 'Read', tool: 'Read', detail: '' };
+
+test('what comes in above what is being read, and what goes there, moves nobody: the line they read stays in its place', async () => {
+  const { p, show, scroll, stands, top } = await readsAt((more = []) => [...[10, 20, 30, 40].filter((id) => !more.includes(-id)).map(answer), did, ...[60, 61, 62].map(answer), ...more.filter((id) => id > 0).map(answer)].sort((a, b) => a.id - b.id));
+  assert.equal(stands(), 5);
+  await show(45, 46, 47);
+  assert.equal(stands(), 5, 'three answers more above it');
+  assert.equal(p.text('lys-new')?.trim(), 'New', 'and it is said that they came');
+  await show(45, 46, 47, -10, -20);
+  assert.equal(stands(), 5, 'two of the oldest are there no more');
+  await show(45, 46, 47, -10, -20, 70, 71);
+  assert.equal(stands(), 5, 'more under it');
+  await p.lay('lys-her', { clientHeight: 250 });
+  await scroll(p.down('lys-trail') - p.down('lys-thread') - 5);
+  await show(45, 46, 47, -10, -20, 70, 71, 44, -30);
+  assert.equal(stands(), 5, 'one more above it for a longer one that went');
+  // A little more than what counts as its end is left under the view: less than what comes in above.
+  await p.lay('lys-thread', { scrollHeight: top() + 400 + 100 });
+  await show(45, 46, 47, -10, -20, 70, 71, 44, -30, 42, 43);
+  assert.equal(stands(), 5, 'near its end, but not at it');
+  await p.close();
+});
+
+test('at its end the conversation follows what comes under what was there, and is not taken up to what comes in above: «New» says that', async () => {
+  const { p, show, scroll, top } = await readsAt((more = []) => [10, 20].map(answer).concat(did, [60, 61, 62].map(answer), more.map(answer)).sort((a, b) => a.id - b.id));
+  await scroll(4600);
+  await show(45, 46);
+  assert.deepEqual([top(), p.text('lys-new')?.trim()], [4600, 'New']);
+  await p.tap('lys-new');
+  assert.equal(p.text('lys-new'), null);
+  await wait(1000);
+  await scroll(4600);
+  await show(45, 46, 70);
+  assert.ok(top() < 4600 && top() > p.down('lys-trail'), `the first line of the new one: ${top()}`);
+  assert.equal(p.text('lys-new'), null);
+  await p.close();
+});
+
+test('at its end the last lines keep their place while what they missed joins right above them, in sight: none goes down out of view to come back', async () => {
+  const { p, went, show, scroll } = await readsAt((more = []) => [10, 20].map(answer).concat(did, [60, 61, 64].map(answer), more.map(answer)).sort((a, b) => a.id - b.id));
+  const tall = (p.down('lys-trail') - p.down('lys-thread')) / 2, all = 5 * tall + 40; // five answers and the trail
+  const view = 3 * tall; // the last answer is its lowest third
+  await p.lay('lys-thread', { clientHeight: view, scrollHeight: all });
+  await scroll(all - view);
+  went.length = 0;
+  await p.lay('lys-thread', { scrollHeight: all + 2 * tall }, false); // as high as the two that come make it
+  await show(62, 63);
+  assert.deepEqual(went, [['instant', all + 2 * tall - view], ['smooth', all + 2 * tall - view]]);
+  await p.close();
+});
+
+test('where the page itself went, to the first line of an answer, is held as before once more came in above: a picture up there moves nobody', async () => {
+  const { p, show, top } = await readsAt((more = []) => [10].map(answer).concat(did, [60, 61, 62].map(answer), more.map(answer)).sort((a, b) => a.id - b.id));
+  await show(70);
+  await p.tap('lys-new');
+  await wait(1000);
+  const under = () => p.down('lys-trail') - p.down('lys-thread') - top(), stood = under();
+  await show(70, 20, 30);
+  assert.equal(under(), stood);
+  await p.lay('lys-her', { clientHeight: 300 }, false);
+  await p.lay('lys-thread', { scrollHeight: 5220 });
+  assert.equal(under(), stood);
+  await p.close();
+});
+
+test('«New» goes to the first of what came, above too, and stands until the reader was there: reading on to the end is not that', async () => {
+  const { p, show, scroll, top } = await readsAt((more = []) => [10, 20].map(answer).concat(did, [60, 61, 62].map(answer), more.map(answer)).sort((a, b) => a.id - b.id));
+  await show(70);
+  await scroll(4600);
+  assert.equal(p.text('lys-new'), null, 'what came under them they have seen at the end');
+  await scroll(p.down('lys-trail') - p.down('lys-thread') - 5);
+  await show(70, 71);
+  await show(70, 71, 30, 31);
+  await scroll(4600);
+  assert.equal(p.text('lys-new')?.trim(), 'New', 'what came above them they have not');
+  await show(70, 71, 30, 31, 72);
+  assert.equal(p.text('lys-new')?.trim(), 'New', 'nor once the conversation followed there');
+  const reading = p.down('lys-trail') - p.down('lys-thread');
+  await p.tap('lys-new');
+  assert.equal(p.text('lys-new'), null);
+  await wait(1000);
+  const first = top();
+  assert.equal(p.text('lys-new'), null);
+  assert.equal(first, reading / 2 - 14, 'of the four answers above what they read it went to the third, the first that came there');
+  // By hand it is the same: seen once they are back up at it.
+  await scroll(reading - 5);
+  await show(70, 71, 30, 31, 72, 32);
+  await scroll(4600);
+  await scroll(reading + 20);
+  assert.equal(p.text('lys-new')?.trim(), 'New');
+  await scroll(first);
+  assert.equal(p.text('lys-new'), null);
+  await p.close();
+});
+
 test('what comes after the words, a sticker or a picture, moves nobody from where they were: the end, the first line of a long answer, a place further up or a note just opened', async () => {
   const idle = { ...her(null), state: 'idle' } as SessionInfo;
   const said = (n: number): ThreadItem[] => Array.from({ length: n }, (_, k): ThreadItem => ({ kind: 'her', id: k + 1, at: '', text: `answer ${k + 1}` }));

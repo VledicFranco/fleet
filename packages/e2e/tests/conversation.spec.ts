@@ -95,6 +95,63 @@ test('reading back in her conversation, an answer that comes moves nothing: «Ne
   await page.context().close();
 });
 
+test('what she said while the hub was out of reach, there later than newer answers, comes in above them and moves nobody: not who reads on, nor who touched nothing; «New» goes up to the first of it', async ({ browser }) => {
+  const answers = async (words: string) => { await says(words); await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === `Echo: ${words}`), 20_000, words); };
+  const long = (what: string) => `${what}: ${'some words more of what she found. '.repeat(12)}`.trim();
+  await answers('are you there?'); // short: both pages open at the end of the conversation
+  // Two of the owner's pages, whose lines come in with their motion: a browser holds no place of its own while they do.
+  const pages = await Promise.all([{ width: 390, height: 844 }, { width: 1280, height: 800 }].map(async (viewport) => {
+    const page = await (await browser.newContext({ serviceWorkers: 'block', viewport })).newPage();
+    let off = false, cut = () => undefined as void, tell = () => undefined as void, told = Promise.resolve();
+    await page.routeWebSocket('**/ws', (ws) => { if (off) { void ws.close(); return; } ws.connectToServer(); cut = () => void ws.close({ code: 4000 }); });
+    await page.route('**/api/sessions/*/events*', async (route) => { await told; await route.continue(); });
+    await login(page, fleet);
+    await page.goto(`${fleet.url}/#/lysica`);
+    await expect(page.getByTestId('lys-thread')).toHaveAttribute('data-history', 'loaded');
+    return {
+      page,
+      away: async () => { off = true; told = new Promise((r) => { tell = r; }); cut(); await expect(page.getByTestId('lys-status')).toHaveText('Out of reach'); },
+      back: () => { off = false; }, history: () => tell(),
+      /** How far under the top of the conversation the answer that begins so stands, whatever motion it is still in. */
+      stands: (what: string) => page.getByTestId('lys-her').filter({ hasText: `Echo: ${what}` }).evaluate((e) => {
+        const [line, box] = [e, e.closest('.lys-thread')!].map((x) => x as HTMLElement);
+        return Math.round(line.offsetTop - box.offsetTop - box.scrollTop);
+      }),
+    };
+  }));
+  for (const p of pages) await p.away();
+  for (const n of [1, 2, 3]) await answers(long(`missed ${n}`));
+  // The hub greets with the newest 200 events of the whole fleet: none of those three is among them.
+  for (let k = 0; k < 210; k++) await fleet.ok('POST', '/api/lysica/drive', { drive: k % 2 === 0 });
+  for (const n of [1, 2, 3, 4, 5, 6]) await answers(long(`newer ${n}`));
+  for (const { page, back, history, stands } of pages) {
+    back();
+    await expect(page.getByTestId('lys-her').last()).toContainText('newer 6', { timeout: 20_000 });
+    await page.waitForTimeout(1500); // the page has gone to the first of them, and is at rest there
+    const shown = await stands('newer 1');
+    expect(shown, 'its first line, under the soft edge').toBeGreaterThan(5);
+    expect(shown).toBeLessThan(40);
+    // On the wide one nobody touches anything; on the narrow one they have read on to the third.
+    const wide = page.viewportSize()!.width > 1000, reads = wide ? 'newer 1' : 'newer 3';
+    if (!wide) await page.getByTestId('lys-thread').evaluate((e, by) => { e.scrollTop += by; }, (await stands(reads)) - 120);
+    const stood = await stands(reads);
+    await expect(page.getByTestId('lys-thread')).not.toContainText('missed 1');
+    history();
+    await expect(page.getByTestId('lys-thread')).toContainText('Echo: missed 1');
+    await page.waitForTimeout(700); // until those lines are in
+    expect(Math.abs((await stands(reads)) - stood), `px that «${reads}» moved`).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: test.info().outputPath(`missed-${wide ? 'wide' : 'phone'}.png`), animations: 'disabled' });
+    // At its end what is new above is still that: it was not seen.
+    await page.getByTestId('lys-thread').evaluate((e) => { e.scrollTop = e.scrollHeight; });
+    await page.waitForTimeout(300);
+    await page.getByTestId('lys-new').click();
+    await expect.poll(() => stands('missed 1'), 'it goes up to its first line').toBeGreaterThan(5);
+    expect(await stands('missed 1')).toBeLessThan(40);
+    await expect(page.getByTestId('lys-new')).toHaveCount(0);
+    await page.context().close();
+  }
+});
+
 test('on a phone her words have at least 80 % of the conversation, a chip its words on one line, and a time has no seconds', async ({ browser }) => {
   for (const size of [{ width: 390, height: 844 }, { width: 360, height: 640 }]) {
     const page = await phone(browser, size);

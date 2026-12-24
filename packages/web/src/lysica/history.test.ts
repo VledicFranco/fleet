@@ -4,7 +4,7 @@ import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import { wsManager } from '../data/index.ts';
-import { calls, draw, hub, microphone, newPage, put, scrolls, wait, type Drawn } from '../page.testkit.ts';
+import { calls, draw, hub, microphone, newPage, put, wait, type Drawn } from '../page.testkit.ts';
 import { LysicaView } from './LysicaView.tsx';
 import { speaker } from './talk.ts';
 
@@ -53,6 +53,14 @@ const open = async (): Promise<void> => {
 };
 /** What she said, as it stands on her page, from the first to the last. */
 const said = () => (p.text('lys-thread') ?? '').match(/alpha|bravo|charlie|delta|echo|foxtrot|x\d+x/g) ?? [];
+/** They read further up, at her first answer. What it returns says how far that has moved in their view since. */
+const reads = async () => {
+  let top = 0;
+  await p.lay('lys-thread', { clientHeight: 400, scrollHeight: 900, scrollTo(this: { scrollTop: number }, o: { top: number }) { top = this.scrollTop = o.top; } } as never);
+  await p.lay('lys-thread', { scrollTop: top = 100 });
+  const stood = p.down('lys-her') - top;
+  return () => p.down('lys-her') - top - stood;
+};
 beforeEach(() => { wsManager.stop(); newPage(); log = []; });
 afterEach(() => p.close());
 
@@ -67,12 +75,30 @@ test('what she said stays on her page however much the rest of the fleet does be
 test('the hub was out of reach while she spoke and the fleet went on: when it is back her page has what she said before and meanwhile, each once and in order', async () => {
   await open();
   await reply('bravo');
+  const before = asked();
   await away();
   await reply('charlie', true);
   await others(210, true);
+  await wait(900);
+  assert.equal(asked(), before, 'not while it is away');
   await back();
+  assert.equal(asked(), before + 1);
   await reply('delta');
   assert.deepEqual([said(), p.props('lys-thread')['data-history']], [['alpha', 'bravo', 'charlie', 'delta'], 'loaded']);
+});
+
+test('an answer missed while the hub was away is said to have come, for who reads further up, also when the hub greeted with something later of hers', async () => {
+  await open();
+  await reply('bravo');
+  const moved = await reads();
+  await away();
+  await reply('charlie', true);
+  await others(210, true);
+  note('hook.PreToolUse', 'l', { tool: 'Read' });
+  hub.set('/api/sessions/l/events', async () => { await new Promise((r) => { setTimeout(r, 30); }); return { events: log.filter((e) => e.sessionId === 'l') }; });
+  await back();
+  await wait(50);
+  assert.deepEqual([said(), p.text('lys-new')?.trim(), moved()], [['alpha', 'bravo', 'charlie'], 'New', 0]);
 });
 
 test('the hub came back with an older log (a backup restored), whose numbers begin again lower: what the page had from before hides nothing she says now', async () => {
@@ -86,6 +112,21 @@ test('the hub came back with an older log (a backup restored), whose numbers beg
   await back();
   for (const text of ['delta', 'echo', 'foxtrot']) await reply(text);
   assert.deepEqual(said(), ['alpha', 'delta', 'echo', 'foxtrot']);
+});
+
+test('a line of hers is drawn once, not at each event of another session nor each second; a time says its day once that is over', async (t) => {
+  await open();
+  for (const text of ['bravo', 'charlie']) await reply(text);
+  const written = t.mock.method(Date.prototype, 'toLocaleTimeString');
+  await others(20);
+  await wait(3000);
+  assert.equal(written.mock.callCount(), 0);
+  await reply('delta');
+  assert.ok(written.mock.callCount() > 0, 'which is where it would be seen');
+  assert.doesNotMatch(p.text('lys-her') ?? '', /yesterday/);
+  mock.timers.setTime(Date.now() + 86_400_000);
+  await wait(1000);
+  assert.match(p.text('lys-her') ?? '', /yesterday/);
 });
 
 test('a message of the owner\'s that she took while the hub was out of reach is no longer «sending…» once it is back', async () => {
@@ -125,9 +166,8 @@ test('her voice, as the hub is back: an answer it greets with is said once, one 
 test('what she said meanwhile does not come when the hub is back: her page says so, keeps what it had, and moves nobody; the next time it is back, or «Try again», brings it', async () => {
   await open();
   await reply('bravo');
-  await p.lay('lys-thread', { clientHeight: 400, scrollHeight: 900, scrollTop: 100 }); // they read further up
-  scrolls.length = 0;
-  const shows = () => [said(), p.text('lys-history-retry'), scrolls.filter((s) => s.what === 'lys-thread').length];
+  const moved = await reads();
+  const shows = () => [said(), p.text('lys-history-retry'), moved()];
   const missed = async (text: string) => {
     hub.set('/api/sessions/l/events', () => { throw new Error('hub busy'); });
     await away();

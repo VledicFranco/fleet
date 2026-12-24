@@ -3,7 +3,7 @@
 // the sticker code picks for a reply (never the model, mood.ts). Markdown is rendered from blocks (chat.ts) into
 // elements: no HTML from a reply ever reaches the page. What she writes may repeat what others wrote to her, so a link
 // says the host it goes to unless its own words are that address.
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Component, Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { named, type LysicaManifest } from '../data/index.ts';
 import { AnswerButton, Host, Icon, PageLink, saysHost, useLost, useQuestion, whenText } from '../kit/index.ts';
@@ -105,20 +105,34 @@ const NEAR_PX = 80;
 /** How long a smooth move goes on: until then the page is not where it is going. */
 const GLIDE_MS = 800;
 
+/** Calls `tell` when another `on` is about to be drawn, while all still stands where it did: no hook can read that. */
+class Before extends Component<{ on: string; tell: () => void; children: ReactNode }> {
+  getSnapshotBeforeUpdate(was: { on: string }) { if (was.on !== this.props.on) this.props.tell(); return null; }
+  componentDidUpdate() { /* React wants the two together */ }
+  render() { return this.props.children; }
+}
+
+/** What came and was not seen: her first answer of it (null: none, it is at the end), and whether that came in `above` what was being read. */
+interface Fresh { to: number | null; above: boolean }
+
 /**
  * Where the conversation stands. It opens at her newest answer (`answer`; null: at its end) and follows what comes for as long as the reader is there, or once they send
  * something (`mine`: the newest send of this page); an answer longer than the view is shown from its first line. Somebody
  * reading further up is left where they are, and `fresh` says that something came: `go` takes them to it.
+ * What comes in above what they read, or goes from there, moves nobody: what stood a third down the view, at the end the last line, or the
+ * nearest to it that is still there, is put back where it was. Chromium does not do that itself for lines that come in with a motion, and another browser may never do.
  * It is as high as it is only once its pictures and stickers are there, which come after the words: where it stood it is held.
  */
 function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | null, mine: number, rest: string) {
   const box = useRef<HTMLDivElement>(null), lines = useRef<HTMLDivElement>(null), at = useRef(new Map<number, HTMLElement>());
-  const was = useRef<{ history: HistoryLoad; newest: number; mine: number; height: number; view: number } | null>(null);
+  const was = useRef<{ history: HistoryLoad; ids: ReadonlySet<number>; mine: number; height: number; view: number } | null>(null);
+  /** Before what comes is drawn: how far it was scrolled, whether that is its end, and what was in view, each with where it stood, what is being read first. */
+  const seen = useRef<{ top: number; end: boolean; lines: [HTMLElement, number][] } | null>(null);
   const glide = useRef<{ to: number | null; until: number } | null>(null);
   /** What the last move went to, and how far down that was; null: nothing is held in place. */
   const stood = useRef<{ to: number | null; top: number } | null>(null);
-  const [fresh, setFresh] = useState<{ to: number | null } | null>(null);
-  const newest = items.reduce((m, i) => Math.max(m, i.id), 0);
+  const [fresh, setFresh] = useState<Fresh | null>(null);
+  const key = [items.length, items[0]?.id, items.at(-1)?.id, history, mine, rest].join(' ');
   /** To the first line of the answer `id`, or to the end when that shows all of it. */
   const go = (id: number | null, opening = false) => {
     const b = box.current!, answer = id === null ? undefined : at.current.get(id), end = b.scrollHeight - b.clientHeight;
@@ -126,7 +140,7 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
     const top = answer ? Math.min(end, answer.offsetTop - b.offsetTop - 14) : end;
     glide.current = smooth ? { to: id, until: Date.now() + GLIDE_MS } : null;
     stood.current = { to: id, top };
-    setFresh(null);
+    setFresh((f) => (f?.above && f.to !== id ? f : null));
     if (smooth || Math.abs(b.scrollTop - top) >= 1) b.scrollTo({ top, behavior: smooth ? 'smooth' : 'instant' });
   };
   const grew = useRef(() => undefined as void);
@@ -145,34 +159,52 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
     watch.observe(lines.current!);
     return () => watch.disconnect();
   }, []);
+  const before = () => {
+    const b = box.current!, top = b.scrollTop, all = [...at.current.values()].map((e): [HTMLElement, number] => [e, e.offsetTop - b.offsetTop]).sort((x, y) => x[1] - y[1]);
+    const last = (down: number) => Math.max(0, all.findLastIndex(([, y]) => y <= top + down));
+    const end = was.current !== null && was.current.height - top - was.current.view <= NEAR_PX, read = last(end ? b.clientHeight : b.clientHeight / 3);
+    seen.current = { top, end, lines: [...all.slice(read, last(b.clientHeight) + 1), ...all.slice(last(0), read).reverse()] };
+  };
   // Before the page is drawn, so that what came is gone to as what it is and not as mere growth.
   useLayoutEffect(() => {
-    const b = box.current!, then = was.current;
-    const came = then ? items.filter((i) => i.id > then.newest) : [];
+    const b = box.current!, then = was.current, from = seen.current ?? { top: b.scrollTop, end: false, lines: [] };
+    seen.current = null;
+    const came = then ? items.filter((i) => !then.ids.has(i.id)) : [];
     const now = came.find((i) => i.kind === 'her')?.id ?? null;
+    const line = from.lines.find(([e]) => e.parentElement === lines.current), moved = line ? line[0].offsetTop - b.offsetTop - line[1] : 0;
+    if (moved) {
+      b.scrollTo({ top: from.top + moved, behavior: 'instant' });
+      if (stood.current) stood.current = { ...stood.current, top: stood.current.top + moved };
+    }
+    const above = (top: number) => now !== null && at.current.get(now)!.offsetTop - b.offsetTop < top;
+    const unseen = (above: boolean) => setFresh((f) => (f && (f.to ?? Infinity) <= (now ?? Infinity) ? f : { to: now, above }));
     // It opened as her conversation came: that it did not come once more, asked for as the hub was back, or then did, moves nobody.
     const stage = history === 'failed' && then?.history === 'loaded' ? then.history : history;
     if (items.length === 0 && mine === 0) { /* what an empty one says is read from its beginning */ }
     else if (!then || then.history !== stage) go(answer, true);
     else if (mine > then.mine) go(null);
     else if (glide.current && Date.now() < glide.current.until) go(now ?? glide.current.to);
-    else if (then.height - b.scrollTop - then.view <= NEAR_PX) go(now);
-    else if (came.some((i) => i.kind !== 'act' && i.kind !== 'you')) setFresh((f) => f ?? { to: now });
-    was.current = { history: stage, newest, mine: Math.max(mine, then?.mine ?? 0), height: b.scrollHeight, view: b.clientHeight };
-  }, [items.length, newest, history, mine, rest]);
+    else if (from.end) {
+      const last = Math.max(0, ...then.ids);
+      go(came.find((i) => i.kind === 'her' && i.id > last)?.id ?? null);
+      if (above(stood.current!.top)) unseen(true);
+    } else if (came.some((i) => i.kind !== 'act' && i.kind !== 'you')) unseen(above(b.scrollTop));
+    was.current = { history: stage, ids: new Set(items.map((i) => i.id)), mine: Math.max(mine, then?.mine ?? 0), height: b.scrollHeight, view: b.clientHeight };
+  }, [key]);
   return {
-    box, lines, fresh, go: () => go(fresh?.to ?? null),
+    box, lines, fresh, key, before, go: () => go(fresh?.to ?? null),
     /** The reader's own hand ends a move that is under way. */
     hold: () => { glide.current = null; },
     /** A note the reader opens grows under their finger: they read it from its beginning. */
     pressed: () => { glide.current = stood.current = null; },
     scrolled: () => {
-      const b = box.current!;
-      if (b.scrollHeight - b.scrollTop - b.clientHeight > NEAR_PX) return;
-      if (fresh) setFresh(null);
-      stood.current ??= { to: null, top: b.scrollTop };
+      const b = box.current!, end = b.scrollHeight - b.scrollTop - b.clientHeight <= NEAR_PX;
+      // What came in above is seen once they are back up at it, not by reading on to the end.
+      const up = fresh?.above ? at.current.get(fresh.to!) : undefined;
+      if (fresh && (up ? up.offsetTop - b.offsetTop >= b.scrollTop : end)) setFresh(null);
+      if (end) stood.current ??= { to: null, top: b.scrollTop };
     },
-    row: (id: number) => (e: HTMLElement | null) => { if (e) at.current.set(id, e); else at.current.delete(id); },
+    row: useCallback((id: number, e: HTMLElement | null) => { if (e) at.current.set(id, e); else at.current.delete(id); }, []),
   };
 }
 
@@ -181,6 +213,45 @@ function newestAnswer(items: ThreadItem[], pending: readonly Pending[]): number 
   const last = items.findLast((i) => i.kind === 'her' || i.kind === 'you');
   return last?.kind === 'her' && pending.length === 0 ? last.id : null;
 }
+
+/**
+ * One line of the conversation. The page is drawn each second and at every event of any session; a line only when it, or the day, is
+ * another one (`today`: a time names its day once that is over).
+ */
+const Line = memo(function Line({ r, manifest, sid, sticker, row }: { r: Row; manifest: LysicaManifest | null; sid: string; sticker: string | undefined; row: (id: number, e: HTMLElement | null) => void; today: string }) {
+  const own = (e: HTMLElement | null) => row(r.id, e);
+  const rest = <PageLink to={`/session/${encodeURIComponent(sid)}`}>her terminal</PageLink>;
+  if (r.kind === 'trail') return (
+    <div ref={own} className="lys-trail" data-testid="lys-trail">
+      {r.acts.map((a) => <span key={a.id} className={`lys-act act-${a.icon}`} title={a.detail || a.tool}><i>{ACT_GLYPH[a.icon]}</i>{a.label}{a.detail ? <small>{a.detail}</small> : null}</span>)}
+    </div>
+  );
+  if (r.kind === 'you') return (
+    <div ref={own} className="lys-msg you" data-testid="lys-you">
+      <div className="lys-bubble rich"><Rich text={r.text} manifest={manifest} /></div>
+      <Said at={r.at} />
+    </div>
+  );
+  if (r.kind === 'her') return (
+    <div ref={own} className="lys-msg her" data-testid="lys-her">
+      <Portrait manifest={manifest} size={34} />
+      <div className="lys-col">
+        <div className="lys-bubble rich"><Rich text={r.text} manifest={manifest} />{r.cut && <p className="muted small" data-testid="lys-cut">… her reply goes on in {rest}</p>}</div>
+        {sticker && <Sticker manifest={manifest} id={sticker} lively />}
+        <Said at={r.at} />
+      </div>
+    </div>
+  );
+  if (r.kind === 'note' || r.kind === 'hers' || r.kind === 'unsigned') return (
+    <details ref={own} className="lys-note" data-testid={`lys-${r.kind}`}>
+      <summary>{r.kind === 'note' && r.answer ? `From Fleet: you chose «${r.answer}»` : SENT_BY[r.kind]}{r.kind === 'note' && r.answer === '' && ': your answer to a card'}</summary>
+      <p className="lys-told">{r.text}</p>
+      {r.cut && <p className="muted small">… the rest is in {rest}</p>}
+    </details>
+  );
+  if (r.kind === 'ask') return <div ref={own} className="lys-note warn">She asked permission for <code>{r.tool}</code> {r.detail}</div>;
+  return <div ref={own} className="lys-note err" data-testid="lys-error">{r.text}</div>;
+});
 
 export function Thread({ items, pending, session, history, manifest, hears = false, onRetry, onResend }: {
   /**
@@ -209,11 +280,12 @@ export function Thread({ items, pending, session, history, manifest, hears = fal
   const isEmpty = list.length + pending.length === 0;
   const note = threadNote(history, isEmpty, session.state, lost);
   const q = useQuestion(session.state === 'awaiting-permission' ? session : null);
+  const today = new Date().toDateString();
   const last = list.at(-1), doing = last?.kind === 'trail' ? last.acts.at(-1)! : null;
   const reading = useReading(items, history, newestAnswer(items, pending), pending.reduce((m, p) => Math.max(m, p.id), 0), `${session.state} ${q?.key ?? ''}`);
 
   return (
-    <>
+    <Before on={reading.key} tell={reading.before}>
     <div ref={reading.box} className="lys-thread" data-testid="lys-thread" data-history={history} onScroll={reading.scrolled} onWheel={reading.hold} onTouchMove={reading.hold} onPointerDown={reading.hold} onClick={reading.pressed}>
     <div ref={reading.lines} className="lys-lines">
       {note && (
@@ -224,38 +296,7 @@ export function Thread({ items, pending, session, history, manifest, hears = fal
           {note.tip && <p className="muted small" data-testid="lys-tip">Try: «Start a worker in my notes repo that summarizes this week's commits»{hears && ', or tap the moon and just talk'}.</p>}
         </div>
       )}
-      {list.map((r) => {
-        if (r.kind === 'trail') return (
-          <div key={`t${r.id}`} className="lys-trail" data-testid="lys-trail">
-            {r.acts.map((a) => <span key={a.id} className={`lys-act act-${a.icon}`} title={a.detail || a.tool}><i>{ACT_GLYPH[a.icon]}</i>{a.label}{a.detail ? <small>{a.detail}</small> : null}</span>)}
-          </div>
-        );
-        if (r.kind === 'you') return (
-          <div key={r.id} className="lys-msg you" data-testid="lys-you">
-            <div className="lys-bubble rich"><Rich text={r.text} manifest={manifest} /></div>
-            <Said at={r.at} />
-          </div>
-        );
-        if (r.kind === 'her') return (
-          <div key={r.id} ref={reading.row(r.id)} className="lys-msg her" data-testid="lys-her">
-            <Portrait manifest={manifest} size={34} />
-            <div className="lys-col">
-              <div className="lys-bubble rich"><Rich text={r.text} manifest={manifest} />{r.cut && <p className="muted small" data-testid="lys-cut">… her reply goes on in <PageLink to={`/session/${encodeURIComponent(session.id)}`}>her terminal</PageLink></p>}</div>
-              {stickers.has(r.id) && <Sticker manifest={manifest} id={stickers.get(r.id)!} lively />}
-              <Said at={r.at} />
-            </div>
-          </div>
-        );
-        if (r.kind === 'note' || r.kind === 'hers' || r.kind === 'unsigned') return (
-          <details key={r.id} className="lys-note" data-testid={`lys-${r.kind}`}>
-            <summary>{r.kind === 'note' && r.answer ? `From Fleet: you chose «${r.answer}»` : SENT_BY[r.kind]}{r.kind === 'note' && r.answer === '' && ': your answer to a card'}</summary>
-            <p className="lys-told">{r.text}</p>
-            {r.cut && <p className="muted small">… the rest is in <PageLink to={`/session/${encodeURIComponent(session.id)}`}>her terminal</PageLink></p>}
-          </details>
-        );
-        if (r.kind === 'ask') return <div key={r.id} className="lys-note warn">She asked permission for <code>{r.tool}</code> {r.detail}</div>;
-        return <div key={r.id} className="lys-note err" data-testid="lys-error">{r.text}</div>;
-      })}
+      {list.map((r) => <Line key={r.kind === 'trail' ? `t${r.id}` : r.id} r={r} manifest={manifest} sid={session.id} sticker={stickers.get(r.id)} row={reading.row} today={today} />)}
       {pending.map((p) => (p.read === 'fleets' ? (
         <div key={`p${p.id}`} className="lys-msg you pending fleets" data-testid="lys-read-as-fleets">
           <div className="lys-bubble rich"><Rich text={p.text} manifest={manifest} /></div>
@@ -273,8 +314,8 @@ export function Thread({ items, pending, session, history, manifest, hears = fal
       )}
     </div>
     </div>
-    {reading.fresh && <button className="btn btn-small lys-new" onClick={reading.go} aria-label="Go to what is new" data-testid="lys-new"><Icon name="down" size={14} /> New</button>}
+    {reading.fresh && <button className="btn btn-small lys-new" onClick={reading.go} aria-label="Go to what is new" data-testid="lys-new"><Icon name={reading.fresh.above ? 'up' : 'down'} size={14} /> New</button>}
     {q && <Asks key={q.key} q={q} />}
-    </>
+    </Before>
   );
 }
