@@ -1,7 +1,7 @@
 // Hybrid search over Fleet's memory: words (FTS5's BM25, keeping a hit only when it holds at least half the words looked
 // for) and meaning (cosine over stored vectors, keeping a match only above a similarity floor), fused by reciprocal rank
 // over four lists (facts and episodes, each side), then capped: at most `limit` hits, three from one session, and a
-// character budget. With no embedder, or one that fails or is slow, it answers by words and says so (`mode`). With
+// character budget. A search in one of the owner's domains (A-18) asks for it in every query, before anything is ranked. With no embedder, or one that fails or is slow, it answers by words and says so (`mode`). With
 // nothing to look for it answers the newest rows: «what did I just tell you?» holds no word to find (A-17).
 import type { MemoryStore } from './store.ts';
 import { cosine, fromBlob, rrf, top } from './rank.ts';
@@ -19,6 +19,8 @@ export interface SearchOptions {
   only?: Only;
   /** Only episodes at or after this ISO time. */
   since?: string;
+  /** Only what was kept from this one of the owner's domains (by its id), and the facts they marked as general. */
+  domain?: string;
   /** Similarity floor for the meaning side (cosine); measured per model, see the README. */
   minSimilarity?: number;
   /** How long the query's vector may take before the search goes by words alone. */
@@ -66,8 +68,13 @@ function episodeFilter(o: SearchOptions): { sql: string[]; args: string[] } {
   if (o.sessionId) { sql.push('session_id = ?'); args.push(o.sessionId); }
   if (o.since) { sql.push('at >= ?'); args.push(o.since); }
   if (o.only === 'owner') sql.push(OWNER_SAID);
+  if (o.domain !== undefined) { sql.push('domain = ?'); args.push(o.domain); }
   return { sql, args };
 }
+
+/** Which facts may be, the standing ones: the same, for `facts` under the name `f`. */
+const factFilter = (o: SearchOptions): { sql: string; args: string[] } =>
+  (o.domain === undefined ? { sql: 'f.valid_to IS NULL', args: [] } : { sql: 'f.valid_to IS NULL AND (f.domain = ? OR f.general = 1)', args: [o.domain] });
 
 const factsToo = (o: SearchOptions): boolean => o.only === undefined || o.only === 'facts';
 
@@ -75,8 +82,9 @@ function wordSide(store: MemoryStore, ws: string[], o: SearchOptions): Candidate
   if (!ws.length) return [[], []];
   const need = Math.ceil(ws.length / 2);
   const match = ftsQuery(ws);
+  const ff = factFilter(o);
   const facts = !factsToo(o) ? [] : (store.db.prepare(`SELECT f.* FROM facts_fts JOIN facts f ON f.id = facts_fts.rowid
-    WHERE facts_fts MATCH ? AND f.valid_to IS NULL ORDER BY bm25(facts_fts, 2.0, 1.0) LIMIT ?`).all(match, SEARCH_DEFAULTS.side * 2) as Row[])
+    WHERE facts_fts MATCH ? AND ${ff.sql} ORDER BY bm25(facts_fts, 2.0, 1.0) LIMIT ?`).all(match, ...ff.args, SEARCH_DEFAULTS.side * 2) as Row[])
     .filter((r) => wordsHeld(`${r.subject} ${r.text}`, ws) >= need).slice(0, SEARCH_DEFAULTS.side)
     .map((row) => ({ key: `f${row.id}`, source: 'fact' as const, row }));
   const { sql, args } = episodeFilter(o);
@@ -94,7 +102,8 @@ function meaningSide(store: MemoryStore, v: Float32Array, o: SearchOptions, mode
     top((store.db.prepare(sql).iterate(...args) as Iterable<Row>), SEARCH_DEFAULTS.side, (r) => cosine(v, fromBlob(r.embedding as Uint8Array)))
       .filter((x) => x.score >= floor)
       .map(({ item }) => ({ key: `${source === 'fact' ? 'f' : 'e'}${item.id}`, source, row: item }));
-  const facts = !factsToo(o) ? [] : scan('SELECT * FROM facts WHERE embedding IS NOT NULL AND valid_to IS NULL', [], 'fact');
+  const ff = factFilter(o);
+  const facts = !factsToo(o) ? [] : scan(`SELECT * FROM facts f WHERE embedding IS NOT NULL AND ${ff.sql}`, ff.args, 'fact');
   const { sql, args } = episodeFilter(o);
   const episodes = o.only === 'facts' ? [] : scan(`SELECT * FROM episodes WHERE ${['embedding IS NOT NULL', ...sql].join(' AND ')}`, args, 'episode');
   return [facts, episodes];
@@ -117,7 +126,8 @@ function hitOf(c: Candidate, score: number, by: Hit['by'], ws: readonly string[]
 function newest(store: MemoryStore, o: SearchOptions): SearchResult {
   const limit = Math.min(o.limit ?? SEARCH_DEFAULTS.limit, 25);
   const { sql, args } = episodeFilter(o);
-  const facts = !factsToo(o) || o.sessionId ? [] : (store.db.prepare('SELECT * FROM facts WHERE valid_to IS NULL ORDER BY valid_from DESC, id DESC LIMIT ?').all(limit) as Row[])
+  const ff = factFilter(o);
+  const facts = !factsToo(o) || o.sessionId ? [] : (store.db.prepare(`SELECT * FROM facts f WHERE ${ff.sql} ORDER BY valid_from DESC, id DESC LIMIT ?`).all(...ff.args, limit) as Row[])
     .map((row) => ({ key: `f${row.id}`, source: 'fact' as const, row }));
   const episodes = o.only === 'facts' ? [] : (store.db.prepare(`SELECT * FROM episodes ${sql.length ? `WHERE ${sql.join(' AND ')}` : ''} ORDER BY at DESC, id LIMIT ?`).all(...args, limit) as Row[])
     .map((row) => ({ key: `e${row.id}`, source: 'episode' as const, row }));

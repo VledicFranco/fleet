@@ -75,6 +75,30 @@ export function fragments(text: string, size = FRAGMENT, overlap = OVERLAP): str
   return out.filter(Boolean);
 }
 
+const oneLine = (s: string): string => s.normalize('NFC').replace(/\s+/g, ' ').trim();
+
+/** The fragments of one text, in their order, as one line of that text again: each begins with what the one before it ended with. */
+export function rejoined(pieces: readonly string[]): string {
+  let text = '';
+  for (const piece of pieces.map(oneLine)) {
+    let shared = Math.min(OVERLAP, piece.length, text.length);
+    while (shared > 0 && !text.endsWith(piece.slice(0, shared))) shared--;
+    text += shared ? piece.slice(shared) : `\n${piece}`; // nothing shared: no quote runs over from one into the other
+  }
+  return text;
+}
+
+/**
+ * Finds a quote's words in a rejoined text: whole words, in their order, whatever their case and spacing and whatever stands
+ * around them (a full stop, an ellipsis). Null for a quote that holds no word.
+ */
+export function quoteFinder(quote: string): ((text: string) => boolean) | null {
+  const said = oneLine(quote).toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+  if (!said) return null;
+  const whole = new RegExp(`(?<![\\p{L}\\p{N}])${said.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u');
+  return (text) => whole.test(text.toLowerCase());
+}
+
 /** The line indexed with every fragment of a source: what it is, where, and the day. */
 export function contextLine(title: string, where: string | null, at: string): string {
   return [title, where, at.slice(0, 10)].filter(Boolean).join(' · ');

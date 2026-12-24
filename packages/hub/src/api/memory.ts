@@ -2,12 +2,16 @@
 // worth keeping (the newest when nothing is looked for, A-17), list facts, remember one (or replace one), forget one, and the store's counts. The owner and the
 // supervisor both call them; who wrote a fact is decided by the credential (the owner's cookie or token → `owner`,
 // the supervisor's API token → `lysica`), never by the request, and every write is audited (`audit.memory.*`). A fact
-// Lysica keeps is stored no more trusted than her conversation (RFC 002 §2), and her writes pass the provenance gate.
-import { FACT_KINDS, MemoryRefused, ONLY, search, type FactKind } from '@fleet/memory';
+// Lysica keeps is stored no more trusted than her conversation (RFC 002 §2), and her writes pass the provenance gate. What a
+// fact comes from is the request's to name (A-18); which domain that is in is Fleet's to say, and that a fact holds in every
+// domain the owner's alone (`general`).
+import { FACT_KINDS, MemoryRefused, ONLY, readSource, search, type FactKind, type NewFact } from '@fleet/memory';
+import { noSuchDomain } from '../connections/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
-import type { MemoryFeed } from '../memory/index.ts';
+import { domainFrom, type MemoryFeed } from '../memory/index.ts';
 import { lowest } from '../rules/index.ts';
+import { Workstreams } from '../workstreams/index.ts';
 import { limitParam, mustCountReads, recordMemoryRead, safeSupervisorTaint, shadowGate, str } from './common.ts';
 import type { Ctx, Router } from './router.ts';
 
@@ -38,6 +42,23 @@ function refused<T>(f: () => T): T {
   }
 }
 
+/**
+ * Where a fact comes from, as the request names it, and the session it is filed with: the one named, or the one a task's work
+ * ran in. Its domain is the hub's word, never the request's (A-18 AC-5); one gone from the hub's list left it on its episodes.
+ */
+function comesFrom(hub: Hub, m: MemoryFeed, given: unknown): Pick<NewFact, 'source' | 'session'> | null {
+  if (given === undefined || given === null || given === '') return null;
+  const source = refused(() => readSource(str(given, 'source')));
+  if (source.kind === 'workstream') new Workstreams(hub.db).get(Number(source.id)); // a 404 when there is none
+  const task = source.kind === 'task' ? hub.db.tasks.get(Number(source.id)) : undefined;
+  if (task === null) throw new HttpError(404, 'there is no such task');
+  const id = source.kind === 'session' ? source.id : task?.sessionId;
+  if (!id) return { source };
+  const listed = hub.sessions.get(id);
+  const domain = listed ? domainFrom(listed) : m.store.sessionDomain(id);
+  if (domain === undefined && !task) throw new HttpError(404, 'there is no such session, nor anything Fleet recorded of it');
+  return { source, session: { id, domain: domain ?? null } };
+}
 
 export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, minSimilarity?: number): void {
   r.route('GET', '/api/memory/search', async (c) => {
@@ -47,11 +68,15 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
     const asked = c.url.searchParams.get('only');
     const only = ONLY.find((o) => o === asked);
     if (asked && !only) throw new HttpError(400, `only is one of ${ONLY.join(', ')}`);
+    // An empty id and `default` are refused with the unknown ones: what has no domain is found by a search that names none.
+    const domain = c.url.searchParams.get('domain') ?? undefined;
+    if (domain !== undefined && !hub.domains.config.domains.some((d) => d.id === domain)) throw new HttpError(400, noSuchDomain(hub.domains.config.domains));
     return search(m.store, m.embedder, q, {
       limit: limitParam(c, 8),
       sessionId: c.url.searchParams.get('session') ?? undefined,
       since: c.url.searchParams.get('since') ?? undefined,
       only,
+      domain,
       minSimilarity,
     });
   });
@@ -71,9 +96,14 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
     const replaces = c.body.replaces === undefined || c.body.replaces === null ? null : idOf(c.body.replaces, 'replaces');
     const subject = str(c.body.subject, 'subject');
     const text = str(c.body.text, 'text');
+    if (c.body.general !== undefined && c.body.general !== null) {
+      throw c.actor === 'human' ? new HttpError(400, 'keep the fact first, then mark it: PUT /api/memory/facts/<id>/general') : new HttpError(403, 'only the owner marks a fact as general');
+    }
+    const from = comesFrom(hub, m, c.body.source);
+    const quote = c.body.quote ? str(c.body.quote, 'quote') : null;
     const taint = c.actor === 'supervisor' ? safeSupervisorTaint(hub) : undefined;
     if (c.actor === 'supervisor' && replaces !== null) mustCountReads(hub); // the answer carries the old fact's words
-    const out = refused(() => m.store.remember({ kind, subject, text, author: author(c), replaces, taint, source: c.actor === 'human' ? 'page' : 'lysica' }));
+    const out = refused(() => m.store.remember({ kind, subject, text, author: author(c), replaces, taint, quote, ...(from ?? { source: c.actor === 'human' ? 'page' : 'lysica' }) }));
     if (c.actor === 'supervisor' && !out.existing) shadowGate(hub, c, 'memory.remember', { sessionId: null }, taint);
     if (!out.existing) hub.audit(c.actor, 'memory.remember', {}, { fact: out.fact.id, kind: out.fact.kind, integrity: out.fact.integrity, replaces: out.replaced?.id ?? null });
     if (c.actor === 'supervisor' && out.replaced) {
@@ -85,6 +115,15 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
     }
     return out;
   });
+
+  // The owner's alone, by their credential (A-18 AC-8): a fact marked so is found in every domain.
+  r.route('PUT', '/api/memory/facts/:id/general', (c) => {
+    const m = need(memory);
+    if (typeof c.body.general !== 'boolean') throw new HttpError(400, 'general is true or false');
+    const fact = refused(() => m.store.markGeneral(idOf(c.params[0], 'id'), c.body.general as boolean));
+    hub.audit(c.actor, 'memory.general', {}, { fact: fact.id, general: fact.general });
+    return { fact };
+  }, true);
 
   r.route('POST', '/api/memory/facts/:id/forget', (c) => {
     const m = need(memory);

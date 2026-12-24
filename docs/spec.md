@@ -231,9 +231,10 @@ PUT    /api/lysica/personas/:id {persona} (human only) -> PersonasInfo  (saves o
 DELETE /api/lysica/personas/:id (human only) -> PersonasInfo  (409 while it commands: choose another first; 400 for a built-in one; 404 for none)
   (every change: keys this release does not know stay in the file; a file that could not be used is first copied beside it as `<file>.unusable`; 400 names what does not fit and nothing changes; 500 when the file cannot be read or written, and nothing changes; 503 while a new release takes the hub over)
 GET    /api/lysica/digest               -> {text}  (where things stand, from the hub's records, «Her working memory»; the supervisor's reading counts for the provenance gate, 503 when it could not be counted)
-GET    /api/memory/search?q=&limit=&session=&only=facts|episodes|owner&since= -> {mode: 'hybrid'|'words'|'newest', hits: Hit[]}  (default limit 8, at most 25; without `q` the newest first; `owner`: only what the owner said to Lysica)
+GET    /api/memory/search?q=&limit=&session=&only=facts|episodes|owner&since=&domain= -> {mode: 'hybrid'|'words'|'newest', hits: Hit[]}  (default limit 8, at most 25; without `q` the newest first; `owner`: only what the owner said to Lysica; `domain`: only what is kept from it and the facts marked general, 400 for an id the domains file does not have)
 GET    /api/memory/facts?kind=&subject=&closed=1&limit= -> {facts: Fact[]}  (default limit 100, at most 500)
-POST   /api/memory/facts {subject, text, kind?, replaces?} -> {fact, replaced, existing}  (author from the credential)
+POST   /api/memory/facts {subject, text, kind?, replaces?, source?, quote?} -> {fact, replaced, existing}  (author from the credential, domain from the source: «Memory»; 404 for a session, task or workstream there is not; 403 for the supervisor's `general`)
+PUT    /api/memory/facts/:id/general {general: boolean} -> {fact}  (owner only: true in every domain, or no longer)
 POST   /api/memory/facts/:id/forget     -> {fact}  (closed and erased)
 GET    /api/memory/stats                -> {enabled, episodes?, facts?, vectors?, pending?, embedder?, meaning?}
 POST   /api/tasks {objective, output, nodeId, cwd, done, key?, accountId?, model?, deadlineMinutes?, maxAttempts?} -> {task: TaskInfo, existing}  (the supervisor: 429 past its budget, 503 (with a workers limit) while an online node has not reported, «Arbitration»)
@@ -887,15 +888,33 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   sessions are never remembered, and transcripts are never read. Forgetting a session (`POST /api/sessions/:id/forget`)
   deletes its episodes (not when the node did not forget it: its audit then says `failed`); episodes older than `FLEET_MEMORY_DAYS` are deleted daily.
 - **Facts**: `Fact` is `{id, kind: preference|project|person|procedure|decision|note, subject, text, author: owner|lysica,
-  integrity: untrusted|model|principal, validFrom, validTo, closed: null|replaced|forgotten, replacedBy, source}`. The credential
+  integrity: untrusted|model|principal, validFrom, validTo, closed: null|replaced|forgotten, replacedBy, source, quote, day, domain, general}`. The credential
   decides the author (the owner's cookie or token → `owner`, `principal`; the API token → `lysica`, stored no more trusted
   than her conversation per the gate, so a fact kept after reading untrusted text is `untrusted`). A fact is never
   edited: `replaces` closes the old one (a writer may replace their own fact; another's only from at least its
   integrity, else 409 `outranked`) (kept, as what Fleet used to believe), forget closes it and erases its subject and
-  words (the facts it replaced keep theirs). Lysica cannot replace
+  words, its source and its quote (the facts it replaced keep theirs; a trigger in the file does it, so the release before this
+  one erases them too). Lysica cannot replace
   or forget the owner's facts (409). Refusals answer 400 with a closed reason (`too_short`, `too_long`, `secret`, `cap`
-  (500 standing per author), `daily_cap` (60 a day per author), `bad_kind`), 404 `unknown_fact`, 409 `outranked` or `closed`. Writes are audited
-  (`audit.memory.remember`, `audit.memory.forget`); `FLEET_MEMORY=off` makes every route but stats answer 503.
+  (500 standing per author), `daily_cap` (60 a day per author), `bad_kind`, `bad_source`, `not_recorded`), 404 `unknown_fact`, 409 `outranked` or `closed`. Writes are audited
+  (`audit.memory.remember`, `audit.memory.forget`, `audit.memory.general`: ids and marks, never the words, the quote or the source); `FLEET_MEMORY=off` makes every route but stats answer 503.
+- **Where a fact comes from** (A-18): `source` is `owner`, `session:<id>`, `task:<number>`, `workstream:<number>` or a web address
+  (http or https, no login in it, ≤ 500 characters), `quote` the words it rests on (≤ 300), and `day` (UTC) the day those were
+  said when Fleet recorded them, else the day the fact was kept. A fact whose writer names no source is kept as before, with
+  `page` or `lysica`, the way it came; a quote without a source is refused. When Lysica says a fact comes from the owner or from a
+  session, its quote must be words Fleet recorded from them, or it is refused (`not_recorded`, with what to do): the owner's prompts to
+  her (`only=owner` below), or what that session took and answered. Whole words are compared, whatever their case and
+  spacing, over a long message as a whole; a computer passes on 2,000 characters of a prompt and 4,000 of a reply, so nothing after
+  those can be quoted. Such a fact is also stored no more trusted than the words it quotes (a reply is `untrusted`); the owner's
+  words never lift one. Nothing checks a quote from a task, a workstream or a web page, nor one in a fact the owner writes. Secret-shaped
+  text in either is refused. Forgetting a session leaves the facts kept from it, quotes included: each is forgotten by itself.
+- **Domains** (ADR-021): an episode is kept in the domain the hub has its session in, and a fact in that of the session it names or of
+  the one its task ran in (a session gone from the list left it on its episodes), whatever the request names. A fact from
+  the owner, a workstream or a web page, or without a source, has none (`domain: null`), and so has what Lysica's own session took
+  and answered. The same words about the same subject are one fact in a domain, and another in the next. When a session's domain is recorded or
+  corrected (`session.domain`, `audit.domain`), all that is kept from it moves to the one the hub's registry has it in; a hub that starts to serve, and
+  once a day, files the rest: what was kept before domains were, or by the release before this one. What came from a session that was gone
+  by then stays in none. `general`, a mark on a fact that only the owner's credential sets, makes a search in any domain find it.
 - **Search**: words (FTS5 BM25, accents and case folded, a hit must hold half the query's words) and, with
   meaning unless `FLEET_MEMORY_EMBED=off` (cosine over EmbeddingGemma or `gemini-embedding-001` vectors at `FLEET_MEMORY_DIMS`, at or above the
   similarity floor), fused by reciprocal rank (k = 60). At most 8 hits (25 when asked), 3 from one session, 9,000
@@ -903,7 +922,9 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   ['words'|'meaning']}`. Vectors are made in the background (a tick every 10 s and after each new episode); until a row
   has one it is found by words, and a query whose vector takes over 3 s is answered by words (`mode: 'words'`). Without a query the
   newest rows answer, newest first (`mode: 'newest'`): «the last thing I told you» has no word to look for. `only=owner` keeps
-  the prompts labelled `principal`, with no limit per session (the owner talks to Lysica in one).
+  the prompts labelled `principal`, with no limit per session (the owner talks to Lysica in one). With
+  `domain`, every query, the newest rows' too, asks for that domain before anything is ranked: its episodes, its facts, and the facts marked
+  `general`. Without it everything is searched, what has no domain too, which is found only so (hence `default` and an empty `domain` are refused).
 - **Lysica's tools**: `memory_search`, `memory_facts`, `memory_remember`, `memory_forget` (`packages/mcp/src/memory.ts`)
   call these routes as the supervisor.
 

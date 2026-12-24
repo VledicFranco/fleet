@@ -77,6 +77,11 @@ test('the feed records what the hub announces, live, and a forgotten session tak
   assert.equal(feed.store.stats().episodes, 0, 'a stopped feed records nothing');
 });
 
+test('A-18 AC-4: an episode is kept in the domain the hub has its session in; Lysica\'s and one in no domain in none', () => {
+  const domain = (over: Partial<SessionInfo>) => episodeOfEvent(ev('hook.Stop', { lastMessage: 'x', domain: 'forged' }), session(over), node)?.domain;
+  assert.deepEqual([domain({ domain: 'bakery' }), domain({ domain: 'default' }), domain({}), domain({ role: 'supervisor' })], ['bakery', undefined, undefined, undefined]);
+});
+
 test('a hub handing over to a newer release (ADR-006) leaves indexing to the hub with the port', async () => {
   const { hub } = fakeHub();
   let embedded = 0;

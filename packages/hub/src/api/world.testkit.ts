@@ -30,8 +30,8 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** What `p` gives within `ms`, else 'still waiting': the wait's own timeout also answers false, so "ended" needs a clock. */
 export const soon = <T,>(p: Promise<T>, ms = 1000) => Promise.race([p, sleep(ms).then(() => 'still waiting' as const)]);
 
-/** `more`: Lysica's routes (her studio), a task runner, memory with her digest (A-17), the decision cards with the standing rules (H-9, H-10), what has cut work go on (`cuts`, with the cards) and the plugins (`close` what they opened yourself), for the tests that need them. */
-export async function world(shared?: string, release: string | null = null, vault?: (hub: Hub, db: Db, dir: string) => VaultDeps, cfg: Partial<HubConfig> = {}, more: { lysica?: (hub: Hub, db: Db, dir: string) => LysicaDeps; tasks?: boolean; digest?: boolean; cards?: CardDeskOptions; cuts?: boolean | CutsOptions; plugins?: (db: Db, dir: string) => PluginDeps } = {}) {
+/** `more`: Lysica's routes (her studio), a task runner, memory with her digest (A-17; a store of the test's own stays when the hub goes), the decision cards with the standing rules (H-9, H-10), what has cut work go on (`cuts`, with the cards) and the plugins (`close` what they opened yourself), for the tests that need them. */
+export async function world(shared?: string, release: string | null = null, vault?: (hub: Hub, db: Db, dir: string) => VaultDeps, cfg: Partial<HubConfig> = {}, more: { lysica?: (hub: Hub, db: Db, dir: string) => LysicaDeps; tasks?: boolean; digest?: boolean | MemoryStore; cards?: CardDeskOptions; cuts?: boolean | CutsOptions; plugins?: (db: Db, dir: string) => PluginDeps } = {}) {
   const dir = shared ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hub-world-'));
   const db = new Db(dir);
   const hub = new Hub(db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: 'continue', humanActiveMs: 200, heartbeatMs: 60_000, release, ...cfg });
@@ -46,7 +46,7 @@ export async function world(shared?: string, release: string | null = null, vaul
   // With the cards, bound as in parts.ts; without a runner no worker has a task.
   const rules = cards ? new RuleDesk(hub, rulePorts(hub, cards, cuts ?? { holds: () => false }, tasks?.workers ?? { stoppedByHand: () => () => {} }), { tickMs: 3_600_000, now: more.cards?.now }) : null;
   rules?.serve();
-  const feed = more.digest ? new MemoryFeed(hub, new MemoryStore(':memory:'), null, { retentionDays: 1, tickMs: 3_600_000 }) : null;
+  const feed = more.digest ? new MemoryFeed(hub, more.digest === true ? new MemoryStore(':memory:') : more.digest, null, { retentionDays: 1, tickMs: 3_600_000 }) : null;
   const digest = feed ? new Digest(hub, feed.store) : undefined;
   if (digest) hub.digestFor = (nodeId, ask) => digest.forStart(nodeId, ask);
   feed?.start();
@@ -129,7 +129,7 @@ export async function world(shared?: string, release: string | null = null, vaul
   });
   // A link's close reaches the hub a moment later (it records the node offline): the database stays open for it.
   const done = async (keep = false) => { tasks?.stop(); feed?.stop(); cuts?.standby(); rules?.standby(); cards?.standby(); hub.closeAll(); server.closeAllConnections(); await new Promise((r) => server.close(r)); await sleep(200); db.close(); if (!keep) fs.rmSync(dir, { recursive: true, force: true }); };
-  return { dir, hub, db, server, dial, node, done, tasks, cards, cuts, rules };
+  return { dir, hub, db, server, dial, node, done, tasks, cards, cuts, rules, feed };
 }
 
 /** Resolves once `cond` holds; a test waits for what it needs, never a fixed time (a busy computer takes longer). */

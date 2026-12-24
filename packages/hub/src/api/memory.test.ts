@@ -2,11 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { Actor, FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { MemoryStore } from '@fleet/memory';
+import { MemoryStore, search } from '@fleet/memory';
 import type { Hub } from '../fleet/index.ts';
 import { HttpError } from '../errors.ts';
 import { MemoryFeed } from '../memory/index.ts';
-import { apiRouter } from './features.ts';
+import { Features } from './feature.ts';
+import { apiRouter, hubFeatures } from './features.ts';
 import type { Ctx } from './router.ts';
 
 const session = (over: Partial<SessionInfo> = {}) => ({ id: 's1', nodeId: 'n1', accountId: 'a1', name: 'builder', cwd: '/w/app', role: 'worker', state: 'idle', ...over }) as SessionInfo;
@@ -68,6 +69,31 @@ test('A-17 AC-2: without words to look for, a search answers the newest, and the
   assert.deepEqual([owner.mode, owner.hits.map((h) => h.text)], ['newest', ['Book the window seats']]);
   assert.deepEqual((await search('?only=owner&q=hello')).hits, [], 'a worker\'s words are never the owner\'s');
   await assert.rejects(() => search('?only=gossip'), (e: unknown) => e instanceof HttpError && e.status === 400 && /facts, episodes, owner/.test(e.message));
+});
+
+test('A-18 AC-6: what is kept from a session follows it into the domain the hub has it in, never one an event names; what no event moved is filed when this hub serves', async () => {
+  const { hub } = fakeHub();
+  const store = new MemoryStore(':memory:');
+  const feed = new MemoryFeed(hub, store, null, { retentionDays: 180, tickMs: 60_000 });
+  const memory = new Features(hubFeatures(hub, { memory: { feed } }).filter((f) => f.name === 'memory'));
+  const kept = async () => (await search(store, null, 'oven')).hits.map((h) => (h.source === 'fact' ? store.fact(h.id)!.domain : store.sessionDomain(h.sessionId!)));
+  const goes = (domain: string | undefined) => { hub.sessions.get('s1')!.domain = domain; };
+  goes('default');
+  memory.start();
+  hub.bus.emit('event', ev('hook.Stop', { lastMessage: 'The oven is warm' }));
+  store.remember({ kind: 'note', subject: 'oven', text: 'The oven is warm by ten', author: 'lysica', source: { kind: 'session', id: 's1' }, quote: 'oven is warm', session: { id: 's1', domain: null } });
+  assert.deepEqual(await kept(), [null, null]);
+  goes('bakery');
+  hub.bus.emit('event', ev('session.domain', { domain: 'band' }));
+  assert.deepEqual(await kept(), ['bakery', 'bakery'], 'a computer may write the event: the registry is asked');
+  goes('default');
+  hub.bus.emit('event', ev('audit.domain', { from: 'bakery', to: 'band' }));
+  assert.deepEqual(await kept(), [null, null], 'corrected into none');
+  goes('band');
+  assert.deepEqual(await kept(), [null, null], 'as an older release leaves it: it moves nothing');
+  memory.serve();
+  assert.deepEqual(await kept(), ['band', 'band']);
+  memory.stop();
 });
 
 test('memory routes: off answers 503 except stats', async () => {

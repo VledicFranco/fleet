@@ -32,6 +32,11 @@
    last started it fresh (prompts do not reset it: the context keeps what was read); one the rule would hold is audited
    as `gate.shadow` and still goes ahead. A fact she keeps is stored no more trusted than that conversation. Enforcing
    it is RFC 002 A-2, the owner's call after seeing the counts.
+5. **Who decides what a fact's source and domain are** (A-18, 2026-12-24): its writer names the source (the owner, a session, a task,
+   a workstream, a web address) and the words it rests on; Fleet decides whether it takes them. A fact of Lysica's from the owner or
+   a session must quote words Fleet recorded from them, else it is refused, and is stored no more trusted than those words. The hub alone decides the
+   domain: that of the session named, or of the task's; a domain in the request is not read, and what comes from neither has none. Only the
+   owner's credential says that a fact holds in every domain (`general`). No quote and no mark raises a fact's trust.
 
 ## Alternatives rejected
 - **Copy Credi's turn:** a Messages-API loop; Fleet's loop is Claude Code (P-3, P-4).
@@ -58,7 +63,8 @@
 **Wrong if:** `gate.shadow` ever changes whether a write happens; a supervisor prompt after a `fleet_read_screen` result
 and a new owner prompt passes without a `gate.shadow` entry; a fact Lysica keeps after reading untrusted text is stored
 above `untrusted`; a fact holds a token-shaped string; Lysica replaces or
-forgets a fact the owner wrote; session text reaches Gemini while `FLEET_MEMORY_EMBED` is unset; or the harness tests in
+forgets a fact the owner wrote; a fact of hers says it is from the owner and quotes what they never told her, or a search in one
+domain returns a row of another that nobody marked general (A-18); session text reaches Gemini while `FLEET_MEMORY_EMBED` is unset; or the harness tests in
 Fleet stop matching the source's 206.
 
 ## From RFC 002 (removed 2026-12-18; its last version is `git show b0e037b2:docs/rfcs/002-agent-architecture.md`)

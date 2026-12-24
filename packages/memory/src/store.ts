@@ -6,7 +6,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { visible } from '@fleet/protocol';
 import { migrate, type VectorTable } from './schema.ts';
-import { contextLine, digest, fragments, redact } from './text.ts';
+import { QUOTE_MAX, sourceText } from './source.ts';
+import { contextLine, digest, fragments, quoteFinder, redact, rejoined } from './text.ts';
 import { toBlob } from './rank.ts';
 import {
   FACT_KINDS, MemoryRefused, OWNER_SAID, atLeast, integrityOf, lower, trustOfRow,
@@ -35,7 +36,8 @@ const factOf = (r: Row): Fact => ({
   id: Number(r.id), kind: r.kind as FactKind, subject: String(r.subject), text: String(r.text), author: r.author as Fact['author'],
   integrity: r.integrity as Integrity, validFrom: String(r.valid_from), validTo: (r.valid_to as string) ?? null,
   closed: (r.closed as Fact['closed']) ?? null, replacedBy: r.replaced_by == null ? null : Number(r.replaced_by),
-  source: (r.source as string) ?? null,
+  source: (r.source as string) ?? null, quote: (r.quote as string) ?? null, day: (r.day as string) ?? String(r.valid_from).slice(0, 10),
+  domain: (r.domain as string) ?? null, general: r.general === 1,
 });
 
 export interface Pending { table: VectorTable; id: number; text: string; title: string | null }
@@ -58,13 +60,13 @@ export class MemoryStore {
   addEpisode(e: NewEpisode): number {
     const clean = redact(visible(e.text)).text;
     const context = contextLine(e.title, e.where, e.at);
-    const ins = this.db.prepare(`INSERT OR IGNORE INTO episodes (at, kind, session_id, node_id, title, context, text, integrity, hash, by_owner)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    const ins = this.db.prepare(`INSERT OR IGNORE INTO episodes (at, kind, session_id, node_id, title, context, text, integrity, hash, by_owner, domain)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     const byOwner = e.kind === 'prompt' && e.integrity === 'principal' ? 1 : null;
     let added = 0;
     for (const [i, frag] of fragments(clean).entries()) {
       const hash = digest(e.kind, e.sessionId ?? '', e.at, String(i), frag);
-      added += Number(ins.run(e.at, e.kind, e.sessionId, e.nodeId, e.title.slice(0, 120), context, frag, e.integrity, hash, byOwner).changes);
+      added += Number(ins.run(e.at, e.kind, e.sessionId, e.nodeId, e.title.slice(0, 120), context, frag, e.integrity, hash, byOwner, e.domain ?? null).changes);
     }
     return added;
   }
@@ -81,6 +83,44 @@ export class MemoryStore {
     return { latest: ids.map((r) => this.episode(Number(r.id))!), total: Number((this.db.prepare(`SELECT count(*) n FROM (${said})`).get() as Row).n) };
   }
 
+  /**
+   * The latest recorded text that holds the quoted words (`quoteFinder`): one of the owner's to Lysica, or one a session took or
+   * answered. Null when none does.
+   */
+  private said(by: 'owner' | { session: string }, quote: string): Episode | null {
+    const holds = quoteFinder(quote);
+    if (!holds) return null;
+    const where = by === 'owner' ? OWNER_SAID : 'session_id = ?';
+    const rows = this.db.prepare(`SELECT id, at, session_id, kind, text FROM episodes WHERE ${where} ORDER BY at DESC, session_id, kind, id`)
+      .iterate(...(by === 'owner' ? [] : [by.session])) as Iterable<Row>;
+    let text: Row[] = []; // the pieces of one, read one after the other
+    const inIt = () => text.length > 0 && holds(rejoined(text.map((r) => String(r.text))));
+    for (const r of rows) {
+      const [first] = text;
+      if (first && (first.at !== r.at || first.session_id !== r.session_id || first.kind !== r.kind)) {
+        if (inIt()) break;
+        text = [];
+      }
+      text.push(r);
+    }
+    return inIt() ? this.episode(Number(text[0].id)) : null;
+  }
+
+  /**
+   * The domain a session's episodes are in (null: none), or undefined when nothing of it is kept: for a session gone from the
+   * hub's list. One with a domain comes first: the release before this one may have written the last ones, without any.
+   */
+  sessionDomain(sessionId: string): string | null | undefined {
+    const r = this.db.prepare('SELECT domain FROM episodes WHERE session_id = ? ORDER BY domain IS NULL, at DESC LIMIT 1').get(sessionId) as Row | undefined;
+    return r && ((r.domain as string) ?? null);
+  }
+
+  /** Files everything kept from a session, its episodes and the notes that follow it, in `domain` (null: none); returns how many rows moved. */
+  moveSession(sessionId: string, domain: string | null): number {
+    const move = (table: VectorTable) => Number(this.db.prepare(`UPDATE ${table} SET domain = ? WHERE session_id = ? AND domain IS NOT ?`).run(domain, sessionId, domain).changes);
+    return move('episodes') + move('facts');
+  }
+
   /** Forgets everything a session said and was told (when the owner forgets the session). */
   dropSession(sessionId: string): number {
     return Number(this.db.prepare('DELETE FROM episodes WHERE session_id = ?').run(sessionId).changes);
@@ -95,8 +135,9 @@ export class MemoryStore {
 
   /**
    * Remembers a fact, or replaces a standing one. Refused (MemoryRefused) when it is too short or long, holds a secret,
-   * is over the caps, or would replace a fact written by someone more trusted (Lysica cannot overwrite the owner).
-   * The same open text about the same subject is the same fact: remembering it again returns the standing one.
+   * is over the caps, or would replace a fact written by someone more trusted (Lysica cannot overwrite the owner), or when
+   * Lysica says it comes from the owner or a session and quotes no words of theirs (A-18). The same open text about the same
+   * subject from the same domain is the same fact: remembering it again returns the standing one as it is.
    */
   remember(f: NewFact, now = new Date().toISOString()): { fact: Fact; replaced: Fact | null; existing: boolean } {
     if (!(FACT_KINDS as readonly string[]).includes(f.kind)) throw new MemoryRefused('bad_kind', `a fact's kind is one of ${FACT_KINDS.join(', ')}`);
@@ -107,8 +148,11 @@ export class MemoryStore {
       throw new MemoryRefused('too_long', `a fact is at most ${FACT_LIMITS.maxChars} characters and its subject ${FACT_LIMITS.maxSubject}`);
     }
     if (redact(`${subject} ${text}`).redacted) throw new MemoryRefused('secret', 'memory never holds a credential, token or password');
-    const integrity = f.taint ? lower(integrityOf(f.author), f.taint) : integrityOf(f.author);
-    const same = this.db.prepare('SELECT * FROM facts WHERE valid_to IS NULL AND subject = ? AND text = ?').get(subject, text) as Row | undefined;
+    const from = this.origin(f);
+    let integrity = f.taint ? lower(integrityOf(f.author), f.taint) : integrityOf(f.author);
+    if (from.said && f.author === 'lysica') integrity = lower(integrity, from.said.integrity); // a worker's words are nobody's word, whoever repeats them
+    const domain = f.session?.domain ?? null;
+    const same = this.db.prepare('SELECT * FROM facts WHERE valid_to IS NULL AND subject = ? AND text = ? AND domain IS ?').get(subject, text, domain) as Row | undefined;
     if (same) return { fact: factOf(same), replaced: null, existing: true };
 
     let old: Fact | null = null;
@@ -126,8 +170,9 @@ export class MemoryStore {
 
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      const id = Number(this.db.prepare(`INSERT INTO facts (kind, subject, text, author, integrity, valid_from, source) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .run(f.kind, subject, text, f.author, integrity, now, f.source ?? null).lastInsertRowid);
+      const id = Number(this.db.prepare(`INSERT INTO facts (kind, subject, text, author, integrity, valid_from, source, quote, day, domain, session_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(f.kind, subject, text, f.author, integrity, now, from.source, from.quote, (from.said?.at ?? now).slice(0, 10), domain, f.session?.id ?? null).lastInsertRowid);
       if (old) this.db.prepare(`UPDATE facts SET valid_to = ?, closed = 'replaced', replaced_by = ? WHERE id = ?`).run(now, id, old.id);
       this.db.exec('COMMIT');
       return { fact: this.fact(id)!, replaced: old ? this.fact(old.id) : null, existing: false };
@@ -137,10 +182,38 @@ export class MemoryStore {
     }
   }
 
+  /** What a new note keeps of where it comes from: its source and quote as stored, and the recorded text the quote was found in. */
+  private origin(f: NewFact): { source: string | null; quote: string | null; said: Episode | null } {
+    const quote = visible(f.quote ?? '').replace(/\s+/g, ' ').trim() || null;
+    if (!f.source || typeof f.source === 'string') {
+      if (quote) throw new MemoryRefused('bad_source', 'a quote needs the source it is from');
+      return { source: f.source ?? null, quote: null, said: null };
+    }
+    const source = sourceText(f.source);
+    if (quote && quote.length > QUOTE_MAX) throw new MemoryRefused('too_long', `a quote is at most ${QUOTE_MAX} characters: the words the note rests on, no more`);
+    if (redact(`${source} ${quote ?? ''}`).redacted) throw new MemoryRefused('secret', 'memory never holds a credential, token or password, in a quote or an address either');
+    const by = f.source.kind === 'owner' ? 'owner' : f.session ? { session: f.session.id } : null;
+    const said = quote && by ? this.said(by, quote) : null;
+    if (!said && f.author === 'lysica' && (f.source.kind === 'owner' || f.source.kind === 'session')) {
+      throw new MemoryRefused('not_recorded', `Fleet recorded no such words from ${f.source.kind === 'owner' ? 'the owner to you' : 'that session'}: quote exactly what was said `
+        + '(it keeps the first 2,000 characters of a prompt and 4,000 of a reply), or leave out the source and the quote and keep the note as your own');
+    }
+    return { source, quote, said };
+  }
+
+  /** Marks a standing fact as true in every domain, or takes the mark back. Whether the caller may is the hub's to decide: the owner alone. */
+  markGeneral(id: number, general: boolean): Fact {
+    const f = this.fact(id);
+    if (!f) throw new MemoryRefused('unknown_fact', `there is no fact ${id}`);
+    if (f.closed) throw new MemoryRefused('closed', `fact ${id} was already ${f.closed}`);
+    this.db.prepare('UPDATE facts SET general = ? WHERE id = ?').run(general ? 1 : null, id);
+    return this.fact(id)!;
+  }
+
   /**
    * Forgets a standing fact: it is closed and its subject and words are erased at once (a forgotten thing is gone,
-   * unlike a replaced one, which keeps what Fleet used to believe; the facts it replaced keep theirs). Lysica forgets
-   * only what she wrote.
+   * unlike a replaced one, which keeps what Fleet used to believe; the facts it replaced keep theirs), its source and its
+   * quote with them (a trigger of the file's: schema.ts). Lysica forgets only what she wrote.
    */
   forget(id: number, by: Fact['author'], now = new Date().toISOString()): Fact {
     const f = this.fact(id);

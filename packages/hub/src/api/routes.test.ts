@@ -35,6 +35,7 @@ const OWNER_ONLY = [
   'POST /api/release/supervisor',
   'POST /api/lysica/speech',
   'POST /api/lysica/transcribe',
+  'PUT /api/memory/facts/:id/general',
   'POST /api/tasks/:id/confirm',
   'POST /api/cards/:id/answer',
   'POST /api/cards/:id/rule',

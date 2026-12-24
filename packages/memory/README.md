@@ -17,10 +17,12 @@ Three layers, kept apart:
 
 ## Interface
 `@fleet/memory` (`src/index.ts`):
-- `new MemoryStore(file)` (`:memory:` in tests): `addEpisode`, `episode`, `ownerSaid` (the owner's latest messages to Lysica: prompts added as `principal`, read from an index of their own), `dropSession`, `pruneEpisodes`; `remember`
-  (with `replaces`), `forget`, `fact`, `facts`; `useEmbedder`, `claimPending`, `setVector`, `failVector`; `stats`.
+- `new MemoryStore(file)` (`:memory:` in tests): `addEpisode`, `episode`, `ownerSaid` (the owner's latest messages to Lysica: prompts added as `principal`, read from an index of their own), `dropSession`, `pruneEpisodes`,
+  `moveSession` (all that is kept from a session, into another domain), `sessionDomain`; `remember`
+  (with `replaces`, and a `source`, a `quote` and the `session` it follows), `markGeneral`, `forget`, `fact`, `facts`; `useEmbedder`, `claimPending`, `setVector`, `failVector`; `stats`.
 - `search(store, embedder | null, query, options)` → `{ mode: 'hybrid' | 'words' | 'newest', hits }`; `options.only` is one of `ONLY`
-  (`facts`, `episodes`, `owner`: what the owner said to Lysica).
+  (`facts`, `episodes`, `owner`: what the owner said to Lysica); `options.domain` keeps to one of the owner's domains.
+- `readSource(text)` → `Source`: the owner, a session, a task, a workstream or a web address, or a refusal.
 - `createIndexer({ store, embedder, batch?, now?, log? })` → `{ tick() }`.
 - Types and words: `Embedder` (the port), `Episode`, `Fact` (each with its integrity, `untrusted < model < principal <
   record`, the lattice of `@fleet/harness`), `FACT_KINDS`, `MemoryRefused` with its `reason`, `redact`, `rrf`, `cosine`.
@@ -42,6 +44,14 @@ secret. It never calls a network; vectors come through the `Embedder` port.
 - **Who may change a fact:** a fact carries the integrity of its author (owner → `principal`, Lysica → `model`); it is
   replaced or forgotten only by someone at least as trusted, so Lysica never overwrites or erases what the owner said
   (`outranked`). The same standing text about the same subject is one fact (remembering it again is a no-op).
+- **Where a fact comes from** (A-18): `source.ts` reads the form it is written in; `store.ts` finds the quoted words in what was
+  recorded (`text.ts` puts a long message's fragments together again and compares whole words without case or spacing), takes their
+  day, and refuses Lysica's fact from the owner or a session when nobody said them. Whether a session, a task or a workstream exists, and the domain of
+  a session, is the caller's to say; so is who may mark a fact `general`.
+- **Domains** are ids the caller hands in, null for none. A fact's `session_id` (never shown) is the session it moves with. The same
+  standing text about the same subject is one fact per domain.
+- **Two releases on one file:** columns are only added, empty, and one that knows nothing of them goes on reading and writing its
+  own; what must hold also for it (an erased fact loses its quote and its source) is a trigger in the file.
 - **Caps** (`FACT_LIMITS`): 3–600 characters, subject ≤ 80, 500 standing facts, 60 new a day: a runaway or poisoned
   writer cannot flood what Lysica reads (CreditComex's ADR-044 lesson).
 - **Search** (`search.ts`): the words side is FTS5 BM25 (`unicode61 remove_diacritics 2`: accents and case fold),
@@ -55,7 +65,7 @@ secret. It never calls a network; vectors come through the `Embedder` port.
   after 5 tries a row stays words-only. A new embedder model or size clears every vector so two spaces never mix.
 
 ## Inside
-`types.ts`, `text.ts`, `rank.ts` (pure) ← `schema.ts` (tables, FTS5 triggers) ← `store.ts` ← `search.ts`,
+`types.ts` ← `source.ts`, `text.ts`, `rank.ts` (pure) ← `schema.ts` (tables, FTS5 triggers) ← `store.ts` ← `search.ts`,
 `indexer.ts` ← `index.ts`. Vectors are float32 BLOBs scanned exactly: at Fleet's size (tens of thousands of fragments
 at 256 dimensions) that is milliseconds, with no native extension; `sqlite-vec` is the step if it ever is not.
 
@@ -63,7 +73,8 @@ at 256 dimensions) that is milliseconds, with no native extension; `sqlite-vec` 
 `npm --workspace @fleet/memory test`: `text.test.ts` (folding, words, fragments that lose nothing, the secret filter,
 also on text made to be slow (the hub gives it what strangers wrote, ADR-020), RRF, cosine, blobs) and `memory.test.ts` (episodes stored once and redacted, the half-the-words rule, facts replaced and
 forgotten under the integrity rule and the caps, the indexer filling vectors and backing off, hybrid search finding by
-meaning, a slow embedder falling back to words, a model change clearing vectors, the per-session cap). The hub's use is
+meaning, a slow embedder falling back to words, a model change clearing vectors, the per-session cap); `knowledge.test.ts` (A-18: sources and quotes, the domain in
+every query, what moves with a session, what is erased with a fact, and the same file in the hands of the release before). The hub's use is
 covered by its own tests. A prompt that a hub from before the `by_owner` column labelled `principal` reads as `untrusted`, in an
 older file and while that hub still writes to it.
 

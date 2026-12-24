@@ -6,6 +6,15 @@ import { OWNER_SAID } from './types.ts';
 
 const TOKENIZE = `tokenize='unicode61 remove_diacritics 2'`;
 
+/**
+ * Columns added since the first release, each empty until written. A row's `domain` is the id of the owner's domain it was
+ * kept from (ADR-021), null for none; a fact's `session_id` is the session it follows into another, never shown.
+ */
+const LATER = {
+  episodes: ['by_owner INTEGER', 'domain TEXT'],
+  facts: ['quote TEXT', 'day TEXT', 'domain TEXT', 'general INTEGER', 'session_id TEXT'],
+} as const;
+
 /** Creates what is missing; safe on every start. */
 export function migrate(db: DatabaseSync): void {
   db.exec(`
@@ -52,10 +61,20 @@ export function migrate(db: DatabaseSync): void {
     END;
   `);
   // Later columns. The release before this one may write here for a while more (ADR-006): it names its columns and leaves these empty.
-  const have = db.prepare('PRAGMA table_info(episodes)').all().map((c) => c.name);
-  if (!have.includes('by_owner')) db.exec('ALTER TABLE episodes ADD COLUMN by_owner INTEGER');
+  for (const [table, columns] of Object.entries(LATER)) {
+    const have = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+    for (const c of columns) if (!have.includes(c.split(' ')[0])) db.exec(`ALTER TABLE ${table} ADD COLUMN ${c}`);
+  }
   // What the owner said is read at every start of Lysica's conversation: a handful among every worker's prompts and replies.
   db.exec(`CREATE INDEX IF NOT EXISTS episodes_owner ON episodes(at, session_id) WHERE ${OWNER_SAID}`);
+  // What moves with a session (A-18) is looked up for every session as a hub starts to serve: without reading a row that is where it belongs.
+  db.exec(`CREATE INDEX IF NOT EXISTS episodes_filed ON episodes(session_id, domain);
+    CREATE INDEX IF NOT EXISTS facts_filed ON facts(session_id, domain) WHERE session_id IS NOT NULL;`);
+  // A forgotten note's quote and source go with its words (A-18), whoever forgets it: the release before this one, which knows
+  // nothing of them, sets `closed` too, and the trigger is the file's.
+  db.exec(`CREATE TRIGGER IF NOT EXISTS facts_forgotten AFTER UPDATE OF closed ON facts WHEN new.closed = 'forgotten' BEGIN
+    UPDATE facts SET source = NULL, quote = NULL, day = NULL, domain = NULL, general = NULL, session_id = NULL WHERE id = new.id;
+  END`);
 }
 
 /** The tables the indexer fills with vectors. */

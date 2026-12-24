@@ -29,6 +29,11 @@ export type FactKind = (typeof FACT_KINDS)[number];
 export type Author = 'owner' | 'lysica';
 export const integrityOf = (a: Author): Integrity => (a === 'owner' ? 'principal' : 'model');
 
+/** Where a note comes from (A-18, `source.ts`): the owner, one of Fleet's records by its id, or a web address. */
+export type Source = { kind: 'owner' } | { kind: 'session' | 'task' | 'workstream'; id: string } | { kind: 'web'; address: string };
+/** The way a note came whose writer named no source: the owner's page, or Lysica's tool. */
+export type NoSource = 'page' | 'lysica';
+
 export interface NewEpisode {
   at: string;
   kind: EpisodeKind;
@@ -40,6 +45,8 @@ export interface NewEpisode {
   where: string | null;
   text: string;
   integrity: Integrity;
+  /** The owner's domain its session is in (ADR-021); none when absent or null. */
+  domain?: string | null;
 }
 
 export interface Episode {
@@ -68,8 +75,16 @@ export interface Fact {
   validTo: string | null;
   closed: null | 'replaced' | 'forgotten';
   replacedBy: number | null;
-  /** Where it came from: a session id, «page», or null. */
+  /** Where it comes from (`sourceText`); `page` or `lysica`, the way it came, when its writer named none. Null once forgotten. */
   source: string | null;
+  /** The words it rests on, as its writer quoted them. */
+  quote: string | null;
+  /** The day (UTC) those words were said, when Fleet recorded them; else the day the note was kept. */
+  day: string;
+  /** The owner's domain it was kept from: its session's. Null: none. */
+  domain: string | null;
+  /** The owner marked it as true in every domain. */
+  general: boolean;
 }
 
 export interface NewFact {
@@ -77,7 +92,12 @@ export interface NewFact {
   subject: string;
   text: string;
   author: Author;
-  source?: string | null;
+  /** Where it comes from (`readSource`), or the way it came when its writer named no source. */
+  source?: Source | NoSource | null;
+  /** The words it rests on, as they were said: with a source, and at most `QUOTE_MAX` characters. */
+  quote?: string | null;
+  /** The session its source is, or whose work it was (a task's), as the hub knows it: the note is filed in its domain, and moves with it. */
+  session?: { id: string; domain: string | null } | null;
   /** The id of a standing fact this one replaces. */
   replaces?: number | null;
   /**
@@ -129,7 +149,7 @@ export interface Embedder {
   readonly floor?: number;
 }
 
-export const REFUSALS = ['too_short', 'too_long', 'secret', 'cap', 'daily_cap', 'unknown_fact', 'closed', 'outranked', 'bad_kind'] as const;
+export const REFUSALS = ['too_short', 'too_long', 'secret', 'cap', 'daily_cap', 'unknown_fact', 'closed', 'outranked', 'bad_kind', 'bad_source', 'not_recorded'] as const;
 export type Refusal = (typeof REFUSALS)[number];
 
 /** A write the memory will not make, with a closed reason and a sentence for the caller. */

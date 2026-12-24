@@ -89,7 +89,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'measure', routes: (r) => measureRoutes(r, measure), start: () => measure.start(), serve: () => measure.serve(), standby: () => measure.standby(), stop: () => measure.stop() },
     { name: 'lysica', routes: (r) => lysicaRoutes(r, hub, lysica, events.teller), start: () => lysica.run?.start(), stop: () => lysica.run?.stop() },
     { name: 'persona', routes: (r) => personaRoutes(r, hub, lysica) },
-    { name: 'memory', routes: (r) => memoryRoutes(r, hub, memory.feed, memory.minSimilarity), start: () => memory.feed?.start(), stop: () => memory.feed?.stop(), close: () => memory.feed?.store.close() },
+    { name: 'memory', routes: (r) => memoryRoutes(r, hub, memory.feed, memory.minSimilarity), start: () => memory.feed?.start(), serve: () => memory.feed?.serve(), stop: () => memory.feed?.stop(), close: () => memory.feed?.store.close() },
     // Lysica's digest (A-17): her computer asks for it over its link (parts.ts sets `hub.digestFor`), her tool here.
     { name: 'digest', routes: (r) => digestRoutes(r, hub, memory.digest ?? null) },
     // Before the tasks, whose ends it writes: it listens from their first pass until they stopped.

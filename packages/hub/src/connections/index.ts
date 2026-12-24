@@ -4,4 +4,4 @@
 // imports: it is handed in (api/features.ts).
 export { Connections, without, type AccountKeeper, type Ended, type Kept } from './registry.ts';
 export { BrowserAccounts, type BrowserFleet } from './browser.ts';
-export { changedIn, noSecretIn, placeAsked, placed, type Place } from './rules.ts';
+export { changedIn, noSecretIn, noSuchDomain, placeAsked, placed, type Place } from './rules.ts';
