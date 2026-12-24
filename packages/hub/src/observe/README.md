@@ -23,6 +23,8 @@ is), file (`db.state`: `observe.days`) and `announce`, the zone the owner is in 
 - **Refused or failed.** A 4xx is Fleet saying no. So is a 503: a part that is off, a computer that is away, a release under way.
   Any other 5xx is a fault. Only faults are told of: refusals are mostly Fleet working as it should. One is not: a message of the owner's of
   which nobody can tell whether it arrived is a 409, so a computer that takes them and never answers shows among the refused, as `fleet_counts` says.
+- **`none` is what is not there.** An address that is no route counts under `none` as its feature and as its route: what was sent is a word
+  of whoever sent it, and is not kept. The page's login is a route (`POST /api/login`) of no feature, so its feature alone is `none`.
 - **Once, however often it is sent.** The owner's page sends a message until it knows what became of it, and a browser an answer once more
   when its line is cut. Counted by what each was answered, one message whose computer was away for 45 seconds was sixteen faults, and set
   off the day's warning. So what has a mark counts as it ends, by the hub that learns how, and `not known yet` counts as nothing. What the counts then do not show is in the spec.
