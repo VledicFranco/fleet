@@ -104,10 +104,10 @@ export function LysicaView() {
   const asked = askedBy(fleet.cards);
   const hers = fleet.cards.filter((c) => c.state === 'open' && c.asker.sessionId === sid).length;
   const talk = useRef<HTMLElement>(null), had = useRef(0);
-  // On a phone what she asks on a decision card moves the rest down as it comes: a line that is being written to her stays in sight.
+  // On a phone what she asks on a decision card moves the rest down as it comes: a line that is being written to her stays in sight, with its buttons.
   useLayoutEffect(() => {
     const at = document.activeElement;
-    if (hers > had.current && talk.current?.contains(at)) at!.scrollIntoView({ block: 'nearest' });
+    if (hers > had.current && talk.current?.contains(at)) (at!.closest('.lys-composer') ?? at!).scrollIntoView({ block: 'nearest' });
     had.current = hers;
   }, [hers]);
   const account = fleet.accounts.find((a) => a.id === s?.accountId);

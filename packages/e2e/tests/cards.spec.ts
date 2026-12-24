@@ -12,7 +12,7 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Fleet, FLEET_ROOT, humanWindowPassed } from '../src/harness.ts';
-import { login, openPanel, openSession } from '../src/ui.ts';
+import { login, openPanel, openSession, swipe } from '../src/ui.ts';
 import { CARD_LIMITS, type DecisionCard, type SessionInfo } from '@fleet/protocol';
 
 // It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
@@ -251,13 +251,20 @@ test('V-8 AC-1 AC-2 AC-3: Lysica asks through her card tool, asking again gives 
   } finally { await mcp.close(); }
 });
 
-test('H-9: on a phone, upright and on its side, what Lysica asks is whole on her own page, which covers the tray, answered there in one tap and heard by her; a line being written to her stays in sight as it comes', async ({ browser }) => {
-  await fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 30_000, 'Lysica idle');
+test('H-9: on a phone, upright and on its side, what Lysica asks is whole on her own page, which covers the tray, answered there in one tap and heard by her; a line being written to her stays in sight as it comes, and a long conversation scrolls by itself', async ({ browser }) => {
+  const ready = () => fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 30_000, 'Lysica idle');
+  // A conversation longer than any phone's screen.
+  for (const day of ['Monday', 'Tuesday', 'Wednesday']) {
+    await ready();
+    await fleet.ok('POST', `/api/sessions/${lysica.id}/prompt`, { text: `${'the orders of the shop\n'.repeat(3)}and what is left for ${day}?` });
+    await expect.poll(async () => (await fleet.session('Lysica')).lastMessage, { timeout: 30_000 }).toContain(day);
+  }
+  await ready();
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/lysica`);
-  const line = page.getByTestId('lys-input'), here = page.getByTestId('asked-here'), shown = here.getByTestId('decision-card');
+  const line = page.getByTestId('lys-input'), here = page.getByTestId('asked-here'), shown = here.getByTestId('decision-card'), talk = page.getByTestId('lys-thread');
   await line.tap();
   await line.fill('and the garden?');
   const made = await fleet.ok<DecisionCard>('POST', '/api/cards', {
@@ -268,6 +275,7 @@ test('H-9: on a phone, upright and on its side, what Lysica asks is whole on her
   await expect(shown).toContainText('Book the table');
   await expect(line).toBeFocused();
   await expect(line).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('lys-send'), 'with the button that sends it').toBeInViewport({ ratio: 1 });
   await page.getByTestId('lys-status').tap(); // they leave the line, and go up to what she asks
   await expect(page.getByTestId('lys-status')).toHaveText(/^Asks you: Book the table/);
   // As the page opens, nothing scrolled: a finger finds the top, the middle and the foot of each part.
@@ -275,15 +283,24 @@ test('H-9: on a phone, upright and on its side, what Lysica asks is whole on her
     const r = e.getBoundingClientRect();
     return [r.top + 2, (r.top + r.bottom) / 2, r.bottom - 2].some((y) => !e.contains(document.elementFromPoint(r.left + r.width / 2, y)));
   }).map((e) => e.textContent));
-  for (const [width, height] of [[320, 568], [375, 553], [390, 844], [844, 390], [360, 640]]) {
+  for (const [width, height] of [[320, 568], [375, 553], [390, 844], [844, 390], [915, 412], [360, 640]]) {
     await page.setViewportSize({ width, height });
     await page.reload();
     await expect.poll(covered, { message: `${width}x${height}` }).toEqual([]);
     await page.screenshot({ path: test.info().outputPath(`her-page-asks-${width}x${height}.png`), animations: 'disabled' });
-    // The conversation and the line to her are a swipe away, with room for both.
-    await line.scrollIntoViewIfNeeded();
+    // The conversation and the line to her are a swipe away, wherever the finger lands, with room for both: it stands at her newest answer and scrolls by itself, however long it is.
+    const place = () => talk.evaluate((e) => ({ over: Math.round(e.scrollTop), under: Math.round(e.scrollHeight - e.clientHeight - e.scrollTop), tall: e.clientHeight }));
+    await expect.poll(async () => { const { over, under, tall } = await place(); return over > 200 && under < 2 && tall > 120; }, { message: `${width}x${height}: ${JSON.stringify(await place())}` }).toBe(true);
+    expect(await here.evaluate((e) => Math.round(e.getBoundingClientRect().bottom - Math.max(...[...e.querySelectorAll('.btn')].map((b) => b.getBoundingClientRect().bottom)))), `${width}x${height}: no empty room under its answers`).toBeLessThan(30);
+    await expect(async () => {
+      await swipe(page, await talk.evaluate((e) => e.getBoundingClientRect().top < innerHeight - 40) ? talk : page.locator('.panel-body'), -250);
+      await expect(page.getByTestId('lys-send')).toBeInViewport({ ratio: 1, timeout: 200 });
+    }, `${width}x${height}: to the line to her`).toPass({ timeout: 10_000, intervals: [50] });
     await expect(line).toBeInViewport({ ratio: 1 });
-    expect((await page.getByTestId('lys-thread').boundingBox())!.height, `${width}x${height}`).toBeGreaterThan(120);
+    const { over } = await place();
+    await swipe(page, talk, 90);
+    expect((await place()).over, `${width}x${height}: back in the conversation`).toBeLessThan(over - 50);
+    await expect(line, 'which stays where it is').toBeInViewport({ ratio: 1 });
   }
   const later = shown.getByTestId('card-option-later');
   await later.scrollIntoViewIfNeeded();

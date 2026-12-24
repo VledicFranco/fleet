@@ -81,6 +81,7 @@ class Node {
   getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0 }; }
   contains(n: Node | null): boolean { return this.all().includes(n!); }
   matches() { return false; }
+  closest() { return null; }
   get textContent(): string { return this.words + this.nodeValue + this.childNodes.map((c) => c.textContent).join(''); }
   set textContent(v: string) { this.childNodes = []; this.words = v; }
   /** A <select>'s: React picks among them by their value. */

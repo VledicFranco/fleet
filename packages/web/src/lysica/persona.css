@@ -1,0 +1,32 @@
+/* Who she is (V-10): the first step that asks, and the dialog that chooses, makes and changes a persona. */
+.lys-name .lys-persona { margin-top: 8px; }
+.persona-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.persona-pick { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 14px; text-align: center; color: inherit; font: inherit;
+  border: 1px solid var(--box); border-radius: var(--r-3); background: rgba(255, 255, 255, .03); cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
+.persona-pick:focus-visible { border-color: var(--accent); }
+.persona-pick:is(:hover:not(:disabled), :focus-visible) { background: rgba(255, 142, 99, .14); transform: translateY(-1px); }
+.persona-pick:disabled { opacity: .6; cursor: default; }
+.persona-pick b { font-size: 17px; }
+.persona-pick small { line-height: 1.35; }
+.persona-make { align-self: flex-start; }
+.persona-list { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
+.persona-row { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border: 1px solid var(--box); border-radius: var(--r-2); }
+.persona-row.on { background: rgba(255, 142, 99, .14); }
+.persona-text { flex: 1; min-width: 0; }
+.persona-text b { margin-right: 8px; }
+.persona-text p { margin: 4px 0 0; }
+.persona-acts { display: flex; gap: 6px; flex: none; }
+.persona-acts:empty { display: none; }
+.persona-bases { display: flex; gap: 8px; flex-wrap: wrap; }
+.persona-base { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; color: inherit; font: inherit; border: 1px solid var(--box); border-radius: 999px; background: var(--glass-2); cursor: pointer; }
+.persona-base:hover { background: var(--glass-3); }
+.persona-base.on { background: rgba(255, 142, 99, .26); }
+@media (max-width: 600px) { .persona-row { flex-wrap: wrap; } .persona-acts { width: 100%; justify-content: flex-end; } }
+/* On a phone each choice is a line, so that all of them are in sight at once. */
+@media (max-width: 700px) {
+  .persona-picks { grid-template-columns: 1fr; gap: 8px; }
+  .persona-pick { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; justify-items: start; padding: 10px 12px; text-align: left; }
+  .persona-pick .lys-portrait { grid-row: 1 / span 2; width: 56px !important; height: 56px !important; }
+  .persona-pick b { align-self: end; }
+  .persona-pick small { align-self: start; }
+}

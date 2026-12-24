@@ -114,3 +114,14 @@ export const covered = (page: Page): Promise<Array<string | null>> => page.locat
   if (x > innerWidth - 16) return '';
   return Array.from({ length: 12 }, (_, i) => r.y + r.height * (i + 0.5) / 12).every((y) => e.contains(document.elementFromPoint(x, y))) && r.bottom <= innerHeight ? '' : e.getAttribute('data-testid');
 }).filter(Boolean));
+
+/** A finger goes `by` px down (up when negative) from the middle of what is in sight of `on`, as a phone's browser takes it: that decides what scrolls, and a box that keeps a swipe to itself keeps this one. */
+export async function swipe(page: Page, on: Locator, by: number): Promise<void> {
+  const { x, y } = await on.evaluate((e) => { const r = e.getBoundingClientRect(), [top, foot] = [Math.max(r.top, 0), Math.min(r.bottom, innerHeight)]; return { x: r.x + r.width / 2, y: (top + foot) / 2 }; });
+  const cdp = await page.context().newCDPSession(page), touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...touchPoints: Array<{ x: number; y: number }>) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  await touch('touchStart', { x, y });
+  for (const part of [0.25, 0.5, 0.75, 1]) await touch('touchMove', { x, y: y + by * part });
+  await page.waitForTimeout(100); // it rests before it lifts: what glides on would take the next tap for the one that stops it
+  await touch('touchEnd');
+  await cdp.detach();
+}

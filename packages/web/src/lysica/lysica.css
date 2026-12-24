@@ -395,7 +395,9 @@
 .panel-body > .lys:has(> .asked-here) { grid-template-rows: fit-content(60%) minmax(0, 1fr); }
 .lys:has(> .asked-here) > .lys-stage { grid-area: 1 / 1 / 3; }
 .lys:has(> .asked-here) > .lys-panel { grid-column: 2; }
-/* On a small screen there is no room for both: her page scrolls, as a worker's does, and what is asked is whole at its top. It fades under the bar. */
+/* On a small screen there is no room for both: her page scrolls, as a worker's does, and what is asked is whole at its top. It fades under the bar.
+   A swipe goes on to the page where the conversation has no more to show: it stands at its end as the page opens, with the line to her under it. */
+.lys:has(> .asked-here) :is(.lys-thread, .lys-shelf) { overscroll-behavior: auto; }
 .panel-body:has(> .lys > .asked-here) { -webkit-mask-image: linear-gradient(transparent, #000 6px); mask-image: linear-gradient(transparent, #000 6px); }
 @container panel (max-width: 860px) {
   .lys > .asked-here { flex: none; }
@@ -403,7 +405,9 @@
   .panel-body > .lys:has(> .asked-here) > .lys-panel { flex: 1 0 28rem; }
 }
 @media (max-height: 480px) and (min-aspect-ratio: 1/1) {
-  .panel-body > .lys:has(> .asked-here) { height: auto; grid-template-rows: auto minmax(20rem, 1fr); }
+  /* No taller than the card and a place for the conversation, which scrolls by itself however long it is; so does her side, with all her workers in it. */
+  .panel-body > .lys:has(> .asked-here) { height: auto; grid-template-rows: auto 20rem; }
+  .lys:has(> .asked-here) > .lys-stage { contain: size; }
 }
 .lys-voice-hint { color: var(--lys-teal); }
 .ava-base, .ava-blink, .ava-talk { -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent 99%); mask-image: linear-gradient(to bottom, #000 82%, transparent 99%); }
@@ -423,36 +427,3 @@
 /* Above words already there, her earlier conversation did not load: a slim line kept in sight, not the empty card. */
 .lys-history-note { position: sticky; top: 0; z-index: 1; margin: 0 0 8px; max-width: none; padding: 8px 12px; flex-direction: row; flex-wrap: wrap; gap: 10px; align-items: center; text-align: left; background: var(--lys-night); border-radius: var(--r-2); }
 .lys-history-note p { margin: 0; }
-
-/* Who she is (V-10): the first step that asks, and the dialog that chooses, makes and changes a persona. */
-.lys-name .lys-persona { margin-top: 8px; }
-.persona-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
-.persona-pick { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 14px; text-align: center; color: inherit; font: inherit;
-  border: 1px solid var(--box); border-radius: var(--r-3); background: rgba(255, 255, 255, .03); cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
-.persona-pick:focus-visible { border-color: var(--accent); }
-.persona-pick:is(:hover:not(:disabled), :focus-visible) { background: rgba(255, 142, 99, .14); transform: translateY(-1px); }
-.persona-pick:disabled { opacity: .6; cursor: default; }
-.persona-pick b { font-size: 17px; }
-.persona-pick small { line-height: 1.35; }
-.persona-make { align-self: flex-start; }
-.persona-list { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
-.persona-row { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border: 1px solid var(--box); border-radius: var(--r-2); }
-.persona-row.on { background: rgba(255, 142, 99, .14); }
-.persona-text { flex: 1; min-width: 0; }
-.persona-text b { margin-right: 8px; }
-.persona-text p { margin: 4px 0 0; }
-.persona-acts { display: flex; gap: 6px; flex: none; }
-.persona-acts:empty { display: none; }
-.persona-bases { display: flex; gap: 8px; flex-wrap: wrap; }
-.persona-base { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; color: inherit; font: inherit; border: 1px solid var(--box); border-radius: 999px; background: var(--glass-2); cursor: pointer; }
-.persona-base:hover { background: var(--glass-3); }
-.persona-base.on { background: rgba(255, 142, 99, .26); }
-@media (max-width: 600px) { .persona-row { flex-wrap: wrap; } .persona-acts { width: 100%; justify-content: flex-end; } }
-/* On a phone each choice is a line, so that all of them are in sight at once. */
-@media (max-width: 700px) {
-  .persona-picks { grid-template-columns: 1fr; gap: 8px; }
-  .persona-pick { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; justify-items: start; padding: 10px 12px; text-align: left; }
-  .persona-pick .lys-portrait { grid-row: 1 / span 2; width: 56px !important; height: 56px !important; }
-  .persona-pick b { align-self: end; }
-  .persona-pick small { align-self: start; }
-}
