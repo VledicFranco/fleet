@@ -160,6 +160,17 @@ test('asked for again, her history joins what the page had, or takes its place w
   assert.deepEqual([span(long), span(settleHistory(long, 'a', 1, { events: evs(KEPT, KEPT + 20) }))], [[8, KEPT + 7, KEPT], [21, KEPT + 20, KEPT]]);
 });
 
+test('an answer from an older log than the page has seen (a backup restored) takes the place of all of it: another event under one of its numbers says so, or an end before what it had', () => {
+  const evs = (day: string, ...ids: number[]) => ids.map((id) => ({ id, kind: 'hook.Stop', data: {}, at: day, sessionId: 'a' }) as FleetEvent);
+  const had = keepCame(settleHistory(askHistory(null, 'a', 1), 'a', 1, { events: evs('mon', 1, 5) }), 'a', evs('mon', 22, 23)), asked = askHistory(had, 'a', 1);
+  const ids = (events: FleetEvent[]) => { const h = settleHistory(asked, 'a', 1, { events })!; return [...h.events, ...h.came].map((e) => `${e.at} ${e.id}`); };
+  assert.deepEqual(ids(evs('mon', 1, 5)), ['mon 1', 'mon 5'], 'it ends before 23');
+  assert.deepEqual(ids([...evs('mon', 1, 5), ...evs('tue', 22, 24)]), ['mon 1', 'mon 5', 'tue 22', 'tue 24'], 'its 22 is another one');
+  // The same log: what an answer does not reach back to stays, and so does all of it where the hub has none of hers any more.
+  assert.deepEqual(ids(evs('mon', 5, 22, 23, 30)), ['mon 5', 'mon 22', 'mon 23', 'mon 30', 'mon 1']);
+  assert.deepEqual(ids([]), ['mon 1', 'mon 5', 'mon 22', 'mon 23']);
+});
+
 test('no history yet is the same empty list every time (a view built on it does not change each render)', () => {
   assert.equal(historyView(null, 'a').events, historyView(null, 'b').events);
   assert.equal(historyView({ sid: 'x', gen: 0, load: 'loaded', events: [], came: [], gap: null }, 'a').events, historyView(null, 'a').events);

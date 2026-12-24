@@ -28,7 +28,7 @@ put('matchMedia', (q: string) => ({ ...media(q), matches: q.includes('reduced-mo
 const her = { id: 'l', name: 'Lysica', role: 'supervisor', nodeId: 'n', state: 'idle', createdAt: '2026-01-01T00:00:00Z' };
 /** The hub's log, one row of numbers for every session: hers, and `w`, a worker's. */
 let log: Array<{ id: number; at: string; kind: string; sessionId: string; data: object }>;
-const note = (kind: string, sessionId: string, data: object = {}) => { const e = { id: log.length + 1, at: '2026-01-01T00:00:00Z', kind, sessionId, data }; log.push(e); return e; };
+const note = (kind: string, sessionId: string, data: object = {}) => { const e = { id: log.length + 1, at: new Date().toISOString(), kind, sessionId, data }; log.push(e); return e; };
 const says = (msg: object) => act(async () => { socket.onmessage({ data: JSON.stringify(msg) }); });
 /** Each event reaches the page as it happens, or (`unheard`) is only in the log. */
 const reply = async (text: string, unheard = false) => { const event = note('hook.Stop', 'l', { lastMessage: text }); if (!unheard) await says({ t: 'event', event }); };
@@ -52,7 +52,7 @@ const open = async (): Promise<void> => {
   await wait(50);
 };
 /** What she said, as it stands on her page, from the first to the last. */
-const said = () => (p.text('lys-thread') ?? '').match(/alpha|bravo|charlie|delta|echo|x\d+x/g) ?? [];
+const said = () => (p.text('lys-thread') ?? '').match(/alpha|bravo|charlie|delta|echo|foxtrot|x\d+x/g) ?? [];
 beforeEach(() => { wsManager.stop(); newPage(); log = []; });
 afterEach(() => p.close());
 
@@ -73,6 +73,19 @@ test('the hub was out of reach while she spoke and the fleet went on: when it is
   await back();
   await reply('delta');
   assert.deepEqual([said(), p.props('lys-thread')['data-history']], [['alpha', 'bravo', 'charlie', 'delta'], 'loaded']);
+});
+
+test('the hub came back with an older log (a backup restored), whose numbers begin again lower: what the page had from before hides nothing she says now', async () => {
+  await open();
+  await others(20);
+  const backup = [...log];
+  await reply('bravo');
+  await reply('charlie');
+  await away();
+  log = backup;
+  await back();
+  for (const text of ['delta', 'echo', 'foxtrot']) await reply(text);
+  assert.deepEqual(said(), ['alpha', 'delta', 'echo', 'foxtrot']);
 });
 
 test('a message of the owner\'s that she took while the hub was out of reach is no longer «sending…» once it is back', async () => {

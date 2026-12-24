@@ -103,7 +103,7 @@ export function emptyLead(state: SessionState): { lead: string; rest: string } {
 /** Whether her earlier conversation has arrived on her page. */
 export type HistoryLoad = 'loading' | 'loaded' | 'failed';
 
-/** How many of her newest events the page asks the hub for, and how many it keeps while it is open: the page is drawn anew each second, all of them. */
+/** How many of her newest events the page asks the hub for, and how many it keeps while it is open: each time she says or does something the conversation is made anew from all of them. */
 export const HISTORY = 400;
 export const KEPT = 1000;
 
@@ -172,13 +172,16 @@ export function speechStep(prev: Spoken | null, key: string | null, base: number
  * A history request's result, applied only if it was made for the session still shown: one for a session she moved
  * off (start afresh, a new session) lands nowhere. What the page had stays beside it, unless she did more since than was asked for
  * (HISTORY): what is older than the answer then goes, as on a page just opened, for between the two something would be missing unsaid.
+ * All of it goes where the hub's log went back (a backup restored): its numbers began again lower, and what the page had under them would hide
+ * what she says now. That is another event under a number the page has, or an answer that ends before what it had when it asked.
  */
 export function settleHistory(h: History | null, sid: string, gen: number, result: { events: FleetEvent[] } | { failed: true }): History | null {
   if (h?.sid !== sid || h.gen !== gen) return h;
   if (!('events' in result)) return { ...h, load: 'failed' };
-  const { events } = result, oldest = events[0]?.id ?? 0, told = new Set(events.map((e) => e.id));
+  const { events } = result, had = [...h.events, ...h.came], oldest = events[0]?.id ?? 0, told = new Map(events.map((e) => [e.id, e.at]));
+  const back = had.some((e) => (told.get(e.id) ?? e.at) !== e.at) || (events.length > 0 && newestId(events) < (h.gap ?? 0));
   const whole = events.length < HISTORY || h.gap === null || oldest <= h.gap;
-  return newest({ sid, gen, load: 'loaded', events, came: [...h.events, ...h.came].filter((e) => !told.has(e.id) && (whole || e.id > oldest)), gap: null });
+  return newest({ sid, gen, load: 'loaded', events, came: back ? NO_EVENTS : had.filter((e) => !told.has(e.id) && (whole || e.id > oldest)), gap: null });
 }
 
 /** The note a thread shows, or none: while her history loads and nothing is there yet it says so (never a confident
