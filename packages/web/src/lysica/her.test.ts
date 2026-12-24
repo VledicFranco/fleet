@@ -180,7 +180,8 @@ test('the hub greets with an older log than the page had: what is not in it goes
   assert.deepEqual([historyView(now, 'a').key, now.back], ['a:1:1', { times: 1, to: 20, at: 7 }], 'her voice begins anew, after the 22 of today');
   const since = settleHistory(now, 'a', 1, { events: evs('tue', 'a', ...Array.from({ length: HISTORY }, (_, k) => 30 + k)) })!;
   assert.deepEqual([since.events.length, since.came], [HISTORY, []]);
-  assert.equal(overOlderLog({ ...now, gap: null }, { times: 5, to: 3, at: 8 }, []).gap, null, 'nothing was asked for');
+  const quiet = overOlderLog({ ...now, gap: null }, { times: 5, to: 5, at: 8 }, []);
+  assert.deepEqual([quiet.gap, quiet.events.map((e) => e.id)], [null, [1, 5]], 'nothing was asked for, so nothing would bring back what this log still has: it stays');
 });
 
 test('no history yet is the same empty list every time (a view built on it does not change each render)', () => {
