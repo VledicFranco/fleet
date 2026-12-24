@@ -95,7 +95,7 @@ test('H-10 AC-1 AC-2 AC-6: a card is answered, its rule granted by its words, an
   await page.goto(`${fleet.url}/#/lysica`);
   for (const later of [false, true]) {
     if (later) { await page.setViewportSize({ width: 390, height: 780 }); await page.reload(); }
-    await expect(acts).toHaveText([/Asked you on a card\s*End the worker oven\?/, /Ended a worker under a rule of yours\s*till/]);
+    await expect(acts).toHaveText([/Asked you on a card\s*End the worker oven\?/, /Ended till under a rule of yours$/]);
     await acts.last().scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath(`rule-in-her-conversation${later ? '-on-a-phone' : ''}.png`), animations: 'disabled' });
   }

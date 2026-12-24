@@ -1,12 +1,12 @@
 // Lysica's conversation, from her session's events: what the owner said and what Fleet told her (UserPromptSubmit, by the
 // hub's record of who sent it), what she did (PreToolUse: orders to workers, studio work) and what she answered (Stop), and a message
 // of the owner's that was refused with nothing typed (the hub's audit of it), as the page that sent it may have been gone by then.
-// What came of a question of hers only the hub knows: it made a card of it, or did the act under a standing rule of the owner's (H-10).
+// What came of a question of hers only the hub knows (asked.ts).
 // Fleet never parses transcripts; the hooks already say all of it. Also the text helpers the thread, the dock and her voice
 // need: safe markdown blocks, a reply as plain lines, what goes with words that were said, speech text, speech chunks. Pure.
 import type { FleetEvent } from '@fleet/protocol';
 import { EVENTS_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords, RESTART_NOTE } from '@fleet/protocol/browser';
-import { eventText } from '../kit/index.ts';
+import { ASKS, questions, type Act, type ActIcon } from './asked.ts';
 
 /** The node keeps a prompt's first 2000 and a reply's first 4000 characters in its hook events (node/session/signals.ts). */
 export const PROMPT_CAP = 2000;
@@ -15,7 +15,7 @@ export const REPLY_CAP = 4000;
 export type ThreadItem =
   | { kind: 'you'; id: number; at: string; text: string }
   | { kind: 'her'; id: number; at: string; text: string; cut?: boolean }
-  | { kind: 'act'; id: number; at: string; tool: string; label: string; icon: ActIcon; detail: string }
+  | Act
   | { kind: 'ask'; id: number; at: string; tool: string; detail: string }
   /** What Fleet itself told her, by the hub's record (a release, that a card of hers ended, that outside events wait, a rotation's resume prompt). */
   | { kind: 'note'; id: number; at: string; text: string; cut?: boolean; /** It brought her the owner's answer to a decision card, by the hub's record: the chosen option's label, '' when the note was cut before it. */ answer?: string }
@@ -24,7 +24,6 @@ export type ThreadItem =
   /** What nobody is recorded to have sent through Fleet (keys typed in her terminal, an agent's report, another session's message), word for word. */
   | { kind: 'unsigned'; id: number; at: string; text: string; cut?: boolean }
   | { kind: 'error'; id: number; at: string; text: string };
-export type ActIcon = 'fleet' | 'spawn' | 'order' | 'wait' | 'read' | 'stop' | 'swap' | 'paint' | 'look' | 'search' | 'tool';
 
 const ACTS: Record<string, [string, ActIcon]> = {
   fleet_status: ['Looked over the fleet', 'fleet'],
@@ -71,17 +70,6 @@ export function actOf(tool: string): { label: string; icon: ActIcon } {
   const [label, icon] = ACTS[bareTool(tool)] ?? [bareTool(tool).replace(/_/g, ' '), 'tool' as ActIcon];
   return { label, icon };
 }
-
-/** Her question: a card, or, where a rule of the owner's covers the act it names, that act and no card. Its words are true of both, until the hub's record says which it was. */
-const ASKS = 'fleet_card_ask';
-function cameOf(e: FleetEvent): Pick<Extract<ThreadItem, { kind: 'act' }>, 'label' | 'icon' | 'detail'> | null {
-  if (e.kind === 'audit.card.create' && e.actor === 'supervisor') return { label: 'Asked you on a card', icon: 'order', detail: str(e.data?.what) };
-  if (e.kind === 'rule.used') return { label: eventText(e), icon: 'stop', detail: str(e.data?.name) };
-  return null;
-}
-
-/** Whether this record can have come of a question given that: an act under a rule only of one that named an act. A hook tells no more of it than the names of what it was given (ADR-010 §4). */
-const cameOfIt = (record: FleetEvent, given: string): boolean => record.kind !== 'rule.used' || /\bact\b/.test(given);
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -176,37 +164,22 @@ export const withUnsent = (pending: readonly Pending[], id: number): Pending[] =
 /** The newest of these events, or of the conversation's, or 0. */
 export const newestId = (items: readonly { id: number }[]): number => items.reduce((m, i) => Math.max(m, i.id), 0);
 
-/** The conversation, oldest first. Events may come twice (history plus live) and in any order. */
-export function threadFrom(events: FleetEvent[]): ThreadItem[] {
+/** The conversation, oldest first. Events may come twice (history plus live) and in any order, and with hers those of UNDER_RULE, whose worker `nameOf` names. */
+export function threadFrom(events: FleetEvent[], nameOf: (worker?: string | null) => string | undefined = () => undefined): ThreadItem[] {
   const seen = new Set<number>();
-  const out: ThreadItem[] = [];
-  /** What came of her questions before the hook that she asked, which her computer holds back while its link is down: that hook is the next that she asked,
-   * whatever else of hers it held back before it. No time tells them apart: the record has the hub's clock, and a hook that of her computer. */
-  let early: FleetEvent[] = [];
-  /** How many of her questions began here and have not ended. */
-  let open = 0;
+  const out: ThreadItem[] = [], asked = questions(out, nameOf);
   for (const e of [...events].sort((a, b) => a.id - b.id)) {
     if (seen.has(e.id)) continue;
     seen.add(e.id);
-    const d = e.data ?? {}, came = cameOf(e), asks = bareTool(str(d.tool)) === ASKS;
-    if (came) {
-      // In place of her going to ask: the last one it can have come of, for each has its own and the others wait for theirs, or were refused.
-      const at = out.findLastIndex((i) => i.kind === 'act' && i.tool === ASKS && i.label === actOf(ASKS).label && cameOfIt(e, i.detail));
-      if (at >= 0) out.splice(at, 1); else early.push(e);
-      out.push({ kind: 'act', id: e.id, at: e.at, tool: ASKS, ...came });
-      continue;
-    }
-    // One that ends without having begun here is older than what the page has: its record waits for no other.
-    if (asks && (e.kind === 'hook.PostToolUse' || e.kind === 'hook.PostToolUseFailure')) { if (open) open--; else early.shift(); continue; }
-    if (asks && e.kind === 'hook.PreToolUse') {
-      open++;
-      const its = early.find((r) => cameOfIt(r, str(d.input)));
-      if (its) { early = early.filter((r) => r !== its); continue; }
-    }
+    const d = e.data ?? {}, tool = bareTool(str(d.tool));
+    if (asked.heard(e, tool)) continue;
     if (e.kind === 'hook.UserPromptSubmit') { if (str(d.prompt).trim()) out.push(promptItem(e, str(d.prompt), d.sentBy, d.ownerAnswer)); }
     else if (e.kind === 'hook.Stop' && str(d.lastMessage).trim()) out.push({ kind: 'her', id: e.id, at: e.at, text: str(d.lastMessage), ...(str(d.lastMessage).length >= REPLY_CAP ? { cut: true } : {}) });
-    else if (e.kind === 'hook.PreToolUse' && str(d.tool)) out.push({ kind: 'act', id: e.id, at: e.at, tool: bareTool(str(d.tool)), ...actOf(str(d.tool)), detail: str(d.input) });
-    else if (e.kind === 'hook.PermissionRequest') out.push({ kind: 'ask', id: e.id, at: e.at, tool: bareTool(str(d.tool)), detail: str(d.input) });
+    else if (e.kind === 'hook.PreToolUse' && tool) {
+      const act: Act = { kind: 'act', id: e.id, at: e.at, tool, ...actOf(tool), detail: str(d.input) };
+      if (tool !== ASKS || asked.begins(act)) out.push(act);
+    }
+    else if (e.kind === 'hook.PermissionRequest') out.push({ kind: 'ask', id: e.id, at: e.at, tool, detail: str(d.input) });
     else if (e.kind === 'hook.StopFailure') out.push({ kind: 'error', id: e.id, at: e.at, text: str(d.message) || str(d.error) || 'Her turn stopped with an error.' });
     else if (e.kind === 'audit.prompt' && e.actor === 'human' && str(d.refused)) out.push({ kind: 'error', id: e.id, at: e.at, text: `Your message${str(d.text) ? ` «${str(d.text)}»` : ''} was not sent: ${str(d.refused)}` });
   }

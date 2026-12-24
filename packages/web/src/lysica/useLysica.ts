@@ -1,11 +1,18 @@
 // Lysica as the views see her: her session (her.ts), the hub's status (drive switch, Gemini, the keeper, her last answer),
 // re-read when her session changes, when the hub is back, and when a Lysica event, an audit entry of hers (the keeper
 // waiting, failing or waking her, the drive switch) or an answer arrives, so a page never shows a stale "waking up".
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { lysicaApi, personas, useCommander, type LysicaManifest, type LysicaStatus } from '../data/index.ts';
 import { useFleet } from '../kit/index.ts';
 import { herSession } from './her.ts';
+
+/** This list, or the one before it for as long as both hold the same: what is made of it is then not made anew. */
+export function useSame<T>(now: T[]): T[] {
+  const had = useRef(now);
+  if (now.length !== had.current.length || now.some((x, i) => x !== had.current[i])) had.current = now;
+  return had.current;
+}
 
 export function useLysica(): { s: SessionInfo | null; status: LysicaStatus | null; setStatus: (f: (st: LysicaStatus | null) => LysicaStatus | null) => void } {
   const fleet = useFleet();

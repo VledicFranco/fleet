@@ -8,7 +8,8 @@ import type { SessionInfo } from '@fleet/protocol';
 import { named, type LysicaManifest } from '../data/index.ts';
 import { AnswerButton, Host, Icon, PageLink, saysHost, useLost, useQuestion, whenText } from '../kit/index.ts';
 import { ArtImage, Portrait } from './Avatar.tsx';
-import { blocks, isPrompt, type ActIcon, type Inline, type Pending, type ThreadItem } from './chat.ts';
+import type { ActIcon } from './asked.ts';
+import { blocks, isPrompt, type Inline, type Pending, type ThreadItem } from './chat.ts';
 import { threadNote, type HistoryLoad } from './her.ts';
 import { stickerFor } from './mood.ts';
 

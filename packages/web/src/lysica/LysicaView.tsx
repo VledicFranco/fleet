@@ -9,6 +9,7 @@ import type { DecisionCard, FleetEvent, FleetState, SessionInfo } from '@fleet/p
 import { ApiError, errorText, lysicaApi, named, notCounted, stillAsked, ui, useCommander, useLocal, useOnItsWay, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
 import { askedBy, asksItsFolder, Icon, PageLink, StateBadge, accountLabel, burst, navigate, stateWords, TrustButton, useFleet, useLost, useTick, YES_MS } from '../kit/index.ts';
+import { UNDER_RULE } from './asked.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
 import { isPrompt, lastReplyId, LINE, newestId, refusedEvent, renumbered, stillPending, threadFrom, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
 import { Composer } from './Composer.tsx';
@@ -17,7 +18,7 @@ import { StickerBook, Studio } from './Gallery.tsx';
 import { isNight, moodFor } from './mood.ts';
 import { StandingRules } from './Rules.tsx';
 import { Thread } from './Thread.tsx';
-import { useLysica, useManifest } from './useLysica.ts';
+import { useLysica, useManifest, useSame } from './useLysica.ts';
 import { notReached, recorder, speaker, tell, useSaid, useVoice } from './talk.ts';
 import { Recorder } from './voice.ts';
 
@@ -47,13 +48,10 @@ export function LysicaView() {
   const { name } = useCommander();
   const lost = useLost() !== null;
   const sid = s?.id ?? null;
-  const hers = useRef<FleetEvent[]>([]);
   // The same list until one of hers comes or goes: what is made of it is not made anew at each event of another session.
-  const live = useMemo(() => {
-    const now = fleet.events.filter((e) => e.sessionId === sid), had = hers.current;
-    if (now.length !== had.length || now.some((e, i) => e !== had[i])) hers.current = now;
-    return hers.current;
-  }, [fleet.events, sid]);
+  const live = useSame(fleet.events.filter((e) => e.sessionId === sid));
+  // What a rule of the owner's let her do (H-10) is logged on the worker it was done to.
+  const ruled = useSame(fleet.events.filter((e) => UNDER_RULE.has(e.kind))), names = useSame(ruled.map((e) => fleet.sessions.find((x) => x.id === e.sessionId)?.name));
   // Asked for once she is shown, at "Try again", and each time the hub is back: it greets with the newest events of the whole fleet
   // (hub fleet/hub.ts), and what she said meanwhile may be in none of them.
   useEffect(() => {
@@ -78,7 +76,7 @@ export function LysicaView() {
   const shown = historyView(hist, sid ?? '');
   useVoice();
 
-  const items = useMemo(() => threadFrom([...shown.events, ...shown.came, ...live]), [shown.events, shown.came, live]);
+  const items = useMemo(() => threadFrom([...shown.events, ...shown.came, ...live, ...ruled], (id) => names[ruled.findIndex((e) => e.sessionId === id)]), [shown.events, shown.came, live, ruled, names]);
   const lines = useMemo(() => withoutToasted(items, toasted), [items, toasted]);
   const back = shown.back ?? fleet.back; // the last time the hub's log went back, as her history or, before there is any, the greeting showed it
   // A message shows as "sending…" until her session says it received it, or that she read it inside a note of Fleet's.
