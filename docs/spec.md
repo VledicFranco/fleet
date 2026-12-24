@@ -1406,7 +1406,7 @@ The owner's yes to a kind of act, so that the next one is done and not asked (`d
 - **In any doubt it is asked,** and `uncovered` says why (`RULE_WHYS`): `no-limit`, `changed` (the domain is renamed or gone, or Fleet words the rule otherwise now),
   `used-up` (by this rule, or by all together), `not-idle` (for as long as the rule says by the hub's clock and by its computer's own, as that last said what its sessions take; or its computer does not say since when, or has since told of it what this hub cannot read,
   «Node <-> hub» 10; a restart of its Fleet does not start the time anew), `task`, `asked` (a card that named that worker waits, a prompt for it waits for the owner's yes, or the owner chose
-  otherwise on one: that no holds for as long as the worker is on record, also once the card is forgotten; or what becomes of work that a restart cut there is not settled, also where they said to leave it), `in-use` (something is on its way to it, a move
+  otherwise on one: that no holds for as long as the worker is on record, also once the card is forgotten; or what becomes of work that a restart cut there is not settled, also where they said to leave it), `in-use` (something is on its way to it, a message of the owner's too, for as long as it can still go in and nobody has said what became of it, «A message sent twice»; a move
   to another account was asked for in the last two minutes, or the owner writes there), `running` (it takes more than 10% of a core with all it started, or its computer has not said what it takes), `not-allowed`.
   Each is logged (`rule.refused`).
 - **A rule that can cover nothing any more** (`no-limit`, `changed`) keeps no other from being offered: the next card drafts it in the words of now, and granting that one

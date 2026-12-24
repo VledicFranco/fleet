@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
-import type { AskedCard, DoneUnderRule, FleetEvent, HubToBrowser, Rules, SessionInfo, TaskInfo } from '@fleet/protocol';
+import { MARK_LATE_MS, type AskedCard, type DoneUnderRule, type FleetEvent, type HubToBrowser, type Rules, type SessionInfo, type TaskInfo } from '@fleet/protocol';
 import { loadSecrets } from '../auth/index.ts';
 import { DRIVE_ALL } from '../rules/index.ts';
 import { cutTwice } from './cuts.testkit.ts';
@@ -277,6 +277,33 @@ test('H-10 AC-5: a rule without its limit is refused with the card, and nobody b
     for (const wrong of [{ ...card, rule: {} }, { ...card, rule: { idleHours: 24, days: 30 } }, { ...card, act: undefined }, { ...card, act: { ...card.act, option: 'burn' } }]) assert.equal((await f.her('POST', '/api/cards', wrong)).status, 400, JSON.stringify(wrong));
     for (const mine of [card, { ...card, rule: undefined }]) assert.equal((await f.me('POST', '/api/cards', mine)).status, 400);
     assert.deepEqual((await f.me('GET', '/api/cards')).body, { cards: [] });
+  } finally { await f.done(); }
+});
+
+test('H-10 AC-2: a worker into which a message of the owner\'s is on its way is asked about, however long that takes and whichever hub took it, until somebody says what became of it', async () => {
+  const f = await fleet({ hold: ['session.marked'] });
+  try {
+    const rule = `/api/cards/${await f.heard(asks('End w?', 's-n1'), 'end')}/rule`;
+    assert.equal((await f.me('POST', rule, { grant: true, words: WORDS })).status, 200);
+    /** Why she had to ask, and the owner said yes to it, which she has heard. */
+    const asked = async (session: string) => {
+      const { id, uncovered } = (await f.her<AskedCard>('POST', '/api/cards', asks(`End ${session}?`, session))).body;
+      await f.me('POST', `/api/cards/${id}/answer`, { option: 'end' });
+      await until('her to hear the answer', () => f.w.cards!.get(id).told === 'told');
+      return uncovered;
+    };
+    const done = async (session: string) => (await f.her<DoneUnderRule>('POST', '/api/cards', asks(`End ${session} by now?`, session))).body.done;
+    const sent = f.me('POST', '/api/sessions/s2/prompt', { words: 'and the shop', mark: 'm1' });
+    await until('its computer to be given it', () => f.n1.held.length === 1);
+    assert.deepEqual([await asked('s2'), f.ended()], ['in-use', []]);
+    f.n1.send({ t: 'rpc.result', id: f.n1.held[0].id, ok: true, result: { accepted: true } });
+    assert.deepEqual([(await sent).status, await done('s2'), f.ended()], [200, true, ['s2']]);
+    // One that the hub before this one took, which never said what became of it: its page sends it again for as long as it still goes in.
+    const kept = f.w.db.state('prompts.marks', (v) => v as object), at = Date.now();
+    kept.set('m2', { session: 's-n1', at, words: 'x' });
+    assert.deepEqual([await asked('s-n1'), f.ended()], ['in-use', ['s2']]);
+    kept.set('m2', { session: 's-n1', at: at - MARK_LATE_MS, words: 'x' });
+    assert.deepEqual([await done('s-n1'), f.ended()], [true, ['s2', 's-n1']]);
   } finally { await f.done(); }
 });
 

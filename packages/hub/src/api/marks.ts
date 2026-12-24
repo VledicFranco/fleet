@@ -5,10 +5,9 @@
 // and what no answer of its tells of, nobody can. Refused, it was not typed; `unknown`, nobody can tell. An answer that stands has the mark.
 // Sent again it is still as old as it is: a Stop, or keys typed into its session's terminal since, came after it, and refuse it. This hub may
 // have lost its record of one (a backup restored over it): what it refuses itself it says only once the computer never had it, or cannot say.
-import { z } from '@fleet/plugin-kit';
 import { MARK_KEPT_MS, MARK_LATE_MS, MessageMark, type Actor, type RpcResults, type SessionInfo } from '@fleet/protocol';
 import { HttpError, nodeError } from '../errors.ts';
-import type { Hub } from '../fleet/index.ts';
+import { keptMessages, type Hub, type KeptMessage as Kept } from '../fleet/index.ts';
 import type { FeatureState } from '../store/index.ts';
 import { refs } from './common.ts';
 import { firstOf, hashOf } from './once.ts';
@@ -23,13 +22,6 @@ export interface Message { session: string; text: string; age: number }
 interface Mine extends Pick<Message, 'session' | 'text'> { sentAt: number; late: boolean }
 /** Judges and records a message as any prompt of the owner's, and hands it over by `type`. */
 export type Send = (type: (s: SessionInfo) => Promise<Answer>) => Promise<Told>;
-
-/** `words`: a hash of them; none of what was sent to a login or at a setup screen, where `hides` is what the audit log has instead. `old`: given to a node that knows no marks. */
-const Kept = z.object({
-  session: z.string(), at: z.number(), words: z.string().optional(), hides: z.record(z.string(), z.unknown()).optional(), old: z.literal(true).optional(),
-  became: z.object({ status: z.number(), body: z.record(z.string(), z.unknown()) }).optional(),
-});
-type Kept = z.infer<typeof Kept>;
 
 /** Longer than a hub waits for a computer: until then the one that gave it to a node without marks may still hear what became of it. */
 const HEARD_MS = 35_000;
@@ -82,7 +74,7 @@ export class Marks {
 
   constructor(private readonly hub: Hub, private readonly hubStartedAt = Date.now()) {}
 
-  private get kept(): FeatureState<Kept> { return this.hub.db.state('prompts.marks', (v) => Kept.parse(v)); }
+  private get kept(): FeatureState<Kept> { return keptMessages(this.hub); }
 
   /**
    * Sends it with `send` the first time its mark comes; any other time it is told what became of it then. Throws while that is not known: to be sent again.

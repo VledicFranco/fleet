@@ -19,6 +19,8 @@ export interface RulePorts {
   card(id: string): DecisionCard | null;
   /** Whether something about this session is not settled: a card of its own waits, for the owner or for the session to hear, a prompt for it waits for the owner's yes, or what becomes of work that a restart cut there (cuts/). */
   waits(sessionId: string): boolean;
+  /** Whether a message of the owner's is on its way into this session, for however long: nobody has said yet what became of it, and its page sends it again until somebody does (fleet/messages.ts). */
+  coming(sessionId: string): boolean;
   /** Has its computer end this session, as whoever presses Stop does (tasks/ `stopSession`). It is sent before this returns. */
   stop(s: SessionInfo): Promise<unknown>;
 }
@@ -206,7 +208,7 @@ export class RuleDesk {
     return whyAsk(k, {
       now: this.now(), words: k.limit && this.words(k, k.limit), used: usedLately(all, k, this.now()), usedByAll: usedLately(all, null, this.now()),
       state: this.hub.unread.since(s) ? undefined : s.state, stateAt: s.stateAt, readAt: reading?.at,
-      hindered: noteRefusal(this.hub, s) !== null, moving: this.moving(s), tasked: this.hub.db.tasks.bySession(s.id) !== null,
+      hindered: noteRefusal(this.hub, s) !== null || this.port.coming(s.id), moving: this.moving(s), tasked: this.hub.db.tasks.bySession(s.id) !== null,
       asked: this.port.waits(s.id) || [...all.values()].some((r) => holdsBack(r) && r.about.some((w) => w.session === s.id)),
       cpuPct: reading?.sessions.find((x) => x.sessionId === s.id)?.cpuPct,
     });
