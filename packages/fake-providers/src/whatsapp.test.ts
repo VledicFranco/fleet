@@ -13,11 +13,11 @@ interface News { cleared: string[]; chats: Array<{ id: string; name?: string; mu
 interface Says { say: string; text?: string; code?: string; until?: number; n?: number; creds?: string;
   keys?: Array<{ type: string; id: string; value: string | null }>; me?: { id: string; lid?: string }; why?: string; news?: News }
 
-function opened(t: TestContext, order: object, broken: { mode: Mode } = { mode: 'ok' }) {
+function opened(t: TestContext, order: object, broken: { mode: Mode } = { mode: 'ok' }, w = world(() => new Date())) {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: START });
   t.after(() => mock.timers.reset());
   const said: Says[] = [];
-  const provider = whatsapp(world(() => new Date()));
+  const provider = whatsapp(w);
   // Over the wire it is JSON: what does not survive that is not there.
   const device = provider.open((m) => said.push(JSON.parse(JSON.stringify(m)) as Says), () => broken.mode);
   device.said({ tell: 'open', creds: null, order: 'read', how: 'qr', ...order });
@@ -77,6 +77,12 @@ test('something new every forty-five seconds, each once', (t) => {
   assert.equal(later.length, 9);
   assert.equal(new Set(later.map((m) => m.id)).size, 9);
   assert.ok(later.some((m) => m.mine) && later.some((m) => !m.mine));
+});
+
+test('in a world without news it says what it said when it linked, and nothing new', (t) => {
+  const { pass, news } = opened(t, { creds: JSON.stringify({ standIn: 'first' }) }, { mode: 'ok' }, world(() => new Date(), { news: false }));
+  pass(46_000 * 9);
+  assert.deepEqual(news().map((n) => n.messages.length), [0]);
 });
 
 test('a code to type stays the same, and a number that ends in 2 is another account', (t) => {

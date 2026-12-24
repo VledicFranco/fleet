@@ -10,7 +10,7 @@ time but `tsx`, which its program loads.
   hub uses it with `FLEET_PLUGIN_UPSTREAM=http://127.0.0.1:7390`.
 - `@fleet/fake-providers` (`src/index.ts`): `FakeProviders.start({ providers, children, port? })` (any free port unless given
   one), then its `url`, `seen`, `mode(provider, mode)` and `close()`; `everyProvider(world?)`, every stand-in in one world;
-  `world(now?)`; and the types a stand-in is written against (`Provider`, `ChildProvider`, `Seed`, `Asked`, `Answer`,
+  `world(now?, { news }?)`, where `news: false` lets nothing new come in by itself; and the types a stand-in is written against (`Provider`, `ChildProvider`, `Seed`, `Asked`, `Answer`,
   `World`, `Mode`).
 - Over HTTP, by the header `x-fleet-upstream`, which the hub sets on all a plugin sends:
   - an origin (`https://slack.com`): the stand-in that has this host answers the request's method, path, query and body. 502
@@ -36,7 +36,7 @@ Its port, and the clock: a `World` gives each stand-in the time, so a test can h
 | `google` | `oauth2.googleapis.com`, `calendarmcp.googleapis.com`, `calendar.google.com` | the login, the calendar tools and the secret address: a job and a household that share one meeting and have one clash |
 | `slack` | `slack.com` | two workspaces, with the calls of the Web API a reader makes |
 | `github` | `api.github.com` | the GraphQL API: reviews, pull requests and issues |
-| `whatsapp` | the child `plugin-whatsapp/src/adapter/link.ts` | a household that links itself after four seconds and says something every 45 |
+| `whatsapp` | the child `plugin-whatsapp/src/adapter/link.ts` | a household that links itself after four seconds and says something every 45, unless its world has no news |
 
 A code, a token or a secret address with «other» in it is the second account; for WhatsApp, a login by code with a phone
 number that ends in 2.

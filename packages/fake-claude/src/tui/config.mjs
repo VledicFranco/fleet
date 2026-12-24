@@ -39,6 +39,8 @@ const settings = opts.settings || {};
 const modelId = opts.model || 'claude-opus-5-5';
 const modelDisplay = /haiku/i.test(modelId) ? 'Haiku 5.5' : /sonnet/i.test(modelId) ? 'Sonnet 5.5' : 'Opus 5.5';
 const DELAY = Number(process.env.FAKE_CLAUDE_DELAY_MS ?? 400);
+/** What it answers, in place of the echo, to a prompt that holds these words. */
+const ANSWERS = Object.entries(JSON.parse(process.env.FAKE_CLAUDE_ANSWERS ?? '{}'));
 const PCT_PER_PROMPT = Number(process.env.FAKE_CLAUDE_PCT_PER_PROMPT ?? 1);
 let mcpLine = null;
 if (opts.mcp != null) {
@@ -49,4 +51,4 @@ if (opts.mcp != null) {
 const COLOR = { orange: '\x1b[38;2;215;119;87m', gray: '\x1b[38;5;245m', dim: '\x1b[38;5;240m', red: '\x1b[38;2;255;107;128m', yellow: '\x1b[38;2;255;193;7m', blue: '\x1b[38;2;177;185;249m', bold: '\x1b[1m', reset: '\x1b[0m' };
 const MODES = ['default', 'acceptEdits', 'plan', 'auto'];
 
-export { VERSION, LIMIT_MSG, argv, configDir, FILES, log, sleep, readJson, writeJson, opts, sessionId, cwd, transcriptPath, settings, modelId, modelDisplay, DELAY, PCT_PER_PROMPT, mcpLine, COLOR, MODES };
+export { VERSION, LIMIT_MSG, argv, configDir, FILES, log, sleep, readJson, writeJson, opts, sessionId, cwd, transcriptPath, settings, modelId, modelDisplay, DELAY, ANSWERS, PCT_PER_PROMPT, mcpLine, COLOR, MODES };

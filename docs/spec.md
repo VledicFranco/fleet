@@ -2288,7 +2288,7 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   prompt typed while those hooks run waits for them. `/clear` starts a conversation that knows nothing, under a new session id;
   `/compact` keeps the conversation without what it knew; both run the hooks again (`source` `clear`, `compact`). A `--resume`
   still knows it, and says `seconds_since_last_response`.
-- `FAKE_CLAUDE_DELAY_MS` (turn delay), `FAKE_CLAUDE_PCT_PER_PROMPT` (usage per prompt), `FAKE_CLAUDE_LOG` (debug log); `<configDir>/.fake-usage.json` sets usage.
+- `FAKE_CLAUDE_DELAY_MS` (turn delay), `FAKE_CLAUDE_ANSWERS` (JSON, `{"words": "answer"}`: what it answers to a prompt that holds these words, in place of the echo), `FAKE_CLAUDE_PCT_PER_PROMPT` (usage per prompt), `FAKE_CLAUDE_LOG` (debug log); `<configDir>/.fake-usage.json` sets usage.
 - `FAKE_CLAUDE_LINGER=1`: start two helpers that do not exit with fake-claude (one in its process group that ignores SIGHUP and SIGTERM, one detached in its own session) and write `{claude, sessionId, helpers}` to `<cwd>/.fake-claude-procs.json`.
 - `FAKE_CLAUDE_STUCK=1`: ignore SIGHUP, SIGTERM and a closed terminal (a claude hung while shutting down).
 - Processes started by these switches exit on their own after 120 s.

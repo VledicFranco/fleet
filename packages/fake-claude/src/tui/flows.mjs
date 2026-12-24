@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { FILES, LIMIT_MSG, DELAY, PCT_PER_PROMPT, COLOR, cwd, sessionId, transcriptPath, opts, log, sleep, readJson, writeJson } from './config.mjs';
+import { ANSWERS, FILES, LIMIT_MSG, DELAY, PCT_PER_PROMPT, COLOR, cwd, sessionId, transcriptPath, opts, log, sleep, readJson, writeJson } from './config.mjs';
 import { S, isTrusted, readUsage } from './state.mjs';
 import { fireHook, runStatusline } from './hooks.mjs';
 import { L, render } from './render.mjs';
@@ -150,7 +150,7 @@ async function runTurn(text) {
   else if (tool) answer = await doUse(tool[1]);
   else if (envName) answer = `env ${envName[1]}=${process.env[envName[1]] ?? '(unset)'}`;
   else if (text === 'context') answer = S.context.join('\n') || '(no context)';
-  else answer = `Echo: ${text}`;
+  else answer = ANSWERS.find(([part]) => text.includes(part))?.[1] ?? `Echo: ${text}`;
   S.busy = false;
   if (answer === null) { S.conv.push(L("  ⎿ \u00a0User rejected Claude's plan", COLOR.red)); render(); processQueue(); return; }
   S.conv.push(L(`⏺ ${answer}`), L('✻ Baked for 1s', COLOR.dim));

@@ -12,6 +12,8 @@ export interface World {
   at(days: number, time: string): Date;
   /** `minutes` ago. */
   ago(minutes: number): Date;
+  /** Whether new things go on coming in by themselves. */
+  news: boolean;
 }
 
 /** A connection a test environment begins with: what the owner would type, and the code its login page would send them back with. */
@@ -35,9 +37,9 @@ export interface ChildProvider {
   open(say: (message: unknown) => void, mode: () => Mode): { said(message: unknown): void; close(): void };
 }
 
-export function world(now: () => Date = () => new Date()): World {
+export function world(now: () => Date = () => new Date(), { news = true }: { news?: boolean } = {}): World {
   return {
-    now,
+    now, news,
     at: (days, time) => { const [h, m] = time.split(':').map(Number); const n = now(); return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + days, h, m)); },
     ago: (minutes) => new Date(now().getTime() - minutes * 60_000),
   };

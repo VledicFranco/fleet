@@ -11,7 +11,7 @@ dependencies at run time.
   (`--session-id`, `--resume`, `-n`, `--model`, `--permission-mode`, `--settings`, `--mcp-config`,
   `--append-system-prompt`, `--tools`; one it does not know is ignored), and `--version` and `auth status`.
 - `@fleet/fake-claude` (`src/index.ts`): `fakeClaudeBin`, its absolute path.
-- Test knobs, from the environment: `FAKE_CLAUDE_DELAY_MS`, `FAKE_CLAUDE_PCT_PER_PROMPT`, `FAKE_CLAUDE_LOG`,
+- Test knobs, from the environment: `FAKE_CLAUDE_DELAY_MS`, `FAKE_CLAUDE_ANSWERS`, `FAKE_CLAUDE_PCT_PER_PROMPT`, `FAKE_CLAUDE_LOG`,
   `FAKE_CLAUDE_LINGER`, `FAKE_CLAUDE_STUCK`; and `<configDir>/.fake-usage.json` sets usage.
 
 ## Boundary

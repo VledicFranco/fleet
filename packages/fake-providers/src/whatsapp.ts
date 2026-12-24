@@ -159,7 +159,7 @@ class Device {
   private linkedNow(): void {
     this.linked = true;
     this.tell({ say: 'linked', me: this.home!.me });
-    this.every(NEWS_MS, () => this.more());
+    if (this.w.news) this.every(NEWS_MS, () => this.more());
   }
 
   /** What the phone sends once, after linking. */

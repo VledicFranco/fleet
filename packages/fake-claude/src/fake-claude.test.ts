@@ -238,6 +238,21 @@ test('«use ToolSearch» calls that tool as Claude Code does: its two hooks with
   } finally { await s.kill(); }
 });
 
+test('FAKE_CLAUDE_ANSWERS: a prompt that holds these words gets this answer, any other the echo', async () => {
+  const configDir = tmp('fc-answers-');
+  const cwd = tmp('fc-answerscwd-');
+  seed(configDir, cwd);
+  const s = start({ cwd, configDir, args: [], env: { FAKE_CLAUDE_ANSWERS: JSON.stringify({ 'water the plants': 'It has started.' }) } });
+  try {
+    await s.waitFor(MAIN);
+    for (const [prompt, answer] of [['please water the plants today', /⏺ It has started\./], ['water the garden', /⏺ Echo: water the garden/]] as const) {
+      await s.type(prompt);
+      await s.type('\r');
+      await s.waitFor(answer);
+    }
+  } finally { await s.kill(); }
+});
+
 test('limit reached: limit text + StopFailure, no Stop', async () => {
   const configDir = tmp('fc-limit-');
   const cwd = tmp('fc-limitcwd-');
