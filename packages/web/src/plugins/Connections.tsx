@@ -7,7 +7,7 @@ import type { PluginInstance, PluginState, WordsGrant } from '@fleet/protocol';
 import { errorText, named, pluginsApi, ui } from '../data/index.ts';
 import { cardPath, connectionPath, connectPath, Glyph, Icon, navigate, relTime, ToneIcon, troubleOf, useFleet, useLost, useTick } from '../kit/index.ts';
 import { AccountRow, PluginRow } from './AccountRow.tsx';
-import { mend } from './act.ts';
+import { mend, notRead } from './act.ts';
 import { BrowserForm, BrowserSettings } from './BrowserAccount.tsx';
 import { ConnectionForm } from './Form.tsx';
 import { byDomain } from './place.ts';
@@ -105,7 +105,7 @@ function Connect({ plugin }: { plugin: PluginState }) {
 
 function Settings({ plugin, instance: i }: { plugin: PluginState; instance: PluginInstance }) {
   const [busy, setBusy] = useState(false);
-  const t = troubleOf(plugin, i);
+  const t = troubleOf(plugin, i), asks = t?.tone === 'needs-you' && t.fix === 'again';
   const change = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     try { await fn(); } catch (e) { ui.toast('err', 'That did not work', errorText(e)); } finally { setBusy(false); }
@@ -122,7 +122,7 @@ function Settings({ plugin, instance: i }: { plugin: PluginState; instance: Plug
           <ToneIcon tone={t?.tone ?? 'quiet'} label={t ? '' : 'reads'} />
           <div className="grow min0"><b>{i.title}</b><p className="muted small">{t?.says ?? (i.at ? `Read ${relTime(i.at)}` : 'Not read yet')}{i.nextAt && !t ? `, again ${relTime(i.nextAt)}` : ''}</p></div>
           {t?.fix === 'login' && <button className="btn btn-primary btn-small" disabled={busy} onClick={() => void change(() => mend(i.id, 'login'))}>{t.label}</button>}
-          {plugin.info && i.enabled && t?.fix !== 'login' && <button className="btn btn-small" disabled={busy} onClick={() => void change(() => mend(i.id, 'again'))} data-testid="connection-again"><Icon name="refresh" size={14} /> {t?.tone === 'needs-you' && t.fix === 'again' ? t.label : 'Read now'}</button>}
+          {plugin.info && i.enabled && t?.fix !== 'login' && <button className="btn btn-small" disabled={busy} onClick={() => void change(() => mend(i.id, 'again', asks ? undefined : notRead))} data-testid="connection-again"><Icon name="refresh" size={14} /> {asks ? t.label : 'Read now'}</button>}
         </div>
         {plugin.info && <>
           <div className="field">

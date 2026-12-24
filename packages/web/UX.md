@@ -223,7 +223,7 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   the tray, a plugin's card and a connection to try again among them, on that card elsewhere, in a session's panel, to her folder in
   the dock. Where nothing came back nobody knows, and the page says no more than that: «Your answer may not have arrived», and so of
   a message to her. A suggestion, and a question asked in a dialog, keep the reason, alone, where they stand. A login is no answer:
-  one that did not open says that.
+  one that did not open says that. Neither is «Read now» of a connection that asks for nothing: «It was not read», or that it may not have been.
 - **What comes never takes away what is being read.** Lysica's conversation opens at her newest answer, and at its end
   once the owner said something since. It follows what comes while the reader is at its end (within 80 px), or once they send
   something. An answer longer than the view is shown from its first line, also when the page opens at it.

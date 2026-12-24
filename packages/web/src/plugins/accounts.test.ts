@@ -37,9 +37,9 @@ test('E-5 AC-3: before the owner says yes to a removal, it says that the login s
 });
 
 /** The Plugins page over a hub with one plugin and `list` for its accounts in a browser. */
-async function page(list: ConnectionInfo[], props: { connect?: string; edit?: string } = {}, open = false) {
+async function page(list: ConnectionInfo[], props: { connect?: string; edit?: string } = {}, open = false, health = 'ok') {
   newPage();
-  const chat = { id: 'chat', info: { title: 'Chat', summary: 'Who waits', multiple: true, fields: [], tools: [] }, cards: [], instances: [{ id: 'c1', title: 'Family', enabled: true, words: 'kept', health: 'ok', detail: null, at: null, nextAt: null, config: {}, secrets: [], domain: 'home' }] } as unknown as PluginState;
+  const chat = { id: 'chat', info: { title: 'Chat', summary: 'Who waits', multiple: true, fields: [], tools: [] }, cards: [], instances: [{ id: 'c1', title: 'Family', enabled: true, words: 'kept', health, detail: null, at: null, nextAt: null, config: {}, secrets: [], domain: 'home' }] } as unknown as PluginState;
   const was = wsManager.getState();
   Object.assign(was, { domains: FILE, plugins: [chat], nodes: [{ id: 'n1', name: 'alpha', online: true }], sessions: [], events: [], loaded: true } as unknown as FleetState);
   hub.set('/api/connections', () => ({ connections: list, noDomain: 0, left: [] }));
@@ -58,17 +58,20 @@ test('E-5 AC-3: the page lists a plugin\'s account and one in a browser together
   await p.close();
 });
 
-test('a connection tried again from its own page says of a failure what the tray says: refused, or that nothing came back', async () => {
-  const p = await page([], { edit: 'c1' }), was = globalThis.fetch;
-  const says = () => { const t = ui.get().toasts.at(-1); return [t?.title, t?.body]; };
-  try {
-    hub.set('/api/plugins/connections/c1/again', () => { throw new Error('it is switched off'); });
-    await p.tap('connection-again');
-    assert.deepEqual(says(), ['Your answer did not go through', 'it is switched off']);
-    put('fetch', async () => { throw new TypeError('Failed to fetch'); });
-    await p.tap('connection-again');
-    assert.deepEqual(says(), ['Your answer may not have arrived', 'Fleet is out of reach: nothing came back.']);
-  } finally { put('fetch', was); await p.close(); }
+test('a connection that asks to be tried again, tried from its own page, says of a failure what the tray says: refused, or that nothing came back; «Read now» answers nothing, and says that it was not read', async () => {
+  for (const [health, label, refused, lost] of [['auth', 'Reconnect', 'Your answer did not go through', 'Your answer may not have arrived'], ...['stale', 'ok'].map((h) => [h, 'Read now', 'It was not read', 'It may not have been read'] as const)] as const) {
+    const p = await page([], { edit: 'c1' }, false, health), was = globalThis.fetch;
+    const says = () => { const t = ui.get().toasts.at(-1); return [t?.title, t?.body]; };
+    try {
+      assert.equal(p.text('connection-again')?.trim(), label, health);
+      hub.set('/api/plugins/connections/c1/again', () => { throw new Error('it is switched off'); });
+      await p.tap('connection-again');
+      assert.deepEqual(says(), [refused, 'it is switched off'], health);
+      put('fetch', async () => { throw new TypeError('Failed to fetch'); });
+      await p.tap('connection-again');
+      assert.deepEqual(says(), [lost, 'Fleet is out of reach: nothing came back.'], health);
+    } finally { put('fetch', was); await p.close(); }
+  }
 });
 
 test('E-5 AC-1: the form asks for all it needs, fixes the domain to that of the accounts already in that browser, and sends no more than the owner wrote', async () => {
