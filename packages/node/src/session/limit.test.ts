@@ -14,6 +14,7 @@ const lines = (text: string, room: number) => text.split(' ').reduce((rows, word
 /** The notice on a terminal of so many columns, with what Claude Code offers under it. */
 const notice = (said: string, cols: number) => `❯ do some work\r\n  ⎿ \u00a0${[said, '/upgrade to increase your usage limit.'].flatMap((text) => lines(text, cols - 5)).join('\r\n     ')}`;
 const words = (hour: string) => `You've hit your session limit · resets ${hour} (UTC)`;
+const TRUST = ' Quick safety check: Is this a project you created or one you trust?\r\n\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n\r\n enter to confirm · esc to cancel';
 const WIDTHS = [120, 60, 47, 45, 30, 100, 47, 120];
 
 function session(t: TestContext, saved?: Partial<SessionInfo>, past?: readonly string[]) {
@@ -31,7 +32,12 @@ function session(t: TestContext, saved?: Partial<SessionInfo>, past?: readonly s
   const at = (cols: number, ...hours: string[]) => shows(cols, ...hours.map(words));
   const is = () => [w.s.info.state, w.s.info.limitHit?.message ?? null, told];
   const goOn = () => w.hook('UserPromptSubmit', { prompt: 'go on' });
-  return { ...w, told, look, shows, at, is, goOn };
+  /** The hook of a turn that a limit ended; without words, or in others than the screen's, Fleet knows no more than that. */
+  const broke = (last_assistant_message?: string) => w.hook('StopFailure', { error: 'rate_limit', last_assistant_message });
+  const draws = async (screen: string) => { w.draw(screen); await look(); };
+  /** The states it was told to be in, one after another. */
+  const states = () => w.events.filter((e) => e.kind === 'session.state').map((e) => e.data.to);
+  return { ...w, told, look, shows, at, is, goOn, broke, draws, states };
 }
 
 test('a session that went on after a limit works on, and its account is not told to be used up again, whatever size its terminal takes while the old notice stands there', async (t) => {
@@ -112,6 +118,31 @@ test('one limit is told once where its hook brings no words that Fleet knows, wh
   assert.deepEqual(before.is(), ['limited', words('8am'), ['Usage limit reached', words('8am')]]);
 });
 
+test('a limit whose hook brings no words has those of the notice that stands under the last prompt, also where a limit it went on after had the very same; one above that prompt is the old one, and says nothing of this', async (t) => {
+  const w = session(t);
+  await w.at(120, '3am');
+  w.goOn();
+  w.broke('API Error: Rate limit reached');
+  await w.at(120, '3am', '3am');
+  assert.deepEqual(w.is(), ['limited', words('3am'), [words('3am'), 'Usage limit reached']], 'the same hour, a day later');
+  // The hook comes before its notice is drawn, as the old one still stands there.
+  const v = session(t);
+  await v.at(120, '3am');
+  v.goOn();
+  v.broke();
+  await v.draws(`${notice(words('3am'), 120)}\r\n\r\n❯ go on\r\n\r\n${BOX}`);
+  assert.deepEqual(v.is(), ['limited', 'Usage limit reached', [words('3am'), 'Usage limit reached']], 'no hour rather than a wrong one');
+  await v.at(120, '3am', '8am');
+  assert.deepEqual(v.is(), ['limited', words('8am'), [words('3am'), 'Usage limit reached']], 'and told once');
+  // At a limit as the node started again.
+  const was = saved('3am'), r = session(t, was);
+  await r.at(120, '3am');
+  r.broke();
+  await r.at(120, '3am', '3am');
+  assert.deepEqual(r.is(), ['limited', words('3am'), ['Usage limit reached']]);
+  assert.ok(r.s.info.limitHit!.at > was.limitHit.at);
+});
+
 test('a second limit is told from the screen alone, at every width, with the old notice above it or not; an older one that the owner scrolls to is not', async (t) => {
   for (const cols of [120, 47, 30]) for (const above of [['3am'], []]) {
     const w = session(t);
@@ -140,6 +171,17 @@ test('the hook tells a limit in the words that the screen shows, so one limit is
   w.goOn();
   broke('API Error: Rate limit reached');
   assert.deepEqual(w.is(), ['limited', 'Usage limit reached', [words('3am'), words('3am'), 'Usage limit reached']]);
+});
+
+test('a limit with the very words of the one it stands at is another where the hook tells of it more than a minute later, though no prompt of that turn was seen: it has a time of its own, and its account is told', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const w = session(t);
+  await w.at(120, '3am');
+  const { at } = w.s.info.limitHit!, later = (ms: number) => { t.mock.timers.tick(ms); w.hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } }); w.broke(words('3am')); };
+  later(50_000);
+  assert.deepEqual([w.is(), w.s.info.limitHit!.at], [['limited', words('3am'), [words('3am')]], at], 'the hook of the notice that was read first, late');
+  later(5 * 3_600_000);
+  assert.deepEqual([w.is(), Date.parse(w.s.info.limitHit!.at) - Date.parse(at)], [['limited', words('3am'), [words('3am'), words('3am')]], 5 * 3_600_000 + 50_000]);
 });
 
 test('a session that a late hook called at work is limited again by the notice that still stands there, no prompt having gone past it: by the same limit, with its time, which its account is not told again', async (t) => {
@@ -228,5 +270,55 @@ test('a session that starts again at its limit is never told to be at rest betwe
   w.s.start(true); // no hook of its start came yet
   await w.at(120, '3am');
   await w.look();
-  assert.deepEqual(w.events.filter((e) => e.kind === 'session.state').map((e) => e.data.to), ['spawning', 'limited']);
+  assert.deepEqual(w.states(), ['spawning', 'limited']);
+});
+
+test('nor where its start hook comes before its screen is read, as after most restarts of the node: it starts until its screen says where it is, at its limit or at its prompt', async (t) => {
+  const [w, rest] = [session(t, saved('3am')), session(t, saved('3am'))]; // (their start hook came)
+  await w.at(120, '3am');
+  assert.deepEqual([w.states(), w.told], [['spawning', 'limited'], []]);
+  assert.equal(rest.s.info.state, 'spawning');
+  await rest.draws(BOX);
+  assert.deepEqual([rest.states(), rest.told], [['spawning', 'idle'], []], 'its conversation shows no notice');
+});
+
+test('a session that is past the question of its start, its notice drawn and its prompt box not yet, is told to be limited once: each time is one more that a rotation would act on', async (t) => {
+  const w = session(t, saved('3am'));
+  await w.draws(TRUST);
+  assert.equal(w.s.info.state, 'gate');
+  await w.draws(notice(words('3am'), 120));
+  await w.at(120, '3am');
+  assert.deepEqual([w.states(), w.s.info.gate], [['spawning', 'gate', 'limited'], null]);
+});
+
+test('the limit that a session was at as it was handed to another account is an old one there, however it was told and whenever its notice is seen: the new account is not told to be used up, until it is', async (t) => {
+  /** Its next claude starts, on the other account, and its start hook came. */
+  const moved = async (w: ReturnType<typeof session>) => {
+    await w.s.stop({ replacing: true });
+    w.s.clearLimit();
+    w.s.start(true);
+    w.hook('SessionStart');
+    await w.draws(BOX);
+  };
+  const [hook, scrolled, wordless] = [session(t), session(t), session(t)];
+  hook.broke(words('3am'));
+  await moved(hook);
+  await hook.at(120, '3am');
+  assert.deepEqual(hook.is(), ['idle', null, [words('3am')]]);
+  // Its conversation is long: the notice is first seen as the owner scrolls back to it, a prompt having been taken.
+  scrolled.broke(words('3am'));
+  await moved(scrolled);
+  scrolled.goOn();
+  await scrolled.at(47, '3am');
+  assert.deepEqual(scrolled.is(), ['busy', null, [words('3am')]]);
+  // Only its hook had told of it, without words, and it was moved before its notice was read: nothing ran there yet that could have hit a limit.
+  wordless.broke();
+  await moved(wordless);
+  await wordless.at(120, '3am');
+  assert.deepEqual(wordless.is(), ['idle', null, ['Usage limit reached']]);
+  wordless.goOn();
+  await wordless.at(47, '3am');
+  assert.equal(wordless.s.info.state, 'busy');
+  await wordless.at(47, '3am', '8am');
+  assert.deepEqual(wordless.is(), ['limited', words('8am'), ['Usage limit reached', words('8am')]], 'one of the new account is told');
 });

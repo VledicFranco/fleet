@@ -47,6 +47,8 @@ export interface ScreenClass {
   permission: { tool: string; summary: string; always?: string | null } | null;
   /** The last limit notice on it, as the same words at any width (limit.ts). */
   limit: string | null;
+  /** That notice stands under the last prompt of the conversation, so it is of the turn that one began, or of a later one. Above it stands one that the session went on after. */
+  limitUnderPrompt: boolean;
   usagePanel: boolean;
 }
 
@@ -168,6 +170,7 @@ export function classifyScreen(text: string): ScreenClass {
   // own line, or at the one that says how long a turn took, it does not work.
   const above = drawn ? lines.slice(0, Math.max(start - 1, 0)) : lines;
   const spinner = above.slice(above.findLastIndex((l) => /^[^\s❯─━]/.test(l))).join('\n').split(/\n\s*(?:[⎿❯─━]|\n)/)[0];
+  const limitUnderPrompt = limit !== null && limitNotice(lines.slice(Math.max(above.findLastIndex((l) => /^❯\s*\S/.test(l)), 0)).join('\n')) !== null;
   const busy = (/^[^\s\w⏺●❯─━]/.test(spinner) && INTERRUPT.test(spinner)) || (drawn && INTERRUPT.test(below.join('\n')));
   const box = drawn && !gate && !menu && !usagePanel;
 
@@ -188,6 +191,7 @@ export function classifyScreen(text: string): ScreenClass {
     trusts,
     permission,
     limit,
+    limitUnderPrompt,
     usagePanel,
   };
 }

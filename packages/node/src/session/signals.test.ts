@@ -66,6 +66,8 @@ test('what is typed into a page is in no event and not in what is written down o
 test('SessionStart ends a start or a gate; a rate limit stops the session as limited', () => {
   assert.equal(hookOutcome(info({ state: 'spawning' }), { hook_event_name: 'SessionStart', transcript_path: '/t.jsonl' })!.patch?.state, 'idle');
   assert.equal(hookOutcome(info({ state: 'busy' }), { hook_event_name: 'SessionStart' })!.patch?.state, undefined);
+  const { patch } = hookOutcome(info({ state: 'gate', gate: 'trust', limitHit: { at: 't', message: 'weekly limit' } }), { hook_event_name: 'SessionStart' })!;
+  assert.deepEqual([patch?.state, patch?.gate], ['spawning', null], 'one that was at a limit starts until its screen is read: at rest it would be sent prompts');
   // As https://code.claude.com/docs/en/hooks has it: the words that the conversation shows are its `last_assistant_message`.
   const lim = (error: string, last_assistant_message?: string) => { const o = hookOutcome(info({ state: 'busy' }), { hook_event_name: 'StopFailure', error, error_details: '429', last_assistant_message })!; return [o.limited, o.patch, o.data.message]; };
   const said = "You've hit your weekly limit · resets Dec 16 at 10pm (UTC)";
@@ -93,7 +95,7 @@ test('the screen: gates before hooks, the prompt box after, a new limit notice o
   assert.deepEqual(start(['weekly limit']), { patch: { state: 'idle' }, limited: null }, 'at an old one it is');
 });
 
-test('a limit is told again only where it is another one: by its words, or by the hook of a turn that ended after this claude started', () => {
+test('a limit is told again only where it is another one: by its words, or by the hook of a turn that ended since', () => {
   const said = "You've hit your session limit · resets 3am (UTC)", told = { at: '2026-01-01T10:00:00.000Z', message: said }, at = '2026-01-01T12:00:00.000Z';
   const same = { limitHit: told, news: false }, news = (message: string) => ({ limitHit: { at, message }, news: true });
   assert.deepEqual(limitedBy(null, said, at, null), news(said));
@@ -101,7 +103,7 @@ test('a limit is told again only where it is another one: by its words, or by th
   assert.deepEqual(limitedBy({ ...told, message: NO_WORDS }, said, at, null), same, 'the fuller words are kept, and the time');
   assert.deepEqual(limitedBy(told, said.replace('3am', '8am'), at, null), news(said.replace('3am', '8am')));
   assert.deepEqual([limitedBy(told, said, at, '2026-01-01T09:00:00.000Z'), limitedBy(told, NO_WORDS, at, '2026-01-01T09:00:00.000Z')], [same, same], 'the hook of the turn whose notice was read first');
-  assert.deepEqual([limitedBy(told, said, at, '2026-01-01T11:00:00.000Z'), limitedBy(told, NO_WORDS, at, '2026-01-01T11:00:00.000Z')], [news(said), news(NO_WORDS)], 'a turn of a claude that started since');
+  assert.deepEqual([limitedBy(told, said, at, '2026-01-01T11:00:00.000Z'), limitedBy(told, NO_WORDS, at, '2026-01-01T11:00:00.000Z')], [news(said), news(NO_WORDS)], 'the hook of a turn after that one');
 });
 
 test('a node restarts under a session only between its turns', () => {

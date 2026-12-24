@@ -20,6 +20,8 @@ import { Typing } from './typing.ts';
 
 /** How many of the limits it went on after are known, and saved with it: a conversation that shows an older one is not looked for. */
 const PAST_LIMITS = 50;
+/** The hook of a turn that a limit ended comes within this of the notice on its screen (Claude Code gives it 5 s): one that comes later tells of another turn, so of another limit, also in the same words. */
+const HOOK_COMES_MS = 60_000;
 /** What a process that ended can leave on a screen: the other screen of a full-screen program, colours, a scroll region, its last picture. */
 const WIPE = '\x1b[?1049l\x1b[m\x1b[r\x1b[2J\x1b[H';
 
@@ -47,8 +49,6 @@ export class ManagedSession {
   pty: PtyProcess | null = null;
   /** When its claude last started, on the clock that never jumps (performance.now). */
   startedAt = 0;
-  /** The same as a time of day: what it was told to be limited by before that is no turn's of this claude. */
-  private since = '';
   private waiters = new Waiters();
   private classifyTimer: NodeJS.Timeout | null = null;
   /** What it asks, and what its screen shows of that. */
@@ -168,7 +168,6 @@ export class ManagedSession {
     }
     this.pty = p;
     this.startedAt = performance.now();
-    this.since = now();
     // What the old process asked and drew is nothing of the new one's: its menu would refuse the prompt that carries the work on.
     this.questions = new Questions();
     this.stands = new Stands();
@@ -308,10 +307,11 @@ export class ManagedSession {
     if (p.hook_event_name === 'Stop' && this.cutByStop === 'turn') this.cutByStop = null; // it had just finished
     if (o.promptTaken) { this.notes.took(typeof p.prompt === 'string' ? p.prompt : ''); this.trust.passed(); }
     if (o.clearedLimit !== null) this.wentOnAfter(o.clearedLimit);
+    if (o.promptTaken || o.turnEnded || o.patch?.state === 'busy') this.untried = false;
     this.questions.hook(o, Date.now());
     const patch = this.withCard(o.patch ?? {});
     if (Object.keys(patch).length) this.set(patch);
-    if (o.limited !== null) this.markLimited(this.sealed ? NO_WORDS : o.limited, this.since);
+    if (o.limited !== null) this.markLimited(this.sealed ? NO_WORDS : o.limited, new Date(Date.now() - HOOK_COMES_MS).toISOString());
     // What the screen says of a question may draw nothing new: look again, or nobody is shown it, or it is never over.
     if (this.lastClass?.menu || this.info.state === 'awaiting-permission') this.scheduleClassify();
     this.host.event(this, `hook.${String(p.hook_event_name)}`, o.data);
@@ -386,6 +386,7 @@ export class ManagedSession {
     const again = this.stands.see(c, this.notes.inputAt, Date.now());
     if (this.standsTimer) clearTimeout(this.standsTimer);
     this.standsTimer = again === null ? null : setTimeout(() => this.scheduleClassify(), again);
+    if (this.untried && c.limit !== null) this.wentOnAfter(c.limit);
     const { patch: seen, limited } = screenOutcome(this.base, c, this.pastLimits);
     if (limited !== null) this.markLimited(limited);
     const patch = this.withCard(seen);
@@ -419,9 +420,13 @@ export class ManagedSession {
     if (this.past.size > PAST_LIMITS) this.past.delete(this.pastLimits[0]);
   }
 
-  /** It goes on without a prompt (a handoff, a revive): the notice it stopped at is an old one from here on. */
+  /** It goes on without a prompt (`clearLimit`), and no hook told of a turn since: no limit was hit there yet, so any notice on its screen is an old one. */
+  private untried = false;
+
+  /** It goes on without a prompt (a handoff, a revive): the notice it stopped at is an old one from here on, also one that was never read, or never told in those words. */
   clearLimit(): void {
-    for (const notice of [this.info.limitHit?.message, this.lastClass?.limit]) if (notice) this.wentOnAfter(notice);
+    if (this.info.limitHit) this.wentOnAfter(this.info.limitHit.message);
+    this.untried = true;
     this.set({ limitHit: null });
   }
 

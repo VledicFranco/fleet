@@ -38,6 +38,14 @@ test('of several notices the last one counts: the one above it is older', () => 
   for (const cols of [120, 47, 30]) assert.equal(read(`${limited("You've hit your session limit · resets 3am (UTC)", cols)}\n\n⏺ Done.\n\n${limited("You've hit your weekly limit · resets Dec 16 at 10pm (UTC)", cols)}`), "You've hit your weekly limit · resets Dec 16 at 10pm (UTC)", String(cols));
 });
 
+test('whether the last notice stands under the last prompt of the conversation, so is of the turn that one began, or above it; what stands in the prompt box is no prompt yet, nor is the mark of a menu', () => {
+  const said = limited("You've hit your session limit · resets 3am (UTC)", 47), rule = '─'.repeat(47), box = (typed = '') => `\n\n${rule}\n❯ ${typed}\n${rule}\n  ? for shortcuts`;
+  const under = (screen: string) => [classifyScreen(screen).limit !== null, classifyScreen(screen).limitUnderPrompt];
+  for (const screen of [said, said + box(), said + box('go on'), `${said}\n\n❯ go on\n\n${said}${box()}`, `  ⎿ \u00a0You've hit your session limit${box()}`, `${said}\n\n${rule}\n Select a model\n ❯ 1. Opus\n   2. Haiku\n\n esc to cancel`]) assert.deepEqual(under(screen), [true, true], screen);
+  assert.deepEqual(under(`${said}\n\n❯ go on${box()}`), [true, false]);
+  assert.deepEqual(under(`❯ go on${box()}`), [false, false]);
+});
+
 test('words of the conversation that a narrow terminal breaks where a notice would begin are none', () => {
   for (const said of ['⏺ It then says:\n  You\'ve hit your\n  weekly limit\n  and stops', '⏺ That is the\n  session limit\n  reached\n  today', '❯ weekly limit\n  reached', '  5-hour limit\n\n  reached', '  ⎿  You\'ve hit your\n\n     weekly limit']) assert.equal(read(said), null, said);
 });

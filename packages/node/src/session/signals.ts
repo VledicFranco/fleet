@@ -73,7 +73,8 @@ export function hookOutcome(info: SessionInfo, p: Record<string, unknown>, hubRe
   const data = o.data;
   switch (ev) {
     case 'SessionStart':
-      o.patch = { transcriptPath: typeof p.transcript_path === 'string' ? p.transcript_path : info.transcriptPath, ...(['spawning', 'gate'].includes(info.state) ? { state: 'idle' as SessionState, gate: null } : {}) };
+      // One that was at a limit is not called at rest before its screen was read, which says whether it still is: a prompt would go in.
+      o.patch = { transcriptPath: typeof p.transcript_path === 'string' ? p.transcript_path : info.transcriptPath, ...(['spawning', 'gate'].includes(info.state) ? { state: (info.limitHit ? 'spawning' : 'idle') as SessionState, gate: null } : {}) };
       data.source = p.source;
       break;
     case 'UserPromptSubmit':
@@ -147,8 +148,8 @@ export const NO_WORDS = 'Usage limit reached';
 const sameLimit = (known: string, message: string): string | null => (message === NO_WORDS ? known : known === NO_WORDS ? message : oneNotice(known, message));
 /**
  * What a session is limited by now that `message` says so. It is the limit it was told to have (`told`, gone once a prompt was taken) wherever the words can be of that one: that keeps its
- * time, also as a claude that started again draws its conversation, and is no news to its account. `since`, of a hook alone: when this claude started. A hook tells of a
- * turn that ended just now, so one that comes after a start is never the limit from before it.
+ * time, also as a claude that started again draws its conversation, and is no news to its account. `since`, of a hook alone, a moment ago: a limit from before that is another one, as a hook tells
+ * of a turn that ended just now.
  */
 export function limitedBy(told: SessionInfo['limitHit'], message: string, at: string, since: string | null): { limitHit: { at: string; message: string }; news: boolean } {
   const words = told && !(since !== null && told.at < since) ? sameLimit(told.message, message) : null;
@@ -158,7 +159,8 @@ export function limitedBy(told: SessionInfo['limitHit'], message: string, at: st
 /**
  * What the classifier's reading of the screen means. Gates (trust, onboarding, login) come before hooks run; an idle
  * prompt box ends a gate or a start, unless the notice of the limit it is at stands above it; a limit notice is new only if it is none of those the session already went on
- * after (`past`), which stay on the screen or are scrolled to. A permission dialog is for questions.ts.
+ * after (`past`), which stay on the screen or are scrolled to. Where only a hook without words told of the limit it is at, the notice under the last prompt is its own, though an
+ * older one had the same words. A permission dialog is for questions.ts.
  */
 export function screenOutcome(info: SessionInfo, c: ScreenClass, past: Iterable<string>): { patch: Partial<SessionInfo>; limited: string | null } {
   const st = info.state;
@@ -170,8 +172,8 @@ export function screenOutcome(info: SessionInfo, c: ScreenClass, past: Iterable<
     else if (st === 'spawning' && c.box) patch.state = 'idle';
     const { limit } = c, shows = (notice: string) => limit !== null && isNotice(limit, notice), now = info.limitHit?.message;
     if (now !== undefined && shows(now)) limited = st !== 'limited' ? now : limit === now ? null : limit; // (its words can be better read now: sameLimit)
-    else if (![...past].some(shows)) limited = limit;
-    if (limited !== null && patch.state === 'idle') delete patch.state; // it is limited, and at no moment at rest: a prompt would go in
+    else if ((now === NO_WORDS && c.limitUnderPrompt) || ![...past].some(shows)) limited = limit;
+    if (limited !== null && patch.state !== 'gate') delete patch.state; // it is limited, and at no moment at rest, where a prompt would go in, nor starting
   }
   return { patch, limited };
 }
