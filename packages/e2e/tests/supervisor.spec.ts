@@ -74,6 +74,7 @@ test('O-4 AC-1, AC-5: a call of her tools that the hub refuses is read back with
     const [today] = (JSON.parse(text) as { days: Array<{ calls: Array<{ feature: string; route: string; by: string; refused: number }> }> }).days;
     return today.calls.find((c) => c.feature === 'sessions' && c.route === 'POST /api/sessions/:id/keys' && c.by === 'supervisor')?.refused ?? 0;
   };
+  await humanWindowPassed(); // the owner's yes to a suggestion ended the test before this one: until then she is refused as 409, «human is typing»
   const before = await refused();
   expect((await call('fleet_keys', { session: 'builder', keys: ['enter'] })).text).toMatch(/403/);
   expect(await refused()).toBe(before + 1);
