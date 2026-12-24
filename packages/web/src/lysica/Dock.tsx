@@ -7,7 +7,7 @@ import { asksItsFolder, burst, Icon, lens, navigate, TrustButton, useFleet, YES_
 import { Portrait } from './Avatar.tsx';
 import { lastReplyId, LINE, plainText, threadFrom } from './chat.ts';
 import { Composer } from './Composer.tsx';
-import { canWake, herStatus, markSeen, newestReply, seenReply, takesOrders } from './her.ts';
+import { canWake, herStatus, markSeen, newestReply, seenAtMost, seenReply, takesOrders } from './her.ts';
 import { recorder, speaker, tell, useSaid, useVoice } from './talk.ts';
 import { useLysica, useManifest } from './useLysica.ts';
 
@@ -30,7 +30,7 @@ export function Dock({ lost }: { lost: boolean }) {
   const items = useMemo(() => threadFrom(fleet.events.filter((e) => e.sessionId === sid)), [fleet.events, sid]);
   const lastId = lastReplyId(items);
   useSaid(items, lastId, {
-    key: sid && fleet.loaded ? `dock:${sid}` : null, from: lastId, aloud: voiceOn && !!status?.gemini,
+    key: sid && fleet.loaded ? `dock:${sid}:${fleet.back?.times ?? 0}` : null, from: lastId, aloud: voiceOn && !!status?.gemini,
     onNew: (text) => { setShown({ id: lastId, at: Date.now(), text }); setAsked(null); if (/\b(done|finished|shipped|listo|terminad)/i.test(text)) burst(); },
   });
   useEffect(() => { setShown(null); setAsked(null); }, [sid]);
@@ -41,6 +41,7 @@ export function Dock({ lost }: { lost: boolean }) {
   const stuck = !s && status?.keeper.state === 'waiting';
   const canTalk = !!s && !lost && takesOrders(s);
   const last = newestReply(items.findLast((i) => i.kind === 'her') ?? null, status, sid);
+  useEffect(() => { if (last) seenAtMost(last.id); }, [last?.id]);
   const unread = last !== null && last.id > seenReply() && shown?.id !== last.id;
   const plain = (text: string) => plainText(text, (id) => [...(manifest?.stickers ?? []), ...(manifest?.animated ?? [])].find((x) => x.id === id)?.caption ?? id);
   const wake = () => { setBusy(true); void lysicaApi.wake().then(() => burst(), (e) => ui.toast('err', 'She could not be woken', errorText(e))).finally(() => setBusy(false)); };
@@ -55,7 +56,7 @@ export function Dock({ lost }: { lost: boolean }) {
   const dismiss = () => { read(shown); speaker.stop(); };
   const over = shown !== asked?.about ? shown : null;
   // Those of a page before this one too, while it is not known whether she has them.
-  const going = asked?.text ?? looking.at(-1);
+  const going = asked?.text ?? looking.at(-1)?.text;
 
   return (
     <section className={`lys lys-dock tone-${st.tone}`} data-testid="lys-dock" data-state={s?.state ?? 'asleep'} aria-label={name} onPointerDown={() => speaker.unlock()}>

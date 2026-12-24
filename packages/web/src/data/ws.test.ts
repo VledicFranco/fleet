@@ -2,6 +2,7 @@
 // old state never passes for live. A hub from before `ping` is still only asked over http.
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { FleetEvent } from '@fleet/protocol';
 
 class Socket extends EventTarget {
   static readonly OPEN = 1;
@@ -224,6 +225,17 @@ test('come back to where the hub is older and answers over http alone, the page 
   assert.deepEqual([p.wsManager.getState().connected, p.wsManager.getState().greeted], [true, false]);
   await p.wait(500);
   assert.equal(p.wsManager.getState().greeted, true);
+});
+
+test('the hub is back with an older log than the page had (a backup restored): the page knows it by the events it greets with, each time, and up to which one both have; not where they go on, or begin later', async (t) => {
+  const evs = (day: string, from: number, to: number) => Array.from({ length: to - from + 1 }, (_, k) => ({ id: from + k, at: day, kind: 'x' }) as FleetEvent);
+  await page(t);
+  const { wentBack } = await import('./ws.ts');
+  assert.deepEqual([[], evs('mon', 1, 9), evs('mon', 5, 12), evs('mon', 30, 40)].map((now) => wentBack(null, evs('mon', 1, 9), now)), [null, null, null, null]);
+  assert.deepEqual(wentBack(null, evs('mon', 1, 9), evs('mon', 1, 6)), { times: 1, to: 6 });
+  assert.deepEqual(wentBack({ times: 1, to: 6 }, evs('mon', 1, 9), [...evs('mon', 4, 6), ...evs('tue', 7, 20)]), { times: 2, to: 6 });
+  assert.deepEqual(wentBack(null, evs('mon', 1, 9), evs('tue', 7, 20)), { times: 1, to: 6 }, 'it does not reach back to one both have');
+  assert.deepEqual(wentBack(null, evs('mon', 1, 9), [...evs('mon', 1, 4), ...evs('mon', 6, 9)]), { times: 1, to: 9 });
 });
 
 test('an attempt to connect that a silent network took is given up after a few seconds, each after it has longer', async (t) => {

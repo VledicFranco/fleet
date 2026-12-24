@@ -842,7 +842,9 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   been gone by then, and its toast was all that said so; on her page that sent it, its toast and the line it is back in say it, and the conversation not again (the record the 409 names, `refusedEvent`, and no other: one refused before any record names none). It asks for her
   newest 400 events (`GET /api/sessions/:id/events`) as it opens and each time it is connected again, for the `fleet` it is greeted with holds the newest 200 of all sessions together. What it had of
   hers stays beside the answer, her newest 1,000 events at most; where more than 400 of hers came while it was not connected, it goes on from the newest 400, as a page just opened, and leaves no gap unsaid.
-  All it had goes where the hub's log went back (a backup restored), for the numbers of its events began again lower and would name others. Her replies are
+  All it had goes where the hub's log went back (a backup restored), for the numbers of its events began again lower and would name others: the page sees it by an event it had that is not in what the hub greets it with or answers, though its number is not
+  below theirs (`wentBack`, `packages/web/src/data/ws.ts`). What went by a number goes by the new ones then: a message waits for an event after the last
+  one both have, no refusal is left out for one a toast said before, her voice and her dock say what comes after the answers there are, and none newer than her newest counts as seen. Her replies are
   spoken through `/api/lysica/speech` (sentence by sentence), but for one to Fleet's note that outside events wait («Outside events»); the owner's voice is recorded in the browser and turned
   into text by `/api/lysica/transcribe`, then sent as a prompt. Browsers open the microphone only on https or
   localhost: from another computer over plain http the page shows the mic disabled and says why.
@@ -1719,7 +1721,7 @@ Known limits:
 - A message to a login or at a setup screen is not kept: a page thrown away before its answer came says nothing of it.
 - The tab a message was sent from has a quarter of a second to say what became of it before another tab does. Where it hears of a refusal later than that, both put the words back, so that they stand there twice.
 - A message that a restored backup of the hub's data no longer has is said never to have arrived when it is asked for after 10 minutes: its computer is asked only about a mark the hub knows. Before that it is not typed twice, and not
-  said to be refused though it was typed, where its computer is there and of this release or later, and so knows it.
+  said to be refused though it was typed, where its computer is there and of this release or later, and so knows it. Where it was read before the backup was restored, that is in no log any more, and no page shows it in the conversation.
 - A Stop or keys that come while a message is itself on its way over a slow network do not win over it: its `age` is that of the moment it left the page, so what the network then takes is not in it.
   The other way round, a Stop pressed before a message but slower on its way wins over that message when it is sent again: of the Stop the hub knows only when it arrived. Then nothing was typed, the words are back with a reason that is not true («A Stop came after this was sent»), and it takes one more tap.
 - Keys typed into its terminal before this hub started are known to its computer alone, and one of an older release does not look for them: there the message goes in behind them.

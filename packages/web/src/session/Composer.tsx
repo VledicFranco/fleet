@@ -54,7 +54,7 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
       {looking.length > 0 && (
         <div className="muted small" data-testid="composer-looking">
           <span role="status">Fleet keeps trying. {looking.length === 1 ? 'It' : 'Each'} goes in only once:</span>
-          <span className="two-lines">{looking.map((words) => `«${words}»`).join(' ')}</span>
+          <span className="two-lines">{looking.map((x) => `«${x.text}»`).join(' ')}</span>
         </div>
       )}
       {sent && <div className="muted small" role="status" data-testid="composer-sent">{!sent.queued ? NOT_TAKEN : asks ? 'Sent. Claude reads it once you have answered what it asks.' : 'Sent. Claude is working and reads it when it is done.'}</div>}

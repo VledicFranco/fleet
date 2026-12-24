@@ -3,7 +3,7 @@
 // re-attaches viewers on reconnect. A socket can die without a word (a phone that changed network, a computer that slept):
 // a quiet one is checked, so old state never passes for live, and one that does not open in time is given up for a new one. Keys
 // typed in a terminal go over it too: once some may not have arrived, none follow them until the owner has looked.
-import type { BrowserToHub, DecisionCard, FleetState, HubToBrowser, PluginState, TermSnapshot } from '@fleet/protocol';
+import type { BrowserToHub, DecisionCard, FleetEvent, FleetState, HubToBrowser, PluginState, TermSnapshot } from '@fleet/protocol';
 import { decodeTermFrame } from '@fleet/protocol/browser';
 import { withPlugin } from './plugins.ts';
 
@@ -26,13 +26,15 @@ export interface StoreState extends FleetState {
   greeted: boolean;
   /** How often it was come back to so. While the hub is out of reach `greeted` stays false from one time to the next. */
   returns: number;
+  /** The hub came back with an older log than the page had: what goes by its events' numbers begins anew. Null: it never did. */
+  back: LogBack | null;
   /** While the hub is out of reach: when it last said something, so when what the page shows was true. */
   asOf: string | null;
   /** The session some of whose keys, typed in its terminal, went nowhere: it takes no more until `goOn`, for what followed them would leave a hole in the line. */
   keysLost: string | null;
 }
 
-const EMPTY: StoreState = { nodes: [], accounts: [], sessions: [], events: [], suggestions: [], plugins: [], cards: [], connected: false, loaded: false, greeted: false, returns: 0, asOf: null, keysLost: null };
+const EMPTY: StoreState = { nodes: [], accounts: [], sessions: [], events: [], suggestions: [], plugins: [], cards: [], connected: false, loaded: false, greeted: false, returns: 0, back: null, asOf: null, keysLost: null };
 const MAX_EVENTS = 500;
 /** A socket silent for this long is asked for a word, which has CHECK_MS to come. */
 const QUIET_MS = 15_000;
@@ -67,6 +69,19 @@ const shown = (c: DecisionCard) => c.state === 'open' || c.told === 'waiting';
 export function reconnectDelay(code: number, backoff: number): { delay: number; backoff: number } {
   if (code === 1012) return { delay: 100, backoff };
   return { delay: backoff, backoff: Math.min(backoff * 2, 10_000) };
+}
+
+/** That the hub's log went back (a backup restored) and its numbers began again lower: how often while the page was open, and the last event it still has as the page had it. */
+export interface LogBack { times: number; to: number }
+/**
+ * Whether it did since the page had these events of it, and how often then; null: it did not. `now`: its newest events, all of them or all of one session, oldest
+ * first. It did where one the page `had` is past their end, or within them another event or none. With none there nothing tells: all may be too old to be kept.
+ */
+export function wentBack(before: LogBack | null | undefined, had: readonly FleetEvent[], now: readonly FleetEvent[]): LogBack | null {
+  if (!now.length) return null;
+  const at = new Map(now.map((e) => [e.id, e.at])), [from, end] = [now[0].id, now.at(-1)!.id];
+  if (!had.some((e) => e.id > end || (e.id >= from && at.get(e.id) !== e.at))) return null;
+  return { times: (before?.times ?? 0) + 1, to: had.reduce((m, e) => (at.get(e.id) === e.at ? Math.max(m, e.id) : m), from - 1) };
 }
 
 function upsert<T>(list: T[], item: T, key: (x: T) => string): T[] {
@@ -350,6 +365,7 @@ class WsManager {
           loaded: true,
           greeted: s.greeted,
           returns: s.returns,
+          back: wentBack(s.back, s.events, msg.events) ?? s.back,
           keysLost: s.keysLost,
         });
         break;

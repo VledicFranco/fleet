@@ -1,10 +1,13 @@
 // What she said stays on her page while it is open: however much the rest of the fleet does, and when the hub was out of reach while she
-// spoke. The fleet's own list is the newest events of every session, and begins anew with each connection (data/ws.ts).
+// spoke. The fleet's own list is the newest events of every session, and begins anew with each connection (data/ws.ts). With it the owner's messages
+// that were on their way as the hub went, and what goes by an event's number once the hub is back with an older log (a backup restored).
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
+import { NOTE_OPENING } from '@fleet/protocol/browser';
 import { wsManager } from '../data/index.ts';
-import { calls, draw, hub, microphone, newPage, put, wait, type Drawn } from '../page.testkit.ts';
+import { calls, draw, hub, microphone, newPage, put, refusal, takesPrompts, wait, type Drawn } from '../page.testkit.ts';
+import { Dock } from './Dock.tsx';
 import { LysicaView } from './LysicaView.tsx';
 import { speaker } from './talk.ts';
 
@@ -28,6 +31,7 @@ put('matchMedia', (q: string) => ({ ...media(q), matches: q.includes('reduced-mo
 const her = { id: 'l', name: 'Lysica', role: 'supervisor', nodeId: 'n', state: 'idle', createdAt: '2026-01-01T00:00:00Z' };
 /** The hub's log, one row of numbers for every session: hers, and `w`, a worker's. */
 let log: Array<{ id: number; at: string; kind: string; sessionId: string; data: object }>;
+const tells = (event: object) => says({ t: 'event', event });
 const note = (kind: string, sessionId: string, data: object = {}) => { const e = { id: log.length + 1, at: new Date().toISOString(), kind, sessionId, data }; log.push(e); return e; };
 const says = (msg: object) => act(async () => { socket.onmessage({ data: JSON.stringify(msg) }); });
 /** Each event reaches the page as it happens, or (`unheard`) is only in the log. */
@@ -37,7 +41,8 @@ const others = async (n: number, unheard = false) => { for (let k = 0; k < n; k+
 const greet = () => says({ t: 'fleet', nodes: [{ id: 'n', name: 'desk', online: true }], accounts: [], sessions: [her], events: log.slice(-200), suggestions: [], hub: null });
 const away = () => act(async () => { socket.onclose({ code: 1006 }); });
 const back = async () => { await wait(1100); await act(async () => { socket.onopen(); }); await greet(); await wait(50); };
-const answers = () => hub.set('/api/sessions/l/events', () => ({ events: log.filter((e) => e.sessionId === 'l').slice(-400) }));
+/** Asked once it is connected, it has greeted before this comes. */
+const answers = () => hub.set('/api/sessions/l/events', async () => { await new Promise((r) => { setTimeout(r, 10); }); return { events: log.filter((e) => e.sessionId === 'l').slice(-400) }; });
 const asked = () => calls.filter((c) => c.path === '/api/sessions/l/events').length;
 let p: Drawn;
 /** Her page with one answer from before it was opened, `alpha`. */
@@ -51,6 +56,11 @@ const open = async (): Promise<void> => {
   p = await draw(createElement(LysicaView));
   await wait(50);
 };
+const type = async (value: string) => { await p.fire('lys-input', 'onChange', { target: { value } }); await p.tap('lys-send'); };
+/** She takes the owner's words. */
+const takes = (prompt: string, sentBy = 'human') => note('hook.UserPromptSubmit', 'l', { prompt, sentBy });
+/** All that stands on her page: hers, the owner's «go on», and what is said of a message. */
+const stands = () => (p.text('lys-thread') ?? '').match(/alpha|bravo|charlie|delta|echo|go on|sending…|not sent/g) ?? [];
 /** What she said, as it stands on her page, from the first to the last. */
 const said = () => (p.text('lys-thread') ?? '').match(/alpha|bravo|charlie|delta|echo|foxtrot|x\d+x/g) ?? [];
 /** They read further up, at her first answer. What it returns says how far that has moved in their view since. */
@@ -125,6 +135,161 @@ test('and where another session\'s events have those numbers: what she said that
   await reply('delta', true);
   await back();
   assert.deepEqual(said(), ['alpha', 'delta']);
+});
+
+test('her voice goes on after such an older log, on her page and in her dock, where the owner\'s words go as she answers and a new answer has its mark', async () => {
+  const aloud = mock.method(speaker, 'say', async () => undefined);
+  const spoke = () => { const all = aloud.mock.calls.map((c) => String(c.arguments[0])); aloud.mock.resetCalls(); return all; };
+  const restored = async () => {
+    await others(20);
+    const backup = [...log];
+    for (const text of ['bravo', 'charlie']) await reply(text);
+    assert.deepEqual(spoke(), ['bravo', 'charlie']);
+    await away();
+    log = backup;
+    await back();
+  };
+  await open();
+  await restored();
+  for (const text of ['delta', 'echo']) await reply(text);
+  assert.deepEqual(spoke(), ['delta', 'echo']);
+  await p.close();
+  hub.set('/api/lysica', () => { const e = log.findLast((x) => x.kind === 'hook.Stop')!; return { session: her, gemini: true, retired: [], keeper: { state: 'awake' }, lastReply: { id: e.id, at: e.at, text: (e.data as { lastMessage: string }).lastMessage } }; });
+  p = await draw(createElement(Dock, { lost: false }));
+  await wait(50);
+  await restored();
+  takesPrompts('l');
+  await type('go on');
+  await wait(50);
+  assert.match(p.text('lys-dock') ?? '', /go on/);
+  await tells(takes('go on'));
+  await reply('delta');
+  await wait(50);
+  assert.deepEqual([spoke(), p.text('lys-dock-last'), /go on/.test(p.text('lys-dock') ?? ''), p.text('lys-unread')], [['delta'], 'delta', false, null]);
+  await p.close();
+  await reply('echo', true);
+  p = await draw(createElement(Dock, { lost: false }));
+  await wait(50);
+  assert.equal(p.props('lys-dock-open').title, 'echo');
+  assert.notEqual(p.text('lys-unread'), null);
+  aloud.mock.restore();
+});
+
+test('a message that waits for her turn over such an older log does not stand as «sending…» once she took it, though the numbers began again lower', async () => {
+  for (const hers of [true, false]) {
+    await open();
+    await others(20);
+    const backup = [...log];
+    if (hers) await reply('bravo'); // else only what others did tells that the log went back
+    await others(5);
+    takesPrompts('l').says = () => ({ accepted: false, queued: true });
+    await type('go on');
+    await wait(50);
+    await away();
+    log = backup;
+    await back();
+    assert.deepEqual(stands(), ['alpha', 'go on', 'sending…']);
+    await tells(takes('go on'));
+    await reply('delta');
+    assert.deepEqual(stands(), ['alpha', 'go on', 'delta'], `she had said more: ${hers}`);
+    await p.close();
+    wsManager.stop();
+    newPage();
+    log = [];
+  }
+  await open();
+});
+
+test('a refusal that a toast said before such an older log hides no other one that has its number now', async () => {
+  await open();
+  await others(20);
+  const backup = [...log], why = 'It asks for a permission';
+  const refused = () => Object.assign(note('audit.prompt', 'l', { text: 'go on', refused: why }), { actor: 'human' });
+  let number = 0;
+  hub.set('/api/sessions/l/prompt', ({ mark }) => { number = refused().id; throw refusal(why, 409, { mark, refusedEvent: number }); });
+  await type('go on');
+  await tells(log.at(-1)!);
+  await wait(50);
+  assert.deepEqual(stands(), ['alpha']);
+  await away();
+  log = backup;
+  await back();
+  const other = refused();
+  await tells(other);
+  assert.deepEqual([other.id, stands()], [number, ['alpha', 'go on', 'not sent']]);
+});
+
+test('a message whose answer was lost stands once, in its place among what she said meanwhile, before the hub was asked again and after; over an older log too', async () => {
+  for (const older of [false, true]) {
+    await open();
+    await others(20);
+    const backup = [...log], at = takesPrompts('l');
+    await reply('bravo');
+    at.lost = 'back';
+    await type('go on');
+    await away();
+    if (older) log = backup;
+    await reply('charlie', true);
+    takes('go on');
+    await reply('delta', true);
+    await others(210, true);
+    await back();
+    const once = [...(older ? ['alpha'] : ['alpha', 'bravo']), 'charlie', 'go on', 'delta'];
+    assert.deepEqual(stands(), once);
+    at.lost = null;
+    await wait(10_000);
+    assert.deepEqual([stands(), at.asked.length > 1], [once, true]);
+    await p.close();
+    wsManager.stop();
+    newPage();
+    log = [];
+  }
+  await open();
+});
+
+test('one she read, of which the older log knows nothing: it is looked for again, and once her computer said that it went in nothing more is said of it', async () => {
+  await open();
+  await others(20);
+  const backup = [...log], at = takesPrompts('l');
+  at.lost = 'back';
+  await type('go on');
+  await tells(takes('go on'));
+  await reply('bravo');
+  assert.deepEqual(stands(), ['alpha', 'go on', 'bravo']);
+  await away();
+  log = backup;
+  await back();
+  assert.deepEqual(stands(), ['alpha', 'go on', 'sending…']);
+  at.lost = null;
+  await wait(10_000);
+  assert.deepEqual([stands(), at.typed, p.text('lys-back'), p.props('lys-input').value], [['alpha'], ['go on'], null, '']);
+});
+
+test('nor does one that was sent from elsewhere, her dock or a page before this one, stand twice; and one she read inside a note of Fleet\'s keeps «Send as yours» as the hub says that it went in', async () => {
+  const at = takesPrompts('l');
+  at.lost = 'back';
+  await open();
+  await type('go on');
+  await away();
+  await p.close();
+  takes('go on');
+  await reply('bravo', true);
+  p = await draw(createElement(LysicaView));
+  await back();
+  assert.deepEqual(stands(), ['alpha', 'go on', 'bravo']);
+  at.lost = null;
+  await wait(10_000);
+  assert.deepEqual(stands(), ['alpha', 'go on', 'bravo']);
+  at.lost = 'back';
+  await type('go on');
+  await away();
+  takes(`${NOTE_OPENING} Your card ended.\ngo on`, 'system');
+  await others(210, true);
+  await back();
+  assert.equal(p.text('lys-send-as-yours'), 'Send as yours');
+  at.lost = null;
+  await wait(10_000);
+  assert.equal(p.text('lys-send-as-yours'), 'Send as yours');
 });
 
 test('a line of hers is drawn once, not at each event of another session nor each second; a time says its day once that is over', async (t) => {

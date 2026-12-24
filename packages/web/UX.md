@@ -267,7 +267,8 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   line, keeps its place. The arrow of «New» then points up, and it stays until they were there. Her earlier conversation that did not load at first is
   no news when it does: it moves only who stands at the end, to her newest answer. A sticker or a picture that comes after its words moves nobody from
   the end, or from the first line of a long answer. What she said stays while the page is open, however much her workers do beside her: her newest
-  1,000 events (a page just opened has 400). What she said while the hub was out of reach comes to its place once it is back; where it does not come, the page says that her earlier conversation did not load, with «Try again». After more
+  1,000 events (a page just opened has 400). What she said while the hub was out of reach comes to its place once it is back, and the owner's message
+  she took meanwhile stands there once; where it does not come, the page says that her earlier conversation did not load, with «Try again». After more
   than 400 events of hers in that time the conversation begins with the newest 400. What a restored backup of the hub's data no longer has goes from
   her page too.
 - **Her state is said as it is known.** Out of usage: until when, in the owner's own time where Fleet

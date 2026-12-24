@@ -268,6 +268,8 @@ test('where nothing of hers came but only that her turn stopped, or a note, «Ne
   assert.equal(way(), 'down', 'to what she said');
   await show(65, 45, 35, 25, 70, 15);
   assert.equal(way(), 'down', 'still');
+  await show(65, 45, 35, 25, 15);
+  assert.equal(way(), null, 'there no more');
   await p.close();
 });
 

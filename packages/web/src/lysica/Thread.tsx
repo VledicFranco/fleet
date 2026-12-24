@@ -178,6 +178,7 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
       b.scrollTo({ top: from.top + moved, behavior: 'instant' });
       if (stood.current) stood.current = { ...stood.current, top: stood.current.top + moved };
     }
+    setFresh((f) => (f && f.to !== null && !at.current.has(f.to) ? null : f)); // it is there no more (an older log of the hub's)
     // Older than all that was there is her earlier conversation, and no news.
     const oldest = then?.ids.size ? Math.min(...then.ids) : 0, told = came.filter((i) => i.kind !== 'act' && i.kind !== 'you' && i.id > oldest);
     const isAbove = (i: ThreadItem, top: number) => at.current.get(i.id)!.offsetTop - b.offsetTop < top;

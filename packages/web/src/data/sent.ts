@@ -24,6 +24,8 @@ export interface Sending {
   own?: boolean;
   /** It was given to a hub from before marks, which types it each time: it is never sent again. */
   older?: true;
+  /** The newest event this page had as it was sent, of any session: only one after that can show it. */
+  after?: number;
 }
 
 /** Nobody can tell whether it arrived, and it is not sent again by itself. `back`: its words are in the box again. */
@@ -61,7 +63,7 @@ const kept = (): Sending[] => { try { const v = JSON.parse(localStorage.getItem(
 const keep = (all: Sending[]): void => { try { if (all.length) localStorage.setItem(KEY, JSON.stringify(all)); else localStorage.removeItem(KEY); } catch { /* private mode */ } };
 
 /** What of a box's words is on its way: `sending`, some wait for their first answer; `looking`, those whose answer was lost, and any sent after them. */
-export interface OnItsWay { sending: boolean; looking: readonly string[] }
+export interface OnItsWay { sending: boolean; looking: readonly Pick<Sending, 'text' | 'after'>[] }
 const NOTHING: OnItsWay = { sending: false, looking: [] };
 const boxes = new Map<string, OnItsWay>();
 /** In the order they were sent. */
@@ -70,7 +72,7 @@ const watchers = new Set<() => void>();
 const watch = (fn: () => void): (() => void) => { watchers.add(fn); return () => { watchers.delete(fn); }; };
 function show(box: string): void {
   const all = [...mine.values()].filter((x) => x.box === box);
-  boxes.set(box, { sending: all.some((x) => !x.lost), looking: all.filter((x) => x.lost).map((x) => x.text) });
+  boxes.set(box, { sending: all.some((x) => !x.lost), looking: all.filter((x) => x.lost) });
   for (const fn of watchers) fn();
 }
 function hold(x: Sending, lost: boolean): void { mine.set(x.mark, { ...x, lost }); show(x.box); }
@@ -161,7 +163,7 @@ async function deliver(x: Sending, before: boolean): Promise<Sent> {
 export async function sendPrompt(box: string, session: string, text: string, own = true): Promise<Sent> {
   if (!wsManager.getState().connected) throw new Error('Fleet is out of reach: nothing was sent.');
   if (new TextEncoder().encode(JSON.stringify(text)).length > MOST_BYTES) throw new Error('This is too long for one message: a megabyte at most.');
-  const x: Sending = { mark: newMark(), box, session, text, at: Date.now(), own };
+  const x: Sending = { mark: newMark(), box, session, text, at: Date.now(), own, after: wsManager.getState().events.at(-1)?.id ?? 0 };
   if (!isCode(sessionOf(session))) keep([...kept(), x]);
   hold(x, false);
   try { return await deliver(x, false); } catch (e) { giveBack(x, e); throw e; } finally { letGo(x); }
