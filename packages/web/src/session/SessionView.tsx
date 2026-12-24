@@ -142,7 +142,8 @@ function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domai
           {worker && live && (
             <label className="control">
               <span><Icon name="bot" size={13} /> {named('Lysica may')}</span>
-              <select value={s.grant} disabled={busy} onChange={(e) => void go(() => post(`${base}/grant`, { grant: e.target.value }))} data-testid="grant-select">
+              {/* Done with as it is chosen: a browser takes the focus off a list that is switched off only as it draws, and a letter that came before would choose again. */}
+              <select value={s.grant} disabled={busy} onChange={(e) => { const grant = e.target.value; e.currentTarget.blur(); void go(() => post(`${base}/grant`, { grant })); }} data-testid="grant-select">
                 <option value="observe">read and suggest</option>
                 <option value="drive">type and answer too</option>
               </select>

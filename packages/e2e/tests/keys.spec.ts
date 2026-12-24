@@ -228,8 +228,9 @@ test('a list that was chosen in takes no letters once it is done: what Lysica ma
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/session/${worker.id}`);
   const may = page.getByTestId('grant-select');
-  await may.focus();
-  await may.selectOption('drive');
+  // Asked in the same moment: also where the answer is back before the page is drawn with the list switched off.
+  const kept = await may.evaluate((el: HTMLSelectElement) => { el.focus(); el.value = 'drive'; el.dispatchEvent(new Event('change', { bubbles: true })); return document.activeElement === el; });
+  expect(kept, 'the focus leaves it with the choice').toBe(false);
   await expect.poll(async () => (await fleet.session('till')).grant).toBe('drive');
   await expect(may).toBeEnabled();
   await expect(may).not.toBeFocused();
