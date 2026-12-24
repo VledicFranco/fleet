@@ -1,8 +1,6 @@
 // The trial of ADR-034, Part A: does an answer given on Claude Code's PermissionRequest hook reach the very call that asked, and no other?
 // The real Claude Code, no login, no tokens (hook-rig.mjs says how and what the parts are).
-//
 //   node hook-trial.mjs <claude binary> <folder for its journal> <step> [option ...]
-//
 // Steps are ADR-034's 1 to 13; 7 is «7», «7-more», «7-plan» and «7-plan-bare». «2-no» is 2 with a no as the late answer, «2-stop» with
 // the no that also stops the turn; «3-race» sends 3's yes 0 to 100 ms after the terminal's no. 0 tries the rig itself with
 // <repository>/packages/fake-claude/bin/fake-claude.mjs in the program's place, and says nothing about Claude Code.
