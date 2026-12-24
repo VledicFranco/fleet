@@ -251,7 +251,7 @@ After a press on what stands beside a field that was written in (Send, Stop, Pai
 - An answer that was not taken says so («Your answer did not go through»), with the hub's reason under it, wherever it was given: in
   the tray, on that card elsewhere, in a session's panel, to her folder in the dock. One that the browser sends twice by itself counts once; a plugin's card and a suggestion have no mark, so there the second reply is told, which can be a refusal though the first counted. One whose reply was
   lost stands as given until the hub and the computer it was for are both back: no longer asked there, it counted, and nothing is
-  said; still asked after 6 s more, it says so (a folder's yes after 7 s, for its computer takes no second one before; a move to another account after 20 s). That its card left the page meanwhile is a sign of neither. No more than that one question stands as answered
+  said; still asked after 6 s more, it says so (a folder's yes after 7 s, for its computer takes no second one before; a move to another account after 20 s). So it is with a rule taken back and «Start again», in words of their own. That its card left the page meanwhile is a sign of neither. No more than that one question stands as answered
   meanwhile: every other button works.
   Where the page cannot look for that, on a plugin's card and a connection to try again, it says no more than is known: «Your answer
   may not have arrived». A suggestion, and a question asked in a dialog, keep the reason, alone, where they stand. A login is no answer:

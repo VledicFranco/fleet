@@ -35,6 +35,8 @@ export const stillAsked = {
   trust: (s: Pick<SessionInfo, 'id' | 'nodeId'>): StillAsked => ofSession(s, (now) => now.state === 'gate' && now.gate === 'trust' && !now.otherFolder),
   /** Another account for one that is out of usage. */
   account: (s: Pick<SessionInfo, 'id' | 'nodeId' | 'accountId'>): StillAsked => ofSession(s, (now) => now.accountId === s.accountId && (now.state === 'limited' || !!now.limitHit)),
+  /** Whether a worker they start again has ended still. */
+  ended: (s: Pick<SessionInfo, 'id' | 'nodeId'>): StillAsked => ofSession(s, (now) => now.state === 'exited'),
   card: (id: string): StillAsked => (st) => st.cards.some((c) => c.id === id && c.state === 'open'),
   /** A rule that the owner is offered on that card (H-10): granted, or «Not now», it is offered no more. */
   offer: (id: string): StillAsked => (st) => st.offers.some((o) => o.id === id),
@@ -77,8 +79,9 @@ async function whyNotAnswered(e: unknown, asked: StillAsked, within: number, sti
 const NOT_THROUGH = 'Your answer did not go through';
 /** What is said of one that did not count: the title, and what stands behind «No answer came back, and» where that is so. */
 const ANSWERED = { title: NOT_THROUGH, still: 'it is still asked: answer again.' };
-/** Taking a rule back answers nothing that was asked. */
+/** Taking a rule back and starting a worker again answer nothing that was asked. */
 export const TAKING_BACK: typeof ANSWERED = { title: 'The rule was not taken back', still: 'it still stands: take it back again.' };
+export const STARTING_AGAIN: typeof ANSWERED = { title: 'It was not started again', still: 'it has ended still: start it again.' };
 /** Says that an answer did not count, wherever it was given, once that is known (whyNotAnswered). `within`: how long it has to count where that is not the usual time. */
 export async function notCounted(e: unknown, asked: StillAsked, within = GOES_MS, says = ANSWERED): Promise<void> {
   const why = await whyNotAnswered(e, asked, within, says.still);

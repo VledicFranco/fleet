@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { promptRefusal } from '@fleet/protocol/browser';
-import { del, errorText, give, named, post, sessionName } from '../data/index.ts';
+import { del, errorText, give, named, notCounted, post, sessionName, STARTING_AGAIN, stillAsked, unanswered } from '../data/index.ts';
 import { askedBy, baseName, browserLabel, canTake, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, moveFirst, SessionTakes, shortPath, StateBadge, stuckOnUsage, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
@@ -103,6 +103,13 @@ function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domai
     setError(null);
     try { await fn(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
+  /** No reply came to «Start again»: only that button waits until it is known whether it counted, and a toast says so where it did not. */
+  const [unsure, setUnsure] = useState(false);
+  const startAgain = () => go(() => give(`${base}/start-again`).catch((e: unknown) => {
+    if (!unanswered(e)) throw e;
+    setUnsure(true);
+    void notCounted(e, stillAsked.ended(s), undefined, STARTING_AGAIN).finally(() => setUnsure(false));
+  }));
   const worker = s.role === 'worker', live = s.state !== 'exited';
   // On a phone what is seldom changed stays behind one button: the answer and the prompt box come first. Of a session that
   // ended nothing is changed any more: what is left to do with it stands there.
@@ -169,7 +176,7 @@ function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domai
           {s.state !== 'exited' && (isLysica(s)
             ? <StopLysica busy={busy} stop={() => void go(() => del(base))} />
             : <button className="btn btn-small btn-danger" disabled={busy} onClick={() => void go(() => del(base))} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>)}
-          {s.state === 'exited' && worker && <StartAgain busy={busy} away={online ? null : nodeName} onStart={() => void go(() => give(`${base}/start-again`))} />}
+          {s.state === 'exited' && worker && <StartAgain busy={busy || unsure} away={online ? null : nodeName} onStart={() => void startAgain()} />}
           {s.state === 'exited' && (
             <Remove s={s} busy={busy} onRemove={() => void go(async () => { await forgetSession(s.id); closePanel(); })} />
           )}
