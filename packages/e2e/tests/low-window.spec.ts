@@ -1,6 +1,6 @@
 // A low window (UX.md, the map on a phone): a phone on its side, or two apps on one screen. The count, the line to Lysica and the
 // one button share the last line there, and the tray opens over it: nothing of hers takes room from an answer.
-import { test, expect, type Browser, type Page } from '@playwright/test';
+import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
 import { login } from '../src/ui.ts';
 
@@ -132,4 +132,75 @@ test('in such a window why words to her came back, of two messages for two reaso
     await toggle.tap();
   }
   await answered();
+});
+
+test('H-10 AC-1: in such a window a rule that is offered is named beside her line, and its words and answers are reached in the opened tray and on her page, also with why words to her came back under that line', async ({ browser }) => {
+  // A card of hers about a worker she may end, answered by the owner: from that comes the offer.
+  const { id } = await fleet.session('notes');
+  await fleet.ok('POST', `/api/sessions/${id}/grant`, { grant: 'drive' });
+  const asked = await fleet.api('POST', '/api/cards', {
+    what: 'End the worker notes?', why: 'It has done nothing since yesterday.', recommend: 'end', undo: 'Start it again from its page.',
+    options: [{ id: 'end', label: 'End it', cost: 'nothing' }, { id: 'keep', label: 'Leave it', cost: 'its memory' }],
+    act: { kind: 'session.stop', option: 'end', session: id }, rule: { idleHours: 12, perDay: 5, days: 30 },
+  }, 'supervisor');
+  expect(asked).toMatchObject({ status: 200, data: { rule: 'offered' } });
+  const page = await (await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/lysica`);
+  const here = page.getByTestId('asked-here'), tray = page.getByTestId('needs-you'), toggle = page.getByTestId('needs-you-toggle'), why = page.getByTestId('lys-back');
+  const yes = here.getByTestId('card-option-end');
+  await expect(yes).not.toHaveAttribute('aria-disabled', 'true');
+  await yes.scrollIntoViewIfNeeded();
+  await yes.tap();
+  /** Which of the offer's buttons a finger does not touch everywhere on it, but for its round corners, and whether the first and the last line of its words come into sight, each once what a finger can scroll was. */
+  const reached = (at: Locator) => at.getByTestId('decision-rule').evaluate((e) => {
+    const bring = (t: Element, edge: 'top' | 'bottom') => {
+      for (let up: Element | null = t; up; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowY)) up.scrollTop += up === t ? (edge === 'top' ? -t.scrollHeight : t.scrollHeight) : t.getBoundingClientRect()[edge] - up.getBoundingClientRect()[edge];
+      return t.getBoundingClientRect();
+    };
+    const covered = [...e.querySelectorAll('.decision-options .btn')].filter((t) => {
+      const r = bring(t, 'bottom');
+      return ![.15, .5, .85].every((x) => [.15, .5, .85].every((y) => t.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y))));
+    }).map((t) => t.textContent);
+    const words = e.querySelector('.decision-what')!, half = parseFloat(getComputedStyle(words).lineHeight) / 2;
+    const ends = (['top', 'bottom'] as const).map((edge) => { const r = bring(words, edge); return e.contains(document.elementFromPoint(r.x + 8, edge === 'top' ? r.y + half : r.bottom - half)); });
+    return { covered, ends };
+  });
+  const ALL = { covered: [], ends: [true, true] };
+  await expect(here.getByTestId('decision-rule')).toContainText('Without asking you, end any worker');
+  await page.route('**/api/sessions/*/prompt', (r) => r.fulfill({ status: 409, json: { mark: (r.request().postDataJSON() as { mark: string }).mark, error: 'Keys came into its terminal after this was sent, and it would go in with what they wrote as one: send it again once that is sent or cleared' } }));
+  for (const back of [false, true]) {
+    if (back) {
+      await page.getByTestId('lys-input').fill('and then the docs, word for word as they are written, with every picture and every table');
+      await page.getByTestId('lys-send').tap();
+      await expect(why).toContainText('Keys came into its terminal');
+      await expect(page.getByTestId('toast')).toHaveCount(0, { timeout: 40_000 });
+    }
+    for (const [width, height] of [[412, 400], [345, 330], [568, 320], [844, 390]]) {
+      const at = `${width}x${height}${back ? ', under why words are back' : ''}`;
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => reached(here), { message: `on her page at ${at}` }).toEqual(ALL);
+      await page.screenshot({ path: test.info().outputPath(`low-${width}x${height}-rule-hers${back ? '-why' : ''}.png`), animations: 'disabled' });
+    }
+  }
+  // The same page on the canvas: why they are back stands in the dock now, until they are taken out.
+  await page.goto(`${fleet.url}/#/`);
+  for (const back of [true, false]) {
+    if (back) await expect(why).toContainText('Keys came into its terminal'); else { await page.getByTestId('lys-input').fill(''); await expect(why).toHaveCount(0); }
+    for (const [width, height] of [[412, 400], [345, 330], [568, 320], [844, 390]]) {
+      const at = `${width}x${height}${back ? ', under why words are back' : ''}`;
+      await page.setViewportSize({ width, height });
+      await expect(toggle.locator('.tray-rule')).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => page.evaluate(() => {
+        const [head, dock, button] = ['[data-testid="needs-you"]', '.lys-dock', '.hud-controls'].map((q) => document.querySelector(q)!.getBoundingClientRect());
+        return [head.right <= dock.left, dock.right <= button.left, dock.top >= 0];
+      }), { message: `the rule's name, her line and the button at ${at}` }).toEqual([true, true, true]);
+      await page.screenshot({ path: test.info().outputPath(`low-${width}x${height}-rule${back ? '-why' : ''}.png`), animations: 'disabled' });
+      await toggle.tap();
+      await expect.poll(() => reached(tray), { message: `in the opened tray at ${at}` }).toEqual(ALL);
+      await page.screenshot({ path: test.info().outputPath(`low-${width}x${height}-open-rule${back ? '-why' : ''}.png`), animations: 'disabled' });
+      await toggle.tap();
+    }
+  }
+  await page.context().close();
 });
