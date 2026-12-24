@@ -11,7 +11,7 @@
  * are the tools that give its words labelled but not fenced (`memory_search`'s hits, `fleet_workstream`'s outside entries).
  */
 export const STATES_ONLY_TOOLS = [
-  'fleet_status', 'fleet_list_sessions', 'fleet_wait',
+  'fleet_status', 'fleet_list_sessions', 'fleet_wait', 'fleet_counts',
   'fleet_spawn', 'fleet_send_prompt', 'fleet_answer_permission', 'fleet_interrupt', 'fleet_keys', 'fleet_handoff', 'fleet_probe_usage', 'fleet_kill',
   'fleet_task_start', 'fleet_tasks', 'fleet_task', 'fleet_task_cancel',
   'fleet_workstream_open', 'fleet_workstream_add', 'fleet_workstream_next', 'fleet_workstream_close', 'fleet_workstream_reopen',

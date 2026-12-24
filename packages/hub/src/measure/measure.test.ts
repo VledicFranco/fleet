@@ -7,10 +7,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
+import { addDays, dayIn } from '../days.ts';
 import { outcome, type Hub } from '../fleet/index.ts';
 import { Db } from '../store/index.ts';
 import { Measure } from './index.ts';
-import { addDays, dayIn, isAct, merged, mondayOf, quarters, seconds, union } from './rules.ts';
+import { isAct, merged, mondayOf, quarters, seconds, union } from './rules.ts';
 
 /** A Tuesday, noon in UTC. */
 const NOON = Date.parse('2026-12-22T12:00:00Z');

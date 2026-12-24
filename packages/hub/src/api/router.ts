@@ -31,14 +31,16 @@ export type Handler = (c: Ctx) => Promise<unknown> | unknown;
  * checks the request's signature over its exact bytes itself, so the server leaves the body unread, and the caller is nobody.
  */
 export type Credential = 'actor' | 'vault-session' | 'signature';
-interface Route { method: string; path: string; re: RegExp; humanOnly: boolean; credential: Credential; h: Handler }
+interface Route { method: string; path: string; re: RegExp; humanOnly: boolean; credential: Credential; h: Handler; feature?: string }
 
 export class Router {
   private readonly routes: Route[] = [];
+  /** Whose routes are being registered: each is kept with it (what fails is counted by feature, O-4). */
+  feature?: string;
 
   route(method: string, p: string, h: Handler, humanOnly = false, credential: Credential = 'actor'): void {
     if (humanOnly && credential !== 'actor') throw new Error(`${method} ${p}: an owner-only route takes the owner's credential`);
-    this.routes.push({ method, path: p, re: new RegExp(`^${p.replace(/:(\w+)/g, '([^/]+)')}$`), h, humanOnly, credential });
+    this.routes.push({ method, path: p, re: new RegExp(`^${p.replace(/:(\w+)/g, '([^/]+)')}$`), h, humanOnly, credential, feature: this.feature });
   }
 
   /** Every route, as "METHOD /path" with its owner-only flag and credential (tests pin both sets). */

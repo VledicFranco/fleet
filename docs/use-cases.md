@@ -231,8 +231,9 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 
 ### UC-29 · She gets better by herself · nothing yet
 - «What did you improve this week?» → a few lines: what changed, and which number moved.
-- **Today:** the hub keeps an audit log, and none of her 29 tools reads it (`supervisor.spec.ts:40`). **Missing:** O-4,
-  V-5, A-9, V-14, A-10. **Owner:** the table below.
+- **Today:** she can read, by day, what failed, what Fleet refused and which tools she used (`fleet_counts`, O-4), in numbers
+  alone; the hub's audit log, none of her tools reads (`supervisor.spec.ts:41`). **Missing:** V-5, A-9, V-14, A-10. **Owner:**
+  the table below.
 - **Passes when** `[free]` after a scripted day in which one question was asked three times, the review proposes the rule
   for it, and a change followed by a worse number is undone.
 
@@ -261,8 +262,8 @@ Four issues say less than their use case needs: W-3 (UC-13), A-15 (UC-28), A-21 
   each case. The live suite runs only when the owner starts it.
 - **What really happened, no tokens to count:** permission questions, tasks sent back and her acts are events already (the
   last 100,000, `packages/hub/src/store/db.ts:57`). Most of her refused calls are not (a refused release is): a session's
-  routes log only what their checks let through (`packages/hub/src/api/sessions.ts`), so O-4 must count refusals before V-5
-  can see a false try.
+  routes log only what their checks let through (`packages/hub/src/api/sessions.ts`). They are counted instead, by day and
+  route (O-4, `GET /api/observe`), so V-5 can see how often she tried what is refused, not on which session.
 
 **Improve,** daily (V-14): take the use case that cost the owner most, change one thing, score again, undo it if worse.
 

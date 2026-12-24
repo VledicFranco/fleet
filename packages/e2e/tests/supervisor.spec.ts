@@ -43,7 +43,7 @@ test('fleet MCP exposes the supervisor tools and a cross-node status', async () 
   // Every tool of Fleet's own, and the board's: a plugin's tools come with the first account of it (plugins.spec.ts).
   expect(tools).toEqual(['board_list', 'board_pin', 'board_unpin', 'fleet_answer_permission', 'fleet_digest', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_release', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait',
     'fleet_task', 'fleet_task_brief', 'fleet_task_cancel', 'fleet_task_start', 'fleet_tasks',
-    'fleet_event_triage', 'fleet_events', 'fleet_card', 'fleet_card_ask', 'fleet_connections',
+    'fleet_event_triage', 'fleet_events', 'fleet_card', 'fleet_card_ask', 'fleet_connections', 'fleet_counts',
     'fleet_workstream', 'fleet_workstream_add', 'fleet_workstream_close', 'fleet_workstream_next', 'fleet_workstream_open', 'fleet_workstream_reopen', 'fleet_workstreams',
     'gemini_design_image', 'gemini_edit_image', 'gemini_gallery', 'gemini_look', 'gemini_search',
     'memory_facts', 'memory_forget', 'memory_remember', 'memory_search',
@@ -65,6 +65,18 @@ test('observe-only session: supervisor prompt becomes a suggestion; the owner ac
   await page.screenshot({ path: test.info().outputPath('suggestion.png') });
   await page.getByTestId('suggestion-accept').click();
   await expect(page.getByTestId('session-last-message')).toContainText('Echo: run the tests please');
+});
+
+test('O-4 AC-1, AC-5: a call of her tools that the hub refuses is read back with fleet_counts, by its route and never by the session', async () => {
+  const refused = async (): Promise<number> => {
+    const { text } = await call('fleet_counts', { days: 1 });
+    expect(text).not.toContain(worker.id);
+    const [today] = (JSON.parse(text) as { days: Array<{ calls: Array<{ feature: string; route: string; by: string; refused: number }> }> }).days;
+    return today.calls.find((c) => c.feature === 'sessions' && c.route === 'POST /api/sessions/:id/keys' && c.by === 'supervisor')?.refused ?? 0;
+  };
+  const before = await refused();
+  expect((await call('fleet_keys', { session: 'builder', keys: ['enter'] })).text).toMatch(/403/);
+  expect(await refused()).toBe(before + 1);
 });
 
 test('owner grants drive: supervisor prompts, waits, reads the result, and answers a permission dialog', async ({ page }) => {

@@ -97,7 +97,7 @@ dropped with their session; ADR-010), `datastores/` (MongoDB and Postgres opened
 redacted; ADR-012), `connections/` (below), `plugins/`, `workstreams/`, `events/`, `webhook/`, `time-place/` and `reminders/` (below), `cards/` (the decision cards, H-9: `desk.ts` asks, takes the answer once and
 tells whoever asked through `fleet/note.ts`, `rules.ts` what a card must be, `words.ts` the note; [README](src/cards/README.md)) and `keeper/` (`channel.ts` the hub's end of the keeper
 channel) ← `api/` (`server.ts` plumbing and upgrades; `fleet.ts`, `sessions.ts`, `accounts.ts`, `suggestions.ts`,
-`lysica.ts`, `persona.ts`, `memory.ts`, `digest.ts`, `workstreams.ts`, `tasks.ts`, `cards.ts`, `release.ts`, `vault.ts`, `domains.ts`, `datastores.ts`, `state.ts`, `measure.ts`, `resources.ts`, `events.ts`, `webhooks.ts`, `plugins.ts` the routes;
+`lysica.ts`, `persona.ts`, `memory.ts`, `digest.ts`, `workstreams.ts`, `tasks.ts`, `cards.ts`, `release.ts`, `vault.ts`, `domains.ts`, `datastores.ts`, `state.ts`, `measure.ts`, `observe.ts`, `resources.ts`, `events.ts`, `webhooks.ts`, `plugins.ts` the routes;
 `shown.ts` the question of each session a read that counts last served the supervisor, for the session routes' check of her yes;
 `once.ts` the first request with an id its sender gave it, written down before anything is done for it; so `starts.ts` does a start once however often it is sent, on either hub of a release, and
 `marks.ts` the owner's messages by their marks, each typed once however often it is sent (`prompts.marks`, and its computer asked where this hub does not know, also before it refuses one itself that may have been typed), and refused where a Stop or keys came since it was first sent, and the record of any prompt that went or was refused, and
@@ -123,6 +123,10 @@ and reads off the session's log what became of it. While that is open the task r
 
 `measure/` (H-12), above `fleet/` and below `api/`: the owner's week, from their pages' reports, the hub's events and what sessions ask
 ([README](src/measure/README.md)). Its routes are `api/measure.ts`.
+
+`observe/` (O-4), beside `measure/`: what the API answered with an error, what failed and which tools the supervisor used, counted by day
+([README](src/observe/README.md)). `api/server.ts` tells every feature of each such answer (`Feature.answered`), by its route and the feature the router keeps with it; its route is `api/observe.ts`.
+Both keep by the owner's day (`days.ts`).
 
 `events/` (ADR-020), on `workstreams/`, since an event goes only to a workstream that is there and open: `port.ts` what a source implements,
 `rules.ts` what may be kept and who may decide, pure, `desk.ts` keeps what the sources bring, once and bounded, and records what is
@@ -172,6 +176,7 @@ Workstreams: what is refused, loops, the timeline that only grows, a linked task
 Her digest: its size at the edge, what gives way, words held back, each state in which a session waits for the owner, for which session and when (`digest/*.test.ts`); over a real link, after a `/clear`, before and after she read a worker, a tool that failed, tools looked up (`api/digest.test.ts`), and with prompts nobody sent through Fleet, a note of Fleet's (the hub's own, never the owner's words), hers under the API token, what is typed in her terminal, a long message with a report behind it, a login code typed in her terminal or sent from the page at a login screen found in no file, event nor memory, and a prompt her computer refused written down with why (`api/prompt-senders.test.ts`; a message sent again typed once and told the same, whatever the line, the hub, a release or its computer did, an older computer too: `api/marks.test.ts`, both on `api/digest.testkit.ts`; how a prompt is matched to its sender, a note's too, and for how long one waits, `fleet/prompts.test.ts`).
 Work a restart cut: the decision, the note and the card (`cuts/cuts.test.ts`); on a real hub with a computer that says so, told once, held for the owner's keys and a full box, asked instead, taken back, moved to another account, across a release, and its task left alone (`api/cuts.test.ts`); what must not start it again or take its card away: a rotation, Fleet's own news, a third cut hours later, a wrong clock, a full tray, and that it waits as long as a login or an account takes (`api/cuts-bounds.test.ts`); the old log read once by the first hub that looks for cuts, a cut told again, and a hub replaced while the note is being typed (`api/cuts-release.test.ts`); Lysica asleep, replaced, or restarted by her real keeper (`api/cuts-hers.test.ts`; all on `api/cuts.testkit.ts`).
 The owner's week: a moment counted once, weeks where they are, questions and acts, two hubs on one file (`measure/measure.test.ts`), theirs alone and there after a restart (`api/measure.test.ts`).
+What fails, in numbers: what counts and as what, ten of a sort told once, days, two hubs on one file, a killed hub (`observe/observe.test.ts`); every kind of refusal over HTTP, one hung up on, and nothing kept of a request but its route (`api/observe.test.ts`).
 What a restart and a release keep (`api/state.test.ts`; the door alone, `store/state.test.ts`).
 What a computer, a page or fleet-keeper sends that cannot be read, and a computer of another protocol version (`api/link.test.ts`, `keeper/channel.test.ts`);
 a session its computer lists that a hub gone back to an older release can neither read nor knows, for its secrets, its task, its folder, its card, Lysica and her budget, and what of it an ended one still holds (`api/unread.test.ts`);
@@ -199,7 +204,7 @@ Every event nodes report and every audited write is in SQLite (`/api/audit`, `/a
 browsers; the vault's are `audit.vault.*` by name; a session joining a domain is one `session.domain`, and the owner taking that back `audit.domain`; the plugins' are `audit.plugin.*` by name, never with a setting's value or
 a word that was read, and `plugin.health` says when a connection needs the owner, fails or works again; a release's steps are
 `release.*` events and the owner's or supervisor's request is `audit.release`; a decision card's are `audit.card.*` (create, answer, withdraw, told,
-lost) and the events `card.expired` and `card.untold`, never with what somebody outside wrote; `lysica.events.failed` when Lysica could not be told that outside events wait; `cut.resumed`, `cut.asked` and `cut.left` what became of work a restart cut, and why. The process logs with a `[fleet-hub]` prefix:
+lost) and the events `card.expired` and `card.untold`, never with what somebody outside wrote; `lysica.events.failed` when Lysica could not be told that outside events wait; `cut.resumed`, `cut.asked` and `cut.left` what became of work a restart cut, and why; `observe.errors` that a feature's calls, or one kind of failure, failed ten times in a day. The process logs with a `[fleet-hub]` prefix:
 where the vault key lives (never the key), what is wrong with the persona file (once; also the event `lysica.persona.failed`), a datastore going up or down (never its URL), socket errors, dropped peers, failed
 requests (a 500 is a hub bug and is logged with its stack), and a plugin's connection by its id, with counts and an error's
 name, never its message. What a computer, a page or fleet-keeper sends that this version cannot read is logged once, by its kind and

@@ -7,6 +7,7 @@ import type { Cuts } from '../cuts/index.ts';
 import type { Digest } from '../digest/index.ts';
 import type { Hub, LysicaKeeper } from '../fleet/index.ts';
 import { Measure } from '../measure/index.ts';
+import { Observe } from '../observe/index.ts';
 import type { MemoryFeed } from '../memory/index.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import { followTasks } from '../workstreams/index.ts';
@@ -22,6 +23,7 @@ import { fleetRoutes } from './fleet.ts';
 import { lysicaRoutes, NO_LYSICA, type LysicaDeps } from './lysica.ts';
 import { measureRoutes } from './measure.ts';
 import { memoryRoutes } from './memory.ts';
+import { observeRoutes } from './observe.ts';
 import { personaRoutes } from './persona.ts';
 import { NO_PLUGINS, pluginRoutes, type PluginDeps } from './plugins.ts';
 import { releaseRoutes } from './release.ts';
@@ -63,6 +65,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
   const shown = new ShownQuestions();
   let unfollowShown = (): void => {};
   const measure = new Measure(hub, { waits: (id) => cards?.shown().some((c) => c.id === id) ?? false });
+  const observe = new Observe(hub, { zone: () => plugins.host?.zone ?? 'UTC' });
   // The owner's accounts as one list over whoever keeps each (E-5): the plugins, and those in a browser.
   const domains = () => hub.domains.config.domains;
   const browserAccounts = new BrowserAccounts(hub, domains);
@@ -75,6 +78,8 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'releases', routes: (r) => releaseRoutes(r, hub) },
     { name: 'resources', routes: (r) => resourceRoutes(r, hub) },
     { name: 'page state', routes: (r) => stateRoutes(r, hub) },
+    // From before anything acts until the last answer is out, also while another hub serves (O-4).
+    { name: 'observe', routes: (r) => observeRoutes(r, observe), start: () => observe.start(), standby: () => observe.write(), stop: () => observe.write(), close: () => observe.close(), answered: (a) => observe.answered(a) },
     // Before whatever acts as it starts (H-12).
     { name: 'measure', routes: (r) => measureRoutes(r, measure), start: () => measure.start(), serve: () => measure.serve(), standby: () => measure.standby(), stop: () => measure.stop() },
     { name: 'lysica', routes: (r) => lysicaRoutes(r, hub, lysica, events.teller), start: () => lysica.run?.start(), stop: () => lysica.run?.stop() },
@@ -104,7 +109,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
 /** The API's whole route table. */
 export function routerOf(features: readonly Feature[]): Router {
   const router = new Router();
-  for (const f of features) f.routes?.(router);
+  for (const f of features) { router.feature = f.name; f.routes?.(router); }
   return router;
 }
 

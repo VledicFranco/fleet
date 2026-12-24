@@ -29,6 +29,12 @@ const bearerOf = (req: http.IncomingMessage) => /^Bearer (\S+)$/.exec(req.header
 
 export function createServer({ hub, auth, webDir, features, grants = null }: ServerOptions): http.Server {
   const router = routerOf(features);
+  /** Tells the features of an answer that is an error (O-4): which route's, who asked and how it ended, and nothing else of the request. */
+  const answered = (req: http.IncomingMessage, status: number, pathname: string, actor: Actor | undefined) => {
+    const route = router.match(req.method ?? '', pathname)?.route, login = req.method === 'POST' && pathname === '/api/login'; // no feature's
+    const caller = route?.credential === 'signature' ? undefined : actor ?? auth.actor(req) ?? undefined; // a signature's caller is nobody
+    for (const f of features) f.answered?.({ feature: route?.feature, route: route ? `${route.method} ${route.path}` : login ? 'POST /api/login' : undefined, caller, status });
+  };
 
   const server = http.createServer(async (req, res) => {
     if (res.headersSent) return; // sent on to the hub that replaced this one (keeper/channel.ts)
@@ -41,6 +47,8 @@ export function createServer({ hub, auth, webDir, features, grants = null }: Ser
     let actor: Actor | undefined;
     try {
       if (!url.pathname.startsWith('/api/')) return serveStatic(webDir, url.pathname, res, hub.handingOver);
+      // Once it ended, whole or cut off. A caller who left before any answer was given none.
+      res.once('close', () => { if (res.headersSent && res.statusCode >= 400) answered(req, res.statusCode, url.pathname, actor); });
       // No password (ADR-013): a browser's request must come from the hub's own page, by a name the hub answers to.
       const refused = auth.browserRefusal(req, url.pathname);
       if (refused) return json(403, { error: refused, refused: true });

@@ -1,6 +1,7 @@
-// What a week of the owner's is and what counts in it (H-12), pure: which day and week a moment is in where they are, how
+// What a week of the owner's is and what counts in it (H-12), pure: which week a day is in, how
 // stretches of time add up when two pages were looked at together, and what of the supervisor's is an act.
 import { LOOKED_PAGES, type FleetEvent, type Looked } from '@fleet/protocol';
+import { addDays } from '../days.ts';
 
 /** From when to when, in ms since 1970. */
 export type Span = [from: number, to: number];
@@ -46,21 +47,6 @@ export const seconds = (spans: readonly Span[]): number => Math.round(union(span
 
 export function isZone(zone: string): boolean {
   try { new Intl.DateTimeFormat('en', { timeZone: zone }); return true; } catch { return false; }
-}
-
-/** The day a moment is in there, `2026-12-22`. */
-export function dayIn(zone: string): (at: number) => string {
-  const format = new Intl.DateTimeFormat('en', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });
-  return (at) => {
-    const of = Object.fromEntries(format.formatToParts(at).map((p) => [p.type, p.value]));
-    return `${of.year}-${of.month}-${of.day}`;
-  };
-}
-
-export function addDays(day: string, n: number): string {
-  const d = new Date(`${day}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
 }
 
 /** The Monday of a day's week. */

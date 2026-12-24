@@ -15,10 +15,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AnyZodObject, ZodTypeAny } from 'zod';
 import {
-  AccountInfo, ConnectionInfo, DecisionCard, Domain, NodeInfo, OutsideEvent, ResourceReading, SessionInfo, STATES_ONLY_TOOLS, Suggestion, TaskInfo, Workstream, WorkstreamEntry,
+  AccountInfo, ConnectionInfo, Counted, DecisionCard, Domain, NodeInfo, OutsideEvent, ResourceReading, SessionInfo, STATES_ONLY_TOOLS, Suggestion, TaskInfo, Workstream, WorkstreamEntry,
   type FleetState,
 } from '@fleet/protocol';
-import { registerCardTools, registerConnectionTools, registerEventTools, registerFleetTools, registerMemoryTools, registerStudioTools, registerTaskTools, registerVaultTools, registerWorkstreamTools } from './index.ts';
+import { registerCardTools, registerConnectionTools, registerEventTools, registerFleetTools, registerMemoryTools, registerObserveTools, registerStudioTools, registerTaskTools, registerVaultTools, registerWorkstreamTools } from './index.ts';
 import { fakeServer, stubClient } from './stub.testkit.ts';
 
 /** No separators, so no spelling of the plant (a tool's name, a slug, JSON) can carry its words without it. */
@@ -82,6 +82,7 @@ const CLEAN: Record<string, readonly [unknown, string]> = {
   'TaskInfo.reason': ['check_failed', 'the hub\'s own word (hub rules/tasks.ts)'],
   'OutsideEvent.source': ['webhook.ci', 'the hub\'s name for a sender the owner set up'],
   'OutsideEvent.decided.ref': ['task:12', 'a typed kind:id reference (EventRef)'],
+  'Counted.days[].tools[].tool': ['mcp__fleet__fleet_keys', 'the name of a tool she herself called, which her conversation has already, as her own computer told it and in a tool name\'s form alone (hub observe/)'],
   'ConnectionInfo.id': ['p1', ID], 'ConnectionInfo.reach.nodeId': ['n1', ID],
   'ConnectionInfo.reach.node': ['alpha', OWNER], 'ConnectionInfo.reach.profile': ['bank', 'the owner\'s name for a browser, letters, digits, _ . - alone (VAULT_NAME)'],
 };
@@ -163,6 +164,7 @@ function plantedHub(choice: Choice, plant: Plant = MARKED): { fleet: FleetState;
   const event = fill(OutsideEvent, 'OutsideEvent', choice, plant);
   const card = fill(DecisionCard, 'DecisionCard', choice, plant);
   const connection = fill(ConnectionInfo, 'ConnectionInfo', choice, plant);
+  const counted = fill(Counted, 'Counted', choice, plant);
   // GET /api/resources adds the node's id to its reading (NodeResources, a TypeScript type over the schema): an id, clean.
   const reading = { ...(fill(ResourceReading, 'ResourceReading', choice, plant) as object), nodeId: 'n1' };
   const fleet = {
@@ -187,6 +189,7 @@ function plantedHub(choice: Choice, plant: Plant = MARKED): { fleet: FleetState;
     if (p === '/api/events' && method === 'GET') return { waiting: 1, sources: [{ id: 'webhook.ci', waiting: 1, problem: plant('/api/events.sources[].problem') }], events: [event] };
     if (p === '/api/cards' && method === 'POST') return card;
     if (p === '/api/connections' && method === 'GET') return { connections: [connection], noDomain: 1, left: [plant('/api/connections.left[]')] };
+    if (p === '/api/observe') return counted;
     if (p === '/api/resources') return { nodes: [reading] };
     if (p === '/api/sessions' && method === 'POST') return sessions[0];
     if (s === 'wait') return { session: sessions[0], timedOut: false };
@@ -216,13 +219,13 @@ const plainHubs = choices.map((choice) => plantedHub(choice, PLAIN));
 function registered({ fleet, route }: ReturnType<typeof plantedHub>) {
   const { tools, server } = fakeServer();
   const c = stubClient([], (method, path) => ({ status: 200, data: route(method, path) }), fleet);
-  for (const register of [registerFleetTools, registerTaskTools, registerWorkstreamTools, registerEventTools, registerCardTools, registerConnectionTools, registerMemoryTools, registerStudioTools, registerVaultTools]) register(server as never, c);
+  for (const register of [registerFleetTools, registerTaskTools, registerWorkstreamTools, registerEventTools, registerCardTools, registerConnectionTools, registerObserveTools, registerMemoryTools, registerStudioTools, registerVaultTools]) register(server as never, c);
   return tools;
 }
 
 /** How each tool of the list is called here, as she would call it. */
 const ARGS: Record<string, Record<string, unknown>> = {
-  fleet_status: {}, fleet_list_sessions: { includeExited: true }, fleet_wait: { session: 's1' },
+  fleet_status: {}, fleet_list_sessions: { includeExited: true }, fleet_wait: { session: 's1' }, fleet_counts: {},
   fleet_spawn: { node: 'n1', cwd: '/w' }, fleet_send_prompt: { session: 's1', text: 'go on' }, fleet_answer_permission: { session: 's1', choice: 1 },
   fleet_interrupt: { session: 's1' }, fleet_keys: { session: 's1', keys: ['enter'] }, fleet_handoff: { session: 's1' }, fleet_probe_usage: { account: 'a1' },
   fleet_kill: { session: 's1' },

@@ -275,6 +275,8 @@ PUT    /api/state/:key {value}          (human only) -> {ok:true}  (400 a bad ke
 DELETE /api/state/:key                  (human only) -> {ok:true}
 GET    /api/measure                     (human only) -> {week: MeasuredWeek, before: MeasuredWeek}  (this week and last: {from, seconds, pages: {[page]: seconds}, asked, answered, acts, uncarded}; see «The owner's week»)
 POST   /api/measure {zone, looked: {page, from, to}[]} (human only) -> {ok:true}  (what a page was looked at, in ms since 1970, and the owner's time zone; at most 1,000 stretches of at most an hour; the same again changes nothing; 400 otherwise; not audited)
+GET    /api/observe?days=&until=        -> Counted {today, since, days: {day, calls, failures, tools}[]}  (what failed, what was refused and the supervisor's tools, in numbers by day,
+                                            the newest first: `days` 1 to 90, default 7, up to the day `until`, default today; 400 otherwise; see «What fails, in numbers»)
 GET    /api/connections?domain=         -> ConnectionList {connections, noDomain, left}  (the owner's accounts outside Fleet, whatever keeps each, all of them
                                             or one domain's; `default`: those in none; see «Connections»; 400 no such domain in the file)
 POST   /api/connections {title, kind, purpose, nodeId, profile, domain?} (human only) -> {id}  (an account used in a browser; 400 a text
@@ -1334,6 +1336,31 @@ How long the owner looked at Fleet, what was asked of them and what the supervis
 - **A week** is Monday to Sunday in the time zone the owner's page last said (UTC until then). Kept through `db.state` (ADR-016):
   `measure.days`, `measure.weeks`, `measure.questions`, `measure.answers`, `measure.zone`.
 - **Seen:** one line under the dock on the canvas, this week's numbers with last week's in brackets.
+
+## What fails, in numbers (O-4)
+What the hub answered with an error, what Fleet could not do and which tools the supervisor used, counted by day. Code:
+`packages/hub/src/observe/` ([why](../packages/hub/src/observe/README.md)), shapes in `packages/protocol/src/observe.ts`. The owner and the supervisor read it, she with `fleet_counts`, and
+nothing of it leaves the hub.
+- **`calls`:** every answer of the API's (`/api/…`) with an error status, by `feature` (the hub's own name for the part, `packages/hub/src/api/features.ts`),
+  `route` (its pattern: `POST /api/sessions/:id/keys`) and `caller`: `refused` for a 4xx or a 503, `failed` for any other 5xx. An address that is no route
+  counts under `none`, and the page's login as `POST /api/login` of no feature. `caller` is who the credential makes them, also where the route is not theirs: `human`, `supervisor`,
+  `system` (a session with its vault token), or `nobody` (no credential the hub takes, and every signed route). Nothing else of a call is kept: no id, no address as it was sent, no
+  word of what was asked or answered.
+- **`failures`:** every event whose kind ends in `.failed`, by `kind`.
+- **`tools`:** every tool call of a supervisor's session that ended, by the tool's name: `done` (`hook.PostToolUse`) or `failed` (`hook.PostToolUseFailure`). Only the
+  computer her session is on is heard. A tool of hers that the hub refused is in `calls` and in `tools`: the two are never added up.
+- **A day** is the owner's, in the time zone their page last said (UTC until then, and on a hub without plugins), by the hub's clock as it hears. `today` goes on; `since` is the first day anything was
+  counted, of those kept (null: nothing was), and no day before it is answered, as nothing is known of it. Days are kept for 90 days.
+- **A day holds 200 rows of each list;** what comes under one more name counts as `other` (a call keeps its feature and its caller), and so does a name that has not the form
+  of one (`COUNTED_NAMES`).
+- **`observe.errors`** `{day, feature | failure, times}` is written once a day for a feature whose calls failed ten times that day, and for a kind of event that came ten times. Refusals never
+  count for it, nor does `other`. The page shows it in the list of events; no card, toast or prompt comes of it.
+- **Kept** through `db.state` (`observe.days`, ADR-016). Counts wait in memory and are written every ten seconds, as the hub stands by, as it stops, and after its last answer: a hub
+  that is killed loses the last ten seconds at most. During a release both hubs count, and add to the same days; until it writes, what one counted is not in what the other answers. A count that cannot be written is
+  one line in the log, is tried again, and changes no answer.
+- **What it does not see:** the page's own files, a WebSocket refused at its upgrade, a request the HTTP parser refused, a caller who hung up before any answer, an answer that began well and
+  broke off, and a tool call of hers whose end Claude Code tells of by no hook. What a computer tells twice, because it was killed before it knew it was heard, counts
+  twice. Whatever holds a node's token, and on her computer any session, can forge what is counted of her tools, and a node the kinds of `session.*`, `account.*` and `node.*` ([threat model](standards/threat-model.md) T-2, T-4).
 
 ## Browser WebSocket `/ws`
 

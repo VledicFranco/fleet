@@ -1,5 +1,6 @@
 // A feature: one ability of the hub behind one shape (ADR-017): its routes, and what it does as the hub's life goes on.
 // features.ts lists them all; the server registers their routes and main.ts runs them.
+import type { Answered } from '../observe/index.ts';
 import type { Router } from './router.ts';
 
 export interface Feature {
@@ -18,6 +19,8 @@ export interface Feature {
   stop?(): void;
   /** Last, once the server is closed. */
   close?(): void | Promise<void>;
+  /** An answer of the API's that is an error has ended, whichever feature's it was (O-4). It must not throw. */
+  answered?(a: Answered): void;
 }
 
 /** Runs every feature through the hub's life, in order, stopping in reverse; one that fails is logged and holds up no other. */

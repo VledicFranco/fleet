@@ -3,10 +3,11 @@
 // which answers are under way. Nothing here ever throws into who made an event.
 import { keysCanAnswer, LookReport, type FleetEvent, type Measured, type MeasuredWeek, type SessionInfo } from '@fleet/protocol';
 import { z } from '@fleet/plugin-kit';
+import { addDays, dayIn } from '../days.ts';
 import { HttpError } from '../errors.ts';
 import { onOutcome, type Hub } from '../fleet/index.ts';
 import { Answers } from './answers.ts';
-import { addDays, dayIn, isAct, isZone, merged, mondayOf, quarters, seconds, TOLD_AFTER, union, type Span } from './rules.ts';
+import { isAct, isZone, merged, mondayOf, quarters, seconds, TOLD_AFTER, union, type Span } from './rules.ts';
 
 /** What another release adds to a record is written back with it. A week from before `uncarded` was counted has no act known to be one. */
 const Counts = z.looseObject({ asked: z.number(), answered: z.number(), acts: z.number(), uncarded: z.number().default(0) });
