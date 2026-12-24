@@ -71,17 +71,18 @@ export function reconnectDelay(code: number, backoff: number): { delay: number; 
   return { delay: backoff, backoff: Math.min(backoff * 2, 10_000) };
 }
 
-/** That the hub's log went back (a backup restored) and its numbers began again lower: how often while the page was open, and the last event it still has as the page had it. */
-export interface LogBack { times: number; to: number }
+/** That the hub's log went back (a backup restored) and its numbers began again lower: how often while the page was open, the last event it still has as the page had it, and when the page saw it. */
+export interface LogBack { times: number; to: number; at: number }
 /**
  * Whether it did since the page had these events of it, and how often then; null: it did not. `now`: its newest events, all of them or all of one session, oldest
  * first. It did where one the page `had` is past their end, or within them another event or none. With none there nothing tells: all may be too old to be kept.
+ * Where the two share none, no event tells which of `now` came since: all of them count as that.
  */
 export function wentBack(before: LogBack | null | undefined, had: readonly FleetEvent[], now: readonly FleetEvent[]): LogBack | null {
   if (!now.length) return null;
   const at = new Map(now.map((e) => [e.id, e.at])), [from, end] = [now[0].id, now.at(-1)!.id];
   if (!had.some((e) => e.id > end || (e.id >= from && at.get(e.id) !== e.at))) return null;
-  return { times: (before?.times ?? 0) + 1, to: had.reduce((m, e) => (at.get(e.id) === e.at ? Math.max(m, e.id) : m), from - 1) };
+  return { times: (before?.times ?? 0) + 1, to: had.reduce((m, e) => (at.get(e.id) === e.at ? Math.max(m, e.id) : m), from - 1), at: Date.now() };
 }
 
 function upsert<T>(list: T[], item: T, key: (x: T) => string): T[] {

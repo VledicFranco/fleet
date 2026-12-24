@@ -115,7 +115,7 @@ export const KEPT = 1000;
  * voice goes on from where it was). `events`: what the hub answered last. `came`: what else of hers this page had, live or in an earlier
  * answer; the newest KEPT of the two stay, for the fleet's own list (data/ws.ts) is the newest of every session and begins anew with each connection. `gap`: her
  * newest event the page had when it asked, after which some may be missing until the hub has answered; null: none is. `back`: the hub's log went
- * back while the page had it (settleHistory).
+ * back while the page had it (overOlderLog, settleHistory).
  */
 export interface History { sid: string; gen: number; load: HistoryLoad; events: FleetEvent[]; came: FleetEvent[]; gap: number | null; back?: LogBack }
 
@@ -137,6 +137,15 @@ export function askHistory(h: History | null, sid: string, gen: number): History
 function newest(h: History): History {
   const from = [...h.events, ...h.came].map((e) => e.id).sort((a, b) => b - a)[KEPT - 1];
   return from === undefined ? h : { ...h, events: h.events.filter((e) => e.id >= from), came: h.came.filter((e) => e.id >= from) };
+}
+
+/**
+ * The hub is back with an older log (a backup restored: `back`, the store's) and greeted with `now`. What the page had of hers that this log does not have goes at once, before
+ * anything new comes under one of its numbers, and whatever the hub then answers: also that it has none of hers. Her answers it greeted with count as there before: her voice says the next.
+ */
+export function overOlderLog(h: History, back: LogBack, now: readonly FleetEvent[]): History {
+  const told = new Set(now.map((e) => e.id)), still = [...h.events, ...h.came].filter((e) => e.id <= back.to && !told.has(e.id));
+  return { ...h, events: [...still, ...now.filter((e) => e.sessionId === h.sid)], came: NO_EVENTS, gap: h.gap && Math.min(h.gap, back.to), back: { ...back, times: (h.back?.times ?? 0) + 1 } };
 }
 
 /** What came of hers just now stays on her page from here on. With nothing new it is `h` itself. */
@@ -175,8 +184,8 @@ export function speechStep(prev: Spoken | null, key: string | null, base: number
  * A history request's result, applied only if it was made for the session still shown: one for a session she moved
  * off (start afresh, a new session) lands nowhere. What the page had stays beside it, unless she did more since than was asked for
  * (HISTORY): what is older than the answer then goes, as on a page just opened, for between the two something would be missing unsaid.
- * All of it goes where the hub's log went back (a backup restored): its numbers began again lower, and what the page had under them would hide
- * what she says now. That is told by what the page had as it asked (`wentBack`): what came since may be later than the answer.
+ * All of it goes where the hub's log went back (a backup restored) and the greeting did not show it (overOlderLog), for more was done since than that holds: the numbers began again
+ * lower, and what the page had under them would hide what she says now. That is told by what the page had as it asked (`wentBack`): what came since may be later than the answer.
  */
 export function settleHistory(h: History | null, sid: string, gen: number, result: { events: FleetEvent[] } | { failed: true }): History | null {
   if (h?.sid !== sid || h.gen !== gen) return h;

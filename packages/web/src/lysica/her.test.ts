@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, DecisionCard, FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { askHistory, canWake, emptyLead, herSession, herStatus, HISTORY, historyView, keepCame, KEPT, newestReply, settleHistory, speechBaseline, speechStep, takesOrders, threadNote, type History, type Spoken } from './her.ts';
+import { askHistory, canWake, emptyLead, herSession, herStatus, HISTORY, historyView, keepCame, KEPT, newestReply, overOlderLog, settleHistory, speechBaseline, speechStep, takesOrders, threadNote, type History, type Spoken } from './her.ts';
 import { whenText } from '../kit/index.ts';
 import { newPage } from '../page.testkit.ts';
 import { commands } from '../commander.testkit.ts';
@@ -170,6 +170,17 @@ test('an answer from an older log than the page has seen (a backup restored) tak
   // The same log: what an answer does not reach back to stays, and so does all of it where the hub has none of hers any more.
   assert.deepEqual(ids(evs('mon', 5, 22, 23, 30)), ['mon 5', 'mon 22', 'mon 23', 'mon 30', 'mon 1']);
   assert.deepEqual(ids([]), ['mon 1', 'mon 5', 'mon 22', 'mon 23']);
+});
+
+test('the hub greets with an older log than the page had: what is not in it goes at once, her answers it greets with were there before, and no gap is left unsaid where she did more since than the page asks for', () => {
+  const evs = (day: string, sessionId: string, ...ids: number[]) => ids.map((id) => ({ id, kind: 'hook.Stop', data: { lastMessage: 'x' }, at: day, sessionId }) as FleetEvent);
+  const had = keepCame(settleHistory(askHistory(null, 'a', 1), 'a', 1, { events: evs('mon', 'a', 1, 5) }), 'a', evs('mon', 'a', 18, 22, 23));
+  const now = overOlderLog(askHistory(had, 'a', 1), { times: 4, to: 20, at: 7 }, [...evs('mon', 'w', 19, 20), ...evs('tue', 'w', 21), ...evs('tue', 'a', 22)]);
+  assert.deepEqual([now.events.map((e) => `${e.at} ${e.id}`), now.came, now.gap, now.load], [['mon 1', 'mon 5', 'mon 18', 'tue 22'], [], 20, 'loaded']);
+  assert.deepEqual([historyView(now, 'a').key, now.back], ['a:1:1', { times: 1, to: 20, at: 7 }], 'her voice begins anew, after the 22 of today');
+  const since = settleHistory(now, 'a', 1, { events: evs('tue', 'a', ...Array.from({ length: HISTORY }, (_, k) => 30 + k)) })!;
+  assert.deepEqual([since.events.length, since.came], [HISTORY, []]);
+  assert.equal(overOlderLog({ ...now, gap: null }, { times: 5, to: 3, at: 8 }, []).gap, null, 'nothing was asked for');
 });
 
 test('no history yet is the same empty list every time (a view built on it does not change each render)', () => {

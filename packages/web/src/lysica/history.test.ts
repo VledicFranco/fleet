@@ -265,6 +265,105 @@ test('one she read, of which the older log knows nothing: it is looked for again
   assert.deepEqual([stands(), at.typed, p.text('lys-back'), p.props('lys-input').value], [['alpha'], ['go on'], null, '']);
 });
 
+test('the older log has nothing of hers at all (a backup from before she was started): none of what she said then is left, and what she says now is shown and said, each once', async () => {
+  const aloud = mock.method(speaker, 'say', async () => undefined);
+  for (let k = 0; k < 5; k++) note('hook.PreToolUse', 'w', { tool: 'Bash' });
+  const backup = [...log];
+  await open();
+  for (const text of ['bravo', 'charlie']) await reply(text);
+  aloud.mock.resetCalls();
+  await away();
+  log = backup;
+  await back();
+  assert.deepEqual([said(), p.props('lys-thread')['data-history']], [[], 'loaded']);
+  for (const text of ['delta', 'echo', 'foxtrot']) await reply(text);
+  assert.deepEqual([said(), aloud.mock.calls.map((c) => String(c.arguments[0]))], [['delta', 'echo', 'foxtrot'], ['delta', 'echo', 'foxtrot']]);
+  aloud.mock.restore();
+});
+
+test('what she says after such an older log, before the hub has answered with her conversation and under a number of before, stays on her page as anything else does', async () => {
+  await open();
+  await others(210); // so that nothing else of hers is among the newest of the whole fleet
+  const backup = [...log];
+  for (const text of ['bravo', 'charlie']) await reply(text);
+  await away();
+  log = backup;
+  const then = { events: log.filter((e) => e.sessionId === 'l') };
+  hub.set('/api/sessions/l/events', async () => { await new Promise((r) => { setTimeout(r, 200); }); return then; });
+  await back();
+  await reply('delta');
+  await wait(300);
+  await others(520);
+  assert.deepEqual(said(), ['alpha', 'delta']);
+});
+
+test('the same words, read before such an older log, or since, and sent again: they wait for her as she is, not for a line that was there', async () => {
+  await open();
+  await others(20);
+  const backup = [...log], at = takesPrompts('l');
+  await type('go on');
+  await tells(takes('go on'));
+  await reply('bravo');
+  at.says = () => ({ accepted: false, queued: true });
+  await type('go on');
+  await wait(50);
+  await away();
+  log = backup;
+  await back();
+  assert.deepEqual(stands(), ['alpha', 'go on', 'sending…']);
+  await tells(takes('go on'));
+  assert.deepEqual(stands(), ['alpha', 'go on']);
+  await type('go on');
+  await reply('delta');
+  assert.deepEqual(stands(), ['alpha', 'go on', 'delta', 'go on', 'sending…']);
+});
+
+test('such an older log that so much was added to since that the hub greets with nothing the page can tell it by: her conversation tells it, and what she took then waits no more', async () => {
+  await open();
+  await others(20);
+  const backup = [...log];
+  for (const text of ['bravo', 'charlie']) await reply(text);
+  takesPrompts('l').says = () => ({ accepted: false, queued: true });
+  await type('go on');
+  await wait(50);
+  await away();
+  log = backup;
+  takes('go on');
+  await reply('delta', true);
+  await others(210, true);
+  await back();
+  assert.deepEqual(stands(), ['alpha', 'go on', 'delta']);
+});
+
+test('sent from her dock and its answer lost: one from before such an older log stands once as she took it, one from after it waits, though she read the same words since', async () => {
+  const at = takesPrompts('l');
+  const dock = async () => { await p.close(); p = await draw(createElement(Dock, { lost: false })); await wait(50); };
+  const panel = async () => { await p.close(); p = await draw(createElement(LysicaView)); await wait(50); };
+  await open();
+  await others(20);
+  const backup = [...log];
+  await reply('bravo');
+  await dock();
+  at.lost = 'back';
+  await type('go on');
+  await away();
+  log = backup;
+  takes('go on');
+  await reply('delta', true);
+  await back();
+  await panel();
+  assert.deepEqual(stands(), ['alpha', 'go on', 'delta']);
+  at.lost = null;
+  await wait(10_000);
+  await dock();
+  at.lost = 'back';
+  await type('go on');
+  await panel();
+  assert.deepEqual(stands(), ['alpha', 'go on', 'delta', 'go on', 'sending…']);
+  at.lost = null;
+  await wait(10_000);
+});
+
 test('nor does one that was sent from elsewhere, her dock or a page before this one, stand twice; and one she read inside a note of Fleet\'s keeps «Send as yours» as the hub says that it went in', async () => {
   const at = takesPrompts('l');
   at.lost = 'back';

@@ -63,7 +63,7 @@ const kept = (): Sending[] => { try { const v = JSON.parse(localStorage.getItem(
 const keep = (all: Sending[]): void => { try { if (all.length) localStorage.setItem(KEY, JSON.stringify(all)); else localStorage.removeItem(KEY); } catch { /* private mode */ } };
 
 /** What of a box's words is on its way: `sending`, some wait for their first answer; `looking`, those whose answer was lost, and any sent after them. */
-export interface OnItsWay { sending: boolean; looking: readonly Pick<Sending, 'text' | 'after'>[] }
+export interface OnItsWay { sending: boolean; looking: readonly Pick<Sending, 'text' | 'after' | 'at'>[] }
 const NOTHING: OnItsWay = { sending: false, looking: [] };
 const boxes = new Map<string, OnItsWay>();
 /** In the order they were sent. */

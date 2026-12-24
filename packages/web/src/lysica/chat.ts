@@ -94,12 +94,21 @@ export const isPrompt = (i: ThreadItem): i is Extract<ThreadItem, { kind: 'you' 
 /**
  * A message of the owner's on its way to her: «sending…» until her session takes it. `id`: this send's own, never its words (the same
  * words sent twice wait as two, each for its own end). `after`: the newest event this page had as it was sent, of any session (the hub
- * numbers them all in one row), so also while her history is on its way; only a prompt after that can be made of it. `read: 'fleets'`: its words stood as whole lines of a note of Fleet's she took, so she read them as Fleet's, never
+ * numbers them all in one row), so also while her history is on its way; only a prompt after that can be made of it. `at`: when it was sent. `read: 'fleets'`: its words stood as whole lines of a note of Fleet's she took, so she read them as Fleet's, never
  * as the owner's (her charter: a note is never the owner speaking). `resends`: the entry read so that this send took the place of.
  * Her computer types no prompt beside a note on its way (node session/note.ts); an older one, or a hub whose wait ran out, can let the
  * two go in as one.
  */
-export interface Pending { id: number; text: string; after: number; read?: 'fleets'; resends?: Pending }
+export interface Pending { id: number; text: string; after: number; at?: number; read?: 'fleets'; resends?: Pending }
+
+/**
+ * What waits by the numbers of a hub's log that went back (a backup restored; data/ws.ts `LogBack`): one sent before the page saw that waits for a prompt after the last
+ * event both have, for what comes now is numbered on from there. One sent later has its number from this log. Unchanged ones are the same objects, and with none changed it is `pending`.
+ */
+export function renumbered(pending: readonly Pending[], back: { to: number; at: number } | null): readonly Pending[] {
+  const old = (p: Pending) => back !== null && (p.at ?? 0) < back.at && p.after > back.to;
+  return pending.some(old) ? pending.map((p) => (old(p) ? { ...p, after: back!.to } : p)) : pending;
+}
 
 /** Whether these words stand as whole lines of a note she took: one or more of its lines, one after another, are those words and no more. */
 function inNote(text: string, note: Extract<ThreadItem, { kind: 'note' }>): boolean {

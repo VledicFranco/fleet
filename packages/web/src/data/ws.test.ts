@@ -230,12 +230,12 @@ test('come back to where the hub is older and answers over http alone, the page 
 test('the hub is back with an older log than the page had (a backup restored): the page knows it by the events it greets with, each time, and up to which one both have; not where they go on, or begin later', async (t) => {
   const evs = (day: string, from: number, to: number) => Array.from({ length: to - from + 1 }, (_, k) => ({ id: from + k, at: day, kind: 'x' }) as FleetEvent);
   await page(t);
-  const { wentBack } = await import('./ws.ts');
+  const { wentBack } = await import('./ws.ts'), at = Date.now();
   assert.deepEqual([[], evs('mon', 1, 9), evs('mon', 5, 12), evs('mon', 30, 40)].map((now) => wentBack(null, evs('mon', 1, 9), now)), [null, null, null, null]);
-  assert.deepEqual(wentBack(null, evs('mon', 1, 9), evs('mon', 1, 6)), { times: 1, to: 6 });
-  assert.deepEqual(wentBack({ times: 1, to: 6 }, evs('mon', 1, 9), [...evs('mon', 4, 6), ...evs('tue', 7, 20)]), { times: 2, to: 6 });
-  assert.deepEqual(wentBack(null, evs('mon', 1, 9), evs('tue', 7, 20)), { times: 1, to: 6 }, 'it does not reach back to one both have');
-  assert.deepEqual(wentBack(null, evs('mon', 1, 9), [...evs('mon', 1, 4), ...evs('mon', 6, 9)]), { times: 1, to: 9 });
+  assert.deepEqual(wentBack(null, evs('mon', 1, 9), evs('mon', 1, 6)), { times: 1, to: 6, at });
+  assert.deepEqual(wentBack({ times: 1, to: 6, at: 1 }, evs('mon', 1, 9), [...evs('mon', 4, 6), ...evs('tue', 7, 20)]), { times: 2, to: 6, at });
+  assert.deepEqual(wentBack(null, evs('mon', 1, 9), evs('tue', 7, 20)), { times: 1, to: 6, at }, 'it does not reach back to one both have');
+  assert.deepEqual(wentBack(null, evs('mon', 1, 9), [...evs('mon', 1, 4), ...evs('mon', 6, 9)]), { times: 1, to: 9, at });
 });
 
 test('an attempt to connect that a silent network took is given up after a few seconds, each after it has longer', async (t) => {

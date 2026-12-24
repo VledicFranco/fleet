@@ -10,9 +10,9 @@ import { ApiError, errorText, lysicaApi, named, notCounted, stillAsked, ui, useC
 import { AskedHere } from '../decisions/index.ts';
 import { askedBy, asksItsFolder, Icon, PageLink, StateBadge, accountLabel, burst, navigate, stateWords, TrustButton, useFleet, useLost, useTick, YES_MS } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
-import { isPrompt, lastReplyId, LINE, newestId, refusedEvent, stillPending, threadFrom, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
+import { isPrompt, lastReplyId, LINE, newestId, refusedEvent, renumbered, stillPending, threadFrom, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
 import { Composer } from './Composer.tsx';
-import { askHistory, canWake, DRIVE_ALL_TITLE, herStatus, HISTORY, historyView, keepCame, markSeen, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
+import { askHistory, canWake, DRIVE_ALL_TITLE, herStatus, HISTORY, historyView, keepCame, markSeen, overOlderLog, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
 import { isNight, moodFor } from './mood.ts';
 import { Thread } from './Thread.tsx';
@@ -26,6 +26,9 @@ export function LysicaView() {
   usePreload(manifest);
   useTick(1000);
   const [hist, setHist] = useState<History | null>(null);
+  const [known, setKnown] = useState(fleet.back);
+  // The hub is back with an older log: what of hers is not in it goes before anything is drawn again, for its numbers are other events' now.
+  if (known !== fleet.back) { setKnown(fleet.back); setHist((h) => (h && fleet.back ? overOlderLog(h, fleet.back, fleet.events) : h)); }
   const [retry, setRetry] = useState(0); // a trigger for "Try again" (the load's number is `loads`)
   const loads = useRef(0); // each load of her history has its number (History.gen)
   const load = useRef<string | null>(null); // the one on show: whose, and after which "Try again"
@@ -76,18 +79,14 @@ export function LysicaView() {
 
   const items = useMemo(() => threadFrom([...shown.events, ...shown.came, ...live]), [shown.events, shown.came, live]);
   const lines = useMemo(() => withoutToasted(items, toasted), [items, toasted]);
+  const back = shown.back ?? fleet.back; // the last time the hub's log went back, as her history or, before there is any, the greeting showed it
   // A message shows as "sending…" until her session says it received it, or that she read it inside a note of Fleet's.
-  useEffect(() => { if (pending.length) setPending((p) => stillPending(p, items)); }, [items]);
-  // The hub's log went back, and numbers what comes anew: what waits for an event waits for one after those both had, and what a toast said is no longer there to be left out.
-  const both = Math.min(shown.back?.to ?? Infinity, fleet.back?.to ?? Infinity);
-  useEffect(() => {
-    if (both === Infinity) return;
-    setToasted((x) => x.filter((id) => id <= both));
-    setPending((p) => stillPending(p.map((x) => ({ ...x, after: Math.min(x.after, both) })), items));
-  }, [shown.back, fleet.back]);
+  useEffect(() => { if (pending.length) setPending((p) => stillPending(renumbered(p, back), items)); }, [items]);
+  // The record of what a toast said is not in that log: its number is another's by now.
+  useEffect(() => { if (back) setToasted((x) => x.filter((id) => id <= back.to)); }, [back?.at]);
   // What a page before this one sent, or her dock, while it is not known whether she has it; her conversation may show it before the hub has said so.
-  const others = useMemo(() => stillPending(looking.filter((x) => !pending.some((p) => p.text === x.text))
-    .map((x, k) => ({ id: -1 - k, text: x.text, after: Math.min(x.after ?? Infinity, both) })), items), [looking, pending, items, both]);
+  const others = useMemo(() => stillPending(renumbered(looking.filter((x) => !pending.some((p) => p.text === x.text))
+    .map((x, k) => ({ id: -1 - k, text: x.text, after: x.after ?? Infinity, at: x.at })), back), items), [looking, pending, items, back?.at]);
 
   // She speaks each new reply that comes to the page by itself (never the ones that were there when her history loaded, nor one that only her
   // history brings, asked for again), from a baseline taken once per load of her history (speechBaseline).
@@ -114,7 +113,7 @@ export function LysicaView() {
   // Each send waits as its own entry (withSent: words read inside a note of Fleet's, sent again, take that one's place); one that fails
   // takes back only itself (withUnsent), and is said once, in its toast: the hub's record of it that its answer names is not shown here (withoutToasted).
   const say = async (text: string) => {
-    const mine: Pending = { id: ++sends.current, text, after: Math.max(newestId(items), newestId(fleet.events)) };
+    const mine: Pending = { id: ++sends.current, text, after: Math.max(newestId(items), newestId(fleet.events)), at: Date.now() };
     setLastTouch(Date.now());
     setPending((p) => withSent(p, mine));
     try {
