@@ -231,7 +231,8 @@ button.hud-count:focus-visible { outline: 2px solid var(--accent); }
   body:has(.hud-notes > .hud-note + .hud-note) .mission:not([data-shape='low']) .mission-foot { max-height: calc(100vh - 190px); max-height: calc(100dvh - 190px); }
 }
 /* What does not fit there goes past its top and never off the foot of the screen, where nothing scrolls. On a short upright phone it fits: of her words three lines stand over what is
-   being written, and under a note one where there is still less, as under an opened tray in a low window (below); then two rows of that. Why words are back scrolls. */
+   being written, and under a note one where there is still less, as under an opened tray in a low window (below); then two rows of that. Why words are back scrolls, and so does why
+   she cannot wake, which is whole on her page. */
 @media (max-width: 1000px) and (max-height: 820px) {
   .mission:not([data-shape='low']) .lys-dock .lys-composer > .error { max-height: 4.5lh; }
 }
@@ -244,6 +245,7 @@ button.hud-count:focus-visible { outline: 2px solid var(--accent); }
   body:has(.hud-notes > .hud-note) .mission:not([data-shape='low']) .lys-dock:has(.lys-composer > .error) textarea { max-height: calc(2lh + 11px); }
 }
 @media (max-width: 1000px) and (max-height: 560px) {
+  .mission:not([data-shape='low']) .lys-dock .lys-dock-status.whole { max-height: 4.5lh; overflow-y: auto; }
   body:has(.hud-notes > .hud-note + .hud-note) .mission:not([data-shape='low']) .lys-dock .lys-said { align-items: center; padding-block: 0; }
   body:has(.hud-notes > .hud-note + .hud-note) .mission:not([data-shape='low']) .lys-dock .lys-said-text { padding: 0; line-height: 44px; -webkit-line-clamp: 1; }
   body:has(.hud-notes > .hud-note + .hud-note) .mission:not([data-shape='low']) .lys-dock textarea { max-height: calc(2lh + 11px); }

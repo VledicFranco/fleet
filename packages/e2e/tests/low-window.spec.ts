@@ -202,11 +202,27 @@ test('while Lysica drives every worker, the note with «Stop driving» lies over
   await answered();
 });
 
-test('on a small upright phone too, under «Stop driving» alone and with the note about a new release beside it, what the owner writes to her, Send and why their words came back stay on the screen, with a permission waiting and seven lines of hers over the line', async ({ browser }) => {
+test('on a small upright phone too, under «Stop driving» alone and with the note about a new release beside it, what the owner writes to her, Send and why their words came back stay on the screen, with a permission waiting and seven lines of hers over the line; and so does what waits, with why she cannot wake under it', async ({ browser }) => {
   const her = await fleet.session('Lysica'), { page, answered } = await low(browser), line = page.getByTestId('lys-input'), why = page.getByTestId('lys-back');
   const LONG = 'and then the docs, word for word as they are written, with every picture and every table, and once that is done the shop, which waits for the new prices since Monday';
   const REASON = 'Keys came into its terminal after this was sent, and it would go in with what they wrote as one: send it again once that is sent or cleared';
   const off: string[] = [];
+  /** What stands off the screen or under a note at each of these sizes. `limit`: up to how high a note may lie over the top of what waits. */
+  const look = async (what: string, limit = 0) => {
+    for (const [width, height] of [[390, 700], [390, 664], [320, 620], [375, 553], [360, 560], [320, 568], [390, 520], [320, 500], [320, 454]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(100);
+      const past = await page.evaluate(() => {
+        const box = (q: string) => document.querySelector(q)?.getBoundingClientRect();
+        const all = { sheet: box('.tray'), said: box('.lys-said'), line: box('.lys-dock textarea'), send: box('.lys-send'), why: box('[data-testid="lys-back"]'), status: box('.lys-dock-status'), wake: box('[data-testid="lys-dock-wake"]') };
+        return Object.entries(all).flatMap(([name, b]) => (b && (b.top < 0 || b.bottom > innerHeight) ? [`${name} ${Math.round(b.top)} to ${Math.round(b.bottom)}`] : []));
+      });
+      const over = await underNotes(page);
+      if (height > limit && await page.evaluate(() => document.querySelector('.tray')!.getBoundingClientRect().top < document.querySelector('.hud-notes')!.getBoundingClientRect().bottom)) over.push('the top of what waits');
+      if (past.length || over.length) off.push(`${width}x${height}, ${what}: off the screen ${past.join(', ') || 'nothing'}; under a note ${over.join(', ') || 'nothing'}`);
+      await page.screenshot({ path: test.info().outputPath(`drives-${width}x${height}-${what.replaceAll(/[ ,]+/g, '-')}.png`), animations: 'disabled' });
+    }
+  };
   await fleet.ok('POST', '/api/lysica/drive', { drive: true });
   await page.route('**/api/sessions/*/prompt', (r) => r.fulfill({ status: 409, json: { mark: (r.request().postDataJSON() as { mark: string }).mark, error: REASON } }));
   for (const notes of [1, 2]) {
@@ -229,25 +245,19 @@ test('on a small upright phone too, under «Stop driving» alone and with the no
         await page.getByTestId('lys-send').tap();
         await expect(why).toContainText('Keys came into its terminal');
       }
-      for (const [width, height] of [[390, 700], [390, 664], [320, 620], [375, 553], [360, 560], [320, 568], [390, 520], [320, 500], [320, 454]]) {
-        const at = `${width}x${height}, ${notes === 1 ? 'one note' : 'both'}, ${writes}`;
-        await page.setViewportSize({ width, height });
-        await page.waitForTimeout(100);
-        const past = await page.evaluate(() => {
-          const box = (q: string) => document.querySelector(q)?.getBoundingClientRect();
-          const all = { sheet: box('.tray'), said: box('.lys-said'), line: box('.lys-dock textarea'), send: box('.lys-send'), why: box('[data-testid="lys-back"]') };
-          return Object.entries(all).flatMap(([what, b]) => (b && (b.top < 0 || b.bottom > innerHeight) ? [`${what} ${Math.round(b.top)} to ${Math.round(b.bottom)}`] : []));
-        });
-        const over = await underNotes(page);
-        // The limit that UX.md states: with both and words that are back there, the name on what waits stands under the second one.
-        const limit = notes === 2 && writes === 'words that came back' && height <= 490;
-        if (!limit && await page.evaluate(() => document.querySelector('.tray')!.getBoundingClientRect().top < document.querySelector('.hud-notes')!.getBoundingClientRect().bottom)) over.push('the top of what waits');
-        if (past.length || over.length) off.push(`${at}: off the screen ${past.join(', ') || 'nothing'}; under a note ${over.join(', ') || 'nothing'}`);
-        await page.screenshot({ path: test.info().outputPath(`drives-${width}x${height}-${notes}-${writes.replaceAll(' ', '-')}.png`), animations: 'disabled' });
-      }
+      // The limit that UX.md states: with both and words that are back there, the name on what waits stands under the second one.
+      await look(`${notes === 1 ? 'one note' : 'both'}, ${writes}`, notes === 2 && writes === 'words that came back' ? 490 : 0);
     }
   }
+  // Why she cannot wake is long: on such a screen four lines of it stand there, and the rest is a swipe away.
+  const reason = 'every account on the-kitchen-computer with headroom is at its session cap; she resumes when a place frees up, or start her afresh', wakes = page.getByTestId('lys-dock-status');
+  await page.route('**/api/lysica', async (route) => { const res = await route.fetch(); await route.fulfill({ json: { ...((await res.json()) as object), session: null, retired: [her.id], keeper: { enabled: true, state: 'waiting', reason, lastError: null, nextTryAt: null } } }); });
+  await page.reload();
+  await expect(wakes).toHaveText(`Can't wake yet: ${reason}`);
+  await expect(page.locator('.hud-notes > .hud-note')).toHaveCount(2);
+  await look('both, why she cannot wake');
   expect(off).toEqual([]);
+  expect(await wakes.evaluate((e) => { e.scrollTop = e.scrollHeight; return [Math.floor(e.clientHeight / parseFloat(getComputedStyle(e).lineHeight)), e.scrollHeight - e.clientHeight - e.scrollTop < 2]; }), 'its lines there, and its end in sight').toEqual([4, true]);
   await fleet.ok('POST', '/api/lysica/drive', { drive: false });
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await answered();
