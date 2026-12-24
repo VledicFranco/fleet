@@ -114,7 +114,7 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   dialog that chooses, makes or changes a persona. What she does without asking (`Rules.tsx`, H-10) is folded under her switch, each rule with
   the button that takes it back; one whose reply was lost says so only where the rule still stands.
 - `session` owns the xterm.js terminal (`Terminal.tsx`; `follow.ts` keeps it at its end), which the keyboard enters with Enter and leaves with F6, and what a
-  session asks above it (`Asks.tsx`), what Claude said last beside it (`LastAnswer.tsx`), what is left to do once it ended, to start a worker again and to take it off the list (`Ended.tsx`), whether its prompt box has a use
+  session asks above it (`Asks.tsx`), the first task it never had, to be put in its prompt box (`FirstPrompt.tsx`), what Claude said last beside it (`LastAnswer.tsx`), what is left to do once it ended, to start a worker again and to take it off the list (`Ended.tsx`), whether its prompt box has a use
   (`box.ts`: not once it ended, unless words stand in it or are on their way), the page a login asks to open
   (`link.ts` reads it from the terminal, `LoginLink.tsx` offers it), the end of a login (`login.ts`), and under it the keys for a hand
   without a keyboard (`KeyBar.tsx`) and the prompt box (`Composer.tsx`), on which stands what became of keys that may be lost

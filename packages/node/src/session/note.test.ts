@@ -283,14 +283,19 @@ test('the box\'s rows as 2.1.353 wrote them on Windows, byte for byte: empty, a 
   }
 });
 
-test('every scene of the two runs of 2.1.353 that were recorded, all their bytes replayed through the mirror, reads as their README says', async () => {
+test('every scene of the runs of 2.1.353 and 2.1.358 that were recorded, all their bytes replayed through the mirror, reads as their READMEs say', async () => {
   // At each scene (an `m` record, the screen settled): e empty, a note goes in; w words; a the agent view; n no box drawn (a setup screen, shell mode, the
   // agent view's hint wrapped at 30 columns). In five, in the order of the scenes.
   const SAYS: Record<string, string | null> = { e: null, w: 'words stand in its prompt box', a: 'its agent view is open: a prompt would start a new agent', n: 'its prompt box is not drawn' };
-  const RUNS = [['run2.jsonl', 'nnnne wweee eawae newew ewwew eewea nee'], ['run3.jsonl', 'eeeww weaaa e']];
+  const RUNS = [
+    ['2026-12-20-box-windows/run2.jsonl', 'nnnne wweee eawae newew ewwew eewea nee'], ['2026-12-20-box-windows/run3.jsonl', 'eeeww weaaa e'],
+    // 2.1.358 shows a hint in an empty box: under its own caret, and under the terminal's cursor (native), in a dark and in light themes.
+    ['2026-12-24-hint-windows/dark.jsonl', 'nnnnn eeeee wwwww ewwww ewwew wenee ewwee aae'], ['2026-12-24-hint-windows/dark-native.jsonl', 'eeeew wwwwe wwwwe wweww eneee wweea ae'],
+    ['2026-12-24-hint-windows/light.jsonl', 'nnnnn neeee wwewe ewwee'], ['2026-12-24-hint-windows/light-native.jsonl', 'eeeww eweew wee'], ['2026-12-24-hint-windows/light-ansi-native.jsonl', 'nnnnn neeee wwe'],
+  ];
   for (const [file, says] of RUNS) {
     const m = new TerminalMirror(120, 40), read: Array<[string, string | null]> = [];
-    for (const line of fs.readFileSync(new URL(`../../../../docs/spikes/tui-web/results/2026-12-20-box-windows/${file}`, import.meta.url), 'utf8').split('\n').filter(Boolean)) {
+    for (const line of fs.readFileSync(new URL(`../../../../docs/spikes/tui-web/results/${file}`, import.meta.url), 'utf8').split('\n').filter(Boolean)) {
       const r = JSON.parse(line);
       if (r.k === 'o') m.write(r.d);
       else if (r.k === 'r') m.resize(r.d.cols, r.d.rows);

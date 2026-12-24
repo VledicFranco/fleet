@@ -1,0 +1,283 @@
+{"t":23,"k":"spawn","d":{"cols":120,"rows":40,"args":["--setting-sources","user"],"envKeys":["ANTHROPIC_API_KEY","APPDATA","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION","CLAUDE_CODE_NATIVE_CURSOR","CLAUDE_CONFIG_DIR","COLORTERM","COMSPEC","DISABLE_AUTOUPDATER","DISABLE_TELEMETRY","HOME","LOCALAPPDATA","NUMBER_OF_PROCESSORS","OS","PATH","PATHEXT","PROCESSOR_ARCHITECTURE","SYSTEMROOT","SystemDrive","TEMP","TERM","TMP","USERPROFILE","WINDIR"]}}
+{"t":32,"k":"o","d":"\u001b[?9001h\u001b[?1004h"}
+{"t":113,"k":"o","d":"\u001b[?25l\u001b[2J\u001b[m\u001b[H\u001b]0;claude\u0007\u001b[?25h"}
+{"t":421,"k":"o","d":"\u001b[?2004h\u001b[?2031h\u001b[?1004h"}
+{"t":435,"k":"o","d":"\u001b]0;Claude Code\u0007"}
+{"t":471,"k":"o","d":"\u001b[?1049h\u001b[2J\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"}
+{"t":471,"k":"o","d":"\u001b[?25l\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;168;168;168mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mOpus 5.6 · API Usage Billing\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168m~\\project\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;255;193;7m\r\n⚠ Remote managed settings failed to load (authentication rejected (401)) · no remote policy applied \u001b[38;2;168;168;168m· /status for       \u001b[m\r\n  \u001b[38;2;168;168;168mdetails\u001b[K\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[100X\u001b[38;2;168;168;168m\u001b[100C◐ medium · /effort  \u001b[38;2;136;136;136m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m❯ \u001b[2mTry \"fix lint errors\"\u001b[22m\u001b[K\u001b[38;2;136;136;136m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m  \u001b[38;2;168;168;168m⏸ manual mode on\u001b[K\u001b[38;3H\u001b[?25h"}
+{"t":482,"k":"o","d":"\u001b[m"}
+{"t":524,"k":"o","d":"\u001b]0;✳ Claude Code\u0007"}
+{"t":525,"k":"o","d":"\u001b[>0q"}
+{"t":525,"k":"o","d":"\u001b[?u\u001b]7501;?\u0007"}
+{"t":545,"k":"o","d":"\u001b[?25l\u001b[38;2;168;168;168m\u001b[40;19H · ? for shortcuts · ← for agents\u001b[38;3H\u001b[?25h"}
+{"t":7053,"k":"m","d":{"name":"09-start"}}
+{"t":7987,"k":"m","d":{"name":"10-hint"}}
+{"t":7989,"k":"i","d":"\u001b[O"}
+{"t":7990,"k":"o","d":"\u001b[?2004h\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"}
+{"t":7990,"k":"o","d":"\u001b[m"}
+{"t":9035,"k":"m","d":{"name":"11-hint-focus-lost"}}
+{"t":9036,"k":"i","d":"\u001b[I"}
+{"t":10078,"k":"m","d":{"name":"12-hint-focus-back"}}
+{"t":10080,"k":"i","d":"h"}
+{"t":10083,"k":"o","d":"\u001b[?25lh\u001b[K\u001b[40;19H\u001b[K\u001b[38;4H\u001b[?25h"}
+{"t":10425,"k":"o","d":"\u001b[?25l\u001b[38;2;255;193;7m\u001b[36;30HSwitched to Manual because your organization's settings didn't load · shift+tab to switch\u001b[38;4H\u001b[?25h"}
+{"t":10437,"k":"o","d":"\u001b[m"}
+{"t":11120,"k":"m","d":{"name":"13-a-letter-over-the-hint"}}
+{"t":11122,"k":"i","d":"i"}
+{"t":11124,"k":"o","d":"i"}
+{"t":12171,"k":"m","d":{"name":"14-word"}}
+{"t":12172,"k":"i","d":"\u001b[O"}
+{"t":13227,"k":"m","d":{"name":"15-word-focus-lost"}}
+{"t":13229,"k":"i","d":"\u001b[I"}
+{"t":13354,"k":"i","d":"\u001b[H"}
+{"t":13355,"k":"o","d":"\u001b[?25l\u001b[38;3H\u001b[?25h"}
+{"t":14400,"k":"m","d":{"name":"16-home-focus-back"}}
+{"t":14403,"k":"i","d":"\u001b[O"}
+{"t":15469,"k":"m","d":{"name":"17-home-focus-lost"}}
+{"t":15472,"k":"i","d":"\u001b[I"}
+{"t":15603,"k":"i","d":"\u001b[F"}
+{"t":15607,"k":"o","d":"\u001b[2C"}
+{"t":15727,"k":"i","d":""}
+{"t":15734,"k":"o","d":"\b\u001b[K"}
+{"t":15853,"k":"i","d":""}
+{"t":15863,"k":"o","d":"\u001b[?25l\u001b[2m\bTry \"fix lint errors\"\u001b[38;2;168;168;168m\u001b[22m\u001b[40;19H · ? for shortcuts\u001b[38;3H\u001b[?25h"}
+{"t":15880,"k":"o","d":"\u001b[m"}
+{"t":16905,"k":"m","d":{"name":"18-typed-and-deleted"}}
+{"t":16907,"k":"i","d":"T"}
+{"t":16910,"k":"o","d":"\u001b[?25lT\u001b[K\u001b[40;19H\u001b[K\u001b[38;4H\u001b[?25h"}
+{"t":16966,"k":"i","d":"r"}
+{"t":16968,"k":"o","d":"r"}
+{"t":17030,"k":"i","d":"y"}
+{"t":17032,"k":"o","d":"y"}
+{"t":17093,"k":"i","d":" "}
+{"t":17095,"k":"o","d":"\u001b[1C"}
+{"t":17157,"k":"i","d":"\""}
+{"t":17158,"k":"o","d":"\""}
+{"t":17219,"k":"i","d":"f"}
+{"t":17221,"k":"o","d":"f"}
+{"t":17281,"k":"i","d":"i"}
+{"t":17282,"k":"o","d":"i"}
+{"t":17342,"k":"i","d":"x"}
+{"t":17344,"k":"o","d":"x"}
+{"t":17405,"k":"i","d":" "}
+{"t":17407,"k":"o","d":"\u001b[1C"}
+{"t":17481,"k":"i","d":"l"}
+{"t":17482,"k":"o","d":"l"}
+{"t":17544,"k":"i","d":"i"}
+{"t":17546,"k":"o","d":"i"}
+{"t":17607,"k":"i","d":"n"}
+{"t":17609,"k":"o","d":"n"}
+{"t":17670,"k":"i","d":"t"}
+{"t":17671,"k":"o","d":"t"}
+{"t":17732,"k":"i","d":" "}
+{"t":17734,"k":"o","d":"\u001b[1C"}
+{"t":17793,"k":"i","d":"e"}
+{"t":17795,"k":"o","d":"e"}
+{"t":17855,"k":"i","d":"r"}
+{"t":17856,"k":"o","d":"r"}
+{"t":17919,"k":"i","d":"r"}
+{"t":17920,"k":"o","d":"r"}
+{"t":17981,"k":"i","d":"o"}
+{"t":17982,"k":"o","d":"o"}
+{"t":18043,"k":"i","d":"r"}
+{"t":18045,"k":"o","d":"r"}
+{"t":18106,"k":"i","d":"s"}
+{"t":18107,"k":"o","d":"s"}
+{"t":18168,"k":"i","d":"\""}
+{"t":18169,"k":"o","d":"\""}
+{"t":18426,"k":"o","d":"\u001b[?25l\u001b[36;30H\u001b[K\u001b[38;24H\u001b[?25h"}
+{"t":19153,"k":"m","d":{"name":"19-words-exactly-like-a-hint"}}
+{"t":19154,"k":"i","d":"\u001b[O"}
+{"t":20204,"k":"m","d":{"name":"20-the-same-focus-lost"}}
+{"t":20205,"k":"i","d":"\u001b[I"}
+{"t":20330,"k":"i","d":"\u001b[H"}
+{"t":20331,"k":"o","d":"\u001b[?25l\u001b[38;3H\u001b[?25h"}
+{"t":21371,"k":"m","d":{"name":"21-the-same-home"}}
+{"t":21372,"k":"i","d":"\u001b[O"}
+{"t":22417,"k":"m","d":{"name":"22-the-same-home-focus-lost"}}
+{"t":22418,"k":"i","d":"\u001b[I"}
+{"t":22540,"k":"i","d":"\u0003"}
+{"t":22543,"k":"o","d":"\u001b[?25l\u001b[2mTry \"fix lint errors\"\u001b[38;2;168;168;168m\u001b[22m\u001b[40;3Hctrl+c again t\u001b[1C exit\u001b[38;3H\u001b[?25h"}
+{"t":22556,"k":"o","d":"\u001b[m"}
+{"t":23344,"k":"o","d":"\u001b[?25l\u001b[38;2;168;168;168m\u001b[40;3H⏸ manual mode \u001b[1Cn · ? for shortcuts\u001b[38;3H\u001b[?25h"}
+{"t":23367,"k":"o","d":"\u001b[m"}
+{"t":23587,"k":"m","d":{"name":"23-ctrl-c-emptied"}}
+{"t":23588,"k":"i","d":"\u001b[200~Try \"fix lint errors\"\u001b[201~"}
+{"t":23591,"k":"o","d":"\u001b[?25lTry \"fix lint errors\"\u001b[40;19H\u001b[K\u001b[38;24H\u001b[?25h"}
+{"t":24628,"k":"m","d":{"name":"24-the-same-pasted"}}
+{"t":24629,"k":"i","d":"\u001b[H"}
+{"t":24631,"k":"o","d":"\u001b[?25l\u001b[38;3H\u001b[?25h"}
+{"t":25673,"k":"m","d":{"name":"25-home-on-it"}}
+{"t":25674,"k":"i","d":"\u0003"}
+{"t":25676,"k":"o","d":"\u001b[?25l\u001b[2mTry \"fix lint errors\"\u001b[38;2;168;168;168m\u001b[22m\u001b[40;3Hctrl+c again t\u001b[1C exit\u001b[38;3H\u001b[?25h"}
+{"t":26478,"k":"o","d":"\u001b[?25l\u001b[m\u001b[38;2;168;168;168m\u001b[40;3H⏸ manual mode \u001b[1Cn · ? for shortcuts\u001b[38;3H\u001b[?25h"}
+{"t":26498,"k":"o","d":"\u001b[m"}
+{"t":26716,"k":"m","d":{"name":"26-ctrl-c-emptied"}}
+{"t":26718,"k":"i","d":"\u001b[200~the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs the quick brown fox jumps over the lazy dog while the build runs \u001b[201~"}
+{"t":26722,"k":"o","d":"\u001b[?25l[Pasted text #1]\u001b[K\u001b[38;2;168;168;168m\u001b[40;3Hpaste \u001b[1Cgain to expand\u001b[K\u001b[38;19H\u001b[?25h"}
+{"t":26731,"k":"o","d":"\u001b[m"}
+{"t":28370,"k":"m","d":{"name":"27-a-long-paste"}}
+{"t":28371,"k":"i","d":"\u0003"}
+{"t":28373,"k":"o","d":"\u001b[?25l\u001b[2m\u001b[38;3HTry \"fix lint errors\"\u001b[38;2;168;168;168m\u001b[22m\u001b[40;3Hctrl+c again to exit\u001b[K\u001b[38;3H\u001b[?25h"}
+{"t":28385,"k":"o","d":"\u001b[m"}
+{"t":29174,"k":"o","d":"\u001b[?25l\u001b[38;2;168;168;168m\u001b[40;3H⏸ manual mode \u001b[1Cn · ? for shortcuts\u001b[38;3H\u001b[?25h"}
+{"t":29193,"k":"o","d":"\u001b[m"}
+{"t":29412,"k":"i","d":"/"}
+{"t":29417,"k":"o","d":"\u001b[?25l\u001b[38;2;177;185;249m\u001b[32;3H❯ /add-dir                    Add a working directory\u001b[38;2;168;168;168m\u001b[33;3H  /auto-mode-setup            Teach auto mode about your environment\u001b[34;3H  /autocompact                Set how full the context gets before auto-summarizing\u001b[35;3H  /background                 Send this session to the background and free the terminal\u001b[36;3H  /branch                     Create a branch of the current conversation at this point\u001b[m\u001b[38;3H/\u001b[K\u001b[40;19H\u001b[K\u001b[38;4H\u001b[?25h"}
+{"t":29536,"k":"i","d":"c"}
+{"t":29539,"k":"o","d":"\u001b[?25l\u001b[38;2;177;185;249m\u001b[1m\u001b[32;6Hc\u001b[22m\u001b[1C     \u001b[20CMove this session to a new working dire\u001b[1mc\u001b[22mtory\u001b[m\u001b[1m\u001b[33;6Hc\u001b[38;2;168;168;168m\u001b[22mopy\u001b[11X\u001b[m\u001b[1m\u001b[23CC\u001b[38;2;168;168;168m\u001b[22mopy the last resp\u001b[1Cnse to clipboard (/copy 2 for the one before)\u001b[m\u001b[1m\u001b[34;6Hc\u001b[38;2;168;168;168m\u001b[22mlear      \u001b[17Ctart a\u001b[1Cnew session with\u001b[1Cempty \u001b[m\u001b[1mc\u001b[38;2;168;168;168m\u001b[22mont\u001b[1Cxt; loops carry over, and the old one stays in\u001b[m\u001b[35;3H\u001b[30X\u001b[38;2;168;168;168m\u001b[30C/resume\u001b[K\u001b[m\u001b[1m\u001b[36;6Hc\u001b[38;2;168;168;168m\u001b[22molor \u001b[21CSet \u001b[1Che prompt bar\u001b[m\u001b[1m\u001b[1Cc\u001b[38;2;168;168;168m\u001b[22molor for \u001b[1Chis s\u001b[1Cs\u001b[1Cion\u001b[K\u001b[m\u001b[38;4Hc\u001b[?25h"}
+{"t":29661,"k":"i","d":"o"}
+{"t":29664,"k":"o","d":"\u001b[?25l\u001b[38;2;177;185;249m\u001b[1m\u001b[32;7Ho\u001b[22mpy\u001b[1m\u001b[23CCo\u001b[22mpy\u001b[3Ce last response\u001b[1Cto clipboard (/copy 2 for the one before)\u001b[m\u001b[1m\u001b[33;7Ho\u001b[38;2;168;168;168m\u001b[22mlor\u001b[22CSet the prompt bar \u001b[m\u001b[1mco\u001b[38;2;168;168;168m\u001b[22mlor for this sessi\u001b[1Cn\u001b[K\u001b[m\u001b[1m\u001b[34;7Ho\u001b[38;2;168;168;168m\u001b[22mnfig\u001b[21COpen setting\u001b[m\u001b[1C\u001b[K\u001b[38;2;168;168;168m\u001b[35;3H  /\u001b[m\u001b[1mco\u001b[38;2;168;168;168m\u001b[22mmpact                    F\u001b[2Ce up \u001b[m\u001b[1mco\u001b[38;2;168;168;168m\u001b[22mntext by summarizing the conversation so far\u001b[m\u001b[1m\u001b[36;7Ho\u001b[38;2;168;168;168m\u001b[22mntext\u001b[21Chow what fills the \u001b[m\u001b[1mco\u001b[38;2;168;168;168m\u001b[22mntext\u001b[K\u001b[m\u001b[38;5Ho\u001b[?25h"}
+{"t":29785,"k":"i","d":"m"}
+{"t":29788,"k":"o","d":"\u001b[?25l\u001b[38;2;177;185;249m\u001b[1m\u001b[32;8Hm\u001b[22mpact\u001b[20CFree\u001b[1Cup context by summarizing the conversation so far\u001b[K\u001b[38;2;168;168;168m\u001b[33;6Haut\u001b[m\u001b[1m\u001b[1Ccom\u001b[38;2;168;168;168m\u001b[22mpact\u001b[20Chow\u001b[1Cfull \u001b[1Che context\u001b[1Cgets befor\u001b[1C auto-summarizing\u001b[34;6Hupdate-config\u001b[14CCha\u001b[1Cge settings: hooks, permissions, environment variables\u001b[35;6Hcode-review\u001b[16CReview the current\u001b[1Cdiff or a PR for bugs\u001b[K\u001b[36;6Hclaude-api\u001b[17CBuild and\u001b[1Cdebug\u001b[1Capps that use the Claude API\u001b[m\u001b[38;6Hm\u001b[?25h"}
+{"t":29910,"k":"i","d":"p"}
+{"t":29912,"k":"o","d":"\u001b[?25l\u001b[38;2;177;185;249m\u001b[1m\u001b[32;9Hp\u001b[m\u001b[1m\u001b[33;13Hp\u001b[38;2;168;168;168m\u001b[22m\u001b[34;6Hcopy\u001b[9X\u001b[24Copy the last resp\u001b[1Cnse to cl\u001b[1Cpboard (/copy 2 for\u001b[1Cthe one before)\u001b[35;6Hfew\u001b[1Cr-permission-prompts\u001b[3CPre-approve saf\u001b[1C read-only\u001b[1Ccommands\u001b[2Cased on your usage\u001b[m\u001b[38;7Hp\u001b[?25h"}
+{"t":31561,"k":"m","d":{"name":"28-a-command-half-typed"}}
+{"t":31562,"k":"i","d":"\u0003"}
+{"t":31566,"k":"o","d":"\u001b[?25l\u001b[32;3H\u001b[K\n\u001b[K\n\u001b[K\n\u001b[K\n\u001b[K\u001b[2m\u001b[38;3HTry \"fix lint errors\"\u001b[38;2;168;168;168m\u001b[22m\u001b[40;3Hctrl+c again t\u001b[1C exit\u001b[38;3H\u001b[?25h"}
+{"t":31577,"k":"o","d":"\u001b[m"}
+{"t":32366,"k":"o","d":"\u001b[?25l\u001b[38;2;168;168;168m\u001b[40;3H⏸ manual mode \u001b[1Cn · ? for shortcuts\u001b[38;3H\u001b[?25h"}
+{"t":32387,"k":"o","d":"\u001b[m"}
+{"t":32605,"k":"m","d":{"name":"29-ctrl-c-emptied"}}
+{"t":32606,"k":"i","d":"!"}
+{"t":32609,"k":"o","d":"\u001b[?25l\u001b[38;2;253;93;177m\u001b[37;1H────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────! \r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[40;3H! for shell mode\u001b[K\u001b[38;3H\u001b[?25h"}
+{"t":32619,"k":"o","d":"\u001b[m"}
+{"t":33647,"k":"m","d":{"name":"30-shell-mode"}}
+{"t":33648,"k":"i","d":""}
+{"t":33651,"k":"o","d":"\u001b[?25l\u001b[38;2;136;136;136m\u001b[37;1H────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m❯ \u001b[38;2;136;136;136m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[38;2;168;168;168m\u001b[40;3H⏸ manual mode on · ? for shortcuts\u001b[38;3H\u001b[?25h"}
+{"t":33662,"k":"o","d":"\u001b[m"}
+{"t":34695,"k":"m","d":{"name":"31-backspace"}}
+{"t":35614,"k":"r","d":{"cols":22,"rows":30}}
+{"t":35615,"k":"o","d":"\u001b[?25l\u001b[8;30;22t\u001b[H\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[38;2;136;136;136m\r\n──────────────────────\u001b[m❯ \u001b[2mTry \"fix lint errors\u001b[30;3H\u001b[?25h\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"}
+{"t":35618,"k":"o","d":"\u001b[22m\u001b[?25l\u001b[2J"}
+{"t":35628,"k":"o","d":"\u001b[H\u001b[K\r\n           \u001b[K\u001b[1mClaude Code\u001b[22m\r\n\u001b[11X\u001b[38;2;168;168;168m\u001b[11Cv2.1.358   \u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[38;2;168;168;168mOpus 5.6   \u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mAPI Usage  \u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168mBilling    \u001b[m\r\n\u001b[11X\u001b[38;2;168;168;168m\u001b[11C~\\project  \u001b[m\r\n\u001b[K\u001b[38;2;255;193;7m\r\n⚠ Remote managed      \u001b[m\r\n  \u001b[38;2;255;193;7msettings failed to  \u001b[m\r\n  \u001b[38;2;255;193;7mload (authentication\u001b[m  \u001b[38;2;255;193;7mrejected (401)) ·   \u001b[m\r\n  \u001b[38;2;255;193;7mno remote policy    \u001b[m\r\n  \u001b[38;2;255;193;7mapplied \u001b[38;2;168;168;168m· /status   \u001b[m\r\n  \u001b[38;2;168;168;168mfor details\u001b[K\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[38;2;136;136;136m\r\n──────────────────────\u001b[m❯ \u001b[2mTry \"fix lint error…\u001b[38;2;136;136;136m\u001b[22m──────────────────────\u001b[m  \u001b[38;2;168;168;168m⏸ manual mode on ·  \u001b[28;3H\u001b[?25h"}
+{"t":37633,"k":"m","d":{"name":"40-narrow-the-hint-wraps"}}
+{"t":37634,"k":"i","d":"\u001b[O"}
+{"t":38678,"k":"m","d":{"name":"41-focus-lost"}}
+{"t":38679,"k":"i","d":"\u001b[I"}
+{"t":38740,"k":"i","d":"T"}
+{"t":38743,"k":"o","d":"\u001b[mT                   \u001b[30;19H    \u001b[28;4H"}
+{"t":38802,"k":"i","d":"r"}
+{"t":38804,"k":"o","d":"r"}
+{"t":38865,"k":"i","d":"y"}
+{"t":38866,"k":"o","d":"y"}
+{"t":38927,"k":"i","d":" "}
+{"t":38928,"k":"o","d":"\u001b[1C"}
+{"t":38988,"k":"i","d":"\""}
+{"t":38990,"k":"o","d":"\""}
+{"t":39052,"k":"i","d":"c"}
+{"t":39053,"k":"o","d":"c"}
+{"t":39115,"k":"i","d":"r"}
+{"t":39116,"k":"o","d":"r"}
+{"t":39176,"k":"i","d":"e"}
+{"t":39178,"k":"o","d":"e"}
+{"t":39238,"k":"i","d":"a"}
+{"t":39239,"k":"o","d":"a"}
+{"t":39300,"k":"i","d":"t"}
+{"t":39302,"k":"o","d":"t"}
+{"t":39363,"k":"i","d":"e"}
+{"t":39364,"k":"o","d":"e"}
+{"t":39425,"k":"i","d":" "}
+{"t":39427,"k":"o","d":"\u001b[1C"}
+{"t":39488,"k":"i","d":"a"}
+{"t":39489,"k":"o","d":"a"}
+{"t":39550,"k":"i","d":" "}
+{"t":39551,"k":"o","d":"\u001b[1C"}
+{"t":39612,"k":"i","d":"u"}
+{"t":39613,"k":"o","d":"u"}
+{"t":39675,"k":"i","d":"t"}
+{"t":39676,"k":"o","d":"t"}
+{"t":39737,"k":"i","d":"i"}
+{"t":39739,"k":"o","d":"i"}
+{"t":39799,"k":"i","d":"l"}
+{"t":39800,"k":"o","d":"l"}
+{"t":39860,"k":"i","d":" "}
+{"t":39862,"k":"o","d":"\u001b[?25l\u001b[38;2;136;136;136m\u001b[26;1H──────────────────────\u001b[m❯ Try \"create a util                        \u001b[28;3H\u001b[?25h"}
+{"t":39922,"k":"i","d":"l"}
+{"t":39923,"k":"o","d":"l"}
+{"t":39984,"k":"i","d":"o"}
+{"t":39986,"k":"o","d":"o"}
+{"t":40047,"k":"i","d":"g"}
+{"t":40049,"k":"o","d":"g"}
+{"t":40111,"k":"i","d":"g"}
+{"t":40112,"k":"o","d":"g"}
+{"t":40173,"k":"i","d":"i"}
+{"t":40174,"k":"o","d":"i"}
+{"t":40235,"k":"i","d":"n"}
+{"t":40236,"k":"o","d":"n"}
+{"t":40297,"k":"i","d":"g"}
+{"t":40298,"k":"o","d":"g"}
+{"t":40359,"k":"i","d":"."}
+{"t":40360,"k":"o","d":"."}
+{"t":40421,"k":"i","d":"p"}
+{"t":40423,"k":"o","d":"p"}
+{"t":40482,"k":"i","d":"y"}
+{"t":40484,"k":"o","d":"y"}
+{"t":40545,"k":"i","d":" "}
+{"t":40546,"k":"o","d":"\u001b[1C"}
+{"t":40607,"k":"i","d":"t"}
+{"t":40608,"k":"o","d":"t"}
+{"t":40668,"k":"i","d":"h"}
+{"t":40670,"k":"o","d":"h"}
+{"t":40729,"k":"i","d":"a"}
+{"t":40730,"k":"o","d":"a"}
+{"t":40790,"k":"i","d":"t"}
+{"t":40791,"k":"o","d":"t"}
+{"t":40852,"k":"i","d":"\""}
+{"t":40854,"k":"o","d":"\""}
+{"t":41837,"k":"m","d":{"name":"42-words-exactly-like-it"}}
+{"t":41839,"k":"i","d":"\u001b[H"}
+{"t":41840,"k":"o","d":"\u001b[?25l\u001b[28;3H\u001b[?25h"}
+{"t":42877,"k":"m","d":{"name":"43-home"}}
+{"t":42878,"k":"i","d":"\u0003"}
+{"t":42880,"k":"o","d":"\u001b[?25l\u001b[2m\u001b[27;3HTry \"fix lint error…\u001b[38;2;136;136;136m\u001b[22m──────────────────────\u001b[m  \u001b[38;2;168;168;168mctrl+c again to     \u001b[30;3Hexit\u001b[K\u001b[27;3H\u001b[?25h"}
+{"t":42892,"k":"o","d":"\u001b[m"}
+{"t":43682,"k":"o","d":"\u001b[?25l\u001b[26;1H                      \u001b[38;2;136;136;136m──────────────────────\u001b[m❯ \u001b[2mTry \"fix lint error…\u001b[38;2;136;136;136m\u001b[22m──────────────────────\u001b[38;2;168;168;168m\u001b[30;3H⏸ manual mode on ·\u001b[28;3H\u001b[?25h"}
+{"t":43699,"k":"o","d":"\u001b[m"}
+{"t":43918,"k":"m","d":{"name":"44-ctrl-c-emptied"}}
+{"t":43919,"k":"r","d":{"cols":120,"rows":40}}
+{"t":43920,"k":"o","d":"\u001b[?25l\u001b[H\u001b[K\r\n           \u001b[11X\u001b[1mClaude Code                                                                                                  \u001b[22m\r\n\u001b[11X\u001b[38;2;168;168;168m\u001b[11Cv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[38;2;168;168;168mOpus 5.6\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mAPI Usage\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168mBilling\u001b[K\u001b[m\r\n\u001b[11X\u001b[38;2;168;168;168m\u001b[11C~\\project\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;255;193;7m\r\n⚠ Remote managed\u001b[K\u001b[m\r\n  \u001b[38;2;255;193;7msettings failed to\u001b[K\u001b[m\r\n  \u001b[38;2;255;193;7mload (authentication                                                                                                  \u001b[m  \u001b[38;2;255;193;7mrejected (401)) ·\u001b[K\u001b[m\r\n  \u001b[38;2;255;193;7mno remote policy\u001b[K\u001b[m\r\n  \u001b[38;2;255;193;7mapplied \u001b[38;2;168;168;168m· /status\u001b[K\u001b[m\r\n  \u001b[38;2;168;168;168mfor details\u001b[K\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n                                                                                                                        \u001b[38;2;136;136;136m──────────────────────                                                                                                  \u001b[m❯ \u001b[2mTry \"fix lint error…                                                                                                  \u001b[38;2;136;136;136m\u001b[22m──────────────────────                                                                                                  \u001b[m  \u001b[38;2;168;168;168m⏸ manual mode on ·\u001b[K\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[28;3H\u001b[?25h"}
+{"t":43920,"k":"o","d":"\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"}
+{"t":43923,"k":"o","d":"\u001b[?25l\u001b[2J"}
+{"t":43934,"k":"o","d":"\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;168;168;168mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mOpus 5.6 · API Usage Billing\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168m~\\project\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;255;193;7m\r\n⚠ Remote managed settings failed to load (authentication rejected (401)) · no remote policy applied \u001b[38;2;168;168;168m· /status for       \u001b[m\r\n  \u001b[38;2;168;168;168mdetails\u001b[K\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[38;2;136;136;136m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m❯ \u001b[2mTry \"fix lint errors\"\u001b[22m\u001b[K\u001b[38;2;136;136;136m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m  \u001b[38;2;168;168;168m⏸ manual mode on · ? for shortcuts\u001b[K\u001b[38;3H\u001b[?25h"}
+{"t":45938,"k":"m","d":{"name":"45-back-to-120"}}
+{"t":45939,"k":"i","d":"\u001b[D"}
+{"t":45977,"k":"o","d":"\u001b[>4m\u001b[?2031l\u001b[?2004l\u001b[m"}
+{"t":45983,"k":"o","d":"\u001b[?2004h\u001b[?2031h\u001b[?1004h"}
+{"t":45984,"k":"o","d":"\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"}
+{"t":45985,"k":"o","d":"\u001b[?25l\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;168;168;168mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mNew sessions: Opus 5.6 · medium effort · ~\\project\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168m2 awaiting input\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[38;2;168;168;168mYour session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;177;185;249m\r\n❯ \u001b[1mNeeds input\u001b[m\u001b[K\r\n  \u001b[38;2;255;193;7m✻ \u001b[m\u001b[1mcurrent session\u001b[22m  \u001b[38;2;168;168;168msend a prompt to start                                                                           0s\u001b[m  \u001b[38;2;255;193;7m✻ \u001b[38;2;168;168;168mnew session      send a prompt to start                                                                           1m\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[38;2;168;168;168m\u001b[22m❯ \u001b[m\u001b[7md\u001b[38;2;168;168;168m\u001b[27mescribe a task for a new session\u001b[K\u001b[m\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[22m  \u001b[38;2;168;168;168menter to collapse · ? for shortcuts\u001b[K\u001b[83C\u001b[m\u001b[2J"}
+{"t":45999,"k":"o","d":"\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;168;168;168mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mNew sessions: Opus 5.6 · medium effort · ~\\project\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168m2 awaiting input\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[38;2;168;168;168mYour session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;177;185;249m\r\n❯ \u001b[1mNeeds input\u001b[m\u001b[K\r\n  \u001b[38;2;255;193;7m✻ \u001b[m\u001b[1mcurrent session\u001b[22m  \u001b[38;2;168;168;168msend a prompt to start                                                                           0s\u001b[m  \u001b[38;2;255;193;7m✻ \u001b[38;2;168;168;168mnew session      send a prompt to start                                                                           1m\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[38;2;168;168;168m\u001b[22m❯ \u001b[m\u001b[7md\u001b[38;2;168;168;168m\u001b[27mescribe a task for a new session\u001b[K\u001b[m\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[22m  \u001b[38;2;168;168;168menter to collapse · ? for shortcuts\u001b[K\u001b]0;2 awaiting input · claude agents\u0007\u001b[83C"}
+{"t":46030,"k":"o","d":"\u001b[m\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;168;168;168mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mNew sessions: Opus 5.6 · medium effort · ~\\project\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168m2 awaiting input\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[38;2;168;168;168mYour session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[1mNeeds input\u001b[22m\u001b[K\u001b[38;2;177;185;249m\r\n❯ \u001b[38;2;255;193;7m✻ \u001b[38;2;177;185;249m\u001b[1mcurrent session\u001b[m  \u001b[38;2;168;168;168mproject                                                                                          0s\u001b[m  \u001b[38;2;255;193;7m✻ \u001b[38;2;168;168;168mnew session      send a prompt to start                                                                           1m\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[38;2;168;168;168m\u001b[22m❯ \u001b[m\u001b[7md\u001b[38;2;168;168;168m\u001b[27mescribe a task for a new session\u001b[K\u001b[m\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[22m  \u001b[38;2;168;168;168menter to return · space to reply · ctrl+x to remove · ? for shortcuts\u001b[K\u001b[49C"}
+{"t":46035,"k":"o","d":"\u001b[>0q"}
+{"t":46046,"k":"o","d":"\u001b[m\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;168;168;168mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mNew sessions: Opus 5.6 · medium effort · ~\\project\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168m1 awaiting input · 1 completed\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[38;2;168;168;168mYour session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[1mNeeds input\u001b[22m\u001b[K\u001b[38;2;177;185;249m\r\n❯ \u001b[38;2;255;193;7m✻ \u001b[38;2;177;185;249m\u001b[1mcurrent session\u001b[m  \u001b[38;2;168;168;168mproject                                                                                          0s\u001b[m                                                                                                                          \u001b[1mCompleted\u001b[22m\u001b[K\r\n  \u001b[38;2;255;107;128m∙ \u001b[38;2;168;168;168mbg               (idle — send a prompt to start)                                                                  0s\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[38;2;168;168;168m\u001b[22m❯ \u001b[m\u001b[7md\u001b[38;2;168;168;168m\u001b[27mescribe a task for a new session\u001b[K\u001b[m\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[22m  \u001b[38;2;168;168;168menter to return · space to reply · ctrl+x to remove · ? for shortcuts\u001b[K\u001b]0;1 awaiting input · claude agents\u0007\u001b[49C"}
+{"t":46061,"k":"o","d":"\u001b[m\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;168;168;168mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mNew sessions: Opus 5.6 · medium effort · ~\\project\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168m1 awaiting input · 1 completed\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[38;2;168;168;168mYour session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[1mNeeds input\u001b[22m\u001b[K\u001b[38;2;177;185;249m\r\n❯ \u001b[38;2;255;193;7m✻ \u001b[38;2;177;185;249m\u001b[1mcurrent session\u001b[m  \u001b[38;2;168;168;168mproject                                                                                          0s\u001b[m                                                                                                                          \u001b[1mCompleted\u001b[22m\u001b[K\r\n  \u001b[38;2;255;107;128m∙ \u001b[38;2;168;168;168mbg               (idle — send a prompt to start)                                                                  0s\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[38;2;168;168;168m\u001b[22m❯ \u001b[m\u001b[7md\u001b[38;2;168;168;168m\u001b[27mescribe a task for a new session\u001b[K\u001b[m\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[22m  \u001b[38;2;168;168;168menter to return · space to reply · ctrl+x to remove · ? for shortcuts\u001b[K\u001b[49C"}
+{"t":46077,"k":"o","d":"\u001b[m\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;168;168;168mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mNew sessions: Opus 5.6 · medium effort · ~\\project\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168m1 awaiting input · 1 completed\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[38;2;168;168;168mYour session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[1mNeeds input\u001b[22m\u001b[K\u001b[38;2;177;185;249m\r\n❯ \u001b[38;2;255;193;7m✻ \u001b[38;2;177;185;249m\u001b[1mcurrent session\u001b[m  \u001b[38;2;168;168;168mproject                                                                                          0s\u001b[m                                                                                                                          \u001b[1mCompleted\u001b[22m\u001b[K\r\n  \u001b[38;2;255;107;128m∙ \u001b[38;2;168;168;168mbg               (idle — send a prompt to start)                                                                  0s\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[38;2;168;168;168m\u001b[22m❯ \u001b[m\u001b[7md\u001b[38;2;168;168;168m\u001b[27mescribe a task for a new session\u001b[K\u001b[m\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[22m  \u001b[38;2;168;168;168menter to return · space to reply · ctrl+x to remove · ? for shortcuts\u001b[K\u001b[49C"}
+{"t":46487,"k":"o","d":"\u001b[m\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;168;168;168mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mNew sessions: Opus 5.6 · medium effort · ~\\project\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168m1 awaiting input · 1 completed\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[38;2;168;168;168mYour session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[1mNeeds input\u001b[22m\u001b[K\u001b[38;2;177;185;249m\r\n❯ \u001b[38;2;255;193;7m✻ \u001b[38;2;177;185;249m\u001b[1mcurrent session\u001b[m  \u001b[38;2;168;168;168mproject                                                                                          0s\u001b[m                                                                                                                          \u001b[1mCompleted\u001b[22m\u001b[K\r\n  \u001b[38;2;255;107;128m∙ \u001b[38;2;168;168;168mbg               (idle — send a prompt to start)                                                                  0s\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[38;2;168;168;168m\u001b[22m❯ \u001b[m\u001b[7md\u001b[38;2;168;168;168m\u001b[27mescribe a task for a new session\u001b[K\u001b[m\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[22m  \u001b[38;2;168;168;168menter to return · space to reply · ctrl+x to remove · ? for shortcuts\u001b[K\u001b[49C"}
+{"t":46501,"k":"o","d":"\u001b[m"}
+{"t":47988,"k":"o","d":"\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;168;168;168mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mNew sessions: Opus 5.6 · medium effort · ~\\project\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168m1 awaiting input · 1 completed\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[38;2;168;168;168mYour session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[1mNeeds input\u001b[22m\u001b[K\u001b[38;2;177;185;249m\r\n❯ \u001b[38;2;255;193;7m✻ \u001b[38;2;177;185;249m\u001b[1mcurrent session\u001b[m  \u001b[38;2;168;168;168mproject                                                                                          2s\u001b[m                                                                                                                          \u001b[1mCompleted\u001b[22m\u001b[K\r\n  \u001b[38;2;255;107;128m∙ \u001b[38;2;168;168;168mbg               (idle — send a prompt to start)                                                                  1m\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[38;2;168;168;168m\u001b[22m❯ \u001b[m\u001b[7md\u001b[38;2;168;168;168m\u001b[27mescribe a task for a new session\u001b[K\u001b[m\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[22m  \u001b[38;2;168;168;168menter to return · space to reply · ctrl+x to remove · ? for shortcuts\u001b[K\u001b[49C"}
+{"t":48012,"k":"o","d":"\u001b[m\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;168;168;168mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mNew sessions: Opus 5.6 · medium effort · ~\\project\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168m1 awaiting input · 1 completed\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[38;2;168;168;168mYour session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[1mNeeds input\u001b[22m\u001b[K\u001b[38;2;177;185;249m\r\n❯ \u001b[38;2;255;193;7m✻ \u001b[38;2;177;185;249m\u001b[1mcurrent session\u001b[m  \u001b[38;2;168;168;168mproject                                                                                          2s\u001b[m                                                                                                                          \u001b[1mCompleted\u001b[22m\u001b[K\r\n  \u001b[38;2;255;107;128m∙ \u001b[38;2;168;168;168mbg               (idle — send a prompt to start)                                                                  1m\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[38;2;168;168;168m\u001b[22m❯ \u001b[m\u001b[7md\u001b[38;2;168;168;168m\u001b[27mescribe a task for a new session\u001b[K\u001b[m\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[22m  \u001b[38;2;168;168;168menter to return · space to reply · ctrl+x to remove · ? for shortcuts\u001b[K\u001b[49C"}
+{"t":49592,"k":"m","d":{"name":"50-agent-view"}}
+{"t":49594,"k":"i","d":"\u001b[O"}
+{"t":49596,"k":"o","d":"\u001b[m\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;168;168;168mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mNew sessions: Opus 5.6 · medium effort · ~\\project\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168m1 awaiting input · 1 completed\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[38;2;168;168;168mYour session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[1mNeeds input\u001b[22m\u001b[K\u001b[38;2;177;185;249m\r\n❯ \u001b[38;2;255;193;7m✻ \u001b[38;2;177;185;249m\u001b[1mcurrent session\u001b[m  \u001b[38;2;168;168;168mproject                                                                                          3s\u001b[m                                                                                                                          \u001b[1mCompleted\u001b[22m\u001b[K\r\n  \u001b[38;2;255;107;128m∙ \u001b[38;2;168;168;168mbg               (idle — send a prompt to start)                                                                  1m\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[38;2;168;168;168m\u001b[22m❯ describe a task for a new session\u001b[K\u001b[m\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[22m  \u001b[38;2;168;168;168menter to return · space to reply · ctrl+x to remove · ? for shortcuts\u001b[K\u001b[49C"}
+{"t":49607,"k":"o","d":"\u001b[m"}
+{"t":50636,"k":"m","d":{"name":"51-agent-view-focus-lost"}}
+{"t":50637,"k":"i","d":"\u001b[I"}
+{"t":50638,"k":"o","d":"\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;168;168;168mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mNew sessions: Opus 5.6 · medium effort · ~\\project\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168m1 awaiting input · 1 completed\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[38;2;168;168;168mYour session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[1mNeeds input\u001b[22m\u001b[K\u001b[38;2;177;185;249m\r\n❯ \u001b[38;2;255;193;7m✻ \u001b[38;2;177;185;249m\u001b[1mcurrent session\u001b[m  \u001b[38;2;168;168;168mproject                                                                                          4s\u001b[m                                                                                                                          \u001b[1mCompleted\u001b[22m\u001b[K\r\n  \u001b[38;2;255;107;128m∙ \u001b[38;2;168;168;168mbg               (idle — send a prompt to start)                                                                  1m\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[38;2;168;168;168m\u001b[22m❯ \u001b[m\u001b[7md\u001b[38;2;168;168;168m\u001b[27mescribe a task for a new session\u001b[K\u001b[m\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[22m  \u001b[38;2;168;168;168menter to return · space to reply · ctrl+x to remove · ? for shortcuts\u001b[K\u001b[49C"}
+{"t":50651,"k":"o","d":"\u001b[m"}
+{"t":50758,"k":"i","d":"\u001b"}
+{"t":50811,"k":"o","d":"\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;168;168;168mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mNew sessions: Opus 5.6 · medium effort · ~\\project\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168m1 awaiting input · 1 completed\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[38;2;168;168;168mYour session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it\u001b[K\u001b[m\r\n\u001b[K\r\n  \u001b[1mNeeds input\u001b[22m\u001b[K\u001b[38;2;177;185;249m\r\n❯ \u001b[38;2;255;193;7m· \u001b[38;2;177;185;249m\u001b[1mcurrent session\u001b[m  \u001b[38;2;168;168;168mopening… · esc to cancel                                                                         4s\u001b[m                                                                                                                          \u001b[1mCompleted\u001b[22m\u001b[K\r\n  \u001b[38;2;255;107;128m∙ \u001b[38;2;168;168;168mbg               (idle — send a prompt to start)                                                                  1m\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[38;2;168;168;168m\u001b[22m❯ \u001b[m\u001b[7md\u001b[38;2;168;168;168m\u001b[27mescribe a task for a new session\u001b[K\u001b[m\u001b[2m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[22m  \u001b[38;2;168;168;168menter to return · space to reply · ctrl+x to remove · ? for shortcuts\u001b[K\u001b[49C"}
+{"t":50812,"k":"o","d":"\u001b[?1006l\u001b[?1003l\u001b[?1002l\u001b[?1000l\u001b[>4m\u001b[?2031l\u001b[?2004l\u001b[?1016l"}
+{"t":50813,"k":"o","d":"\u001b[?1004h\u001b[?2004h\u001b[?2031h\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"}
+{"t":50819,"k":"o","d":"\u001b[m\u001b]0;current session\u0007\u001b[2J"}
+{"t":50819,"k":"o","d":"\u001b[?1004h\u001b[?2004h\u001b[?2031h\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h\u001b[2J"}
+{"t":50822,"k":"o","d":"\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;168;168;168mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mOpus 5.6 · API Usage Billing\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168m~\\project\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;255;193;7m\r\n⚠ Remote managed settings failed to load (authentication rejected (401)) · no remote policy applied \u001b[38;2;168;168;168m· /status for       \u001b[m\r\n  \u001b[38;2;168;168;168mdetails\u001b[K\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[100X\u001b[38;2;168;168;168m\u001b[100C◐ medium · /effort  \u001b[38;2;136;136;136m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m❯ \u001b[2mTry \"edit <filepath> to…\"\u001b[22m\u001b[K\u001b[38;2;136;136;136m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m  \u001b[38;2;168;168;168m⏸ manual mode on · ← for agents\u001b[K\u001b[87C"}
+{"t":50837,"k":"o","d":"\u001b[m\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;168;168;168mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;168;168;168mOpus 5.6 · API Usage Billing\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;168;168;168m~\\project\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;255;193;7m\r\n⚠ Remote managed settings failed to load (authentication rejected (401)) · no remote policy applied \u001b[38;2;168;168;168m· /status for       \u001b[m\r\n  \u001b[38;2;168;168;168mdetails\u001b[K\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[100X\u001b[38;2;168;168;168m\u001b[100C◐ medium · /effort  \u001b[38;2;136;136;136m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m❯ \u001b[2mTry \"edit <filepath> to…\"\u001b[22m\u001b[K\u001b[38;2;136;136;136m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m  \u001b[38;2;168;168;168m⏸ manual mode on · ← for agents\u001b[K\u001b[87C"}
+{"t":50852,"k":"o","d":"\u001b[m"}
+{"t":50938,"k":"o","d":"\u001b[38;3H\u001b[?25h"}
+{"t":51342,"k":"o","d":"\u001b[>0q"}
+{"t":53411,"k":"m","d":{"name":"52-focus-back-and-escape"}}
+{"t":53412,"k":"kill"}
+{"t":53420,"k":"o","d":"\u001b]0;\u0007"}
+{"t":53420,"k":"o","d":"\u001b[?1049l\u001b[>4m\u001b[?1016l\u001b[?1006l\u001b[?1003l\u001b[?1002l\u001b[?1000l\u001b[?2031l\u001b[?2004l"}
+{"t":53425,"k":"o","d":"\u001b[?25l\u001b[?9001l\u001b[?1004l\u001b[H\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[H\u001b[?25h"}
+{"t":53490,"k":"x","d":{"exitCode":129}}

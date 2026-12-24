@@ -285,6 +285,7 @@ section { margin-bottom: 22px; }
 .banner-needs { background: rgba(242, 184, 75, .14); border: 1px solid var(--box); }
 .suggestion { border-top: 1px solid var(--line); padding: 10px 0; }
 .suggestion pre { white-space: pre-wrap; margin: 0 0 8px; }
+.first-prompt { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9em; overflow: auto; margin: 0; }
 .session-main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--gap); }
 .session-term { min-width: 0; }
 .session-side .card { margin-bottom: var(--gap); }

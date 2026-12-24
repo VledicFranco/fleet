@@ -1,0 +1,306 @@
+{"t":22,"k":"spawn","d":{"cols":120,"rows":40,"args":["--setting-sources","user"],"envKeys":["ANTHROPIC_API_KEY","APPDATA","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION","CLAUDE_CONFIG_DIR","COLORTERM","COMSPEC","DISABLE_AUTOUPDATER","DISABLE_TELEMETRY","HOME","LOCALAPPDATA","NUMBER_OF_PROCESSORS","OS","PATH","PATHEXT","PROCESSOR_ARCHITECTURE","SYSTEMROOT","SystemDrive","TEMP","TERM","TMP","USERPROFILE","WINDIR"]}}
+{"t":32,"k":"o","d":"\u001b[?9001h\u001b[?1004h"}
+{"t":99,"k":"o","d":"\u001b[?25l\u001b[2J\u001b[m\u001b[H\u001b]0;claude\u0007\u001b[?25h"}
+{"t":144,"k":"o","d":"\u001b[?2004h\u001b[?2031h\u001b[?1004h"}
+{"t":146,"k":"o","d":"\u001b[>0q"}
+{"t":146,"k":"o","d":"\u001b[?u\u001b]7501;?\u0007"}
+{"t":165,"k":"o","d":"\u001b[?25l\u001b[38;2;215;119;87mWelcome\u001b[1Cto\u001b[1CClaude\u001b[1CCode\u001b[38;2;168;168;168m\u001b[1Cv2.1.358\u001b[m\r\n..........................................................\u001b[4;6H*\u001b[39C█████▓▓░\u001b[5;34H*\u001b[9C███▓░\u001b[5C░░\u001b[6;13H░░░░░░\u001b[24C███▓░\u001b[7;5H░░░\u001b[3C░░░░░░░░░░\u001b[22C███▓░\u001b[8;4H░░░░░░░░░░░░░░░░░░░\u001b[1m\u001b[4C*\u001b[22m\u001b[16C██▓░░\u001b[6C▓\u001b[9;46H░▓▓███▓▓░\u001b[38;2;168;168;168m\r\n *\u001b[33C░░░░\r\n \u001b[32C░░░░░░░░\r\n \u001b[30C░░░░░░░░░░░░░░░░\u001b[38;2;215;119;87m\u001b[13;7H █████████\u001b[38;2;168;168;168m\u001b[40C*\u001b[38;2;215;119;87m\u001b[14;7H██▄█████▄██\u001b[m\u001b[1m\u001b[24C*\u001b[38;2;215;119;87m\u001b[22m\u001b[15;7H █████████\u001b[m\u001b[6C*\r\n.......\u001b[38;2;215;119;87m█\u001b[1C█\u001b[3C█\u001b[1C█\u001b[m.........................................."}
+{"t":360,"k":"o","d":"\u001b[18;2HLet's\u001b[1Cget\u001b[1Cstarted.\u001b[1m\u001b[20;2HChoose\u001b[1Cthe\u001b[1Ctext\u001b[1Cstyle\u001b[1Cthat\u001b[1Clooks\u001b[1Cbest\u001b[1Cwith\u001b[1Cyour\u001b[1Cterminal\u001b[38;2;168;168;168m\u001b[22m\u001b[21;2HTo\u001b[1Cchange\u001b[1Cthis\u001b[1Clater,\u001b[1Crun\u001b[1C/theme\u001b[38;2;177;185;249m\u001b[23;2H❯\u001b[38;2;78;186;101m\u001b[1C✔\u001b[38;2;177;185;249m\u001b[1CAuto\u001b[1C(match\u001b[1Cterminal)\u001b[m\u001b[24;6HDark\u001b[1Cmode\u001b[25;6HLight\u001b[1Cmode\u001b[26;6HDark\u001b[1Cmode\u001b[1C(colorblind-friendly)\u001b[27;6HLight\u001b[1Cmode\u001b[1C(colorblind-friendly)\u001b[28;6HDark\u001b[1Cmode\u001b[1C(ANSI\u001b[1Ccolors\u001b[1Conly)\u001b[29;6HLight\u001b[1Cmode\u001b[1C(ANSI\u001b[1Ccolors\u001b[1Conly)\u001b[38;2;80;80;80m\u001b[31;2H╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\u001b[m\u001b[2m\u001b[32;2H 1\u001b[38;2;102;217;239m\u001b[22m\u001b[2Cfunction\u001b[38;2;166;226;46m\u001b[1Cgreet\u001b[m()\u001b[1C{\u001b[38;2;225;115;115m\u001b[48;2;61;1;0m\u001b[33;2H 2 -  \u001b[38;2;248;248;242mconsole.log(\"Hello, \u001b[48;2;92;2;0mWorld\u001b[48;2;61;1;0m!\");\u001b[81X\u001b[38;2;120;225;120m\u001b[48;2;2;40;0m\u001b[34;2H 2 +  \u001b[38;2;248;248;242mconsole.\u001b[38;2;166;226;46mlog\u001b[38;2;248;248;242m(\u001b[38;2;230;219;116m\"Hello, \u001b[48;2;4;71;0mClaude\u001b[48;2;2;40;0m!\"\u001b[38;2;248;248;242m);\u001b[80X\u001b[m\u001b[2m\u001b[35;2H 3\u001b[22m\u001b[2C}\u001b[38;2;80;80;80m\u001b[36;2H╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\u001b[38;2;168;168;168m\u001b[38;2H↑/↓\u001b[1Cto\u001b[1Cnavigate\u001b[1C·\u001b[1Center\u001b[1Cto\u001b[1Ccontinue\u001b[1C·\u001b[1Cctrl+t\u001b[1Cto\u001b[1Cdisable\u001b[1Chighlighting"}
+{"t":370,"k":"o","d":"\u001b[m"}
+{"t":8062,"k":"m","d":{"name":"00-theme"}}
+{"t":8068,"k":"i","d":"\u001b[B"}
+{"t":8069,"k":"o","d":"\u001b[?2004h"}
+{"t":8091,"k":"o","d":"\u001b[23;2H \u001b[3CAuto (match terminal)\u001b[38;2;177;185;249m\u001b[24;2H❯\u001b[3CDark mode"}
+{"t":8470,"k":"i","d":"\u001b[B"}
+{"t":8472,"k":"o","d":"\u001b[m\u001b[38;2;178;76;51m\u001b[HWelcome to Claude Code \u001b[38;2;95;95;95mv2.1.358 \u001b[m\u001b[4;6H\u001b[K\u001b[5;34H\u001b[K\u001b[6;43H\u001b[K\n\u001b[K\u001b[8;27H\u001b[K\u001b[9;46H\u001b[K\u001b[38;2;95;95;95m\r\n                           ░░░░\u001b[21X\u001b[m\u001b[21C██\u001b[K\u001b[38;2;95;95;95m\r\n                         ░░░░░░░░░░\u001b[15X\u001b[m\u001b[15C██▒▒██\u001b[K\r\n                                            ▒▒      ██   ▒\u001b[13;43H▒▒░░▒▒\u001b[6C▒\u001b[1C▒▒\u001b[38;2;215;119;87m\u001b[48;2;0;0;0m\u001b[14;7H██▄█████▄██\u001b[m\u001b[24C \u001b[2C▒▒\u001b[9C▒▒\u001b[15;23H \u001b[20C░\u001b[10C▒\u001b[16;43H░\u001b[10C▒\u001b[38;2;95;95;95m\u001b[21;2HTo change this later, run /theme\u001b[38;2;25;122;59m\u001b[23;4H✔\u001b[m\u001b[24;2H \u001b[3CDark mode\u001b[38;2;76;76;238m\u001b[25;2H❯\u001b[3CLight mode\u001b[38;2;175;175;175m\u001b[31;2H╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\u001b[38;2;167;29;93m\u001b[32;6Hfunction\u001b[38;2;114;93;163m\u001b[1Cgreet\u001b[38;2;185;20;35m\u001b[48;2;255;220;220m\u001b[33;2H 2 -  \u001b[38;2;51;51;51mconsole.log(\"Hello, \u001b[48;2;255;199;199mWorld\u001b[48;2;255;220;220m!\");\u001b[81X\u001b[38;2;20;110;45m\u001b[48;2;220;255;220m\u001b[34;2H 2 +  \u001b[38;2;0;114;158mconsole\u001b[38;2;51;51;51m.\u001b[38;2;114;93;163mlog\u001b[38;2;51;51;51m(\u001b[38;2;24;45;145m\"Hello, \u001b[48;2;178;255;178mClaude\u001b[48;2;220;255;220m!\"\u001b[38;2;51;51;51m);\u001b[80X\u001b[38;2;175;175;175m\u001b[49m\u001b[36;2H╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\u001b[38;2;95;95;95m\u001b[38;2H↑/↓ to navigate · enter to continue · ctrl+t to disable highlighting"}
+{"t":8486,"k":"o","d":"\u001b[m"}
+{"t":10527,"k":"m","d":{"name":"01-light-marked"}}
+{"t":10529,"k":"i","d":"\r"}
+{"t":10533,"k":"o","d":"\u001b[18;2H\u001b[K\u001b[38;2;128;76;0m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m\u001b[20;2H \u001b[38;2;128;76;0m\u001b[1mDetected a custom API key in your environment\u001b[m\u001b[K\u001b[21;2H\u001b[K\u001b[1m\u001b[22;3HANTHROPIC_API_KEY\u001b[22m:\u001b[1Csk-ant-...ue-that-is-not-a-key\u001b[23;4H\u001b[K\u001b[24;3HDo\u001b[1Cyou want to\u001b[1Cuse\u001b[1Cthis\u001b[1CAPI\u001b[1Ckey?\u001b[25;2H\u001b[K\u001b[26;5HYes\u001b[K\u001b[38;2;76;76;238m\u001b[27;3H❯\u001b[1CNo (\u001b[1mrecommended\u001b[22m)\u001b[K\u001b[m\u001b[28;6H\u001b[K\u001b[38;2;95;95;95m\u001b[29;3Henter to confirm · esc to cancel\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[120C"}
+{"t":12870,"k":"m","d":{"name":"02-api-key"}}
+{"t":12872,"k":"i","d":"\u001b[A"}
+{"t":12873,"k":"o","d":"\u001b[38;2;76;76;238m\u001b[26;3H❯\u001b[1CYes\u001b[m\u001b[27;3H \u001b[1CNo (\u001b[1mrecommended\u001b[22m)"}
+{"t":14227,"k":"i","d":"\r"}
+{"t":14230,"k":"o","d":"\u001b[1m\u001b[18;2HSecurity notes:\u001b[22m\r\n                                                                                                                        \u001b[38;2;95;95;95m\u001b[20;2H1. \u001b[mClaude can make mistakes.\u001b[K\u001b[38;2;95;95;95m\u001b[21;5HYou're responsible for Claude's actions and should always\u001b[m\u001b[22;3H  \u001b[38;2;95;95;95mreview them, especially when running code.\u001b[K\u001b[24;2H2. \u001b[mDue to prompt injection risks,\u001b[1Conly\u001b[1Cuse\u001b[1Cit\u001b[1Cwith\u001b[1Ccode\u001b[1Cyou\u001b[1Ctrust\u001b[38;2;95;95;95m\u001b[25;5HLearn more: \u001b]8;id=u-zaxmda%5166649326141359084;https://code.claude.com/docs/en/security\u001b\\https://code.claude.com/docs/en/security\u001b[m\u001b]8;;\u001b\\\u001b[26;3H\u001b[K\u001b[38;2;76;76;238m\u001b[27;2HPress \u001b[1mEnter\u001b[22m to continue\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[120C"}
+{"t":16579,"k":"m","d":{"name":"03-security-notes"}}
+{"t":16581,"k":"i","d":"\r"}
+{"t":16582,"k":"o","d":"\u001b[>4m\u001b[?2031l\u001b[?2004l"}
+{"t":16586,"k":"o","d":"\u001b[?2004h\u001b[?2031h\u001b[?1004h"}
+{"t":16587,"k":"o","d":"\u001b[>0q"}
+{"t":16594,"k":"o","d":"\u001b[H\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n                                                                                                                        \r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[120C"}
+{"t":16609,"k":"o","d":"\u001b[38;2;128;76;0m\u001b[2;1H────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[1m\u001b[3;2HTrust\u001b[1Cthis\u001b[1Cfolder?\u001b[m\u001b[1m\u001b[5;2HC:\\Users\\me\\project\u001b[22m\u001b[7;2HFiles\u001b[1Chere\u001b[1Ccan\u001b[1Crun\u001b[1Ccode\u001b[1Cwithout\u001b[1Casking.\u001b[38;2;95;95;95m\u001b]8;id=u-tq3bj3%8716821836583597276;https://code.claude.com/docs/en/permissions#project-allow-rules-and-workspace-trust\u001b\\\u001b[1CLearn more: https://code.claude.com/docs/en/permissions\u001b[38;2;76;76;238m\u001b]8;;\u001b\\\u001b[9;2H❯\u001b[1CNo,\u001b[1Cexit\u001b[m\u001b[10;4HYes,\u001b[1CI\u001b[1Ctrust\u001b[1Cthis\u001b[1Cfolder\u001b[38;2;95;95;95m\u001b[12;2Henter\u001b[1Cto\u001b[1Cconfirm\u001b[1C·\u001b[1Cesc\u001b[1Cto\u001b[1Ccancel"}
+{"t":20729,"k":"m","d":{"name":"04-trust"}}
+{"t":20731,"k":"i","d":"\u001b[B"}
+{"t":20732,"k":"o","d":"\u001b[m\u001b[9;2H \u001b[1CNo, exit\u001b[38;2;76;76;238m\u001b[10;2H❯\u001b[1CYes, I trust this folder"}
+{"t":20745,"k":"o","d":"\u001b[m"}
+{"t":22071,"k":"m","d":{"name":"05-yes-marked"}}
+{"t":22073,"k":"i","d":"\r"}
+{"t":22074,"k":"o","d":"\u001b[>4m\u001b[?2031l\u001b[?2004l"}
+{"t":22087,"k":"o","d":"\u001b[H\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[120C"}
+{"t":22280,"k":"o","d":"\u001b[?2004h\u001b[?2031h\u001b[?1004h"}
+{"t":22288,"k":"o","d":"\u001b]0;Claude Code\u0007"}
+{"t":22325,"k":"o","d":"\u001b[?1049h\u001b[2J\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"}
+{"t":22325,"k":"o","d":"\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;95;95;95mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;95;95;95mOpus 5.6 · API Usage Billing\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;95;95;95m~\\project\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;128;76;0m\r\n⚠ Remote managed settings failed to load (authentication rejected (401)) · no remote policy applied \u001b[38;2;95;95;95m· /status for       \u001b[m\r\n  \u001b[38;2;95;95;95mdetails\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;178;76;51m\r\n▎ \u001b[m\u001b[1mAuto mode is now Claude Code's default permission mode.\u001b[22m\u001b[K\u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95mAuto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and     \u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95mprompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.\u001b[K\u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95m\u001b]8;id=u-awvmy8%18207039991191425407;https://code.claude.com/docs/en/permission-modes\u001b\\https://code.claude.com/docs/en/permission-modes\u001b[m\u001b]8;;\u001b\\\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[100X\u001b[38;2;95;95;95m\u001b[100C◐ medium · /effort  \u001b[38;2;138;138;138m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m❯ \u001b[7mT\u001b[38;2;95;95;95m\u001b[27mry \"create a util logging.py that…\"\u001b[K\u001b[38;2;138;138;138m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m  \u001b[38;2;95;95;95m⏸ manual mode on\u001b[K\u001b[102C"}
+{"t":22336,"k":"o","d":"\u001b[m"}
+{"t":22376,"k":"o","d":"\u001b]0;✳ Claude Code\u0007"}
+{"t":22377,"k":"o","d":"\u001b[>0q"}
+{"t":22397,"k":"o","d":"\u001b[38;2;95;95;95m\u001b[40;19H · ? for shortcuts · ← for agents"}
+{"t":22466,"k":"o","d":"\u001b[m\u001b[2;1H        \u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛\u001b[3C▛█\u001b[m \u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀"}
+{"t":22475,"k":"o","d":"\u001b[m"}
+{"t":22578,"k":"o","d":"\u001b[38;2;215;119;87m\u001b[2;1H▗▟\u001b[48;2;0;0;0m▛███▛█\u001b[49m▄\u001b[3;2H▜\u001b[48;2;0;0;0m█\u001b[3C█\u001b[49m█▘\r\n ▝▝\u001b[38;2;95;95;95m▁▁▁\u001b[38;2;215;119;87m▝▝ "}
+{"t":22598,"k":"o","d":"\u001b[m"}
+{"t":22639,"k":"o","d":"\u001b[38;2;215;119;87m\u001b[2;1H  ▐\u001b[48;2;0;0;0m\u001b[1C▛\u001b[1C▜\u001b[49m  \u001b[3;2H ▐\u001b[4C  \u001b[4;2H \u001b[1C▝\u001b[1C▝\u001b[1C "}
+{"t":22661,"k":"o","d":"\u001b[m"}
+{"t":22700,"k":"o","d":"\u001b[38;2;215;119;87m\u001b[2;3H ▐\u001b[48;2;0;0;0m█\u001b[49m\u001b[1C \u001b[3;3H ▐\u001b[2C \u001b[4;3H \u001b[3C "}
+{"t":22723,"k":"o","d":"\u001b[m"}
+{"t":22761,"k":"o","d":"\u001b[38;2;215;119;87m\u001b[2;3H▐\u001b[48;2;0;0;0m█\u001b[2C█\u001b[49m\u001b[3;3H▐\u001b[48;2;0;0;0m█\u001b[2C█\u001b[49m\u001b[4;3H▝\u001b[3C▝"}
+{"t":22771,"k":"o","d":"\u001b[m"}
+{"t":22817,"k":"m","d":{"name":"06-right-after-trust"}}
+{"t":22822,"k":"o","d":"\u001b[38;2;215;119;87m\u001b[2;2H▐\u001b[48;2;0;0;0m█\u001b[4C█\u001b[49m\r\n▝▜\u001b[48;2;0;0;0m█\u001b[49m\u001b[4C█▀\u001b[4;2H▝\u001b[1C \u001b[1C \u001b[1C▝"}
+{"t":22833,"k":"o","d":"\u001b[m"}
+{"t":22884,"k":"o","d":"\u001b[38;2;215;119;87m\u001b[2;2H ▐\u001b[4C \r\n  ▐\u001b[4C  \u001b[4;2H \u001b[1C▝\u001b[1C▝\u001b[1C "}
+{"t":22895,"k":"o","d":"\u001b[m"}
+{"t":22945,"k":"o","d":"\u001b[38;2;215;119;87m\u001b[2;3H ▐\u001b[2C \u001b[3;3H ▐\u001b[2C \u001b[4;3H \u001b[3C "}
+{"t":22957,"k":"o","d":"\u001b[m"}
+{"t":23006,"k":"o","d":"\u001b[38;2;215;119;87m\u001b[2;3H▐\u001b[48;2;0;0;0m▜▛\u001b[1C█\u001b[49m\u001b[3;3H▐\u001b[48;2;0;0;0m█\u001b[2C█\u001b[49m\u001b[4;3H▝\u001b[3C▝"}
+{"t":23018,"k":"o","d":"\u001b[m"}
+{"t":23067,"k":"o","d":"\u001b[38;2;215;119;87m\u001b[2;1H▗▟\u001b[48;2;0;0;0m▛██\u001b[1C▛█\u001b[49m▄\u001b[3;2H▜\u001b[48;2;0;0;0m█\u001b[49m\u001b[4C█▘\u001b[4;2H▝\u001b[38;2;95;95;95m\u001b[1C▁\u001b[1C▁\u001b[38;2;215;119;87m\u001b[1C▝"}
+{"t":23081,"k":"o","d":"\u001b[m"}
+{"t":23128,"k":"o","d":"\u001b[2;1H\u001b[9X\u001b[38;2;215;119;87m\u001b[3;2H▐\u001b[48;2;0;0;0m▛\u001b[3C▛█\u001b[m \u001b[38;2;95;95;95m\r\n·\u001b[38;2;215;119;87m▜\u001b[48;2;0;0;0m█████\u001b[49m█\u001b[38;2;95;95;95m·"}
+{"t":23143,"k":"o","d":"\u001b[m"}
+{"t":23189,"k":"o","d":"\u001b[38;2;95;95;95m\r~\u001b[7C~"}
+{"t":23206,"k":"o","d":"\u001b[m"}
+{"t":23250,"k":"o","d":"\u001b[38;2;215;119;87m\u001b[2;1H ▐\u001b[48;2;0;0;0m▛███▛█\u001b[49m\r\n▝▜\u001b[48;2;0;0;0m█\u001b[3C█\u001b[49m█▀\r\n ▝▝   ▝▝ "}
+{"t":23268,"k":"o","d":"\u001b[m"}
+{"t":32287,"k":"o","d":"\u001b[38;2;128;76;0m\u001b[36;30HSwitched to Manual because your organization's settings didn't load · shift+tab to switch"}
+{"t":32306,"k":"o","d":"\u001b[m\u001b[40;37H\u001b[K\u001b[84C"}
+{"t":32823,"k":"m","d":{"name":"07-ten-seconds-later"}}
+{"t":33743,"k":"m","d":{"name":"10-hint"}}
+{"t":33745,"k":"i","d":"\u001b[O"}
+{"t":33745,"k":"o","d":"\u001b[?2004h\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"}
+{"t":33757,"k":"o","d":"\u001b[38;2;95;95;95m\u001b[38;3HT"}
+{"t":34790,"k":"m","d":{"name":"11-hint-focus-lost"}}
+{"t":34791,"k":"i","d":"\u001b[I"}
+{"t":34793,"k":"o","d":"\u001b[m\u001b[7m\bT"}
+{"t":34852,"k":"i","d":"T"}
+{"t":34856,"k":"o","d":"\u001b[27m\bT\u001b[7m \u001b[27m\u001b[K\u001b[40;19H\u001b[K\u001b[102C"}
+{"t":34913,"k":"i","d":"r"}
+{"t":34914,"k":"o","d":"\u001b[38;4Hr\u001b[7m "}
+{"t":34928,"k":"o","d":"\u001b[27m"}
+{"t":34975,"k":"i","d":"y"}
+{"t":34976,"k":"o","d":"\by\u001b[7m "}
+{"t":34990,"k":"o","d":"\u001b[27m"}
+{"t":35037,"k":"i","d":" "}
+{"t":35039,"k":"o","d":"\b \u001b[7m "}
+{"t":35054,"k":"o","d":"\u001b[27m"}
+{"t":35100,"k":"i","d":"\""}
+{"t":35102,"k":"o","d":"\b\"\u001b[7m "}
+{"t":35115,"k":"o","d":"\u001b[27m"}
+{"t":35161,"k":"i","d":"f"}
+{"t":35162,"k":"o","d":"\bf\u001b[7m "}
+{"t":35177,"k":"o","d":"\u001b[27m"}
+{"t":35223,"k":"i","d":"i"}
+{"t":35224,"k":"o","d":"\bi\u001b[7m "}
+{"t":35239,"k":"o","d":"\u001b[27m"}
+{"t":35286,"k":"i","d":"x"}
+{"t":35288,"k":"o","d":"\bx\u001b[7m "}
+{"t":35302,"k":"o","d":"\u001b[27m"}
+{"t":35349,"k":"i","d":" "}
+{"t":35350,"k":"o","d":"\b \u001b[7m "}
+{"t":35365,"k":"o","d":"\u001b[27m"}
+{"t":35413,"k":"i","d":"l"}
+{"t":35414,"k":"o","d":"\bl\u001b[7m "}
+{"t":35428,"k":"o","d":"\u001b[27m"}
+{"t":35475,"k":"i","d":"i"}
+{"t":35476,"k":"o","d":"\bi\u001b[7m "}
+{"t":35490,"k":"o","d":"\u001b[27m"}
+{"t":35537,"k":"i","d":"n"}
+{"t":35538,"k":"o","d":"\bn\u001b[7m "}
+{"t":35600,"k":"i","d":"t"}
+{"t":35601,"k":"o","d":"\u001b[27m\bt\u001b[7m "}
+{"t":35615,"k":"o","d":"\u001b[27m"}
+{"t":35662,"k":"i","d":" "}
+{"t":35664,"k":"o","d":"\b \u001b[7m "}
+{"t":35678,"k":"o","d":"\u001b[27m"}
+{"t":35724,"k":"i","d":"e"}
+{"t":35725,"k":"o","d":"\be\u001b[7m "}
+{"t":35740,"k":"o","d":"\u001b[27m"}
+{"t":35786,"k":"i","d":"r"}
+{"t":35788,"k":"o","d":"\br\u001b[7m "}
+{"t":35849,"k":"i","d":"r"}
+{"t":35850,"k":"o","d":"\u001b[27m\br\u001b[7m "}
+{"t":35864,"k":"o","d":"\u001b[27m"}
+{"t":35910,"k":"i","d":"o"}
+{"t":35911,"k":"o","d":"\bo\u001b[7m "}
+{"t":35926,"k":"o","d":"\u001b[27m"}
+{"t":35973,"k":"i","d":"r"}
+{"t":35974,"k":"o","d":"\br\u001b[7m "}
+{"t":35989,"k":"o","d":"\u001b[27m"}
+{"t":36036,"k":"i","d":"s"}
+{"t":36037,"k":"o","d":"\bs\u001b[7m "}
+{"t":36052,"k":"o","d":"\u001b[27m"}
+{"t":36100,"k":"i","d":"\""}
+{"t":36101,"k":"o","d":"\b\"\u001b[7m "}
+{"t":36115,"k":"o","d":"\u001b[27m"}
+{"t":37080,"k":"m","d":{"name":"19-words-exactly-like-a-hint"}}
+{"t":37082,"k":"i","d":"\u001b[H"}
+{"t":37083,"k":"o","d":"\u001b[7m\u001b[38;3HT\u001b[27m\u001b[20C\u001b[K\u001b[97C"}
+{"t":38131,"k":"m","d":{"name":"21-the-same-home"}}
+{"t":38132,"k":"i","d":"\u0003"}
+{"t":38135,"k":"o","d":"\u001b[38;2;95;95;95m\u001b[38;4Hry \"create a util logging.py that…\"\u001b[40;3Hctrl+c again t\u001b[1C exit"}
+{"t":38146,"k":"o","d":"\u001b[m"}
+{"t":38936,"k":"o","d":"\u001b[38;2;95;95;95m\u001b[40;3H⏸ manual mode \u001b[1Cn · ? for shortcuts"}
+{"t":38956,"k":"o","d":"\u001b[m"}
+{"t":39176,"k":"m","d":{"name":"23-ctrl-c-emptied"}}
+{"t":39177,"k":"i","d":"/"}
+{"t":39182,"k":"o","d":"\u001b[38;2;76;76;238m\u001b[32;3H❯ /add-dir                    Add a working directory\u001b[38;2;95;95;95m\u001b[33;3H  /auto-mode-setup            Teach auto mode about your environment\u001b[34;3H  /autocompact                Set how full the context gets before auto-summarizing\u001b[35;3H  /background                 Send this session to the background and free the terminal\u001b[36;3H  /branch                     Create a branch of the current conversation at this point\u001b[K\u001b[m\u001b[38;3H/\u001b[7m \u001b[27m\u001b[K\u001b[40;19H\u001b[K\u001b[102C"}
+{"t":39300,"k":"i","d":"c"}
+{"t":39302,"k":"o","d":"\u001b[38;2;76;76;238m\u001b[1m\u001b[32;6Hc\u001b[22m\u001b[1C     \u001b[20CMove this session to a new working dire\u001b[1mc\u001b[22mtory\u001b[m\u001b[1m\u001b[33;6Hc\u001b[38;2;95;95;95m\u001b[22mopy\u001b[11X\u001b[m\u001b[1m\u001b[23CC\u001b[38;2;95;95;95m\u001b[22mopy the last resp\u001b[1Cnse to clipboard (/copy 2 for the one before)\u001b[m\u001b[1m\u001b[34;6Hc\u001b[38;2;95;95;95m\u001b[22mlear      \u001b[17Ctart a\u001b[1Cnew session with\u001b[1Cempty \u001b[m\u001b[1mc\u001b[38;2;95;95;95m\u001b[22mont\u001b[1Cxt; loops carry over, and the old one stays in\u001b[m\u001b[35;3H\u001b[30X\u001b[38;2;95;95;95m\u001b[30C/resume\u001b[K\u001b[m\u001b[1m\u001b[36;6Hc\u001b[38;2;95;95;95m\u001b[22molor \u001b[21CSet \u001b[1Che prompt bar\u001b[m\u001b[1m\u001b[1Cc\u001b[38;2;95;95;95m\u001b[22molor for \u001b[1Chis s\u001b[1Cs\u001b[1Cion\u001b[K\u001b[m\u001b[38;4Hc\u001b[7m "}
+{"t":39315,"k":"o","d":"\u001b[27m"}
+{"t":39423,"k":"i","d":"o"}
+{"t":39426,"k":"o","d":"\u001b[38;2;76;76;238m\u001b[1m\u001b[32;7Ho\u001b[22mpy\u001b[1m\u001b[23CCo\u001b[22mpy\u001b[3Ce last response\u001b[1Cto clipboard (/copy 2 for the one before)\u001b[m\u001b[1m\u001b[33;7Ho\u001b[38;2;95;95;95m\u001b[22mlor\u001b[22CSet the prompt bar \u001b[m\u001b[1mco\u001b[38;2;95;95;95m\u001b[22mlor for this sessi\u001b[1Cn\u001b[K\u001b[m\u001b[1m\u001b[34;7Ho\u001b[38;2;95;95;95m\u001b[22mnfig\u001b[21COpen setting\u001b[m\u001b[1C\u001b[K\u001b[38;2;95;95;95m\u001b[35;3H  /\u001b[m\u001b[1mco\u001b[38;2;95;95;95m\u001b[22mmpact                    F\u001b[2Ce up \u001b[m\u001b[1mco\u001b[38;2;95;95;95m\u001b[22mntext by summarizing the conversation so far\u001b[m\u001b[1m\u001b[36;7Ho\u001b[38;2;95;95;95m\u001b[22mntext\u001b[21Chow what fills the \u001b[m\u001b[1mco\u001b[38;2;95;95;95m\u001b[22mntext\u001b[K\u001b[m\u001b[38;5Ho\u001b[7m "}
+{"t":39440,"k":"o","d":"\u001b[27m"}
+{"t":39548,"k":"i","d":"m"}
+{"t":39550,"k":"o","d":"\u001b[38;2;76;76;238m\u001b[1m\u001b[32;8Hm\u001b[22mpact\u001b[20CFree\u001b[1Cup context by summarizing the conversation so far\u001b[K\u001b[38;2;95;95;95m\u001b[33;6Haut\u001b[m\u001b[1m\u001b[1Ccom\u001b[38;2;95;95;95m\u001b[22mpact\u001b[20Chow\u001b[1Cfull \u001b[1Che context\u001b[1Cgets befor\u001b[1C auto-summarizing\u001b[34;6Hupdate-config\u001b[14CCha\u001b[1Cge settings: hooks, permissions, environment variables\u001b[35;6Hcode-review\u001b[16CReview the current\u001b[1Cdiff or a PR for bugs\u001b[K\u001b[36;6Hclaude-api\u001b[17CBuild and\u001b[1Cdebug\u001b[1Capps that use the Claude API\u001b[m\u001b[38;6Hm\u001b[7m "}
+{"t":39564,"k":"o","d":"\u001b[27m"}
+{"t":39672,"k":"i","d":"p"}
+{"t":39674,"k":"o","d":"\u001b[38;2;76;76;238m\u001b[1m\u001b[32;9Hp\u001b[m\u001b[1m\u001b[33;13Hp\u001b[38;2;95;95;95m\u001b[22m\u001b[34;6Hcopy\u001b[9X\u001b[24Copy the last resp\u001b[1Cnse to cl\u001b[1Cpboard (/copy 2 for\u001b[1Cthe one before)\u001b[35;6Hfew\u001b[1Cr-permission-prompts\u001b[3CPre-approve saf\u001b[1C read-only\u001b[1Ccommands\u001b[2Cased on your usage\u001b[m\u001b[38;7Hp\u001b[7m "}
+{"t":39687,"k":"o","d":"\u001b[27m"}
+{"t":41324,"k":"m","d":{"name":"28-a-command-half-typed"}}
+{"t":41325,"k":"i","d":"\u0003"}
+{"t":41329,"k":"o","d":"\u001b[32;3H\u001b[K\n\u001b[K\n\u001b[K\n\u001b[K\n\u001b[K\u001b[7m\u001b[38;3HT\u001b[38;2;95;95;95m\u001b[27mry \"create a util logging.py that…\"\u001b[40;3Hctrl+c again t\u001b[1C exit"}
+{"t":42129,"k":"o","d":"\u001b[m\u001b[38;2;95;95;95m\u001b[40;3H⏸ manual mode \u001b[1Cn · ? for shortcuts"}
+{"t":42151,"k":"o","d":"\u001b[m"}
+{"t":43292,"k":"r","d":{"cols":36,"rows":30}}
+{"t":43293,"k":"o","d":"\u001b[8;30;36t\u001b[38;2;178;76;51m\u001b[H▎ \u001b[m\u001b[1mAuto mode is now Claude Code's def\u001b[38;2;178;76;51m\u001b[22m\r\n▎ \u001b[38;2;95;95;95mAuto mode lets Claude handle permi\u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95mprompt injection before executing,\u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95m\u001b]8;id=u-awvmy8%18207039991191425407;https://code.claude.com/docs/en/permission-modes\u001b\\https://code.claude.com/docs/en/pe\u001b[m\u001b]8;;\u001b\\\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[38;2;138;138;138m\r\n────────────────────────────────────\u001b[m❯ \u001b[7mT\u001b[38;2;95;95;95m\u001b[27mry \"create a util logging.py that\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"}
+{"t":43297,"k":"o","d":"\u001b[m\u001b[2J"}
+{"t":43307,"k":"o","d":"\u001b[H\u001b[K\r\n\u001b[11X\u001b[1m\u001b[11CClaude Code\u001b[22m \u001b[38;2;95;95;95mv2.1.358     \u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[38;2;95;95;95mOpus 5.6\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;95;95;95mAPI Usage Billing        \u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;95;95;95m~\\project\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;128;76;0m\r\n⚠ Remote managed settings failed to \u001b[m  \u001b[38;2;128;76;0mload (authentication rejected     \u001b[m\r\n  \u001b[38;2;128;76;0m(401)) · no remote policy applied \u001b[m  \u001b[38;2;95;95;95m· /status for details\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;178;76;51m\r\n▎ \u001b[m\u001b[1mAuto mode is now Claude Code's \u001b[22m   \u001b[38;2;178;76;51m\r\n▎ \u001b[m\u001b[1mdefault permission mode.\u001b[22m\u001b[K\u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95mAuto mode lets Claude handle      \u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95mpermission prompts automatically. \u001b[38;2;178;76;51m▎ \u001b[38;2;95;95;95mClaude checks each tool call for  \u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95mrisky actions and prompt injection\u001b[38;2;178;76;51m▎ \u001b[38;2;95;95;95mbefore executing, runs the ones   \u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95mit assesses as lower-risk, and    \u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95mblocks the rest.\u001b[K\u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95m\u001b]8;id=u-awvmy8%18207039991191425407;https://code.claude.com/docs/en/permission-modes\u001b\\https://code.claude.com/docs/en/pe\u001b[38;2;178;76;51m\u001b]8;;\u001b\\▎ \u001b[38;2;95;95;95m\u001b]8;id=u-awvmy8%18207039991191425407;https://code.claude.com/docs/en/permission-modes\u001b\\rmission-modes\u001b[m\u001b]8;;\u001b\\\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[38;2;138;138;138m\r\n────────────────────────────────────\u001b[m❯ \u001b[7mT\u001b[38;2;95;95;95m\u001b[27mry \"create a util logging.py tha…\u001b[38;2;138;138;138m────────────────────────────────────\u001b[m  \u001b[38;2;95;95;95m⏸ manual mode on · ? for shortc…  "}
+{"t":45319,"k":"m","d":{"name":"40-narrow-the-hint-wraps"}}
+{"t":45321,"k":"i","d":"\u001b[O"}
+{"t":45322,"k":"o","d":"\u001b[m\u001b[38;2;95;95;95m\u001b[28;3HT"}
+{"t":45335,"k":"o","d":"\u001b[m"}
+{"t":46363,"k":"m","d":{"name":"41-focus-lost"}}
+{"t":46364,"k":"i","d":"\u001b[I"}
+{"t":46366,"k":"o","d":"\u001b[7m\bT"}
+{"t":46379,"k":"o","d":"\u001b[27m"}
+{"t":46426,"k":"i","d":"T"}
+{"t":46429,"k":"o","d":"\bT\u001b[7m \u001b[27m                                \u001b[30;19H\u001b[K\u001b[18C"}
+{"t":46489,"k":"i","d":"r"}
+{"t":46490,"k":"o","d":"\u001b[28;4Hr\u001b[7m "}
+{"t":46504,"k":"o","d":"\u001b[27m"}
+{"t":46551,"k":"i","d":"y"}
+{"t":46553,"k":"o","d":"\by\u001b[7m "}
+{"t":46567,"k":"o","d":"\u001b[27m"}
+{"t":46614,"k":"i","d":" "}
+{"t":46615,"k":"o","d":"\b \u001b[7m "}
+{"t":46629,"k":"o","d":"\u001b[27m"}
+{"t":46676,"k":"i","d":"\""}
+{"t":46677,"k":"o","d":"\b\"\u001b[7m "}
+{"t":46692,"k":"o","d":"\u001b[27m"}
+{"t":46737,"k":"i","d":"c"}
+{"t":46739,"k":"o","d":"\bc\u001b[7m "}
+{"t":46753,"k":"o","d":"\u001b[27m"}
+{"t":46801,"k":"i","d":"r"}
+{"t":46802,"k":"o","d":"\br\u001b[7m "}
+{"t":46817,"k":"o","d":"\u001b[27m"}
+{"t":46865,"k":"i","d":"e"}
+{"t":46866,"k":"o","d":"\be\u001b[7m "}
+{"t":46880,"k":"o","d":"\u001b[27m"}
+{"t":46927,"k":"i","d":"a"}
+{"t":46928,"k":"o","d":"\ba\u001b[7m "}
+{"t":46942,"k":"o","d":"\u001b[27m"}
+{"t":46988,"k":"i","d":"t"}
+{"t":46990,"k":"o","d":"\bt\u001b[7m "}
+{"t":47004,"k":"o","d":"\u001b[27m"}
+{"t":47051,"k":"i","d":"e"}
+{"t":47052,"k":"o","d":"\be\u001b[7m "}
+{"t":47067,"k":"o","d":"\u001b[27m"}
+{"t":47113,"k":"i","d":" "}
+{"t":47114,"k":"o","d":"\b \u001b[7m "}
+{"t":47128,"k":"o","d":"\u001b[27m"}
+{"t":47175,"k":"i","d":"a"}
+{"t":47176,"k":"o","d":"\ba\u001b[7m "}
+{"t":47237,"k":"i","d":" "}
+{"t":47239,"k":"o","d":"\u001b[27m\b \u001b[7m "}
+{"t":47254,"k":"o","d":"\u001b[27m"}
+{"t":47300,"k":"i","d":"u"}
+{"t":47301,"k":"o","d":"\bu\u001b[7m "}
+{"t":47316,"k":"o","d":"\u001b[27m"}
+{"t":47364,"k":"i","d":"t"}
+{"t":47365,"k":"o","d":"\bt\u001b[7m "}
+{"t":47379,"k":"o","d":"\u001b[27m"}
+{"t":47426,"k":"i","d":"i"}
+{"t":47427,"k":"o","d":"\bi\u001b[7m "}
+{"t":47442,"k":"o","d":"\u001b[27m"}
+{"t":47487,"k":"i","d":"l"}
+{"t":47488,"k":"o","d":"\bl\u001b[7m "}
+{"t":47502,"k":"o","d":"\u001b[27m"}
+{"t":47549,"k":"i","d":" "}
+{"t":47551,"k":"o","d":"\b \u001b[7m "}
+{"t":47565,"k":"o","d":"\u001b[27m"}
+{"t":47612,"k":"i","d":"l"}
+{"t":47614,"k":"o","d":"\bl\u001b[7m "}
+{"t":47674,"k":"i","d":"o"}
+{"t":47676,"k":"o","d":"\u001b[27m\bo\u001b[7m "}
+{"t":47690,"k":"o","d":"\u001b[27m"}
+{"t":47736,"k":"i","d":"g"}
+{"t":47738,"k":"o","d":"\bg\u001b[7m "}
+{"t":47752,"k":"o","d":"\u001b[27m"}
+{"t":47799,"k":"i","d":"g"}
+{"t":47800,"k":"o","d":"\bg\u001b[7m "}
+{"t":47815,"k":"o","d":"\u001b[27m"}
+{"t":47862,"k":"i","d":"i"}
+{"t":47864,"k":"o","d":"\bi\u001b[7m "}
+{"t":47878,"k":"o","d":"\u001b[27m"}
+{"t":47925,"k":"i","d":"n"}
+{"t":47927,"k":"o","d":"\bn\u001b[7m "}
+{"t":47941,"k":"o","d":"\u001b[27m"}
+{"t":47989,"k":"i","d":"g"}
+{"t":47990,"k":"o","d":"\bg\u001b[7m "}
+{"t":48004,"k":"o","d":"\u001b[27m"}
+{"t":48051,"k":"i","d":"."}
+{"t":48052,"k":"o","d":"\b.\u001b[7m "}
+{"t":48066,"k":"o","d":"\u001b[27m"}
+{"t":48114,"k":"i","d":"p"}
+{"t":48115,"k":"o","d":"\bp\u001b[7m "}
+{"t":48130,"k":"o","d":"\u001b[27m"}
+{"t":48178,"k":"i","d":"y"}
+{"t":48179,"k":"o","d":"\by\u001b[7m "}
+{"t":48193,"k":"o","d":"\u001b[27m"}
+{"t":48241,"k":"i","d":" "}
+{"t":48242,"k":"o","d":"\b \u001b[7m "}
+{"t":48257,"k":"o","d":"\u001b[27m"}
+{"t":48303,"k":"i","d":"t"}
+{"t":48305,"k":"o","d":"\bt\u001b[7m "}
+{"t":48319,"k":"o","d":"\u001b[27m"}
+{"t":48366,"k":"i","d":"h"}
+{"t":48367,"k":"o","d":"\bh\u001b[7m "}
+{"t":48382,"k":"o","d":"\u001b[27m"}
+{"t":48429,"k":"i","d":"a"}
+{"t":48431,"k":"o","d":"\u001b[38;2;138;138;138m\u001b[26;1H────────────────────────────────────\u001b[m❯ Try \"create a util logging.py       tha\u001b[7m \u001b[27m                              \u001b[28;67H"}
+{"t":48491,"k":"i","d":"t"}
+{"t":48493,"k":"o","d":"\u001b[28;6Ht\u001b[7m "}
+{"t":48507,"k":"o","d":"\u001b[27m"}
+{"t":48554,"k":"i","d":"\""}
+{"t":48555,"k":"o","d":"\b\"\u001b[7m "}
+{"t":49538,"k":"m","d":{"name":"42-words-exactly-like-it"}}
+{"t":49540,"k":"i","d":"\u001b[H"}
+{"t":49541,"k":"o","d":"\u001b[27m\u001b[7m\u001b[28;3Ht\u001b[27m\u001b[4C                             \u001b[28;66H"}
+{"t":50582,"k":"m","d":{"name":"43-home"}}
+{"t":50583,"k":"i","d":"\u0003"}
+{"t":50586,"k":"o","d":"\u001b[26;1H                                    \u001b[38;2;138;138;138m────────────────────────────────────\u001b[m❯ \u001b[7mT\u001b[38;2;95;95;95m\u001b[27mry \"create a util logging.py tha…\u001b[30;3Hctrl+c again t\u001b[1C exit"}
+{"t":50598,"k":"o","d":"\u001b[m"}
+{"t":51388,"k":"o","d":"\u001b[38;2;95;95;95m\u001b[30;3H⏸ manual mode \u001b[1Cn · ? for shortc…"}
+{"t":51410,"k":"o","d":"\u001b[m"}
+{"t":51629,"k":"m","d":{"name":"44-ctrl-c-emptied"}}
+{"t":51630,"k":"r","d":{"cols":120,"rows":40}}
+{"t":51630,"k":"o","d":"\u001b[H\u001b[K\r\n\u001b[11X\u001b[1m\u001b[11CClaude Code\u001b[22m \u001b[38;2;95;95;95mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[38;2;95;95;95mOpus 5.6\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;95;95;95mAPI Usage Billing\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;95;95;95m~\\project\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;128;76;0m\r\n⚠ Remote managed settings failed to                                                                                     \u001b[m  \u001b[38;2;128;76;0mload (authentication rejected\u001b[K\u001b[m\r\n  \u001b[38;2;128;76;0m(401)) · no remote policy applied                                                                                     \u001b[m  \u001b[38;2;95;95;95m· /status for details\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;178;76;51m\r\n▎ \u001b[m\u001b[1mAuto mode is now Claude Code's \u001b[22m\u001b[K\u001b[38;2;178;76;51m\r\n▎ \u001b[m\u001b[1mdefault permission mode.\u001b[22m\u001b[K\u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95mAuto mode lets Claude handle\u001b[K\u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95mpermission prompts automatically.                                                                                     \u001b[38;2;178;76;51m▎ \u001b[38;2;95;95;95mClaude checks each tool call for\u001b[K\u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95mrisky actions and prompt injection                                                                                    \u001b[38;2;178;76;51m▎ \u001b[38;2;95;95;95mbefore executing, runs the ones\u001b[K\u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95mit assesses as lower-risk, and\u001b[K\u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95mblocks the rest.\u001b[K\u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95m\u001b]8;id=u-awvmy8%18207039991191425407;https://code.claude.com/docs/en/permission-modes\u001b\\https://code.claude.com/docs/en/pe                                                                                    \u001b[38;2;178;76;51m\u001b]8;;\u001b\\▎ \u001b[38;2;95;95;95m\u001b]8;id=u-awvmy8%18207039991191425407;https://code.claude.com/docs/en/permission-modes\u001b\\rmission-modes\u001b[m\u001b]8;;\u001b\\\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n                                                                                                                        \u001b[38;2;138;138;138m────────────────────────────────────                                                                                    \u001b[m❯ \u001b[7mT\u001b[38;2;95;95;95m\u001b[27mry \"create a util logging.py tha…                                                                                    \u001b[38;2;138;138;138m────────────────────────────────────                                                                                    \u001b[m  \u001b[38;2;95;95;95m⏸ manual mode on · ? for shortc…\u001b[K\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[120C\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"}
+{"t":51634,"k":"o","d":"\u001b[2J"}
+{"t":51644,"k":"o","d":"\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;95;95;95mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;95;95;95mOpus 5.6 · API Usage Billing\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;95;95;95m~\\project\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;128;76;0m\r\n⚠ Remote managed settings failed to load (authentication rejected (401)) · no remote policy applied \u001b[38;2;95;95;95m· /status for       \u001b[m\r\n  \u001b[38;2;95;95;95mdetails\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;178;76;51m\r\n▎ \u001b[m\u001b[1mAuto mode is now Claude Code's default permission mode.\u001b[22m\u001b[K\u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95mAuto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and     \u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95mprompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.\u001b[K\u001b[38;2;178;76;51m\r\n▎ \u001b[38;2;95;95;95m\u001b]8;id=u-awvmy8%18207039991191425407;https://code.claude.com/docs/en/permission-modes\u001b\\https://code.claude.com/docs/en/permission-modes\u001b[m\u001b]8;;\u001b\\\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[38;2;138;138;138m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m❯ \u001b[7mT\u001b[38;2;95;95;95m\u001b[27mry \"create a util logging.py that…\"\u001b[K\u001b[38;2;138;138;138m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m  \u001b[38;2;95;95;95m⏸ manual mode on · ? for shortcuts\u001b[K\u001b[84C"}
+{"t":53653,"k":"m","d":{"name":"45-back-to-120"}}
+{"t":53655,"k":"kill"}
+{"t":53668,"k":"o","d":"\u001b[?1006l\u001b[?1003l\u001b[?1002l\u001b[?1000l\u001b[m"}
+{"t":53668,"k":"o","d":"\u001b[?1006l\u001b[?1003l\u001b[?1002l\u001b[?1000l\u001b[38;3H\u001b[?25h\u001b[?1049l\u001b[>4m\u001b[>4m\u001b[?2031l\u001b[?2004l\u001b[?1016l"}
+{"t":53684,"k":"o","d":"\u001b[?25l\u001b[H\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n                                                                                                                        \r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[H\u001b]0;\u0007\u001b[?25h"}
+{"t":53697,"k":"o","d":"\u001b[?9001l\u001b[?1004l"}
+{"t":53761,"k":"x","d":{"exitCode":129}}

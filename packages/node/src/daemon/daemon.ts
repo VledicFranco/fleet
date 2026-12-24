@@ -12,7 +12,7 @@ import { claudeVersion } from '@fleet/claude';
 import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
 import { hello, HubLink, Outbox } from '../link/index.ts';
 import { ResourceWatch, systemReader, type ResourceReader } from '../resources/index.ts';
-import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } from '../session/index.ts';
+import { canaryHealth, ManagedSession, RESTARTED, type LaunchExtras, type SessionHost } from '../session/index.ts';
 import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, roomRefusal, spawnRefusal, vaultUrlFor, workerBegun } from './launch.ts';
 import { browserServer } from './browser.ts';
 import type { DaemonConfig } from './config.ts';
@@ -156,8 +156,13 @@ export class Daemon implements RpcTarget {
     // One session that cannot come back (workdir deleted, claude missing) must not keep the node down.
     // All are there before the first is started: which conversation one goes on in depends on the others' (conversation.ts).
     const last = st.sessions.filter((ps) => RESUMABLE_ROLES.has(ps.info.role) && this.accounts.has(ps.info.accountId));
-    const back = last.map((ps) => [ps, this.createSession({ ...ps.info, pid: null, preview: ps.info.preview ?? '' }, currentExtras(ps.extras), ps)] as const);
+    // Only the last run knew that a first prompt was still to be typed: nobody types it now.
+    const waited = (ps: PersistedSession): boolean => ps.info.firstPrompt?.why === null;
+    const back = last.map((ps) => [ps, this.createSession({
+      ...ps.info, pid: null, preview: ps.info.preview ?? '', ...(waited(ps) ? { firstPrompt: { ...ps.info.firstPrompt!, why: RESTARTED } } : {}),
+    }, currentExtras(ps.extras), ps)] as const);
     for (const [ps, s] of back) {
+      if (waited(ps)) this.emit(s, 'session.initial-prompt.skipped', { reason: RESTARTED });
       if (ps.info.state === 'exited') continue;
       this.resumed.add(s.id);
       if (this.cfg.onTrial) this.held.set(s.id, ps);
@@ -400,7 +405,7 @@ export class Daemon implements RpcTarget {
       fs.rmSync(s.dir, { recursive: true, force: true });
       throw e;
     }
-    if (p.prompt) void s.promptWhenReady(p.prompt, p.by === 'supervisor');
+    if (p.prompt) void s.promptWhenReady(p.prompt, p.by === 'supervisor', this.cfg.firstPromptMs);
     return s.info;
   }
 

@@ -69,6 +69,7 @@ range is said in the log and its default holds. Where a typo must not lift a lim
   - `FLEET_MAX_SESSIONS` (default 8; a whole number from 0 to 1000): how many sessions this node runs at once (see «What sessions take»). Any other value is said in the log and refuses new work until it is fixed; 8 holds meanwhile for Lysica, who is not new work.
   - `FLEET_MAX_MEMORY_MB` (default unset: no limit; a whole number of MB from 1 to 1000000): the most memory this node's sessions may take together before it refuses new work (see «What sessions take»). Any other value is said in the log and refuses new work until it is fixed: a typo never lifts a limit.
   - `FLEET_HEARTBEAT_MS` (default 15000; 100 to 3600000): the node pings the hub this often; a link silent for two intervals is dropped and redialled.
+  - `FLEET_FIRST_PROMPT_MS` (default 300000; 1000 to 3600000): how long a spawn's first prompt waits for its session to be idle, and then again for its prompt box to take it («A spawn's first prompt»).
   - `FLEET_BROWSER`: the browser a session's `@playwright/mcp` runs (its `--browser`: `chrome`, `msedge`, `chromium`, `firefox`, `webkit`); unset, Playwright MCP's default (Chrome).
   - Set by the node in the environment of a session granted vault secrets (see «Vault»), never read by Fleet: `FLEET_VAULT_URL` (the hub's `/api/vault/session` base, built by the node from `FLEET_HUB_URL`, so a session on another computer reaches the hub its node does) and `FLEET_VAULT_TOKEN` (that session's vault token).
 - **Keeper** (`fleet-keeper hub` takes the hub's variables, `fleet-keeper node` the node's, and passes them on)
@@ -556,7 +557,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   Words in the box are hers where they went, by her keys or her prompt, into an empty one or behind her own, and since then nobody else typed a key while that box was drawn (in shell mode too), nor anybody an Esc or a ctrl-c
   there (but an Esc of hers behind words of hers that show, in a session at rest with no prompt on its way in: it closes what a `/` opened), which stop a turn and can bring words of the owner's back into it (a message that waited in Claude Code's queue; of ctrl-c not tried on a real one); any others are somebody else's, whoever's and since whenever: the owner's, those of a prompt of theirs or of Fleet's, words from before the node started.
   Up and down are no keys of hers at the box: she could neither send what they bring back nor take it away again. In an empty box whatever she types is hers.
-  Grey text that begins with a letter, a digit or a quote, all of it drawn alike but the letter under a caret at its start, holds nothing back though Fleet does not know it for a hint of Claude Code's, with that caret or with none, on one line or broken into
+  Grey text that begins with a letter, a digit or a quote, all of it drawn alike but the letter under a caret that Claude Code draws at its start, holds nothing back though Fleet does not know it for a hint of Claude Code's, with that caret or with none (with the terminal's own cursor shown there it is words, unless it is a hint Fleet knows), on one line or broken into
   lines that stand right under its first letter: a new hint would else stop all that is hers. Grey text that begins with a sign (`/compact`, `@src/a.ts`, `#…`, `[Image #1]`) is words, with a caret or none. So, with no caret drawn, as where the terminal lost focus, words that are typed, drawn all in one colour of their own and begin with a letter would
   pass for a hint: 2.1.353 draws what is typed in the terminal's own colour. A box still being drawn 2 s on, or whose words show later than 2 s after the last key, holds nothing back either.
   A question is one of trust by Claude Code's own words alone: not by a path, a call written out, or anything under the title of a permission Fleet knows: one of a tool with a
@@ -852,7 +853,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   folder passes, a sentence with spaces included), a worker's own branch (N-7) only in the form its node makes it,
   `fleet/` and a slug of its name and id, through the same guard (null, withheld, in any other), a question's tool only as Claude Code's own
   name, `an MCP tool`, `the network` (never which website) or `a tool` (`askedTool`), an account's name and purpose («Connections») through that guard too, a release's rollout and changes as states and counts, `fleet_probe_usage`'s
-  usage as figures and times. Among the session tools, a worker's words come only from `fleet_last_message` (its last prompt
+  usage as figures and times. Among the session tools, a worker's words come only from `fleet_last_message` (a first prompt that did not go in, with why, its last prompt
   and answer, the whole question, her suggestions to it, a withheld name or folder) and `fleet_read_screen` (a row a line):
   Fleet's JSON first, then, under a label that says they are data, one JSON line each between two marks made for that answer.
   A session the fleet no longer lists (forgotten, or gone from its computer's list) whose suggestions still wait is read by
@@ -1056,8 +1057,8 @@ in `store/tasks.ts` (the hub's SQLite file).
   in a way the hub cannot read («Node <-> hub» 10), nothing lapses. A task waiting for
   the owner holds no lease: closing its worker changes nothing. Every write names the statuses it may change, so a
   step that read a task before another decided it never brings it back.
-- **A worker that was never told its task.** Its computer gives the objective up where the worker was stopped or ended before that was seen taken, or was not idle within 5
-  minutes, or where it did not go in («A spawn's first prompt»), since it cannot tell a canceled task from one still at work. The hub can: it keeps on the task's record that the worker is still to be told (`brief_owed`: that session; not in
+- **A worker that was never told its task.** Its computer gives the objective up where the worker was stopped or ended before that was seen taken, or was not idle in its
+  time, or where it did not go in («A spawn's first prompt»), since it cannot tell a canceled task from one still at work. The hub can: it keeps on the task's record that the worker is still to be told (`brief_owed`: that session; not in
   `TaskInfo`), and where that session runs while the task does, it sends the objective again at the first tick that finds it idle, as a note of Fleet's goes in: only into an empty prompt box (`session.note`, `wait: false`;
   for a task Lysica filed `by: 'supervisor'`, and no suggestion though she only observes the worker, as at its start; for the owner's `alone: true`). The timeline says `task.started` again
   once its computer took it, or might have. It waits, with the reason `its worker is not told the task yet: …`, while the owner types there, whoever filed the task, for what else a retry waits for, and for as long as
@@ -1886,9 +1887,17 @@ one joins it (a spawn's first prompt, typed again there, joins itself), though b
 
 **A spawn's first prompt** (a task's objective among them) belongs to the run it was given to. A handoff carries it on, as above. A stop for good (the owner's, the supervisor's, Fleet's own as its task ended), also one
 that fails, gives it up, and so does an end of its `claude` whose place no other takes (`/exit`, a crash, a start on the other account that failed): whatever is started in that session later, and however soon, is typed
-nothing of it. The event `session.initial-prompt.skipped` says so, with the reason `its session was stopped, or ended, before it went in` (`session never became idle` after 5 minutes); where it was pasted by then,
-`… before anything said that it was taken`. So it does where the prompt was refused with nothing typed, or somebody typed behind it and nothing says that Claude has it (above), with that as its reason. The hub then sends a task's objective again as long as that task is at work («Tasks», «A worker that was never told its task»); any other session's
-first prompt is sent again by nobody, and its timeline says «First prompt was not sent». Only the node's memory holds it: a restart of the node before it went in loses it, and no event says so.
+nothing of it. The event `session.initial-prompt.skipped` says so, with the reason `its session was stopped, or ended, before it went in`; where it was pasted by then,
+`… before anything said that it was taken`.
+- **Its time** (`packages/node/src/session/first-prompt.ts`) is 5 minutes to be idle (`FLEET_FIRST_PROMPT_MS`), and the whole of it anew from the first moment it was idle, for its prompt box to take the prompt; a handoff that took it away as it was typed begins both again. While the session stands at
+  a question (whether to trust a folder, a permission, a setup screen, a menu; one Fleet does not recognize is none) the time stands still, however long and however often: it waits for the owner. The supervisor's goes in only at the prompt box («What of the supervisor's goes in»); the owner's own as soon as the session is idle, behind what
+  is typed there in that moment. One that was refused with nothing typed is tried again until its time is over, whosever it is then only at a prompt box with no words in it. Over, it is given up with what is so in that moment: `it did not come to its prompt in time` where it never was idle, else
+  that words stand in its box or that it is in shell mode, that it is at work on something else, that its account is out of usage, or that it shows no prompt box Fleet can see. It is given up at once, with that as its reason, where somebody typed behind it and nothing says that Claude has it (above).
+- **It is kept.** `SessionInfo.firstPrompt` is `{text, why}` from the spawn until the session takes a prompt that has its words in it, whoever sent that; `why` is null until it is given up, also where it was typed and nothing said yet that it was taken, and then the reason. It is saved with the session: a node that starts
+  again types none of an earlier run's, so one that still waited is given up then (`Fleet on its computer was started again before anything said that it was taken`), with the event. One that claude took in the moment its node ended, with nobody there to hear it, is given up too: sent again, it stands there twice.
+- **Who sends it then:** the hub a task's objective, as long as that task is at work («Tasks», «A worker that was never told its task»); any other nobody by itself. The session's timeline says «First prompt was not sent», and its page «It has not had its first task», with why, its words, and (but for a
+  task's that the hub sends again, and a session that ended) a button that puts them in the page's prompt box, before what is written there: the owner sends them from there as any others. It is no card, is not amber and is counted nowhere. Lysica reads `firstPromptUnsent: true` in the status tools, and the words and why, fenced, with `fleet_last_message`.
+  A node of an older release tells none of it.
 
 **A message sent twice** (`mark`; `packages/hub/src/api/marks.ts`, `packages/node/src/session/marks.ts`): a message of the owner's that comes with a mark, a text of 1 to
 64 characters that its page made up for it, is typed into its session at most once, however often it is sent, and whichever hub or node process hears it. Its words are
@@ -1951,14 +1960,17 @@ its reason as the error, unless the session is idle, no other prompt of Fleet's 
 question, a spawn's first prompt not typed yet), no key went into its terminal in the last 2 s (it may not show yet), and its prompt box
 is drawn and empty: one line, the mark at its start (the box's first line as the classifier finds it: the lines of a draft are set in
 further than the rule that closes the box, so none of them is taken for it), that holds nothing but the caret, or only a hint Claude Code is
-known to draw (`Try "…"`, as 2.1.112's code drew it; 2.1.353 drew none in the session's own box): its first letter inverse under Claude Code's
+known to draw (`Try "…"`, whatever stands between the quotes: 2.1.112's code and 2.1.358 draw it, 2.1.353 drew none in the session's own box; cut by its last quote only where a `…` in the
+terminal's last column cuts it, as 2.1.358 does in a narrow one). It is told by how it is drawn, in one of two ways. Its first letter is inverse under Claude Code's
 caret at the box's start and drawn apart from the rest, the rest all drawn alike in a style no typed word has, dim or a colour of its own
-(2.1.353 draws the agent view's hint grey, `38;2;168;168;168`; 2.1.112's code drew its hint dim). What stands in a box has the caret behind it;
+(2.1.353 draws the agent view's hint grey, `38;2;168;168;168`; 2.1.112's code drew its hint dim). Or no caret is drawn, and it has from its first letter to its last one style of
+those 2.1.358 gives a hint, dim in the terminal's own colour, or `38;2;95;95;95` or the palette's 8 not dim (in its light themes), with the terminal's own cursor shown on its first letter, as where Claude Code is told to use that (`CLAUDE_CODE_NATIVE_CURSOR`), or hidden, as where the terminal lost the focus
+(`docs/spikes/tui-web/results/2026-12-24-hint-windows`). What stands in a box has the caret behind it;
 a theme may draw typed words in a colour of its own, and the caret over them in the terminal's colour, as 2.1.353 draws it over its hint, so
-greyed cells that are no hint Fleet knows, have no caret before them, or are broken into lines, refuse it as unsure (as words where a sign or a space comes first). No caret may stand elsewhere in the box (the
-terminal's cursor, where it is shown, or an inverse cell); the terminal's cursor shown at the box's start allows nothing in the box. A caret at
+greyed cells that are no hint Fleet knows, have no caret before them in any other style, or are broken into lines, refuse it as unsure (as words where a sign or a space comes first). No caret may stand elsewhere in the box (the
+terminal's cursor, where it is shown, or an inverse cell); the terminal's cursor shown at the box's start allows nothing in the box but such a hint: any other text there, greyed too, is words. A caret at
 the box's start, the inverse cell or that cursor, on a sign (`/`, `@`, `[`, `-`, `#`), on a space before words, on a letter alone, or on a
-letter drawn as the rest stands on words. Anything else reads as words, a hint cut with `…` too. A hint that says a prompt would
+letter drawn as the rest stands on words, but for the terminal's cursor on such a hint. Anything else reads as words. A hint that says a prompt would
 go elsewhere refuses it too, with a caret or none: the agent view (`describe a task for a new session`), an agent on view (`Message @…`), a queued message
 (`Press up to edit queued messages`). It looks twice, 150 ms apart, and pastes in the same step as the second look
 (`packages/claude/src/box.ts`, `packages/node/src/session/note.ts`). The owner's keys are never held for it: those typed into the box between
@@ -2351,10 +2363,10 @@ the session's name can stand in its upper rule.
   - After choosing 1: `Browse to the following URL to sign in:` plus a URL, then `Paste code here if prompted >`.
   - Entering a code (fake: any non-empty code) shows `Login successful. Press Enter to continue…`.
 - **Main:** header `Claude Code v<ver>`, `<Model> · Claude Max`, `<cwd>`; a prompt box between two `─` rules starting `❯ `; footer `  ⏵⏵ <mode> mode on (shift+tab to cycle)`.
-  - The box as 2.1.353 draws it (recorded raw on Windows, `docs/spikes/tui-web/results/2026-12-20-box-windows`): the terminal's cursor hidden
-    (`ESC[?25l`), the caret an inverse cell, a blank behind what stands in the box (`❯ ` and an inverse blank when it is empty: no hint before the
-    first prompt; after a turn not recorded, as the run had no account). What is typed or pasted is drawn in the terminal's own colour, never dim. With `!` as the first sign typed, shell
-    mode draws `!` where the mark was.
+  - The box as 2.1.358 draws it where it shows the terminal's own cursor (recorded raw on Windows, `docs/spikes/tui-web/results/2026-12-24-hint-windows`, `dark-native`): that cursor
+    (`ESC[?25h`) behind what stands in the box, and no caret drawn; in an empty box a hint, dim (SGR 2) to its last letter, the cursor on its first. Fake-claude's is always `Try "how does <filepath> work?"`, cut with `…` in the last column of a narrow
+    terminal, and drawn until the conversation has its first prompt: after a turn was not recorded, as the run had no account, and there its box is empty. On every other screen the cursor is hidden. Not drawn: the caret of 2.1.358's other way, an inverse cell with the cursor hidden (as 2.1.353). What is typed or pasted is drawn in the terminal's own colour, never dim. With `!` as the first sign typed, shell
+    mode draws `!` where the mark was, the hint behind it.
 - **Agent view** (← on an empty box; Esc returns): `Your session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it`,
   the sections `Needs input`, `Working` and `Completed`, and a box between two dim rules that holds the hint `describe a task for a new session`, its
   first letter inverse under the caret, the rest grey (`38;2;168;168;168`, not dim); footer `enter to return · space to reply · ctrl+x to remove · ? for shortcuts`.

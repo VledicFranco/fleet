@@ -149,7 +149,7 @@ test('F12: a spawn\'s first prompt of hers behind which the owner typed before i
       assert.match(unsent(behind).join('|'), STANDS);
     })(),
     (async () => {
-      const sent = before.s.promptWhenReady('run the tests', true);
+      const sent = before.s.promptWhenReady('run the tests', true, 5000);
       await sleep(100); // it is at its prompt, and the paste comes a moment later
       await owner(before, HALF);
       await sent;

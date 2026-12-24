@@ -4,7 +4,7 @@
 // the owner's word (trust.ts).
 import fs from 'node:fs';
 import path from 'node:path';
-import { TRUSTS, type Asked, type RpcResults, type SessionInfo, type Usage } from '@fleet/protocol';
+import { promptWords, TRUSTS, type Asked, type RpcResults, type SessionInfo, type Usage } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
 import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, resumeRefused, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret } from '../util.ts';
@@ -303,7 +303,12 @@ export class ManagedSession {
   interrupt(): void { this.typing.interrupt(); }
   answerPermission(choice: number, asked?: Asked): Promise<void> { return this.typing.answerPermission(choice, asked); }
   submit(text: string, only?: Parameters<Typing['submit']>[1]): Promise<RpcResults['session.submit']> { return this.typing.submit(text, only); }
-  promptWhenReady(prompt: string, hers = false): Promise<void> { return this.typing.promptWhenReady(prompt, hers); }
+  /** A spawn's first prompt (first-prompt.ts). Until its session took those words, whoever sent them, `info.firstPrompt` holds it, and why it did not go in once that is so: what everyone reads of it, and what is saved. */
+  async promptWhenReady(prompt: string, hers = false, limitMs?: number): Promise<void> {
+    this.set({ firstPrompt: { text: prompt, why: null } });
+    const why = await this.typing.promptWhenReady(prompt, hers, limitMs);
+    if (why !== null && !this.disposed) this.set({ firstPrompt: { text: prompt, why } });
+  }
 
   resize(cols: number, rows: number): void {
     this.pty?.resize(cols, rows);
@@ -326,7 +331,12 @@ export class ManagedSession {
     if (this.extras.sealed) this.answer = sealOutcome(o) ?? this.answer;
     if (o.patch?.state === 'busy') this.workedAt = Date.now();
     if (p.hook_event_name === 'Stop' && this.cutByStop === 'turn') this.cutByStop = null; // it had just finished
-    if (o.promptTaken) { this.notes.took(typeof p.prompt === 'string' ? p.prompt : ''); this.trust.passed(); }
+    if (o.promptTaken) {
+      const prompt = typeof p.prompt === 'string' ? p.prompt : '', first = this.info.firstPrompt;
+      this.notes.took(prompt);
+      this.trust.passed();
+      if (first && promptWords(prompt).includes(promptWords(first.text))) o.patch = { ...o.patch, firstPrompt: null };
+    }
     if (o.clearedLimit !== null) this.wentOnAfter(o.clearedLimit);
     if (o.promptTaken || o.turnEnded || o.patch?.state === 'busy') this.untried = false;
     this.questions.hook(o, Date.now());
@@ -454,7 +464,7 @@ export class ManagedSession {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.waiters.notify();
+    this.typing.stopped(); // (tells all who wait: a first prompt waits for nothing any more)
     for (const t of [this.classifyTimer, this.standsTimer]) if (t) clearTimeout(t);
     this.classifyTimer = this.standsTimer = null;
     this.mirror.dispose();

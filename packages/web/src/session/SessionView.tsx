@@ -9,6 +9,7 @@ import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
 import { Composer } from './Composer.tsx';
 import { Remove, StartAgain } from './Ended.tsx';
+import { FirstPrompt } from './FirstPrompt.tsx';
 import { KeyBar } from './KeyBar.tsx';
 import { useLoginDone } from './login.ts';
 import { TerminalPane } from './Terminal.tsx';
@@ -51,6 +52,7 @@ export function SessionView({ id }: { id: string }) {
         </div>
       )}
       <Asks s={s} online={online} node={node?.name ?? 'this computer'} account={account?.name ?? s.accountId} stuck={stuckOnUsage(s, fleet.accounts, fleet.sessions)} suggestions={suggestions} asks={asks} link={link} />
+      <FirstPrompt s={s} />
 
       <div className="session-main">
         <div className="session-term">

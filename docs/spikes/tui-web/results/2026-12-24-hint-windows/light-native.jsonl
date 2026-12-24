@@ -1,0 +1,188 @@
+{"t":31,"k":"spawn","d":{"cols":120,"rows":40,"args":["--setting-sources","user"],"envKeys":["ANTHROPIC_API_KEY","APPDATA","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION","CLAUDE_CODE_NATIVE_CURSOR","CLAUDE_CONFIG_DIR","COLORTERM","COMSPEC","DISABLE_AUTOUPDATER","DISABLE_TELEMETRY","HOME","LOCALAPPDATA","NUMBER_OF_PROCESSORS","OS","PATH","PATHEXT","PROCESSOR_ARCHITECTURE","SYSTEMROOT","SystemDrive","TEMP","TERM","TMP","USERPROFILE","WINDIR"]}}
+{"t":48,"k":"o","d":"\u001b[?9001h\u001b[?1004h"}
+{"t":162,"k":"o","d":"\u001b[?25l\u001b[2J\u001b[m\u001b[H\u001b]0;claude\u0007\u001b[?25h"}
+{"t":529,"k":"o","d":"\u001b[?2004h\u001b[?2031h\u001b[?1004h"}
+{"t":542,"k":"o","d":"\u001b]0;Claude Code\u0007"}
+{"t":596,"k":"o","d":"\u001b[?1049h\u001b[2J\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"}
+{"t":597,"k":"o","d":"\u001b[?25l\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;95;95;95mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;95;95;95mOpus 5.6 · API Usage Billing\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;95;95;95m~\\project\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;128;76;0m\r\n⚠ Remote managed settings failed to load (authentication rejected (401)) · no remote policy applied \u001b[38;2;95;95;95m· /status for       \u001b[m\r\n  \u001b[38;2;95;95;95mdetails\u001b[K\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[100X\u001b[38;2;95;95;95m\u001b[100C◐ medium · /effort  \u001b[38;2;138;138;138m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m❯ \u001b[38;2;95;95;95mTry \"fix typecheck errors\"\u001b[K\u001b[38;2;138;138;138m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m  \u001b[38;2;95;95;95m⏸ manual mode on\u001b[K\u001b[38;3H\u001b[?25h"}
+{"t":618,"k":"o","d":"\u001b[m"}
+{"t":669,"k":"o","d":"\u001b]0;✳ Claude Code\u0007"}
+{"t":670,"k":"o","d":"\u001b[>0q"}
+{"t":671,"k":"o","d":"\u001b[?u\u001b]7501;?\u0007"}
+{"t":680,"k":"o","d":"\u001b[?25l\u001b[38;2;95;95;95m\u001b[40;19H · ? for shortcuts · ← for agents\u001b[38;3H\u001b[?25h"}
+{"t":10016,"k":"m","d":{"name":"09-start"}}
+{"t":10535,"k":"o","d":"\u001b[?25l\u001b[m\u001b[38;2;128;76;0m\u001b[36;30HSwitched to Manual because your organization's settings didn't load · shift+tab to switch\u001b[38;3H\u001b[?25h"}
+{"t":10543,"k":"o","d":"\u001b[m"}
+{"t":10558,"k":"o","d":"\u001b[?25l\u001b[40;37H\u001b[K\u001b[38;3H\u001b[?25h"}
+{"t":10951,"k":"m","d":{"name":"10-hint"}}
+{"t":10952,"k":"i","d":"\u001b[O"}
+{"t":10953,"k":"o","d":"\u001b[?2004h\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"}
+{"t":11996,"k":"m","d":{"name":"11-hint-focus-lost"}}
+{"t":11997,"k":"i","d":"\u001b[I"}
+{"t":12058,"k":"i","d":"T"}
+{"t":12061,"k":"o","d":"\u001b[?25lT\u001b[K\u001b[40;19H\u001b[K\u001b[38;4H\u001b[?25h"}
+{"t":12121,"k":"i","d":"r"}
+{"t":12122,"k":"o","d":"r"}
+{"t":12183,"k":"i","d":"y"}
+{"t":12185,"k":"o","d":"y"}
+{"t":12245,"k":"i","d":" "}
+{"t":12246,"k":"o","d":"\u001b[1C"}
+{"t":12307,"k":"i","d":"\""}
+{"t":12309,"k":"o","d":"\""}
+{"t":12369,"k":"i","d":"f"}
+{"t":12370,"k":"o","d":"f"}
+{"t":12431,"k":"i","d":"i"}
+{"t":12433,"k":"o","d":"i"}
+{"t":12493,"k":"i","d":"x"}
+{"t":12494,"k":"o","d":"x"}
+{"t":12555,"k":"i","d":" "}
+{"t":12556,"k":"o","d":"\u001b[1C"}
+{"t":12618,"k":"i","d":"l"}
+{"t":12619,"k":"o","d":"l"}
+{"t":12681,"k":"i","d":"i"}
+{"t":12682,"k":"o","d":"i"}
+{"t":12743,"k":"i","d":"n"}
+{"t":12745,"k":"o","d":"n"}
+{"t":12804,"k":"i","d":"t"}
+{"t":12805,"k":"o","d":"t"}
+{"t":12866,"k":"i","d":" "}
+{"t":12867,"k":"o","d":"\u001b[1C"}
+{"t":12928,"k":"i","d":"e"}
+{"t":12930,"k":"o","d":"e"}
+{"t":12991,"k":"i","d":"r"}
+{"t":12992,"k":"o","d":"r"}
+{"t":13054,"k":"i","d":"r"}
+{"t":13056,"k":"o","d":"r"}
+{"t":13116,"k":"i","d":"o"}
+{"t":13117,"k":"o","d":"o"}
+{"t":13177,"k":"i","d":"r"}
+{"t":13178,"k":"o","d":"r"}
+{"t":13240,"k":"i","d":"s"}
+{"t":13242,"k":"o","d":"s"}
+{"t":13303,"k":"i","d":"\""}
+{"t":13304,"k":"o","d":"\""}
+{"t":14290,"k":"m","d":{"name":"19-words-exactly-like-a-hint"}}
+{"t":14291,"k":"i","d":"\u001b[H"}
+{"t":14293,"k":"o","d":"\u001b[?25l\u001b[38;3H\u001b[?25h"}
+{"t":15333,"k":"m","d":{"name":"21-the-same-home"}}
+{"t":15334,"k":"i","d":"\u0003"}
+{"t":15336,"k":"o","d":"\u001b[?25l\u001b[38;2;95;95;95mTry \"fix typecheck errors\"\u001b[40;3Hctrl+c again t\u001b[1C exit\u001b[38;3H\u001b[?25h"}
+{"t":15349,"k":"o","d":"\u001b[m"}
+{"t":16138,"k":"o","d":"\u001b[?25l\u001b[38;2;95;95;95m\u001b[40;3H⏸ manual mode \u001b[1Cn · ? for shortcuts\u001b[38;3H\u001b[?25h"}
+{"t":16150,"k":"o","d":"\u001b[m"}
+{"t":16385,"k":"m","d":{"name":"23-ctrl-c-emptied"}}
+{"t":16386,"k":"i","d":"/"}
+{"t":16391,"k":"o","d":"\u001b[?25l\u001b[38;2;76;76;238m\u001b[32;3H❯ /add-dir                    Add a working directory\u001b[38;2;95;95;95m\u001b[33;3H  /auto-mode-setup            Teach auto mode about your environment\u001b[34;3H  /autocompact                Set how full the context gets before auto-summarizing\u001b[35;3H  /background                 Send this session to the background and free the terminal\u001b[36;3H  /branch                     Create a branch of the current conversation at this point\u001b[K\u001b[m\u001b[38;3H/\u001b[K\u001b[40;19H\u001b[K\u001b[38;4H\u001b[?25h"}
+{"t":16511,"k":"i","d":"c"}
+{"t":16514,"k":"o","d":"\u001b[?25l\u001b[38;2;76;76;238m\u001b[1m\u001b[32;6Hc\u001b[22m\u001b[1C     \u001b[20CMove this session to a new working dire\u001b[1mc\u001b[22mtory\u001b[m\u001b[1m\u001b[33;6Hc\u001b[38;2;95;95;95m\u001b[22mopy\u001b[11X\u001b[m\u001b[1m\u001b[23CC\u001b[38;2;95;95;95m\u001b[22mopy the last resp\u001b[1Cnse to clipboard (/copy 2 for the one before)\u001b[m\u001b[1m\u001b[34;6Hc\u001b[38;2;95;95;95m\u001b[22mlear      \u001b[17Ctart a\u001b[1Cnew session with\u001b[1Cempty \u001b[m\u001b[1mc\u001b[38;2;95;95;95m\u001b[22mont\u001b[1Cxt; loops carry over, and the old one stays in\u001b[m\u001b[35;3H\u001b[30X\u001b[38;2;95;95;95m\u001b[30C/resume\u001b[K\u001b[m\u001b[1m\u001b[36;6Hc\u001b[38;2;95;95;95m\u001b[22molor \u001b[21CSet \u001b[1Che prompt bar\u001b[m\u001b[1m\u001b[1Cc\u001b[38;2;95;95;95m\u001b[22molor for \u001b[1Chis s\u001b[1Cs\u001b[1Cion\u001b[K\u001b[m\u001b[38;4Hc\u001b[?25h"}
+{"t":16635,"k":"i","d":"o"}
+{"t":16638,"k":"o","d":"\u001b[?25l\u001b[38;2;76;76;238m\u001b[1m\u001b[32;7Ho\u001b[22mpy\u001b[1m\u001b[23CCo\u001b[22mpy\u001b[3Ce last response\u001b[1Cto clipboard (/copy 2 for the one before)\u001b[m\u001b[1m\u001b[33;7Ho\u001b[38;2;95;95;95m\u001b[22mlor\u001b[22CSet the prompt bar \u001b[m\u001b[1mco\u001b[38;2;95;95;95m\u001b[22mlor for this sessi\u001b[1Cn\u001b[K\u001b[m\u001b[1m\u001b[34;7Ho\u001b[38;2;95;95;95m\u001b[22mnfig\u001b[21COpen setting\u001b[m\u001b[1C\u001b[K\u001b[38;2;95;95;95m\u001b[35;3H  /\u001b[m\u001b[1mco\u001b[38;2;95;95;95m\u001b[22mmpact                    F\u001b[2Ce up \u001b[m\u001b[1mco\u001b[38;2;95;95;95m\u001b[22mntext by summarizing the conversation so far\u001b[m\u001b[1m\u001b[36;7Ho\u001b[38;2;95;95;95m\u001b[22mntext\u001b[21Chow what fills the \u001b[m\u001b[1mco\u001b[38;2;95;95;95m\u001b[22mntext\u001b[K\u001b[m\u001b[38;5Ho\u001b[?25h"}
+{"t":16759,"k":"i","d":"m"}
+{"t":16763,"k":"o","d":"\u001b[?25l\u001b[38;2;76;76;238m\u001b[1m\u001b[32;8Hm\u001b[22mpact\u001b[20CFree\u001b[1Cup context by summarizing the conversation so far\u001b[K\u001b[38;2;95;95;95m\u001b[33;6Haut\u001b[m\u001b[1m\u001b[1Ccom\u001b[38;2;95;95;95m\u001b[22mpact\u001b[20Chow\u001b[1Cfull \u001b[1Che context\u001b[1Cgets befor\u001b[1C auto-summarizing\u001b[34;6Hupdate-config\u001b[14CCha\u001b[1Cge settings: hooks, permissions, environment variables\u001b[35;6Hcode-review\u001b[16CReview the current\u001b[1Cdiff or a PR for bugs\u001b[K\u001b[36;6Hclaude-api\u001b[17CBuild and\u001b[1Cdebug\u001b[1Capps that use the Claude API\u001b[m\u001b[38;6Hm\u001b[?25h"}
+{"t":16884,"k":"i","d":"p"}
+{"t":16888,"k":"o","d":"\u001b[?25l\u001b[38;2;76;76;238m\u001b[1m\u001b[32;9Hp\u001b[m\u001b[1m\u001b[33;13Hp\u001b[38;2;95;95;95m\u001b[22m\u001b[34;6Hcopy\u001b[9X\u001b[24Copy the last resp\u001b[1Cnse to cl\u001b[1Cpboard (/copy 2 for\u001b[1Cthe one before)\u001b[35;6Hfew\u001b[1Cr-permission-prompts\u001b[3CPre-approve saf\u001b[1C read-only\u001b[1Ccommands\u001b[2Cased on your usage\u001b[m\u001b[38;7Hp\u001b[?25h"}
+{"t":18537,"k":"m","d":{"name":"28-a-command-half-typed"}}
+{"t":18538,"k":"i","d":"\u0003"}
+{"t":18541,"k":"o","d":"\u001b[?25l\u001b[32;3H\u001b[K\n\u001b[K\n\u001b[K\n\u001b[K\n\u001b[K\u001b[38;2;95;95;95m\u001b[38;3HTry \"fix typecheck errors\"\u001b[40;3Hctrl+c again t\u001b[1C exit\u001b[38;3H\u001b[?25h"}
+{"t":18552,"k":"o","d":"\u001b[m"}
+{"t":19342,"k":"o","d":"\u001b[?25l\u001b[38;2;95;95;95m\u001b[40;3H⏸ manual mode \u001b[1Cn · ? for shortcuts\u001b[38;3H\u001b[?25h"}
+{"t":19362,"k":"o","d":"\u001b[m"}
+{"t":20502,"k":"r","d":{"cols":26,"rows":30}}
+{"t":20502,"k":"o","d":"\u001b[?25l\u001b[8;30;26t\u001b[H\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[38;2;138;138;138m\r\n──────────────────────────\u001b[m❯ \u001b[38;2;95;95;95mTry \"fix typecheck error\u001b[30;3H\u001b[?25h\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"}
+{"t":20506,"k":"o","d":"\u001b[m\u001b[?25l\u001b[2J"}
+{"t":20516,"k":"o","d":"\u001b[H\u001b[K\r\n\u001b[11X\u001b[1m\u001b[11CClaude Code\u001b[22m    \r\n\u001b[11X\u001b[38;2;95;95;95m\u001b[11Cv2.1.358       \u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[38;2;95;95;95mOpus 5.6       \u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;95;95;95mAPI Usage      \u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;95;95;95mBilling        \u001b[m\r\n\u001b[11X\u001b[38;2;95;95;95m\u001b[11C~\\project      \u001b[m\r\n\u001b[K\u001b[38;2;128;76;0m\r\n⚠ Remote managed settings \u001b[m  \u001b[38;2;128;76;0mfailed to load\u001b[K\u001b[m\r\n  \u001b[38;2;128;76;0m(authentication rejected\u001b[m  \u001b[38;2;128;76;0m(401)) · no remote      \u001b[m\r\n  \u001b[38;2;128;76;0mpolicy applied \u001b[38;2;95;95;95m· /status\u001b[m  \u001b[38;2;95;95;95mfor details\u001b[K\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[38;2;138;138;138m\r\n──────────────────────────\u001b[m❯ \u001b[38;2;95;95;95mTry \"fix typecheck erro…\u001b[38;2;138;138;138m──────────────────────────\u001b[m  \u001b[38;2;95;95;95m⏸ manual mode on · ? …  \u001b[28;3H\u001b[?25h"}
+{"t":22525,"k":"m","d":{"name":"40-narrow-the-hint-wraps"}}
+{"t":22526,"k":"i","d":"\u001b[O"}
+{"t":23565,"k":"m","d":{"name":"41-focus-lost"}}
+{"t":23567,"k":"i","d":"\u001b[I"}
+{"t":23627,"k":"i","d":"T"}
+{"t":23630,"k":"o","d":"\u001b[mT                       \u001b[30;19H        \u001b[28;4H"}
+{"t":23688,"k":"i","d":"r"}
+{"t":23690,"k":"o","d":"r"}
+{"t":23751,"k":"i","d":"y"}
+{"t":23752,"k":"o","d":"y"}
+{"t":23813,"k":"i","d":" "}
+{"t":23814,"k":"o","d":"\u001b[1C"}
+{"t":23875,"k":"i","d":"\""}
+{"t":23876,"k":"o","d":"\""}
+{"t":23939,"k":"i","d":"c"}
+{"t":23940,"k":"o","d":"c"}
+{"t":24002,"k":"i","d":"r"}
+{"t":24003,"k":"o","d":"r"}
+{"t":24066,"k":"i","d":"e"}
+{"t":24067,"k":"o","d":"e"}
+{"t":24128,"k":"i","d":"a"}
+{"t":24130,"k":"o","d":"a"}
+{"t":24191,"k":"i","d":"t"}
+{"t":24192,"k":"o","d":"t"}
+{"t":24254,"k":"i","d":"e"}
+{"t":24255,"k":"o","d":"e"}
+{"t":24318,"k":"i","d":" "}
+{"t":24319,"k":"o","d":"\u001b[1C"}
+{"t":24379,"k":"i","d":"a"}
+{"t":24380,"k":"o","d":"a"}
+{"t":24441,"k":"i","d":" "}
+{"t":24442,"k":"o","d":"\u001b[1C"}
+{"t":24503,"k":"i","d":"u"}
+{"t":24505,"k":"o","d":"u"}
+{"t":24565,"k":"i","d":"t"}
+{"t":24567,"k":"o","d":"t"}
+{"t":24627,"k":"i","d":"i"}
+{"t":24629,"k":"o","d":"i"}
+{"t":24689,"k":"i","d":"l"}
+{"t":24690,"k":"o","d":"l"}
+{"t":24752,"k":"i","d":" "}
+{"t":24753,"k":"o","d":"\u001b[1C"}
+{"t":24814,"k":"i","d":"l"}
+{"t":24816,"k":"o","d":"l"}
+{"t":24876,"k":"i","d":"o"}
+{"t":24878,"k":"o","d":"o"}
+{"t":24939,"k":"i","d":"g"}
+{"t":24940,"k":"o","d":"g"}
+{"t":25001,"k":"i","d":"g"}
+{"t":25003,"k":"o","d":"\u001b[?25l\u001b[38;2;138;138;138m\u001b[26;1H──────────────────────────\u001b[m❯ Try \"create a util        logg                    \u001b[28;7H\u001b[?25h"}
+{"t":25063,"k":"i","d":"i"}
+{"t":25064,"k":"o","d":"i"}
+{"t":25125,"k":"i","d":"n"}
+{"t":25127,"k":"o","d":"n"}
+{"t":25189,"k":"i","d":"g"}
+{"t":25191,"k":"o","d":"g"}
+{"t":25252,"k":"i","d":"."}
+{"t":25253,"k":"o","d":"."}
+{"t":25313,"k":"i","d":"p"}
+{"t":25315,"k":"o","d":"p"}
+{"t":25376,"k":"i","d":"y"}
+{"t":25377,"k":"o","d":"y"}
+{"t":25439,"k":"i","d":" "}
+{"t":25440,"k":"o","d":"\u001b[1C"}
+{"t":25501,"k":"i","d":"t"}
+{"t":25502,"k":"o","d":"t"}
+{"t":25563,"k":"i","d":"h"}
+{"t":25564,"k":"o","d":"h"}
+{"t":25625,"k":"i","d":"a"}
+{"t":25627,"k":"o","d":"a"}
+{"t":25688,"k":"i","d":"t"}
+{"t":25689,"k":"o","d":"t"}
+{"t":25750,"k":"i","d":"\""}
+{"t":25752,"k":"o","d":"\""}
+{"t":26732,"k":"m","d":{"name":"42-words-exactly-like-it"}}
+{"t":26734,"k":"i","d":"\u001b[H"}
+{"t":26736,"k":"o","d":"\u001b[?25l\u001b[28;3H\u001b[?25h"}
+{"t":27775,"k":"m","d":{"name":"43-home"}}
+{"t":27777,"k":"i","d":"\u0003"}
+{"t":27780,"k":"o","d":"\u001b[?25l\u001b[26;1H                          \u001b[38;2;138;138;138m──────────────────────────\u001b[m❯ \u001b[38;2;95;95;95mTry \"fix typecheck erro…\u001b[30;3Hctrl+c again t\u001b[1C exit\u001b[28;3H\u001b[?25h"}
+{"t":27791,"k":"o","d":"\u001b[m"}
+{"t":28581,"k":"o","d":"\u001b[?25l\u001b[38;2;95;95;95m\u001b[30;3H⏸ manual mode \u001b[1Cn · ? …\u001b[28;3H\u001b[?25h"}
+{"t":28602,"k":"o","d":"\u001b[m"}
+{"t":28821,"k":"m","d":{"name":"44-ctrl-c-emptied"}}
+{"t":28822,"k":"r","d":{"cols":120,"rows":40}}
+{"t":28823,"k":"o","d":"\u001b[?25l\u001b[H\u001b[K\r\n\u001b[11X\u001b[1m\u001b[11CClaude Code\u001b[22m\u001b[K\r\n\u001b[11X\u001b[38;2;95;95;95m\u001b[11Cv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[38;2;95;95;95mOpus 5.6\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;95;95;95mAPI Usage\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;95;95;95mBilling\u001b[K\u001b[m\r\n\u001b[11X\u001b[38;2;95;95;95m\u001b[11C~\\project\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;128;76;0m\r\n⚠ Remote managed settings                                                                                               \u001b[m  \u001b[38;2;128;76;0mfailed to load\u001b[K\u001b[m\r\n  \u001b[38;2;128;76;0m(authentication rejected                                                                                              \u001b[m  \u001b[38;2;128;76;0m(401)) · no remote\u001b[K\u001b[m\r\n  \u001b[38;2;128;76;0mpolicy applied \u001b[38;2;95;95;95m· /status                                                                                              \u001b[m  \u001b[38;2;95;95;95mfor details\u001b[K\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n                                                                                                                        \u001b[38;2;138;138;138m──────────────────────────                                                                                              \u001b[m❯ \u001b[38;2;95;95;95mTry \"fix typecheck erro…                                                                                              \u001b[38;2;138;138;138m──────────────────────────                                                                                              \u001b[m  \u001b[38;2;95;95;95m⏸ manual mode on · ? …\u001b[K\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[28;3H\u001b[?25h"}
+{"t":28823,"k":"o","d":"\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"}
+{"t":28827,"k":"o","d":"\u001b[?25l\u001b[2J"}
+{"t":28837,"k":"o","d":"\u001b[H\u001b[K\u001b[38;2;215;119;87m\r\n ▐\u001b[48;2;0;0;0m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[38;2;95;95;95mv2.1.358\u001b[K\u001b[38;2;215;119;87m\r\n▝▜\u001b[48;2;0;0;0m█████\u001b[49m█▀  \u001b[38;2;95;95;95mOpus 5.6 · API Usage Billing\u001b[K\u001b[38;2;215;119;87m\r\n ▝▝   ▝▝   \u001b[38;2;95;95;95m~\\project\u001b[K\u001b[m\r\n\u001b[K\u001b[38;2;128;76;0m\r\n⚠ Remote managed settings failed to load (authentication rejected (401)) · no remote policy applied \u001b[38;2;95;95;95m· /status for       \u001b[m\r\n  \u001b[38;2;95;95;95mdetails\u001b[K\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[38;2;138;138;138m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m❯ \u001b[38;2;95;95;95mTry \"fix typecheck errors\"\u001b[K\u001b[38;2;138;138;138m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m  \u001b[38;2;95;95;95m⏸ manual mode on · ? for shortcuts\u001b[K\u001b[38;3H\u001b[?25h"}
+{"t":30849,"k":"m","d":{"name":"45-back-to-120"}}
+{"t":30850,"k":"kill"}
+{"t":30858,"k":"o","d":"\u001b[?1006l\u001b[?1003l\u001b[?1002l\u001b[?1000l\u001b[m"}
+{"t":30858,"k":"o","d":"\u001b[?1006l\u001b[?1003l\u001b[?1002l\u001b[?1000l\u001b[?1049l\u001b[>4m\u001b[>4m\u001b[?2031l\u001b[?2004l\u001b[?1016l"}
+{"t":30869,"k":"o","d":"\u001b[?25l\u001b[?9001l\u001b[?1004l\u001b[H\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[H\u001b]0;\u0007\u001b[?25h"}
+{"t":30927,"k":"x","d":{"exitCode":129}}

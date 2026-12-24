@@ -1,6 +1,7 @@
 // Whether the prompt box is empty, by how its cells are drawn. Written as `‹dim›`, `«inverse»`, `‡a colour of its own‡` (on a box's line,
-// the grey #a8a8a8 of the hint; `†` another colour), `^` where the terminal's cursor stands. The first screens are verbatim: a run of
-// Claude Code 2.1.353 on Windows (docs/spikes/tui-web/results/2026-12-20-box-windows), its raw bytes fed through @fleet/terminal's
+// the grey #a8a8a8 of the agent view's hint; `†` another colour; `¤` the grey #5f5f5f and `¦` the palette's 8, in which the light themes draw a hint),
+// `^` where the terminal's cursor stands. The first screens are verbatim: runs of Claude Code 2.1.353 and 2.1.358 on Windows
+// (docs/spikes/tui-web/results/2026-12-20-box-windows and 2026-12-24-hint-windows), their raw bytes fed through @fleet/terminal's
 // mirror, cut to the box, the rules around it (R: 120 `─`) and the lines around them. The node's tests read screens through the real
 // mirror too (packages/node, session/note.test.ts).
 import { test } from 'node:test';
@@ -8,9 +9,9 @@ import assert from 'node:assert/strict';
 import { BOX_DRAWING, BOX_HAS_WORDS, BOX_NOT_DRAWN, BOX_QUEUED, BOX_UNSURE, boxRefusal, classifyScreen, type Drawn, type DrawnCell } from './index.ts';
 
 const R = '─'.repeat(120), R60 = '─'.repeat(60), R30 = '─'.repeat(30), RULE = '─'.repeat(40);
-const GREY = '#a8a8a8', ORANGE = '#d77757';
-/** A screen of these lines, the caret (`^`, taken out) where the terminal's cursor stands, shown or hidden. */
-function screen(lines: string[], cursor: 'shown' | 'hidden' = 'shown'): { text: string; drawn: Drawn } {
+const COLOURS: Record<string, string> = { '‡': '#a8a8a8', '†': '#d77757', '¤': '#5f5f5f', '¦': 'p8' };
+/** A screen of these lines, `cols` wide at least, the caret (`^`, taken out) where the terminal's cursor stands, shown or hidden. */
+function screen(lines: string[], cursor: 'shown' | 'hidden' = 'shown', cols = 40): { text: string; drawn: Drawn } {
   let caret = { row: 0, col: 0 };
   const rows = lines.map((l, row) => {
     const cells: DrawnCell[] = [];
@@ -18,12 +19,11 @@ function screen(lines: string[], cursor: 'shown' | 'hidden' = 'shown'): { text: 
     for (const ch of l) {
       if (ch === '‹' || ch === '›') dim = ch === '‹';
       else if (ch === '«' || ch === '»') inverse = ch === '«';
-      else if (ch === '‡') fg = fg ? '' : GREY;
-      else if (ch === '†') fg = fg ? '' : ORANGE;
+      else if (COLOURS[ch]) fg = fg ? '' : COLOURS[ch];
       else if (ch === '^') caret = { row, col: cells.length };
       else cells.push({ ch, dim, inverse, fg });
     }
-    while (cells.length < 40) cells.push({ ch: '', dim: false, inverse: false, fg: '' });
+    while (cells.length < cols) cells.push({ ch: '', dim: false, inverse: false, fg: '' });
     return cells;
   });
   return { text: rows.map((r) => r.map((c) => c.ch).join('').trimEnd()).join('\n'), drawn: { rows, cursor: { ...caret, visible: cursor === 'shown' }, drawing: false } };
@@ -69,6 +69,50 @@ const RECORDED: Array<[string, string[], string | null]> = [
 for (const [what, lines, refusal] of RECORDED) {
   test(`2.1.353, recorded: ${what}`, () => assert.equal(read(screen(lines, 'hidden')), refusal));
 }
+
+// ---------------------------------------------------------------- 2.1.358: its hint, in each theme, under its own caret and under the terminal's cursor
+const LIKE = 'Try "fix lint errors"', NARROW = '─'.repeat(22);
+/** The box as it was drawn 120 columns wide, one line in it. */
+const at120 = (line: string, cursor: 'shown' | 'hidden') => screen(['', `‡${R}‡`, line, `‡${R}‡`, '  ‡⏸ manual mode on · ? for shortcuts‡'], cursor, 120);
+/** What is typed is drawn alike in every theme, whatever that draws its hint in. */
+const HINTED: ReadonlyArray<readonly [string, string[], 'shown' | 'hidden', string | null]> = [
+  ['the hint under the drawn caret: dim in the dark themes', ['❯\u00a0«T»‹ry "fix typecheck errors"›', '❯\u00a0«T»‹ry "how do I log an error?"›', '❯\u00a0«T»‹ry "create a util logging.py that…"›'], 'hidden', null],
+  ['the same in the light one', ['❯\u00a0«T»¤ry "create a util logging.py that…"¤'], 'hidden', null],
+  ['the hint with the terminal\'s own cursor on it, no letter inverse, focused or not', ['❯\u00a0‹^Try "fix lint errors"›', '❯\u00a0‹^Try "edit <filepath> to…"›', '❯\u00a0‹^Try "write a test for <filepath>"›', '❯\u00a0¤^Try "how does <filepath> work?"¤', '❯\u00a0¤^Try "fix typecheck errors"¤', '❯\u00a0¦^Try "write a test for <filepath>"¦'], 'shown', null],
+  ['the hint where the terminal lost focus: no caret drawn, all of it in the hint\'s style', ['❯\u00a0‹T^ry "fix typecheck errors"›', '❯\u00a0‹T^ry "how do I log an error?"›', '❯\u00a0¤T^ry "create a util logging.py that…"¤'], 'hidden', null],
+  ['words typed over the hint, the drawn caret behind them, or lost with the focus, or on their first letter (Home)', ['❯\u00a0h« »', '❯\u00a0hi« »^', `❯\u00a0hi${' '.repeat(115)}^`, `❯\u00a0«h»i${' '.repeat(115)}^`, '❯\u00a0hi'], 'hidden', BOX_HAS_WORDS],
+  ['the same with the terminal\'s own cursor', ['❯\u00a0h^', '❯\u00a0hi^', '❯\u00a0^hi'], 'shown', BOX_HAS_WORDS],
+  ['words typed, or pasted, exactly like a hint', [`❯\u00a0${LIKE}« »^`, `❯\u00a0${LIKE}${' '.repeat(90)}^`, `❯\u00a0«T»${LIKE.slice(1)}${' '.repeat(90)}^`, `❯\u00a0T^${LIKE.slice(1)}`], 'hidden', BOX_HAS_WORDS],
+  ['the same with the terminal\'s own cursor', [`❯\u00a0${LIKE}^`, `❯\u00a0^${LIKE}`], 'shown', BOX_HAS_WORDS],
+  ['a long paste, and a command half typed', ['❯\u00a0[Pasted text #1]^', '❯\u00a0/comp^'], 'shown', BOX_HAS_WORDS],
+];
+for (const [what, lines, cursor, refusal] of HINTED) {
+  test(`2.1.358, recorded: ${what}`, () => { for (const line of lines) assert.equal(read(at120(line, cursor)), refusal, line); });
+}
+
+test('2.1.358, recorded: a terminal too narrow for the hint cuts it with a «…» in its last column, and it is still the hint; words as long break into lines', () => {
+  const narrow = (cursor: 'shown' | 'hidden', ...inside: string[]) => screen(['', `‡${NARROW}‡`, ...inside, `‡${NARROW}‡`, '  ‡⏸ manual mode on ·‡'], cursor, 22);
+  assert.equal(read(narrow('shown', '❯\u00a0‹^Try "fix lint error…›')), null);
+  assert.equal(read(narrow('hidden', '❯\u00a0«T»‹ry "fix lint error…›')), null);
+  assert.equal(read(narrow('hidden', '❯\u00a0¤T^ry "fix lint error…¤')), null, 'light, and the focus lost');
+  assert.equal(read(narrow('shown', '❯\u00a0Try "create a util', '  logging.py that"^')), BOX_HAS_WORDS);
+  assert.equal(read(narrow('shown', '❯\u00a0Try "create a util', '  ^logging.py that"')), BOX_HAS_WORDS, 'Home');
+  assert.equal(read(narrow('hidden', '❯\u00a0Try "create a util', '  «l»ogging.py that"')), BOX_HAS_WORDS);
+  assert.notEqual(read(narrow('hidden', '❯\u00a0‹Try "fix it…›')), null, 'cut where there was room: no hint as it was drawn');
+});
+
+test('the shell\'s box holds the hint too, behind its «!»: nothing goes in there', () => {
+  assert.equal(read(at120('‡!\u00a0‡‹^Try "fix lint errors"›', 'shown')), BOX_NOT_DRAWN);
+});
+
+test('what is dim, or in a light theme\'s grey, with the terminal\'s cursor at the box\'s start is a hint only to its last cell, in one style that was recorded, and in words Claude Code is known to draw', () => {
+  for (const line of ['❯ ^‹run the tests›', '❯ ^¤run the tests¤', '❯ ^‹Try "fix lint errors" and then›', '❯ ^‹Try "fix lint›', '❯ ^‹Try fix lint errors›', '❯ ^‹Try "fix lint› errors"', '❯ ^‹Try "fix lint›¤ errors"¤', '❯ ^T‹ry "fix lint errors"›', '❯ ^†Try "fix lint errors"†', '❯ ^¤‹Try "fix lint errors"›¤', '❯ ‹Try "fix lint errors"^›', '❯ ‹Try "fix lint errors"›^']) {
+    assert.equal(read(box(line)), BOX_HAS_WORDS, line);
+  }
+  // No caret anywhere: a cursor shown elsewhere says that it is not where a prompt would begin.
+  assert.equal(read(screen(['⏺ Done.', RULE, '❯ ‹Try "fix lint errors"›', RULE, '  ? for shortcuts^'])), BOX_UNSURE);
+  assert.equal(read(box('❯ ‹run the tests›', 'hidden')), BOX_UNSURE);
+});
 
 // ---------------------------------------------------------------- the rule on screens of no capture: what it allows, and nothing more
 test('an empty box: nothing in it, a hint behind a caret at its start, the session\'s name in the rule', () => {

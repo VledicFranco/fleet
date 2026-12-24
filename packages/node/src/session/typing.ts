@@ -2,7 +2,7 @@
 // Enter, and the key that answers what it asks. Whose turn it is, is note.ts's; what is the supervisor's goes in only where the screen lets
 // it (hers.ts); an Enter that has to wait is held-enter.ts's. Told by what it needs of its session (TypingSession, managed-session.ts).
 import type { Asked, RpcResults } from '@fleet/protocol';
-import { bracketedPaste, KEYS, pasteable, typedKeys } from '@fleet/protocol';
+import { bracketedPaste, KEYS, pasteable, supervisorPromptRefusal, typedKeys } from '@fleet/protocol';
 import { BOX_HAS_WORDS, BOX_QUEUED } from '@fleet/claude';
 import type { PtyProcess } from '@fleet/terminal';
 import { sleep } from '../util.ts';
@@ -222,11 +222,19 @@ export class Typing {
   /** Tells whether it was since this was called: also where one runs there again. */
   overSince(): () => boolean { const ends = this.ends; return () => this.ends !== ends; }
 
-  /** A spawn's first prompt (SpawnParams.prompt), typed once the session is idle (first-prompt.ts); the supervisor's (`hers`), at its prompt box. */
-  promptWhenReady(prompt: string, hers = false): Promise<void> {
-    const over = this.overSince();
-    const idle = (ms: number) => this.s.wait(() => over() || (this.s.info().state === 'idle' && (!hers || this.hers.shows() === 'box')), ms);
-    return this.notes.carrying(() => typeFirst({ idle, over, claude: () => this.s.pty(), moved: (p) => this.s.moved(p), type: () => this.submit(prompt, { hers, over }),
-      event: (kind, data) => this.s.event(kind, data) }), true);
+  /** A spawn's first prompt (SpawnParams.prompt), typed once the session is idle (first-prompt.ts); the supervisor's (`hers`), at its prompt box. Gives why it did not go in, or null. */
+  promptWhenReady(prompt: string, hers = false, limitMs?: number): Promise<string | null> {
+    const over = this.overSince(), idle = () => this.s.info().state === 'idle';
+    const asks = () => ['trust', 'permission', 'setup', 'menu'].includes(this.hers.shows());
+    return this.notes.carrying(() => typeFirst({ over, idle, asks, ready: (again) => idle() && !asks() && (!(hers || again) || this.hers.shows() === 'box'), keptOut: () => this.keptOut(),
+      wait: (until, ms) => this.s.wait(until, ms), claude: () => this.s.pty(), moved: (p) => this.s.moved(p), type: () => this.submit(prompt, { hers, over }),
+      event: (kind, data) => this.s.event(kind, data) }, limitMs), true);
+  }
+  /** What keeps a first prompt out of a session that was idle, as it is this moment. */
+  private keptOut(): string | null {
+    const { state } = this.s.info(), shows = this.hers.shows();
+    if (state === 'busy' || state === 'limited') return state === 'busy' ? 'It is at work on something else' : 'Its account is out of usage';
+    if (shows === 'words') return 'It has words in its prompt box that are not part of this: they have to be sent or cleared first, in its terminal';
+    return shows === 'box' || shows === 'shell' ? supervisorPromptRefusal(shows) : 'It shows no prompt box that Fleet can see';
   }
 }

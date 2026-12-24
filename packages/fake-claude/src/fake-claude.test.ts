@@ -351,7 +351,7 @@ test('mcp-config + append-system-prompt lines; sleep turn interrupted by Esc', a
   } finally { await s.kill(); }
 });
 
-test('the prompt box as 2.1.353 draws it: the cursor hidden, the caret an inverse blank behind what stands there, no hint; ← opens the agent view, its hint grey with its first letter under the caret, Esc returns; «!» is shell mode', async () => {
+test('the prompt box as 2.1.358 draws it where it shows the terminal\'s own cursor: before the first prompt a hint, dim to its last letter, with the cursor on its first; behind what is typed the cursor, and nothing else; ← opens the agent view, its hint grey with its first letter under a caret of its own, Esc returns; «!» is shell mode', async () => {
   const configDir = tmp('fc-hint-');
   const cwd = tmp('fc-hintcwd-');
   seed(configDir, cwd);
@@ -365,21 +365,30 @@ test('the prompt box as 2.1.353 draws it: the cursor hidden, the caret an invers
     return Array.from({ length: n }, (_, x) => { const c = line.getCell(x, cell)!; return `${c.getChars() || ' '}${c.isInverse() ? 'i' : ''}${c.isDim() ? 'd' : ''}${c.isFgRGB() ? 'g' : ''}`; }).join('|');
   };
   const cursorHidden = () => s.raw().lastIndexOf('\x1b[?25l') > s.raw().lastIndexOf('\x1b[?25h');
+  /** What stands under the cursor, and how many cells are before it. */
+  const cursorOn = () => { const b = s.term.buffer.active; return [b.cursorX, b.getLine(b.baseY + b.cursorY)!.translateToString(true)]; };
+  const HINT = '❯| |Td|rd|yd| d|"d|hd|od|wd| d|dd';
   try {
     await s.waitFor(MAIN);
-    assert.equal(boxLine(4), '❯| | i| ', 'nothing but the caret');
-    assert.ok(cursorHidden());
+    assert.equal(boxLine(), HINT);
+    assert.deepEqual([cursorHidden(), cursorOn()], [false, [2, '❯ Try "how does <filepath> work?"']]);
     await s.type('hi');
     await s.waitFor(/^❯ hi *\n─{10,}\n {2}\? for shortcuts$/m);
-    assert.equal(boxLine(6), '❯| |h|i| i| ', 'typed words are drawn as they are, the caret behind them');
+    assert.equal(boxLine(6), '❯| |h|i| | ', 'typed words are drawn as they are');
+    assert.deepEqual([cursorHidden(), cursorOn()], [false, [4, '❯ hi']], 'the cursor behind them');
+    await s.type('\x7f\x7f');
+    await s.waitFor(/^❯ Try "how does/m);
+    assert.equal(boxLine(), HINT, 'the hint again');
+    await s.type('hi');
     await s.type('\r');
     await s.waitFor(/⏺ Echo: hi/);
     await s.waitFor(MAIN);
     // After a turn the fake draws no suggestion either: an assumption, for the recorded run had no turn (its README, «Not seen»).
-    assert.equal(boxLine(4), '❯| | i| ', 'after a turn: no suggestion, as assumed');
+    assert.equal(boxLine(4), '❯| | | ', 'after a turn: no suggestion, as assumed');
     await s.type('\x1b[D');
     await s.waitFor(/^❯ describe a task for a new session\n─{10,}\n {2}enter to return · space to reply · ctrl\+x to remove · \? for shortcuts$/m);
     assert.equal(boxLine(6), '❯g| g|di|eg|sg|cg', 'the agent view\'s hint: grey, not dim, its first letter inverse');
+    assert.ok(cursorHidden(), 'there it draws its own caret');
     assert.match(s.screen(), /Your session moved to the background · enter to open · esc to return/);
     // Keys are handled in order, so a screen drawn for the x would come before Esc's: once Esc's is drawn, it is the only one.
     const mark = s.raw().length;
@@ -387,11 +396,11 @@ test('the prompt box as 2.1.353 draws it: the cursor hidden, the caret an invers
     await s.type('\x1b');
     await s.waitFor(MAIN);
     assert.equal(s.raw().slice(mark).split('\x1b[2J').length - 1, 1, 'nothing typed there: only Esc drew a screen');
-    assert.equal(boxLine(4), '❯| | i| ', 'nor in the main box');
+    assert.equal(boxLine(4), '❯| | | ', 'nor in the main box');
     await s.type('!');
     await s.waitFor(/^! *\n─{10,}\n {2}\? for shortcuts$/m);
-    assert.equal(boxLine(4), '!| | i| ', 'the box holds «!» where the mark was, and the caret');
-    assert.ok(cursorHidden());
+    assert.equal(boxLine(4), '!| | | ', 'the box holds «!» where the mark was, and the cursor');
+    assert.deepEqual([cursorHidden(), cursorOn()[0]], [false, 2]);
   } finally { await s.kill(); }
 });
 

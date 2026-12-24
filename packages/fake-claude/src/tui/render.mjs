@@ -1,8 +1,9 @@
 // Drawing the screens real Claude Code 2.1.341 shows (docs/spec.md «Screens fake-claude must reproduce»): onboarding,
 // login, trust, the main screen with its prompt box, a permission dialog and the /usage panel. Keep the strings verbatim. (The plan
-// dialog and what «/cd» asks are not from recorded screens: their words are the program's own strings.) The prompt box and the agent view are drawn as
-// 2.1.353 drew them in a run recorded raw (docs/spikes/tui-web/results/2026-12-20-box-windows): the terminal's cursor hidden, the
-// caret an inverse cell, an empty box no hint, the agent view's hint grey (24 bits, not dim) with its first letter under the caret.
+// dialog and what «/cd» asks are not from recorded screens: their words are the program's own strings.) The prompt box is drawn as
+// 2.1.358 drew it in a run recorded raw, where it was told to show the terminal's own cursor (docs/spikes/tui-web/results/2026-12-24-hint-windows,
+// dark-native), as the owner's computer had it that day: that cursor behind what stands in the box, and before the first prompt a hint, dim to its last letter, the
+// cursor on its first. Everywhere else the cursor is hidden, and in the agent view the caret is an inverse cell: its hint is grey (24 bits, not dim) with its first letter under that.
 import path from 'node:path';
 import { VERSION, cwd, email, mcpLine, opts, modelDisplay, settings, COLOR } from './config.mjs';
 import { S, readUsage } from './state.mjs';
@@ -11,8 +12,10 @@ import { options } from './account.mjs';
 const cols = () => process.stdout.columns || 80;
 const rows = () => process.stdout.rows || 24;
 const L = (text = '', color) => ({ text, color });
-/** The caret: an inverse blank behind what stands in the box. */
-const CARET = '\x1b[7m \x1b[27m';
+/** Where the terminal's cursor is to stand, as a line is written (it is put there, and shown, once all is). */
+const CARET = '\x1b7';
+/** The hint of an empty box before the first prompt: one of those 2.1.358 was seen to draw. Too long for the terminal it is cut, never broken into lines. */
+const HINT = 'Try "how does <filepath> work?"';
 /** The grey of a hint and of the agent view's lines. */
 const GREY = '\x1b[38;2;168;168;168m';
 /** The agent view's hint: its first letter under the caret, the rest grey. */
@@ -136,7 +139,9 @@ function mainLines(W, rule) {
     // Shell mode: a «!» typed first stands where the mark was. The caret stands behind the last line.
     const shell = S.input.startsWith('!');
     if (shell) inputLines[0] = inputLines[0].slice(1);
-    inputLines.forEach((t, i) => bottom.push({ ...L(`${i === 0 ? (shell ? '! ' : '❯ ') : '  '}${t}`), caret: i === inputLines.length - 1 }));
+    const mark = shell ? '! ' : '❯ ', hint = mark.length + HINT.length > W ? `${HINT.slice(0, W - mark.length - 1)}…` : HINT;
+    if (inputLines.join('') === '' && inputLines.length === 1 && !S.conv.length) bottom.push({ text: mark + hint, styled: `${mark}${CARET}\x1b[2m${hint}\x1b[22m` });
+    else inputLines.forEach((t, i) => bottom.push({ ...L(`${i === 0 ? mark : '  '}${t}`), caret: i === inputLines.length - 1 }));
     bottom.push(rule());
     if (S.statusText != null && settings.statusLine?.command) bottom.push(L(`  ${S.statusText}`));
     bottom.push(S.mode === 'default' ? L('  ? for shortcuts', COLOR.gray) : L(`  ⏵⏵ ${S.mode} mode on (shift+tab to cycle)`, COLOR.yellow));
@@ -172,10 +177,9 @@ function render() {
   if (S.exiting) return;
   const W = cols();
   const lines = screenLines(W);
-  const drawn = (l) => (l.color ? `${l.color}${l.text.slice(0, W)}${COLOR.reset}` : l.text.slice(0, W)) + (l.caret && l.text.length < W ? CARET : '');
+  const drawn = (l) => (l.color ? `${l.color}${l.text.slice(0, W)}${COLOR.reset}` : l.text.slice(0, W)) + (l.caret ? CARET : '');
   const body = lines.map((l) => l.styled ?? drawn(l)).join('\r\n');
-  // The terminal's cursor stays hidden, as Claude Code keeps it: the caret is drawn.
-  try { process.stdout.write(`\x1b[?25l\x1b[H\x1b[2J${body}`); } catch {}
+  try { process.stdout.write(`\x1b[?25l\x1b[H\x1b[2J${body}${body.includes(CARET) ? '\x1b8\x1b[?25h' : ''}`); } catch {}
 }
 
 export { L, render };

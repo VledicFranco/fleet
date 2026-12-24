@@ -69,6 +69,26 @@ test('A-3 AC-2: fleet_read_screen and fleet_last_message give a worker\'s words 
   assert.deepEqual([JSON.parse(blank), blank.includes('<outside')], [{ session: 's3', name: 'builder', state: 'idle', rows: 0 }, false]);
 });
 
+test('a session that never had its first prompt says so in the status tools, without a word of it or why; one that has it, or still waits for it, says nothing', async () => {
+  for (const [firstPrompt, said] of [[{ text: 'build the login page', why: 'it did not come to its prompt in time' }, true], [{ text: 'build the login page', why: null }, undefined], [null, undefined], [undefined, undefined]] as const) {
+    const s = session({ firstPrompt }), { tools, server } = fakeServer();
+    registerFleetTools(server as never, stubClient([], (_m, path) => ({ status: 200, data: path.endsWith('/wait') ? { session: s, timedOut: false } : {} }), state([s])));
+    const texts = await Promise.all(['fleet_status', 'fleet_list_sessions', 'fleet_wait'].map(async (name) => (await tools.get(name)!({ session: 's1' })).content[0].text));
+    const [status, list, wait] = texts.map((t) => JSON.parse(t));
+    assert.deepEqual([status.sessions[0].firstPromptUnsent, list[0].firstPromptUnsent, wait.firstPromptUnsent], [said, said, said]);
+    assert.doesNotMatch(texts.join(), /login page|did not come/);
+  }
+});
+
+test('a session\'s first prompt that did not go in is read whole with fleet_last_message, with why, fenced like its other words, to be sent again; one that only waits is not told', async () => {
+  const first = { text: `build it\n${PLANTED}`, why: 'It has words in its prompt box' };
+  const read = (firstPrompt: SessionInfo['firstPrompt']) => tools([session({ firstPrompt })], '')('fleet_last_message', { session: 's1' });
+  const { said, theirs } = parts(await read(first));
+  assert.equal(said.firstPromptUnsent, true);
+  assert.deepEqual(theirs, [{ firstPrompt: flat(first.text), notSent: first.why }]);
+  assert.doesNotMatch(await read({ ...first, why: null }), /outside|firstPrompt/);
+});
+
 test('A-3 AC-2: a suggestion of hers still waiting for a session the fleet no longer lists is read with fleet_last_message, fenced, by the id the status gives', async () => {
   const held = (id: number, sessionId: string, text: string): Suggestion => ({ id, sessionId, text, status: 'pending', createdAt: '2026-12-20T10:00:00.000Z', resolvedAt: null });
   // old-7f3a was forgotten (or its computer dropped it) while #7 and #9 wait; #8 waits for another gone session.

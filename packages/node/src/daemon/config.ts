@@ -14,6 +14,8 @@ export interface DaemonConfig {
   version: string;
   /** Hub link keep-alive: ping interval; a link silent for two intervals is dropped and redialled. */
   heartbeatMs?: number;
+  /** FLEET_FIRST_PROMPT_MS: how long a spawn's first prompt waits for its session to be idle, and then for its prompt box; absent, five minutes (session/first-prompt.ts). */
+  firstPromptMs?: number;
   /** The release this daemon runs (ADR-006), or null for a source checkout. */
   release?: string | null;
   /** The keeper that runs this daemon, if one does: it builds releases and restarts the node into them. */

@@ -46,7 +46,7 @@ export class TaskWorkers {
   ownerWrote(sessionId: string): void { this.noted(sessionId, 'the owner wrote in its worker', (id) => { this.store.ownerWrote(id, sessionId); }); }
 
   /**
-   * This session's first prompt never went in, as its computer says, which gives it up with the run it was for, or after five minutes. It cannot
+   * This session's first prompt never went in, as its computer says, which gives it up with the run it was for, or once its time is over. It cannot
    * tell whether the task it is from was canceled: where that is still at work, its worker is told it again (prompts.ts `tell`).
    */
   untold(sessionId: string): void { this.noted(sessionId, 'its worker was never told it', (id) => { this.store.briefUntold(id, sessionId); }); }

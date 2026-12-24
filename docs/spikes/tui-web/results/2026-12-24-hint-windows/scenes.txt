@@ -1,0 +1,838 @@
+== dark.jsonl 00-theme (cursor hidden)
+‡Welcome to Claude Code ‡‡v2.1.358‡
+..........................................................
+
+     *                                       █████▓▓░
+                                 *         ███▓░     ░░
+            ░░░░░░                        ███▓░
+    ░░░   ░░░░░░░░░░                      ███▓░
+   ░░░░░░░░░░░░░░░░░░░    *                ██▓░░      ▓
+                                             ░▓▓███▓▓░
+‡ *                                 ░░░░‡
+‡                                 ░░░░░░░░‡
+‡                               ░░░░░░░░░░░░░░░░‡
+      ‡ █████████                                        ‡‡*‡
+      ‡██▄█████▄██                        ‡*
+      ‡ █████████      ‡*
+.......‡█ █   █ █‡..........................................
+
+ Let's get started.
+
+ Choose the text style that looks best with your terminal
+ ‡To change this later, run /theme‡
+
+ ‡❯ ‡‡✔ ‡‡Auto (match terminal)‡
+     Dark mode
+     Light mode
+     Dark mode (colorblind-friendly)
+     Light mode (colorblind-friendly)
+     Dark mode (ANSI colors only)
+     Light mode (ANSI colors only)
+
+ ‡╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌‡
+ ‹ 1›  ‡function ‡‡greet‡() {
+ ‡ 2 -  ‡‡console.log("Hello, World!");‡
+ ‡ 2 +  ‡‡console.‡‡log‡‡(‡‡"Hello, Claude!"‡‡);‡
+ ‹ 3›  }
+ ‡╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌‡
+
+ ‡↑/↓ to navigate · enter to continue · ctrl+t to disable highlighting^ ‡
+
+== dark.jsonl 02-api-key (cursor hidden)
+‡Welcome to Claude Code ‡‡v2.1.358‡
+..........................................................
+
+     *                                       █████▓▓░
+                                 *         ███▓░     ░░
+            ░░░░░░                        ███▓░
+    ░░░   ░░░░░░░░░░                      ███▓░
+   ░░░░░░░░░░░░░░░░░░░    *                ██▓░░      ▓
+                                             ░▓▓███▓▓░
+‡ *                                 ░░░░‡
+‡                                 ░░░░░░░░‡
+‡                               ░░░░░░░░░░░░░░░░‡
+      ‡ █████████                                        ‡‡*‡
+      ‡██▄█████▄██                        ‡*
+      ‡ █████████      ‡*
+.......‡█ █   █ █‡..........................................
+
+
+‡─×120‡
+  ‡Detected a custom API key in your environment‡
+
+  ANTHROPIC_API_KEY: sk-ant-...ue-that-is-not-a-key
+
+  Do you want to use this API key?
+
+    Yes
+  ‡❯ No (recommended)‡
+
+  ‡enter to confirm · esc to cancel‡
+
+
+
+
+
+
+
+
+
+                                                                                                                       ^
+
+== dark.jsonl 03-security-notes (cursor hidden)
+‡Welcome to Claude Code ‡‡v2.1.358‡
+..........................................................
+
+     *                                       █████▓▓░
+                                 *         ███▓░     ░░
+            ░░░░░░                        ███▓░
+    ░░░   ░░░░░░░░░░                      ███▓░
+   ░░░░░░░░░░░░░░░░░░░    *                ██▓░░      ▓
+                                             ░▓▓███▓▓░
+‡ *                                 ░░░░‡
+‡                                 ░░░░░░░░‡
+‡                               ░░░░░░░░░░░░░░░░‡
+      ‡ █████████                                        ‡‡*‡
+      ‡██▄█████▄██                        ‡*
+      ‡ █████████      ‡*
+.......‡█ █   █ █‡..........................................
+
+ Security notes:
+
+ ‡1. ‡Claude can make mistakes.
+    ‡You're responsible for Claude's actions and should always‡
+    ‡review them, especially when running code.‡
+
+ ‡2. ‡Due to prompt injection risks, only use it with code you trust
+    ‡Learn more: https://code.claude.com/docs/en/security‡
+
+ ‡Press Enter to continue‡
+
+
+                                                                                                                       ^
+
+== dark.jsonl 04-trust (cursor hidden)
+
+‡─×120‡
+ ‡Trust this folder?‡
+
+ C:\Users\me\project
+
+ Files here can run code without asking. ‡Learn more: https://code.claude.com/docs/en/permissions‡
+
+ ‡❯ No, exit‡
+   Yes, I trust this folder
+
+ ‡enter to confirm · esc to cancel^ ‡
+
+== dark.jsonl 05-yes-marked (cursor hidden)
+
+‡─×120‡
+ ‡Trust this folder?‡
+
+ C:\Users\me\project
+
+ Files here can run code without asking. ‡Learn more: https://code.claude.com/docs/en/permissions‡
+
+   No, exit
+ ‡❯ Yes, I trust this folder^ ‡
+
+ ‡enter to confirm · esc to cancel‡
+
+== dark.jsonl 06-right-after-trust (cursor hidden)
+
+‡   ███▌    ‡Claude Code ‡v2.1.358‡
+‡   ███▌    ‡‡Opus 5.6 · API Usage Billing‡
+‡   ▘  ▘^    ‡‡~\project‡
+
+‡⚠ Remote managed settings failed to load (authentication rejected (401)) · no remote policy applied ‡‡· /status for‡
+  ‡details‡
+
+‡▎ ‡Auto mode is now Claude Code's default permission mode.
+‡▎ ‡‡Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and‡
+‡▎ ‡‡prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.‡
+‡▎ ‡‡https://code.claude.com/docs/en/permission-modes‡
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                                    ‡◐ medium · /effort‡
+‡─×120‡
+❯ «T»‹ry "fix typecheck errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts · ← for agents‡
+
+== dark.jsonl 07-ten-seconds-later (cursor hidden)
+
+‡ ▐▛███▛█   ‡Claude Code ‡v2.1.358‡
+‡▝▜██████▀  ‡‡Opus 5.6 · API Usage Billing‡
+‡ ▝▝   ▝▝   ‡‡~\project‡
+
+‡⚠ Remote managed settings failed to load (authentication rejected (401)) · no remote policy applied ‡‡· /status for‡
+  ‡details‡
+
+‡▎ ‡Auto mode is now Claude Code's default permission mode.
+‡▎ ‡‡Auto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and‡
+‡▎ ‡‡prompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.‡
+‡▎ ‡‡https://code.claude.com/docs/en/permission-modes‡
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                             ‡Switched to Manual because your organization's settings didn't load · shift+tab to switch‡
+‡─×120‡
+❯ «T»‹ry "fix typecheck errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts                                                                                   ^ ‡
+
+== dark.jsonl 10-hint (cursor hidden)
+‡─×120‡
+❯ «T»‹ry "fix typecheck errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts                                                                                   ^ ‡
+
+== dark.jsonl 11-hint-focus-lost (cursor hidden)
+‡─×120‡
+❯ ‹T^ry "fix typecheck errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts‡
+
+== dark.jsonl 12-hint-focus-back (cursor hidden)
+‡─×120‡
+❯ «T»‹^ry "fix typecheck errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts‡
+
+== dark.jsonl 13-a-letter-over-the-hint (cursor hidden)
+‡─×120‡
+❯ h« »
+‡─×120‡
+  ‡⏸ manual mode on                                                                                                     ^ ‡
+
+== dark.jsonl 14-word (cursor hidden)
+‡─×120‡
+❯ hi« »^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark.jsonl 15-word-focus-lost (cursor hidden)
+‡─×120‡
+❯ hi                                                                                                                   ^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark.jsonl 16-home-focus-back (cursor hidden)
+‡─×120‡
+❯ «h»i                                                                                                                   ^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark.jsonl 17-home-focus-lost (cursor hidden)
+‡─×120‡
+❯ hi
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark.jsonl 18-typed-and-deleted (cursor hidden)
+‡─×120‡
+❯ «T»‹ry "fix typecheck errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts^ ‡
+
+== dark.jsonl 19-words-exactly-like-a-hint (cursor hidden)
+‡─×120‡
+❯ Try "fix lint errors"« »^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark.jsonl 20-the-same-focus-lost (cursor hidden)
+‡─×120‡
+❯ Try "fix lint errors"                                                                                                ^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark.jsonl 21-the-same-home (cursor hidden)
+‡─×120‡
+❯ «T»ry "fix lint errors"                                                                                                ^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark.jsonl 22-the-same-home-focus-lost (cursor hidden)
+‡─×120‡
+❯ T^ry "fix lint errors"
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark.jsonl 23-ctrl-c-emptied (cursor hidden)
+‡─×120‡
+❯ «T»‹ry "fix typecheck errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts^ ‡
+
+== dark.jsonl 24-the-same-pasted (cursor hidden)
+‡─×120‡
+❯ Try "fix lint errors"« »
+‡─×120‡
+  ‡⏸ manual mode on                                                                                                     ^ ‡
+
+== dark.jsonl 25-home-on-it (cursor hidden)
+‡─×120‡
+❯ «T»ry "fix lint errors"                                                                                                ^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark.jsonl 26-ctrl-c-emptied (cursor hidden)
+‡─×120‡
+❯ «T»‹ry "fix typecheck errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts^ ‡
+
+== dark.jsonl 27-a-long-paste (cursor hidden)
+‡─×120‡
+❯ [Pasted text #1]« »
+‡─×120‡
+  ‡paste again to expand                                                                                                ^ ‡
+
+== dark.jsonl 28-a-command-half-typed (cursor hidden)
+‡─×120‡
+❯ /comp« »^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark.jsonl 29-ctrl-c-emptied (cursor hidden)
+‡─×120‡
+❯ «T»‹ry "fix typecheck errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts^ ‡
+
+== dark.jsonl 30-shell-mode (cursor hidden)
+‡─×120‡
+‡! ‡«T»‹ry "fix typecheck errors"›
+‡─×120‡
+  ‡! for shell mode                                                                                                     ^ ‡
+
+== dark.jsonl 31-backspace (cursor hidden)
+‡─×120‡
+❯ «T»‹ry "fix typecheck errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts^ ‡
+
+== dark.jsonl 40-34-columns-the-hint-wraps (cursor hidden)
+‡─×34‡
+❯ «T»‹ry "fix typecheck errors"›
+‡─×34‡
+  ‡⏸ manual mode on · ? for shor…‡
+
+== dark.jsonl 41-focus-lost (cursor hidden)
+‡─×34‡
+❯ ‹T^ry "fix typecheck errors"›
+‡─×34‡
+  ‡⏸ manual mode on · ? for shor…‡
+
+== dark.jsonl 42-words-exactly-like-it (cursor hidden)
+‡─×34‡
+❯ Try "create a util logging.py
+  that"« »^
+‡─×34‡
+  ‡⏸ manual mode on‡
+
+== dark.jsonl 43-home (cursor hidden)
+‡─×34‡
+❯ Try "create a util logging.py
+  «t»hat"                          ^
+‡─×34‡
+  ‡⏸ manual mode on‡
+
+== dark.jsonl 44-ctrl-c-emptied (cursor hidden)
+‡─×34‡
+❯ «T»‹ry "fix typecheck errors"›
+‡─×34‡
+  ‡⏸ manual mode on · ? for shor…^ ‡
+
+== dark.jsonl 45-back-to-120 (cursor hidden)
+‡─×120‡
+❯ «T»‹ry "fix typecheck errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts                                                                                   ^ ‡
+
+== dark.jsonl 50-agent-view (cursor hidden)
+
+‡ ▐▛███▛█   ‡Claude Code ‡v2.1.358‡
+‡▝▜██████▀  ‡‡New sessions: Opus 5.6 · medium effort · ~\project‡
+‡ ▝▝   ▝▝   ‡‡1 awaiting input‡
+
+  ‡Your session moved to the background · enter to open · esc to return · ctrl+c twice to exit and end it‡
+
+  Needs input
+  ‡Sessions that have a question or need your decision land here‡
+‡❯ ‡‡✻ ‡‡current session  ‡‡project                                                                                          2s‡
+
+  Working
+  ‡Sessions at work, even after you exit. New ones default to a git worktree‡
+
+  Completed
+  ‡Finished sessions wait here for you to review‡
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ‡A different way to work with Claude: hand off a bigger task than you would chat through, and Claude organizes it in‡
+  ‡the sections above so you know when it needs you.‡
+
+‹─×120›
+‡❯ ‡«d»‡escribe a task for a new session‡
+‹─×120›
+  ‡enter to return · space to reply · ctrl+x to remove · ? for shortcuts                                                ^ ‡
+
+== dark.jsonl 51-agent-view-focus-lost (cursor hidden)
+‹─×120›
+‡❯ describe a task for a new session‡
+‹─×120›
+  ‡enter to return · space to reply · ctrl+x to remove · ? for shortcuts                                                ^ ‡
+
+== dark.jsonl 52-focus-back-and-escape (cursor hidden)
+‡─×120‡
+❯ «T»‹ry "create a util logging.py that…"›
+‡─×120‡
+  ‡⏸ manual mode on · ← for agents                                                                                      ^ ‡
+
+== dark-native.jsonl 09-start (cursor shown)
+‡─×120‡
+❯ ‹^Try "fix lint errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts · ← for agents‡
+
+== dark-native.jsonl 10-hint (cursor shown)
+‡─×120‡
+❯ ‹^Try "fix lint errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts · ← for agents‡
+
+== dark-native.jsonl 11-hint-focus-lost (cursor shown)
+‡─×120‡
+❯ ‹^Try "fix lint errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts · ← for agents‡
+
+== dark-native.jsonl 12-hint-focus-back (cursor shown)
+‡─×120‡
+❯ ‹^Try "fix lint errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts · ← for agents‡
+
+== dark-native.jsonl 13-a-letter-over-the-hint (cursor shown)
+‡─×120‡
+❯ h^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark-native.jsonl 14-word (cursor shown)
+‡─×120‡
+❯ hi^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark-native.jsonl 15-word-focus-lost (cursor shown)
+‡─×120‡
+❯ hi^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark-native.jsonl 16-home-focus-back (cursor shown)
+‡─×120‡
+❯ ^hi
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark-native.jsonl 17-home-focus-lost (cursor shown)
+‡─×120‡
+❯ ^hi
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark-native.jsonl 18-typed-and-deleted (cursor shown)
+‡─×120‡
+❯ ‹^Try "fix lint errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts‡
+
+== dark-native.jsonl 19-words-exactly-like-a-hint (cursor shown)
+‡─×120‡
+❯ Try "fix lint errors"^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark-native.jsonl 20-the-same-focus-lost (cursor shown)
+‡─×120‡
+❯ Try "fix lint errors"^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark-native.jsonl 21-the-same-home (cursor shown)
+‡─×120‡
+❯ ^Try "fix lint errors"
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark-native.jsonl 22-the-same-home-focus-lost (cursor shown)
+‡─×120‡
+❯ ^Try "fix lint errors"
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark-native.jsonl 23-ctrl-c-emptied (cursor shown)
+‡─×120‡
+❯ ‹^Try "fix lint errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts‡
+
+== dark-native.jsonl 24-the-same-pasted (cursor shown)
+‡─×120‡
+❯ Try "fix lint errors"^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark-native.jsonl 25-home-on-it (cursor shown)
+‡─×120‡
+❯ ^Try "fix lint errors"
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark-native.jsonl 26-ctrl-c-emptied (cursor shown)
+‡─×120‡
+❯ ‹^Try "fix lint errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts‡
+
+== dark-native.jsonl 27-a-long-paste (cursor shown)
+‡─×120‡
+❯ [Pasted text #1]^
+‡─×120‡
+  ‡paste again to expand‡
+
+== dark-native.jsonl 28-a-command-half-typed (cursor shown)
+‡─×120‡
+❯ /comp^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== dark-native.jsonl 29-ctrl-c-emptied (cursor shown)
+‡─×120‡
+❯ ‹^Try "fix lint errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts‡
+
+== dark-native.jsonl 30-shell-mode (cursor shown)
+‡─×120‡
+‡! ‡‹^Try "fix lint errors"›
+‡─×120‡
+  ‡! for shell mode‡
+
+== dark-native.jsonl 31-backspace (cursor shown)
+‡─×120‡
+❯ ‹^Try "fix lint errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts‡
+
+== dark-native.jsonl 40-narrow-the-hint-wraps (cursor shown)
+‡─×22‡
+❯ ‹^Try "fix lint error…›
+‡─×22‡
+  ‡⏸ manual mode on ·‡
+
+== dark-native.jsonl 41-focus-lost (cursor shown)
+‡─×22‡
+❯ ‹^Try "fix lint error…›
+‡─×22‡
+  ‡⏸ manual mode on ·‡
+
+== dark-native.jsonl 42-words-exactly-like-it (cursor shown)
+‡─×22‡
+❯ Try "create a util
+  logging.py that"^
+‡─×22‡
+  ‡⏸ manual mode on‡
+
+== dark-native.jsonl 43-home (cursor shown)
+‡─×22‡
+❯ Try "create a util
+  ^logging.py that"
+‡─×22‡
+  ‡⏸ manual mode on‡
+
+== dark-native.jsonl 44-ctrl-c-emptied (cursor shown)
+‡─×22‡
+❯ ‹^Try "fix lint error…›
+‡─×22‡
+  ‡⏸ manual mode on ·‡
+
+== dark-native.jsonl 45-back-to-120 (cursor shown)
+‡─×120‡
+❯ ‹^Try "fix lint errors"›
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts‡
+
+== dark-native.jsonl 50-agent-view (cursor hidden)
+‹─×120›
+‡❯ ‡«d»‡escribe a task for a new session‡
+‹─×120›
+  ‡enter to return · space to reply · ctrl+x to remove · ? for shortcuts                                                ^ ‡
+
+== dark-native.jsonl 51-agent-view-focus-lost (cursor hidden)
+‹─×120›
+‡❯ describe a task for a new session‡
+‹─×120›
+  ‡enter to return · space to reply · ctrl+x to remove · ? for shortcuts                                                ^ ‡
+
+== dark-native.jsonl 52-focus-back-and-escape (cursor shown)
+‡─×120‡
+❯ ‹^Try "edit <filepath> to…"›
+‡─×120‡
+  ‡⏸ manual mode on · ← for agents‡
+
+== light.jsonl 06-right-after-trust (cursor hidden)
+‡─×120‡
+❯ «T»‡ry "create a util logging.py that…"‡
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts · ← for agents‡
+
+== light.jsonl 10-hint (cursor hidden)
+‡─×120‡
+❯ «T»‡ry "create a util logging.py that…"‡
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts                                                                                   ^ ‡
+
+== light.jsonl 11-hint-focus-lost (cursor hidden)
+‡─×120‡
+❯ ‡T^ry "create a util logging.py that…"‡
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts‡
+
+== light.jsonl 19-words-exactly-like-a-hint (cursor hidden)
+‡─×120‡
+❯ Try "fix lint errors"« »^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== light.jsonl 21-the-same-home (cursor hidden)
+‡─×120‡
+❯ «T»ry "fix lint errors"                                                                                                ^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== light.jsonl 23-ctrl-c-emptied (cursor hidden)
+‡─×120‡
+❯ «T»‡ry "create a util logging.py that…"‡
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts^ ‡
+
+== light.jsonl 28-a-command-half-typed (cursor hidden)
+‡─×120‡
+❯ /comp« »^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== light.jsonl 40-narrow-the-hint-wraps (cursor hidden)
+‡─×36‡
+❯ «T»‡ry "create a util logging.py tha…‡
+‡─×36‡
+  ‡⏸ manual mode on · ? for shortc…‡
+
+== light.jsonl 41-focus-lost (cursor hidden)
+‡─×36‡
+❯ ‡T^ry "create a util logging.py tha…‡
+‡─×36‡
+  ‡⏸ manual mode on · ? for shortc…‡
+
+== light.jsonl 42-words-exactly-like-it (cursor hidden)
+‡─×36‡
+❯ Try "create a util logging.py
+  that"« »^
+‡─×36‡
+  ‡⏸ manual mode on‡
+
+== light.jsonl 43-home (cursor hidden)
+‡─×36‡
+❯ Try "create a util logging.py
+  «t»hat"                            ^
+‡─×36‡
+  ‡⏸ manual mode on‡
+
+== light.jsonl 44-ctrl-c-emptied (cursor hidden)
+‡─×36‡
+❯ «T»‡ry "create a util logging.py tha…‡
+‡─×36‡
+  ‡⏸ manual mode on · ? for shortc…^ ‡
+
+== light.jsonl 45-back-to-120 (cursor hidden)
+‡─×120‡
+❯ «T»‡ry "create a util logging.py that…"‡
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts                                                                                   ^ ‡
+
+== light-native.jsonl 09-start (cursor shown)
+‡─×120‡
+❯ ‡^Try "fix typecheck errors"‡
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts · ← for agents‡
+
+== light-native.jsonl 10-hint (cursor shown)
+‡─×120‡
+❯ ‡^Try "fix typecheck errors"‡
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts‡
+
+== light-native.jsonl 11-hint-focus-lost (cursor shown)
+‡─×120‡
+❯ ‡^Try "fix typecheck errors"‡
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts‡
+
+== light-native.jsonl 19-words-exactly-like-a-hint (cursor shown)
+‡─×120‡
+❯ Try "fix lint errors"^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== light-native.jsonl 21-the-same-home (cursor shown)
+‡─×120‡
+❯ ^Try "fix lint errors"
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== light-native.jsonl 23-ctrl-c-emptied (cursor shown)
+‡─×120‡
+❯ ‡^Try "fix typecheck errors"‡
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts‡
+
+== light-native.jsonl 28-a-command-half-typed (cursor shown)
+‡─×120‡
+❯ /comp^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== light-native.jsonl 40-narrow-the-hint-wraps (cursor shown)
+‡─×26‡
+❯ ‡^Try "fix typecheck erro…‡
+‡─×26‡
+  ‡⏸ manual mode on · ? …‡
+
+== light-native.jsonl 41-focus-lost (cursor shown)
+‡─×26‡
+❯ ‡^Try "fix typecheck erro…‡
+‡─×26‡
+  ‡⏸ manual mode on · ? …‡
+
+== light-native.jsonl 42-words-exactly-like-it (cursor shown)
+‡─×26‡
+❯ Try "create a util
+  logging.py that"^
+‡─×26‡
+  ‡⏸ manual mode on‡
+
+== light-native.jsonl 43-home (cursor shown)
+‡─×26‡
+❯ Try "create a util
+  ^logging.py that"
+‡─×26‡
+  ‡⏸ manual mode on‡
+
+== light-native.jsonl 44-ctrl-c-emptied (cursor shown)
+‡─×26‡
+❯ ‡^Try "fix typecheck erro…‡
+‡─×26‡
+  ‡⏸ manual mode on · ? …‡
+
+== light-native.jsonl 45-back-to-120 (cursor shown)
+‡─×120‡
+❯ ‡^Try "fix typecheck errors"‡
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts‡
+
+== light-ansi-native.jsonl 06-right-after-trust (cursor shown)
+‡─×120‡
+❯ ‡^Try "write a test for <filepath>"‡
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts · ← for agents‡
+
+== light-ansi-native.jsonl 10-hint (cursor shown)
+‡─×120‡
+❯ ‡^Try "write a test for <filepath>"‡
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts‡
+
+== light-ansi-native.jsonl 11-hint-focus-lost (cursor shown)
+‡─×120‡
+❯ ‡^Try "write a test for <filepath>"‡
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts‡
+
+== light-ansi-native.jsonl 19-words-exactly-like-a-hint (cursor shown)
+‡─×120‡
+❯ Try "fix lint errors"^
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== light-ansi-native.jsonl 21-the-same-home (cursor shown)
+‡─×120‡
+❯ ^Try "fix lint errors"
+‡─×120‡
+  ‡⏸ manual mode on‡
+
+== light-ansi-native.jsonl 23-ctrl-c-emptied (cursor shown)
+‡─×120‡
+❯ ‡^Try "write a test for <filepath>"‡
+‡─×120‡
+  ‡⏸ manual mode on · ? for shortcuts‡

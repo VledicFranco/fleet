@@ -145,6 +145,11 @@ export const SessionInfo = z.object({
   /** When it came into `state`: how long it waits, or works. One that was idle as its computer's Fleet restarted, and is idle after it, is so since before. */
   stateAt: z.string().optional(),
   lastPrompt: z.string().nullable().optional(),
+  /**
+   * The prompt it was started with (SpawnParams.prompt), until it took it. `why`: it did not go in, and nobody types it by itself any more (but the hub a task's, docs/spec.md
+   * «Tasks»): then it stands here until the session takes those words, whoever sends them. Null: it waits to go in. Absent: it had none, it has it, or an older node.
+   */
+  firstPrompt: z.object({ text: z.string(), why: z.string().nullable() }).nullable().optional(),
   /** Stop hook's last_assistant_message: the turn result. */
   lastMessage: z.string().nullable().optional(),
   /** Last non-empty lines of the screen (grid thumbnail). */

@@ -5,12 +5,16 @@
 // blank at the end of what is typed, or the letter it stands on); an empty box holds that blank alone, or nothing where the terminal
 // lost focus; its hint (the agent view's «describe a task for a new session») has its first letter inverse under the caret and the
 // rest in a grey of its own (a 24-bit colour, not SGR 2), all of it grey where the terminal lost focus; what is typed or pasted (a
-// word, two lines, a [Pasted text #1] chip) is drawn in the terminal's own colour, never dim. 2.1.112's code drew its hint dim. So
+// word, two lines, a [Pasted text #1] chip) is drawn in the terminal's own colour, never dim. 2.1.112's code drew its hint dim. 2.1.358,
+// recorded alike in its six themes (docs/spikes/tui-web/results/2026-12-24-hint-windows), draws a hint in the empty box of a conversation too
+// (`Try "fix lint errors"`), dim in the dark themes and in a grey of its own in the light ones, and what is typed as before; and where it is told to
+// (`CLAUDE_CODE_NATIVE_CURSOR`; the owner's Fleet of that day had it so) it draws no caret and shows the terminal's cursor in its place. So
 // it goes by how the cells are drawn: the hint is cells all drawn alike in a style no typed word has, dim or a colour of its own,
-// and counts as the hint only with Claude Code's caret on its first letter, at the box's start, as no content of a box has it unless
-// the owner moved it there, and only where its words are a hint Claude Code is known to draw, as a theme may draw what is typed in a
-// colour of its own and the caret over it in the terminal's; a terminal's cursor that is hidden says nothing of where it stands, and
-// one shown at the box's start allows nothing in it. A hint begins with a letter, a digit or a quote, caret or none: grey text that begins
+// and counts as the hint only where its words are one Claude Code is known to draw, with Claude Code's caret on its first letter, at the box's
+// start, as no content of a box has it unless the owner moved it there; or, with no caret drawn, where it has from its first letter to
+// its last one of the styles 2.1.358 was seen to draw it in (AS_A_HINT), the terminal's cursor on that letter or hidden, as where it lost the
+// focus: a theme may draw what is typed in a colour of its own, so no other colour will do there. A terminal's cursor that is hidden says nothing of where it
+// stands. A hint begins with a letter, a digit or a quote, caret or none: grey text that begins
 // with a sign (`/compact`, `@src/a.ts`) is a command, a file or an image that somebody typed.
 import { column, MARK, RULE, TOP, type ScreenClass } from './classify.ts';
 
@@ -36,17 +40,21 @@ const ELSEWHERE: ReadonlyArray<readonly [RegExp, string]> = [
   [/^Message @/, 'it shows one of its agents: a prompt would go to that agent'],
   [/^Press up to edit queued/i, BOX_QUEUED],
 ];
-/** The hints of an empty box that Claude Code is known to draw where a prompt goes into this conversation: 2.1.112's code drew `Try "…"`. */
+/** The hints of an empty box that Claude Code is known to draw where a prompt goes into this conversation: `Try "…"`, the words in it changing from one start to the next (2.1.112's code; seven were seen of 2.1.358). */
 const HINTS: readonly RegExp[] = [/^Try "[^"]+"$/];
+/** The same where the terminal is too narrow for it: 2.1.358 cuts it, its last cell a `…` in the terminal's last column. */
+const CUT = /^Try "[^"]+…$/;
+/** How 2.1.358 draws a hint that has no caret of its own on it, first letter included: dim in the dark themes, this grey in the light ones, the palette's 8 in the light one of 16 colours. */
+const AS_A_HINT: ReadonlySet<string> = new Set([{ dim: true, fg: '' }, { dim: false, fg: '#5f5f5f' }, { dim: false, fg: 'p8' }].map((x) => style({ ch: '', inverse: false, ...x })));
 
 /** What a hint begins with: what completes a command, a file or an image follows a sign that was typed. */
 const BEGINS = /^[\p{L}\p{N}"'“]/u;
 
 /**
  * Why nothing may be pasted into its prompt box now, or null where the box is empty. Empty is a box of one line, the mark (`❯` and a space)
- * at its start, that holds nothing but the caret, or a hint Claude Code is known to draw (HINTS): its first letter, a letter or a quote,
+ * at its start, that holds nothing but the caret, or a hint Claude Code is known to draw (HINTS, CUT): its first letter, a letter or a quote,
  * under Claude Code's caret (inverse) and drawn apart from the rest, the rest all drawn in one style that no typed word has (dim, or a
- * colour of its own). No caret may stand anywhere else in the box, neither the terminal's cursor nor an inverse cell. A hint that a narrow
+ * colour of its own); or all of it in one style of AS_A_HINT, with the terminal's cursor shown on its first letter or shown nowhere. No caret may stand anywhere else in the box, neither the terminal's cursor nor an inverse cell. A hint that a narrow
  * terminal broke into lines, each set in as far as the first and all drawn alike, reads as it would on one line, but never as empty. Anything else reads
  * as words, or as unsure: a wrong «empty» would send them in the owner's name, a wrong «not empty» only holds a note back until the box changes.
  */
@@ -74,18 +82,21 @@ export function boxRefusal(c: Pick<ScreenClass, 'box'>, s: Drawn): string | null
   const caret = cells[0]?.inverse === true || (s.cursor.visible && s.cursor.row === at);
   const onFirst = caret && seen.length > 0;
   if ((seen.length || more.length) && !(seen[0]?.i === 0 && BEGINS.test(seen[0].ch) && (!caret || seen.length > 1))) return BOX_HAS_WORDS;
+  const words = [cells, ...under].map((r) => r.map((x) => x.ch || ' ').join('').trim()).join(' ');
+  const known = !under.length && (HINTS.some((r) => r.test(words)) || (CUT.test(words) && !blank(cells.at(-1)!)));
+  // No caret drawn on it: the hint only where its first letter is drawn as all the rest, in a style that Claude Code gives a hint and nothing typed.
+  if (known && (caret || !s.cursor.visible) && seen.every((x) => !x.inverse && style(x) === style(seen[0]!)) && AS_A_HINT.has(style(seen[0]!))) return null;
   const hint = [...(onFirst ? seen.slice(1) : seen), ...more];
   if (!hint.every((x) => greyed(x) && style(x) === style(hint[0]!))) return BOX_HAS_WORDS;
   // The hint's letter under the caret is drawn apart from the rest of it, inverse (2.1.353: in the terminal's colour, the rest grey; 2.1.112's
   // code: not dim, the rest dim). Drawn as the rest (a word in a colour that a theme gives what is typed may keep it under the caret: Home),
-  // or under the terminal's cursor alone, it is a letter of words.
+  // or under the terminal's cursor alone in words or a style that are no hint's, it is a letter of words.
   if (onFirst && !(seen[0]!.inverse && style(seen[0]!) !== style(hint[0]!))) return BOX_HAS_WORDS;
-  const words = [cells, ...under].map((r) => r.map((x) => x.ch || ' ').join('').trim()).join(' ');
   const elsewhere = ELSEWHERE.find(([r]) => r.test(words))?.[1];
   if (elsewhere) return elsewhere;
   // Greyed cells are the hint only where a caret stands before them, at the box's start (what stands in a box has the caret behind it),
   // and only as words Claude Code is known to draw there: a theme may draw typed words in one colour, and the caret over them in the
   // terminal's (2.1.353 does so over its grey hint). One that is wrapped was never recorded in this box: a note waits.
-  if (seen.length && !(caret && !under.length && HINTS.some((r) => r.test(words)))) return BOX_UNSURE;
+  if (seen.length && !(caret && known)) return BOX_UNSURE;
   return null;
 }

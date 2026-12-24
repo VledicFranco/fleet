@@ -20,9 +20,10 @@ test('a node says every number of its settings that makes no sense, and what hol
       assert.deepEqual(fs.readdirSync(dir), [], 'nothing was opened');
       return p.stderr.trim().split(/\r?\n/).slice(0, -1); // the last line asks for the token
     };
-    assert.deepEqual(run({ FLEET_MAX_SESSIONS: '8', FLEET_MAX_MEMORY_MB: '7168', FLEET_HEARTBEAT_MS: '15000' }), []);
-    assert.deepEqual(run({ FLEET_MAX_SESSIONS: '8x', FLEET_MAX_MEMORY_MB: '7GB', FLEET_HEARTBEAT_MS: '15s' }), [
+    assert.deepEqual(run({ FLEET_MAX_SESSIONS: '8', FLEET_MAX_MEMORY_MB: '7168', FLEET_HEARTBEAT_MS: '15000', FLEET_FIRST_PROMPT_MS: '300000' }), []);
+    assert.deepEqual(run({ FLEET_MAX_SESSIONS: '8x', FLEET_MAX_MEMORY_MB: '7GB', FLEET_HEARTBEAT_MS: '15s', FLEET_FIRST_PROMPT_MS: '5m' }), [
       '[fleet-node] FLEET_HEARTBEAT_MS=15s is not a whole number of ms from 100 to 3600000: using the default',
+      '[fleet-node] FLEET_FIRST_PROMPT_MS=5m is not a whole number of ms from 1000 to 3600000: using the default',
       '[fleet-node] node session cap unreadable: FLEET_MAX_SESSIONS=8x is not a whole number from 0 to 1000. No new work starts on this node until it is fixed',
       '[fleet-node] node memory cap unreadable: FLEET_MAX_MEMORY_MB=7GB is not a whole number of MB from 1 to 1000000. No new work starts on this node until it is fixed',
     ]);

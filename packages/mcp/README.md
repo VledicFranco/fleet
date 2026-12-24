@@ -53,8 +53,8 @@ and the tools that act answer with states, counts and identifiers only (`STATES_
 hub's provenance gate counts as steering nothing): a session's name and folder through `asIdentifier` (null: withheld), a
 worker's own branch (N-7) only in its node's form, `fleet/` and a slug, through the same guard (else null), the
 tool a question asks for through `askedTool`, a tool counted by `fleet_counts` only where it is Claude Code's own or one this server has
-(`register.ts` keeps their names, the plugins' too; the rest is `other`), a release's changes and rollout as counts and states, a suggestion by id. Among
-the session tools, a worker's words (which website it wants to reach, too) come only through `fleet_last_message` and `fleet_read_screen`: Fleet's JSON first, then
+(`register.ts` keeps their names, the plugins' too; the rest is `other`), a release's changes and rollout as counts and states, a suggestion by id. That a session never had its first prompt is a flag (`firstPromptUnsent`). Among
+the session tools, a worker's words (which website it wants to reach, too), and the words of such a prompt with why it did not go in, come only through `fleet_last_message` and `fleet_read_screen`: Fleet's JSON first, then
 one JSON line each between two marks made for that answer, under a label that says they are data. Elsewhere they come
 labelled, not fenced, and counted all the same: `memory_search`'s hits hold a worker's replies word for word, and
 `fleet_workstream` marks an entry `outside`. `memory_remember`, which acts, answers with kept facts as well: the hub counts them as it

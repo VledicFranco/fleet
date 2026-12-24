@@ -1,0 +1,138 @@
+{"t":25,"k":"spawn","d":{"cols":120,"rows":40,"args":["--setting-sources","user"],"envKeys":["ANTHROPIC_API_KEY","APPDATA","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC","CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION","CLAUDE_CODE_NATIVE_CURSOR","CLAUDE_CONFIG_DIR","COLORTERM","COMSPEC","DISABLE_AUTOUPDATER","DISABLE_TELEMETRY","HOME","LOCALAPPDATA","NUMBER_OF_PROCESSORS","OS","PATH","PATHEXT","PROCESSOR_ARCHITECTURE","SYSTEMROOT","SystemDrive","TEMP","TERM","TMP","USERPROFILE","WINDIR"]}}
+{"t":37,"k":"o","d":"\u001b[?9001h\u001b[?1004h"}
+{"t":109,"k":"o","d":"\u001b[?25l\u001b[2J\u001b[m\u001b[H\u001b]0;claude\u0007\u001b[?25h"}
+{"t":148,"k":"o","d":"\u001b[?2004h\u001b[?2031h\u001b[?1004h"}
+{"t":150,"k":"o","d":"\u001b[>0q"}
+{"t":150,"k":"o","d":"\u001b[?u\u001b]7501;?\u0007"}
+{"t":156,"k":"o","d":"\u001b[?25l\u001b[38;2;215;119;87mWelcome\u001b[1Cto\u001b[1CClaude\u001b[1CCode\u001b[38;2;168;168;168m\u001b[1Cv2.1.358\u001b[m\r\n..........................................................\u001b[4;6H*\u001b[39C█████▓▓░\u001b[5;34H*\u001b[9C███▓░\u001b[5C░░\u001b[6;13H░░░░░░\u001b[24C███▓░\u001b[7;5H░░░\u001b[3C░░░░░░░░░░\u001b[22C███▓░\u001b[8;4H░░░░░░░░░░░░░░░░░░░\u001b[1m\u001b[4C*\u001b[22m\u001b[16C██▓░░\u001b[6C▓\u001b[9;46H░▓▓███▓▓░\u001b[38;2;168;168;168m\r\n *\u001b[33C░░░░\r\n \u001b[32C░░░░░░░░\r\n \u001b[30C░░░░░░░░░░░░░░░░\u001b[38;2;215;119;87m\u001b[13;7H █████████\u001b[38;2;168;168;168m\u001b[40C*\u001b[38;2;215;119;87m\u001b[14;7H██▄█████▄██\u001b[m\u001b[1m\u001b[24C*\u001b[38;2;215;119;87m\u001b[22m\u001b[15;7H █████████\u001b[m\u001b[6C*\r\n.......\u001b[38;2;215;119;87m█\u001b[1C█\u001b[3C█\u001b[1C█\u001b[m.........................................."}
+{"t":349,"k":"o","d":"\u001b[18;2HLet's\u001b[1Cget\u001b[1Cstarted.\u001b[1m\u001b[20;2HChoose\u001b[1Cthe\u001b[1Ctext\u001b[1Cstyle\u001b[1Cthat\u001b[1Clooks\u001b[1Cbest\u001b[1Cwith\u001b[1Cyour\u001b[1Cterminal\u001b[38;2;168;168;168m\u001b[22m\u001b[21;2HTo\u001b[1Cchange\u001b[1Cthis\u001b[1Clater,\u001b[1Crun\u001b[1C/theme\u001b[38;2;177;185;249m\u001b[23;2H❯\u001b[38;2;78;186;101m\u001b[1C✔\u001b[38;2;177;185;249m\u001b[1CAuto\u001b[1C(match\u001b[1Cterminal)\u001b[m\u001b[24;6HDark\u001b[1Cmode\u001b[25;6HLight\u001b[1Cmode\u001b[26;6HDark\u001b[1Cmode\u001b[1C(colorblind-friendly)\u001b[27;6HLight\u001b[1Cmode\u001b[1C(colorblind-friendly)\u001b[28;6HDark\u001b[1Cmode\u001b[1C(ANSI\u001b[1Ccolors\u001b[1Conly)\u001b[29;6HLight\u001b[1Cmode\u001b[1C(ANSI\u001b[1Ccolors\u001b[1Conly)\u001b[38;2;80;80;80m\u001b[31;2H╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\u001b[m\u001b[2m\u001b[32;2H 1\u001b[38;2;102;217;239m\u001b[22m\u001b[2Cfunction\u001b[38;2;166;226;46m\u001b[1Cgreet\u001b[m()\u001b[1C{\u001b[38;2;225;115;115m\u001b[48;2;61;1;0m\u001b[33;2H 2 -  \u001b[38;2;248;248;242mconsole.log(\"Hello, \u001b[48;2;92;2;0mWorld\u001b[48;2;61;1;0m!\");\u001b[81X\u001b[38;2;120;225;120m\u001b[48;2;2;40;0m\u001b[34;2H 2 +  \u001b[38;2;248;248;242mconsole.\u001b[38;2;166;226;46mlog\u001b[38;2;248;248;242m(\u001b[38;2;230;219;116m\"Hello, \u001b[48;2;4;71;0mClaude\u001b[48;2;2;40;0m!\"\u001b[38;2;248;248;242m);\u001b[80X\u001b[m\u001b[2m\u001b[35;2H 3\u001b[22m\u001b[2C}\u001b[38;2;80;80;80m\u001b[36;2H╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\u001b[38;2;168;168;168m\u001b[38;2H↑/↓\u001b[1Cto\u001b[1Cnavigate\u001b[1C·\u001b[1Center\u001b[1Cto\u001b[1Ccontinue\u001b[1C·\u001b[1Cctrl+t\u001b[1Cto\u001b[1Cdisable\u001b[1Chighlighting"}
+{"t":360,"k":"o","d":"\u001b[m"}
+{"t":8041,"k":"m","d":{"name":"00-theme"}}
+{"t":8049,"k":"i","d":"\u001b[B"}
+{"t":8049,"k":"o","d":"\u001b[?2004h"}
+{"t":8071,"k":"o","d":"\u001b[23;2H \u001b[3CAuto (match terminal)\u001b[38;2;177;185;249m\u001b[24;2H❯\u001b[3CDark mode"}
+{"t":8460,"k":"i","d":"\u001b[B"}
+{"t":8463,"k":"o","d":"\u001b[m\u001b[38;2;178;76;51m\u001b[HWelcome to Claude Code \u001b[38;2;95;95;95mv2.1.358 \u001b[m\u001b[4;6H\u001b[K\u001b[5;34H\u001b[K\u001b[6;43H\u001b[K\n\u001b[K\u001b[8;27H\u001b[K\u001b[9;46H\u001b[K\u001b[38;2;95;95;95m\r\n                           ░░░░\u001b[21X\u001b[m\u001b[21C██\u001b[K\u001b[38;2;95;95;95m\r\n                         ░░░░░░░░░░\u001b[15X\u001b[m\u001b[15C██▒▒██\u001b[K\r\n                                            ▒▒      ██   ▒\u001b[13;43H▒▒░░▒▒\u001b[6C▒\u001b[1C▒▒\u001b[38;2;215;119;87m\u001b[48;2;0;0;0m\u001b[14;7H██▄█████▄██\u001b[m\u001b[24C \u001b[2C▒▒\u001b[9C▒▒\u001b[15;23H \u001b[20C░\u001b[10C▒\u001b[16;43H░\u001b[10C▒\u001b[38;2;95;95;95m\u001b[21;2HTo change this later, run /theme\u001b[38;2;25;122;59m\u001b[23;4H✔\u001b[m\u001b[24;2H \u001b[3CDark mode\u001b[38;2;76;76;238m\u001b[25;2H❯\u001b[3CLight mode\u001b[38;2;175;175;175m\u001b[31;2H╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\u001b[38;2;167;29;93m\u001b[32;6Hfunction\u001b[38;2;114;93;163m\u001b[1Cgreet\u001b[38;2;185;20;35m\u001b[48;2;255;220;220m\u001b[33;2H 2 -  \u001b[38;2;51;51;51mconsole.log(\"Hello, \u001b[48;2;255;199;199mWorld\u001b[48;2;255;220;220m!\");\u001b[81X\u001b[38;2;20;110;45m\u001b[48;2;220;255;220m\u001b[34;2H 2 +  \u001b[38;2;0;114;158mconsole\u001b[38;2;51;51;51m.\u001b[38;2;114;93;163mlog\u001b[38;2;51;51;51m(\u001b[38;2;24;45;145m\"Hello, \u001b[48;2;178;255;178mClaude\u001b[48;2;220;255;220m!\"\u001b[38;2;51;51;51m);\u001b[80X\u001b[38;2;175;175;175m\u001b[49m\u001b[36;2H╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\u001b[38;2;95;95;95m\u001b[38;2H↑/↓ to navigate · enter to continue · ctrl+t to disable highlighting"}
+{"t":8476,"k":"o","d":"\u001b[m"}
+{"t":8865,"k":"i","d":"\u001b[B"}
+{"t":8867,"k":"o","d":"\u001b[38;2;255;153;51m\u001b[HWelcome to Claude Code \u001b[38;2;168;168;168mv2.1.358 \u001b[m\u001b[4;6H*\u001b[39C█████▓▓░\u001b[5;34H*\u001b[9C███▓░\u001b[5C░░\u001b[6;43H███▓░\u001b[7;43H███▓░\u001b[1m\u001b[8;27H*\u001b[22m\u001b[16C██▓░░\u001b[6C▓\u001b[9;46H░▓▓███▓▓░\u001b[38;2;168;168;168m\r\n *                                 ░░░░\u001b[19X\r\n                                 ░░░░░░░░\u001b[17X\r\n                               ░░░░░░░░░░░░░░░░\u001b[11X\u001b[m\u001b[13;43H      \u001b[6C \u001b[38;2;168;168;168m\u001b[1C*\u001b[K\u001b[38;2;215;119;87m\u001b[14;7H██▄█████▄██\u001b[m\u001b[1m\u001b[24C*\u001b[22m\u001b[2C\u001b[K\u001b[15;23H*\u001b[20C\u001b[K\u001b[16;43H.\u001b[10C.\u001b[38;2;168;168;168m\u001b[21;2HTo change this later, run /theme\u001b[38;2;51;157;255m\u001b[23;4H✔\u001b[m\u001b[25;2H \u001b[3CLight mode\u001b[38;2;153;204;255m\u001b[26;2H❯\u001b[3CDark mode (colorblind-friendly)\u001b[38;2;80;80;80m\u001b[31;2H╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\u001b[38;2;102;217;239m\u001b[32;6Hfunction\u001b[38;2;166;226;46m\u001b[1Cgreet\u001b[38;2;225;115;115m\u001b[48;2;61;1;0m\u001b[33;2H 2 -  \u001b[38;2;248;248;242mconsole.log(\"Hello, \u001b[48;2;92;2;0mWorld\u001b[48;2;61;1;0m!\");\u001b[81X\u001b[38;2;81;160;200m\u001b[48;2;0;27;41m\u001b[34;2H 2 +  \u001b[38;2;248;248;242mconsole.\u001b[38;2;166;226;46mlog\u001b[38;2;248;248;242m(\u001b[38;2;230;219;116m\"Hello, \u001b[48;2;0;48;71mClaude\u001b[48;2;0;27;41m!\"\u001b[38;2;248;248;242m);\u001b[80X\u001b[38;2;80;80;80m\u001b[49m\u001b[36;2H╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\u001b[38;2;168;168;168m\u001b[38;2H↑/↓ to navigate · enter to continue · ctrl+t to disable highlighting"}
+{"t":8880,"k":"o","d":"\u001b[m"}
+{"t":9272,"k":"i","d":"\u001b[B"}
+{"t":9274,"k":"o","d":"\u001b[38;2;178;76;51m\u001b[HWelcome to Claude Code \u001b[38;2;95;95;95mv2.1.358 \u001b[m\u001b[4;6H\u001b[K\u001b[5;34H\u001b[K\u001b[6;43H\u001b[K\n\u001b[K\u001b[8;27H\u001b[K\u001b[9;46H\u001b[K\u001b[38;2;95;95;95m\r\n                           ░░░░\u001b[21X\u001b[m\u001b[21C██\u001b[K\u001b[38;2;95;95;95m\r\n                         ░░░░░░░░░░\u001b[15X\u001b[m\u001b[15C██▒▒██\u001b[K\r\n                                            ▒▒      ██   ▒\u001b[13;43H▒▒░░▒▒\u001b[6C▒\u001b[1C▒▒\u001b[38;2;215;119;87m\u001b[48;2;0;0;0m\u001b[14;7H██▄█████▄██\u001b[m\u001b[24C \u001b[2C▒▒\u001b[9C▒▒\u001b[15;23H \u001b[20C░\u001b[10C▒\u001b[16;43H░\u001b[10C▒\u001b[38;2;95;95;95m\u001b[21;2HTo change this later, run /theme\u001b[38;2;0;25;128m\u001b[23;4H✔\u001b[m\u001b[26;2H \u001b[3CDark mode (colorblind-friendly)\u001b[38;2;25;76;248m\u001b[27;2H❯\u001b[3CLight mode (colorblind-friendly)\u001b[38;2;175;175;175m\u001b[31;2H╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\u001b[38;2;167;29;93m\u001b[32;6Hfunction\u001b[38;2;114;93;163m\u001b[1Cgreet\u001b[38;2;185;20;35m\u001b[48;2;255;220;220m\u001b[33;2H 2 -  \u001b[38;2;51;51;51mconsole.log(\"Hello, \u001b[48;2;255;199;199mWorld\u001b[48;2;255;220;220m!\");\u001b[81X\u001b[38;2;36;87;138m\u001b[48;2;219;237;255m\u001b[34;2H 2 +  \u001b[38;2;0;98;120mconsole\u001b[38;2;51;51;51m.\u001b[38;2;110;40;140mlog\u001b[38;2;51;51;51m(\u001b[38;2;24;45;145m\"Hello, \u001b[48;2;179;217;255mClaude\u001b[48;2;219;237;255m!\"\u001b[38;2;51;51;51m);\u001b[80X\u001b[38;2;175;175;175m\u001b[49m\u001b[36;2H╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\u001b[38;2;95;95;95m\u001b[38;2H↑/↓ to navigate · enter to continue · ctrl+t to disable highlighting"}
+{"t":9288,"k":"o","d":"\u001b[m"}
+{"t":9679,"k":"i","d":"\u001b[B"}
+{"t":9681,"k":"o","d":"\u001b[91m\u001b[HWelcome to Claude Code \u001b[37m\u001b[2mv2.1.358 \u001b[m\u001b[4;6H*\u001b[39C█████▓▓░\u001b[5;34H*\u001b[9C███▓░\u001b[5C░░\u001b[6;43H███▓░\u001b[7;43H███▓░\u001b[1m\u001b[8;27H*\u001b[22m\u001b[16C██▓░░\u001b[6C▓\u001b[9;46H░▓▓███▓▓░\u001b[37m\u001b[2m\r\n *                                 ░░░░                   \r\n                                 ░░░░░░░░                 \r\n                               ░░░░░░░░░░░░░░░░           \u001b[91m\u001b[22m\u001b[13;7H █████████ \u001b[m\u001b[25C      \u001b[6C \u001b[37m\u001b[2m\u001b[1C*\u001b[m\u001b[K\u001b[91m\u001b[14;7H██▄█████▄██\u001b[m\u001b[1m\u001b[24C*\u001b[22m\u001b[2C\u001b[K\u001b[91m\u001b[15;7H █████████ \u001b[m\u001b[5C*\u001b[20C\u001b[K\u001b[91m\u001b[16;8H█ █   █ █\u001b[m\u001b[26C.\u001b[10C.\u001b[37m\u001b[2m\u001b[21;2HTo change this later, run /theme\u001b[92m\u001b[22m\u001b[23;4H✔\u001b[m\u001b[27;2H \u001b[3CLight mode (colorblind-friendly)\u001b[94m\u001b[28;2H❯\u001b[3CDark mode (ANSI colors only)\u001b[37m\u001b[31;2H╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\u001b[2m\u001b[32;2H 1 \u001b[22m \u001b[96mfunction \u001b[93mgreet\u001b[37m() {\u001b[91m\u001b[33;2H 2 -\u001b[37m\u001b[2m  console.log(\"Hello, World!\");                                                                                 \u001b[92m\u001b[22m\u001b[34;2H 2 +  \u001b[37mconsole.\u001b[93mlog\u001b[37m(\u001b[92m\"Hello, Claude!\"\u001b[37m);\u001b[80X\u001b[2m\u001b[35;2H 3 \u001b[22m }\u001b[36;2H╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\u001b[2m\u001b[38;2H↑/↓ to navigate · enter to continue · ctrl+t to disable highlighting"}
+{"t":9695,"k":"o","d":"\u001b[m"}
+{"t":10085,"k":"i","d":"\u001b[B"}
+{"t":10087,"k":"o","d":"\u001b[90m\u001b[1;24Hv2.1.358 \u001b[m\u001b[4;6H\u001b[K\u001b[5;34H\u001b[K\u001b[6;43H\u001b[K\n\u001b[K\u001b[8;27H\u001b[K\u001b[9;46H\u001b[K\u001b[90m\r\n                           ░░░░\u001b[21X\u001b[m\u001b[21C██\u001b[K\u001b[90m\r\n                         ░░░░░░░░░░\u001b[15X\u001b[m\u001b[15C██▒▒██\u001b[K\r\n                                            ▒▒      ██   ▒\u001b[13;43H▒▒░░▒▒\u001b[6C▒\u001b[1C▒▒\u001b[91m\u001b[40m\u001b[14;7H██▄█████▄██\u001b[m\u001b[24C \u001b[2C▒▒\u001b[9C▒▒\u001b[15;23H \u001b[20C░\u001b[10C▒\u001b[16;43H░\u001b[10C▒\u001b[90m\u001b[21;2HTo change this later, run /theme\u001b[32m\u001b[23;4H✔\u001b[m\u001b[28;2H \u001b[3CDark mode (ANSI colors only)\u001b[34m\u001b[29;2H❯\u001b[3CLight mode (ANSI colors only)\u001b[90m\u001b[31;2H╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\u001b[30m\u001b[2m\u001b[32;2H 1 \u001b[22m \u001b[8C \u001b[5C() {\u001b[2m\u001b[33;6H  console.log(\"Hello, World!\");                                                                                 \u001b[22m\u001b[34;6H  console.\u001b[3C(\u001b[16C);\u001b[80X\u001b[2m\u001b[35;2H 3 \u001b[22m }\u001b[90m\u001b[36;2H╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\u001b[38;2H↑/↓ to navigate · enter to continue · ctrl+t to disable highlighting"}
+{"t":10102,"k":"o","d":"\u001b[m"}
+{"t":12129,"k":"m","d":{"name":"01-light-ansi-marked"}}
+{"t":12131,"k":"i","d":"\r"}
+{"t":12133,"k":"o","d":"\u001b[18;2H\u001b[K\u001b[33m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m\u001b[20;2H \u001b[33m\u001b[1mDetected a custom API key in your environment\u001b[m\u001b[K\u001b[21;2H\u001b[K\u001b[1m\u001b[22;3HANTHROPIC_API_KEY\u001b[22m:\u001b[1Csk-ant-...ue-that-is-not-a-key\u001b[23;4H\u001b[K\u001b[24;3HDo\u001b[1Cyou want to\u001b[1Cuse\u001b[1Cthis\u001b[1CAPI\u001b[1Ckey?\u001b[25;6H\u001b[K\u001b[26;5HYes\u001b[K\u001b[34m\u001b[27;3H❯\u001b[1CNo (\u001b[1mrecommended\u001b[22m)\u001b[K\u001b[m\u001b[28;6H\u001b[K\u001b[29;2H \u001b[90menter to confirm · esc to cancel\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[120C"}
+{"t":14468,"k":"m","d":{"name":"02-api-key"}}
+{"t":14469,"k":"i","d":"\u001b[A"}
+{"t":14470,"k":"o","d":"\u001b[34m\u001b[26;3H❯\u001b[1CYes\u001b[m\u001b[27;3H \u001b[1CNo (\u001b[1mrecommended\u001b[22m)"}
+{"t":15810,"k":"i","d":"\r"}
+{"t":15812,"k":"o","d":"\u001b[1m\u001b[18;2HSecurity notes:\u001b[22m\r\n                                                                                                                        \u001b[90m\u001b[20;2H1. \u001b[mClaude can make mistakes.\u001b[K\u001b[90m\u001b[21;5HYou're responsible for Claude's actions and should always\u001b[m\u001b[22;3H  \u001b[90mreview them, especially when running code.\u001b[K\u001b[24;2H2. \u001b[mDue to prompt injection risks,\u001b[1Conly\u001b[1Cuse\u001b[1Cit\u001b[1Cwith\u001b[1Ccode\u001b[1Cyou\u001b[1Ctrust\u001b[90m\u001b[25;5HLearn more: \u001b]8;id=u-zaxmda%5166649326141359084;https://code.claude.com/docs/en/security\u001b\\https://code.claude.com/docs/en/security\u001b[m\u001b]8;;\u001b\\\u001b[26;3H\u001b[K\u001b[34m\u001b[27;2HPress \u001b[1mEnter\u001b[22m to continue\u001b[m\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[120C"}
+{"t":18161,"k":"m","d":{"name":"03-security-notes"}}
+{"t":18162,"k":"i","d":"\r"}
+{"t":18163,"k":"o","d":"\u001b[>4m\u001b[?2031l\u001b[?2004l"}
+{"t":18167,"k":"o","d":"\u001b[?2004h\u001b[?2031h\u001b[?1004h"}
+{"t":18168,"k":"o","d":"\u001b[>0q"}
+{"t":18176,"k":"o","d":"\u001b[H\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n                                                                                                                        \r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[120C"}
+{"t":18192,"k":"o","d":"\u001b[33m\u001b[2;1H────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[1m\u001b[3;2HTrust\u001b[1Cthis\u001b[1Cfolder?\u001b[m\u001b[1m\u001b[5;2HC:\\Users\\me\\project\u001b[22m\u001b[7;2HFiles\u001b[1Chere\u001b[1Ccan\u001b[1Crun\u001b[1Ccode\u001b[1Cwithout\u001b[1Casking.\u001b[90m\u001b]8;id=u-tq3bj3%8716821836583597276;https://code.claude.com/docs/en/permissions#project-allow-rules-and-workspace-trust\u001b\\\u001b[1CLearn more: https://code.claude.com/docs/en/permissions\u001b[34m\u001b]8;;\u001b\\\u001b[9;2H❯\u001b[1CNo,\u001b[1Cexit\u001b[m\u001b[10;4HYes,\u001b[1CI\u001b[1Ctrust\u001b[1Cthis\u001b[1Cfolder\u001b[90m\u001b[12;2Henter\u001b[1Cto\u001b[1Cconfirm\u001b[1C·\u001b[1Cesc\u001b[1Cto\u001b[1Ccancel"}
+{"t":22309,"k":"m","d":{"name":"04-trust"}}
+{"t":22311,"k":"i","d":"\u001b[B"}
+{"t":22312,"k":"o","d":"\u001b[m\u001b[9;2H \u001b[1CNo, exit\u001b[34m\u001b[10;2H❯\u001b[1CYes, I trust this folder"}
+{"t":22324,"k":"o","d":"\u001b[m"}
+{"t":23649,"k":"m","d":{"name":"05-yes-marked"}}
+{"t":23651,"k":"i","d":"\r"}
+{"t":23652,"k":"o","d":"\u001b[>4m\u001b[?2031l\u001b[?2004l"}
+{"t":23665,"k":"o","d":"\u001b[H\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[120C"}
+{"t":23847,"k":"o","d":"\u001b[?2004h\u001b[?2031h\u001b[?1004h"}
+{"t":23867,"k":"o","d":"\u001b]0;Claude Code\u0007"}
+{"t":23892,"k":"o","d":"\u001b[?1049h\u001b[2J\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"}
+{"t":23892,"k":"o","d":"\u001b[H\u001b[K\u001b[91m\r\n ▐\u001b[40m▛███▛█\u001b[m   \u001b[1mClaude Code\u001b[22m \u001b[90mv2.1.358\u001b[K\u001b[91m\r\n▝▜\u001b[40m█████\u001b[49m█▀  \u001b[90mOpus 5.6 · API Usage Billing\u001b[K\u001b[91m\r\n ▝▝   ▝▝   \u001b[90m~\\project\u001b[K\u001b[m\r\n\u001b[K\u001b[33m\r\n⚠ Remote managed settings failed to load (authentication rejected (401)) · no remote policy applied \u001b[90m· /status for       \u001b[m\r\n  \u001b[90mdetails\u001b[K\u001b[m\r\n\u001b[K\u001b[91m\r\n▎ \u001b[m\u001b[1mAuto mode is now Claude Code's default permission mode.\u001b[22m\u001b[K\u001b[91m\r\n▎ \u001b[90mAuto mode lets Claude handle permission prompts automatically. Claude checks each tool call for risky actions and     \u001b[91m\r\n▎ \u001b[90mprompt injection before executing, runs the ones it assesses as lower-risk, and blocks the rest.\u001b[K\u001b[91m\r\n▎ \u001b[90m\u001b]8;id=u-awvmy8%18207039991191425407;https://code.claude.com/docs/en/permission-modes\u001b\\https://code.claude.com/docs/en/permission-modes\u001b[m\u001b]8;;\u001b\\\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[100X\u001b[90m\u001b[100C◐ medium · /effort  \u001b[37m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m❯ \u001b[90mTry \"write a test for <filepath>\"\u001b[K\u001b[37m\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[m  \u001b[90m⏸ manual mode on\u001b[K\u001b[38;3H\u001b[?25h"}
+{"t":23914,"k":"o","d":"\u001b[m"}
+{"t":23939,"k":"o","d":"\u001b]0;✳ Claude Code\u0007"}
+{"t":23940,"k":"o","d":"\u001b[>0q"}
+{"t":23961,"k":"o","d":"\u001b[?25l\u001b[90m\u001b[40;19H · ? for shortcuts · ← for agents\u001b[38;3H\u001b[?25h"}
+{"t":24019,"k":"o","d":"\u001b[?25l\u001b[m\u001b[91m\u001b[2;1H▗▟\u001b[30m\u001b[101m▂\u001b[3C▂\u001b[91m\u001b[49m\u001b[1C▄\r\n \u001b[7C▘\u001b[38;3H\u001b[?25h"}
+{"t":24039,"k":"o","d":"\u001b[m"}
+{"t":24262,"k":"o","d":"\u001b[?25l\u001b[2;1H\u001b[9X\u001b[91m\u001b[3;2H▐\u001b[30m\u001b[101m▂\u001b[3C▂\u001b[91m\u001b[40m█\u001b[m \u001b[90m\r\n~\u001b[91m▜\u001b[40m█████\u001b[49m█\u001b[90m~\u001b[38;3H\u001b[?25h"}
+{"t":24274,"k":"o","d":"\u001b[m"}
+{"t":24384,"k":"o","d":"\u001b[?25l\u001b[91m\u001b[2;1H ▐\u001b[30m\u001b[101m▂\u001b[91m\u001b[40m███\u001b[30m\u001b[101m▂\u001b[91m\u001b[40m█\u001b[49m\r\n▝▜\u001b[40m█\u001b[3C█\u001b[49m█▀\r\n ▝▝   ▝▝ \u001b[38;3H\u001b[?25h"}
+{"t":24400,"k":"m","d":{"name":"06-right-after-trust"}}
+{"t":24400,"k":"o","d":"\u001b[m"}
+{"t":24506,"k":"o","d":"\u001b[?25l\u001b[91m\u001b[40m\u001b[2;3H▛\u001b[3C▛\u001b[38;3H\u001b[?25h"}
+{"t":24524,"k":"o","d":"\u001b[m"}
+{"t":24627,"k":"o","d":"\u001b[?25l\u001b[30m\u001b[101m\u001b[2;3H▂\u001b[3C▂\u001b[38;3H\u001b[?25h"}
+{"t":24649,"k":"o","d":"\u001b[m"}
+{"t":24689,"k":"o","d":"\u001b[?25l\u001b[91m\u001b[40m\u001b[2;3H▛\u001b[3C▛\u001b[38;3H\u001b[?25h"}
+{"t":24711,"k":"o","d":"\u001b[m"}
+{"t":33854,"k":"o","d":"\u001b[?25l\u001b[33m\u001b[36;30HSwitched to Manual because your organization's settings didn't load · shift+tab to switch\u001b[38;3H\u001b[?25h"}
+{"t":33864,"k":"o","d":"\u001b[m"}
+{"t":33880,"k":"o","d":"\u001b[?25l\u001b[40;37H\u001b[K\u001b[38;3H\u001b[?25h"}
+{"t":34428,"k":"m","d":{"name":"07-ten-seconds-later"}}
+{"t":35361,"k":"m","d":{"name":"10-hint"}}
+{"t":35362,"k":"i","d":"\u001b[O"}
+{"t":35363,"k":"o","d":"\u001b[?2004h\u001b[?1000h\u001b[?1002h\u001b[?1003h\u001b[?1006h"}
+{"t":36409,"k":"m","d":{"name":"11-hint-focus-lost"}}
+{"t":36410,"k":"i","d":"\u001b[I"}
+{"t":36471,"k":"i","d":"T"}
+{"t":36474,"k":"o","d":"\u001b[?25lT\u001b[K\u001b[40;19H\u001b[K\u001b[38;4H\u001b[?25h"}
+{"t":36532,"k":"i","d":"r"}
+{"t":36534,"k":"o","d":"r"}
+{"t":36593,"k":"i","d":"y"}
+{"t":36594,"k":"o","d":"y"}
+{"t":36655,"k":"i","d":" "}
+{"t":36656,"k":"o","d":"\u001b[1C"}
+{"t":36716,"k":"i","d":"\""}
+{"t":36717,"k":"o","d":"\""}
+{"t":36779,"k":"i","d":"f"}
+{"t":36781,"k":"o","d":"f"}
+{"t":36841,"k":"i","d":"i"}
+{"t":36842,"k":"o","d":"i"}
+{"t":36902,"k":"i","d":"x"}
+{"t":36904,"k":"o","d":"x"}
+{"t":36965,"k":"i","d":" "}
+{"t":36966,"k":"o","d":"\u001b[1C"}
+{"t":37027,"k":"i","d":"l"}
+{"t":37029,"k":"o","d":"l"}
+{"t":37090,"k":"i","d":"i"}
+{"t":37091,"k":"o","d":"i"}
+{"t":37153,"k":"i","d":"n"}
+{"t":37154,"k":"o","d":"n"}
+{"t":37215,"k":"i","d":"t"}
+{"t":37217,"k":"o","d":"t"}
+{"t":37277,"k":"i","d":" "}
+{"t":37278,"k":"o","d":"\u001b[1C"}
+{"t":37339,"k":"i","d":"e"}
+{"t":37341,"k":"o","d":"e"}
+{"t":37401,"k":"i","d":"r"}
+{"t":37402,"k":"o","d":"r"}
+{"t":37462,"k":"i","d":"r"}
+{"t":37464,"k":"o","d":"r"}
+{"t":37526,"k":"i","d":"o"}
+{"t":37527,"k":"o","d":"o"}
+{"t":37588,"k":"i","d":"r"}
+{"t":37590,"k":"o","d":"r"}
+{"t":37651,"k":"i","d":"s"}
+{"t":37652,"k":"o","d":"s"}
+{"t":37713,"k":"i","d":"\""}
+{"t":37714,"k":"o","d":"\""}
+{"t":38697,"k":"m","d":{"name":"19-words-exactly-like-a-hint"}}
+{"t":38699,"k":"i","d":"\u001b[H"}
+{"t":38700,"k":"o","d":"\u001b[?25l\u001b[38;3H\u001b[?25h"}
+{"t":39741,"k":"m","d":{"name":"21-the-same-home"}}
+{"t":39742,"k":"i","d":"\u0003"}
+{"t":39744,"k":"o","d":"\u001b[?25l\u001b[90mTry \"write a test for <filepath>\"\u001b[40;3Hctrl+c again t\u001b[1C exit\u001b[38;3H\u001b[?25h"}
+{"t":39756,"k":"o","d":"\u001b[m"}
+{"t":40547,"k":"o","d":"\u001b[?25l\u001b[90m\u001b[40;3H⏸ manual mode \u001b[1Cn · ? for shortcuts\u001b[38;3H\u001b[?25h"}
+{"t":40566,"k":"o","d":"\u001b[m"}
+{"t":40785,"k":"m","d":{"name":"23-ctrl-c-emptied"}}
+{"t":40786,"k":"kill"}
+{"t":40795,"k":"o","d":"\u001b[?1006l\u001b[?1003l\u001b[?1002l\u001b[?1000l"}
+{"t":40795,"k":"o","d":"\u001b[?1006l\u001b[?1003l\u001b[?1002l\u001b[?1000l\u001b[?1049l\u001b[>4m\u001b[>4m\u001b[?2031l\u001b[?2004l\u001b[?1016l"}
+{"t":40808,"k":"o","d":"\u001b[?25l\u001b[?9001l\u001b[?1004l\u001b[H\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n                                                                                                                        \r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[H\u001b]0;\u0007\u001b[?25h"}
+{"t":40862,"k":"x","d":{"exitCode":129}}
