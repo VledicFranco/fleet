@@ -5,7 +5,7 @@
 // What was answered stays a moment, taking no tap. A card that moved all the same takes none either, until it stood still
 // (kit, AnswerButton). The cards are built by decide.ts; this file draws them and sends the answer to the hub.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { answer, errorText, give, MOVES_MS, notCounted, post, stillAsked, ui, unanswered, wsManager, type Press, type StillAsked } from '../data/index.ts';
+import { answer, errorText, give, granting, MOVES_MS, notCounted, post, stillAsked, ui, unanswered, wsManager, type Press, type StillAsked } from '../data/index.ts';
 import { AskedFor, Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, whenText, useSteady, YES_MS, AnswerButton, askedClass, isSite, type Fix } from '../kit/index.ts';
 import type { SessionInfo } from '@fleet/protocol';
 import { holdsUp, type Answer, type Decision, type Option } from './decide.ts';
@@ -42,7 +42,7 @@ async function send(d: Decision, o: Option, plugins: PluginActs): Promise<void> 
 /** Whether what the card asks is still asked, for an answer whose reply was lost: by what the hub says, for the card itself goes with its computer, and under a panel. */
 function asked(d: Decision, o: Option): StillAsked {
   if (o.card) return stillAsked.card(o.card.id);
-  if (o.rule) return stillAsked.offer(o.rule.id);
+  if (o.rule) return o.answer === 'rule' ? stillAsked.granted(o.rule.id) : stillAsked.offer(o.rule.id);
   if (d.kind === 'task' && d.taskId !== undefined) return stillAsked.task(d.taskId);
   const s = wsManager.getState().sessions.find((x) => x.id === d.sessionId);
   if (!s) return () => false; // it was removed: nobody asks
@@ -163,7 +163,7 @@ export function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: bo
     } catch (e) {
       if (!ends) { ui.toast('err', `«${o.label}» did not work`, errorText(e)); return; }
       if (unanswered(e)) sent(); // it may count: it stands as given until that is known
-      await notCounted(e, still, o.answer === 'handoff' ? MOVES_MS : o.answer === 'trust' ? YES_MS : undefined);
+      await notCounted(e, still, o.answer === 'handoff' ? MOVES_MS : o.answer === 'trust' ? YES_MS : undefined, o.answer === 'rule' && o.rule ? granting(o.rule.id) : undefined);
     } finally { setBusy(false); setSaid(null); setChosen(null); }
   };
   const time = when(d), by = answerBy(d);

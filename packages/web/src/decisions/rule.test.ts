@@ -2,7 +2,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
-import type { RuleOffer, SessionInfo } from '@fleet/protocol';
+import type { RuleOffer, SessionInfo, StandingRule } from '@fleet/protocol';
 import { ui, wsManager as store } from '../data/index.ts';
 import { calls, draw, hub, hubSocket, newPage, sentTwice, wait } from '../page.testkit.ts';
 import { Decisions, type PluginActs } from './index.ts';
@@ -47,7 +47,7 @@ test('H-10 AC-1: a tap grants the rule by the very words on the page, or says no
   await p.close();
 });
 
-test('H-10 AC-1: a yes to a rule or a «Not now» that the browser sent twice counted, and nothing says that it did not; one whose reply was lost is said to be not given only where the rule is still offered', async () => {
+test('H-10 AC-1: a yes to a rule or a «Not now» that the browser sent twice counted, and nothing says that it did not; one whose reply was lost is said to be not given where the rule is still offered, and a yes too where the offer went and no rule of it stands', async () => {
   const said = () => ui.get().toasts.filter((x) => x.tone !== 'ok').map((x) => [x.title, x.body]);
   for (const tap of ['rule-grant', 'rule-decline']) {
     newPage();
@@ -64,7 +64,13 @@ test('H-10 AC-1: a yes to a rule or a «Not now» that the browser sent twice co
   await wait(10);
   store.start();
   try {
-    for (const tap of ['rule-grant', 'rule-decline']) for (const counted of [true, false]) {
+    const stands = { id: 'c1', words: WORDS, limit: { perDay: 5 }, used: 0, endsAt: '2026-01-31T00:00:00Z' } as unknown as StandingRule;
+    const still = 'No answer came back, and it is still asked: answer again.';
+    for (const [tap, what, rules, offers, says] of [
+      ['rule-grant', 'it stands', [stands], [], null], ['rule-grant', 'still offered', [], [offer], still],
+      ['rule-grant', 'the offer went, another rule stands', [{ ...stands, id: 'c0' }], [], 'No answer came back, and it did not become a rule: that offer is over.'],
+      ['rule-decline', 'offered no more', [], [], null], ['rule-decline', 'still offered', [], [offer], still],
+    ] as const) {
       for (const x of ui.get().toasts) ui.dismiss(x.id);
       const p = await draw(tray([offer]));
       await socket.opens({});
@@ -76,9 +82,9 @@ test('H-10 AC-1: a yes to a rule or a «Not now» that the browser sent twice co
       await wait(1100);
       assert.deepEqual([said(), p.props(tap).disabled], [[], true], 'not known yet: neither said nor given twice');
       await socket.opens({});
-      await socket.says({ t: 'rules', rules: [], offers: counted ? [] : [offer] });
+      await socket.says({ t: 'rules', rules, offers });
       await wait(8000);
-      assert.deepEqual(said(), counted ? [] : [['Your answer did not go through', 'No answer came back, and it is still asked: answer again.']], `${tap}, ${counted}`);
+      assert.deepEqual(said(), says === null ? [] : [['Your answer did not go through', says]], `${tap}, ${what}`);
       await p.close();
     }
   } finally { store.stop(); }
