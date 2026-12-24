@@ -368,3 +368,49 @@ test('she asks in her own panel on a short phone: the question and its answers a
   await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.state === 'idle'), 20_000, 'and so is the long one');
   await ctx.close();
 });
+
+test('in a low window, a phone on its side or two apps on one screen, no answer of the opened tray lies under her line, also under seven lines of hers; and beside the closed one her line is wide enough to read', async ({ browser }) => {
+  const s = await fleet.session('notes'), her = await fleet.session('Lysica');
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${'packages/checkout-and-payments/'.repeat(4)}price.ts` });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 20_000, 'it asks');
+  const page = await (await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 412, height: 400 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
+  await login(page, fleet);
+  const tray = page.getByTestId('needs-you'), toggle = page.getByTestId('needs-you-toggle'), list = tray.locator('.tray-list');
+  await expect(page.getByTestId('lys-dock').locator('textarea')).toBeVisible();
+  /** Which of these a finger does not touch everywhere on it, but for its round corners. */
+  const covered = () => page.evaluate(() => ['quick-approve', 'quick-deny', 'lys-dock-open'].filter((id) => {
+    const e = document.querySelector(`[data-testid="${id}"]`)!, b = e.getBoundingClientRect();
+    return ![.15, .5, .85].every((x) => [.15, .5, .85].every((y) => e.contains(document.elementFromPoint(b.x + b.width * x, b.y + b.height * y))));
+  }));
+  const across = () => page.evaluate(() => {
+    const [count, dock, line, button] = ['[data-testid="needs-you"]', '.lys-dock', '.lys-dock textarea', '.hud-controls'].map((q) => document.querySelector(q)!.getBoundingClientRect());
+    return { apart: count.right <= dock.left && dock.right <= button.left, line: Math.round(line.width), rows: Math.round(dock.height) };
+  });
+  for (const says of [false, true]) {
+    if (says) {
+      await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree\nfour\nfive\nsix\nseven' });
+      await expect(page.getByTestId('lys-dock-last')).toContainText('seven', { timeout: 20_000 });
+    }
+    for (const [width, height] of [[412, 400], [360, 340], [345, 330], [425, 380], [480, 360], [568, 320], [640, 360], [844, 390]]) {
+      const at = `${width}x${height}${says ? ', under her words' : ''}`;
+      await page.setViewportSize({ width, height });
+      if (!says) {
+        await expect.poll(async () => (await across()).apart, { message: `the count, her line and the button at ${at}` }).toBe(true);
+        const { line, rows } = await across();
+        expect(line, `her line at ${at}`).toBeGreaterThanOrEqual(80);
+        expect(rows, `one row at ${at}`).toBeLessThan(70);
+        await page.screenshot({ path: test.info().outputPath(`low-${width}x${height}.png`), animations: 'disabled' });
+      }
+      await toggle.tap();
+      await expect(tray.getByTestId('quick-approve')).toBeAttached();
+      if (says) expect(await page.locator('.lys-said-text').evaluate((e) => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)), `one whole line of hers at ${at}`).toBeCloseTo(1, 1);
+      await expect.poll(async () => { await list.evaluate((e) => { e.scrollTop = e.scrollHeight; }); return covered(); }, { message: `the answers at ${at}` }).toEqual([]);
+      await page.screenshot({ path: test.info().outputPath(`low-${width}x${height}-open${says ? '-says' : ''}.png`), animations: 'disabled' });
+      await toggle.tap();
+    }
+  }
+  await page.getByTestId('lys-dock-dismiss').tap();
+  await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && !x.pendingPermission), 20_000, 'refused');
+  await page.context().close();
+});

@@ -245,7 +245,29 @@ button.hud-count:focus-visible { outline: 2px solid var(--accent); }
 .mission[data-shape='low'] :is(.hud-zoom, .hud-arrange) { display: none; }
 .mission[data-shape='low'] .lys-dock { bottom: calc(14px + env(safe-area-inset-bottom)); width: min(560px, calc(100vw - 284px - 2 * max(env(safe-area-inset-left), env(safe-area-inset-right)))); }
 .mission[data-shape='low'] .tray { top: auto; right: auto; left: calc(16px + env(safe-area-inset-left)); bottom: calc(14px + env(safe-area-inset-bottom)); }
-.mission[data-shape='low'] .tray.open { top: calc(64px + env(safe-area-inset-top)); bottom: calc(76px + env(safe-area-inset-bottom)); max-height: none; }
+/* Opened, the tray ends above the dock, however high that is: what is said and written there takes its place from the list, and never lies over an answer.
+   Of her words one line stands there meanwhile. */
+.mission[data-shape='low'] .mission-foot:has(> .tray.open) { position: fixed; z-index: 23; top: calc(64px + env(safe-area-inset-top)); bottom: calc(14px + env(safe-area-inset-bottom)); left: calc(16px + env(safe-area-inset-left)); right: calc(16px + env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
+.mission[data-shape='low'] .mission-foot:has(> .tray.open) > * { position: relative; inset: auto; pointer-events: auto; }
+.mission[data-shape='low'] .mission-foot > .tray.open { flex: 1 1 0; min-height: 0; max-width: 100%; max-height: none; }
+.mission[data-shape='low'] .mission-foot:has(> .tray.open) > .lys-dock { align-self: center; transform: none; }
+.mission[data-shape='low'] .tray.open ~ .lys-dock { gap: 4px; }
+.mission[data-shape='low'] .tray.open ~ .lys-dock .lys-said { align-items: center; padding-block: 0; }
+.mission[data-shape='low'] .tray.open ~ .lys-dock .lys-said-text { padding: 0; line-height: 44px; -webkit-line-clamp: 1; }
+@media (max-width: 480px) {
+  /* Two apps on one phone's screen: between the count and the button there is no middle for the dock. It takes what they leave, and with the tray
+     open all beside the button. What does not fit beside her face goes on in a second row. */
+  .mission[data-shape='low'] .mission-foot, .mission[data-shape='low'] .mission-foot:has(> .tray.open) { right: calc(62px + env(safe-area-inset-right)); }
+  .mission[data-shape='low'] .mission-foot { position: fixed; z-index: 23; bottom: calc(14px + env(safe-area-inset-bottom)); left: calc(16px + env(safe-area-inset-left)); display: flex; align-items: flex-end; gap: 8px; pointer-events: none; }
+  .mission[data-shape='low'] .mission-foot > * { flex: none; position: relative; inset: auto; pointer-events: auto; }
+  .mission[data-shape='low'] .mission-foot > .lys-dock { flex: 1; min-width: 0; width: auto; transform: none; }
+  .mission[data-shape='low'] .mission-foot:has(> .tray.open) > .lys-dock { flex: none; align-self: stretch; }
+  .mission[data-shape='low'] .mission-foot > .tray.open { max-width: none; margin-right: -54px; }
+  .mission[data-shape='low'] .lys-dock-row { flex-wrap: wrap; gap: 4px; }
+  .mission[data-shape='low'] .lys-dock textarea { padding-inline: 2px; }
+  .mission[data-shape='low'] .lys-dock textarea::placeholder { white-space: nowrap; }
+  .mission[data-shape='low'] .lys-dock-status { flex-basis: 80px; }
+}
 @media (max-width: 700px) {
   /* Fingers do the zooming; the one button left brings everything back. */
   .hud-zoom, .hud-arrange { display: none; }
