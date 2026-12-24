@@ -253,9 +253,10 @@ test('its note says how long ago that was as it goes in, not as the session came
 
 test('its note says how long ago it was last seen at work where that was over an hour, by the computer\'s own clock, and nothing where it cannot be told', async () => {
   const at = Date.now(), ago = (ms: number) => new Date(at - ms).toISOString();
-  for (const [cutAt, said] of [[ago(61 * HOUR), 'about 3 days'], [ago(5.2 * HOUR), 'about 5 hours'], [ago(20 * 60_000), null], ['yesterday, says a page', null], [ago(-5 * HOUR), null]] as Array<[string, string | null]>) {
+  // The last: it was back 55 minutes before a hub heard of it, and is told of that time too.
+  for (const [cutAt, said, back = 0] of [[ago(61 * HOUR), 'about 3 days'], [ago(5.2 * HOUR), 'about 5 hours'], [ago(20 * 60_000), null], ['yesterday, says a page', null], [ago(-5 * HOUR), null], [ago(95 * 60_000), 'about 2 hours', 55 * 60_000]] as Array<[string, string | null, number?]>) {
     await run(async (w, n) => {
-      cut(n, 'turn', { cutAt });
+      cut(n, 'turn', { cutAt }, back);
       await until('it to go on', () => log(w, 'cut.resumed').length === 1);
       assert.equal(/You were last seen at work (about \d+ \w+) ago: /.exec(notes(n)[0])?.[1] ?? null, said, cutAt);
       assert.doesNotMatch(notes(n)[0], /yesterday/);

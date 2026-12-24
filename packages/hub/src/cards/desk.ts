@@ -229,7 +229,7 @@ export class CardDesk {
     if (kind !== 'session' || !sessionId || !nodeId || !this.hub.reported.has(nodeId)) return null;
     const s = this.hub.sessions.get(sessionId);
     if (!s) return this.hub.gone(nodeId, sessionId) ? 'the session that asked was removed' : null;
-    if (s.state !== 'exited' || (s.role === 'supervisor' && !findLysica(this.hub.sessions.values()))) { this.ended.delete(sessionId); return null; }
+    if (s.state !== 'exited' || (s.role === 'supervisor' && !this.lysica())) { this.ended.delete(sessionId); return null; }
     if (!this.ended.has(sessionId)) this.ended.set(sessionId, this.now());
     return this.now() - this.ended.get(sessionId)! >= CARD_RULES.endedMs ? 'the session that asked has ended' : null;
   }

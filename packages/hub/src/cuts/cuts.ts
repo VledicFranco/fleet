@@ -34,7 +34,8 @@ interface Ask { why: string; twice: boolean; error?: string }
 /**
  * A session's last cut: the event that told of it, when it came back by its computer's clock, and when this hub heard so. `going`: what has it go
  * on waits to be typed. `asked`: the owner is asked, or said to leave it, or cannot be asked yet (`ask`, no `card`). `left`: it does not go on.
- * `over`: it went on, or has other work. Both are kept for as long as another cut may be one too many.
+ * `over`: it went on, or has other work. Both are kept for as long as another cut may be one too many, or an answer of the owner's on its card has not been heard.
+ * `since`: how long before this hub heard of it the session was last at work.
  */
 interface Kept { event: number; at: string; heard: number; nodeId: string; cut: CutWork['cut']; since: number | null; phase: 'going' | 'asked' | 'left' | 'over'; card?: string; ask?: Ask }
 function readKept(v: unknown): Kept {
@@ -135,8 +136,10 @@ export class Cuts {
     if (!work || !s) return;
     const was = this.state.get(s.id);
     if ((was && was.event >= e.id) || hub.db.toldBefore(e)) return;
-    if (was) this.drop(s.id, was, 'its computer restarted again');
-    const now = Date.now(), k: Kept = { event: e.id, at: e.at, heard: now, nodeId: s.nodeId, cut: work.cut, since: work.since, phase: 'going' };
+    // An answer about that one is none about this: the owner is asked anew, or it goes on by itself.
+    if (was) this.drop(s.id, was, 'its computer restarted again', true);
+    const now = Date.now(), late = Math.max(0, now - Date.parse(e.at));
+    const k: Kept = { event: e.id, at: e.at, heard: now, nodeId: s.nodeId, cut: work.cut, since: work.since === null ? null : work.since + late, phase: 'going' };
     const v = verdict({
       ...work, at: Date.parse(e.at), now, before: was ? { at: Date.parse(was.at), heard: was.heard } : null,
       prompted: this.promptedSince(s.id, k) !== null, over: this.overSince(s.id, k), types: hub.cfg.rotateResumePrompt !== '',
@@ -151,7 +154,7 @@ export class Cuts {
   private look(id: string, k: Kept): void {
     const { hub } = this;
     if (hub.gone(k.nodeId, id)) { this.drop(id, k, 'the session was removed'); this.state.delete(id); return; }
-    if (k.phase === 'over' || k.phase === 'left') { if (Math.abs(Date.now() - k.heard) > KEPT_MS) this.state.delete(id); return; }
+    if (k.phase === 'over' || k.phase === 'left') return this.settled(id, k);
     const over = this.overSince(id, k), prompt = this.typing.has(id) ? null : this.promptedSince(id, k);
     if (over) { this.drop(id, k, leftWhy(over), true); this.left(id, k, over); return; }
     if (k.phase === 'going') {
@@ -162,6 +165,14 @@ export class Cuts {
       else if (answer === undefined) { this.drop(id, k, 'the session was given something to do'); this.left(id, k, 'prompted'); }
       // Else it was told to leave it there, or that nobody answered: so it stays.
     } else if (!k.card && k.ask) this.ask(id, k, k.ask); // there may be room for its question now
+  }
+
+  /** A cut that is over. The owner's yes on its card may still wait to be heard, for days: a stop, or its work's end, takes that back as well. */
+  private settled(id: string, k: Kept): void {
+    if (k.card && this.unheard(k.card)) {
+      const over = this.overSince(id, k);
+      if (over) this.cards.takeBack(k.card, leftWhy(over), true);
+    } else if (Math.abs(Date.now() - k.heard) > KEPT_MS) this.state.delete(id);
   }
 
   /** Waits for the session and has the note typed, again while its computer refuses it with nothing typed; then says what came of it. Never throws. */
@@ -248,6 +259,9 @@ export class Cuts {
   /** The option the owner chose on a card; null: none, or the card is kept no more. */
   private answerOf(card: string): string | null { try { return this.cards.get(card).answer?.option ?? null; } catch { return null; } }
 
+  /** The owner answered on this card, and the session has not heard it yet. */
+  private unheard(card: string): boolean { try { return this.cards.get(card).told === 'waiting'; } catch { return false; } }
+
   // ================================================================== what came of it
   private took(id: string, k: Kept, prompt: string): void {
     this.hub.rotation.queueCut(id, null);
@@ -288,9 +302,9 @@ export class Cuts {
     this.hub.event({ kind, actor: 'system', sessionId: id, nodeId: k.nodeId, data: { cut: k.cut, ...data } });
   }
 
-  /** What waited for this cut waits no more: its note, its card, and, where its work is `over`, an answer of the owner's that it has not heard. */
+  /** What waited for this cut waits no more: its note, its card, and, where its work is `over` or was cut again, an answer of the owner's that it has not heard. */
   private drop(id: string, k: Kept, why: string, over = false): void {
     this.hub.rotation.queueCut(id, null);
-    if (k.phase === 'asked' && k.card) this.cards.takeBack(k.card, why, over);
+    if (k.card) this.cards.takeBack(k.card, why, over);
   }
 }

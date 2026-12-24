@@ -50,6 +50,37 @@ test('put to sleep while her note waits or while her card does, she takes neithe
     w.cuts!.tick();
     assert.deepEqual([w.cards!.get(card.id).state, w.cards!.get(card.id).withdrawn?.why, w.cuts!.holds(ID)], ['withdrawn', 'somebody had stopped it', false]);
   });
+  // Nor a yes of the owner's that she has not heard yet, where they gave her something else to do before.
+  await run(async (w, n) => {
+    await hers(w, n);
+    const card = await cutTwice(w, n);
+    n.session('busy', { role: 'supervisor', name: 'Lysica' });
+    await until('her to be busy', () => w.hub.sessions.get(ID)?.state === 'busy');
+    w.cards!.answer(card.id, 'go-on', 'human');
+    takes(n, 'this first');
+    await until('her to have other work', () => kept(w)?.phase === 'over');
+    w.db.setSetting(LYSICA_ASLEEP, 'true');
+    w.cuts!.tick();
+    w.db.setSetting(LYSICA_ASLEEP, 'false');
+    await hers(w, n);
+    await until('her to be back', () => w.hub.sessions.get(ID)?.state === 'idle');
+    await w.cards!.tick();
+    assert.deepEqual([w.cards!.get(card.id).told, w.cards!.get(card.id).untold, typed(n)], ['lost', 'somebody had stopped it', 1]);
+  });
+});
+
+test('where this hub cannot read a session it does not know whose it was that ended: the question about her work stays', async () => {
+  await run(async (w, n) => {
+    await hers(w, n);
+    const card = await cutTwice(w, n);
+    says(n, 'session.exited', { exitCode: 0, requested: true });
+    await n.heard();
+    n.close();
+    await n.left();
+    w.hub.sessions.delete(ID);
+    w.cuts!.tick();
+    assert.deepEqual([w.cards!.get(card.id).state, log(w, 'cut.left')], ['open', []]);
+  });
 });
 
 test('her keeper\'s restart of her, for a new charter say, takes neither her card nor her note from her: she is back in the same conversation, and the owner\'s yes finds her there', async () => {

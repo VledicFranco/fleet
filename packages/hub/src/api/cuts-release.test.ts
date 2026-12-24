@@ -2,7 +2,7 @@
 // written once, whatever that is; what a computer tells again is no other cut.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cut, cutWorld, ID, kept, log, notes, run, takes, typed, type World } from './cuts.testkit.ts';
+import { cut, cutTwice, cutWorld, ID, kept, log, notes, run, takes, typed, type World } from './cuts.testkit.ts';
 import { closeAll, sleep, until } from './world.testkit.ts';
 
 /** `f` runs with this hub's cuts not serving; then they serve, and what that wrote is given: how often the last event looked at, and the rows of the log and of the hub's file. */
@@ -30,6 +30,15 @@ test('the first start of a hub that knows of cut work reads the old log once and
     w.cuts!.tick();
     assert.equal(w.db.setting('cuts.seen'), String(w.db.eventsAfter('session.resumed', 0, 1)[0].id));
     assert.equal(typed(n), 1);
+  });
+});
+
+test('of what the log got while no hub looked for cuts the newest 500 returns are read: one before them is not gone on with', async () => {
+  await run(async (w, n) => {
+    const now = Date.now();
+    servedAfter(w, () => { back(w, { cut: 'turn' }, now - 1000); for (let i = 0; i < 500; i++) back(w, {}, now - 900 + i, `s${i % 40}`); });
+    await sleep(700);
+    assert.deepEqual([kept(w), typed(n), w.cards!.open()], [null, 0, []]);
   });
 });
 
@@ -103,4 +112,28 @@ test('a release that comes as the note is being typed types it no second time an
       n2.close();
     } finally { await closeAll(() => old.done(next !== undefined), () => next?.done()); }
   }
+});
+
+test('a Stop that comes as the owner\'s yes is on its way holds over a release: refused at its computer, that yes is not typed by the hub that serves next', async () => {
+  const hold: string[] = [], old = await cutWorld();
+  let next: World | undefined;
+  try {
+    const n1 = await old.node('idle', { hold }), card = await cutTwice(old, n1);
+    hold.push('session.note');
+    old.cards!.answer(card.id, 'go-on', 'human');
+    await until('the yes to be on its way', () => n1.held.length === 1);
+    old.hub.audit('human', 'kill', { sessionId: ID, nodeId: 'n1' }, { failed: 'its computer said no' });
+    old.cuts!.standby();
+    old.cards!.standby();
+    old.hub.standby();
+    next = await cutWorld(old.dir);
+    next.hub.activate();
+    n1.send({ t: 'rpc.result', id: n1.held[0].id, ok: false, error: 'words stand in its prompt box' });
+    await n1.left();
+    const n2 = await next.node('idle');
+    await sleep(400); // a hub that has just started takes the owner to be writing for a moment
+    await next.cards!.tick();
+    assert.deepEqual([next.cards!.get(card.id).told, next.cards!.get(card.id).untold, typed(n2)], ['lost', 'somebody had stopped it', 0]);
+    n2.close();
+  } finally { await closeAll(() => old.done(next !== undefined), () => next?.done()); }
 });

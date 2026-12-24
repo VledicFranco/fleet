@@ -171,6 +171,9 @@ test('a card of Lysica\'s waits while she is down, since Fleet wakes her; not on
   const w = desk();
   try {
     const her = { role: 'supervisor', name: 'Lysica' } as const;
+    // One of hers that was replaced is still listed, on a computer that is away: it is not her.
+    w.db.setSetting(LYSICA_RETIRED, JSON.stringify(['s0']));
+    w.session({ ...her, id: 's0', nodeId: 'n0' });
     w.session(her);
     const { id } = w.cards.ask(asked, 'human', 's1');
     w.session({ ...her, state: 'exited' });
