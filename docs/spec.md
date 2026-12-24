@@ -1425,8 +1425,12 @@ The owner's yes to a kind of act, so that the next one is done and not asked (`d
   no such record, how her tool ended tells. An act that the hub had begun (`audit.rule.act`, on the worker) reads as done where the tool went well, and «May not have ended till, under a rule of yours» where it
   failed or her turn was over first (she was stopped, say), until the record comes; for good where the hub died over it. A refused question reads «Could not ask you on a card»; any other, as one she asks already, «Asked you on a card», or
   «Asked you, or did it under a rule of yours» where it named an act. That is one line for one question, also where the hook that she asked comes after the record, held back
-  while her computer's link was down with whatever else of hers waited there: a record without its question belongs to the next one she asked that it can have come of, unless the end of its own (`PostToolUse`,
-  `PostToolUseFailure`) comes first, as where the page's part of the conversation begins just after it. Where neither ever comes, that next one has no «Went to ask you». A hook holds
+  while her computer's link was down with whatever else of hers waited there. A question ends by itself (`PostToolUse`, `PostToolUseFailure`) or, where it was cut, with her turn (`Stop`, `StopFailure`) or, as no hook tells of Esc, by her next
+  prompt (`UserPromptSubmit`). One that ended takes no later card, nor an act that began after that; where the page does not have when an act began, one that did not end well may have been it. A record without its question belongs to the
+  next one she asked that it can have come of, unless an end without a beginning comes first, as where the page's part of the conversation begins just after it. Four things the events do not tell: a question that was refused, or that she asks
+  already, held back between a record and its own question, is taken for that one, and the other reads as one with no word of the hub's; where neither the beginning nor the end of a question ever comes, the next one has no line; where her call
+  ended before the hub was done with it (she was stopped, her connection broke, or a helper of hers asked as her turn ended), a card, or an act that had not begun by then, stands beside the line of its question, and the next one has none; and
+  where an act began before the hook of its question came, and the hub died over it, that question reads as its tool ended, «Could not ask you on a card», though the worker may have ended. A hook holds
   the names of what the question was given and not its words, so an act comes only of a question that named one, and of two questions open at once an act is told in place of the last that named one (`act`), a card of the last.
 
 ## The owner's week (H-12)

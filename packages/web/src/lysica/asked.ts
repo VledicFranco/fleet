@@ -30,10 +30,10 @@ const isCard = (e: FleetEvent): boolean => e.kind === 'audit.card.create' && e.a
  */
 export function questions(out: { kind: string }[], nameOf: (worker?: string | null) => string | undefined): { begins(line: Act): boolean; heard(e: FleetEvent, tool: string): boolean } {
   const all: Asked[] = [];
-  /** The last act begun under a rule on each worker: its question, or undefined where it is none of this conversation's. */
-  const acts = new Map<string | null | undefined, Asked | undefined>();
+  /** The last act begun under a rule on each worker: its question, or undefined where none that names one was open here, and those that were over by then, of which it did not come. */
+  const acts = new Map<string | null | undefined, { q?: Asked; over: Asked[] }>();
   /** What came of her questions before the hook that she asked, which her computer holds back while its link is down: that hook is the next that she asked,
-   * whatever else of hers it held back before it. No time tells them apart: the record has the hub's clock, and a hook that of her computer. */
+   * whatever else of hers it held back before it. No time tells them apart: the record has the hub's clock, and a hook that of her computer. What that leaves open: docs/spec.md, «Standing rules». */
   let early: FleetEvent[] = [];
 
   const under = (worker: string | null | undefined, went: 'done' | 'not' | 'unsure', name = nameOf(worker) ?? 'a worker'): Says =>
@@ -49,11 +49,12 @@ export function questions(out: { kind: string }[], nameOf: (worker?: string | nu
 
   /** The hub's word on her own session, always hers: of an act that began here, or of the last question it can have come of, for each has its own and the others wait for theirs, or were refused. */
   const told = (e: FleetEvent): void => {
-    const card = isCard(e), worker = str(e.data.worker), begun = card ? undefined : acts.get(worker);
+    const card = isCard(e), worker = str(e.data.worker), of = card ? undefined : acts.get(worker), begun = of?.q;
     const says: Says = card ? { label: 'Asked you on a card', icon: 'order', detail: str(e.data.what) } : under(worker, wentOf(e), str(e.data.name) || undefined);
-    // One whose tool failed can still have an act under way, which goes on without it.
-    const q = begun ?? all.findLast((x) => !x.told && x.on === undefined && (card ? !x.ended : x.act && x.ended !== 'well'));
-    if (begun) { Object.assign(begun.line, says); acts.delete(worker); } else put(e, q, says);
+    // One whose tool failed can still have an act under way, which goes on without it: where the page does not have when that began, it may be this one.
+    const q = begun ?? all.findLast((x) => !x.told && x.on === undefined && (card ? !x.ended : x.act && x.ended !== 'well' && !of?.over.includes(x)));
+    if (begun) Object.assign(begun.line, says); else put(e, q, says);
+    if (of) acts.delete(worker);
     if (q) q.told = card ? 'asked' : e.data.failed ? 'not' : 'done'; else early.push(e);
   };
 
@@ -79,10 +80,11 @@ export function questions(out: { kind: string }[], nameOf: (worker?: string | nu
       if (isCard(e) || e.kind === 'rule.used') { told(e); return true; }
       if (e.kind === 'audit.rule.act') {
         const q = all.findLast((x) => x.act && !x.told && x.on === undefined && !x.ended);
-        acts.set(e.sessionId, q);
+        // While one that names none is still open, nobody can tell which of the two it was that ended.
+        acts.set(e.sessionId, { q, over: all.every((x) => x.ended) ? [...all] : [] });
         if (q) { q.on = e.sessionId; put(e, q, { label: q.line.label, icon: q.line.icon, detail: q.line.detail }); }
       } else if (e.kind === 'rule.failed') {
-        const q = acts.get(e.sessionId);
+        const q = acts.get(e.sessionId)?.q;
         if (q) { q.told = 'not'; Object.assign(q.line, under(e.sessionId, e.data.unsure ? 'unsure' : 'not')); }
       } else if (tool === ASKS && (e.kind === 'hook.PostToolUse' || e.kind === 'hook.PostToolUseFailure')) ended(e.kind === 'hook.PostToolUseFailure');
       else {

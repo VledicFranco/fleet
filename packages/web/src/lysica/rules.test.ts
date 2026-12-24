@@ -70,6 +70,23 @@ test('H-10 AC-2: her conversation says what came of what she asked as the hub lo
   assert.deepEqual(says(card(1), ran(2), ev(3, 'hook.PostToolUse', { tool: 'Bash' }), asks(4), done(5)), [made, ls], 'also after something else she did');
   assert.deepEqual(says(used(1), told(2), ran(3), asks(4), done(5)), [ended, ['you'], ls], 'or was told');
   assert.deepEqual(says(card(1), ran(2), asks(3), done(4), ran(5), asks(6), refused(7)), [made, ls, ls, notAsked()], 'and only once');
+  // One that ended takes no later record: where she was refused, or asks that already, its line stands for good, and the record is another question's.
+  const stop = (id: number, kind = 'hook.Stop') => ev(id, kind, {}), begins = (id: number) => ({ ...ev(id, 'audit.rule.act', { rule: 'c1' }, 'supervisor'), sessionId: 's2' });
+  assert.deepEqual(says(asks(1, 'money'), refused(2), card(3), asks(4), done(5)), [notAsked('money'), made], 'refused');
+  assert.deepEqual(says(asks(1, 'money'), done(2), card(3), ran(4), asks(5), done(6)), [['Asked you on a card', given('money')], made, ls], 'or asked already');
+  assert.deepEqual(says(asks(1), asks(2, 'until'), refused(3), card(4), asks(5)), [notAsked(), made, went], 'of two at once one is still open: the record is of that');
+  // One that was cut has no end of its own: her turn's is.
+  assert.deepEqual(says(asks(1, 'money'), told(2), stop(3), card(4), asks(5), done(6)), [wentWith('money'), ['you'], made], 'cut');
+  assert.deepEqual(says(asks(1, 'money'), stop(2, 'hook.StopFailure'), card(3), asks(4)), [wentWith('money'), ['error'], made], 'or by an error');
+  assert.deepEqual(says(told(1), asks(2, 'money'), told(3), card(4), asks(5), done(6), stop(7)), [['you'], wentWith('money'), ['you'], made], 'or by Esc, of which no hook tells: her next prompt does');
+  assert.deepEqual(says(asks(1, 'money'), stop(2), asks(3), refused(4), card(5), asks(6)), [wentWith('money'), notAsked(), made], 'and the next one ends by its own');
+  assert.deepEqual(says(card(1), stop(2), asks(3), done(4)), [made], 'the end of a turn held back before her question ends no wait for it');
+  // So with an act that began once it had ended: the hub's word of that act is another question's, which her computer still holds back.
+  assert.deepEqual(says(asks(1, 'act, until'), refused(2), begins(3), used(4), asks(5), done(6)), [notAsked('act, until'), ended], 'refused, and the next one did it');
+  assert.deepEqual(says(asks(1, 'act, until'), stop(2), begins(3), used(4), asks(5), done(6)), [wentWith('act, until'), ended], 'cut');
+  assert.deepEqual(says(asks(1, 'act, until'), told(2), told(3), stop(4), begins(5), used(6, { failed: true }), told(7), asks(8), refused(9)), [wentWith('act, until'), ['you'], ['you'], ['Could not end till under a rule of yours', ''], ['you']], 'turns later, and what did not go through');
+  assert.deepEqual(says(asks(1, 'act, until'), begins(2), refused(3), used(4), asks(5)), [ended, went], 'one that ended while its act was under way has it still');
+  assert.deepEqual(says(asks(1), asks(2, 'money'), refused(3), begins(4), used(5, { failed: true }), refused(6)), [notAsked('money'), ['Could not end till under a rule of yours', '']], 'of two at once nobody can tell which it was that ended, until the act begins that only one of them named');
   // What the page has can begin just after her question: that one ends without having begun, and its record takes no other's line.
   assert.deepEqual(says(card(1), done(2), asks(3), refused(4)), [made, notAsked()], 'the next one is another question');
   assert.deepEqual(says(card(1), done(2), ran(3), asks(4)), [made, ls, went], 'also after something else she did');
