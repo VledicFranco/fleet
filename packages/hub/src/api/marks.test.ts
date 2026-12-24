@@ -5,7 +5,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MARK_KEPT_MS, MARK_LATE_MS } from '@fleet/protocol';
+import { MARK_KEPT_MS, MARK_LATE_MS, MENU_OPEN, SHELL_MODE, TRUSTS } from '@fleet/protocol';
 import { loadSecrets } from '../auth/index.ts';
 import { onFile } from './digest.testkit.ts';
 import { Marks } from './marks.ts';
@@ -53,6 +53,35 @@ test('sent again while the first is on its way, and after: typed once, one answe
     assert.equal(asked(n).length, 1);
     assert.equal(onFile(w).includes('"words":"build it"'), false);
   } finally { await w.done(); }
+});
+
+test('a message with a mark gets the whole of what one without gets, whatever its computer says of a prompt, and its mark gets that again, also from the hub that takes over', async () => {
+  const old = await world();
+  let next: World | undefined;
+  try {
+    const refuse: Record<string, string> = {}, results: Record<string, unknown> = {}, n = await old.node('idle', { refuse, results }), send = await asOwner(old), told: Told[] = [];
+    const says = [{ accepted: true }, { accepted: false }, { accepted: false, queued: true }, { accepted: false, cut: true }, { accepted: false, reason: 'somebody typed into its prompt box before anything said that it was taken: that box is empty now, and nothing says that Claude has it' }];
+    const no = [MENU_OPEN, TRUSTS, SHELL_MODE, 'a handoff of this session is already under way', 'another prompt of Fleet\'s is already under way into it, and one typed now would go in with it as one', 'session is not running'];
+    for (const [i, became] of [...says, ...no.map((refused) => ({ refused }))].entries()) {
+      results['session.marked'] = became;
+      if ('refused' in became) refuse['session.submit'] = became.refused; else results['session.submit'] = became;
+      const plain = await send({ text: 'build it' }), marked = await send({ ...IT, mark: `w${i}` });
+      delete plain.body.refusedEvent;
+      const { refusedEvent: _, ...body } = marked.body;
+      assert.deepEqual({ status: marked.status, body }, { status: plain.status, body: { ...plain.body, mark: `w${i}` } });
+      const [first, second] = written(old).slice(-2);
+      assert.deepEqual(first, second, 'and its record says as much');
+      told.push(marked);
+    }
+    const typed = asked(n).length;
+    results['session.marked'] = { accepted: true };
+    assert.deepEqual(await Promise.all(told.map((_, i) => send({ ...IT, mark: `w${i}` }))), told);
+    assert.equal(asked(n).length, typed);
+    await old.done(true);
+    next = await world(old.dir);
+    const after = await asOwner(next), back = await next.node('idle');
+    assert.deepEqual([await Promise.all(told.map((_, i) => after({ ...IT, mark: `w${i}` }))), asked(back)], [told, []]);
+  } finally { if (next) await next.done(); else await old.done(); }
 });
 
 test('refused, by its computer or by the hub, it stays refused in the same words, though it would go in by now, and the answer names its one record', async () => {

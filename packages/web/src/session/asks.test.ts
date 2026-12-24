@@ -226,28 +226,32 @@ test('F13: a menu that no hook told of, and whether to trust another folder, say
 /** The computer of what asks, there or away. */
 const desk = (online: boolean) => ({ nodes: [{ id: 'n', name: 'desk', online }] });
 
-test('trust that was given though its reply was lost is not told as failed; one still asked for is', async () => {
-  const socket = hubSocket(), trust = session({ state: 'gate', gate: 'trust' });
+test('trust that was given though its reply was lost is not told as failed, nor where it asks about another folder by then; one still asked for is, once its computer would take a second yes', async () => {
+  const socket = hubSocket(), trust = session({ state: 'gate', gate: 'trust' }), another = session({ state: 'gate', gate: 'trust', otherFolder: true });
   await wait(10);
   store.start();
   const p = await draw(view(trust)), said = () => ui.get().toasts.filter((x) => x.title === 'Your answer did not go through').map((x) => x.body);
   try {
     hub.set('/api/sessions/s/trust', () => { throw new TypeError('Failed to fetch'); });
-    for (const [after, told] of [[busy, []], [trust, ['No answer came back, and it is still asked: answer again.']]] as const) {
+    for (const [after, told] of [[busy, []], [another, []], [trust, ['No answer came back, and it is still asked: answer again.']]] as const) {
       await socket.opens({ ...desk(true), sessions: [trust] });
+      await p.show(view(trust));
       await wait(1000);
       await p.tap('trust-folder');
       await socket.gone();
       await wait(1100);
       await socket.opens({ ...desk(true), sessions: [after] });
-      await wait(7000);
+      await p.show(view(after));
+      await wait(6900);
+      assert.deepEqual([said(), p.text('trust-folder') === null || p.props('trust-folder').disabled], [[], true], 'its computer refuses a second yes for as long');
+      await wait(1100);
       assert.deepEqual(said(), told);
     }
   } finally { store.stop(); await p.close(); }
 });
 
 for (const [what, button, path, within, was, counted] of [
-  ['trust', 'trust-folder', 'trust', 7000, session({ state: 'gate', gate: 'trust' }), idle],
+  ['trust', 'trust-folder', 'trust', 8000, session({ state: 'gate', gate: 'trust' }), idle],
   ['another account', 'limit-handoff', 'handoff', 22_000, session({ state: 'limited' }), session({ state: 'busy', accountId: 'b' })],
 ] as const) {
   test(`${what}, answered as the hub died: until its computer is back nobody can tell, and then only what is still asked is said`, async () => {

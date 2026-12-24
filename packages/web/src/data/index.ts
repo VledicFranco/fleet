@@ -4,12 +4,12 @@
 // is (build.ts), the plugins' accounts and buttons (plugins.ts), the owner's accounts as one list (connections.ts), the owner's answers and whether one without a reply counted (answer.ts), the owner's messages, each sent until it is answered (sent.ts), and what the page keeps on the hub across devices and
 // redeploys (saved.ts), and what each session takes (resources.ts).
 export * from './api.ts';
-export { answer, MOVES_MS, notAnswered, stillAsked, whyNotAnswered, type StillAsked } from './answer.ts';
+export { answer, MOVES_MS, notAnswered, notCounted, stillAsked, type StillAsked } from './answer.ts';
 export * from './vault.ts';
 export * from './build.ts';
 export * from './ws.ts';
 export * from './store.ts';
-export { CUT, NOBODY_KNOWS, NOT_TAKEN, NotKnown, reads, sendFrom, sendPrompt, takeUp, useOnItsWay, type Sent } from './sent.ts';
+export { CUT, newMark, NOBODY_KNOWS, NOT_TAKEN, NotKnown, reads, sendFrom, sendPrompt, takeUp, useOnItsWay, type Sent } from './sent.ts';
 export * from './saved.ts';
 export { useNodeUse, useResources } from './resources.ts';
 export { measureApi } from './measure.ts';

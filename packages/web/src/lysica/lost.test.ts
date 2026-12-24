@@ -125,7 +125,9 @@ for (const [where, view, button] of [['dock', Dock, 'lys-dock-trust'], ['panel',
       assert.deepEqual(said(), [], 'her computer is not back');
       await socket.says({ t: 'node', node: { id: 'n', name: 'desk', online: true } });
       await socket.says({ t: 'session', session: counted ? her : gate });
-      await wait(7000);
+      await wait(6900);
+      assert.deepEqual(said(), [], 'her computer refuses a second yes for as long');
+      await wait(1100);
       assert.deepEqual(said(), counted ? [] : ['No answer came back, and it is still asked: answer again.']);
     }
     await p.close();

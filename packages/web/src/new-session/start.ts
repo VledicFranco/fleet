@@ -3,7 +3,7 @@
 // The words of one whose form was left wait here, in this browser, for the next form that opens empty: in one that is being
 // written in they would be another session's too.
 import type { SessionInfo } from '@fleet/protocol';
-import { draftOf, post, unanswered, wsManager } from '../data/index.ts';
+import { draftOf, newMark, post, unanswered, wsManager } from '../data/index.ts';
 
 /** How long a form waits for its session once the request failed without an answer: a phone has its hub again in less, most times. A page that was loaded again is gone by then: it brings nothing back as unsent. */
 const LOOK_MS = 10_000;
@@ -14,8 +14,6 @@ export class NoAnswer extends Error {
   constructor(id: string) { super('no answer'); this.id = id; }
 }
 
-/** The page may be served by plain http inside the VPN, where a browser has no crypto.randomUUID. */
-const newId = (): string => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 /** The session of the start with this id, once it is on the page's map. */
 export const begun = (id: string | undefined): SessionInfo | undefined => (id ? wsManager.getState().sessions.find((s) => s.spawnId === id) : undefined);
 
@@ -29,7 +27,7 @@ export const begun = (id: string | undefined): SessionInfo | undefined => (id ? 
  * one that is still to begin. It says then that nobody answered, never that it started or did not.
  */
 export async function started(body: Record<string, unknown>, waits: () => void, late: (s: SessionInfo) => void): Promise<SessionInfo> {
-  const id = newId();
+  const id = newMark();
   let off = (): void => undefined;
   const appears = new Promise<SessionInfo>((is) => {
     off = wsManager.subscribe(() => { const s = begun(id); if (s) { off(); is(s); } });

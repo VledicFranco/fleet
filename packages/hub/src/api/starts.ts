@@ -3,13 +3,13 @@
 // runs. So at most one session starts for an id, and its computer keeps the id with it (SessionInfo.spawnId): the page knows its
 // session by that alone. The id is written down before anything is started, in the file two hubs of a release share (ADR-006,
 // ADR-016): the hub that takes over does not start again what the one before it was asked for.
-import crypto from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from '@fleet/plugin-kit';
 import { SpawnId, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { FeatureState } from '../store/index.ts';
+import { firstOf, hashOf } from './once.ts';
 
 /** How long an id is remembered: longer than a computer sleeps with a request on its way. */
 export const START_KEPT_MS = 30 * 86_400_000;
@@ -39,11 +39,10 @@ export class Starts {
     const { data: id } = SpawnId.safeParse(given);
     if (id === undefined) throw new HttpError(400, 'spawnId is a text of 1 to 64 characters');
     if (!this.kept.get(id) && this.session(id)) throw new HttpError(409, 'a session has this spawnId already: give each start its own');
-    const mine: Start = { asked: crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex'), at: Date.now() };
-    const first = this.kept.update(id, (was) => was ?? mine)!;
+    const mine: Start = { asked: hashOf(JSON.stringify(body)), at: Date.now() };
+    const first = firstOf(this.kept, id, mine, START_KEPT_MS);
     if (first.asked !== mine.asked) throw new HttpError(409, 'this spawnId came with another start: give each its own');
     if (first !== mine) return this.flying.get(id) ?? this.became(id);
-    for (const [old, s] of this.kept.all()) if (s.at < mine.at - START_KEPT_MS) this.kept.delete(old);
     const started = start(id);
     this.flying.set(id, started);
     try {

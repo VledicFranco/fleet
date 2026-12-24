@@ -4,9 +4,9 @@
 // is out of reach none can be given: what is shown is old, and an answer would not arrive.
 import { useEffect, useRef, useState } from 'react';
 import type { RpcResults, SessionInfo, Suggestion } from '@fleet/protocol';
-import { del, errorText, MOVES_MS, named, post, stillAsked, ui, whyNotAnswered, type StillAsked } from '../data/index.ts';
+import { del, errorText, MOVES_MS, named, notCounted, post, stillAsked, ui, type StillAsked } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
-import { AnswerButton, asksItsFolder, gateIcon, Icon, navigate, sessionPath, shortPath, TrustButton, useLost, useQuestion, useSteady, type Stuck } from '../kit/index.ts';
+import { AnswerButton, asksItsFolder, gateIcon, Icon, navigate, sessionPath, shortPath, TrustButton, useLost, useQuestion, useSteady, YES_MS, type Stuck } from '../kit/index.ts';
 import { LoginLink } from './LoginLink.tsx';
 
 export function Asks({ s, online, node, account, stuck, suggestions, asks, link: shown = null }: {
@@ -29,7 +29,7 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link:
           <div><Icon name="shield" /> <span className="grow min0"><b>Claude Code asks: do you trust this folder?</b> <code>{shortPath(s.cwd)}</code></span></div>
           <div className="muted small">Say yes only for code you know. It lets Claude Code read the folder and run its project settings.</div>
           <div className="answers">
-            <TrustButton key={s.id} answers={s.cwd} className="btn btn-primary" disabled={lost} yes={() => post(`${base}/trust`)} failed={(e) => failed(e, stillAsked.trust(s))} data-testid="trust-folder"><Icon name="check" /> Trust folder</TrustButton>
+            <TrustButton key={s.id} answers={s.cwd} className="btn btn-primary" disabled={lost} yes={() => post(`${base}/trust`)} failed={(e) => notCounted(e, stillAsked.trust(s), YES_MS)} data-testid="trust-folder"><Icon name="check" /> Trust folder</TrustButton>
             <AnswerButton answers={s.cwd} className="btn" disabled={lost} onClick={() => void run(() => del(base), stillAsked.trust(s))} data-testid="trust-refuse">Stop the session</AnswerButton>
           </div>
         </div>
@@ -57,13 +57,8 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link:
   );
 }
 
-/** Says that an answer did not count, once that is known. */
-async function failed(e: unknown, asked: StillAsked, within?: number): Promise<void> {
-  const why = await whyNotAnswered(e, asked, within);
-  if (why !== null) ui.toast('err', 'Your answer did not go through', why);
-}
 async function run(fn: () => Promise<unknown>, asked: StillAsked, within?: number): Promise<void> {
-  try { await fn(); } catch (e) { await failed(e, asked, within); }
+  try { await fn(); } catch (e) { await notCounted(e, asked, within); }
 }
 /** A login is no answer: one that did not open says that. */
 async function logIn(to: { id: string; name: string }): Promise<void> {

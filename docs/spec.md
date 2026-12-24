@@ -333,6 +333,7 @@ its session runs. So the page gives each start a random id of its own, `spawnId`
   for a refusal that a full disk kept it from writing down (the first request had that refusal all the same).
 - A hub of an older release takes no notice of it. The supervisor may not give one (403): her starts carry the hub's own, by which
   her budget knows them («Arbitration»). A request without one is a start each time it comes.
+- A message to a session has such an id too, its `mark`; what is kept of that one, how long, and what it is told is its own («A message sent twice»).
 
 ### Vault (ADR-010)
 
@@ -1673,7 +1674,7 @@ first prompt is sent again by nobody, and its timeline says «First prompt was n
 **A message sent twice** (`mark`; `packages/hub/src/api/marks.ts`, `packages/node/src/session/marks.ts`): a message of the owner's that comes with a mark, a text of 1 to
 64 characters that its page made up for it, is typed into its session at most once, however often it is sent, and whichever hub or node process hears it. Its words are
 `words` and not `text` then, so that a hub from before marks, which would type them each time, answers 400 and types nothing.
-- **An answer that stands has the `mark`** in its body, a refusal too. The same mark sent again gets that answer again, word for word, though the session would take the message by now;
+- **An answer that stands has the `mark`** in its body, a refusal too, and is else the whole of what the same words get without one: `queued`, `cut` or a `reason`, or the refusal with the record it names. The same mark sent again gets that answer again, word for word, though the session would take the message by now;
   sent while the first is still on its way it waits for the same answer. The hub's own checks («409, and nothing is typed») are made once, for the first. An answer without it is one of two kinds.
   This request was refused, and nothing was typed for it: 400 (no words, a mark or an `age` that is none), 403 (the supervisor's), 409 `this mark came with another message`, 507 (below), and 401 without a login. Or what
   became of the message is not known yet, and it is to be sent again: 504 (`what became of it is not known yet: its computer does not answer`; `not sent yet: Fleet has just started, and its computer is not back`, for the
@@ -1695,7 +1696,8 @@ first prompt is sent again by nobody, and its timeline says «First prompt was n
 - **An `age` of 10 minutes or more**: only what became of it is asked. A message that neither the hub nor its computer has ever had is refused (409 `It never arrived, and that is too long ago to send it now by itself`); where its computer is away, or does
   not know marks, the answer is `unknown`. Either way it never goes in from then on.
 - **A node of an older release** answers `session.marked` with `unknown method` and has typed nothing. The hub writes that down and sends the message with `session.submit`, once, and never again.
-- **The supervisor** gives no marks (403): what `fleet_send_prompt` sends again is judged again. Fleet's own notes and prompts have none.
+- **The supervisor** gives no marks (403): what `fleet_send_prompt` sends again is judged again. Fleet's own notes and prompts have none, what it tells a task's worker among them (`alone`), nor has an accepted suggestion; a session's first prompt goes
+  in with its start, which has an id of its own («A start sent twice»). A mark changes nothing of how words go in: the owner's go in with what is typed behind them (so they never get a `reason`), as they do without one.
 
 **What the page does with a message** (`packages/web/src/data/sent.ts`): it gives each a mark and sends it until it has an answer that stands. An attempt is given up 1.5 s after the page has a new
 connection to the hub, or after 35 s, and each later one is given twice as long as the one before, up to 140 s. While the page has no connection it sends nothing. Until it has the

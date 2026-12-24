@@ -5,7 +5,7 @@
 // What was answered stays a moment, taking no tap. A card that moved all the same takes none either, until it stood still
 // (kit, AnswerButton). The cards are built by decide.ts; this file draws them and sends the answer to the hub.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { answer, errorText, MOVES_MS, post, stillAsked, ui, unanswered, whyNotAnswered, wsManager, type Press, type StillAsked } from '../data/index.ts';
+import { answer, errorText, MOVES_MS, notCounted, post, stillAsked, ui, unanswered, wsManager, type Press, type StillAsked } from '../data/index.ts';
 import { AskedFor, Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, whenText, useSteady, YES_MS, AnswerButton, askedClass, isSite, type Fix } from '../kit/index.ts';
 import type { SessionInfo } from '@fleet/protocol';
 import { holdsUp, type Answer, type Decision, type Option } from './decide.ts';
@@ -150,9 +150,9 @@ export function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: bo
       await send(d, o, plugins);
       if (ends) { sent(); await new Promise((r) => setTimeout(r, o.answer === 'trust' ? YES_MS : SETTLE_MS)); }
     } catch (e) {
-      if (ends && unanswered(e)) sent(); // it may count: it stands as given until that is known
-      const why = ends ? await whyNotAnswered(e, still, o.answer === 'handoff' ? MOVES_MS : undefined) : errorText(e);
-      if (why !== null) ui.toast('err', ends ? 'Your answer did not go through' : `«${o.label}» did not work`, why);
+      if (!ends) { ui.toast('err', `«${o.label}» did not work`, errorText(e)); return; }
+      if (unanswered(e)) sent(); // it may count: it stands as given until that is known
+      await notCounted(e, still, o.answer === 'handoff' ? MOVES_MS : o.answer === 'trust' ? YES_MS : undefined);
     } finally { setBusy(false); setSaid(null); setChosen(null); }
   };
   const time = when(d), by = answerBy(d);

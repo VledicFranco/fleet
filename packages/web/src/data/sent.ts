@@ -86,8 +86,8 @@ function waitsBehind(x: Sending): boolean {
 }
 
 // ------------------------------------------------------------------ sending it
-/** Of any page of the owner's: `crypto.randomUUID` is only there over https or on this computer. */
-const newMark = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+/** An id of this page's own, a message's or a start's (new-session/start.ts), by which the hub does it once. The page may be served by plain http inside the VPN, where a browser has no `crypto.randomUUID`. */
+export const newMark = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**

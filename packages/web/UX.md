@@ -251,7 +251,7 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
 - An answer that was not taken says so («Your answer did not go through»), with the hub's reason under it, wherever it was given: in
   the tray, on that card elsewhere, in a session's panel, to her folder in the dock. One whose reply was
   lost stands as given until the hub and the computer it was for are both back: no longer asked there, it counted, and nothing is
-  said; still asked, it says so. That its card left the page meanwhile is a sign of neither. No more than that one question stands as answered
+  said; still asked after 6 s more, it says so (a folder's yes after 7 s, for its computer takes no second one before; a move to another account after 20 s). That its card left the page meanwhile is a sign of neither. No more than that one question stands as answered
   meanwhile: every other button works.
   Where the page cannot look for that, on a plugin's card and a connection to try again, it says no more than is known: «Your answer
   may not have arrived». A suggestion, and a question asked in a dialog, keep the reason, alone, where they stand. A login is no answer:
@@ -332,8 +332,8 @@ A click that got no answer says «Fleet is out of reach: nothing came back.», n
 whose answer was lost nothing is said that is not known**: the page sends it again until it has one, and it goes in only once
 («Fleet keeps trying. It goes in only once», with two lines of its words at most: it lies over a phone's page).
 Words come back to their box only when they were refused, or when nobody can tell whether they arrived. Why, or that and where to look, is
-said under the box for as long as it begins with them, of each by its words where they came back for more than one reason: on a session's page and at the line to
-Lysica alike, also when that page, her dock or her panel is opened later, but not after a reload. At her line a toast says it too as they come back, for a question of hers can
+said under the box for as long as it begins with them, of each by its words where they came back for more than one reason. They stand before what was written there since, which nothing takes away. That is one rule for a session's page and the line to
+Lysica, which her dock and her panel share, also when that page, the dock or the panel is opened later, but why is not known after a reload. (The words of a start belong to no session yet, and have New session's own rule, above.) At her line a toast says it too as they come back, for a question of hers can
 take that line's place in the same moment. What becomes of a message whose box is not on screen, as when the page opened anew on the map, a toast says and names the session; that it
 went in is no news. **Keys that
 may be lost** are said on the prompt box, the one place of a session's page that is in sight wherever a phone is scrolled, and the

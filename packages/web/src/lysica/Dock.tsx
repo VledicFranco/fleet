@@ -2,9 +2,8 @@
 // without leaving what the owner is looking at. Her portrait says how she is and opens the whole conversation. While
 // she cannot take an order it says why, with the one button that helps.
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import type { SessionInfo } from '@fleet/protocol';
-import { errorText, lysicaApi, stillAsked, ui, useCommander, useLocal, useOnItsWay, whyNotAnswered } from '../data/index.ts';
-import { asksItsFolder, burst, Icon, lens, navigate, TrustButton, useFleet } from '../kit/index.ts';
+import { errorText, lysicaApi, notCounted, stillAsked, ui, useCommander, useLocal, useOnItsWay } from '../data/index.ts';
+import { asksItsFolder, burst, Icon, lens, navigate, TrustButton, useFleet, YES_MS } from '../kit/index.ts';
 import { Portrait } from './Avatar.tsx';
 import { lastReplyId, LINE, plainText, threadFrom } from './chat.ts';
 import { Composer } from './Composer.tsx';
@@ -45,8 +44,6 @@ export function Dock({ lost }: { lost: boolean }) {
   const last = newestReply(items.findLast((i) => i.kind === 'her') ?? null, status, sid);
   const unread = last !== null && last.id > seenReply() && shown?.id !== last.id;
   const plain = (text: string) => plainText(text, (id) => [...(manifest?.stickers ?? []), ...(manifest?.animated ?? [])].find((x) => x.id === id)?.caption ?? id);
-  /** Why her folder's yes did not count, once that is known. */
-  const shut = async (e: unknown, her: SessionInfo) => { const why = await whyNotAnswered(e, stillAsked.trust(her)); if (why !== null) ui.toast('err', 'Your answer did not go through', why); };
   const wake = () => { setBusy(true); void lysicaApi.wake().then(() => burst(), (e) => ui.toast('err', 'She could not be woken', errorText(e))).finally(() => setBusy(false)); };
   const open = () => { if (last) markSeen(last.id); navigate('/lysica'); };
   const read = (answer: typeof shown) => { if (answer) markSeen(answer.id); setShown((now) => (now === answer ? null : now)); };
@@ -76,7 +73,7 @@ export function Dock({ lost }: { lost: boolean }) {
           <Portrait manifest={manifest} size={42} mood={st.tone === 'busy' ? 'thinking' : 'happy'} />{unread && <i className="lys-orb-dot" data-testid="lys-unread" />}
         </button>
         <span className={canTalk && !recording ? 'sr' : `lys-dock-status${stuck ? ' whole' : ''}`} role="status" data-testid="lys-dock-status">{st.text}</span>
-        {s && asksItsFolder(s) && <TrustButton key={s.id} answers={`let her into ${s.cwd}`} className="btn btn-primary btn-small" disabled={busy || lost} title={`Her base camp: ${s.cwd}`} yes={() => lysicaApi.trust(s.id).then(() => burst())} failed={(e) => shut(e, s)} data-testid="lys-dock-trust"><Icon name="shield" size={14} /> Let her in</TrustButton>}
+        {s && asksItsFolder(s) && <TrustButton key={s.id} answers={`let her into ${s.cwd}`} className="btn btn-primary btn-small" disabled={busy || lost} title={`Her base camp: ${s.cwd}`} yes={() => lysicaApi.trust(s.id).then(() => burst())} failed={(e) => notCounted(e, stillAsked.trust(s), YES_MS)} data-testid="lys-dock-trust"><Icon name="shield" size={14} /> Let her in</TrustButton>}
         {(asleep || (stuck && canWake(fleet.nodes, fleet.accounts))) && <button className="btn btn-primary btn-small" disabled={busy || lost} title={status?.keeper.lastError ?? undefined} onClick={wake} data-testid="lys-dock-wake"><Icon name="sparkles" size={14} /> {asleep ? 'Wake her' : 'Try now'}</button>}
         {/* Whoever is speaking or writing to her ends it here, also when she has come to a question, is started again or the hub is gone meanwhile (Composer.tsx). */}
         <Composer compact onSend={say} onStop={() => { if (s) void lysicaApi.interrupt(s.id).catch((e) => ui.toast('err', 'She was not stopped', errorText(e))); }} busy={working} disabled={!canTalk} voice={!!status?.gemini} manifest={manifest} onError={(what, why) => ui.toast('err', what, why)} />

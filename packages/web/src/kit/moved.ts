@@ -114,7 +114,7 @@ export function useStill(answers: string): { ref: RefObject<HTMLButtonElement>; 
 const GONE_MS = 900;
 /** How long an answer that was taken keeps its buttons off when what it answers does not go. */
 export const SETTLE_MS = 2000;
-/** The same for a yes to trusting a folder: its computer types it within a second or two, and refuses another for 5 s after that (node session/trust.ts). */
+/** The same for a yes to trusting a folder: its computer types it within a second or two, and refuses another for 5 s after that (node session/trust.ts). One whose reply was lost has as long before it is said not to have counted. */
 export const YES_MS = 7000;
 
 export interface Steady<T> { item: T; key: string; /** It is over: drawn as it was, and takes no answer. */ gone: boolean }

@@ -6,9 +6,9 @@
 // she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck and a try can help.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DecisionCard, FleetState, SessionInfo } from '@fleet/protocol';
-import { ApiError, errorText, lysicaApi, named, stillAsked, ui, useCommander, useLocal, useOnItsWay, whyNotAnswered, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
+import { ApiError, errorText, lysicaApi, named, notCounted, stillAsked, ui, useCommander, useLocal, useOnItsWay, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
-import { askedBy, asksItsFolder, Icon, PageLink, StateBadge, accountLabel, burst, navigate, stateWords, TrustButton, useFleet, useLost, useTick } from '../kit/index.ts';
+import { askedBy, asksItsFolder, Icon, PageLink, StateBadge, accountLabel, burst, navigate, stateWords, TrustButton, useFleet, useLost, useTick, YES_MS } from '../kit/index.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
 import { isPrompt, lastReplyId, LINE, newestId, refusedEvent, stillPending, threadFrom, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
 import { Composer } from './Composer.tsx';
@@ -103,7 +103,6 @@ export function LysicaView() {
   };
   const fail = (what: string, why?: string) => ui.toast('err', what, why);
   const send = (text: string) => void say(text).catch((e) => fail(...notReached(e)));
-  const shut = async (e: unknown, her: SessionInfo) => { const why = await whyNotAnswered(e, stillAsked.trust(her)); if (why !== null) fail('Your answer did not go through', why); };
   const workers = fleet.sessions.filter((x) => x.role === 'worker' && x.state !== 'exited');
   const asked = askedBy(fleet.cards);
   const hers = fleet.cards.filter((c) => c.state === 'open' && c.asker.sessionId === sid).length;
@@ -183,7 +182,7 @@ export function LysicaView() {
                 <Icon name="shield" />
                 {asksItsFolder(s)
                   ? <><span>She is waiting at Claude Code's folder check for her base camp, <code>{s.cwd}</code>.</span>
-                    <TrustButton key={s.id} answers={`let her into ${s.cwd}`} className="btn btn-primary btn-small" disabled={lost} yes={() => lysicaApi.trust(s.id)} failed={(e) => shut(e, s)} data-testid="lys-trust">Let her in</TrustButton></>
+                    <TrustButton key={s.id} answers={`let her into ${s.cwd}`} className="btn btn-primary btn-small" disabled={lost} yes={() => lysicaApi.trust(s.id)} failed={(e) => notCounted(e, stillAsked.trust(s), YES_MS)} data-testid="lys-trust">Let her in</TrustButton></>
                   : <><span>She needs you in her terminal{s.gate === 'other' ? '' : ` (${s.gate === 'trust' ? 'asks about another folder' : stateWords(s)})`}.</span>
                     <button className="btn btn-small" onClick={() => navigate(`/session/${s.id}`)}>Open her terminal</button></>}
               </div>

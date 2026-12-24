@@ -3,14 +3,15 @@ import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { MARK_KEPT_MS } from '@fleet/protocol';
+import { MARK_KEPT_MS, MENU_OPEN, SHELL_MODE } from '@fleet/protocol';
+import { claude } from './box.testkit.ts';
 import { Marks } from './marks.ts';
-import { KEYS_MEANWHILE } from './note.ts';
-import { ASKS, BOX, typed, type Typed } from './typed.testkit.ts';
+import { HANDING_OFF, KEYS_MEANWHILE } from './note.ts';
+import { ASKS, BOX, rule, typed, until, type Typed } from './typed.testkit.ts';
 
 /** As the hub asks for it (daemon/rpc.ts): with its words, or for what became of them alone; first sent `age` ms ago. */
 const node = (s: Typed['s'], marks = s.marks) => ({
-  send: (mark: string, text: string, age = 0) => marks.once(mark, Date.now() - age, () => s.submit(text)), ask: (mark: string, age = 0) => marks.became(mark, Date.now() - age),
+  send: (mark: string, text: string, age = 0, only: Parameters<typeof s.submit>[1] = undefined) => marks.once(mark, Date.now() - age, () => s.submit(text, only)), ask: (mark: string, age = 0) => marks.became(mark, Date.now() - age),
 });
 /** A node started now, on what one before it wrote; no key was typed there. */
 const anew = (file: string) => new Marks(() => file, () => 0);
@@ -118,4 +119,36 @@ test('a session that is removed while its message is typed leaves no folder behi
   mock.timers.tick(1);
   await once('m3');
   assert.deepEqual([await became('m1'), await became('m0'), await became('m2')], [null, null, { accepted: true }]);
+});
+
+const IT = 'build it', idle = (c: ReturnType<typeof claude>) => c.idle();
+const isIdle = async (w: Typed, screen = BOX) => { w.draw(screen); await until(() => w.s.info.state === 'idle' && w.s.lastClass !== null); };
+for (const [what, at, meanwhile, became, over] of [
+  ['it waits in the queue of a session at work', async (t) => { const c = claude(t, { queue: true, echoMs: 60 }); await idle(c); c.turn('a report'); return c; }, null, { accepted: false, queued: true }, null],
+  ['a handoff took the claude that had it away', async (t) => { const c = claude(t); await idle(c); return c; }, (s) => { s.handingOff = true; s.set({}); }, { accepted: false, cut: true }, (s) => { s.handingOff = false; }],
+  ['a handoff was under way', async (t) => { const c = claude(t); await idle(c); c.s.handingOff = true; return c; }, null, { refused: HANDING_OFF }, (s) => { s.handingOff = false; }],
+  ['keys came in while it waited for its turn', async (t) => { const c = claude(t); await idle(c); void c.s.submit('first'); return c; }, (s) => s.write(' and', { human: true }), { refused: KEYS_MEANWHILE }, null],
+  ['a menu that no hook told of was open', async (t) => { const w = typed(t, true); await isIdle(w, `${rule}\r\n Pick one\r\n\r\n ❯ No\r\n   Yes\r\n\r\n enter to confirm · esc to cancel`); return w; }, null, { refused: MENU_OPEN }, (_, w) => (w as Typed).draw(BOX)],
+  ['its box was in shell mode', async (t) => { const w = typed(t, true); await isIdle(w, BOX.replace('❯ ', '!\u00a0ls')); return w; }, null, { refused: SHELL_MODE }, (_, w) => (w as Typed).draw(BOX)],
+  ['no Enter was pressed, as somebody typed behind words that go in with nobody\'s', async (t) => { const c = claude(t); await idle(c); return c; }, (s) => s.write(' wait', { human: true }), { accepted: false, reason: 'somebody typed into its prompt box before anything said that it was taken: what stands there now has to be sent or cleared, in its terminal' }, null],
+] as Array<[string, (t: Parameters<typeof claude>[0]) => Promise<Pick<Typed, 's' | 'written'>>, ((s: Typed['s']) => void) | null, object, ((s: Typed['s'], w: object) => void) | null]>) {
+  test(`what became of it is told under its mark whole and in the same words, while it goes in, afterwards and by a node that started since: ${what}`, async (t) => {
+    const w = await at(t), { send, ask } = node(w.s), only = 'reason' in became ? { alone: true } : undefined;
+    const first = send('m1', IT, 0, only), again = send('m1', IT, 0, only), asked = ask('m1');
+    if (meanwhile) { await until(() => w.written.length > 0); meanwhile(w.s); }
+    assert.deepEqual([await first, await again, await asked], [became, became, became]);
+    over?.(w.s, w);
+    const typedBy = [...w.written], next = anew(path.join(w.s.dir, 'marks.json')), never = () => assert.fail('typed again');
+    assert.deepEqual([await send('m1', IT), await ask('m1'), await next.once('m1', Date.now(), never), await next.became('m1', Date.now())], [became, became, became, became]);
+    assert.deepEqual(w.written, typedBy);
+  });
+}
+
+test('a message of the owner\'s behind which somebody types goes in with what they typed, as any prompt of theirs, and that it was taken is what its mark says: only words of Lysica\'s and of Fleet\'s own go in with nobody\'s', async (t) => {
+  const c = claude(t), { send } = node(c.s);
+  await c.idle();
+  const first = send('m1', IT);
+  await until(() => c.written.length > 0);
+  c.s.write(' and test it', { human: true });
+  assert.deepEqual([await first, await send('m1', IT), c.prompts], [{ accepted: true }, { accepted: true }, [`${IT} and test it`]]);
 });

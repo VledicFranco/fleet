@@ -5,13 +5,13 @@
 // and what no answer of its tells of, nobody can. Refused, it was not typed; `unknown`, nobody can tell. An answer that stands has the mark.
 // Sent again it is still as old as it is: a Stop, or keys typed into its session's terminal since, came after it, and refuse it. This hub may
 // have lost its record of one (a backup restored over it): what it refuses itself it says only once the computer never had it, or cannot say.
-import crypto from 'node:crypto';
 import { z } from '@fleet/plugin-kit';
 import { MARK_KEPT_MS, MARK_LATE_MS, MessageMark, type Actor, type RpcResults, type SessionInfo } from '@fleet/protocol';
 import { HttpError, nodeError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { FeatureState } from '../store/index.ts';
 import { refs } from './common.ts';
+import { firstOf, hashOf } from './once.ts';
 
 /** What a prompt's sender is told, with its status. */
 export interface Told { status: number; body: object }
@@ -87,15 +87,14 @@ export class Marks {
   async once(given: unknown, { session, text, age }: Message, send: Send): Promise<Told> {
     const { data: mark } = MessageMark.safeParse(given);
     if (mark === undefined) throw new HttpError(400, 'mark is a text of 1 to 64 characters');
-    const s = this.hub.sessions.get(session), hides = s && inPlaceOfWords(s), words = crypto.createHash('sha256').update(text).digest('hex');
+    const s = this.hub.sessions.get(session), hides = s && inPlaceOfWords(s), words = hashOf(text);
     const mine: Kept = { session, at: Date.now(), ...(hides ? { hides } : { words }), ...(age >= MARK_LATE_MS ? { became: this.marked(mark, NEVER) } : {}) };
     let first: Kept;
-    try { first = this.kept.update(mark, (was) => was ?? mine)!; } catch (e) { throw new HttpError(507, `not sent: Fleet could not write down that it was going to (${said(e)})`); }
+    try { first = firstOf(this.kept, mark, mine, MARK_KEPT_MS); } catch (e) { throw new HttpError(507, `not sent: Fleet could not write down that it was going to (${said(e)})`); }
     if (first.session !== session || (first.words !== undefined && first.words !== words)) throw new HttpError(409, 'this mark came with another message: give each its own');
     const going = this.flying.get(mark);
     if (going) return going;
     if (first.became) return first.became;
-    if (first === mine) for (const [old, k] of this.kept.all()) if (k.at <= mine.at - MARK_KEPT_MS) this.kept.delete(old);
     const m: Mine = { session, text, sentAt: Math.min(mine.at - age, first.at), late: age >= MARK_LATE_MS };
     const became = (first === mine ? this.first(mark, first, m, send) : this.again(mark, first, m, send)).then((t) => this.keep(mark, first, t)).finally(() => this.flying.delete(mark));
     this.flying.set(mark, became);

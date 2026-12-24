@@ -6,6 +6,7 @@ import type { SessionInfo, TaskInfo } from '@fleet/protocol';
 import { sameQuestion } from '@fleet/protocol/browser';
 import { ApiError, errorText, get, post, unanswered } from './api.ts';
 import { sleep, TICK_MS } from './sent.ts';
+import { ui } from './store.ts';
 import { wsManager, type StoreState } from './ws.ts';
 
 /** 1: yes. 2: the yes that also allows what comes after («don't ask again», accepted edits, auto mode for a plan). 3: no. */
@@ -25,7 +26,8 @@ const ofSession = (s: Pick<SessionInfo, 'id' | 'nodeId'>, asks: (now: SessionInf
 export const stillAsked = {
   permission: (s: Pick<SessionInfo, 'id' | 'nodeId' | 'pendingPermission'>): StillAsked =>
     ofSession(s, (now) => now.state === 'awaiting-permission' && (!s.pendingPermission || sameQuestion(s.pendingPermission, now.pendingPermission))),
-  trust: (s: Pick<SessionInfo, 'id' | 'nodeId'>): StillAsked => ofSession(s, (now) => now.state === 'gate' && now.gate === 'trust'),
+  /** Of its own folder (kit asksItsFolder): that it asks about another one by now says that it was let into this one. */
+  trust: (s: Pick<SessionInfo, 'id' | 'nodeId'>): StillAsked => ofSession(s, (now) => now.state === 'gate' && now.gate === 'trust' && !now.otherFolder),
   /** Another account for one that is out of usage. */
   account: (s: Pick<SessionInfo, 'id' | 'nodeId' | 'accountId'>): StillAsked => ofSession(s, (now) => now.accountId === s.accountId && (now.state === 'limited' || !!now.limitHit)),
   card: (id: string): StillAsked => (st) => st.cards.some((c) => c.id === id && c.state === 'open'),
@@ -49,7 +51,7 @@ export const MOVES_MS = 20_000;
 const GONE_MS = 1500;
 
 /** Why an answer did not count, in words, or null when it did. Of one whose reply was lost (`e`) that is told only once it is known (`asked`); any other error is the hub's own word. */
-export async function whyNotAnswered(e: unknown, asked: StillAsked, within = GOES_MS): Promise<string | null> {
+async function whyNotAnswered(e: unknown, asked: StillAsked, within = GOES_MS): Promise<string | null> {
   if (!unanswered(e)) return errorText(e);
   for (let live = 0, gone = 0, last = Date.now(); ; await sleep(TICK_MS)) {
     const st = wsManager.getState(), is = st.connected ? await asked(st) : null, now = Date.now();
@@ -63,5 +65,11 @@ export async function whyNotAnswered(e: unknown, asked: StillAsked, within = GOE
   }
 }
 
-/** The same where the page cannot look whether it is still asked (a plugin's card, a connection to try again); the reason stands under it. */
-export const notAnswered = (e: unknown): string => (unanswered(e) ? 'Your answer may not have arrived' : 'Your answer did not go through');
+const NOT_THROUGH = 'Your answer did not go through';
+/** Says that an answer did not count, wherever it was given, once that is known (whyNotAnswered). `within`: how long it has to count where that is not the usual time. */
+export async function notCounted(e: unknown, asked: StillAsked, within?: number): Promise<void> {
+  const why = await whyNotAnswered(e, asked, within);
+  if (why !== null) ui.toast('err', NOT_THROUGH, why);
+}
+/** What a toast says where the page cannot look whether it is still asked (a plugin's card, a connection to try again); the reason stands under it. */
+export const notAnswered = (e: unknown): string => (unanswered(e) ? 'Your answer may not have arrived' : NOT_THROUGH);
