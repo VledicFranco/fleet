@@ -106,8 +106,8 @@ computer, started at logon, see [`docs/hosting.md`](docs/hosting.md).
    words stay on your screen until you let Lysica, or the reader that sums them up, have them, one connection at a time.
    docs/spec.md «Plugins».
 
-Shortcuts: `N` new session, `/` ask Lysica, `.` the next thing that needs you, `0` show everything, `F` back to the
-canvas, `P` plugins, `M` computers and releases, `⌘↵` send, `?` the list. The design rules and the research behind
+Shortcuts (off while you write, and on Lysica's page, where letters are words to her): `N` new session, `/` ask Lysica, `.` the next
+thing that needs you, `0` show everything, `F` or `Esc` back to the canvas, `P` plugins, `M` computers and releases, `⌘↵` send, `?` the list. The design rules and the research behind
 them are in [`packages/web/UX.md`](packages/web/UX.md).
 
 Nodes restart without losing conversations (sessions resume with `--resume`); the hub can restart at any

@@ -106,8 +106,8 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
       const t = e.target as HTMLElement | null;
       if (e.code !== 'Space' || e.repeat || recorder.recording || recorder.opening || e.defaultPrevented || ui.get().dialog) return;
       if (typing(t)) return;
-      // Space presses the button or the switch a keyboard stands on.
-      if (t?.matches('input, button:focus-visible:enabled, a:focus-visible, summary:focus-visible, [role="button"]:focus-visible')) return;
+      // Space presses the button a keyboard stands on.
+      if (t?.matches('button:focus-visible:enabled, a:focus-visible, summary:focus-visible, [role="button"]:focus-visible')) return;
       e.preventDefault();
       held.current = true;
       void toggleMic();
@@ -166,7 +166,7 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
         {noMic && <button className="lys-mic" disabled aria-label={noMic} title={noMic} data-testid="lys-mic-off"><span className="lys-mic-moon" /></button>}
         <textarea ref={box} value={text} rows={1} aria-label={named('Tell Lysica what you need')} placeholder={hearing ? 'Listening…' : transcribing ? 'Writing down what you said…' : named(compact ? 'Ask Lysica…' : 'Tell Lysica what you need…')}
           onChange={(e) => { if (!text) typed.current = Date.now(); setText(e.target.value); }} disabled={off} onBlur={left}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } if (e.key === 'Escape' && !giveBack(box.current) && busy) onStop(); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } if (e.key === 'Escape') { if (giveBack(box.current)) e.preventDefault(); else if (busy) onStop(); } }}
           data-testid="lys-input" />
         <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => void attach(e.target.files?.[0])} />
         {!compact && <button className="icon-btn" onClick={() => file.current?.click()} disabled={disabled || uploading} title="Show her a picture" aria-label="Attach a picture"><Icon name={uploading ? 'clock' : 'folder'} /></button>}

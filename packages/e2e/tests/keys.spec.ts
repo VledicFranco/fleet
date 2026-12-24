@@ -65,7 +65,7 @@ test('on her page every word goes into the line to her wherever the focus was, a
   await expect(line(page)).toHaveValue('');
 });
 
-test('where nothing takes a word it is no shortcut either: her stickers, her studio while it paints, and while she sleeps', async ({ page }) => {
+test('where nothing takes a word it is no shortcut either: her stickers, her studio while it paints', async ({ page }) => {
   await login(page, fleet);
   await hers(page);
   await page.getByTestId('lys-tab-stickers').click();
@@ -84,7 +84,28 @@ test('where nothing takes a word it is no shortcut either: her stickers, her stu
   await expect(page.getByTestId('lys-paint-input')).toBeEnabled();
   await page.keyboard.type(words);
   await expect(page.getByTestId('lys-paint-input'), 'and goes on there').toHaveValue(words);
+  // Also after the shape was chosen: that takes no words.
+  await page.getByLabel('Shape').focus();
+  await page.getByLabel('Shape').selectOption('16:9');
+  await page.getByTestId('lys-paint').click();
+  await expect(page.getByTestId('lys-paint-input')).toHaveValue('');
+  await expect(page.getByTestId('lys-paint-input')).toBeEnabled();
+  await page.keyboard.type('4 moons');
+  await expect(page.getByTestId('lys-paint-input')).toHaveValue('4 moons');
+  await expect(page.getByLabel('Shape')).toHaveValue('16:9');
   await stays(page, '#/lysica');
+});
+
+test('on a switch of a form no letter is a shortcut and Esc closes nothing: what was written there stays', async ({ page }) => {
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/plugins/new/whatsapp`);
+  const title = page.getByTestId('panel').locator('input:not([type="checkbox"])').first(), risk = page.getByTestId('panel').locator('input[type="checkbox"]').first();
+  await title.fill('Phone');
+  await risk.click();
+  await expect(risk).toBeFocused();
+  for (const key of ['e', 'n', 'Escape']) await page.keyboard.press(key);
+  await stays(page, '#/plugins/new/whatsapp');
+  await expect(title).toHaveValue('Phone');
 });
 
 test('on the canvas and at a session, who has just sent something writes on there; a press elsewhere, or Esc, and a letter is a shortcut again', async ({ page }) => {
@@ -100,6 +121,44 @@ test('on the canvas and at a session, who has just sent something writes on ther
   await page.getByTestId('lys-stop').click();
   await page.keyboard.type(words);
   await expect(line(page), 'after a click on Stop').toHaveValue(words);
+  await stays(page, '#/');
+  await line(page).fill('');
+  await settled();
+  // Stopped with Esc, given another order, and written on: she had it before the first word was a shortcut.
+  await line(page).fill('sleep 60000');
+  await page.keyboard.press('Enter');
+  await settled('busy');
+  await page.keyboard.press('Escape');
+  await settled();
+  await page.keyboard.type('do this');
+  await page.getByTestId('lys-send').click();
+  await page.keyboard.type(words);
+  await expect(line(page), 'after Esc in the line').toHaveValue(words);
+  await stays(page, '#/');
+  await line(page).fill('');
+  await settled();
+  // A dialog that came between and was closed again is nothing gone to.
+  await line(page).fill('wait');
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('dialog', { name: 'New session' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(line(page)).toBeFocused();
+  await page.keyboard.type(' for me');
+  await page.getByTestId('lys-send').click();
+  await page.keyboard.type(words);
+  await expect(line(page), 'after a dialog over it').toHaveValue(words);
+  await stays(page, '#/');
+  await line(page).fill('');
+  await settled();
+  // She asks, and her line goes: what is written goes nowhere, and once it is back into it.
+  await send(page, 'create file keys.txt');
+  await expect(line(page)).toHaveCount(0);
+  await page.keyboard.type(words);
+  await stays(page, '#/');
+  await fleet.ok('POST', `/api/sessions/${her}/answer`, { choice: 1 });
+  await expect(line(page)).toBeVisible();
+  await page.keyboard.type(words);
+  await expect(line(page), 'the line that came back').toHaveValue(words);
   await stays(page, '#/');
   await line(page).fill('');
   await settled();
@@ -120,13 +179,40 @@ test('on the canvas and at a session, who has just sent something writes on ther
   await box.fill('and at her session');
   await page.getByTestId('composer-send').click();
   await expect(box).toHaveValue('');
-  await page.keyboard.type(words);
-  await expect(box).toHaveValue(words);
+  await page.keyboard.type(`/${words}`);
+  await expect(box, 'a command too').toHaveValue(`/${words}`);
   await stays(page, `#/session/${her}`);
   await box.fill('');
 });
 
+test('a list that was chosen in takes no letters once it is done: what Lysica may do stays as chosen, and a letter is a shortcut', async ({ page }) => {
+  const worker = await fleet.readyWorker('alpha', 'till');
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/session/${worker.id}`);
+  const may = page.getByTestId('grant-select');
+  await may.focus();
+  await may.selectOption('drive');
+  await expect.poll(async () => (await fleet.session('till')).grant).toBe('drive');
+  await expect(may).toBeEnabled();
+  await expect(may).not.toBeFocused();
+  await page.keyboard.press('r');
+  await expect(may).toHaveValue('drive');
+  await page.keyboard.press('f');
+  await expect(page.getByTestId('panel')).toHaveCount(0);
+  expect((await fleet.session('till')).grant).toBe('drive');
+});
+
 test('after a click on Send, Space held opens the microphone and Esc leads out without stopping her', async ({ page }) => {
+  // Whatever is recorded is words, however little sound a busy computer gave in that time: a real one that short is a tap.
+  await page.addInitScript(() => {
+    Object.assign(window, { MediaRecorder: class {
+      static isTypeSupported() { return true; }
+      state = 'inactive'; mimeType = 'audio/webm';
+      onstop: (() => void) | null = null; ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      start() { this.state = 'recording'; }
+      stop() { this.state = 'inactive'; this.ondataavailable?.({ data: new Blob(['said '.repeat(400)]) }); this.onstop?.(); }
+    } });
+  });
   await login(page, fleet);
   await settled();
   await hers(page);
@@ -139,17 +225,14 @@ test('after a click on Send, Space held opens the microphone and Esc leads out w
   await expect(mic, 'after a click on Send').toHaveAttribute('aria-label', on);
   await page.keyboard.press('x');
   await expect(line(page), 'a letter brushed beside the Space that is held').toHaveValue('');
-  await page.waitForTimeout(800); // words, and no tap
   await page.keyboard.up('Space');
   await heard(1);
   await mic.click();
   await expect(mic).toHaveAttribute('aria-label', on);
-  await page.waitForTimeout(800);
   await page.getByTestId('lys-send').click();
   await heard(2);
   await page.keyboard.down('Space');
   await expect(mic, 'after what was said was ended with Send').toHaveAttribute('aria-label', on);
-  await page.waitForTimeout(800);
   await page.keyboard.up('Space');
   await heard(3);
   // Esc: out of the page after a click, and out of the line the page itself went to. Only who went there themselves stops her with it.
@@ -162,6 +245,11 @@ test('after a click on Send, Space held opens the microphone and Esc leads out w
   await hers(page);
   await page.keyboard.press('f');
   await expect(line(page)).toBeFocused();
+  await page.keyboard.press('Shift+Enter'); // a line break sends nothing
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('dialog', { name: 'New session' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(line(page), 'and a dialog gives the focus back').toBeFocused();
   await page.keyboard.press('Escape');
   await expect(line(page)).not.toBeFocused();
   await page.keyboard.press('Escape');
@@ -171,4 +259,17 @@ test('after a click on Send, Space held opens the microphone and Esc leads out w
   await page.keyboard.press('Escape');
   await expect.poll(() => stopped).toBe(1);
   await settled();
+});
+
+test('while she sleeps a word on her page is no shortcut, and goes into her line once she is awake', async ({ page }) => {
+  await login(page, fleet);
+  await fleet.ok('POST', '/api/lysica/sleep', {});
+  await page.goto(`${fleet.url}/#/lysica`);
+  await expect(page.getByTestId('lys-waking')).toBeVisible();
+  await page.keyboard.type(words);
+  await stays(page, '#/lysica');
+  her = (await fleet.readyLysica()).id;
+  await expect(line(page)).toBeEnabled();
+  await page.keyboard.type(words);
+  await expect(line(page)).toHaveValue(words);
 });

@@ -152,8 +152,8 @@ is not known, whatever is in it. A state the page does not know, from a newer hu
 | `Enter`, then `F6` | go into a session's terminal, where every other key is the session's, and leave it. `Tab` goes past it. |
 | `?` | this list, on the page |
 
-Single letters are off as rule 7 says, and while a dialog is open. On Lysica's page they are words to her: all but `Space` and `/` go into her line, wherever the focus was, or nowhere where there is no line (her studio, her stickers, while she sleeps); the list under `?` opens from the canvas.
-Where a button goes off as it is pressed, or a field while it works, the letters after it go on in that field, until a press elsewhere or `Esc`. In a line the page went to by itself, `Esc` first gives the focus back and stops nobody.
+Single letters are off as rule 7 says, and while a dialog is open. On Lysica's page they are words to her: all but `Space` and `/` go into her line, wherever the focus was, or nowhere where no line takes them (her studio, her stickers, while she sleeps, asks or is out of reach); the list under `?` opens from the canvas.
+After a press on what stands beside a field (Send, Stop, Paint), or while the field is off because it works, letters go on in that field until a press or a focus elsewhere, another page, or `Esc`; while the line to Lysica is gone since she asks, they go nowhere for 10 s. In her line, where the page went there by itself, `Esc` first gives the focus back and stops nobody, until something was sent from it. On a switch no letter is a shortcut.
 `Tab` reaches the zones and cards that show, and the camera follows it. The keys are in `app/App.tsx`, `app/TopBar.tsx` and `kit/keys.ts`, `Esc` in `app/Panel.tsx`, `Space` in `lysica/Composer.tsx`.
 
 ## Panels, rows and forms

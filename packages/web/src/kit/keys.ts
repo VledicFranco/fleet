@@ -1,30 +1,41 @@
-// What a key is meant for (UX.md «Keyboard»): written in a field, words for a field the focus fell off, or a shortcut of the page.
+// What a key is meant for (UX.md «Keyboard»): written in a field, words for a field the focus is off, or a shortcut of the page.
 
-const FIELD = 'textarea, select, input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="file"])';
+const SWITCH = 'input:is([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="file"])';
 
-/** Whether a key pressed there belongs to the field it is pressed in, and is no shortcut. */
+/** Whether the focus is on something that is filled in: there no key is a shortcut, on a switch neither. */
 export const typing = (at: EventTarget | null): boolean => {
   const t = at as HTMLElement | null;
-  return !!t && (t.matches(FIELD) || t.isContentEditable);
+  return !!t && (t.matches('input, textarea, select') || t.isContentEditable);
 };
+/** Whether a letter pressed there is taken there: a switch takes none. */
+export const takesLetters = (at: EventTarget | null): boolean => typing(at) && !(at as HTMLElement).matches(SWITCH);
 
 /** Whether a key writes something: also an accent that waits for its letter, and what Option gives on a Mac. Not Space, which is held to talk, nor /, which leads to the line to Lysica. */
 export const writes = (e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey'>): boolean => !e.ctrlKey && !e.metaKey
   && (e.key === 'Dead' || (e.key.length === 1 && e.key !== ' ' && e.key !== '/' && !(e.altKey && /^[a-z0-9]$/i.test(e.key))));
 
-/** The field that was written in last, until something else was gone to, and what stands beside it. */
-let last: HTMLElement | null = null;
+/** The line to Lysica that is on the page: the dock's, or the one on her own page. */
+export const herLine = (): HTMLElement | null => document.querySelector<HTMLElement>(HERS);
+const HERS = '[data-testid="lys-input"]';
+/** So long after the last word or press what is written is still meant for a line that has gone. */
+const GONE_MS = 10_000;
+
+/** The field words were written in last, until something else was gone to, with when that was, and what stands beside it. */
+let last: HTMLElement | null = null, at = 0;
 const row = () => last?.parentElement ?? null;
-/** The field the page itself brought the focus to, for as long as nothing was sent from it. */
+/** The field the page itself brought the owner to, until they sent something from it or went there themselves. */
 let brought: HTMLElement | null = null;
 
 /**
  * The field the owner is still writing in, for all they know, though the focus is not there: they pressed the button beside it, which may be
- * off or gone by now, or the field itself went off while it works. What they write next is meant for it, and no shortcut.
+ * off or gone by now, or the field itself went off while it works. What they write next is meant for it, and no shortcut. The line to Lysica
+ * goes while she asks something or is out of reach: then it is the one that came in its place, or `null`, and nothing takes the words.
  */
-export const leftIn = (): HTMLElement | null => {
-  const at = document.activeElement;
-  return last?.isConnected && (at === document.body || row()?.contains(at)) ? last : null;
+export const leftIn = (): HTMLElement | null | undefined => {
+  const on = document.activeElement;
+  if (!last || (on !== document.body && !row()?.contains(on))) return undefined;
+  if (last.isConnected) return last;
+  return last.matches(HERS) ? herLine() ?? (Date.now() - at < GONE_MS ? null : undefined) : undefined;
 };
 
 /** Takes what is being written into that field, at its end: a line nobody was in yet would take it in front of what stands there. `asked`: the owner pressed the key that goes there. */
@@ -34,20 +45,27 @@ export const writeOn = (field: HTMLElement, asked = false): void => {
   brought = asked ? null : field;
 };
 
-/** Esc in a field the page brought the owner to gives the focus back first, and does nothing else. Whether it did. */
+/** Esc in a field the page brought the owner to gives the focus back, and that is all it does. Whether it did. */
 export const giveBack = (field: HTMLElement | null): boolean => {
   if (!field || brought !== field) return false;
+  brought = last = null;
   field.blur();
   return true;
 };
 
-/** Follows which field is written in. A press or a focus outside its row ends it, and so does Esc. What it returns ends that. */
+/** Follows which field is written in. A press or a focus outside its row ends it, and so does Esc outside a field, or another page gone to. What it returns ends that. */
 export function followWriting(): () => void {
-  const went = (e: Event) => { const t = e.target as HTMLElement; if (typing(t)) last = t; else if (!row()?.contains(t)) last = null; };
-  const left = (e: Event) => { if (e.target === brought) brought = null; };
-  const pressed = (e: Event) => { left(e); if (!row()?.contains(e.target as Node)) last = null; };
-  const key = (e: KeyboardEvent) => { if (e.key === 'Enter') left(e); if (e.key === 'Escape') last = null; };
-  const on: [string, (e: never) => void][] = [['focusin', went], ['focusout', left], ['pointerdown', pressed], ['keydown', key]];
+  /** Whether it is a field words are written in: a list to choose from is none. */
+  const wrote = (e: Event) => { const t = e.target as HTMLElement, is = takesLetters(t) && t.tagName !== 'SELECT'; if (is) { last = t; at = Date.now(); } return is; };
+  const went = (e: Event) => { if (!wrote(e) && !row()?.contains(e.target as Node)) last = null; };
+  const pressed = (e: Event) => { brought = null; at = Date.now(); if (!row()?.contains(e.target as Node)) last = null; };
+  const key = (e: KeyboardEvent) => {
+    if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target === brought)) brought = null;
+    if (e.key === 'Escape' && !takesLetters(e.target)) last = null;
+    if (writes(e) && !wrote(e)) at = Date.now();
+  };
+  const gone = () => { last = null; };
+  const on: [string, (e: never) => void][] = [['hashchange', gone], ['focusin', went], ['pointerdown', pressed], ['keydown', key]];
   for (const [what, fn] of on) window.addEventListener(what, fn as EventListener, true);
   return () => { for (const [what, fn] of on) window.removeEventListener(what, fn as EventListener, true); };
 }
