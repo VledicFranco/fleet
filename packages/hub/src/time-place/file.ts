@@ -1,7 +1,8 @@
 // The file that holds the owner's time zone, schedules, place and weather thresholds: `<data>/time-place.json`. It is read
-// again whenever it is needed, so an edit needs no restart. A mistake in it stops these two sources and nothing else:
-// nothing is brought until it is right. What is said of a mistake goes to the log and to Lysica as Fleet's own words, so it
-// quotes nothing of the file: the place is in there. Its shape is @fleet/protocol's `TimePlace`.
+// again whenever it is needed, so an edit needs no restart. A mistake in it stops the clock and the weather, which bring
+// nothing until it is right, and nothing else: the workstreams that come back (reminders/) go by the zone the owner's page last
+// said meanwhile. What is said of a mistake goes to the log and to Lysica as Fleet's own words, so it quotes nothing of the
+// file: the place is in there. Its shape is @fleet/protocol's `TimePlace`.
 import fs from 'node:fs';
 import path from 'node:path';
 import { TimePlace } from '@fleet/protocol';
