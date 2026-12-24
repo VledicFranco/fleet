@@ -266,3 +266,15 @@ test('H-10 AC-1: in such a window a rule that is offered is named beside her lin
   }
   await page.context().close();
 });
+
+test('on a phone on its side a worker\'s name is whole in her list, with its state beside or under it', async ({ browser }) => {
+  await fleet.readyWorker('alpha', 'orders of the garden shop');
+  const page = await (await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width: 932, height: 430 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/lysica`);
+  const row = page.locator('.lys-worker').filter({ hasText: 'orders of the garden shop' });
+  await row.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath('low-932x430-her-workers.png'), animations: 'disabled' });
+  expect(await row.locator('.ellipsis').evaluate((e) => e.scrollWidth - e.clientWidth), 'what is cut of it').toBeLessThanOrEqual(0);
+  await page.context().close();
+});

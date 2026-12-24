@@ -72,7 +72,7 @@
 .lys-rules li.idle p { color: var(--muted); }
 .lys-rules p { margin: 0 0 6px; line-height: 1.4; overflow-wrap: anywhere; }
 .lys-rules .btn { flex: none; }
-.lys-worker { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: var(--r-2); color: var(--text); font-size: 12.5px; }
+.lys-worker { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; padding: 5px 8px; border-radius: var(--r-2); color: var(--text); font-size: 12.5px; }
 .lys-worker:hover { background: rgba(185, 163, 227, .1); text-decoration: none; }
 
 /* ---- the living avatar ---- */
