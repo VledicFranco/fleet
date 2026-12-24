@@ -91,6 +91,16 @@ test('a copy whose transcript is not there is no conversation to go on in: the o
   assert.deepEqual([c.how(), fs.readFileSync(c.file(CLEARED, 'acc_2'), 'utf8')], [['--resume', CLEARED], `{"in":"${CLEARED}"}\n`], 'nor is it on another account');
 });
 
+test('a copy made right after a /clear, with neither of the two written: a start begins anew under the id the /clear gave, not under the copy\'s', async (t) => {
+  const c = computer(t), d = await c.node(), s = await c.spawn('w');
+  c.said(s.id);
+  c.starts(s, 'clear', CLEARED);
+  c.starts(s, 'fork', COPY);
+  c.last().end(1);
+  d.revive({ sessionId: s.id });
+  assert.deepEqual(c.how(), ['--session-id', CLEARED]);
+});
+
 test('after a /clear a start goes on in the conversation it began, and before anything was said there in a new one under its id: what was cleared does not come back, also over the node\'s restart and on another account', async (t) => {
   const c = computer(t);
   let d = await c.node(), s = await c.spawn('w');
