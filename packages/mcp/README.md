@@ -57,7 +57,8 @@ tool a question asks for through `askedTool`, a tool counted by `fleet_counts` o
 the session tools, a worker's words (which website it wants to reach, too) come only through `fleet_last_message` and `fleet_read_screen`: Fleet's JSON first, then
 one JSON line each between two marks made for that answer, under a label that says they are data. Elsewhere they come
 labelled, not fenced, and counted all the same: `memory_search`'s hits hold a worker's replies word for word, and
-`fleet_workstream` marks an entry `outside`. `fleet_spawn`'s schema takes only a slug for `name` (`NAME_BY_SUPERVISOR`), so
+`fleet_workstream` marks an entry `outside`. `memory_remember`, which acts, answers with kept facts as well: the hub counts them as it
+serves them, and one kept from outside text comes by its id alone while her conversation holds none (A-18). `fleet_spawn`'s schema takes only a slug for `name` (`NAME_BY_SUPERVISOR`), so
 she learns the rule from the tool; the hub's 400 stays the authority for any other client. `fleet_last_message` also reads her suggestions
 that still wait for a session the fleet no longer lists (by the id the status gives them), and reads a session's question from
 the hub's `GET /api/sessions/:id/asks`, the one route of this server's that tells the hub she was shown it: the hub takes her yes (1 or 2, or `fleet_keys` at a permission with any keys but `esc`
@@ -86,7 +87,7 @@ Fleet's; when the list is asked and what a hub that is away means is in the spec
 `tools.ts` (the fleet tool table), `studio.ts`, `memory.ts`, `tasks.ts`, `workstreams.ts`, `events.ts` (what other people wrote
 fenced and apart), `cards.ts` (asking by a decision card, and reading one: Fleet's record of it, its maker's words fenced, never what somebody outside wrote on it), `rules.ts` (the owner's standing rules), `connections.ts` (the owner's accounts outside Fleet), `observe.ts` (what fails, in numbers) and `vault.ts` (the tools of each), `plugins.ts`
 (the relay of the plugins' tools) ← `main.ts` (process wiring and exit). `stub.testkit.ts` is what `tools.test.ts`,
-`reads.test.ts` and `states-only.test.ts` share (a server that collects tools, a stub hub client); the other tests bring their own.
+`reads.test.ts`, `memory.test.ts` and `states-only.test.ts` share (a server that collects tools, a stub hub client); the other tests bring their own.
 
 ## Verification
 `npm --workspace @fleet/mcp test` (`tools.test.ts`): the tool set, `fleet_release`'s request, `fleet_wait`'s ceiling, suggestion versus accepted, a prompt to be sent again, refusals as tool errors,
@@ -96,6 +97,7 @@ before anything leaves the machine or is painted, the real extension, never over
 SDK: a plugin's tool listed with the hub's schema and called through the hub, a change told once, an impostor's name
 refused, a hub that is away or has no plugins, its tools counted by name; `observe.test.ts`: the days she asks for, whole, and only names Fleet knows, the rest added up as `other`; `events.test.ts`: nothing from outside stands out of its fence, and a decision answers with ids
 and states alone; `cards.test.ts`: a card asked as she wrote it and answered with states alone, a card read by its id, how it ended and that the owner chose it, its maker's words only inside the fence, never its `outside`; `rules.test.ts`: an act done under a rule comes back as done, a draft needs its whole limit, and no tool grants;
+`memory.test.ts`: what she is told to keep and with which source, and when to name a domain (A-18);
 `reads.test.ts`: a worker's screen and words only inside a fence made for that answer, a permission's
 question told whole there, as the hub serves it to that read (on a hub without the route, the fleet's state's copy), and answered as it was read, and a suggestion read once its session is gone; `states-only.test.ts`: every tool of `STATES_ONLY_TOOLS` against a hub
 whose every record, walked from the protocol's schemas (each option of a union in a hub of its own), holds planted words in each string

@@ -114,8 +114,12 @@ export interface Hit {
   kind: string;
   title: string;
   context: string;
-  /** The text, cut to at most `SNIPPET` characters around the words looked for. */
+  /**
+   * The text, cut to at most `SNIPPET` characters around the words looked for. A fact's is its words, a line break, and Fleet's
+   * line: where it comes from, its day, its domain, and what it replaced (`provenance`).
+   */
   text: string;
+  /** Of the least trusted words in `text`. */
   integrity: Integrity;
   sessionId: string | null;
   /** The fused score (RRF); only its order means anything (0 for the newest rows, which are ordered by time). */

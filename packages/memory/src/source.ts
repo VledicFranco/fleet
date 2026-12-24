@@ -1,6 +1,7 @@
-// Where a note comes from (A-18), pure: the forms its source is written in, read once into what it names. The hub looks up
-// what that is (a session, a task, a workstream); whether somebody said the quoted words is the store's to find (`said`).
-import { MemoryRefused, type Source } from './types.ts';
+// Where a note comes from (A-18), pure: the forms its source is written in, read once into what it names, and the line a search
+// hit says it in. The hub looks up what a source names (a session, a task, a workstream); whether somebody said the quoted words
+// is the store's to find (`said`).
+import { MemoryRefused, lower, type Fact, type Integrity, type Source } from './types.ts';
 
 /** The most characters of the words a note rests on, and of a web address. */
 export const QUOTE_MAX = 300;
@@ -20,6 +21,30 @@ export function readSource(written: string): Source {
   }
   if (url.href.length > ADDRESS_MAX) throw new MemoryRefused('too_long', `a web address is at most ${ADDRESS_MAX} characters`);
   return { kind: 'web', address: url.href };
+}
+
+/** A note's or somebody's words inside Fleet's own line: they cannot close their quotes. */
+const quoted = (s: string): string => `«${s.replace(/[«»]/g, '"')}»`;
+
+/** Who or what a note comes from, in words; one whose writer named no source is told by its writer. */
+function origin(f: Fact): string {
+  if (!f.source || f.source === 'page' || f.source === 'lysica') return f.author === 'owner' ? 'written by the owner' : 'the supervisor\'s own note, no source given';
+  return `from ${f.source === 'owner' ? 'the owner' : f.source.replace(/^(session|task|workstream):/, '$1 ')}`;
+}
+
+/**
+ * Fleet's own line under a note's words in a hit: where it comes from, its day and its domain, and what the note it replaced
+ * said, with the day that held until. A note is one line, so nothing it says can pass for this one. In a search of one domain
+ * (`within`) an old note of another, which that search would not find, is not quoted. `integrity` is the hit's: as trusted as
+ * the least trusted of what it quotes.
+ */
+export function provenance(f: Fact, old: Fact | null, within?: string): { line: string; integrity: Integrity } {
+  const domain = `${f.domain ? `domain ${f.domain}` : 'no domain'}${f.general ? ', general' : ''}`;
+  const from = `(${origin(f)}, ${f.day}${f.quote ? `: ${quoted(f.quote)}` : ''}; ${domain})`;
+  if (!old) return { line: from, integrity: f.integrity };
+  const until = old.validTo?.slice(0, 10) ?? f.validFrom.slice(0, 10);
+  if (within !== undefined && old.domain !== within && !old.general) return { line: `${from} (until ${until} another note held, kept outside this domain)`, integrity: f.integrity };
+  return { line: `${from} (until ${until}: ${quoted(old.text)})`, integrity: lower(f.integrity, old.integrity) };
 }
 
 export const sourceText = (s: Source): string => (s.kind === 'owner' ? 'owner' : s.kind === 'web' ? s.address : `${s.kind}:${s.id}`);

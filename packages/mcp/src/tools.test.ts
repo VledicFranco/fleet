@@ -193,7 +193,7 @@ test('memory tools: each calls its /api/memory route as the supervisor, with the
     ['GET', '/api/memory/search?q=release+pipeline&limit=5&only=episodes', undefined],
     ['GET', '/api/memory/search?only=owner', undefined],
     ['GET', '/api/memory/facts?kind=project', undefined],
-    ['POST', '/api/memory/facts', { subject: 'fleet', text: 'e2e takes three minutes', kind: undefined, replaces: 4 }],
+    ['POST', '/api/memory/facts', { subject: 'fleet', text: 'e2e takes three minutes', kind: undefined, replaces: 4, source: undefined, quote: undefined }],
     ['POST', '/api/memory/facts/7/forget', {}],
   ]);
 });

@@ -141,9 +141,10 @@ test('A-17 AC-2: with nothing to look for, the newest rows answer, newest first;
   m.remember({ kind: 'decision', subject: 'trip', text: 'We fly', author: 'owner' }, at(8).at);
   const texts = async (q: string, o: Parameters<typeof search>[3] = {}) => (await search(m, null, q, o)).hits.map((h) => h.text);
   assert.deepEqual((await search(m, bagEmbedder(), '  ')).mode, 'newest');
-  assert.deepEqual((await texts('')).slice(0, 4), ['We fly', 'seats in a reply', 'seats in a worker\'s prompt', 'seats by the window, request 4']);
+  const flight = 'We fly\n(written by the owner, 2026-12-14; no domain)'; // Fleet's line under it: A-18 AC-2
+  assert.deepEqual((await texts('')).slice(0, 4), [flight, 'seats in a reply', 'seats in a worker\'s prompt', 'seats by the window, request 4']);
   assert.deepEqual(await texts('', { only: 'owner', limit: 2 }), ['seats by the window, request 4', 'seats by the window, request 3']);
-  assert.deepEqual(await texts('', { only: 'facts' }), ['We fly']);
+  assert.deepEqual(await texts('', { only: 'facts' }), [flight]);
   assert.deepEqual(await texts('', { sessionId: 's1' }), ['seats in a reply', 'seats in a worker\'s prompt'], 'a session\'s own: no facts');
   assert.deepEqual(await texts('', { since: at(7).at, only: 'episodes' }), ['seats in a reply']);
   const found = await search(m, bagEmbedder(), 'window seats', { only: 'owner' });

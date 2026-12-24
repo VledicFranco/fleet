@@ -37,7 +37,7 @@ const ACTS_ONLY: ReadonlySet<string> = new Set<string>([...STATES_ONLY_TOOLS, 'b
 const BUILTIN_ACTS_ONLY = new Set(['TaskCreate', 'TaskUpdate', 'TodoWrite']);
 const MCP_FLEET_TOOL = 'mcp__fleet__';
 
-/** Fleet tools whose words are counted by the hub's `memory.read` event, recorded as it served them. */
+/** Fleet tools whose words are counted by the hub's `memory.read` event, recorded as it served them (as are the facts in `memory_remember`'s answer, which acts: A-18). */
 const COUNTED_BY_HUB = new Set(['memory_facts', 'fleet_digest']);
 /** The kind of event the hub records on a running supervisor session when it serves it kept facts or the digest (A-17). */
 export const MEMORY_READ = 'memory.read';

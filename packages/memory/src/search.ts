@@ -5,6 +5,7 @@
 // nothing to look for it answers the newest rows: «what did I just tell you?» holds no word to find (A-17).
 import type { MemoryStore } from './store.ts';
 import { cosine, fromBlob, rrf, top } from './rank.ts';
+import { provenance } from './source.ts';
 import { fold, ftsQuery, words, wordsHeld } from './text.ts';
 import { OWNER_SAID, trustOfRow, type Embedder, type Hit, type Integrity, type SearchResult } from './types.ts';
 
@@ -34,14 +35,14 @@ export const SNIPPET = 700;
 type Row = Record<string, unknown>;
 interface Candidate { key: string; source: 'episode' | 'fact'; row: Row }
 
-/** The query's vector, or null: no embedder, an empty query, a failure or no answer in time. Never throws. */
-export async function queryVector(embedder: Embedder | null, query: string, ms: number): Promise<Float32Array | null> {
-  const q = query.replace(/\s+/g, ' ').trim().slice(0, 2000);
+/** A text's vector, a query's unless it is said to be a document's, or null: no embedder, an empty text, a failure or no answer in time. Never throws. */
+export async function vectorOf(embedder: Embedder | null, text: string, ms: number, document?: { title: string }): Promise<Float32Array | null> {
+  const q = text.replace(/\s+/g, ' ').trim().slice(0, 2000);
   if (!embedder || !q) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const out = await Promise.race([
-      embedder.embed([q], 'query'),
+      document ? embedder.embed([q], 'document', [document.title]) : embedder.embed([q], 'query'),
       new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ms); }),
     ]);
     const v = out?.[0];
@@ -120,6 +121,17 @@ function hitOf(c: Candidate, score: number, by: Hit['by'], ws: readonly string[]
 }
 
 /**
+ * The hit as it is told: a fact's with Fleet's own line under it (A-18: where it comes from, and what it replaced). What that
+ * line adds is not counted in a search's characters, so no row falls out for it.
+ */
+function told(store: MemoryStore, hit: Hit, o: SearchOptions): Hit {
+  const fact = hit.source === 'fact' ? store.fact(hit.id) : null;
+  if (!fact) return hit;
+  const { line, integrity } = provenance(fact, store.replacedBy(fact.id), o.domain);
+  return { ...hit, text: `${hit.text}\n${line}`, integrity };
+}
+
+/**
  * The newest rows, whoever's they are: facts by when they were kept, episodes by when they were said, the pieces of one
  * long text in its own order. A session's own (`sessionId`) are its episodes alone.
  */
@@ -138,7 +150,7 @@ function newest(store: MemoryStore, o: SearchOptions): SearchResult {
     const hit = hitOf(c, 0, [], []);
     if (chars + hit.text.length > SEARCH_DEFAULTS.maxChars) break;
     chars += hit.text.length;
-    hits.push(hit);
+    hits.push(told(store, hit, o));
   }
   return { mode: 'newest', hits };
 }
@@ -149,7 +161,7 @@ const timeOf = (c: Candidate): string => String(c.source === 'fact' ? c.row.vali
 export async function search(store: MemoryStore, embedder: Embedder | null, query: string, o: SearchOptions = {}): Promise<SearchResult> {
   if (!query.trim()) return newest(store, o);
   const ws = words(query);
-  const vector = await queryVector(embedder, query, o.embedTimeoutMs ?? SEARCH_DEFAULTS.embedTimeoutMs);
+  const vector = await vectorOf(embedder, query, o.embedTimeoutMs ?? SEARCH_DEFAULTS.embedTimeoutMs);
   const lexical = wordSide(store, ws, o);
   const semantic = vector ? meaningSide(store, vector, o, embedder?.floor) : [[], []];
   const lists = [...lexical, ...semantic];
@@ -173,7 +185,7 @@ export async function search(store: MemoryStore, embedder: Embedder | null, quer
     }
     if (chars + hit.text.length > SEARCH_DEFAULTS.maxChars) break;
     chars += hit.text.length;
-    hits.push(hit);
+    hits.push(told(store, hit, o));
     if (hits.length >= limit) break;
   }
   return { mode: vector ? 'hybrid' : 'words', hits };

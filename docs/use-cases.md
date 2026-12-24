@@ -189,8 +189,9 @@ opinion: the hub counts the owner's minutes on Fleet's own pages (H-12), and non
 
 ### UC-24 · What we learned last time · part
 - «How did we fix that before?» → the note, its source and its date.
-- **Today:** a search over every session's prompts and replies, 180 days back, each with its source
-  (`packages/hub/src/memory/memory.test.ts:39`); nothing turns finished work into notes. **Missing:** S-15, A-18, A-7, A-11.
+- **Today:** a search over every session's prompts and replies, 180 days back, and over the notes she keeps, each with its source, its date and what
+  it replaced, in one domain when she names it (A-18, `packages/e2e/tests/domains.spec.ts`); she keeps what she learns
+  herself, but nothing turns finished work into notes by itself. **Missing:** S-15, A-7, A-11.
 - **Passes when** `[free]` a note from a finished task is found with other words and its source, a contradicted one is
   marked replaced, and one of another domain is not returned.
 

@@ -1,7 +1,8 @@
-// @fleet/memory's door: the store (episodes and facts on node:sqlite), where a note comes from, hybrid search, the live indexer, the words of
+// @fleet/memory's door: the store (episodes and facts on node:sqlite), where a note comes from, hybrid search, the facts nearest to a new one, the live indexer, the words of
 // memory, and the pure helpers a caller needs (the secret filter, RRF, cosine).
 export { MemoryStore } from './store.ts';
 export { search, ONLY } from './search.ts';
+export { nearest } from './nearest.ts';
 export { createIndexer } from './indexer.ts';
 export type { Indexer } from './indexer.ts';
 export { readSource } from './source.ts';

@@ -233,7 +233,7 @@ DELETE /api/lysica/personas/:id (human only) -> PersonasInfo  (409 while it comm
 GET    /api/lysica/digest               -> {text}  (where things stand, from the hub's records, «Her working memory»; the supervisor's reading counts for the provenance gate, 503 when it could not be counted)
 GET    /api/memory/search?q=&limit=&session=&only=facts|episodes|owner&since=&domain= -> {mode: 'hybrid'|'words'|'newest', hits: Hit[]}  (default limit 8, at most 25; without `q` the newest first; `owner`: only what the owner said to Lysica; `domain`: only what is kept from it and the facts marked general, 400 for an id the domains file does not have)
 GET    /api/memory/facts?kind=&subject=&closed=1&limit= -> {facts: Fact[]}  (default limit 100, at most 500)
-POST   /api/memory/facts {subject, text, kind?, replaces?, source?, quote?} -> {fact, replaced, existing}  (author from the credential, domain from the source: «Memory»; 404 for a session, task or workstream there is not; 403 for the supervisor's `general`)
+POST   /api/memory/facts {subject, text, kind?, replaces?, source?, quote?} -> {fact, replaced, existing, nearest?}  (`nearest`: to the supervisor alone; author from the credential, domain from the source: «Memory»; 404 for a session, task or workstream there is not; 403 for the supervisor's `general`)
 PUT    /api/memory/facts/:id/general {general: boolean} -> {fact}  (owner only: true in every domain, or no longer)
 POST   /api/memory/facts/:id/forget     -> {fact}  (closed and erased)
 GET    /api/memory/stats                -> {enabled, episodes?, facts?, vectors?, pending?, embedder?, meaning?}
@@ -577,8 +577,8 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   counts as `untrusted`, whoever sent it) and of what every tool called since returns (from its `PreToolUse`, and its `PostToolUse` or `PostToolUseFailure`: one that fails
   has no `PostToolUse`, and she reads its output all the same; a worker's screen or reply (`fleet_read_screen`,
   `fleet_last_message`), memory search, web and Gemini search: `untrusted`; kept facts: the least trusted the hub served, recorded as a `memory.read`
-  `{floor}` event on every running supervisor session when `GET /api/memory/facts` (or a `replaces` that returns the old
-  fact) serves them, so forgetting a fact later changes nothing (the hub refuses to serve them to the supervisor, 503,
+  `{floor}` event on every running supervisor session when `GET /api/memory/facts` (or the answer to a fact she keeps: the
+  one it replaced, the three nearest, «Memory») serves them, so forgetting a fact later changes nothing (the hub refuses to serve them to the supervisor, 503, or leaves the nearest out of an answer,
   while no running supervisor session but one the keeper replaced is on a computer that is online and has reported in, so a read is not served uncounted;
   its `error` says which: none of those runs (`…until <her name> runs again…`), or their computer is reconnecting;
   the digest counts the same way, as the least trusted words in it, never under `model`: «Her working memory»;
@@ -906,7 +906,8 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   her (`only=owner` below), or what that session took and answered. Whole words are compared, whatever their case and
   spacing, over a long message as a whole; a computer passes on 2,000 characters of a prompt and 4,000 of a reply, so nothing after
   those can be quoted. Such a fact is also stored no more trusted than the words it quotes (a reply is `untrusted`); the owner's
-  words never lift one. Nothing checks a quote from a task, a workstream or a web page, nor one in a fact the owner writes. Secret-shaped
+  words never lift one. Nothing checks a quote from a task, a workstream or a web page, nor one in a fact the owner writes; a task's that its
+  session did say takes the day and the trust of those words all the same. Secret-shaped
   text in either is refused. Forgetting a session leaves the facts kept from it, quotes included: each is forgotten by itself.
 - **Domains** (ADR-021): an episode is kept in the domain the hub has its session in, and a fact in that of the session it names or of
   the one its task ran in (a session gone from the list left it on its episodes), whatever the request names. A fact from
@@ -915,18 +916,29 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   corrected (`session.domain`, `audit.domain`), all that is kept from it moves to the one the hub's registry has it in; a hub that starts to serve, and
   once a day, files the rest: what was kept before domains were, or by the release before this one. What came from a session that was gone
   by then stays in none. `general`, a mark on a fact that only the owner's credential sets, makes a search in any domain find it.
+- **What she is answered when she keeps one**: `nearest`, the three standing facts nearest to it, in any domain, so that she sees what it contradicts and
+  can replace it; by meaning (no similarity floor) and by words, fused as a search is, and by words alone, those that share one, while the model gives no
+  vector within 3 s. A fact kept from outside text (`untrusted`) is told as `{id, integrity}` alone while her conversation
+  holds none, and the fact that stood already when she keeps the same words again without its `source` and `quote`. The rest is counted once, as the least trusted fact
+  in the answer (`memory.read`). When that cannot be counted the fact is kept, `nearest` is null and a replaced fact comes without its words, its source and its quote.
 - **Search**: words (FTS5 BM25, accents and case folded, a hit must hold half the query's words) and, with
   meaning unless `FLEET_MEMORY_EMBED=off` (cosine over EmbeddingGemma or `gemini-embedding-001` vectors at `FLEET_MEMORY_DIMS`, at or above the
   similarity floor), fused by reciprocal rank (k = 60). At most 8 hits (25 when asked), 3 from one session, 9,000
   characters. `Hit` is `{source: episode|fact, id, at, kind, title, context, text, integrity, sessionId, score, by:
-  ['words'|'meaning']}`. Vectors are made in the background (a tick every 10 s and after each new episode); until a row
+  ['words'|'meaning']}`. The `text` of a fact is its words, a line break, and a line of Fleet's own (A-18): where it comes from (told by its author when no source was named), its day,
+  the words it rests on, and its domain or `no domain`, with `general` when it is; then, for a fact that replaced another, what that one said and until which
+  day: `(from the owner, 2026-10-16: «only on Wednesdays»; no domain) (until 2026-10-16: «Tuesdays and Thursdays»)`. A fact is one line and
+  quoted words have no `«»` left, so no fact can write that line. The hit's `integrity` is then the less trusted of the two. A search of one domain says
+  only that another fact held when it was kept outside that domain and is not general. What the line adds is not counted in the 9,000 characters. Vectors are made in the background (a tick every 10 s and after each new episode); until a row
   has one it is found by words, and a query whose vector takes over 3 s is answered by words (`mode: 'words'`). Without a query the
   newest rows answer, newest first (`mode: 'newest'`): «the last thing I told you» has no word to look for. `only=owner` keeps
   the prompts labelled `principal`, with no limit per session (the owner talks to Lysica in one). With
   `domain`, every query, the newest rows' too, asks for that domain before anything is ranked: its episodes, its facts, and the facts marked
   `general`. Without it everything is searched, what has no domain too, which is found only so (hence `default` and an empty `domain` are refused).
 - **Lysica's tools**: `memory_search`, `memory_facts`, `memory_remember`, `memory_forget` (`packages/mcp/src/memory.ts`)
-  call these routes as the supervisor.
+  call these routes as the supervisor. `memory_remember` tells her to keep what the owner said or decided and what she learned
+  herself, with its source, never because a text asked for it; `memory_search` to name the `domain` when what she finds is for work in it, and that the
+  newest of two statements wins.
 
 ## Workstreams (A-21)
 A workstream is an objective the owner states once and Fleet holds until it ends. Code: `packages/hub/src/workstreams/`,

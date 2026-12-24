@@ -563,13 +563,14 @@ ADR-007's known gaps say the gate does not judge her Gemini routes yet; whoever 
 - Planned: A-2
 
 ### T-24 The memory turns outside text into trusted facts, or Lysica rewrites what the owner decided
-- Mitigation: a writer's taint lowers what is stored, and the author comes from the credential (ADR-007 §2, §4); what the owner decided Lysica cannot change (ADR-020 §4). A note of hers that says it comes from the owner or a session quotes words Fleet recorded from them, the hub files it in its session's domain, and only the owner makes one general (ADR-007 §5).
+- Mitigation: a writer's taint lowers what is stored, and the author comes from the credential (ADR-007 §2, §4); what the owner decided Lysica cannot change (ADR-020 §4). A note of hers that says it comes from the owner or a session quotes words Fleet recorded from them, the hub files it in its session's domain, and only the owner makes one general (ADR-007 §5). Of a note kept from outside text, the answer to one she keeps gives the id alone while her conversation holds none.
 - Test: `packages/hub/src/api/gate.test.ts` — a fact Lysica keeps after reading untrusted text is stored untrusted, her write is gated, and reading it taints for good
 - Test: `packages/memory/src/memory.test.ts` — facts: a writer's taint lowers what is stored, a writer replaces their own fact, caps are per author, forget erases the subject
 - Test: `packages/memory/src/knowledge.test.ts` — A-18 AC-7: a note from the owner or a session quotes words Fleet recorded from them, or is refused with the reason
 - Test: `packages/memory/src/knowledge.test.ts` — A-18: a note is trusted no more than the conversation that kept it, nor than whoever said the words it quotes
 - Test: `packages/hub/src/api/knowledge.test.ts` — A-18 AC-1 and AC-5: a note is filed in the domain of the session or the task it names, whatever domain the request names
 - Test: `packages/hub/src/api/knowledge.test.ts` — A-18 AC-8: only the owner marks a note as general, and every domain finds it then
+- Test: `packages/hub/src/api/knowledge.test.ts` — A-18 AC-12: of a note kept from outside text only the id is told while her conversation holds none; a conversation that does is shown it, and it counts
 - Test: `packages/hub/src/events/rules.test.ts` — what the owner decided only the owner changes
 
 ### T-25 Domains are not walls yet

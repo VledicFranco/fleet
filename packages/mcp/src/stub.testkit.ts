@@ -1,4 +1,4 @@
-// What tools.test.ts, reads.test.ts and states-only.test.ts share: an MCP server that only collects the tools put on it, a session and a fleet's state
+// What tools.test.ts, reads.test.ts, memory.test.ts and states-only.test.ts share: an MCP server that only collects the tools put on it, a session and a fleet's state
 // as a hub would send them, and a hub client that answers what the test says and writes down every call it gets.
 import type { ZodRawShape } from 'zod';
 import type { FleetState, SessionInfo } from '@fleet/protocol';

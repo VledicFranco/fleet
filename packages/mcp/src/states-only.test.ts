@@ -243,7 +243,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
 
 /** The tools of the list whose answer is the hub's to keep clean, and why: this stub would only test itself there. */
 const HUB_ANSWERS: Record<string, string> = {
-  memory_remember: 'answers the hub\'s record of her own fact; a fact it replaces is counted by the hub as it serves it (hub api/memory.ts)',
+  memory_remember: 'answers the hub\'s record of her own fact; the words of the one it replaces and of the three nearest are counted by the hub as it serves them, and of one kept from outside text only the id while her conversation holds none (hub api/memory.ts, A-18 AC-12)',
   memory_forget: 'answers the hub\'s record of the fact she erased, which she wrote',
   gemini_design_image: 'answers her own prompt and the picture\'s markdown (hub lysica/media.ts)',
   gemini_edit_image: 'answers her own prompt and the picture\'s markdown (hub lysica/media.ts)',

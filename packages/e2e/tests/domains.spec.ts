@@ -1,10 +1,13 @@
 // Domains (A-14, ADR-021): the owner's lives described in one file. Every worker carries the domain of its folder and keeps
 // it through a restart, another account and an edited file, until the owner lets the file decide again; a file with a mistake
 // stops the start and names the line. The page says a session's domain by its name; without a file it shows nothing of them.
+// What Lysica keeps from a worker is found in its domain alone, and follows it into another (A-18).
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { HUB_EXIT_REFUSED, type AccountInfo, type DomainsReport } from '@fleet/protocol';
 import { Fleet, FLEET_ROOT } from '../src/harness.ts';
 import { drawnIn, login, openPanel, openSession } from '../src/ui.ts';
@@ -86,6 +89,21 @@ const pointerSays = (name: Locator) => name.evaluate((el) => {
   const found = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
   return found?.closest('[title]')?.getAttribute('title') ?? `no title: ${found?.outerHTML.slice(0, 120) ?? 'nothing there, out of sight'}`;
 });
+interface Kept { fact: { id: number; day: string }; nearest: unknown }
+interface Found { hits: Array<{ source: string; id: number; text: string }> }
+/** What Lysica's tool answers her: the fleet MCP server as her Claude Code starts it. */
+async function tool<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  const mcp = new Client({ name: 'e2e-supervisor', version: '0.0.0' });
+  await mcp.connect(new StdioClientTransport({
+    command: process.execPath, args: ['--import', import.meta.resolve('tsx'), path.join(FLEET_ROOT, 'packages/mcp/src/main.ts')], cwd: FLEET_ROOT,
+    env: { ...(process.env as Record<string, string>), FLEET_HUB_URL: fleet.url, FLEET_API_TOKEN: fleet.apiToken },
+  }));
+  try {
+    const r = (await mcp.callTool({ name, arguments: args })) as { content: Array<{ text: string }>; isError?: boolean };
+    if (r.isError) throw new Error(r.content[0].text);
+    return JSON.parse(r.content[0].text) as T;
+  } finally { await mcp.close(); }
+}
 const joined = async () => (await fleet.state()).events.filter((e) => e.kind === 'session.domain').map((e) => e.data.domain).sort();
 
 test('A-14 AC-2: without a domains file the hub has no domains, a worker is in the one built in, and the page shows nothing of them', async ({ page }) => {
@@ -164,6 +182,21 @@ test('A-14 AC-3: with two domains, every worker carries the one its folder is in
   await page.screenshot({ path: test.info().outputPath('domains-session.png'), animations: 'disabled' });
 });
 
+test('A-18 AC-2, AC-4, AC-5 and AC-7: a note Lysica keeps from a worker\'s answer is found in its domain with where it comes from, and in the other not at all', async () => {
+  const { id } = await fleet.session('bakery');
+  await fleet.ok('POST', `/api/sessions/${id}/prompt`, { text: 'the sourdough oven is warm by ten' });
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === id && x.state === 'idle' && x.lastMessage?.includes('Echo: the sourdough oven')), 20_000, 'the worker\'s answer');
+  const note = { subject: 'oven', text: 'Bread goes in after ten', source: `session:${id}` };
+  await expect(tool('memory_remember', { ...note, quote: 'the oven is cold' })).rejects.toThrow(/not_recorded.*that session/);
+  const { fact } = await tool<Kept>('memory_remember', { ...note, quote: 'Echo: the sourdough oven' });
+  expect(fact).toMatchObject({ author: 'lysica', domain: 'bakery', source: note.source, quote: 'Echo: the sourdough oven' });
+  const there = await tool<Found>('memory_search', { query: 'oven', domain: 'bakery' });
+  expect(there.hits.filter((h) => h.source === 'fact').map((h) => h.text)).toEqual([`Bread goes in after ten\n(from session ${id}, ${fact.day}: «Echo: the sourdough oven»; domain bakery)`]);
+  expect(there.hits.some((h) => h.source === 'episode'), 'the worker\'s answer too').toBe(true);
+  expect((await tool<Found>('memory_search', { query: 'oven', domain: 'band' })).hits).toEqual([]);
+  await expect(tool('memory_search', { query: 'oven', domain: 'shop' })).rejects.toThrow(/no such domain in the domains file: it has bakery, band/);
+});
+
 test('a conversation stays in its domain: on another account, and when the file gives its folder to another', async () => {
   const bakery = await fleet.session('bakery');
   await fleet.ok('POST', `/api/sessions/${bakery.id}/handoff`, { accountId: team.id });
@@ -189,6 +222,12 @@ test('the owner is told which conversations the file no longer has where they ar
   await fleet.ok('DELETE', `/api/sessions/${bakery.id}/domain`);
   expect(await domains()).toEqual({ bakery: 'band', band: 'band', loose: 'default', storefront: 'default' });
   expect(await stays(), 'the other one is as it was').toHaveLength(1);
+});
+
+test('A-18 AC-6: what Lysica kept from that conversation went with it into the domain the owner\'s correction put it in', async () => {
+  const found = async (domain: string) => (await tool<Found>('memory_search', { query: 'oven', domain })).hits.map((h) => h.source).sort();
+  expect(await found('bakery')).toEqual([]);
+  expect(new Set(await found('band'))).toEqual(new Set(['episode', 'fact']));
 });
 
 test('A-14 AC-1, AC-4: a file with a mistake, a folder in two domains: the hub names the line, opens no port, and starts once it is right', async () => {

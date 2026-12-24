@@ -76,7 +76,7 @@ export class MemoryFeed {
 
   private refile(): void {
     try {
-      for (const s of this.hub.sessions.values()) this.store.moveSession(s.id, domainFrom(s));
+      this.store.moveSessions([...this.hub.sessions.values()].map((s) => [s.id, domainFrom(s)] as const));
     } catch (err) {
       console.error('[fleet-hub] memory could not file what it keeps by domain:', err instanceof Error ? err.message : err);
     }

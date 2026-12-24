@@ -5,7 +5,7 @@
 // Lysica keeps is stored no more trusted than her conversation (RFC 002 §2), and her writes pass the provenance gate. What a
 // fact comes from is the request's to name (A-18); which domain that is in is Fleet's to say, and that a fact holds in every
 // domain the owner's alone (`general`).
-import { FACT_KINDS, MemoryRefused, ONLY, readSource, search, type FactKind, type NewFact } from '@fleet/memory';
+import { FACT_KINDS, MemoryRefused, nearest, ONLY, readSource, search, type Fact, type FactKind, type NewFact } from '@fleet/memory';
 import { noSuchDomain } from '../connections/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
@@ -60,6 +60,36 @@ function comesFrom(hub: Hub, m: MemoryFeed, given: unknown): Pick<NewFact, 'sour
   return { source, session: { id, domain: domain ?? null } };
 }
 
+type Kept = { fact: Fact; replaced: Fact | null; existing: boolean };
+/** A fact whose words stay unsaid: what is left is Fleet's own. */
+type Unsaid = Pick<Fact, 'id' | 'integrity'>;
+const outsideText = (f: Fact): boolean => f.integrity === 'untrusted';
+
+/**
+ * What the supervisor is answered when she keeps a fact: with it, the standing ones nearest to it (A-18 AC-11), so that she sees
+ * what it contradicts. For the gate her tool answers states only, so the words in this answer are counted as she is served
+ * them, once, as the least trusted of them. One kept from outside text is told by its id alone while her conversation holds none (AC-12),
+ * and a fact that stood already, by the words she sent, without the source and the quote it was kept with. When nothing can be
+ * counted the fact is kept all the same, and the answer has no words but hers (`nearest` null).
+ */
+function toHer(hub: Hub, kept: Kept, near: readonly Fact[]): Record<string, unknown> {
+  const clean = safeSupervisorTaint(hub) !== 'untrusted';
+  const hidden = (f: Fact) => clean && outsideText(f);
+  const bare = ({ source: _s, quote: _q, ...f }: Fact) => f;
+  const read = [kept.replaced, kept.existing ? kept.fact : null, ...near].filter((f): f is Fact => f !== null && (f === kept.replaced || !hidden(f)));
+  try {
+    if (read.length) recordMemoryRead(hub, lowest(read.map((f) => f.integrity)));
+  } catch (e) {
+    // The write happened and is audited; answer without the others' words rather than serve them uncounted.
+    console.error('[fleet-hub] could not count the facts beside a new one as read:', e instanceof Error ? e.message : e);
+    return { ...kept, fact: kept.existing ? bare(kept.fact) : kept.fact, replaced: kept.replaced && { ...bare(kept.replaced), subject: '', text: '' }, nearest: null };
+  }
+  return {
+    ...kept, fact: kept.existing && hidden(kept.fact) ? bare(kept.fact) : kept.fact,
+    nearest: near.map((f): Fact | Unsaid => (hidden(f) ? { id: f.id, integrity: f.integrity } : f)),
+  };
+}
+
 export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, minSimilarity?: number): void {
   r.route('GET', '/api/memory/search', async (c) => {
     const m = need(memory);
@@ -90,7 +120,7 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
     return { facts };
   });
 
-  r.route('POST', '/api/memory/facts', (c) => {
+  r.route('POST', '/api/memory/facts', async (c) => {
     const m = need(memory);
     const kind = kindOf(c.body.kind) ?? 'note';
     const replaces = c.body.replaces === undefined || c.body.replaces === null ? null : idOf(c.body.replaces, 'replaces');
@@ -106,14 +136,7 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
     const out = refused(() => m.store.remember({ kind, subject, text, author: author(c), replaces, taint, quote, ...(from ?? { source: c.actor === 'human' ? 'page' : 'lysica' }) }));
     if (c.actor === 'supervisor' && !out.existing) shadowGate(hub, c, 'memory.remember', { sessionId: null }, taint);
     if (!out.existing) hub.audit(c.actor, 'memory.remember', {}, { fact: out.fact.id, kind: out.fact.kind, integrity: out.fact.integrity, replaces: out.replaced?.id ?? null });
-    if (c.actor === 'supervisor' && out.replaced) {
-      try { recordMemoryRead(hub, out.replaced.integrity); } catch (e) {
-        // The write happened and is audited; answer without the old fact's words rather than serve them uncounted.
-        console.error('[fleet-hub] could not count the replaced fact as read:', e instanceof Error ? e.message : e);
-        return { ...out, replaced: { ...out.replaced, subject: '', text: '' } };
-      }
-    }
-    return out;
+    return c.actor === 'supervisor' ? toHer(hub, out, await nearest(m.store, m.embedder, out.fact)) : out;
   });
 
   // The owner's alone, by their credential (A-18 AC-8): a fact marked so is found in every domain.

@@ -121,6 +121,20 @@ export class MemoryStore {
     return move('episodes') + move('facts');
   }
 
+  /** The same for many sessions, each with its domain, together or not at all: one write to the disk, however many move. */
+  moveSessions(to: Iterable<readonly [sessionId: string, domain: string | null]>): number {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      let moved = 0;
+      for (const [id, domain] of to) moved += this.moveSession(id, domain);
+      this.db.exec('COMMIT');
+      return moved;
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
   /** Forgets everything a session said and was told (when the owner forgets the session). */
   dropSession(sessionId: string): number {
     return Number(this.db.prepare('DELETE FROM episodes WHERE session_id = ?').run(sessionId).changes);
@@ -226,6 +240,12 @@ export class MemoryStore {
 
   fact(id: number): Fact | null {
     const r = this.db.prepare('SELECT * FROM facts WHERE id = ?').get(id) as Row | undefined;
+    return r ? factOf(r) : null;
+  }
+
+  /** The fact this one replaced, or null: `replaces` names one at most. */
+  replacedBy(id: number): Fact | null {
+    const r = this.db.prepare('SELECT * FROM facts WHERE replaced_by = ?').get(id) as Row | undefined;
     return r ? factOf(r) : null;
   }
 

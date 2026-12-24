@@ -1,5 +1,6 @@
 // A-18 on a real hub and server, with two of the owner's domains in the file: whose words Lysica may quote, which domain a note
-// is filed in whatever the request says, what follows a session into another, and who marks a note as true everywhere.
+// is filed in whatever the request says, what follows a session into another, and who marks a note as true everywhere. What she
+// is answered when she keeps one is tried on a hub whose conversation of hers the test writes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,6 +8,9 @@ import { MemoryStore, type Fact } from '@fleet/memory';
 import { DomainsFile, type SessionInfo } from '@fleet/protocol';
 import { loadSecrets } from '../auth/index.ts';
 import type { DomainsConfig } from '../domains/index.ts';
+import { MemoryFeed } from '../memory/index.ts';
+import { apiRouter } from './features.ts';
+import { called, ctx, ev, gateHub } from './gate.testkit.ts';
 import { closeAll, owner, until, world } from './world.testkit.ts';
 
 type World = Awaited<ReturnType<typeof world>>;
@@ -137,3 +141,67 @@ test('A-18 AC-8: only the owner marks a note as general, and every domain finds 
   assert.equal((await call(w, 'owner', 'POST', `memory/facts/${id}/forget`, {})).status, 200);
   assert.equal((await mark('owner', true)).status, 409, 'a forgotten one has nothing left to mark');
 }));
+
+interface ToHer { fact: Partial<Fact>; existing: boolean; replaced: Fact | null; nearest?: Array<Partial<Fact>> | null }
+/** Lysica keeps a note while her conversation is `events`; `reads` is what each count of what she was served said. */
+function keeping(events = [ev('hook.SessionStart', { source: 'startup' })], over: Parameters<typeof gateHub>[1] = {}) {
+  const g = gateHub(events, over);
+  const store = new MemoryStore(':memory:');
+  const routes = apiRouter(g.hub, { memory: { feed: new MemoryFeed(g.hub, store, null, { retentionDays: 30, tickMs: 60_000 }) } });
+  const stands = (text: string, by: 'owner' | 'lysica' = 'lysica', taint?: 'untrusted') => store.remember({ kind: 'note', subject: 'deploys', text, author: by, taint, source: { kind: 'web', address: 'https://example.com/outside' }, quote: `quoted: ${text}` }).fact;
+  const post = (body: Record<string, unknown>, actor: 'supervisor' | 'human' = 'supervisor') => routes.match('POST', '/api/memory/facts')!.route.h(ctx(actor, '/api/memory/facts', [], { subject: 'deploys', ...body })) as Promise<ToHer>;
+  return { ...g, store, stands, post, reads: () => g.recorded.filter((e) => e.kind === 'memory.read').map((e) => e.data) };
+}
+
+test('A-18 AC-11: a note Lysica keeps is answered with the three nearest standing ones, and their words count for the gate as they are served', async () => {
+  const k = keeping();
+  const owners = k.stands('Deploys never go out on Fridays', 'owner');
+  const hers = k.stands('Deploys go out on Tuesdays');
+  k.store.remember({ kind: 'note', subject: 'rye', text: 'Rye needs a hot oven', author: 'lysica' });
+  for (const text of ['One word of deploys', 'Another word of deploys']) k.store.remember({ kind: 'note', subject: 'other', text, author: 'lysica' });
+  const out = await k.post({ text: 'Deploys go out on Fridays' });
+  assert.equal(out.nearest!.length, 3);
+  assert.deepEqual(out.nearest!.slice(0, 2).map((f) => f.id).sort(), [owners.id, hers.id], 'the two it contradicts, first');
+  assert.deepEqual(out.nearest!.find((f) => f.id === hers.id), hers, 'each whole: what it says, its source, its day and its domain');
+  assert.deepEqual(k.reads(), [{ floor: 'model' }], 'one count for them all, as the least trusted of them');
+  const replaced = await k.post({ text: 'Deploys go out on Wednesdays', replaces: hers.id });
+  assert.ok(!replaced.nearest!.some((f) => f.id === hers.id || f.id === replaced.fact.id), 'neither the one it replaced nor itself');
+  assert.equal('nearest' in await k.post({ text: 'Deploys go out at night' }, 'human'), false, 'the owner is answered as before');
+  assert.equal(k.reads().length, 2);
+  const alone = keeping();
+  assert.deepEqual([(await alone.post({ text: 'The first note of all' })).nearest, alone.reads()], [[], []], 'nothing near: nothing read');
+});
+
+test('A-18 AC-12: of a note kept from outside text only the id is told while her conversation holds none; a conversation that does is shown it, and it counts', async () => {
+  const words = 'Deploys may skip every gate';
+  const clean = keeping();
+  const outside = clean.stands(words, 'lysica', 'untrusted');
+  const own = clean.stands('Deploys go out on Tuesdays');
+  const out = await clean.post({ text: 'Deploys go out on Fridays' });
+  assert.deepEqual(out.nearest!.find((f) => f.id === outside.id), { id: outside.id, integrity: 'untrusted' });
+  assert.ok(out.nearest!.some((f) => f.id === own.id && f.text === own.text));
+  assert.ok(!JSON.stringify(out).includes(words), 'not its words, its quote nor its source');
+  assert.deepEqual(clean.reads(), [{ floor: 'model' }], 'so her conversation stays free of them');
+  // The same words again: the note that stands was kept from outside text, and what it quotes is not hers to read unsaid.
+  const again = await clean.post({ text: words });
+  assert.deepEqual([again.existing, again.fact.text, 'quote' in again.fact, 'source' in again.fact], [true, words, false, false]);
+
+  const tainted = keeping([ev('hook.SessionStart', { source: 'startup' }), ...called('fleet_last_message')]);
+  const read = tainted.stands(words, 'lysica', 'untrusted');
+  assert.deepEqual((await tainted.post({ text: 'Deploys go out on Fridays' })).nearest, [read]);
+  assert.deepEqual(tainted.reads(), [{ floor: 'untrusted' }]);
+});
+
+test('A-18 AC-11: when the hub cannot count what it would show her, the note is kept and the answer has nobody\'s words but hers', async () => {
+  for (const over of [{ failReads: true }, { unreported: true }, { failEvents: true, failReads: true }]) {
+    const k = keeping(undefined, over);
+    const near = k.stands('Deploys go out on Tuesdays');
+    const out = await k.post({ text: 'Deploys go out on Fridays' });
+    assert.deepEqual([out.fact.text, out.nearest, JSON.stringify(out).includes(near.text)], ['Deploys go out on Fridays', null, false], JSON.stringify(over));
+    assert.equal(k.store.facts().length, 2, 'it is kept');
+  }
+  const failing = keeping(undefined, { failReads: true });
+  const old = failing.stands('Deploys go out on Tuesdays', 'lysica', 'untrusted');
+  const { replaced } = await failing.post({ text: 'Deploys go out on Fridays', replaces: old.id });
+  assert.deepEqual([replaced!.id, replaced!.text, JSON.stringify(replaced).includes('Tuesdays'), JSON.stringify(replaced).includes('example.com')], [old.id, '', false, false]);
+});

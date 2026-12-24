@@ -57,6 +57,9 @@
   answering with worker text (high), and a gate failure blocking a memory write (medium); the third found reads served uncounted after a hub restart and a
   usage probe answering with a worker's line (medium); the fourth, untested replaces paths (medium). All fixed with
   tests in the same branch.
+- `memory_remember` answers with the three standing facts nearest to the new one (A-18), so keeping a fact is also a read: a conversation
+  that held only the owner's words counts as `model` once it was shown a fact of hers. One kept from outside text is told by its id alone, so that keeping a fact never makes a conversation `untrusted`
+  (but for the one she asks to replace, whose words the answer has carried since the start).
 - Lysica's `memory_facts`, and `memory_remember` with `replaces`, answer 503 for the moments her computer is reconnecting to the hub, and
   while every session of hers that runs is one the keeper replaced, each refusal saying which (a read is never served without being counted).
 

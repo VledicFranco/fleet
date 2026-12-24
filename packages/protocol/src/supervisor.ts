@@ -9,6 +9,7 @@
  * @fleet/mcp's `states-only.test.ts` feeds each of them planted words to prove it. Among the session tools, a worker's
  * words come only through `fleet_last_message` and `fleet_read_screen`, fenced and labelled; those two are never here, nor
  * are the tools that give its words labelled but not fenced (`memory_search`'s hits, `fleet_workstream`'s outside entries).
+ * `memory_remember` is here for what it does: the kept facts in its answer the hub counts as it serves them (`memory.read`, A-18).
  */
 export const STATES_ONLY_TOOLS = [
   'fleet_status', 'fleet_list_sessions', 'fleet_wait', 'fleet_counts',
