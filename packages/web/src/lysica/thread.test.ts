@@ -306,6 +306,22 @@ test('her earlier conversation did not load and then does, as the hub is back or
   await none.close();
 });
 
+test('her earlier conversation is slow, and comes or does not once somebody reads further up in what the hub greeted with: they stay there and are told of nothing new, as who stands at the first line of her newest answer does', async () => {
+  let history: HistoryLoad = 'loading';
+  const items = (more: number[] = []) => [did, ...[60, 61, 62].map(answer), ...more.map(line)].sort((a, b) => a.id - b.id);
+  for (const by of [['loaded'], ['failed', 'loading', 'loaded']] as const) for (const under of ['lys-trail', 'lys-her']) {
+    history = 'loading';
+    const { p, scroll, show, stands, way } = await readsAt(items, () => history);
+    await scroll(p.down(under) - p.down('lys-thread') - 14);
+    const stood = stands();
+    for (history of by) {
+      await (history === 'loaded' ? show(10, 20, 25) : show());
+      assert.deepEqual([stands(), way()], [stood, null], `${under}, ${by.join(', ')}: ${history}`);
+    }
+    await p.close();
+  }
+});
+
 test('what comes after the words, a sticker or a picture, moves nobody from where they were: the end, the first line of a long answer, a place further up or a note just opened', async () => {
   const idle = { ...her(null), state: 'idle' } as SessionInfo;
   const said = (n: number): ThreadItem[] => Array.from({ length: n }, (_, k): ThreadItem => ({ kind: 'her', id: k + 1, at: '', text: `answer ${k + 1}` }));

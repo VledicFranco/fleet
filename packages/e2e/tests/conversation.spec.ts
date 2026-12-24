@@ -17,12 +17,13 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await fleet?.stop(); });
 
-/** Her page on a phone, with an earlier conversation of ten questions and answers. `first`: before it is opened. */
-async function phone(browser: Browser, size: { width: number; height: number }, first?: (page: Page) => Promise<void>): Promise<Page> {
+/** Her page on a phone, with an earlier conversation of ten questions and answers. `first`: before it is opened. `late`: until when that conversation is on its way. */
+async function phone(browser: Browser, size: { width: number; height: number }, first?: (page: Page) => Promise<void>, late?: Promise<void>): Promise<Page> {
   const ctx = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: size, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   await login(page, fleet);
   await page.route('**/api/sessions/*/events*', async (route) => {
+    await late;
     const res = await route.fetch();
     const body = (await res.json()) as { events: object[] };
     const at = '2026-01-01T09:30:15Z', sessionId = her;
@@ -35,7 +36,7 @@ async function phone(browser: Browser, size: { width: number; height: number }, 
   });
   if (first) { await first(page); await page.reload(); }
   await page.goto(`${fleet.url}/#/lysica`);
-  await expect(page.getByTestId('lys-thread')).toHaveAttribute('data-history', 'loaded');
+  await expect(page.getByTestId('lys-thread')).toHaveAttribute('data-history', late ? 'loading' : 'loaded');
   return page;
 }
 const says = (text: string) => fleet.ok('POST', `/api/sessions/${her}/prompt`, { text });
@@ -93,6 +94,32 @@ test('reading back in her conversation, an answer that comes moves nothing: «Ne
   expect(first.below).toBeLessThan(40);
   await page.screenshot({ path: test.info().outputPath('phone-long-answer.png'), animations: 'disabled' });
   await page.context().close();
+});
+
+test('her earlier conversation is slow to come: who reads further up in what is there by then stays where they are as it does, and nothing says that something new came', async ({ browser }) => {
+  for (const n of [1, 2, 3, 4]) {
+    const words = `found ${n}: ${'some words more of what she found. '.repeat(12)}`.trim();
+    await says(words);
+    await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === `Echo: ${words}`), 20_000, words);
+  }
+  for (const size of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+    let come = () => undefined as void;
+    const page = await phone(browser, size, undefined, new Promise((r) => { come = r; })), thread = page.getByTestId('lys-thread');
+    const answer = page.getByTestId('lys-her').filter({ hasText: 'Echo: found 2' });
+    const under = () => answer.evaluate((e) => Math.round(e.getBoundingClientRect().top - e.closest('.lys-thread')!.getBoundingClientRect().top));
+    await expect(answer).toBeVisible();
+    await page.waitForTimeout(500); // it has opened, and is at rest
+    await thread.evaluate((e, by) => { e.scrollTop += by; }, (await under()) - 60);
+    expect(await under()).toBe(60);
+    await expect(thread).not.toContainText('Question 0?');
+    come();
+    await expect(thread).toHaveAttribute('data-history', 'loaded');
+    await expect(thread).toContainText('Question 0?');
+    await page.waitForTimeout(500);
+    expect(Math.abs((await under()) - 60), `px that it moved at ${size.width}x${size.height}`).toBeLessThanOrEqual(1);
+    await expect(page.getByTestId('lys-new')).toHaveCount(0);
+    await page.context().close();
+  }
 });
 
 test('what she said while the hub was out of reach, there later than newer answers, comes in above them and moves nobody: not who reads on, nor who touched nothing; «New» goes up to the first of it', async ({ browser }) => {

@@ -186,10 +186,10 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
       const next = { to: i?.id ?? null, hers: i?.kind === 'her', above: i !== undefined && isAbove(i, top) };
       setFresh((f) => (f && first(f, next) ? f : next));
     };
-    // It opened as her conversation came: that it is asked for once more, does not come, or then does, moves nobody.
+    // What the hub greeted with is read already while her earlier conversation is on its way: that this comes, does not, or is asked for once more moves only who is at the end.
     const stage = then && then.history !== 'loading' && history !== 'loaded' ? then.history : history;
     if (items.length === 0 && mine === 0) { /* what an empty one says is read from its beginning */ }
-    else if (!then || (then.history !== stage && (then.history === 'loading' || !then.ids.size || from.end))) go(answer, true);
+    else if (!then || (then.history !== stage && (!then.ids.size || from.end))) go(answer, true);
     else if (mine > then.mine) go(null);
     else if (glide.current && Date.now() < glide.current.until) go(now ?? glide.current.to);
     else if (from.end) {
