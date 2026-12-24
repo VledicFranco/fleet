@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react';
 import { CUT, CUT_ELSEWHERE, errorText, lysicaApi, NotKnown, sendPrompt, ui, wsManager, type Sent } from '../data/index.ts';
 import { LINE, noAnswer, speechChunks, speechText, STICKER_LINE, unasked, UNHEARD, UNSENT, type ThreadItem } from './chat.ts';
 import { herStatus, speechStep, takesOrders, type Spoken } from './her.ts';
-import { Recorder, Speaker } from './voice.ts';
+import { MAX_RECORDING_MS, Recorder, Speaker } from './voice.ts';
 
 export const speaker = new Speaker((t) => lysicaApi.speech(t));
 export const recorder = new Recorder();
@@ -34,6 +34,8 @@ export function notReached(e: unknown, line = true): [string, string] {
   const why = errorText(e);
   return [UNSENT, why === CUT && !line ? CUT_ELSEWHERE : why];
 }
+/** Under what the microphone had heard as it shut by itself. */
+export const MIC_SHUT = `The microphone shuts after ${MAX_RECORDING_MS / 1000} seconds, and nothing was sent. Say or write the rest, then send it.`;
 /** The same at her line, where they are back. */
 export const whyBack = (e: unknown): string => (e instanceof NotTaken ? `${e.title}. ${e.message}` : errorText(e));
 

@@ -1,5 +1,6 @@
 // What the owner writes is never a shortcut, wherever the focus went unseen (kit/keys.ts): to Lysica on her page, on the canvas and at a
 // session, in her studio, and while nothing takes it. Space still opens the microphone and Esc still leads out, after a click on Send too.
+// And it goes to her only as the owner sends it: not by an Enter that is the keyboard's own, nor by a microphone that shuts by itself.
 import { test, expect, type Page } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
 import { FakeGemini, FAKE_GEMINI_KEY, FAKE_TRANSCRIPT } from '../src/fake-gemini.ts';
@@ -311,4 +312,60 @@ test('while she sleeps a word on her page is no shortcut, and goes into her line
   await expect(line(page)).toBeEnabled();
   await page.keyboard.type(words);
   await expect(line(page)).toHaveValue(words);
+});
+
+/** What the page hands over for her from now on. */
+const goes = (page: Page): string[] => { const all: string[] = []; page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/prompt')) all.push((r.postDataJSON() as { words: string }).words); }); return all; };
+
+test('an Enter that takes the word the keyboard offers sends nothing, nor does one held down: only the owner\'s own does, and then all of it goes', async ({ page }) => {
+  await settled();
+  await login(page, fleet);
+  const sent = goes(page), keyboard = await page.context().newCDPSession(page);
+  const enter = (windowsVirtualKeyCode: number) => keyboard.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode });
+  const long = `${Array.from({ length: 150 }, (_, i) => `word${i}`).join(' ')}. We need to `;
+  await line(page).click();
+  await page.keyboard.type(long);
+  await keyboard.send('Input.imeSetComposition', { text: 'acc', selectionStart: 3, selectionEnd: 3 });
+  for (const code of [229, 13]) await enter(code);
+  await expect(line(page)).toHaveValue(`${long}acc`);
+  await keyboard.send('Input.insertText', { text: 'accept it' });
+  // Safari tells of that Enter once the word is in, and says whose it was by 229 alone.
+  await line(page).evaluate((e) => e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 229, bubbles: true, cancelable: true })));
+  await expect(line(page)).toHaveValue(`${long}accept it`);
+  expect(sent).toEqual([]);
+  // Refused at once, the words are back while the key is still down.
+  await page.route('**/prompt', (route) => route.fulfill({ status: 409, json: { error: 'she asks something', mark: (route.request().postDataJSON() as { mark: string }).mark } }));
+  await page.keyboard.down('Enter');
+  await expect(page.getByTestId('lys-back')).toBeVisible();
+  for (let i = 0; i < 5; i++) await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(line(page)).toHaveValue(`${long}accept it`);
+  expect(sent).toHaveLength(1);
+  await page.unroute('**/prompt');
+  await page.keyboard.press('Enter');
+  await expect(line(page)).toHaveValue('');
+  await expect.poll(() => sent).toEqual([`${long}accept it`, `${long}accept it`]);
+  await settled();
+});
+
+test('the microphone shuts by itself after 90 seconds and sends nothing: what it heard waits in the line, and goes with the rest once the owner ends that', async ({ page }) => {
+  await settled();
+  await page.clock.install();
+  await login(page, fleet);
+  const sent = goes(page), mic = page.getByTestId('lys-mic');
+  await line(page).fill('We need to');
+  await mic.click();
+  await expect(mic).toHaveAttribute('aria-label', 'Stop and send');
+  await page.waitForTimeout(1000); // the browser's own recorder, which the page's clock does not move, hears something
+  await page.clock.runFor(91_000);
+  await expect(line(page)).toHaveValue(`We need to ${FAKE_TRANSCRIPT}`);
+  await expect(page.getByTestId('lys-back')).toHaveText('The microphone shuts after 90 seconds, and nothing was sent. Say or write the rest, then send it.');
+  expect(sent).toEqual([]);
+  await mic.click();
+  await expect(mic).toHaveAttribute('aria-label', 'Stop and send');
+  await page.waitForTimeout(1000);
+  await mic.click();
+  await expect.poll(() => sent).toEqual([`We need to ${FAKE_TRANSCRIPT} ${FAKE_TRANSCRIPT}`]);
+  await expect(line(page)).toHaveValue('');
+  await settled();
 });

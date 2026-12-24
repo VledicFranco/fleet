@@ -149,6 +149,9 @@ export function createGemini(cfg: GeminiConfig): Gemini {
         contents: [{ parts: [inline(req.audio), { text: transcribePrompt(req.names ?? []) }] }],
         generationConfig: { temperature: 0 },
       });
+      // Broken off (too long, or filtered), it is the first part of what was said, and would go to Lysica as all of it.
+      const end = r.candidates?.[0]?.finishReason;
+      if (end && end !== 'STOP') throw new GeminiError(422, `Gemini did not write down all that was said (${end})`);
       return textOf(r);
     },
     async embed(req) {

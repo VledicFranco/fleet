@@ -108,6 +108,14 @@ test('speak: a WAV answer passes through; transcribe sends the audio and the nam
   assert.doesNotMatch(transcribePrompt([]), /Names/);
 });
 
+test('transcribe: an answer that Gemini broke off is an error that says so, never the first half as if it were all; silence is no error', async () => {
+  const said = (candidate: object) => createGemini({ apiKey: 'k', fetch: stub(200, { candidates: [candidate] }).fetch }).transcribe({ audio: { mimeType: 'audio/webm', data: Buffer.from('opus') } });
+  const words = { content: { parts: [{ text: 'copy the session, we need to acc' }] } };
+  await assert.rejects(said({ ...words, finishReason: 'MAX_TOKENS' }), (e: unknown) => e instanceof GeminiError && e.status === 422 && /MAX_TOKENS/.test(e.message));
+  assert.equal(await said({ ...words, finishReason: 'STOP' }), 'copy the session, we need to acc');
+  assert.equal(await said({ finishReason: 'STOP' }), '');
+});
+
 test('createGemini refuses to start without a key', () => {
   assert.throws(() => createGemini({ apiKey: '' }), /apiKey/);
 });

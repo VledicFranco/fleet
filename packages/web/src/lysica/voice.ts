@@ -161,7 +161,7 @@ export class Recorder extends Emitter {
   getRecording = (): boolean => this.recording;
   static supported(): boolean { return typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia; }
 
-  /** Starts listening, or answers false when it was stopped before the microphone was open. `onLimit` gets the recording if it runs past the limit before stop(). */
+  /** Starts listening, or answers false when it was stopped before the microphone was open. `onLimit` gets the recording if it runs past the limit before stop(): cut wherever the owner was. */
   async start(onLimit: (b: Blob) => void): Promise<boolean> {
     if (this.recording || this.opening) return this.recording;
     const turn = ++this.turn;

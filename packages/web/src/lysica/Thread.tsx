@@ -263,7 +263,7 @@ const Line = memo(function Line({ r, manifest, sid, sticker, row }: { r: Row; ma
   );
   if (r.kind === 'you') return (
     <div ref={own} className="lys-msg you" data-testid="lys-you">
-      <div className="lys-bubble rich"><Rich text={r.text} manifest={manifest} /></div>
+      <div className="lys-bubble rich"><Rich text={r.text} manifest={manifest} />{r.cut && <p className="muted small" data-testid="lys-you-cut">… she has all of it; the rest is in {rest}</p>}</div>
       <Said at={r.at} />
     </div>
   );

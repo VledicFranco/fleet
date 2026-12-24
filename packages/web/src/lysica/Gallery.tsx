@@ -3,7 +3,7 @@
 // her).
 import { useEffect, useState } from 'react';
 import { errorText, lysicaApi, useCommander, type LysicaManifest, type Picture } from '../data/index.ts';
-import { Icon, relTime } from '../kit/index.ts';
+import { composes, Icon, relTime } from '../kit/index.ts';
 import { ArtImage, artUrl } from './Avatar.tsx';
 
 export function Studio({ gemini, onError }: { gemini: boolean; onError: (e: string) => void }) {
@@ -21,7 +21,7 @@ export function Studio({ gemini, onError }: { gemini: boolean; onError: (e: stri
   return (
     <div className="lys-shelf" data-testid="lys-studio">
       <div className="lys-paint">
-        <input value={prompt} onChange={(e) => setPrompt(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void paint(); }}
+        <input value={prompt} onChange={(e) => setPrompt(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !composes(e.nativeEvent)) void paint(); }}
           placeholder={gemini ? 'Describe a picture: subject, setting, light, colours, style…' : 'The studio needs GEMINI_API_KEY on the hub'} disabled={!gemini || busy} data-testid="lys-paint-input" />
         <select value={aspect} onChange={(e) => setAspect(e.target.value)} disabled={!gemini || busy} aria-label="Shape">
           {['1:1', '4:5', '3:4', '16:9', '9:16', '3:2'].map((a) => <option key={a}>{a}</option>)}

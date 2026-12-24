@@ -14,6 +14,9 @@ export const takesLetters = (at: EventTarget | null): boolean => typing(at) && !
 export const writes = (e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey'>): boolean => !e.ctrlKey && !e.metaKey
   && (e.key === 'Dead' || (e.key.length === 1 && e.key !== ' ' && e.key !== '/' && !(e.altKey && /^[a-z0-9]$/i.test(e.key))));
 
+/** Whether a key belongs to the word a keyboard offers or is putting together (a suggestion, an accent, Japanese): Enter takes that word and Esc puts it away. Safari tells of that key once the word is in, by 229 alone. */
+export const composes = (e: Pick<KeyboardEvent, 'isComposing' | 'keyCode'>): boolean => e.isComposing || e.keyCode === 229;
+
 /** The line to Lysica that is on the page: the dock's, or the one on her own page. */
 export const herLine = (): HTMLElement | null => document.querySelector<HTMLElement>(HERS);
 const HERS = '[data-testid="lys-input"]';
@@ -63,7 +66,7 @@ export function followWriting(): () => void {
   const went = (e: Event) => { if (!wrote(e) && !row()?.contains(e.target as Node)) last = null; };
   const pressed = (e: Event) => { brought = null; at = Date.now(); if (!row()?.contains(e.target as Node)) last = null; };
   const key = (e: KeyboardEvent) => {
-    if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target === brought)) brought = null;
+    if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !composes(e) && e.target === brought)) brought = null;
     if (e.key === 'Escape' && !takesLetters(e.target)) last = null;
     if (writes(e) && !wrote(e)) { if (leftIn() === undefined) last = null; else at = Date.now(); } // a letter that comes too late is a shortcut, and so is every one after it
   };

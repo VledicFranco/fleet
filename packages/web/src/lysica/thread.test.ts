@@ -6,7 +6,7 @@ import { createElement } from 'react';
 import { quotedInNote, type FleetEvent, type SessionInfo } from '@fleet/protocol';
 import { NOTE_OPENING } from '@fleet/protocol/browser';
 import { calls, draw, newPage, wait } from '../page.testkit.ts';
-import { actOf, threadFrom, type Pending, type ThreadItem } from './chat.ts';
+import { actOf, PROMPT_CAP, threadFrom, type Pending, type ThreadItem } from './chat.ts';
 import type { HistoryLoad } from './her.ts';
 import { rows, Thread } from './Thread.tsx';
 
@@ -111,4 +111,15 @@ test('when something was said is told without seconds, and with its day when tha
   assert.match(p.text('lys-you') ?? '', /^now(?:\w+ )?\d{1,2}[:.]\d{2}(?!:)\D*$/);
   assert.match(p.text('lys-her') ?? '', /then\p{L}+\.? \d{1,2}[:.]\d{2}(?!:)/u);
   await p.close();
+});
+
+test('a long message of the owner\'s, of which Fleet\'s record keeps the beginning, does not read as one that went out half: she has all of it', async () => {
+  const shown = async (prompt: string) => {
+    const p = await draw(thread(her(null), threadFrom([{ id: 1, at: new Date().toISOString(), kind: 'hook.UserPromptSubmit', data: { prompt, sentBy: 'human' } } as unknown as FleetEvent])));
+    const text = p.text('lys-you-cut');
+    await p.close();
+    return text;
+  };
+  assert.equal(await shown('word '.repeat(500).slice(0, PROMPT_CAP)), '… she has all of it; the rest is in her terminal');
+  assert.equal(await shown('word'), null);
 });

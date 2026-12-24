@@ -1,14 +1,14 @@
 // Talking to Lysica: type (Enter sends, Shift+Enter breaks a line), or tap the moon to speak (tap again, or let go of
-// Space, and what you said is transcribed and sent), attach a picture (it goes to her studio and she can look at it),
-// or send her a sticker. While she works and nothing is written, the stop button stands in the place of Send and interrupts her
+// Space, and what you said is transcribed and sent; a microphone that shuts by itself sends nothing), attach a picture (it goes to her
+// studio and she can look at it), or send her a sticker. While she works and nothing is written, the stop button stands in the place of Send and interrupts her
 // turn: with words in the line, or being said, the button there sends them. `compact` is the canvas's dock: one line, the microphone and send.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { errorText, lysicaApi, named, NotKnown, ui, useDraft, useOnItsWay, type LysicaManifest } from '../data/index.ts';
-import { giveBack, Icon, lineGoes, typing, WhyBack, writes } from '../kit/index.ts';
+import { composes, giveBack, Icon, lineGoes, typing, WhyBack, writes } from '../kit/index.ts';
 import { ArtImage } from './Avatar.tsx';
 import { LINE, noAnswer, STICKER_LINE, UNHEARD, withSaid } from './chat.ts';
 import { useStays } from './stays.ts';
-import { notReached, recorder, taken, useMicrophone, whyBack } from './talk.ts';
+import { MIC_SHUT, notReached, recorder, taken, useMicrophone, whyBack } from './talk.ts';
 import { Recorder } from './voice.ts';
 import { useWriting } from './writing.ts';
 
@@ -68,7 +68,8 @@ export function Composer({ compact = false, away = false, why = null, onSend, on
     await hand(words, typed.current);
   };
 
-  const finishVoice = async (blob: Blob) => {
+  /** `cut`: the microphone shut by itself, maybe in the middle of a word. Only the owner sends: it all waits in the line, for the rest to be said or written. */
+  const finishVoice = async (blob: Blob, cut = false) => {
     if (blob.size < 1200) return; // a tap, not words
     const begun = recorder.since;
     setTranscribing(true);
@@ -77,13 +78,13 @@ export function Composer({ compact = false, away = false, why = null, onSend, on
       if (!said) return;
       let words = said;
       setText((now) => { const all = withSaid(text, now, said); words = all.words; return all.stays; });
-      await hand(words, begun);
+      if (cut) { typed.current = begun; putBack(words, MIC_SHUT); } else await hand(words, begun);
     } catch (e) { onError('She did not hear that', errorText(e)); } finally { setTranscribing(false); }
   };
 
   const toggleMic = async () => {
     if (recorder.recording || recorder.opening) { await finishVoice(await recorder.stop()); return; }
-    try { await recorder.start((b) => void finishVoice(b)); } catch (e) { onError('The microphone did not open', errorText(e)); }
+    try { await recorder.start((b) => void finishVoice(b, true)); } catch (e) { onError('The microphone did not open', errorText(e)); }
   };
 
   // A microphone that is open can be shut here, also while the hub has not said yet that there is a voice.
@@ -162,7 +163,11 @@ export function Composer({ compact = false, away = false, why = null, onSend, on
         {says}
         <textarea ref={box} value={text} rows={1} hidden={says !== null && !text} aria-label={named('Tell Lysica what you need')} placeholder={hearing ? 'Listening…' : transcribing ? 'Writing down what you said…' : named(compact ? 'Ask Lysica…' : 'Tell Lysica what you need…')}
           onChange={(e) => { if (!text) typed.current = Date.now(); setText(e.target.value); }} disabled={off} onBlur={left}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } if (e.key === 'Escape') { if (giveBack(box.current)) e.preventDefault(); else if (busy) onStop(); } }}
+          enterKeyHint="send" onKeyDown={(e) => {
+            if (composes(e.nativeEvent)) return;
+            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!e.repeat) void send(); } // held down it is one Enter
+            if (e.key === 'Escape') { if (giveBack(box.current)) e.preventDefault(); else if (busy) onStop(); }
+          }}
           data-testid="lys-input" />
         <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => void attach(e.target.files?.[0])} />
         {!compact && <button className="icon-btn" onClick={() => file.current?.click()} disabled={disabled || uploading} title="Show her a picture" aria-label="Attach a picture"><Icon name={uploading ? 'clock' : 'folder'} /></button>}

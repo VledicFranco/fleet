@@ -27,7 +27,7 @@ as long), so a hung Gemini becomes a `GeminiError` 504, not a stuck request.
 How Fleet words its asks (`prompts.ts`): an edit locks Image 1 and makes exactly one change ("Change nothing else",
 Mili's guide §4); a transcription is exact, in the spoken language, with names as spelling hints. What an answer
 means (`client.ts`): the last non-draft picture, the grounded sources, audio as a WAV a browser plays (`wav.ts`), and a
-refusal as a status: 400 bad ask, 402 out of credit, 422 nothing came back (with Gemini's reason), 429 slow down, 502
+refusal as a status: 400 bad ask, 402 out of credit, 422 nothing came back, or a transcription broken off (with Gemini's reason), 429 slow down, 502
 unreachable or failing, 504 too slow.
 
 ## Inside

@@ -13,7 +13,7 @@ export const PROMPT_CAP = 2000;
 export const REPLY_CAP = 4000;
 
 export type ThreadItem =
-  | { kind: 'you'; id: number; at: string; text: string }
+  | { kind: 'you'; id: number; at: string; text: string; cut?: boolean }
   | { kind: 'her'; id: number; at: string; text: string; cut?: boolean }
   | Act
   | { kind: 'ask'; id: number; at: string; tool: string; detail: string }
@@ -86,7 +86,7 @@ const chosenIn = (note: string): string => (/(?:»; that option |^The owner chos
 function promptItem(e: FleetEvent, prompt: string, sentBy: unknown, answer: unknown): ThreadItem {
   const at = { id: e.id, at: e.at, ...(prompt.length >= PROMPT_CAP ? { cut: true } : {}) };
   if (sentBy === 'system') return { kind: 'note', ...at, text: prompt.startsWith(NOTE_FROM_FLEET) ? prompt.slice(NOTE_FROM_FLEET.length) : prompt, ...(answer ? { answer: chosenIn(prompt) } : {}) };
-  if (sentBy === 'human' || (sentBy === undefined && !prompt.includes(NOTE_FROM_FLEET))) return { kind: 'you', id: e.id, at: e.at, text: prompt };
+  if (sentBy === 'human' || (sentBy === undefined && !prompt.includes(NOTE_FROM_FLEET))) return { kind: 'you', ...at, text: prompt };
   return { kind: sentBy === 'supervisor' ? 'hers' : 'unsigned', ...at, text: prompt };
 }
 

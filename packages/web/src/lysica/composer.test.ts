@@ -6,6 +6,7 @@ import { ApiError, type LysicaManifest } from '../data/index.ts';
 import { calls, draw, happens, hub, microphone, newPage, seen, wait, type Drawn } from '../page.testkit.ts';
 import { Composer } from './Composer.tsx';
 import { NotTaken, recorder, speaker } from './talk.ts';
+import { MAX_RECORDING_MS } from './voice.ts';
 
 microphone();
 
@@ -270,5 +271,60 @@ test('while she works and the owner speaks to her, the button beside the empty l
   await wait(100);
   assert.deepEqual([recorder.recording, sent, stopped, box(p)], [false, ['also the lamps'], 0, '']);
   assert.notEqual(p.text('lys-stop'), null);
+  await p.close();
+});
+
+/** A key in the line, as the browser tells of it. Whose it is then: the page's, or the browser's, which writes with it. */
+const press = async (p: Drawn, key: string, native: { repeat?: boolean; isComposing?: boolean; keyCode?: number }) => {
+  let whose = 'browser';
+  await p.fire('lys-input', 'onKeyDown', { key, shiftKey: false, repeat: native.repeat ?? false, nativeEvent: native, preventDefault: () => { whose = 'page'; } });
+  return whose;
+};
+
+test('an Enter that takes the word a keyboard offers sends nothing, also in Safari, which tells of it once the word is in, nor does one still held down; the next one sends', async () => {
+  const p = await draw(line('panel', false, true, false, true));
+  await type(p, 'we need to acc');
+  for (const native of [{ isComposing: true, keyCode: 13 }, { isComposing: true, keyCode: 229 }, { isComposing: false, keyCode: 229 }]) {
+    assert.equal(await press(p, 'Enter', native), 'browser', JSON.stringify(native));
+    await press(p, 'Escape', native);
+  }
+  assert.deepEqual([sent, stopped, box(p)], [[], 0, 'we need to acc'], 'and Esc, which puts the offered word away, stops nobody');
+  assert.equal(await press(p, 'Enter', { keyCode: 13, repeat: true }), 'page', 'held down it breaks no line either');
+  assert.deepEqual([sent, box(p)], [[], 'we need to acc']);
+  assert.equal(await press(p, 'Enter', { keyCode: 13 }), 'page');
+  assert.deepEqual([sent, box(p)], [['we need to acc'], '']);
+  await p.close();
+});
+
+for (const compact of [true, false]) {
+  test(`the microphone shuts by itself after its 90 seconds, in the middle of a word: nothing is sent, and what it heard waits in the line for the rest (${compact ? 'dock' : 'panel'})`, async () => {
+    const heard = ['copy the session, we need to acc', 'accept it'];
+    hub.set('/api/lysica/transcribe', () => ({ text: heard.shift() }));
+    const p = await draw(line('one', compact));
+    await type(p, 'in the notes repo:');
+    await p.tap('lys-mic');
+    await wait(MAX_RECORDING_MS + 100);
+    assert.deepEqual([recorder.recording, sent, box(p)], [false, [], 'in the notes repo: copy the session, we need to acc']);
+    assert.match(p.text('lys-back') ?? '', /90 seconds.*nothing was sent/);
+    await p.tap('lys-mic');
+    await p.tap('lys-mic');
+    await wait(50);
+    assert.deepEqual([sent, box(p), p.text('lys-back')], [['in the notes repo: copy the session, we need to acc accept it'], '', null], 'the rest is said, and it goes whole');
+    await p.close();
+  });
+}
+
+test('Space held past the microphone\'s 90 seconds sends nothing as it is let go, and what was written meanwhile stays beside what was heard', async () => {
+  hub.set('/api/lysica/transcribe', () => ({ text: 'we need to acc' }));
+  const p = await draw(line('panel'));
+  const space = (what: string) => happens(what, { code: 'Space', key: ' ', target: { matches: () => false, isContentEditable: false }, preventDefault: () => undefined });
+  await space('keydown');
+  await wait(1000);
+  await type(p, 'and the lamps');
+  await wait(MAX_RECORDING_MS);
+  await space('keyup');
+  await wait(50);
+  assert.deepEqual([recorder.recording, sent, box(p)], [false, [], 'we need to acc\nand the lamps']);
+  await type(p, '');
   await p.close();
 });
