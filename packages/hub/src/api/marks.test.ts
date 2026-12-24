@@ -174,7 +174,43 @@ test('a Stop, or keys typed into its terminal, after a message was first sent: s
       await back.left();
       const older = await w.node('idle', { refuse: OLDER });
       assert.match(String((await send({ ...IT, mark: 'm3', age: Date.now() - at })).body.error), why);
-      assert.deepEqual([asked(older), (await send({ ...IT, mark: 'm4' })).status, asked(older)], [[], 200, ['build it', 'build it']]);
+      assert.deepEqual([asked(older), (await send({ ...IT, mark: 'm4' })).status, asked(older)], [['?'], 200, ['?', 'build it', 'build it']]);
+    } finally { await w.done(); }
+  }
+});
+
+test('a hub that lost its record of a message, with a backup restored over it, asks the computer before it refuses the message itself, for a Stop, for keys or for what its session asks: what was typed is never said not to have been', async () => {
+  for (const [what, body, no] of [['interrupt', {}, /^A Stop came after/], ['keys', { data: 'rm -rf bu' }, /^Keys came into its terminal/], [null, {}, /^It asks for a permission/]] as const) {
+    const w = await world();
+    try {
+      const results: Record<string, unknown> = {}, n = await w.node('idle', { results }), send = await asOwner(w), kept = w.db.state('prompts.marks', (v) => v as object);
+      const state = async (is: 'idle' | 'awaiting-permission') => { n.session(is); await n.heard(); };
+      for (const [mark, became, told, records] of [
+        ['m1', { accepted: true }, { status: 200, body: { accepted: true, mark: 'm1' } }, 2],
+        ['m2', { refused: 'It is in shell mode' }, { status: 409, body: { error: 'It is in shell mode', mark: 'm2' } }, 2],
+        ['m3', { unknown: true }, { status: 409, body: { ...UNKNOWN.body, mark: 'm3' } }, 1],
+        ['m4', null, null, what ? 2 : 1],
+      ] as const) {
+        await state('idle');
+        const words = `build ${mark}`, at = Date.now();
+        results['session.marked'] = { accepted: true };
+        assert.equal((await send({ words, mark })).status, 200);
+        kept.delete(mark);
+        await sleep(5);
+        if (what) assert.equal((await send(body, undefined, what)).status, 200); else await state('awaiting-permission');
+        await sleep(5);
+        results['session.marked'] = became;
+        const before = asked(n).length, got = await send({ words, mark, age: Date.now() - at });
+        delete got.body.refusedEvent;
+        if (told) assert.deepEqual(got, told, `${what} ${mark}`); else { assert.deepEqual([got.status, got.body.unknown], [409, undefined]); assert.match(String(got.body.error), no); }
+        assert.deepEqual([asked(n).slice(before), written(w).filter((e) => (e as { text?: string }).text === words).length], [['?'], records], `${what} ${mark}: asked once, not typed again`);
+      }
+      // The hub that was started with the backup asks no computer that is still on its way back to it.
+      n.close();
+      await n.left();
+      assert.deepEqual(await send({ words: 'build it', mark: 'm5', age: 5000 }), { status: 504, body: { error: 'not sent yet: Fleet has just started, and its computer is not back' } });
+      const back = await w.node('awaiting-permission', { results: { 'session.marked': { accepted: true } } });
+      assert.deepEqual([(await send({ words: 'build it', mark: 'm5', age: 5000 })).status, asked(back)], [200, ['?']]);
     } finally { await w.done(); }
   }
 });
@@ -182,7 +218,7 @@ test('a Stop, or keys typed into its terminal, after a message was first sent: s
 test('a session that was stopped for good after a message was sent, and started again, is not told it; its computer hears how long ago one was sent, for the keys it knows of', async () => {
   const w = await world();
   try {
-    const n = await w.node('idle'), send = await asOwner(w), at = Date.now();
+    const results: Record<string, unknown> = {}, n = await w.node('idle', { results }), send = await asOwner(w), at = Date.now();
     await send({ ...IT, age: 5000 });
     const age = Number(n.calls.at(-1)!.params.age);
     assert.ok(age >= 5000 && age < 15_000, `${age}`);
@@ -190,6 +226,7 @@ test('a session that was stopped for good after a message was sent, and started 
     await send({ ...IT, mark: 'm2', age: 10 });
     assert.ok(Number(n.calls.at(-1)!.params.age) >= 60_000, 'this hub had it before the page says');
     await sleep(5);
+    results['session.marked'] = null; // it never had the next
     const { base, cookie } = await owner(w);
     assert.equal((await fetch(`http://${base}/api/sessions/s-n1`, { method: 'DELETE', headers: { cookie } })).status, 200);
     assert.match(String((await send({ ...IT, mark: 'm3', age: Date.now() - at })).body.error), /^A Stop came/);

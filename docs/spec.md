@@ -1683,6 +1683,8 @@ first prompt is sent again by nobody, and its timeline says «First prompt was n
   `Keys came into its terminal after this was sent, …` where this hub passed them on, else by its computer, which is told the age too.
 - **What the hub keeps** (state `prompts.marks`, for 7 days, and until the next message with a mark comes; both hubs of a release change it): the session, when, the answer, and a SHA-256 of the words, by which it refuses a mark that comes with other words or for another
   session (409); of what is sent to a login or at a setup screen no hash either. It is written before anything is typed: where it cannot be, 507, and nothing is typed. In what waits in Lysica's `prompts.sent` a message sent again stands once, and no more once it is known that it was not typed.
+- **Before the hub refuses a message itself** that has an `age` and of which it has no record (for a Stop, for keys, for what its session asks), it asks the computer what became of it: the record may be gone with a backup that was restored over it. What the computer knows of it is the
+  answer then. In the first 20 s of a hub it waits for that computer (504, above); where it is away after that, or knows no marks, the refusal stands.
 - **Where the hub does not know**, for the one before it ended between the typing and its answer or the line to the computer broke, it asks the node before it looks at
   anything else, since the message may be what changed what its session takes. The node has the marks it was given in `marks.json`, written before it types and once it is known what became of each. It
   answers what the first got, and the hub then writes the `audit.prompt` the first did not (nor the hub before it, during a release); or that it never had this mark, and then the message goes in now, by all the rules for a prompt.
@@ -1710,9 +1712,10 @@ Known limits:
 - A computer of an older release cannot be asked: where its link broke, or the hub ended, before its answer came, nobody can tell, and the words are back though they may have been read.
 - A message to a login or at a setup screen is not kept: a page thrown away before its answer came says nothing of it.
 - The tab a message was sent from has a quarter of a second to say what became of it before another tab does. Where it hears of a refusal later than that, both put the words back, so that they stand there twice.
-- A message that a restored backup of the hub's data no longer has is said never to have arrived when it is asked for after 10 minutes: its computer is asked only about a mark the hub knows. Before that it is not typed twice where
-  its computer is of this release or later, and so knows it.
+- A message that a restored backup of the hub's data no longer has is said never to have arrived when it is asked for after 10 minutes: its computer is asked only about a mark the hub knows. Before that it is not typed twice, and not
+  said to be refused though it was typed, where its computer is there and of this release or later, and so knows it.
 - A Stop or keys that come while a message is itself on its way over a slow network do not win over it: its `age` is that of the moment it left the page, so what the network then takes is not in it.
+  The other way round, a Stop pressed before a message but slower on its way wins over that message when it is sent again: of the Stop the hub knows only when it arrived. Then nothing was typed, the words are back with a reason that is not true («A Stop came after this was sent»), and it takes one more tap.
 - Keys typed into its terminal before this hub started are known to its computer alone, and one of an older release does not look for them: there the message goes in behind them.
 - A computer whose power is cut can lose the marks it wrote last, with nothing damaged (they are not forced to its disk): a message it had just typed, and whose answer the hub had not heard, is then typed again.
 - A refusal of a message to a session that is gone is said in its toast alone, with 200 characters of its words: its box cannot be opened any more.

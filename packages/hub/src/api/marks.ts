@@ -3,7 +3,8 @@
 // ADR-016), and never its words. Where this hub does not know, for the one before it died, or the line to the computer broke, the computer
 // does: the mark went there with the words (node session/marks.ts). A node of an older release knows no marks: a message goes there once,
 // and what no answer of its tells of, nobody can. Refused, it was not typed; `unknown`, nobody can tell. An answer that stands has the mark.
-// Sent again it is still as old as it is: a Stop, or keys typed into its session's terminal since, came after it, and refuse it.
+// Sent again it is still as old as it is: a Stop, or keys typed into its session's terminal since, came after it, and refuse it. This hub may
+// have lost its record of one (a backup restored over it): what it refuses itself it says only once the computer never had it, or cannot say.
 import crypto from 'node:crypto';
 import { z } from '@fleet/plugin-kit';
 import { MARK_KEPT_MS, MARK_LATE_MS, MessageMark, type Actor, type RpcResults, type SessionInfo } from '@fleet/protocol';
@@ -117,13 +118,31 @@ export class Marks {
     return stop && Date.parse(stop.at) > sentAt ? STOPPED : (this.hub.terminalTyped.get(id) ?? 0) > sentAt ? KEYS_SINCE : null;
   }
 
-  private async first(mark: string, first: Kept, m: Mine, send: Send): Promise<Told> {
+  /** What its computer knows of it; null: it never had it. */
+  private ask(mark: string, s: SessionInfo, m: Mine): Promise<RpcResults['session.marked']> { return this.hub.rpc(s.nodeId, 'session.marked', { sessionId: s.id, mark, age: since(m.sentAt) }); }
+
+  /** That, written down as the answer it is. */
+  private async heard(first: Kept, s: SessionInfo, m: Mine, r: NonNullable<RpcResults['session.marked']>): Promise<Told> {
+    try { return await recorded(this.hub, 'human', s, { text: m.text, hides: first.hides ?? null, since: first.at }, async () => answered(r)); } catch (e) {
+      if (e === NOBODY_KNOWS) return UNKNOWN;
+      throw e;
+    }
+  }
+
+  /** `asked`: its computer said that it never had it, or it was never sent before. */
+  private async first(mark: string, first: Kept, m: Mine, send: Send, asked = m.sentAt >= first.at): Promise<Told> {
     let given = false, old = false;
+    const isBack = (s: SessionInfo) => { if (!this.hub.nodes.get(s.nodeId)?.online && Date.now() < this.hubStartedAt + REDIAL_MS) throw REDIALS; };
+    const had = async (s: SessionInfo) => { if (asked) return null; isBack(s); return this.ask(mark, s, m).catch(() => null); };
     const type = async (s: SessionInfo): Promise<Answer> => {
-      if (!this.hub.nodes.get(s.nodeId)?.online && Date.now() < this.hubStartedAt + REDIAL_MS) throw REDIALS;
+      isBack(s);
       given = true;
       const came = this.meanwhile(s.id, m.sentAt);
-      if (came) throw new HttpError(409, came, true);
+      if (came) {
+        const r = await had(s);
+        if (r) return answered(r);
+        throw new HttpError(409, came, true);
+      }
       return this.hub.prompts.marked(s, m.text, mark, async () => {
         const to = { sessionId: s.id, text: m.text };
         try { return answered((await this.hub.rpc(s.nodeId, 'session.marked', { ...to, mark, age: since(m.sentAt) })) ?? { unknown: true }); } catch (e) { if (!olderNode(e)) throw e; }
@@ -132,9 +151,14 @@ export class Marks {
         return this.hub.rpc(s.nodeId, 'session.submit', to);
       });
     };
-    try { return await send(type); } catch (e) {
-      if (e === REDIALS) { this.kept.delete(mark); throw e; } // nobody has it: sent again it is the first
-      if (e instanceof HttpError && !given) return { status: e.status, body: { error: e.message } }; // the hub's own refusal, before anybody was asked
+    /** The hub's own refusal, before anybody was asked. */
+    const refused = async (e: unknown): Promise<Told> => {
+      if (!(e instanceof HttpError) || given || e === REDIALS) throw e;
+      const s = this.hub.sessions.get(m.session), r = s && await had(s);
+      return r ? this.heard(first, s, m, r) : { status: e.status, body: { error: e.message } };
+    };
+    try { return await send(type).catch(refused); } catch (e) {
+      if (e === REDIALS) { this.kept.delete(mark); throw e; } // nobody was given it here: sent again it is judged as now
       if (e === NOBODY_KNOWS || old) return UNKNOWN;
       throw e;
     }
@@ -148,16 +172,13 @@ export class Marks {
       return UNKNOWN;
     }
     let r: RpcResults['session.marked'];
-    try { r = await this.hub.rpc(s.nodeId, 'session.marked', { sessionId: s.id, mark, age: since(m.sentAt) }); } catch (e) {
+    try { r = await this.ask(mark, s, m); } catch (e) {
       if (m.late || (e instanceof HttpError && e.unsent && e.status !== 503)) return UNKNOWN; // it knows neither the mark nor, maybe, the session any more
       throw notYet();
     }
     const told = this.kept.get(mark)?.became; // the hub before this one heard it meanwhile, and wrote it down
     if (told) return told;
-    if (r === null) return m.late ? NEVER : this.first(mark, first, m, send); // it never got there
-    try { return await recorded(this.hub, 'human', s, { text: m.text, hides: first.hides ?? null, since: first.at }, async () => answered(r)); } catch (e) {
-      if (e === NOBODY_KNOWS) return UNKNOWN;
-      throw e;
-    }
+    if (r === null) return m.late ? NEVER : this.first(mark, first, m, send, true); // it never got there
+    return this.heard(first, s, m, r);
   }
 }
