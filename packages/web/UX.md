@@ -87,8 +87,9 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
   «Life» left, the computers right, the engine room below both. Her lines run down between the columns and turn off to
   each zone's name.
 - **A low window** (a phone on its side) has them in one row, at most three cards high: «Life» and her board to her left,
-  the computers and the engine room to her right. The count of what waits stands beside the dock and opens over the canvas. Open, it ends above the dock, of whose words one line
-  stands there meanwhile: no answer is ever under her line. Up to 480 px wide (two apps on one phone's screen) the dock takes what the count and the camera's button leave.
+  the computers and the engine room to her right. The count of what waits stands beside the dock and opens over the canvas. Open, it ends above the dock, where meanwhile
+  one line of her words stands, two of why she cannot wake and two of what is being written: no answer is ever under her line.
+  Up to 600 px wide (two apps on one phone's screen, a small phone on its side) the dock takes what the count and the camera's button leave.
   In both of these shapes every card is one row; the rest is read opened. Here her lines run behind the zones, amber ones
   too: over them they would cross the names of the zone before.
 - **Three distances.** A distance is left a little later than it is entered, so a slow pinch never flickers.
@@ -233,7 +234,7 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   has the hour, else in Claude Code's words with the zone it says it in, for that is her computer's; that no other account is
   free, where none is, or which one only has to log in, and no other account is ever promised. New session says the same of each used-up account, not that one has to log in.
   The hub out of reach: «Out of reach» on her page as in the dock, and what needs the hub is off. She cannot wake: the dock says
-  why in full, her page once, and «Try now» is there only while an account with usage left is on a computer that is online.
+  why in full (but under a tray opened in a low window), her page once, and «Try now» is there only while an account with usage left is on a computer that is online.
 - Who a commander is, is said to the owner in a few words, not in those written to her; one the owner made keeps their own. On a
   phone every choice is in sight at once. A dialog where a tap on a choice is all there is to do has no «Done»: its cross closes it.
 - A failure's toast says what did not happen («She could not be woken»), with the reason under it. Where there is too little room
