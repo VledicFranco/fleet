@@ -43,6 +43,22 @@ test('A-18 AC-1: a source has five forms, a quote 300 characters, and neither ho
   assert.equal(m.facts().length, 1, 'a refused note leaves nothing');
 });
 
+test('A-18 AC-1: an address with a key in it is refused by what its parameter is called, however that is written; one whose name may mean something else, by a value that looks like a key', () => {
+  const at = (rest: string) => readSource(`https://example.com/${rest}`);
+  const KEY = 'a1b2c3d4e5f60718'; // sixteen letters and digits
+  for (const named of ['?api%5Fkey=abcdefgh', '?api_key=abcdefgh', '?%61uth=abcdefgh', '?credentials=abcdefgh', '?authorization=abcdefgh', '?tokens=abcdefgh', '?token=abcdefgh', '?hmac=abcdefgh', '?a=1?api_key=abcdefgh',
+    '#/back?a=1?sig=abcdefgh', '?user[password]=abcdefgh', '?privateKey=abcdefgh', '?next=https%3A%2F%2Fexample.com%2F%3Faccess_token%3Dabcdefgh', '?password=p%26ssw0rd', '?api%5Fkey=p%26ssw0rd', '/a;jwt=abcdefgh']) {
+    assert.throws(() => at(named), refusal('secret', /without/), named);
+  }
+  for (const maybe of ['key', 'spaceKey', 'pageToken', 'next_page_token', 'my%20key', 'max_tokens']) {
+    assert.throws(() => at(`?${maybe}=${KEY}`), refusal('secret', /without/), maybe);
+    for (const plain of ['ENGINEERING', 'overview', 'CAUQAA', 'chapter-of-the-oven', KEY.slice(1), 'pan-de-cada-a%C3%B1o']) assert.equal(at(`?${maybe}=${plain}`).kind, 'web', `${maybe}=${plain}`);
+  }
+  for (const other of ['author', 'gridToken', 'keyword', 'tokenizer', 'hmacs']) assert.equal(at(`?${other}=abcdefgh`).kind, 'web', other);
+  for (const other of ['monkey', 'q', 'id']) assert.equal(at(`?${other}=${KEY}`).kind, 'web', `${other}: a key under another name is not seen`);
+  for (const whole of ['?a=%', '?%E0%A4%A=1', '?a=%ZZ&b', 'token=abcdefgh/a?b=1', '?=abcdefgh']) assert.equal(at(whole).kind, 'web', `${whole}: read all the same`);
+});
+
 test('A-18 AC-7: a note from the owner or a session quotes words Fleet recorded from them, or is refused with the reason', () => {
   const m = new MemoryStore(':memory:');
   m.addEpisode(told('Deploys only on Wednesdays,\n  from now on.  The café opens at 7.'));

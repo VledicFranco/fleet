@@ -916,8 +916,9 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   words of a prompt, which may repeat what the worker answered. The owner's
   words never lift one. Nothing checks a quote from a task, a workstream or a web page, nor one in a fact the owner writes; a task's that its
   session did say takes the day of those words all the same. Without a quote such a fact is trusted as her conversation is. Secret-shaped
-  text in either is refused, and so is an address with a parameter whose name says it is a key (`access_token`, `X-Amz-Signature`, `sig`); a key in
-  its path, or under another name, is not seen. Forgetting a session leaves the facts kept from it, quotes included: each is forgotten by itself.
+  text in either is refused, and so is an address with a parameter (after a `?`, `&`, `#` or `;`, percent-encoded or not, also in an address inside a value) whose name says it is a key
+  (`access_token`, `X-Amz-Signature`, `sig`) and whose value has 6 characters or more. A name that ends in any other `key` or `token` (`key`, `spaceKey`, `pageToken`) may
+  mean something ordinary: it is refused when its value has 16 characters or more and a digit, so a shorter key there is not seen, nor is one in the path or under another name. Forgetting a session leaves the facts kept from it, quotes included: each is forgotten by itself.
   A fact that stands keeps the source it has when the same words come again (`existing`), unless `replaces` names it and the new one names a source.
 - **Domains** (ADR-021): an episode is kept in the domain the hub has its session in, and a fact in that of the session it names or of
   the one its task ran in (a session gone from the list left it on its episodes), whatever the request names. A fact from
