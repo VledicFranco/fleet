@@ -179,12 +179,15 @@ export const newestId = (items: readonly { id: number }[]): number => items.redu
 export function threadFrom(events: FleetEvent[]): ThreadItem[] {
   const seen = new Set<number>();
   const out: ThreadItem[] = [];
-  /** What came of her questions before the hook that she asked, which her computer holds back while its link is down: that hook is the next of hers. */
+  /** What came of her questions before the hook that she asked, which her computer holds back while its link is down: that hook is the next that she asked,
+   * whatever else of hers it held back before it. No time tells them apart: the record has the hub's clock, and a hook that of her computer. */
   let early: FleetEvent[] = [];
+  /** How many of her questions began here and have not ended. */
+  let open = 0;
   for (const e of [...events].sort((a, b) => a.id - b.id)) {
     if (seen.has(e.id)) continue;
     seen.add(e.id);
-    const d = e.data ?? {}, came = cameOf(e), had = out.length;
+    const d = e.data ?? {}, came = cameOf(e), asks = bareTool(str(d.tool)) === ASKS;
     if (came) {
       // In place of her going to ask: the last one it can have come of, for each has its own and the others wait for theirs, or were refused.
       const at = out.findLastIndex((i) => i.kind === 'act' && i.tool === ASKS && i.label === actOf(ASKS).label && cameOfIt(e, i.detail));
@@ -192,15 +195,19 @@ export function threadFrom(events: FleetEvent[]): ThreadItem[] {
       out.push({ kind: 'act', id: e.id, at: e.at, tool: ASKS, ...came });
       continue;
     }
-    const its = e.kind === 'hook.PreToolUse' && bareTool(str(d.tool)) === ASKS ? early.find((r) => cameOfIt(r, str(d.input))) : undefined;
-    if (its) { early = early.filter((r) => r !== its); continue; }
+    // One that ends without having begun here is older than what the page has: its record waits for no other.
+    if (asks && (e.kind === 'hook.PostToolUse' || e.kind === 'hook.PostToolUseFailure')) { if (open) open--; else early.shift(); continue; }
+    if (asks && e.kind === 'hook.PreToolUse') {
+      open++;
+      const its = early.find((r) => cameOfIt(r, str(d.input)));
+      if (its) { early = early.filter((r) => r !== its); continue; }
+    }
     if (e.kind === 'hook.UserPromptSubmit') { if (str(d.prompt).trim()) out.push(promptItem(e, str(d.prompt), d.sentBy, d.ownerAnswer)); }
     else if (e.kind === 'hook.Stop' && str(d.lastMessage).trim()) out.push({ kind: 'her', id: e.id, at: e.at, text: str(d.lastMessage), ...(str(d.lastMessage).length >= REPLY_CAP ? { cut: true } : {}) });
     else if (e.kind === 'hook.PreToolUse' && str(d.tool)) out.push({ kind: 'act', id: e.id, at: e.at, tool: bareTool(str(d.tool)), ...actOf(str(d.tool)), detail: str(d.input) });
     else if (e.kind === 'hook.PermissionRequest') out.push({ kind: 'ask', id: e.id, at: e.at, tool: bareTool(str(d.tool)), detail: str(d.input) });
     else if (e.kind === 'hook.StopFailure') out.push({ kind: 'error', id: e.id, at: e.at, text: str(d.message) || str(d.error) || 'Her turn stopped with an error.' });
     else if (e.kind === 'audit.prompt' && e.actor === 'human' && str(d.refused)) out.push({ kind: 'error', id: e.id, at: e.at, text: `Your message${str(d.text) ? ` «${str(d.text)}»` : ''} was not sent: ${str(d.refused)}` });
-    if (out.slice(had).some((i) => i.kind === 'act' || isPrompt(i))) early = []; // whatever she asks after that is another question
   }
   return out;
 }

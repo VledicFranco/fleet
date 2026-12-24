@@ -1423,7 +1423,9 @@ The owner's yes to a kind of act, so that the next one is done and not asked (`d
   `rule.failed` `{rule, error, unsure?}`. On her own session, once the worker's computer answered or nobody can tell: `rule.used` `{rule, worker, name, failed?, unsure?}`. By that
   and by the `audit.card.create` of a card of hers her conversation says what came of a `fleet_card_ask`: «Ended a worker under a rule of yours», with its name, or «Asked you on a card»; until then, and where
   neither came of it (it was refused, she asks that already, the hub died over it), «Went to ask you». That is one line for one question, also where the hook that she asked comes after the record, held back
-  while her computer's link was down. A hook holds the names of what the question was given and not its words, so of two questions open at once an act is told in place of the last that named one (`act`), a card of the last.
+  while her computer's link was down with whatever else of hers waited there: a record without its question belongs to the next one she asked that it can have come of, unless the end of its own (`PostToolUse`,
+  `PostToolUseFailure`) comes first, as where the page's part of the conversation begins just after it. Where neither ever comes, that next one has no «Went to ask you». A hook holds
+  the names of what the question was given and not its words, so an act comes only of a question that named one, and of two questions open at once an act is told in place of the last that named one (`act`), a card of the last.
 
 ## The owner's week (H-12)
 How long the owner looked at Fleet, what was asked of them and what the supervisor did. Code: `packages/hub/src/measure/` and

@@ -54,7 +54,7 @@ test('H-10 AC-2: her conversation says what came of what she asked as the hub lo
   assert.deepEqual(says(asks(1)), [went], 'while it runs it is true of both');
   assert.deepEqual(says(asks(1), used(2), ev(3, 'hook.PostToolUse', { tool })), [ended], 'no card was made, and none is spoken of');
   assert.deepEqual(says(asks(1), card(2), ev(3, 'hook.PostToolUse', { tool })), [made]);
-  const wentWith = (more: string) => ['Went to ask you', given(more)], done = (id: number) => ev(id, 'hook.PostToolUse', { tool });
+  const wentWith = (more: string) => ['Went to ask you', given(more)], done = (id: number) => ev(id, 'hook.PostToolUse', { tool }), refused = (id: number) => ev(id, 'hook.PostToolUseFailure', { tool });
   assert.deepEqual(says(asks(1, 'money'), ev(2, 'hook.PostToolUseFailure', { tool }), asks(3), asks(4, 'until'), card(5), used(6)), [wentWith('money'), made, ended], 'refused, it made nothing, and that line is left; two at once are two');
   assert.deepEqual(says(asks(1), asks(2, 'until'), used(3)), [wentWith('until'), ended], 'an act came of the question that named one, not of the last');
   assert.deepEqual([says(asks(1, 'until'), used(2), asks(3), done(4)), says(used(1), asks(2, 'until'))], [[wentWith('until'), ended], [ended, wentWith('until')]], 'nor of one that named none');
@@ -65,8 +65,18 @@ test('H-10 AC-2: her conversation says what came of what she asked as the hub lo
   // Her computer holds back what it saw while its link is down: the hub's record is there before the hook that she asked.
   assert.deepEqual([says(used(1), asks(2), done(3)), says(card(1), asks(2, 'until'), done(3))], [[ended], [made]], 'one line, whichever comes first');
   assert.deepEqual(says(card(1), used(2), asks(3), done(4), asks(5), done(6), asks(7)), [made, ended, went], 'each record has one question, and the next one waits for its own');
-  assert.deepEqual(says(card(1), ev(2, 'hook.PreToolUse', { tool: 'Bash', input: 'ls' }), asks(3)), [made, ['Ran a command', 'ls'], went], 'after something else she did it is another question');
-  assert.deepEqual(says(card(1), ev(2, 'hook.UserPromptSubmit', { prompt: 'and the oven?' }), asks(3)), [made, ['you'], went], 'or after something she was told');
+  // With it comes all else that waited there, what she did and was told before she asked.
+  const ran = (id: number) => ev(id, 'hook.PreToolUse', { tool: 'Bash', input: 'ls' }), ls = ['Ran a command', 'ls'], told = (id: number) => ev(id, 'hook.UserPromptSubmit', { prompt: 'and the oven?' });
+  assert.deepEqual(says(card(1), ran(2), ev(3, 'hook.PostToolUse', { tool: 'Bash' }), asks(4), done(5)), [made, ls], 'also after something else she did');
+  assert.deepEqual(says(used(1), told(2), ran(3), asks(4), done(5)), [ended, ['you'], ls], 'or was told');
+  assert.deepEqual(says(card(1), ran(2), asks(3), done(4), ran(5), asks(6), refused(7)), [made, ls, ls, went], 'and only once');
+  // What the page has can begin just after her question: that one ends without having begun, and its record takes no other's line.
+  assert.deepEqual(says(card(1), done(2), asks(3), refused(4)), [made, went], 'the next one is another question');
+  assert.deepEqual(says(card(1), done(2), ran(3), asks(4)), [made, ls, went], 'also after something else she did');
+  assert.deepEqual(says(card(1), done(2), told(3), asks(4)), [made, ['you'], went], 'or was told');
+  assert.deepEqual(says(used(1), refused(2), asks(3)), [ended, went], 'however it ended');
+  assert.deepEqual(says(card(1), used(2), done(3), asks(4), done(5), asks(6)), [made, ended, went], 'of two, the other still waits for its own');
+  assert.deepEqual(says(asks(1), card(2), used(3), done(4), asks(5)), [made, ended], 'one that began here ends nothing but itself');
   assert.deepEqual(rows(threadFrom([asks(1), ev(2, 'hook.PermissionRequest', { tool, input }), used(3)])).map((r) => r.kind), ['ask', 'trail']);
   const at = (...events: FleetEvent[]) => createElement(Thread, { items: threadFrom(events), pending: [], session: { id: 'l', state: 'busy' } as SessionInfo, history: 'loaded', manifest: null, onRetry: () => undefined, onResend: () => undefined });
   const p = await draw(at(asks(1)));
