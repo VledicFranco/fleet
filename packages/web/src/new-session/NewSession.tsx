@@ -213,7 +213,9 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
       ui.close();
       goTo(s)();
     } catch (err) {
-      const lost = err instanceof NoAnswer, unsent: Unsent = { words, doubts: lost ? [...doubts, { words, name: called, id: err.id }] : doubts };
+      const lost = err instanceof NoAnswer;
+      if (lost) rememberCwd(nodeId, cwd.trim()); // its words come back, and they were for that folder
+      const unsent: Unsent = { words, doubts: lost ? [...doubts, { words, name: called, id: err.id }] : doubts };
       if (here.current) {
         // «Start over» undone while these were on their way: that is another session's, and stays where there were none.
         const since = inBox();

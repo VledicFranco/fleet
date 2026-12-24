@@ -295,3 +295,20 @@ test('and one that fails after the owner left is told, with its words back in th
   assert.equal(next.props('ns-prompt').value, WORDS);
   await next.close();
 });
+
+test('the words of a start nobody answered come back with the folder they were for, not the one used before it; a folder that was refused is not offered', async () => {
+  const folder = (p: Awaited<ReturnType<typeof open>>) => p.props('ns-cwd').value;
+  for (const [says, offered] of [[new Error('no such folder'), '/w'], [NOTHING(), '/w/shop']] as const) {
+    newForm();
+    let p = await open();
+    await type(p, 'ns-cwd', '/w/shop');
+    await type(p, 'ns-prompt', WORDS);
+    await start(p);
+    await p.close(); // Back
+    await answer(says);
+    await wait(11_000);
+    p = await open();
+    assert.deepEqual([reads(p), folder(p)], [WORDS, offered]);
+    await p.close();
+  }
+});
