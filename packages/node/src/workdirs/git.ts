@@ -48,8 +48,8 @@ export function gitFailure(stderr: string, code: number | null): GitError {
 
 /** How to run git: `git()` below, or a stand-in in a test. */
 export type GitRun = (dir: string, args: string[], o?: GitOptions) => Promise<string>;
-/** `timeout`: null for none (a removal is never cut short); `signal`: ends git, said with its reason. */
-export interface GitOptions { timeout?: number | null; signal?: AbortSignal }
+/** `timeout`: null for none (a removal is never cut short); `signal`: ends git, said with its reason; `withoutSystem`: git reads none of the computer's own settings. */
+export interface GitOptions { timeout?: number | null; signal?: AbortSignal; withoutSystem?: boolean }
 
 /**
  * The environment git gets: not the variables that would point it at another repository (a node started from a git hook
@@ -164,7 +164,7 @@ export function git(dir: string, args: string[], o: GitOptions = {}): Promise<st
     // A process group of its own where there are groups, so endTree reaches what git started; elsewhere the time it started.
     const spawnedAt = Date.now();
     const child = spawn('git', ['-C', dir, '--no-pager', '-c', `core.hooksPath=${NO_HOOKS}`, '-c', 'core.fsmonitor=', '-c', 'fetch.bundleURI=', ...args], {
-      env: gitEnv(process.env), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32',
+      env: { ...gitEnv(process.env), ...(o.withoutSystem ? { GIT_CONFIG_NOSYSTEM: '1' } : {}) }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32',
     });
     let stdout = '';
     let stderr = '';

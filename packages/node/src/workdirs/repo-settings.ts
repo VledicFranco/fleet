@@ -74,6 +74,8 @@ export function firstUnlisted(listing: string): string | null {
   return null;
 }
 
+const scopesIn = (listing: string): string[] => listing.split('\0').filter((_, i) => i % 2 === 0);
+
 /**
  * The first such setting git finds in any of `dirs` (a worktree can have settings of its own), or null. Throws when git
  * cannot list them, or lists none of the repository's: where git takes the folder for no repository (an extension it does
@@ -81,10 +83,14 @@ export function firstUnlisted(listing: string): string | null {
  */
 export async function unlistedSetting(dirs: readonly string[], run: GitRun, o?: GitOptions): Promise<string | null> {
   for (const dir of dirs) {
-    const listing = await run(dir, ['config', '--list', '--show-scope', '--no-includes', '-z'], o);
+    const look = (more?: GitOptions) => run(dir, ['config', '--list', '--show-scope', '--no-includes', '-z'], { ...o, ...more });
+    let listing = await look();
+    // Apple's git reads a file of its own (credential.helper, in every Mac's Xcode) and cannot say whose it is. Without the computer's settings it is not
+    // read, and all of the repository's still are: what is nobody's then is on no list.
+    if (scopesIn(listing).includes('unknown')) listing = await look({ withoutSystem: true });
     const found = firstUnlisted(listing);
     if (found !== null) return found;
-    if (listing.split('\0').some((field, i) => i % 2 === 0 && field === 'local')) continue;
+    if (scopesIn(listing).includes('local')) continue;
     // Asked only for why, in git's own words: it starts no program either, and fails where git takes the folder for no repository.
     await run(dir, ['rev-parse', '--git-dir'], o);
     throw new GitError('git lists no setting of the repository\'s own');

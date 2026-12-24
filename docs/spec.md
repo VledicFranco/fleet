@@ -2036,7 +2036,8 @@ the task may end meanwhile; and for a task Lysica filed `by: 'supervisor'`, whic
   decision 10): what git init, clone, push -u, sparse-checkout and worktree write, husky's `core.hooksPath` (Fleet's own
   `-c` overrides it), gh's, VS Code's and its GitHub Pull Requests extension's notes, `user.name` and `user.email`; a remote's address only as https, http or
   ssh, its host never starting with a dash, and a branch's remote only as such an address, `.` or a name not spelled as a folder. Any other refuses, known to git or not, and so does every `include` and `includeIf`, whether or not its file is
-  there. The node lists them with `git --no-pager config --list --show-scope --no-includes -z`, which starts no program,
+  there. The node lists them with `git --no-pager config --list --show-scope --no-includes -z`, which starts no program
+  (where git gives one the scope `unknown`, as Apple's does its own file, once more with `GIT_CONFIG_NOSYSTEM=1`, and that listing decides),
   before any other git there; again just before the checkout, before a start that failed is taken back, before each status
   of a removal and before git's own remove and branch delete; in the main checkout, and in the worktree once there is one.
   Found: a start is refused (`the repository's own git settings (.git/config) hold one that is not on

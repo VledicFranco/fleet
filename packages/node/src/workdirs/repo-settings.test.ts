@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { git as runGit, type GitRun } from './git.ts';
+import { git as runGit, type GitOptions, type GitRun } from './git.ts';
 import { firstUnlisted, ownerWords, unlistedSetting } from './repo-settings.ts';
 import { addWorktree, removeWorktree, worktreeFacts, WorktreeRefusal, worktreeRepository } from './worktree.ts';
 import { OWN_SETTINGS, settingsReason, worktreeVerdict } from './worktree-rules.ts';
@@ -368,6 +368,38 @@ test('N-7: the list: what is not on it refuses, known or not, and whose it is co
   for (const [key, value] of allow) assert.equal(firstUnlisted(list(['local', key, value], ['worktree', key, value])), null, `${key} ${value}`);
   assert.equal(firstUnlisted(''), null);
 });
+
+test("N-7: a setting git cannot say whose it is, as Apple's git of its own file, is the computer's only if it is gone once git leaves the computer's out; the repository's are still held to the list", () => inRoot(async ({ repo }) => {
+  const APPLES = 'unknown\0credential.helper\nosxkeychain\0unknown\0init.defaultbranch\nmain\0';
+  /** Git as Apple builds it: its own file comes first, and not at all without the system's. */
+  const looks: boolean[] = [], { signal } = new AbortController();
+  const apple = (always = ''): GitRun => async (dir, args, o) => {
+    const said = await runGit(dir, args, { ...o, withoutSystem: true });
+    if (args[0] !== 'config') return said;
+    looks.push(o?.withoutSystem === true);
+    assert.equal(o?.signal, signal, 'each look ends with what asked for it');
+    return `${o?.withoutSystem ? '' : APPLES}${always}${said}`;
+  };
+  // What a git of Fleet's is given: the stand-in goes by the option alone.
+  const given = (o?: GitOptions) => runGit(repo, ['-c', 'alias.given=!echo "${GIT_CONFIG_NOSYSTEM-nothing}"', 'given'], o);
+  assert.deepEqual([(await given()).trim(), (await given({ withoutSystem: true })).trim()], ['nothing', '1']);
+  assert.equal(await unlistedSetting([repo], apple(), { signal }), null);
+  assert.deepEqual(looks.splice(0), [false, true]);
+  assert.equal(await unlistedSetting([repo], apple('unknown\0core.askpass\nx\0'), { signal }), 'core.askpass', 'still nobody\'s: refused');
+  for (const [key, plant] of [['credential.helper', () => git(repo, 'config', 'credential.helper', 'osxkeychain')], ['filter.x.clean', () => ownToWorktree(repo, { 'filter.x.clean': 'x' })]] as const) {
+    const config = path.join(repo, '.git', 'config'), clean = fs.readFileSync(config);
+    plant();
+    assert.equal(await unlistedSetting([repo], apple(), { signal }), key, 'the repository\'s own, by the very name of Apple\'s too');
+    fs.writeFileSync(config, clean);
+  }
+  fs.writeFileSync(path.join(repo, '.git', 'config'), '');
+  await assert.rejects(unlistedSetting([repo], apple(), { signal }), /git lists no setting of the repository's own/);
+  // Where git does know whose each is, one look is all.
+  looks.length = 0;
+  await runGit(repo, ['config', 'core.bare', 'false']);
+  assert.equal(await unlistedSetting([repo], async (dir, args, o) => { looks.push(o?.withoutSystem === true); return runGit(dir, args, { ...o, withoutSystem: true }); }), null);
+  assert.deepEqual(looks, [false]);
+}));
 
 test('N-7: a refused setting is told to the owner by its name, with the repository and the two ways on; no setting yields a command that takes it out, a plain preference neither', () => {
   assert.equal(ownerWords('pull.rebase', '/work/locked'), 'No separate copy of /work/locked: the repository sets pull.rebase in its own git settings, and Fleet does not know that to be harmless (some settings run a program as you). '

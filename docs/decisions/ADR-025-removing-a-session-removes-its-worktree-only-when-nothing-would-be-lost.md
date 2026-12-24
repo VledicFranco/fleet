@@ -155,7 +155,10 @@
    repository with an alias named `config`, a pager, a file watcher, a hook, a promisor remote and includes planted: one
    program, git itself, and no included file opened (without `--no-pager` git opens them, to look for a pager's name). A
    listing with no `local` setting counts as not looked at, and refuses or keeps: where git takes the folder for no repository
-   (an extension it does not know, another user's folder) it lists the user's settings alone and exits 0. The look
+   (an extension it does not know, another user's folder) it lists the user's settings alone and exits 0. Apple's git
+   (2.54.0, with Xcode) lists a file of its own under the scope `unknown`: where one has that scope, the look is made again with
+   `GIT_CONFIG_NOSYSTEM=1`, which leaves out that file and the system's and none of the repository's, and that listing decides. (Another user's folder that only
+   the system's `safe.directory` trusts has no `local` setting in it, and is refused as before.) The look
    is made again just before the checkout, before a failed start is taken back, before each status of a removal, before git's own
    remove and before its branch delete, in the main checkout and, once there is one, in the worktree.
    **What was looked at is what the new worktree sees:** `.git/config` is shared, and git copies the main checkout's
