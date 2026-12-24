@@ -4,6 +4,7 @@
 // count as acting only (supervisor-gate.ts).
 import { redact } from '@fleet/memory';
 import { ADDED_KINDS, WAIT_KINDS, visible, type Actor, type WaitsFor, type Workstream, type WorkstreamSource } from '@fleet/protocol';
+import { isDay } from '../days.ts';
 import { HttpError } from '../errors.ts';
 
 export const WORKSTREAM_LIMITS = {
@@ -60,12 +61,6 @@ export function waitsOf(v: unknown): WaitsFor {
   const what = textOf(w.what, 'waits.what', WORKSTREAM_LIMITS.waits);
   if (kind === 'date' && !isDay(what)) throw new HttpError(400, 'a date to wait for is a day, as YYYY-MM-DD');
   return { kind, what };
-}
-
-/** A day that exists (2027-02-30 does not). */
-function isDay(s: string): boolean {
-  const t = /^\d{4}-\d{2}-\d{2}$/.test(s) ? Date.parse(`${s}T00:00:00Z`) : NaN;
-  return !Number.isNaN(t) && new Date(t).toISOString().startsWith(s);
 }
 
 export function lessonOf(v: unknown): string {
