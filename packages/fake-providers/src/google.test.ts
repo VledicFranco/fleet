@@ -63,6 +63,26 @@ test('what is missing is refused the way Google does', () => {
   assert.equal(message(raw(g, { name: 'delete_event' })).error.code, -32602, 'there is nothing here to change anything with');
 });
 
+test('a call of the newest protocol says its version, method and tool in its headers too, or is refused before its login is looked at', () => {
+  const g = up(), version = '2026-07-28';
+  const right = { 'mcp-protocol-version': version, 'mcp-method': 'tools/call', 'mcp-name': 'list_calendars' };
+  const ask = (headers: Record<string, string>, said: string | null = version) => {
+    const a = raw(g, { name: 'list_calendars', _meta: said ? { ...META, 'io.modelcontextprotocol/protocolVersion': said } : META }, headers);
+    return [a.status ?? 200, message(a).error?.code];
+  };
+  const login = { authorization: 'Bearer any' };
+  assert.deepEqual(ask({ ...right, ...login }), [200, undefined]);
+  assert.deepEqual(ask(right), [401, -32001]);
+  for (const name of Object.keys(right)) {
+    const { [name]: _, ...less } = right as Record<string, string>;
+    for (const headers of [less, { ...less, ...login }, { ...right, ...login, [name]: 'another' }]) assert.deepEqual(ask(headers), [400, -32020], name);
+  }
+  const older = '2025-06-18', named = { ...login, 'mcp-protocol-version': older };
+  for (const headers of [login, named]) assert.deepEqual(ask(headers, null), [200, undefined], 'a body that names no version needs none');
+  assert.equal(ask({ ...right, ...login }, null)[0], 400, 'nor may the header name the newest alone');
+  for (const headers of [login, named, { ...right, ...named }]) assert.equal(ask(headers, older)[0], 400, 'an older one named in the body is refused');
+});
+
 test('the events come in pages, what repeats as its days, in order, as JSON or as a stream', () => {
   const g = up();
   const { events, pages } = every(g, MINE.first);

@@ -72,11 +72,13 @@ export async function callTool(
   ctx: Ctx, name: 'list_calendars' | 'list_events', args: Args, answer?: { requestState: string; choice: string }
 ): Promise<Reply> {
   const said = answer && { approval_choice: { action: 'accept', content: { approval_choice: answer.choice } } };
-  const params = { name, arguments: args, _meta: META, ...(answer ? { requestState: answer.requestState, inputResponses: said } : {}) };
+  const method = 'tools/call', params = { name, arguments: args, _meta: META, ...(answer ? { requestState: answer.requestState, inputResponses: said } : {}) };
   const res = await asOwner(ctx, (token) => ctx.fetch(SERVER, {
-    method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params }),
+    method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     headers: {
       authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': VERSION,
+      // This version wants both beside the body: without them Google refuses the call before it looks at the login.
+      'mcp-method': method, 'mcp-name': name,
     },
   }));
   // An answer it does not take (it came too late, or was for other arguments) is to be asked for anew.

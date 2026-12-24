@@ -150,6 +150,10 @@ test('a call says what Google\'s rules want, and the window is twelve hours back
     [call.headers.authorization, call.headers.accept, call.headers['mcp-protocol-version']],
     ['Bearer an-access-token', 'application/json, text/event-stream', '2026-07-28']
   );
+  // Without these Google answers 400 to every call, before it looks at the login.
+  const calls = h.calls.filter((c) => c.url.includes('calendarmcp'));
+  assert.deepEqual(calls.map((c) => [c.headers['mcp-method'], c.headers['mcp-name']]), [['tools/call', 'list_calendars'], ['tools/call', 'list_events']]);
+  assert.deepEqual(sent(h).map((s) => s.name), ['list_calendars', 'list_events'], 'the headers say what the bodies do');
   const list = sent(h).find((s) => s.name === 'list_events')!;
   assert.deepEqual(list.arguments, {
     calendarId: 'me@example.com', startTime: '2026-12-18T22:00:00', endTime: '2027-01-03T00:00:00', timeZone: 'UTC', orderBy: 'startTime', pageSize: 250,

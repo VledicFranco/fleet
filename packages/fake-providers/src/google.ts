@@ -146,6 +146,18 @@ interface Call {
   }
 }
 
+/**
+ * From this version of the protocol on, a call says its version, method and tool in its headers too, and Google looks at them
+ * before the login. So its server answered on 2026-12-24. Only a call whose body names no version needs none of them, and one
+ * whose body names an older version is refused whatever its headers say.
+ */
+const HEADERS_SINCE = '2026-07-28';
+function saysSo(headers: Asked['headers'], call: Call): boolean {
+  const header = headers['mcp-protocol-version'], body = call.params?._meta?.['io.modelcontextprotocol/protocolVersion'];
+  if (body === undefined) return header !== HEADERS_SINCE;
+  return body === HEADERS_SINCE && header === body && headers['mcp-method'] === call.method && headers['mcp-name'] === call.params?.name;
+}
+
 export const google = (w: World): Provider => {
   /** The accounts whose owner said «always». */
   const always = new Set<Account>();
@@ -222,15 +234,18 @@ export const google = (w: World): Provider => {
   }
 
   function mcp(asked: Asked): Answer {
+    let call: Call;
+    try { call = JSON.parse(asked.body) as Call; } catch {
+      return { status: 400, body: { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } } };
+    }
+    if (!saysSo(asked.headers, call)) return {
+      status: 400, body: { jsonrpc: '2.0', id: call.id ?? null, error: { code: -32020, message: 'Header mismatch' } },
+    };
     const bearer = /^Bearer (.+)$/.exec(asked.headers.authorization ?? '')?.[1]?.trim();
     if (!bearer) return {
       status: 401, headers: { 'www-authenticate': 'Bearer realm="https://accounts.google.com/"' },
       body: { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Request is missing required authentication credential.' } },
     };
-    let call: Call;
-    try { call = JSON.parse(asked.body) as Call; } catch {
-      return { status: 400, body: { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } } };
-    }
     const rpc = (rest: object): Answer => {
       const body = { jsonrpc: '2.0', id: call.id ?? null, ...rest };
       // The calendars come as JSON and the events as a stream: a client has to read both.

@@ -80,8 +80,8 @@ people's text.
 
 ## Verification
 `npm test` here: the kit's suite for both ways of reading, and the rules above, with summer time and midnight in two zones.
-The canvas and the end-to-end suite use the stand-in in `packages/fake-providers/src/google.ts`. Neither has met the real
-Google.
+The canvas and the end-to-end suite use the stand-in in `packages/fake-providers/src/google.ts`. Of the real Google only
+the way in was asked, with no account, on 2026-12-24: which headers a call needs. No real calendar was read yet.
 
 ## Observability
 One line a read in the hub's log, counts only: calendars, how many read whole, events. A failure is logged by its name and a
