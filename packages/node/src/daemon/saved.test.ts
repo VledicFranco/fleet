@@ -24,6 +24,12 @@ test('the question a session waits with is not written down, nor its screen at a
   assert.equal(asks.pendingPermission?.summary, '{"text":"hunter2"}', 'the live one keeps it');
 });
 
+test('that a session asks about another folder than its own is not written down: what resumes asks anew, and a release from before this would keep it for every question after it', () => {
+  const asks = info('w', { state: 'gate', gate: 'trust', otherFolder: true });
+  assert.deepEqual(savedSessions([s(asks)], new Map(), new Map()).map((x) => ['otherFolder' in x.info, x.info.state, x.info.gate]), [[false, 'gate', 'trust']]);
+  assert.equal(asks.otherFolder, true, 'the live one keeps it');
+});
+
 test('the limits a session went on after are saved with it, or not named at all: also of one that died on trial, those it knew as it died, since its conversation shows them', () => {
   const past = ['You\'ve hit your session limit · resets 3am (UTC)'], died = info('b', { state: 'exited', exitCode: 137 }), before: PersistedSession = { info: info('b', { state: 'busy' }) };
   const out = savedSessions([{ ...s(info('a')), pastLimits: past }, { ...s(died), pastLimits: past }, { ...s(info('c')), pastLimits: [] }], new Map([['b', before]]), new Map());

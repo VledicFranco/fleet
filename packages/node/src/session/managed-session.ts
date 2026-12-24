@@ -334,8 +334,8 @@ export class ManagedSession {
     for (const k of ['state', 'gate', 'otherFolder'] as const) if (next[k] === this.info[k]) delete next[k]; // nothing is told again at every look
     return next;
   }
-  /** What a state that is said whatever stands there takes back of it (`otherFolder` always: a session read from state.json can still have it). */
-  private uncovered(): Partial<SessionInfo> { const was = this.under; this.under = null; return { otherFolder: undefined, ...(was === null ? {} : { gate: null }) }; }
+  /** What a state that is said whatever stands there takes back of it. */
+  private uncovered(): Partial<SessionInfo> { const was = this.under; this.under = null; return was === null ? {} : { gate: null, otherFolder: undefined }; }
 
   hookLost(): void {
     this.questions.lost(Date.now());

@@ -9,9 +9,14 @@ import type { PersistedSession } from '../store/index.ts';
 
 /**
  * Without the question it waits with, nor the picture of its screen: what a yes would allow, and what a tool was given before and after it,
- * can be a password typed into a page (ADR-010 §4). What resumes asks anew and draws a new screen.
+ * can be a password typed into a page (ADR-010 §4). Nor that it asks about another folder than its own (`otherFolder`): a node of a release from before
+ * that field would never take it back. What resumes asks anew and draws a new screen.
  */
-const unseen = (r: PersistedSession): PersistedSession => (r.info.pendingPermission || r.info.preview ? { ...r, info: { ...r.info, pendingPermission: null, preview: '' } } : r);
+function unseen(r: PersistedSession): PersistedSession {
+  if (!r.info.pendingPermission && !r.info.preview && r.info.otherFolder === undefined) return r;
+  const { otherFolder: _, ...info } = r.info;
+  return { ...r, info: { ...info, pendingPermission: null, preview: '' } };
+}
 
 /** Only these roles are resumed after a restart; probes and logins are not. */
 export const RESUMABLE_ROLES = new Set(['worker', 'supervisor']);
