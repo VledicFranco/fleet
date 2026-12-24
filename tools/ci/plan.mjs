@@ -12,6 +12,15 @@ export const CHECKS = [
   { lane: 'tools', name: 'tools tests', limit: 600, run: 'npm run test:tools', report: '/tmp/tests-report.json', plain: true },
 ];
 
+/**
+ * Run only when --only names their lane: no whole run and no --quick has them, so they cost local CI nothing. The owner's
+ * journeys (packages/e2e/src/journeys/README.md). `tells`: how the lines begin that the run prints also when it is green.
+ */
+export const ASKED = [
+  { lane: 'journeys', name: 'web build (journeys)', limit: 300, run: 'npm run build:web', quiet: true },
+  { lane: 'journeys', name: 'the owner\'s journeys', limit: 3600, run: 'npm --workspace @fleet/e2e run journeys', tells: '| ' },
+];
+
 /** Never run by CI: real Claude, the owner's tokens (Playwright ignores it too). */
 const LIVE = /(^|\/)live\.spec\.ts$/;
 /** Every browser test of the commit. One that Playwright would run and the shards would not is an error, never skipped. */
@@ -126,9 +135,10 @@ export const fileOf = (target) => target.replace(/:\d+$/, '');
  */
 const browser = (targets) => `cd packages/e2e && E2E_SHOTS=off PLAYWRIGHT_JSON_OUTPUT_NAME=/tmp/e2e.json npx playwright test --trace off --reporter=list,json ${targets.map((f) => f.replace('packages/e2e/', '')).join(' ')}`;
 
-/** Every lane with its checks: the fixed ones, then the browser suite's: the list of its tests, and its shards. */
-export function lanes({ specs, count, seconds, sourceOf, e2e = true }) {
-  const out = new Map();
+/** Every lane with its checks: the fixed ones, then the browser suite's: the list of its tests, and its shards. `only`: what --only names, which may be a lane of `ASKED`, then alone. */
+export function lanes({ specs, count, seconds, sourceOf, e2e = true, only }) {
+  const out = new Map(), asked = ASKED.filter((c) => c.lane === only);
+  if (asked.length) return out.set(only, asked);
   for (const c of CHECKS) out.set(c.lane, [...(out.get(c.lane) ?? []), c]);
   if (!e2e) return out;
   // What Playwright itself counts in the commit, for `everyTestOnce`; its own container, so it delays no shard.

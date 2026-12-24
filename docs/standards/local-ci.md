@@ -143,6 +143,7 @@ tests that is `hers.test.ts` since A-23, 115 s on four CPUs, one test after anot
 |---|---|
 | While working, uncommitted edits included | `npm run ci:quick` (no browser suite; about a minute alone, longer beside a full run, to which it yields the CPU) |
 | One lane or one spec | `node tools/ci/run.mjs --worktree --only unit`, or `--only sessions` |
+| The owner's daily journeys: what each costs in seconds and touches (U-11) | `node tools/ci/run.mjs --worktree --only journeys` (about nine minutes; below) |
 | Everything, before you commit | `node tools/ci/run.mjs --worktree`: the verdict is the tree's, so it holds once you commit exactly these files |
 | Everything, on a commit | `bash tools/ci-local.sh` on Windows; `bash tools/ci-local.sh --containers` elsewhere |
 | Everything, once for several finished branches | `node tools/ci/stack.mjs <branch>...` (below) |
@@ -157,6 +158,9 @@ tests that is `hers.test.ts` since A-23, 115 s on four CPUs, one test after anot
 - **Each container** gets the clone's `.git` read-only and no variable of yours, checks the commit out itself, and runs as
   a user who is not root (root writes through a read-only file, and a test proves shared dependencies are read-only).
   Its `/tmp` is in memory: on disk, one lane's 1 GB copy stalled the others' SQLite writes and their timeouts failed.
+- **No whole run starts the journeys** ([`packages/e2e/src/journeys`](../../packages/e2e/src/journeys/README.md)), nor does `--quick`: they
+  have a lane of their own (`ASKED` in `tools/ci/plan.mjs`), which only `--only journeys` runs, so they cost a landing nothing and no
+  verdict says anything of them. It prints its table when it is green too. Who changes a screen that a journey crosses runs it.
 - **Full runs take turns** (`tools/ci/turn.mjs`), whichever worktree or session starts them: two at once starve each
   other, and good tests then fail. One that has to wait says whose run it waits for, at once and every minute, and
   starts when that one ends; it checks the files as they were when you asked. Among several that wait, whichever asks

@@ -146,7 +146,8 @@ node never import each other ([`docs/standards/architecture.md`](docs/standards/
 npm run verify           # typecheck, unit tests (every package), tools tests, gates
 npm run gates            # the gates alone: G-FCA (the architecture) and the rest
 npm run e2e              # Playwright: real hub + 2 nodes + fake-claude, ~3 min, no tokens
-bash tools/ci-local.sh   # everything above on the committed tree, recorded: what lets a commit reach main
+npm run journeys         # what the owner's daily journeys cost in seconds and touches, on Linux and macOS (packages/e2e/src/journeys)
+bash tools/ci-local.sh   # the gates, every test and the browser suite on the committed tree, recorded: what lets a commit reach main
 npm run e2e:live         # Playwright against the real `claude` (adopts ~/.claude; a few Haiku turns)
 #   FLEET_LIVE_CONFIG_DIR=… FLEET_LIVE_MODEL=haiku FLEET_E2E_KEEP=1 (keep temp dirs and logs)
 ```

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { lanes } from './plan.mjs';
-import { afterShards, everyTestOnce, laneResults, laneScript, peakOf, redFiles, redLines, reportOf, TALLY, tally, timingsAfter, verdictOf } from './results.mjs';
+import { afterShards, everyTestOnce, laneResults, laneScript, peakOf, redFiles, redLines, reportOf, TALLY, tally, timingsAfter, toPrint, verdictOf } from './results.mjs';
 import { at, SPLIT } from './split-spec.testkit.mjs';
 
 test('results: a pass, a failure, a time limit, and a check the container never reached', () => {
@@ -111,6 +111,14 @@ test('a red step names its red files: those its report names, every file it had 
   assert.equal(redFiles(shard, 'pass', { red: [] }), undefined);
   assert.deepEqual(redFiles({ plain: true }, 'fail', { red: ['tools/x.test.mjs'] }), ['tools/x.test.mjs']);
   assert.equal(redFiles({ plain: true }, 'fail', null), undefined, 'the unit tests hung: nobody knows where');
+});
+
+test('a run prints the end of what a red check said, and of one that tells something its lines, green or red', () => {
+  const text = [...Array.from({ length: 50 }, (_, i) => `line ${i}`), '|  1 «a»: 3 s', '@@x report', '| 12 «b»: 4 s'].join('\n'), tells = { tells: '| ' };
+  assert.deepEqual(toPrint({}, 'pass', text), []);
+  assert.deepEqual([toPrint({}, 'fail', text).length, toPrint({}, 'fail', text).at(-1)], [40, '| 12 «b»: 4 s']);
+  assert.deepEqual(toPrint(tells, 'pass', text), [' 1 «a»: 3 s', '12 «b»: 4 s']);
+  assert.deepEqual(toPrint(tells, 'fail', text), [...Array.from({ length: 40 }, (_, i) => `line ${i + 10}`), ' 1 «a»: 3 s', '12 «b»: 4 s']);
 });
 
 test('a red test is said as it comes, whole, however the output is cut into pieces', () => {

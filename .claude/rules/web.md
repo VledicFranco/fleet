@@ -16,6 +16,8 @@ paths:
 - Every view is driven by an e2e test (`packages/e2e/tests/mission.spec.ts`, `plugins.spec.ts`, `ux.spec.ts`,
   `sessions.spec.ts`, …); pure rules (`kit/`, `mission/layout.ts`) get unit tests. Screenshots the tests write are
   for review: look at them, and never commit one with personal data.
+- A change to a screen that one of the owner's journeys crosses runs `node tools/ci/run.mjs --worktree --only journeys`, which nothing
+  else starts: what each costs them in seconds and touches ([`packages/e2e/src/journeys`](../../packages/e2e/src/journeys/README.md)).
 - `@fleet/mcp`: every tool calls a hub route as the supervisor; it never widens its own permissions. A new tool goes
   on an existing route (or a new one with its spec line first) and in `tools.test.ts`. A plugin's tool is written in
   its package: the hub lists it and `plugins.ts` relays it.

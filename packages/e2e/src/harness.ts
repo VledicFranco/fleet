@@ -64,9 +64,11 @@ export class Fleet {
   get url(): string { return `http://127.0.0.1:${this.port}`; }
 
   /** `chosen`: the persona the owner chose before this fleet started (V-10). Lysica unless a spec says otherwise; null
-   *  leaves the choice to the page, which then asks it first over the canvas. */
-  static async start(opts: { nodes: string[]; claudeBin?: string; nodeEnv?: Record<string, string>; hubEnv?: Record<string, string>; keeper?: KeeperOptions; chosen?: string | null } = { nodes: ['alpha'] }): Promise<Fleet> {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-e2e-'));
+   *  leaves the choice to the page, which then asks it first over the canvas. `dir`: its temp folder, which must not be there yet, instead of one with a
+   *  random name. */
+  static async start(opts: { nodes: string[]; claudeBin?: string; nodeEnv?: Record<string, string>; hubEnv?: Record<string, string>; keeper?: KeeperOptions; chosen?: string | null; dir?: string } = { nodes: ['alpha'] }): Promise<Fleet> {
+    if (opts.dir) fs.mkdirSync(opts.dir);
+    const dir = opts.dir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-e2e-'));
     const f = new Fleet(fs.realpathSync(dir), opts.claudeBin ?? FAKE_CLAUDE);
     const chosen = opts.chosen === undefined ? 'lysica' : opts.chosen;
     if (chosen !== null) {

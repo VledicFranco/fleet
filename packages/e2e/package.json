@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Fleet end to end: a real hub and nodes, driven through the browser and the API, against fake-claude.",
   "scripts": {
-    "test": "playwright test"
+    "test": "playwright test",
+    "journeys": "playwright test -c journeys.config.ts"
   },
   "dependencies": {
     "@fleet/fake-providers": "*",

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { again, blocks, lanes, runName, shards, specFiles, STAND_ALONE, startedAt } from './plan.mjs';
+import { again, ASKED, blocks, lanes, runName, shards, specFiles, STAND_ALONE, startedAt } from './plan.mjs';
 import { everyTestOnce } from './results.mjs';
 import { at, SPLIT } from './split-spec.testkit.mjs';
 
@@ -32,6 +32,21 @@ test('lanes: the same checks as ci-local.sh runs, and every spec in one shard', 
   const names = [...l.values()].flat().map((c) => c.name);
   for (const n of ['gates: self-tests', 'gates', 'typecheck', 'web build', 'unit tests', 'tools tests', 'e2e: a', 'e2e: b']) assert.ok(names.includes(n), n);
   assert.ok(![...lanes({ specs: [at('a')], count: 8, e2e: false }).keys()].some((n) => n.startsWith('e2e')));
+});
+
+test('U-11 AC-10: a whole run starts no journey, nor does --quick; --only journeys starts them, and nothing else', () => {
+  const tracked = [at('a'), 'packages/e2e/src/journeys/journeys.spec.ts', 'packages/e2e/journeys.config.ts'], specs = specFiles(tracked);
+  assert.deepEqual(specs, [at('a')]);
+  for (const o of [{}, { e2e: false }, { only: 'a' }, { only: 'unit' }]) {
+    const checks = [...lanes({ specs, count: 8, ...o }).values()].flat();
+    assert.ok(checks.length && checks.every((c) => !/journeys/.test(`${c.lane} ${c.name} ${c.run} ${c.files}`)), JSON.stringify(o));
+  }
+  const { lane } = ASKED[0], asked = lanes({ specs, count: 8, only: lane });
+  assert.deepEqual([lane, [...asked.keys()], asked.get(lane)], ['journeys', [lane], ASKED]);
+  // What the browser suite's command and ci-local.sh run instead reads one folder, and no journey is in it.
+  const read = (f) => fs.readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8');
+  assert.match(read('packages/e2e/playwright.config.ts'), /^ {2}testDir: '\.\/tests',$/m);
+  assert.doesNotMatch(read('tools/ci-local.sh'), /journeys/);
 });
 
 test('a run\'s name says when it began its checks; another tool\'s container is never taken for one', () => {

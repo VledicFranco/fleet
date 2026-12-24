@@ -189,5 +189,14 @@ export function laneResults(checks, output, exit, nonce) {
 /** What a check printed, for a person to read. */
 export const said = (output, i, nonce) => (output.split(`@@${nonce} start ${i}\n`)[1]?.split(`@@${nonce} end ${i} `)[0] ?? output).trimEnd();
 
+/**
+ * What the run prints of a check besides its result: of a red one the last 40 lines it printed; and of one that `tells`, green
+ * or red, every line that begins so, without that beginning.
+ */
+export function toPrint({ tells }, result, text) {
+  const lines = text.split('\n').filter((l) => !l.startsWith('@@')), told = (l) => tells !== undefined && l.startsWith(tells);
+  return [...(result === 'pass' ? [] : lines.filter((l) => !told(l)).slice(-40)), ...lines.filter(told).map((l) => l.slice(tells.length))];
+}
+
 /** pass only when every check passed and the browser suite was among them. */
 export const verdictOf = (steps, { e2e }) => (steps.some((s) => s.result !== 'pass') ? 'fail' : e2e ? 'pass' : 'partial');

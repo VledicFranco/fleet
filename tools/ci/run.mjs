@@ -7,7 +7,8 @@
 //                                        tree's, so it holds once you commit exactly these files
 //   --quick                              without the browser suite (verdict "partial", never green)
 //   --only <lane|spec>                   one lane (static, unit, tools, list) or one spec (sessions), with the list of
-//                                        the tests it is checked against; records nothing
+//                                        the tests it is checked against; or the owner's journeys (journeys), which
+//                                        nothing else runs; records nothing
 //   --again <commit>                     only what was red in that commit's record, on this one; records no verdict. For
 //                                        stack.mjs's search of a red stack, which has the turn meanwhile
 //   --shards <n>                         how many containers share the browser suite (default: by this computer's CPUs)
@@ -24,7 +25,7 @@ import { Failure, git, run } from '../k8s/kube.mjs';
 import { snapshot } from '../k8s/snapshot.mjs';
 import { image } from './image.mjs';
 import { again, DEAD_MS, lanes, specFiles, startedAt } from './plan.mjs';
-import { afterShards, laneResults, laneScript, peakOf, redFiles, redLines, reportOf, said, verdictOf } from './results.mjs';
+import { afterShards, laneResults, laneScript, peakOf, redFiles, redLines, reportOf, said, toPrint, verdictOf } from './results.mjs';
 import { dropOldLogs, keep, logRun, recordOf, runnerOf } from './records.mjs';
 import { begin, cpuWeight, dockerTurn, lostTurn, turnName } from './turn.mjs';
 
@@ -81,9 +82,7 @@ function lane(name, checks, sha, tag, logs) {
         const s = steps[i];
         if (c.quiet && s.result === 'pass') return;
         console.log(`  ${s.name.slice(0, 64).padEnd(66)} ${s.result} (${s.seconds}s)`);
-        if (s.result !== 'pass') {
-          console.log(said(text, i, nonce).split('\n').filter((l) => !l.startsWith('@@')).slice(-40).map((l) => `      | ${l}`).join('\n'));
-        }
+        for (const l of toPrint(c, s.result, said(text, i, nonce))) console.log(`      | ${l}`);
       });
       resolve({ name, seconds: Math.round((Date.now() - began) / 1000), peakMB: peakOf(text, nonce), steps, reports: checks.flatMap((c, i) => (c.report ? [{ check: c, result: steps[i].result, tally: reports[i] }] : [])) });
     });
@@ -128,10 +127,10 @@ async function main() {
   const specs = specFiles(tracked);
   // A spec longer than its share is cut where its source allows (plan.mjs, blocks): read as the commit has it.
   const sourceOf = (f) => { try { return run('git', ['show', `${sha}:${f}`], { cwd }); } catch { return null; } };
-  let plan = lanes({ specs: specs.filter((f) => !o.only || f.endsWith(`/${o.only}.spec.ts`)), count: Number(o.shards) || Math.max(1, Math.min(8, Math.floor(os.availableParallelism() / 4))), seconds, sourceOf, e2e });
+  let plan = lanes({ specs: specs.filter((f) => !o.only || f.endsWith(`/${o.only}.spec.ts`)), count: Number(o.shards) || Math.max(1, Math.min(8, Math.floor(os.availableParallelism() / 4))), seconds, sourceOf, e2e, only: o.only });
   if (o.only) {
     plan = new Map([...plan].filter(([n]) => n === o.only || ((n.startsWith('e2e-') || n === 'list') && specs.some((f) => f.endsWith(`/${o.only}.spec.ts`)))));
-    if (!plan.size) throw new Failure(`no lane or spec is called ${o.only} (static, unit, tools, list, or a file of packages/e2e/tests)`);
+    if (!plan.size) throw new Failure(`no lane or spec is called ${o.only} (static, unit, tools, list, journeys, or a file of packages/e2e/tests)`);
   }
   let left = [];
   if (o.again) {

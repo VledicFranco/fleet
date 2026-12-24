@@ -11,6 +11,8 @@ A suite has no programmatic interface. `npm run e2e` (builds the web UI, then `p
 `E2E_SHOTS=off`, which local CI's containers set, leaves out the pictures that mission and ux take for a person to look at.
 `npm run e2e:live` (opt-in, `FLEET_LIVE=1`) runs `tests/live.spec.ts` against the real `claude` and spends a few Haiku
 turns; it adopts `FLEET_LIVE_CONFIG_DIR` (default `~/.claude`), so it is the owner's call, never an agent's.
+`npm run journeys` walks the owner's daily journeys and tells what each costs them in seconds and touches
+([`src/journeys`](src/journeys/README.md)); no other run starts it, local CI's included.
 
 ## Boundary
 Every run lives in a fresh `fleet-e2e-*` temp dir with its own hub data, node data dirs and workdir roots, on free
@@ -32,7 +34,8 @@ Lysica, also while a release changes the hub, have a workstream whose day has co
 
 ## Inside
 `src/harness.ts` (the Fleet under test and its processes), `src/ui.ts` (browser helpers), `src/late-clock.mjs` (a clock a spec puts forward, the hub's and its computers', so that a worker counts as idle for half a day), `src/*.test.ts` (what needs the hub
-and the node in one process, through their doors, with a stub computer: run by `npm test`, not by Playwright), `tests/*.spec.ts` (one
+and the node in one process, through their doors, with a stub computer: run by `npm test`, not by Playwright), `src/journeys/` (the
+owner's daily journeys, each with its limit of screen time, and `journeys.config.ts` that runs them), `tests/*.spec.ts` (one
 file per area: platform, sessions, rotation, durability, supervisor, lysica, persona, workstreams, workstreams-back, digest, mission, glass, plugins, ux, vault, events, events-told, domains, connections, hygiene, release, release-sessions, resources, cards, rules, phone, tray, low-window, websites, forms, conversation, keys, mission-room, measure, links, network, live), `playwright.config.ts`.
 
 ## Verification
