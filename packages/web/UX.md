@@ -88,7 +88,7 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
   each zone's name.
 - **A low window** (a phone on its side) has them in one row, at most three cards high: «Life» and her board to her left,
   the computers and the engine room to her right. The count of what waits stands beside the dock and opens over the canvas. Open, it ends above the dock, where meanwhile
-  one line of her words stands, two of why she cannot wake and two of what is being written: no answer is ever under her line.
+  one line of her words stands, two of why she cannot wake, two of what is being written and as many of why words are back: no answer is ever under her line.
   Up to 600 px wide (two apps on one phone's screen, a small phone on its side) the dock takes what the count and the camera's button leave.
   In both of these shapes every card is one row; the rest is read opened. Here her lines run behind the zones, amber ones
   too: over them they would cross the names of the zone before.

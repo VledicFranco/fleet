@@ -1,6 +1,6 @@
 // A low window (UX.md, the map on a phone): a phone on its side, or two apps on one screen. The count, the line to Lysica and the
 // one button share the last line there, and the tray opens over it: nothing of hers takes room from an answer.
-import { test, expect } from '@playwright/test';
+import { test, expect, type Browser, type Page } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
 import { login } from '../src/ui.ts';
 
@@ -13,11 +13,12 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await fleet?.stop(); });
 
-test('in a low window, a phone on its side or two apps on one screen, no answer of the opened tray lies under her line, also under seven lines of hers, a long one being written and why she cannot wake; and beside the closed one her line is wide enough to read', async ({ browser }) => {
-  const s = await fleet.session('notes'), her = await fleet.session('Lysica');
+/** A page that low with a permission of the worker's in its tray, and what its test asks of it. `answered`: it is refused, and the page closed. */
+async function low(browser: Browser) {
+  const s = await fleet.session('notes');
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${'packages/checkout-and-payments/'.repeat(4)}price.ts` });
   await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 20_000, 'it asks');
-  const page = await (await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width: 412, height: 400 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
+  const page: Page = await (await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width: 412, height: 400 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
   await login(page, fleet);
   const tray = page.getByTestId('needs-you'), toggle = page.getByTestId('needs-you-toggle'), list = tray.locator('.tray-list');
   await expect(page.getByTestId('lys-dock').locator('textarea')).toBeVisible();
@@ -27,6 +28,16 @@ test('in a low window, a phone on its side or two apps on one screen, no answer 
     return ![.15, .5, .85].every((x) => [.15, .5, .85].every((y) => e.contains(document.elementFromPoint(b.x + b.width * x, b.y + b.height * y))));
   }));
   const answers = (at: string) => expect.poll(async () => { await list.evaluate((e) => { e.scrollTop = e.scrollHeight; }); return covered(); }, { message: `the answers at ${at}` }).toEqual([]);
+  const answered = async () => {
+    await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
+    await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && !x.pendingPermission), 20_000, 'refused');
+    await page.context().close();
+  };
+  return { page, tray, toggle, answers, answered };
+}
+
+test('in a low window, a phone on its side or two apps on one screen, no answer of the opened tray lies under her line, also under seven lines of hers, a long one being written and why she cannot wake; and beside the closed one her line is wide enough to read', async ({ browser }) => {
+  const her = await fleet.session('Lysica'), { page, tray, toggle, answers, answered } = await low(browser);
   const across = () => page.evaluate(() => {
     const [count, dock, line, button] = ['[data-testid="needs-you"]', '.lys-dock', '.lys-dock textarea', '.hud-controls'].map((q) => document.querySelector(q)!.getBoundingClientRect());
     return { apart: count.right <= dock.left && dock.right <= button.left, line: Math.round(line.width), rows: Math.round(dock.height) };
@@ -90,7 +101,35 @@ test('in a low window, a phone on its side or two apps on one screen, no answer 
     await page.screenshot({ path: test.info().outputPath(`low-${width}x${height}-open-cannot-wake.png`), animations: 'disabled' });
     await toggle.tap();
   }
-  await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && !x.pendingPermission), 20_000, 'refused');
-  await page.context().close();
+  await answered();
+});
+
+test('in such a window why words to her came back, of two messages for two reasons, leaves the dock on the screen, and every answer of the opened tray clear; what there is no room for scrolls', async ({ browser }) => {
+  const { page, toggle, answers, answered } = await low(browser);
+  const line = page.getByTestId('lys-input'), why = page.getByTestId('lys-back'), dock = page.getByTestId('lys-dock');
+  const STOP = 'A Stop came after this was sent, so nothing was typed: send it again if you still want it', KEYS = 'Keys came into its terminal after this was sent, and it would go in with what they wrote as one: send it again once that is sent or cleared';
+  const no: Array<() => Promise<void>> = [];
+  await page.route('**/api/sessions/*/prompt', (r) => { const { mark } = r.request().postDataJSON() as { mark: string }, error = no.length % 2 ? KEYS : STOP; no.push(() => r.fulfill({ status: 409, json: { error, mark } })); });
+  for (const words of ['and then the docs, word for word as they are written, with every picture and every table', 'and the shop']) { await line.fill(words); await page.getByTestId('lys-send').tap(); }
+  await expect.poll(() => no.length).toBe(2);
+  for (const say of no) await say();
+  await expect(why).toContainText('«and the shop»');
+  await expect(page.getByTestId('toast')).toHaveCount(0, { timeout: 40_000 });
+  /** How many of its lines stand there, and whether the rest is a swipe away. */
+  const shows = () => why.evaluate((e) => { e.scrollTop = e.scrollHeight; return { lines: e.clientHeight / parseFloat(getComputedStyle(e).lineHeight), end: e.scrollHeight - e.clientHeight - e.scrollTop < 2 }; });
+  for (const [width, height] of [[412, 400], [360, 330], [345, 330], [568, 320], [844, 390]]) {
+    const at = `${width}x${height}`;
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => dock.evaluate((e) => e.getBoundingClientRect().top), { message: `the dock's top at ${at}` }).toBeGreaterThanOrEqual(0);
+    const closed = await shows();
+    expect([closed.lines >= 3, closed.end], `why, over the closed tray at ${at}: ${closed.lines} lines`).toEqual([true, true]);
+    await page.screenshot({ path: test.info().outputPath(`low-${at}-why.png`), animations: 'disabled' });
+    await toggle.tap();
+    await answers(`${at}, under why words are back`);
+    const open = await shows();
+    expect([open.lines >= 2, open.end], `why, under the open one at ${at}: ${open.lines} lines`).toEqual([true, true]);
+    await page.screenshot({ path: test.info().outputPath(`low-${at}-open-why.png`), animations: 'disabled' });
+    await toggle.tap();
+  }
+  await answered();
 });
