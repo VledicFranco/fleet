@@ -141,10 +141,12 @@ function newest(h: History): History {
 
 /**
  * The hub is back with an older log (a backup restored: `back`, the store's) and greeted with `now`. What the page had of hers that this log does not have goes at once, before
- * anything new comes under one of its numbers, and whatever the hub then answers: also that it has none of hers. Her answers it greeted with count as there before: her voice says the next.
+ * anything new comes under one of its numbers, and whatever the hub then answers: also that it has none of hers. Where the two share no event nothing tells what that is: all of it
+ * goes, and the answer on its way brings what the log has. Her answers it greeted with count as there before: her voice says the next.
  */
 export function overOlderLog(h: History, back: LogBack, now: readonly FleetEvent[]): History {
-  const told = new Set(now.map((e) => e.id)), still = [...h.events, ...h.came].filter((e) => e.id <= back.to && !told.has(e.id));
+  const told = new Set(now.map((e) => e.id)), known = told.has(back.to) || h.gap === null;
+  const still = known ? [...h.events, ...h.came].filter((e) => e.id <= back.to && !told.has(e.id)) : NO_EVENTS;
   return { ...h, events: [...still, ...now.filter((e) => e.sessionId === h.sid)], came: NO_EVENTS, gap: h.gap && Math.min(h.gap, back.to), back: { ...back, times: (h.back?.times ?? 0) + 1 } };
 }
 

@@ -64,17 +64,18 @@ export async function tell(sid: string | null, words: string): Promise<true | 'r
 
 /**
  * She says each new reply, never one that was already there: `from` is the last of those, taken once for each `key`
- * (her.ts, speechStep). `onNew` runs for a reply as it arrives, spoken or not. One nobody asked for (chat.ts, unasked) does neither:
+ * (her.ts, speechStep), nor one twice where a new `key` begins before it: her conversation can tell late that the hub's log went back. `onNew` runs for a reply as it arrives, spoken or not. One nobody asked for (chat.ts, unasked) does neither:
  * the owner may be in the middle of something else, and what needs them comes as a card.
  */
 export function useSaid(items: ThreadItem[], lastId: number, o: { key: string | null; from: number | null; aloud: boolean; onNew: (text: string) => void }): void {
-  const spoken = useRef<Spoken | null>(null);
+  const spoken = useRef<Spoken | null>(null), said = useRef('');
   useEffect(() => {
     const step = speechStep(spoken.current, o.key, o.from, lastId);
     spoken.current = step.next;
     if (!step.speak) return;
     const reply = items.find((i) => i.id === lastId);
-    if (reply?.kind !== 'her' || unasked(items, lastId)) return;
+    if (reply?.kind !== 'her' || unasked(items, lastId) || said.current === `${reply.id} ${reply.at}`) return;
+    said.current = `${reply.id} ${reply.at}`; // by its time too: such a log gives its number to another
     o.onNew(reply.text);
     if (o.aloud && !recorder.recording) void speaker.say(speechChunks(speechText(reply.text)));
   }, [lastId, o.key, o.from]);
