@@ -920,7 +920,7 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
   standby writes none: the request is sent on to the hub that has the port («Releases»), or answered 503 if the keeper routed it there.
 - **It comes back to Lysica by itself** (V-13; `packages/hub/src/reminders/`), as an outside event («Outside events») whose words are Fleet's own: the
   workstream's number and a day, in the summary and in the payload `{workstream, day}`, never anything written on it. Nothing is written on the workstream for it.
-  - `workstream.due`: the day an open one waits for has come. A day that is over when it is set counts too.
+  - `workstream.due`: the day an open one waits for has come. A day that is over when it is set counts too, one that is 80 days ago or more does not.
   - `workstream.quiet`: nothing was written on an open one in the 3 whole days before today, whatever it waits for; one that waits for a day is not quiet before
     3 whole days have gone by since that day. `day` is the one it was last written on. An entry, a new plan or parent and the end of a linked task all count as written.
   - **By days on the owner's clock,** so what comes back on one day comes together, as that day begins, also when summer time begins or ends. The zone is `timeZone` of
@@ -928,8 +928,10 @@ replaces neither: a linked task keeps its done-check, its lease and its one writ
   - **Within a minute:** the hub looks every 30 s, and as it starts to serve, so a day that began while no hub ran is brought then. One closed, or set to wait
     for another day, before the hub has looked brings nothing for the old one.
   - **Once:** the event's key is `<id>:<day>`, or `<id>:<updatedAt>` for a silence, and the event door keeps a key once. So a restart, a release, a change of zone and the same day set
-    again bring nothing twice; an entry or a new plan begins another silence. The door forgets a key with its event, 90 days after it was decided («Outside events»): one still
-    untouched then comes back once more.
+    again bring nothing twice; an entry or a new plan begins another silence. The door forgets a key with its event, 90 days after it was decided or once 5,000 newer ones were
+    («Outside events»). So a day is brought only until it is 80 days ago, and never again after that, whatever is written or set meanwhile; within those days only 5,000 newer decisions
+    could bring it twice. A silence nobody ends is brought again each time its key is forgotten, about every 90 days.
+  - **If no hub runs from such a day until 80 days after it,** the day is not brought: the first look of the next hub brings the silence in its place.
 - **Audited** by id, never with the words: `audit.workstream.open`, `.update`, `.entry`, `.close`, `.reopen`; Lysica's pass the provenance gate.
 - **Lysica's tools** (`packages/mcp/src/workstreams.ts`): `fleet_workstreams` (the list), `fleet_workstream` (one with its timeline,
   outside entries marked), `fleet_workstream_open`, `fleet_workstream_add`, `fleet_workstream_next`,

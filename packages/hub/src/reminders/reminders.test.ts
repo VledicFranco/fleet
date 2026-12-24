@@ -205,19 +205,61 @@ test('V-13 AC-5: a day or a silence that was brought is not brought again: decid
   } finally { b.done(); }
 });
 
-test('a silence nobody ended comes back once more when the door has forgotten it, 90 days after it was settled', () => {
-  const b = bench('2030-01-10T12:00Z');
+/** A hub that starts anew each day for `days` days, with `each` done on that day, and whatever came back settled at once: the day and the key of each. */
+function daily(b: ReturnType<typeof bench>, days: number, each: (day: number) => void = () => {}): string[] {
+  const came: string[] = [];
+  const first = b.clock.now;
+  for (let day = 0; day < days; day++) {
+    b.clock.now = first + day * 86_400_000;
+    b.up(); // as it starts it forgets what is old, then looks
+    each(day);
+    b.hub.source.tick();
+    for (const e of b.hub.desk.list().events) {
+      came.push(`${new Date(b.clock.now).toISOString().slice(0, 10)} ${e.source} ${b.hub.desk.get(e.id).key}`);
+      b.hub.desk.triage(e.id, { outcome: 'noted' }, 'supervisor');
+    }
+  }
+  return came;
+}
+
+test('V-13 AC-5: a day that was brought never comes again, also once the door has forgotten it: on a matter written on every day, and with the same day set again and again', () => {
+  const b = bench('2030-01-10T00:00Z');
   try {
-    b.open();
-    b.to('2030-01-14T00:00Z');
-    b.hub.desk.triage(1, { outcome: 'noted' }, 'supervisor');
-    b.clock.now = at('2030-04-13T00:00Z');
-    b.up();
-    assert.deepEqual(b.keys(), []);
-    b.clock.now = at('2030-04-15T00:00Z');
-    b.up();
-    assert.deepEqual(b.keys(), ['workstream.quiet 1:2030-01-10T12:00:00.000Z']);
+    const [worked, replanned] = [b.open(), b.open()];
+    for (const id of [worked, replanned]) b.waits(id, '2030-01-12');
+    const came = daily(b, 300, (day) => {
+      b.hub.workstreams.add(worked, { kind: 'note', text: 'Asked again' }, 'supervisor');
+      if (day % 3 === 0) b.waits(replanned, '2030-01-12');
+    });
+    assert.deepEqual(came.sort(), [`2030-01-12 workstream.due ${worked}:2030-01-12`, `2030-01-12 workstream.due ${replanned}:2030-01-12`]);
   } finally { b.done(); }
+});
+
+test('one nobody touches comes back for its silence alone each time the door has forgotten it, 90 days after it was settled', () => {
+  const b = bench('2030-01-10T00:00Z');
+  try {
+    b.waits(b.open(), '2030-01-12');
+    const quiet = 'workstream.quiet 1:2030-01-10T00:00:00.000Z';
+    assert.deepEqual(daily(b, 300), ['2030-01-12 workstream.due 1:2030-01-12', `2030-01-16 ${quiet}`, `2030-04-17 ${quiet}`, `2030-07-17 ${quiet}`, `2030-10-16 ${quiet}`]);
+  } finally { b.done(); }
+});
+
+test('V-13 AC-4: a day is brought until it is 80 days ago; after a longer time without a hub the silence brings the workstream back in its place', () => {
+  const after = (start: string, day: string) => {
+    const b = bench('2030-01-10T12:00Z');
+    try {
+      b.waits(b.open(), day);
+      b.down();
+      b.clock.now = at(start);
+      b.up();
+      return b.keys();
+    } finally { b.done(); }
+  };
+  const quiet = 'workstream.quiet 1:2030-01-10T12:00:00.000Z';
+  assert.deepEqual(after('2030-04-01T23:59:59Z', '2030-01-12'), ['workstream.due 1:2030-01-12', quiet]);
+  assert.deepEqual(after('2030-04-02T00:00:00Z', '2030-01-12'), [quiet]);
+  // As long over when it was set: nothing at once, and its silence as any other's.
+  assert.deepEqual([after('2030-01-13T23:59:59Z', '2029-10-22'), after('2030-01-14T00:00:00Z', '2029-10-22')], [[], [quiet]]);
 });
 
 test('V-13 AC-6: one closed, or set to wait for another day, before its day comes brings nothing for the old one, also in the last second', () => {

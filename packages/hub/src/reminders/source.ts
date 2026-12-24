@@ -1,8 +1,8 @@
 // The source `workstream` (V-13): twice a minute it looks at every open workstream and brings each that came back (rules.ts).
 // It asks no model, writes on no workstream and keeps nothing of its own: the door keeps an event once by its key (ADR-020
 // §5), across restarts and between the two hubs of a release, so what came back while no hub ran is found by the first look
-// of the next one, and what was brought is offered again in vain. The door forgets a key 90 days after the event was decided:
-// a matter nobody touched since then comes back once more.
+// of the next one, and what was brought is offered again in vain. The door forgets a key 90 days after the event was decided, or
+// once 5,000 newer ones were: a day is offered for less long than that, and a silence nobody ended comes back each time.
 import type { EventDoor, EventOriginInfo, EventSource } from '../events/index.ts';
 import type { Db } from '../store/index.ts';
 import { Workstreams } from '../workstreams/index.ts';

@@ -10,7 +10,7 @@ import { EVENTS_NOTE, type FleetEvent } from '@fleet/protocol';
 import { Fleet, FLEET_ROOT } from '../src/harness.ts';
 import { browserScreen, openSession } from '../src/ui.ts';
 
-const DAY = '2026-01-02'; // over, whatever the clock and the zone
+const DAY = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10); // over in every zone, and not yet the 80 days ago after which none is brought
 
 test('V-13 AC-1 AC-5: a workstream that waits for a day that has come has Fleet tell Lysica in her terminal, once, also over a restart of the hub, and her tool names it', async ({ page }) => {
   test.setTimeout(330_000);
