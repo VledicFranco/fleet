@@ -104,6 +104,14 @@ test('on her page Send stays in sight under a long message on a small upright ph
   await comesToIt();
   await expect(off).toContainText(WHY);
   await look([[320, 568], [360, 560], [375, 553], [360, 640], [345, 330], [360, 330], [412, 300], [480, 360], [568, 320]], 'lys-off', 'lys-input');
+  // The buttons take nothing then and are gone, and two lines of the words show, also where the screen is not among the shortest.
+  for (const [width, height] of [[320, 568], [375, 667], [390, 780]]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.getByTestId('lys-send'), `${width}x${height}`).toBeHidden();
+    await expect.poll(async () => (await line.boundingBox())!.height, { message: `two lines of what is written at ${width}x${height}` }).toBeLessThanOrEqual(66);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId('lys-send'), 'where there is room they stay').toBeVisible();
   await fleet.ok('POST', '/api/lysica/drive', { drive: false });
   await page.context().close();
 });

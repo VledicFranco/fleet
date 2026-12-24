@@ -30,6 +30,9 @@ const isCard = (e: FleetEvent): boolean => e.kind === 'audit.card.create' && e.a
  */
 export function questions(out: { kind: string }[], nameOf: (worker?: string | null) => string | undefined): { begins(line: Act): boolean; heard(e: FleetEvent, tool: string): boolean } {
   const all: Asked[] = [];
+  /** Those that were over when last none was open. While one is open, nobody can tell which of those open together it was that ended. */
+  let over: Asked[] = [];
+  const settle = (): void => { if (all.every((x) => x.ended)) over = [...all]; };
   /** The last act begun under a rule on each worker: its question, or undefined where none that names one was open here, and those that were over by then, of which it did not come. */
   const acts = new Map<string | null | undefined, { q?: Asked; over: Asked[] }>();
   /** What came of her questions before the hook that she asked, which her computer holds back while its link is down: that hook is the next that she asked,
@@ -67,6 +70,7 @@ export function questions(out: { kind: string }[], nameOf: (worker?: string | nu
     q.ended = failed ? 'failed' : 'well';
     if (begun(q)) Object.assign(q.line, under(q.on, failed ? 'unsure' : 'done'));
     else if (silent(q)) q.line.label = failed ? 'Could not ask you on a card' : q.act ? 'Asked you, or did it under a rule of yours' : 'Asked you on a card';
+    settle();
   };
 
   return {
@@ -80,19 +84,20 @@ export function questions(out: { kind: string }[], nameOf: (worker?: string | nu
       if (isCard(e) || e.kind === 'rule.used') { told(e); return true; }
       if (e.kind === 'audit.rule.act') {
         const q = all.findLast((x) => x.act && !x.told && x.on === undefined && !x.ended);
-        // While one that names none is still open, nobody can tell which of the two it was that ended.
-        acts.set(e.sessionId, { q, over: all.every((x) => x.ended) ? [...all] : [] });
+        acts.set(e.sessionId, { q, over });
         if (q) { q.on = e.sessionId; put(e, q, { label: q.line.label, icon: q.line.icon, detail: q.line.detail }); }
       } else if (e.kind === 'rule.failed') {
         const q = acts.get(e.sessionId)?.q;
         if (q) { q.told = 'not'; Object.assign(q.line, under(e.sessionId, e.data.unsure ? 'unsure' : 'not')); }
       } else if (tool === ASKS && (e.kind === 'hook.PostToolUse' || e.kind === 'hook.PostToolUseFailure')) ended(e.kind === 'hook.PostToolUseFailure');
       else {
-        if (TURN_OVER.has(e.kind)) for (const q of all) {
+        if (!TURN_OVER.has(e.kind)) return false;
+        for (const q of all) {
           if (q.ended) continue;
           q.ended = 'turn';
           if (!q.told && q.on !== undefined) Object.assign(q.line, under(q.on, 'unsure'));
         }
+        settle();
         return false;
       }
       return true;

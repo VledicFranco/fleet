@@ -86,6 +86,8 @@ test('H-10 AC-2: her conversation says what came of what she asked as the hub lo
   assert.deepEqual(says(asks(1, 'act, until'), stop(2), begins(3), used(4), asks(5), done(6)), [wentWith('act, until'), ended], 'cut');
   assert.deepEqual(says(asks(1, 'act, until'), told(2), told(3), stop(4), begins(5), used(6, { failed: true }), told(7), asks(8), refused(9)), [wentWith('act, until'), ['you'], ['you'], ['Could not end till under a rule of yours', ''], ['you']], 'turns later, and what did not go through');
   assert.deepEqual(says(asks(1, 'act, until'), begins(2), refused(3), used(4), asks(5)), [ended, went], 'one that ended while its act was under way has it still');
+  assert.deepEqual(says(asks(1, 'act, until'), refused(2), stop(3), told(4), asks(5, 'money'), card(6), begins(7), used(8), done(9), asks(10), done(11)), [notAsked('act, until'), ['you'], made, ended], 'nor has one that was over before another was asked, whose end is held back');
+  assert.deepEqual(says(asks(1, 'act, until'), told(2), asks(3), card(4), begins(5), used(6), done(7), asks(8), done(9)), [wentWith('act, until'), ['you'], made, ended], 'cut, the same');
   assert.deepEqual(says(asks(1), asks(2, 'money'), refused(3), begins(4), used(5, { failed: true }), refused(6)), [notAsked('money'), ['Could not end till under a rule of yours', '']], 'of two at once nobody can tell which it was that ended, until the act begins that only one of them named');
   // What the page has can begin just after her question: that one ends without having begun, and its record takes no other's line.
   assert.deepEqual(says(card(1), done(2), asks(3), refused(4)), [made, notAsked()], 'the next one is another question');
