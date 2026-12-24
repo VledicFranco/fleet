@@ -81,9 +81,9 @@ export const promptIntegrity = (sentBy: unknown, prompt: unknown): Integrity =>
  * `untrusted` whoever sent it (promptIntegrity), as `fleet_last_message` does: it quotes commit subjects and what a failed
  * build printed, which `fleet_status` only counts (A-3). A `startup` is
  * that always; a `clear` only until her process resumes one: that may be the conversation from before the /clear (a /resume
- * typed in her terminal, a node of an older release; the hook does not say which), with all it had read, so the walk goes on
- * past it, and past a `startup` that began the /clear's own conversation anew (a restart with nothing said since). No prompt
- * resets anything. With no fresh start in sight, `untrusted`.
+ * typed in her terminal, a /clear that was a background copy's, a node of an older release; the hook does not say which), with
+ * all it had read, so the walk goes on past it, and past a `startup` that began the /clear's own conversation anew (a restart
+ * with nothing said since). No prompt resets anything. With no fresh start in sight, `untrusted`.
  */
 export function conversationTaint(events: readonly FleetEvent[]): Integrity {
   let taint: Integrity = 'principal';

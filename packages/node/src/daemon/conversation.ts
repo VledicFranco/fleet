@@ -2,9 +2,10 @@
 // transcript is on its account, never one that another session here is in.
 import fs from 'node:fs';
 import path from 'node:path';
-import { transcriptPath } from '@fleet/claude';
+import { conversationId, projectFolder, transcriptPath } from '@fleet/claude';
 import type { SessionInfo } from '@fleet/protocol';
-import type { ManagedSession } from '../session/index.ts';
+import type { Conversation, ManagedSession } from '../session/index.ts';
+import type { PersistedSession } from '../store/index.ts';
 
 /**
  * Where the transcript of one of a session's conversations is on this account: in its folder's own place, else beside the one Claude Code last named, where that is
@@ -13,8 +14,21 @@ import type { ManagedSession } from '../session/index.ts';
 export function transcriptOf(info: Pick<SessionInfo, 'cwd' | 'transcriptPath'>, configDir: string, id: string): string {
   const own = transcriptPath(configDir, info.cwd, id);
   if (!info.transcriptPath || fs.existsSync(own)) return own;
-  const named = path.dirname(path.resolve(info.transcriptPath)), projects = path.join(configDir, 'projects');
-  return path.relative(projects, named) === path.basename(named) ? path.join(named, `${id}.jsonl`) : own;
+  const named = projectFolder(configDir, info.transcriptPath);
+  return named ? path.join(named, `${id}.jsonl`) : own;
+}
+
+/** When that transcript was last written; 0: it is not there. */
+const writtenAt = (file: string): number => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } };
+
+/**
+ * The conversations a saved session was in. A node from before they were saved wrote only the transcript that Claude Code's hooks named last, which a copy in the background
+ * or an agent beside it does too, and never took it back: the session went over to that one only where it was written later than its own.
+ */
+export function conversationsOf({ info, conversations }: PersistedSession, configDir: string): readonly Conversation[] | undefined {
+  const id = conversationId(info.transcriptPath);
+  if (conversations || !id) return conversations;
+  return writtenAt(transcriptOf(info, configDir, id)) > writtenAt(transcriptOf(info, configDir, info.id)) ? [{ id: info.id }, { id }] : undefined;
 }
 
 /** The other sessions here on that account that are in this conversation, ended ones among them. */
@@ -26,7 +40,7 @@ export function othersIn(id: string, accountId: string, s: ManagedSession, sessi
  * Has the session's next start go on in the right one, and says whether that is there to be resumed. Throws where its own first one is open in another session.
  * `refused`: Claude Code would not go on in the last one (Conversations.back).
  */
-export function goOn(s: ManagedSession, configDir: string, sessions: Iterable<ManagedSession>, refused = false): boolean {
+export function goOn(s: ManagedSession, configDir: string, sessions: Iterable<ManagedSession>, refused?: 'background' | 'none'): boolean {
   const { conversations: c, info } = s, all = [...sessions];
   // (Not ended: it runs, or this start of the node has it run too. The one a session began is its own to go on in: the other one stays out.)
   const taken = (id: string) => othersIn(id, info.accountId, s, all).some((o) => o.info.state !== 'exited');

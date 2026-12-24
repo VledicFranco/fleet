@@ -8,7 +8,7 @@ import { TRUSTS, type Asked, type RpcResults, type SessionInfo, type Usage } fro
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
 import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, resumeRefused, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret } from '../util.ts';
-import { Conversations } from './conversations.ts';
+import { Conversations, type Conversation } from './conversations.ts';
 import { cutOf, type Cut } from './cut.ts';
 import type { Hers } from './hers.ts';
 import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
@@ -100,11 +100,11 @@ export class ManagedSession {
   /** What a resume printed before its start hook came; null: it began, or resumes nothing. */
   private printed: string | null = null;
 
-  /** `past`: the limits it had gone on after as the node last ran (`pastLimits`); `conversations`: as saved then. */
-  constructor(private readonly host: SessionHost, public info: SessionInfo, private extras: LaunchExtras = {}, past: readonly string[] = [], conversations?: readonly string[]) {
+  /** `past`: the limits it had gone on after as the node last ran (`pastLimits`); `conversations`: the ones it was in then. */
+  constructor(private readonly host: SessionHost, public info: SessionInfo, private extras: LaunchExtras = {}, past: readonly string[] = [], conversations?: readonly Conversation[]) {
     this.mirror = new TerminalMirror(info.cols, info.rows);
     this.past = new Set(past);
-    this.conversations = new Conversations(info.id, conversations, info.transcriptPath);
+    this.conversations = new Conversations(info.id, conversations);
   }
 
   get id(): string { return this.info.id; }
@@ -321,7 +321,7 @@ export class ManagedSession {
   handleHook(p: Record<string, unknown>): void {
     const o = hookOutcome(this.base, p, this.host.hubReadsWhole());
     if (!o) return;
-    this.conversations.heard(p);
+    this.conversations.heard(p, () => this.host.configDirFor(this.info.accountId));
     if (p.hook_event_name === 'SessionStart') this.printed = null;
     if (this.extras.sealed) this.answer = sealOutcome(o) ?? this.answer;
     if (o.patch?.state === 'busy') this.workedAt = Date.now();

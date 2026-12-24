@@ -22,6 +22,12 @@ export function conversationId(transcript: unknown): string | null {
   return ID.test(id) ? id : null;
 }
 
+/** The folder a transcript is in, where that is one of this account's own projects, or null: it lies elsewhere. */
+export function projectFolder(configDir: string, transcript: string): string | null {
+  const folder = path.dirname(path.resolve(transcript));
+  return path.relative(path.join(configDir, 'projects'), folder) === path.basename(folder) ? folder : null;
+}
+
 /** Copies `<id>.jsonl` (and the sibling `<id>/` dir if present) into another account. Returns the new path or null. */
 export function copyTranscript(fromFile: string, toConfigDir: string, cwd: string, sessionId: string): string | null {
   if (!fs.existsSync(fromFile)) return null;

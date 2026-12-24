@@ -16,7 +16,7 @@ import { canaryHealth, ManagedSession, type LaunchExtras, type SessionHost } fro
 import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, roomRefusal, spawnRefusal, vaultUrlFor, workerBegun } from './launch.ts';
 import { browserServer } from './browser.ts';
 import type { DaemonConfig } from './config.ts';
-import { goOn } from './conversation.ts';
+import { conversationsOf, goOn } from './conversation.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
 import { listWorkdirItems, realPath, resolveCwd, worktreeRefusal, worktreeRepository } from '../workdirs/index.ts';
 import { dropTemps, now, safely } from '../util.ts';
@@ -329,7 +329,7 @@ export class Daemon implements RpcTarget {
   }
 
   private createSession(info: SessionInfo, extras?: LaunchExtras, was?: PersistedSession): ManagedSession {
-    const s = new ManagedSession(this.host(), info, extras ?? {}, was?.pastLimits, was?.conversations);
+    const s = new ManagedSession(this.host(), info, extras ?? {}, was?.pastLimits, was && conversationsOf(was, this.accounts.must(info.accountId).configDir));
     this.sessions.set(info.id, s);
     if (extras) this.extras.set(info.id, extras);
     return s;
@@ -342,12 +342,12 @@ export class Daemon implements RpcTarget {
     return kept;
   }
 
-  /** In the conversation before the one Claude Code would not go on in, if that is there; where a /clear began that one and it holds none, in a new one: its id is in use. */
+  /** In the conversation before the one Claude Code would not go on in, if that is there; where a /clear began that one and nothing was said there, in a new one: its id is in use. */
   private startAgain(s: ManagedSession, why: 'background' | 'none'): boolean {
     try {
       if (this.shuttingDown) return false;
-      const kept = goOn(s, this.accounts.must(s.info.accountId).configDir, this.sessions.values(), true);
-      if (!kept && (why === 'background' || s.conversations.last === s.id)) return false;
+      const kept = goOn(s, this.accounts.must(s.info.accountId).configDir, this.sessions.values(), why);
+      if (!kept && (why === 'background' || !s.conversations.empty)) return false;
       if (!kept) s.conversations.begin(crypto.randomUUID());
       console.error(`[fleet-node] Claude Code would not resume the last conversation of session ${s.info.name} (${why}): ${kept ? 'going on in the one before' : 'beginning a new one'}`);
       s.start(kept);

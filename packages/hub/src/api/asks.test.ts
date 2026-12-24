@@ -214,16 +214,23 @@ test('A-3 AC-2: what her read showed her is hers for that conversation only: a f
   /** A new question, read by her, then what `happens`; then her yes. */
   const after = async (happens: () => void) => { ask(`t${++at}`); await read(); happens(); return answer(); };
 
-  for (const source of ['clear', 'startup']) assert.equal(await after(() => start('l1', source)), UNREAD, `a ${source} of hers: a fresh conversation read nothing`);
+  for (const source of ['startup', 'clear']) assert.equal(await after(() => start('l1', source)), UNREAD, `a ${source} of hers: a fresh conversation read nothing`);
   assert.equal(await after(() => start('l9', 'clear')), UNREAD, 'a session the hub does not know counts as hers');
   assert.equal(await after(() => g.hub.bus.emit('session.removed', 'w1')), UNREAD, 'its session removed');
-  for (const source of ['resume', 'compact']) assert.equal(await after(() => start('l1', source)), 'typed', `a ${source} keeps her conversation`);
+  for (const [id, first] of [['l1', 'resume'], ['l2', 'startup']]) { // (l1 was cleared: it resumes one before)
+    start(id, first);
+    for (const source of ['resume', 'compact']) assert.equal(await after(() => start(id, source)), 'typed', `a ${source} keeps her conversation, begun by a ${first}`);
+  }
   assert.equal(await after(() => start('w1', 'startup')), 'typed', 'a worker starting is no conversation of hers');
   // A resume after a /clear may bring back the conversation from before it (a /resume typed in her terminal, a node of an older release), which never held what was read since.
   start('l1', 'clear');
   assert.equal(await after(() => start('l1', 'resume')), UNREAD, 'read after a /clear, then a resume that may be of the conversation from before it');
   assert.equal(await after(() => start('l1', 'resume')), 'typed', 'read in the resumed conversation: a second resume keeps it');
   assert.equal(await after(() => { start('l1', 'compact'); start('l1', 'resume'); }), 'typed', 'a compaction is no /clear');
+  start('l1', 'clear');
+  start('l1', 'startup');
+  assert.equal(await after(() => start('l1', 'resume')), UNREAD, 'nor does a restart with nothing said since the /clear, which begins its conversation anew, make a later resume one of that');
+  assert.equal(await after(() => start('l1', 'resume')), 'typed');
   assert.equal(await after(() => start('l8', 'resume')), UNREAD, 'a session of hers this hub heard no start of: it cannot tell');
   sessions.serve!();
   assert.equal(await after(() => start('l1', 'resume')), UNREAD, 'nor one whose starts it did not hear while another hub served');

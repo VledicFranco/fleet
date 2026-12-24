@@ -133,7 +133,7 @@ export class Restarts {
       try { this.host.start(s); } catch (e2) { s.failed('restart after a failed handoff', e2 instanceof Error ? e2.message : String(e2)); }
       throw new Error(`handoff failed: could not copy the conversation to ${to.name}: ${error}`);
     }
-    if (id !== at.last) at.begin(id);
+    if (id !== at.last) at.copied(id);
     s.clearLimit();
     this.relaunch(s, p);
     s.set({ accountId: to.id, previousAccounts: [...(s.info.previousAccounts ?? []), from.id], transcriptPath: copied, lastMessage: s.info.lastMessage });

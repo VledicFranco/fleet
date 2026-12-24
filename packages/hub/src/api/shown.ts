@@ -20,8 +20,8 @@ const startOf = (e: FleetEvent): unknown => (e.kind === 'hook.SessionStart' ? (e
 
 export class ShownQuestions {
   private readonly bySession = new Map<string, Asked>();
-  /** Her sessions this hub heard start whole (a startup, a resume) and not clear since: a resume of one brings back all it had read. */
-  private readonly whole = new Set<string>();
+  /** Her sessions this hub heard start, and whether a /clear came since the last resume: a resume of one with none brings back all it had read. */
+  private readonly cleared = new Map<string, boolean>();
 
   /** What `s` asks now, served to her by a read that counts. */
   served(s: Pick<SessionInfo, 'id' | 'pendingPermission'>): void {
@@ -35,17 +35,19 @@ export class ShownQuestions {
   forget(sessionId: string): void { this.bySession.delete(sessionId); }
 
   /** This hub takes the port (the sessions feature's `serve`): whatever it held may have been read in another conversation. */
-  clear(): void { this.bySession.clear(); this.whole.clear(); }
+  clear(): void { this.bySession.clear(); this.cleared.clear(); }
 
   /**
    * A supervisor session's conversation started: with an empty context (a startup, a /clear) what was read is gone from it; so it is with a
    * resume after a /clear, which may bring back the conversation from before that (a /resume typed in her terminal, a node of an older
-   * release; a restart goes on in the one she was in: the hub cannot tell which), and one this hub heard no start of.
+   * release; a restart goes on in the one she was in: the hub cannot tell which), and one this hub heard no start of. A startup after a /clear is a
+   * restart with nothing said since: the one before that is still there to come back.
    */
   private started(source: unknown, sessionId: string): void {
     if (source !== 'startup' && source !== 'clear' && source !== 'resume') return;
-    if (source !== 'resume' || !this.whole.has(sessionId)) this.bySession.clear();
-    if (source === 'clear') this.whole.delete(sessionId); else this.whole.add(sessionId);
+    const cleared = this.cleared.get(sessionId);
+    if (source !== 'resume' || cleared !== false) this.bySession.clear();
+    this.cleared.set(sessionId, source === 'clear' || (source === 'startup' && cleared === true));
   }
 
   /**

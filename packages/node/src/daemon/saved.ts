@@ -4,7 +4,7 @@
 // would cut of its work (`cut`), which the next start tells the hub, the usage limits it went on after (`pastLimits`), whose notices its
 // resumed conversation shows again, and the conversations it was in (`conversations`), of which that start goes on in the last.
 import type { SessionInfo } from '@fleet/protocol';
-import type { Cut, LaunchExtras } from '../session/index.ts';
+import type { Conversations, Cut, LaunchExtras } from '../session/index.ts';
 import type { PersistedSession } from '../store/index.ts';
 
 /**
@@ -22,7 +22,7 @@ function unseen(r: PersistedSession): PersistedSession {
 export const RESUMABLE_ROLES = new Set(['worker', 'supervisor']);
 
 export function savedSessions(
-  sessions: Iterable<{ id: string; info: SessionInfo; killRequested: boolean; cut?: Cut | null; pastLimits?: string[]; conversations?: { all: string[] } }>,
+  sessions: Iterable<{ id: string; info: SessionInfo; killRequested: boolean; cut?: Cut | null; pastLimits?: string[]; conversations?: Pick<Conversations, 'all'> }>,
   held: ReadonlyMap<string, PersistedSession>,
   extras: ReadonlyMap<string, LaunchExtras>,
 ): PersistedSession[] {

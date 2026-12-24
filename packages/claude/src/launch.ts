@@ -41,12 +41,20 @@ export function buildClaudeEnv(base: NodeJS.ProcessEnv, configDir: string, extra
   return { ...env, ...extra };
 }
 
+/** Each at the start of a line: a conversation, which can hold the same words, is drawn behind a mark (`❯`, `⏺`) or indented. */
+const IN_BACKGROUND = /^[A-Za-z].*\brunning (?:in the|as a) background\b/m, NONE = /^(?:Error: )?No conversation found\b/m;
+
 /**
- * Why `claude --resume … --settings …` would not go on in that conversation, by what it printed before it ended with status 1: it runs in the background,
- * or its transcript holds none (https://code.claude.com/docs/en/sessions, read 2026-12-24). Null: it says neither.
+ * Why `claude --resume … --settings …` would not go on in that conversation, by what it printed before it ended with status 1: it runs in the background, which it says with the
+ * command that opens it or lists it, or no transcript of it holds one (https://code.claude.com/docs/en/sessions, read 2026-12-24; the words of 2.1.177 in
+ * https://github.com/anthropics/claude-code/issues/70170). Null: it says neither.
  */
-export const resumeRefused = (printed: string): 'background' | 'none' | null =>
-  (/running in the background|claude (attach|agents)/.test(printed) ? 'background' : /No conversation found/.test(printed) ? 'none' : null);
+export function resumeRefused(printed: string): 'background' | 'none' | null {
+  const text = printed.replace(/\r|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+    .replace(/\x1b\[\d*(?:;1?)?H/g, '\n').replace(/\x1b\[[\d;]*[A-Hf]/g, ' ') // the cursor put at a line's start, or elsewhere
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '');
+  return IN_BACKGROUND.test(text) && /\bclaude (?:attach|agents)\b/.test(text) ? 'background' : NONE.test(text) ? 'none' : null;
+}
 
 export interface ClaudeArgsInput {
   /** The conversation's id: the session's own, until Claude Code goes on under another. */

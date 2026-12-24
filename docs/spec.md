@@ -184,7 +184,7 @@ POST   /api/sessions/:id/answer {choice:number, asked?: {tool, summary, brief?, 
                                             `GET /api/fleet` or `POST /api/sessions/:id/wait` without `x-fleet-mcp: states-only` (an MCP from before A-3: its
                                             status showed the question whole, but each of its tools that names a session makes that read to find it, so with one
                                             no yes of hers is refused as unread). Kept in the hub's memory (`packages/hub/src/api/shown.ts`): forgotten when a
-                                            supervisor session starts fresh (`startup`, `clear`), resumes after a `clear`, or resumes when this hub never
+                                            supervisor session starts fresh (`startup`, `clear`), resumes after a `clear` (also with a `startup` between them), or resumes when this hub never
                                             heard it start, once an answer was typed (or keys of hers with an Enter, a digit, shift-tab or Esc alone), once the
                                             session no longer asks it, when the session is removed, when the hub takes the port and when it restarts)
 GET    /api/sessions/:id/asks           -> {asks: {tool, summary, brief?, at?, always?} | null}  (the question it asks, whole: `fleet_last_message`'s, fenced. Served
@@ -574,7 +574,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   (`prompt`, `keys`, `interrupt`, `answer`, `kill`, `forget`, `handoff`, `spawn`, `memory.remember`,
   `memory.forget`, a plugin's tool that writes, by its name), the hub reads how far the supervisor's *conversation* can be trusted from its own hook events: from
   where Claude Code last started it fresh (`SessionStart` from `startup`, or from `clear` with no `resume` after it: a resume may be of
-  the conversation from before a `/clear` (a `/resume` typed in her terminal, a node of an older release) and the hook does not say, so the gate reads on past it, and past a `startup` that began the `/clear`'s own conversation anew; a prompt or a compaction resets nothing), the lowest
+  the conversation from before a `/clear` (a `/resume` typed in her terminal, a `/clear` that was a background copy's, a node of an older release) and the hook does not say, so the gate reads on past it, and past a `startup` that began the `/clear`'s own conversation anew; a prompt or a compaction resets nothing), the lowest
   integrity of every prompt («Who sent a prompt», below; Fleet's own note on a release, any prompt that holds `[Fleet]` wherever it stands,
   counts as `untrusted`, whoever sent it) and of what every tool called since returns (from its `PreToolUse`, and its `PostToolUse` or `PostToolUseFailure`: one that fails
   has no `PostToolUse`, and she reads its output all the same; a worker's screen or reply (`fleet_read_screen`,
@@ -1798,17 +1798,21 @@ One that was in the middle of a turn then goes on by itself, once, or the owner 
 under another id after a `/clear`, a `/resume`, a `/branch`, and where somebody answers «This session belongs to another account» with a copy; its `SessionStart` hook then names that one's
 transcript (`transcript_path`; `source` `clear`, `resume`, `fork`). Every start of the session again (a node's restart, a revive, a new launch of Lysica's, a handoff) goes on in the one it was in last:
 - **The id** is the transcript's file name, taken only where it is a plain session id (a lowercase UUID, as Claude Code gives them), and gone on in only where `<id>.jsonl` lies in one of its account's
-  own project folders: the session's folder there, else the one Claude Code last named, if that is one folder under `<account dir>/projects`. Any other name changes nothing.
-- **Where that transcript is not there** (a copy nothing was written of yet), the one before it is gone on in, back to the last `/clear` or the session's start, and no further. A `/clear` leaves none before it: until something was
-  said after one, a start begins an empty conversation under the id that `/clear` gave (`--session-id`; under a new one where a transcript of that name is there and Claude Code finds no conversation in it), and what was cleared does not come back by
-  itself (`/resume` in the terminal still finds it).
-- **A copy in the background** (`/fork`) names itself in the same hook. The next prompt taken in the terminal says which one the session is in; until then a start tries the copy, and where Claude Code answers that it
-  runs in the background and ends with status 1, the one before it is started at once. A `startup` never moves the session: it names the one Fleet asked for, or an agent of its own.
+  own project folders: the session's folder there, else the one Claude Code last named, if that is one folder under `<account dir>/projects`. A `/clear` begins one with no file yet: it counts only where its transcript is named in such a folder. Any other name changes nothing.
+- **Where that transcript is not there** (a copy nothing was written of yet), the one before it is gone on in, back to the last `/clear` or the session's start, and no further: until something was
+  said after a `/clear`, a start begins an empty conversation under the id that `/clear` gave (`--session-id`), and what was cleared does not come back by itself (`/resume` in the terminal still finds it).
+- **Where Claude Code would not go on in it** and ends with status 1 before its start hook, saying at the start of a line that it runs in the background (and naming `claude attach` or `claude agents`) or `No conversation found`, the
+  one before it is started at once, as far back as above. With none there the session ends (`exited`) and stays in that one, to be tried again. Two exceptions: where `No conversation found` is said of what a `/clear` began and no
+  prompt was taken there, an empty one begins under a new id; and where what a `/clear` began runs in the background, that `/clear` was typed there, so the ones before it count as well, back to the `/clear` before that.
+- **A copy in the background** (`/fork`) and an agent have the session's hooks too. The next prompt taken in the terminal says which of its conversations the session is in, also after a `/clear` in the copy; from then on the
+  copy's own prompts change nothing. A `/clear` counts for the conversation that the `SessionEnd` hook before it (`reason: clear`) names, as Claude Code documents it, not measured: typed in one the session is not in, it changes nothing; where that hook did not come, it counts as the terminal's. A `startup` never moves the session (it names the one Fleet asked for, or an agent's), nor
+  does a `compact` of another's. **Limits:** until that next prompt a start goes by what was named last: the copy, also one that has finished (it holds all that was said before it), what a `/clear` in it began, or what a `/resume` in the
+  copy or an agent chose. Of several copies made with no prompt in the terminal between them, the node can take the wrong one.
 - **Never two sessions in one conversation, as far as the node knows** (somebody typed `/resume` and chose another session's): a session goes on in one of another running session's only where it is its own first;
-  the other one then goes back to the one before. Its own first one, where another session is in it now, is refused instead: `could not revive <name>: its conversation is open in the session <other>: end that one first`.
-  On a handoff to an account where another session, an ended one too, is in it, the session takes a copy under a new id. While both run, nobody keeps the owner from choosing one conversation in two terminals.
-- **Saved** as `conversations` in `state.json`, 20 at most. A session an older node saved goes by `transcriptPath`, the last transcript its hooks named (one cleared under it, with nothing said since, comes back in what was cleared, once); a node of an older release passes the field over and resumes the session's first.
-
+  the other one then goes back to the one before. In one that neither began, the one started first goes back, whoever's copy it is. Its own first one, where another session is in it now, is refused instead: `could not revive <name>: its conversation is open in the session <other>: end that one first`.
+  On a handoff to an account where another session, an ended one too, is in it, the session takes a copy under a new id (whether Claude Code finds a conversation in a file whose lines carry the id it had is not measured: where it does not, the session ends, and the one it had is still on the account it left). While both run, nobody keeps the owner from choosing one conversation in two terminals.
+- **Saved** as `conversations` in `state.json`, 20 at most. A session an older node saved has none: it goes on in `transcriptPath`, the last transcript its hooks named, only where that was written later than the session's own, which a copy in the background or an agent is not
+  once the terminal went on. **Limits,** at that first start: one of those that wrote later than the terminal is gone on in, and one cleared with nothing said since comes back in what was cleared. A node of an older release passes the field over and resumes the session's first.
 
 **Submitting a prompt:** the text is pasted as one block (bracketed paste) without its escape characters (U+001B, U+009B), which
 could end the paste early and be typed as keys; then Enter. It is refused, with nothing typed, while the session asks something,
@@ -2177,7 +2181,7 @@ the task may end meanwhile; and for a task Lysica filed `by: 'supervisor'`, whic
   Limits: a later limit with the very words of an old one (the same kind, ending at the same hour), or with no more than their start, is told by the hook alone. Where that hook had no words, and neither has the notice any that Fleet knows, an older notice under its own prompt, to which the owner scrolls back, lends this limit its hour. On the terminal's alternate screen, which Claude Code draws on, one that gets narrower and then wider again before Claude Code has drawn once loses what its lines held beyond the last width: there an old
   notice can read as one of another hour and be told as a new limit (2 of 6,000 such pairs of sizes, tried at random). So it can where a whole screen is drawn over the old one without clearing it first, as what stood beyond the new width is read with it (about one pair in eight, tried so); the run that was recorded, on Windows, clears it after every new
   size. And no check proves that a real notice is cut as the tests cut it: none was recorded. They draw it as 2.1.112's published source sets it, and Fleet's own model of the terminal cuts it; a look while Claude Code has drawn only half of its screen is in none of them.
-- PTY exit → `exited`.
+- PTY exit → `exited`, unless Claude Code would not resume that conversation and another start follows at once («The conversation a session is in»).
 
 **Starting can fail** (checked before node-pty, which would only report "exited 1"): the working directory no
 longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not found: …`).

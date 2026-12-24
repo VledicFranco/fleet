@@ -88,7 +88,7 @@ per folder, and a worker's «done» is a claim until its done-check holds.
   she chose to Google (the harness's `external` rule).
 - **The `/clear` reset** rests on `SessionStart` carrying `source: clear`: documented by Claude Code and taught to fake-claude
   (A-17), not yet captured in a spike. It holds until her process resumes a conversation. A restart goes on in the one she was in, but a
-  `/resume` typed in her terminal, or a node of an older release, may bring back the one from before the `/clear`, and the hook does not
+  `/resume` typed in her terminal, a `/clear` that was a background copy's, or a node of an older release may bring back the one from before the `/clear`, and the hook does not
   say which: the gate then reads on past it, to the start before.
 - **A message that reaches her in the middle of a turn:** Claude Code runs `UserPromptSubmit` for a background agent's report and for
   another session's message, and the hub counts one nobody sent through Fleet as `untrusted` (A-17). Whether the hook also runs for
