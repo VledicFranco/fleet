@@ -214,7 +214,7 @@ export class ManagedSession {
       return this.stopPromise ?? Promise.resolve();
     }
     if (this.stopping && this.stopPromise) {
-      if (!opts.replacing) this.replacing = false;
+      if (!opts.replacing && this.replacing) { this.replacing = false; this.host.changed(this); } // (saved now, as below)
       return this.stopPromise;
     }
     this.cutByStop = opts.replacing ? this.cut : null;

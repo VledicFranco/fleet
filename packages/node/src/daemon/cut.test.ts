@@ -72,24 +72,29 @@ test('a node that starts again says of each session it resumes whether its turn 
   }
 });
 
-test('a session that was being stopped for good as its node died is not said to be cut', async () => {
+for (const [how, handoff] of [['', false], [', nor one whose Stop came while a handoff was ending its claude', true]] as const) test(`a session that was being stopped for good as its node died is not said to be cut${how}`, async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-cut-')));
   fs.mkdirSync(path.join(dir, 'work'));
   const file = path.join(dir, 'data', 'state.json');
-  saveState(file, { nodeId: 'node_t', accounts: [{ id: 'acc_1', nodeId: 'node_t', name: 'main', configDir: path.join(dir, 'acc'), status: 'ready' } as never], sessions: [] });
+  saveState(file, { nodeId: 'node_t', accounts: ['acc_1', 'acc_2'].map((id) => ({ id, nodeId: 'node_t', name: id, configDir: path.join(dir, id), status: 'ready' }) as never), sessions: [] });
   const n = node(dir);
   try {
     await n.d.start();
     const s = n.d.session((await n.d.spawn({ accountId: 'acc_1', cwd: path.join(dir, 'work'), role: 'worker', name: 'w' })).id);
     s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt: 'build it' });
     const end = s.pty!.kill;
-    s.pty!.kill = () => {}; // it takes its time to end
+    let asked = false;
+    s.pty!.kill = () => { asked = true; }; // it takes its time to end
     const saved = async (cut: string | undefined) => { for (let i = 0; i < 100 && loadState(file).sessions[0]?.cut !== cut; i++) await new Promise((r) => setTimeout(r, 20)); return loadState(file).sessions[0]; };
     assert.equal((await saved('turn')).cut, 'turn');
+    const moved = handoff ? assert.rejects(n.d.handoff({ sessionId: s.id, toAccountId: 'acc_2' }), /^Error: the session was stopped during the handoff$/) : null;
+    if (handoff) { while (!asked) await new Promise((r) => setTimeout(r, 20)); await new Promise((r) => setTimeout(r, 300)); assert.equal(loadState(file).sessions[0].cut, 'turn', 'the next one goes on with it'); }
+    moved?.catch(() => undefined);
     s.stop().catch(() => undefined);
     const after = await saved(undefined);
     assert.deepEqual([after.info.state, after.cut], ['busy', undefined], 'written down as the stop begins, not once it is over');
     end();
+    await moved;
   } finally {
     await n.d.shutdown();
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20 });
