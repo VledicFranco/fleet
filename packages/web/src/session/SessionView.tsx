@@ -8,7 +8,7 @@ import { askedBy, baseName, browserLabel, canTake, closePanel, COPY_GOES, domain
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
 import { Composer } from './Composer.tsx';
-import { Remove } from './Ended.tsx';
+import { Remove, StartAgain } from './Ended.tsx';
 import { KeyBar } from './KeyBar.tsx';
 import { useLoginDone } from './login.ts';
 import { TerminalPane } from './Terminal.tsx';
@@ -169,9 +169,7 @@ function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domai
           {s.state !== 'exited' && (isLysica(s)
             ? <StopLysica busy={busy} stop={() => void go(() => del(base))} />
             : <button className="btn btn-small btn-danger" disabled={busy} onClick={() => void go(() => del(base))} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>)}
-          {s.state === 'exited' && worker && (
-            <button className="btn btn-small btn-primary" disabled={busy || !online} onClick={() => void go(() => post(`${base}/start-again`))} title={online ? 'The same conversation, on the same account. What ran beside it is not brought back.' : `${nodeName} is offline`} data-testid="start-again"><Icon name="refresh" size={13} /> Start again</button>
-          )}
+          {s.state === 'exited' && worker && <StartAgain busy={busy} away={online ? null : nodeName} onStart={() => void go(() => post(`${base}/start-again`))} />}
           {s.state === 'exited' && (
             <Remove s={s} busy={busy} onRemove={() => void go(async () => { await forgetSession(s.id); closePanel(); })} />
           )}

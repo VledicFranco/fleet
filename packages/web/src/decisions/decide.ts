@@ -81,9 +81,9 @@ const open = (to: string, label = 'Open'): Option => ({ answer: 'go', label, to,
 
 /**
  * The questions somebody put to the owner as decision cards first (H-9: each was asked as one), then blocked agents (the most
- * expensive state), then what Fleet itself needs, then tasks and suggestions, then the owner's own news, and a rule they are offered, which waits for nothing.
+ * expensive state), then what Fleet itself needs, then tasks and suggestions, then the owner's own news, then what nothing they can answer now helps (`rank`), and last a rule they are offered, which waits for nothing.
  */
-const RANK: Record<Decision['kind'], number> = { card: 0, permission: 1, limited: 2, trust: 3, gate: 4, account: 5, task: 6, suggestion: 7, connection: 8, plugin: 9, rule: 10 };
+const RANK: Record<Decision['kind'], number> = { card: 0, permission: 1, limited: 2, trust: 3, gate: 4, account: 5, task: 6, suggestion: 7, connection: 8, plugin: 9, rule: 11 };
 /** What nothing the owner can answer now helps, perhaps for days, stands behind all that they can. */
 const rank = (d: Decision): number => (d.stuck === 'waits' ? RANK.plugin + 1 : RANK[d.kind]);
 /** Work waits for the owner's answer, or Fleet itself does: it goes before what only tells them something. */

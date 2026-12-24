@@ -352,7 +352,7 @@ section { margin-bottom: 22px; }
   .meta > .meta-last { display: inline-flex; gap: 13px; }
   .meta-last > .grow { display: none; }
   /* A setting a row: what it is, and at the right what it is set to. */
-  .controls { width: 100%; gap: 0; }
+  .controls { width: 100%; gap: 0 8px; }
   .control { width: 100%; min-height: 52px; justify-content: space-between; }
   .control > .btn { margin-left: auto; }
   .controls > .btn { margin-top: 8px; }

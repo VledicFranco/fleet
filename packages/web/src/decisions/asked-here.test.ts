@@ -13,15 +13,20 @@ const card = (id: string, sessionId: string | undefined, what: string, state = '
 }) as unknown as DecisionCard;
 beforeEach(newPage);
 
-test('a session\'s panel shows what that session asked and is still open, each answered there, with no arrow to where the owner is', async () => {
+/** The page's link to a hub that listens, opened. */
+async function linked(): Promise<{ says(m: object): Promise<void>; lost(): Promise<void> }> {
   let hub!: { onopen(): void; onmessage(e: { data: string }): void; onclose(e: { code: number }): void };
   put('WebSocket', class { static OPEN = 1; readyState = 1; constructor() { hub = this as unknown as typeof hub; } send() { /* a hub that listens */ } close() { /* gone */ } });
-  const says = (m: object) => act(async () => hub.onmessage({ data: JSON.stringify(m) }));
+  store.start();
+  await act(async () => hub.onopen());
+  return { says: (m) => act(async () => hub.onmessage({ data: JSON.stringify(m) })), lost: () => act(async () => hub.onclose({ code: 1006 })) };
+}
+
+test('a session\'s panel shows what that session asked and is still open, each answered there, with no arrow to where the owner is', async () => {
   const p = await draw(createElement(AskedHere, { session: 'builder' }));
   await wait(10); // the page's clock starts at 0, which reads as never
-  store.start();
+  const { says, lost } = await linked();
   try {
-    await act(async () => hub.onopen());
     await says({ t: 'fleet', nodes: [], accounts: [], sessions: [{ id: 'builder', name: 'builder', nodeId: 'n', role: 'worker', state: 'idle', cwd: '/w', createdAt: '2026-01-01T00:00:00Z' }], events: [], suggestions: [] });
     assert.equal(p.text('asked-here'), null, 'nothing is asked: nothing stands there');
     await says({ t: 'cards', cards: [card('c1', 'builder', 'Put the new page online?'), card('c2', 'other', 'Another session\'s'), card('c3', undefined, 'The owner\'s own'), card('c4', 'builder', 'An old one', 'answered')] });
@@ -33,8 +38,43 @@ test('a session\'s panel shows what that session asked and is still open, each a
     await wait(1000);
     await p.tap('card-option-later');
     assert.deepEqual(calls.filter((c) => c.path.startsWith('/api/cards/')).map((c) => [c.path, c.body]), [['/api/cards/c1/answer', { option: 'later' }]]);
-    await act(async () => hub.onclose({ code: 1006 }));
+    await lost();
     await wait(3000);
     assert.equal(p.props('card-option-now').disabled, true, 'with the hub away an answer would not arrive');
   } finally { store.stop(); await p.close(); }
+});
+
+test('H-10 AC-1: the rule that an answer given here offers stands where its card stood, in the tray\'s words, behind every question; one from before the panel was opened, or of another\'s card, is in the tray alone', async () => {
+  const words = 'Without asking you, end any worker, one you started too, once it has done nothing for 24 hours. What it left running ends with it. At most 5 in 24 hours, for 30 days.';
+  const offer = (id: string) => ({ id, words, until: '2026-01-02T00:00:00Z' });
+  const { says } = await linked();
+  try {
+    await says({ t: 'fleet', nodes: [], accounts: [], sessions: [{ id: 'her', name: 'Lysica', nodeId: 'n', role: 'supervisor', state: 'idle', cwd: '/w', createdAt: '2026-01-01T00:00:00Z' }], events: [], suggestions: [] });
+    await says({ t: 'rules', rules: [], offers: [offer('c0')] });
+    await says({ t: 'cards', cards: [card('c0', 'her', 'Answered before', 'answered'), card('c1', 'her', 'End the oven?'), card('c9', 'other', 'Another\'s')] });
+    const p = await draw(createElement(AskedHere, { session: 'her' }));
+    await wait(1000);
+    assert.equal(p.text('decision-rule'), null, 'it is offered in the tray, for a day');
+    await p.tap('card-option-now');
+    await says({ t: 'card', card: card('c1', 'her', 'End the oven?', 'answered') });
+    await says({ t: 'rules', rules: [], offers: [offer('c1'), offer('c9')] });
+    await wait(1000);
+    assert.match(p.text('asked-here') ?? '', /^\s*A rule for Lysica\?.*Without asking you, end any worker/);
+    assert.ok(p.text('decision-rule')?.includes(words));
+    await says({ t: 'card', card: card('c2', 'her', 'And the till?') });
+    assert.match(p.text('asked-here') ?? '', /And the till\?.*A rule for Lysica\?/s, 'what waits for them comes first');
+    await wait(500);
+    await p.tap('rule-grant');
+    assert.deepEqual(calls.filter((c) => c.path.endsWith('/rule')).map((c) => [c.path, c.body]), [['/api/cards/c1/rule', { grant: true, words }]]);
+    await says({ t: 'rules', rules: [], offers: [] });
+    await wait(1000);
+    assert.equal(p.text('decision-rule'), null);
+    await says({ t: 'card', card: card('c3', 'her', 'And the sign?') });
+    await p.close();
+    await says({ t: 'card', card: card('c3', 'her', 'And the sign?', 'answered') });
+    await says({ t: 'rules', rules: [], offers: [offer('c3')] });
+    const again = await draw(createElement(AskedHere, { session: 'her' }));
+    assert.equal(again.text('decision-rule'), null, 'the panel was closed: it is in the tray');
+    await again.close();
+  } finally { store.stop(); }
 });

@@ -2,7 +2,7 @@
 // answers on the card and makes a rule of it, the next one is ended without a card, and once the owner took the rule back on her page,
 // on a phone, she has to ask again. A worker that was ended is started again. The hub's clock is thirteen hours ahead of the
 // computer's, so a worker that just started has done nothing for thirteen hours.
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -106,9 +106,96 @@ test('H-10 AC-3: on a phone the owner takes the rule back on her page, and at on
   expect(await hers('fleet_rules', {})).toEqual({ rules: [], offered: 0 });
 });
 
+/** Which buttons of a card a finger does not touch everywhere on them, but for their round corners, once it scrolled to each. */
+function covered(card: Locator): Promise<Array<string | null>> {
+  return card.evaluate((c) => [...c.querySelectorAll('.decision-options .btn')].filter((e) => {
+    e.scrollIntoView({ block: 'nearest' });
+    const b = e.getBoundingClientRect();
+    return ![.15, .5, .85].every((x) => [.15, .5, .85].every((y) => e.contains(document.elementFromPoint(b.x + b.width * x, b.y + b.height * y))));
+  }).map((e) => e.textContent));
+}
+
+test('H-10 AC-1: on her page, which covers the tray, the rule stands where its card was answered, in the same words; on a phone on its side and with two apps on one screen, there and in the tray, it is behind every question and covers no answer', async ({ browser }) => {
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/lysica`);
+  const here = page.getByTestId('asked-here'), tray = page.getByTestId('needs-you'), toggle = page.getByTestId('needs-you-toggle');
+  const parts = (at: Locator) => ({ card: at.getByTestId('decision-card'), offer: at.getByTestId('decision-rule') });
+  // The one about «sign» still stands there.
+  await expect(parts(here).offer).toHaveCount(0);
+  const yes = parts(here).card.getByTestId('card-option-end');
+  await yes.scrollIntoViewIfNeeded();
+  await expect(yes).not.toHaveAttribute('aria-disabled', 'true');
+  await yes.tap();
+  await expect(parts(here).offer).toContainText(WORDS);
+  await expect(parts(here).card).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('rule-on-her-page.png'), animations: 'disabled' });
+  // The next question comes while the rule still stands there.
+  const her = (await fleet.state()).sessions.find((s) => s.role === 'supervisor')!;
+  await fleet.ok('POST', '/api/cards', {
+    what: 'Order the flour for next week today?', why: 'The mill closes at noon, and what is there lasts until Tuesday.',
+    options: [{ id: 'now', label: 'Order it', cost: '80 euros' }, { id: 'later', label: 'Wait', cost: 'perhaps no bread on Wednesday' }],
+    recommend: 'now', undo: 'The mill takes it back until tonight.', sessionId: her.id,
+  });
+  const SIZES = [[844, 390], [568, 320], [412, 400], [390, 780], [1280, 800]];
+  const inOrder = async (at: Locator, where: string) => {
+    const { card, offer } = parts(at);
+    await expect(card).toContainText('Order the flour');
+    await expect(offer).toContainText(WORDS);
+    await expect.poll(async () => { const [a, b] = [(await card.boundingBox())!, (await offer.boundingBox())!]; return a.y + a.height <= b.y; }, { message: `the question before the rule, ${where}` }).toBe(true);
+    await expect.poll(() => covered(card), { message: `its answers, ${where}` }).toEqual([]);
+    await expect.poll(() => covered(offer), { message: `the rule's, ${where}` }).toEqual([]);
+  };
+  for (const [width, height] of SIZES) {
+    await page.setViewportSize({ width, height });
+    await inOrder(here, `her page at ${width}x${height}`);
+    await page.screenshot({ path: test.info().outputPath(`rule-behind-a-question-${width}x${height}.png`), animations: 'disabled' });
+  }
+  // Her page closed, it is in the tray alone.
+  await page.goto(fleet.url);
+  for (const [width, height] of SIZES) {
+    await page.setViewportSize({ width, height });
+    await expect(toggle).toContainText('1');
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.tap();
+    await inOrder(tray, `the tray at ${width}x${height}`);
+    await page.screenshot({ path: test.info().outputPath(`rule-in-the-tray-${width}x${height}.png`), animations: 'disabled' });
+  }
+  await page.goto(`${fleet.url}/#/lysica`);
+  await expect(parts(here).card).toContainText('Order the flour');
+  await expect(parts(here).offer).toHaveCount(0);
+  await page.goto(fleet.url);
+  const later = parts(tray).card.getByTestId('card-option-later');
+  await later.scrollIntoViewIfNeeded();
+  await expect(later).not.toHaveAttribute('aria-disabled', 'true');
+  await later.tap();
+  // Alone on a phone's sheet it is whole, folded too, and «Not now» is an answer: it is gone.
+  await expect(parts(tray).card).toHaveCount(0);
+  if ((await toggle.getAttribute('aria-expanded')) === 'true') await toggle.tap();
+  for (const [width, height] of [[390, 780], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    await expect(toggle).toContainText('Nothing needs you');
+    await expect.poll(() => parts(tray).offer.locator('.decision-what').evaluate((e) => e.scrollHeight - e.clientHeight), { message: `its words are whole at ${width}x${height}` }).toBeLessThan(2);
+    await expect.poll(() => covered(parts(tray).offer), { message: `its answers at ${width}x${height}` }).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath(`rule-alone-${width}x${height}.png`), animations: 'disabled' });
+  }
+  const not = parts(tray).offer.getByTestId('rule-decline');
+  await expect(not).not.toHaveAttribute('aria-disabled', 'true');
+  await not.tap();
+  await expect(parts(tray).offer).toHaveCount(0);
+  await ctx.close();
+});
+
 test('H-10: a worker that a rule ended is started again from its page, in the same conversation', async ({ page }) => {
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/session/${workers.get('till')!.id}`);
+  // On a phone it stands apart from the button that takes the session off the list.
+  await page.setViewportSize({ width: 390, height: 780 });
+  const [again, remove] = await Promise.all(['start-again', 'forget-session'].map(async (id) => (await page.getByTestId(id).boundingBox())!));
+  expect(remove.x - (again.x + again.width), 'between them').toBeGreaterThanOrEqual(8);
+  await page.screenshot({ path: test.info().outputPath('ended-under-a-rule.png'), animations: 'disabled' });
+  // It takes no press for a second after it came.
+  await expect(page.getByTestId('start-again')).not.toHaveAttribute('aria-disabled', 'true');
   await page.getByTestId('start-again').click();
   await expect.poll(() => stateOf('till'), { timeout: 20_000 }).toBe('idle');
   await expect(page.getByTestId('start-again')).toHaveCount(0);

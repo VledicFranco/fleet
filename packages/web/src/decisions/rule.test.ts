@@ -13,12 +13,14 @@ const offer: RuleOffer = { id: 'c1', words: WORDS, until: '2026-01-02T00:00:00Z'
 const asks = { id: 'api', name: 'api', nodeId: 'n', role: 'worker', cwd: '/w', createdAt: '2026-01-01T00:00:00Z', stateAt: '2026-01-01T00:00:01Z', state: 'awaiting-permission', pendingPermission: { tool: 'Bash', summary: 'ls' } } as unknown as SessionInfo;
 const acts: PluginActs = { press: async () => undefined, mend: async () => undefined, openLink: () => undefined };
 const items = (offers: RuleOffer[], sessions: SessionInfo[] = []) => decide({ online: new Set(['n']), sessions, suggestions: new Map(), tasks: [], offers });
-const tray = (offers: RuleOffer[]) => { const all = items(offers); return createElement(Decisions, { items: all, count: waitingCount(all, []), lost: false, greeted: true, sheet: false, open: true, onOpen: () => undefined, plugins: acts }); };
+const tray = (offers: RuleOffer[]) => { const all = items(offers); return createElement(Decisions, { items: all, count: waitingCount(all, []), lost: false, greeted: true, returns: 0, sheet: false, open: true, onOpen: () => undefined, plugins: acts }); };
 beforeEach(newPage);
 
 test('H-10 AC-1: the owner is offered the rule in its whole words, with a yes and a «Not now», behind everything that waits, and it is no thing that needs them', () => {
   const all = items([offer], [asks]);
   assert.deepEqual(all.map((d) => d.kind), ['permission', 'rule']);
+  const out = { ...asks, id: 'out', state: 'limited', accountId: 'a', pendingPermission: undefined } as unknown as SessionInfo, stuck = items([offer], [out]);
+  assert.deepEqual(stuck.map((d) => [d.kind, d.stuck]), [['limited', 'waits'], ['rule', undefined]], 'also what nothing helps now');
   assert.deepEqual([all[1].what, all[1].options.map((o) => [o.label, o.primary === true, o.rule])], [WORDS, [['Make it a rule', true, { id: 'c1', words: WORDS }], ['Not now', false, { id: 'c1', words: WORDS }]]]);
   assert.match(all[1].effect ?? '', /take it back at any time/);
   assert.deepEqual([waitingCount(all, []), waitingCount(items([offer]), [])], [1, 0]);

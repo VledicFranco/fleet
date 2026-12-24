@@ -76,7 +76,7 @@ test('out of usage: «Switch account» is there only while another account of th
 });
 
 test('what holds up work goes before news, whatever its kind; a session out of usage that only waits stands behind all that can be answered', () => {
-  const kinds: Record<Decision['kind'], boolean> = { card: true, permission: true, limited: true, trust: true, gate: true, account: true, task: true, suggestion: false, connection: false, plugin: false };
+  const kinds: Record<Decision['kind'], boolean> = { card: true, permission: true, limited: true, trust: true, gate: true, account: true, task: true, suggestion: false, connection: false, plugin: false, rule: false };
   assert.deepEqual(Object.keys(kinds).map((kind) => [kind, holdsUp({ kind } as Decision)]), Object.entries(kinds));
   const sessions = [session('out', 'limited'), session('trust', 'gate', { gate: 'trust' }), session('nudge', 'idle')];
   const all = (...accounts: AccountInfo[]) => decide({ online, sessions, suggestions: new Map([['id-nudge', 1]]), tasks: [task(3, 'suspended')], accounts, plugins: [plugin({ cards: [card([waiting('ana', '2026-01-01T09:00:00Z')])] })] });
