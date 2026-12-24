@@ -6,6 +6,7 @@ import type { StandingRule } from '@fleet/protocol';
 import { ui, wsManager } from '../data/index.ts';
 import { calls, draw, hub, microphone, newPage, put, sentTwice, wait } from '../page.testkit.ts';
 import { LysicaView } from './LysicaView.tsx';
+import { actOf } from './chat.ts';
 import { ruleState } from './Rules.tsx';
 
 let socket: { onopen(): void; onmessage(e: { data: string }): void; onclose(e: { code: number }): void };
@@ -35,6 +36,10 @@ test('H-10 AC-3: her page says each standing rule in the owner\'s words, how muc
   await wait(20);
   assert.equal(p.text('lys-rules'), null, 'the hub says it is gone');
   await p.close();
+});
+
+test('H-10: what she does with the owner\'s rules reads in words in her conversation, and never as the name of a tool', () => {
+  assert.deepEqual(['fleet_rules', 'fleet_rule_take_back'].map((t) => actOf(`mcp__fleet__${t}`).label), ['Looked at your rules', 'Took back a rule of yours']);
 });
 
 test('H-10 AC-3: a rule taken back as the line was cut: sent twice by the browser it is said to be taken back; with no reply at all, only one that still stands is said to be not', async () => {

@@ -45,6 +45,7 @@ const ACTS: Record<string, [string, ActIcon]> = {
   fleet_workstream_open: ['Opened a workstream', 'order'], fleet_workstream_add: ['Noted what happened', 'order'],
   fleet_workstream_next: ['Set the next step', 'order'], fleet_workstream_close: ['Closed a workstream', 'order'], fleet_workstream_reopen: ['Reopened a workstream', 'order'],
   fleet_counts: ['Checked what fails', 'read'],
+  fleet_rules: ['Looked at your rules', 'read'], fleet_rule_take_back: ['Took back a rule of yours', 'order'],
   fleet_tasks: ['Checked the tasks', 'fleet'], fleet_task: ['Checked a task', 'read'],
   fleet_task_start: ['Started a task', 'spawn'], fleet_task_cancel: ['Canceled a task', 'stop'],
   memory_search: ['Searched the memory', 'search'], memory_facts: ['Read what is remembered', 'read'],

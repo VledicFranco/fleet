@@ -120,6 +120,37 @@ test('O-4 AC-5: the owner and the supervisor read as many days as they ask for, 
   assert.equal((await call('nobody', 'GET', '/api/observe')).status, 401);
 });
 
+test('O-4: what the routes of the standing rules, of a start again and of her notes refuse counts under their own names, as refused and never as failed', async (t) => {
+  const w = await world(undefined, null, undefined, {}, { cards: {}, digest: true });
+  t.after(() => w.done());
+  const { base, cookie } = await owner(w), her = { authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` }, me = { cookie, origin: `http://${base}` };
+  const refused = async (status: number, as: Record<string, string>, method: string, path: string, body: object = {}) => {
+    const r = await fetch(`http://${base}${path}`, { method, headers: { 'content-type': 'application/json', ...as }, body: JSON.stringify(body) });
+    assert.equal(r.status, status, `${method} ${path}: ${await r.text()}`);
+  };
+  await refused(403, her, 'POST', '/api/cards/c1/rule', { grant: true });
+  await refused(409, me, 'POST', '/api/cards/c1/rule', { grant: true, words: 'any', mark: 'm1' });
+  await refused(404, her, 'POST', '/api/rules/c1/take-back');
+  await refused(404, me, 'POST', '/api/sessions/s1/start-again');
+  const note = { subject: 'oven', text: 'It is warm by ten' };
+  await refused(400, her, 'POST', '/api/memory/facts', { ...note, source: 'https://example.com/?api_key=abcdef0123456789' });
+  await refused(404, her, 'POST', '/api/memory/facts', { ...note, source: 'session:none' });
+  await refused(404, her, 'POST', '/api/memory/facts', { ...note, source: 'workstream:7' });
+  await refused(403, her, 'POST', '/api/memory/facts', { ...note, general: true });
+  await refused(403, her, 'PUT', '/api/memory/facts/1/general', { general: true });
+  await refused(404, me, 'PUT', '/api/memory/facts/1/general', { general: true });
+  const { days } = await (await fetch(`http://${base}/api/observe`, { headers: me })).json() as Counted;
+  assert.deepEqual(days.flatMap((d) => d.calls.map((c) => `${c.feature} | ${c.route} | ${c.caller} | ${c.refused} ${c.failed}`)).sort(), [
+    'memory | POST /api/memory/facts | supervisor | 4 0',
+    'memory | PUT /api/memory/facts/:id/general | human | 1 0',
+    'memory | PUT /api/memory/facts/:id/general | supervisor | 1 0',
+    'sessions | POST /api/sessions/:id/start-again | human | 1 0',
+    'standing rules | POST /api/cards/:id/rule | human | 1 0',
+    'standing rules | POST /api/cards/:id/rule | supervisor | 1 0',
+    'standing rules | POST /api/rules/:id/take-back | supervisor | 1 0',
+  ]);
+});
+
 test('O-4 AC-6: of a call that failed nothing is kept but its day, feature, route and caller: no id, address, header, word of its body or of its answer', async (t) => {
   const { w, call, counted, kept } = await api(t), WORD = 'zqxplantedzqx';
   t.mock.method(console, 'error', () => {});
