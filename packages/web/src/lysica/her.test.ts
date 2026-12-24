@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, DecisionCard, FleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { askHistory, canWake, emptyLead, herSession, herStatus, HISTORY, historyView, keepCame, KEPT, newestReply, overOlderLog, settleHistory, speechBaseline, speechStep, takesOrders, threadNote, type History, type Spoken } from './her.ts';
+import { askHistory, canWake, emptyLead, herSession, herStatus, HISTORY, historyView, keepCame, KEPT, lineOff, newestReply, overOlderLog, settleHistory, speechBaseline, speechStep, takesOrders, threadNote, type History, type Spoken } from './her.ts';
 import { whenText } from '../kit/index.ts';
 import { newPage } from '../page.testkit.ts';
 import { commands } from '../commander.testkit.ts';
@@ -19,6 +19,24 @@ test('which session is Lysica: the newest live one on an online computer', () =>
   assert.equal(herSession([sess('w', 'up', '2026-12-03', { role: 'worker' }), sess('x', 'up', '2026-12-04', { state: 'exited' })], nodes), null);
 });
 
+test('the line to her while it takes nothing says why, and leads to her terminal where that is where it is answered', () => {
+  const spent = { sessionPct: 100, sessionResetsAt: new Date(Date.now() + 3_600_000).toISOString(), observedAt: '', source: 'statusline' as const };
+  const off = (s: Partial<SessionInfo> | null, lost = false, account: Partial<AccountInfo> = {}) => {
+    const x = lineOff(s && { nodeId: 'n', accountId: 'a', ...s } as SessionInfo, lost, { sessions: [], accounts: [{ id: 'a', nodeId: 'n', ...account } as AccountInfo] });
+    return x && [x.why, x.terminal];
+  };
+  assert.deepEqual(([{ gate: 'other' }, { gate: 'login' }, { gate: 'onboarding' }, { gate: 'trust', otherFolder: true }, {}] as const).map((at) => off({ state: 'gate', ...at })),
+    ['Waits at a question', 'Asks to log in,', 'Waits at a setup screen', 'Asks about another folder,', 'Waits at a question'].map((what) => [`${what} in her terminal`, true]));
+  assert.deepEqual(off({ state: 'gate', gate: 'trust' }), ['Asks to enter her base camp', false], '«Let her in» stands beside it');
+  assert.deepEqual(off({ state: 'awaiting-permission' }), ['Waiting for your permission', false]);
+  assert.deepEqual(['spawning', 'exited'].map((state) => off({ state: state as SessionInfo['state'] })), Array(2).fill(['Waking up', false]));
+  const limitHit = { at: new Date(Date.now() - 60_000).toISOString(), message: 'Claude usage limit reached.' };
+  assert.equal(off({ state: 'limited', limitHit }, false, { status: 'depleted', usage: spent })![1], false, 'nothing to do there until it is over');
+  assert.deepEqual(off({ state: 'limited', limitHit: { ...limitHit, at: new Date(Date.now() - 7_200_000).toISOString() } }, false, { status: 'ready', usage: null }), ['May have usage again: tell her to go on in her terminal', true]);
+  assert.deepEqual(off({ state: 'gate', gate: 'other' }, true), ['Out of reach', false], 'her terminal is out of reach too');
+  assert.deepEqual([off({ state: 'idle' }), off({ state: 'busy' }), off(null), off(null, true)], [null, null, null, null], 'it takes words, or she is not there and what stands in her place says why');
+});
+
 test('her status line: what she does, or what the keeper does while she is not running', () => {
   const s = { state: 'idle' } as SessionInfo;
   const noon = { hour: 12, cards: [] };
@@ -26,7 +44,7 @@ test('her status line: what she does, or what the keeper does while she is not r
   assert.equal(herStatus(s, { ...noon, hour: 23 }).text, 'Keeping watch under the moon');
   assert.equal(herStatus({ state: 'busy' } as SessionInfo, { ...noon, commanding: true }).text, 'Commanding the fleet');
   assert.deepEqual([{ gate: 'trust' }, { gate: 'trust', otherFolder: true }, { gate: 'other' }].map((at) => herStatus({ state: 'gate', ...at } as SessionInfo, noon)),
-    ['Asks to enter her base camp', 'Needs you in her terminal', 'Needs you in her terminal'].map((text) => ({ text, tone: 'warn' })), 'F13: another folder is not her base camp');
+    ['Asks to enter her base camp', 'Asks about another folder, in her terminal', 'Waits at a question in her terminal'].map((text) => ({ text, tone: 'warn' })), 'F13: another folder is not her base camp');
   assert.deepEqual(herStatus(null, noon), { text: 'Waking up', tone: 'busy' });
   const waiting = { enabled: true, state: 'waiting' as const, reason: 'no computer is online', lastError: null, nextTryAt: null };
   assert.deepEqual(herStatus(null, { ...noon, keeper: waiting }), { text: "Can't wake yet: no computer is online", tone: 'warn' });

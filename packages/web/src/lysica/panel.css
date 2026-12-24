@@ -44,6 +44,7 @@
   /* The words have a line of their own, the buttons the one under it. */
   .lys-inputrow { flex-wrap: wrap; }
   .lys-inputrow textarea { order: -1; flex: 1 0 100%; max-height: 110px; }
+  .lys-off { order: -1; flex: 1 0 100%; }
   .lys-inputrow .lys-mic { margin-right: auto; }
   .lys-inputrow:not(:has(.lys-mic)) :is(.lys-send, .lys-stop) { margin-left: auto; }
 }

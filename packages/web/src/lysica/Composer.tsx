@@ -2,7 +2,7 @@
 // Space, and what you said is transcribed and sent), attach a picture (it goes to her studio and she can look at it),
 // or send her a sticker. While she works and nothing is written, the stop button stands in the place of Send and interrupts her
 // turn: with words in the line, or being said, the button there sends them. `compact` is the canvas's dock: one line, the microphone and send.
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { errorText, lysicaApi, named, NotKnown, ui, useDraft, useOnItsWay, type LysicaManifest } from '../data/index.ts';
 import { giveBack, Icon, lineGoes, typing, WhyBack, writes } from '../kit/index.ts';
 import { ArtImage } from './Avatar.tsx';
@@ -22,9 +22,9 @@ function Stop({ compact, onStop }: { compact: boolean; onStop: () => void }) {
   return <button className="btn btn-small lys-stop" aria-disabled={!on || undefined} onClick={() => { if (on) onStop(); }} title="Interrupt her (Esc)" aria-label="Stop her" data-testid="lys-stop"><Icon name="stop" />{!compact && ' Stop'}</button>;
 }
 
-export function Composer({ compact = false, away = false, onSend, onStop, busy, disabled, voice, manifest, onError }: {
-  /** `onSend` throws why when she did not take the words: they go back into the box. `begun`: when the owner began to say them. `disabled`: she cannot take any now. `away`: nor is she there. */
-  compact?: boolean; away?: boolean; onSend: (text: string, begun: number) => Promise<void>; onStop: () => void; busy: boolean; disabled: boolean; voice: boolean;
+export function Composer({ compact = false, away = false, why = null, onSend, onStop, busy, disabled, voice, manifest, onError }: {
+  /** `onSend` throws why when she did not take the words: they go back into the box. `begun`: when the owner began to say them. `disabled`: she cannot take any now. `away`: nor is she there. `why`: what her page says in the place of a line that takes nothing (LineOff.tsx). */
+  compact?: boolean; away?: boolean; why?: ReactNode; onSend: (text: string, begun: number) => Promise<void>; onStop: () => void; busy: boolean; disabled: boolean; voice: boolean;
   manifest: LysicaManifest | null; /** What did not happen, and why. */ onError: (what: string, why: string) => void;
 }) {
   const [text, setText, putBack, back] = useDraft(LINE), unsure = back.some((b) => b.why === null);
@@ -145,6 +145,8 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
   const none = (compact || away) && off && !hearing;
   useLayoutEffect(() => (none ? undefined : lineGoes), [none]);
   if (none) return null;
+  /** It takes nothing and hears nothing: why stands where the words would. A draft that waits in it stays in sight beside that. */
+  const says = off && !hearing && !transcribing ? why : null;
   // Browsers open the microphone only on https or localhost; say so rather than hide the button.
   const noMic = voice && !canVoice ? (window.isSecureContext ? 'This browser cannot record audio.' : 'Voice needs https or localhost: browsers only open the microphone there.') : null;
   return (
@@ -166,7 +168,8 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
           </button>
         )}
         {noMic && <button className="lys-mic" disabled aria-label={noMic} title={noMic} data-testid="lys-mic-off"><span className="lys-mic-moon" /></button>}
-        <textarea ref={box} value={text} rows={1} aria-label={named('Tell Lysica what you need')} placeholder={hearing ? 'Listening…' : transcribing ? 'Writing down what you said…' : named(compact ? 'Ask Lysica…' : 'Tell Lysica what you need…')}
+        {says}
+        <textarea ref={box} value={text} rows={1} hidden={says !== null && !text} aria-label={named('Tell Lysica what you need')} placeholder={hearing ? 'Listening…' : transcribing ? 'Writing down what you said…' : named(compact ? 'Ask Lysica…' : 'Tell Lysica what you need…')}
           onChange={(e) => { if (!text) typed.current = Date.now(); setText(e.target.value); }} disabled={off} onBlur={left}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } if (e.key === 'Escape') { if (giveBack(box.current)) e.preventDefault(); else if (busy) onStop(); } }}
           data-testid="lys-input" />

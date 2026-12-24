@@ -13,8 +13,9 @@ import { UNDER_RULE } from './asked.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
 import { isPrompt, lastReplyId, LINE, newestId, refusedEvent, renumbered, stillPending, threadFrom, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
 import { Composer } from './Composer.tsx';
-import { askHistory, canWake, DRIVE_ALL_TITLE, herStatus, HISTORY, historyView, keepCame, markSeen, overOlderLog, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
+import { askHistory, canWake, DRIVE_ALL_TITLE, herStatus, HISTORY, historyView, keepCame, lineOff, markSeen, overOlderLog, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
+import { LineOff } from './LineOff.tsx';
 import { isNight, moodFor } from './mood.ts';
 import { StandingRules } from './Rules.tsx';
 import { Thread } from './Thread.tsx';
@@ -140,7 +141,7 @@ export function LysicaView() {
   }, [asking]);
   const account = fleet.accounts.find((a) => a.id === s?.accountId);
   const node = fleet.nodes.find((n) => n.id === s?.nodeId);
-  const busy = s?.state === 'busy' || s?.state === 'spawning';
+  const busy = s?.state === 'busy' || s?.state === 'spawning', off = lineOff(s, lost, fleet);
 
   return (
     <div className={`lys${isNight(new Date().getHours()) ? ' night' : ''}`} data-testid="lysica-view" onPointerDown={() => { setLastTouch(Date.now()); speaker.unlock(); }} onKeyDown={() => speaker.unlock()}>
@@ -222,6 +223,7 @@ export function LysicaView() {
         {/* Not in either of the two: whoever is speaking or writing to her goes on when she is started again meanwhile. */}
         {tab === 'chat' && (
           <Composer onSend={say} onStop={() => { if (s) void lysicaApi.interrupt(s.id).catch((e) => fail('She was not stopped', errorText(e))); }} busy={busy} disabled={!s || lost || !takesOrders(s)} away={!s}
+            why={off && <LineOff why={off.why} terminal={off.terminal ? s!.id : null} />}
             voice={!!status?.gemini} manifest={manifest} onError={fail} />
         )}
       </section>

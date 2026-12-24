@@ -75,7 +75,7 @@ export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | nu
   if (o.speaking) return { text: 'Speaking', tone: 'speak' };
   switch (s.state) {
     case 'awaiting-permission': return { text: 'Waiting for your permission', tone: 'warn' };
-    case 'gate': return { text: asksItsFolder(s) ? 'Asks to enter her base camp' : 'Needs you in her terminal', tone: 'warn' };
+    case 'gate': return { text: asksItsFolder(s) ? 'Asks to enter her base camp' : GATE_ASKS[s.gate ?? 'other'], tone: 'warn' };
     case 'limited': return { text: usedUp(s, o.fleet), tone: 'warn' };
     case 'spawning': case 'exited': return { text: 'Waking up', tone: 'busy' }; // Fleet starts her again
   }
@@ -85,6 +85,18 @@ export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | nu
   const waits = answerWaits(o.cards).get(s.id);
   if (waits !== undefined) return { text: `Your answer waits: ${named(waits)}`, tone: 'ok' };
   return { text: isNight(o.hour) ? 'Keeping watch under the moon' : 'Ready for orders', tone: 'ok' };
+}
+/** What she asks that her terminal alone answers. */
+const GATE_ASKS = { other: 'Waits at a question in her terminal', login: 'Asks to log in, in her terminal', trust: 'Asks about another folder, in her terminal', onboarding: 'Waits at a setup screen in her terminal' } as const;
+
+/**
+ * What stands in the place of the line to her while she is there and it takes nothing: why, in the words of her status, and whether what she waits for is
+ * answered in her terminal, where the line leads then. Null: it takes words, or she is not there.
+ */
+export function lineOff(s: SessionInfo | null, lost: boolean, fleet: Known): { why: string; terminal: boolean } | null {
+  if (!s || (!lost && takesOrders(s))) return null;
+  const again = s.state === 'limited' && usageAgain(s, fleet.accounts.find((a) => a.id === s.accountId), fleet.sessions) !== null;
+  return { why: herStatus(s, { lost, hour: new Date().getHours(), cards: [], fleet }).text, terminal: !lost && (again || (s.state === 'gate' && !asksItsFolder(s))) };
 }
 
 const ASK = 'Ask her to start work on any of your computers, check on your agents, paint something, or look something up.';

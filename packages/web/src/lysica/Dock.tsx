@@ -7,7 +7,8 @@ import { asksItsFolder, burst, Icon, lens, navigate, TrustButton, useFleet, YES_
 import { Portrait } from './Avatar.tsx';
 import { lastReplyId, LINE, plainText, threadFrom } from './chat.ts';
 import { Composer } from './Composer.tsx';
-import { canWake, herStatus, markSeen, newestReply, seenAtMost, seenReply, takesOrders } from './her.ts';
+import { canWake, herStatus, lineOff, markSeen, newestReply, seenAtMost, seenReply, takesOrders } from './her.ts';
+import { LineOff } from './LineOff.tsx';
 import { recorder, speaker, tell, useSaid, useVoice } from './talk.ts';
 import { useLysica, useManifest } from './useLysica.ts';
 
@@ -40,6 +41,8 @@ export function Dock({ lost }: { lost: boolean }) {
   const asleep = !s && status?.keeper.state === 'asleep';
   const stuck = !s && status?.keeper.state === 'waiting';
   const canTalk = !!s && !lost && takesOrders(s);
+  // What she waits for is answered in her terminal: all that stands in the place of the line leads there.
+  const off = recording ? null : lineOff(s, lost, fleet), leads = s && off?.terminal ? off.why : null;
   const last = newestReply(items.findLast((i) => i.kind === 'her') ?? null, status, sid);
   useEffect(() => { if (last) seenAtMost(last.id); }, [last?.id]);
   const unread = last !== null && last.id > seenReply() && shown?.id !== last.id;
@@ -72,7 +75,8 @@ export function Dock({ lost }: { lost: boolean }) {
         <button className={`lys-dock-face tone-${st.tone}`} onClick={open} title={last ? plain(last.text).slice(0, 300) : 'Open the conversation'} aria-label={`${name}: ${st.text}. Open the conversation`} data-testid="lys-dock-open">
           <Portrait manifest={manifest} size={42} mood={st.tone === 'busy' ? 'thinking' : 'happy'} />{unread && <i className="lys-orb-dot" data-testid="lys-unread" />}
         </button>
-        <span className={canTalk && !recording ? 'sr' : `lys-dock-status${stuck ? ' whole' : ''}`} role="status" data-testid="lys-dock-status">{st.text}</span>
+        <span className={(canTalk && !recording) || leads !== null ? 'sr' : `lys-dock-status${stuck ? ' whole' : ''}`} role="status" data-testid="lys-dock-status">{st.text}</span>
+        {leads !== null && <LineOff why={leads} terminal={s!.id} />}
         {s && asksItsFolder(s) && <TrustButton key={s.id} answers={`let her into ${s.cwd}`} className="btn btn-primary btn-small" disabled={busy || lost} title={`Her base camp: ${s.cwd}`} yes={() => lysicaApi.trust(s.id).then(() => burst())} failed={(e) => notCounted(e, stillAsked.trust(s), YES_MS)} data-testid="lys-dock-trust"><Icon name="shield" size={14} /> Let her in</TrustButton>}
         {(asleep || (stuck && canWake(fleet.nodes, fleet.accounts))) && <button className="btn btn-primary btn-small" disabled={busy || lost} title={status?.keeper.lastError ?? undefined} onClick={wake} data-testid="lys-dock-wake"><Icon name="sparkles" size={14} /> {asleep ? 'Wake her' : 'Try now'}</button>}
         {/* Whoever is speaking or writing to her ends it here, also when she has come to a question, is started again or the hub is gone meanwhile (Composer.tsx). */}

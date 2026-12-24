@@ -234,6 +234,14 @@
   padding: 10px 6px; field-sizing: content; box-shadow: none; }
 .lys-inputrow textarea:focus { outline: none; border: 0; box-shadow: none; }
 .lys-inputrow textarea::placeholder { color: #aca4d2; }
+/* What stands in the line's place while it takes nothing (LineOff.tsx); a draft that waits there keeps a line of its own over it. */
+.lys-off { flex: 1 1 220px; min-width: 0; min-height: 40px; display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 6px; border: 0; background: none; color: var(--lys-silver); font: inherit; font-size: 13px; text-align: left; overflow-wrap: anywhere; }
+.lys-dock-row > .lys-off { order: 0; flex: 1; } button.lys-off { cursor: pointer; } .lys-off > :first-child { flex: 1; min-width: 0; } .lys-off > .btn { flex: none; }
+.lys-off:focus-visible { outline: 2px solid var(--lys-teal); outline-offset: 2px; border-radius: var(--r-2); }
+/* Where the owner still writes in the dock's line as she comes to a question, both stand there: the words alone lead on. */
+.lys-dock-row:has(textarea) > .lys-off > .btn { display: none; }
+.lys-inputrow textarea[hidden] { display: none; }
+.lys-inputrow:has(.lys-off) { flex-wrap: wrap; justify-content: flex-end; } .lys-inputrow:has(.lys-off) textarea { order: -2; flex: 1 0 100%; }
 .lys .btn-primary, .lys-wake .btn-primary { background: linear-gradient(135deg, var(--lys-teal), var(--lys-violet)) border-box; color: #0b0820; }
 .lys .btn-primary:hover:not(:disabled) { background: linear-gradient(135deg, #7af7e2, #9d83ff) border-box; }
 .lys input:focus, .lys select:focus { border-color: rgba(94, 242, 214, .6); box-shadow: 0 0 0 3px rgba(94, 242, 214, .14); }
@@ -341,3 +349,5 @@
   .fx-pop i { right: 4%; }
 }
 .lys-gate { margin: 12px 14px 0; }
+/* Said once: where the line to her is the way to her terminal, it says what waits there. */
+.lys-panel:has(button.lys-off) .lys-gate { display: none; }

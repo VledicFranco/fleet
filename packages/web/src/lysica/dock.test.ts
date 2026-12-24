@@ -307,6 +307,39 @@ for (const [where, view, button] of [['dock', Dock, 'lys-dock-trust'], ['panel',
   });
 }
 
+test('she waits at a question in her terminal: the line to her says so and a click on it leads there, in her dock and in her panel; what was written to her stays in sight', async () => {
+  hub.set('/api/sessions/l/events', () => ({ events: [] }));
+  for (const view of ['dock', 'panel']) {
+    const p = view === 'dock' ? await open() : await draw(createElement(LysicaView));
+    await wait(50);
+    await says({ t: 'session', session: her });
+    assert.equal(p.text('lys-off'), null);
+    await says({ t: 'session', session: { ...her, state: 'gate', gate: 'other' } });
+    assert.equal(p.text('lys-off'), 'Waits at a question in her terminal Open', view);
+    assert.equal(p.text('lys-dock-status') ?? p.text('lys-status'), 'Waits at a question in her terminal', 'read out as before');
+    location.hash = '#/';
+    await p.tap('lys-off');
+    assert.equal(location.hash, '#/session/l', view);
+    // Her camp has a button of its own, and in the dock the words that stand there already.
+    await says({ t: 'session', session: { ...her, state: 'gate', gate: 'trust', cwd: '/w/base' } });
+    assert.equal(p.text('lys-off'), view === 'dock' ? null : 'Asks to enter her base camp');
+    if (view === 'panel') {
+      const field = () => [p.props('lys-input').hidden, p.props('lys-input').disabled, p.props('lys-input').value];
+      assert.deepEqual(field(), [true, true, '']);
+      await says({ t: 'session', session: her });
+      assert.deepEqual(field(), [false, false, '']);
+      await p.fire('lys-input', 'onChange', { target: { value: 'look at the shop' } });
+      await says({ t: 'session', session: { ...her, state: 'gate', gate: 'other' } });
+      assert.deepEqual([...field(), p.text('lys-off')], [false, true, 'look at the shop', 'Waits at a question in her terminal Open']);
+      await says({ t: 'session', session: her });
+      await p.fire('lys-input', 'onChange', { target: { value: '' } });
+    }
+    await says({ t: 'session', session: her });
+    await p.close();
+  }
+  location.hash = '';
+});
+
 test('E-12: her answer to Fleet\'s note about outside events is not read out nor laid over the canvas, and takes nothing from what the owner asked: it is in her conversation, marked unread', async () => {
   const aloud = mock.method(speaker, 'say', async () => undefined);
   const note = `${EVENTS_NOTE.begins}\n1 outside event waits, up to event 7: 1 from webhook.ci.\n${EVENTS_NOTE.ends}`;

@@ -3,7 +3,7 @@
 // screen, nor why words to her came back.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
-import { login } from '../src/ui.ts';
+import { login, picture } from '../src/ui.ts';
 
 // It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
 test.use({ serviceWorkers: 'block' });
@@ -313,5 +313,35 @@ test('it opens at the first line of her newest answer when that is longer than t
     expect((await stands(page)).left, 'it is longer than the view').toBeGreaterThan(40);
   }
   await page.screenshot({ path: test.info().outputPath('opens-at-her-answer.png'), animations: 'disabled' });
+  await page.context().close();
+});
+
+test('she waits at a question in her terminal: on the smallest phone the line to her says so whole, on the canvas and on her page, and a tap on its words leads to her terminal', async ({ browser }) => {
+  const page = await phone(browser, { width: 360, height: 640 });
+  await says('/cd /w/some-cloned-repo');
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'gate' && s.gate === 'trust' && s.otherFolder === true), 60_000, 'whether to trust another folder');
+  const off = page.getByTestId('lys-off'), words = off.getByText('Asks about another folder, in her terminal');
+  for (const [where, at] of [['page', '#/lysica'], ['dock', '#/']] as const) {
+    await page.goto(`${fleet.url}/${at}`);
+    await expect(words, where).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `nothing wider than the screen, ${where}`).toBeLessThanOrEqual(0);
+    await picture(page, `phone-waits-${where}.png`);
+    if (where === 'page') await expect(page.getByTestId('lys-gate'), 'said once').toBeHidden();
+    await words.tap();
+    await expect(page).toHaveURL(new RegExp(`#/session/${her}`));
+  }
+  // What was written to her stands over why it is not sent.
+  await page.evaluate(() => localStorage.setItem('fleet.draft.lysica', 'Then tell me what the shop still needs before we open it on Monday morning'));
+  await page.goto(`${fleet.url}/#/lysica`);
+  await page.reload();
+  await expect(words).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('lys-input')).toBeInViewport({ ratio: 1 });
+  await picture(page, 'phone-waits-draft.png');
+  await page.getByTestId('lys-tab-stickers').tap();
+  await expect(page.getByTestId('lys-gate'), 'where there is no line to her').toBeVisible();
+  await page.getByTestId('lys-tab-chat').tap();
+  await fleet.ok('POST', `/api/sessions/${her}/keys`, { keys: ['enter'] });
+  await expect(off, 'answered: the line takes words again').toHaveCount(0);
+  await expect(page.getByTestId('lys-input')).toBeEnabled();
   await page.context().close();
 });
