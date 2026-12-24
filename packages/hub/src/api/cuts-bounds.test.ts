@@ -185,8 +185,9 @@ test('a third cut, hours after the second, never overrules the owner: their open
   });
 });
 
-test('the owner is asked anew too where the session had other work before it heard their «Leave it there», where nobody answered in time and it did not hear so, and where they could not be asked yet', async () => {
-  const unheard = async (w: World, n: Node) => { const card = await cutTwice(w, n); await state(w, n, 'busy'); return card; };
+test('the owner is asked anew too where the session had other work before it heard their «Leave it there», where it never took that, where nobody answered in time and it did not hear so, and where they could not be asked yet', async () => {
+  let ahead = 0;
+  const results: Record<string, object> = {}, unheard = async (w: World, n: Node) => { const card = await cutTwice(w, n); await state(w, n, 'busy'); return card; };
   for (const [what, before] of [
     ['other work', async (w, n) => { const card = await unheard(w, n); w.cards!.answer(card.id, 'leave', 'human'); takes(n, 'do this first'); await until('it to have other work', () => kept(w)?.phase === 'over'); }],
     ['nobody answered', async (w, n) => {
@@ -195,17 +196,25 @@ test('the owner is asked anew too where the session had other work before it hea
       await w.cards!.tick();
       assert.deepEqual([w.cards!.get(card.id).state, w.cards!.get(card.id).told], ['expired', 'waiting']);
     }],
+    ['never taken', async (w, n) => {
+      const card = await cutTwice(w, n), were = typed(n);
+      results['session.note'] = { accepted: false };
+      w.cards!.answer(card.id, 'leave', 'human');
+      for (let i = 0; i < 5; i++) { await w.cards!.tick(); ahead += 2 * 60_000; }
+      assert.deepEqual([w.cards!.get(card.id).told, typed(n) - were, kept(w)?.phase], ['lost', 3, 'asked']);
+    }],
   ] as Array<[string, (w: World, n: Node) => Promise<void>]>) await run(async (w, n) => {
     await before(w, n);
+    const were = typed(n);
     hoursLater(w);
     cut(n);
     await n.heard();
     await state(w, n, 'idle');
     await sleep(700);
     await w.cards!.tick();
-    assert.deepEqual([w.cards!.open().length, typed(n)], [1, 1], what);
+    assert.deepEqual([w.cards!.open().length, typed(n) - were], [1, 0], what);
     assert.match(w.cards!.open()[0].why, NO_YES);
-  });
+  }, { node: { results }, more: { cards: { now: () => Date.now() + ahead } } });
   await run(async (w, n) => {
     const long = 61 * 60_000 + 2000, more = (i: number) => { w.hub.sessions.set(`x${i}`, { ...w.hub.sessions.get(ID)!, id: `x${i}` }); return `x${i}`; };
     for (let i = 0; i < 10; i++) says(n, 'session.resumed', { cut: 'turn' }, more(i), long);
@@ -222,9 +231,21 @@ test('the owner is asked anew too where the session had other work before it hea
   });
 });
 
-test('a «Leave it there» that was heard, or that went with the work it was about as the owner stopped that, is over: a cut hours later is judged by itself', async () => {
+test('cut once and gone on by itself, it goes on by itself after a cut hours later too, and nobody is asked', async () => {
+  await run(async (w, n) => {
+    await cutOnce(w, n);
+    hoursLater(w);
+    cut(n);
+    await until('it to go on again', () => log(w, 'cut.resumed').length === 2);
+    assert.deepEqual([w.cards!.open(), typed(n), notes(n).at(-1)], [[], 2, goOnNote('turn')]);
+  });
+});
+
+test('a «Leave it there» that was heard, also where its card is kept no more, or that went with the work it was about as the owner stopped that, is over: a cut hours later is judged by itself', async () => {
+  const heard = async (w: World, n: Node, card: string) => { await until('it to be heard', () => w.cards!.get(card).told === 'told'); takes(n, notes(n).at(-1)!); await n.heard(); assert.equal(kept(w)?.phase, 'asked'); };
   for (const [what, over] of [
-    ['heard', async (w, n, card) => { await until('it to be heard', () => w.cards!.get(card).told === 'told'); takes(n, notes(n).at(-1)!); await n.heard(); assert.equal(kept(w)?.phase, 'asked'); takes(n, OTHER_CARD); }],
+    ['heard', async (w, n, card) => { await heard(w, n, card); takes(n, OTHER_CARD); }],
+    ['kept no more', async (w, n, card) => { await heard(w, n, card); w.db.state('cards', (v) => v).delete(card); }],
     ['stopped', async (w, n) => { await n.heard(); w.hub.audit('human', 'kill', { sessionId: ID, nodeId: 'n1' }); await until('it to be left', () => kept(w)?.phase === 'left'); takes(n, 'and now this'); }],
   ] as Array<[string, (w: World, n: Node, card: string) => Promise<void>]>) await run(async (w, n) => {
     const card = await cutTwice(w, n);
