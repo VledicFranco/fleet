@@ -12,7 +12,7 @@ import { heardWaits, micShut, notReached, recorder, taken, useMicrophone, whyBac
 import { Recorder } from './voice.ts';
 import { useWriting } from './writing.ts';
 
-/** What a Space presses: the button a keyboard stands on. A click leaves the focus on one too, and there Space is held to talk. */
+/** What a Space presses: the button the focus is on. Chromium counts one that a click left it on too, as soon as a key goes down there. */
 const PRESSED = 'button:focus-visible:enabled, a:focus-visible, summary:focus-visible, [role="button"]:focus-visible';
 /** Longer than a slow second tap on Send, whose place it takes. */
 const STOP_RESTS_MS = 1000;
