@@ -97,6 +97,9 @@ test('task statuses and reasons read in plain words; unknown ones pass through',
 
 test('a delivered suggestion reads as delivered only when Claude took it', async () => {
   const { eventText, eventTone } = await import('./events.ts');
+  const first = (accepted: boolean) => ({ id: 1, at: '', kind: 'session.initial-prompt', actor: 'system', data: { accepted } }) as unknown as FleetEvent;
+  assert.deepEqual([eventText(first(true)), eventTone(first(true))], ['First prompt sent', 'plain']);
+  assert.deepEqual([eventText(first(false)), eventTone(first(false))], ['First prompt was typed, but nothing says that Claude has it', 'warn'], 'as its page says too');
   const ev = (data: Record<string, unknown>) => ({ id: 1, at: '', kind: 'audit.suggestion.delivered', actor: 'system', data }) as unknown as FleetEvent;
   assert.deepEqual([eventText(ev({ accepted: true, withdrawn: false })), eventTone(ev({ accepted: true, withdrawn: false }))], ['A suggestion reached its session', 'ok']);
   assert.deepEqual([eventText(ev({ accepted: false, withdrawn: false })), eventTone(ev({ accepted: false, withdrawn: false }))], ['A suggestion was typed, but Claude has not confirmed it: check the session before sending it again', 'warn']);

@@ -158,9 +158,7 @@ export class Daemon implements RpcTarget {
     const last = st.sessions.filter((ps) => RESUMABLE_ROLES.has(ps.info.role) && this.accounts.has(ps.info.accountId));
     // Only the last run knew that a first prompt was still to be typed: nobody types it now.
     const waited = (ps: PersistedSession): boolean => ps.info.firstPrompt?.why === null;
-    const back = last.map((ps) => [ps, this.createSession({
-      ...ps.info, pid: null, preview: ps.info.preview ?? '', ...(waited(ps) ? { firstPrompt: { ...ps.info.firstPrompt!, why: RESTARTED } } : {}),
-    }, currentExtras(ps.extras), ps)] as const);
+    const back = last.map((ps) => [ps, this.createSession({ ...ps.info, pid: null, preview: ps.info.preview ?? '', ...(waited(ps) ? { firstPrompt: { ...ps.info.firstPrompt!, why: RESTARTED } } : {}) }, currentExtras(ps.extras), ps)] as const);
     for (const [ps, s] of back) {
       if (waited(ps)) this.emit(s, 'session.initial-prompt.skipped', { reason: RESTARTED });
       if (ps.info.state === 'exited') continue;

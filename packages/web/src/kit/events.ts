@@ -269,6 +269,7 @@ export function eventText(e: FleetEvent): string {
     const base = e.data.accepted === false && !e.data.queued ? 'A suggestion was typed, but Claude has not confirmed it: check the session before sending it again' : 'A suggestion reached its session';
     return e.data.withdrawn ? `${base}; its task had ended` : base;
   }
+  if (e.kind === 'session.initial-prompt' && e.data.accepted === false) return 'First prompt was typed, but nothing says that Claude has it';
   if (e.kind === 'node.disconnected' && e.data.update === true) return 'Computer is restarting';
   if (e.kind === 'audit.kill' && e.data.failed) return 'A stop did not go through';
   if (e.kind === 'audit.memory.general' && e.data.general === false) return 'Made a fact true in its own domain only';
@@ -288,6 +289,7 @@ export function eventText(e: FleetEvent): string {
 }
 export function eventTone(e: FleetEvent): 'ok' | 'warn' | 'err' | 'plain' {
   if (e.kind === 'audit.suggestion.delivered' && ((e.data.accepted === false && !e.data.queued) || e.data.withdrawn)) return 'warn';
+  if (e.kind === 'session.initial-prompt' && e.data.accepted === false) return 'warn';
   if (e.kind === 'audit.kill' && e.data.failed) return 'warn';
   if ((e.kind === 'audit.spawn' || e.kind === 'rule.used') && e.data.failed) return 'warn';
   if (e.kind === 'audit.forget' && e.data.failed) return 'warn';
