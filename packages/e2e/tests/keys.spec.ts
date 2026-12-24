@@ -125,7 +125,7 @@ test('on the canvas and at a session, who has just sent something writes on ther
   await line(page).fill('');
   await settled();
   // Stopped with Esc, given another order, and written on: she had it before the first word was a shortcut.
-  await line(page).fill('sleep 60000');
+  await line(page).fill('sleep 600000');
   await page.keyboard.press('Enter');
   await settled('busy');
   await page.keyboard.press('Escape');
