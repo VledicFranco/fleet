@@ -107,6 +107,15 @@ test('H-10 AC-2: her conversation says what became of an act she asked leave for
   assert.deepEqual(says(asks(1), ruled(2), lost(3), failed(4)), ['stop: Could not end till under a rule of yours']);
   assert.deepEqual(says(asks(1), ruled(2), lost(3, { unsure: true }), failed(4)), ['stop: May not have ended till, under a rule of yours']);
   assert.deepEqual([says(asks(1), failed(2)), says(asks(1, '{what}'), failed(2))], [['order: Could not ask you on a card'], ['order: Could not ask you on a card']], 'refused: no card, and nothing done');
+  // Her tool can fail, or her turn be over, before the hub says what became of the stop; or it never does, for it went away meanwhile.
+  const turnOver = (id: number) => event(id, 'hook.UserPromptSubmit', { prompt: 'x' }), COULD_NOT = 'stop: Could not end till under a rule of yours', MAY_NOT = 'stop: May not have ended till, under a rule of yours';
+  assert.deepEqual([says(asks(1), ruled(2), failed(3)), says(asks(1), ruled(2), turnOver(3))], [[MAY_NOT], [MAY_NOT, 'you']], 'nobody knows: neither done nor not');
+  assert.deepEqual([says(asks(1), ruled(2), failed(3), used(4)), says(asks(1), ruled(2), turnOver(3), used(4)), says(asks(1), failed(2), used(3))], [[ENDED], [ENDED, 'you'], [ENDED]], 'she was stopped, and the act went on without her: the hub says that it went through');
+  assert.deepEqual([says(asks(1), ruled(2), failed(3), lost(4)), says(asks(1), ruled(2), failed(3), lost(4, { unsure: true }))], [[COULD_NOT], [MAY_NOT]], 'said after her tool failed');
+  assert.deepEqual([says(asks(1), ruled(2), turnOver(3), lost(4)), says(asks(1), ruled(2), turnOver(3), lost(4, { unsure: true }))], [[COULD_NOT, 'you'], [MAY_NOT, 'you']], 'said after her turn');
+  assert.deepEqual(says(asks(1), ruled(2), did(3), asks(4), ruled(5), turnOver(6), lost(7)), ['stop: Ended till under a rule of yours', COULD_NOT, 'you'], 'it was started again meanwhile: of the two, the last did not go through');
+  assert.deepEqual(says(asks(1), ruled(2), did(3), ruled(4), lost(5)), ['stop: Ended till under a rule of yours'], 'nor is it that of one that this conversation does not have');
+  assert.deepEqual(says(asks(1), asks(2), card(3), ruled(4), failed(5), did(6)), ['order: Asked you on a card', MAY_NOT], 'of two at once, the card is there whichever failed');
   // Two at once, one done and one asked; and what somebody else did, before, after or beside hers, is no act of this conversation.
   assert.deepEqual(says(asks(1), asks(2), ruled(3), card(4), did(5), did(6)), ['stop: Ended till under a rule of yours', 'order: Asked you on a card']);
   assert.deepEqual(says(ruled(1), asks(2), card(3, 'human'), did(4), ruled(5), card(6)), [`order: ${EITHER}`, 'order: Asked you on a card'], 'a card of hers is always told, one that the owner made never');
