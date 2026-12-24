@@ -1462,8 +1462,8 @@ she asked for stands in her conversation with Claude; no outside analytics servi
 - **What comes with a `mark` counts once,** as it ends, however often it is sent («A message sent twice», «An answer sent twice») and also where its caller had hung up by then. Told again it counts no more, nor does an answer that
   says only that what became of a message is not known yet (504, 503 `node disconnected`): a computer that goes away over one message is no series of faults. That nobody can tell, or that it came too late, is an end, and a refusal (409).
   So these numbers do not show a message that nobody sends again, for its page was closed and that browser opened none since; and a computer that takes messages and never answers shows as one such refusal for each, ten minutes later.
-  Counted each time it comes is what was refused before its mark was taken (400, 401, 403, 507, 409 for the mark of another), a bug of the hub's over a message (500), an answer whose end no hub knows (504), and what ended while a full disk
-  kept that from being written down. A start sent again with its `spawnId` counts each time it is answered.
+  Counted each time it comes is what was refused before its mark was taken (400, 401, 403, 507, 409 for the mark of another), a bug of the hub's over a message (500), what goes wrong as an
+  answer is told again (a bug: 500; what it names gone by now: 404), an answer whose end no hub knows (504), and what ended while a full disk kept that from being written down. A start sent again with its `spawnId` counts each time it is answered.
 - **`failures`:** every event whose kind ends in `.failed`, by `kind`. A computer can write any kind of `hook.*`, `session.*`, `account.*` and `node.*`, so of those only what Fleet's own
   code there tells of keeps its name (`account.refresh.failed`, `node.update.failed`, `session.start.failed`), and another counts as `other`.
 - **`tools`:** every tool call of a supervisor's session that ended, by the tool's name: `done` (`hook.PostToolUse`) or `failed` (`hook.PostToolUseFailure`). Only the

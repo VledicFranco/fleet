@@ -273,3 +273,23 @@ test('O-4 AC-1: what is told again from its mark counts no second time, a messag
   answers(refuses.prompt);
   assert.deepEqual([await asks, await lines()], [409, [line('answer', 1), line('prompt', 2)]]);
 });
+
+test('O-4 AC-1: an answer told again counts where the telling itself goes wrong, its session gone by now or a bug of the hub\'s, and never for the first one\'s refusal', async (t) => {
+  const { w, call, lines } = await api(t), n = await w.node('idle', { accounts: ['a1', 'a2', 'a3'].map((id) => ({ id, status: 'ready' })) });
+  const move = async (mark: string) => (await call('human', 'POST', '/api/sessions/s-n1/handoff', JSON.stringify({ mark }))).status;
+  const counts = (refused: number, failed: number) => [`sessions | POST /api/sessions/:id/handoff | human | ${refused} ${failed}`];
+  n.session('limited', { autoRotate: false });
+  await n.heard();
+  assert.deepEqual([await move('m1'), await move('m1'), await lines()], [200, 200, []]);
+  t.mock.method(console, 'error', () => {});
+  // The disk fails between two reads: that its mark came is read, what became of it is not.
+  const state = w.db.state.bind(w.db), broken = t.mock.method(w.db, 'state', (...of: Parameters<typeof state>) => {
+    const whole = state(...of);
+    return of[0] === 'answers.marks' ? Object.assign(state(...of), { update: whole.update.bind(whole), get: () => { throw new Error('disk I/O error'); } }) : whole;
+  });
+  assert.deepEqual([await move('m1'), await move('m1'), await lines()], [500, 500, counts(0, 2)]);
+  broken.mock.restore();
+  w.hub.sessions.delete('s-n1');
+  assert.deepEqual([await move('m1'), await lines()], [404, counts(1, 2)]);
+  assert.deepEqual([await move('m2'), await move('m2'), await lines()], [404, 404, counts(2, 2)], 'refused as it first came: that is told again, and counts once');
+});

@@ -63,14 +63,20 @@ export class Answers {
     try { this.kept.set(mark, given); } catch (e) { console.error(`[fleet-hub] what became of an answer could not be written down: ${said(e)}`); }
   }
 
+  /** What became of it the first time. That counted then; what goes wrong as it is told counts now. */
   private async again<T>(mark: string, now: () => T, ended: (status: number) => void): Promise<T> {
-    for (const end = Date.now() + this.elsewhereMs; ; await sleep(100)) {
-      const became = this.kept.get(mark)?.became;
-      if (became?.error !== undefined) throw new HttpError(became.status, became.error);
-      if (became) return now();
-      if (Date.now() < end) continue;
-      ended(504); // the hub that died over it, or could not write it down, may not have counted it
-      throw new HttpError(504, 'what became of this is not known: look at how it stands before you do it again');
+    let told: HttpError | undefined;
+    try {
+      for (const end = Date.now() + this.elsewhereMs; ; await sleep(100)) {
+        const became = this.kept.get(mark)?.became;
+        if (became?.error !== undefined) throw told = new HttpError(became.status, became.error);
+        if (became) return now();
+        // The hub that died over it, or could not write it down, may not have counted it.
+        if (Date.now() >= end) throw new HttpError(504, 'what became of this is not known: look at how it stands before you do it again');
+      }
+    } catch (e) {
+      if (e !== told) ended(e instanceof HttpError ? e.status : 500);
+      throw e;
     }
   }
 }
