@@ -299,6 +299,51 @@ test('H-10: the owner starts a worker again that ended, beside others in its fol
   } finally { await f.done(); }
 });
 
+test('H-10 AC-1 AC-3: the owner\'s yes, their «Not now» and their taking back, sent twice by the browser, each count once and are told as given, whatever became of the rule in between', async () => {
+  const f = await fleet();
+  try {
+    const card = async (n: string) => `/api/cards/${await f.heard(asks(`End ${n}?`, n), 'end')}/rule`;
+    const grant = { grant: true, words: WORDS, mark: 'm1' }, given = (kind: string) => f.log(`audit.rule.${kind}`).map((e) => e.actor);
+    const first = await card('s-n1'), rule = first.split('/')[3], back = `/api/rules/${rule}/take-back`;
+    assert.equal((await f.me<Rules>('POST', first, grant)).body.rules.length, 1);
+    assert.equal((await f.her('POST', back, { mark: 'm1' })).status, 403, 'only the owner has marks');
+    assert.equal((await f.her('POST', back, {})).status, 200);
+    const again = await f.me<Rules>('POST', first, grant);
+    assert.deepEqual([again.status, again.body.rules, given('grant'), given('take-back')], [200, [], ['human'], ['supervisor']], 'told as given, and granted no second time');
+    assert.deepEqual([(await f.me('POST', first, { ...grant, mark: 'm2' })).status, (await f.me('POST', first, { ...grant, grant: false })).status], [409, 409], 'another tap is another answer, and a mark is for one');
+
+    const second = await card('s2'), next = `/api/rules/${second.split('/')[3]}/take-back`;
+    assert.equal((await f.me<Rules>('POST', second, { ...grant, mark: 'm3' })).body.rules.length, 1);
+    const taken = { status: 200, body: { rule: second.split('/')[3], takenBack: true, underWay: 0 } };
+    assert.deepEqual([await f.me('POST', next, { mark: 'm4' }), await f.me('POST', next, { mark: 'm4' }), given('take-back')], [taken, taken, ['supervisor', 'human']]);
+
+    f.n1.session('idle', { id: 's3', stateAt: new Date(Date.now() - 48 * HOUR).toISOString() });
+    await f.n1.heard();
+    const third = await card('s3'), no = { grant: false, mark: 'm5' };
+    const said = [await f.me<Rules>('POST', third, no), await f.me<Rules>('POST', third, no)];
+    assert.deepEqual([said.map((r) => [r.status, r.body.offers]), given('decline')], [[[200, []], [200, []]], ['human']]);
+    // Refused, it stays so in the same words: the rule it was for reads otherwise by then.
+    const wrong = { grant: true, words: 'any other', mark: 'm6' }, refused = await f.me('POST', third, wrong);
+    assert.deepEqual([refused.status, await f.me('POST', third, wrong)], [409, refused]);
+  } finally { await f.done(); }
+});
+
+test('H-10: «Start again» sent twice by the browser starts the worker once, and both are told so', async () => {
+  const f = await fleet({ hold: ['session.revive'] }), again = '/api/sessions/s-n1/start-again', tap = { mark: 'm1' };
+  try {
+    f.n1.session('exited');
+    await f.n1.heard();
+    const both = [f.me<SessionInfo>('POST', again, tap), f.me<SessionInfo>('POST', again, tap)];
+    await until('its computer to be asked', () => f.n1.held.length > 0);
+    f.n1.send({ t: 'rpc.result', id: f.n1.held[0].id, ok: true, result: { id: 's-n1', nodeId: 'n1', accountId: 'a2', name: 'w', role: 'worker', state: 'spawning', cwd: '/w' } });
+    f.n1.session('idle');
+    await f.n1.heard();
+    const later = await f.me<SessionInfo>('POST', again, tap);
+    assert.deepEqual([(await Promise.all(both)).map((r) => r.status), later.status, later.body.id], [[200, 200], 200, 's-n1']);
+    assert.deepEqual([f.n1.calls.filter((c) => c.method === 'session.revive').length, f.log('audit.start-again').length], [1, 1]);
+  } finally { await f.done(); }
+});
+
 test('H-10: a start again that its computer refused is on record as one that failed', async () => {
   const f = await fleet({ refuse: { 'session.revive': 'account a2 needs login' } });
   try {

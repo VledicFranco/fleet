@@ -65,7 +65,7 @@ test('H-10 AC-1: the rule that an answer given here offers stands where its card
     assert.match(p.text('asked-here') ?? '', /And the till\?.*A rule for Lysica\?/s, 'what waits for them comes first');
     await wait(500);
     await p.tap('rule-grant');
-    assert.deepEqual(calls.filter((c) => c.path.endsWith('/rule')).map((c) => [c.path, c.body]), [['/api/cards/c1/rule', { grant: true, words }]]);
+    assert.deepEqual(calls.filter((c) => c.path.endsWith('/rule')).map(({ path, body: { mark, ...rest } }) => [path, rest, typeof mark]), [['/api/cards/c1/rule', { grant: true, words }, 'string']]);
     await says({ t: 'rules', rules: [], offers: [] });
     await wait(1000);
     assert.equal(p.text('decision-rule'), null);

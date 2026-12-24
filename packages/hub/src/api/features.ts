@@ -104,7 +104,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     // After the desk its questions go over. Two hubs must never both have a session go on.
     { name: 'work a restart cut', serve: () => cuts?.serve(), standby: () => cuts?.standby() },
     // As the cards: what is done under a rule is done once.
-    { name: 'standing rules', routes: (r) => ruleRoutes(r, rules), serve: () => rules?.serve(), standby: () => rules?.standby() },
+    { name: 'standing rules', routes: (r) => ruleRoutes(r, hub, rules), serve: () => rules?.serve(), standby: () => rules?.standby() },
     // Sources run, and Lysica is told of what waits, only on the hub that holds the port. Before the plugins: whatever one may offer some day finds the door open.
     { name: 'outside events', routes: (r) => { eventRoutes(r, events.desk); webhookRoutes(r, hub, events.webhooks); }, serve: () => { events.desk?.serve(); events.teller?.serve(); }, standby: () => { events.teller?.standby(); events.desk?.standby(); } },
     // Only on the hub that holds the port: never two readers on one account (feature.ts).

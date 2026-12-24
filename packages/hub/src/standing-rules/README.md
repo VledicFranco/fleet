@@ -18,7 +18,7 @@ the owner is offered once they answered it, their grant, the acts done under it,
 | The owner, or Lysica at their word | `takeBack(id, actor, credential)` | gone at once; `underWay`: how many acts were sent already |
 | Anybody with a credential | `list()` | what stands, what is offered |
 
-The routes are `api/rules.ts` and `api/cards.ts`, the shapes `@fleet/protocol`'s `rules.ts` and `rulelog.ts`, the contract
+Each word of the owner's comes with its page's mark, by which one sent twice is taken once and told as given (`api/answers.ts`). The routes are `api/rules.ts` and `api/cards.ts`, the shapes `@fleet/protocol`'s `rules.ts` and `rulelog.ts`, the contract
 [`docs/spec.md`](../../../../docs/spec.md) «Standing rules».
 
 ## Boundary

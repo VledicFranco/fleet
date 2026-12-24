@@ -1,5 +1,5 @@
-// The owner's answers to what a session or a task asks (a permission, a folder's trust, another account, a task's check), each with an id its
-// page made up for it (`mark`). A browser sends a request once more by itself when its line is cut before any reply, and by then what was asked
+// The owner's answers to what a session or a task asks (a permission, a folder's trust, another account, a task's check), to a rule they are
+// offered, and their taking one back and starting a worker again, each with an id its page made up for it (`mark`). A browser sends a request once more by itself when its line is cut before any reply, and by then what was asked
 // is over: it would be refused, and the page would say that an answer that counted did not, or it would be given to what is asked now, and move
 // a session twice. So an answer is given once, and one sent again is told what became of it the first time. The id is written down before
 // anything is done, in the file two hubs of a release share (once.ts); what was answered is not.

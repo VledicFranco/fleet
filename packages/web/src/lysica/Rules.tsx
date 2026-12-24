@@ -3,7 +3,7 @@
 // what a rule covers and who may take one back; this draws what it says.
 import { useState } from 'react';
 import type { StandingRule } from '@fleet/protocol';
-import { errorText, named, post, ui } from '../data/index.ts';
+import { give, named, notCounted, stillAsked, TAKING_BACK, ui } from '../data/index.ts';
 import { Icon, relTime } from '../kit/index.ts';
 
 /** How far it went, or why it does nothing now. */
@@ -29,9 +29,9 @@ function Rule({ r }: { r: StandingRule }) {
   const takeBack = async () => {
     setBusy(true);
     try {
-      const { underWay } = await post<{ underWay: number }>(`/api/rules/${encodeURIComponent(r.id)}/take-back`, {});
+      const { underWay } = await give<{ underWay: number }>(`/api/rules/${encodeURIComponent(r.id)}/take-back`);
       ui.toast('ok', 'Taken back: you are asked again', underWay ? `${underWay} under it ${underWay === 1 ? 'was' : 'were'} on the way already.` : undefined);
-    } catch (e) { ui.toast('err', 'That did not work', errorText(e)); } finally { setBusy(false); }
+    } catch (e) { await notCounted(e, stillAsked.rule(r.id), undefined, TAKING_BACK); } finally { setBusy(false); }
   };
   return (
     <li className={r.problem ? 'idle' : undefined} data-testid="lys-rule">

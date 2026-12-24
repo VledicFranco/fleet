@@ -3,7 +3,8 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { RuleOffer, SessionInfo } from '@fleet/protocol';
-import { calls, draw, hub, newPage, wait } from '../page.testkit.ts';
+import { ui, wsManager as store } from '../data/index.ts';
+import { calls, draw, hub, hubSocket, newPage, sentTwice, wait } from '../page.testkit.ts';
 import { Decisions, type PluginActs } from './index.ts';
 import { waitingCount } from './decide.ts';
 import { decide } from './decide.testkit.ts';
@@ -34,7 +35,7 @@ test('H-10 AC-1: a tap grants the rule by the very words on the page, or says no
     assert.match(p.text('needs-you-toggle') ?? '', /^Nothing needs you$/);
     await wait(500);
     await p.tap(tap);
-    assert.deepEqual(calls.map((c) => [c.path, c.body]), [['/api/cards/c1/rule', body]]);
+    assert.deepEqual(calls.map(({ path, body: { mark, ...rest } }) => [path, rest, typeof mark]), [['/api/cards/c1/rule', body, 'string']]);
     await p.close();
   }
   hub.set('/api/cards/c1/rule', () => { throw new Error('the rule reads otherwise now: read it again'); });
@@ -44,6 +45,43 @@ test('H-10 AC-1: a tap grants the rule by the very words on the page, or says no
   await wait(50);
   assert.notEqual(p.props('rule-grant').disabled, true, 'it can be answered again');
   await p.close();
+});
+
+test('H-10 AC-1: a yes to a rule or a «Not now» that the browser sent twice counted, and nothing says that it did not; one whose reply was lost is said to be not given only where the rule is still offered', async () => {
+  const said = () => ui.get().toasts.filter((x) => x.tone !== 'ok').map((x) => [x.title, x.body]);
+  for (const tap of ['rule-grant', 'rule-decline']) {
+    newPage();
+    const p = await draw(tray([offer]));
+    sentTwice('/api/cards/c1/rule');
+    await wait(500);
+    await p.tap(tap);
+    await wait(8000);
+    assert.deepEqual(said(), [], tap);
+    await p.close();
+  }
+  newPage();
+  const socket = hubSocket();
+  await wait(10);
+  store.start();
+  try {
+    for (const tap of ['rule-grant', 'rule-decline']) for (const counted of [true, false]) {
+      for (const x of ui.get().toasts) ui.dismiss(x.id);
+      const p = await draw(tray([offer]));
+      await socket.opens({});
+      await socket.says({ t: 'rules', rules: [], offers: [offer] });
+      hub.set('/api/cards/c1/rule', () => { throw new TypeError('Failed to fetch'); });
+      await wait(1000);
+      await p.tap(tap);
+      await socket.gone();
+      await wait(1100);
+      assert.deepEqual([said(), p.props(tap).disabled], [[], true], 'not known yet: neither said nor given twice');
+      await socket.opens({});
+      await socket.says({ t: 'rules', rules: [], offers: counted ? [] : [offer] });
+      await wait(8000);
+      assert.deepEqual(said(), counted ? [] : [['Your answer did not go through', 'No answer came back, and it is still asked: answer again.']], `${tap}, ${counted}`);
+      await p.close();
+    }
+  } finally { store.stop(); }
 });
 
 test('H-10 AC-1: the head of the tray names a rule that is alone in it where none of its words are in sight, and never says that nothing needs the owner while something is asked beside it', async () => {

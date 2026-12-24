@@ -238,7 +238,10 @@ test('H-10: a worker that a rule ended is started again from its page, in the sa
   await page.screenshot({ path: test.info().outputPath('ended-under-a-rule.png'), animations: 'disabled' });
   // It takes no press for a second after it came.
   await expect(page.getByTestId('start-again')).not.toHaveAttribute('aria-disabled', 'true');
+  // With a mark, by which the hub starts it once however often the browser sends it.
+  const sent = page.waitForRequest((r) => r.url().endsWith('/start-again'));
   await page.getByTestId('start-again').click();
+  expect((await sent).postDataJSON()).toEqual({ mark: expect.stringMatching(/^\w{32}$/) });
   await expect.poll(() => stateOf('till'), { timeout: 20_000 }).toBe('idle');
   await expect(page.getByTestId('start-again')).toHaveCount(0);
 });

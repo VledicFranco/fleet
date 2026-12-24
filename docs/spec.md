@@ -157,8 +157,8 @@ POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, p
                                             409 for a `prompt` that starts with `!`, also behind what is taken out on the way. Hers is typed only into a drawn prompt box («What of the supervisor's goes in»).
 GET    /api/sessions/:id                -> SessionInfo
 DELETE /api/sessions/:id                -> {ok:true}  (kill)
-POST   /api/sessions/:id/start-again    (human only) -> SessionInfo  (an ended worker, in its conversation on its account; what it had started is not brought
-                                            back; 400 not a worker, or its computer refuses it (its account logged out, no room, its browser profile in use); 409 it runs already, or
+POST   /api/sessions/:id/start-again {mark?} (human only) -> SessionInfo  (mark: «An answer sent twice»; an ended worker, in its conversation on its account; what it had
+                                            started is not brought back; 400 not a worker, or its computer refuses it (its account logged out, no room, its browser profile in use); 409 it runs already, or
                                             a task is at work in its folder: other workers there are no reason, as for a new session of the owner's; audited `start-again`, with
                                             `failed` when its computer refused it or did not answer)
 POST   /api/sessions/:id/forget         -> {ok:true, worktree?: WorktreeFate}  (remove an exited session; audited `forget` with its worktree's folder and
@@ -259,10 +259,10 @@ POST   /api/cards {what, why, options, recommend, undo, until?, outside?, sessio
 POST   /api/cards/:id/answer {option}   (human only) -> DecisionCard  (the first answer counts and the same one again changes nothing; 400 no
                                             such option; 404 no such card; 409 answered otherwise, taken back or over; 503 on standby; audited
                                             `card.answer` {option, label})
-POST   /api/cards/:id/rule {grant, words?} (human only) -> Rules  (`grant: true` with the very words offered, or `false`: not now; 409 none is offered on
+POST   /api/cards/:id/rule {grant, words?, mark?} (human only) -> Rules  (mark: «An answer sent twice»; `grant: true` with the very words offered, or `false`: not now; 409 none is offered on
                                             this card, or it reads otherwise now; 400 no `grant`; 503 on standby; audited `rule.grant` or `rule.decline`)
 GET    /api/rules                       -> Rules {rules: StandingRule[], offers: RuleOffer[]}  (Lysica's `fleet_rules`, without the words)
-POST   /api/rules/:id/take-back         -> {rule, takenBack: true, underWay}  (owner or supervisor; again it changes nothing; 404 no such rule; audited `rule.take-back`)
+POST   /api/rules/:id/take-back {mark?} -> {rule, takenBack: true, underWay}  (mark, the owner's alone: «An answer sent twice»; owner or supervisor; again it changes nothing; 404 no such rule; audited `rule.take-back`)
 GET    /api/workstreams?closed=1&limit= -> {workstreams: Workstream[], total}  (open ones, or with closed=1 those that ended; the latest touched first; default limit 50, at most 200; total counts them all)
 POST   /api/workstreams {objective, done, domain?, parent?} -> Workstream  (404 no such parent; 409 it is closed, or 100 are open already; 429 past 60 opened in a day)
 GET    /api/workstreams/:id?limit=      -> {workstream, entries: WorkstreamEntry[], total}  (the latest entries, oldest first; default limit 50, at most 1,000)
@@ -352,9 +352,10 @@ its session runs. So the page gives each start a random id of its own, `spawnId`
 
 ### An answer sent twice
 By the time a browser sends an answer again by itself, what it answered is over: the hub would refuse it, and the page say that an answer that counted did not go through, or it would
-move a session on to a third account. So the page gives each answer a random id of its own, `mark`, in `POST /api/sessions/:id/answer`, `…/trust`, `…/handoff` and `/api/tasks/:id/confirm` (`packages/hub/src/api/answers.ts`):
-- **It is given once**, and audited once. The same request sent again while the first is under way waits for the same reply. Later it gets that it counted (of a move the session, of a task the task, as they are by
-  then), or the first one's refusal, status and words, though it might count by now. With another body, or on another route, the mark is refused, 409.
+move a session on to a third account. So the page gives each answer a random id of its own, `mark`, in `POST /api/sessions/:id/answer`, `…/trust`, `…/handoff`, `…/start-again`, `/api/tasks/:id/confirm`,
+`/api/cards/:id/rule` (a rule granted, or «Not now») and `/api/rules/:id/take-back` (`packages/hub/src/api/answers.ts`):
+- **It is given once**, and audited once. The same request sent again while the first is under way waits for the same reply. Later it gets that it counted (of a move or a start again the session, of a task the task, of a rule
+  the rules, as they are by then: a rule that Lysica took back in between is granted no second time), or the first one's refusal, status and words, though it might count by now. With another body, or on another route, the mark is refused, 409.
 - **Kept for 7 days**, through `db.state('answers.marks')` (ADR-016): a hash of what was sent, never its words, when it came, and how it ended. It is written before anything is done: where it cannot be, 507, and nothing is done. A
   hub that finds a mark with no end waits up to 10 s for the hub before it, then answers 504 (`what became of this is not known: look at how it stands before you do it again`), which the page takes as no reply: it looks whether it is still asked. Of a move chosen in a session's own settings, where
   nothing was asked, it shows those words. So the hub does where a full disk kept the end from being written down.
