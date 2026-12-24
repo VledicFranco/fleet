@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { promptRefusal } from '@fleet/protocol/browser';
-import { del, errorText, named, post, sessionName } from '../data/index.ts';
+import { del, errorText, give, named, post, sessionName } from '../data/index.ts';
 import { askedBy, baseName, browserLabel, canTake, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, moveFirst, SessionTakes, shortPath, StateBadge, stuckOnUsage, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
@@ -162,7 +162,7 @@ function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domai
                 {others.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
               </select>
               <button className="btn btn-small" disabled={busy || (handoffTo === '' && !free)}
-                onClick={() => void go(() => post(`${base}/handoff`, handoffTo ? { accountId: handoffTo } : {}))} data-testid="handoff-submit">Move</button>
+                onClick={() => void go(() => give(`${base}/handoff`, handoffTo ? { accountId: handoffTo } : {}))} data-testid="handoff-submit">Move</button>
             </span>
           )}
           {s.state !== 'exited' && (isLysica(s)

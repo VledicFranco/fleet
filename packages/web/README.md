@@ -51,7 +51,7 @@ has gone quiet is checked, one that does not open in 4 s is given up for a new o
 state was last true; `type` takes the keys of a terminal and says whether they went: once some may not have arrived, `keysLost` names their session, and none follow before `goOn`),
 `sent.ts` (a message to a session: it has a mark, by which it goes in once, and is sent until it has an answer, kept in this browser meanwhile and taken up by the next page as it starts (`takeUp`); back in its box only when it was refused or nobody can tell,
 which is said under it for as long as they stand there (`Returned` in `store.ts`, drawn by the kit's `WhyBack`) or, where nobody draws that box, in a toast;
-`docs/spec.md`, «A message sent twice»), `answer.ts` (the answer to what is asked, and whether it counted when no answer came back: what the hub and the session's
+`docs/spec.md`, «A message sent twice»), `answer.ts` (the answer to what is asked, given once by a mark of its own however often the browser sends it (`give`), and whether it counted when no answer came back: what the hub and the session's
 computer say is still asked, `stillAsked`, once that computer is there, whatever is drawn meanwhile; `notCounted` says so wherever it was given, `notAnswered` names it where the page cannot look), `lysica.ts` (her routes, her
 speech as audio bytes, the art manifest), `plugins.ts` (connecting, changing and removing a plugin's accounts, logins, a
 card's buttons), `connections.ts` (the owner's accounts as one list, and those in a browser added, changed and removed; E-5), `vault.ts` (the vault and browser profiles: names and notes, one value at a time, on a deliberate Reveal;

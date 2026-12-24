@@ -292,6 +292,8 @@ for (const [where, view, button] of [['dock', Dock, 'lys-dock-trust'], ['panel',
     // F32: one that was refused can be given again at once; her computer refuses a second yes for some seconds, so none is sent.
     for (let at = 0; at < 6900; at += 100) { await p.tap(button); await wait(100); }
     assert.equal(trusted(), 2);
+    const marks = calls.filter((c) => c.path.endsWith('/trust')).map((c) => c.body.mark);
+    assert.deepEqual([marks.every((m) => typeof m === 'string'), new Set(marks).size], [true, 2], 'each yes has a mark of its own, by which it counts once however often the browser sends it');
     // F13: another folder than her camp, as a /cd in her terminal asks about: that button would say yes to the wrong one.
     await says({ t: 'session', session: { ...her, state: 'gate', gate: 'trust', otherFolder: true, cwd: '/w/base' } });
     await wait(100);

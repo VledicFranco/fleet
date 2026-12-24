@@ -1,17 +1,22 @@
-// The owner's answer to what is asked, and whether it counted when no reply came back. The answer to a permission names the question
+// The owner's answer to what is asked, and whether it counted when no reply came back. Each has a mark of its own: a browser sends a request
+// once more by itself when its line is cut before any reply, and by that the hub takes it once and tells the same again, so that a refusal
+// always means this answer (hub api/answers.ts). The answer to a permission names the question
 // it was given to: a session can ask something else between the look and the tap, and the hub then refuses the answer instead of
 // handing it to that. One whose reply was lost counted when its question is no longer asked. That is judged by what the hub and its
 // computers say, never by what is drawn: a hub that starts again lists each session as it was, its computer away, until that is back.
 import type { SessionInfo, TaskInfo } from '@fleet/protocol';
 import { sameQuestion } from '@fleet/protocol/browser';
 import { ApiError, errorText, get, post, unanswered } from './api.ts';
-import { sleep, TICK_MS } from './sent.ts';
+import { newMark, sleep, TICK_MS } from './sent.ts';
 import { ui } from './store.ts';
 import { wsManager, type StoreState } from './ws.ts';
 
+/** Gives an answer at `path`, once however often the browser sends it. */
+export const give = <T = unknown>(path: string, what: object = {}) => post<T>(path, { ...what, mark: newMark() });
+
 /** 1: yes. 2: the yes that also allows what comes after («don't ask again», accepted edits, auto mode for a plan). 3: no. */
 export const answer = (s: Pick<SessionInfo, 'id' | 'pendingPermission'>, choice: 1 | 2 | 3) =>
-  post(`/api/sessions/${encodeURIComponent(s.id)}/answer`, { choice, ...(s.pendingPermission ? { asked: s.pendingPermission } : {}) });
+  give(`/api/sessions/${encodeURIComponent(s.id)}/answer`, { choice, ...(s.pendingPermission ? { asked: s.pendingPermission } : {}) });
 
 /** Whether what was answered is still asked, by what the page has from the hub; null while nobody can tell. */
 export type StillAsked = (st: StoreState) => boolean | null | Promise<boolean | null>;

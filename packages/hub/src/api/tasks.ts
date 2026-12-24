@@ -4,6 +4,7 @@
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { TaskRunner } from '../tasks/index.ts';
+import { Answers } from './answers.ts';
 import { limitParam, shadowGate, supervisorsWords } from './common.ts';
 import type { Router } from './router.ts';
 
@@ -19,6 +20,12 @@ function idOf(raw: string): number {
 }
 
 export function taskRoutes(r: Router, hub: Hub, tasks: TaskRunner | null): void {
+  const answers = new Answers(hub);
+  const read = (raw: string) => {
+    const t = need(tasks).store.get(idOf(raw));
+    if (!t) throw new HttpError(404, `there is no task ${raw}`);
+    return t;
+  };
   r.route('POST', '/api/tasks', async (c) => {
     const runner = need(tasks);
     const known = typeof c.body.key === 'string' ? runner.store.byKey(c.body.key.trim()) : null;
@@ -40,11 +47,7 @@ export function taskRoutes(r: Router, hub: Hub, tasks: TaskRunner | null): void 
     tasks: need(tasks).store.list({ active: c.url.searchParams.get('active') === '1', limit: limitParam(c, 50) }),
   }));
 
-  r.route('GET', '/api/tasks/:id', (c) => {
-    const t = need(tasks).store.get(idOf(c.params[0]));
-    if (!t) throw new HttpError(404, `there is no task ${c.params[0]}`);
-    return t;
-  });
+  r.route('GET', '/api/tasks/:id', (c) => read(c.params[0]));
 
   r.route('POST', '/api/tasks/:id/cancel', (c) => {
     const runner = need(tasks);
@@ -55,10 +58,10 @@ export function taskRoutes(r: Router, hub: Hub, tasks: TaskRunner | null): void 
     return t;
   });
 
-  r.route('POST', '/api/tasks/:id/confirm', (c) => {
+  r.route('POST', '/api/tasks/:id/confirm', (c) => answers.once(c, () => {
     if (typeof c.body.ok !== 'boolean') throw new HttpError(400, 'ok must be true or false');
     const t = need(tasks).confirm(idOf(c.params[0]), c.body.ok);
     hub.audit(c.actor, 'task.confirm', { sessionId: t.sessionId, nodeId: t.nodeId }, { task: t.id, ok: c.body.ok });
     return t;
-  }, true);
+  }, () => read(c.params[0])), true);
 }

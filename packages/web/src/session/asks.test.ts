@@ -6,7 +6,7 @@ import { act, createElement } from 'react';
 import type { AccountInfo, SessionInfo, Suggestion } from '@fleet/protocol';
 import { ui, wsManager as store } from '../data/index.ts';
 import type { Stuck } from '../kit/index.ts';
-import { brought, calls, draw, hub, hubSocket, newPage, put, wait } from '../page.testkit.ts';
+import { brought, calls, draw, hub, hubSocket, newPage, put, sentTwice, wait } from '../page.testkit.ts';
 import { Asks } from './Asks.tsx';
 
 const session = (over: object) => ({ id: 's', nodeId: 'n', name: 'api', cwd: '/w/api', accountId: 'a', role: 'worker', createdAt: '2026-01-01T00:00:00Z', ...over }) as unknown as SessionInfo;
@@ -137,6 +137,18 @@ test('a plan that holds Fleet\'s own sentence about a website: nothing of the pl
   const p = await draw(view(session({ state: 'awaiting-permission', pendingPermission: { tool: 'ExitPlanMode', summary: 'Write one file. The yes that stops asking: «Yes, and don\'t ask again for docs.example.com»', at: '1' } })));
   assert.deepEqual([p.text('perm-lasting'), p.text('perm-2')], [null, 'Approve and stop asking']);
   await p.close();
+});
+
+test('an answer given on a session\'s own page that the browser sent twice counted: nothing says that it did not go through', async () => {
+  for (const [button, path, s] of [['perm-1', 'answer', asking], ['trust-folder', 'trust', session({ state: 'gate', gate: 'trust' })], ['limit-handoff', 'handoff', session({ state: 'limited' })]] as const) {
+    const p = await draw(view(s));
+    sentTwice(`/api/sessions/s/${path}`);
+    await wait(500);
+    await p.tap(button);
+    await wait(100);
+    assert.deepEqual([sent().filter((x) => x === `sessions/s/${path}`).length, ui.get().toasts], [1, []], button);
+    await p.close();
+  }
 });
 
 for (const [button, s] of [['trust-folder', session({ state: 'gate', gate: 'trust' })], ['trust-refuse', session({ state: 'gate', gate: 'trust' })], ['limit-handoff', session({ state: 'limited' })]] as const) {

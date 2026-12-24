@@ -5,7 +5,7 @@
 // What was answered stays a moment, taking no tap. A card that moved all the same takes none either, until it stood still
 // (kit, AnswerButton). The cards are built by decide.ts; this file draws them and sends the answer to the hub.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { answer, errorText, MOVES_MS, notCounted, post, stillAsked, ui, unanswered, wsManager, type Press, type StillAsked } from '../data/index.ts';
+import { answer, errorText, give, MOVES_MS, notCounted, post, stillAsked, ui, unanswered, wsManager, type Press, type StillAsked } from '../data/index.ts';
 import { AskedFor, Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, whenText, useSteady, YES_MS, AnswerButton, askedClass, isSite, type Fix } from '../kit/index.ts';
 import type { SessionInfo } from '@fleet/protocol';
 import { holdsUp, type Answer, type Decision, type Option } from './decide.ts';
@@ -26,10 +26,10 @@ async function send(d: Decision, o: Option, plugins: PluginActs): Promise<void> 
     case 'card': if (o.card) await post(`/api/cards/${encodeURIComponent(o.card.id)}/answer`, { option: o.card.option }); return;
     case 'approve': await answer({ id: d.sessionId!, pendingPermission: d.asked }, 1); return;
     case 'deny': await answer({ id: d.sessionId!, pendingPermission: d.asked }, 3); return;
-    case 'trust': await post(`${session}/trust`); return;
-    case 'handoff': await post(`${session}/handoff`, {}); ui.toast('ok', 'Switching account…'); return;
-    case 'confirm': await post(`/api/tasks/${d.taskId}/confirm`, { ok: true }); return;
-    case 'reject': await post(`/api/tasks/${d.taskId}/confirm`, { ok: false }); return;
+    case 'trust': await give(`${session}/trust`); return;
+    case 'handoff': await give(`${session}/handoff`); ui.toast('ok', 'Switching account…'); return;
+    case 'confirm': await give(`/api/tasks/${d.taskId}/confirm`, { ok: true }); return;
+    case 'reject': await give(`/api/tasks/${d.taskId}/confirm`, { ok: false }); return;
     case 'login': navigate(sessionPath((await post<SessionInfo>(`/api/accounts/${encodeURIComponent(d.accountId ?? '')}/login`)).id)); return;
     case 'press': if (o.press) await plugins.press(o.press, o.label, o.confirm); return;
     case 'mend': if (d.connectionId && o.fix) await plugins.mend(d.connectionId, o.fix); return;

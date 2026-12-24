@@ -191,6 +191,12 @@ export function takesPrompts(session: string): { typed: string[]; asked: Array<R
   return at;
 }
 
+/**
+ * The line is cut before any reply to what the page asks at `path`, and the browser sends it once more by itself: the hub took the first, what that
+ * answered is over by now, and it knows the second for the same one by its mark alone (hub api/answers.ts).
+ */
+export const sentTwice = (path: string): void => { hub.set(path, (body) => { if (typeof body.mark !== 'string') throw refusal('It no longer asks that: look at what it asks now'); return { ok: true }; }); };
+
 /** The hub's socket, for who starts the store (`wsManager.start`): it opens and greets with this fleet (null: not yet), says something, or is gone. */
 export function hubSocket(): { opens(fleet: object | null): Promise<void>; says(message: object): Promise<void>; gone(): Promise<void> } {
   interface At { onopen(): void; onmessage(e: { data: string }): void; onclose(e: { code: number }): void }

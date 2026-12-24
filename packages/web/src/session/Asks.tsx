@@ -4,7 +4,7 @@
 // is out of reach none can be given: what is shown is old, and an answer would not arrive.
 import { useEffect, useRef, useState } from 'react';
 import type { RpcResults, SessionInfo, Suggestion } from '@fleet/protocol';
-import { del, errorText, MOVES_MS, named, notCounted, post, stillAsked, ui, type StillAsked } from '../data/index.ts';
+import { del, errorText, give, MOVES_MS, named, notCounted, post, stillAsked, ui, type StillAsked } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
 import { AnswerButton, asksItsFolder, gateIcon, Icon, navigate, sessionPath, shortPath, TrustButton, useLost, useQuestion, useSteady, YES_MS, type Stuck } from '../kit/index.ts';
 import { LoginLink } from './LoginLink.tsx';
@@ -29,7 +29,7 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link:
           <div><Icon name="shield" /> <span className="grow min0"><b>Claude Code asks: do you trust this folder?</b> <code>{shortPath(s.cwd)}</code></span></div>
           <div className="muted small">Say yes only for code you know. It lets Claude Code read the folder and run its project settings.</div>
           <div className="answers">
-            <TrustButton key={s.id} answers={s.cwd} className="btn btn-primary" disabled={lost} yes={() => post(`${base}/trust`)} failed={(e) => notCounted(e, stillAsked.trust(s), YES_MS)} data-testid="trust-folder"><Icon name="check" /> Trust folder</TrustButton>
+            <TrustButton key={s.id} answers={s.cwd} className="btn btn-primary" disabled={lost} yes={() => give(`${base}/trust`)} failed={(e) => notCounted(e, stillAsked.trust(s), YES_MS)} data-testid="trust-folder"><Icon name="check" /> Trust folder</TrustButton>
             <AnswerButton answers={s.cwd} className="btn" disabled={lost} onClick={() => void run(() => del(base), stillAsked.trust(s))} data-testid="trust-refuse">Stop the session</AnswerButton>
           </div>
         </div>
@@ -46,7 +46,7 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link:
           <div><Icon name="gauge" /> <b>Usage limit reached</b> on account {account}{s.limitHit?.message ? <>: {s.limitHit.message}</> : null}.</div>
           {stuck && <span className="small" data-testid="limit-stuck">{stuck.says}</span>}
           {(!stuck || stuck.logIn) && <div className="row gap wrap">
-            {!stuck && <AnswerButton answers={s.accountId} className="btn btn-primary" disabled={lost} onClick={() => void run(() => post(`${base}/handoff`, {}), stillAsked.account(s), MOVES_MS)} data-testid="limit-handoff"><Icon name="swap" /> Switch to another account and continue</AnswerButton>}
+            {!stuck && <AnswerButton answers={s.accountId} className="btn btn-primary" disabled={lost} onClick={() => void run(() => give(`${base}/handoff`), stillAsked.account(s), MOVES_MS)} data-testid="limit-handoff"><Icon name="swap" /> Switch to another account and continue</AnswerButton>}
             {stuck?.logIn && <AnswerButton answers={stuck.logIn.id} className="btn btn-primary" disabled={lost} onClick={() => void logIn(stuck.logIn!)} data-testid="limit-login"><Icon name="login" /> Log in to {stuck.logIn.name}</AnswerButton>}
           </div>}
         </div>

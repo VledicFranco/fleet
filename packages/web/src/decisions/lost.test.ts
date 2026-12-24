@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { AccountInfo, DecisionCard, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { ui, wsManager as store } from '../data/index.ts';
-import { calls, draw, hub, hubSocket, newPage, wait } from '../page.testkit.ts';
+import { calls, draw, hub, hubSocket, newPage, sentTwice, wait } from '../page.testkit.ts';
 import { Decisions, type PluginActs } from './index.ts';
 import { decide } from './decide.testkit.ts';
 
@@ -86,6 +86,25 @@ test('an answer that never arrived as the hub died is said to be that, though it
       if (!panel) await p.close();
     }
   } finally { store.stop(); }
+});
+
+test('an answer that the browser sent twice, for its line was cut before any reply, counted: nothing says that it did not go through, and each has a mark of its own', async () => {
+  const task = { id: 7, objective: 'the shop is open', status: 'suspended', cwd: '/w', nodeId: 'n', attempts: 1, maxAttempts: 2, updatedAt: '2026-01-01T00:00:00Z' } as unknown as TaskInfo;
+  for (const [button, path, over] of [['quick-approve', 'sessions/api/answer', {}], ['quick-deny', 'sessions/api/answer', {}], ['quick-trust', 'sessions/api/trust', { state: 'gate', gate: 'trust' }], ['quick-handoff', 'sessions/api/handoff', { state: 'limited' }], ['task-confirm', 'tasks/7/confirm', null], ['task-reject', 'tasks/7/confirm', null]] as const) {
+    newPage();
+    const s = { ...session('api', path.endsWith('answer') ? 'npm test' : null), accountId: 'a', ...over } as SessionInfo;
+    const all = decide({ online: new Set(['n']), sessions: over ? [s] : [], suggestions: new Map(), tasks: over ? [] : [task], accounts });
+    const p = await draw(createElement(Decisions, { items: all, count: all.length, lost: false, greeted: true, returns: 0, sheet: false, open: true, onOpen: () => undefined, plugins: acts }));
+    sentTwice(`/api/${path}`);
+    await wait(1000);
+    await p.tap(button);
+    await wait(8000);
+    await p.tap(button);
+    await wait(100);
+    const marks = calls.filter((c) => c.path === `/api/${path}`).map((c) => c.body.mark);
+    assert.deepEqual([ui.get().toasts.filter((x) => x.tone !== 'ok').map((x) => x.body), marks.length, new Set(marks).size], [[], 2, 2], button);
+    await p.close();
+  }
 });
 
 test('an answer to a decision card or a task whose reply was lost: the hub says whether it is still asked', async () => {

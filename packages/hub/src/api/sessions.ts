@@ -13,6 +13,7 @@ import { addToList, campKey, isLysica } from '../lysica/index.ts';
 import { answerRefusal, browserAsked, grantRefusal, handoffRefusal, heldSecretsRefusal, keysRefusal, NO_CHOICE, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest, writtenDown } from '../rules/index.ts';
 import { countUnfilteredRead, guard, limitParam, mustSession, mustTakePrompt, refs, shadowGate, str, supervisorsWords } from './common.ts';
 import type { TaskRunner } from '../tasks/index.ts';
+import { Answers } from './answers.ts';
 import { inPlaceOfWords, Marks, recorded, type Send, type Told } from './marks.ts';
 import type { Ctx, Router } from './router.ts';
 import type { ShownQuestions } from './shown.ts';
@@ -28,6 +29,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
   /** Browser profiles a spawn is starting with right now, by node: a second spawn with one is refused like a live one. */
   const starting = new Set<string>();
   const starts = new Starts(hub);
+  const answers = new Answers(hub);
   // With an id of its sender's the start is done once (starts.ts). The owner's alone: a start of the supervisor's has the hub's, by which her budget knows it.
   r.route('POST', '/api/sessions', (c) => {
     if (c.body.spawnId === undefined) return spawn(c);
@@ -199,13 +201,13 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
   });
   // One-click answer to Claude Code's "trust this folder?" question. Owner only: it is a security decision. For Lysica the
   // answer is remembered, so the keeper can let her back into her base camp when it starts her again (ADR-008).
-  r.route('POST', '/api/sessions/:id/trust', async (c) => {
+  r.route('POST', '/api/sessions/:id/trust', (c) => answers.once(c, async () => {
     const s = mustSession(hub, c.params[0]);
     const r = await hub.rpc(s.nodeId, 'session.trust', { sessionId: s.id });
     if (isLysica(s)) hub.db.setSetting(LYSICA_TRUSTED, addToList(hub.db.setting(LYSICA_TRUSTED), campKey(s.nodeId, s.cwd)));
     hub.audit(c.actor, 'trust', { sessionId: s.id, nodeId: s.nodeId }, { cwd: s.cwd });
     return r;
-  }, true);
+  }, () => ({ ok: true as const })), true);
   /** `given`: a message with a mark, and how it is typed (marks.ts). */
   const prompt = async (c: Ctx, given?: { text: string; type: Parameters<Send>[0] }): Promise<Told> => {
     const since = Date.now(); // its sender's wait begins here, the hub's for a note on its way in included (`waitedMs`)
@@ -257,7 +259,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     const record = hub.audit(c.actor, 'interrupt', refs(s));
     return outcome(record, () => hub.rpc(s.nodeId, 'session.interrupt', { sessionId: s.id }));
   });
-  r.route('POST', '/api/sessions/:id/answer', async (c) => {
+  r.route('POST', '/api/sessions/:id/answer', (c) => answers.once(c, async () => {
     const s = mustSession(hub, c.params[0]);
     const choice = Number(c.body.choice);
     // What was asked when whoever answers looked: another question may have come since, and this is no answer to it. The node
@@ -279,7 +281,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     // Answered: the same words asked again (a node of an older release says no `at`) need another read before her yes.
     shown.forget(s.id);
     return r;
-  });
+  }, () => ({ ok: true as const })));
   // The question whole, for the supervisor's fenced read (fleet_last_message): what it serves her is what her yes may answer.
   r.route('GET', '/api/sessions/:id/asks', (c) => {
     const s = mustSession(hub, c.params[0]);
@@ -303,7 +305,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     countUnfilteredRead(hub, c, 'POST /api/sessions/:id/wait', shown, [now]);
     return { session: now, timedOut: !ok };
   });
-  r.route('POST', '/api/sessions/:id/handoff', async (c) => {
+  r.route('POST', '/api/sessions/:id/handoff', (c) => answers.once(c, async () => {
     const s = mustSession(hub, c.params[0]);
     if (c.actor === 'supervisor') {
       guard(hub, c, s, 'act', 'handoff', handoffRefusal(c.actor, s, hub.nodes.get(s.nodeId)));
@@ -329,7 +331,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
       else restart?.done();
       throw e;
     }
-  });
+  }, () => mustSession(hub, c.params[0])));
   r.route('POST', '/api/sessions/:id/grant', async (c) => {
     const s = mustSession(hub, c.params[0]);
     const grant = c.body.grant === 'drive' ? 'drive' : 'observe';

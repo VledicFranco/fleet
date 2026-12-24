@@ -249,7 +249,7 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   line would hold two letters, and under her none of it would be in sight.
 - **The folded sheet says all a yes needs**: what trusting a folder means stands there too, not only where the sheet opens.
 - An answer that was not taken says so («Your answer did not go through»), with the hub's reason under it, wherever it was given: in
-  the tray, on that card elsewhere, in a session's panel, to her folder in the dock. One whose reply was
+  the tray, on that card elsewhere, in a session's panel, to her folder in the dock. One that the browser sends twice by itself counts once. One whose reply was
   lost stands as given until the hub and the computer it was for are both back: no longer asked there, it counted, and nothing is
   said; still asked after 6 s more, it says so (a folder's yes after 7 s, for its computer takes no second one before; a move to another account after 20 s). That its card left the page meanwhile is a sign of neither. No more than that one question stands as answered
   meanwhile: every other button works.

@@ -3,6 +3,7 @@
 // voice, and the art manifest of each look (static files the hub serves under /<look>/: /lysica/, /aurora/). Who she is
 // (her name, her look, the persona chosen) is persona.ts. Views never fetch; they call these.
 import type { FleetEvent, SessionInfo } from '@fleet/protocol';
+import { give } from './answer.ts';
 import { api, ApiError, get, post } from './api.ts';
 
 /** What the hub's keeper is doing about her (ADR-008): awake, waking her now, or waiting for something (reason). */
@@ -60,7 +61,7 @@ export const lysicaApi = {
   /** The owner is writing or speaking to her on this page now (lysica/writing.ts). Sent again by itself: its 401 asks for no new cookie. */
   writing: () => api('POST', '/api/lysica/writing', {}, undefined, true),
   setDrive: (drive: boolean) => post<{ driveAll: boolean }>('/api/lysica/drive', { drive }),
-  trust: (sessionId: string) => post(`/api/sessions/${enc(sessionId)}/trust`),
+  trust: (sessionId: string) => give(`/api/sessions/${enc(sessionId)}/trust`),
   interrupt: (sessionId: string) => post(`/api/sessions/${enc(sessionId)}/interrupt`),
   events: (sessionId: string, limit = 400, signal?: AbortSignal) => get<{ events: FleetEvent[] }>(`/api/sessions/${enc(sessionId)}/events?limit=${limit}`, signal).then((r) => r.events),
   pictures: (limit = 48) => get<{ items: Picture[] }>(`/api/lysica/media?limit=${limit}`).then((r) => r.items),

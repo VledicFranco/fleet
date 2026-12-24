@@ -1,4 +1,4 @@
-// What keeps a request that is sent again from being done again: the id its sender gave it, a start's (starts.ts) or a message's (marks.ts). The
+// What keeps a request that is sent again from being done again: the id its sender gave it, a start's (starts.ts), a message's (marks.ts) or an answer's (answers.ts). The
 // first one with an id is written down before anything is done for it, in the file two hubs of a release share (ADR-006, ADR-016): of the
 // two, one alone is it. What is kept beside the id, for how long, and what one sent again is told, is each one's own.
 import crypto from 'node:crypto';
