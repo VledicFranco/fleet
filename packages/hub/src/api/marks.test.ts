@@ -3,13 +3,13 @@
 // what became of it is told as it was the first time. The node's own part: node session/marks.test.ts.
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { MARK_KEPT_MS, MARK_LATE_MS, MENU_OPEN, SHELL_MODE, TRUSTS } from '@fleet/protocol';
 import { loadSecrets } from '../auth/index.ts';
 import { onFile } from './digest.testkit.ts';
 import { Marks } from './marks.ts';
-import { arrived, owner, sleep, soon, until, world } from './world.testkit.ts';
+import { arrived, owner, soon, until, world } from './world.testkit.ts';
 
 type World = Awaited<ReturnType<typeof world>>;
 type Node = Awaited<ReturnType<World['node']>>;
@@ -27,6 +27,8 @@ const asOwner = async (w: World) => {
     return { status: r.status, body: await r.json() as Record<string, unknown> };
   };
 };
+/** One clock for the page and the hub, which goes on only as the test says: how old a message is, and what came after it, is then no matter of how long this computer took to bring it. */
+const held = (t: TestContext) => { t.mock.timers.enable({ apis: ['Date'], now: Date.now() }); return () => t.mock.timers.tick(5); };
 /** What reached the node: each message with its words, or `?` where it was only asked what became of one. */
 const asked = (n: Node) => n.calls.filter((c) => /^session\.(submit|marked)$/.test(c.method)).map((c) => c.params.text ?? '?');
 /** The stand-in node answers what it holds. */
@@ -205,8 +207,8 @@ test('sent too long ago it does not go in any more, whatever comes after: that i
   } finally { await w.done(); }
 });
 
-test('a Stop, or keys typed into its terminal, after a message was first sent: sent again it is refused with nothing typed, whether this hub had heard of it or not, and by a computer of an older release too', async () => {
-  const STOP = /^A Stop came after this was sent/, KEYS = /^Keys came into its terminal after this was sent/;
+test('a Stop, or keys typed into its terminal, after a message was first sent: sent again it is refused with nothing typed, whether this hub had heard of it or not, and by a computer of an older release too', async (t) => {
+  const pass = held(t), STOP = /^A Stop came after this was sent/, KEYS = /^Keys came into its terminal after this was sent/;
   for (const [what, body, why] of [['interrupt', {}, STOP], ['keys', { data: 'rm -rf bu' }, KEYS]] as const) {
     const w = await world();
     try {
@@ -215,10 +217,10 @@ test('a Stop, or keys typed into its terminal, after a message was first sent: s
       gone.close();
       assert.equal((await first).status, 503);
       await gone.left();
-      await sleep(5);
+      pass();
       const back = await w.node('idle', { results: { 'session.marked': null } });
       assert.equal((await send(body, undefined, what)).status, 200);
-      await sleep(5);
+      pass();
       const refused = await send({ ...IT, age: Date.now() - at });
       assert.deepEqual([refused.status, refused.body.mark, asked(back)], [409, 'm1', ['?']]);
       assert.match(String(refused.body.error), why);
@@ -234,7 +236,8 @@ test('a Stop, or keys typed into its terminal, after a message was first sent: s
   }
 });
 
-test('a hub that lost its record of a message, with a backup restored over it, asks the computer before it refuses the message itself, for a Stop, for keys or for what its session asks: what was typed is never said not to have been', async () => {
+test('a hub that lost its record of a message, with a backup restored over it, asks the computer before it refuses the message itself, for a Stop, for keys or for what its session asks: what was typed is never said not to have been', async (t) => {
+  const pass = held(t);
   for (const [what, body, no] of [['interrupt', {}, /^A Stop came after/], ['keys', { data: 'rm -rf bu' }, /^Keys came into its terminal/], [null, {}, /^It asks for a permission/]] as const) {
     const w = await world();
     try {
@@ -251,9 +254,9 @@ test('a hub that lost its record of a message, with a backup restored over it, a
         results['session.marked'] = { accepted: true };
         assert.equal((await send({ words, mark })).status, 200);
         kept.delete(mark);
-        await sleep(5);
+        pass();
         if (what) assert.equal((await send(body, undefined, what)).status, 200); else await state('awaiting-permission');
-        await sleep(5);
+        pass();
         results['session.marked'] = became;
         const before = asked(n).length, got = await send({ words, mark, age: Date.now() - at });
         delete got.body.refusedEvent;
@@ -270,17 +273,16 @@ test('a hub that lost its record of a message, with a backup restored over it, a
   }
 });
 
-test('a session that was stopped for good after a message was sent, and started again, is not told it; its computer hears how long ago one was sent, for the keys it knows of', async () => {
-  const w = await world();
+test('a session that was stopped for good after a message was sent, and started again, is not told it; its computer hears how long ago one was sent, for the keys it knows of', async (t) => {
+  const pass = held(t), w = await world();
   try {
     const results: Record<string, unknown> = {}, n = await w.node('idle', { results }), send = await asOwner(w), at = Date.now();
     await send({ ...IT, age: 5000 });
-    const age = Number(n.calls.at(-1)!.params.age);
-    assert.ok(age >= 5000 && age < 15_000, `${age}`);
+    assert.equal(n.calls.at(-1)!.params.age, 5000);
     w.db.state('prompts.marks', (v) => v as object).set('m2', { session: 's-n1', at: Date.now() - 60_000 });
     await send({ ...IT, mark: 'm2', age: 10 });
-    assert.ok(Number(n.calls.at(-1)!.params.age) >= 60_000, 'this hub had it before the page says');
-    await sleep(5);
+    assert.equal(n.calls.at(-1)!.params.age, 60_000, 'this hub had it before the page says');
+    pass();
     results['session.marked'] = null; // it never had the next
     const { base, cookie } = await owner(w);
     assert.equal((await fetch(`http://${base}/api/sessions/s-n1`, { method: 'DELETE', headers: { cookie } })).status, 200);

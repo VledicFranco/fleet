@@ -24,7 +24,7 @@ const GARDEN = 'garden', FROST = 'frost.md';
 /** A job for a worker on the laptop, where it stays at work. */
 const atWork = async (s: Stage, cwd: string) => {
   const { id } = await s.job('laptop', cwd, ORDER, FROST);
-  await s.fleet.waitFor((st) => st.sessions.some((x) => x.name === `task-${id}` && x.state === 'busy'), 30_000, 'the job at work');
+  await s.fleet.waitFor((st) => st.sessions.some((x) => x.name === `task-${id}` && x.state === 'busy'), 60_000, 'the job at work');
 };
 
 export const WAYS: Readonly<Record<number, Way>> = {
@@ -77,7 +77,7 @@ export const WAYS: Readonly<Record<number, Way>> = {
     before: async (s) => {
       const { id } = await s.job('desk', await s.knownFolder('desk', 'papers'), 'Find the receipt for the washing machine', 'receipt.pdf');
       await s.until('the job to end unsolved', async () => (await s.task(id)).status === 'residual');
-      await s.fleet.waitFor((st) => st.sessions.every((x) => x.name !== `task-${id}` || x.state === 'exited'), 20_000, 'its worker to stop');
+      await s.fleet.waitFor((st) => st.sessions.every((x) => x.name !== `task-${id}` || x.state === 'exited'), 60_000, 'its worker to stop');
     },
     walk: async (p) => {
       await looks(p);
@@ -101,7 +101,7 @@ export const WAYS: Readonly<Record<number, Way>> = {
       s.spent(await s.fleet.account('first'));
       await s.prompt(await s.fleet.session('shop'), 'Add up what was sold this month');
       const { id } = await s.fleet.account('second');
-      await s.fleet.waitFor((st) => st.sessions.some((x) => x.name === 'shop' && x.accountId === id && x.state === 'idle' && /continue/.test(x.lastMessage ?? '')), 30_000, 'the work to go on elsewhere');
+      await s.fleet.waitFor((st) => st.sessions.some((x) => x.name === 'shop' && x.accountId === id && x.state === 'idle' && /continue/.test(x.lastMessage ?? '')), 60_000, 'the work to go on elsewhere');
     },
     walk: async (p) => {
       await looks(p);

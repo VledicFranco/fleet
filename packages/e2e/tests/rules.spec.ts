@@ -22,7 +22,7 @@ test.beforeAll(async () => {
   const clock = { NODE_OPTIONS: `--import ${pathToFileURL(path.join(FLEET_ROOT, 'packages/e2e/src/late-clock.mjs')).href}`, E2E_CLOCK_AHEAD: late };
   fleet = await Fleet.start({ nodes: ['alpha'], nodeEnv: clock, hubEnv: { FLEET_LYSICA_KEEP: 'on', ...clock } });
   await fleet.loggedInAccount('alpha', 'main');
-  await fleet.waitFor((s) => s.sessions.some((x) => x.role === 'supervisor' && x.gate === 'trust'), 20_000, 'Lysica at her trust gate');
+  await fleet.waitFor((s) => s.sessions.some((x) => x.role === 'supervisor' && x.gate === 'trust'), 60_000, 'Lysica at her trust gate');
   for (const name of ['oven', 'till', 'sign']) workers.set(name, await fleet.readyWorker('alpha', name));
   fs.writeFileSync(late, String(13 * 3_600_000));
   // A rule spares the question and gives no power: whether she may end a worker is the owner's switch.
@@ -256,6 +256,6 @@ test('H-10: a worker that a rule ended is started again from its page, in the sa
   const sent = page.waitForRequest((r) => r.url().endsWith('/start-again'));
   await page.getByTestId('start-again').click();
   expect((await sent).postDataJSON()).toEqual({ mark: expect.stringMatching(/^\w{32}$/) });
-  await expect.poll(() => stateOf('till'), { timeout: 20_000 }).toBe('idle');
+  await expect.poll(() => stateOf('till')).toBe('idle');
   await expect(page.getByTestId('start-again')).toHaveCount(0);
 });

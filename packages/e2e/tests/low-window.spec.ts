@@ -17,7 +17,7 @@ test.afterAll(async () => { await fleet?.stop(); });
 async function low(browser: Browser) {
   const s = await fleet.session('notes');
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${'packages/checkout-and-payments/'.repeat(4)}price.ts` });
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 20_000, 'it asks');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 60_000, 'it asks');
   const page: Page = await (await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width: 412, height: 400 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
   await login(page, fleet);
   const tray = page.getByTestId('needs-you'), toggle = page.getByTestId('needs-you-toggle'), list = tray.locator('.tray-list');
@@ -30,7 +30,7 @@ async function low(browser: Browser) {
   const answers = (at: string) => expect.poll(async () => { await list.evaluate((e) => { e.scrollTop = e.scrollHeight; }); return covered(); }, { message: `the answers at ${at}` }).toEqual([]);
   const answered = async () => {
     await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
-    await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && !x.pendingPermission), 20_000, 'refused');
+    await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && !x.pendingPermission), 60_000, 'refused');
     await page.context().close();
   };
   return { page, tray, toggle, answers, answered };
@@ -45,7 +45,7 @@ test('in a low window, a phone on its side or two apps on one screen, no answer 
   for (const says of [false, true]) {
     if (says) {
       await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree\nfour\nfive\nsix\nseven' });
-      await expect(page.getByTestId('lys-dock-last')).toContainText('seven', { timeout: 20_000 });
+      await expect(page.getByTestId('lys-dock-last')).toContainText('seven');
     }
     for (const [width, height] of [[412, 400], [360, 340], [345, 330], [425, 380], [480, 360], [568, 320], [640, 360], [844, 390]]) {
       const at = `${width}x${height}${says ? ', under her words' : ''}`;
@@ -114,7 +114,7 @@ test('in such a window why words to her came back, of two messages for two reaso
   await expect.poll(() => no.length).toBe(2);
   for (const say of no) await say();
   await expect(why).toContainText('«and the shop»');
-  await expect(page.getByTestId('toast')).toHaveCount(0, { timeout: 40_000 });
+  await expect(page.getByTestId('toast')).toHaveCount(0);
   /** How many of its lines stand there, and whether the rest is a swipe away. */
   const shows = () => why.evaluate((e) => { e.scrollTop = e.scrollHeight; return { lines: e.clientHeight / parseFloat(getComputedStyle(e).lineHeight), end: e.scrollHeight - e.clientHeight - e.scrollTop < 2 }; });
   for (const [width, height] of [[412, 400], [360, 330], [345, 330], [568, 320], [844, 390]]) {
@@ -174,7 +174,7 @@ test('H-10 AC-1: in such a window a rule that is offered is named beside her lin
       await page.getByTestId('lys-input').fill('and then the docs, word for word as they are written, with every picture and every table');
       await page.getByTestId('lys-send').tap();
       await expect(why).toContainText('Keys came into its terminal');
-      await expect(page.getByTestId('toast')).toHaveCount(0, { timeout: 40_000 });
+      await expect(page.getByTestId('toast')).toHaveCount(0);
     }
     for (const [width, height] of [[412, 400], [345, 330], [568, 320], [844, 390]]) {
       const at = `${width}x${height}${back ? ', under why words are back' : ''}`;

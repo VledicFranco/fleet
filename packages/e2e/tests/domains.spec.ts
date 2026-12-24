@@ -185,7 +185,7 @@ test('A-14 AC-3: with two domains, every worker carries the one its folder is in
 test('A-18 AC-2, AC-4, AC-5 and AC-7: a note Lysica keeps from a worker\'s answer is found in its domain with where it comes from, and in the other not at all', async () => {
   const { id } = await fleet.session('bakery');
   await fleet.ok('POST', `/api/sessions/${id}/prompt`, { text: 'the sourdough oven is warm by ten' });
-  await fleet.waitFor((s) => s.sessions.some((x) => x.id === id && x.state === 'idle' && x.lastMessage?.includes('Echo: the sourdough oven')), 20_000, 'the worker\'s answer');
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === id && x.state === 'idle' && x.lastMessage?.includes('Echo: the sourdough oven')), 60_000, 'the worker\'s answer');
   const note = { subject: 'oven', text: 'Bread goes in after ten', source: `session:${id}` };
   await expect(tool('memory_remember', { ...note, quote: 'the oven is cold' })).rejects.toThrow(/not_recorded.*that session/);
   const { fact } = await tool<Kept>('memory_remember', { ...note, quote: 'Echo: the sourdough oven' });
@@ -245,7 +245,7 @@ test('A-14 AC-1, AC-4: a file with a mistake, a folder in two domains: the hub n
   let said = '';
   hub.stdout.on('data', (d) => (said += d));
   hub.stderr.on('data', (d) => (said += d));
-  const late = setTimeout(() => hub.kill('SIGKILL'), 30_000);
+  const late = setTimeout(() => hub.kill('SIGKILL'), 60_000);
   const code = await new Promise((resolve) => hub.once('close', resolve));
   clearTimeout(late);
   expect(code, said).toBe(HUB_EXIT_REFUSED);

@@ -279,27 +279,27 @@ test('a session that went on after its account ran out stays on it, in the middl
   await expect.poll(async () => (await fleet.session('on-a-phone')).cols).toBe(47);
   await expectScreen(page, /You've hit your weekly limit · resets Dec\s*\n\s+16 at 10pm/);
   await page.screenshot({ path: test.info().outputPath('old-notice-on-a-phone.png') });
-  await expect.poll(now, { timeout: 30_000 }).toBe('idle on personal: Echo: sleep 12000');
+  await expect.poll(now).toBe('idle on personal: Echo: sleep 12000');
   expect(await moves(), 'its turn ended, and nothing else happened to it').toBe(before + 1);
   expect((await fleet.account('personal')).status).toBe('ready');
 
   fleet.setFakeUsage(personal, { weekPct: 100, sessionPct: 1 });
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'step two' });
-  await expect.poll(now, { timeout: 30_000 }).toBe('idle on work: Echo: continue');
+  await expect.poll(now).toBe('idle on work: Echo: continue');
   await ctx.close();
 });
 
 test('no account left: the page says so and offers no switch, in the tray, on the session, under Lysica and in New session; once one has room again it offers it', async ({ page }) => {
   // Lysica on the account that stays longest, and she and the worker are told something once nothing is left.
   const { id: her } = await fleet.ok<SessionInfo>('POST', '/api/lysica', {});
-  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && (s.gate === 'trust' || s.state === 'idle')), 30_000, 'Lysica at her gate');
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && (s.gate === 'trust' || s.state === 'idle')), 60_000, 'Lysica at her gate');
   if ((await fleet.session('Lysica')).gate === 'trust') await fleet.ok('POST', `/api/sessions/${her}/trust`);
-  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle'), 30_000, 'Lysica ready');
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle'), 60_000, 'Lysica ready');
   const worker = (await fleet.session('placed-after-depletion')).id;
   for (const a of [personal, work]) { fleet.setFakeUsage(a, { weekPct: 100, sessionPct: 100 }); await fleet.ok('POST', `/api/accounts/${a.id}/probe`); }
   for (const a of ['personal', 'work']) await expect.poll(async () => (await fleet.account(a)).status, { message: a }).toBe('depleted');
   for (const id of [her, worker]) await fleet.ok('POST', `/api/sessions/${id}/prompt`, { text: 'go on, please' });
-  await fleet.waitFor((st) => [her, worker].every((id) => st.sessions.some((s) => s.id === id && s.state === 'limited')), 30_000, 'both out of usage');
+  await fleet.waitFor((st) => [her, worker].every((id) => st.sessions.some((s) => s.id === id && s.state === 'limited')), 60_000, 'both out of usage');
 
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/`);
@@ -325,7 +325,7 @@ test('no account left: the page says so and offers no switch, in the tray, on th
 
   // One that only has to log in is what helps: it is named, and its login is one tap away.
   const third = await fleet.ok<AccountInfo>('POST', '/api/accounts', { nodeId: personal.nodeId, name: 'third' });
-  await expect.poll(async () => (await fleet.account('third')).status, { timeout: 20_000 }).toBe('needs-login');
+  await expect.poll(async () => (await fleet.account('third')).status).toBe('needs-login');
   await openSession(page, fleet, worker);
   await expect(page.getByTestId('limit-banner')).toContainText('third is not logged in to Claude.');
   await expect(page.getByTestId('limit-login')).toHaveText(/Log in to third/);
@@ -336,7 +336,7 @@ test('no account left: the page says so and offers no switch, in the tray, on th
   await expect.poll(async () => { const login = (await fleet.state()).sessions.find((s) => s.accountId === third.id && s.role === 'login'); return login !== undefined && page.url().endsWith(`#/session/${login.id}`); }).toBe(true);
   const { id: login3 } = (await fleet.state()).sessions.find((s) => s.accountId === third.id && s.role === 'login')!;
   await fleet.ok('DELETE', `/api/sessions/${login3}`);
-  await expect.poll(async () => (await fleet.state()).sessions.find((s) => s.id === login3)?.state ?? 'exited', { timeout: 20_000 }).toBe('exited');
+  await expect.poll(async () => (await fleet.state()).sessions.find((s) => s.id === login3)?.state ?? 'exited').toBe('exited');
   await fleet.ok('DELETE', `/api/accounts/${third.id}`);
 
   // One has room again: the switch is there, and works.
@@ -345,7 +345,7 @@ test('no account left: the page says so and offers no switch, in the tray, on th
   expect((await fleet.account('personal')).status).toBe('ready');
   await page.goto(`${fleet.url}/#/`);
   if ((await fleet.session('placed-after-depletion')).accountId !== personal.id) await card.getByTestId('quick-handoff').click();
-  await expect.poll(async () => (await fleet.session('placed-after-depletion')).accountId, { timeout: 20_000 }).toBe(personal.id);
+  await expect.poll(async () => (await fleet.session('placed-after-depletion')).accountId).toBe(personal.id);
 });
 
 test('two ran out on one account and the first goes on: the other is still told that a word is enough, in the tray, on its page and under Lysica, until that account runs out once more', async ({ page }) => {

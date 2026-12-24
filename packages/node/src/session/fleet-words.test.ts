@@ -1,10 +1,10 @@
 // What Fleet itself types into the worker of a task the owner filed (`alone`: a retry after a failed check, the brief it was never told) goes in with nobody's
 // words, as the supervisor's do (owner-words.test.ts), and is held to nothing else that hers are held to. Against Claude Code as far as its prompt box goes.
-import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bracketedPaste, KEYS } from '@fleet/protocol';
 import { sleep } from '../util.ts';
 import { claude } from './box.testkit.ts';
+import { test } from './clock.testkit.ts';
 import { BOX, typed, until } from './typed.testkit.ts';
 
 const RETRY = 'Fleet checked and the task is not done yet', HALF = 'first tell me what';
@@ -17,8 +17,6 @@ const owner = (c: Claude, keys: string) => { c.s.write(keys, { human: true }); r
 const unsent = (c: Claude) => c.events.filter((e) => e.kind === 'session.submit.undelivered').map((e) => (e.data as { reason: string }).reason);
 const at = async (...cs: Claude[]) => { await Promise.all(cs.map((c) => c.idle())); };
 
-// Side by side: each test has a session of its own and spends its time waiting.
-describe('what Fleet types into a task\'s worker', { concurrency: 6 }, () => {
 test('a retry never goes in behind words that somebody left in the prompt box, the owner or Lysica, shown already or not yet: nothing is typed, and once they are gone it goes in alone', async (t) => {
   const [left, late, hers] = [claude(t), claude(t, { echoMs: 1200 }), claude(t)];
   await at(left, late, hers);
@@ -107,5 +105,4 @@ test('nothing else that holds Lysica\'s words holds it: on a screen Fleet does n
   await until(() => w.enters() > 0, 6000);
   w.hook('UserPromptSubmit', { prompt: RETRY });
   assert.deepEqual([await sent, w.written], [{ accepted: true }, [bracketedPaste(RETRY), KEYS.enter]]);
-});
 });

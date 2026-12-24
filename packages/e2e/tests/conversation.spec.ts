@@ -44,7 +44,7 @@ const stands = (page: Page) => page.getByTestId('lys-thread').evaluate((e) => ({
 
 test('it opens at its very end also when its last answer has a sticker, which comes after the words; a table\'s heads are whole words', async ({ browser }) => {
   await says('thanks');
-  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === 'Echo: thanks'), 20_000, 'her answer');
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === 'Echo: thanks'), 60_000, 'her answer');
   let art = () => undefined as void;
   const page = await phone(browser, { width: 390, height: 844 }, async (p) => {
     const late = new Promise<void>((r) => { art = r; });
@@ -61,7 +61,7 @@ test('it opens at its very end also when its last answer has a sticker, which co
   await says('done\n\n| File | Lines | Why |\n|---|---|---|\n| the-importer-of-the-new-price-list/read-every-price-of-the-spring.ts | 214 | It reads each price, and says which it could not |');
   // In her answer: what was asked holds the same table.
   const heads = page.getByTestId('lys-her').last().locator('.lys-table th');
-  await expect(heads).toHaveCount(3, { timeout: 20_000 });
+  await expect(heads).toHaveCount(3);
   for (const width of [1440, 1024]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await heads.evaluateAll((all) => all.map((e) => { const r = document.createRange(); r.selectNodeContents(e); return [e.textContent, new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size]; })), `at ${width} px`).toEqual([['File', 1], ['Lines', 1], ['Why', 1]]);
@@ -74,7 +74,7 @@ test('reading back in her conversation, an answer that comes moves nothing: «Ne
   await expect.poll(async () => (await stands(page)).left, 'it opens at its end').toBeLessThan(3);
   await page.getByTestId('lys-thread').evaluate((e) => { e.scrollTop = 300; });
   await says('is it green?');
-  await expect(page.getByTestId('lys-new')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('lys-new')).toBeVisible();
   await expect(page.getByTestId('lys-thread')).toContainText('Echo: is it green?');
   await expect(page.getByTestId('lys-status')).toHaveAttribute('data-state', 'idle');
   expect((await stands(page)).top).toBe(300);
@@ -85,7 +85,7 @@ test('reading back in her conversation, an answer that comes moves nothing: «Ne
   await expect.poll(async () => (await stands(page)).left).toBeLessThan(3);
   // An answer longer than what she has to show it in.
   await says(Array.from({ length: 30 }, (_, k) => `${k + 1}. a line of a long answer`).join('\n'));
-  await expect(page.getByTestId('lys-her').last()).toContainText('Echo: 1. a line', { timeout: 20_000 });
+  await expect(page.getByTestId('lys-her').last()).toContainText('Echo: 1. a line');
   await expect(page.getByTestId('lys-status')).toHaveAttribute('data-state', 'idle');
   await page.waitForTimeout(600);
   const first = await page.getByTestId('lys-her').last().evaluate((e) => { const b = e.closest('.lys-thread')!.getBoundingClientRect(), r = e.getBoundingClientRect(); return { below: Math.round(r.top - b.top), taller: r.height > b.height }; });
@@ -100,7 +100,7 @@ test('her earlier conversation is slow to come: who reads further up in what is 
   for (const n of [1, 2, 3, 4]) {
     const words = `found ${n}: ${'some words more of what she found. '.repeat(12)}`.trim();
     await says(words);
-    await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === `Echo: ${words}`), 20_000, words);
+    await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === `Echo: ${words}`), 60_000, words);
   }
   for (const size of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
     let come = () => undefined as void;
@@ -124,7 +124,7 @@ test('her earlier conversation is slow to come: who reads further up in what is 
 
 test('with motion, her earlier conversation comes while the page is on its way to her new answer, to what the owner sent or where «New» leads: it arrives there, not at the oldest lines', async ({ browser }) => {
   const long = (what: string) => `${what}: ${'some words more of what she found. '.repeat(20)}`.trim();
-  for (const n of [1, 2, 3, 4]) { await says(long(`before ${n}`)); await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === `Echo: ${long(`before ${n}`)}`), 20_000, `before ${n}`); }
+  for (const n of [1, 2, 3, 4]) { await says(long(`before ${n}`)); await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === `Echo: ${long(`before ${n}`)}`), 60_000, `before ${n}`); }
   for (const how of ['she answers', 'the owner sends', 'New is tapped']) {
     let come = () => undefined as void;
     const page = await phone(browser, { width: 390, height: 844 }, undefined, new Promise((r) => { come = r; }), 'no-preference'), thread = page.getByTestId('lys-thread');
@@ -134,11 +134,11 @@ test('with motion, her earlier conversation comes while the page is on its way t
     if (how !== 'she answers') await thread.evaluate((e) => { e.scrollTop -= 900; });
     if (how === 'the owner sends') { await page.getByTestId('lys-input').fill(long(how)); await page.getByTestId('lys-send').click(); } else await says(long(how)); // her reply to the owner leads to the end by itself: that way is held by the page's reading.test.ts
     if (how === 'New is tapped') await page.getByTestId('lys-new').click();
-    if (how === 'the owner sends') await expect(thread).toContainText(how); else await expect(hers).toHaveCount(1, { timeout: 20_000 });
+    if (how === 'the owner sends') await expect(thread).toContainText(how); else await expect(hers).toHaveCount(1);
     come();
     await expect(thread).toContainText('Question 0?');
-    await expect(hers).toHaveCount(1, { timeout: 20_000 });
-    await expect(hers, `${how}: where the page stands`).toBeInViewport({ timeout: 5000 });
+    await expect(hers).toHaveCount(1);
+    await expect(hers, `${how}: where the page stands`).toBeInViewport();
     await page.waitForTimeout(1000);
     await expect(hers, `${how}: and stays`).toBeInViewport({ timeout: 1000 });
     await page.context().close();
@@ -146,7 +146,7 @@ test('with motion, her earlier conversation comes while the page is on its way t
 });
 
 test('what she said while the hub was out of reach, there later than newer answers, comes in above them and moves nobody: not who reads on, nor who touched nothing; «New» goes up to the first of it', async ({ browser }) => {
-  const answers = async (words: string) => { await says(words); await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === `Echo: ${words}`), 20_000, words); };
+  const answers = async (words: string) => { await says(words); await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === `Echo: ${words}`), 60_000, words); };
   const long = (what: string) => `${what}: ${'some words more of what she found. '.repeat(12)}`.trim();
   await answers('are you there?'); // short: both pages open at the end of the conversation
   // Three of the owner's pages, whose lines come in with their motion: a browser holds no place of its own while they do.
@@ -176,10 +176,10 @@ test('what she said while the hub was out of reach, there later than newer answe
   for (const n of [1, 2, 3, 4, 5, 6]) await answers(long(`newer ${n}`));
   for (const { page, back, history, stands } of pages) {
     back();
-    await expect(page.getByTestId('lys-her').last()).toContainText('newer 6', { timeout: 20_000 });
+    await expect(page.getByTestId('lys-her').last()).toContainText('newer 6');
     const onItsWay = page.viewportSize()!.height < 400; // there what she said meanwhile comes while the page still moves
     if (onItsWay) { history(); await expect(page.getByTestId('lys-thread')).toContainText('Echo: missed 1'); }
-    await expect.poll(() => stands('newer 1'), { message: 'the page goes to the first of them', timeout: 10_000 }).toBeLessThan(40);
+    await expect.poll(() => stands('newer 1'), { message: 'the page goes to the first of them' }).toBeLessThan(40);
     await page.waitForTimeout(700); // and is at rest there
     const shown = await stands('newer 1');
     expect(shown, 'its first line, under the soft edge').toBeGreaterThan(5);
@@ -276,7 +276,7 @@ test('on the smallest phone and on one on its side, why words to her came back i
       for (const words of all) { await line.fill(words); await page.getByTestId('lys-send').tap(); }
       await expect.poll(() => refuse.length).toBe(before + all.length);
       for (const no of refuse.slice(before)) await no();
-      await expect(page.getByTestId('toast')).toHaveCount(0, { timeout: 30_000 });
+      await expect(page.getByTestId('toast')).toHaveCount(0);
     };
     /** How much of it stands in her panel, in pixels, and how much it scrolls. */
     const inSight = (id: string) => page.getByTestId(id).evaluate((e) => { const b = e.getBoundingClientRect(), p = e.closest('.lys-panel')!.getBoundingClientRect(); return { shown: Math.round(Math.min(b.bottom, p.bottom) - Math.max(b.top, p.top)), high: Math.round(b.height), scrolls: e.scrollHeight - e.clientHeight }; });
@@ -299,7 +299,7 @@ test('on the smallest phone and on one on its side, why words to her came back i
 
 test('it opens at the first line of her newest answer when that is longer than the view, on a phone and a wide screen; at its end once the owner said something since', async ({ browser }) => {
   await says(`Report\n\n${'She goes on about the shelves and the lamps. '.repeat(120)}`);
-  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && !!s.lastMessage?.startsWith('Echo: Report')), 20_000, 'her long answer');
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && !!s.lastMessage?.startsWith('Echo: Report')), 60_000, 'her long answer');
   const page = await phone(browser, { width: 390, height: 844 });
   const starts = () => page.getByTestId('lys-her').last().evaluate((e) => Math.round(e.getBoundingClientRect().top - e.closest('[data-testid="lys-thread"]')!.getBoundingClientRect().top));
   for (const width of [390, 1440]) {

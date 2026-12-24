@@ -19,7 +19,8 @@ interface Stub extends PtyProcess { account: string; asked: string[]; written: s
 const BOX = `${'─'.repeat(60)}\r\n❯ \r\n${'─'.repeat(60)}`;
 /** Its question whether to trust its folder, before it is ready. */
 const TRUST = ' Quick safety check: Is this a project you created or one you trust?\r\n\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n\r\n enter to confirm · esc to cancel';
-const until = async (what: () => boolean, ms = 10_000) => { for (const t = Date.now(); !what() && Date.now() - t < ms;) await sleep(20); };
+/** `ms` long, counted in looks of 20 ms: a busy computer looks later and waits longer. */
+const until = async (what: () => boolean, ms = 10_000) => { for (let n = 0; n < ms / 20 && !what(); n++) await sleep(20); };
 
 /** A process that ends only where it `obeys`. Pids past any real one: a stop looks its pid up on the real computer. */
 function stubs() {

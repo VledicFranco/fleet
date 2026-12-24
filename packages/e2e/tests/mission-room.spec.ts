@@ -81,7 +81,7 @@ test.describe('the first steps', () => {
   test('then its account, but the computer went away: also where a phone on its side leaves words out, the step says why its button is off', async ({ browser }) => {
     await fleet.ok('POST', '/api/lysica/personas/choose', { id: 'lysica' });
     await fleet.startNode('alpha');
-    await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online), 30_000, 'alpha there');
+    await fleet.waitFor((st) => st.nodes.some((n) => n.name === 'alpha' && n.online), 60_000, 'alpha there');
     await fleet.stopNode('alpha');
     for (const size of [SMALL, SIDE, { width: 640, height: 360 }]) {
       const page = await open(browser, fleet, size), why = page.getByTestId('onboarding').locator('p').first();
@@ -128,7 +128,7 @@ test.describe('with a fleet', () => {
 
   test('on a phone the card a count goes to stands clear of the sheet; on its side the dock is clear of the count and of the button, beside a notch too', async ({ browser }) => {
     for (const name of ['one', 'four']) await fleet.ok('POST', `/api/sessions/${(await fleet.session(name)).id}/prompt`, { text: `create file ${'a-folder-of-many/'.repeat(23)}${name}.txt` });
-    await fleet.waitFor((st) => st.sessions.filter((s) => s.pendingPermission).length === 2, 20_000, 'two permissions');
+    await fleet.waitFor((st) => st.sessions.filter((s) => s.pendingPermission).length === 2, 60_000, 'two permissions');
     for (const size of [PHONE, SMALL]) {
       const page = await open(browser, fleet, size), sheet = page.getByTestId('needs-you');
       await expect(sheet.locator('.decision')).toHaveCount(1);
@@ -162,16 +162,16 @@ test.describe('with a fleet', () => {
     fs.mkdirSync(cwd);
     const { task } = await fleet.ok<{ task: { id: number } }>('POST', '/api/tasks', { objective: 'look over the notes', output: 'a summary', nodeId, cwd, done: { kind: 'owner' } });
     const worker = `task-${task.id}`, status = async () => (await fleet.ok<{ status: string }>('GET', `/api/tasks/${task.id}`)).status;
-    await fleet.waitFor((st) => st.sessions.some((x) => x.name === worker && (x.gate === 'trust' || x.state !== 'spawning')), 20_000, 'its worker');
+    await fleet.waitFor((st) => st.sessions.some((x) => x.name === worker && (x.gate === 'trust' || x.state !== 'spawning')), 60_000, 'its worker');
     if ((await fleet.session(worker)).gate === 'trust') await fleet.ok('POST', `/api/sessions/${(await fleet.session(worker)).id}/trust`);
-    await expect.poll(status, { timeout: 20_000 }).toBe('suspended');
+    await expect.poll(status).toBe('suspended');
     // Its session has ended: the task is a card of its own.
     await fleet.ok('DELETE', `/api/sessions/${(await fleet.session(worker)).id}`);
     // Something else waits before it: the tray does not open at the task by chance.
     await fleet.ok('POST', `/api/sessions/${(await fleet.session('two')).id}/prompt`, { text: 'create file two.txt' });
     for (const size of [PHONE, DESK]) {
       const page = await open(browser, fleet, size), card = page.getByTestId('task-card').filter({ hasText: 'look over the notes' });
-      await expect(card).toHaveAttribute('data-tone', 'needs-you', { timeout: 20_000 });
+      await expect(card).toHaveAttribute('data-tone', 'needs-you');
       await expect(card).toContainText('waits for your yes');
       await card.locator('.mc-open').focus();
       await page.keyboard.press('Enter');

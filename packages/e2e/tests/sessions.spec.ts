@@ -202,7 +202,7 @@ test('Claude\'s last answer beside the terminal is set as Lysica\'s replies are:
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'done\n\n## What changed\nIt reads the new list.\nIt keeps the old one.\n\n> The old one ends tonight.\n\n| File | Lines |\n|---|---|\n| the-importer-of-the-new-price-list/read-every-price.ts | 214 |\n\nSee https://example.com/the-list' });
   await openSession(page, fleet, s.id);
   const answer = page.getByTestId('session-last-message');
-  await expect(answer).toContainText('What changed', { timeout: 20_000 });
+  await expect(answer).toContainText('What changed');
   for (const [width, height] of [[1440, 900], [390, 844]]) {
     await page.setViewportSize({ width, height });
     expect(await answer.evaluate((e) => {
@@ -228,7 +228,7 @@ test('Claude\'s last answer beside the terminal is set as Lysica\'s replies are:
   const told = page.getByTestId('session-last-prompt');
   expect(await told.evaluate((e) => e.tagName), 'eight lines of it').toBe('BUTTON');
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'Put the new page online, then look at it on a phone too, please.' });
-  await expect(told).toContainText('Put the new page online', { timeout: 20_000 });
+  await expect(told).toContainText('Put the new page online');
   await expect.poll(() => told.evaluate((e) => [e.tagName, e.scrollHeight <= e.clientHeight + 1])).toEqual(['DIV', true]);
   await fleet.ok('DELETE', `/api/sessions/${s.id}`);
 });

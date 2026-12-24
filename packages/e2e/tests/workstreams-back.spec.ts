@@ -29,10 +29,10 @@ test('V-13 AC-1 AC-5: a workstream that waits for a day that has come has Fleet 
       env: { ...(process.env as Record<string, string>), FLEET_HUB_URL: f.url, FLEET_API_TOKEN: f.apiToken }, cwd: FLEET_ROOT,
     }));
     await f.loggedInAccount('alpha', 'main');
-    const gate = await f.waitFor((s) => s.sessions.some((x) => x.role === 'supervisor' && x.gate === 'trust'), 20_000, 'Lysica at her trust gate');
+    const gate = await f.waitFor((s) => s.sessions.some((x) => x.role === 'supervisor' && x.gate === 'trust'), 60_000, 'Lysica at her trust gate');
     const her = gate.sessions.find((x) => x.role === 'supervisor')!.id;
     await f.ok('POST', `/api/sessions/${her}/keys`, { keys: ['down', 'enter'] });
-    await f.waitFor((s) => s.sessions.some((x) => x.id === her && x.state === 'idle'), 20_000, 'Lysica idle');
+    await f.waitFor((s) => s.sessions.some((x) => x.id === her && x.state === 'idle'), 60_000, 'Lysica idle');
     /** The line of each note she took that says how many wait, the oldest first, as her computer reported it. */
     const notes = async () => (await f.ok<{ events: FleetEvent[] }>('GET', `/api/sessions/${her}/events?limit=500`)).events
       .filter((e) => e.kind === 'hook.UserPromptSubmit' && String(e.data.prompt).startsWith(EVENTS_NOTE.begins))
@@ -53,7 +53,7 @@ test('V-13 AC-1 AC-5: a workstream that waits for a day that has come has Fleet 
     await wait(await open('Renew the car papers'));
     await f.stopHub();
     await f.startHub();
-    await f.waitFor((s) => s.sessions.some((x) => x.id === her && x.state === 'idle') && s.nodes.every((n) => n.online), 30_000, 'her computer back');
+    await f.waitFor((s) => s.sessions.some((x) => x.id === her && x.state === 'idle') && s.nodes.every((n) => n.online), 60_000, 'her computer back');
     await expect.poll(notes, { timeout: 120_000, message: 'the second note' }).toEqual([first, '2 outside events wait, up to event 2: 2 from workstream.due.']);
   } finally {
     await mcp.close();

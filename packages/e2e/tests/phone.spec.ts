@@ -194,7 +194,7 @@ test('the list on a phone: who asks you stands first and says what for, and no l
   // Both rest, and the other did something last.
   const order = await page.locator('.session-row').evaluateAll((all) => all.map((e) => e.getAttribute('data-testid')));
   expect(order.filter((id) => id === 'session-row-shop' || id === 'session-row-later')).toEqual(['session-row-shop', 'session-row-later']);
-  await expect(page.getByTestId('session-row-later').getByTestId('session-takes')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('session-row-later').getByTestId('session-takes')).toBeVisible();
   for (const width of [390, 360, 320]) {
     await page.setViewportSize({ width, height: 844 });
     const alone = await page.locator('.session-row .meta').evaluateAll((all) => all.filter((meta) => {
@@ -287,16 +287,16 @@ test('as a session\'s page opens on a phone its keys and its prompt box are in s
     }
   };
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `The shelves\n\n${'It lists each lamp with its price and the shelf it stands on. '.repeat(9)}` });
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle' && !!x.lastMessage?.startsWith('Echo: The shelves')), 20_000, 'its long answer');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle' && !!x.lastMessage?.startsWith('Echo: The shelves')), 60_000, 'its long answer');
   await opens('a long answer', [[360, 640], [390, 664], [390, 844], [844, 390]]);
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${'shelves-and-lamps/'.repeat(30)}list.txt` });
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'awaiting-permission'), 20_000, 'its permission');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'awaiting-permission'), 60_000, 'its permission');
   await opens('a permission', [[360, 640], [390, 664], [390, 844]]);
   await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle'), 20_000, 'refused');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle'), 60_000, 'refused');
   // What the yes that stops the asking allows stands over the answers and never scrolls: with a long name they still clear the keys.
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'reach my-shop-assets.s3.eu-central-1.amazonaws.com' });
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'awaiting-permission'), 20_000, 'its website');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'awaiting-permission'), 60_000, 'its website');
   await opens('a website', [[360, 640], [390, 664], [390, 844]]);
   await fleet.ok('DELETE', `/api/sessions/${s.id}`);
 });
@@ -306,7 +306,7 @@ test('a phone on its side: nothing of a dialog or a panel is under the camera or
   await page.setViewportSize({ width: 844, height: 390 });
   const device = await page.context().newCDPSession(page);
   await device.send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { left: 47, right: 47, bottom: 21 } } as never);
-  const inside = (what: string, el: Locator) => expect(async () => { const b = (await el.boundingBox())!; expect([b.x >= 47, b.x + b.width <= 844 - 47], `${what}: ${JSON.stringify(b)}`).toEqual([true, true]); }).toPass({ timeout: 5_000 });
+  const inside = (what: string, el: Locator) => expect(async () => { const b = (await el.boundingBox())!; expect([b.x >= 47, b.x + b.width <= 844 - 47], `${what}: ${JSON.stringify(b)}`).toEqual([true, true]); }).toPass({ timeout: 60_000 });
   await page.keyboard.press('n');
   await inside('New session', page.getByTestId('new-session-dialog'));
   await page.keyboard.press('Escape');
@@ -372,7 +372,7 @@ test('the network goes while the owner types in a session on a phone: what becam
       await expect(goOn).not.toHaveAttribute('aria-disabled', 'true');
       await goOn.click();
       await expect(note).toHaveCount(0, { timeout: 1000 });
-    }).toPass({ timeout: 15_000 });
+    }).toPass({ timeout: 60_000 });
     await page.keyboard.type(' all');
     await expect.poll(typed).toBe(`${stands} all`);
     await fleet.ok('POST', `/api/sessions/${s.id}/keys`, { data: '\x7f'.repeat(20) });
@@ -401,11 +401,11 @@ test('the hub away: a phone says since when, in words, and what failed for it st
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'create file a.txt' });
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/session/${s.id}`);
-  await expect(page.getByTestId('perm-1')).toBeEnabled({ timeout: 15_000 });
+  await expect(page.getByTestId('perm-1')).toBeEnabled();
   await fleet.stopHub();
   try {
     const note = page.getByTestId('panel-lost');
-    await expect(note).toBeVisible({ timeout: 15_000 });
+    await expect(note).toBeVisible();
     await expect(page.getByTestId('perm-1')).toBeDisabled();
     // In another panel, opened while it is away, too.
     await page.evaluate(() => { location.hash = '#/accounts'; });

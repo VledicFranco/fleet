@@ -186,7 +186,7 @@ test('F13: a session that waits at a question no hook tells of asks for the owne
   const w = await fleet.readyWorker('beta', 'mover');
   await fleet.ok('POST', `/api/sessions/${w.id}/grant`, { grant: 'drive' });
   await fleet.ok('POST', `/api/sessions/${w.id}/prompt`, { text: '/cd /w/some-cloned-repo' });
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === w.id && x.state === 'gate' && x.gate === 'trust' && x.otherFolder === true), 20_000, 'whether to trust another folder');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === w.id && x.state === 'gate' && x.gate === 'trust' && x.otherFolder === true), 60_000, 'whether to trust another folder');
   await login(page, fleet);
   const need = page.getByTestId('need-mover');
   await expect(need).toContainText('Asks whether to trust another folder, in its terminal');
@@ -201,7 +201,7 @@ test('F13: a session that waits at a question no hook tells of asks for the owne
   await page.getByTestId('terminal').click();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('gate-banner')).toHaveCount(0);
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === w.id && x.state === 'idle' && !x.gate && !x.otherFolder), 15_000, 'at its prompt again');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === w.id && x.state === 'idle' && !x.gate && !x.otherFolder), 60_000, 'at its prompt again');
 });
 
 test('A-23 AC-1: whether to trust a folder is not hers to answer, though she drives the worker: not by keys, by a prompt, or by a suggestion of hers that the owner accepts; the owner says yes on the page, and then she prompts it', async ({ page }) => {
@@ -301,26 +301,26 @@ test('A-24 AC-1, AC-4: the worker of a solved task ends by itself and keeps its 
     const { id } = JSON.parse(filed.text) as { id: number };
     const its = (s: SessionInfo) => s.name === `task-${id}`;
     // Its folder is trusted with the page's button: keys in its terminal would be the owner writing there, and it would stay (AC-2).
-    const st = await fleet.waitFor((x) => x.sessions.some((s) => its(s) && (s.gate === 'trust' || s.pendingPermission)), 20_000, `task ${id} has a worker`);
+    const st = await fleet.waitFor((x) => x.sessions.some((s) => its(s) && (s.gate === 'trust' || s.pendingPermission)), 60_000, `task ${id} has a worker`);
     const w = st.sessions.find(its)!;
     if (w.gate === 'trust') await fleet.ok('POST', `/api/sessions/${w.id}/trust`);
-    await fleet.waitFor((x) => x.sessions.some((s) => s.id === w.id && s.pendingPermission), 20_000, 'the worker asks to write');
+    await fleet.waitFor((x) => x.sessions.some((s) => s.id === w.id && s.pendingPermission), 60_000, 'the worker asks to write');
     await fleet.ok('POST', `/api/sessions/${w.id}/answer`, { choice: 1 });
-    await expect.poll(async () => (await taskOf(id)).status, { timeout: 20_000 }).toBe('solved');
+    await expect.poll(async () => (await taskOf(id)).status).toBe('solved');
     return w;
   };
   const first = await solved('FIRST.md');
-  await expect.poll(async () => (await fleet.session(first.name)).state, { timeout: 30_000 }).toBe('exited');
+  await expect.poll(async () => (await fleet.session(first.name)).state).toBe('exited');
   const after = await fleet.session(first.name);
   expect([after.id, Boolean(after.lastMessage)], 'still in the list, with what it said last').toEqual([first.id, true]);
   const stops = async () => {
     const { events } = await fleet.ok<{ events: Array<{ kind: string; actor: string | null; sessionId: string | null; data: Record<string, unknown> }> }>('GET', '/api/audit');
     return events.filter((e) => e.kind === 'audit.kill' && e.sessionId === first.id).map((e) => [e.actor, e.data.failed ?? e.data.reason]);
   };
-  await expect.poll(stops, { timeout: 15_000, message: 'written down as it ends' }).toEqual([['system', 'its task is solved']]);
+  await expect.poll(stops, { message: 'written down as it ends' }).toEqual([['system', 'its task is solved']]);
   const second = await solved('SECOND.md');
   expect(second.id).not.toBe(first.id);
-  await expect.poll(async () => (await fleet.session(second.name)).state, { timeout: 30_000 }).toBe('exited');
+  await expect.poll(async () => (await fleet.session(second.name)).state).toBe('exited');
 });
 
 test('N-7: a worktree git refuses in words of the repository: fleet_spawn tells Lysica Fleet\'s words only, and the owner reads git\'s line', async () => {

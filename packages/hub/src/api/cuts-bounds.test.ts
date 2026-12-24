@@ -98,6 +98,7 @@ test('out of usage with no account free it waits past its 3 minutes, asks nothin
     w.hub.sessions.delete('other');
     w.hub['placeFreed']('n1');
     await moved(w, n);
+    await until('it to go on', () => log(w, 'cut.resumed').length === 1);
     assert.deepEqual([notes(n), typed(n), w.cards!.open(), log(w, 'cut.resumed').length], [[goOnNote('turn')], 1, [], 1]);
   }, { state: 'spawning', cfg: { maxSessionsPerAccount: 1 }, node: { accounts } });
 });

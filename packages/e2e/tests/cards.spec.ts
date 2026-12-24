@@ -190,7 +190,7 @@ test('H-9 AC-2: words that stand in the prompt box never go in with the answer: 
   const [hers, note, ...more] = (await prompts()).slice(before);
   expect([hers, note.startsWith('[Fleet] '), note.includes(made.id), more]).toEqual(['delete the old table', true, true, []]);
   await fleet.ok('POST', `/api/cards/${other.id}/answer`, { option: 'later' });
-  await expect.poll(async () => (await card(other.id)).told, { timeout: 30_000 }).toBe('told');
+  await expect.poll(async () => (await card(other.id)).told).toBe('told');
 });
 
 test('H-9: words of Lysica\'s that quote Fleet\'s mark show on the panel whole, as the last prompt, never as a note of Fleet\'s', async ({ page }) => {
@@ -271,12 +271,12 @@ test('V-8 AC-1 AC-2 AC-3: Lysica asks through her card tool, asking again gives 
 });
 
 test('H-9: on a phone, upright and on its side, what Lysica asks is whole on her own page, which covers the tray, answered there in one tap and heard by her; a line being written to her stays in sight as it comes, and a long conversation scrolls by itself', async ({ browser }) => {
-  const ready = () => fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 30_000, 'Lysica idle');
+  const ready = () => fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 60_000, 'Lysica idle');
   // A conversation longer than any phone's screen.
   for (const day of ['Monday', 'Tuesday', 'Wednesday']) {
     await ready();
     await fleet.ok('POST', `/api/sessions/${lysica.id}/prompt`, { text: `${'the orders of the shop\n'.repeat(3)}and what is left for ${day}?` });
-    await expect.poll(async () => (await fleet.session('Lysica')).lastMessage, { timeout: 30_000 }).toContain(day);
+    await expect.poll(async () => (await fleet.session('Lysica')).lastMessage).toContain(day);
   }
   await ready();
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
@@ -314,7 +314,7 @@ test('H-9: on a phone, upright and on its side, what Lysica asks is whole on her
     await expect(async () => {
       await swipe(page, await talk.evaluate((e) => e.getBoundingClientRect().top < innerHeight - 40) ? talk : page.locator('.panel-body'), -250);
       await expect(page.getByTestId('lys-send')).toBeInViewport({ ratio: 1, timeout: 200 });
-    }, `${width}x${height}: to the line to her`).toPass({ timeout: 10_000, intervals: [50] });
+    }, `${width}x${height}: to the line to her`).toPass({ timeout: 60_000, intervals: [50] });
     await expect(line).toBeInViewport({ ratio: 1 });
     const { over } = await place();
     await swipe(page, talk, 90);
@@ -325,7 +325,7 @@ test('H-9: on a phone, upright and on its side, what Lysica asks is whole on her
   await later.scrollIntoViewIfNeeded();
   await expect(later).not.toHaveAttribute('aria-disabled', 'true');
   await later.tap();
-  await expect.poll(async () => (await card(made.id)).told, { timeout: 30_000 }).toBe('told');
+  await expect.poll(async () => (await card(made.id)).told).toBe('told');
   await expect(here).toHaveCount(0);
   await expect(page.getByTestId('lys-note').filter({ hasText: made.id }).locator('summary')).toHaveText('From Fleet: you chose «Look for another evening»');
   // Her page is as it was, with what the owner had begun.

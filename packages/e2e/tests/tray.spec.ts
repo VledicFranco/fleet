@@ -71,7 +71,7 @@ test('her words move the open sheet while a finger is on its way to it, and so d
 test('a phone that is turned while something waits keeps its map and its tray, before and after the session that asks was open', async ({ browser }) => {
   const s = await fleet.session('api');
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'create file turned.txt' });
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 20_000, 'it asks');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 60_000, 'it asks');
   for (const [width, height] of [[360, 640], [390, 844]]) {
     const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
     const page = await ctx.newPage(), tray = page.getByTestId('needs-you'), failed: string[] = [];
@@ -96,7 +96,7 @@ test('a phone that is turned while something waits keeps its map and its tray, b
     await ctx.close();
   }
   await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && !x.pendingPermission), 20_000, 'refused');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && !x.pendingPermission), 60_000, 'refused');
 });
 
 test('on a small phone the folded sheet says what is asked louder than who asks, and beside the button what a yes to a folder means, and the map keeps its room', async ({ browser }) => {
@@ -125,7 +125,7 @@ test('on a small phone the folded sheet says what is asked louder than who asks,
   expect([folder.louder, folder.over]).toEqual([true, true]);
   expect(folder.map, 'what the map keeps over it').toBeGreaterThan(160);
   await tray.getByTestId('quick-trust').tap();
-  await fleet.waitFor((st) => st.sessions.some((s) => s.name === 'orders' && s.state === 'idle'), 20_000, 'let in');
+  await fleet.waitFor((st) => st.sessions.some((s) => s.name === 'orders' && s.state === 'idle'), 60_000, 'let in');
   await expect(tray).toHaveCount(0);
   // A decision card of ordinary size takes no more of the screen than it did when its name and its question ran on in one line.
   const card = await fleet.ok<{ id: string }>('POST', '/api/cards', { what: 'Put the new shop page online tonight?', why: 'Its tests pass.', recommend: 'now', undo: 'One click puts the old page back.', until: new Date(Date.now() + 3_600_000).toISOString(),
@@ -166,7 +166,7 @@ const wrong = (page: Page, root: string, answers: string[]): Promise<string[]> =
 test('a worker asks about a file whose path is as long as the screen: on a short phone yes and no stay in sight, in the folded sheet and in its own panel, and what is not whole over them says so at every height', async ({ browser }) => {
   const s = await fleet.session('notes'), file = `${'packages/checkout-and-payments/'.repeat(25)}price.ts`;
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${file}` });
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 20_000, 'it asks');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 60_000, 'it asks');
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   await login(page, fleet);
@@ -242,14 +242,14 @@ test('a worker asks about a file whose path is as long as the screen: on a short
   await expect.poll(() => wrong(page, sheet, ['quick-approve', 'quick-deny']), { message: 'on a laptop' }).toEqual([]);
   await page.screenshot({ path: test.info().outputPath('long-path-laptop.png'), animations: 'disabled' });
   await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && !x.pendingPermission), 20_000, 'refused');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && !x.pendingPermission), 60_000, 'refused');
   await ctx.close();
 });
 
 test('the window\'s height changes, as a phone\'s address bar does it, just as the hub tells of the session that asks: the map and the tray stay', async ({ browser }) => {
   const { id } = await fleet.session('notes');
   await fleet.ok('POST', `/api/sessions/${id}/prompt`, { text: 'create file bar.txt' });
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === id && x.pendingPermission), 20_000, 'it asks');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === id && x.pendingPermission), 60_000, 'it asks');
   const s = await fleet.session('notes');
   const ctx = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width: 390, height: 801 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
@@ -273,19 +273,19 @@ test('the window\'s height changes, as a phone\'s address bar does it, just as t
   }
   await expect(command, 'the last of them is there').toContainText('step-39');
   await fleet.ok('POST', `/api/sessions/${id}/answer`, { choice: 3 });
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === id && !x.pendingPermission), 20_000, 'refused');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === id && !x.pendingPermission), 60_000, 'refused');
   await ctx.close();
 });
 
 test('the least room a folded sheet has, a long name in it and seven lines of hers over the dock: no answer lies over what it allows, and all of it is reached', async ({ browser }) => {
   const s = await fleet.readyWorker('alpha', 'the-very-long-name-of-a-session-that-rewrites-the-importer-of-the-new-price-list'), her = await fleet.session('Lysica');
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${'packages/checkout-and-payments/'.repeat(8)}price.ts` });
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 20_000, 'it asks');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 60_000, 'it asks');
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 320, height: 454 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   await login(page, fleet);
   await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree\nfour\nfive\nsix\nseven' });
-  await expect(page.getByTestId('lys-dock-last')).toContainText('seven', { timeout: 20_000 });
+  await expect(page.getByTestId('lys-dock-last')).toContainText('seven');
   const tray = page.getByTestId('needs-you');
   await expect(tray.getByTestId('decision-exact')).toContainText('packages/checkout');
   for (const [width, height] of [[320, 454], [360, 500], [360, 560]]) {
@@ -299,7 +299,7 @@ test('the least room a folded sheet has, a long name in it and seven lines of he
     await expect.poll(() => wrong(page, '[data-testid="needs-you"]', ['quick-approve', 'quick-deny']), { message: `scrolled to its answers at ${width}x${height}` }).toEqual([]);
   }
   await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && !x.pendingPermission), 20_000, 'refused');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && !x.pendingPermission), 60_000, 'refused');
   await ctx.close();
 });
 

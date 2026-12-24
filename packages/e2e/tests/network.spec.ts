@@ -27,7 +27,7 @@ const events = async (kind: string, words: string) =>
 const times = async (words: string) => [await events('hook.UserPromptSubmit', words), await events('audit.prompt', words)];
 const send = async (page: Page, words: string) => { await page.getByTestId('composer').fill(words); await page.getByTestId('composer-send').click(); };
 const settled = async (page: Page, box: string) => {
-  await expect(page.getByTestId('composer-looking')).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByTestId('composer-looking')).toHaveCount(0);
   await expect(page.getByTestId('composer')).toHaveValue(box);
 };
 /** What the computer has of the message it was given last. */
@@ -116,7 +116,7 @@ test('the computer is killed as a message is typed there: nobody can tell, so th
   // Said of its own words alone, and what is sent next goes in.
   await page.getByTestId('composer').fill('quite another thing');
   await expect(page.getByTestId('composer-error')).toHaveCount(0);
-  await expect.poll(async () => (await fleet.session('w1')).state, { timeout: 25_000 }).toBe('idle');
+  await expect.poll(async () => (await fleet.session('w1')).state).toBe('idle');
   await page.getByTestId('composer-send').click();
   await settled(page, '');
   await expect.poll(() => times('quite another thing')).toEqual([1, 1]);
@@ -125,7 +125,7 @@ test('the computer is killed as a message is typed there: nobody can tell, so th
 test('the page is thrown away with a message on its way, and opened again on another view, with no box drawn or on the map: it goes in once; a Stop or keys that came since win over it, and a toast names its session, whose box has the words and why', async ({ page }) => {
   await login(page, fleet);
   const thrownAway = async (words: string, meanwhile: () => Promise<unknown>, view = '') => {
-    await expect.poll(async () => (await fleet.session('w1')).state, { timeout: 25_000 }).toBe('idle');
+    await expect.poll(async () => (await fleet.session('w1')).state).toBe('idle');
     await openSession(page, fleet, s.id);
     await expectScreen(page, /❯/);
     await page.route(PROMPT, (r) => r.abort());
@@ -138,7 +138,7 @@ test('the page is thrown away with a message on its way, and opened again on ano
   };
   const told = page.getByTestId('toast').filter({ hasText: 'Your message to w1' });
   await thrownAway('left on its way', async () => undefined, 'list');
-  await expect.poll(() => times('left on its way'), { timeout: 15_000 }).toEqual([1, 1]);
+  await expect.poll(() => times('left on its way')).toEqual([1, 1]);
   await expect(told).toHaveCount(0);
   const stop = () => page.evaluate(async (id) => (await fetch(`/api/sessions/${id}/interrupt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, s.id);
   const keys = async () => { await page.getByTestId('terminal').click(); await page.keyboard.type('rm -rf bu'); await expectScreen(page, /❯ rm -rf bu/); };
@@ -147,7 +147,7 @@ test('the page is thrown away with a message on its way, and opened again on ano
     ['sent before some keys', keys, /^Keys came .* sent, and it would go in with what they wrote as one: send it again once that is sent or cleared/],
   ] as const) {
     await thrownAway(words, meanwhile);
-    await expect(told).toContainText('Your message to w1 was not sent and is back in its box', { timeout: 15_000 });
+    await expect(told).toContainText('Your message to w1 was not sent and is back in its box');
     await expect(told).toContainText(typeof why === 'string' ? why : 'Keys came into its terminal after this was sent');
     await page.screenshot({ path: test.info().outputPath(`05-${words.split(' ').at(-1)}-on-the-map.png`) });
     await told.click();
@@ -199,7 +199,7 @@ async function lineToHub(): Promise<{ url: string; cutAt: string | null; came: n
 type Line = Awaited<ReturnType<typeof lineToHub>>;
 /** Presses it on a connection that was used just before: only then does Chromium send its request once more by itself. */
 async function pressCut(page: Page, line: Line, id: string, path: string): Promise<void> {
-  await expect(page.getByTestId(id)).toBeEnabled({ timeout: 20_000 });
+  await expect(page.getByTestId(id)).toBeEnabled();
   await expect(page.getByTestId(id)).not.toHaveAttribute('aria-disabled', 'true');
   line.cutAt = path;
   await page.evaluate(async () => { await (await fetch('/api/me')).text(); });
@@ -215,7 +215,7 @@ test('the line is cut before the reply to a yes, and the browser sends it once m
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${line.url}/#/`);
     await pressCut(page, line, 'quick-approve', `/api/sessions/${w.id}/answer`);
-    await expect.poll(async () => (await fleet.session('w2')).state, { timeout: 25_000 }).toBe('idle');
+    await expect.poll(async () => (await fleet.session('w2')).state).toBe('idle');
     await page.waitForTimeout(1000);
     await page.screenshot({ path: test.info().outputPath('07-answered-once.png') });
     expect(await page.getByTestId('toast').allTextContents(), 'now, not once one has gone by itself').toEqual([]);
@@ -230,7 +230,7 @@ test('the line is cut before the reply to a move to another account: sent once m
     await page.goto(`${line.url}/#/session/${w.id}`);
     await pressCut(page, line, 'handoff-submit', `/api/sessions/${w.id}/handoff`);
     await expect(page.getByTestId('session-moved')).toHaveText('moved from desk');
-    await expect(page.getByTestId('handoff-submit')).toBeEnabled({ timeout: 20_000 });
+    await expect(page.getByTestId('handoff-submit')).toBeEnabled();
     await page.waitForTimeout(1000);
     await page.screenshot({ path: test.info().outputPath('08-moved-once.png') });
     expect([await audited(w.id, 'handoff'), (await fleet.session('w3')).previousAccounts?.length]).toEqual([1, 1]);

@@ -8,8 +8,8 @@ import { wordsInSight, type Seen } from './sight.ts';
 
 /** The one phone the limits are for; its letters are those of local CI's image (README). */
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3, reducedMotion: 'reduce', locale: 'en-US', timezoneId: 'UTC' } as const;
-/** How long the page gets to answer a touch, or to show what a journey waits for. Never in the seconds: how fast the computer is, S-7 and S-19 measure. */
-const PATIENCE_MS = 20_000;
+/** How long the page gets to answer a touch, or to show what a journey waits for: it only ends a hang. Never in the seconds: how fast the computer is, S-7 and S-19 measure. */
+const PATIENCE_MS = 60_000;
 /** A screen is read once it says the same for this long. */
 const STILL_MS = 1200;
 

@@ -1,12 +1,12 @@
 // The owner's words and the supervisor's never go in as one (F12, ADR-029): what somebody typed into a session's prompt box, half a sentence or a letter,
 // holds back all that is hers until it was sent or cleared there. Against Claude Code as far as its prompt box goes (box.testkit.ts), which writes down each
 // prompt it took, so two that went in as one are seen.
-import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bracketedPaste, KEYS } from '@fleet/protocol';
 import { BOX_HAS_WORDS, BOX_NOT_DRAWN } from '@fleet/claude';
 import { sleep } from '../util.ts';
 import { claude } from './box.testkit.ts';
+import { test } from './clock.testkit.ts';
 import { Hers, type HersSession } from './hers.ts';
 import { bash, BOX, typed, until } from './typed.testkit.ts';
 
@@ -23,8 +23,6 @@ const taken = (c: Claude, n: number) => until(() => c.prompts.length >= n, 6000)
 const shown = async (c: Claude, words: string, is = true) => { while ((await c.s.screen()).includes(words) !== is) await sleep(5); };
 const unsent = (c: Claude) => c.events.filter((e) => e.kind === 'session.submit.undelivered').map((e) => (e.data as { reason: string }).reason);
 
-// Side by side: each test has a session of its own and spends its time waiting.
-describe('the owner\'s words and the supervisor\'s', { concurrency: 6 }, () => {
 test('F12: half a sentence of the owner\'s in the prompt box is never sent together with the supervisor\'s: neither her prompt nor her keys go in, nor do they clear it; once the owner sent it, hers goes in alone', async (t) => {
   const c = claude(t);
   await c.idle();
@@ -356,5 +354,4 @@ test('F12: what only looks like words holds nothing of hers back: a greyed hint 
   setTimeout(() => c.shows(`\x1b[?2026l❯ ${HALF}« »`), 600);
   await refused(prompt(c, 'run the tests'));
   assert.deepEqual(c.written, []);
-});
 });

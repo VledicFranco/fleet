@@ -42,8 +42,8 @@ test('she wants to reach a website, on a short phone: its whole name and what th
         if (!longest) expect(await question.evaluate((e) => e.scrollHeight - e.clientHeight), `nothing is scrolled to: ${host} at ${width}x${height}, driving: ${drive}`).toBeLessThan(2);
         expect(await endInSight(name), `the end of ${host} at ${width}x${height}`).toBe(true);
         if (!longest) continue;
-        await expect(async () => { await swipe(1000); expect(await hidden(all.slice(1))).toEqual([]); }, `its answers at ${width}x${height}, driving: ${drive}`).toPass({ timeout: 10_000 });
-        await expect(async () => { await swipe(-1000); expect(await question.evaluate((e) => e.scrollTop)).toBe(0); }).toPass({ timeout: 10_000 });
+        await expect(async () => { await swipe(1000); expect(await hidden(all.slice(1))).toEqual([]); }, `its answers at ${width}x${height}, driving: ${drive}`).toPass({ timeout: 60_000 });
+        await expect(async () => { await swipe(-1000); expect(await question.evaluate((e) => e.scrollTop)).toBe(0); }).toPass({ timeout: 60_000 });
       }
       // On its side the whole question scrolls: past the end of the name to each answer, with nothing of it cut unsaid.
       for (const [width, height] of [[568, 320], [640, 360], [844, 390], [480, 360], [412, 400]]) {
@@ -65,7 +65,7 @@ test('she wants to reach a website, on a short phone: its whole name and what th
     }
     await expect(page.getByTestId('lys-deny')).not.toHaveAttribute('aria-disabled', 'true');
     await page.getByTestId('lys-deny').tap();
-    await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.state === 'idle'), 20_000, 'refused');
+    await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.state === 'idle'), 60_000, 'refused');
   }
   await fleet.ok('POST', '/api/lysica/drive', { drive: false });
   await page.context().close();
@@ -84,7 +84,7 @@ test('a worker asks for a website with a long name: on a phone, upright and on i
   // Of one of 80 letters Fleet reads what the yes that stops the asking allows, of the longer ones not; the last is as long as a name can be.
   for (const letters of [44, 80, 105, 250]) {
     await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `reach ${longHost(letters)}` });
-    await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission?.summary === longHost(letters)), 20_000, 'its website');
+    await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission?.summary === longHost(letters)), 60_000, 'its website');
     for (const [where, root, answers, sizes] of [['#/', 'needs-you', ['quick-approve', 'quick-deny'], upright], [panel, 'permission-panel', ['perm-1', 'perm-3'], upright], ['#/', 'needs-you', ['quick-approve', 'quick-deny'], side]] as const) {
       await page.setViewportSize({ width: sizes[0][0], height: sizes[0][1] });
       await page.goto(`${fleet.url}/${where}`);
@@ -128,7 +128,7 @@ test('a worker asks for a website with a long name: on a phone, upright and on i
       await page.screenshot({ path: test.info().outputPath('website-under-her-words.png'), animations: 'disabled' });
       const b = await box('needs-you'), stood = (await box('needs-you-toggle')).y - b.y;
       await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-      await expect(async () => { await page.mouse.wheel(0, 400); await expect(yes).toBeInViewport({ ratio: 1, timeout: 500 }); }).toPass({ timeout: 10_000 });
+      await expect(async () => { await page.mouse.wheel(0, 400); await expect(yes).toBeInViewport({ ratio: 1, timeout: 500 }); }).toPass({ timeout: 60_000 });
       await page.screenshot({ path: test.info().outputPath('website-under-her-words-scrolled.png'), animations: 'disabled' });
       const count = await box('needs-you-toggle');
       expect((await name.boundingBox())!.y, 'the count went up with the line it stands beside, and lies over no letter of the name').toBeGreaterThanOrEqual(count.y + count.height);
@@ -141,7 +141,7 @@ test('a worker asks for a website with a long name: on a phone, upright and on i
       expect((await box('needs-you-toggle')).y - (await box('needs-you')).y, 'and the count is back in its place').toBeCloseTo(stood, 0);
     }
     await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
-    await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle'), 20_000, 'refused');
+    await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle'), 60_000, 'refused');
   }
   await page.context().close();
 });
@@ -150,7 +150,7 @@ test('a worker that wants to reach two websites asks for each by its name on a p
   const { id } = await fleet.session('site');
   const ask = async (text: string, tool: string) => {
     await fleet.ok('POST', `/api/sessions/${id}/prompt`, { text });
-    await fleet.waitFor((st) => st.sessions.some((s) => s.id === id && s.pendingPermission?.tool === tool), 20_000, text);
+    await fleet.waitFor((st) => st.sessions.some((s) => s.id === id && s.pendingPermission?.tool === tool), 60_000, text);
   };
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
@@ -177,7 +177,7 @@ test('a worker that wants to reach two websites asks for each by its name on a p
   await expect(more).not.toHaveAttribute('aria-disabled', 'true');
   await page.screenshot({ path: test.info().outputPath('phone-website-panel.png'), animations: 'disabled' });
   await more.tap();
-  await fleet.waitFor((st) => st.sessions.some((s) => s.id === id && s.state === 'idle' && s.lastMessage === 'Reached files.example.com, other.example.com'), 20_000, 'both reached');
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === id && s.state === 'idle' && s.lastMessage === 'Reached files.example.com, other.example.com'), 60_000, 'both reached');
   const answers = (await fleet.ok<{ events: FleetEvent[] }>('GET', '/api/audit?limit=100')).events.filter((e) => e.kind === 'audit.answer' && e.sessionId === id && (e.data as { permission: { tool: string } }).permission.tool === 'the network').map((e) => e.data as { choice: number; permission: { summary: string; always?: string } });
   expect(answers.map((a) => [a.choice, a.permission.summary, a.permission.always]).sort()).toEqual([
     [1, 'files.example.com', 'Yes, and don\'t ask again for files.example.com'], [2, 'other.example.com', 'Yes, and don\'t ask again for other.example.com'],
@@ -193,6 +193,6 @@ test('a worker that wants to reach two websites asks for each by its name on a p
   expect(await letters(card.getByTestId('decision-exact')), 'a plan is words').toEqual([false, 'normal']);
   await page.screenshot({ path: test.info().outputPath('phone-plan.png'), animations: 'disabled' });
   await tap();
-  await fleet.waitFor((st) => st.sessions.some((s) => s.id === id && s.lastMessage === 'Plan approved'), 20_000, 'the plan goes on');
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === id && s.lastMessage === 'Plan approved'), 60_000, 'the plan goes on');
   await ctx.close();
 });

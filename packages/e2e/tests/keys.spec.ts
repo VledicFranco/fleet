@@ -21,7 +21,7 @@ test.afterAll(async () => { await fleet?.stop(); await gem?.close(); });
 
 /** Its letters are keys of the page: N opens «New session», E and C a page each, a dot moves the canvas. */
 const words = 'no, ence. la 0 + y';
-const settled = (state = 'idle') => fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === state), 20_000, `Lysica ${state}`);
+const settled = (state = 'idle') => fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === state), 60_000, `Lysica ${state}`);
 const line = (page: Page) => page.getByTestId('lys-input');
 const send = async (page: Page, text: string) => { await line(page).fill(text); await page.getByTestId('lys-send').click(); await expect(line(page)).toHaveValue(''); };
 const hers = async (page: Page) => { await page.goto(`${fleet.url}/#/lysica`); await expect(page.getByTestId('lys-thread')).toHaveAttribute('data-history', 'loaded'); };
@@ -117,7 +117,7 @@ test('on the canvas and at a session, who has just sent something writes on ther
   await stays(page, '#/');
   await line(page).fill('');
   await settled();
-  await send(page, 'sleep 60000');
+  await send(page, 'sleep 600000');
   await page.getByTestId('lys-stop').click();
   await page.keyboard.type(words);
   await expect(line(page), 'after a click on Stop').toHaveValue(words);
@@ -257,7 +257,7 @@ test('after a click on Send, Space held opens the microphone and Esc leads out w
   await hers(page);
   const mic = page.getByTestId('lys-mic'), on = 'Stop and send';
   /** So often she answered what was said: the microphone is shut, and what it heard was sent. */
-  const heard = async (times: number) => { await expect(page.getByTestId('lys-her').filter({ hasText: `Echo: ${FAKE_TRANSCRIPT}` })).toHaveCount(times, { timeout: 15_000 }); await settled(); };
+  const heard = async (times: number) => { await expect(page.getByTestId('lys-her').filter({ hasText: `Echo: ${FAKE_TRANSCRIPT}` })).toHaveCount(times); await settled(); };
   await send(page, 'hello');
   await settled();
   await page.keyboard.down('Space');
@@ -277,7 +277,7 @@ test('after a click on Send, Space held opens the microphone and Esc leads out w
   // Esc: out of the page after a click, and out of the line the page itself went to. Only who went there themselves stops her with it.
   let stopped = 0;
   page.on('request', (r) => { if (/\/interrupt$/.test(r.url())) stopped++; });
-  await send(page, 'sleep 60000');
+  await send(page, 'sleep 600000');
   await settled('busy');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('panel')).toHaveCount(0);

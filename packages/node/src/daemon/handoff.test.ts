@@ -28,6 +28,8 @@ const TRUST = ' Quick safety check: Is this a project you created or one you tru
 const LOGIN = ' Claude Code can be used with your Claude subscription or billed based on API usage through your Console account.\r\n Select login method:\r\n ❯ 1. Claude account with subscription · Individual, Team, or Enterprise\r\n   2. Anthropic Console account · API usage billing';
 /** `ms` long, counted in looks of 20 ms: a busy computer looks later and waits longer. */
 const until = async (what: () => boolean, ms = 3000) => { for (let n = 0; n < ms / 20 && !what(); n++) await sleep(20); };
+/** How long ago it was asked, counted in the same looks. */
+const since = () => { let looks = 0; const t = setInterval(() => { looks++; }, 20).unref(); return () => { clearInterval(t); return looks * 20; }; };
 /** A computer with no process to read: a started daemon reads none of the real one's. */
 const reader: ResourceReader = { processes: async () => new Map(), machine: async () => ({ memBytes: 0, totalBytes: 1, cpuMs: 0, cores: 1 }), rest() {} };
 
@@ -99,11 +101,11 @@ function fixture(t: { after(f: () => void | Promise<void>): void }) {
     s.handleHook({ hook_event_name: 'SessionStart', source: 'resume' });
     await before(s, first);
     assert.deepEqual([s.info.state, s.trust.past, s.lastClass?.box ?? false], ['idle', false, false], name);
-    const at = Date.now(), moved = d.handoff({ sessionId: id, toAccountId: 'acc_2' });
+    const at = Date.now(), waited = since(), moved = d.handoff({ sessionId: id, toAccountId: 'acc_2' });
     moved.catch(() => undefined); // awaited later, by each test
     await sleep(50);
     assert.deepEqual([claudes.length, s.pty !== null, s.handingOff], [started, true, true], `${name}: it runs on while nothing is known, and no node update comes between`);
-    return { s, first, moved, started, at };
+    return { s, first, moved, started, at, waited };
   };
   /** What is typed into it while the node has looked at the question for 1.5 s: more than one look, and the next after a yes was typed. */
   const typedIn = async (c: Claude) => { await sleep(1500); return c.written; };
@@ -238,20 +240,20 @@ test('A-23 AC-4: a session its start hook calls idle before the node read its sc
     const h = await f.handedAtOnce(name);
     await Promise.all([assert.rejects(h.moved, /^Error: the session was stopped during the handoff$/), over(h)]);
     assert.deepEqual([h.s.info.state, h.s.info.accountId, f.claudes.length], ['exited', 'acc_1', h.started], `${name}: not brought back`);
-    assert.ok(Date.now() - h.at < 3000, `${name}: said at once, not once the wait for its screen ran out`);
+    assert.ok(h.waited() < 3000, `${name}: said at once, not once the wait for its screen ran out`);
   }
   const down = await f.handedAtOnce('down');
   await Promise.all([assert.rejects(down.moved, /^Error: node is shutting down$/), f.d.shutdown()]);
   assert.deepEqual([down.s.info.accountId, f.claudes.length], ['acc_1', down.started]);
-  assert.ok(Date.now() - down.at < 3000, 'a node that stops does not wait for the screen');
+  assert.ok(down.waited() < 3000, 'a node that stops does not wait for the screen');
 });
 
 test('A-23 AC-4: a session idle by its start hook whose screen never shows anything is handed off after 5 s, and carries no trust: the new account asks the owner, and nothing is typed', async (t) => {
   const f = fixture(t);
   const h = await f.handedAtOnce('blank');
   await h.moved;
-  const took = Date.now() - h.at;
-  assert.ok(took > 4900 && took < 8000, `handed off after ${took} ms`);
+  const took = Date.now() - h.at, waited = h.waited();
+  assert.ok(took > 4900 && waited < 8000, `handed off after ${took} ms, ${waited} of them in looks`);
   assert.deepEqual([h.s.info.accountId, h.s.trust.given], ['acc_2', false], 'idle is no sign that it got past the question');
   f.claudes.at(-1)!.draw(TRUST);
   await until(() => h.s.info.gate === 'trust');
@@ -353,9 +355,9 @@ test('a prompt on its way in as a handoff begins is said to be cut, never taken 
   first.draw(BOX.replace('❯ ', '❯ and then this'));
   await until(() => first.written.includes(KEYS.enter));
   first.draw(BOX);
-  const at = Date.now(), moved = f.d.handoff({ sessionId: s.id, toAccountId: 'acc_2' });
+  const waited = since(), moved = f.d.handoff({ sessionId: s.id, toAccountId: 'acc_2' });
   assert.deepEqual(await sent, { accepted: false, cut: true });
-  assert.ok(Date.now() - at < 2000);
+  assert.ok(waited() < 2000);
   end();
   await moved;
   assert.deepEqual(f.events.filter((e) => e.kind === 'session.submit.undelivered'), []);

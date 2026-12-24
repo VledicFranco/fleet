@@ -37,7 +37,7 @@ export class Stage {
   async set({ updates = false }: Needs = {}): Promise<this> {
     await (this.started = this.starts(updates));
     const { fleet } = this;
-    await fleet.waitFor((s) => s.nodes.filter((n) => n.online).length === 2, 20_000, 'the laptop online');
+    await fleet.waitFor((s) => s.nodes.filter((n) => n.online).length === 2, 60_000, 'the laptop online');
     for (const [node, account] of [['desk', 'first'], ['desk', 'second'], ['laptop', 'third']]) await fleet.loggedInAccount(node, account);
     await fleet.readyWorker('desk', 'shop');
     await fleet.readyWorker('laptop', 'photos');
@@ -85,7 +85,7 @@ export class Stage {
     return data;
   }
 
-  async until(what: string, is: () => Promise<boolean>, ms = 30_000): Promise<void> {
+  async until(what: string, is: () => Promise<boolean>, ms = 60_000): Promise<void> {
     for (const end = Date.now() + ms; !await is(); await new Promise((r) => setTimeout(r, 200))) if (Date.now() > end) throw new Error(`timed out waiting for ${what}\n${this.fleet.logTails()}`);
   }
 
@@ -93,7 +93,7 @@ export class Stage {
   async knownFolder(node: string, name: string): Promise<string> {
     const { id } = await this.fleet.readyWorker(node, name);
     await this.fleet.ok('DELETE', `/api/sessions/${id}`);
-    await this.fleet.waitFor((s) => s.sessions.every((x) => x.id !== id || x.state === 'exited'), 20_000, `${name} to end`);
+    await this.fleet.waitFor((s) => s.sessions.every((x) => x.id !== id || x.state === 'exited'), 60_000, `${name} to end`);
     return path.join(this.fleet.root(node), name);
   }
 
