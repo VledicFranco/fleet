@@ -153,9 +153,9 @@ section { margin-bottom: 22px; }
 .toast { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--r-3); border: 1px solid transparent; cursor: pointer; animation: toast-in .28s var(--ease) both; }
 /* A panel or a dialog that just opened under a finger (kit, useArriving): a second tap lands on it, and on nothing in it. */
 .arriving > * { pointer-events: none; }
-.toast .btn { flex: none; margin: -4px -4px -4px auto; }
+.toast .btn { flex: none; margin: -4px; }
 /* A folder or a branch in a toast (a worktree that stays, N-7) breaks where it must, inside the toast. */
-.toast > div { min-width: 0; overflow-wrap: anywhere; }
+.toast > div { flex-grow: 1; min-width: 0; overflow-wrap: anywhere; }
 .toast-ok .icon { color: var(--ok); }
 .toast-warn .icon { color: var(--warn); }
 .toast-err .icon { color: var(--err); }

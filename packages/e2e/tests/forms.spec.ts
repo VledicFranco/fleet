@@ -162,6 +162,8 @@ test('a start that ends after the owner went on leaves them where they are, and 
   await expect(page.getByTestId('ns-prompt')).toHaveValue(WORDS);
   expect(new URL(page.url()).hash).toMatch(/^(#\/)?$/);
   await page.screenshot({ path: test.info().outputPath('04-started.png'), animations: 'disabled' });
+  const [toast, open] = [(await told.boundingBox())!, (await told.getByTestId('toast-open').boundingBox())!];
+  expect(toast.x + toast.width - open.x - open.width, '«Open» stands at its right edge, as «Undo» does').toBeLessThanOrEqual(12);
   await told.getByTestId('toast-open').click();
   await page.waitForURL(/#\/session\//);
   await expect(page.getByTestId('new-session-dialog')).toHaveCount(0);
