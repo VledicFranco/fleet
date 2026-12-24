@@ -96,5 +96,8 @@ export function buildSessionSettings(i: SettingsInput): Record<string, unknown> 
   return {
     hooks,
     statusLine: { type: 'command', command: `${q(i.nodeBin)} ${q(statuslineRelayScript)} ${q(i.statuslineUrl)} ${q(i.secret)}${chain}` },
+    // After a turn Claude Code can suggest a next prompt, grey in the empty box, and asks a model for each. Fleet cannot tell it from a draft: its own notes wait
+    // then, and with the terminal's own cursor in that box what Lysica sends is refused too (box.ts).
+    promptSuggestionEnabled: false,
   };
 }

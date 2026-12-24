@@ -2121,6 +2121,8 @@ the task may end meanwhile; and for a task Lysica filed `by: 'supervisor'`, whic
 - SessionStart and SessionEnd: `{type:'command', command:'<node> <relay> <url> <secret>'}`. Real Claude Code does not call HTTP hooks for SessionStart.
   The relay prints what the node answers a SessionStart with, when it is `{hookSpecificOutput: {hookEventName: 'SessionStart',
   additionalContext}}` (Lysica's digest): Claude Code adds it to the conversation and holds the first prompt until the hook ends.
+- `promptSuggestionEnabled: false`: after a turn Claude Code can suggest a next prompt, grey in the empty box, which Fleet cannot tell from a draft. Its own notes would wait while it stands, and where the terminal's own cursor
+  stands in that box, what Lysica sends would be refused too. Each one is also asked of a model, on the account. (`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION` in the node's environment wins over it.)
 - `statusLine`: `{type:'command', command:'<node> <statusline-relay> <url> <secret>'}`.
 
 **State transitions**

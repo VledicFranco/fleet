@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildClaudeArgs, buildClaudeEnv, isDefaultConfigDir } from './launch.ts';
+import { buildClaudeArgs, buildClaudeEnv, isDefaultConfigDir, buildSessionSettings } from './launch.ts';
 
 test('per-account config dirs are passed as CLAUDE_CONFIG_DIR; credentials-bearing env is stripped', () => {
   const env = buildClaudeEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'y', CLAUDECODE: '1', CLAUDE_CONFIG_DIR: '/elsewhere', GEMINI_API_KEY: 'g' }, '/data/accounts/acc_1', {}, '/home/me');
@@ -107,4 +107,9 @@ test('authStatus: "logged out" only when claude says so; a missing or garbled cl
     const garbled = await authStatus(script('garbled', 'echo "segmentation fault"; exit 139'), dir);
     assert.match(garbled.error ?? '', /could not read/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a session of Fleet is given no suggested prompt: grey words in its box can be taken for a draft of the owner\'s, behind which nothing goes in', () => {
+  const s = buildSessionSettings({ hookUrl: 'http://127.0.0.1:1/hook/s', statuslineUrl: 'http://127.0.0.1:1/statusline/s', secret: 'x', nodeBin: '/usr/bin/node' });
+  assert.equal(s.promptSuggestionEnabled, false);
 });
