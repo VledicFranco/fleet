@@ -102,7 +102,7 @@ function Asks({ q }: { q: NonNullable<ReturnType<typeof useQuestion>> }) {
 
 /** How near its end the conversation still follows what comes. */
 const NEAR_PX = 80;
-/** How long a smooth move goes on: until then the page is not where it is going. */
+/** How long a smooth move goes on at the least: what comes until then belongs to it. */
 const GLIDE_MS = 800;
 
 /** Calls `tell` when another `on` is about to be drawn, while all still stands where it did: no hook can read that. */
@@ -130,7 +130,8 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
   const was = useRef<{ history: HistoryLoad; ids: ReadonlySet<number>; mine: number; height: number; view: number } | null>(null);
   /** Before what comes is drawn: how far it was scrolled, whether that is its end, and what was in view, each with where it stood, what is being read first. */
   const seen = useRef<{ top: number; end: boolean; lines: [HTMLElement, number][] } | null>(null);
-  const glide = useRef<{ to: number | null; until: number } | null>(null);
+  /** A move of the page's own: over once it is `there` and `until` has passed, however long a slow phone takes for it, or at the reader's hand. */
+  const glide = useRef<{ to: number | null; until: number; there: boolean } | null>(null), moving = () => (glide.current && (!glide.current.there || Date.now() < glide.current.until) ? glide.current : null);
   /** What the last move went to, and how far down that was; null: nothing is held in place. */
   const stood = useRef<{ to: number | null; top: number } | null>(null);
   const [fresh, setFresh] = useState<Fresh | null>(null);
@@ -140,7 +141,7 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
     const b = box.current!, answer = id === null ? undefined : at.current.get(id), end = b.scrollHeight - b.clientHeight;
     const smooth = !opening && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     const top = answer ? Math.min(end, answer.offsetTop - b.offsetTop - 14) : end;
-    glide.current = smooth ? { to: id, until: Date.now() + GLIDE_MS } : null;
+    glide.current = smooth ? { to: id, until: Date.now() + GLIDE_MS, there: Math.abs(b.scrollTop - top) <= 2 } : null;
     stood.current = { to: id, top };
     setFresh((f) => (f?.above && f.to !== id ? f : null));
     if (smooth || Math.abs(b.scrollTop - top) >= 1) b.scrollTo({ top, behavior: smooth ? 'smooth' : 'instant' });
@@ -151,7 +152,7 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
     if (!then || (then.height === b.scrollHeight && then.view === b.clientHeight)) return;
     was.current = { ...then, height: b.scrollHeight, view: b.clientHeight };
     if (!held) return;
-    if (glide.current && Date.now() < glide.current.until) go(glide.current.to);
+    if (moving()) go(glide.current!.to);
     else if (Math.abs(b.scrollTop - held.top) <= 2) go(held.to, true);
     else if (then.height - b.scrollTop - then.view <= NEAR_PX) go(null, true);
   };
@@ -174,7 +175,7 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
     const came = then ? items.filter((i) => !then.ids.has(i.id)) : [];
     // Her first answer that is newer than all that was there: what comes in above is never gone to.
     const last = Math.max(0, ...(then?.ids ?? [])), now = came.find((i) => i.kind === 'her' && i.id > last)?.id ?? null;
-    const under = glide.current && Date.now() < glide.current.until ? glide.current : null;
+    const under = moving();
     const line = from.lines.find(([e]) => e.parentElement === lines.current), moved = line ? line[0].offsetTop - b.offsetTop - line[1] : 0;
     if (moved) {
       b.scrollTo({ top: from.top + moved, behavior: 'instant' });
@@ -208,9 +209,10 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
     pressed: () => { glide.current = stood.current = null; },
     scrolled: () => {
       const b = box.current!, end = b.scrollHeight - b.scrollTop - b.clientHeight <= NEAR_PX;
-      // What came in above is seen once they are back up at it, not by reading on to the end.
-      const up = fresh?.above ? at.current.get(fresh.to!) : undefined;
-      if (fresh && (up ? up.offsetTop - b.offsetTop >= b.scrollTop : end)) setFresh(null);
+      if (glide.current && Math.abs(b.scrollTop - stood.current!.top) <= 2) glide.current.there = true;
+      // What came in above is seen once they are back up at it, not by reading on to the end, nor while the page itself moves on past it.
+      const up = fresh?.above ? at.current.get(fresh.to!) : undefined, from = moving() ? stood.current!.top : b.scrollTop;
+      if (fresh && (up ? up.offsetTop - b.offsetTop >= from : end)) setFresh(null);
       if (end) stood.current ??= { to: null, top: b.scrollTop };
     },
     row: useCallback((id: number, e: HTMLElement | null) => { if (e) at.current.set(id, e); else at.current.delete(id); }, []),
@@ -295,7 +297,7 @@ export function Thread({ items, pending, session, history, manifest, hears = fal
 
   return (
     <Before on={reading.key} tell={reading.before}>
-    <div ref={reading.box} className="lys-thread" data-testid="lys-thread" data-history={history} onScroll={reading.scrolled} onWheel={reading.hold} onTouchMove={reading.hold} onPointerDown={reading.hold} onClick={reading.pressed}>
+    <div ref={reading.box} className="lys-thread" data-testid="lys-thread" data-history={history} onScroll={reading.scrolled} onWheel={reading.hold} onTouchMove={reading.hold} onPointerDown={reading.hold} onKeyDown={reading.hold} onClick={reading.pressed}>
     <div ref={reading.lines} className="lys-lines">
       {note && (
         <div className={isEmpty ? 'lys-empty' : 'lys-empty lys-history-note'} data-testid="lys-empty">

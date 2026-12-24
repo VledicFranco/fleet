@@ -132,7 +132,7 @@ test('with motion, her earlier conversation comes while the page is on its way t
     await expect(page.getByTestId('lys-her').filter({ hasText: 'Echo: before 4' })).toBeVisible();
     await page.waitForTimeout(1000); // it has opened, and is at rest
     if (how !== 'she answers') await thread.evaluate((e) => { e.scrollTop -= 900; });
-    if (how === 'the owner sends') { await page.getByTestId('lys-input').fill(long(how)); await page.getByTestId('lys-send').click(); } else await says(long(how));
+    if (how === 'the owner sends') { await page.getByTestId('lys-input').fill(long(how)); await page.getByTestId('lys-send').click(); } else await says(long(how)); // her reply to the owner leads to the end by itself: that way is held by thread.test.ts
     if (how === 'New is tapped') await page.getByTestId('lys-new').click();
     if (how === 'the owner sends') await expect(thread).toContainText(how); else await expect(hers).toHaveCount(1, { timeout: 20_000 });
     come();
@@ -149,8 +149,8 @@ test('what she said while the hub was out of reach, there later than newer answe
   const answers = async (words: string) => { await says(words); await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle' && s.lastMessage === `Echo: ${words}`), 20_000, words); };
   const long = (what: string) => `${what}: ${'some words more of what she found. '.repeat(12)}`.trim();
   await answers('are you there?'); // short: both pages open at the end of the conversation
-  // Two of the owner's pages, whose lines come in with their motion: a browser holds no place of its own while they do.
-  const pages = await Promise.all([{ width: 390, height: 844 }, { width: 1280, height: 800 }].map(async (viewport) => {
+  // Three of the owner's pages, whose lines come in with their motion: a browser holds no place of its own while they do.
+  const pages = await Promise.all([{ width: 390, height: 844 }, { width: 1280, height: 800 }, { width: 844, height: 390 }].map(async (viewport) => {
     const page = await (await browser.newContext({ serviceWorkers: 'block', viewport })).newPage();
     let off = false, cut = () => undefined as void, tell = () => undefined as void, told = Promise.resolve();
     await page.routeWebSocket('**/ws', (ws) => { if (off) { void ws.close(); return; } ws.connectToServer(); cut = () => void ws.close({ code: 4000 }); });
@@ -177,20 +177,24 @@ test('what she said while the hub was out of reach, there later than newer answe
   for (const { page, back, history, stands } of pages) {
     back();
     await expect(page.getByTestId('lys-her').last()).toContainText('newer 6', { timeout: 20_000 });
-    await page.waitForTimeout(1500); // the page has gone to the first of them, and is at rest there
+    const onItsWay = page.viewportSize()!.height < 400; // there what she said meanwhile comes while the page still moves
+    if (onItsWay) { history(); await expect(page.getByTestId('lys-thread')).toContainText('Echo: missed 1'); }
+    await expect.poll(() => stands('newer 1'), { message: 'the page goes to the first of them', timeout: 10_000 }).toBeLessThan(40);
+    await page.waitForTimeout(700); // and is at rest there
     const shown = await stands('newer 1');
     expect(shown, 'its first line, under the soft edge').toBeGreaterThan(5);
     expect(shown).toBeLessThan(40);
-    // On the wide one nobody touches anything; on the narrow one they have read on to the third.
+    if (onItsWay) await expect(page.getByTestId('lys-new'), 'the way of the page past what was missed is no reading').toBeVisible();
+    // On the wide one nobody touches anything; on the narrow ones they have read on to the third.
     const wide = page.viewportSize()!.width > 1000, reads = wide ? 'newer 1' : 'newer 3';
     if (!wide) await page.getByTestId('lys-thread').evaluate((e, by) => { e.scrollTop += by; }, (await stands(reads)) - 120);
     const stood = await stands(reads);
-    await expect(page.getByTestId('lys-thread')).not.toContainText('missed 1');
+    if (!onItsWay) await expect(page.getByTestId('lys-thread')).not.toContainText('missed 1');
     history();
     await expect(page.getByTestId('lys-thread')).toContainText('Echo: missed 1');
     await page.waitForTimeout(700); // until those lines are in
     expect(Math.abs((await stands(reads)) - stood), `px that «${reads}» moved`).toBeLessThanOrEqual(1);
-    await page.screenshot({ path: test.info().outputPath(`missed-${wide ? 'wide' : 'phone'}.png`), animations: 'disabled' });
+    await page.screenshot({ path: test.info().outputPath(`missed-${page.viewportSize()!.width}.png`), animations: 'disabled' });
     // At its end what is new above is still that: it was not seen.
     await page.getByTestId('lys-thread').evaluate((e) => { e.scrollTop = e.scrollHeight; });
     await page.waitForTimeout(300);

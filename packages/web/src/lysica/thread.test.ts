@@ -136,7 +136,8 @@ async function readsAt(items: (more?: number[]) => ThreadItem[], history: () => 
   let top = 0;
   const went: [string, number][] = [];
   const p = await draw(thread(idle, items(), [], history()));
-  const scroll = async (to: number) => { top = to; await p.lay('lys-thread', { scrollTop: to }); await p.fire('lys-thread', 'onScroll'); };
+  // A browser tells the page of its own way too: that it has arrived is told before the reader goes on.
+  const scroll = async (to: number) => { await p.fire('lys-thread', 'onScroll'); top = to; await p.lay('lys-thread', { scrollTop: to }); await p.fire('lys-thread', 'onScroll'); };
   await p.lay('lys-thread', { clientHeight: 400, scrollHeight: 5000, scrollTo(this: { scrollTop: number }, o: { top: number; behavior: string }) { went.push([o.behavior, o.top]); top = this.scrollTop = o.top; } } as never);
   await wait(1000);
   await scroll(p.down('lys-trail') - p.down('lys-thread') - 5);
@@ -324,8 +325,8 @@ test('her earlier conversation is slow, and comes or does not once somebody read
 
 test('on its way to what is new the page goes on there while her earlier conversation, or an answer from while the hub was out of reach, comes in above; «New» tells only the missed answer', async () => {
   const trail = { ...did, id: 75 } as ThreadItem;
-  for (const how of ['she answers', 'the owner sends', '«New» is tapped']) for (const [above, missed] of [[[10, 20, 30], false], [[65], true]] as const) {
-    const says = `${how}, then ${missed ? 'a missed answer' : 'her earlier conversation'} comes`, sends = how === 'the owner sends';
+  for (const slow of [false, true]) for (const how of ['she answers', 'the owner sends', '«New» is tapped']) for (const [above, missed] of [[[10, 20, 30], false], [[65], true]] as const) {
+    const says = `${how}, then ${missed ? 'a missed answer' : 'her earlier conversation'} comes${slow ? ', on a phone that has not moved the page in three seconds' : ''}`, sends = how === 'the owner sends';
     const drawn = (more: readonly number[], history: HistoryLoad, mine: Pending[] = []) =>
       thread({ ...her(null), state: 'idle' } as SessionInfo, [trail, ...[60, 61, 70, ...more].map(answer)].sort((a, b) => a.id - b.id), mine, history);
     const first: HistoryLoad = missed ? 'loaded' : 'loading', news = sends ? [] : [80], mine = sends ? [{ id: 1, text: 'go on', after: 75 }] : [];
@@ -338,9 +339,10 @@ test('on its way to what is new the page goes on there while her earlier convers
     if (how === '«New» is tapped') await p.tap('lys-new');
     // Her new answer stands right under the trail; what the owner sends is at the end.
     const goal = () => [went.at(-1)!.behavior, went.at(-1)!.top - (sends ? 0 : p.down('lys-trail'))], to = goal();
-    await wait(200);
+    await wait(slow ? 3000 : 200);
     await p.show(drawn([...above, ...news], 'loaded', mine));
     assert.deepEqual([to[0], ...goal()], ['smooth', ...to], says);
+    for (const part of [0, 0.5, 1]) { await p.lay('lys-thread', { scrollTop: went.at(-1)!.top * part }); await p.fire('lys-thread', 'onScroll'); } // the way there is no reading
     assert.equal(p.text('lys-new') !== null, missed, `${says}: «New»`);
     await p.close();
   }
