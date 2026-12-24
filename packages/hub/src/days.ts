@@ -1,5 +1,5 @@
 // The owner's days: which one a moment is in where they are, and counting from one to another. What the hub keeps by day or
-// by week (measure/, observe/) is kept under these.
+// by week (measure/, observe/) is kept under these, and by them a workstream comes back to Lysica (reminders/).
 /** The day a moment is in on the clock in `zone`, `2026-12-22`. */
 export function dayIn(zone: string): (at: number) => string {
   const format = new Intl.DateTimeFormat('en', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });

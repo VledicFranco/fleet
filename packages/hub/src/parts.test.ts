@@ -8,6 +8,7 @@ import path from 'node:path';
 import { readHubEnv } from './config.ts';
 import { HttpError } from './errors.ts';
 import { Hub } from './fleet/index.ts';
+import { Observe } from './observe/index.ts';
 import { openParts } from './parts.ts';
 import { Db } from './store/index.ts';
 import { Workstreams } from './workstreams/index.ts';
@@ -83,7 +84,7 @@ test('E-3 AC-1, AC-2: the clock and the weather are behind the event desk: the f
   }
 });
 
-test('V-13 AC-1: a workstream whose day has come is brought by the hub\'s own parts, on the clock of the owner\'s file, else of their page, else in UTC', (t) => {
+test('V-13 AC-1: a workstream whose day has come is brought by the hub\'s own parts, on the clock of the owner\'s file, else of their page, else in UTC; that it came back is no failure where those are counted (O-4)', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2030-01-14T20:00:00Z') });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-parts-'));
   const db = new Db(dir);
@@ -92,6 +93,8 @@ test('V-13 AC-1: a workstream whose day has come is brought by the hub\'s own pa
   const { parts } = openParts(hub, config, 'token');
   const desk = parts.events.desk!;
   const workstreams = new Workstreams(db);
+  const observe = new Observe(hub, { zone: () => 'UTC' });
+  observe.start();
   /** What waits once a hub starts to serve now. */
   const brought = () => { desk.standby(); desk.serve(); return desk.list().events.map((e) => [e.source, desk.get(e.id).payload]); };
   try {
@@ -109,7 +112,10 @@ test('V-13 AC-1: a workstream whose day has come is brought by the hub\'s own pa
     parts.plugins.host!.setZone('Etc/GMT+8');
     workstreams.update(second, { waits: { kind: 'date', what: '2030-01-15' } }, 'supervisor');
     assert.deepEqual(brought(), [due, ['workstream.due', { workstream: second, day: '2030-01-15' }]]);
+    hub.event({ kind: 'lysica.events.failed', actor: 'system', sessionId: null, nodeId: null, accountId: null, data: {} });
+    assert.deepEqual(observe.read(1).days, [{ day: '2030-01-14', calls: [], failures: [{ kind: 'lysica.events.failed', times: 1 }], tools: [] }], 'that she could not be told of it is one');
   } finally {
+    observe.close();
     desk.standby();
     hub.closeAll();
     parts.vault.vault?.close();

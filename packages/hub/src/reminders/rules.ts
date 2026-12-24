@@ -2,7 +2,7 @@
 // three whole days. Both go by the days on the owner's clock, so all that comes back on one day comes as that day begins, in
 // one go. The words are Fleet's own, a workstream's number and a day: nothing written on it is in them.
 import { EVENT_LIMITS, type NewOutsideEvent, type Workstream } from '@fleet/protocol';
-import { shown } from '../time-place/index.ts';
+import { dayIn } from '../days.ts';
 
 const DAY_MS = 86_400_000;
 /** So many whole days without a word, and it went quiet. */
@@ -15,7 +15,6 @@ const DUE_DAYS = EVENT_LIMITS.decidedDays - 10;
 
 export interface Back { origin: 'due' | 'quiet'; event: NewOutsideEvent }
 
-const dayIn = (zone: string, at: number): string => shown(at, zone).slice(0, 10);
 /** From one day (YYYY-MM-DD) to another: 1 from today to tomorrow. */
 const daysTo = (from: string, to: string): number => (Date.parse(to) - Date.parse(from)) / DAY_MS;
 
@@ -25,7 +24,7 @@ const daysTo = (from: string, to: string): number => (Date.parse(to) - Date.pars
  * or the same day set again would change.
  */
 export function cameBack(w: Workstream, now: number, zone: string): Back[] {
-  const today = dayIn(zone, now), written = dayIn(zone, Date.parse(w.updatedAt));
+  const dayOf = dayIn(zone), today = dayOf(now), written = dayOf(Date.parse(w.updatedAt));
   const waited = w.waits?.kind === 'date' ? w.waits.what : null;
   const back = (origin: Back['origin'], key: string, day: string, summary: string): Back =>
     ({ origin, event: { kind: `workstream.${origin}`, key: `${w.id}:${key}`, summary, payload: { workstream: w.id, day } } });

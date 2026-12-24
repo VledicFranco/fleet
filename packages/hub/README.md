@@ -126,7 +126,7 @@ and reads off the session's log what became of it. While that is open the task r
 
 `observe/` (O-4), beside `measure/`: what the API answered with an error, what failed and which tools the supervisor used, counted by day
 ([README](src/observe/README.md)). `api/server.ts` tells every feature of each such answer (`Feature.answered`), by its route and the feature the router keeps with it; its route is `api/observe.ts`.
-Both keep by the owner's day (`days.ts`).
+Both keep by the owner's day (`days.ts`), which `reminders/` goes by too.
 
 `events/` (ADR-020), on `workstreams/`, since an event goes only to a workstream that is there and open: `port.ts` what a source implements,
 `rules.ts` what may be kept and who may decide, pure, `desk.ts` keeps what the sources bring, once and bounded, and records what is
@@ -135,7 +135,7 @@ decided, an event carded to a decision card only to one `cards/` keeps and that 
 `POST /api/lysica/writing`), and whether she had it is read off her session's log (`Db.turnsSince`); `words.ts` is the note, pure, made of sources and counts and never handed an event. `webhook/`, on `events/`: the signed webhook, the first source (`signature.ts`,
 pure, and `source.ts`). Their routes are `api/events.ts` and `api/webhooks.ts`. `time-place/` (E-3), on `events/` too: the owner's file (`file.ts`), when a schedule is due
 through the changes of a zone's clock (`when.ts`, pure) and the source `clock` (`clock.ts`); whether a forecast is past a threshold (`crossing.ts`, pure), who is asked for it
-(`open-meteo.ts`) and the source `weather` (`weather.ts`). It has no routes. `reminders/` (V-13), on `events/`, `workstreams/` and `time-place/` (for the day a clock shows): the source `workstream`, by
+(`open-meteo.ts`) and the source `weather` (`weather.ts`). It has no routes. `reminders/` (V-13), on `events/` and `workstreams/`: the source `workstream`, by
 which a workstream comes back to Lysica. `rules.ts` says when, by the days on the owner's clock, pure; `source.ts` looks at the open ones twice a minute, and keeps nothing of its own. No routes either.
 
 `connections/` (E-5, ADR-031): the owner's accounts outside Fleet as one list over whoever keeps each (`registry.ts`, with the port
