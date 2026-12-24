@@ -900,7 +900,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   its words, and the answer names it in `stillKept`, with a version that stands when an older one was forgotten, the same words kept as another
   fact (about another subject, in another domain, or replaced by something else before they were kept anew), and any other whose quote holds the words
   forgotten or a quote erased with them, as when two facts rest on one sentence (compared as a quote is with what was said, below): each is forgotten by its own id. A fact that
-  quotes only a part of that quote, or says those words within a longer text of its own, is not named. The release before this one names none.
+  quotes only a part of that quote, says the words of that quote in its own text, or the words forgotten within a longer one, is not named. The release before this one names none.
   Only facts are forgotten so: what was said, the owner's own messages to her too, stays recorded, and a search finds it, until it is `FLEET_MEMORY_DAYS` old (180 by
   default) or its session is forgotten; `memory_forget` has her tell the owner.
   A replaced fact can be forgotten too, by its id (`closed=1` lists them): a hit tells its words («Search»). What is erased
