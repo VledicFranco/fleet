@@ -3,9 +3,10 @@
 // ADR-016), and never its words. Where this hub does not know, for the one before it died, or the line to the computer broke, the computer
 // does: the mark went there with the words (node session/marks.ts). A node of an older release knows no marks: a message goes there once,
 // and what no answer of its tells of, nobody can. Refused, it was not typed; `unknown`, nobody can tell. An answer that stands has the mark.
+// Sent again it is still as old as it is: a Stop, or keys typed into its session's terminal since, came after it, and refuse it.
 import crypto from 'node:crypto';
 import { z } from '@fleet/plugin-kit';
-import { MARK_KEPT_MS, MessageMark, type Actor, type RpcResults, type SessionInfo } from '@fleet/protocol';
+import { MARK_KEPT_MS, MARK_LATE_MS, MessageMark, type Actor, type RpcResults, type SessionInfo } from '@fleet/protocol';
 import { HttpError, nodeError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import type { FeatureState } from '../store/index.ts';
@@ -14,8 +15,10 @@ import { refs } from './common.ts';
 /** What a prompt's sender is told, with its status. */
 export interface Told { status: number; body: object }
 type Answer = RpcResults['session.submit'];
-/** `late`: sent too long ago to go in now, so it is only asked what became of it. One that never arrived does not go in from then on. */
-export interface Message { session: string; text: string; late: boolean }
+/** `age`: how long ago it was first sent (ms), as its page says. From MARK_LATE_MS on it is only asked what became of it: one that never arrived does not go in from then on. */
+export interface Message { session: string; text: string; age: number }
+/** As this hub is about it: when it was first sent, by its own clock. */
+interface Mine extends Pick<Message, 'session' | 'text'> { sentAt: number; late: boolean }
 /** Judges and records a message as any prompt of the owner's, and hands it over by `type`. */
 export type Send = (type: (s: SessionInfo) => Promise<Answer>) => Promise<Told>;
 
@@ -28,11 +31,17 @@ type Kept = z.infer<typeof Kept>;
 
 /** Longer than a hub waits for a computer: until then the one that gave it to a node without marks may still hear what became of it. */
 const HEARD_MS = 35_000;
+/** For this long after it started a computer may still be on its way back to it: it dials again every 10 s at the least (node link/hub-link.ts). */
+const REDIAL_MS = 20_000;
 const NOBODY_KNOWS = new HttpError(409, 'nobody can tell whether it arrived: look at the session before you send it again');
 const UNKNOWN: Told = { status: 409, body: { error: NOBODY_KNOWS.message, unknown: true } };
 const NEVER: Told = { status: 409, body: { error: 'It never arrived, and that is too long ago to send it now by itself' } };
 const notYet = () => new HttpError(504, 'what became of it is not known yet: its computer does not answer');
+const REDIALS = new HttpError(504, 'not sent yet: Fleet has just started, and its computer is not back');
+const STOPPED = 'A Stop came after this was sent, so nothing was typed: send it again if you still want it';
+const KEYS_SINCE = 'Keys came into its terminal after this was sent, and it would go in with what they wrote as one: send it again once that is sent or cleared';
 const said = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const since = (at: number): number => Math.max(0, Date.now() - at);
 
 /** What the audit log has in the place of words that Fleet writes nowhere (P-3): what is sent to a login is its code, and what is sent at a setup screen may be one, pasted there as the page says. Null: the words. */
 export const inPlaceOfWords = (s: SessionInfo): Record<string, unknown> | null =>
@@ -69,23 +78,24 @@ export class Marks {
   /** Those this hub is about. */
   private readonly flying = new Map<string, Promise<Told>>();
 
-  constructor(private readonly hub: Hub) {}
+  constructor(private readonly hub: Hub, private readonly hubStartedAt = Date.now()) {}
 
   private get kept(): FeatureState<Kept> { return this.hub.db.state('prompts.marks', (v) => Kept.parse(v)); }
 
   /** Sends it with `send` the first time its mark comes; any other time it is told what became of it then. Throws while that is not known: to be sent again. */
-  async once(given: unknown, m: Message, send: Send): Promise<Told> {
+  async once(given: unknown, { session, text, age }: Message, send: Send): Promise<Told> {
     const { data: mark } = MessageMark.safeParse(given);
     if (mark === undefined) throw new HttpError(400, 'mark is a text of 1 to 64 characters');
-    const s = this.hub.sessions.get(m.session), hides = s && inPlaceOfWords(s), words = crypto.createHash('sha256').update(m.text).digest('hex');
-    const mine: Kept = { session: m.session, at: Date.now(), ...(hides ? { hides } : { words }), ...(m.late ? { became: this.marked(mark, NEVER) } : {}) };
+    const s = this.hub.sessions.get(session), hides = s && inPlaceOfWords(s), words = crypto.createHash('sha256').update(text).digest('hex');
+    const mine: Kept = { session, at: Date.now(), ...(hides ? { hides } : { words }), ...(age >= MARK_LATE_MS ? { became: this.marked(mark, NEVER) } : {}) };
     let first: Kept;
     try { first = this.kept.update(mark, (was) => was ?? mine)!; } catch (e) { throw new HttpError(507, `not sent: Fleet could not write down that it was going to (${said(e)})`); }
-    if (first.session !== m.session || (first.words !== undefined && first.words !== words)) throw new HttpError(409, 'this mark came with another message: give each its own');
+    if (first.session !== session || (first.words !== undefined && first.words !== words)) throw new HttpError(409, 'this mark came with another message: give each its own');
     const going = this.flying.get(mark);
     if (going) return going;
     if (first.became) return first.became;
     if (first === mine) for (const [old, k] of this.kept.all()) if (k.at <= mine.at - MARK_KEPT_MS) this.kept.delete(old);
+    const m: Mine = { session, text, sentAt: Math.min(mine.at - age, first.at), late: age >= MARK_LATE_MS };
     const became = (first === mine ? this.first(mark, first, m, send) : this.again(mark, first, m, send)).then((t) => this.keep(mark, first, t)).finally(() => this.flying.delete(mark));
     this.flying.set(mark, became);
     return became;
@@ -95,24 +105,35 @@ export class Marks {
 
   private keep(mark: string, first: Kept, t: Told): Told {
     const became = this.marked(mark, t);
+    if (t.status >= 400 && !('unknown' in t.body)) this.hub.prompts.notSent(first.session, mark); // of the first try it may still wait there
     // A disk that is full by now takes nothing from the answer: sent again, the computer is asked.
     try { this.kept.set(mark, { ...first, became }); } catch (e) { console.error(`[fleet-hub] what became of a message could not be written down: ${said(e)}`); }
     return became;
   }
 
-  private async first(mark: string, first: Kept, m: Message, send: Send): Promise<Told> {
+  /** What came into its session after it was sent, and so wins over it. Keys are looked for by its computer too, which knows of them from before this hub started; one of an older release does not look. */
+  private meanwhile(id: string, sentAt: number): string | null {
+    const stop = this.hub.db.lastOf(id, ['audit.interrupt', 'audit.kill']);
+    return stop && Date.parse(stop.at) > sentAt ? STOPPED : (this.hub.terminalTyped.get(id) ?? 0) > sentAt ? KEYS_SINCE : null;
+  }
+
+  private async first(mark: string, first: Kept, m: Mine, send: Send): Promise<Told> {
     let given = false, old = false;
-    const type = (s: SessionInfo): Promise<Answer> => {
+    const type = async (s: SessionInfo): Promise<Answer> => {
+      if (!this.hub.nodes.get(s.nodeId)?.online && Date.now() < this.hubStartedAt + REDIAL_MS) throw REDIALS;
       given = true;
+      const came = this.meanwhile(s.id, m.sentAt);
+      if (came) throw new HttpError(409, came, true);
       return this.hub.prompts.marked(s, m.text, mark, async () => {
         const to = { sessionId: s.id, text: m.text };
-        try { return answered((await this.hub.rpc(s.nodeId, 'session.marked', { ...to, mark })) ?? { unknown: true }); } catch (e) { if (!olderNode(e)) throw e; }
+        try { return answered((await this.hub.rpc(s.nodeId, 'session.marked', { ...to, mark, age: since(m.sentAt) })) ?? { unknown: true }); } catch (e) { if (!olderNode(e)) throw e; }
         this.kept.set(mark, { ...first, old: true }); // before it goes: from here on it is never sent again
         old = true;
         return this.hub.rpc(s.nodeId, 'session.submit', to);
       });
     };
     try { return await send(type); } catch (e) {
+      if (e === REDIALS) { this.kept.delete(mark); throw e; } // nobody has it: sent again it is the first
       if (e instanceof HttpError && !given) return { status: e.status, body: { error: e.message } }; // the hub's own refusal, before anybody was asked
       if (e === NOBODY_KNOWS || old) return UNKNOWN;
       throw e;
@@ -120,17 +141,19 @@ export class Marks {
   }
 
   /** This hub never heard, or could not write down, what became of it: its computer is asked before anything else, for the message itself may have changed what its session takes. */
-  private async again(mark: string, first: Kept, m: Message, send: Send): Promise<Told> {
+  private async again(mark: string, first: Kept, m: Mine, send: Send): Promise<Told> {
     const s = this.hub.sessions.get(first.session);
     if (first.old || !s) {
       if (Date.now() < first.at + HEARD_MS && !m.late) throw notYet();
       return UNKNOWN;
     }
     let r: RpcResults['session.marked'];
-    try { r = await this.hub.rpc(s.nodeId, 'session.marked', { sessionId: s.id, mark }); } catch (e) {
+    try { r = await this.hub.rpc(s.nodeId, 'session.marked', { sessionId: s.id, mark, age: since(m.sentAt) }); } catch (e) {
       if (m.late || (e instanceof HttpError && e.unsent && e.status !== 503)) return UNKNOWN; // it knows neither the mark nor, maybe, the session any more
       throw notYet();
     }
+    const told = this.kept.get(mark)?.became; // the hub before this one heard it meanwhile, and wrote it down
+    if (told) return told;
     if (r === null) return m.late ? NEVER : this.first(mark, first, m, send); // it never got there
     try { return await recorded(this.hub, 'human', s, { text: m.text, hides: first.hides ?? null, since: first.at }, async () => answered(r)); } catch (e) {
       if (e === NOBODY_KNOWS) return UNKNOWN;

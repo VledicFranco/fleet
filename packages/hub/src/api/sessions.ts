@@ -228,8 +228,9 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
   r.route('POST', '/api/sessions/:id/prompt', async (c) => {
     if (c.body.mark !== undefined && c.actor !== 'human') throw new HttpError(403, 'only the owner gives a message its mark');
     const marked = async () => {
-      const text = str(c.body.words, 'words');
-      return marks.once(c.body.mark, { session: c.params[0], text, late: c.body.late === true }, (type) => prompt(c, { text, type }));
+      const text = str(c.body.words, 'words'), age = c.body.age ?? 0;
+      if (typeof age !== 'number' || !(age >= 0)) throw new HttpError(400, 'age is how long ago it was first sent, in ms');
+      return marks.once(c.body.mark, { session: c.params[0], text, age }, (type) => prompt(c, { text, type }));
     };
     const told = await (c.body.mark === undefined ? prompt(c) : marked());
     c.res.statusCode = told.status;

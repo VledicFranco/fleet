@@ -64,8 +64,8 @@ export class Hub {
   /** Why a prompt must not be typed into this session now (the keeper sets it while Lysica restarts), or null. */
   submitRefusal: (s: SessionInfo) => string | null = () => null;
   private readonly humanActive = new Map<string, number>();
-  /** When the owner last typed into each session's terminal (keystrokes, not a prompt sent whole): typingHoldsRelease. */
-  private readonly terminalTyped = new Map<string, number>();
+  /** When the owner last typed into each session's terminal (keystrokes, not a prompt sent whole): typingHoldsRelease, api/marks.ts. */
+  readonly terminalTyped = new Map<string, number>();
   /**
    * Fleet's own note on its way into a session (note.ts), until its computer answers. Two prompts in the box at once go in as one,
    * so every prompt waits for it, and only then is it decided whether it may go: `rpc` refuses one sent meanwhile, it does not hold

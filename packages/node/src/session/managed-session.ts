@@ -87,7 +87,7 @@ export class ManagedSession {
   /** Its folder's trust question, and this start's one yes to it: trust is kept per CLAUDE_CONFIG_DIR, so after a handoff the new account asks again. */
   readonly trust = new TrustGate();
   /** The messages that came with a mark, each typed once (marks.ts). */
-  readonly marks = new Marks(() => path.join(this.dir, 'marks.json'));
+  readonly marks = new Marks(() => path.join(this.dir, 'marks.json'), () => this.lastHumanInputAt);
   /** A sealed session's last whole answer; any other's is in info.lastMessage. */
   answer: string | null = null;
 

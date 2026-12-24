@@ -36,17 +36,17 @@ test('words that a move to another account took away with its claude are back in
   await wait(50);
   await p.show(view(took)); // that it took them can be heard after the answer, or before it
   assert.equal(p.props('composer').value, 'do the thing\nand then this');
-  assert.match(p.text('composer-sent')!, /moving to another account.*back in the box: send it again once it has moved/);
+  assert.match(p.text('composer-error')!, /moving to another account.*back in the box: send it again once it has moved/);
   await p.tap('composer-send');
   answer({ accepted: true });
   await wait(50);
-  assert.deepEqual([p.props('composer').value, p.text('composer-sent')], ['', null], 'sent again, and in');
+  assert.deepEqual([p.props('composer').value, p.text('composer-sent'), p.text('composer-error')], ['', null, null], 'sent again, and in');
   await send('do the thing');
   answer({ accepted: false, cut: true });
   await wait(50);
-  assert.deepEqual([p.props('composer').value, p.text('composer-sent') !== null], ['do the thing', true], 'taken before the answer');
+  assert.deepEqual([p.props('composer').value, p.text('composer-error') !== null], ['do the thing', true], 'taken before the answer');
   await p.fire('composer', 'onChange', { target: { value: '' } });
-  assert.equal(p.text('composer-sent'), null, 'the owner wants it no more: nothing is left to say');
+  assert.equal(p.text('composer-error'), null, 'the owner wants it no more: nothing is left to say');
   // Any other that is not confirmed may still be read: it does not come back, to be sent twice, and nothing is left to say once it was.
   for (const [how, said] of [[{ queued: true }, /reads it when it is done/], [{}, /nothing says Claude took it/]] as const) {
     await p.show(view(s));
@@ -63,6 +63,6 @@ test('words that a move to another account took away with its claude are back in
   await send('the code');
   answer({ accepted: false, cut: true });
   await wait(50);
-  assert.deepEqual([p.props('composer').value, p.text('composer-sent')], ['', null]);
+  assert.deepEqual([p.props('composer').value, p.text('composer-sent'), p.text('composer-error')], ['', null, null]);
   await p.close();
 });

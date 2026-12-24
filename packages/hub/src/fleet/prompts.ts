@@ -87,6 +87,11 @@ export class SentPrompts {
     return this.typing(s, { at: Date.now(), by: 'human', text, mark }, type);
   }
 
+  /** It is known by now that this message of the owner's was not typed, so nothing she takes from here on is it. */
+  notSent(id: string, mark: string): void {
+    if (this.h.session(id)?.role === 'supervisor') this.guarded(() => this.change(id, (all) => all.filter((x) => x.mark !== mark)));
+  }
+
   private async typing(s: SessionInfo, given: Sent, type: () => Promise<RpcResults['session.submit']>): Promise<RpcResults['session.submit']> {
     const takeBack = this.sent(s, given); // first: she may take it before her computer has answered
     try { return await type(); } catch (e) {

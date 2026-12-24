@@ -174,6 +174,31 @@ test('what a page before this one sent her: a sticker of which nobody can tell i
   }
 });
 
+test('that a message to her waits is said by a late answer only while it may: she read it since, or does nothing any more, and nothing stands as «sending…»', async (t) => {
+  still(t);
+  remembers(10, 'All green.');
+  hub.set('/api/sessions/l/events', () => ({ events: [stop(10, 'All green.')] }));
+  await (await open()).close();
+  for (const [then, said] of [[{ state: 'idle' }, []], [{ state: 'busy', lastPrompt: 'start the tests' }, []], [{ state: 'busy', lastPrompt: 'and the docs' }, ['She will read it when she is done']]] as const) {
+    for (const x of ui.get().toasts) ui.dismiss(x.id);
+    const at = takesPrompts('l');
+    at.says = () => ({ accepted: false, queued: true });
+    at.lost = 'back';
+    const p = await draw(createElement(LysicaView));
+    await wait(100);
+    await p.fire('lys-input', 'onChange', { target: { value: 'start the tests' } });
+    await p.tap('lys-send');
+    await socket.gone();
+    await wait(60_000);
+    at.lost = null;
+    await socket.opens(fleet([stop(10, 'All green.')], [{ ...her, ...then }]));
+    await wait(3500);
+    assert.deepEqual([ui.get().toasts.map((x) => x.title), p.text('lys-pending') !== null, p.props('lys-input').value], [said, said.length > 0, ''], JSON.stringify(then));
+    await p.close();
+    await socket.opens(fleet([stop(10, 'All green.')]));
+  }
+});
+
 test('a sticker whose reply is lost is kept as one, so that a page opened anew does not put it in the line', async () => {
   remembers(10, 'All green.');
   let keeps: unknown;

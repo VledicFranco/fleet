@@ -5,47 +5,43 @@
 // tells the hub that they write to her (E-12).
 import { useEffect, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { errorText, NotKnown, reads, sendPrompt, useDraft, useOnItsWay, type Sent } from '../data/index.ts';
+import { NOBODY_KNOWS, NOT_TAKEN, reads, sendFrom, useDraft, useOnItsWay, type Sent } from '../data/index.ts';
 import { Icon, Kbd, useLost } from '../kit/index.ts';
 import { isLysica, useWriting } from '../lysica/index.ts';
 import { KeysLost } from './KeysLost.tsx';
 
-/** What became of the words that were sent, until it is settled. `queued`: once what the session asks is answered, or as it is done. */
-const SAID = {
-  queued: 'Sent. Claude is working and reads it when it is done.',
-  unsure: 'It was typed in, but nothing says Claude took it: look at the terminal before you send it again.',
-  cut: 'The session was moving to another account, so this does not count as sent. It is back in the box: send it again once it has moved.',
-};
+/** Longer than a session stands idle before it takes what waits for it. */
+const TAKES_MS = 1500;
 
 export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing can be sent now; what is written stays. */ asks: string | null; /** Into the terminal, whose keys were lost. */ onGoOn: () => void }) {
-  /** `unsure`: words are back in it of which nobody can tell whether they arrived. */
-  const [text, setText, putBack, unsure] = useDraft(s.id);
+  const [text, setText, , back] = useDraft(s.id);
   useWriting(text, false, isLysica(s));
-  const [error, setError] = useState<string | null>(null);
-  /** What became of the words that were sent, until it is settled. */
-  const [sent, setSent] = useState<{ text: string; how: keyof typeof SAID } | null>(null);
-  const failed = (e: unknown) => { if (!(e instanceof NotKnown)) setError(errorText(e)); };
+  /** The words that were sent and typed, and may not be read yet. `queued`: once what the session asks is answered, or as it is done. */
+  const [sent, setSent] = useState<{ text: string; queued: boolean } | null>(null);
   const taken = (words: string, r: Sent) => {
     if (r.accepted || s.role === 'login' || s.gate === 'login') return; // a login's code is no prompt: nothing ever says it was read
-    if (r.cut) putBack(words);
-    setSent({ text: words, how: r.cut ? 'cut' : r.queued ? 'queued' : 'unsure' });
+    setSent({ text: words, queued: r.queued === true });
   };
-  const { sending: busy, looking } = useOnItsWay(s.id, { taken, failed });
+  const { sending: busy, looking } = useOnItsWay(s.id, { taken, failed: () => { /* why stands with the words that are back */ } });
+  const whys = [...new Set(back.map((b) => b.why))].filter((why) => why !== '');
   const lost = useLost() !== null;
   const disabled = s.state === 'exited';
   const waits = asks ?? (lost ? 'Fleet is out of reach' : null);
-  // Claude reads it in the end, alone or with others that waited, or the session is over: nothing is left to say. The claude of a cut one may have read it too, and works on it no more.
-  const read = sent !== null && (disabled || (sent.how === 'cut' ? !text.trim() : reads(s.lastPrompt ?? '', sent.text)));
+  // Claude reads it in the end, alone or with others that waited, or the session is over: nothing is left to say.
+  const read = sent !== null && (disabled || reads(s.lastPrompt ?? '', sent.text));
   useEffect(() => { if (read) setSent(null); }, [read]);
-  const send = async () => {
+  // Nor once nothing can still wait: it was read among others, or a Stop took it away.
+  const waitsNoMore = sent?.queued === true && s.state === 'idle' && !asks;
+  useEffect(() => {
+    if (!waitsNoMore) return;
+    const t = setTimeout(() => setSent(null), TAKES_MS);
+    return () => clearTimeout(t);
+  }, [waitsNoMore, sent]);
+  const send = () => {
     if (!text.trim() || busy || waits) return;
-    setError(null);
     setSent(null);
     setText(''); // before the answer: leaving the page meanwhile must not bring a sent prompt back as a draft
-    try { taken(text, await sendPrompt(s.id, s.id, text)); } catch (e) {
-      if (!(e instanceof NotKnown)) putBack(text);
-      failed(e);
-    }
+    void sendFrom(s, text);
   };
   return (
     <div className="composer-wrap">
@@ -53,8 +49,8 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
       <div className="composer">
         <textarea rows={2} value={text} disabled={disabled} aria-label="Tell Claude what to do next" placeholder={disabled ? 'This session has ended.' : 'Tell Claude what to do next…'} data-testid="composer"
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void send(); } }} />
-        <button className="btn btn-primary" disabled={disabled || busy || waits !== null || !text.trim()} title={waits ?? undefined} onClick={() => void send()} data-testid="composer-send"><Icon name="send" /> {busy ? 'Sending…' : 'Send'} <Kbd>⌘↵</Kbd></button>
+          onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }} />
+        <button className="btn btn-primary" disabled={disabled || busy || waits !== null || !text.trim()} title={waits ?? undefined} onClick={send} data-testid="composer-send"><Icon name="send" /> {busy ? 'Sending…' : 'Send'} <Kbd>⌘↵</Kbd></button>
       </div>
       {looking.length > 0 && (
         <div className="muted small" data-testid="composer-looking">
@@ -62,10 +58,13 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
           <span className="two-lines">{looking.map((words) => `«${words}»`).join(' ')}</span>
         </div>
       )}
-      {sent && <div className="muted small" role="status" data-testid="composer-sent">{sent.how === 'queued' && asks ? 'Sent. Claude reads it once you have answered what it asks.' : SAID[sent.how]}</div>}
+      {sent && <div className="muted small" role="status" data-testid="composer-sent">{!sent.queued ? NOT_TAKEN : asks ? 'Sent. Claude reads it once you have answered what it asks.' : 'Sent. Claude is working and reads it when it is done.'}</div>}
       {waits && (text.trim() || !sent) && <div className="muted small" role="status" data-testid="composer-waits">{waits}.{text.trim() ? ' What you wrote stays here.' : ''}</div>}
-      {unsure && <div className="error" data-testid="composer-error">Nobody can tell whether this arrived: it is back in the box. Look at the terminal before you send it again.</div>}
-      {error && <div className="error" data-testid="composer-error">{error}</div>}
+      {whys.length > 0 && (
+        <div className="error" data-testid="composer-error">
+          {whys.map((why) => <div key={String(why)}>{whys.length > 1 && <b className="two-lines">{back.filter((b) => b.why === why).map((b) => `«${b.text}»`).join(' ')}</b>}{why ?? NOBODY_KNOWS}</div>)}
+        </div>
+      )}
     </div>
   );
 }

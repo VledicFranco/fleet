@@ -27,10 +27,9 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
   compact?: boolean; away?: boolean; onSend: (text: string, begun: number) => Promise<boolean>; onStop: () => void; busy: boolean; disabled: boolean; voice: boolean;
   manifest: LysicaManifest | null; /** What did not happen, and why. */ onError: (what: string, why: string) => void;
 }) {
-  /** `unsure`: words are back in it of which nobody can tell whether they arrived. */
-  const [text, setText, putBack, unsure] = useDraft(LINE);
+  const [text, setText, putBack, back] = useDraft(LINE), unsure = back.some((b) => b.why === null);
   const failed = (e: unknown) => (e instanceof NotKnown ? onError(UNHEARD, noAnswer(e.back)) : onError(UNSENT, errorText(e)));
-  // What a page before this one sent her and never heard of.
+  // What a page before this one sent her and never heard of. Refused, or cut off, the words are back by then.
   useOnItsWay(LINE, { failed, taken: (words, r, sid) => { if (!taken(sid, r) && !STICKER_LINE.test(words)) putBack(words); } });
   // Said for no longer than it is so: the owner sent them again or took them out.
   const said = useRef(false);

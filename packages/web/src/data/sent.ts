@@ -1,16 +1,21 @@
 // What the owner sends a session, and what became of it where no answer came: the network went, or the hub died or was replaced in that
 // moment, and it may have been typed all the same. So each message has a mark of its own, by which it is typed once however often it is
 // sent (docs/spec.md, «A message sent twice»), and the page sends it until it has an answer. It waits here meanwhile, kept in this browser
-// (a phone may throw the page away), and what became of it is said once: as its answer says it, or that nobody can tell, and then it is
-// back in its box. An answer to a question is answer.ts's.
+// (a phone may throw the page away: the next one goes on with it, whatever it opens on), and what became of it is said once, on its box
+// or, where that is not on screen, in a toast: as its answer says it, or that nobody can tell, and then it is back in its box. An answer to
+// a question is answer.ts's.
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import type { RpcResults } from '@fleet/protocol';
-import { MARK_KEPT_MS, promptWords } from '@fleet/protocol/browser';
-import { api, ApiError, unanswered } from './api.ts';
-import { draftOf } from './store.ts';
+import type { RpcResults, SessionInfo } from '@fleet/protocol';
+import { MARK_KEPT_MS, MARK_LATE_MS, promptWords } from '@fleet/protocol/browser';
+import { api, ApiError, errorText, unanswered } from './api.ts';
+import { sessionName } from './name.ts';
+import { draftOf, ui } from './store.ts';
 import { wsManager } from './ws.ts';
 
-/** `resent`: its answer came only as it was sent again, so the event that shows it may have come before that, or while the page had no hub. */
+/**
+ * `resent`: its answer came only as it was sent again, so the event that shows it may have come before that, or while the page had no hub.
+ * One of these that was `queued` then, and by now waits no more, is `accepted`.
+ */
 export type Sent = RpcResults['session.submit'] & { resent?: true };
 /** One message on its way. */
 export interface Sending {
@@ -35,8 +40,11 @@ const REPLY_MS = 35_000;
 const NEW_MS = 1500;
 /** The hub reads no more of one request (1 MiB), and cuts the connection of a longer one without a word. */
 const MOST_BYTES = 1_000_000;
-/** After this long it goes in no more by itself: what the owner wants may be another thing by then. */
-const LATE_MS = 600_000;
+const CUT = 'The session was moving to another account, so this does not count as sent. It is back in the box: send it again once it has moved.';
+/** Typed, though no prompt of its. */
+export const NOT_TAKEN = 'It was typed in, but nothing says Claude took it: look at the terminal before you send it again.';
+/** Of words that are back in the box. */
+export const NOBODY_KNOWS = 'Nobody can tell whether this arrived: it is back in the box. Look at the terminal before you send it again.';
 
 const lines = (text: string): string => `\n${text.split('\n').map(promptWords).filter(Boolean).join('\n')}\n`;
 /** Whether a session took these words, by the last prompt it had: they are whole lines of it, for those that waited for its turn go in as one, one per line. */
@@ -96,6 +104,15 @@ async function ask(x: Sending, body: object, within: number, background: boolean
 }
 
 const notKnown = (x: Sending): NotKnown => new NotKnown(x.own !== false);
+/** The hub is there, and a page just opened has heard from it which sessions there are. */
+const isThere = (): boolean => { const st = wsManager.getState(); return st.connected && st.loaded; };
+/** Its session, if this page has it. */
+const sessionOf = (id: string) => wsManager.getState().sessions.find((v) => v.id === id);
+/** What it answers as it is sent again is what became of it then: queued, it was read since unless its session still works, or asks, and took other words last. */
+function late(x: Sending, r: Sent): Sent {
+  const s = sessionOf(x.session), waits = (s?.state === 'busy' || s?.state === 'awaiting-permission') && !reads(s.lastPrompt ?? '', x.text);
+  return { ...r, ...(r.queued && !waits ? { accepted: true, queued: undefined } : {}), resent: true };
+}
 
 /** To a hub from before marks, which typed nothing for one with a mark: once, without it. Its answer lost, nobody can tell. */
 async function askOlder(x: Sending): Promise<Sent> {
@@ -105,27 +122,29 @@ async function askOlder(x: Sending): Promise<Sent> {
 
 /**
  * Sends it until it has an answer that stands, which has its mark: resolves with that, throws the refusal, or NotKnown.
- * `before`: it was sent before, so that a refusal without its mark (no cookie, no hub at that address) says nothing of that time.
+ * `before`: it was sent before, so that an answer without its mark (no cookie, no hub at that address) says nothing of that time.
  */
 async function deliver(x: Sending, before: boolean): Promise<Sent> {
   for (let pause = TICK_MS, within = REPLY_MS; ; pause = Math.min(PAUSE_MS, 2 * pause), within = Math.min(4 * REPLY_MS, 2 * within)) {
     if (before || waitsBehind(x)) {
       hold(x, true);
       await sleep(pause);
-      while (!wsManager.getState().connected || waitsBehind(x)) await sleep(TICK_MS);
+      while (!isThere() || waitsBehind(x)) await sleep(TICK_MS);
     }
-    const age = Date.now() - x.at, late = age >= LATE_MS;
+    const age = Math.max(0, Date.now() - x.at);
     if (x.older || age >= MARK_KEPT_MS) throw notKnown(x); // no hub can tell by its mark
     try {
-      const r = await ask(x, { mark: x.mark, words: x.text, ...(late ? { late } : {}) }, within, before);
-      return before ? { ...r, resent: true } : r;
+      const r = await ask(x, { mark: x.mark, words: x.text, age }, within, before);
+      if ((r as { mark?: string } | null)?.mark === x.mark) return before ? late(x, r) : r;
+      if (age >= MARK_LATE_MS) throw notKnown(x); // some other page's, in the hub's place
     } catch (e) {
+      if (e instanceof NotKnown) throw e;
       const { status = 0, body } = e instanceof ApiError ? e : {}, says = (body ?? {}) as { mark?: string; unknown?: boolean };
       if (says.mark === x.mark) throw says.unknown ? notKnown(x) : e;
       if (status === 400) { if (before) throw notKnown(x); return await askOlder(x); }
       // Refused before anybody was asked: no cookie, say. 507: it could not be written down, so it was not sent.
       if (!before && !unanswered(e) && (status < 500 || status === 507)) throw e;
-      if (late && !unanswered(e) && status >= 500) throw notKnown(x); // the hub cannot tell, and will not
+      if (age >= MARK_LATE_MS && !unanswered(e) && status !== 401) throw notKnown(x); // the hub cannot tell, and will not
     }
     before = true;
   }
@@ -136,34 +155,60 @@ async function deliver(x: Sending, before: boolean): Promise<Sent> {
  * refused or never sent (its caller puts the words back), or NotKnown (they are back). `own`: Sending.own.
  */
 export async function sendPrompt(box: string, session: string, text: string, own = true): Promise<Sent> {
-  const st = wsManager.getState(), s = st.sessions.find((v) => v.id === session);
-  if (!st.connected) throw new Error('Fleet is out of reach: nothing was sent.');
+  if (!wsManager.getState().connected) throw new Error('Fleet is out of reach: nothing was sent.');
   if (new TextEncoder().encode(JSON.stringify(text)).length > MOST_BYTES) throw new Error('This is too long for one message: a megabyte at most.');
   const x: Sending = { mark: newMark(), box, session, text, at: Date.now(), own };
-  // A login's code is written nowhere (P-3).
-  if (s?.role !== 'login' && s?.state !== 'gate') keep([...kept(), x]);
+  if (!isCode(sessionOf(session))) keep([...kept(), x]);
   hold(x, false);
   try { return await deliver(x, false); } catch (e) { giveBack(x, e); throw e; } finally { letGo(x); }
 }
+/** What is written to a session that is being logged in may be the login's code, which is written nowhere (P-3), nor shown again. */
+const isCode = (s: SessionInfo | undefined): boolean => s?.role === 'login' || s?.state === 'gate';
 /** Its words, of which nobody can tell whether they arrived, are back in the box, and said to be that. */
-function giveBack(x: Sending, e: unknown): void { if (e instanceof NotKnown && e.back) draftOf(x.box).putBack(x.text, true); }
+function giveBack(x: Sending, e: unknown): void { if (e instanceof NotKnown && e.back) draftOf(x.box).putBack(x.text, null); }
 
-/** Who draws a box and hears what became of the words a page before this one sent from it: taken, as `sendPrompt` would have said it, or not, as it would have thrown it. */
+// ------------------------------------------------------------------ saying what became of it
+/** Who draws a box, and says there what became of the words sent from it. `failed`: they are back in it by then, and its draft has why (store.ts). */
 export interface Hears { taken(text: string, r: Sent, session: string): void; failed(e: unknown): void }
+const drawn = new Map<string, Array<{ current: Hears }>>();
+/** The newest who draws its box; nobody does, a toast that names the session. `code`: isCode. */
+const saysOf = (x: Pick<Sending, 'box' | 'session' | 'text' | 'own'>, code = false): Hears => drawn.get(x.box)?.at(-1)?.current ?? inToast(x, code);
+const MOST_SAID = 200;
+function inToast(x: Pick<Sending, 'session' | 'text' | 'own'>, code: boolean): Hears {
+  const s = sessionOf(x.session), name = s ? sessionName(s) : 'a session that is gone', own = x.own !== false;
+  const words = code ? [] : [`«${x.text.length > MOST_SAID ? `${x.text.slice(0, MOST_SAID)}…` : x.text}»`], back = s && own ? ' and is back in its box' : '', look = 'Look at what it does before you send it again.';
+  return {
+    taken: (_, r) => { if (!r.accepted && !r.queued && !code) ui.toast('warn', `Nothing says that ${name} took your message`, [...words, look].join(': ')); },
+    failed: (e) => {
+      if (e instanceof NotKnown) ui.toast('err', `Your message to ${name} may have arrived or not${back}`, [...words, look].join(': '));
+      else ui.toast('err', `Your message to ${name} was not sent${back}`, [...words, errorText(e)].join(': '));
+    },
+  };
+}
+
+/** Sends as `sendPrompt` does what was written in the box of a session's page, and says what became of it there, or in a toast: the owner may have left that page. */
+export async function sendFrom(s: SessionInfo, text: string): Promise<void> {
+  const x = { box: s.id, session: s.id, text }, code = isCode(s);
+  try { settle(x, await sendPrompt(s.id, s.id, text), code); } catch (e) { failed(x, e, code); }
+}
+function settle(x: Pick<Sending, 'box' | 'session' | 'text' | 'own'>, r: Sent, code = false): void {
+  if (r.cut && !code && x.own !== false) failed(x, new Error(CUT)); else saysOf(x, code).taken(x.text, r, x.session);
+}
+function failed(x: Pick<Sending, 'box' | 'session' | 'text' | 'own'>, e: unknown, code = false): void {
+  if (!(e instanceof NotKnown) && x.own !== false) draftOf(x.box).putBack(x.text, errorText(e));
+  saysOf(x, code).failed(e);
+}
 
 /**
- * Takes up what a page before this one sent from this box and never heard of: what became of it is told as if that page had been this one.
- * That page may be another tab, which still waits for its answer: once it had it, this one says nothing.
+ * Takes up what a page before this one sent and never heard of, as this one starts and as a box is drawn: what became of it is said as if that page
+ * had been this one. That page may be another tab, which still waits for its answer: once it had it, this one says nothing.
  */
-function takeUp(box: string, hears: () => Hears | undefined): void {
+export function takeUp(): void {
   for (const x of kept()) {
-    if (x.box !== box || mine.has(x.mark)) continue;
+    if (mine.has(x.mark)) continue;
     hold(x, true);
-    void deliver(x, true).then((r) => { if (told(x)) hears()?.taken(x.text, r, x.session); }, (e: unknown) => {
-      if (!told(x)) return;
-      if (e instanceof NotKnown) giveBack(x, e); else if (x.own !== false) draftOf(box).putBack(x.text);
-      hears()?.failed(e);
-    });
+    // Both may have it at once: the one that sent it goes first.
+    void deliver(x, true).finally(() => sleep(TICK_MS)).then((r) => { if (told(x)) settle(x, r); }, (e: unknown) => { if (told(x)) { giveBack(x, e); failed(x, e); } });
   }
 }
 /** Lets it go. Whether this page is the one to tell what became of it. */
@@ -173,10 +218,15 @@ function told(x: Sending): boolean {
   return is;
 }
 
-/** What of this box's words is on its way, those of a page before this one too. */
+/** What of this box's words is on its way, those of a page before this one too. `hears`: from who draws the box itself. */
 export function useOnItsWay(box: string, hears?: Hears): OnItsWay {
   const now = useRef(hears);
   now.current = hears;
-  useEffect(() => { if (box) takeUp(box, () => now.current); }, [box]);
+  useEffect(() => {
+    const me = now as { current: Hears };
+    if (hears) drawn.set(box, [...(drawn.get(box) ?? []), me]);
+    takeUp();
+    return () => { drawn.set(box, (drawn.get(box) ?? []).filter((d) => d !== me)); };
+  }, [box]);
   return useSyncExternalStore(watch, () => boxes.get(box) ?? NOTHING);
 }

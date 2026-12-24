@@ -2,7 +2,7 @@
 // that is always there (mission/) with the top bar over it, the page the address names in a panel over both, keyboard
 // shortcuts and the global dialogs. It owns the hub socket's life (started once the page holds its cookie).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, authAfterFailedCheck, errorText, get, loadSaved, named, onUnauthorized, pluginsApi, sessionName, wsManager, ui, useCommander, useUi } from '../data/index.ts';
+import { api, authAfterFailedCheck, errorText, get, loadSaved, named, onUnauthorized, pluginsApi, sessionName, takeUp, wsManager, ui, useCommander, useUi } from '../data/index.ts';
 import { closePanel, ConfirmDialog, Kbd, Logo, Modal, navigate, Safe, Toasts, useBackCloses, useFleet, useMedia, useRoute, ParticleField, burst, momentToast, type IconName, type Route } from '../kit/index.ts';
 import { AccountsPanel, AddAccountDialog } from '../accounts/index.ts';
 import { AuditView } from '../audit/index.ts';
@@ -77,6 +77,7 @@ export function App() {
   useEffect(() => {
     if (state !== 'in') return;
     wsManager.start();
+    takeUp(); // what the page before this one sent goes on, whichever view this one opens on
     return () => wsManager.stop();
   }, [state]);
 

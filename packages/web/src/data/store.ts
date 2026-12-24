@@ -63,6 +63,10 @@ export function useLocal<T>(key: string, initial: T): [T, (v: T) => void] {
   return [v, setV];
 }
 
+/** Words in a box that came back. `why` they did, said for as long as they stand there; null: nobody can tell whether they arrived (sent.ts); '': who put them back says it. */
+export interface Returned { text: string; why: string | null }
+const NONE: readonly Returned[] = [];
+
 /**
  * What is being written in one prompt box, kept in this browser so a reload into a new release does not lose it, and one for
  * whoever draws the box: the dock and her panel have the same. Stored as it changes, not in an effect: a box cleared as its
@@ -72,8 +76,7 @@ class Draft {
   private readonly drawn = new Set<() => void>();
   /** Null while nobody draws it: what is stored counts then (another tab may have written there since). */
   private text: string | null = null;
-  /** The words in it that came back, in the order they were sent: each for as long as the box begins with them. `unsure`: nobody can tell whether they arrived (sent.ts). Not kept: a page opened anew has the words alone. */
-  private returned: ReadonlyArray<{ text: string; unsure: boolean }> = [];
+  private returned: readonly Returned[] = [];
   constructor(private readonly key: string) {}
 
   private stored(): string { try { return localStorage.getItem(this.key) ?? ''; } catch { return ''; } }
@@ -91,15 +94,15 @@ class Draft {
     try { if (v) localStorage.setItem(this.key, v); else localStorage.removeItem(this.key); } catch { /* private mode */ }
     for (const fn of this.drawn) fn();
   };
-  /** Words that were sent return, before what is in the box by then and behind those sent before them that are back too. `unsure`: they may have arrived. */
-  putBack = (sent: string, unsure = false): void => {
-    const t = this.get(), lead = this.returned.map((r) => r.text).join('\n'), it = { text: sent, unsure };
+  /** Words that were sent return, before what is in the box by then and behind those sent before them that are back too. */
+  putBack = (sent: string, why: string | null = ''): void => {
+    const t = this.get(), lead = this.returned.map((r) => r.text).join('\n'), it = { text: sent, why };
     const behind = this.returned.length > 0 && (t === lead || t.startsWith(`${lead}\n`)), rest = behind ? t.slice(lead.length + 1) : t;
     this.returned = behind ? [...this.returned, it] : [it, ...this.returned];
     this.set([...(behind ? [lead] : []), sent, ...(rest ? [rest] : [])].join('\n'));
   };
-  /** Whether words are back in it of which nobody can tell whether they arrived. */
-  unsure = (): boolean => this.returned.some((r) => r.unsure) && this.get().startsWith(this.returned[0].text);
+  /** The words in it that came back, in the order they were sent: each for as long as the box begins with them. Not kept: a page opened anew has the words alone. */
+  back = (): readonly Returned[] => (this.returned.length && this.get().startsWith(this.returned[0].text) ? this.returned : NONE);
 }
 const drafts = new Map<string, Draft>();
 
@@ -109,8 +112,8 @@ export function draftOf(box: string): Draft {
   return draft;
 }
 
-/** The draft of one box: its text, how to change it, how to put back what was not taken, and whether words are back in it of which nobody can tell whether they arrived. */
-export function useDraft(box: string): [string, Draft['set'], Draft['putBack'], boolean] {
+/** The draft of one box: its text, how to change it, how to put back what was not taken, and the words that are back in it, with why. */
+export function useDraft(box: string): [string, Draft['set'], Draft['putBack'], readonly Returned[]] {
   const draft = draftOf(box);
-  return [useSyncExternalStore(draft.subscribe, draft.get), draft.set, draft.putBack, useSyncExternalStore(draft.subscribe, draft.unsure)];
+  return [useSyncExternalStore(draft.subscribe, draft.get), draft.set, draft.putBack, useSyncExternalStore(draft.subscribe, draft.back)];
 }

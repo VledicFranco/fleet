@@ -14,9 +14,9 @@
 .composer-wrap > .keys-lost.keys-lost { display: flex; align-items: center; gap: 12px; margin: 0; padding-top: 12px; padding-bottom: 0; }
 .keys-lost .btn { flex: none; }
 .term-host { display: inline-block; vertical-align: top; min-width: 100%; height: 100%; }
-/* A session that ended and left nothing on its screen: what it said and did takes the room. */
+/* A session that ended and left nothing on its screen: what it said and did takes the room. Its prompt box stays while words stand in it (box.ts). */
 .term-pane[hidden] { display: none; }
-.session-term:has(> .term-pane[hidden]) { display: none; }
+.session-term:has(> .term-pane[hidden]):not(:has(> .session-foot)) { display: none; }
 .session-main:has(.term-pane[hidden]) { grid-template-columns: minmax(0, 1fr); }
 
 /* Its state and what it is stand in one line, or as many as they need. */
@@ -30,6 +30,7 @@ button.last-prompt { display: block; width: 100%; min-height: var(--press); padd
   .session-main { flex-basis: 440px; min-height: 440px; }
   .term-pane:not([hidden]) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .term-wrap { flex: 1; height: auto; min-height: 240px; }
+  .session-main:has(.term-pane[hidden]):has(.session-foot) { grid-template-rows: auto minmax(0, 1fr); }
 }
 @container panel (max-width: 900px) {
   .term-wrap { height: calc(100vh - 450px); height: calc(100dvh - 450px); }

@@ -1,40 +1,13 @@
 // The box under a session's terminal, over time: words whose answer was lost are never said to be unsent. They are sent again by their mark
 // until there is one, so they go in once, and are back only when they were refused or nobody can tell. Words that wait behind a question are
 // said to have been taken.
-import { afterEach, beforeEach, test } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement } from 'react';
-import type { FleetEvent, SessionInfo } from '@fleet/protocol';
 import { wsManager } from '../data/index.ts';
-import { calls, draw, hub, hubSocket, newPage, refusal, sleeps, takesPrompts, wait, type Drawn } from '../page.testkit.ts';
-import { Composer } from './Composer.tsx';
+import { calls, draw, hub, refusal, wait } from '../page.testkit.ts';
+import { ASKS, at, back, box, CUT, eachWithItsHub, event, fleet, kept, NOBODY, nobodyKnows, NOT_TAKEN, QUEUED, send, sentAsItDies, session, shows, socket, type, view } from './lost.testkit.ts';
 
-const session = (over: object = {}) => ({ id: 's', name: 'api', role: 'worker', state: 'idle', cwd: '/w', nodeId: 'n', accountId: 'a', createdAt: '2026-01-01T00:00:00Z', ...over }) as unknown as SessionInfo;
-const event = (id: number, kind: string, data: object = {}) => ({ id, at: '', kind, sessionId: 's', nodeId: 'n', data }) as unknown as FleetEvent;
-const fleet = (s = session(), events = [event(5, 'session.started')]) => ({ nodes: [{ id: 'n', name: 'desk', online: true }], sessions: [s], events });
-const view = (s = session(), asks: string | null = null) => createElement(Composer, { s, asks, onGoOn: () => { wentOn++; } });
-const type = (p: Drawn, value: string) => p.fire('composer', 'onChange', { target: { value } });
-const send = async (p: Drawn, words: string) => { await type(p, words); await p.tap('composer-send'); };
-const box = (p: Drawn) => p.props('composer').value;
-/** What the box shows: its words, those on their way, what became of the last, and what did not go. */
-const shows = (p: Drawn) => [box(p), p.text('composer-looking') !== null, p.text('composer-sent'), p.text('composer-error')];
-const kept = () => JSON.parse(localStorage.getItem('fleet.sending') ?? '[]') as Array<Record<string, unknown>>;
-const NOBODY = 'Nobody can tell whether this arrived: it is back in the box. Look at the terminal before you send it again.';
-const QUEUED = 'Sent. Claude is working and reads it when it is done.';
-const nobodyKnows = () => { throw refusal('nobody can tell whether it arrived', 409, { unknown: true }); };
-let wentOn = 0;
-let socket: ReturnType<typeof hubSocket>, at: ReturnType<typeof takesPrompts>;
-beforeEach(async () => { newPage(); at = takesPrompts('s'); socket = hubSocket(); await wait(10); wsManager.start(); await socket.opens(fleet()); });
-afterEach(() => { wsManager.stop(); assert.equal(calls.filter((c) => c.path.endsWith('/events')).length, 0, 'the page looks through no events'); });
-
-/** The hub dies in the moment of the tap, and is away for long. */
-async function sentAsItDies(p: Drawn, words: string, lost: 'there' | 'back' = 'back'): Promise<void> {
-  at.lost = lost;
-  await send(p, words);
-  await socket.gone();
-  await wait(60_000);
-}
-const back = async (s = session()) => { at.lost = null; await socket.opens(fleet(s)); await wait(3500); };
+eachWithItsHub();
 
 test('a message whose answer was lost as the hub died, read or never there, goes in once: nothing comes back into the box, and nothing says that it failed', async () => {
   for (const lost of ['back', 'there'] as const) {
@@ -52,16 +25,16 @@ test('a message whose answer was lost as the hub died, read or never there, goes
 });
 
 test('what became of a message is told as its first answer would have told it, though that was lost: queued, not taken up, cut, or refused', async () => {
-  for (const [says, shown] of [
-    [() => ({ accepted: false, queued: true }), ['', false, QUEUED, null]],
-    [() => ({ accepted: false }), ['', false, 'It was typed in, but nothing says Claude took it: look at the terminal before you send it again.', null]],
-    [() => ({ accepted: false, cut: true }), ['build it', false, 'The session was moving to another account, so this does not count as sent. It is back in the box: send it again once it has moved.', null]],
-    [() => { throw refusal('It asks for a permission: answer that first'); }, ['build it', false, null, 'It asks for a permission: answer that first']],
+  for (const [says, shown, s] of [
+    [() => ({ accepted: false, queued: true }), ['', false, QUEUED, null], session({ state: 'busy' })],
+    [() => ({ accepted: false }), ['', false, NOT_TAKEN, null], session()],
+    [() => ({ accepted: false, cut: true }), ['build it', false, null, CUT], session()],
+    [() => { throw refusal(ASKS); }, ['build it', false, null, ASKS], session()],
   ] as const) {
     at.says = says;
-    const p = await draw(view());
+    const p = await draw(view(s));
     await sentAsItDies(p, 'build it');
-    await back();
+    await back(s);
     assert.deepEqual(shows(p), shown);
     await type(p, '');
     await p.close();
@@ -158,6 +131,9 @@ test('messages whose answers were lost go in in the order they were sent, one se
   at.lost = null;
   await wait(5000);
   assert.deepEqual([at.typed, box(p), p.text('composer-looking')], [['three'], 'one\ntwo\nfour', null]);
+  assert.equal(p.text('composer-error'), `«one»${NOBODY}«two»${ASKS}`, 'each is said of its own words');
+  await type(p, 'one\nand five');
+  assert.equal(p.text('composer-error'), NOBODY);
   assert.equal(p.props('composer-send').disabled, false);
   await type(p, '');
   await p.close();
@@ -171,6 +147,26 @@ test('while the hub\'s answer is that it is not known yet, the message is sent a
   await send(p, 'build it');
   await wait(15_000);
   assert.deepEqual([n, at.typed, shows(p)], [5, ['build it'], ['', false, null, null]]);
+  await p.close();
+});
+
+test('an answer that does not name the message is none of its: it is asked again, and once it is too late for it to go in, nobody can tell', async () => {
+  const p = await draw(view()), route = hub.get('/api/sessions/s/prompt')!;
+  let n = 0;
+  hub.set('/api/sessions/s/prompt', (body, query) => (n++ < 3 ? { accepted: true, mark: n === 1 ? null : 'of-another' } : route(body, query)));
+  await send(p, 'build it');
+  await wait(15_000);
+  assert.deepEqual([at.typed, shows(p)], [['build it'], ['', false, null, null]]);
+  for (const answer of [() => { throw refusal('no such session', 404); }, () => { throw refusal('not from here', 403); }, () => ({ accepted: true, mark: null })]) {
+    let first = true;
+    hub.set('/api/sessions/s/prompt', () => { if (first) { first = false; throw new TypeError('Failed to fetch'); } return answer(); });
+    await send(p, 'build it');
+    await wait(590_000);
+    assert.deepEqual(shows(p), ['', true, null, null]);
+    await wait(15_000);
+    assert.deepEqual([shows(p), kept()], [['build it', false, null, NOBODY], []]);
+    await type(p, '');
+  }
   await p.close();
 });
 
@@ -246,55 +242,6 @@ test('a hub from before marks, which refuses a message that has one, is given it
   await next.close();
 });
 
-test('a page opened anew takes up what the one before it sent and never heard of, once; another tab that hears it first says it alone', async () => {
-  const one = { mark: 'm', box: 's', session: 's', text: 'build it', at: Date.now() };
-  for (const [says, shown] of [[() => ({ accepted: true }), ['', false, null, null]], [() => ({ accepted: false, queued: true }), ['', false, QUEUED, null]], [nobodyKnows, ['build it', false, null, NOBODY]], [() => { throw refusal('It asks for a permission: answer that first'); }, ['build it', false, null, 'It asks for a permission: answer that first']]] as const) {
-    at.says = says;
-    localStorage.setItem('fleet.sending', JSON.stringify([{ ...one, mark: String(shown), at: Date.now() }, { id: '1', text: 'kept by some other page' }, null]));
-    const p = await draw(view());
-    assert.match(p.text('composer-looking')!, /«build it»/);
-    await wait(1000);
-    assert.deepEqual([shows(p), kept()], [shown, []]);
-    await type(p, '');
-    await p.close();
-  }
-  for (const says of [nobodyKnows, () => ({ accepted: false, queued: true })]) {
-    at.says = says;
-    at.lost = 'there';
-    localStorage.setItem('fleet.sending', JSON.stringify([{ ...one, mark: String(says), at: Date.now() }]));
-    const p = await draw(view());
-    await wait(1000);
-    localStorage.removeItem('fleet.sending');
-    at.lost = null;
-    await wait(3000);
-    assert.deepEqual(shows(p), ['', false, null, null]);
-    await p.close();
-  }
-});
-
-test('a page that slept in a pocket: what was read is known at once; what never arrived does not go in that late, and is back with why', async () => {
-  const p = await draw(view());
-  for (const [lost, shown, typed] of [['back', ['', false, null, null], 1], ['there', ['build it', false, null, 'It never arrived, and that is too long ago to send it now by itself'], 1]] as const) {
-    at.lost = lost;
-    await send(p, 'build it');
-    await wait(1000);
-    await sleeps(1_200_000);
-    at.lost = null;
-    await wait(3500);
-    assert.deepEqual([shows(p), at.typed.length, at.asked.at(-1)!.late], [shown, typed, true], lost);
-  }
-  await type(p, '');
-  // Older than any hub remembers: it is not even asked.
-  const asked = at.asked.length;
-  localStorage.setItem('fleet.sending', JSON.stringify([{ mark: 'old', box: 's', session: 's', text: 'build it', at: Date.now() - 7 * 86_400_000 }]));
-  await p.close();
-  const next = await draw(view());
-  await wait(1000);
-  assert.deepEqual([shows(next), at.asked.length], [['build it', false, null, NOBODY], asked]);
-  await type(next, '');
-  await next.close();
-});
-
 test('an answer that nothing brings any more is given up, soon once the page has a new connection; a slow network is given longer each time', async () => {
   const p = await draw(view()), route = hub.get('/api/sessions/s/prompt')!, tries: number[] = [];
   let slow = 1e9;
@@ -356,8 +303,9 @@ test('a message that waits behind a question is said to have been taken, and whe
 });
 
 test('keys that may be lost are said on the prompt box, with a button that takes no press before the hub is back, nor one meant for what stood there', async () => {
-  wentOn = 0;
-  const p = await draw(view());
+  let wentOn = 0;
+  const goOn = () => { wentOn++; };
+  const p = await draw(view(session(), null, goOn));
   assert.equal(p.text('keys-lost'), null);
   wsManager.type('s', 'put out');
   await socket.gone();
@@ -379,7 +327,7 @@ test('keys that may be lost are said on the prompt box, with a button that takes
   wsManager.type('s', 'x');
   await socket.gone();
   assert.notEqual(p.text('keys-lost'), null);
-  await p.show(view(session({ state: 'exited' })));
+  await p.show(view(session({ state: 'exited' }), null, goOn));
   assert.equal(p.text('keys-lost'), null);
   wsManager.goOn('s');
   await p.close();

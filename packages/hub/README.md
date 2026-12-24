@@ -100,7 +100,7 @@ channel) ← `api/` (`server.ts` plumbing and upgrades; `fleet.ts`, `sessions.ts
 `lysica.ts`, `persona.ts`, `memory.ts`, `digest.ts`, `workstreams.ts`, `tasks.ts`, `cards.ts`, `release.ts`, `vault.ts`, `domains.ts`, `datastores.ts`, `state.ts`, `measure.ts`, `resources.ts`, `events.ts`, `webhooks.ts`, `plugins.ts` the routes;
 `shown.ts` the question of each session a read that counts last served the supervisor, for the session routes' check of her yes;
 `starts.ts` a start that came with an id of its sender's, done once however often it is sent, on either hub of a release;
-`marks.ts` the owner's messages by their marks, each typed once however often it is sent (`prompts.marks`, and its computer asked where this hub does not know), and the record of any prompt that went or was refused;
+`marks.ts` the owner's messages by their marks, each typed once however often it is sent (`prompts.marks`, and its computer asked where this hub does not know), and refused where a Stop or keys came since it was first sent, and the record of any prompt that went or was refused;
 `feature.ts` the one shape of an ability: its routes, and what it does when the hub starts, serves, stands by, stops and
 closes; `features.ts` every ability, in the order they start; `router.ts`, `common.ts`, `http.ts`) ← `parts.ts` (what the
 abilities are made of, opened from the configuration `config.ts` read) ← `main.ts`.

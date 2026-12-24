@@ -5,6 +5,8 @@
 
 /** For how long the hub and the node remember what became of a message with a mark (`MessageMark`); a page asks for none older. */
 export const MARK_KEPT_MS = 7 * 86_400_000;
+/** One that has not gone in this long after it was first sent goes in no more: what the owner wants may be another thing by then. */
+export const MARK_LATE_MS = 600_000;
 
 /**
  * Characters that print as nothing (soft hyphen, zero-width, bidi marks and isolates, the tag characters that can spell a

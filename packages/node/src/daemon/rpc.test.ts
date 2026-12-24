@@ -54,16 +54,17 @@ test('session.note goes only into an empty box; a task\'s brief says too that it
   assert.deepEqual(asked, [{ emptyBox: true, wait: true, hers: false }, { emptyBox: true, wait: false, hers: false }, { emptyBox: true, wait: false, hers: true }]);
 });
 
-test('session.marked types a message once for its mark as session.submit types the owner\'s; without words it only asks; a node that has no such method types nothing', async () => {
+test('session.marked types a message once for its mark as session.submit types the owner\'s; without words it only asks; both say when it was first sent, by how long ago that was; a node that has no such method types nothing', async () => {
   const { dispatchRpc } = await import('./rpc.ts');
-  const did: unknown[] = [];
-  const session = { sealed: false, submit: async (...x: unknown[]) => { did.push(x); return { accepted: true }; }, marks: { once: (mark: string, type: () => unknown) => { did.push(mark); return type(); }, became: async (mark: string) => { did.push(`${mark}?`); return null; } } };
+  const did: unknown[] = [], ago = (at: number) => Math.round((Date.now() - at) / 10_000);
+  const session = { sealed: false, submit: async (...x: unknown[]) => { did.push(x); return { accepted: true }; }, marks: { once: (mark: string, at: number, type: () => unknown) => { did.push(mark, ago(at)); return type(); }, became: async (mark: string, at: number) => { did.push(`${mark}?`, ago(at)); return null; } } };
   const node = { session: () => session } as unknown as Parameters<typeof dispatchRpc>[0];
-  assert.deepEqual([await dispatchRpc(node, 'session.marked', { sessionId: 's1', mark: 'm1', text: 'go' }), await dispatchRpc(node, 'session.marked', { sessionId: 's1', mark: 'm1' })], [{ accepted: true }, null]);
-  assert.deepEqual(did, ['m1', ['go'], 'm1?']);
-  for (const mark of ['', 'x'.repeat(65), undefined]) await assert.rejects(dispatchRpc(node, 'session.marked', { sessionId: 's1', mark, text: 'go' }));
+  assert.deepEqual([await dispatchRpc(node, 'session.marked', { sessionId: 's1', mark: 'm1', age: 0, text: 'go' }), await dispatchRpc(node, 'session.marked', { sessionId: 's1', mark: 'm1', age: 60_000 })], [{ accepted: true }, null]);
+  assert.deepEqual(did, ['m1', 0, ['go'], 'm1?', 6]);
+  for (const mark of ['', 'x'.repeat(65), undefined]) await assert.rejects(dispatchRpc(node, 'session.marked', { sessionId: 's1', mark, age: 0, text: 'go' }));
+  for (const age of [-1, 'long', undefined]) await assert.rejects(dispatchRpc(node, 'session.marked', { sessionId: 's1', mark: 'm1', age, text: 'go' }));
   await assert.rejects(dispatchRpc(node, 'session.unheard' as never, { sessionId: 's1', text: 'go' }), /^Error: unknown method session\.unheard$/);
-  assert.equal(did.length, 3);
+  assert.equal(did.length, 5);
 });
 
 test('A-23: the node looks at its screen first for keys and words that the hub says are the supervisor\'s, and for no others: the owner\'s, and those of a hub from before it, are typed at once', async () => {

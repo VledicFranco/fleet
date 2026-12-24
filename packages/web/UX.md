@@ -213,7 +213,7 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   Enter, ↑, ↓, 1, 2, 3) is in sight without scrolling the bar.
 - **«Remove from list» takes no press for a second after it came**, and does not stand where Stop was: a session stopped with
   two presses stays in the list.
-- **A session that ended is quiet**: no keys, nothing to set, no prompt box unless words were left in it. What it said and did
+- **A session that ended is quiet**: no keys, nothing to set, no prompt box unless words were left in it, which then stands there also where its terminal does not. What it said and did
   is there, with what can still be done with it, and its terminal only when something is left on that.
 - What a session was told last is two lines under its last answer, and where they cut it a tap opens the rest. A last answer
   too long for its place is faded where it goes on.
@@ -331,8 +331,10 @@ the canvas's cards and in an opened one, and a plugin's own face is told so (`lo
 A click that got no answer says «Fleet is out of reach: nothing came back.», never the browser's own words. **Of a message
 whose answer was lost nothing is said that is not known**: the page sends it again until it has one, and it goes in only once
 («Fleet keeps trying. It goes in only once», with two lines of its words at most: it lies over a phone's page).
-Words come back to their box only when they were refused, with why, or when nobody can tell whether they arrived, and then that is
-said, with where to look, for as long as the box begins with them, and of no others; a page opened anew has the words without it. **Keys that
+Words come back to their box only when they were refused, or when nobody can tell whether they arrived. Why, or that and where to look, is
+said for as long as the box begins with them, of each by its words where they came back for more than one reason; on a session's page also when it is
+opened later, but not after a reload. What becomes of a message whose box is not on screen, as when the page opened anew on the map, a toast says and names the session; that it
+went in is no news. **Keys that
 may be lost** are said on the prompt box, the one place of a session's page that is in sight wherever a phone is scrolled, and the
 terminal's end is brought into sight over it; none follow them until «Go on typing» or a tap on the terminal, so that no command
 with a hole in it is run. The button is there from the start and rests for a moment once the hub is back.

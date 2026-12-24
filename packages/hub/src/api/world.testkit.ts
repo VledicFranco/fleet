@@ -113,7 +113,7 @@ export async function world(shared?: string, release: string | null = null, vaul
         if (o.hold?.includes(m.method ?? '')) { held.push({ method: m.method ?? '', id: m.id ?? 0 }); return; }
         const refusal = o.refuse?.[m.method ?? ''];
         const result = o.results?.[m.method ?? ''];
-        const answer = { t: 'rpc.result', id: m.id, ...(refusal ? { ok: false, ...(typeof refusal === 'string' ? { error: refusal } : refusal) } : (result === undefined && relaunched(m.method ?? '', m.params ?? {})) || { ok: true, result: result ?? { accepted: true } }) };
+        const answer = { t: 'rpc.result', id: m.id, ...(refusal ? { ok: false, ...(typeof refusal === 'string' ? { error: refusal } : refusal) } : (result === undefined && relaunched(m.method ?? '', m.params ?? {})) || { ok: true, result: result === undefined ? { accepted: true } : result }) };
         if (o.delayMs) setTimeout(() => say(answer), o.delayMs); else say(answer);
       }
     });

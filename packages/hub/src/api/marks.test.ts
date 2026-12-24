@@ -5,23 +5,25 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MARK_KEPT_MS } from '@fleet/protocol';
+import { MARK_KEPT_MS, MARK_LATE_MS } from '@fleet/protocol';
 import { loadSecrets } from '../auth/index.ts';
 import { onFile } from './digest.testkit.ts';
-import { arrived, owner, soon, until, world } from './world.testkit.ts';
+import { Marks } from './marks.ts';
+import { arrived, owner, sleep, soon, until, world } from './world.testkit.ts';
 
 type World = Awaited<ReturnType<typeof world>>;
 type Node = Awaited<ReturnType<World['node']>>;
 type Told = { status: number; body: Record<string, unknown> };
 const UNKNOWN = { status: 409, body: { error: 'nobody can tell whether it arrived: look at the session before you send it again', unknown: true, mark: 'm1' } };
 const NEVER = { status: 409, body: { error: 'It never arrived, and that is too long ago to send it now by itself', mark: 'm1' } };
-const IT = { words: 'build it', mark: 'm1' }, LATE = { ...IT, late: true };
+const IT = { words: 'build it', mark: 'm1' }, LATE = { ...IT, age: MARK_LATE_MS };
 const OLDER = { 'session.marked': 'unknown method session.marked' };
 
+/** Sends a prompt as the owner's page does, or `what` else it asks of the session. */
 const asOwner = async (w: World) => {
   const { base, cookie } = await owner(w);
-  return async (body: object, as: Record<string, string> = { cookie }): Promise<Told> => {
-    const r = await fetch(`http://${base}/api/sessions/s-n1/prompt`, { method: 'POST', headers: { 'content-type': 'application/json', ...as }, body: JSON.stringify(body) });
+  return async (body: object, as: Record<string, string> = { cookie }, what = 'prompt'): Promise<Told> => {
+    const r = await fetch(`http://${base}/api/sessions/s-n1/${what}`, { method: 'POST', headers: { 'content-type': 'application/json', ...as }, body: JSON.stringify(body) });
     return { status: r.status, body: await r.json() as Record<string, unknown> };
   };
 };
@@ -148,6 +150,90 @@ test('sent too long ago it does not go in any more, whatever comes after: that i
   } finally { await w.done(); }
 });
 
+test('a Stop, or keys typed into its terminal, after a message was first sent: sent again it is refused with nothing typed, whether this hub had heard of it or not, and by a computer of an older release too', async () => {
+  const STOP = /^A Stop came after this was sent/, KEYS = /^Keys came into its terminal after this was sent/;
+  for (const [what, body, why] of [['interrupt', {}, STOP], ['keys', { data: 'rm -rf bu' }, KEYS]] as const) {
+    const w = await world();
+    try {
+      const gone = await w.node('idle', { hold: ['session.marked'] }), send = await asOwner(w), first = send(IT), at = Date.now();
+      await arrived(gone, 'session.marked');
+      gone.close();
+      assert.equal((await first).status, 503);
+      await gone.left();
+      await sleep(5);
+      const back = await w.node('idle', { results: { 'session.marked': null } });
+      assert.equal((await send(body, undefined, what)).status, 200);
+      await sleep(5);
+      const refused = await send({ ...IT, age: Date.now() - at });
+      assert.deepEqual([refused.status, refused.body.mark, asked(back)], [409, 'm1', ['?']]);
+      assert.match(String(refused.body.error), why);
+      assert.deepEqual([await send(IT), written(w)], [refused, [{ text: 'build it', refused: refused.body.error, waitedMs: undefined }]]);
+      // One that never reached this hub, and one sent after it.
+      assert.match(String((await send({ ...IT, mark: 'm2', age: Date.now() - at })).body.error), why);
+      back.close();
+      await back.left();
+      const older = await w.node('idle', { refuse: OLDER });
+      assert.match(String((await send({ ...IT, mark: 'm3', age: Date.now() - at })).body.error), why);
+      assert.deepEqual([asked(older), (await send({ ...IT, mark: 'm4' })).status, asked(older)], [[], 200, ['build it', 'build it']]);
+    } finally { await w.done(); }
+  }
+});
+
+test('a session that was stopped for good after a message was sent, and started again, is not told it; its computer hears how long ago one was sent, for the keys it knows of', async () => {
+  const w = await world();
+  try {
+    const n = await w.node('idle'), send = await asOwner(w), at = Date.now();
+    await send({ ...IT, age: 5000 });
+    const age = Number(n.calls.at(-1)!.params.age);
+    assert.ok(age >= 5000 && age < 15_000, `${age}`);
+    w.db.state('prompts.marks', (v) => v as object).set('m2', { session: 's-n1', at: Date.now() - 60_000 });
+    await send({ ...IT, mark: 'm2', age: 10 });
+    assert.ok(Number(n.calls.at(-1)!.params.age) >= 60_000, 'this hub had it before the page says');
+    await sleep(5);
+    const { base, cookie } = await owner(w);
+    assert.equal((await fetch(`http://${base}/api/sessions/s-n1`, { method: 'DELETE', headers: { cookie } })).status, 200);
+    assert.match(String((await send({ ...IT, mark: 'm3', age: Date.now() - at })).body.error), /^A Stop came/);
+  } finally { await w.done(); }
+});
+
+test('a hub that has just started waits for the computer that is dialling it again: until then a message is not refused as sent to one that is away; later it is', async () => {
+  const w = await world();
+  try {
+    const gone = await w.node('idle'), send = await asOwner(w);
+    gone.close();
+    await gone.left();
+    assert.deepEqual(await send(IT), { status: 504, body: { error: 'not sent yet: Fleet has just started, and its computer is not back' } });
+    const type = async (give: Parameters<Parameters<Marks['once']>[2]>[0]) => ({ status: 200, body: await give(w.hub.sessions.get('s-n1')!) });
+    await assert.rejects(new Marks(w.hub, Date.now() - 60_000).once('m2', { session: 's-n1', text: 'build it', age: 0 }, type), /node n1 is offline/);
+    assert.deepEqual(written(w), []);
+    const n = await w.node('idle');
+    assert.deepEqual([await send(IT), asked(n)], [ok({ accepted: true }), ['build it']]);
+  } finally { await w.done(); }
+});
+
+test('a message to Lysica that was not typed is no longer waited for: the same words from elsewhere are not the owner\'s', async () => {
+  for (const [why, result, state, age] of [['refused by her computer', { refused: 'It asks for a permission: answer that first' }, 'idle', 0], ['refused by the hub', null, 'awaiting-permission', 0], ['too late', null, 'idle', MARK_LATE_MS]] as const) {
+    const w = await world();
+    try {
+      const gone = await w.node('idle', { hold: ['session.marked'] }), send = await asOwner(w), hers = { role: 'supervisor' } as const;
+      gone.session('idle', hers);
+      await gone.heard();
+      const first = send(IT);
+      await arrived(gone, 'session.marked');
+      gone.close();
+      assert.equal((await first).status, 503);
+      await gone.left();
+      const back = await w.node('idle', { results: { 'session.marked': result } });
+      back.session(state, hers);
+      await back.heard();
+      assert.equal((await send({ ...IT, age })).status, 409, why);
+      back.send({ t: 'event', event: { at: new Date().toISOString(), sessionId: 's-n1', kind: 'hook.UserPromptSubmit', data: { prompt: 'build it' } } });
+      await back.heard();
+      assert.equal(w.db.sessionEvents('s-n1').find((e) => e.kind === 'hook.UserPromptSubmit')!.data.sentBy, null, why);
+    } finally { await w.done(); }
+  }
+});
+
 test('a computer of an older release, which knows no marks, is given a message once: its answer stands, and what it did not tell nobody can', async () => {
   const w = await world();
   try {
@@ -207,6 +293,27 @@ test('across a release: the hub that takes over types nothing again, and tells w
   } finally { await next?.done(true); await old.done(); }
 });
 
+test('across a release, sent again while the hub before still waits for the computer: what that one hears and writes down is told, and written once', async () => {
+  for (const became of [{ accepted: true }, { refused: 'It asks for a permission: answer that first' }]) {
+    const old = await world();
+    let next: World | undefined;
+    try {
+      next = await world(old.dir);
+      const n = await old.node('idle', { hold: ['session.marked'] }), before = await asOwner(old), after = await asOwner(next);
+      const first = before(IT);
+      await arrived(n, 'session.marked');
+      old.hub.standby();
+      next.hub.activate();
+      const back = await next.node('idle', { hold: ['session.marked'] }), again = after(IT);
+      await arrived(back, 'session.marked');
+      answers(n, { result: became });
+      const told = await first;
+      answers(back, { result: became });
+      assert.deepEqual([await again, written(next).length], [told, 1]);
+    } finally { await next?.done(true); await old.done(); }
+  }
+});
+
 test('what the hub cannot write down: a message whose mark it cannot keep goes nowhere, and an answer it cannot keep is given, and asked for again of its computer', async () => {
   const w = await world();
   const file = new DatabaseSync(path.join(w.dir, 'fleet.db'));
@@ -227,6 +334,7 @@ test('only the owner gives a mark; it is a short text; and what has one is no `t
     assert.deepEqual(await send(IT, her), { status: 403, body: { error: 'only the owner gives a message its mark' } });
     for (const mark of ['', 'x'.repeat(65), 7, null]) assert.deepEqual(await send({ ...IT, mark }), { status: 400, body: { error: 'mark is a text of 1 to 64 characters' } });
     assert.deepEqual(await send({ text: 'build it', mark: 'm1' }), { status: 400, body: { error: 'words is required' } });
+    for (const age of [-1, '5']) assert.deepEqual(await send({ ...IT, age }), { status: 400, body: { error: 'age is how long ago it was first sent, in ms' } });
     assert.deepEqual([await send({ words: 'build it' }), asked(n)], [{ status: 400, body: { error: 'text is required' } }, []], 'as that one says it');
   } finally { await w.done(); }
 });

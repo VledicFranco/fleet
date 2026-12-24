@@ -6,6 +6,7 @@ import { mock } from 'node:test';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { NodeResources } from '@fleet/protocol';
+import { MARK_LATE_MS } from '@fleet/protocol/browser';
 import { ui } from './data/index.ts';
 
 /** Who wants to hear that something moved: what a ResizeObserver or a scroll would call. */
@@ -152,14 +153,14 @@ export function withoutStylesheets(): void {
 
 /** What the page asked the hub, oldest first. */
 export const calls: Array<{ at: number; path: string; body: Record<string, unknown> }> = [];
-/** What the hub answers by path; anything else gets `{}`. A thrown error is a refusal in the hub's words (409, or its `status`), with what its `body` holds besides; a TypeError is no answer at all, as a browser's fetch throws it. */
+/** What the hub answers by path; anything else gets `{}`. A thrown error is a refusal in the hub's words (409, or its `status`), with what its `body` holds besides; a TypeError is no answer at all, as a browser's fetch throws it. What came with a mark is answered with it. */
 export const hub = new Map<string, (body: Record<string, unknown>, query: URLSearchParams) => unknown>();
 /** Rejects once the page gives its request up. */
 const givenUp = (signal?: AbortSignal) => new Promise<never>((_, no) => signal?.addEventListener('abort', () => no(new TypeError('given up'))));
 put('fetch', async (url: string, init?: { body?: string; signal?: AbortSignal }) => {
   const [path, query] = url.split('?'), body = JSON.parse(init?.body ?? '{}') as Record<string, unknown>;
   calls.push({ at: Date.now(), path, body });
-  try { return new Response(JSON.stringify((await Promise.race([hub.get(path)?.(body, new URLSearchParams(query)), givenUp(init?.signal)])) ?? {})); } catch (e) { if (e instanceof TypeError) throw e; return new Response(JSON.stringify({ ...(e as { body?: object }).body, error: (e as Error).message }), { status: (e as { status?: number }).status ?? 409 }); }
+  try { return new Response(JSON.stringify({ ...('mark' in body ? { mark: body.mark } : {}), ...(await Promise.race([hub.get(path)?.(body, new URLSearchParams(query)), givenUp(init?.signal)]) as object | undefined) })); } catch (e) { if (e instanceof TypeError) throw e; return new Response(JSON.stringify({ ...(e as { body?: object }).body, error: (e as Error).message }), { status: (e as { status?: number }).status ?? 409 }); }
 });
 
 /** A refusal of the hub's, for what answers in `hub`. */
@@ -182,21 +183,21 @@ export function takesPrompts(session: string): { typed: string[]; asked: Array<R
   hub.set(`/api/sessions/${session}/prompt`, (body) => {
     at.asked.push(body);
     if (at.lost === 'there') throw new TypeError('Failed to fetch');
-    const { mark, words, late } = body as { mark: string; words: string; late?: boolean };
-    if (!became.has(mark)) became.set(mark, first(words, mark, late === true));
+    const { mark, words, age } = body as { mark: string; words: string; age: number };
+    if (!became.has(mark)) became.set(mark, first(words, mark, age >= MARK_LATE_MS));
     if (at.lost === 'back') throw new TypeError('Failed to fetch');
     return became.get(mark)!();
   });
   return at;
 }
 
-/** The hub's socket, for who starts the store (`wsManager.start`): it opens and greets with this fleet, says something, or is gone. */
-export function hubSocket(): { opens(fleet: object): Promise<void>; says(message: object): Promise<void>; gone(): Promise<void> } {
+/** The hub's socket, for who starts the store (`wsManager.start`): it opens and greets with this fleet (null: not yet), says something, or is gone. */
+export function hubSocket(): { opens(fleet: object | null): Promise<void>; says(message: object): Promise<void>; gone(): Promise<void> } {
   interface At { onopen(): void; onmessage(e: { data: string }): void; onclose(e: { code: number }): void }
   let at!: At;
   put('WebSocket', class { static OPEN = 1; readyState = 1; constructor() { at = this as unknown as At; } send() { /* a hub that listens */ } close() { /* gone */ } });
   const says = (message: object) => act(async () => { at.onmessage({ data: JSON.stringify(message) }); });
-  return { says, gone: () => act(async () => { at.onclose({ code: 1006 }); }), opens: async (fleet) => { await act(async () => { at.onopen(); }); await says({ t: 'fleet', nodes: [], accounts: [], sessions: [], events: [], suggestions: [], ...fleet }); } };
+  return { says, gone: () => act(async () => { at.onclose({ code: 1006 }); }), opens: async (fleet) => { await act(async () => { at.onopen(); }); if (fleet) await says({ t: 'fleet', nodes: [], accounts: [], sessions: [], events: [], suggestions: [], ...fleet }); } };
 }
 
 /** A new page at time 0, with nothing kept, nothing asked and nothing said: what an earlier test left standing would never go, with its clock gone. */
