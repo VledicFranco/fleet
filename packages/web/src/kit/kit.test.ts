@@ -181,7 +181,7 @@ test('every event the hub logs of a decision card reads in words and has a tone:
 
 test('H-10 AC-6: every event the hub logs of a standing rule reads in words, with the rule granted whole, how much of its limit an act used, and why one was asked about', () => {
   // RULE_LOG is all the hub logs of a rule: its desk's tests hold it to that (hub standing-rules/desk.test.ts).
-  assert.deepEqual([...RULE_LOG].sort(), ['audit.rule.act', 'audit.rule.decline', 'audit.rule.grant', 'audit.rule.take-back', 'rule.failed', 'rule.refused']);
+  assert.deepEqual([...RULE_LOG].sort(), ['audit.rule.act', 'audit.rule.decline', 'audit.rule.grant', 'audit.rule.take-back', 'rule.failed', 'rule.refused', 'rule.used']);
   for (const k of RULE_LOG) assert.notEqual(eventText(event(k)), k, k);
   const words = 'w'.repeat(200);
   assert.equal(eventDetail(event('audit.rule.grant', { words, domain: 'bakery' })), words);
@@ -189,5 +189,8 @@ test('H-10 AC-6: every event the hub logs of a standing rule reads in words, wit
   for (const why of RULE_WHYS) assert.match(eventDetail(event('rule.refused', { why })), / /, why);
   assert.equal(eventDetail(event('rule.refused', { why: 'toString' })), '');
   assert.deepEqual([eventText(event('audit.start-again', { failed: 'no room' })), eventTone(event('audit.start-again', { failed: 'no room' })), eventDetail(event('audit.start-again', { failed: 'no room' })), eventText(event('audit.start-again'))], ['A start did not go through', 'warn', 'no room', 'Started an ended worker again']);
+  // On her own session, where nothing beside it names the worker.
+  const used = (more = {}) => { const e = event('rule.used', { worker: 's2', name: 'till', ...more }); return [eventText(e), eventTone(e), eventDetail(e)]; };
+  assert.deepEqual([used(), used({ failed: true }), used({ failed: true, unsure: true })], [['Ended a worker under a rule of yours', 'ok', 'till'], ['Could not end a worker under a rule of yours', 'warn', 'till'], ['May not have ended a worker under a rule of yours', 'warn', 'till']]);
   assert.deepEqual([eventText(event('rule.failed', { unsure: true })), eventTone(event('rule.failed')), eventDetail(event('rule.failed', { error: 'offline' }))], ['What a rule of yours allowed may not have gone through', 'warn', 'offline']);
 });

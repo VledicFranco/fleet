@@ -29,7 +29,7 @@ the act's kind, the domain's name in the owner's file and the limit (`words.ts`)
 that one has done nothing, and all else, the hub reads from its own records.
 
 ## Ports
-The hub (`fleet/`: sessions, resources, domains, events, pages, `rpc`, and `noteRefusal`: whether something is on its way into a session), arbitration (`rules/`), its file through
+The hub (`fleet/`: sessions, resources, domains, events, pages, `rpc`, and `noteRefusal`: whether something is on its way into a session), which session is Lysica (`lysica/`), arbitration (`rules/`), its file through
 `db.state('rules.standing', …)` (ADR-016), the clock, and four things it asks of others (`RulePorts`, bound in [`../rule-ports.ts`](../rule-ports.ts), which the api folder's tests run too; none of them knows of rules): a card by its id; whether
 something about a session waits, a card of its own (`cards/`), a prompt that waits for the owner's yes, or what becomes of work a restart cut (`cuts/`); whether a message of the owner's is on its way into it (`fleet/messages.ts`); and to stop one, the way everybody's stop goes (`tasks/` `stopSession`).
 
@@ -71,8 +71,8 @@ real credentials. `packages/e2e/tests/rules.spec.ts`: from the first question to
 
 ## Observability
 Audited, each with the rule and the credential: `rule.grant` (its words and limit), `rule.decline`, `rule.act` (the worker, the act, how many of how many), `rule.take-back`.
-Events: `rule.refused` (a rule stands and the owner is asked: `why`), `rule.failed` (the act did not go through; `unsure`: nobody knows). These are all
-(`RULE_LOG`), and the page has words for each.
+Events: `rule.refused` (a rule stands and the owner is asked: `why`), `rule.failed` (the act did not go through; `unsure`: nobody knows), and on her own session
+`rule.used` (what came of an act, with the worker's name: her conversation is made of her session's events alone). These are all (`RULE_LOG`), and the page has words for each.
 
 **What it does not see:** words the owner left unsent in a worker's prompt box, unless typed a moment ago; what a worker started that runs apart from it and takes no CPU; a no
 the owner said in the conversation, on a card that was not hers, or on one of hers that did not name this worker (`act`), unless she asks that very question again for this one

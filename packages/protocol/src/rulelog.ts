@@ -4,8 +4,11 @@
 
 /** What the hub audits of a rule: granted, declined, an act done under it, taken back. */
 export const RULE_AUDITS = ['rule.grant', 'rule.decline', 'rule.act', 'rule.take-back'] as const;
-/** What else it logs: a rule stands and the owner is asked all the same (`why`), and an act under one that did not go through. */
-export const RULE_EVENTS = ['rule.refused', 'rule.failed'] as const;
+/**
+ * What else it logs: a rule stands and the owner is asked all the same (`why`), an act under one that did not go through, and, on Lysica's own session, what
+ * came of an act she asked for that a rule covered (`rule.used`: the `worker`, its `name`, `failed` and `unsure`), which her conversation says.
+ */
+export const RULE_EVENTS = ['rule.refused', 'rule.failed', 'rule.used'] as const;
 /** Every kind of event the hub logs of a rule, as its log has it. */
 export const RULE_LOG: readonly string[] = [...RULE_AUDITS.map((a) => `audit.${a}`), ...RULE_EVENTS];
 

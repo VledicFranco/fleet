@@ -280,7 +280,7 @@ After a press on what stands beside a field that was written in (Send, Stop, Pai
   phone every choice is in sight at once. A dialog where a tap on a choice is all there is to do has no «Done»: its cross closes it.
 - A failure's toast says what did not happen («She could not be woken»), with the reason under it. Where there is too little room
   the stickers give way, never the line to her and its buttons. Why words are back in that line stands under it; on a short screen the conversation makes room for it, and a long one scrolls. In a window both low and narrow (two apps on one phone's screen) there may be none for it, and only its toast says it.
-- What she was about to do when Claude Code asked is told as a question, never as done. A time has no seconds, and its day when
+- What she was about to do when Claude Code asked is told as a question, never as done. A question of hers is told by what came of it: «Asked you on a card», or the worker that ended under a rule, by name; until that is known, «Went to ask you». A time has no seconds, and its day when
   that is not today. On a phone the width is for her words: no portrait beside each of them.
 
 ## Work that a restart cut

@@ -1417,7 +1417,9 @@ The owner's yes to a kind of act, so that the next one is done and not asked (`d
 - **Kept** in the hub's file (`db.state('rules.standing')`, ADR-016), read again at every act, so a rule taken back on one hub of a release holds on the other.
 - **Logged** (`RULE_LOG`, `packages/protocol/src/rulelog.ts`): `audit.rule.grant`, `audit.rule.decline`, `audit.rule.act` `{rule, credential, act, domain, used, perDay}` with the worker,
   `audit.rule.take-back`, each with the rule and the credential that did it (`page-cookie`, `owner-token`, `api-token`); the events `rule.refused` `{rule, why}` and
-  `rule.failed` `{rule, error, unsure?}`.
+  `rule.failed` `{rule, error, unsure?}`. On her own session, once the worker's computer answered or nobody can tell: `rule.used` `{rule, worker, name, failed?, unsure?}`. By that
+  and by the `audit.card.create` of a card of hers her conversation says what came of a `fleet_card_ask`: «Ended a worker under a rule of yours», with its name, or «Asked you on a card»; until then, and where
+  neither came of it (it was refused, she asks that already, the hub died over it), «Went to ask you».
 
 ## The owner's week (H-12)
 How long the owner looked at Fleet, what was asked of them and what the supervisor did. Code: `packages/hub/src/measure/` and

@@ -7,7 +7,8 @@ import {
   type HubToBrowser, type NewFleetEvent, type RuleKind, type RuleLimit, type RuleOffer, type Rules, type RuleWhy, type SessionInfo, type StandingRule,
 } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import { noteRefusal, outcome, type Hub } from '../fleet/index.ts';
+import { noteRefusal, outcome, replacedSessions, type Hub } from '../fleet/index.ts';
+import { findLysica } from '../lysica/index.ts';
 import { arbitrate, DRIVE_ALL } from '../rules/index.ts';
 import type { FeatureState } from '../store/index.ts';
 import { bars, endOf, holdsBack, keyOf, NO_BAR, offeredUntil, readKept, ruled, RULES, spent, standingFor, stands, usedLately, whyAsk, type Bar, type Kept, type Proposal } from './rules.ts';
@@ -174,7 +175,7 @@ export class RuleDesk {
     const counted = this.count(rule, s, credential);
     if (!counted) return {};
     const { record, used, perDay } = counted;
-    const way = { rule, session: s.id };
+    const way = { rule, session: s.id }, her = findLysica(this.hub.sessions.values(), undefined, replacedSessions(this.hub));
     this.underWay.add(way);
     try {
       this.hub.announce(record);
@@ -184,9 +185,19 @@ export class RuleDesk {
       // It stays counted: a limit is the most that is tried.
       const unsure = !(e instanceof HttpError && e.unsent);
       this.hub.event({ kind: 'rule.failed', actor: 'system', ...about(s), data: { rule, error: e instanceof Error ? e.message : String(e), ...(unsure ? { unsure } : {}) } });
+      this.onHers(her, rule, s, { failed: true, ...(unsure ? { unsure } : {}) });
       throw e;
     } finally { this.underWay.delete(way); }
+    this.onHers(her, rule, s);
     return { done: true, rule, session: s.id, used, perDay };
+  }
+
+  /** What came of it, on record on her own session too: her conversation is made of that one's events alone. What was done is told as done also where this cannot be written down. */
+  private onHers(her: SessionInfo | null, rule: string, s: SessionInfo, went: { failed?: true; unsure?: true } = {}): void {
+    if (!her) return;
+    try { this.hub.event({ kind: 'rule.used', actor: 'supervisor', ...about(her), data: { rule, worker: s.id, name: s.name, ...went } }); } catch (e) {
+      console.error(`[fleet-hub] what came of an act under a standing rule could not be written down: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   /** The use and its audit, written together before anything is sent, or null when the rule no longer covers it: another hub shares this file (ADR-006). */

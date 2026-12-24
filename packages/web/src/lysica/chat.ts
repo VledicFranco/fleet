@@ -1,10 +1,12 @@
 // Lysica's conversation, from her session's events: what the owner said and what Fleet told her (UserPromptSubmit, by the
 // hub's record of who sent it), what she did (PreToolUse: orders to workers, studio work) and what she answered (Stop), and a message
 // of the owner's that was refused with nothing typed (the hub's audit of it), as the page that sent it may have been gone by then.
+// What came of a question of hers only the hub knows: it made a card of it, or did the act under a standing rule of the owner's (H-10).
 // Fleet never parses transcripts; the hooks already say all of it. Also the text helpers the thread, the dock and her voice
 // need: safe markdown blocks, a reply as plain lines, what goes with words that were said, speech text, speech chunks. Pure.
 import type { FleetEvent } from '@fleet/protocol';
 import { EVENTS_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords, RESTART_NOTE } from '@fleet/protocol/browser';
+import { eventText } from '../kit/index.ts';
 
 /** The node keeps a prompt's first 2000 and a reply's first 4000 characters in its hook events (node/session/signals.ts). */
 export const PROMPT_CAP = 2000;
@@ -40,7 +42,7 @@ const ACTS: Record<string, [string, ActIcon]> = {
   fleet_kill: ['Stopped a worker', 'stop'],
   fleet_release: ['Released Fleet', 'fleet'],
   fleet_events: ['Looked at what came from outside', 'read'], fleet_event_triage: ['Settled something from outside', 'order'],
-  fleet_card_ask: ['Asked you on a card', 'order'], fleet_card: ['Read a decision card', 'read'],
+  fleet_card_ask: ['Went to ask you', 'order'], fleet_card: ['Read a decision card', 'read'],
   fleet_workstreams: ['Looked over the work', 'fleet'], fleet_workstream: ['Looked at a workstream', 'read'],
   fleet_workstream_open: ['Opened a workstream', 'order'], fleet_workstream_add: ['Noted what happened', 'order'],
   fleet_workstream_next: ['Set the next step', 'order'], fleet_workstream_close: ['Closed a workstream', 'order'], fleet_workstream_reopen: ['Reopened a workstream', 'order'],
@@ -67,6 +69,14 @@ export const bareTool = (tool: string): string => tool.replace(/^mcp__[^_]+(?:_[
 export function actOf(tool: string): { label: string; icon: ActIcon } {
   const [label, icon] = ACTS[bareTool(tool)] ?? [bareTool(tool).replace(/_/g, ' '), 'tool' as ActIcon];
   return { label, icon };
+}
+
+/** Her question: a card, or, where a rule of the owner's covers the act it names, that act and no card. Its words are true of both, until the hub's record says which it was. */
+const ASKS = 'fleet_card_ask';
+function cameOf(e: FleetEvent): Pick<Extract<ThreadItem, { kind: 'act' }>, 'label' | 'icon' | 'detail'> | null {
+  if (e.kind === 'audit.card.create' && e.actor === 'supervisor') return { label: 'Asked you on a card', icon: 'order', detail: str(e.data?.what) };
+  if (e.kind === 'rule.used') return { label: eventText(e), icon: 'stop', detail: str(e.data?.name) };
+  return null;
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -169,8 +179,13 @@ export function threadFrom(events: FleetEvent[]): ThreadItem[] {
   for (const e of [...events].sort((a, b) => a.id - b.id)) {
     if (seen.has(e.id)) continue;
     seen.add(e.id);
-    const d = e.data ?? {};
-    if (e.kind === 'hook.UserPromptSubmit') { if (str(d.prompt).trim()) out.push(promptItem(e, str(d.prompt), d.sentBy, d.ownerAnswer)); }
+    const d = e.data ?? {}, came = cameOf(e);
+    if (came) {
+      // In place of her going to ask: the last one, for each has its own and the others wait for theirs, or were refused.
+      const at = out.findLastIndex((i) => i.kind === 'act' && i.tool === ASKS && i.label === actOf(ASKS).label);
+      if (at >= 0) out.splice(at, 1);
+      out.push({ kind: 'act', id: e.id, at: e.at, tool: ASKS, ...came });
+    } else if (e.kind === 'hook.UserPromptSubmit') { if (str(d.prompt).trim()) out.push(promptItem(e, str(d.prompt), d.sentBy, d.ownerAnswer)); }
     else if (e.kind === 'hook.Stop' && str(d.lastMessage).trim()) out.push({ kind: 'her', id: e.id, at: e.at, text: str(d.lastMessage), ...(str(d.lastMessage).length >= REPLY_CAP ? { cut: true } : {}) });
     else if (e.kind === 'hook.PreToolUse' && str(d.tool)) out.push({ kind: 'act', id: e.id, at: e.at, tool: bareTool(str(d.tool)), ...actOf(str(d.tool)), detail: str(d.input) });
     else if (e.kind === 'hook.PermissionRequest') out.push({ kind: 'ask', id: e.id, at: e.at, tool: bareTool(str(d.tool)), detail: str(d.input) });

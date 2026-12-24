@@ -9,8 +9,8 @@ import { TasksPanel } from './Tasks.tsx';
 
 /** Among those as urgent as each other. */
 const ORDER = { 'awaiting-permission': 0, limited: 1, gate: 2, busy: 3, spawning: 4, idle: 5, exited: 9 } as const;
-/** Too fine-grained to read here (they stay in each session's timeline and the audit log). */
-const QUIET_EVENTS = new Set(['session.state', 'session.started', 'session.trust.auto', 'session.submit.retry', 'session.initial-prompt', 'audit.keys', 'audit.account.probe', 'event.kept']);
+/** Too fine-grained to read here, or said of another session already, as what she did under a rule is of the worker (they stay in each session's timeline and the audit log). */
+const QUIET_EVENTS = new Set(['session.state', 'session.started', 'session.trust.auto', 'session.submit.retry', 'session.initial-prompt', 'audit.keys', 'audit.account.probe', 'event.kept', 'rule.used']);
 
 export function ListView() {
   const fleet = useFleet();

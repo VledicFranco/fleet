@@ -2,12 +2,13 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
-import type { StandingRule } from '@fleet/protocol';
+import type { FleetEvent, SessionInfo, StandingRule } from '@fleet/protocol';
 import { ui, wsManager } from '../data/index.ts';
 import { calls, draw, hub, microphone, newPage, put, sentTwice, wait } from '../page.testkit.ts';
 import { LysicaView } from './LysicaView.tsx';
-import { actOf } from './chat.ts';
+import { actOf, threadFrom } from './chat.ts';
 import { ruleState } from './Rules.tsx';
+import { rows, Thread } from './Thread.tsx';
 
 let socket: { onopen(): void; onmessage(e: { data: string }): void; onclose(e: { code: number }): void };
 put('WebSocket', class { static OPEN = 1; readyState = 1; constructor() { socket = this as unknown as typeof socket; } send() { /* a hub that listens */ } close() { /* gone */ } });
@@ -40,6 +41,30 @@ test('H-10 AC-3: her page says each standing rule in the owner\'s words, how muc
 
 test('H-10: what she does with the owner\'s rules reads in words in her conversation, and never as the name of a tool', () => {
   assert.deepEqual(['fleet_rules', 'fleet_rule_take_back'].map((t) => actOf(`mcp__fleet__${t}`).label), ['Looked at your rules', 'Took back a rule of yours']);
+});
+
+test('H-10 AC-2: her conversation says what came of what she asked as the hub logged it: the worker that ended under a rule of the owner\'s, by its name, or the card that was made; until then, and where neither was, that she went to ask', async () => {
+  const ev = (id: number, kind: string, data: object, actor: string | null = null) => ({ id, at: '', nodeId: 'n1', sessionId: 'l', accountId: null, kind, actor, data }) as FleetEvent;
+  const tool = 'mcp__fleet__fleet_card_ask', input = '{"what":"End it?"}', asks = (id: number) => ev(id, 'hook.PreToolUse', { tool, input });
+  const card = (id: number, by = 'supervisor') => ev(id, 'audit.card.create', { card: 'c2', what: 'End the worker oven?', asker: 'Lysica' }, by);
+  const used = (id: number, more = {}) => ev(id, 'rule.used', { rule: 'c1', worker: 's2', name: 'till', ...more }, 'supervisor');
+  const says = (...events: FleetEvent[]) => threadFrom(events).map((i) => (i.kind === 'act' ? [i.label, i.detail] : [i.kind]));
+  const went = ['Went to ask you', input], ended = ['Ended a worker under a rule of yours', 'till'], made = ['Asked you on a card', 'End the worker oven?'];
+  assert.deepEqual(says(asks(1)), [went], 'while it runs it is true of both');
+  assert.deepEqual(says(asks(1), used(2), ev(3, 'hook.PostToolUse', { tool })), [ended], 'no card was made, and none is spoken of');
+  assert.deepEqual(says(asks(1), card(2), ev(3, 'hook.PostToolUse', { tool })), [made]);
+  assert.deepEqual(says(asks(1), ev(2, 'hook.PostToolUseFailure', { tool }), asks(3), asks(4), used(5), card(6)), [went, ended, made], 'refused, it made nothing; two at once are two');
+  assert.deepEqual(says(used(2), asks(1), used(2)), [ended], 'from her history and live');
+  assert.deepEqual(says(asks(1), used(2, { failed: true })), [['Could not end a worker under a rule of yours', 'till']]);
+  assert.deepEqual(says(asks(1), used(2, { failed: true, unsure: true })), [['May not have ended a worker under a rule of yours', 'till']]);
+  assert.deepEqual(says(card(1, 'human'), card(2, 'system')), [], 'cards that others made for her');
+  assert.deepEqual(rows(threadFrom([asks(1), ev(2, 'hook.PermissionRequest', { tool, input }), used(3)])).map((r) => r.kind), ['ask', 'trail']);
+  const at = (...events: FleetEvent[]) => createElement(Thread, { items: threadFrom(events), pending: [], session: { id: 'l', state: 'busy' } as SessionInfo, history: 'loaded', manifest: null, onRetry: () => undefined, onResend: () => undefined });
+  const p = await draw(at(asks(1)));
+  assert.match(p.text('lys-typing')!, /Went to ask you…$/);
+  await p.show(at(asks(1), used(2)));
+  assert.match(p.text('lys-trail')!, /Ended a worker under a rule of yourstill$/);
+  await p.close();
 });
 
 test('H-10 AC-3: a rule taken back as the line was cut: sent twice by the browser it is said to be taken back; with no reply at all, only one that still stands is said to be not', async () => {

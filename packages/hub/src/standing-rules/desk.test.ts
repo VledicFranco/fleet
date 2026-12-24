@@ -356,3 +356,33 @@ test('H-10 AC-6: an act under a rule tells whoever counts it whether it went thr
     assert.deepEqual(went, [true, false]);
   } finally { w.done(); }
 });
+
+test('H-10 AC-2, AC-6: her own session has on record what she did under a rule, with the worker\'s name, once its computer answered: ended, not ended, or nobody knows; an act that is asked leaves nothing there', async () => {
+  const w = desk();
+  try {
+    const hers = () => w.db.sessionEvents('her').map((e) => [e.kind, e.actor, e.data]);
+    w.session('her', { role: 'supervisor', name: 'Lysica' });
+    w.granted();
+    w.session('s1', { state: 'busy' });
+    assert.deepEqual([await w.act('s1'), hers()], [{ uncovered: 'not-idle' }, []]);
+    let answer = () => {};
+    w.kill = () => new Promise((resolve) => { answer = () => resolve({ ok: true }); });
+    const act = w.act('s2');
+    assert.deepEqual([w.killed, hers()], [['s2'], []], 'not before its computer said so');
+    answer();
+    await act;
+    assert.deepEqual(hers(), [['rule.used', 'supervisor', { rule: 'c1', worker: 's2', name: 's2' }]]);
+    const later = async (kill: () => Promise<unknown>) => { w.clock.t += DAY; w.session('s3'); w.takes({ s3: 0 }); w.kill = kill; };
+    await later(async () => { throw new HttpError(409, 'its computer is away', true); });
+    await refused(() => w.act('s3'));
+    assert.deepEqual(hers().at(-1), ['rule.used', 'supervisor', { rule: 'c1', worker: 's3', name: 's3', failed: true }]);
+    await later(async () => { throw new HttpError(504, 'no answer in time'); });
+    await refused(() => w.act('s3'));
+    assert.deepEqual(hers().at(-1)![2], { rule: 'c1', worker: 's3', name: 's3', failed: true, unsure: true });
+    // What was done is told as done, also where that could not be written down.
+    await later(async () => ({ ok: true }));
+    const event = w.hub.event.bind(w.hub);
+    w.hub.event = (e) => { if (e.kind === 'rule.used') throw new Error('the disk is full'); return event(e); };
+    assert.equal((await w.act('s3') as { done?: boolean }).done, true);
+  } finally { w.done(); }
+});

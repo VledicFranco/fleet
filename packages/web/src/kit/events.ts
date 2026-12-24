@@ -65,6 +65,7 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.rule.decline': 'You did not make it a rule',
   'audit.rule.act': 'Ended an idle worker under a rule of yours',
   'audit.rule.take-back': 'A rule of yours was taken back: you are asked again',
+  'rule.used': 'Ended a worker under a rule of yours',
   'rule.refused': 'You are asked: a rule of yours did not cover it',
   'rule.failed': 'What a rule of yours allowed did not go through',
   'audit.start-again': 'Started an ended worker again',
@@ -176,7 +177,7 @@ const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
   'node.disconnected': 'warn', 'node.connected': 'ok', 'account.recovered': 'ok', 'hook.StopFailure': 'err', 'hook.PermissionRequest': 'warn',
   'audit.suggestion.unknown': 'warn', 'audit.suggestion.undelivered': 'warn', 'audit.suggestion.withdrawn': 'warn', 'audit.suggestion.delivered': 'ok',
   'audit.card.create': 'warn', 'audit.card.answer': 'ok', 'audit.card.withdraw': 'warn', 'card.expired': 'warn', 'audit.card.told': 'ok', 'card.untold': 'warn', 'audit.card.lost': 'err',
-  'audit.rule.grant': 'ok', 'audit.rule.act': 'ok', 'rule.failed': 'warn',
+  'audit.rule.grant': 'ok', 'audit.rule.act': 'ok', 'rule.failed': 'warn', 'rule.used': 'ok',
   'release.committed': 'ok', 'release.failed': 'err', 'release.rolled-back': 'err', 'release.rollout.done': 'ok', 'release.rollout.failed': 'err',
   'observe.errors': 'warn',
   'node.update.done': 'ok', 'node.update.failed': 'err',
@@ -242,6 +243,7 @@ const scheduleOf = (e: FleetEvent): string | undefined => /^clock\.(.+)$/.exec(S
 
 export function eventText(e: FleetEvent): string {
   if (e.kind === 'rule.failed' && e.data.unsure) return 'What a rule of yours allowed may not have gone through';
+  if (e.kind === 'rule.used' && e.data.failed) return e.data.unsure ? 'May not have ended a worker under a rule of yours' : 'Could not end a worker under a rule of yours';
   if (e.kind === 'event.kept' && scheduleOf(e)) return 'A schedule of yours came due and waits for Lysica';
   if (e.kind === 'event.kept' && cameBack(e)) return 'A matter of yours came back to Lysica';
   if (e.kind === 'audit.event.triage') {
@@ -275,7 +277,7 @@ export function eventText(e: FleetEvent): string {
 export function eventTone(e: FleetEvent): 'ok' | 'warn' | 'err' | 'plain' {
   if (e.kind === 'audit.suggestion.delivered' && ((e.data.accepted === false && !e.data.queued) || e.data.withdrawn)) return 'warn';
   if (e.kind === 'audit.kill' && e.data.failed) return 'warn';
-  if (e.kind === 'audit.spawn' && e.data.failed) return 'warn';
+  if ((e.kind === 'audit.spawn' || e.kind === 'rule.used') && e.data.failed) return 'warn';
   if (e.kind === 'audit.forget' && e.data.failed) return 'warn';
   if (e.kind === 'audit.start-again' && e.data.failed) return 'warn';
   if (e.kind === 'session.worktree') return e.data.fate === 'removed' ? 'ok' : 'warn';

@@ -89,6 +89,20 @@ test('H-10 AC-1 AC-2 AC-6: a card is answered, its rule granted by its words, an
   const of = (kind: string) => events.filter((e) => e.kind === kind).map((e) => [e.actor, e.data.credential, e.data.rule, e.sessionId]);
   expect(of('audit.rule.grant')).toEqual([['human', 'page-cookie', done.underRule, null]]);
   expect(of('audit.rule.act')).toEqual([['supervisor', 'api-token', done.underRule, workers.get('till')!.id]]);
+
+  // Her conversation says which of the two it was, as it comes and on a page opened later; and the list of events says it once.
+  const her = await fleet.session('Lysica'), acts = page.locator('.lys-act');
+  await page.goto(`${fleet.url}/#/lysica`);
+  for (const later of [false, true]) {
+    if (later) { await page.setViewportSize({ width: 390, height: 780 }); await page.reload(); }
+    await expect(acts).toHaveText([/Asked you on a card\s*End the worker oven\?/, /Ended a worker under a rule of yours\s*till/]);
+    await acts.last().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath(`rule-in-her-conversation${later ? '-on-a-phone' : ''}.png`), animations: 'disabled' });
+  }
+  await page.goto(`${fleet.url}/#/session/${her.id}`);
+  await expect(page.getByTestId('session-events').locator('li', { hasText: 'under a rule of yours' })).toHaveText([/Ended a worker under a rule of yours.*till/]);
+  await page.goto(`${fleet.url}/#/list`);
+  await expect(page.getByTestId('list-view').locator('.ev', { hasText: 'under a rule of yours' })).toHaveText([/Ended an idle worker under a rule of yours.*till/]);
 });
 
 /** A finger swipes over `on`, as often as an owner would, until it can press the middle of `to`. */
