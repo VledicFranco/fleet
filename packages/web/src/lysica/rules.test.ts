@@ -111,6 +111,7 @@ test('H-10 AC-2: her conversation says what became of an act she asked leave for
   const turnOver = (id: number) => event(id, 'hook.UserPromptSubmit', { prompt: 'x' }), COULD_NOT = 'stop: Could not end till under a rule of yours', MAY_NOT = 'stop: May not have ended till, under a rule of yours';
   assert.deepEqual([says(asks(1), ruled(2), failed(3)), says(asks(1), ruled(2), turnOver(3))], [[MAY_NOT], [MAY_NOT, 'you']], 'nobody knows: neither done nor not');
   assert.deepEqual([says(asks(1), ruled(2), failed(3), used(4)), says(asks(1), ruled(2), turnOver(3), used(4)), says(asks(1), failed(2), used(3))], [[ENDED], [ENDED, 'you'], [ENDED]], 'she was stopped, and the act went on without her: the hub says that it went through');
+  assert.deepEqual(says(asks(1), ruled(2), failed(3), event(4, 'session.exited', {}, 'w1'), used(5)), [ENDED], 'as its end comes: the worker\'s own, then what the hub says of the act');
   assert.deepEqual([says(asks(1), ruled(2), failed(3), lost(4)), says(asks(1), ruled(2), failed(3), lost(4, { unsure: true }))], [[COULD_NOT], [MAY_NOT]], 'said after her tool failed');
   assert.deepEqual([says(asks(1), ruled(2), turnOver(3), lost(4)), says(asks(1), ruled(2), turnOver(3), lost(4, { unsure: true }))], [[COULD_NOT, 'you'], [MAY_NOT, 'you']], 'said after her turn');
   assert.deepEqual(says(asks(1), ruled(2), did(3), asks(4), ruled(5), turnOver(6), lost(7)), ['stop: Ended till under a rule of yours', COULD_NOT, 'you'], 'it was started again meanwhile: of the two, the last did not go through');

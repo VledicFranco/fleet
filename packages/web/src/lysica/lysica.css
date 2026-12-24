@@ -349,5 +349,6 @@
   .fx-pop i { right: 4%; }
 }
 .lys-gate { margin: 12px 14px 0; }
-/* Said once: where the line to her is the way to her terminal, it says what waits there. Not while a keyboard stands on the notice's button: hidden, it would lose the focus. */
-.lys-panel:has(button.lys-off) .lys-gate:not(:focus-within) { display: none; }
+/* Said once: where the line to her is the way to her terminal, it says what waits there. Not while a keyboard stands on the notice's button: hidden, it would lose the focus;
+   nor under a press that leaves it: the line would go up from under the finger (stays.ts). */
+.lys-panel:has(button.lys-off) .lys-gate:not(.stays) { display: none; }

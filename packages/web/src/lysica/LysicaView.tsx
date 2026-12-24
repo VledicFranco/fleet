@@ -15,7 +15,7 @@ import { isPrompt, lastReplyId, LINE, newestId, refusedEvent, renumbered, stillP
 import { Composer } from './Composer.tsx';
 import { askHistory, canWake, DRIVE_ALL_TITLE, herStatus, HISTORY, historyView, keepCame, lineOff, markSeen, overOlderLog, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
-import { LineOff } from './LineOff.tsx';
+import { LineOff, Notice } from './LineOff.tsx';
 import { isNight, moodFor } from './mood.ts';
 import { StandingRules } from './Rules.tsx';
 import { Thread } from './Thread.tsx';
@@ -205,14 +205,14 @@ export function LysicaView() {
               ))}
             </nav>
             {s.state === 'gate' && (
-              <div className="callout lys-gate" data-testid="lys-gate">
+              <Notice>
                 <Icon name="shield" />
                 {asksItsFolder(s)
                   ? <><span>She is waiting at Claude Code's folder check for her base camp, <code>{s.cwd}</code>.</span>
                     <TrustButton key={s.id} answers={`let her into ${s.cwd}`} className="btn btn-primary btn-small" disabled={lost} yes={() => lysicaApi.trust(s.id)} failed={(e) => notCounted(e, stillAsked.trust(s), YES_MS)} data-testid="lys-trust">Let her in</TrustButton></>
                   : <><span>She needs you in her terminal{s.gate === 'other' ? '' : ` (${s.gate === 'trust' ? 'asks about another folder' : stateWords(s)})`}.</span>
                     <button className="btn btn-small" onClick={() => navigate(`/session/${s.id}`)}>Open her terminal</button></>}
-              </div>
+              </Notice>
             )}
             {tab === 'chat' && <Thread key={s.id} items={lines} pending={[...others, ...pending]} session={s} history={shown.load} onRetry={() => setRetry((n) => n + 1)} manifest={manifest}
               hears={!!status?.gemini && Recorder.supported()} onResend={send} />}

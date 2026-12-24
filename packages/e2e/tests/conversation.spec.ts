@@ -318,20 +318,33 @@ test('it opens at the first line of her newest answer when that is longer than t
 
 test('she waits at a question in her terminal: on the smallest phone the line to her says so whole, on the canvas and on her page, and a tap on its words leads to her terminal', async ({ browser }) => {
   const page = await phone(browser, { width: 360, height: 640 });
-  await page.getByTestId('lys-input').focus();
-  await says('/cd /w/some-cloned-repo');
-  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'gate' && s.gate === 'trust' && s.otherFolder === true), 60_000, 'whether to trust another folder');
+  const comesToIt = async () => {
+    await page.getByTestId('lys-input').focus();
+    await says('/cd /w/some-cloned-repo');
+    await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'gate' && s.gate === 'trust' && s.otherFolder === true), 60_000, 'whether to trust another folder');
+  };
   const off = page.getByTestId('lys-off'), words = off.getByText('Asks about another folder, in her terminal');
   // By keys, from the line the owner was in as she came to it: the notice stays while its button has the focus, though the line says the same by then.
   const there = page.getByTestId('lys-gate').getByRole('button', { name: 'Open her terminal' });
-  await expect(there).toBeVisible();
-  for (let i = 0; i < 80 && !(await there.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Shift+Tab');
-  await expect(words).toBeVisible();
-  await expect(there, 'the notice keeps its button, and the focus').toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(new RegExp(`#/session/${her}`));
-  // Until her page is really left: an address that is changed there and back at once draws nothing anew, and the button would still have the focus.
-  await expect(page.getByTestId('lys-gate')).toHaveCount(0);
+  // A press on the line leads there too: the notice over it goes only after that, so the line does not go up from under it.
+  for (const by of ['a click', 'a tap', 'Enter'] as const) {
+    await comesToIt();
+    await expect(there).toBeVisible();
+    for (let i = 0; i < 80 && !(await there.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Shift+Tab');
+    await expect(words).toBeVisible();
+    await expect(there, 'the notice keeps its button, and the focus').toBeFocused();
+    if (by === 'Enter') await page.keyboard.press('Enter');
+    else if (by === 'a tap') await words.tap();
+    else await words.click({ delay: 500 });
+    await expect(page, by).toHaveURL(new RegExp(`#/session/${her}`));
+    // Until her page is really left: an address that is changed there and back at once draws nothing anew, and the button would still have the focus.
+    await expect(page.getByTestId('lys-gate')).toHaveCount(0);
+    if (by === 'Enter') break; // the question stands for what follows
+    await fleet.ok('POST', `/api/sessions/${her}/keys`, { keys: ['enter'] });
+    await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle'), 60_000, 'answered');
+    await page.goto(`${fleet.url}/#/lysica`);
+    await expect(page.getByTestId('lys-input')).toBeEnabled();
+  }
   for (const [where, at] of [['page', '#/lysica'], ['dock', '#/']] as const) {
     await page.goto(`${fleet.url}/${at}`);
     await expect(words, where).toBeInViewport({ ratio: 1 });

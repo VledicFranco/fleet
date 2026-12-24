@@ -7,11 +7,11 @@ import { errorText, lysicaApi, named, NotKnown, ui, useDraft, useOnItsWay, type 
 import { giveBack, Icon, lineGoes, typing, WhyBack, writes } from '../kit/index.ts';
 import { ArtImage } from './Avatar.tsx';
 import { LINE, noAnswer, STICKER_LINE, UNHEARD, withSaid } from './chat.ts';
+import { useStays } from './stays.ts';
 import { notReached, recorder, taken, useMicrophone, whyBack } from './talk.ts';
 import { Recorder } from './voice.ts';
 import { useWriting } from './writing.ts';
 
-const LEFT_MS = 300;
 /** Longer than a slow second tap on Send, whose place it takes. */
 const STOP_RESTS_MS = 1000;
 
@@ -53,18 +53,9 @@ export function Composer({ compact = false, away = false, why = null, onSend, on
   // She can come to a question in the middle of a sentence. The line stays for as long as the owner is in it: without it the
   // rest would be typed at the page, whose keys open and close things. Sent, it comes back, and what is in the way is said (tell).
   const [was, setWas] = useState(disabled);
-  const [kept, setKept] = useState(false);
-  if (was !== disabled) { setWas(disabled); setKept(disabled && box.current !== null && document.activeElement === box.current); }
+  const within = () => box.current !== null && document.activeElement === box.current, { kept, keep, left } = useStays(within);
+  if (was !== disabled) { setWas(disabled); keep(disabled && within()); }
   const off = disabled && !kept;
-  // Not at once, nor while a finger is down: it makes room as it goes, and the press that left it has still to land on a button that would move.
-  const pressed = useRef(false);
-  const left = () => setTimeout(() => { if (!pressed.current && document.activeElement !== box.current) setKept(false); }, LEFT_MS);
-  useEffect(() => {
-    const down = () => { pressed.current = true; }, up = () => { pressed.current = false; left(); };
-    const on = [['pointerdown', down], ['pointerup', up], ['pointercancel', up]] as const;
-    for (const [what, fn] of on) window.addEventListener(what, fn, true);
-    return () => { for (const [what, fn] of on) window.removeEventListener(what, fn, true); };
-  }, []);
 
   const hand = async (words: string, begun: number, own = true) => {
     if (own) typed.current = begun; // where they are again if she does not take them

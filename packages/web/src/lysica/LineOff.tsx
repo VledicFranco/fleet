@@ -1,6 +1,8 @@
 // The line to Lysica while it takes nothing (UX.md rule 10): why, and where what she waits for is answered in her terminal, the way there. All of
 // it is one button then: a click on a line that is off is answered.
+import { useRef, type ReactNode } from 'react';
 import { navigate } from '../kit/index.ts';
+import { useStays } from './stays.ts';
 
 /** `terminal`: her session, where her terminal is the way. */
 export function LineOff({ why, terminal }: { why: string; terminal: string | null }) {
@@ -10,4 +12,10 @@ export function LineOff({ why, terminal }: { why: string; terminal: string | nul
       <span>{why}</span> <span className="btn btn-small">Open</span>
     </button>
   );
+}
+
+/** What she waits for, over the conversation on her page. Where the line leads to her terminal it is said there alone (lysica.css), but the notice stays while a keyboard stands on its button. */
+export function Notice({ children }: { children: ReactNode }) {
+  const at = useRef<HTMLDivElement>(null), { kept, keep, left } = useStays(() => at.current?.contains(document.activeElement) ?? false);
+  return <div ref={at} className={`callout lys-gate${kept ? ' stays' : ''}`} onFocus={() => keep(true)} onBlur={left} data-testid="lys-gate">{children}</div>;
 }
