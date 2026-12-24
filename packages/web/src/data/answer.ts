@@ -38,10 +38,10 @@ export const stillAsked = {
   /** One that ended, to be started again (H-10). */
   ended: (s: Pick<SessionInfo, 'id' | 'nodeId'>): StillAsked => ofSession(s, (now) => now.state === 'exited'),
   card: (id: string): StillAsked => (st) => st.cards.some((c) => c.id === id && c.state === 'open'),
-  /** A rule that the owner is offered on that card (H-10): with «Not now» it is offered no more. */
-  offer: (id: string): StillAsked => (st) => st.offers.some((o) => o.id === id),
-  /** Their yes to it: the rule stands then, by the same id. That it is offered no more is no sign of that: its day can be over, or a newer one be offered. */
-  grant: (id: string): StillAsked => (st) => (st.rules.some((r) => r.id === id) ? false : st.offers.some((o) => o.id === id) || 'there is no such rule, nor is it offered any more: you are asked as before.'),
+  /** A rule that the owner is offered (H-10), by its words, which are what they read: a later card can offer the same again. With «Not now» it is offered no more. */
+  offer: (words: string): StillAsked => (st) => st.offers.some((o) => o.words === words),
+  /** Their yes to it: a rule in those words stands then. That it is offered no more is no sign of that: its day can be over, or another one be offered. */
+  grant: (words: string): StillAsked => (st) => !st.rules.some((r) => r.words === words) && (st.offers.some((o) => o.words === words) || 'the rule you said yes to does not stand.'),
   /** One that stands, which they take back. */
   rule: (id: string): StillAsked => (st) => st.rules.some((r) => r.id === id),
   /** Its events reach the page, the task itself does not: the hub is asked, once a second. */

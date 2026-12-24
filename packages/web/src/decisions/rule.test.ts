@@ -47,7 +47,7 @@ test('H-10 AC-1: a tap grants the rule by the very words on the page, or says no
   await p.close();
 });
 
-test('H-10 AC-1: a yes to a rule or a «Not now» that the browser sent twice counted, and nothing says that it did not; one whose reply was lost is said to be not given where the rule is still offered, and a yes too where the offer went and no rule of it stands', async () => {
+test('H-10 AC-1: a yes to a rule or a «Not now» that the browser sent twice counted, and nothing says that it did not; of one whose reply was lost that is said where a rule in those words is still offered, or, of a yes, where none stands', async () => {
   const said = () => ui.get().toasts.filter((x) => x.tone !== 'ok').map((x) => [x.title, x.body]);
   for (const tap of ['rule-grant', 'rule-decline']) {
     newPage();
@@ -68,7 +68,7 @@ test('H-10 AC-1: a yes to a rule or a «Not now» that the browser sent twice co
     const still = 'No answer came back, and it is still asked: answer again.';
     for (const [tap, what, rules, offers, says] of [
       ['rule-grant', 'it stands', [stands], [], null], ['rule-grant', 'still offered', [], [offer], still],
-      ['rule-grant', 'the offer went, another rule stands', [{ ...stands, id: 'c0' }], [], 'No answer came back, and there is no such rule, nor is it offered any more: you are asked as before.'],
+      ['rule-grant', 'the offer went, another rule stands', [{ ...stands, id: 'c0', words: 'Another one.' }], [], 'No answer came back, and the rule you said yes to does not stand.'],
       ['rule-decline', 'offered no more', [], [], null], ['rule-decline', 'still offered', [], [offer], still],
     ] as const) {
       for (const x of ui.get().toasts) ui.dismiss(x.id);
@@ -87,16 +87,26 @@ test('H-10 AC-1: a yes to a rule or a «Not now» that the browser sent twice co
       assert.deepEqual(said(), says === null ? [] : [['Your answer did not go through', says]], `${tap}, ${what}`);
       await p.close();
     }
-    // The offer went for another reason (a newer one, its day over): that is no sign that a yes counted. The rule is.
-    for (const x of ui.get().toasts) ui.dismiss(x.id);
-    const p = await draw(tray([offer]));
-    await socket.says({ t: 'rules', rules: [], offers: [offer] });
-    await wait(1000);
-    await p.tap('rule-grant');
-    await socket.says({ t: 'rules', rules: [], offers: [{ ...offer, id: 'c2' }] });
-    await wait(8000);
-    assert.deepEqual(said(), [['Your answer did not go through', 'No answer came back, and there is no such rule, nor is it offered any more: you are asked as before.']]);
-    await p.close();
+    // The owner knows a rule by its words. That this offer went is no sign that their answer counted: a later card may offer the same again, or its day be over.
+    const again = { ...offer, id: 'c2' }, ASKED = 'it is still asked: answer again.', NONE = 'the rule you said yes to does not stand.', other = { id: 'c2', words: WORDS.replace('At most 5', 'At most 9') };
+    for (const [what, tap, now, why] of [
+      ['a yes, and a later card offers the same', 'rule-grant', { rules: [], offers: [again] }, ASKED],
+      ['«Not now», and a later card offers the same', 'rule-decline', { rules: [], offers: [again] }, ASKED],
+      ['the same one was granted from there', 'rule-grant', { rules: [{ id: 'c2', words: WORDS }], offers: [] }, null],
+      ['its day is over', 'rule-grant', { rules: [], offers: [] }, NONE],
+      ['another one is offered', 'rule-grant', { rules: [], offers: [{ ...offer, ...other }] }, NONE],
+      ['another one stands', 'rule-grant', { rules: [other], offers: [] }, NONE],
+    ] as const) {
+      for (const x of ui.get().toasts) ui.dismiss(x.id);
+      const p = await draw(tray([offer]));
+      await socket.says({ t: 'rules', rules: [], offers: [offer] });
+      await wait(1000);
+      await p.tap(tap);
+      await socket.says({ t: 'rules', ...now });
+      await wait(8000);
+      assert.deepEqual(said(), why === null ? [] : [['Your answer did not go through', `No answer came back, and ${why}`]], what);
+      await p.close();
+    }
   } finally { store.stop(); }
 });
 

@@ -42,7 +42,7 @@ async function send(d: Decision, o: Option, plugins: PluginActs): Promise<void> 
 /** Whether what the card asks is still asked, for an answer whose reply was lost: by what the hub says, for the card itself goes with its computer, and under a panel. */
 function asked(d: Decision, o: Option): StillAsked {
   if (o.card) return stillAsked.card(o.card.id);
-  if (o.rule) return (o.answer === 'rule' ? stillAsked.grant : stillAsked.offer)(o.rule.id);
+  if (o.rule) return (o.answer === 'rule' ? stillAsked.grant : stillAsked.offer)(o.rule.words);
   if (d.kind === 'task' && d.taskId !== undefined) return stillAsked.task(d.taskId);
   const s = wsManager.getState().sessions.find((x) => x.id === d.sessionId);
   if (!s) return () => false; // it was removed: nobody asks
