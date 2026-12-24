@@ -6,6 +6,7 @@ import { mock } from 'node:test';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { NodeResources } from '@fleet/protocol';
+import { ui } from './data/index.ts';
 
 /** Who wants to hear that something moved: what a ResizeObserver or a scroll would call. */
 const watching = new Set<() => void>();
@@ -167,7 +168,7 @@ export function hubSocket(): { opens(fleet: object): Promise<void>; says(message
   return { says, gone: () => act(async () => { at.onclose({ code: 1006 }); }), opens: async (fleet) => { await act(async () => { at.onopen(); }); await says({ t: 'fleet', nodes: [], accounts: [], sessions: [], events: [], suggestions: [], ...fleet }); } };
 }
 
-/** A new page at time 0, with nothing kept and nothing asked. */
+/** A new page at time 0, with nothing kept, nothing asked and nothing said: what an earlier test left standing would never go, with its clock gone. */
 export function newPage(): void {
   mock.timers.reset();
   mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
@@ -176,6 +177,7 @@ export function newPage(): void {
   calls.length = 0;
   scrolls.length = 0;
   brought.length = 0;
+  for (const { id } of ui.get().toasts) ui.dismiss(id);
 }
 
 /** Lets what the hub answered reach the page, which reads it in a few turns of its own. */
