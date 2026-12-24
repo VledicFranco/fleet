@@ -62,7 +62,7 @@ export function followWriting(): () => void {
   const key = (e: KeyboardEvent) => {
     if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target === brought)) brought = null;
     if (e.key === 'Escape' && !takesLetters(e.target)) last = null;
-    if (writes(e) && !wrote(e)) at = Date.now();
+    if (writes(e) && !wrote(e)) { if (leftIn() === undefined) last = null; else at = Date.now(); } // a letter that comes too late is a shortcut, and so is every one after it
   };
   const gone = () => { last = null; };
   const on: [string, (e: never) => void][] = [['hashchange', gone], ['focusin', went], ['pointerdown', pressed], ['keydown', key]];

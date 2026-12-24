@@ -185,6 +185,31 @@ test('on the canvas and at a session, who has just sent something writes on ther
   await box.fill('');
 });
 
+test('her line went because she asks: letters go nowhere for ten seconds after the last one, then they are shortcuts, and stay so once it is back', async ({ page }) => {
+  await login(page, fleet);
+  await settled();
+  await send(page, 'create file later.txt');
+  await expect(line(page)).toHaveCount(0);
+  const dialog = page.getByRole('dialog', { name: 'New session' });
+  const start = Date.now();
+  for (const after of [0, 8_000, 16_000]) { // each within ten seconds of the one before
+    await page.clock.setFixedTime(start + after);
+    await page.keyboard.press('n');
+    await stays(page, '#/');
+  }
+  await page.clock.setFixedTime(start + 27_000);
+  await page.keyboard.press('n');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await fleet.ok('POST', `/api/sessions/${her}/answer`, { choice: 1 });
+  await expect(line(page)).toBeVisible();
+  await settled();
+  await page.keyboard.press('n');
+  await expect(dialog, 'and the line that came back takes none that was not meant for it').toBeVisible();
+  await expect(line(page)).toHaveValue('');
+});
+
 test('a list that was chosen in takes no letters once it is done: what Lysica may do stays as chosen, and a letter is a shortcut', async ({ page }) => {
   const worker = await fleet.readyWorker('alpha', 'till');
   await login(page, fleet);
