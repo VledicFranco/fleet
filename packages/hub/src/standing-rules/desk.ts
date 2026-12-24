@@ -20,7 +20,7 @@ export interface RulePorts {
   card(id: string): DecisionCard | null;
   /** Whether something about this session is not settled: a card of its own waits, for the owner or for the session to hear, a prompt for it waits for the owner's yes, or what becomes of work that a restart cut there (cuts/). */
   waits(sessionId: string): boolean;
-  /** Whether a message of the owner's is on its way into this session, for however long: nobody has said yet what became of it, and its page sends it again until somebody does (fleet/messages.ts). */
+  /** Whether a message of the owner's is on its way into this session, for however long, or may wait in its prompt box: nobody has said yet what became of it, nobody can tell, or it was not taken (fleet/messages.ts). */
   coming(sessionId: string): boolean;
   /** Has its computer end this session, as whoever presses Stop does (tasks/ `stopSession`). It is sent before this returns. */
   stop(s: SessionInfo): Promise<unknown>;

@@ -31,7 +31,7 @@ that one has done nothing, and all else, the hub reads from its own records.
 ## Ports
 The hub (`fleet/`: sessions, resources, domains, events, pages, `rpc`, and `noteRefusal`: whether something is on its way into a session), which session is Lysica (`lysica/`), arbitration (`rules/`), its file through
 `db.state('rules.standing', …)` (ADR-016), the clock, and four things it asks of others (`RulePorts`, bound in [`../rule-ports.ts`](../rule-ports.ts), which the api folder's tests run too; none of them knows of rules): a card by its id; whether
-something about a session waits, a card of its own (`cards/`), a prompt that waits for the owner's yes, or what becomes of work a restart cut (`cuts/`); whether a message of the owner's is on its way into it (`fleet/messages.ts`); and to stop one, the way everybody's stop goes (`tasks/` `stopSession`).
+something about a session waits, a card of its own (`cards/`), a prompt that waits for the owner's yes, or what becomes of work a restart cut (`cuts/`); whether a message of the owner's is on its way into it, or may wait there untaken (`fleet/messages.ts`); and to stop one, the way everybody's stop goes (`tasks/` `stopSession`).
 
 ## Domain
 - **A closed list.** `RULE_KINDS` has one kind, `session.stop`: end an idle worker of one domain. `PROTECTED_KINDS` (money, a message in the owner's name, what
@@ -51,7 +51,7 @@ something about a session waits, a card of its own (`cards/`), a prompt that wai
   says; without one (it named no act, or its record is spent) the option they chose must have the label that the yes has now, and any other counts as a no: one card more is
   the cheaper mistake. A later yes to the question lets a rule cover the next worker she asks it for, never one that a no is kept for.
 - **Every doubt asks** (`whyAsk`): the worker is not idle, not for long enough by the hub's clock or by its computer's own, or its computer does not say since when, or has told of it since in a way this
-  hub cannot read (one gone back to an older release); a task has it; a card about it or a prompt for it waits, or the owner chose otherwise on one; a restart cut its work, and what becomes of that is open or was left there; something is on its way in (a message of the owner's from when it came until somebody says what became of it, for the ten minutes that its page sends it again), a move to another account was asked for
+  hub cannot read (one gone back to an older release); a task has it; a card about it or a prompt for it waits, or the owner chose otherwise on one; a restart cut its work, and what becomes of that is open or was left there; something is on its way in (a message of the owner's for ten minutes from when it came, as long as its page sends it again, unless it was taken, or refused with nothing typed: where nobody can tell, or it was typed and not taken, its words may stand in the prompt box), a move to another account was asked for
   a moment ago (until its computer says that it starts there it reads as idle as before), or the owner writes there; what it started takes more than a tenth of a core, or nobody can say what it takes.
 - **The use is written before the act is sent**, in one transaction with its audit, and never given back, whatever came of the act: `perDay` is the most that is
   tried in 24 hours, also across a rule taken back and granted anew. A worker that is being ended is not ended twice.

@@ -229,7 +229,7 @@ const PERSONA_ACT: Record<string, string> = { choose: 'Chose who commands', save
 /** Why a rule of the owner's did not cover an act (H-10). */
 const UNCOVERED: Record<RuleWhy, string> = {
   'no-limit': 'the rule has no limit', changed: 'the rule would read otherwise now', 'used-up': 'as many as it, or all your rules together, allow in 24 hours were done',
-  'not-idle': 'the worker was not idle for long enough', 'in-use': 'something was on its way to the worker, it was being moved, or you were writing', task: 'the worker had a task',
+  'not-idle': 'the worker was not idle for long enough', 'in-use': 'something was on its way to the worker, or may wait in its prompt box, it was being moved, or you were writing', task: 'the worker had a task',
   asked: 'a card about the worker or a prompt for it waits, you said no to one, or work of its that a restart cut was left there', running: 'what the worker started may still be at work',
   'not-allowed': 'that worker is not hers to end: «drives every worker» is off',
 };

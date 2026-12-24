@@ -280,7 +280,7 @@ test('H-10 AC-5: a rule without its limit is refused with the card, and nobody b
   } finally { await f.done(); }
 });
 
-test('H-10 AC-2: a worker into which a message of the owner\'s is on its way is asked about, however long that takes and whichever hub took it, until somebody says what became of it', async () => {
+test('H-10 AC-2: a worker into which a message of the owner\'s is on its way is asked about, however long that takes and whichever hub took it, until somebody says what became of it; and for as long where nobody can tell, or it was typed and not taken', async () => {
   const f = await fleet({ hold: ['session.marked'] });
   try {
     const rule = `/api/cards/${await f.heard(asks('End w?', 's-n1'), 'end')}/rule`;
@@ -293,16 +293,25 @@ test('H-10 AC-2: a worker into which a message of the owner\'s is on its way is 
       return uncovered;
     };
     const done = async (session: string) => (await f.her<DoneUnderRule>('POST', '/api/cards', asks(`End ${session} by now?`, session))).body.done;
+    const kept = f.w.db.state('prompts.marks', (v) => v as { at: number });
+    // Its words may stand in the worker's prompt box still.
+    for (const [mark, status, result] of [['typed', 200, { accepted: false }], ['unknown', 409, { unknown: true }]] as const) {
+      const sent = f.me('POST', '/api/sessions/s2/prompt', { words: 'and the shop', mark });
+      await until('its computer to be given it', () => f.n1.held.length === 1);
+      f.n1.send({ t: 'rpc.result', id: f.n1.held.pop()!.id, ok: true, result });
+      assert.deepEqual([(await sent).status, await asked('s2'), f.ended()], [status, 'in-use', []], mark);
+      kept.set(mark, { ...kept.get(mark)!, at: Date.now() - MARK_LATE_MS });
+    }
     const sent = f.me('POST', '/api/sessions/s2/prompt', { words: 'and the shop', mark: 'm1' });
     await until('its computer to be given it', () => f.n1.held.length === 1);
     assert.deepEqual([await asked('s2'), f.ended()], ['in-use', []]);
     f.n1.send({ t: 'rpc.result', id: f.n1.held[0].id, ok: true, result: { accepted: true } });
     assert.deepEqual([(await sent).status, await done('s2'), f.ended()], [200, true, ['s2']]);
     // One that the hub before this one took, which never said what became of it: its page sends it again for as long as it still goes in.
-    const kept = f.w.db.state('prompts.marks', (v) => v as object), at = Date.now();
-    kept.set('m2', { session: 's-n1', at, words: 'x' });
+    const at = Date.now(), m2 = { session: 's-n1', at, words: 'x' };
+    kept.set('m2', m2);
     assert.deepEqual([await asked('s-n1'), f.ended()], ['in-use', ['s2']]);
-    kept.set('m2', { session: 's-n1', at: at - MARK_LATE_MS, words: 'x' });
+    kept.set('m2', { ...m2, at: at - MARK_LATE_MS });
     assert.deepEqual([await done('s-n1'), f.ended()], [true, ['s2', 's-n1']]);
   } finally { await f.done(); }
 });
