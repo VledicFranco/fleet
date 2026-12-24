@@ -55,5 +55,7 @@ test('O-4 AC-5: a hub from before it is said to count nothing yet, any other ref
   assert.deepEqual(older, { failed: true, text: 'this hub counts nothing yet (it runs an older release)' });
   assert.equal((await asked(() => { throw new Error('400: until is a day, such as 2026-12-24'); }).call()).text, '400: until is a day, such as 2026-12-24');
   assert.match(asked().says, /A tool of yours that the hub refused is in calls and in yourTools too: never add the two up\./);
+  assert.match(asked().says, /The refused of POST \/api\/sessions\/:id\/prompt hold also the owner's messages of which nobody can tell whether they arrived/);
+  assert.match(asked().says, /none, as a feature and a route, is an address Fleet does not have; the page's own login is a route of no feature\./);
   assert.match(asked().says, /other, in any list, is what has no name Fleet knows now \(it can be another server's tool, or one of a plugin that is not connected\), and every new name past the 200 a day's list holds\./);
 });

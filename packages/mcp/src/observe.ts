@@ -46,6 +46,8 @@ export function registerObserveTools(server: McpServer, c: FleetClient): void {
 
   tool('fleet_counts', 'What failed in Fleet, what it refused and which tools you used, in numbers by day, the newest day first. Look here when the owner asks what goes wrong or how often, and before you say that something fails often or never. '
     + 'calls: requests the hub answered with an error, by feature, route and who asked (by: human is the owner or their page, supervisor you, system a session with its vault token, nobody a caller with no credential). refused: turned down, which is mostly Fleet working as it should (not allowed, not found, or a part that is off or busy); failed: a fault. '
+    + 'The refused of POST /api/sessions/:id/prompt hold also the owner\'s messages of which nobody can tell whether they arrived: a computer that takes such a message and never answers shows there, not under failed. '
+    + 'none, as a feature and a route, is an address Fleet does not have; the page\'s own login is a route of no feature. '
     + 'failures: things Fleet tried by itself and could not do, by kind. yourTools: your own tool calls, by how they ended. '
     + 'other, in any list, is what has no name Fleet knows now (it can be another server\'s tool, or one of a plugin that is not connected), and every new name past the 200 a day\'s list holds. '
     + 'A tool of yours that the hub refused is in calls and in yourTools too: never add the two up. '
