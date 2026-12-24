@@ -11,8 +11,8 @@ import { ADDED_KINDS, WAIT_KINDS, type Workstream, type WorkstreamEntry } from '
 import type { FleetClient } from './client.ts';
 import { registrar } from './register.ts';
 
-/** What she does with one that came back (V-13). Once told, only a new entry or a new plan makes it come back again: so she writes. */
-const CAME_BACK = 'One that came back to you, by an event workstream.due (the day it waited for has come) or workstream.quiet (nothing was written on it for 3 whole days): take its next step, set a new one with fleet_workstream_next, or, when only the owner can decide, ask them with fleet_card_ask, unless a card of it waits already. Write on it what you did: it comes back for that day or that silence only once. Then settle the event as attached to it.';
+/** What she does with one that came back (V-13). Once told, only a new entry or a new plan makes it come back again within 90 days: so she writes. */
+const CAME_BACK = 'One that came back to you, by an event workstream.due (the day it waited for has come) or workstream.quiet (nothing was written on it for 3 whole days): take its next step, set a new one with fleet_workstream_next, or, when only the owner can decide, ask them with fleet_card_ask, unless a card of it waits already. Write on it what you did: it does not come back for the same day, and for the same silence only after 90 days. Then settle the event as attached to it, before you close it if that is the step: a closed one takes no event.';
 /** The last thing that happened, as the list shows it: `fleet_workstream` has it whole. */
 const LAST_MAX = 200;
 const id = z.number().int().min(1);
@@ -61,7 +61,7 @@ export function registerWorkstreamTools(server: McpServer, c: FleetClient): void
     return { id: ws, added: e.kind, at: e.at, outside: e.outside ?? false };
   });
 
-  tool('fleet_workstream_next', 'Set a workstream\'s next step and what it waits for. A new step replaces both: leave `waits` out when it waits for nothing. null clears. One that waits for a day comes back to you by itself as that day begins for the owner, as an event workstream.due: nothing else has to remind you. `parent` puts it under another workstream, or with null on its own. ' + OWN_WORDS, {
+  tool('fleet_workstream_next', 'Set a workstream\'s next step and what it waits for. A new step replaces both: leave `waits` out when it waits for nothing. null clears. One that waits for a day comes back to you by itself as that day begins for the owner, as an event workstream.due: nothing else has to remind you. Each day does so once: the same day set again does not. `parent` puts it under another workstream, or with null on its own. ' + OWN_WORDS, {
     id,
     next: z.string().nullable().optional().describe('one step (at most 300 characters)'),
     waits: z.object({ kind: z.enum(WAIT_KINDS), what: z.string().describe('who or which document, named in a few words of yours and never quoted (at most 200 characters), or the day as YYYY-MM-DD') }).nullable().optional(),

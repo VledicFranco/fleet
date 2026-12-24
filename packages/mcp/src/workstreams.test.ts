@@ -57,12 +57,15 @@ test('each tool calls its route, and the request never says who is speaking', as
 });
 
 test('V-13 AC-8: the tool that sets what a workstream waits for says that a day brings it back to her by itself', () => {
-  assert.match(tools(() => record).says.get('fleet_workstream_next')!, /waits for a day comes back to you by itself as that day begins for the owner/);
+  const says = tools(() => record).says.get('fleet_workstream_next')!;
+  assert.match(says, /waits for a day comes back to you by itself as that day begins for the owner/);
+  assert.match(says, /the same day set again does not\./, 'nor that it does so more than once');
 });
 
 test('V-13 AC-9: the tool that shows one workstream says what to do with one that came back: its next step, a new one, or a card for the owner unless one of it waits already', () => {
   const says = tools(() => record).says.get('fleet_workstream')!;
   assert.match(says, /One that came back to you, by an event workstream\.due .+ or workstream\.quiet .+: take its next step, set a new one with fleet_workstream_next, or, .+, ask them with fleet_card_ask, unless a card of it waits already\./);
+  assert.match(says, /settle the event as attached to it, before you close it/, 'the hub refuses an event for a closed one');
 });
 
 test('the mark of outside words is never lost on the way: every tool that takes words knows it, and passes it to the hub', async () => {
