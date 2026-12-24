@@ -15,7 +15,7 @@ test('E-12 AC-1 AC-2 AC-3: a webhook has Fleet tell Lysica in her terminal, with
   test.setTimeout(300_000);
   const f = await Fleet.start({ nodes: ['alpha'], hubEnv: { FLEET_LYSICA_KEEP: 'on' } });
   // Its kind is a sender's own word too, in the form a kind has (small letters): nothing it wrote may be in the note, in any case.
-  const outside = JSON.stringify({ type: 'planted.now', timestamp: '2027-01-01T00:00:00Z', summary: PLANTED, data: { log: PLANTED } });
+  const outside = JSON.stringify({ type: 'planted.now', timestamp: '2026-01-01T00:00:00Z', summary: PLANTED, data: { log: PLANTED } });
   const bring = async (id: string) => {
     const t = String(Math.floor(Date.now() / 1000)), v1 = crypto.createHmac('sha256', key).update(`${id}.${t}.${outside}`).digest('base64');
     const r = await fetch(`${f.url}/api/webhooks/ci`, { method: 'POST', body: outside, headers: { 'content-type': 'application/json', 'webhook-id': id, 'webhook-timestamp': t, 'webhook-signature': `v1,${v1}` } });

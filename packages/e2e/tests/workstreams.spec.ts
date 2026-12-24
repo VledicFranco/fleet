@@ -35,7 +35,7 @@ test('a workstream opened through the tool keeps its timeline across a hub resta
   await call('fleet_workstream_add', { id, kind: 'decision', text: 'We go in person' });
   await call('fleet_workstream_add', { id, kind: 'event', text: 'The appointment is booked' });
   await call('fleet_workstream_add', { id, kind: 'note', text: 'Dear customer, bring two photos', outside: true });
-  await call('fleet_workstream_next', { id, next: 'Take the photos', waits: { kind: 'date', what: '2027-01-15' } });
+  await call('fleet_workstream_next', { id, next: 'Take the photos', waits: { kind: 'date', what: '2999-01-15' } });
 
   const before = await call('fleet_workstream', { id });
   expect(before.entries.map((e) => [e.kind, e.source, e.outside ?? false])).toEqual([['decision', 'lysica', false], ['event', 'lysica', false], ['note', 'lysica', true], ['plan', 'lysica', false]]);
@@ -44,7 +44,7 @@ test('a workstream opened through the tool keeps its timeline across a hub resta
   expect(await call('fleet_workstream', { id })).toEqual(before);
 
   const open = await call<{ workstreams: Shown[]; total: number }>('fleet_workstreams');
-  expect(open.workstreams.map((w) => [w.objective, w.next?.step, w.waits?.what, w.last?.text])).toEqual([['Renew the passports', 'Take the photos', '2027-01-15', 'The appointment is booked']]);
+  expect(open.workstreams.map((w) => [w.objective, w.next?.step, w.waits?.what, w.last?.text])).toEqual([['Renew the passports', 'Take the photos', '2999-01-15', 'The appointment is booked']]);
   expect(JSON.stringify(open), 'somebody else\'s words are not in the list').not.toContain('Dear customer');
 
   for (const [name, args] of [['fleet_workstream_open', { objective: 'Dear customer', done: 'x' }], ['fleet_workstream_next', { id, next: 'Dear customer' }], ['fleet_workstream_close', { id, lesson: 'Dear customer, bring two photos' }]] as const) {
