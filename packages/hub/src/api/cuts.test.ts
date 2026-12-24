@@ -274,9 +274,10 @@ test('a task\'s worker that waits for the owner after two cuts is not sent back 
   }, { more: { tasks: true }, node: { results } });
 });
 
-test('the owner\'s yes that the session has not heard yet is not typed once they stopped it, or its task ended, also where the stop did not go through', async () => {
+test('the owner\'s yes that the session has not heard yet is not typed once they stopped it, its task ended or it ended by itself, also where the stop did not go through', async () => {
   for (const [end, why] of [[(w: World) => w.hub.audit('human', 'kill', { sessionId: ID, nodeId: 'n1' }, { failed: 'its computer said no' }), 'somebody had stopped it'],
-    [(w: World) => { w.hub.event({ kind: 'task.canceled', actor: 'system', sessionId: ID, nodeId: 'n1', data: {} }); }, 'its task has ended']] as Array<[(w: World) => void, string]>) {
+    [(w: World) => { w.hub.event({ kind: 'task.canceled', actor: 'system', sessionId: ID, nodeId: 'n1', data: {} }); }, 'its task has ended'],
+    [(_: World, n: Node) => says(n, 'session.exited', { exitCode: 1, requested: false }), 'it ended']] as Array<[(w: World, n: Node) => void, string]>) {
     await run(async (w, n) => {
       const card = await cutTwice(w, n);
       n.session('busy');
@@ -284,7 +285,8 @@ test('the owner\'s yes that the session has not heard yet is not typed once they
       w.cards!.answer(card.id, 'go-on', 'human');
       await w.cards!.tick();
       assert.equal(w.cards!.get(card.id).told, 'waiting');
-      end(w);
+      end(w, n);
+      await n.heard();
       assert.deepEqual([w.cards!.get(card.id).told, w.cards!.get(card.id).untold, w.cards!.get(card.id).answer?.option], ['lost', why, 'go-on']);
       n.session('idle');
       await until('it to be idle', () => w.hub.sessions.get(ID)?.state === 'idle');
@@ -325,8 +327,10 @@ const readyAgain = async (w: World, n: Node) => {
   await w.cards!.tick();
 };
 
-test('the owner\'s yes that has not been heard stands while the session is given other work, for days too; stopped after that, it is not typed as the session comes back, also where the stop was refused', async () => {
-  for (const went of [{}, { failed: 'its computer said no' }]) await run(async (w, n) => {
+test('the owner\'s yes that has not been heard stands while the session is given other work, for days too; stopped after that, or ended by itself, it is not typed as the session comes back, also where the stop was refused', async () => {
+  const stop = (went: object) => (w: World) => w.hub.audit('human', 'kill', { sessionId: ID, nodeId: 'n1' }, { ...went });
+  for (const [end, why] of [[stop({}), 'somebody had stopped it'], [stop({ failed: 'its computer said no' }), 'somebody had stopped it'],
+    [(_: World, n: Node) => says(n, 'session.exited', { exitCode: 1, requested: false }), 'it ended']] as Array<[(w: World, n: Node) => void, string]>) await run(async (w, n) => {
     const card = await cutTwice(w, n);
     await yesUnheard(w, n, card.id);
     takes(n, 'do this first');
@@ -334,8 +338,9 @@ test('the owner\'s yes that has not been heard stands while the session is given
     w.db.state('cuts', (v) => v as { heard: number }).update(ID, (v) => ({ ...v!, heard: v!.heard - 48 * 3_600_000 }));
     w.cuts!.tick();
     assert.equal(w.cards!.get(card.id).told, 'waiting', 'other work takes no answer of the owner\'s back');
-    w.hub.audit('human', 'kill', { sessionId: ID, nodeId: 'n1' }, went);
-    assert.deepEqual([w.cards!.get(card.id).told, w.cards!.get(card.id).untold], ['lost', 'somebody had stopped it']);
+    end(w, n);
+    await n.heard();
+    assert.deepEqual([w.cards!.get(card.id).told, w.cards!.get(card.id).untold], ['lost', why]);
     await readyAgain(w, n);
     assert.equal(typed(n), 1, 'the first cut\'s note alone');
     w.cuts!.tick();

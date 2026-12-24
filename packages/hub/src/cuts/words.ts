@@ -38,6 +38,7 @@ export const leftWhy = (why: LeftWhy): string => LEFT[why];
 
 const ASKED: Record<AskedWhy, string> = {
   twice: 'What it does may be what brings its computer down, so Fleet does not start it a third time by itself.',
+  undecided: 'You had not said yes to going on after the restart before this one, so this one is yours to decide too.',
   'long-ago': 'It came back more than an hour ago, while no hub was there to have it go on: things may have moved on since.',
   'switched-off': 'You had Fleet type nothing by itself to have a session go on (FLEET_ROTATE_RESUME_PROMPT is empty).',
 };

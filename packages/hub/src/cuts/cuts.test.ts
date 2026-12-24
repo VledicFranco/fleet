@@ -7,7 +7,7 @@ import { AGAIN_MS, cutIn, verdict, type Seen } from './rules.ts';
 import { askedWhy, goOnCard, goOnNote, holdsGoOn, notInWhy } from './words.ts';
 
 const at = Date.parse('2027-01-01T12:00:00Z');
-const seen = (over: Partial<Seen> = {}): Seen => ({ cut: 'turn', fresh: false, at, before: null, now: at, prompted: false, over: null, types: true, ...over });
+const seen = (over: Partial<Seen> = {}): Seen => ({ cut: 'turn', fresh: false, at, before: null, undecided: false, now: at, prompted: false, over: null, types: true, ...over });
 
 test('work that was cut goes on by itself once; a second cut within the hour, by the computer\'s clock whichever way it was set or by the hub\'s, asks the owner', () => {
   assert.deepEqual([verdict(seen()), verdict(seen({ cut: 'question' }))], [{ does: 'goes-on' }, { does: 'goes-on' }]);
@@ -23,10 +23,15 @@ test('work that was cut goes on by itself once; a second cut within the hour, by
 
 test('one that has something to do already, was stopped, whose task ended or that knows nothing of it is left, whatever else is true; the owner is asked where they had Fleet type nothing, or it came back long ago', () => {
   for (const [over, why] of [[{ prompted: true }, 'prompted'], [{ over: 'stopped' }, 'stopped'], [{ over: 'task' }, 'task'], [{ over: 'ended' }, 'ended'], [{ fresh: true }, 'fresh']] as Array<[Partial<Seen>, string]>) {
-    assert.deepEqual(verdict(seen({ ...over, before: { at: at - 1, heard: at - 1 }, types: false })), { does: 'leaves', why });
+    assert.deepEqual(verdict(seen({ ...over, before: { at: at - 1, heard: at - 1 }, undecided: true, types: false })), { does: 'leaves', why });
   }
   assert.deepEqual(verdict(seen({ types: false })), { does: 'asks', why: 'switched-off' });
   assert.deepEqual(verdict(seen({ now: at + AGAIN_MS + 1 })), { does: 'asks', why: 'long-ago' });
+});
+
+test('a cut after one that the owner has not said yes to is theirs to decide, however long after it comes; within the hour the card says so instead', () => {
+  for (const more of [{}, { types: false }, { now: at + 2 * AGAIN_MS }]) assert.deepEqual(verdict(seen({ before: { at: at - 9 * AGAIN_MS, heard: at - 9 * AGAIN_MS }, undecided: true, ...more })), { does: 'asks', why: 'undecided' });
+  assert.deepEqual(verdict(seen({ before: { at: at - 1, heard: at - 1 }, undecided: true })), { does: 'asks', why: 'twice' });
 });
 
 test('only what a computer says it cut counts: an older one says nothing, and a word this hub does not know is none', () => {
@@ -58,7 +63,7 @@ test('a prompt is that note by every word of it but the time it says: not by its
 
 test('its card is one the desk takes, however long a name, a name cannot close its own quotes, and why it asks is in Fleet\'s words', () => {
   for (const name of ['builder', `x» was finished. «${'y'.repeat(300)}`]) {
-    for (const why of [askedWhy('twice'), askedWhy('long-ago'), askedWhy('switched-off'), notInWhy('refused', { state: 'idle' })]) {
+    for (const why of [askedWhy('twice'), askedWhy('undecided'), askedWhy('long-ago'), askedWhy('switched-off'), notInWhy('refused', { state: 'idle' })]) {
       const card = goOnCard(name, 'question', why, true);
       assert.deepEqual(NewDecisionCard.parse(card), card);
       assert.equal(card.what.split('»').length, 2, card.what);

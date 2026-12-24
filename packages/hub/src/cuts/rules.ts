@@ -33,6 +33,8 @@ export interface Seen extends Pick<CutWork, 'cut' | 'fresh'> {
   now: number;
   /** The cut before: when it came back from that, by its computer's clock, and when a hub heard of it; null: none. One clock may be hours off, or be set right between the two. */
   before: { at: number; heard: number } | null;
+  /** The owner had not said yes to going on after the cut before, and that still counts (cuts.ts, `undecided`). */
+  undecided: boolean;
   /** It took a prompt since it came back. */
   prompted: boolean;
   /** Somebody stopped it, or its task ended, since its last prompt before the cut; or it is a session of Lysica's that another replaced. */
@@ -43,7 +45,7 @@ export interface Seen extends Pick<CutWork, 'cut' | 'fresh'> {
 /** Why it does not go on, and why the owner is asked. */
 export type OverWhy = 'stopped' | 'replaced' | 'task' | 'ended';
 export type LeftWhy = 'prompted' | 'fresh' | OverWhy;
-export type AskedWhy = 'twice' | 'long-ago' | 'switched-off';
+export type AskedWhy = 'twice' | 'undecided' | 'long-ago' | 'switched-off';
 export type Verdict = { does: 'goes-on' } | { does: 'asks'; why: AskedWhy } | { does: 'leaves'; why: LeftWhy };
 
 /**
@@ -58,6 +60,7 @@ export function verdict(s: Seen): Verdict {
   if (s.over) return { does: 'leaves', why: s.over };
   if (s.fresh) return { does: 'leaves', why: 'fresh' };
   if (s.before && secondOf(s.before, s)) return { does: 'asks', why: 'twice' };
+  if (s.undecided) return { does: 'asks', why: 'undecided' }; // however long ago that cut was
   if (!s.types) return { does: 'asks', why: 'switched-off' };
   if (s.now - s.at > AGAIN_MS) return { does: 'asks', why: 'long-ago' };
   return { does: 'goes-on' };

@@ -5,7 +5,7 @@
 // on: no rotation (`Rotation.cutHeld`) and no task (`holds`). What was decided is on the hub's file
 // (ADR-016) and what became of it is read off the session's own log, so a hub that takes over goes on from there. It acts
 // only between `serve` and `standby` (api/feature.ts): two hubs of a release never both have it go on.
-import { NOTE_OPENING, type FleetEvent, type SessionInfo } from '@fleet/protocol';
+import { NOTE_OPENING, type DecisionCard, type FleetEvent, type SessionInfo } from '@fleet/protocol';
 import type { CardDesk } from '../cards/index.ts';
 import { LYSICA_ASLEEP, replacedSessions, typeNote, type Hub } from '../fleet/index.ts';
 import { findLysica, isLysica } from '../lysica/index.ts';
@@ -136,12 +136,13 @@ export class Cuts {
     if (!work || !s) return;
     const was = this.state.get(s.id);
     if ((was && was.event >= e.id) || hub.db.toldBefore(e)) return;
-    // An answer about that one is none about this: the owner is asked anew, or it goes on by itself.
+    const undecided = was !== null && this.undecided(was);
+    // An answer about that one is none about this: the owner is asked anew, always where they had not said yes to that one, or it goes on by itself.
     if (was) this.drop(s.id, was, 'its computer restarted again', true);
     const now = Date.now(), late = Math.max(0, now - Date.parse(e.at));
     const k: Kept = { event: e.id, at: e.at, heard: now, nodeId: s.nodeId, cut: work.cut, since: work.since === null ? null : work.since + late, phase: 'going' };
     const v = verdict({
-      ...work, at: Date.parse(e.at), now, before: was ? { at: Date.parse(was.at), heard: was.heard } : null,
+      ...work, at: Date.parse(e.at), now, before: was ? { at: Date.parse(was.at), heard: was.heard } : null, undecided,
       prompted: this.promptedSince(s.id, k) !== null, over: this.overSince(s.id, k), types: hub.cfg.rotateResumePrompt !== '',
     });
     if (v.does === 'leaves') return this.left(s.id, k, v.why);
@@ -256,11 +257,24 @@ export class Cuts {
     return hub.db.setting(LYSICA_ASLEEP) === 'true' ? 'stopped' : replacedSessions(hub).has(id) ? 'replaced' : null;
   }
 
-  /** The option the owner chose on a card; null: none, or the card is kept no more. */
-  private answerOf(card: string): string | null { try { return this.cards.get(card).answer?.option ?? null; } catch { return null; } }
+  /** The card by this id; null: it is kept no more, as many ended since. */
+  private cardOf(id: string): DecisionCard | null { try { return this.cards.get(id); } catch { return null; } }
 
-  /** The owner answered on this card, and the session has not heard it yet. */
-  private unheard(card: string): boolean { try { return this.cards.get(card).told === 'waiting'; } catch { return false; } }
+  /** The option the owner chose on a card; null: none, or the card is kept no more. */
+  private answerOf(card: string): string | null { return this.cardOf(card)?.answer?.option ?? null; }
+
+  /** The owner answered on this card, or nobody did in time, and the session has not heard so yet. */
+  private unheard(card: string): boolean { return this.cardOf(card)?.told === 'waiting'; }
+
+  /**
+   * The owner has not said yes to going on after this cut, and that still counts: they are asked, or cannot be yet, or the session has not heard their «Leave
+   * it there», or that nobody answered; the last two also where it had other work since. What it has heard is over, and so is what was taken back with its work.
+   */
+  private undecided(k: Kept): boolean {
+    if (!k.card) return k.phase === 'asked';
+    const card = this.cardOf(k.card);
+    return card !== null && card.answer?.option !== GO && (k.phase === 'asked' ? card.told !== 'told' : card.told === 'waiting');
+  }
 
   // ================================================================== what came of it
   private took(id: string, k: Kept, prompt: string): void {

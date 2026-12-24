@@ -83,6 +83,18 @@ test('two cuts that a computer which was killed tells again, both of them, chang
   });
 });
 
+test('a third cut, hours later, that only the hub before wrote down takes the owner\'s open question back and asks anew, once, whatever that hub had done of it already', async () => {
+  for (const half of [false, true]) await run(async (w, n) => {
+    const first = await cutTwice(w, n), now = Date.now();
+    w.db.state('cuts', (v) => v as { at: string; heard: number }).update(ID, (v) => ({ ...v!, at: new Date(now - 7_200_000).toISOString(), heard: now - 7_200_000 }));
+    if (half) w.cards!.takeBack(first.id, 'its computer restarted again'); // it died in between
+    servedAfter(w, () => back(w, { cut: 'turn' }, now));
+    w.cuts!.tick();
+    await sleep(700);
+    assert.deepEqual([w.cards!.get(first.id).state, w.cards!.open().length, log(w, 'cut.asked').length, typed(n)], ['withdrawn', 1, 2, 1]);
+  });
+});
+
 test('a release that comes as the note is being typed types it no second time and asks nobody; where the word of it comes late, the card goes once it is there', async () => {
   for (const handedMs of [60_000, 0]) {
     const old = await cutWorld();
