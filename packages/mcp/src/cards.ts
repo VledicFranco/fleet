@@ -33,8 +33,8 @@ export function registerCardTools(server: McpServer, c: FleetClient): void {
       session: z.string().optional().describe('for session.stop: the worker'),
     }).strict().optional().describe('the act this card asks leave for, when it is one of these. A standing rule of the owner\'s may cover it: then it is done at once and the answer is state done, with no card and nothing to do again. A hub that refuses act (400) is older: ask without it'),
     rule: z.object({
-      idleHours: z.number().describe('how long a worker has done nothing, 12 to 720'), perDay: z.number().describe('how many in 24 hours, 1 to 10'), days: z.number().describe('how long the rule stands, 1 to 90'),
-    }).strict().optional().describe('with act session.stop: the limit of the rule you would keep to, were the owner to say yes for the next ones too, such as 24, 5 and 30. Fleet words it and offers it to them once they chose that option; the answer\'s rule says what became of it'),
+      idleHours: z.number().describe('how long a worker has done nothing, 12 to 720'), perDay: z.number().describe('how many in 24 hours, 1 to 10; all rules together do no more than 10'), days: z.number().describe('how long the rule stands, 1 to 90'),
+    }).strict().optional().describe('with act session.stop: the limit of the rule you would keep to, were the owner to say yes for the next ones too, such as 24, 5 and 30. Fleet words it and offers it to them once they chose that option; the answer\'s rule says what became of it. Never ask them for a rule yourself, and never look for a worker to end because a rule would cover it'),
   }, async (a) => {
     const act = a.act?.session === undefined ? a.act : { ...a.act, session: (await c.resolveSession(a.act.session)).id };
     const r = (await c.call<AskedCard | DoneUnderRule>('POST', '/api/cards', { ...a, ...(act ? { act } : {}) })).data;

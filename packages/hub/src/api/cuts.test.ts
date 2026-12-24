@@ -90,6 +90,7 @@ test('its card goes once the session is given something else to do or its work i
 test('nobody stopped by the owner, whose task ended, that knows nothing of its work or has other work is told anything, nor one another computer speaks of', async () => {
   const cases: Array<[string, (w: World, n: Node) => void, Record<string, unknown>?]> = [
     ['somebody had stopped it', (w) => { w.hub.audit('human', 'kill', { sessionId: ID, nodeId: 'n1' }, { failed: 'its computer went away' }); }],
+    ['somebody had stopped it', (w) => { w.hub.audit('supervisor', 'rule.act', { sessionId: ID, nodeId: 'n1' }, { rule: 'c1' }); }],
     ['its task has ended', (w) => { w.hub.event({ kind: 'task.canceled', actor: 'system', sessionId: ID, nodeId: 'n1', data: {} }); }],
     ['its conversation was not there to be resumed, so it starts anew and knows nothing of that work', () => {}, { fresh: true }],
   ];

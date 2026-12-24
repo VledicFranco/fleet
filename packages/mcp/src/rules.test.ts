@@ -31,7 +31,8 @@ test('H-10 AC-1 AC-4: she hears what became of the rule she drafted, and why one
   for (const [says, hears] of [[{ rule: 'offered' }, { rule: 'offered' }], [{ rule: 'refused' }, { rule: 'refused' }], [{ rule: 'standing', uncovered: 'used-up' }, { rule: 'standing', uncovered: 'used-up' }], [{ rule: 'not-allowed', uncovered: 'not-allowed' }, { rule: 'not-allowed', uncovered: 'not-allowed' }], [{ rule: 'PLANTED', uncovered: 'PLANTED' }, {}]]) {
     assert.deepEqual(await tools({ ...open, ...says }).call('fleet_card_ask', { ...card, act }), { ...open, already: false, ...hears });
   }
-  const { fleet_card_ask: _, ...shape } = Object.fromEntries(tools({}).shapes);
+  const { fleet_card_ask: asks, ...shape } = Object.fromEntries(tools({}).shapes);
+  assert.match((asks as Record<string, z.ZodType>).rule.description ?? '', /Never ask them for a rule yourself, and never look for a worker to end because a rule would cover it$/);
   assert.deepEqual(Object.keys(shape), ['fleet_card', 'fleet_rules', 'fleet_rule_take_back'], 'none grants a rule');
 });
 

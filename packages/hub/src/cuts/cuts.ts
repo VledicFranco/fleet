@@ -19,7 +19,7 @@ const RESUMED = 'session.resumed';
 /** Of what the log got while no hub looked for cuts, the newest so many are read: its first start finds every restart of months there. */
 const READ_AT_ONCE = 500;
 const PROMPT = ['hook.UserPromptSubmit'];
-const STOPS = ['audit.kill'], TASK_ENDS = ['task.solved', 'task.residual', 'task.canceled'], EXITS = ['session.exited'];
+const STOPS = ['audit.kill', 'audit.rule.act'], TASK_ENDS = ['task.solved', 'task.residual', 'task.canceled'], EXITS = ['session.exited'];
 /** What says, live, that a session has something else to do, or nothing any more. */
 const TELLING = new Set([...PROMPT, ...STOPS, ...TASK_ENDS, ...EXITS]);
 /** What its computer refused, with nothing typed (words stand in its prompt box, say), is offered again this soon. */
@@ -238,7 +238,7 @@ export class Cuts {
   }
 
   /**
-   * What ended its work since its last prompt: somebody's stop, also one that did not go through (its computer was going away), its task's end, or, since it came back, its own.
+   * What ended its work since its last prompt: somebody's stop, by hand or under a rule of the owner's, also one that did not go through (its computer was going away), its task's end, or, since it came back, its own.
    * Lysica's is none: her keeper starts her again in the same conversation, and ends her itself for a new charter, so her work and the question about it are still there (as her card is, cards/desk.ts).
    * Nor is that of a session its computer has not told this hub of yet: whose it is shows then.
    */

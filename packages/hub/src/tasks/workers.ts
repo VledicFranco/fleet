@@ -176,3 +176,15 @@ export class TaskWorkers {
     this.hub.audit('system', 'kill', { sessionId, nodeId: t.nodeId, accountId: (sessionId && this.hub.sessions.get(sessionId)?.accountId) || t.accountId }, { task: t.id, ...what });
   }
 }
+
+/**
+ * The one way a session is stopped for somebody: by hand, the owner's or Lysica's (api/sessions.ts), or under a rule of the owner's (standing-rules/).
+ * What becomes of a task's worker is settled first, as its end is told before the answer. Whose act it was the caller logs.
+ */
+export async function stopSession(hub: Hub, workers: TaskWorkers | undefined, s: Pick<SessionInfo, 'id' | 'nodeId'>): Promise<{ ok: true }> {
+  const didNothing = workers?.stoppedByHand(s.id);
+  try { return await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id }); } catch (e) {
+    if (e instanceof HttpError && e.unsent) didNothing?.();
+    throw e;
+  }
+}

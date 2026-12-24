@@ -6,6 +6,7 @@ import { WebSocket } from 'ws';
 import type { AskedCard, DoneUnderRule, FleetEvent, HubToBrowser, Rules, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { loadSecrets } from '../auth/index.ts';
 import { DRIVE_ALL } from '../rules/index.ts';
+import { cutTwice } from './cuts.testkit.ts';
 import { owner, until, world, type Refusal } from './world.testkit.ts';
 
 const HOUR = 3_600_000;
@@ -19,12 +20,12 @@ const asks = (what: string, session: string) => ({
 const bare = (what: string) => { const { act: _act, rule: _rule, ...card } = asks(what, ''); return card; };
 
 /** A hub with Lysica and two workers idle for two days, on a computer that says they take nothing; the three credentials, and a page. */
-async function fleet(o: { drive?: boolean; refuse?: Record<string, Refusal> } = {}) {
+async function fleet(o: { drive?: boolean; refuse?: Record<string, Refusal>; hold?: string[]; results?: Record<string, unknown> } = {}) {
   /** How much later than now it is for the two desks. */
   const late = { ms: 0 };
-  const w = await world(undefined, null, undefined, { humanActiveMs: 0 }, { cards: { now: () => Date.now() + late.ms }, tasks: true });
+  const w = await world(undefined, null, undefined, { humanActiveMs: 0 }, { cards: { now: () => Date.now() + late.ms }, tasks: true, cuts: true });
   if (o.drive !== false) w.db.setSetting(DRIVE_ALL, 'true');
-  const n1 = await w.node('idle', { refuse: o.refuse, results: { 'session.kill': { ok: true }, 'session.revive': { id: 's-n1', nodeId: 'n1', accountId: 'a2', name: 'w', role: 'worker', state: 'spawning', cwd: '/w' } } });
+  const n1 = await w.node('idle', { refuse: o.refuse, hold: o.hold, accounts: [{ id: 'a2', status: 'ready' }, { id: 'a3', status: 'ready' }], results: { ...o.results, 'session.kill': { ok: true }, 'session.revive': { id: 's-n1', nodeId: 'n1', accountId: 'a2', name: 'w', role: 'worker', state: 'spawning', cwd: '/w' } } });
   const stateAt = new Date(Date.now() - 48 * HOUR).toISOString();
   n1.session('idle', { id: 'her', name: 'Lysica', role: 'supervisor' });
   n1.session('idle', { stateAt });
@@ -174,6 +175,57 @@ test('H-10 AC-2: a no she has heard holds when she asks the very same question a
     await f.n1.heard();
     assert.equal((await f.her<DoneUnderRule>('POST', '/api/cards', asks('End w and s2?', 's3'))).body.done, true);
     assert.deepEqual(f.ended(), ['s3']);
+  } finally { await f.done(); }
+});
+
+test('H-10 AC-2: a worker whose work a restart cut, and that the owner said to leave there, is asked about: it is not idle for having nothing to do', async () => {
+  const f = await fleet();
+  try {
+    await f.me('POST', `/api/cards/${await f.heard(asks('End s2?', 's2'), 'end')}/rule`, { grant: true, words: WORDS });
+    const { id } = await cutTwice(f.w, f.n1);
+    await f.me('POST', `/api/cards/${id}/answer`, { option: 'leave' });
+    await until('it to hear that', () => f.w.cards!.get(id).told === 'told');
+    assert.deepEqual([(await f.her<AskedCard>('POST', '/api/cards', asks('End w?', 's-n1'))).body.uncovered, f.ended()], ['asked', []]);
+    assert.equal((await f.her<DoneUnderRule>('POST', '/api/cards', asks('End s2 now?', 's2'))).body.done, true, 'it says nothing about another');
+  } finally { await f.done(); }
+});
+
+test('H-10 AC-2: a worker the owner has just moved to another account is asked about, though it reads as idle until its computer says that it starts there', async () => {
+  const f = await fleet({ hold: ['session.handoff'] });
+  try {
+    await f.me('POST', `/api/cards/${await f.heard(asks('End w?', 's-n1'), 'end')}/rule`, { grant: true, words: WORDS });
+    const moved = f.me<SessionInfo>('POST', '/api/sessions/s2/handoff', { accountId: 'a3' });
+    await until('the move to be under way', () => f.n1.held.length === 1);
+    assert.equal(f.w.hub.sessions.get('s2')!.state, 'idle');
+    assert.deepEqual([(await f.her<AskedCard>('POST', '/api/cards', asks('End s2?', 's2'))).body.uncovered, f.ended()], ['in-use', []]);
+    f.n1.send({ t: 'rpc.result', id: f.n1.held[0].id, ok: true, result: { ...f.w.hub.sessions.get('s2')!, accountId: 'a3', state: 'spawning' } });
+    assert.equal((await moved).body.state, 'spawning');
+  } finally { await f.done(); }
+});
+
+test('H-10 AC-6: a task\'s worker that a rule ends while Fleet\'s own stop of it is not answered is told as ended under the rule alone', async () => {
+  const t = new Date(Date.now() - 48 * HOUR).toISOString();
+  const worker = (state: SessionInfo['state']) => ({ id: 's-task', nodeId: 'n1', accountId: 'a2', name: 'task-1', cwd: '/t', role: 'worker', state, createdAt: t, updatedAt: t, stateAt: t, cols: 80, rows: 24, autoRotate: true, grant: 'observe' });
+  const hold = ['session.kill'], f = await fleet({ hold, results: { 'workdirs.resolve': { cwd: '/t' }, 'session.spawn': worker('idle') } });
+  try {
+    f.w.tasks!.start();
+    await f.me('POST', `/api/cards/${await f.heard(asks('End w?', 's-n1'), 'end')}/rule`, { grant: true, words: WORDS });
+    assert.equal((await f.me('POST', '/api/tasks', { objective: 'o', output: 'f', nodeId: 'n1', cwd: '/t', done: { kind: 'owner' } })).status, 200);
+    await f.w.tasks!.tick();
+    f.n1.send({ t: 'resources', reading: { at: t, tookMs: 1, node: { memMb: 1, totalMb: 2, cpuPct: 1, cores: 8, sessionsMb: 1, limitMb: null }, sessions: [{ sessionId: 's-task', memMb: 1, cpuPct: 0, procs: 1 }] } });
+    f.n1.send({ t: 'session', session: worker('idle') });
+    await f.n1.heard();
+    await f.me('POST', '/api/tasks/1/cancel');
+    await f.w.tasks!.tick();
+    await until('Fleet to ask for its stop', () => f.ended().length === 1);
+    hold.length = 0;
+    const done = await f.her<DoneUnderRule>('POST', '/api/cards', asks('End that worker?', 's-task'));
+    assert.deepEqual([done.body.done, f.ended()], [true, ['s-task', 's-task']]);
+    f.n1.send({ t: 'event', event: { at: new Date().toISOString(), nodeId: 'n1', sessionId: 's-task', accountId: 'a2', kind: 'session.exited', actor: 'system', data: { exitCode: 0, requested: true } } });
+    f.n1.send({ t: 'session', session: worker('exited') });
+    await f.n1.heard();
+    await f.w.tasks!.tick();
+    assert.deepEqual([f.w.db.tasks.owed(), f.log('audit.kill'), f.log('audit.rule.act').map((e) => [e.actor, e.sessionId])], [[], [], [['supervisor', 's-task']]]);
   } finally { await f.done(); }
 });
 

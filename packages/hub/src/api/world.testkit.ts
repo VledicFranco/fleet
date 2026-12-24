@@ -15,7 +15,7 @@ import { Hub, type HubConfig } from '../fleet/index.ts';
 import { MemoryFeed } from '../memory/index.ts';
 import { RuleDesk } from '../standing-rules/index.ts';
 import { Db } from '../store/index.ts';
-import { TaskRunner } from '../tasks/index.ts';
+import { stopSession, TaskRunner } from '../tasks/index.ts';
 import { hubFeatures } from './features.ts';
 import { createServer } from './server.ts';
 import type { LysicaDeps } from './lysica.ts';
@@ -43,7 +43,7 @@ export async function world(shared?: string, release: string | null = null, vaul
   // The runner's own timer is an hour away: a test ticks it by hand.
   const tasks = more.tasks ? new TaskRunner(hub, db.tasks, { tickMs: 3_600_000, log: () => {}, held: (id) => cuts?.holds(id) ?? false }) : null;
   // With the cards, as in parts.ts.
-  const rules = cards ? new RuleDesk(hub, { card: (id) => cards.find(id), waits: (id) => cards.shown().some((c) => c.asker.sessionId === id) }, { tickMs: 3_600_000, now: more.cards?.now }) : null;
+  const rules = cards ? new RuleDesk(hub, { card: (id) => cards.find(id), waits: (id) => (cuts?.holds(id) ?? false) || cards.shown().some((c) => c.asker.sessionId === id), stop: (s) => stopSession(hub, tasks?.workers, s) }, { tickMs: 3_600_000, now: more.cards?.now }) : null;
   rules?.serve();
   const feed = more.digest ? new MemoryFeed(hub, new MemoryStore(':memory:'), null, { retentionDays: 1, tickMs: 3_600_000 }) : null;
   const digest = feed ? new Digest(hub, feed.store) : undefined;

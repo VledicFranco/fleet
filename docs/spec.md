@@ -1042,7 +1042,7 @@ in `store/tasks.ts` (the hub's SQLite file).
     `its task is solved`, `its task ended unsolved` or `its task was canceled`. The first stop that does not go through is there too, once for each task
     and hub: `{task, failed}`; every other reason after it is in the hub's log only. No stop is written down where the session ended another way: before one
     was asked for, after its computer refused the last one or answered that it failed (also where the worker ends of it later), after its computer said of one that it was done and it was not, after the owner or Lysica
-    had the session stopped themself since Fleet last asked (their own `audit.kill` tells of it, and that hub asks for none in the 10 seconds or so after; where theirs never reached the computer
+    had the session stopped themself since Fleet last asked, or a standing rule did (their own `audit.kill`, or its `audit.rule.act`, tells of it, and that hub asks for none in the 10 seconds or so after; where theirs never reached the computer
     or was refused there, it changes nothing of what is told of Fleet's), or, where the
     owner wrote in it, after a stop that did not go through.
   - A task that ended while its worker was starting has it stopped once the start is answered; with that answer lost, once the
@@ -1321,20 +1321,21 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
   These are all the hub logs of a card (`CARD_LOG`, `packages/protocol/src/cardlog.ts`), and the page says each in plain words.
 
 ## Standing rules (H-10)
-The owner's yes to a kind of act, so that the next one is done and not asked (`docs/vision.md` D-3; what is still the owner's to say about them:
-[ADR-030](decisions/ADR-030-a-standing-rule-covers-only-acts-from-a-closed-list.md), proposed). Code: `packages/hub/src/standing-rules/` (the desk,
+The owner's yes to a kind of act, so that the next one is done and not asked (`docs/vision.md` D-3; why, and what the owner said yes to:
+[ADR-030](decisions/ADR-030-a-standing-rule-covers-only-acts-from-a-closed-list.md)). Code: `packages/hub/src/standing-rules/` (the desk,
 [README](../packages/hub/src/standing-rules/README.md)), routes in `api/rules.ts` and `api/cards.ts`, shapes in `packages/protocol/src/rules.ts`.
 - **What a rule may cover is a closed list** (`RULE_KINDS`): `session.stop`, to end an idle worker of one domain. An act of a kind in `PROTECTED_KINDS` (`money`,
   `message`: words to another person in the owner's name, `irreversible`, `outside-login`) is asked, and never gets a rule before H-11 (`rule: 'refused'`);
   `money` is refused as a card too (403). Any other kind is a 400.
-- **Every rule has its limit:** `{idleHours: 12 to 720, perDay: 1 to 10, days: 1 to 90}`, whole numbers, all three. Without it the request is refused (400), and
-  a rule found without one covers nothing (`problem: 'no-limit'`): the owner is asked.
+- **Every rule has its limit:** `{idleHours: 12 to 720, perDay: 1 to 10, days: 1 to 90}`, whole numbers, all three. All rules together do no more than 10 in 24 hours
+  (`RULES_PER_DAY`). Without its limit the request is refused (400), and a rule found without one covers nothing (`problem: 'no-limit'`): the owner is asked.
 - **Drafted on a card of Lysica's:** `POST /api/cards` with `act {kind: 'session.stop', option, session}` (`option`: the one that is the yes to it) and
   `rule`, the limit. The hub writes the rule's words from the act, the domain's name and the limit; no word of hers is in them. The answer's `rule` says what
   became of the draft: `offered` (once the owner chooses `option`), `standing` (one that can cover something stands already), `declined` (they said not now),
   `not-allowed` (she may end no worker there now: offered only once she may), `not-taken` (she asked this already: the first draft stays), `refused`.
 - **Offered** for 24 hours after the owner chose that option, to a kind and a domain only the newest, on no card asked before the last such rule was taken back, and only
-  while the supervisor may end a worker there (the switch «drives every worker», or one granted to her): last in the tray, counted by nothing. **Make it a rule** grants
+  while the supervisor may end a worker there (the switch «drives every worker», or one granted to her): last in the tray, counted by nothing, and, where the
+  card was answered in a panel that covers the tray (her page, her terminal's), in that card's place there until the panel is closed. **Make it a rule** grants
   it by the words on the page; if it would read otherwise by then, 409. **Not now** offers none for that kind and domain for 30 days. Only the owner's credentials do either.
 - **An act that a rule covers is done, not asked.** The next `POST /api/cards` of hers with such an `act` ends the worker and answers `{done: true, rule, session,
   used, perDay}`; no card is made. **A rule gives no power:** arbitration and the gate decide as on `DELETE /api/sessions/:id`. Where she may not end that worker (403
@@ -1342,10 +1343,11 @@ The owner's yes to a kind of act, so that the next one is done and not asked (`d
   already is the owner's to answer, and no rule goes past it. Nor past a no she has heard: when she asks the very same question again («The same question is not asked twice»), the last
   card of hers with it that the owner answered is looked at first, for as long as that card is kept. Where they chose any option but the yes to the act, an act the rule would cover is asked all the same
   (`asked`), and that no is from then on about the worker she names now too. Which option was the yes, that card's `act` says; where it had none, or its record is spent, it is the one with the label that the yes has now. A second request for a worker that is being ended is a 409. The use is counted, with its audit, before the act is sent, and stays counted.
+  The worker is stopped as by `DELETE /api/sessions/:id`: where a task that ended owes its stop, its end is told as the rule's alone («Tasks»), and for work of its that a restart cut it is a stop too.
 - **In any doubt it is asked,** and `uncovered` says why (`RULE_WHYS`): `no-limit`, `changed` (the domain is renamed or gone, or Fleet words the rule otherwise now),
-  `used-up`, `not-idle` (or its computer does not say since when; a restart of its Fleet does not start the time anew), `task`, `asked` (a card that named that worker waits, or the owner chose
-  otherwise on one: that no holds for as long as the worker is on record, also once the card is forgotten), `in-use` (something is on its way to it, or the
-  owner writes there), `running` (it takes more than 10% of a core with all it started, or its computer has not said what it takes), `not-allowed`.
+  `used-up` (by this rule, or by all together), `not-idle` (or its computer does not say since when; a restart of its Fleet does not start the time anew), `task`, `asked` (a card that named that worker waits, or the owner chose
+  otherwise on one: that no holds for as long as the worker is on record, also once the card is forgotten; or what becomes of work that a restart cut there is not settled, also where they said to leave it), `in-use` (something is on its way to it, a move
+  to another account was asked for in the last two minutes, or the owner writes there), `running` (it takes more than 10% of a core with all it started, or its computer has not said what it takes), `not-allowed`.
   Each is logged (`rule.refused`).
 - **A rule that can cover nothing any more** (`no-limit`, `changed`) keeps no other from being offered: the next card drafts it in the words of now, and granting that one
   ends the old one (`replaces` in its `audit.rule.grant`). There is never more than one for a kind and a domain.

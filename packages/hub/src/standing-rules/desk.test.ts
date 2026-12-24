@@ -101,11 +101,14 @@ test('H-10 AC-2: whatever the rule does not cover for certain is asked, with why
     ['not-idle', (w) => w.session('s2', { stateAt: new Date(w.clock.t - 24 * HOUR + 1).toISOString() })],
     ['not-idle', (w) => w.session('s2', { stateAt: undefined })],
     ['not-idle', (w) => w.session('s2', { state: 'busy' })],
+    ['not-idle', (w) => w.session('s2', { state: 'awaiting-permission' })],
+    ['not-idle', (w) => w.session('s2', { state: 'gate', gate: 'other' })],
     ['running', (w) => w.takes({ s1: 0, s2: RULES.quietCpuPct + 1 })],
     ['running', (w) => w.takes({ s1: 0, s2: null })],
     ['running', (w) => w.takes({ s1: 0 })],
     ['in-use', (w) => { w.hub.submitRefusal = () => 'she restarts'; }],
     ['in-use', (w) => w.hub.reported.delete('n1')],
+    ['in-use', (w) => w.hub.audit('system', 'handoff', { sessionId: 's2', nodeId: 'n1' }, { from: 'a1', to: 'a2' })],
     ['task', (w) => { w.hub.db.tasks.bySession = () => ({ id: 1 }) as never; }],
     ['asked', (w) => w.waits.add('s2')],
     ['asked', (w) => { w.ask('c2', 's2'); }],
@@ -119,6 +122,38 @@ test('H-10 AC-2: whatever the rule does not cover for certain is asked, with why
       assert.deepEqual([await w.act('s2'), w.killed, w.log('rule.refused').map((e) => e.data)], [{ uncovered: why }, [], [{ rule: 'c1', why }]], String(change));
     } finally { w.done(); }
   }
+});
+
+test('H-10 AC-2: a move to another account that is over, or was another worker\'s, keeps nobody from the rule', async () => {
+  const w = desk();
+  try {
+    w.granted();
+    w.hub.audit('human', 'handoff', { sessionId: 's1', nodeId: 'n1' }, { from: 'a1', to: 'a2' });
+    w.db.addEvent({ at: new Date(Date.now() - RULES.movingMs).toISOString(), kind: 'audit.handoff', actor: 'system', sessionId: 's2', nodeId: 'n1', accountId: 'a2', data: {} });
+    assert.equal((await w.act('s2') as { done?: true }).done, true);
+  } finally { w.done(); }
+});
+
+test('H-10 AC-2: all rules together end ten workers in 24 hours and no more, whatever each allows, also where two hubs count at once', async () => {
+  const names = ['The bakery', 'The shop'], w = desk(undefined, undefined, undefined, names.map((n) => domain(n.slice(4), n))), next = w.beside();
+  try {
+    const many = { ...LIMIT, perDay: 10 }, id = (i: number) => `w${i}`;
+    for (let i = 0; i < 12; i++) for (const at of [w, next]) at.session(id(i), { cwd: i < 6 ? '/bakery' : '/shop' });
+    for (const at of [w, next]) at.takes(Object.fromEntries(Array.from({ length: 12 }, (_, i) => [id(i), 0])));
+    for (const [card, worker] of [['c1', id(0)], ['c2', id(6)]]) {
+      w.ask(card, worker, many);
+      w.answer(card);
+      w.rules.grant(card, w.rules.list().offers[0].words, 'page-cookie');
+    }
+    for (let i = 0; i < 9; i++) assert.equal((await w.act(id(i)) as { done?: true }).done, true, id(i));
+    // The last one of the day, asked for on both hubs: each has looked before either counts.
+    let second: Promise<unknown> | undefined;
+    const first = await w.act(id(9), () => { second = next.act(id(10)); });
+    assert.deepEqual([first, (await second as { done?: true }).done], [{}, true]);
+    assert.deepEqual([w.rules.list().rules.map((r) => r.used), await w.act(id(9)), w.killed.length + next.killed.length], [[6, 4], { uncovered: 'used-up' }, 10], 'neither rule used up what it allows by itself');
+    w.clock.t += DAY;
+    assert.equal((await w.act(id(9)) as { done?: true }).done, true);
+  } finally { next.close(); w.done(); }
 });
 
 test('H-10 AC-2: another domain\'s worker is asked about, and one whose session is no worker, is gone or has ended is refused', async () => {
@@ -318,6 +353,7 @@ test('H-10 AC-2: the owner\'s no about a worker holds as long as that worker is 
     ['on this very question, its options in other words then', (w) => { w.ask('no', 's2'); w.db.state('rules.standing', (v) => v).delete('no'); w.answer('no', 'end'); w.heed('no', 's2', 'End it now'); }],
     ['on this very question, the yes under the id of the no now', (w) => { w.ask('no', 's3'); w.answer('no', 'keep'); w.heed('no', 's2', 'Leave it'); }],
     ['on a card whose options were others', (w) => { w.ask('no', 's2'); w.db.state('rules.standing', (v) => v).delete('no'); w.again('no', 's2', ['options']); w.answer('no', 'end'); }],
+    ['while this hub cannot read what its computer says of it', (w) => { w.ask('no', 's2'); w.answer('no', 'keep'); w.hub.unread.take('n1', { id: 's2', state: 'idle' } as never); w.hub.sessions.delete('s2'); w.clock.t += 40 * DAY; w.rules.tick(); w.hub.unread.forget('s2'); w.session('s2'); }],
     ['before its computer is back', (w) => { w.ask('no', 's2'); w.answer('no', 'keep'); w.hub.reported.delete('n1'); w.hub.sessions.delete('s2'); w.clock.t += 40 * DAY; w.rules.tick(); w.hub.reported.add('n1'); w.session('s2'); w.takes({ s2: 0 }); }],
   ];
   for (const [what, change] of cases) {

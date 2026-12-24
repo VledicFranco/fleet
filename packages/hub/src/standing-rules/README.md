@@ -1,7 +1,7 @@
 # `hub/src/standing-rules/` · what the owner said yes to once, and for the next ones too
 
-One desk for the owner's standing rules (roadmap H-10, [`docs/vision.md`](../../../../docs/vision.md) D-3; what is asked of the owner about them is
-[ADR-030](../../../../docs/decisions/ADR-030-a-standing-rule-covers-only-acts-from-a-closed-list.md), proposed): what a card of Lysica's proposes, what
+One desk for the owner's standing rules (roadmap H-10, [`docs/vision.md`](../../../../docs/vision.md) D-3; what the owner said yes to is
+[ADR-030](../../../../docs/decisions/ADR-030-a-standing-rule-covers-only-acts-from-a-closed-list.md)): what a card of Lysica's proposes, what
 the owner is offered once they answered it, their grant, the acts done under it, and taking it back. A sub-component of
 [`@fleet/hub`](../../README.md). It is not [`../rules/`](../rules/), which holds arbitration's pure functions: those say who may act, these say what need not be asked.
 
@@ -30,13 +30,14 @@ that one has done nothing, and all else, the hub reads from its own records.
 
 ## Ports
 The hub (`fleet/`: sessions, resources, domains, events, pages, `rpc`, and `noteRefusal`: whether something is on its way into a session), arbitration (`rules/`), its file through
-`db.state('rules.standing', …)` (ADR-016), the decision cards by two questions (`RulePorts`: a card by its id, whether one of a session's own waits;
-bound to the card desk in `parts.ts`, which knows nothing of rules), and the clock.
+`db.state('rules.standing', …)` (ADR-016), the clock, and three things it asks of others (`RulePorts`, bound in `parts.ts`; none of them knows of rules): a card by its id; whether
+something about a session waits, a card of its own (`cards/`) or what becomes of work a restart cut (`cuts/`); and to stop one, the way everybody's stop goes (`tasks/` `stopSession`).
 
 ## Domain
 - **A closed list.** `RULE_KINDS` has one kind, `session.stop`: end an idle worker of one domain. `PROTECTED_KINDS` (money, a message in the owner's name, what
   cannot be undone, a login outside) have no rule until the owner's device proves the tap (H-11): such a card is asked, and its rule refused. A kind nobody listed is a 400.
-- **No limit, no rule.** `idleHours`, `perDay` and `days` are all required, with bounds. A rule in the file whose limit does not read whole
+- **No limit, no rule.** `idleHours`, `perDay` and `days` are all required, with bounds, and all rules together do no more than `RULES_PER_DAY` in 24 hours: each domain has
+  a rule of its own, and the owner was told of ten workers a day. A rule in the file whose limit does not read whole
   stands with `limit: null` and does nothing: the owner is asked, and their page says why (AC-5).
 - **The owner grants the words they read.** Other words than the hub makes now are a 409. A domain renamed since, or a release that says a rule in other
   words, stops the rule (`changed`) until they grant one again: a rule that can cover nothing keeps no other from being offered, and ends as that one is granted.
@@ -50,7 +51,8 @@ bound to the card desk in `parts.ts`, which knows nothing of rules), and the clo
   says; without one (it named no act, or its record is spent) the option they chose must have the label that the yes has now, and any other counts as a no: one card more is
   the cheaper mistake. A later yes to the question lets a rule cover the next worker she asks it for, never one that a no is kept for.
 - **Every doubt asks** (`whyAsk`): the worker is not idle, not for long enough, or its computer does not say since when; a task has it; a card about it waits, or
-  the owner chose otherwise on one; something is on its way in, or the owner writes there; what it started takes more than a tenth of a core, or nobody can say what it takes.
+  the owner chose otherwise on one; a restart cut its work, and what becomes of that is open or was left there; something is on its way in, a move to another account was asked for
+  a moment ago (until its computer says that it starts there it reads as idle as before), or the owner writes there; what it started takes more than a tenth of a core, or nobody can say what it takes.
 - **The use is written before the act is sent**, in one transaction with its audit, and never given back, whatever came of the act: `perDay` is the most that is
   tried in 24 hours, also across a rule taken back and granted anew. A worker that is being ended is not ended twice.
 - **Taken back holds at once.** From the last look at the rule to the act nothing waits, and the count reads the rule again in the file, which
@@ -80,4 +82,4 @@ has done nothing is its computer's word (`stateAt`). A restart of its Fleet keep
 the worker still starts, begins anew: then the owner is asked, and the log says `not-idle`. A record this release cannot read does nothing and is on no list.
 
 ## Documentation
-This file says why, the spec says what, ADR-030 why the list is closed and what the owner decides about it.
+This file says why, the spec says what, ADR-030 why the list is closed and what the owner accepted with it.

@@ -1,6 +1,6 @@
 // What a rule is and when it covers an act (H-10), pure. Every check here fails to the owner: what is missing, unknown or not
 // understood is asked, never done.
-import { CardAct, RULE_KINDS, RuleLimit, type Actor, type DecisionCard, type HeldCredential, type ProtectedKind, type RuleKind, type RuleWhy } from '@fleet/protocol';
+import { CardAct, RULE_KINDS, RuleLimit, RULES_PER_DAY, type Actor, type DecisionCard, type HeldCredential, type ProtectedKind, type RuleKind, type RuleWhy } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 
 const HOUR_MS = 3_600_000;
@@ -15,6 +15,8 @@ export const RULES = {
   windowMs: DAY_MS,
   /** A rule that is over is kept this long: longer than a card asked before it ended can wait (30 days) and then be offered as a rule. */
   keptMs: 32 * DAY_MS,
+  /** So long after a move to another account was asked for it may still be under way: its computer has 60 s to answer one (fleet/hub.ts). */
+  movingMs: 2 * 60_000,
   /** A session that takes more CPU than this, in % of one core, has something at work, whatever its prompt box says. */
   quietCpuPct: 10,
 } as const;
@@ -132,9 +134,9 @@ export function offeredUntil(k: Kept, now: number): number {
   return until > now ? until : 0;
 }
 
-/** How many were done in the last 24 hours, by any rule of this kind and domain: one taken back and granted again starts at no new count. */
-export const usedLately = (all: ReadonlyMap<string, Kept>, what: What, now: number): number =>
-  [...all.values()].filter((k) => keyOf(k) === keyOf(what)).flatMap((k) => k.uses).filter((u) => !(now - Date.parse(u.at) >= RULES.windowMs)).length;
+/** How many were done in the last 24 hours, by any rule of this kind and domain, or by every rule (null): one taken back and granted again starts at no new count. */
+export const usedLately = (all: ReadonlyMap<string, Kept>, what: What | null, now: number): number =>
+  [...all.values()].filter((k) => what === null || keyOf(k) === keyOf(what)).flatMap((k) => k.uses).filter((u) => !(now - Date.parse(u.at) >= RULES.windowMs)).length;
 
 // ================================================================== what a rule covers
 /** What the hub sees of the worker, and of the rule, at the moment of the act. */
@@ -142,14 +144,18 @@ export interface Seen {
   now: number;
   /** The rule as it would read now; null: its domain is gone. */
   words: string | null;
+  /** What was done in the last 24 hours, under rules of this kind and domain and under all there are. */
   used: number;
+  usedByAll: number;
   /** Its state, and since when; undefined: its computer does not say. */
   state: string;
   stateAt: string | undefined;
   /** Something is on its way there, or the owner writes (fleet/note.ts `noteRefusal`). */
   hindered: boolean;
+  /** A move to another account was asked for a moment ago: its computer may not have said yet that it starts there. */
+  moving: boolean;
   tasked: boolean;
-  /** A card about it waits, or the owner chose otherwise on one (`holdsBack`). */
+  /** A card about it waits, what becomes of its cut work is not settled, or the owner chose otherwise on a card (`holdsBack`). */
   asked: boolean;
   /** What it takes of one core with all it started, by its computer's last word; null or undefined: not known. */
   cpuPct: number | null | undefined;
@@ -159,11 +165,11 @@ export interface Seen {
 export function whyAsk(rule: Pick<Kept, 'limit' | 'words'>, seen: Seen): RuleWhy | null {
   if (!rule.limit) return 'no-limit';
   if (seen.words === null || seen.words !== rule.words) return 'changed';
-  if (seen.used >= rule.limit.perDay) return 'used-up';
+  if (seen.used >= rule.limit.perDay || seen.usedByAll >= RULES_PER_DAY) return 'used-up';
   if (seen.state !== 'idle' || !(seen.now - Date.parse(seen.stateAt ?? '') >= rule.limit.idleHours * HOUR_MS)) return 'not-idle';
   if (seen.tasked) return 'task';
   if (seen.asked) return 'asked';
-  if (seen.hindered) return 'in-use';
+  if (seen.hindered || seen.moving) return 'in-use';
   return typeof seen.cpuPct === 'number' && seen.cpuPct <= RULES.quietCpuPct ? null : 'running';
 }
 

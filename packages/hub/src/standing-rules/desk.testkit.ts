@@ -26,7 +26,7 @@ export function desk(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-rules-')
   // As the owner has it who lets her end workers: a rule gives no such power by itself.
   if (db.setting(DRIVE_ALL) === null) db.setSetting(DRIVE_ALL, 'true');
   const sent: HubToBrowser[] = [];
-  /** Workers whose own card waits. */
+  /** Workers about whom something waits: their own card, or their cut work. */
   const waits = new Set<string>();
   const iso = (ago = 0) => new Date(clock.t - ago).toISOString();
   const w = {
@@ -34,7 +34,7 @@ export function desk(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-rules-')
     /** What the computer does with a stop. */
     kill: async (): Promise<unknown> => ({ ok: true }),
     waits,
-    rules: new RuleDesk(hub, { card: (id) => cards.get(id) ?? null, waits: (id) => waits.has(id) }, { now: () => clock.t, tickMs: 3_600_000 }),
+    rules: new RuleDesk(hub, { card: (id) => cards.get(id) ?? null, waits: (id) => waits.has(id), stop: (s) => hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id }) }, { now: () => clock.t, tickMs: 3_600_000 }),
     /** A worker in the bakery's folder that has done nothing for two days, unless said otherwise. */
     session: (id = 's1', over: Partial<SessionInfo> = {}) => {
       const s = { id, nodeId: 'n1', accountId: 'a1', role: 'worker', name: id, cwd: '/bakery/site', state: 'idle', createdAt: iso(3 * DAY), stateAt: iso(2 * DAY), ...over } as SessionInfo;

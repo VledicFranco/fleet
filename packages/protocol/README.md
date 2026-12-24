@@ -44,7 +44,7 @@ when the two disagree, this package wins.
     `CardAsker`, `CardState`, `OutsideWords` and `CARD_LIMITS`; and what the hub logs of a card (`src/cardlog.ts`): `CARD_AUDITS`,
     `CARD_EVENTS`, `CARD_LOG`, which the page has words for;
   - the owner's standing rules (`src/rules.ts`, H-10): what one may cover and what none may (`RULE_KINDS`, `PROTECTED_KINDS`), the act a card names (`CardAct`), its
-    limit (`RuleLimit`, all of it required), `StandingRule`, `RuleOffer`, `Rules`, what the supervisor hears (`DraftSaid`, `DoneUnderRule`) and `HeldCredential`; and what the
+    limit (`RuleLimit`, all of it required; `RULES_PER_DAY` for all rules together), `StandingRule`, `RuleOffer`, `Rules`, what the supervisor hears (`DraftSaid`, `DoneUnderRule`) and `HeldCredential`; and what the
     hub logs of a rule and why one did not cover an act (`src/rulelog.ts`): `RULE_AUDITS`, `RULE_EVENTS`, `RULE_LOG`, `RULE_WHYS`;
   - the one reader of a number in a process's environment (`src/env.ts`): `numberEnv`, with the rule it must keep (`NumberRule`);
   - the frame codec, keys, names, what a session waits for and how a prompt it took is read, below;

@@ -3,22 +3,24 @@
 // request names a worker, and nothing else in it counts. Everything is read from the hub's file at the moment it is needed (ADR-016), so
 // a rule taken back holds for the next act whichever hub took it. It acts only between `serve` and `standby`. Why: README.md.
 import {
-  DEFAULT_DOMAIN, type Actor, type AskedCard, type CardAct, type DecisionCard, type DoneUnderRule, type DraftSaid, type FleetEvent, type HeldCredential,
+  DEFAULT_DOMAIN, RULES_PER_DAY, type Actor, type AskedCard, type CardAct, type DecisionCard, type DoneUnderRule, type DraftSaid, type FleetEvent, type HeldCredential,
   type HubToBrowser, type NewFleetEvent, type RuleKind, type RuleLimit, type RuleOffer, type Rules, type RuleWhy, type SessionInfo, type StandingRule,
 } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { noteRefusal, outcome, type Hub } from '../fleet/index.ts';
 import { arbitrate, DRIVE_ALL } from '../rules/index.ts';
 import type { FeatureState } from '../store/index.ts';
-import { bars, endOf, holdsBack, keyOf, NO_BAR, offeredUntil, readKept, ruled, spent, standingFor, stands, usedLately, whyAsk, type Bar, type Kept, type Proposal } from './rules.ts';
+import { bars, endOf, holdsBack, keyOf, NO_BAR, offeredUntil, readKept, ruled, RULES, spent, standingFor, stands, usedLately, whyAsk, type Bar, type Kept, type Proposal } from './rules.ts';
 import { ruleWords } from './words.ts';
 
-/** What it asks of the decision cards (parts.ts binds the card desk): it never writes one. */
+/** What it asks of others (parts.ts binds them): it writes no card, and knows neither tasks nor cut work. */
 export interface RulePorts {
   /** The card by this id, or null when none is kept. */
   card(id: string): DecisionCard | null;
-  /** Whether a card of this session's own waits, for the owner or for the session to hear. */
+  /** Whether something about this session is not settled: a card of its own waits, for the owner or for the session to hear, or what becomes of work that a restart cut there (cuts/). */
   waits(sessionId: string): boolean;
+  /** Has its computer end this session, as whoever presses Stop does (tasks/ `stopSession`). It is sent before this returns. */
+  stop(s: SessionInfo): Promise<unknown>;
 }
 export interface RuleDeskOptions { tickMs?: number; now?: () => number }
 
@@ -93,8 +95,8 @@ export class RuleDesk {
     return all;
   }
 
-  /** A worker is gone only by the word of its computer, once that has reported to this hub. */
-  private onRecord({ session, node }: { session: string; node: string }): boolean { return this.hub.sessions.has(session) || !this.hub.reported.has(node); }
+  /** A worker is gone only by the word of its computer, once that has reported to this hub; one that this hub cannot read is there. */
+  private onRecord({ session, node }: { session: string; node: string }): boolean { return !this.hub.gone(node, session); }
 
   // ================================================================== what stands, and what is offered
   list(): Rules {
@@ -175,7 +177,7 @@ export class RuleDesk {
     try {
       this.hub.announce(record);
       this.show();
-      await outcome(record, () => this.hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id }));
+      await outcome(record, () => this.port.stop(s));
     } catch (e) {
       // It stays counted: a limit is the most that is tried.
       const unsure = !(e instanceof HttpError && e.unsent);
@@ -191,7 +193,7 @@ export class RuleDesk {
       const all = this.all(), now = this.now(), k = all.get(rule);
       if (!k?.limit || !stands(k, now)) return null;
       const used = usedLately(all, k, now) + 1, { perDay } = k.limit;
-      if (used > perDay) return null;
+      if (used > perDay || usedLately(all, null, now) >= RULES_PER_DAY) return null;
       const at = new Date(now).toISOString();
       this.state.set(rule, { ...k, uses: [...k.uses, { at, session: s.id }] });
       const record = this.log({ kind: 'audit.rule.act', actor: 'supervisor', ...about(s), data: { rule, credential, act: k.kind, domain: k.domain, used, perDay } });
@@ -202,11 +204,17 @@ export class RuleDesk {
   private whyAsk(k: Kept, s: SessionInfo, all: All): RuleWhy | null {
     const takes = this.hub.resources.latest().find((n) => n.nodeId === s.nodeId)?.sessions.find((x) => x.sessionId === s.id);
     return whyAsk(k, {
-      now: this.now(), words: k.limit && this.words(k, k.limit), used: usedLately(all, k, this.now()), state: s.state, stateAt: s.stateAt,
-      hindered: noteRefusal(this.hub, s) !== null, tasked: this.hub.db.tasks.bySession(s.id) !== null,
+      now: this.now(), words: k.limit && this.words(k, k.limit), used: usedLately(all, k, this.now()), usedByAll: usedLately(all, null, this.now()), state: s.state, stateAt: s.stateAt,
+      hindered: noteRefusal(this.hub, s) !== null, moving: this.moving(s), tasked: this.hub.db.tasks.bySession(s.id) !== null,
       asked: this.port.waits(s.id) || [...all.values()].some((r) => holdsBack(r) && r.about.some((w) => w.session === s.id)),
       cpuPct: takes?.cpuPct,
     });
+  }
+
+  /** Whether a move was asked for a moment ago, on this hub or on another of a release: until its computer says that it starts there, it reads as idle for as long as before. The log's times are of now. */
+  private moving(s: SessionInfo): boolean {
+    const moved = this.hub.db.lastOf(s.id, ['audit.handoff']);
+    return moved !== null && Date.now() - Date.parse(moved.at) < RULES.movingMs;
   }
 
   /**

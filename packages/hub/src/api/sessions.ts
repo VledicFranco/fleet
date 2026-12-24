@@ -12,7 +12,7 @@ import { LYSICA_TRUSTED, outcome, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
 import { answerRefusal, browserAsked, grantRefusal, handoffRefusal, heldSecretsRefusal, keysRefusal, NO_CHOICE, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest, writtenDown } from '../rules/index.ts';
 import { countUnfilteredRead, guard, limitParam, mustSession, mustTakePrompt, refs, shadowGate, str, supervisorsWords } from './common.ts';
-import type { TaskRunner } from '../tasks/index.ts';
+import { stopSession, type TaskRunner } from '../tasks/index.ts';
 import { Answers } from './answers.ts';
 import { inPlaceOfWords, Marks, recorded, type Send, type Told } from './marks.ts';
 import type { Ctx, Router } from './router.ts';
@@ -159,14 +159,12 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
   r.route('DELETE', '/api/sessions/:id', async (c) => {
     const s = mustSession(hub, c.params[0]);
     guard(hub, c, s, 'act', 'kill');
-    const didNothing = tasks?.workers.stoppedByHand(s.id); // before it is: its end is told before the answer
     // Told once it happened: a computer that did not answer stopped nothing, as far as anyone knows.
     try {
-      const r = await hub.rpc(s.nodeId, 'session.kill', { sessionId: s.id });
+      const r = await stopSession(hub, tasks?.workers, s);
       hub.audit(c.actor, 'kill', refs(s));
       return r;
     } catch (e) {
-      if (e instanceof HttpError && e.unsent) didNothing?.();
       hub.audit(c.actor, 'kill', refs(s), { failed: e instanceof Error ? e.message : String(e) });
       throw e;
     }

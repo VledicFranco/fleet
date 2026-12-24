@@ -25,12 +25,15 @@ export type CardAct = z.infer<typeof CardAct>;
 const whole = (name: string, min: number, max: number) => z.number({ required_error: `"${name}" is missing`, invalid_type_error: `"${name}" must be a number` })
   .int(`"${name}" must be a whole number`).min(min, `"${name}" is under ${min}`).max(max, `"${name}" is over ${max}`);
 
+/** The most that is done in any 24 hours under all the owner's rules together, however many stand: what they were told as they took the risk (ADR-030). No one rule allows more. */
+export const RULES_PER_DAY = 10;
+
 /** How far a rule goes. Every part of it is required: a rule without its limit is refused, never taken as without one (AC-5). */
 export const RuleLimit = z.object({
   /** How long the worker has done nothing. */
   idleHours: whole('idleHours', 12, 720),
-  /** How many in any 24 hours, all rules of the same kind and domain together. */
-  perDay: whole('perDay', 1, 10),
+  /** How many in any 24 hours, all rules of the same kind and domain together; and never more than `RULES_PER_DAY` with those of other domains. */
+  perDay: whole('perDay', 1, RULES_PER_DAY),
   /** How long the rule stands. */
   days: whole('days', 1, 90),
 }).strict();
