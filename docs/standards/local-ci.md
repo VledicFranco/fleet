@@ -215,9 +215,10 @@ CPU). What a full run costs since is in `runs.jsonl`.
   browser check waits up to 60 s, so it does not see what comes late; what the owner must see at once is held to it in two
   places: `cards.spec.ts` (a card, a session's state on the map: within 30 looks, 3 s on a quiet computer) and the hub's
   `fleet/sockets.test.ts` (the hub tells its pages in the step in which it learns of it).
-  Seen green, no more than that: every unit test, 31 files at once, in six runs of six on one core (2026-12-24), and in
-  five of six on 0.4 to 0.8 of one (the sixth showed a fault of the hub's, since mended), with `/tmp` in memory, as a
-  lane has it. With `/tmp` on a busy disk (a plain `npm test`, the run of one step after another)
+  Seen green, no more than that: every unit test there was before the fourth release's own came in (2763 in 295 files; some
+  700 came with it, and all of them together were never run so), 31 files at once, in six runs of six on one core
+  (2026-12-24), and in five of six on 0.4 to 0.8 of one (the sixth showed a fault of the hub's, since mended), with `/tmp`
+  in memory, as a lane has it. With `/tmp` on a busy disk (a plain `npm test`, the run of one step after another)
   `packages/hub/src/api/handover.test.ts` goes red: the writes hold its hub up past its own 2 s for a ping and 5 s for a
   hello. Known to be too little CPU: a quarter of a core for the tools tests, where `stack.test.mjs` passes its 75 s; one
   core for 24 copies of `packages/keeper/src/run/run.test.ts` at once (12 at once were green).
