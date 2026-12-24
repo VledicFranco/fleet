@@ -102,7 +102,7 @@
   .tray.open .asked-for { margin-right: -45px; }
 }
 
-/* In the panel of the session that asks (AskedHere.tsx): one of its banners. On Lysica's page: lysica.css. */
+/* In the panel of the session that asks (AskedHere.tsx): one of its banners. On Lysica's page: lysica/panel.css. */
 .asked-here { display: flex; flex-direction: column; gap: var(--gap); margin-bottom: var(--gap); }
 .asked-here .decision { padding: var(--inset); border-radius: var(--r-3); background: rgba(242, 184, 75, .14); }
 .asked-here .decision-rule { background: rgba(255, 255, 255, .065); }

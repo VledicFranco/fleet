@@ -46,7 +46,7 @@ export function Rich({ text, manifest }: { text: string; manifest: LysicaManifes
       return b.t === 'ul' ? <ul key={i}>{items}</ul> : <ol key={i} start={b.start}>{items}</ol>;
     }
     if (b.t === 'table') {
-      // On a narrow panel each cell says its column's name before it (lysica.css), so a row reads without its head.
+      // On a narrow panel each cell says its column's name before it (panel.css), so a row reads without its head.
       const label = (k: number) => (b.head[k] ?? []).map((p) => p.v).join('');
       return (
         <table key={i} className="lys-table">

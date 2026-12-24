@@ -312,127 +312,6 @@
 .lys-said-text:focus-visible { outline: 2px solid var(--lys-teal); outline-offset: 3px; border-radius: var(--r-1); }
 .lys-asked { align-items: center; gap: 10px; color: var(--lys-lilac); }
 
-/* ---- in a panel: her page fills it; narrow, she stands over the conversation, and on a phone beside her name ---- */
-.panel-body:has(> .lys) { padding: 6px var(--inset) var(--inset); scrollbar-gutter: auto; -webkit-mask-image: none; mask-image: none; }
-.panel-body > .lys { height: 100%; align-items: stretch; }
-.panel-body > .lys > section { margin-bottom: 0; }
-.panel-body > .lys .lys-stage { position: relative; top: 0; overflow-y: auto; }
-.panel-body > .lys .lys-stage > :not(.lys-sky) { flex: none; }
-.panel-body > .lys .lys-stage .ava { --size: min(320px, 36vh) !important; }
-.panel-body > .lys .lys-panel { height: auto; min-height: 0; }
-@container panel (max-width: 860px) {
-  .panel-body > .lys { display: flex; flex-direction: column; gap: 10px; }
-  .panel-body > .lys .lys-stage { flex: none; padding: 10px 12px; gap: 6px; max-height: 42%; }
-  .panel-body > .lys .lys-stage .ava { --size: 104px !important; }
-  .lys-stage .lys-name h1 { font-size: 22px; }
-  .lys-stage .lys-name > span, .lys-stage .lys-host, .lys-stage .lys-legion { display: none; }
-  .panel-body > .lys .lys-panel { flex: 1; }
-  .lys-msg { max-width: 94%; }
-}
-@container panel (max-width: 560px) {
-  .panel-body > .lys .lys-stage { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-items: start; gap: 6px 12px; max-height: none; overflow: hidden; }
-  .panel-body > .lys .lys-stage .ava { --size: 64px !important; grid-row: 1 / span 2; margin: 0; }
-  /* The button that changes who commands stands in the corner where the moon was, beside her name and above her state,
-     however long either is: a phone's stage is no taller for it, so what she asks keeps its room below. */
-  .lys-stage .lys-name { position: static; margin: 0; align-self: end; padding-right: 50px; }
-  .lys-stage .lys-status { align-self: start; }
-  .lys-stage .lys-name .lys-persona { position: absolute; z-index: 2; top: 4px; right: 6px; margin: 0; }
-  .lys-stage .lys-persona-text { display: none; }
-  .lys-stage > :is(.lys-controls, .lys-drive, .lys-rules, .lys-voice-hint) { grid-column: 1 / -1; justify-self: center; }
-  .lys-stage .lys-moon { display: none; }
-  .lys-rules ul { max-height: 26vh; }
-  /* The stage's three buttons in one row, in wide letters too. */
-  .lys-controls .pill { padding-inline: 10px; }
-  .lys-tabs { padding: 4px 8px; }
-  /* A table has no room for its columns: a row stands as its cells, each with its column's name. */
-  .lys-table thead { display: none; }
-  .lys-table, .lys-table :is(tbody, tr, td) { display: block; }
-  .lys-table tr { padding: 6px 0; }
-  .lys-table td { padding: 0; }
-  .lys-table td::before { content: attr(data-label); color: var(--muted); }
-  /* A phone's width is for the words: who speaks is said by the side and the colour, and her portrait stands over them. */
-  .lys-msg.her > .lys-portrait { display: none; }
-  .lys-trail { padding-left: 0; }
-  /* The words have a line of their own, the buttons the one under it. */
-  .lys-inputrow { flex-wrap: wrap; }
-  .lys-inputrow textarea { order: -1; flex: 1 0 100%; max-height: 110px; }
-  .lys-inputrow .lys-mic { margin-right: auto; }
-  .lys-inputrow:not(:has(.lys-mic)) :is(.lys-send, .lys-stop) { margin-left: auto; }
-}
-/* A short phone, while she asks: the line to her, the words under her switch and the space around the conversation go at once;
-   the conversation shrinks next, down to nothing; only then do a command's own words scroll, and last the question as a whole. */
-@media (max-height: 800px) { @container panel (max-width: 560px) {
-  .lys-ask { max-height: none; }
-  .lys-panel:has(.lys-ask) .lys-thread { padding-block: 0; }
-  .lys:has(.lys-ask, .lys-composer > .error) .lys-drive small { display: none; }
-  /* For what the yes that stops the asking allows, her picture, her name and how she is go too: the panel's title and the question say them. Her buttons stay, for it may send to her terminal. */
-  .lys:has(.asked-lasting) .lys-stage > :is(.ava, .lys-name, .lys-status) { display: none; }
-  .lys-ask:has(> .asked-lasting) { gap: 6px; padding-block: 8px; }
-} }
-/* On the shortest her switch goes too: while it is on, «Stop driving» at the panel's head says so and turns it off. What takes a line there (app/shell.css), the tabs give theirs for. */
-@media (max-height: 680px) { @container panel (max-width: 560px) {
-  .lys:has(.lys-ask) .lys-drive, .panel-over:has(.hud-note-lost, .hud-note + .hud-note) .lys-panel:has(.lys-ask) .lys-tabs { display: none; }
-} }
-/* A short screen, while words are back in the line to her: why is read there before the conversation is, and more than two lines of the words scroll. */
-@media (max-height: 800px) {
-  .lys-panel:has(.lys-composer > .error) .lys-thread { padding-block: 0; }
-  .lys-panel .lys-composer:has(> .error) { padding-block: 4px 6px; }
-  .lys-panel .lys-composer:has(> .error) textarea { max-height: 66px; }
-}
-/* The narrowest phones: the words are enough. */
-@container panel (max-width: 326px) { .lys-controls .icon { display: none; } }
-/* A phone on its side: she stands beside the conversation, small, and what is under her scrolls. */
-@media (max-height: 480px) and (min-aspect-ratio: 1/1) {
-  .panel-body:has(> .lys) { padding: 6px var(--inset) 8px; }
-  .panel-body > .lys { display: grid; grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; }
-  .panel-body > .lys .lys-stage, .lys-ask { max-height: none; }
-  /* Beside the conversation it is no taller than the window, also where the panel is as narrow as an upright phone: it scrolls there too, as one, its rows as
-     high as what is in them, or a finger reaches neither her switch nor the rules under it. */
-  .panel-body > .lys .lys-stage { overflow-y: auto; grid-auto-rows: max-content; }
-  .lys-rules ul { max-height: none; }
-  .panel-body > .lys .lys-stage .ava { --size: 72px !important; }
-  .lys-tabs { padding: 2px 8px; }
-  .lys-composer { padding: 6px 8px; }
-}
-/* Without motion she stands still, but for her mouth. What circled her has a place of its own beside her. */
-@media (prefers-reduced-motion: reduce) {
-  .lys *, .lys-stage, .lys-panel { animation: none !important; transition: none !important; }
-  .ava-layer, .ava-listening .ava-rings { transform: none; }
-  .fx-runes i:nth-child(1) { left: 4%; top: 44%; }
-  .fx-runes i:nth-child(2) { left: auto; right: 4%; top: 28%; }
-  .fx-runes i:nth-child(3) { left: auto; right: 6%; top: 60%; }
-  .fx-pop i { right: 4%; }
-}
-.lys-gate { margin: 12px 14px 0; }
-
-/* ---- what she asked on a decision card (decisions/AskedHere.tsx): first on her page, over the conversation; a long one scrolls there ---- */
-.lys > .asked-here { grid-column: 2; min-width: 0; margin: 0; overflow-y: auto; }
-.panel-body > .lys:has(> .asked-here) { grid-template-rows: fit-content(60%) minmax(0, 1fr); }
-.lys:has(> .asked-here) > .lys-stage { grid-area: 1 / 1 / 3; }
-.lys:has(> .asked-here) > .lys-panel { grid-column: 2; }
-/* On a small screen there is no room for both: her page scrolls, as a worker's does, and what is asked is whole at its top. It fades under the bar.
-   A swipe goes on to the page where the conversation has no more to show: it stands at its end as the page opens, with the line to her under it. */
-.lys:has(> .asked-here) :is(.lys-thread, .lys-shelf) { overscroll-behavior: auto; }
-.panel-body:has(> .lys > .asked-here) { -webkit-mask-image: linear-gradient(transparent, #000 6px); mask-image: linear-gradient(transparent, #000 6px); }
-@container panel (max-width: 860px) {
-  .lys > .asked-here { flex: none; }
-  .panel-body > .lys:has(> .asked-here) { height: auto; min-height: 100%; }
-  .panel-body > .lys:has(> .asked-here) > .lys-panel { flex: 1 0 28rem; }
-}
-@media (max-height: 480px) and (min-aspect-ratio: 1/1) {
-  /* No taller than the card and a place for the conversation, which scrolls by itself however long it is; so does her side, with all her workers in it. */
-  .panel-body > .lys:has(> .asked-here) { height: auto; grid-template-rows: auto 20rem; }
-  .lys:has(> .asked-here) > .lys-stage { contain: size; }
-}
-/* As low, and no wider than an upright phone (two apps share its screen): half the width is the conversation's, or her line has a letter in a row, and her picture
-   goes for it. While she asks, on a card too, that has her place as well: beside her a command would have two letters in a line, under her it would be out of sight. */
-@media (max-height: 480px) and (max-width: 480px) {
-  .panel-body > .lys { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .panel-body > .lys .lys-stage, .panel-body > .lys:has(.lys-ask, > .asked-here) { grid-template-columns: minmax(0, 1fr); }
-  .lys-stage .ava, .lys:has(.lys-ask, > .asked-here) .lys-stage { display: none; }
-  .lys > .asked-here, .lys:has(> .asked-here) > .lys-panel { grid-column: 1; }
-  .lys-panel textarea::placeholder { white-space: nowrap; }
-}
 .lys-voice-hint { color: var(--lys-teal); }
 .ava-base, .ava-blink, .ava-talk { -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent 99%); mask-image: linear-gradient(to bottom, #000 82%, transparent 99%); }
 .lys-shelf-title { margin: 8px 0 0; color: var(--lys-lilac); font-size: 13px; letter-spacing: .04em; }
@@ -451,3 +330,14 @@
 /* Above words already there, her earlier conversation did not load: a slim line kept in sight, not the empty card. */
 .lys-history-note { position: sticky; top: 0; z-index: 1; margin: 0 0 8px; max-width: none; padding: 8px 12px; flex-direction: row; flex-wrap: wrap; gap: 10px; align-items: center; text-align: left; background: var(--lys-night); border-radius: var(--r-2); }
 .lys-history-note p { margin: 0; }
+
+/* Without motion she stands still, but for her mouth. What circled her has a place of its own beside her. */
+@media (prefers-reduced-motion: reduce) {
+  .lys *, .lys-stage, .lys-panel { animation: none !important; transition: none !important; }
+  .ava-layer, .ava-listening .ava-rings { transform: none; }
+  .fx-runes i:nth-child(1) { left: 4%; top: 44%; }
+  .fx-runes i:nth-child(2) { left: auto; right: 4%; top: 28%; }
+  .fx-runes i:nth-child(3) { left: auto; right: 6%; top: 60%; }
+  .fx-pop i { right: 4%; }
+}
+.lys-gate { margin: 12px 14px 0; }

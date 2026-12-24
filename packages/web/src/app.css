@@ -288,7 +288,7 @@ section { margin-bottom: 22px; }
 .session-main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--gap); }
 .session-term { min-width: 0; }
 .session-side .card { margin-bottom: var(--gap); }
-/* As narrow as a phone's panel in the column at the side too, and a table in it is set as in one (lysica.css). Faded where it goes on. */
+/* As narrow as a phone's panel in the column at the side too, and a table in it is set as in one (lysica/panel.css). Faded where it goes on. */
 .last-message-full { max-height: 260px; margin-bottom: -6px; padding-bottom: 12px; overflow: auto; overflow-wrap: anywhere; font-size: 13px; container: panel / inline-size; -webkit-mask: linear-gradient(#000 calc(100% - 12px), transparent); mask: linear-gradient(#000 calc(100% - 12px), transparent); }
 .last-message-full:empty { display: none; }
 .last-prompt { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }

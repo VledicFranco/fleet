@@ -9,6 +9,7 @@
 @import "./session/terminal.css";
 @import "./app/shell.css";
 @import "./lysica/lysica.css";
+@import "./lysica/panel.css";
 @import "./lysica/persona.css";
 @import "./decisions/decisions.css";
 @import "./mission/mission.css";
