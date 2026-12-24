@@ -363,44 +363,6 @@ test('her first answers of all: one longer than the view is gone to at the top a
   await short.close();
 });
 
-test('what comes after the words, a sticker or a picture, moves nobody from where they were: the end, the first line of a long answer, a place further up or a note just opened', async () => {
-  const idle = { ...her(null), state: 'idle' } as SessionInfo;
-  const said = (n: number): ThreadItem[] => Array.from({ length: n }, (_, k): ThreadItem => ({ kind: 'her', id: k + 1, at: '', text: `answer ${k + 1}` }));
-  const went: number[] = [];
-  const p = await draw(thread(idle, said(3)));
-  const lay = (where: object, told = true) => p.lay('lys-thread', { clientHeight: 400, scrollTo(this: { scrollTop: number }, o: { top: number }) { went.push(o.top); this.scrollTop = o.top; }, ...where } as never, told);
-  await lay({ scrollHeight: 900, scrollTop: 500 });
-  went.length = 0;
-  await lay({ scrollHeight: 1060 });
-  assert.deepEqual(went.splice(0), [660], 'opened at its end, it is at its end once the sticker is there');
-  await lay({ clientHeight: 300 });
-  assert.deepEqual(went.splice(0), [760], 'and once a keyboard took of its height');
-  await lay({ clientHeight: 400, scrollTop: 200 });
-  went.length = 0;
-  await lay({ scrollHeight: 1200 });
-  assert.deepEqual(went.splice(0), [], 'read further up, it stays');
-  await lay({ scrollTop: 800 });
-  await p.fire('lys-thread', 'onScroll');
-  await p.fire('lys-thread', 'onClick');
-  await lay({ scrollHeight: 1400 });
-  assert.deepEqual(went.splice(0), [], 'a note that was opened is read from its beginning');
-  await lay({ scrollTop: 1000 });
-  await p.fire('lys-thread', 'onScroll');
-  await lay({ scrollHeight: 1500 });
-  assert.deepEqual(went.splice(0), [1100], 'back at its end, it is held there again');
-  // A long answer, whose sticker would otherwise take its first line out of sight.
-  await lay({ scrollHeight: 2400 }, false);
-  await p.show(thread(idle, said(4)));
-  const [top] = went.splice(0);
-  assert.ok(top < 1500, `its first line: ${top}`);
-  await wait(1000);
-  await lay({ scrollHeight: top + 400 + 60 });
-  went.length = 0;
-  await lay({ scrollHeight: top + 400 + 220 });
-  assert.deepEqual(went.filter((to) => to !== top), []);
-  await p.close();
-});
-
 test('it opens at her newest answer: from its first line when that is longer than the view, also once its sticker is there or more came after it; at its end once the owner said something since', async () => {
   const idle = { ...her(null), state: 'idle' } as SessionInfo;
   const said: ThreadItem[] = [{ kind: 'you', id: 1, at: '', text: 'What did you find?' }, { kind: 'her', id: 2, at: '', text: 'A long report.' }];

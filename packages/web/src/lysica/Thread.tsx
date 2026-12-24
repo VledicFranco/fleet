@@ -141,11 +141,13 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
   const stood = useRef<{ to: number | null; top: number } | null>(null);
   const frame = useRef(0), [fresh, setFresh] = useState<Fresh | null>(null);
   const key = [items.length, items[0]?.id, items.at(-1)?.id, history, mine, rest].join(' ');
-  /** To the first line of the answer `id`, or to the end when that shows all of it. */
-  const go = (id: number | null, opening = false) => {
+  /** How far down the first line of the answer `id` is, or the end when that shows all of it. */
+  const place = (id: number | null): number => {
     const b = box.current!, answer = id === null ? undefined : at.current.get(id), end = b.scrollHeight - b.clientHeight;
-    const smooth = !opening && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const top = answer ? Math.max(0, Math.min(end, answer.offsetTop - b.offsetTop - 14)) : end;
+    return answer ? Math.max(0, Math.min(end, answer.offsetTop - b.offsetTop - 14)) : end;
+  };
+  const go = (id: number | null, opening = false) => {
+    const b = box.current!, top = place(id), smooth = !opening && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     glide.current = smooth ? { to: id, until: Date.now() + GLIDE_MS, there: Math.abs(b.scrollTop - top) <= 2 } : null;
     stood.current = { to: id, top };
     // What lies above where it goes, or under it, is still to be read; at the end all of it is.
@@ -174,7 +176,8 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
     was.current = { ...then, height: b.scrollHeight, view: b.clientHeight };
     if (!held) return;
     if (moving()) go(glide.current!.to);
-    else if (Math.abs(b.scrollTop - held.top) <= 2) go(held.to, true);
+    // Where it was, or at the first line it went to, where that is now: for a picture above it the browser goes along by itself.
+    else if (Math.abs(b.scrollTop - held.top) <= 2 || (place(held.to) < place(null) && Math.abs(b.scrollTop - place(held.to)) <= 2)) go(held.to, true);
     else if (then.height - b.scrollTop - then.view <= NEAR_PX) go(null, true);
   };
   useEffect(() => {
