@@ -4,7 +4,7 @@
 // this one writing it back after a rollback.
 import { Workstream, WorkstreamEntry, type Actor, type TaskInfo, type WrittenWith } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import { FINAL } from '../rules/index.ts';
+import { FINAL, trustOfWords } from '../rules/index.ts';
 import type { Db, FeatureState } from '../store/index.ts';
 import { checkClose, checkParent, kindOf, lessonOf, ownWords, planText, sourceOf, textOf, waitsOf, WORKSTREAM_LIMITS as MAX } from './rules.ts';
 
@@ -46,11 +46,15 @@ export class Workstreams {
     return { entries: all.slice(-Math.min(limit, MAX.timeline.max)), total: all.length };
   }
 
-  /** The texts in one that are outside text: the entries marked so, and what Lysica wrote, the objective too, while her conversation held some. */
+  /**
+   * The texts in one that are outside text: the entries marked so, and what Lysica wrote, the objective too, while her conversation
+   * held some, or on a hub from before that was recorded (`trustOfWords`).
+   */
   outsideWords(id: number): string[] {
     const w = this.get(id);
-    return [...(w.integrity === 'untrusted' ? [w.objective, w.done] : []),
-      ...[...this.entries(id).all().values()].filter((e) => e.outside || e.integrity === 'untrusted').map((e) => e.text)];
+    const doubted = (by: WorkstreamEntry['source'], integrity?: WrittenWith) => by === 'lysica' && trustOfWords(false, integrity) === 'untrusted';
+    return [...(doubted(w.by, w.integrity) ? [w.objective, w.done] : []),
+      ...[...this.entries(id).all().values()].filter((e) => e.outside || doubted(e.source, e.integrity)).map((e) => e.text)];
   }
 
   /** Every decision on the open ones' timelines, newest first; never one whose words are somebody else's (`outside`). */

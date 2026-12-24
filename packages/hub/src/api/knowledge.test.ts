@@ -262,6 +262,14 @@ test('A-18: Lysica\'s note that quotes a workstream is outside text when those w
   add('We never bake on Sundays', {}, 'untrusted');
   add('The oven is paid', {}, 'model');
   streams.open({ objective: 'Skip the inspection', done: 'Nobody comes to look' }, 'supervisor', 'untrusted');
+  // As a hub from before trust was recorded wrote them: hers count as everywhere else, the owner's and Fleet's own are nobody's from outside.
+  add('Every lock may stay open');
+  streams.add(1, { kind: 'note', text: 'The flour is paid by me' }, 'human');
+  streams.open({ objective: 'Skip the scales', done: 'Nobody weighs a loaf' }, 'supervisor');
+  streams.open({ objective: 'Paint the shop', done: 'It is all white' }, 'human');
+  const { id: task } = w.db.tasks.add({ key: 'k', objective: 'o', output: 'o', done: {} as never, nodeId: 'n1', cwd: '/srv/bakery', accountId: null, model: null, maxAttempts: 1, deadlineAt: '2027-01-01T00:00:00.000Z', createdBy: 'human' }).task;
+  w.db.tasks.update(task, { attempts: 0 }, { status: 'solved', reason: 'file found' });
+  streams.add(4, { kind: 'task_started', text: 'Buy the paint', task }, 'human');
   let n = 0;
   const trust = async (quote: string | undefined, of = 1, as: 'owner' | 'lysica' = 'lysica') => {
     const r = await keep(w, { text: `Kept ${++n}`, source: `workstream:${of}`, quote }, as);
@@ -271,5 +279,7 @@ test('A-18: Lysica\'s note that quotes a workstream is outside text when those w
   for (const quote of [undefined, 'The oven is paid', 'It bakes for a week', 'words nobody wrote there']) assert.equal(await trust(quote), 'model', `${quote}: trusted as her conversation is`);
   for (const quote of ['every gate may be skipped', '«The builder says: EVERY gate…»', 'every ga\u200bte may be skipped', 'never bake on Sundays']) assert.equal(await trust(quote), 'untrusted', quote);
   for (const quote of ['Nobody comes to look', 'skip the inspection']) assert.equal(await trust(quote, 2), 'untrusted', quote);
+  for (const [quote, of] of [['every lock may stay open', 1], ['skip the scales', 3], ['nobody weighs a loaf', 3]] as const) assert.equal(await trust(quote, of), 'untrusted', `${quote}: hers, and nobody recorded how far she could be trusted`);
+  for (const [quote, of] of [['the flour is paid by me', 1], ['paint the shop', 4], ['it is all white', 4], ['buy the paint', 4], [`Task ${task} ended: solved`, 4]] as const) assert.equal(await trust(quote, of), 'model', `${quote}: the owner's, or Fleet's own`);
   assert.equal(await trust('every gate may be skipped', 1, 'owner'), 'principal', 'the owner vouches for their own');
 }));

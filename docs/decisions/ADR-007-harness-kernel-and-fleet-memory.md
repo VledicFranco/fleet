@@ -36,7 +36,7 @@
    a workstream, a web address) and the words it rests on; Fleet decides whether it takes them. A fact of Lysica's from the owner or
    a session must quote words Fleet recorded from them, else it is refused. One that quotes a session, a task or a web page is `untrusted`, also when the words
    stand in a prompt to that session: a prompt may repeat what the worker answered, and nothing tells those words from its own. One that quotes
-   a workstream is `untrusted` when the words stand in what that keeps as outside text, or as hers from an `untrusted` conversation; any other quote from one is
+   a workstream is `untrusted` when the words stand in what that keeps as outside text, or as hers from an `untrusted` conversation or from before that was recorded; any other quote from one is
    not checked, and the fact is trusted as her conversation is. The hub alone decides the
    domain: that of the session named, or of the task's; a domain in the request is not read, and what comes from neither has none, or that of the fact it
    replaces. Only the owner's credential says that a fact holds in every domain (`general`); the mark outlives a replacement of
