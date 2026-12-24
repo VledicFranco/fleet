@@ -13,6 +13,15 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await fleet?.stop(); });
 
+/** What the notes at the top of the page («Stop driving», «Fleet was updated») lie over. */
+const underNotes = (page: Page) => page.evaluate(() => [...document.querySelectorAll('.hud-note')].flatMap((note) => {
+  const n = note.getBoundingClientRect();
+  return [...document.querySelectorAll('.tray-head > :not(.grow, .sr), .tray button:not(.tray-head), .lys-said, .lys-dock-row, body:not(:has(.panel-over)) .hud, .panel-bar > :not(.panel-notes), .panel-body')].filter((e) => {
+    const r = e.getBoundingClientRect();
+    return r.width && Math.min(n.right, r.right) - Math.max(n.left, r.left) > .5 && Math.min(n.bottom, r.bottom) - Math.max(n.top, r.top) > .5;
+  }).map((e) => e.getAttribute('data-testid') ?? e.className);
+}));
+
 /** A page that low with a permission of the worker's in its tray, and what its test asks of it. `answered`: it is refused, and the page closed. */
 async function low(browser: Browser) {
   const s = await fleet.session('notes');
@@ -28,12 +37,12 @@ async function low(browser: Browser) {
     return ![.15, .5, .85].every((x) => [.15, .5, .85].every((y) => e.contains(document.elementFromPoint(b.x + b.width * x, b.y + b.height * y))));
   }));
   const answers = (at: string) => expect.poll(async () => { await list.evaluate((e) => { e.scrollTop = e.scrollHeight; }); return covered(); }, { message: `the answers at ${at}` }).toEqual([]);
-  const answered = async () => {
+  const refused = async () => {
     await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
     await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && !x.pendingPermission), 60_000, 'refused');
-    await page.context().close();
   };
-  return { page, tray, toggle, answers, answered };
+  const answered = async () => { await refused(); await page.context().close(); };
+  return { page, tray, toggle, answers, refused, answered };
 }
 
 test('in a low window, a phone on its side or two apps on one screen, no answer of the opened tray lies under her line, also under seven lines of hers, a long one being written and why she cannot wake; and beside the closed one her line is wide enough to read', async ({ browser }) => {
@@ -104,24 +113,27 @@ test('in a low window, a phone on its side or two apps on one screen, no answer 
   await answered();
 });
 
-test('in such a window what the owner is writing to her can be read as they write it, with the microphone and Send beside or under it, and her words over it can be closed', async ({ browser }) => {
-  const her = await fleet.session('Lysica'), { page, answered } = await low(browser), dock = page.getByTestId('lys-dock'), line = dock.locator('textarea');
+test('in such a window what the owner is writing to her can be read as they write it, with the microphone and Send beside or under it, and her words over it can be closed, also when nothing waits', async ({ browser }) => {
+  const her = await fleet.session('Lysica'), { page, tray, refused } = await low(browser), dock = page.getByTestId('lys-dock'), line = dock.locator('textarea');
   await page.route('**/api/lysica', async (route) => { const res = await route.fetch(); await route.fulfill({ json: { ...((await res.json()) as object), gemini: true } }); });
   await page.reload();
   await expect(dock.locator('.lys-mic')).toBeVisible();
   await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree\nfour\nfive\nsix\nand nine' });
   await expect(page.getByTestId('lys-dock-last')).toContainText('and nine', { timeout: 20_000 });
   await line.fill('Tell the shop to wait for');
-  for (const [width, height] of [[412, 400], [345, 330], [360, 330], [412, 300], [480, 360], [481, 360], [568, 320]]) {
-    await page.setViewportSize({ width, height });
-    await expect.poll(() => line.evaluate((e) => e.getBoundingClientRect().width), { message: `how wide what is written stands at ${width}x${height}` }).toBeGreaterThan(100);
-    for (const id of ['lys-send', 'lys-dock-dismiss']) await expect.poll(() => page.getByTestId(id).evaluate((e) => { const b = e.getBoundingClientRect(); return [.15, .5, .85].every((y) => e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height * y))); }), { message: `${id} at ${width}x${height}` }).toBe(true);
-    await page.screenshot({ path: test.info().outputPath(`low-${width}x${height}-writes.png`), animations: 'disabled' });
+  for (const waits of [true, false]) {
+    if (!waits) { await refused(); await expect(tray).toHaveCount(0); }
+    for (const [width, height] of [[412, 400], [345, 330], [360, 330], [412, 300], [480, 360], [481, 360], [568, 320]]) {
+      const at = `${width}x${height}${waits ? '' : ', nothing waiting'}`;
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => line.evaluate((e) => e.getBoundingClientRect().width), { message: `how wide what is written stands at ${at}` }).toBeGreaterThan(100);
+      expect(await page.getByTestId('lys-dock-open').isVisible(), `her face beside it at ${at}`).toBe(width > 480);
+      for (const id of ['lys-send', 'lys-dock-dismiss']) await expect.poll(() => page.getByTestId(id).evaluate((e) => { const b = e.getBoundingClientRect(); return [.15, .5, .85].every((y) => e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height * y))); }), { message: `${id} at ${at}` }).toBe(true);
+      await page.screenshot({ path: test.info().outputPath(`low-${width}x${height}-writes${waits ? '' : '-calm'}.png`), animations: 'disabled' });
+    }
   }
-  await line.fill('');
-  await page.getByTestId('lys-dock-dismiss').tap();
   await page.unrouteAll({ behavior: 'ignoreErrors' });
-  await answered();
+  await page.context().close();
 });
 
 test('in such a window why words to her came back, of two messages for two reasons, leaves the dock on the screen, and every answer of the opened tray clear; what there is no room for scrolls', async ({ browser }) => {
@@ -155,14 +167,7 @@ test('in such a window why words to her came back, of two messages for two reaso
 });
 
 test('while Lysica drives every worker, the note with «Stop driving» lies over nothing that is read or pressed, on a phone upright and on its side, in a very small window and on a wide screen: not over the opened tray\'s count and arrow, her words, her line or, on her page, Send', async ({ browser }) => {
-  const her = await fleet.session('Lysica'), { page, tray, toggle, answered } = await low(browser), note = page.getByTestId('lys-drive-warning'), send = page.getByTestId('lys-send');
-  const under = () => page.evaluate(() => {
-    const n = document.querySelector('[data-testid="lys-drive-warning"]')!.getBoundingClientRect();
-    return [...document.querySelectorAll('.tray-head > :not(.grow, .sr), .tray button:not(.tray-head), .lys-said, .lys-dock-row, body:not(:has(.panel-over)) .hud, .panel-bar > :not(.panel-notes), .panel-body')].filter((e) => {
-      const r = e.getBoundingClientRect();
-      return r.width && Math.min(n.right, r.right) - Math.max(n.left, r.left) > .5 && Math.min(n.bottom, r.bottom) - Math.max(n.top, r.top) > .5;
-    }).map((e) => e.getAttribute('data-testid') ?? e.className);
-  });
+  const her = await fleet.session('Lysica'), { page, tray, toggle, answered } = await low(browser), note = page.getByTestId('lys-drive-warning'), send = page.getByTestId('lys-send'), under = () => underNotes(page);
   const SIZES = [[390, 844], [320, 568], [844, 390], [568, 320], [412, 400], [345, 330], [480, 360], [1440, 900]];
   await fleet.ok('POST', '/api/lysica/drive', { drive: true });
   await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree\nfour\nfive\nsix\nand eight' });
@@ -194,6 +199,57 @@ test('while Lysica drives every worker, the note with «Stop driving» lies over
   await expect(note).toHaveCount(0);
   await expect(tray.getByTestId('quick-approve')).toBeAttached();
   expect((await fleet.ok<{ driveAll: boolean }>('GET', '/api/lysica')).driveAll).toBe(false);
+  await answered();
+});
+
+test('on a small upright phone too, under «Stop driving» alone and with the note about a new release beside it, what the owner writes to her, Send and why their words came back stay on the screen, with a permission waiting and seven lines of hers over the line', async ({ browser }) => {
+  const her = await fleet.session('Lysica'), { page, answered } = await low(browser), line = page.getByTestId('lys-input'), why = page.getByTestId('lys-back');
+  const LONG = 'and then the docs, word for word as they are written, with every picture and every table, and once that is done the shop, which waits for the new prices since Monday';
+  const REASON = 'Keys came into its terminal after this was sent, and it would go in with what they wrote as one: send it again once that is sent or cleared';
+  const off: string[] = [];
+  await fleet.ok('POST', '/api/lysica/drive', { drive: true });
+  await page.route('**/api/sessions/*/prompt', (r) => r.fulfill({ status: 409, json: { mark: (r.request().postDataJSON() as { mark: string }).mark, error: REASON } }));
+  for (const notes of [1, 2]) {
+    if (notes === 2) {
+      // The hub serves another build than this page's from here on.
+      await page.routeWebSocket(/\/ws$/, (ws) => {
+        const hub = ws.connectToServer();
+        ws.onMessage((m) => hub.send(m));
+        hub.onMessage((m) => { const said = JSON.parse(String(m)) as { hub?: { web?: string } }; if (said.hub?.web) said.hub.web = '0'.repeat(12); ws.send(JSON.stringify(said)); });
+      });
+      await page.reload();
+    }
+    await expect(page.locator('.hud-notes > .hud-note')).toHaveCount(notes);
+    await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: `one\ntwo\nthree\nfour\nfive\nsix\nand note ${notes}` });
+    await expect(page.getByTestId('lys-dock-last')).toContainText(`and note ${notes}`, { timeout: 20_000 });
+    for (const writes of ['one line', 'a long message', 'words that came back']) {
+      await line.fill(writes === 'one line' ? 'and the shop' : LONG);
+      if (writes === 'words that came back') {
+        await page.setViewportSize({ width: 390, height: 844 }); // where Send can be tapped, whatever a small one does to it
+        await page.getByTestId('lys-send').tap();
+        await expect(why).toContainText('Keys came into its terminal');
+      }
+      for (const [width, height] of [[390, 700], [390, 664], [320, 620], [375, 553], [360, 560], [320, 568], [390, 520], [320, 500], [320, 454]]) {
+        const at = `${width}x${height}, ${notes === 1 ? 'one note' : 'both'}, ${writes}`;
+        await page.setViewportSize({ width, height });
+        await page.waitForTimeout(100);
+        const past = await page.evaluate(() => {
+          const box = (q: string) => document.querySelector(q)?.getBoundingClientRect();
+          const all = { sheet: box('.tray'), said: box('.lys-said'), line: box('.lys-dock textarea'), send: box('.lys-send'), why: box('[data-testid="lys-back"]') };
+          return Object.entries(all).flatMap(([what, b]) => (b && (b.top < 0 || b.bottom > innerHeight) ? [`${what} ${Math.round(b.top)} to ${Math.round(b.bottom)}`] : []));
+        });
+        const over = await underNotes(page);
+        // The limit that UX.md states: with both and words that are back there, the name on what waits stands under the second one.
+        const limit = notes === 2 && writes === 'words that came back' && height <= 490;
+        if (!limit && await page.evaluate(() => document.querySelector('.tray')!.getBoundingClientRect().top < document.querySelector('.hud-notes')!.getBoundingClientRect().bottom)) over.push('the top of what waits');
+        if (past.length || over.length) off.push(`${at}: off the screen ${past.join(', ') || 'nothing'}; under a note ${over.join(', ') || 'nothing'}`);
+        await page.screenshot({ path: test.info().outputPath(`drives-${width}x${height}-${notes}-${writes.replaceAll(' ', '-')}.png`), animations: 'disabled' });
+      }
+    }
+  }
+  expect(off).toEqual([]);
+  await fleet.ok('POST', '/api/lysica/drive', { drive: false });
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
   await answered();
 });
 

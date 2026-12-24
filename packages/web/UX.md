@@ -85,7 +85,7 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
   their tallest card. A card is one, two or three rows high (`s`, `m`, `l`).
 - **A window taller than wide** (a phone, a tablet upright) has the same zones under her in two columns: her board and
   «Life» left, the computers right, the engine room below both. Her lines run down between the columns and turn off to
-  each zone's name.
+  each zone's name. What waits, her words and the line to her share the screen's foot: what does not fit goes past their top, never off the foot. Up to 820 px high why words are back has four lines, and up to 720 px three of her words stand over what is being written. Under a note («Stop driving», «Fleet was updated») it is one of hers and two of what is being written: up to 640 px while words are back, up to 560 px with both notes, up to 500 px always. Of why it is two up to 560 px with both notes, and up to 500 px always. The rest scrolls; that of her words is on her page. A limit: up to 490 px high with both notes and words that are back, and under 440 px with less, a note can lie over the name on what waits.
 - **A low window** (a phone on its side) has them in one row, at most three cards high: «Life» and her board to her left,
   the computers and the engine room to her right. The count of what waits stands beside the dock and opens over the canvas. Open, it ends above the dock, where meanwhile
   one line of her words stands, two of why she cannot wake, two of what is being written and as many of why words are back: no answer is ever under her line.

@@ -224,11 +224,36 @@ button.hud-count:focus-visible { outline: 2px solid var(--accent); }
    moves the tray up and never lies over an answer. */
 .mission-foot { display: contents; }
 @media (max-width: 1000px) {
-  .mission:not([data-shape='low']) .mission-foot { position: fixed; z-index: 23; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); max-width: 560px; max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); margin: 0 auto; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+  .mission:not([data-shape='low']) .mission-foot { position: fixed; z-index: 23; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); max-width: 560px; max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); margin: 0 auto; display: flex; flex-direction: column; justify-content: flex-end; gap: 10px; pointer-events: none; }
   .mission:not([data-shape='low']) .mission-foot > * { pointer-events: auto; position: relative; inset: auto; transform: none; width: 100%; }
   /* Under «Stop driving» too (app/shell.css, .hud-notes), however much is said and asked. */
   body:has(.hud-notes > .hud-note) .mission:not([data-shape='low']) .mission-foot { max-height: calc(100vh - 136px); max-height: calc(100dvh - 136px); }
   body:has(.hud-notes > .hud-note + .hud-note) .mission:not([data-shape='low']) .mission-foot { max-height: calc(100vh - 190px); max-height: calc(100dvh - 190px); }
+}
+/* What does not fit there goes past its top and never off the foot of the screen, where nothing scrolls. On a short upright phone it fits: of her words three lines stand over what is
+   being written, and under a note one where there is still less, as under an opened tray in a low window (below); then two rows of that. Why words are back scrolls. */
+@media (max-width: 1000px) and (max-height: 820px) {
+  .mission:not([data-shape='low']) .lys-dock .lys-composer > .error { max-height: 4.5lh; }
+}
+@media (max-width: 1000px) and (max-height: 720px) {
+  .mission:not([data-shape='low']) .lys-dock:has(textarea:not(:placeholder-shown)) .lys-said-text { -webkit-line-clamp: 3; }
+}
+@media (max-width: 1000px) and (max-height: 640px) {
+  body:has(.hud-notes > .hud-note) .mission:not([data-shape='low']) .lys-dock:has(.lys-composer > .error) .lys-said { align-items: center; padding-block: 0; }
+  body:has(.hud-notes > .hud-note) .mission:not([data-shape='low']) .lys-dock:has(.lys-composer > .error) .lys-said-text { padding: 0; line-height: 44px; -webkit-line-clamp: 1; }
+  body:has(.hud-notes > .hud-note) .mission:not([data-shape='low']) .lys-dock:has(.lys-composer > .error) textarea { max-height: calc(2lh + 11px); }
+}
+@media (max-width: 1000px) and (max-height: 560px) {
+  body:has(.hud-notes > .hud-note + .hud-note) .mission:not([data-shape='low']) .lys-dock .lys-said { align-items: center; padding-block: 0; }
+  body:has(.hud-notes > .hud-note + .hud-note) .mission:not([data-shape='low']) .lys-dock .lys-said-text { padding: 0; line-height: 44px; -webkit-line-clamp: 1; }
+  body:has(.hud-notes > .hud-note + .hud-note) .mission:not([data-shape='low']) .lys-dock textarea { max-height: calc(2lh + 11px); }
+  body:has(.hud-notes > .hud-note + .hud-note) .mission:not([data-shape='low']) .lys-dock .lys-composer > .error { max-height: 2.5lh; }
+}
+@media (max-width: 1000px) and (max-height: 500px) {
+  body:has(.hud-notes > .hud-note) .mission:not([data-shape='low']) .lys-dock .lys-said { align-items: center; padding-block: 0; }
+  body:has(.hud-notes > .hud-note) .mission:not([data-shape='low']) .lys-dock .lys-said-text { padding: 0; line-height: 44px; -webkit-line-clamp: 1; }
+  .mission:not([data-shape='low']) .lys-dock:has(.lys-composer > .error) textarea, body:has(.hud-notes > .hud-note) .mission:not([data-shape='low']) .lys-dock textarea { max-height: calc(2lh + 11px); }
+  .mission:not([data-shape='low']) .lys-dock .lys-composer > .error { max-height: 2.5lh; }
 }
 /* Never under the dock, nor under a closed sheet over it (`--foot`, Mission.tsx): on a short screen the step scrolls. */
 .mission-setup {
@@ -280,12 +305,12 @@ body:has(.hud-notes > .hud-note + .hud-note) .mission[data-shape='low'] .tray.op
   .mission[data-shape='low'] .lys-dock textarea::placeholder { white-space: nowrap; }
   .mission[data-shape='low'] .lys-dock-status { flex-basis: 80px; }
 }
-/* What is being written has more need of the room than her words, and beside the folded count on the narrowest than her face: it has the width, and the buttons stand under it. */
+/* What is being written has more need of the room than her words, and on the narrowest than her face, whether something waits or not: it has the width, and the buttons stand under it. */
 .mission[data-shape='low'] .lys-dock:has(textarea:not(:placeholder-shown)) .lys-said-text { -webkit-line-clamp: 3; }
 @media (max-width: 480px) {
-  .mission[data-shape='low'] .tray:not(.open) ~ .lys-dock .lys-dock-row:has(textarea:not(:placeholder-shown)) .lys-dock-face { display: none; }
-  .mission[data-shape='low'] .tray:not(.open) ~ .lys-dock .lys-inputrow { flex-wrap: wrap; justify-content: flex-end; }
-  .mission[data-shape='low'] .tray:not(.open) ~ .lys-dock textarea:not(:placeholder-shown) { flex-basis: 100%; max-height: 100px; }
+  .mission[data-shape='low'] .mission-foot:not(:has(> .tray.open)) .lys-dock-row:has(textarea:not(:placeholder-shown)) .lys-dock-face { display: none; }
+  .mission[data-shape='low'] .mission-foot:not(:has(> .tray.open)) .lys-inputrow { flex-wrap: wrap; justify-content: flex-end; }
+  .mission[data-shape='low'] .mission-foot:not(:has(> .tray.open)) textarea:not(:placeholder-shown) { flex-basis: 100%; max-height: 100px; }
 }
 @media (max-width: 700px) {
   /* Fingers do the zooming; the one button left brings everything back. */
