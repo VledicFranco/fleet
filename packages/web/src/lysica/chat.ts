@@ -79,6 +79,9 @@ function cameOf(e: FleetEvent): Pick<Extract<ThreadItem, { kind: 'act' }>, 'labe
   return null;
 }
 
+/** Whether this record can have come of a question given that: an act under a rule only of one that named an act. A hook tells no more of it than the names of what it was given (ADR-010 §4). */
+const cameOfIt = (record: FleetEvent, given: string): boolean => record.kind !== 'rule.used' || /\bact\b/.test(given);
+
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /** The chosen option's label as either of the hub's notes quotes it (hub cards/words.ts), whose quotes hold no « or » of their own,
@@ -176,21 +179,28 @@ export const newestId = (items: readonly { id: number }[]): number => items.redu
 export function threadFrom(events: FleetEvent[]): ThreadItem[] {
   const seen = new Set<number>();
   const out: ThreadItem[] = [];
+  /** What came of her questions before the hook that she asked, which her computer holds back while its link is down: that hook is the next of hers. */
+  let early: FleetEvent[] = [];
   for (const e of [...events].sort((a, b) => a.id - b.id)) {
     if (seen.has(e.id)) continue;
     seen.add(e.id);
-    const d = e.data ?? {}, came = cameOf(e);
+    const d = e.data ?? {}, came = cameOf(e), had = out.length;
     if (came) {
-      // In place of her going to ask: the last one, for each has its own and the others wait for theirs, or were refused.
-      const at = out.findLastIndex((i) => i.kind === 'act' && i.tool === ASKS && i.label === actOf(ASKS).label);
-      if (at >= 0) out.splice(at, 1);
+      // In place of her going to ask: the last one it can have come of, for each has its own and the others wait for theirs, or were refused.
+      const at = out.findLastIndex((i) => i.kind === 'act' && i.tool === ASKS && i.label === actOf(ASKS).label && cameOfIt(e, i.detail));
+      if (at >= 0) out.splice(at, 1); else early.push(e);
       out.push({ kind: 'act', id: e.id, at: e.at, tool: ASKS, ...came });
-    } else if (e.kind === 'hook.UserPromptSubmit') { if (str(d.prompt).trim()) out.push(promptItem(e, str(d.prompt), d.sentBy, d.ownerAnswer)); }
+      continue;
+    }
+    const its = e.kind === 'hook.PreToolUse' && bareTool(str(d.tool)) === ASKS ? early.find((r) => cameOfIt(r, str(d.input))) : undefined;
+    if (its) { early = early.filter((r) => r !== its); continue; }
+    if (e.kind === 'hook.UserPromptSubmit') { if (str(d.prompt).trim()) out.push(promptItem(e, str(d.prompt), d.sentBy, d.ownerAnswer)); }
     else if (e.kind === 'hook.Stop' && str(d.lastMessage).trim()) out.push({ kind: 'her', id: e.id, at: e.at, text: str(d.lastMessage), ...(str(d.lastMessage).length >= REPLY_CAP ? { cut: true } : {}) });
     else if (e.kind === 'hook.PreToolUse' && str(d.tool)) out.push({ kind: 'act', id: e.id, at: e.at, tool: bareTool(str(d.tool)), ...actOf(str(d.tool)), detail: str(d.input) });
     else if (e.kind === 'hook.PermissionRequest') out.push({ kind: 'ask', id: e.id, at: e.at, tool: bareTool(str(d.tool)), detail: str(d.input) });
     else if (e.kind === 'hook.StopFailure') out.push({ kind: 'error', id: e.id, at: e.at, text: str(d.message) || str(d.error) || 'Her turn stopped with an error.' });
     else if (e.kind === 'audit.prompt' && e.actor === 'human' && str(d.refused)) out.push({ kind: 'error', id: e.id, at: e.at, text: `Your message${str(d.text) ? ` «${str(d.text)}»` : ''} was not sent: ${str(d.refused)}` });
+    if (out.slice(had).some((i) => i.kind === 'act' || isPrompt(i))) early = []; // whatever she asks after that is another question
   }
   return out;
 }

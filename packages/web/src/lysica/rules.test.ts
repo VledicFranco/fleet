@@ -45,7 +45,8 @@ test('H-10: what she does with the owner\'s rules reads in words in her conversa
 
 test('H-10 AC-2: her conversation says what came of what she asked as the hub logged it: the worker that ended under a rule of the owner\'s, by its name, or the card that was made; until then, and where neither was, that she went to ask', async () => {
   const ev = (id: number, kind: string, data: object, actor: string | null = null) => ({ id, at: '', nodeId: 'n1', sessionId: 'l', accountId: null, kind, actor, data }) as FleetEvent;
-  const tool = 'mcp__fleet__fleet_card_ask', input = '{"what":"End it?"}', asks = (id: number) => ev(id, 'hook.PreToolUse', { tool, input });
+  // As her computer writes it down: the names of what the question was given, never its words (ADR-010 §4). Only one that names an act can come under a rule.
+  const tool = 'mcp__fleet__fleet_card_ask', given = (more = 'act') => `{what, why, options, recommend, undo${more && `, ${more}`}}`, input = given(), asks = (id: number, more?: string) => ev(id, 'hook.PreToolUse', { tool, input: given(more) });
   const card = (id: number, by = 'supervisor') => ev(id, 'audit.card.create', { card: 'c2', what: 'End the worker oven?', asker: 'Lysica' }, by);
   const used = (id: number, more = {}) => ev(id, 'rule.used', { rule: 'c1', worker: 's2', name: 'till', ...more }, 'supervisor');
   const says = (...events: FleetEvent[]) => threadFrom(events).map((i) => (i.kind === 'act' ? [i.label, i.detail] : [i.kind]));
@@ -53,11 +54,19 @@ test('H-10 AC-2: her conversation says what came of what she asked as the hub lo
   assert.deepEqual(says(asks(1)), [went], 'while it runs it is true of both');
   assert.deepEqual(says(asks(1), used(2), ev(3, 'hook.PostToolUse', { tool })), [ended], 'no card was made, and none is spoken of');
   assert.deepEqual(says(asks(1), card(2), ev(3, 'hook.PostToolUse', { tool })), [made]);
-  assert.deepEqual(says(asks(1), ev(2, 'hook.PostToolUseFailure', { tool }), asks(3), asks(4), used(5), card(6)), [went, ended, made], 'refused, it made nothing; two at once are two');
+  const wentWith = (more: string) => ['Went to ask you', given(more)], done = (id: number) => ev(id, 'hook.PostToolUse', { tool });
+  assert.deepEqual(says(asks(1, 'money'), ev(2, 'hook.PostToolUseFailure', { tool }), asks(3), asks(4, 'until'), card(5), used(6)), [wentWith('money'), made, ended], 'refused, it made nothing, and that line is left; two at once are two');
+  assert.deepEqual(says(asks(1), asks(2, 'until'), used(3)), [wentWith('until'), ended], 'an act came of the question that named one, not of the last');
+  assert.deepEqual([says(asks(1, 'until'), used(2), asks(3), done(4)), says(used(1), asks(2, 'until'))], [[wentWith('until'), ended], [ended, wentWith('until')]], 'nor of one that named none');
   assert.deepEqual(says(used(2), asks(1), used(2)), [ended], 'from her history and live');
   assert.deepEqual(says(asks(1), used(2, { failed: true })), [['Could not end a worker under a rule of yours', 'till']]);
   assert.deepEqual(says(asks(1), used(2, { failed: true, unsure: true })), [['May not have ended a worker under a rule of yours', 'till']]);
   assert.deepEqual(says(card(1, 'human'), card(2, 'system')), [], 'cards that others made for her');
+  // Her computer holds back what it saw while its link is down: the hub's record is there before the hook that she asked.
+  assert.deepEqual([says(used(1), asks(2), done(3)), says(card(1), asks(2, 'until'), done(3))], [[ended], [made]], 'one line, whichever comes first');
+  assert.deepEqual(says(card(1), used(2), asks(3), done(4), asks(5), done(6), asks(7)), [made, ended, went], 'each record has one question, and the next one waits for its own');
+  assert.deepEqual(says(card(1), ev(2, 'hook.PreToolUse', { tool: 'Bash', input: 'ls' }), asks(3)), [made, ['Ran a command', 'ls'], went], 'after something else she did it is another question');
+  assert.deepEqual(says(card(1), ev(2, 'hook.UserPromptSubmit', { prompt: 'and the oven?' }), asks(3)), [made, ['you'], went], 'or after something she was told');
   assert.deepEqual(rows(threadFrom([asks(1), ev(2, 'hook.PermissionRequest', { tool, input }), used(3)])).map((r) => r.kind), ['ask', 'trail']);
   const at = (...events: FleetEvent[]) => createElement(Thread, { items: threadFrom(events), pending: [], session: { id: 'l', state: 'busy' } as SessionInfo, history: 'loaded', manifest: null, onRetry: () => undefined, onResend: () => undefined });
   const p = await draw(at(asks(1)));

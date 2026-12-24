@@ -19,7 +19,7 @@ const maybeThere = ({ became }: KeptMessage): boolean => !became || became.body.
 
 /**
  * Whether a message of the owner's is on its way into this session, or may wait there untaken, and came first less than MARK_LATE_MS ago:
- * for as long its page sends it again and it still goes in. Also one that the hub before this one took.
+ * for as long as its page sends it again and it still goes in. Also one that the hub before this one took.
  */
 export const messageComing = (hub: Pick<Hub, 'db'>, session: string): boolean =>
   [...keptMessages(hub).all().values()].some((k) => k.session === session && maybeThere(k) && Date.now() - k.at < MARK_LATE_MS);
