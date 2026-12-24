@@ -18,8 +18,8 @@ export const give = <T = unknown>(path: string, what: object = {}) => post<T>(pa
 export const answer = (s: Pick<SessionInfo, 'id' | 'pendingPermission'>, choice: 1 | 2 | 3) =>
   give(`/api/sessions/${encodeURIComponent(s.id)}/answer`, { choice, ...(s.pendingPermission ? { asked: s.pendingPermission } : {}) });
 
-/** Whether what was answered is still asked, by what the page has from the hub; null while nobody can tell. */
-export type StillAsked = (st: StoreState) => boolean | null | Promise<boolean | null>;
+/** Whether what was answered is still asked, by what the page has from the hub; null while nobody can tell. In words: it did not count, and that is how it stands. */
+export type StillAsked = (st: StoreState) => boolean | string | null | Promise<boolean | null>;
 
 /** Nobody can tell of a session while its computer is away. Gone from the list, it asks nothing. */
 const ofSession = (s: Pick<SessionInfo, 'id' | 'nodeId'>, asks: (now: SessionInfo) => boolean): StillAsked => (st) => {
@@ -28,8 +28,6 @@ const ofSession = (s: Pick<SessionInfo, 'id' | 'nodeId'>, asks: (now: SessionInf
   return now !== undefined && asks(now);
 };
 
-const isOffered = (st: StoreState, id: string): boolean => st.offers.some((o) => o.id === id);
-
 export const stillAsked = {
   permission: (s: Pick<SessionInfo, 'id' | 'nodeId' | 'pendingPermission'>): StillAsked =>
     ofSession(s, (now) => now.state === 'awaiting-permission' && (!s.pendingPermission || sameQuestion(s.pendingPermission, now.pendingPermission))),
@@ -37,13 +35,13 @@ export const stillAsked = {
   trust: (s: Pick<SessionInfo, 'id' | 'nodeId'>): StillAsked => ofSession(s, (now) => now.state === 'gate' && now.gate === 'trust' && !now.otherFolder),
   /** Another account for one that is out of usage. */
   account: (s: Pick<SessionInfo, 'id' | 'nodeId' | 'accountId'>): StillAsked => ofSession(s, (now) => now.accountId === s.accountId && (now.state === 'limited' || !!now.limitHit)),
-  /** Whether a worker they start again has ended still. */
+  /** One that ended, to be started again (H-10). */
   ended: (s: Pick<SessionInfo, 'id' | 'nodeId'>): StillAsked => ofSession(s, (now) => now.state === 'exited'),
   card: (id: string): StillAsked => (st) => st.cards.some((c) => c.id === id && c.state === 'open'),
-  /** A rule that the owner is offered on that card (H-10), to which they say «Not now»: then it is offered no more. */
-  offer: (id: string): StillAsked => (st) => isOffered(st, id),
-  /** The same, to which they say yes: that counted only where the rule itself stands, for an offer goes for other reasons too. */
-  granted: (id: string): StillAsked => (st) => !st.rules.some((r) => r.id === id),
+  /** A rule that the owner is offered on that card (H-10): with «Not now» it is offered no more. */
+  offer: (id: string): StillAsked => (st) => st.offers.some((o) => o.id === id),
+  /** Their yes to it: the rule stands then, by the same id. That it is offered no more is no sign of that: its day can be over, or a newer one be offered. */
+  grant: (id: string): StillAsked => (st) => (st.rules.some((r) => r.id === id) ? false : st.offers.some((o) => o.id === id) || 'there is no such rule, nor is it offered any more: you are asked as before.'),
   /** One that stands, which they take back. */
   rule: (id: string): StillAsked => (st) => st.rules.some((r) => r.id === id),
   /** Its events reach the page, the task itself does not: the hub is asked, once a second. */
@@ -59,14 +57,14 @@ export const stillAsked = {
 
 /** A page that looks this much later than it meant to slept meanwhile, in a pocket: what it knew is old. Longer than the hub may take to answer it, and than a dead socket takes to be found out (ws.ts). */
 const SLEPT_MS = 6000;
-/** How long what was answered has to go once that can be told; and a session that moves to another account, which starts Claude Code anew. */
+/** How long what was answered has to go once that can be told; and a session that moves to another account or is started again, which starts Claude Code anew. */
 const GOES_MS = 6000;
 export const MOVES_MS = 20_000;
 /** How long it has to be gone: a computer that is just back has not said yet what its sessions do. */
 const GONE_MS = 1500;
 
 /** Why an answer did not count, in words, or null when it did. Of one whose reply was lost (`e`) that is told only once it is known (`asked`), as `still`; any other error is the hub's own word. */
-async function whyNotAnswered(e: unknown, asked: StillAsked, within: number, still: Says['still']): Promise<string | null> {
+async function whyNotAnswered(e: unknown, asked: StillAsked, within: number, still: string): Promise<string | null> {
   if (!unanswered(e)) return errorText(e);
   for (let live = 0, gone = 0, last = Date.now(); ; await sleep(TICK_MS)) {
     const st = wsManager.getState(), is = st.connected ? await asked(st) : null, now = Date.now();
@@ -76,21 +74,19 @@ async function whyNotAnswered(e: unknown, asked: StillAsked, within: number, sti
     live ||= now;
     gone = is ? 0 : gone || now;
     if (gone && now - gone >= GONE_MS) return null;
-    if (is && now - live >= within) return `No answer came back, and ${typeof still === 'string' ? still : still(st)}`;
+    if (is && now - live >= within) return `No answer came back, and ${typeof is === 'string' ? is : still}`;
   }
 }
 
 const NOT_THROUGH = 'Your answer did not go through';
 /** What is said of one that did not count: the title, and what stands behind «No answer came back, and» where that is so. */
-interface Says { title: string; still: string | ((st: StoreState) => string) }
 const ANSWERED = { title: NOT_THROUGH, still: 'it is still asked: answer again.' };
-/** Taking a rule back and starting a worker again answer nothing that was asked. */
-export const TAKING_BACK: Says = { title: 'The rule was not taken back', still: 'it still stands: take it back again.' };
-export const STARTING_AGAIN: Says = { title: 'It was not started again', still: 'it has ended still: start it again.' };
-/** A yes to the rule offered on that card. */
-export const granting = (id: string): Says => ({ title: NOT_THROUGH, still: (st) => (isOffered(st, id) ? ANSWERED.still : 'it did not become a rule: that offer is over.') });
+/** Taking a rule back answers nothing that was asked. */
+export const TAKING_BACK: typeof ANSWERED = { title: 'The rule was not taken back', still: 'it still stands: take it back again.' };
+/** Nor does starting an ended worker again. */
+export const STARTING_AGAIN: typeof ANSWERED = { title: 'It was not started again', still: 'it is still ended: start it again.' };
 /** Says that an answer did not count, wherever it was given, once that is known (whyNotAnswered). `within`: how long it has to count where that is not the usual time. */
-export async function notCounted(e: unknown, asked: StillAsked, within = GOES_MS, says: Says = ANSWERED): Promise<void> {
+export async function notCounted(e: unknown, asked: StillAsked, within = GOES_MS, says = ANSWERED): Promise<void> {
   const why = await whyNotAnswered(e, asked, within, says.still);
   if (why !== null) ui.toast('err', says.title, why);
 }

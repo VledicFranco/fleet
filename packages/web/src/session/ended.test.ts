@@ -15,7 +15,7 @@ const { SessionView } = await import('./SessionView.tsx');
 
 for (const [says, id, button] of [
   ['«Remove from list»', 'forget-session', (did: () => void) => createElement(Remove, { s: { id: 's' } as SessionInfo, busy: false, onRemove: did })],
-  ['H-10: «Start again»', 'start-again', (did: () => void) => createElement(StartAgain, { busy: false, away: null, onStart: did })],
+  ['H-10: «Start again»', 'start-again', (did: () => void) => createElement(StartAgain, { s: { id: 's' } as SessionInfo, busy: false, away: null, go: did })],
 ] as const) {
   test(`${says} takes no press for a second after it came, and one after that`, async () => {
     newPage();
@@ -35,7 +35,7 @@ for (const [says, id, button] of [
 
 test('H-10: «Start again» can not be pressed while the worker\'s computer is away, and says which one that is', async () => {
   newPage();
-  const p = await draw(createElement(StartAgain, { busy: false, away: 'desk', onStart: () => undefined }));
+  const p = await draw(createElement(StartAgain, { s: session({ state: 'exited' }), busy: false, away: 'desk', go: () => undefined }));
   assert.deepEqual([p.props('start-again').disabled, p.props('start-again').title], [true, 'desk is offline']);
   await p.close();
 });
@@ -63,8 +63,8 @@ test('H-10: a «Start again» whose reply was lost is said to have done nothing 
       await socket.opens(at(counted ? 'idle' : 'exited'));
       await wait(1000);
       if (!counted) assert.deepEqual([p.props('start-again').disabled, p.props('forget-session').disabled], [true, false], 'only that button waits');
-      await wait(7000);
-      assert.deepEqual(said(), [counted ? [] : [['err', 'It was not started again', 'No answer came back, and it has ended still: start it again.']], null], `${lost.message}, ${counted}`);
+      await wait(21_000);
+      assert.deepEqual(said(), [counted ? [] : [['err', 'It was not started again', 'No answer came back, and it is still ended: start it again.']], null], `${lost.message}, ${counted}`);
     }
     assert.notEqual(p.props('start-again').disabled, true, 'it can be pressed again');
     for (const x of ui.get().toasts) ui.dismiss(x.id);

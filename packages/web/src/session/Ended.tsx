@@ -2,6 +2,7 @@
 // takes a press for a second after it came: whoever presses Stop twice starts nothing again and removes nothing.
 import { useEffect, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
+import { give, MOVES_MS, notCounted, STARTING_AGAIN, stillAsked, unanswered } from '../data/index.ts';
 import { Icon, removeTitle } from '../kit/index.ts';
 
 /** Longer than a slow second press. */
@@ -20,9 +21,20 @@ export function Remove({ s, busy, onRemove }: { s: SessionInfo; busy: boolean; o
   );
 }
 
-/** `away`: the name of its computer while that is offline: only it can start one again. */
-export function StartAgain({ busy, away, onStart }: { busy: boolean; away: string | null; onStart: () => void }) {
+/**
+ * `away`: the name of its computer while that is offline: only it can start one again. `go` has it done, and says on its page what the hub refused. Where no reply came the worker
+ * itself tells whether it was started, once the hub and its computer are there: until then this button alone waits, and a toast says so where it was not.
+ */
+export function StartAgain({ s, busy, away, go }: { s: SessionInfo; busy: boolean; away: string | null; go: (start: () => Promise<void>) => void }) {
+  const [unsure, setUnsure] = useState(false);
+  const start = async () => {
+    try { await give(`/api/sessions/${encodeURIComponent(s.id)}/start-again`); } catch (e) {
+      if (!unanswered(e)) throw e;
+      setUnsure(true);
+      void notCounted(e, stillAsked.ended(s), MOVES_MS, STARTING_AGAIN).finally(() => setUnsure(false));
+    }
+  };
   return (
-    <button className="btn btn-small btn-primary" disabled={busy || away !== null} {...useRested(onStart)} title={away === null ? 'The same conversation, on the same account. What ran beside it is not brought back.' : `${away} is offline`} data-testid="start-again"><Icon name="refresh" size={13} /> Start again</button>
+    <button className="btn btn-small btn-primary" disabled={busy || unsure || away !== null} {...useRested(() => go(start))} title={away === null ? 'The same conversation, on the same account. What ran beside it is not brought back.' : `${away} is offline`} data-testid="start-again"><Icon name="refresh" size={13} /> Start again</button>
   );
 }

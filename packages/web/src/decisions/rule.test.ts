@@ -68,7 +68,7 @@ test('H-10 AC-1: a yes to a rule or a «Not now» that the browser sent twice co
     const still = 'No answer came back, and it is still asked: answer again.';
     for (const [tap, what, rules, offers, says] of [
       ['rule-grant', 'it stands', [stands], [], null], ['rule-grant', 'still offered', [], [offer], still],
-      ['rule-grant', 'the offer went, another rule stands', [{ ...stands, id: 'c0' }], [], 'No answer came back, and it did not become a rule: that offer is over.'],
+      ['rule-grant', 'the offer went, another rule stands', [{ ...stands, id: 'c0' }], [], 'No answer came back, and there is no such rule, nor is it offered any more: you are asked as before.'],
       ['rule-decline', 'offered no more', [], [], null], ['rule-decline', 'still offered', [], [offer], still],
     ] as const) {
       for (const x of ui.get().toasts) ui.dismiss(x.id);
@@ -87,6 +87,16 @@ test('H-10 AC-1: a yes to a rule or a «Not now» that the browser sent twice co
       assert.deepEqual(said(), says === null ? [] : [['Your answer did not go through', says]], `${tap}, ${what}`);
       await p.close();
     }
+    // The offer went for another reason (a newer one, its day over): that is no sign that a yes counted. The rule is.
+    for (const x of ui.get().toasts) ui.dismiss(x.id);
+    const p = await draw(tray([offer]));
+    await socket.says({ t: 'rules', rules: [], offers: [offer] });
+    await wait(1000);
+    await p.tap('rule-grant');
+    await socket.says({ t: 'rules', rules: [], offers: [{ ...offer, id: 'c2' }] });
+    await wait(8000);
+    assert.deepEqual(said(), [['Your answer did not go through', 'No answer came back, and there is no such rule, nor is it offered any more: you are asked as before.']]);
+    await p.close();
   } finally { store.stop(); }
 });
 
