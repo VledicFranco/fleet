@@ -369,3 +369,90 @@ test('the microphone shuts by itself after 90 seconds and sends nothing: what it
   await expect(line(page)).toHaveValue('');
   await settled();
 });
+
+test('the microphone shuts by itself while she asks something and the dock has no line: a toast says that nothing was sent, and what it heard waits in the line that comes back', async ({ page }) => {
+  await settled();
+  await page.clock.install();
+  await login(page, fleet);
+  const sent = goes(page), mic = page.getByTestId('lys-mic'), toast = page.getByTestId('toast').filter({ hasText: 'Nothing was sent' });
+  await mic.click();
+  await expect(mic).toHaveAttribute('aria-label', 'Stop and send');
+  await page.waitForTimeout(1000);
+  await fleet.ok('POST', `/api/sessions/${her}/prompt`, { text: 'create file heard.txt' });
+  await settled('awaiting-permission');
+  await page.clock.runFor(91_000);
+  await expect(toast).toContainText('The microphone shuts after 90 seconds. What it heard waits in the line to her');
+  await expect(line(page)).toHaveCount(0);
+  await fleet.ok('POST', `/api/sessions/${her}/answer`, { choice: 1 });
+  await expect(line(page)).toHaveValue(FAKE_TRANSCRIPT);
+  expect(sent).toEqual([]);
+  await line(page).fill('');
+  await settled();
+});
+
+test('Space held to talk and let go of where the page does not hear it, or a microphone that is unplugged: it shuts and nothing is sent, and the next space in a field is a space', async ({ page }) => {
+  await page.addInitScript(() => {
+    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (o) => { const stream = await open(o); Object.assign(window, { __stream: stream }); return stream; };
+  });
+  await settled();
+  await login(page, fleet);
+  const sent = goes(page), mic = page.getByTestId('lys-mic'), half = 'We need to acc', heard = `${half} ${FAKE_TRANSCRIPT}`, keyboard = await page.context().newCDPSession(page);
+  /** Half a line is written, and Space goes down on the canvas. That it is let go of, the page is never told. */
+  const holds = async () => {
+    await line(page).fill(half);
+    await page.mouse.click(20, 400);
+    await keyboard.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    await expect(mic).toHaveAttribute('aria-label', 'Stop and send');
+    await page.waitForTimeout(1000);
+  };
+  const waits = async (why: RegExp) => {
+    await expect(line(page)).toHaveValue(heard);
+    await expect(page.getByTestId('lys-back')).toHaveText(why);
+    await expect(mic).toHaveAttribute('aria-label', 'Talk to Lysica');
+    await expect(page.getByTestId('toast'), 'the line is there and says it').toHaveCount(0);
+  };
+  await holds();
+  await page.evaluate(() => { window.dispatchEvent(new Event('blur')); }); // as another window takes the keyboard
+  await waits(/^The microphone shut, as this page no longer heard whether Space was held, and nothing was sent\./);
+  await holds();
+  await page.keyboard.press('Control+k');
+  const prompt = page.getByRole('dialog', { name: 'New session' }).locator('textarea').first();
+  await prompt.click();
+  await page.keyboard.type('fix the build');
+  await expect(prompt).toHaveValue('fix the build');
+  await waits(/Space was held, and nothing was sent\./);
+  await page.keyboard.press('Escape');
+  await holds();
+  await page.evaluate(() => { for (const t of (window as unknown as { __stream: MediaStream }).__stream.getTracks()) t.stop(); });
+  await waits(/^The browser shut the microphone, and nothing was sent\./);
+  expect(sent).toEqual([]);
+  await page.keyboard.down('Space');
+  await expect(mic, 'held again it opens, and let go of here it goes').toHaveAttribute('aria-label', 'Stop and send');
+  await page.waitForTimeout(1000);
+  await page.keyboard.up('Space');
+  await expect.poll(() => sent).toEqual([`${heard} ${FAKE_TRANSCRIPT}`]);
+  await settled();
+});
+
+test('a Space that presses the button a keyboard stands on is that button\'s: with the microphone on it opens her stickers and sends nothing, and on the moon it opens the microphone, and ends it and sends once', async ({ page }) => {
+  await settled();
+  await login(page, fleet);
+  await hers(page);
+  const sent = goes(page), mic = page.getByTestId('lys-mic'), stickers = page.getByTestId('lys-stickers'), bar = page.getByTestId('lys-stickerbar');
+  const presses = async (button: typeof mic) => { await page.keyboard.press('Shift'); await button.focus(); await page.keyboard.press('Space'); };
+  await presses(mic);
+  await expect(mic).toHaveAttribute('aria-label', 'Stop and send');
+  await page.waitForTimeout(1000);
+  await presses(stickers);
+  await expect(bar).toBeVisible();
+  await presses(stickers);
+  await expect(bar).toHaveCount(0);
+  await expect(mic).toHaveAttribute('aria-label', 'Stop and send');
+  expect(sent).toEqual([]);
+  await presses(mic);
+  await expect.poll(() => sent).toEqual([FAKE_TRANSCRIPT]);
+  await expect(mic).toHaveAttribute('aria-label', 'Talk to Lysica');
+  await settled();
+  expect(sent).toHaveLength(1);
+});

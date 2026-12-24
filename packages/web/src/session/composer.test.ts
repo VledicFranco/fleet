@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { wsManager } from '../data/index.ts';
-import { calls, draw, hub, hubSocket, newPage, wait } from '../page.testkit.ts';
+import { calls, draw, hub, hubSocket, newPage, refusal, wait } from '../page.testkit.ts';
 import { Composer } from './Composer.tsx';
 
 const view = (s: SessionInfo) => createElement(Composer, { s, asks: null, onGoOn: () => undefined });
@@ -64,5 +64,19 @@ test('words that a move to another account took away with its claude are back in
   answer({ accepted: false, cut: true });
   await wait(50);
   assert.deepEqual([p.props('composer').value, p.text('composer-sent'), p.text('composer-error')], ['', null, null]);
+  await p.close();
+});
+
+test('Ctrl+Enter held down is one: words that are refused at once go again only as it is pressed again', async () => {
+  hub.set('/api/sessions/api/prompt', () => { throw refusal('it asks something'); });
+  const p = await draw(view(session('worker', 'api')));
+  const enter = async (repeat: boolean) => { await p.fire('composer', 'onKeyDown', { key: 'Enter', ctrlKey: true, repeat, preventDefault: () => undefined }); await wait(50); };
+  const sent = () => calls.filter((c) => c.path === '/api/sessions/api/prompt').length;
+  await p.fire('composer', 'onChange', { target: { value: 'at her session' } });
+  await enter(false);
+  for (let i = 0; i < 5; i++) await enter(true);
+  assert.deepEqual([sent(), p.props('composer').value], [1, 'at her session']);
+  await enter(false);
+  assert.equal(sent(), 2);
   await p.close();
 });

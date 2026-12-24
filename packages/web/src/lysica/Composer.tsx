@@ -4,14 +4,16 @@
 // turn: with words in the line, or being said, the button there sends them. `compact` is the canvas's dock: one line, the microphone and send.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { errorText, lysicaApi, named, NotKnown, ui, useDraft, useOnItsWay, type LysicaManifest } from '../data/index.ts';
-import { composes, giveBack, Icon, lineGoes, typing, WhyBack, writes } from '../kit/index.ts';
+import { composes, giveBack, herLine, Icon, lineGoes, typing, WhyBack, writes } from '../kit/index.ts';
 import { ArtImage } from './Avatar.tsx';
 import { LINE, noAnswer, STICKER_LINE, UNHEARD, withSaid } from './chat.ts';
 import { useStays } from './stays.ts';
-import { MIC_SHUT, notReached, recorder, taken, useMicrophone, whyBack } from './talk.ts';
+import { heardWaits, micShut, notReached, recorder, taken, useMicrophone, whyBack, type Shut } from './talk.ts';
 import { Recorder } from './voice.ts';
 import { useWriting } from './writing.ts';
 
+/** What a Space presses: the button a keyboard stands on. A click leaves the focus on one too, and there Space is held to talk. */
+const PRESSED = 'button:focus-visible:enabled, a:focus-visible, summary:focus-visible, [role="button"]:focus-visible';
 /** Longer than a slow second tap on Send, whose place it takes. */
 const STOP_RESTS_MS = 1000;
 
@@ -68,8 +70,8 @@ export function Composer({ compact = false, away = false, why = null, onSend, on
     await hand(words, typed.current);
   };
 
-  /** `cut`: the microphone shut by itself, maybe in the middle of a word. Only the owner sends: it all waits in the line, for the rest to be said or written. */
-  const finishVoice = async (blob: Blob, cut = false) => {
+  /** `by`: what shut the microphone when the owner did not, maybe in the middle of a word. Only they send: it all waits in the line, for the rest to be said or written. */
+  const finishVoice = async (blob: Blob, by: Shut | null = null) => {
     if (blob.size < 1200) return; // a tap, not words
     const begun = recorder.since;
     setTranscribing(true);
@@ -78,46 +80,58 @@ export function Composer({ compact = false, away = false, why = null, onSend, on
       if (!said) return;
       let words = said;
       setText((now) => { const all = withSaid(text, now, said); words = all.words; return all.stays; });
-      if (cut) { typed.current = begun; putBack(words, MIC_SHUT); } else await hand(words, begun);
+      if (by === null) { await hand(words, begun); return; }
+      typed.current = begun;
+      putBack(words, micShut(by));
+      if (!herLine()) onError(...heardWaits(by)); // the dock draws no line while she takes nothing
     } catch (e) { onError('She did not hear that', errorText(e)); } finally { setTranscribing(false); }
   };
 
   const toggleMic = async () => {
     if (recorder.recording || recorder.opening) { await finishVoice(await recorder.stop()); return; }
-    try { await recorder.start((b) => void finishVoice(b, true)); } catch (e) { onError('The microphone did not open', errorText(e)); }
+    try { await recorder.start((b, by) => void finishVoice(b, by)); } catch (e) { onError('The microphone did not open', errorText(e)); }
   };
 
   // A microphone that is open can be shut here, also while the hub has not said yet that there is a voice.
   const canVoice = (voice || hearing) && Recorder.supported();
   // Hold Space (outside a text field) to talk; let go to send, wherever the focus is by then. It opens the microphone only when its button would.
-  const held = useRef(false);
+  /** Whose the Space is that is down: held to talk, or theirs until it is let go of, a field's or a button's. */
+  const space = useRef<'held' | 'theirs' | null>(null);
   useEffect(() => {
     if (!canVoice) return;
+    const open = () => recorder.recording || recorder.opening;
+    /** Written in a field, pressed on a button or in a dialog, a space is theirs: it opens no microphone, nor ends what is said. */
+    const theirs = (at: EventTarget | null) => typing(at) || !!ui.get().dialog || !!(at as HTMLElement | null)?.matches(PRESSED);
+    /** Let go of where this page did not hear it, in another window or tab: the microphone shuts, and nobody sent what it heard. */
+    const lost = () => { if (space.current === 'held' && open()) void recorder.stop().then((b) => finishVoice(b, 'space')); space.current = null; };
+    const hidden = () => { if (document.hidden) lost(); };
     const down = (e: KeyboardEvent) => {
-      if (disabled || transcribing) return;
-      const t = e.target as HTMLElement | null;
-      if (e.code !== 'Space' || e.repeat || recorder.recording || recorder.opening || e.defaultPrevented || ui.get().dialog) return;
-      if (typing(t)) return;
-      // Space presses the button a keyboard stands on.
-      if (t?.matches('button:focus-visible:enabled, a:focus-visible, summary:focus-visible, [role="button"]:focus-visible')) return;
+      if (e.code !== 'Space' || e.repeat) return;
+      const on = open();
+      lost(); // one that goes down again was let go of
+      if (theirs(e.target)) { space.current = 'theirs'; return; }
+      if (disabled || transcribing || on || e.defaultPrevented) return;
       e.preventDefault();
-      held.current = true;
+      space.current = 'held';
       void toggleMic();
     };
-    const open = () => recorder.recording || recorder.opening;
-    // A space written in a field while the moon's microphone is open is a space.
     const up = (e: KeyboardEvent) => {
       if (e.code !== 'Space') return;
-      const ends = open() && (held.current || !typing(e.target));
-      held.current = false;
+      const whose = space.current, ends = open() && (whose === 'held' || (whose === null && !theirs(e.target)));
+      space.current = null;
       if (ends) { e.preventDefault(); void toggleMic(); }
     };
     // What a finger brushes beside the Space it holds is no word.
-    const beside = (e: KeyboardEvent) => { if (held.current && open() && writes(e) && !typing(e.target)) e.preventDefault(); };
+    const beside = (e: KeyboardEvent) => { if (space.current === 'held' && open() && writes(e) && !typing(e.target)) e.preventDefault(); };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('keydown', beside, true);
-    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('keydown', beside, true); };
+    window.addEventListener('blur', lost);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('keydown', beside, true);
+      window.removeEventListener('blur', lost); document.removeEventListener('visibilitychange', hidden);
+    };
   });
 
   const attach = async (f: File | undefined) => {

@@ -875,7 +875,8 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   one both have (they share none where the backup is older than all the page still had: then for any of those it is greeted with, and is taken for read where the same words stand among them from before), no refusal is left out for one a toast said before, her voice and her dock say what comes after the answers there are, none twice, and none newer than her newest counts as seen. Her replies are
   spoken through `/api/lysica/speech` (sentence by sentence), but for one to Fleet's note that outside events wait («Outside events»); the owner's voice is recorded in the browser and turned
   into text by `/api/lysica/transcribe`, then sent as a prompt once the owner ends it. The microphone shuts by itself after 90 seconds (`MAX_RECORDING_MS`), wherever the owner was in what
-  they said: then nothing is sent, and what it heard waits in her line, with why, for the rest. A transcription that Gemini broke off is refused (422), never handed over as all that was said. Browsers open the microphone only on https or
+  they said; so it does where the browser ends the recording (the microphone is unplugged, a call takes it), and where Space is held to talk and the page can no longer hear it let go of (its window or tab loses the keyboard, or Space goes down anew).
+  Then nothing is sent, and what it heard waits in her line, with why, for the rest; where no line is on screen, as she takes nothing, a toast says so. A transcription that Gemini broke off is refused (422), never handed over as all that was said. Browsers open the microphone only on https or
   localhost: from another computer over plain http the page shows the mic disabled and says why.
 - **Her art** is static, one look per built-in persona, built by `scripts/looks/build.py` into
   `packages/web/assets/<look>/` (with `manifest.json`) and served under `/<look>/`: `/lysica/`, `/aurora/`. The page shows

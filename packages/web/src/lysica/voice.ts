@@ -161,8 +161,8 @@ export class Recorder extends Emitter {
   getRecording = (): boolean => this.recording;
   static supported(): boolean { return typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia; }
 
-  /** Starts listening, or answers false when it was stopped before the microphone was open. `onLimit` gets the recording if it runs past the limit before stop(): cut wherever the owner was. */
-  async start(onLimit: (b: Blob) => void): Promise<boolean> {
+  /** Starts listening, or answers false when it was stopped before the microphone was open. `onShut` gets a recording that nobody stopped, cut wherever the owner was: it ran past the limit, or the browser ended it (the microphone was unplugged, or a call took it). */
+  async start(onShut: (b: Blob, by: 'limit' | 'browser') => void): Promise<boolean> {
     if (this.recording || this.opening) return this.recording;
     const turn = ++this.turn;
     this.opening = true;
@@ -184,14 +184,15 @@ export class Recorder extends Emitter {
     this.rec.onstop = () => {
       const blob = new Blob(this.chunks, { type: (this.rec?.mimeType || mimeType || 'audio/webm').split(';')[0] });
       this.release();
-      this.done?.(blob);
+      const { done } = this;
       this.done = null;
+      if (done) done(blob); else onShut(blob, 'browser');
     };
     this.rec.start(250);
     this.recording = true;
     this.since = Date.now();
     this.listen();
-    this.limit = setTimeout(() => { void this.stop().then(onLimit); }, MAX_RECORDING_MS);
+    this.limit = setTimeout(() => { void this.stop().then((b) => onShut(b, 'limit')); }, MAX_RECORDING_MS);
     this.emit();
     return true;
   }
@@ -215,6 +216,7 @@ export class Recorder extends Emitter {
   cancel(): void {
     this.giveUp();
     this.done = null;
+    if (this.rec) this.rec.onstop = null; // nobody wants what it heard
     try { this.rec?.stop(); } catch { /* inactive */ }
     this.release();
   }

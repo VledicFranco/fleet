@@ -2,7 +2,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
-import { ApiError, type LysicaManifest } from '../data/index.ts';
+import { ApiError, ui, type LysicaManifest } from '../data/index.ts';
 import { calls, draw, happens, hub, microphone, newPage, seen, wait, type Drawn } from '../page.testkit.ts';
 import { Composer } from './Composer.tsx';
 import { NotTaken, recorder, speaker } from './talk.ts';
@@ -15,12 +15,12 @@ const manifest = { avatar: { size: 1, moods: {} }, stickers: [{ id: 'wave', file
 type Fate = 'taken' | 'not now' | 'refused';
 let sent: string[] = [], fate: Fate = 'taken';
 const onSend = async (words: string) => { sent.push(words); if (fate === 'refused') throw new ApiError(409, 'she is restarting', {}); if (fate === 'not now') throw new NotTaken('She could not take that', 'Waking up'); };
-let stopped = 0;
-const line = (key: string, compact = false, voice = true, disabled = false, busy = false) => createElement(Composer, { key, compact, busy, disabled, voice, manifest, onStop: () => { stopped++; }, onError: () => undefined, onSend });
+let stopped = 0, failed: string[][] = [];
+const line = (key: string, compact = false, voice = true, disabled = false, busy = false) => createElement(Composer, { key, compact, busy, disabled, voice, manifest, onStop: () => { stopped++; }, onError: (what, why) => { failed.push([what, why]); }, onSend });
 const type = (p: Drawn, value: string) => p.fire('lys-input', 'onChange', { target: { value } });
 const box = (p: Drawn) => p.props('lys-input').value;
 const mic = (p: Drawn) => p.props('lys-mic')['aria-label'];
-beforeEach(() => { recorder.cancel(); newPage(); sent = []; stopped = 0; fate = 'taken'; });
+beforeEach(() => { recorder.cancel(); newPage(); sent = []; stopped = 0; failed = []; fate = 'taken'; });
 
 test('a sticker goes to her and leaves the draft, taken or not; words she did not take come back', async () => {
   const p = await draw(line('panel'));
@@ -325,6 +325,88 @@ test('Space held past the microphone\'s 90 seconds sends nothing as it is let go
   await space('keyup');
   await wait(50);
   assert.deepEqual([recorder.recording, sent, box(p)], [false, [], 'we need to acc\nand the lamps']);
+  await type(p, '');
+  await p.close();
+});
+
+/** A Space of the owner's, where the focus is: on nothing, in a field, or on a button a keyboard stands on. */
+const space = (what: 'keydown' | 'keyup', on: 'nothing' | 'field' | 'button' = 'nothing') => happens(what, { code: 'Space', key: ' ', repeat: false, preventDefault: () => undefined,
+  target: { matches: (q: string) => on !== 'nothing' && q.includes(on === 'field' ? 'textarea' : 'button:focus-visible'), isContentEditable: false } });
+
+for (const [how, leaves] of [
+  ['another window takes the keyboard', () => happens('blur')],
+  ['another tab is looked at', async () => { await seen(false); await seen(true); }],
+  ['only the next Space tells of it', () => Promise.resolve()],
+] as const) {
+  test(`Space held to talk and let go of where the page does not hear it (${how}): the microphone shuts, nothing is sent, and the next space in a field is a space`, async () => {
+    hub.set('/api/lysica/transcribe', () => ({ text: 'wake up the fleet' }));
+    const p = await draw(line('one', true));
+    await type(p, 'We need to acc');
+    await space('keydown');
+    await wait(1000);
+    assert.equal(recorder.recording, true);
+    await leaves();
+    await space('keydown', 'field');
+    await space('keyup', 'field');
+    await wait(50);
+    assert.deepEqual([recorder.recording, sent, box(p)], [false, [], 'We need to acc wake up the fleet']);
+    assert.match(p.text('lys-back') ?? '', /Space.*nothing was sent/);
+    await space('keydown');
+    await wait(1000);
+    await space('keyup');
+    await wait(50);
+    assert.deepEqual([sent, box(p)], [['We need to acc wake up the fleet wake up the fleet'], ''], 'held again and let go of here, it goes');
+    await p.close();
+  });
+}
+
+test('a Space let go of unheard after the microphone had shut by itself takes nothing from the next one that is held', async () => {
+  hub.set('/api/lysica/transcribe', () => ({ text: 'we need to acc' }));
+  const p = await draw(line('one', true));
+  await space('keydown');
+  await wait(MAX_RECORDING_MS + 100);
+  assert.deepEqual([recorder.recording, sent], [false, []]);
+  await space('keydown');
+  await wait(1000);
+  assert.equal(recorder.recording, true);
+  await space('keyup');
+  await wait(50);
+  assert.deepEqual([sent.length, box(p)], [1, '']);
+  await p.close();
+});
+
+test('while the moon\'s microphone is on, a Space that presses a button or is pressed in a dialog is theirs and sends nothing, and another window does not shut it', async () => {
+  const p = await draw(line('panel'));
+  await p.tap('lys-mic');
+  await wait(1000);
+  await happens('blur');
+  await space('keydown', 'button');
+  await space('keyup', 'button');
+  ui.open({ kind: 'confirm', title: 'Sure?', confirmLabel: 'Yes', body: '', onConfirm: async () => undefined });
+  await space('keydown');
+  await space('keyup');
+  ui.close();
+  await space('keydown', 'field'); // its dialog is closed before this one is let go of
+  await space('keyup');
+  await wait(50);
+  assert.deepEqual([recorder.recording, sent], [true, []]);
+  await space('keydown');
+  await space('keyup');
+  assert.equal(recorder.recording, false);
+  await p.close();
+});
+
+test('what the microphone heard as it shut by itself is told of also where no line stands for it, as she takes none meanwhile', async () => {
+  hub.set('/api/lysica/transcribe', () => ({ text: 'we need to acc' }));
+  const p = await draw(line('one', true));
+  await p.tap('lys-mic');
+  await p.show(line('one', true, true, true)); // she comes to a question
+  await wait(MAX_RECORDING_MS + 100);
+  assert.deepEqual([recorder.recording, sent, p.text('lys-input')], [false, [], null]);
+  assert.equal(failed.length, 1);
+  assert.match(failed[0].join(': '), /^Nothing was sent: .*90 seconds.*waits in the line to her/);
+  await p.show(line('one', true));
+  assert.equal(box(p), 'we need to acc');
   await type(p, '');
   await p.close();
 });

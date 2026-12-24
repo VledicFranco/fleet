@@ -34,8 +34,13 @@ export function notReached(e: unknown, line = true): [string, string] {
   const why = errorText(e);
   return [UNSENT, why === CUT && !line ? CUT_ELSEWHERE : why];
 }
-/** Under what the microphone had heard as it shut by itself. */
-export const MIC_SHUT = `The microphone shuts after ${MAX_RECORDING_MS / 1000} seconds, and nothing was sent. Say or write the rest, then send it.`;
+/** What shut the microphone when the owner did not: its time was over, the browser ended it (unplugged, a call took it), or Space was let go of where this page could not hear it. */
+const SHUT = { limit: `The microphone shuts after ${MAX_RECORDING_MS / 1000} seconds`, browser: 'The browser shut the microphone', space: 'The microphone shut, as this page no longer heard whether Space was held' };
+export type Shut = keyof typeof SHUT;
+/** Under what it had heard by then, in the line. */
+export const micShut = (by: Shut): string => `${SHUT[by]}, and nothing was sent. Say or write the rest, then send it.`;
+/** The same where no line to her is on screen: what did not happen, and why. */
+export const heardWaits = (by: Shut): [string, string] => ['Nothing was sent', `${SHUT[by]}. What it heard waits in the line to her, and shows there once she takes an order.`];
 /** The same at her line, where they are back. */
 export const whyBack = (e: unknown): string => (e instanceof NotTaken ? `${e.title}. ${e.message}` : errorText(e));
 

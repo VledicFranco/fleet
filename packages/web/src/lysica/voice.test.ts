@@ -9,7 +9,10 @@ let asked: Array<{ track: Track; open: () => void; refuse: () => void }> = [];
 const opened = () => asked.filter((a) => a.track.live).length;
 const settled = () => new Promise((r) => setTimeout(r, 0));
 
+/** The recorder made last. */
+let last: FakeRecorder;
 class FakeRecorder {
+  constructor() { last = this; }
   static isTypeSupported = () => true;
   state = 'inactive';
   mimeType = 'audio/webm';
@@ -69,4 +72,19 @@ test('a refused microphone is said to who still waits for it, and it can be trie
   mic.cancel();
   await settled();
   assert.equal(opened(), 0);
+});
+
+test('a recording that the browser ends itself, as the microphone is unplugged or a call takes it, is handed over; one that was stopped or given up brings nothing more', async () => {
+  const mic = new Recorder(), got: Array<[number, string]> = [];
+  const begin = async () => { const on = mic.start((b, by) => got.push([b.size, by])); asked.at(-1)!.open(); await on; };
+  await begin();
+  last.stop();
+  assert.deepEqual([got, mic.recording, opened()], [[[4, 'browser']], false, 0]);
+  await begin();
+  assert.equal((await mic.stop()).size, 4);
+  await begin();
+  mic.cancel();
+  last.onstop?.();
+  await settled();
+  assert.deepEqual([got.length, mic.recording, opened()], [1, false, 0]);
 });
