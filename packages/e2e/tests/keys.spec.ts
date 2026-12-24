@@ -185,28 +185,41 @@ test('on the canvas and at a session, who has just sent something writes on ther
   await box.fill('');
 });
 
-test('her line went because she asks: letters go nowhere for ten seconds after the last one, then they are shortcuts, and stay so once it is back', async ({ page }) => {
+test('her line went because she asks: letters go nowhere for ten seconds from then and after each, then they are shortcuts, and stay so once it is back', async ({ page }) => {
   await login(page, fleet);
-  await settled();
-  await send(page, 'create file later.txt');
-  await expect(line(page)).toHaveCount(0);
   const dialog = page.getByRole('dialog', { name: 'New session' });
+  /** She thinks for twelve seconds and asks; then N is pressed three times, each within ten seconds, and the next key comes too late. */
+  const asked = async (start: number) => {
+    await settled();
+    await page.clock.setFixedTime(start);
+    let think = () => undefined as void;
+    const thought = new Promise<void>((r) => { think = r; });
+    await page.route('**/prompt', async (route) => { await thought; await route.continue(); }, { times: 1 });
+    await line(page).fill('create file later.txt');
+    await page.getByTestId('lys-send').click();
+    await page.clock.setFixedTime(start + 12_000);
+    think();
+    await expect(line(page)).toHaveCount(0);
+    for (const after of [13_000, 21_000, 29_000]) {
+      await page.clock.setFixedTime(start + after);
+      await page.keyboard.press('n');
+      await stays(page, '#/');
+    }
+    await page.clock.setFixedTime(start + 40_000);
+  };
+  const back = async () => { await fleet.ok('POST', `/api/sessions/${her}/answer`, { choice: 1 }); await expect(line(page)).toBeVisible(); await settled(); };
   const start = Date.now();
-  for (const after of [0, 8_000, 16_000]) { // each within ten seconds of the one before
-    await page.clock.setFixedTime(start + after);
-    await page.keyboard.press('n');
-    await stays(page, '#/');
-  }
-  await page.clock.setFixedTime(start + 27_000);
+  await asked(start);
   await page.keyboard.press('n');
-  await expect(dialog).toBeVisible();
+  await expect(dialog, 'while she still asks').toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await fleet.ok('POST', `/api/sessions/${her}/answer`, { choice: 1 });
-  await expect(line(page)).toBeVisible();
-  await settled();
+  await back();
+  await asked(start + 60_000);
+  await page.keyboard.press('x'); // a letter that opens nothing, so that nothing else takes the focus
+  await back();
   await page.keyboard.press('n');
-  await expect(dialog, 'and the line that came back takes none that was not meant for it').toBeVisible();
+  await expect(dialog, 'the line that came back takes none that was not meant for it').toBeVisible();
   await expect(line(page)).toHaveValue('');
 });
 

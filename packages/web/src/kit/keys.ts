@@ -17,7 +17,7 @@ export const writes = (e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'a
 /** The line to Lysica that is on the page: the dock's, or the one on her own page. */
 export const herLine = (): HTMLElement | null => document.querySelector<HTMLElement>(HERS);
 const HERS = '[data-testid="lys-input"]';
-/** So long after the last word or press what is written is still meant for a line that has gone. */
+/** So long after it went, or after the last word or press, what is written is still meant for a line that has gone. */
 const GONE_MS = 10_000;
 
 /** The field words were written in last, until something else was gone to, with when that was, and what stands beside it. */
@@ -37,6 +37,9 @@ export const leftIn = (): HTMLElement | null | undefined => {
   if (last.isConnected) return last;
   return last.matches(HERS) ? herLine() ?? (Date.now() - at < GONE_MS ? null : undefined) : undefined;
 };
+
+/** The line to Lysica goes: she may have thought for long before she asks, and only now is there none for the words. */
+export const lineGoes = (): void => { at = Date.now(); };
 
 /** Takes what is being written into that field, at its end: a line nobody was in yet would take it in front of what stands there. `asked`: the owner pressed the key that goes there. */
 export const writeOn = (field: HTMLElement, asked = false): void => {

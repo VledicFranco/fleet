@@ -2,9 +2,9 @@
 // Space, and what you said is transcribed and sent), attach a picture (it goes to her studio and she can look at it),
 // or send her a sticker. While she works and nothing is written, the stop button stands in the place of Send and interrupts her
 // turn: with words in the line, or being said, the button there sends them. `compact` is the canvas's dock: one line, the microphone and send.
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { errorText, lysicaApi, named, NotKnown, ui, useDraft, useOnItsWay, type LysicaManifest } from '../data/index.ts';
-import { giveBack, Icon, typing, WhyBack, writes } from '../kit/index.ts';
+import { giveBack, Icon, lineGoes, typing, WhyBack, writes } from '../kit/index.ts';
 import { ArtImage } from './Avatar.tsx';
 import { LINE, noAnswer, STICKER_LINE, UNHEARD, withSaid } from './chat.ts';
 import { notReached, recorder, taken, useMicrophone, whyBack } from './talk.ts';
@@ -142,7 +142,9 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
   const saying = hearing && !text.trim();
 
   // On the canvas her state stands in the place of a line that takes nothing.
-  if ((compact || away) && off && !hearing) return null;
+  const none = (compact || away) && off && !hearing;
+  useLayoutEffect(() => (none ? undefined : lineGoes), [none]);
+  if (none) return null;
   // Browsers open the microphone only on https or localhost; say so rather than hide the button.
   const noMic = voice && !canVoice ? (window.isSecureContext ? 'This browser cannot record audio.' : 'Voice needs https or localhost: browsers only open the microphone there.') : null;
   return (
