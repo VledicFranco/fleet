@@ -112,8 +112,10 @@ class Before extends Component<{ on: string; tell: () => void; children: ReactNo
   render() { return this.props.children; }
 }
 
-/** What came and was not seen: her first answer of it (null: none, it is at the end), and whether that came in `above` what was being read. */
-interface Fresh { to: number | null; above: boolean }
+/** What came and was not seen: her first answer of it (`hers`), or with none the first line that came in above what was being read, or the end (null). `above`: that is where it came in. */
+interface Fresh { to: number | null; hers: boolean; above: boolean }
+/** Whether `f` is gone to and not `next`: her answer before what is none, and the earlier of two. */
+const first = (f: Fresh, next: Fresh): boolean => (f.hers === next.hers ? (f.to ?? Infinity) <= (next.to ?? Infinity) : f.hers);
 
 /**
  * Where the conversation stands. It opens at her newest answer (`answer`; null: at its end) and follows what comes for as long as the reader is there, or once they send
@@ -176,19 +178,25 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
       b.scrollTo({ top: from.top + moved, behavior: 'instant' });
       if (stood.current) stood.current = { ...stood.current, top: stood.current.top + moved };
     }
-    const above = (top: number) => now !== null && at.current.get(now)!.offsetTop - b.offsetTop < top;
-    const unseen = (above: boolean) => setFresh((f) => (f && (f.to ?? Infinity) <= (now ?? Infinity) ? f : { to: now, above }));
-    // It opened as her conversation came: that it did not come once more, asked for as the hub was back, or then did, moves nobody.
-    const stage = history === 'failed' && then?.history === 'loaded' ? then.history : history;
+    // Older than all that was there is her earlier conversation, and no news.
+    const oldest = then?.ids.size ? Math.min(...then.ids) : 0, told = came.filter((i) => i.kind !== 'act' && i.kind !== 'you' && i.id > oldest);
+    const isAbove = (i: ThreadItem, top: number) => at.current.get(i.id)!.offsetTop - b.offsetTop < top;
+    const unseen = (i: ThreadItem | undefined, top: number) => {
+      const next = { to: i?.id ?? null, hers: i?.kind === 'her', above: i !== undefined && isAbove(i, top) };
+      setFresh((f) => (f && first(f, next) ? f : next));
+    };
+    // It opened as her conversation came: that it is asked for once more, does not come, or then does, moves nobody.
+    const stage = then && then.history !== 'loading' && history !== 'loaded' ? then.history : history;
     if (items.length === 0 && mine === 0) { /* what an empty one says is read from its beginning */ }
-    else if (!then || then.history !== stage) go(answer, true);
+    else if (!then || (then.history !== stage && (then.history === 'loading' || !then.ids.size || from.end))) go(answer, true);
     else if (mine > then.mine) go(null);
     else if (glide.current && Date.now() < glide.current.until) go(now ?? glide.current.to);
     else if (from.end) {
       const last = Math.max(0, ...then.ids);
       go(came.find((i) => i.kind === 'her' && i.id > last)?.id ?? null);
-      if (above(stood.current!.top)) unseen(true);
-    } else if (came.some((i) => i.kind !== 'act' && i.kind !== 'you')) unseen(above(b.scrollTop));
+      const { top } = stood.current!, up = told.filter((i) => isAbove(i, top));
+      if (up.length) unseen(up.find((i) => i.kind === 'her') ?? up[0], top);
+    } else if (told.length) unseen(told.find((i) => i.kind === 'her') ?? told.find((i) => isAbove(i, b.scrollTop)), b.scrollTop);
     was.current = { history: stage, ids: new Set(items.map((i) => i.id)), mine: Math.max(mine, then?.mine ?? 0), height: b.scrollHeight, view: b.clientHeight };
   }, [key]);
   return {

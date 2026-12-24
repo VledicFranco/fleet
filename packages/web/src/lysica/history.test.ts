@@ -114,6 +114,19 @@ test('the hub came back with an older log (a backup restored), whose numbers beg
   assert.deepEqual(said(), ['alpha', 'delta', 'echo', 'foxtrot']);
 });
 
+test('and where another session\'s events have those numbers: what she said that the hub no longer has is not on her page, nor is one of hers missing', async () => {
+  await open();
+  await others(20);
+  const backup = [...log];
+  for (const text of ['bravo', 'charlie']) await reply(text);
+  await away();
+  log = backup;
+  await others(2, true);
+  await reply('delta', true);
+  await back();
+  assert.deepEqual(said(), ['alpha', 'delta']);
+});
+
 test('a line of hers is drawn once, not at each event of another session nor each second; a time says its day once that is over', async (t) => {
   await open();
   for (const text of ['bravo', 'charlie']) await reply(text);

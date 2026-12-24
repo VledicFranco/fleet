@@ -166,6 +166,7 @@ test('an answer from an older log than the page has seen (a backup restored) tak
   const ids = (events: FleetEvent[]) => { const h = settleHistory(asked, 'a', 1, { events })!; return [...h.events, ...h.came].map((e) => `${e.at} ${e.id}`); };
   assert.deepEqual(ids(evs('mon', 1, 5)), ['mon 1', 'mon 5'], 'it ends before 23');
   assert.deepEqual(ids([...evs('mon', 1, 5), ...evs('tue', 22, 24)]), ['mon 1', 'mon 5', 'tue 22', 'tue 24'], 'its 22 is another one');
+  assert.deepEqual(ids([...evs('mon', 1, 5), ...evs('tue', 24)]), ['mon 1', 'mon 5', 'tue 24'], 'it goes on past 22 and 23, which are not hers there');
   // The same log: what an answer does not reach back to stays, and so does all of it where the hub has none of hers any more.
   assert.deepEqual(ids(evs('mon', 5, 22, 23, 30)), ['mon 5', 'mon 22', 'mon 23', 'mon 30', 'mon 1']);
   assert.deepEqual(ids([]), ['mon 1', 'mon 5', 'mon 22', 'mon 23']);

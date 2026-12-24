@@ -173,13 +173,14 @@ export function speechStep(prev: Spoken | null, key: string | null, base: number
  * off (start afresh, a new session) lands nowhere. What the page had stays beside it, unless she did more since than was asked for
  * (HISTORY): what is older than the answer then goes, as on a page just opened, for between the two something would be missing unsaid.
  * All of it goes where the hub's log went back (a backup restored): its numbers began again lower, and what the page had under them would hide
- * what she says now. That is another event under a number the page has, or an answer that ends before what it had when it asked.
+ * what she says now. That is a number of the page's within the span of the answer that is another event there, or none of hers, or an answer that ends
+ * before what the page had when it asked.
  */
 export function settleHistory(h: History | null, sid: string, gen: number, result: { events: FleetEvent[] } | { failed: true }): History | null {
   if (h?.sid !== sid || h.gen !== gen) return h;
   if (!('events' in result)) return { ...h, load: 'failed' };
   const { events } = result, had = [...h.events, ...h.came], oldest = events[0]?.id ?? 0, told = new Map(events.map((e) => [e.id, e.at]));
-  const back = had.some((e) => (told.get(e.id) ?? e.at) !== e.at) || (events.length > 0 && newestId(events) < (h.gap ?? 0));
+  const end = newestId(events), back = had.some((e) => e.id >= oldest && e.id <= end && told.get(e.id) !== e.at) || (events.length > 0 && end < (h.gap ?? 0));
   const whole = events.length < HISTORY || h.gap === null || oldest <= h.gap;
   return newest({ sid, gen, load: 'loaded', events, came: back ? NO_EVENTS : had.filter((e) => !told.has(e.id) && (whole || e.id > oldest)), gap: null });
 }

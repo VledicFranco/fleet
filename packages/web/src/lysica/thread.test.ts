@@ -7,12 +7,13 @@ import { quotedInNote, type FleetEvent, type SessionInfo } from '@fleet/protocol
 import { NOTE_OPENING } from '@fleet/protocol/browser';
 import { calls, draw, newPage, wait } from '../page.testkit.ts';
 import { actOf, threadFrom, type Pending, type ThreadItem } from './chat.ts';
+import type { HistoryLoad } from './her.ts';
 import { rows, Thread } from './Thread.tsx';
 
 const her = (summary: string | null, at = '') => ({ id: 'l', state: summary ? 'awaiting-permission' : 'busy', createdAt: '2026-01-01T00:00:00Z', pendingPermission: summary ? { tool: 'Bash', summary, at } : null }) as unknown as SessionInfo;
 const resent: string[] = [];
-const thread = (session: SessionInfo, items: ThreadItem[] = [], pending: Pending[] = []) =>
-  createElement(Thread, { items, pending, session, history: 'loaded', manifest: null, onRetry: () => undefined, onResend: (t) => { resent.push(t); } });
+const thread = (session: SessionInfo, items: ThreadItem[] = [], pending: Pending[] = [], history: HistoryLoad = 'loaded') =>
+  createElement(Thread, { items, pending, session, history, manifest: null, onRetry: () => undefined, onResend: (t) => { resent.push(t); } });
 const sent = () => calls.map((c) => [c.path, c.body.choice, (c.body.asked as { summary: string }).summary]);
 beforeEach(() => { newPage(); resent.length = 0; });
 
@@ -130,18 +131,22 @@ test('what comes never takes away what is being read: up in the conversation it 
 });
 
 /** Her conversation as somebody reads it in the middle, in a view of 400 on 5000: they are at the trail of what she did, id 50. `stands`: how far under the top of the view that is. */
-async function readsAt(items: (more?: number[]) => ThreadItem[]) {
+async function readsAt(items: (more?: number[]) => ThreadItem[], history: () => HistoryLoad = () => 'loaded') {
   const idle = { ...her(null), state: 'idle' } as SessionInfo;
   let top = 0;
   const went: [string, number][] = [];
-  const p = await draw(thread(idle, items()));
+  const p = await draw(thread(idle, items(), [], history()));
   const scroll = async (to: number) => { top = to; await p.lay('lys-thread', { scrollTop: to }); await p.fire('lys-thread', 'onScroll'); };
   await p.lay('lys-thread', { clientHeight: 400, scrollHeight: 5000, scrollTo(this: { scrollTop: number }, o: { top: number; behavior: string }) { went.push([o.behavior, o.top]); top = this.scrollTop = o.top; } } as never);
   await wait(1000);
   await scroll(p.down('lys-trail') - p.down('lys-thread') - 5);
-  return { p, went, scroll, show: (...more: number[]) => p.show(thread(idle, items(more))), stands: () => p.down('lys-trail') - p.down('lys-thread') - top, top: () => top };
+  return { p, went, scroll, show: (...more: number[]) => p.show(thread(idle, items(more), [], history())),
+    /** Which way the arrow of «New» points; null: there is none. */
+    way: () => (p.text('lys-new') === null ? null : (p.props('lys-new').children as [{ props: { name: string } }])[0].props.name), stands: () => p.down('lys-trail') - p.down('lys-thread') - top, top: () => top };
 }
 const answer = (id: number): ThreadItem => ({ kind: 'her', id, at: '', text: `answer ${id}` });
+/** That her turn stopped, for an id that ends in 5; else her answer. */
+const line = (id: number): ThreadItem => (id % 10 === 5 ? { kind: 'error', id, at: '', text: `error ${id}` } : answer(id));
 const did: ThreadItem = { kind: 'act', id: 50, at: '', icon: 'read', label: 'Read', tool: 'Read', detail: '' };
 
 test('what comes in above what is being read, and what goes there, moves nobody: the line they read stays in its place', async () => {
@@ -208,13 +213,15 @@ test('where the page itself went, to the first line of an answer, is held as bef
 });
 
 test('«New» goes to the first of what came, above too, and stands until the reader was there: reading on to the end is not that', async () => {
-  const { p, show, scroll, top } = await readsAt((more = []) => [10, 20].map(answer).concat(did, [60, 61, 62].map(answer), more.map(answer)).sort((a, b) => a.id - b.id));
+  const { p, show, scroll, top, way } = await readsAt((more = []) => [10, 20].map(answer).concat(did, [60, 61, 62].map(answer), more.map(answer)).sort((a, b) => a.id - b.id));
   await show(70);
   await scroll(4600);
   assert.equal(p.text('lys-new'), null, 'what came under them they have seen at the end');
   await scroll(p.down('lys-trail') - p.down('lys-thread') - 5);
   await show(70, 71);
+  assert.equal(way(), 'down');
   await show(70, 71, 30, 31);
+  assert.equal(way(), 'up');
   await scroll(4600);
   assert.equal(p.text('lys-new')?.trim(), 'New', 'what came above them they have not');
   await show(70, 71, 30, 31, 72);
@@ -235,6 +242,66 @@ test('«New» goes to the first of what came, above too, and stands until the re
   await scroll(first);
   assert.equal(p.text('lys-new'), null);
   await p.close();
+});
+
+test('where nothing of hers came but only that her turn stopped, or a note, «New» goes up to the first such line above the view, else to the end; an answer of hers goes before those', async () => {
+  const { p, show, scroll, top, way } = await readsAt((more = []) => [10, 20].map(answer).concat(did, [60, 61, 62].map(answer), more.map(line)).sort((a, b) => a.id - b.id));
+  const place = () => p.down('lys-trail') - p.down('lys-thread'), reads = async () => { await wait(1000); await scroll(place() - 5); };
+  const goes = async () => { await p.tap('lys-new'); assert.equal(way(), null); return top(); };
+  await show(65);
+  assert.equal(way(), 'down');
+  assert.equal(await goes(), 4600, 'the end');
+  await reads();
+  await show(65, 45);
+  assert.equal(way(), 'up');
+  assert.equal(await goes(), p.down('lys-error') - p.down('lys-thread') - 14, 'its line');
+  // At the end of the conversation too, where nothing moves for it.
+  await wait(1000);
+  await scroll(4600);
+  await show(65, 45, 35);
+  assert.deepEqual([top(), way()], [4600, 'up']);
+  assert.equal(await goes(), p.down('lys-error') - p.down('lys-thread') - 14);
+  await reads();
+  await show(65, 45, 35, 25);
+  assert.equal(way(), 'up');
+  await show(65, 45, 35, 25, 70);
+  assert.equal(way(), 'down', 'to what she said');
+  await show(65, 45, 35, 25, 70, 15);
+  assert.equal(way(), 'down', 'still');
+  await p.close();
+});
+
+test('her earlier conversation did not load and then does, as the hub is back or asked again: who reads further up stays there and is told of nothing new, who is at the end is taken to her newest answer', async () => {
+  let history: HistoryLoad = 'failed';
+  const { p, show, scroll, stands, top, way } = await readsAt((more = []) => [did, ...[60, 61, 62].map(answer), ...more.map(line)].sort((a, b) => a.id - b.id), () => history);
+  await show(10, 20, 25);
+  assert.deepEqual([stands(), way()], [5, null], 'while it still has not');
+  for (const by of ['loaded', 'loading'] as const) {
+    history = 'failed';
+    await show();
+    await scroll(p.down('lys-trail') - p.down('lys-thread') - 5);
+    history = by;
+    await show();
+    history = 'loaded';
+    await show(10, 20, 25);
+    assert.deepEqual([stands(), way()], [5, null], by);
+  }
+  await p.close();
+  history = 'failed';
+  const end = await readsAt((more = []) => [did, ...[60, 61, 62].map(answer), ...more.map(line)].sort((a, b) => a.id - b.id), () => history);
+  await end.scroll(4600);
+  history = 'loaded';
+  await end.show(10, 20, 25);
+  assert.ok(end.top() < 4600 && end.top() > end.p.down('lys-trail') - end.p.down('lys-thread'), `the first line of the newest: ${end.top()}`);
+  assert.equal(end.way(), null);
+  await end.p.close();
+  // What an empty one says is higher than a low window has room for, and read from its beginning: her conversation opens all the same.
+  const idle = { ...her(null), state: 'idle' } as SessionInfo, went: number[] = [];
+  const none = await draw(thread(idle, [], [], 'failed'));
+  await none.lay('lys-thread', { clientHeight: 100, scrollHeight: 300, scrollTop: 0, scrollTo: (o: { top: number }) => { went.push(o.top); } } as never);
+  await none.show(thread(idle, [answer(10), answer(20)]));
+  assert.equal(went.length, 1);
+  await none.close();
 });
 
 test('what comes after the words, a sticker or a picture, moves nobody from where they were: the end, the first line of a long answer, a place further up or a note just opened', async () => {

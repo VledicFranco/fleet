@@ -256,20 +256,20 @@ camera follows it. The keys are in `app/App.tsx` and `app/TopBar.tsx`, `Esc` in 
   Where the page cannot look for that, on a plugin's card and a connection to try again, it says no more than is known: «Your answer
   may not have arrived». A suggestion, and a question asked in a dialog, keep the reason, alone, where they stand. A login is no answer:
   one that did not open says that. Neither is «Read now» of a connection that asks for nothing: «It was not read», or that it may not have been.
-- **Send sends.** While she works, Stop stands in the place of Send only when the line is empty and no voice message is being
-  spoken or written down, and takes no press for a second after it came: the finger that is there meant Send. While the owner
-  speaks, Send ends that and sends it.
+- **Send sends.** While she works, Stop stands in the place of Send only when the line is empty and no voice message is being spoken or written down,
+  and takes no press for a second after it came: the finger that is there meant Send. While the owner speaks, Send ends that and sends it.
 - **What was taken says so**, also behind a question («Sent. Claude reads it once you have answered what it asks.»).
-- **What comes never takes away what is being read.** Lysica's conversation opens at her newest answer, and at its end
-  once the owner said something since. It follows what comes while the reader is at its end (within 80 px), or once they send
-  something. An answer longer than the view is shown from its first line, also when the page opens at it.
-  For who reads further up nothing moves: «New» over the foot of the conversation goes to her first answer of what came, or to the end
-  where there is none. Nor does what comes in above, from while the hub was out of reach, move who reads on or stands at the end: what
-  is a third down the view, at the end the last line, keeps its place. The arrow of «New» then points up, and it stays until they were
-  there. A sticker or a picture that comes after its words moves nobody from the end, or from the first line of a long answer.
-  What she said stays while the page is open, however much her workers do beside her: her newest 1,000 events (a page just opened
-  has 400). What she said while the hub was out of reach comes to its place once it is back; where it does not come, the page says that
-  her earlier conversation did not load, with «Try again». After more than 400 events of hers in that time the conversation begins with the newest 400.
+- **What comes never takes away what is being read.** Lysica's conversation opens at her newest answer, and at its end once the owner said something
+  since. It follows what comes while the reader is at its end (within 80 px), or once they send something. An answer longer than the view is shown
+  from its first line, also when the page opens at it. For who reads further up nothing moves: «New» over the foot of the conversation goes to her
+  first answer of what came; where there is none, to the first line that came in above the view (a note, an error), else to the end. Nor does what
+  comes in above, from while the hub was out of reach, move who reads on or stands at the end: what is a third down the view, at the end the last
+  line, keeps its place. The arrow of «New» then points up, and it stays until they were there. Her earlier conversation that did not load at first is
+  no news when it does: it moves only who stands at the end, to her newest answer. A sticker or a picture that comes after its words moves nobody from
+  the end, or from the first line of a long answer. What she said stays while the page is open, however much her workers do beside her: her newest
+  1,000 events (a page just opened has 400). What she said while the hub was out of reach comes to its place once it is back; where it does not come, the page says that her earlier conversation did not load, with «Try again». After more
+  than 400 events of hers in that time the conversation begins with the newest 400. What a restored backup of the hub's data no longer has goes from
+  her page too.
 - **Her state is said as it is known.** Out of usage: until when, in the owner's own time where Fleet
   has the hour, else in Claude Code's words with the zone it says it in, for that is her computer's; that no other account is
   free, where none is, or which one only has to log in, and no other account is ever promised. New session says the same of each used-up account, not that one has to log in.
@@ -349,17 +349,15 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
 
 ## Sizes
 
-- **On a touch screen everything the owner presses offers 44 by 44 px, and with a mouse 24 by 24**, the least WCAG asks for
-  ([target size](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)). One sheet says it for the whole
-  page: `touch.css`, imported last of the page's own. Two things are not in it: the canvas, where everything is as large
-  as the owner zooms («Near», above), and the buttons a plugin's own face draws, which its own sheet sizes. What is drawn
-  may be smaller; the area around it takes the press, and never a neighbour's. A plain link inside words (in a table, a
-  hint, fine print, what a model wrote, Lysica's notes) is one box, because the middle of one broken across two lines is the
-  words between its halves: it goes to the next line whole, or, longer than a line, fills one, so a narrow bubble's line
-  can end early. No punctuation follows a link that ends a sentence of ours, for it would go to the next line alone.
-  `mission.spec.ts` measures every button, link and field over the canvas, in the panels, in a session and in the New
-  session form, on three phones, two tablets and a desktop; `links.spec.ts` checks that a link in her thread and in the
-  New session form's hint is one box with no mark of ours after it.
+- **On a touch screen everything the owner presses offers 44 by 44 px, and with a mouse 24 by 24**, the least WCAG asks for ([target
+  size](https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html)). One sheet says it for the whole page: `touch.css`, imported last of
+  the page's own. Two things are not in it: the canvas, where everything is as large as the owner zooms («Near», above), and the buttons a plugin's
+  own face draws, which its own sheet sizes. What is drawn may be smaller; the area around it takes the press, and never a neighbour's. A plain link
+  inside words (in a table, a hint, fine print, what a model wrote, Lysica's notes) is one box, because the middle of one broken across two lines is
+  the words between its halves: it goes to the next line whole, or, longer than a line, fills one, so a narrow bubble's line can end early. No
+  punctuation follows a link that ends a sentence of ours, for it would go to the next line alone. `mission.spec.ts` measures every button, link and
+  field over the canvas, in the panels, in a session and in the New session form, on three phones, two tablets and a desktop; `links.spec.ts` checks
+  that a link in her thread and in the New session form's hint is one box with no mark of ours after it.
 - **On a touch screen the letters in a field are 16 px**, in every field, because Safari zooms into one with smaller
   letters and stays there.
 
@@ -387,13 +385,12 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
 - **Of a command, a file or a plan nothing on the page says what that same button allows from then on**: the session's terminal does. The
   node tells the page the words of the option it presses only of a website (`docs/spec.md`, `always`), and to a plan they can be «use auto
   mode», «auto-accept edits» or others, so the button does not guess.
-- **Every page holds in letters 15% wider than Segoe UI, Arial or Roboto**, as a Linux desktop's or somebody's own font has
-  them, and local CI draws in such a font (`docs/standards/local-ci.md`). A row goes on in a second line, or its least
-  important word gives way whole: the count beside a computer's name before a letter of the name, and on a short phone,
-  while Lysica asks, what stands under her switch, for her question and its answers come first; on one no higher than 680 px
-  the switch too («Stop driving», at the panel's head while it is on, stays), and where something is said there, the tabs. Beside
-  a yes that stops the asking the line to her gives way on any phone, and on one no higher than 800 px her picture, her name and
-  how she is: the panel's title and the question say those. Her buttons stay, for the question may send to her terminal.
+- **Every page holds in letters 15% wider than Segoe UI, Arial or Roboto**, as a Linux desktop's or somebody's own font has them, and local CI draws
+  in such a font (`docs/standards/local-ci.md`). A row goes on in a second line, or its least important word gives way whole: the count beside a
+  computer's name before a letter of the name, and on a short phone, while Lysica asks, what stands under her switch, for her question and its answers
+  come first; on one no higher than 680 px the switch too («Stop driving», at the panel's head while it is on, stays), and where something is said
+  there, the tabs. Beside a yes that stops the asking the line to her gives way on any phone, and on one no higher than 800 px her picture, her name
+  and how she is: the panel's title and the question say those. Her buttons stay, for the question may send to her terminal.
 - On a card a list shows whole items only, and «and N more» for the rest.
 - A name somebody made up wraps in a panel, and in a dialog, whose cross stays in it. On a card, where it has no room, it is cut with «…» and read whole in its
   tooltip and opened. A menu (a `select`) is the one control that cuts its own line, being drawn by the browser: it is
@@ -457,13 +454,12 @@ the controls `kit/controls.css`; no other sheet, a plugin's included, draws a li
 
 ## Motion and effects
 
-- **On the canvas one thing moves by itself: the arc of «working».** It is small and turns in place. Lines between zones
-  are still: travelling motion is the most distracting kind
-  ([Bartram et al. 2003](https://www.interruptions.net/literature/Bartram-IJHCS03.pdf)), and work asks nothing of the
-  owner. What needs them is told by shape, colour and the tray, never by movement. The one line that moves is the tie of a
-  session that changed accounts, which draws itself once in 300 ms ([Heer and Robertson
-  2007](https://homes.cs.washington.edu/~jheer/files/2007-AnimatedTrans-InfoVis.pdf): on charts, a change that is animated is perceived better). Over the canvas, the mark in the top
-  bar turns slowly, the dock shows a spinner until Lysica answers, and its microphone a ring while it listens.
+- **On the canvas one thing moves by itself: the arc of «working».** It is small and turns in place. Lines between zones are still: travelling motion
+  is the most distracting kind ([Bartram et al. 2003](https://www.interruptions.net/literature/Bartram-IJHCS03.pdf)), and work asks nothing of the
+  owner. What needs them is told by shape, colour and the tray, never by movement. The one line that moves is the tie of a session that changed
+  accounts, which draws itself once in 300 ms ([Heer and Robertson 2007](https://homes.cs.washington.edu/~jheer/files/2007-AnimatedTrans-InfoVis.pdf):
+  on charts, a change that is animated is perceived better). Over the canvas, the mark in the top bar turns slowly, the dock shows a spinner until
+  Lysica answers, and its microphone a ring while it listens.
 - **No blur on the canvas's cards**, which are content («Glass»). They are solid. With 400 cards a `backdrop-filter` on each took the median frame from
   17 ms to 21 ms (our own measurement, in a headless browser); React Flow warns about shadows, gradients and animations
   too ([performance](https://reactflow.dev/learn/advanced-use/performance)).
@@ -478,11 +474,10 @@ the controls `kit/controls.css`; no other sheet, a plugin's included, draws a li
   jumps, the particle field draws one still frame, sparks are skipped, CSS animations and transitions are cut to nothing.
   The particle loop also stops while the tab is hidden.
   ([Smashing: accessible UI animations](https://smashingmagazine.com/2023/11/creating-accessible-ui-animations))
-- In Lysica's panel her avatar breathes, blinks and moves its mouth with her voice level; runes orbit while she works, the
-  halo turns teal while she listens. Under reduced motion she does not breathe, nothing around her moves, and her moving
-  pictures show their still twins. She does not blink or sway either, and the runes stand apart in places of their own;
-  only her mouth follows her voice, because that says who is speaking. Her conversation jumps to its end and does not
-  glide.
+- In Lysica's panel her avatar breathes, blinks and moves its mouth with her voice level; runes orbit while she works, the halo turns teal while she
+  listens. Under reduced motion she does not breathe, nothing around her moves, and her moving pictures show their still twins. She does not blink or
+  sway either, and the runes stand apart in places of their own; only her mouth follows her voice, because that says who is speaking. Her conversation
+  jumps to its end and does not glide.
 - The particle field is one canvas and one `requestAnimationFrame` loop, at most 110 dots, device pixel
   ratio capped at 2. This budget is our own choice; the search found no authoritative guidance on it.
 
