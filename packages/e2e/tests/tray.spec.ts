@@ -241,12 +241,13 @@ test('the window\'s height changes, as a phone\'s address bar does it, just as t
   const s = await fleet.session('notes');
   const ctx = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width: 390, height: 801 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
-  let tell!: (session: SessionInfo) => void;
+  let tell!: (session: SessionInfo) => void, told = false;
   await page.routeWebSocket(/\/ws$/, (ws) => {
     const hub = ws.connectToServer();
-    tell = (session) => ws.send(JSON.stringify({ t: 'session', session }));
+    tell = (session) => { told = true; ws.send(JSON.stringify({ t: 'session', session })); };
     ws.onMessage((m) => hub.send(m));
-    hub.onMessage((m) => ws.send(m));
+    // Once this test tells of the session the hub does not: its own word would put the real question back over the last of them.
+    hub.onMessage((m) => { if (!told || (JSON.parse(String(m)) as { t: string }).t !== 'session') ws.send(m); });
   });
   await login(page, fleet);
   const command = page.getByTestId('needs-you').getByTestId('asked-lines');
