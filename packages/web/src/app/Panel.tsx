@@ -3,7 +3,7 @@
 // it closes; Esc, its ×, a tap beside it and the browser's Back close it, all to the same place (kit, closePanel).
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { ui } from '../data/index.ts';
-import { closePanel, Icon, parseRoute, useArriving, useHeldFocus, type IconName } from '../kit/index.ts';
+import { closePanel, Icon, parseRoute, typing, useArriving, useHeldFocus, type IconName } from '../kit/index.ts';
 
 /** How far down a page was when another took its place: Back shows it there again. One that was closed opens at its top, and so does a form. */
 const leftAt = new Map<string, number>();
@@ -30,8 +30,7 @@ export function Panel({ id, title, titleId, icon, size, form = false, modal, not
   const arriving = useArriving(id);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (e.key !== 'Escape' || e.defaultPrevented || ui.get().dialog || (t && (t.matches('input, textarea, select') || t.isContentEditable))) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || ui.get().dialog || typing(e.target)) return;
       closePanel();
     };
     window.addEventListener('keydown', onKey);

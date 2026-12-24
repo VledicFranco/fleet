@@ -2,9 +2,9 @@
 // Space, and what you said is transcribed and sent), attach a picture (it goes to her studio and she can look at it),
 // or send her a sticker. While she works and nothing is written, the stop button stands in the place of Send and interrupts her
 // turn: with words in the line, or being said, the button there sends them. `compact` is the canvas's dock: one line, the microphone and send.
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
 import { errorText, lysicaApi, named, NotKnown, ui, useDraft, useOnItsWay, type LysicaManifest } from '../data/index.ts';
-import { Icon, WhyBack } from '../kit/index.ts';
+import { Icon, typing, WhyBack, writeOn } from '../kit/index.ts';
 import { ArtImage } from './Avatar.tsx';
 import { LINE, noAnswer, STICKER_LINE, UNHEARD, withSaid } from './chat.ts';
 import { notReached, recorder, taken, useMicrophone, whyBack } from './talk.ts';
@@ -16,10 +16,10 @@ const LEFT_MS = 300;
 const STOP_RESTS_MS = 1000;
 
 /** It takes no press for a moment after it came: the finger that is there meant what stood there before. */
-function Stop({ compact, onStop }: { compact: boolean; onStop: () => void }) {
+function Stop({ compact, onStop }: { compact: boolean; onStop: (e: MouseEvent) => void }) {
   const [on, setOn] = useState(false);
   useEffect(() => { const t = setTimeout(() => setOn(true), STOP_RESTS_MS); return () => clearTimeout(t); }, []);
-  return <button className="btn btn-small lys-stop" aria-disabled={!on || undefined} onClick={() => { if (on) onStop(); }} title="Interrupt her (Esc)" aria-label="Stop her" data-testid="lys-stop"><Icon name="stop" />{!compact && ' Stop'}</button>;
+  return <button className="btn btn-small lys-stop" aria-disabled={!on || undefined} onClick={(e) => { if (on) onStop(e); }} title="Interrupt her (Esc)" aria-label="Stop her" data-testid="lys-stop"><Icon name="stop" />{!compact && ' Stop'}</button>;
 }
 
 export function Composer({ compact = false, away = false, onSend, onStop, busy, disabled, voice, manifest, onError }: {
@@ -104,13 +104,13 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
       if (disabled || transcribing) return;
       const t = e.target as HTMLElement | null;
       if (e.code !== 'Space' || e.repeat || recorder.recording || recorder.opening || e.defaultPrevented || ui.get().dialog) return;
-      if (t && (t.matches('input, textarea, select') || t.isContentEditable)) return;
+      if (typing(t)) return;
       // Space presses the button a keyboard stands on.
       if (t?.matches('button:focus-visible, a:focus-visible, summary:focus-visible, [role="button"]:focus-visible')) return;
       e.preventDefault();
       void toggleMic();
     };
-    const up = (e: KeyboardEvent) => { if (e.code === 'Space' && (recorder.recording || recorder.opening)) { e.preventDefault(); void toggleMic(); } };
+    const up = (e: KeyboardEvent) => { if (e.code === 'Space' && (recorder.recording || recorder.opening) && !typing(e.target)) { e.preventDefault(); void toggleMic(); } };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
@@ -162,8 +162,8 @@ export function Composer({ compact = false, away = false, onSend, onStop, busy, 
           <button className={`icon-btn${stickers ? ' on' : ''}`} onClick={() => setStickers((v) => !v)} title="Send a sticker" aria-label="Stickers" data-testid="lys-stickers"><Icon name="sparkles" /></button>
         )}
         {busy && !text.trim() && !hearing && !transcribing
-          ? <Stop compact={compact} onStop={onStop} />
-          : <button className="btn btn-primary btn-small lys-send" onClick={() => void (saying ? toggleMic() : send())} disabled={!saying && (disabled || !text.trim())} aria-label="Send" data-testid="lys-send"><Icon name="send" />{!compact && ' Send'}</button>}
+          ? <Stop compact={compact} onStop={(e) => { writeOn(e, box.current); onStop(); }} />
+          : <button className="btn btn-primary btn-small lys-send" onClick={(e) => { writeOn(e, box.current); void (saying ? toggleMic() : send()); }} disabled={!saying && (disabled || !text.trim())} aria-label="Send" data-testid="lys-send"><Icon name="send" />{!compact && ' Send'}</button>}
       </div>
       <WhyBack back={back} unknown={`${UNHEARD}. ${noAnswer(true)}`} testId="lys-back" />
     </div>

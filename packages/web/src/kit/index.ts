@@ -17,6 +17,7 @@ export { useQuestion } from './question.ts';
 export * from './icons.tsx';
 export * from './widgets.tsx';
 export { WhyBack } from './back.tsx';
+export { typing, writeOn, writes } from './keys.ts';
 export * from './particles.tsx';
 export { lens } from './lens.ts';
 export { taskReasonText, taskStatusText } from './tasks.ts';

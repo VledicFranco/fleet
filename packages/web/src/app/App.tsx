@@ -3,7 +3,7 @@
 // shortcuts and the global dialogs. It owns the hub socket's life (started once the page holds its cookie).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, authAfterFailedCheck, errorText, get, loadSaved, named, onUnauthorized, pluginsApi, sessionName, takeUp, wsManager, ui, useCommander, useUi } from '../data/index.ts';
-import { closePanel, ConfirmDialog, Kbd, Logo, Modal, navigate, Safe, Toasts, useBackCloses, useFleet, useMedia, useRoute, ParticleField, burst, momentToast, type IconName, type Route } from '../kit/index.ts';
+import { closePanel, ConfirmDialog, Kbd, Logo, Modal, navigate, parseRoute, Safe, Toasts, typing, writes, useBackCloses, useFleet, useMedia, useRoute, ParticleField, burst, momentToast, type IconName, type Route } from '../kit/index.ts';
 import { AccountsPanel, AddAccountDialog } from '../accounts/index.ts';
 import { AuditView } from '../audit/index.ts';
 import { ComputersPanel } from '../computers/index.ts';
@@ -153,8 +153,6 @@ function pageOf(route: Route, fleet: ReturnType<typeof useFleet>): Page | null {
 /** What a panel or a dialog covers is out of reach for a key and a screen reader too: a focus nobody sees is a trap. */
 const under = (covered: boolean): object => (covered ? { inert: '' } : {});
 
-const typing = (t: HTMLElement | null): boolean => !!t && (t.matches('input, textarea, select') || t.isContentEditable);
-
 function Shell() {
   const route = useRoute();
   const fleet = useFleet();
@@ -181,7 +179,10 @@ function Shell() {
     };
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); ui.open({ kind: 'new-session' }); return; }
-      if (typing(e.target as HTMLElement | null) || e.metaKey || e.ctrlKey || e.altKey || ui.get().dialog) return;
+      if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey || ui.get().dialog) return;
+      // On her page what is written is said to her, wherever the focus was: it goes on in the line to her. Where that takes nothing now, it is no shortcut either.
+      const line = parseRoute(location.hash).name === 'lysica' && writes(e.key) ? document.querySelector<HTMLElement>('[data-testid="lys-input"]') : null;
+      if (line) { line.focus(); return; }
       const page = pageOfKey(e.key);
       if (page) { navigate(`/${page}`); return; }
       if (Object.hasOwn(act, e.key)) { e.preventDefault(); act[e.key](); }

@@ -134,6 +134,18 @@ test('the microphone started in the dock shows as on in her panel, and is shut o
   await p.close();
 });
 
+test('a space written in a field while the microphone is on is a space: only one let go of outside ends what is said and sends it', async () => {
+  const p = await draw(line('panel'));
+  await p.tap('lys-mic');
+  await wait(1000);
+  const up = (field: boolean) => happens('keyup', { code: 'Space', target: { matches: () => field, isContentEditable: false }, preventDefault: () => undefined });
+  await up(true);
+  assert.equal(mic(p), 'Stop and send');
+  await up(false);
+  assert.notEqual(mic(p), 'Stop and send');
+  await p.close();
+});
+
 test('she is quiet as soon as the owner starts to talk', async () => {
   const p = await draw(line('dock', true));
   speaker.speaking = true;
