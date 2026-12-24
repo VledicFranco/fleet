@@ -184,7 +184,7 @@ test('A-24 AC-3: nor does such an end of a worker this hub cannot read, as its c
 
 test('A-24 AC-2: a prompt of the owner\'s or their keys in the worker\'s session keep it running; a prompt of Lysica\'s does not, accepted by them or sent where she may drive', async () => {
   const none = { kills: [], told: [] };
-  assert.deepEqual(await canceledTask('owner', 'owner', (post) => post('owner', '/api/sessions/s-task/prompt', { text: 'Also say who tested it' })), none);
+  for (const words of [{ text: 'Also say who tested it' }, { words: 'Also say who tested it', mark: 'm1' }]) assert.deepEqual(await canceledTask('owner', 'owner', (post) => post('owner', '/api/sessions/s-task/prompt', words)), none, 'as their page sends it (a mark) or a script');
   assert.deepEqual(await canceledTask('owner', 'owner', (post) => post('owner', '/api/sessions/s-task/keys', { data: 'no' })), none);
   const accepted = await canceledTask('owner', 'owner', async (post) => {
     const { suggestion } = await post('supervisor', '/api/sessions/s-task/prompt', { text: 'Go on' });

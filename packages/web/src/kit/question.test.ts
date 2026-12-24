@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { errorText, post, ui, wsManager as store } from '../data/index.ts';
-import { calls, draw, hub, hubSocket, newPage, put, wait, type Drawn } from '../page.testkit.ts';
+import { calls, draw, hub, hubSocket, newPage, put, refusal, wait, type Drawn } from '../page.testkit.ts';
 import { useQuestion } from './question.ts';
 import { AnswerButton } from './widgets.tsx';
 
@@ -120,4 +120,28 @@ test('an answer whose reply was lost says nothing once its question goes, and th
     await wait(7000);
     assert.equal(said(), 1);
   } finally { store.stop(); await p.close(); }
+});
+
+test('nor does the hub know what became of an answer where it lost the session\'s computer over it, or never heard back from it: that is not told as failed either, unless it is still asked', async () => {
+  const socket = hubSocket(), nodes = [{ id: 'n', online: true }];
+  await wait(10);
+  store.start();
+  for (const [status, error] of [[503, 'node disconnected'], [504, 'node rpc session.answer timed out']] as const) {
+    for (const counted of [true, false]) {
+      const p = await draw(view(first)), before = ui.get().toasts.length;
+      try {
+        await socket.opens({ nodes, sessions: [first] });
+        await wait(500);
+        hub.set('/api/sessions/s/answer', () => { throw refusal(error, status); });
+        await p.tap('yes');
+        await wait(1000);
+        assert.equal(ui.get().toasts.length, before, 'nobody can tell yet');
+        if (counted) await socket.says({ t: 'session', session: { ...first, state: 'busy', pendingPermission: null } });
+        await wait(6000);
+        const told = ui.get().toasts.slice(before).map((x) => [x.title, x.body]);
+        assert.deepEqual(told, counted ? [] : [['Your answer did not go through', 'No answer came back, and it is still asked: answer again.']], `${error}, ${counted ? 'counted' : 'still asked'}`);
+      } finally { for (const x of ui.get().toasts) ui.dismiss(x.id); await p.close(); }
+    }
+  }
+  store.stop();
 });

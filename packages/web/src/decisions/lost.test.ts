@@ -2,7 +2,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
-import type { DecisionCard, SessionInfo, TaskInfo } from '@fleet/protocol';
+import type { AccountInfo, DecisionCard, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { ui, wsManager as store } from '../data/index.ts';
 import { calls, draw, hub, hubSocket, newPage, wait } from '../page.testkit.ts';
 import { Decisions, type PluginActs } from './index.ts';
@@ -12,9 +12,11 @@ const session = (name: string, asks: string | null, at = '2026-01-01T00:00:01Z')
   id: name, name, nodeId: 'n', role: 'worker', cwd: '/w', createdAt: '2026-01-01T00:00:00Z', stateAt: at, state: asks ? 'awaiting-permission' : 'busy', pendingPermission: asks ? { tool: 'Bash', summary: asks, at } : null,
 }) as unknown as SessionInfo;
 const acts: PluginActs = { press: async () => undefined, mend: async () => undefined, openLink: () => undefined };
+/** One that is used up, and one that a session of its can move to. */
+const accounts = [['a', 'depleted'], ['b', 'ready']].map(([id, status]) => ({ id, name: id, nodeId: 'n', status })) as AccountInfo[];
 /** As Mission draws it: there for as long as no panel covers the canvas. */
 const tray = (sheet: boolean, ...sessions: SessionInfo[]) => {
-  const items = decide({ online: new Set(['n']), sessions, suggestions: new Map(), tasks: [] });
+  const items = decide({ online: new Set(['n']), sessions, suggestions: new Map(), tasks: [], accounts });
   return createElement(Decisions, { items, count: items.length, lost: false, greeted: true, returns: 0, sheet, open: !sheet, onOpen: () => undefined, plugins: acts });
 };
 beforeEach(newPage);
@@ -116,4 +118,25 @@ test('an answer to a decision card or a task whose reply was lost: the hub says 
       await p.close();
     }
   } finally { store.stop(); }
+});
+
+test('how long an answer without a reply has to count is what it takes: a folder\'s yes as long as its computer refuses a second one, a move to another account until Claude Code has started anew', async () => {
+  for (const [button, path, over, ms] of [['quick-approve', 'answer', {}, 6000], ['quick-trust', 'trust', { state: 'gate', gate: 'trust' }, 7000], ['quick-handoff', 'handoff', { state: 'limited' }, 20_000]] as const) {
+    for (const x of ui.get().toasts) ui.dismiss(x.id);
+    newPage();
+    const socket = hubSocket(), s = { ...session('api', button === 'quick-approve' ? 'npm test' : null), accountId: 'a', ...over } as SessionInfo, said = () => ui.get().toasts.map((x) => x.title);
+    await wait(10);
+    store.start();
+    const p = await draw(tray(false, s));
+    try {
+      await socket.opens({ nodes: [{ id: 'n', online: true }], sessions: [s] });
+      await wait(1000);
+      hub.set(`/api/sessions/api/${path}`, () => { throw new TypeError('Failed to fetch'); });
+      await p.tap(button);
+      await wait(ms - 500);
+      assert.deepEqual([said(), calls.filter((c) => c.path.endsWith(path)).length], [[], 1], button);
+      await wait(1500);
+      assert.deepEqual(said(), ['Your answer did not go through'], button);
+    } finally { store.stop(); await p.close(); }
+  }
 });

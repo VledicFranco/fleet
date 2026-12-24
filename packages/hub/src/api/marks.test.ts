@@ -84,6 +84,32 @@ test('a message with a mark gets the whole of what one without gets, whatever it
   } finally { if (next) await next.done(); else await old.done(); }
 });
 
+test('a note of Fleet\'s that came in between goes before a message with a mark, as before any: that is refused with nothing typed; what became of one is asked all the same', async () => {
+  const w = await world();
+  try {
+    const results: Record<string, unknown> = {}, n = await w.node('idle', { results }), send = await asOwner(w), { telling } = w.hub, get = telling.get.bind(telling);
+    telling.get = (id) => { const was = get(id); telling.set(id, Promise.resolve()); return was; }; // it began as the hub had looked
+    const { refusedEvent, ...body } = (await send(IT)).body;
+    assert.deepEqual([body, typeof refusedEvent, asked(n)], [{ error: 'a note of Fleet\'s is on its way into this session: send it again in a moment', mark: 'm1' }, 'number', []]);
+    w.db.state('prompts.marks', (v) => v as object).set('m2', { session: 's-n1', at: Date.now() - 1000 });
+    results['session.marked'] = { accepted: true };
+    assert.deepEqual([await send({ ...IT, mark: 'm2' }), asked(n)], [{ status: 200, body: { accepted: true, mark: 'm2' } }, ['?']]);
+  } finally { await w.done(); }
+});
+
+test('with a message that has a mark the owner is at work in that session, as with any prompt of theirs: one of Lysica\'s, who may drive it, is refused meanwhile', async () => {
+  const w = await world();
+  try {
+    const n = await w.node('idle'), send = await asOwner(w), her = { authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` };
+    n.session('idle', { grant: 'drive' });
+    await n.heard();
+    assert.equal((await send({ text: 'and this' }, her)).status, 200);
+    await send(IT);
+    const { status, body } = await send({ text: 'and this' }, her);
+    assert.deepEqual([status, body.error, asked(n)], [409, 'human is typing in this session', ['and this', 'build it']]);
+  } finally { await w.done(); }
+});
+
 test('refused, by its computer or by the hub, it stays refused in the same words, though it would go in by now, and the answer names its one record', async () => {
   const w = await world();
   try {

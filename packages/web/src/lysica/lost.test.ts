@@ -41,7 +41,7 @@ test('words she read whose record died with the hub do not stand as «sending…
   await p.tap('lys-send');
   await socket.gone();
   await wait(60_000);
-  assert.equal(p.text('lys-pending'), 'start the testssending…');
+  assert.deepEqual([p.text('lys-pending'), p.text('lys-thread')!.split('sending…').length - 1], ['start the testssending…', 1], 'once, though it is sent again');
   at.lost = null;
   await socket.opens(fleet([stop(10, 'All green.'), stop(12, 'They run.')]));
   await wait(3500);
@@ -325,6 +325,11 @@ test('«Send as yours» that did not go in leaves the message where its button i
     await wait(100);
     assert.deepEqual([last(), line(), p.text('lys-send-as-yours')], [told, told[1].includes('in the line') ? 'start the tests\nand then' : 'and then', 'Send as yours']);
   }
+  at.says = () => ({ accepted: false, cut: true });
+  await type('and the docs');
+  await p.tap('lys-send');
+  await wait(100);
+  assert.deepEqual([last(), line()], [['Your message was not sent', `${MOVING} It is back in the box: send it again once it has moved.`], 'and the docs'], 'sent from her line, it is there');
   await type('');
   await p.close();
 });
