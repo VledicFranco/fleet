@@ -28,8 +28,11 @@ export function savedSessions(
 ): PersistedSession[] {
   return [...sessions].filter((s) => RESUMABLE_ROLES.has(s.info.role)).map((s) => {
     const h = held.get(s.id), went = s.pastLimits?.length || s.conversations ? { ...(s.pastLimits?.length ? { pastLimits: s.pastLimits } : {}), ...(s.conversations ? { conversations: s.conversations.all } : {}) } : null;
-    // (The limits it went on after and its conversations are those of its end: it went on during the trial.)
-    if (h && s.info.state === 'exited' && !s.killRequested && s.info.exitCode !== 0) return unseen(went ? { ...h, ...went } : h);
+    // (The limits it went on after, its conversations and what became of its first prompt are those of its end: it went on during the trial.)
+    if (h && s.info.state === 'exited' && !s.killRequested && s.info.exitCode !== 0) {
+      const then = h.info.firstPrompt ? { ...h, info: { ...h.info, firstPrompt: s.info.firstPrompt } } : h;
+      return unseen(went ? { ...then, ...went } : then);
+    }
     return unseen({ info: s.info, extras: extras.get(s.id), ...(s.cut ? { cut: s.cut } : {}), ...went });
   });
 }

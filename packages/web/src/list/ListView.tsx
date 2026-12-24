@@ -1,6 +1,7 @@
 // Everything on the canvas, as rows (UX.md rule 13): the live sessions with a preview of their terminals, the logins left
 // open, the tasks, the cards of the owner's life, the finished sessions and the last events. The same states, in words.
 import { useMemo } from 'react';
+import type { FleetEvent } from '@fleet/protocol';
 import { sessionName } from '../data/index.ts';
 import { askedBy, cardKey, cardPath, cardTone, connectionPath, domainShown, EventList, Glyph, Icon, isLoginOpen, navigate, sessionPath, sessionTone, silent, ToneIcon, urgencyOf, useActiveTasks, useFleet, useTick, TONE_WORDS } from '../kit/index.ts';
 import { isLysica } from '../lysica/index.ts';
@@ -10,7 +11,9 @@ import { TasksPanel } from './Tasks.tsx';
 /** Among those as urgent as each other. */
 const ORDER = { 'awaiting-permission': 0, limited: 1, gate: 2, busy: 3, spawning: 4, idle: 5, exited: 9 } as const;
 /** Too fine-grained to read here, or said of another session already, as what she did under a rule is of the worker (they stay in each session's timeline and the audit log). */
-const QUIET_EVENTS = new Set(['session.state', 'session.started', 'session.trust.auto', 'session.submit.retry', 'session.initial-prompt', 'audit.keys', 'audit.account.probe', 'event.kept', 'rule.used']);
+const QUIET_EVENTS = new Set(['session.state', 'session.started', 'session.trust.auto', 'session.submit.retry', 'audit.keys', 'audit.account.probe', 'event.kept', 'rule.used']);
+
+const quiet = (e: FleetEvent): boolean => QUIET_EVENTS.has(e.kind) || e.kind.startsWith('hook.') || (e.kind === 'session.initial-prompt' && e.data.accepted !== false);
 
 export function ListView() {
   const fleet = useFleet();
@@ -63,7 +66,7 @@ export function ListView() {
       )}
       <section>
         <h2><Icon name="activity" /> Activity</h2>
-        <EventList events={fleet.events.filter((e) => !QUIET_EVENTS.has(e.kind) && !e.kind.startsWith('hook.')).slice(-12).reverse()} sessionName={(id) => sessName.get(id)} isHers={(id) => hers.has(id)} />
+        <EventList events={fleet.events.filter((e) => !quiet(e)).slice(-12).reverse()} sessionName={(id) => sessName.get(id)} isHers={(id) => hers.has(id)} />
       </section>
     </div>
   );

@@ -58,6 +58,19 @@ test('a burst of events from outside pushes nothing out of the last events; a de
   wsManager.stop();
 });
 
+test('a first prompt that went in takes no place in the last events; one that nobody knows to be in does', async () => {
+  newPage();
+  hub.set('/api/tasks', () => ({ tasks: [] }));
+  const first = (id: number, accepted: boolean) => ({ id, at: '2026-01-01T00:00:00Z', kind: 'session.initial-prompt', actor: 'system', data: { accepted } });
+  wsManager.start();
+  await act(async () => says({ t: 'fleet', nodes: [], accounts: [], sessions: [], suggestions: [], hub: null, events: [first(1, true), first(2, false)] }));
+  const p = await draw(createElement(ListView));
+  const shown = p.text('list-view')!;
+  assert.deepEqual([shown.includes('First prompt sent'), shown.includes('First prompt was typed, but nothing says that Claude has it')], [false, true]);
+  await p.close();
+  wsManager.stop();
+});
+
 test('what she did in her own session names her once; in a worker\'s that is called as she is now, or Lysica, both names stand', async () => {
   newPage();
   hub.set('/api/tasks', () => ({ tasks: [] }));

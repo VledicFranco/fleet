@@ -118,7 +118,8 @@
   - a hint in the box that is not grey, that begins with a sign such as `/`, or whose further lines do not stand right under its first letter, reads as somebody's words: what is hers is refused until it goes. Where they are not set in at
     all, as 2.1.353 drew its agent view's at 30 columns, the screen is one Fleet does not know, with the same end;
   - grey text that Fleet does not know for a hint, where Claude Code shows the terminal's own cursor on its first letter and draws no caret (2.1.358 where it is told to, as on the owner's Windows computer on 2026-12-24): it reads as somebody's words, and what is hers is refused. The hints it draws before
-    a first prompt are known (`Try "…"`). What it suggests after a turn is documented as grey text in the same place, and was not recorded, as that needs a turn: there hers may be refused until somebody writes in that box;
+    a first prompt are known (`Try "…"`). What it suggests after a turn is documented as grey text in the same place, and was not recorded, as that needs a turn. Fleet's sessions are started without such suggestions
+    (`promptSuggestionEnabled: false`, docs/spec.md); where `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION` turns them on again, hers may be refused until somebody writes in that box;
   - words that somebody typed, drawn all in one colour of their own, that begin with a letter, and with no caret behind them, as where the terminal lost focus: they pass for a hint, and hers goes in behind them. 2.1.353 drew what is typed in the
     terminal's own colour; how it draws a slash command was never recorded, and one is told by its sign;
   - words typed there that show later than 2 s after the last key, and a box still being drawn 2 s on: hers is pasted as into a box without words. What is typed after her paste holds her Enter whatever shows;
