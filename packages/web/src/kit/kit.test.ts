@@ -28,7 +28,7 @@ test('attention orders what needs the owner: permission, limit, trust, setup, su
   assert.equal(attention(session({ state: 'gate', gate: 'login', role: 'login' }), 0, true), null, 'a login session at its login screen is doing its job');
   // F13: what no hook tells of. Another folder than its own is not said to be its own, and is no `trust`, whose yes Fleet types.
   assert.deepEqual(attention(session({ state: 'gate', gate: 'trust', otherFolder: true }), 0, true), { kind: 'gate', text: 'Asks whether to trust another folder, in its terminal' });
-  assert.deepEqual(attention(session({ state: 'gate', gate: 'other' }), 0, true), { kind: 'gate', text: 'Asks something in its terminal' });
+  assert.deepEqual(attention(session({ state: 'gate', gate: 'other' }), 0, true), { kind: 'gate', text: 'Asks to choose from a menu, in its terminal' });
   assert.deepEqual(attention(session({ state: 'gate', gate: 'onboarding' }), 0, true), { kind: 'gate', text: 'Waiting at a setup screen' });
   assert.equal(attention(session({}), 2, true)?.kind, 'suggestion');
   assert.equal(attention(session({}), 0, true), null);

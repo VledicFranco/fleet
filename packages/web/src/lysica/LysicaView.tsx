@@ -180,7 +180,7 @@ export function LysicaView() {
                 {asksItsFolder(s)
                   ? <><span>She is waiting at Claude Code's folder check for her base camp, <code>{s.cwd}</code>.</span>
                     <TrustButton key={s.id} answers={`let her into ${s.cwd}`} className="btn btn-primary btn-small" disabled={lost} yes={() => lysicaApi.trust(s.id)} failed={(e) => fail(notAnswered(e), errorText(e))} data-testid="lys-trust">Let her in</TrustButton></>
-                  : <><span>She needs you in her terminal{s.gate === 'other' ? '' : ` (${stateWords(s)})`}.</span>
+                  : <><span>She needs you in her terminal{s.gate === 'other' ? '' : ` (${s.gate === 'trust' ? 'asks about another folder' : stateWords(s)})`}.</span>
                     <button className="btn btn-small" onClick={() => navigate(`/session/${s.id}`)}>Open her terminal</button></>}
               </div>
             )}

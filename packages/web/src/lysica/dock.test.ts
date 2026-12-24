@@ -296,7 +296,8 @@ for (const [where, view, button] of [['dock', Dock, 'lys-dock-trust'], ['panel',
     assert.equal(p.text(button), null);
     if (view === LysicaView) {
       const gate = async (at: object) => { await says({ t: 'session', session: { ...her, state: 'gate', ...at } }); return p.text('lys-gate'); };
-      assert.deepEqual([await gate({ gate: 'other' }), await gate({ gate: 'login' })], ['She needs you in her terminal.Open her terminal', 'She needs you in her terminal (asks to log in).Open her terminal'], 'what it asks, where that says more');
+      assert.deepEqual([await gate({ gate: 'other' }), await gate({ gate: 'login' }), await gate({ gate: 'trust', otherFolder: true })],
+        ['', ' (asks to log in)', ' (asks about another folder)'].map((what) => `She needs you in her terminal${what}.Open her terminal`), 'what it asks, where that says more');
     }
     await p.close();
   });

@@ -196,6 +196,41 @@ test('the list on a phone: who asks you stands first and says what for, and no l
   }
 });
 
+test('beside every word for what a session asks its name is whole: on the map, and in the list on the narrowest phone', async ({ browser }) => {
+  const s = await fleet.readyWorker('alpha', 'price-list', { accountId: (await fleet.loggedInAccount('alpha', 'prices')).id }), at = new Date().toISOString();
+  const ASKS: Array<Partial<SessionInfo>> = [
+    { state: 'gate', gate: 'trust', otherFolder: true }, { state: 'gate', gate: 'trust' }, { state: 'gate', gate: 'other' }, { state: 'gate', gate: 'login' }, { state: 'gate', gate: 'onboarding' },
+    { state: 'limited', limitHit: { at, message: 'Claude usage limit reached.' } }, { state: 'awaiting-permission', pendingPermission: { tool: 'Write', summary: 'a.txt', at } },
+  ];
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block' });
+  const page = await ctx.newPage();
+  let tell!: (more: Partial<SessionInfo>) => void;
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const hub = ws.connectToServer();
+    tell = (more) => { ws.send(JSON.stringify({ t: 'session', session: { ...s, ...more } })); };
+    ws.onMessage((m) => hub.send(m));
+    // What the hub itself says of a session would put what it really does back over what this test tells.
+    hub.onMessage((m) => { if ((JSON.parse(String(m)) as { t: string }).t !== 'session') ws.send(m); });
+  });
+  await login(page, fleet);
+  const cut: string[] = [];
+  for (const [at, size, where, name] of [['', { width: 1440, height: 900 }, 'session-card-price-list', '.mc-name'], ['list', { width: 320, height: 568 }, 'session-row-price-list', '.session-title']] as const) {
+    await page.setViewportSize(size);
+    await page.goto(`${fleet.url}/#/${at}`);
+    const badge = page.getByTestId(where).getByTestId('state-badge');
+    for (const asks of ASKS) {
+      const was = await badge.textContent();
+      tell(asks);
+      await expect(badge, 'each says another word than the one before it').not.toHaveText(was!);
+      const { past, lines } = await page.getByTestId(where).locator(name).evaluate((e) => { const all = document.createRange(); all.selectNodeContents(e); return { past: e.scrollWidth - e.clientWidth, lines: new Set([...all.getClientRects()].map((r) => Math.round(r.top))).size }; });
+      if (past > 0 || lines > 1) cut.push(`${where} beside «${await badge.textContent()}»: ${past} px of its name cut, on ${lines} lines`);
+    }
+  }
+  await ctx.close();
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`); // a computer takes eight, and the tests after this one start theirs
+  expect(cut).toEqual([]);
+});
+
 test('the audit log on a phone: what was done, by whom, to which session and when each have room, and Fleet\'s own name for it begins the details', async ({ page }) => {
   const account = await fleet.loggedInAccount('alpha', 'books');
   const s = await fleet.readyWorker('alpha', 'storefront', { accountId: account.id });

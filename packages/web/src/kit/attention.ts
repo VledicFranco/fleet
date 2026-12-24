@@ -14,12 +14,15 @@ const WORDS: Record<SessionInfo['state'], string> = {
 type AtGate = Pick<SessionInfo, 'state' | 'gate' | 'otherFolder'>;
 /** Whether it asks to trust its own folder, which a button here answers. About another one (after a `/cd`) only its terminal is asked (F13). */
 export const asksItsFolder = (s: AtGate): boolean => s.state === 'gate' && s.gate === 'trust' && !s.otherFolder;
+/** A few words, which stand beside its name on the map and in the list: longer than these they would take the name's room (phone.spec.ts). What it asks is said whole under them (`attention`). */
 export const stateWords = (s: AtGate): string => {
   if (s.state !== 'gate') return WORDS[s.state];
-  if (s.gate === 'trust') return s.otherFolder ? 'asks about another folder' : 'asks about its folder';
-  return s.gate === 'login' ? 'asks to log in' : s.gate === 'other' ? 'asks something in its terminal' : WORDS.gate;
+  if (asksItsFolder(s)) return 'asks about its folder';
+  return s.gate === 'login' ? 'asks to log in' : s.gate === 'trust' || s.gate === 'other' ? 'asks in its terminal' : WORDS.gate;
 };
-const GATE_ASKS = { login: 'Needs you to log in', trust: 'Asks whether to trust another folder, in its terminal', other: 'Asks something in its terminal', onboarding: 'Waiting at a setup screen' } as const;
+const GATE_ASKS = { login: 'Needs you to log in', trust: 'Asks whether to trust another folder, in its terminal', other: 'Asks to choose from a menu, in its terminal', onboarding: 'Waiting at a setup screen' } as const;
+/** What stands before that: a question in its terminal is no login. */
+export const gateIcon = (s: AtGate): 'shield' | 'alert' | 'login' => (s.gate === 'trust' ? 'shield' : s.gate === 'other' ? 'alert' : 'login');
 
 type Asked = NonNullable<SessionInfo['pendingPermission']>;
 /** What a session asks to be allowed, whole and in plain words. */

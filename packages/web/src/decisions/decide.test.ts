@@ -50,10 +50,11 @@ test('decisions: one card per thing that waits, blocked agents first, each answe
 });
 
 test('F13: a question that no hook told of has a card whose one answer opens the session: a menu in its terminal, and whether to trust another folder, which is not the yes for its own', () => {
-  const out = decide({ online, sessions: [session('menu', 'gate', { gate: 'other' }), session('cd', 'gate', { gate: 'trust', otherFolder: true })], suggestions: new Map(), tasks: [] });
-  assert.deepEqual(out.map((d) => [d.kind, d.who, d.what, d.options.map((o) => o.answer), d.options[0].primary]), [
-    ['gate', 'menu', 'Asks something in its terminal', ['go'], true],
-    ['gate', 'cd', 'Asks whether to trust another folder, in its terminal', ['go'], true],
+  const out = decide({ online, sessions: [session('menu', 'gate', { gate: 'other' }), session('cd', 'gate', { gate: 'trust', otherFolder: true }), session('login', 'gate', { gate: 'login' })], suggestions: new Map(), tasks: [] });
+  assert.deepEqual(out.map((d) => [d.kind, d.who, d.icon, d.what, d.options.map((o) => o.answer), d.options[0].primary]), [
+    ['gate', 'menu', 'alert', 'Asks to choose from a menu, in its terminal', ['go'], true],
+    ['gate', 'cd', 'shield', 'Asks whether to trust another folder, in its terminal', ['go'], true],
+    ['gate', 'login', 'login', 'Needs you to log in', ['go'], true],
   ]);
 });
 

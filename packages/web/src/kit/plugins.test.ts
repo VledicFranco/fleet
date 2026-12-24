@@ -33,8 +33,8 @@ test('a session and an account: only what the owner has to do asks for them', ()
 test('what a session is doing is said in plain words, never the protocol\'s', () => {
   const says = (state: string, gate?: string) => sessionWords({ state, gate } as unknown as SessionInfo, 'needs-you');
   assert.deepEqual([says('gate', 'trust'), says('gate', 'login'), says('gate', 'onboarding'), says('gate', 'other'), says('limited'), says('awaiting-permission')],
-    ['asks about its folder', 'asks to log in', 'at a setup screen', 'asks something in its terminal', 'out of usage', 'needs approval']);
-  assert.equal(sessionWords({ state: 'gate', gate: 'trust', otherFolder: true } as unknown as SessionInfo, 'needs-you'), 'asks about another folder');
+    ['asks about its folder', 'asks to log in', 'at a setup screen', 'asks in its terminal', 'out of usage', 'needs approval']);
+  assert.equal(sessionWords({ state: 'gate', gate: 'trust', otherFolder: true } as unknown as SessionInfo, 'needs-you'), 'asks in its terminal', 'which folder is said whole under it');
   assert.equal(sessionWords({ state: 'idle' } as unknown as SessionInfo, 'unknown'), 'not known');
   const waits = (state: string, suggestions: number, asks: string | null, tone: Tone = 'needs-you') => { const s = { state, role: 'worker' } as unknown as SessionInfo; return sessionWords(s, tone, attention(s, suggestions, true, asks)); };
   assert.deepEqual([waits('idle', 0, 'Publish it?'), waits('busy', 0, 'Publish it?'), waits('idle', 1, null), waits('awaiting-permission', 1, 'Publish it?'), waits('idle', 1, 'Publish it?', 'unknown')],
