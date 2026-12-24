@@ -309,8 +309,10 @@ test('A-24 AC-1, AC-4: the worker of a solved task ends by itself and keeps its 
     await expect.poll(async () => (await taskOf(id)).status).toBe('solved');
     return w;
   };
+  /** The 30 s are the product's promise (docs/spec.md «Tasks»), so they are counted in looks and not given a browser check's 60. */
+  const stopped = (name: string) => fleet.soon(async () => (await fleet.session(name)).state === 'exited', `${name} is stopped within 30 s of its task's end`, 300);
   const first = await solved('FIRST.md');
-  await expect.poll(async () => (await fleet.session(first.name)).state).toBe('exited');
+  await stopped(first.name);
   const after = await fleet.session(first.name);
   expect([after.id, Boolean(after.lastMessage)], 'still in the list, with what it said last').toEqual([first.id, true]);
   const stops = async () => {
@@ -320,7 +322,7 @@ test('A-24 AC-1, AC-4: the worker of a solved task ends by itself and keeps its 
   await expect.poll(stops, { message: 'written down as it ends' }).toEqual([['system', 'its task is solved']]);
   const second = await solved('SECOND.md');
   expect(second.id).not.toBe(first.id);
-  await expect.poll(async () => (await fleet.session(second.name)).state).toBe('exited');
+  await stopped(second.name);
 });
 
 test('N-7: a worktree git refuses in words of the repository: fleet_spawn tells Lysica Fleet\'s words only, and the owner reads git\'s line', async () => {

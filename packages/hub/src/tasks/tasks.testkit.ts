@@ -84,7 +84,7 @@ export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean;
   const db = new DatabaseSync(':memory:');
   const store = new TaskStore(db);
   /** A hub's runner on what the store holds: it listens for Stop hooks; its own timer is an hour away (ticks are driven by hand). */
-  const start = () => { const r = new TaskRunner(hub, store, { now: () => clock, log: () => {}, tickMs: 3_600_000 }); r.start(); return r; };
+  const start = (timer: { tickMs?: number } = { tickMs: 3_600_000 }) => { const r = new TaskRunner(hub, store, { now: () => clock, log: () => {}, ...timer }); r.start(); return r; };
   const runner = start();
   /** Files a task while its computer has not reported, so that nothing claims it before the test's next tick. */
   const filed = async (more: Record<string, unknown>) => {
@@ -99,8 +99,8 @@ export function world(o: { check?: (n: number) => unknown; spawnFails?: boolean;
     hub, store, runner, calls, events, sessions, reported, unread, nodes, stop, filed, humans, suggestions, settings,
     /** Leaves its tasks as a release before A-24 would, which knows neither column: they are empty. */
     olderRelease: () => { db.exec('UPDATE tasks SET stop_owed = NULL, owner_wrote = NULL'); },
-    /** `dead`'s hub is gone, whatever it was waiting for: the next one's runner. */
-    nextHub: (dead: TaskRunner) => { dead.stop(); return start(); },
+    /** `dead`'s hub is gone, whatever it was waiting for: the next one's runner. `{}`: on the timer a real one has. */
+    nextHub: (dead: TaskRunner, timer?: { tickMs?: number }) => { dead.stop(); return start(timer); },
     advance: (ms: number) => { clock += ms; },
     kinds: () => events.map((e) => e.kind),
   };
