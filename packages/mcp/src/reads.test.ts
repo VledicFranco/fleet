@@ -89,6 +89,18 @@ test('a session\'s first prompt that did not go in is read whole with fleet_last
   assert.doesNotMatch(await read({ ...first, why: null }), /outside|firstPrompt/);
 });
 
+test('the first prompt of a task\'s worker is not hers to send again, as Fleet does, and one that may be in is said to be that: so say the status tools, her read, and what tells her to send one', async () => {
+  const never = { text: 'build it', why: 'It has words in its prompt box' }, perhaps = { text: 'build it', why: 'it was typed there', unsure: true };
+  const itself = 'yes: this is a task\'s worker, and Fleet sends it again by itself while the task is at work', unsure = 'perhaps: it was typed there, and nothing said that it was taken';
+  for (const [over, said] of [[{ name: 'task-12', firstPrompt: never }, itself], [{ name: 'task-12', firstPrompt: perhaps }, unsure], [{ firstPrompt: perhaps }, unsure], [{ name: 'task-force', firstPrompt: never }, true], [{ name: 'task-12', role: 'supervisor' as const, firstPrompt: never }, true]] as const) {
+    const read = tools([session(over)], '');
+    assert.deepEqual([JSON.parse(await read('fleet_list_sessions', {}))[0].firstPromptUnsent, parts(await read('fleet_last_message', { session: 's1' })).said.firstPromptUnsent], [said, said], JSON.stringify(over));
+  }
+  const { server, described } = fakeServer();
+  registerFleetTools(server as never, stubClient([], () => ({ status: 200, data: {} })));
+  assert.match(described.get('fleet_last_message')!, /send it with fleet_send_prompt once that is over, but not to a task's worker \(task-<number>\), which Fleet tells again by itself while its task is at work, and where it may be in only once its screen shows that it is not/);
+});
+
 test('A-3 AC-2: a suggestion of hers still waiting for a session the fleet no longer lists is read with fleet_last_message, fenced, by the id the status gives', async () => {
   const held = (id: number, sessionId: string, text: string): Suggestion => ({ id, sessionId, text, status: 'pending', createdAt: '2026-12-20T10:00:00.000Z', resolvedAt: null });
   // old-7f3a was forgotten (or its computer dropped it) while #7 and #9 wait; #8 waits for another gone session.

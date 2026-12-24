@@ -1903,6 +1903,7 @@ nothing of it. The event `session.initial-prompt.skipped` says so, with the reas
   Known limit: a first prompt of a word or two that stands whole in another prompt is taken for sent with that one.
 - **Who sends it then:** the hub a task's objective, as long as that task is at work («Tasks», «A worker that was never told its task»); any other nobody by itself. The session's timeline says «First prompt was not sent», and its page «It has not had its first task» (of an `unsure` one «Nothing says that it has its first task»), with why, its words, and (but for a
   task's that the hub sends again, and a session that ended) a button that puts them in the page's prompt box, before what is written there: the owner sends them from there as any others. It is no card, is not amber and is counted nowhere. Lysica reads `firstPromptUnsent: true` in the status tools, and the words and why, fenced, with `fleet_last_message`.
+  Of a task's worker the flag says in its place that Fleet sends it again by itself while the task is at work, so that she does not send it too, and of an `unsure` one that it may be in.
   A node of an older release tells none of it.
 
 **A message sent twice** (`mark`; `packages/hub/src/api/marks.ts`, `packages/node/src/session/marks.ts`): a message of the owner's that comes with a mark, a text of 1 to
