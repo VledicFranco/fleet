@@ -71,7 +71,7 @@ test('facts: remember, idempotent, replace keeps history, forget erases, caps an
   assert.deepEqual(m.facts().map((f) => f.id), [b.fact.id]);
   const mine = m.remember({ kind: 'note', subject: 'fleet', text: 'The e2e suite takes three minutes', author: 'lysica' });
   assert.throws(() => m.forget(b.fact.id, 'lysica'), (e: unknown) => e instanceof MemoryRefused && e.reason === 'outranked');
-  const gone = m.forget(mine.fact.id, 'lysica');
+  const gone = m.forget(mine.fact.id, 'lysica').fact;
   assert.equal(gone.closed, 'forgotten');
   assert.equal(gone.text, '', 'a forgotten fact is erased');
   assert.throws(() => m.forget(mine.fact.id, 'owner'), (e: unknown) => e instanceof MemoryRefused && e.reason === 'closed');
@@ -226,7 +226,7 @@ test('facts: a writer\'s taint lowers what is stored, a writer replaces their ow
   assert.throws(() => m.remember({ kind: 'note', subject: 's', text: 'one too many', author: 'lysica' }, '2026-12-14T11:00:00.000Z'),
     (e: unknown) => e instanceof MemoryRefused && e.reason === 'daily_cap');
   assert.ok(m.remember({ kind: 'note', subject: 's', text: 'the owner still has room', author: 'owner' }, '2026-12-14T11:00:00.000Z').fact.id);
-  const gone = m.forget(tainted.id, 'lysica');
+  const gone = m.forget(tainted.id, 'lysica').fact;
   assert.deepEqual([gone.subject, gone.text], ['', '']);
   assert.notEqual(m.fact(owned.id)!.subject, '');
 });

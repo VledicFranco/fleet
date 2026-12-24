@@ -37,7 +37,8 @@
    a session must quote words Fleet recorded from them, else it is refused. One that quotes a session, a task or a web page is `untrusted`, also when the words
    stand in a prompt to that session: a prompt may repeat what the worker answered, and nothing tells those words from its own. The hub alone decides the
    domain: that of the session named, or of the task's; a domain in the request is not read, and what comes from neither has none, or that of the fact it
-   replaces. Only the owner's credential says that a fact holds in every domain (`general`). No quote and no mark raises a fact's trust. What no check
+   replaces. Only the owner's credential says that a fact holds in every domain (`general`); the mark outlives a replacement of
+   Lysica's only on exactly the words the owner marked. No quote and no mark raises a fact's trust. What no check
    proves: that the words quoted bear out what the fact says.
 
 ## Alternatives rejected

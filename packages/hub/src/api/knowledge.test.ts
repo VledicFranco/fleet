@@ -19,7 +19,7 @@ const file = (bakery: string, band: string): DomainsConfig => ({ file: '/etc/dom
   { id: 'bakery', name: 'The bakery', folders: [{ path: bakery }] }, { id: 'band', name: 'The band', folders: [{ path: band }] },
 ] }) });
 
-interface Answer { status: number; body: { error?: string; fact: Fact; facts: Fact[]; existing?: boolean; hits: Array<{ source: string; text: string }> } }
+interface Answer { status: number; body: { error?: string; fact: Fact; also?: number[]; stillKept?: unknown[]; facts: Fact[]; existing?: boolean; hits: Array<{ source: string; text: string }> } }
 async function call(w: World, as: 'owner' | 'lysica', method: string, p: string, body?: Record<string, unknown>): Promise<Answer> {
   const { base, cookie } = await owner(w);
   const headers: Record<string, string> = as === 'owner' ? { cookie, origin: `http://${base}` } : { authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` };
@@ -39,6 +39,13 @@ async function answered(w: World, at = new Date().toISOString()): Promise<Node> 
   }
   await n.heard();
   return n;
+}
+/** A computer where Lysica runs, whose conversation holds nothing from outside yet. */
+async function awake(w: World): Promise<void> {
+  const n = await w.node('idle');
+  n.send({ t: 'session', session: { ...session('s-lysica', '/srv/lysica'), role: 'supervisor' } });
+  n.send({ t: 'event', event: { at: '2026-12-01T09:00:00.000Z', kind: 'hook.SessionStart', sessionId: 's-lysica', actor: null, data: { source: 'startup' } } });
+  await n.heard();
 }
 /** A hub of its own for the test; `on` twice is a restart: the store and the hub's folder stay. */
 async function fleet(run: (on: (domains?: DomainsConfig) => Promise<World>, store: MemoryStore) => Promise<void>): Promise<void> {
@@ -140,6 +147,26 @@ test('A-18 AC-8: only the owner marks a note as general, and every domain finds 
   assert.deepEqual(w.db.auditEvents().filter((e) => e.kind === 'audit.memory.general').map((e) => [e.actor, e.data]).reverse(), [['human', { fact: id, general: true }], ['human', { fact: id, general: false }]]);
   assert.equal((await call(w, 'owner', 'POST', `memory/facts/${id}/forget`, {})).status, 200);
   assert.equal((await mark('owner', true)).status, 409, 'a forgotten one has nothing left to mark');
+}));
+
+test('A-18 AC-9: a forget answers which older versions went with the note, and names by id alone what is still kept of it; each act is on the timeline, and one named so can be read by its id', () => fleet(async (on, store) => {
+  const w = await on();
+  await awake(w);
+  store.addEpisode({ at: '2026-12-01T10:00:00.000Z', kind: 'prompt', sessionId: 'l1', nodeId: 'n1', title: 'Lysica', where: null, text: 'My salary is ninety', integrity: 'principal' });
+  const NINETY = 'The salary is ninety';
+  const id = async (text: string, over: Record<string, unknown> = {}) => { const r = await keep(w, { subject: 'salary', text, ...over }); assert.equal(r.status, 200, r.body.error); return r.body.fact.id; };
+  const other = await id('The salary is eighty');
+  const bare = await id(NINETY, { replaces: other });
+  const given = await id(NINETY, { replaces: bare, source: 'owner', quote: 'salary is ninety' });
+  const out = await call(w, 'lysica', 'POST', `memory/facts/${given}/forget`, {});
+  assert.deepEqual([out.status, out.body.fact.closed, out.body.also, out.body.stillKept], [200, 'forgotten', [bare], [{ id: other, author: 'lysica', integrity: 'model', closed: 'replaced' }]]);
+  assert.ok(!/ninety|eighty/.test(JSON.stringify(out.body)), 'no words in it');
+  assert.deepEqual((await call(w, 'owner', 'GET', 'memory/facts?closed=1')).body.facts.map((f) => f.text).join(''), 'The salary is eighty');
+  const read = async (of: number) => (await call(w, 'owner', 'GET', `memory/facts?id=${of}`)).body.facts.map((f) => [f.closed, f.text]);
+  assert.deepEqual([await read(other), await read(bare), await read(99)], [[['replaced', 'The salary is eighty']], [], []], 'one that was replaced is read by its id; of a forgotten one there is nothing to read');
+  const again = await call(w, 'lysica', 'POST', `memory/facts/${other}/forget`, {});
+  assert.deepEqual([again.status, again.body.also, again.body.stillKept], [200, [], []]);
+  assert.deepEqual(w.db.auditEvents().filter((e) => e.kind === 'audit.memory.forget').map((e) => e.data).reverse(), [{ fact: given, also: [bare] }, { fact: other, also: [] }]);
 }));
 
 interface ToHer { fact: Partial<Fact>; existing: boolean; replaced: Fact | null; nearest?: Array<Partial<Fact>> | null }

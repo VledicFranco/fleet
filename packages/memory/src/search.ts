@@ -127,7 +127,7 @@ function hitOf(c: Candidate, score: number, by: Hit['by'], ws: readonly string[]
 function told(store: MemoryStore, hit: Hit, o: SearchOptions): Hit {
   const fact = hit.source === 'fact' ? store.fact(hit.id) : null;
   if (!fact) return hit;
-  const { line, integrity } = provenance(fact, store.replacedBy(fact.id), o.domain);
+  const { line, integrity } = provenance(fact, store.heldBefore(fact.id), o.domain);
   return { ...hit, text: `${hit.text}\n${line}`, integrity };
 }
 

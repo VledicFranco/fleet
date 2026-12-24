@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { visible } from '@fleet/protocol';
-import { migrate, type VectorTable } from './schema.ts';
+import { anyCase, migrate, type VectorTable } from './schema.ts';
 import { fromOutside, QUOTE_MAX, sourceText } from './source.ts';
 import { contextLine, digest, fragments, quoteFinder, redact, rejoined } from './text.ts';
 import { toBlob } from './rank.ts';
@@ -40,6 +40,8 @@ const factOf = (r: Row): Fact => ({
   domain: (r.domain as string) ?? null, general: r.general === 1,
 });
 
+/** A fact that is still kept, without its words; `closed` is null for one that stands. */
+export type StillKept = Pick<Fact, 'id' | 'author' | 'integrity' | 'closed'>;
 export interface Pending { table: VectorTable; id: number; text: string; title: string | null }
 
 export class MemoryStore {
@@ -229,17 +231,24 @@ export class MemoryStore {
 
   /**
    * Forgets a fact: it is closed and its subject and words are erased at once (a forgotten thing is gone,
-   * unlike a replaced one, which keeps what Fleet used to believe; the facts it replaced keep theirs), its source and its
-   * quote with them (a trigger of the file's: schema.ts). A replaced one can be forgotten too: a hit on the one that replaced
-   * it tells its words. Lysica forgets only what she wrote.
+   * unlike a replaced one, which keeps what Fleet used to believe), its source and its quote with them, and so are the facts it
+   * replaced that said the same (a trigger of the file's: schema.ts), in `also`. `stillKept` names what is left of the matter: its
+   * versions that said something else, or stand, and the same words kept as another fact. A replaced one can be forgotten too: a
+   * hit on the one that replaced it tells its words. Lysica forgets only what she wrote, and hers never replaced one of the owner's.
    */
-  forget(id: number, by: Fact['author'], now = new Date().toISOString()): Fact {
+  forget(id: number, by: Fact['author'], now = new Date().toISOString()): { fact: Fact; also: number[]; stillKept: StillKept[] } {
     const f = this.fact(id);
     if (!f) throw new MemoryRefused('unknown_fact', `there is no fact ${id}`);
     if (f.closed === 'forgotten') throw new MemoryRefused('closed', `fact ${id} was already forgotten`);
     if (!atLeast(integrityOf(by), f.integrity)) throw new MemoryRefused('outranked', `fact ${id} was written by the owner; only the owner forgets it`);
+    const related = (this.db.prepare(`SELECT o.id FROM facts f JOIN facts o ON o.id <> f.id AND o.closed IS NOT 'forgotten'
+      AND (o.chain = f.chain OR ${anyCase('o.text')} = ${anyCase('f.text')}) WHERE f.id = ? ORDER BY o.id DESC`).all(id) as Row[]);
     this.db.prepare(`UPDATE facts SET valid_to = coalesce(valid_to, ?), closed = 'forgotten', subject = '', text = '', embedding = NULL, embed_after = ? WHERE id = ?`).run(now, NEVER, id);
-    return this.fact(id)!;
+    const after = related.map((r) => this.fact(Number(r.id))!);
+    return {
+      fact: this.fact(id)!, also: after.filter((o) => o.closed === 'forgotten').map((o) => o.id),
+      stillKept: after.filter((o) => o.closed !== 'forgotten').map(({ id: other, author, integrity, closed }) => ({ id: other, author, integrity, closed })),
+    };
   }
 
   fact(id: number): Fact | null {
@@ -247,9 +256,10 @@ export class MemoryStore {
     return r ? factOf(r) : null;
   }
 
-  /** The fact this one replaced, or null: `replaces` names one at most. */
-  replacedBy(id: number): Fact | null {
-    const r = this.db.prepare('SELECT * FROM facts WHERE replaced_by = ?').get(id) as Row | undefined;
+  /** What held before this fact did: the last of those it replaced, one after the other, that said something else, or was forgotten; null for none. */
+  heldBefore(id: number): Fact | null {
+    const r = this.db.prepare(`SELECT o.* FROM facts f JOIN facts o ON o.chain = f.chain AND o.id < f.id
+      WHERE f.id = ? AND ${anyCase('o.text')} <> ${anyCase('f.text')} ORDER BY o.id DESC LIMIT 1`).get(id) as Row | undefined;
     return r ? factOf(r) : null;
   }
 

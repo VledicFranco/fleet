@@ -46,19 +46,23 @@ secret. It never calls a network; vectors come through the `Embedder` port.
   replaced or forgotten only by someone at least as trusted, so Lysica never overwrites or erases what the owner said
   (`outranked`). The same standing text about the same subject is one fact (remembering it again is a no-op, but for one that names the
   standing one in `replaces` and a source: so a fact without a source is given one). A replaced fact can be forgotten too.
+- **A forgotten fact takes its older versions along** when they said the same about the same subject, whatever the case (`schema.ts`, a trigger on the
+  `chain` they share); `forget` answers with their ids (`also`) and names what is left without its words (`stillKept`): a version that said
+  something else, one that stands, the same words kept as another fact.
 - **Where a fact comes from** (A-18): `source.ts` reads the form it is written in; `store.ts` finds the quoted words in what was
   recorded (`text.ts` puts a long message's fragments together again and compares whole words without case or spacing), takes their
   day, and refuses Lysica's fact from the owner or a session when nobody said them. One of hers that quotes a session, a task or a web page is
   `untrusted` (`fromOutside`), whoever said the words in that session. An address with a key among its parameters is refused (`readSource`). Whether a session, a task or a workstream exists, and the domain of
   a session, is the caller's to say; so is who may mark a fact `general`.
 - **A hit says it** (`source.ts` `provenance`): under a fact's words, one line with its source, its day, its quote and its domain, and what the
-  fact it replaced said, until which day; the hit is as trusted as the less trusted of the two. In a search of one domain the
+  fact it replaced said, until which day, passing over one that said the same; the hit is as trusted as the less trusted of the two. In a search of one domain the
   words of an old fact kept outside it are left out, and in every search those of one forgotten since.
 - **The nearest** (`nearest.ts`): cosine without a floor and BM25 without the half-the-words rule, fused by rank; by words alone when no vector comes in time.
 - **Domains** are ids the caller hands in, null for none. A fact's `session_id` (never shown) is the session it moves with. The same
   standing text about the same subject is one fact per domain. A fact that names no session takes the domain and the session of the one it replaces.
 - **Two releases on one file:** columns are only added, empty, and one that knows nothing of them goes on reading and writing its
-  own; what must hold also for it (an erased fact loses its quote and its source; one that replaces another stays in its domain) is a trigger in the file.
+  own; what must hold also for it (an erased fact loses its quote and its source, and takes its older versions along; one that replaces another stays in its domain, and is general only where the
+  owner's mark may stay) is a trigger in the file.
 - **Caps** (`FACT_LIMITS`): 3–600 characters, subject ≤ 80, 500 standing facts, 60 new a day: a runaway or poisoned
   writer cannot flood what Lysica reads (CreditComex's ADR-044 lesson).
 - **Search** (`search.ts`): the words side is FTS5 BM25 (`unicode61 remove_diacritics 2`: accents and case fold),
@@ -81,7 +85,8 @@ at 256 dimensions) that is milliseconds, with no native extension; `sqlite-vec` 
 also on text made to be slow (the hub gives it what strangers wrote, ADR-020), RRF, cosine, blobs) and `memory.test.ts` (episodes stored once and redacted, the half-the-words rule, facts replaced and
 forgotten under the integrity rule and the caps, the indexer filling vectors and backing off, hybrid search finding by
 meaning, a slow embedder falling back to words, a model change clearing vectors, the per-session cap); `knowledge.test.ts` (A-18: sources and quotes, what a hit says of them, the nearest facts, the domain in
-every query, what moves with a session, what is erased with a fact, and the same file in the hands of the release before). The hub's use is
+every query, what moves with a session, what is erased with a fact, and the same file in the hands of the release before); `versions.test.ts` (A-18: what a forget takes along and what it names, whichever release
+forgets, what held before a fact given its source, and the owner's mark; both on `knowledge.testkit.ts`). The hub's use is
 covered by its own tests. A prompt that a hub from before the `by_owner` column labelled `principal` reads as `untrusted`, in an
 older file and while that hub still writes to it.
 

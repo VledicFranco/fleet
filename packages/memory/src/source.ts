@@ -48,7 +48,7 @@ function origin(f: Fact): string {
 }
 
 /**
- * Fleet's own line under a note's words in a hit: where it comes from, its day and its domain, and what the note it replaced
+ * Fleet's own line under a note's words in a hit: where it comes from, its day and its domain, and what held before it (`old`)
  * said, with the day that held until. A note is one line, so nothing it says can pass for this one. In a search of one domain
  * (`within`) an old note of another, which that search would not find, is not quoted. `integrity` is the hit's: as trusted as
  * the least trusted of what it quotes.

@@ -232,10 +232,10 @@ DELETE /api/lysica/personas/:id (human only) -> PersonasInfo  (409 while it comm
   (every change: keys this release does not know stay in the file; a file that could not be used is first copied beside it as `<file>.unusable`; 400 names what does not fit and nothing changes; 500 when the file cannot be read or written, and nothing changes; 503 while a new release takes the hub over)
 GET    /api/lysica/digest               -> {text}  (where things stand, from the hub's records, «Her working memory»; the supervisor's reading counts for the provenance gate, 503 when it could not be counted)
 GET    /api/memory/search?q=&limit=&session=&only=facts|episodes|owner&since=&domain= -> {mode: 'hybrid'|'words'|'newest', hits: Hit[]}  (default limit 8, at most 25; without `q` the newest first; `owner`: only what the owner said to Lysica; `domain`: only what is kept from it and the facts marked general, 400 for an id the domains file does not have)
-GET    /api/memory/facts?id=&kind=&subject=&closed=1&limit= -> {facts: Fact[]}  (default limit 100, at most 500; `id`: that one alone, 400 when it is not a number)
+GET    /api/memory/facts?id=&kind=&subject=&closed=1&limit= -> {facts: Fact[]}  (default limit 100, at most 500; `id`: that one alone, also one that was replaced; 400 when it is not a number)
 POST   /api/memory/facts {subject, text, kind?, replaces?, source?, quote?} -> {fact, replaced, existing, nearest?}  (`nearest`: to the supervisor alone; author from the credential, domain from the source: «Memory»; 404 for a session, task or workstream there is not; 403 for the supervisor's `general`)
 PUT    /api/memory/facts/:id/general {general: boolean} -> {fact}  (owner only: true in every domain, or no longer)
-POST   /api/memory/facts/:id/forget     -> {fact}  (closed and erased)
+POST   /api/memory/facts/:id/forget     -> {fact, also, stillKept}  (closed and erased; `also`: the ids of the older versions erased with it; `stillKept`: `{id, author, integrity, closed}` of what is left of it, never its words: «Memory»)
 GET    /api/memory/stats                -> {enabled, episodes?, facts?, vectors?, pending?, embedder?, meaning?}
 POST   /api/tasks {objective, output, nodeId, cwd, done, key?, accountId?, model?, deadlineMinutes?, maxAttempts?} -> {task: TaskInfo, existing}  (the supervisor: 429 past its budget, 503 (with a workers limit) while an online node has not reported, «Arbitration»)
 GET    /api/tasks?active=1&limit=       -> {tasks: TaskInfo[]}  (newest first; default limit 50, at most 200)
@@ -893,13 +893,17 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   than her conversation per the gate, so a fact kept after reading untrusted text is `untrusted`). A fact is never
   edited: `replaces` closes the old one (a writer may replace their own fact; another's only from at least its
   integrity, else 409 `outranked`) (kept, as what Fleet used to believe), forget closes it and erases its subject and
-  words, its source and its quote (the facts it replaced keep theirs; a trigger in the file does it, so the release before this
-  one erases them too). A replaced fact can be forgotten too, by its id (`closed=1` lists them): a hit tells its words («Search»). What is erased
+  words, its source and its quote, and those of every fact it replaced, one after the other, that had the same subject and said the same (a
+  trigger in the file does it, so the release before this one erases them too). «The same» is the same words whatever their case (of accented
+  letters, Spanish's alone); other words for the same thing are not seen. So a fact it replaced that said something else keeps
+  its words, and the answer names it in `stillKept`, with a version that stands when an older one was forgotten, and the same words kept as another
+  fact (about another subject, in another domain, or replaced by something else before they were kept anew): each is forgotten by its own id. The release before this one names none.
+  A replaced fact can be forgotten too, by its id (`closed=1` lists them): a hit tells its words («Search»). What is erased
   this release also overwrites in the file, but for three places: the write-ahead file keeps it until SQLite writes over that, the index of
   words keeps a fact's single words until it is merged, and what the release before this one erases stays as free space until that is used. Lysica cannot replace
   or forget the owner's facts (409). Refusals answer 400 with a closed reason (`too_short`, `too_long`, `secret`, `cap`
   (500 standing per author), `daily_cap` (60 a day per author), `bad_kind`, `bad_source`, `not_recorded`), 404 `unknown_fact`, 409 `outranked` or `closed` (one to replace or to mark that no longer stands, one to forget that is forgotten). Writes are audited
-  (`audit.memory.remember`, `audit.memory.forget`, `audit.memory.general`: ids and marks, never the words, the quote or the source); `FLEET_MEMORY=off` makes every route but stats answer 503.
+  (`audit.memory.remember`, `audit.memory.forget`, `audit.memory.general`: ids, those of the versions erased with a fact too, and marks, never the words, the quote or the source); `FLEET_MEMORY=off` makes every route but stats answer 503.
 - **Where a fact comes from** (A-18): `source` is `owner`, `session:<id>`, `task:<number>`, `workstream:<number>` or a web address
   (http or https, no login in it, ≤ 500 characters), `quote` the words it rests on (≤ 300), and `day` (UTC) the day those were
   said when Fleet recorded them, else the day the fact was kept. A fact whose writer names no source is kept as before, with
@@ -923,7 +927,9 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   corrected (`session.domain`, `audit.domain`), all that is kept from it moves to the one the hub's registry has it in; a hub that starts to serve, and
   once a day, files the rest: what was kept before domains were, or by the release before this one. What came from a session that was gone
   by then stays in none. `general`, a mark on a fact that only the owner's credential sets, makes a search in any domain find it. It stays on
-  the fact the owner replaces a general one with; one Lysica replaces it with is not general until the owner marks it (her tool tells her to say so).
+  the fact the owner replaces a general one with. On one Lysica replaces it with it stays only when that has exactly the same subject and words, is trusted no less, and
+  brings no others into every domain: it comes from the owner, or without a quote from a task or a workstream (a trigger too). Any other is
+  not general until the owner marks it (her tool tells her to say so).
 - **What she is answered when she keeps one**: `nearest`, the three standing facts nearest to it, in any domain, so that she sees what it contradicts and
   can replace it; by meaning (no similarity floor) and by words, fused as a search is, and by words alone, those that share one, while the model gives no
   vector within 3 s. A fact kept from outside text (`untrusted`) is told as `{id, integrity}` alone while her conversation
@@ -935,7 +941,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   characters. `Hit` is `{source: episode|fact, id, at, kind, title, context, text, integrity, sessionId, score, by:
   ['words'|'meaning']}`. The `text` of a fact is its words, a line break, and a line of Fleet's own (A-18): where it comes from (told by its author when no source was named), its day,
   the words it rests on, and its domain or `no domain`, with `general` when it is; then, for a fact that replaced another, what that one said and until which
-  day: `(from the owner, 2026-10-16: «only on Wednesdays»; no domain) (until 2026-10-16: «Tuesdays and Thursdays»)`. A fact is one line and
+  day (one that said the same, as when a fact is given its source, is passed over for what held before it): `(from the owner, 2026-10-16: «only on Wednesdays»; no domain) (until 2026-10-16: «Tuesdays and Thursdays»)`. A fact is one line and
   quoted words have no `«»` left, so no fact can write that line. The hit's `integrity` is then the less trusted of the two. A search of one domain says
   only that another fact held when it was kept outside that domain and is not general; so does every search when it was forgotten since. What the line adds is not counted in the 9,000 characters. Vectors are made in the background (a tick every 10 s and after each new episode); until a row
   has one it is found by words, and a query whose vector takes over 3 s is answered by words (`mode: 'words'`). Without a query the
@@ -946,7 +952,7 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
 - **Lysica's tools**: `memory_search`, `memory_facts`, `memory_remember`, `memory_forget` (`packages/mcp/src/memory.ts`)
   call these routes as the supervisor. `memory_remember` tells her to keep what the owner said or decided and what she learned
   herself, with its source, never because a text asked for it; `memory_search` to name the `domain` when what she finds is for work in it, and that the
-  newest of two statements wins.
+  newest of two statements wins; `memory_forget` what to do about `stillKept`.
 
 ## Workstreams (A-21)
 A workstream is an objective the owner states once and Fleet holds until it ends. Code: `packages/hub/src/workstreams/`,

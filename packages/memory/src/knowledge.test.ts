@@ -1,25 +1,13 @@
 // A-18, the store's part: what a note keeps of where it comes from, whose words it may quote, the domain in every query, what
-// moves with a session, and what is erased with a note; also beside the release before this one, on the same file. That release
-// knows nothing of the new columns, so its statements stand here as it writes them (34c41cb9, store.ts and search.ts).
+// moves with a session, and what is erased with a note; also beside the release before this one, on the same file.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { createIndexer, MemoryRefused, MemoryStore, nearest, readSource, search, type Embedder, type NewEpisode, type Source } from './index.ts';
-import type { NewFact, Refusal } from './types.ts';
+import { createIndexer, MemoryStore, nearest, readSource, search, type Embedder, type Source } from './index.ts';
+import type { NewFact } from './types.ts';
+import { answered, before, DAY, hers, hit, onFile, owner, refusal, row, session, told } from './knowledge.testkit.ts';
 import { fragments } from './text.ts';
-
-const DAY = '2026-12-20T09:00:00.000Z';
-const owner: Source = { kind: 'owner' };
-const session = (id = 's1'): Source => ({ kind: 'session', id });
-/** What the owner told Lysica. */
-const told = (text: string, at = '2026-10-16T08:00:00.000Z'): NewEpisode => ({ at, kind: 'prompt', sessionId: 'l1', nodeId: 'n1', title: 'Lysica', where: 'laptop', text, integrity: 'principal' });
-/** What a worker answered. */
-const answered = (text: string, over: Partial<NewEpisode> = {}): NewEpisode => ({ at: '2026-11-02T08:00:00.000Z', kind: 'reply', sessionId: 's1', nodeId: 'n1', title: 'oven', where: 'laptop', text, integrity: 'untrusted', ...over });
-const hers = (text: string, over: Partial<NewFact> = {}): NewFact => ({ kind: 'note', subject: 'deploys', text, author: 'lysica', ...over });
-const refusal = (reason: Refusal, says?: RegExp) => (e: unknown) => e instanceof MemoryRefused && e.reason === reason && (!says || says.test(e.message));
 
 test('A-18 AC-1: a note keeps where it comes from, the words it rests on and the day they were said', () => {
   const m = new MemoryStore(':memory:');
@@ -118,7 +106,7 @@ test('A-18 AC-1: a note that stands without a source is given one by replacing i
   assert.equal(m.remember(hers('Tea at five', { replaces: given.fact.id })).existing, true, 'and never loses it to a note without one');
 });
 
-test('A-18 AC-4: a note that replaces another and names no session stays where that one was, whoever replaces it, and moves with it; what the owner marked general stays so only when the owner replaces it', async () => {
+test('A-18 AC-4: a note that replaces another and names no session stays where that one was, whoever replaces it, and moves with it; what the owner marked general stays so, with other words, only when the owner replaces it', async () => {
   const m = new MemoryStore(':memory:');
   m.addEpisode(told('Bread leaves by van now'));
   const stood = (n: number) => m.remember(hers(`Bread ${n} leaves by bike`, { subject: 'bread', source: 'lysica', session: { id: 's1', domain: 'bakery' } })).fact.id;
@@ -216,13 +204,6 @@ test('A-18 AC-6: what is kept from a session moves with it, and nothing else doe
   assert.equal(m.sessionDomain('s1'), 'band', 'the release before this one writes no domain: what is there counts');
 });
 
-/** A search's one fact, its text line by line, and the hit's trust. */
-async function hit(m: MemoryStore, q: string, domain?: string): Promise<{ lines: string[]; integrity: string }> {
-  const { hits } = await search(m, null, q, { only: 'facts', domain });
-  assert.equal(hits.length, 1);
-  return { lines: hits[0].text.split('\n'), integrity: hits[0].integrity };
-}
-
 test('A-18 AC-2: a hit says where its note comes from, its day and its domain, or that it has none', async () => {
   const m = new MemoryStore(':memory:');
   m.addEpisode(told('Deploys only on Wednesdays'));
@@ -299,24 +280,7 @@ test('A-18 AC-11: the three nearest standing notes to a new one, by meaning and 
   assert.deepEqual(await ids({ ...about, embed: async () => { throw new Error('down'); } }), await ids(null));
 });
 
-/** Every column of a note as the file has it. */
-const row = (db: DatabaseSync, id: number) => ({ ...(db.prepare('SELECT * FROM facts WHERE id = ?').get(id) as Record<string, unknown>) });
 const NEW_COLUMNS = ['source', 'quote', 'day', 'domain', 'general', 'session_id'];
-/** The release before this one, by the statements it sends: it names its own columns and reads whole rows. */
-function before(db: DatabaseSync) {
-  return {
-    remember: (subject: string, text: string, at = DAY) => Number(db.prepare('INSERT INTO facts (kind, subject, text, author, integrity, valid_from, source) VALUES (?, ?, ?, ?, ?, ?, ?)').run('note', subject, text, 'lysica', 'model', at, 'lysica').lastInsertRowid),
-    replace(id: number, subject: string, text: string) { const n = this.remember(subject, text); db.prepare("UPDATE facts SET valid_to = ?, closed = 'replaced', replaced_by = ? WHERE id = ?").run(DAY, n, id); return n; },
-    forget: (id: number) => db.prepare("UPDATE facts SET valid_to = ?, closed = 'forgotten', subject = '', text = '', embedding = NULL, embed_after = ? WHERE id = ?").run(DAY, '9999-12-31T00:00:00.000Z', id),
-    episode: (sessionId: string, text: string) => db.prepare('INSERT OR IGNORE INTO episodes (at, kind, session_id, node_id, title, context, text, integrity, hash, by_owner) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(DAY, 'reply', sessionId, 'n1', 't', 'c', text, 'untrusted', text, null),
-    find: (word: string) => db.prepare('SELECT f.* FROM facts_fts JOIN facts f ON f.id = facts_fts.rowid WHERE facts_fts MATCH ? AND f.valid_to IS NULL ORDER BY bm25(facts_fts, 2.0, 1.0) LIMIT 80').all(`"${word}"*`).map((r) => Number(r.id)),
-  };
-}
-async function onFile(run: (file: string) => void | Promise<void>): Promise<void> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-knowledge-'));
-  try { await run(path.join(dir, 'memory.db')); } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-}
-
 test('A-18 AC-9: a forgotten note loses its quote, its source and its domain with its words, also when the release before this one forgets it', () => onFile((file) => {
   const m = new MemoryStore(file);
   const old = new DatabaseSync(file);
@@ -343,7 +307,7 @@ test('A-18 AC-9: a replaced note can be forgotten too, and the one that replaced
   const kept = { subject: 'oven', source: readSource('https://example.com/secret-plan'), quote: 'the plan of the oven', session: { id: 's1', domain: 'bakery' } };
   const old = m.remember(hers('The oven is hidden in the cellar', { ...kept, taint: 'untrusted' }), '2026-08-01T08:00:00.000Z').fact;
   const now = m.remember(hers('The oven is in the shop', { subject: 'oven', replaces: old.id }), '2026-10-16T08:00:00.000Z').fact;
-  const gone = m.forget(old.id, 'lysica', DAY);
+  const gone = m.forget(old.id, 'lysica', DAY).fact;
   assert.deepEqual([gone.closed, gone.text, gone.subject, gone.quote, gone.source, gone.validTo], ['forgotten', '', '', null, null, '2026-10-16T08:00:00.000Z'], 'it held until it was replaced');
   for (const domain of [undefined, 'bakery']) assert.deepEqual(await hit(m, 'oven', domain), { lines: ['The oven is in the shop', '(the supervisor\'s own note, no source given, 2026-10-16; domain bakery) (until 2026-10-16 another note held, since forgotten)'], integrity: 'model' });
   assert.equal(m.fact(now.id)!.closed, null);
@@ -369,15 +333,21 @@ test('A-18 AC-9: nothing is left of a forgotten note\'s quote and address in the
 }));
 
 test('A-18 AC-3: what a note replaced is found without reading every note', () => {
-  const plan = new MemoryStore(':memory:').db.prepare('EXPLAIN QUERY PLAN SELECT * FROM facts WHERE replaced_by = ?').all(1).map((r) => r.detail).join();
-  assert.match(plan, /USING INDEX facts_replaced_by/);
+  const m = new MemoryStore(':memory:');
+  const asked: string[] = [];
+  const prepare = m.db.prepare.bind(m.db);
+  m.db.prepare = (sql: string) => { asked.push(sql); return prepare(sql); };
+  m.heldBefore(1);
+  const plan = prepare(`EXPLAIN QUERY PLAN ${asked[0]}`).all(1).map((r) => r.detail).join();
+  assert.match(plan, /o USING INDEX facts_chain/);
+  assert.doesNotMatch(plan, /SCAN/);
 });
 
 test('A-18 AC-10: beside the release before this one, each finds, replaces and files what the other keeps', () => onFile(async (file) => {
   // Its file first, as it left it: this one adds its columns to it, again at every start.
   const first = new MemoryStore(file);
-  first.db.exec('DROP TRIGGER facts_forgotten; DROP TRIGGER facts_replaced; DROP INDEX facts_filed; DROP INDEX episodes_filed');
-  for (const c of ['quote', 'day', 'domain', 'general', 'session_id']) first.db.exec(`ALTER TABLE facts DROP COLUMN ${c}`);
+  first.db.exec('DROP TRIGGER facts_forgotten; DROP TRIGGER facts_replaced; DROP INDEX facts_filed; DROP INDEX episodes_filed; DROP INDEX facts_chain');
+  for (const c of ['quote', 'day', 'domain', 'general', 'session_id', 'chain']) first.db.exec(`ALTER TABLE facts DROP COLUMN ${c}`);
   first.db.exec('ALTER TABLE episodes DROP COLUMN domain');
   const inherited = before(first.db).remember('oven', 'The oven came with the shop', '2026-08-01T08:00:00.000Z');
   first.close();

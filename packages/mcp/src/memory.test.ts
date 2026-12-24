@@ -25,13 +25,23 @@ test('A-18 AC-13: the tool that keeps a note says to keep what she learned herse
   assert.match(text, /Never a secret or a token/);
   assert.match(text, /three nearest facts that stand: when one says otherwise, keep the new one with `replaces`/);
   assert.match(text, /To give a fact that stands its source, replace it with its own words/);
-  assert.match(text, /replace one marked general and the mark is gone until the owner sets it again: tell them/);
+  assert.match(text, /when `replaced` was `general` and the new `fact` is not, the mark is gone until the owner sets it again: tell them/);
   assert.match(text, /One shown by its id alone was kept from outside text: memory_facts with that `id` shows it, and counts as reading outside text/);
   assert.equal((await run('memory_facts', { id: 7 }))[1], '/api/memory/facts?id=7');
   for (const form of ['"owner"', '"session:<id>"', '"task:<number>"', '"workstream:<number>"', 'a web address']) assert.ok(says('memory_remember', 'source').includes(form), form);
   assert.match(says('memory_remember', 'quote'), /exactly as they were said, at most 300 characters/);
   const kept = { subject: 'oven', text: 'The oven is warm by ten', source: 'session:s1', quote: 'is warm' };
   assert.deepEqual(JSON.parse(JSON.stringify(await run('memory_remember', kept))), ['POST', '/api/memory/facts', kept]);
+});
+
+test('A-18 AC-9: the tool that forgets says what goes with a note, and what to do about what is still kept of it', async () => {
+  const { run, says, described } = memoryTools();
+  const text = described.get('memory_forget')!;
+  assert.match(text, /it is erased, and with it every version it replaced that said the same \(`also`\)/);
+  assert.match(text, /`stillKept` names by id what is left of it: a version that said something else \(`closed` "replaced"\), one that stands \(`closed` null\), or the same words kept as another fact/);
+  assert.match(text, /Forget each of those too when the owner wants the whole matter gone; else tell them it is still kept/);
+  assert.match(says('memory_facts', 'id'), /also one that was replaced/);
+  assert.deepEqual((await run('memory_forget', { id: 7 })).slice(0, 2), ['POST', '/api/memory/facts/7/forget']);
 });
 
 test('A-18 AC-14: the tool that searches says to name the domain when what she finds is for work in it, and that the newest statement wins', async () => {

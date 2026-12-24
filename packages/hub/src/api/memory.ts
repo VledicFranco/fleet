@@ -115,7 +115,10 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
     const m = need(memory);
     const kind = kindOf(c.url.searchParams.get('kind'));
     const id = c.url.searchParams.get('id');
-    const facts = m.store.facts({ id: id === null ? undefined : idOf(id, 'id'), kind, subject: c.url.searchParams.get('subject') ?? undefined, includeClosed: c.url.searchParams.get('closed') === '1', limit: limitParam(c, 100) });
+    const closed = c.url.searchParams.get('closed') === '1';
+    // One asked for by its id is told as long as it has words: a forget names replaced ones so.
+    const facts = m.store.facts({ id: id === null ? undefined : idOf(id, 'id'), kind, subject: c.url.searchParams.get('subject') ?? undefined, includeClosed: closed || id !== null, limit: limitParam(c, 100) })
+      .filter((f) => closed || f.closed !== 'forgotten');
     // What she read is counted when it is served, so forgetting a fact later cannot make her conversation trusted again.
     if (c.actor === 'supervisor') recordMemoryRead(hub, lowest(facts.map((f) => f.integrity)));
     return { facts };
@@ -152,10 +155,10 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
   r.route('POST', '/api/memory/facts/:id/forget', (c) => {
     const m = need(memory);
     const taint = c.actor === 'supervisor' ? safeSupervisorTaint(hub) : undefined;
-    const fact = refused(() => m.store.forget(idOf(c.params[0], 'id'), author(c)));
+    const out = refused(() => m.store.forget(idOf(c.params[0], 'id'), author(c)));
     if (c.actor === 'supervisor') shadowGate(hub, c, 'memory.forget', { sessionId: null }, taint);
-    hub.audit(c.actor, 'memory.forget', {}, { fact: fact.id });
-    return { fact };
+    hub.audit(c.actor, 'memory.forget', {}, { fact: out.fact.id, also: out.also });
+    return out;
   });
 
   r.route('GET', '/api/memory/stats', () => {
