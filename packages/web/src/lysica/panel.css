@@ -68,6 +68,15 @@
   .lys-panel .lys-composer:has(> .error) { padding-block: 4px 6px; }
   .lys-panel .lys-composer:has(> .error) textarea { max-height: 66px; }
 }
+/* So too while she waits at a question in her terminal: why, and two lines of what the owner wrote, are in sight. The buttons take nothing then and give way, but for the one that closes the stickers. */
+@media (max-height: 800px) {
+  .lys-panel .lys-inputrow:has(button.lys-off) > :is(.lys-mic:not(.busy), .icon-btn:not(.on), .lys-send) { display: none; }
+  .lys-panel .lys-inputrow:has(button.lys-off) textarea { max-height: 66px; }
+  .lys-panel:has(button.lys-off) .lys-thread { padding-block: 0; }
+}
+/* On the shortest upright phones two lines of what is being written stand there, and the line of a rule takes the place of the words under her switch, or Send is past the panel's foot. */
+@media (max-height: 680px) { @container panel (max-width: 560px) { .lys:has(.lys-rules) .lys-drive small { display: none; } } }
+@media (max-height: 640px) { @container panel (max-width: 560px) { .lys-panel .lys-inputrow textarea { max-height: 66px; } } }
 /* The narrowest phones: the words are enough. */
 @container panel (max-width: 326px) { .lys-controls .icon { display: none; } }
 /* A phone on its side: she stands beside the conversation, small, and what is under her scrolls. */
@@ -111,4 +120,5 @@
   .lys-stage .ava, .lys:has(.lys-ask, > .asked-here) .lys-stage { display: none; }
   .lys > .asked-here, .lys:has(> .asked-here) > .lys-panel { grid-column: 1; }
   .lys-panel textarea::placeholder { white-space: nowrap; }
+  .lys-panel .lys-off > .btn { display: none; }
 }

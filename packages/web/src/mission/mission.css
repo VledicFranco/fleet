@@ -313,6 +313,14 @@ body:has(.hud-notes > .hud-note + .hud-note) .mission[data-shape='low'] .tray.op
   .mission[data-shape='low'] .mission-foot:not(:has(> .tray.open)) .lys-dock-row:has(textarea:not(:placeholder-shown)) .lys-dock-face { display: none; }
   .mission[data-shape='low'] .mission-foot:not(:has(> .tray.open)) .lys-inputrow { flex-wrap: wrap; justify-content: flex-end; }
   .mission[data-shape='low'] .mission-foot:not(:has(> .tray.open)) textarea:not(:placeholder-shown) { flex-basis: 100%; max-height: 100px; }
+  /* So has why the line is off, which is one button to her terminal: beside her face and «Open» it would stand a letter to a row, past the top of the screen. The microphone hears nothing then. */
+  .mission[data-shape='low'] .mission-foot:not(:has(> .tray.open)) .lys-dock-row:has(> .lys-off) :is(.lys-dock-face, .lys-off > .btn, .lys-mic:disabled:not(.busy)) { display: none; }
+}
+/* She came to a question while the owner writes: in a narrow window, upright too, why the line is off stands over their words, which have the width, in two rows. */
+@media (max-width: 600px) {
+  .lys-dock-row:has(textarea):has(> .lys-off) { flex-wrap: wrap; }
+  .mission .lys-dock-row:has(textarea) > .lys-off { order: -1; flex-basis: 100%; }
+  .mission[data-shape] .mission-foot .lys-dock-row:has(> .lys-off) textarea:not(:placeholder-shown) { max-height: calc(2lh + 11px); }
 }
 @media (max-width: 700px) {
   /* Fingers do the zooming; the one button left brings everything back. */
