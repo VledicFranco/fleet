@@ -386,6 +386,10 @@
   .panel-body:has(> .lys) { padding: 6px var(--inset) 8px; }
   .panel-body > .lys { display: grid; grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; }
   .panel-body > .lys .lys-stage, .lys-ask { max-height: none; }
+  /* Beside the conversation it is no taller than the window, also where the panel is as narrow as an upright phone: it scrolls there too, as one, its rows as
+     high as what is in them, or a finger reaches neither her switch nor the rules under it. */
+  .panel-body > .lys .lys-stage { overflow-y: auto; grid-auto-rows: max-content; }
+  .lys-rules ul { max-height: none; }
   .panel-body > .lys .lys-stage .ava { --size: 72px !important; }
   .lys-tabs { padding: 2px 8px; }
   .lys-composer { padding: 6px 8px; }

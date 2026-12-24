@@ -1,29 +1,30 @@
 // A standing rule from its first question to its end (H-10), with Lysica's own tools: she asks whether to end an idle worker, the owner
 // answers on the card and makes a rule of it, the next one is ended without a card, and once the owner took the rule back on her page,
-// on a phone, she has to ask again. A worker that was ended is started again. The hub's clock is thirteen hours ahead of the
-// computer's, so a worker that just started has done nothing for thirteen hours.
-import { test, expect, type Locator } from '@playwright/test';
+// on a phone, she has to ask again. A worker that was ended is started again. Once the workers stand idle, the hub's clock and the
+// computer's are put thirteen hours forward: they have done nothing for so long, by either.
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { FleetEvent, NodeResources, SessionInfo } from '@fleet/protocol';
 import { Fleet, FLEET_ROOT, humanWindowPassed } from '../src/harness.ts';
-import { login } from '../src/ui.ts';
+import { login, swipe } from '../src/ui.ts';
 
 let fleet: Fleet;
 let mcp: Client;
 const workers = new Map<string, SessionInfo>();
+const late = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-late-')), 'ahead');
 
 test.beforeAll(async () => {
-  const clock = pathToFileURL(path.join(FLEET_ROOT, 'packages/e2e/src/late-clock.mjs')).href;
-  fleet = await Fleet.start({ nodes: ['alpha'], hubEnv: { FLEET_LYSICA_KEEP: 'on', NODE_OPTIONS: `--import ${clock}`, E2E_CLOCK_AHEAD_MS: String(13 * 3_600_000) } });
+  const clock = { NODE_OPTIONS: `--import ${pathToFileURL(path.join(FLEET_ROOT, 'packages/e2e/src/late-clock.mjs')).href}`, E2E_CLOCK_AHEAD: late };
+  fleet = await Fleet.start({ nodes: ['alpha'], nodeEnv: clock, hubEnv: { FLEET_LYSICA_KEEP: 'on', ...clock } });
   await fleet.loggedInAccount('alpha', 'main');
-  const st = await fleet.waitFor((s) => s.sessions.some((x) => x.role === 'supervisor' && x.gate === 'trust'), 20_000, 'Lysica at her trust gate');
-  const her = st.sessions.find((x) => x.role === 'supervisor')!;
-  await fleet.ok('POST', `/api/sessions/${her.id}/keys`, { keys: ['down', 'enter'] });
-  await fleet.waitFor((s) => s.sessions.some((x) => x.id === her.id && x.state === 'idle'), 20_000, 'Lysica idle');
+  await fleet.waitFor((s) => s.sessions.some((x) => x.role === 'supervisor' && x.gate === 'trust'), 20_000, 'Lysica at her trust gate');
   for (const name of ['oven', 'till', 'sign']) workers.set(name, await fleet.readyWorker('alpha', name));
+  fs.writeFileSync(late, String(13 * 3_600_000));
   // A rule spares the question and gives no power: whether she may end a worker is the owner's switch.
   await fleet.ok('POST', '/api/lysica/drive', { drive: true });
   // Her own MCP server, as her computer starts it for her: the real one, with her token.
@@ -33,7 +34,7 @@ test.beforeAll(async () => {
     env: { ...(process.env as Record<string, string>), FLEET_HUB_URL: fleet.url, FLEET_API_TOKEN: fleet.apiToken }, cwd: FLEET_ROOT,
   }));
 });
-test.afterAll(async () => { await mcp?.close(); await fleet?.stop(); });
+test.afterAll(async () => { await mcp?.close(); await fleet?.stop(); fs.rmSync(path.dirname(late), { recursive: true, force: true }); });
 test.describe.configure({ mode: 'serial' });
 
 /** What she hears from a tool of hers. */
@@ -58,9 +59,13 @@ test('H-10 AC-1 AC-2 AC-6: a card is answered, its rule granted by its words, an
   const tray = page.getByTestId('needs-you');
   await expect(tray.getByTestId('decision-rule')).toHaveCount(0);
   await tray.getByTestId('decision-card').getByTestId('card-option-end').click();
-  const offer = tray.getByTestId('decision-rule');
+  const offer = tray.getByTestId('decision-rule'), head = tray.getByTestId('needs-you-toggle');
   await expect(offer).toContainText(WORDS);
-  await expect(tray.getByTestId('needs-you-toggle')).toContainText('Nothing needs you');
+  // She still stands at her folder, which the dock asks about: the tray beside it does not say that nothing needs the owner.
+  await expect(page.getByTestId('lys-dock-trust')).toBeVisible();
+  await expect(head).toHaveText('A rule?');
+  await fleet.ok('POST', `/api/sessions/${(await fleet.session('Lysica')).id}/trust`);
+  await expect(head).toHaveText('Nothing needs you');
   await page.screenshot({ path: test.info().outputPath('rule-offered.png'), animations: 'disabled' });
   await offer.getByTestId('rule-grant').click();
   await expect(offer).toHaveCount(0);
@@ -79,13 +84,31 @@ test('H-10 AC-1 AC-2 AC-6: a card is answered, its rule granted by its words, an
   expect(of('audit.rule.act')).toEqual([['supervisor', 'api-token', done.underRule, workers.get('till')!.id]]);
 });
 
-test('H-10 AC-3: on a phone the owner takes the rule back on her page, and at once she has to ask again', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 780 });
+/** A finger swipes over `on`, as often as an owner would, until it can press the middle of `to`. */
+async function swipedTo(page: Page, on: Locator, to: Locator, what: string): Promise<void> {
+  const there = () => to.evaluate((e) => { const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); });
+  for (let i = 0; i < 6 && !(await there()); i++) await swipe(page, on, -120);
+  expect(await there(), what).toBe(true);
+}
+
+test('H-10 AC-3: on a phone the owner takes the rule back on her page, which a finger reaches on its side and with two apps on one screen too, and at once she has to ask again', async ({ browser }) => {
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
   await login(page, fleet);
-  await page.getByTestId('lys-dock-open').click();
-  await expect(page.getByTestId('panel')).toBeVisible();
-  const rules = page.getByTestId('lys-rules');
-  await rules.locator('summary').click();
+  const rules = page.getByTestId('lys-rules'), stage = page.locator('.lys-stage'), back = rules.getByTestId('rule-take-back');
+  await page.goto(`${fleet.url}/#/lysica`);
+  for (const [width, height] of [[568, 320], [412, 400], [844, 390]]) {
+    await page.setViewportSize({ width, height });
+    await page.reload();
+    await expect(rules).toBeAttached();
+    await swipedTo(page, stage, rules.locator('summary'), `what she does without asking, at ${width}x${height}`);
+    await rules.locator('summary').tap();
+    await swipedTo(page, stage, back, `«Take it back» at ${width}x${height}`);
+    await page.screenshot({ path: test.info().outputPath(`rule-taken-back-${width}x${height}.png`), animations: 'disabled' });
+  }
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.reload();
+  await rules.locator('summary').tap();
   await expect(rules.getByTestId('lys-rule')).toContainText(WORDS);
   // 30 days by the hub's clock, which is ahead of this page's.
   await expect(rules.getByTestId('lys-rule-state')).toHaveText('1 of 5 done in the last 24 hours · ends in 31d');
@@ -96,8 +119,9 @@ test('H-10 AC-3: on a phone the owner takes the rule back on her page, and at on
   await page.screenshot({ path: test.info().outputPath('rule-not-allowed.png'), animations: 'disabled' });
   await fleet.ok('POST', '/api/lysica/drive', { drive: true });
   await expect(rules.getByTestId('lys-rule-state')).toHaveText('1 of 5 done in the last 24 hours · ends in 31d');
-  await rules.getByTestId('rule-take-back').click();
+  await back.tap();
   await expect(rules).toHaveCount(0);
+  await ctx.close();
 
   await quiet('sign');
   await humanWindowPassed();
@@ -179,6 +203,17 @@ test('H-10 AC-1: on her page, which covers the tray, the rule stands where its c
     await expect.poll(() => covered(parts(tray).offer), { message: `its answers at ${width}x${height}` }).toEqual([]);
     await page.screenshot({ path: test.info().outputPath(`rule-alone-${width}x${height}.png`), animations: 'disabled' });
   }
+  // Folded on a phone on its side its head names it, and is as narrow as a count: the line to her is clear of it, and wide enough to read.
+  for (const [width, height] of [[844, 390], [568, 320], [412, 400], [345, 330]]) {
+    await page.setViewportSize({ width, height });
+    await expect(toggle.locator('.tray-rule')).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => page.evaluate(() => {
+      const [head, dock, line, button] = ['[data-testid="needs-you"]', '.lys-dock', '.lys-dock textarea', '.hud-controls'].map((q) => document.querySelector(q)!.getBoundingClientRect());
+      return [head.right <= dock.left, dock.right <= button.left, line.width >= 80];
+    }), { message: `its head, her line and the button at ${width}x${height}` }).toEqual([true, true, true]);
+    await page.screenshot({ path: test.info().outputPath(`rule-folded-${width}x${height}.png`), animations: 'disabled' });
+  }
+  await page.setViewportSize({ width: 390, height: 780 });
   const not = parts(tray).offer.getByTestId('rule-decline');
   await expect(not).not.toHaveAttribute('aria-disabled', 'true');
   await not.tap();

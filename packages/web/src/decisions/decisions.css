@@ -33,6 +33,10 @@
 .tray-sheet .asked-lines:not(.open) { max-height: max(1.5lh + 1px, min(62vh, 62dvh) - 245px); }
 /* A rule is offered: nothing waits for it, so nothing of it is amber. On a phone's closed sheet its words have the room. */
 .tray-head:has(.tray-calm) { color: var(--muted); }
+.tray-rule { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+/* Folded, its head is as narrow as a count: on a phone on its side the line to her begins right beside it. */
+.tray:not(.open, .tray-sheet) .tray-head:has(.tray-rule) { gap: 3px; padding-inline: 12px; }
+@media (max-width: 600px) { .tray:not(.open, .tray-sheet) .tray-rule .icon { display: none; } }
 .tray-sheet:not(.open) .tray-calm { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .decision-rule .decision-icon { background: rgba(255, 255, 255, .08); color: var(--muted); }
 /* A decision card's: why now, and what somebody outside wrote, set apart with who wrote it. */

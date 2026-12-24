@@ -74,8 +74,10 @@ function useNear() {
 const NEEDS_HUB = (a: Answer) => a !== 'link' && a !== 'go';
 
 /** Kept mounted for as long as the tray may show: only so does a question that comes right after the last answer find that answer's card still in its place. */
-export function Decisions({ items, count, lost, greeted, returns, sheet, open, onOpen, plugins }: {
+export function Decisions({ items, count, elsewhere = false, lost, greeted, returns, sheet, open, onOpen, plugins }: {
   items: Decision[]; count: number; lost: boolean;
+  /** Something is asked beside the tray (her folder question, in the dock) and not counted here: then the tray never says that nothing needs the owner. */
+  elsewhere?: boolean;
   /** False while the page is being told what waits, as it opens or is come back to (data/ws.ts): no card has a place to keep, so the first in the fixed order is the first shown. */
   greeted: boolean;
   /** Changes each time it is come back to so (data/ws.ts), also before what waited the last time was told: what was read then is old. */
@@ -102,6 +104,8 @@ export function Decisions({ items, count, lost, greeted, returns, sheet, open, o
   // How far the list is scrolled: on the folded sheet the count goes up with it (decisions.css, --up). One that is drawn anew stands at its beginning.
   const listed = shown.length > 0, up = () => head.current?.style.setProperty('--up', `${list.current?.scrollTop ?? 0}px`);
   useLayoutEffect(up, [listed]);
+  // Nothing counts, so what stands there is a rule that is offered. Folded beside the canvas none of it is in sight: its head names it.
+  const named = elsewhere || (!open && !sheet);
   // Gone from under the pointer or the focus, the tray is told of neither leaving.
   const there = rows.length > 0;
   useEffect(() => { if (!there) { byKey.current = false; forget(true); } }, [there]);
@@ -113,7 +117,10 @@ export function Decisions({ items, count, lost, greeted, returns, sheet, open, o
       <button ref={head} className="tray-head" onClick={() => onOpen(!open)} aria-expanded={open} data-testid="needs-you-toggle">
         {count > 0
           ? <><ToneIcon tone="needs-you" size={18} label="" /><b>{count}</b><span className="sr" role="status">{count === 1 ? 'thing needs you' : 'things need you'}</span></>
-          : <span className="tray-calm" role="status">Nothing needs you</span>}
+          : <>
+            {!elsewhere && <span className={named ? 'sr' : 'tray-calm'} role="status">Nothing needs you</span>}
+            {named && <span className="tray-calm tray-rule"><Icon name="sliders" size={16} />A rule?</span>}
+          </>}
         <span className="grow" />{(!sheet || items.length > 1 || ['card', 'rule'].includes(rows[0].item.kind)) && <Icon name={open ? (sheet ? 'down' : 'up') : sheet ? 'up' : 'down'} size={16} />}
       </button>
       {listed && <div ref={list} className="tray-list" onScroll={up}>{shown.map((r) => <DecisionCard key={r.key} d={r.item} gone={r.gone} lost={lost} plugins={plugins} />)}</div>}

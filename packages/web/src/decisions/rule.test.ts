@@ -13,7 +13,7 @@ const offer: RuleOffer = { id: 'c1', words: WORDS, until: '2026-01-02T00:00:00Z'
 const asks = { id: 'api', name: 'api', nodeId: 'n', role: 'worker', cwd: '/w', createdAt: '2026-01-01T00:00:00Z', stateAt: '2026-01-01T00:00:01Z', state: 'awaiting-permission', pendingPermission: { tool: 'Bash', summary: 'ls' } } as unknown as SessionInfo;
 const acts: PluginActs = { press: async () => undefined, mend: async () => undefined, openLink: () => undefined };
 const items = (offers: RuleOffer[], sessions: SessionInfo[] = []) => decide({ online: new Set(['n']), sessions, suggestions: new Map(), tasks: [], offers });
-const tray = (offers: RuleOffer[]) => { const all = items(offers); return createElement(Decisions, { items: all, count: waitingCount(all, []), lost: false, greeted: true, returns: 0, sheet: false, open: true, onOpen: () => undefined, plugins: acts }); };
+const tray = (offers: RuleOffer[], how: { sheet?: boolean; open?: boolean; elsewhere?: boolean } = {}, sessions: SessionInfo[] = []) => { const all = items(offers, sessions); return createElement(Decisions, { items: all, count: waitingCount(all, []), lost: false, greeted: true, returns: 0, sheet: false, open: true, onOpen: () => undefined, plugins: acts, ...how }); };
 beforeEach(newPage);
 
 test('H-10 AC-1: the owner is offered the rule in its whole words, with a yes and a «Not now», behind everything that waits, and it is no thing that needs them', () => {
@@ -44,4 +44,20 @@ test('H-10 AC-1: a tap grants the rule by the very words on the page, or says no
   await wait(50);
   assert.notEqual(p.props('rule-grant').disabled, true, 'it can be answered again');
   await p.close();
+});
+
+test('H-10 AC-1: the head of the tray names a rule that is alone in it where none of its words are in sight, and never says that nothing needs the owner while something is asked beside it', async () => {
+  const heads: Array<[string, string, Parameters<typeof tray>[1], SessionInfo[]?]> = [
+    ['open', 'Nothing needs you', {}],
+    ['folded beside the canvas', 'Nothing needs youA rule?', { open: false }],
+    ['folded on a phone, its words under it', 'Nothing needs you', { open: false, sheet: true }],
+    ['open, her folder asked about in the dock', 'A rule?', { elsewhere: true }],
+    ['folded, the same', 'A rule?', { elsewhere: true, open: false }],
+    ['folded behind a question', '1thing needs you', { open: false }, [asks]],
+  ];
+  for (const [what, says, how, sessions] of heads) {
+    const p = await draw(tray([offer], how, sessions));
+    assert.equal(p.text('needs-you-toggle'), says, what);
+    await p.close();
+  }
 });
