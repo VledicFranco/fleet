@@ -299,3 +299,32 @@ test('that nobody can tell whether a message to her arrived is said no longer th
   assert.deepEqual([p.props('lys-input').value, said()], ['', 0]);
   await p.close();
 });
+
+test('«Send as yours» that did not go in leaves the message where its button is and her line as it was, and its toast does not say that the words are in the line; those that are, it says so of', async () => {
+  remembers(10, 'All green.');
+  hub.set('/api/sessions/l/events', () => ({ events: [stop(10, 'All green.')] }));
+  const at = takesPrompts('l'), MOVING = 'The session was moving to another account, so this does not count as sent.';
+  await (await open()).close();
+  const p = await draw(createElement(LysicaView)), last = () => { const x = ui.get().toasts.at(-1)!; return [x.title, x.body]; };
+  const type = (value: string) => p.fire('lys-input', 'onChange', { target: { value } }), line = () => p.props('lys-input').value;
+  await wait(100);
+  await type('start the tests');
+  await p.tap('lys-send');
+  await wait(100);
+  await socket.says({ t: 'event', event: { id: 12, at: '2026-01-01T00:00:00Z', kind: 'hook.UserPromptSubmit', sessionId: 'l', data: { prompt: '[Fleet] Your card ended.\nstart the tests', sentBy: 'system' } } });
+  await type('and then');
+  for (const [says, told] of [
+    [() => ({ accepted: false, cut: true }), ['Your message was not sent', `${MOVING} Send it again once it has moved.`]],
+    [() => { throw refusal('It asks for a permission: answer that first'); }, ['Your message was not sent', 'It asks for a permission: answer that first']],
+    [() => ({ accepted: false }), ['She did not take that up', 'Nothing says she read it. A command for Claude Code (/…) belongs in her terminal.']],
+    [() => { throw refusal('nobody can tell', 409, { unknown: true }); }, ['Nobody can tell whether your message arrived', 'It is back in the line. Look at what she does before you send it again.']],
+  ] as const) {
+    at.says = says;
+    await wait(1000);
+    await p.tap('lys-send-as-yours');
+    await wait(100);
+    assert.deepEqual([last(), line(), p.text('lys-send-as-yours')], [told, told[1].includes('in the line') ? 'start the tests\nand then' : 'and then', 'Send as yours']);
+  }
+  await type('');
+  await p.close();
+});

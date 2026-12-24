@@ -41,7 +41,10 @@ const NEW_MS = 1500;
 /** The hub reads no more of one request (1 MiB), and cuts the connection of a longer one without a word. */
 const MOST_BYTES = 1_000_000;
 /** Of one that was cut, which is back in the box. */
-export const CUT = 'The session was moving to another account, so this does not count as sent. It is back in the box: send it again once it has moved.';
+const MOVING = 'The session was moving to another account, so this does not count as sent.';
+export const CUT = `${MOVING} It is back in the box: send it again once it has moved.`;
+/** The same where they are back elsewhere. */
+export const CUT_ELSEWHERE = `${MOVING} Send it again once it has moved.`;
 /** Typed, though no prompt of its. */
 export const NOT_TAKEN = 'It was typed in, but nothing says Claude took it: look at the terminal before you send it again.';
 /** Of words that are back in the box. */

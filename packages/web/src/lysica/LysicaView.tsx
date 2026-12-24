@@ -102,7 +102,8 @@ export function LysicaView() {
     }
   };
   const fail = (what: string, why?: string) => ui.toast('err', what, why);
-  const send = (text: string) => void say(text).catch((e) => fail(...notReached(e)));
+  /** From the thread or the stickers: what does not go in is there again, not in her line. */
+  const send = (text: string) => void say(text).catch((e) => fail(...notReached(e, false)));
   const workers = fleet.sessions.filter((x) => x.role === 'worker' && x.state !== 'exited');
   const asked = askedBy(fleet.cards);
   const hers = fleet.cards.filter((c) => c.state === 'open' && c.asker.sessionId === sid).length;

@@ -394,7 +394,7 @@ the hub is away says «Can't reach the hub» and tries again every 3 s.
   tooltip and opened. A menu (a `select`) is the one control that cuts its own line, being drawn by the browser: it is
   never wider than its place, and its list shows each name whole.
 - A toast stands where nothing is pressed: at the left of the foot, and up to 1000 px under the top bar, and under the notes there. One that says what
-  went wrong stays 12 s, the others 5, and any of them as long as it takes to read (60 ms a letter, 30 s at most). That is time the page is looked at, and begins anew as the owner comes back to it: what was said behind their back is there to be read. At most four stand. On a phone it covers «Show everything» for that long.
+  went wrong stays 12 s, the others 5, and any of them as long as it takes to read (60 ms a letter, 30 s at most). Of one that says what went wrong, or leads to what the owner waited for («Open»), that is time the page is looked at, and begins anew as they come back to it: what was said behind their back is there to be read. Any other runs out unseen too: what was so for a moment, or could be undone for one, does not stand there again when it is over. At most four stand. On a phone it covers «Show everything» for that long.
 
 ## Glass
 

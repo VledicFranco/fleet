@@ -2,7 +2,7 @@
 // never says a thing twice and never talks while the owner does, the microphone is never opened twice, and going from one to
 // the other does not cut either off. Her voice stops once neither is on screen, the microphone once its button is not.
 import { useEffect, useRef } from 'react';
-import { CUT, errorText, lysicaApi, NotKnown, sendPrompt, ui, wsManager, type Sent } from '../data/index.ts';
+import { CUT, CUT_ELSEWHERE, errorText, lysicaApi, NotKnown, sendPrompt, ui, wsManager, type Sent } from '../data/index.ts';
 import { LINE, noAnswer, speechChunks, speechText, STICKER_LINE, unasked, UNHEARD, UNSENT, type ThreadItem } from './chat.ts';
 import { herStatus, speechStep, takesOrders, type Spoken } from './her.ts';
 import { Recorder, Speaker } from './voice.ts';
@@ -27,8 +27,13 @@ export const useMicrophone = shared(() => recorder.cancel());
 export class NotTaken extends Error {
   constructor(readonly title: string, why: string) { super(why); }
 }
-/** What a toast says of words that did not reach her, and why under it. */
-export const notReached = (e: unknown): [string, string] => (e instanceof NotTaken ? [e.title, e.message] : e instanceof NotKnown ? [UNHEARD, noAnswer(e.back)] : [UNSENT, errorText(e)]);
+/** What a toast says of words that did not reach her, and why under it. `line`: they are back in her line, not where they were sent from (the thread). */
+export function notReached(e: unknown, line = true): [string, string] {
+  if (e instanceof NotTaken) return [e.title, e.message];
+  if (e instanceof NotKnown) return [UNHEARD, noAnswer(e.back)];
+  const why = errorText(e);
+  return [UNSENT, why === CUT && !line ? CUT_ELSEWHERE : why];
+}
 /** The same at her line, where they are back. */
 export const whyBack = (e: unknown): string => (e instanceof NotTaken ? `${e.title}. ${e.message}` : errorText(e));
 

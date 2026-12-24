@@ -31,13 +31,15 @@ function add(t: Omit<Toast, 'id'>, ms: number): void {
   // Said again, it stands there once: a pile of the same would lie over what it is about.
   const others = state.toasts.filter((x) => (x.undo || x.title !== t.title || x.body !== t.body) && (t.key === undefined || x.key !== t.key));
   set({ toasts: [...others.slice(-3), { id, ...t }] });
-  // Its time is time the page is looked at, all of it anew each time the owner comes back: what was said behind their back is read then.
+  // What went wrong, or leads to what the owner waited for, has its time while the page is looked at, all of it anew each time they come back: what was said
+  // behind their back is read then. Any other tells of a moment, or takes back what just happened (the hub does so for a minute): that is over by then.
+  const waits = t.tone === 'err' || t.tone === 'warn' || t.open !== undefined, till = Date.now() + ms;
   let timer: ReturnType<typeof setTimeout>;
   const over = () => document.removeEventListener('visibilitychange', run);
   const run = () => {
     if (!state.toasts.some((x) => x.id === id)) return over();
     clearTimeout(timer);
-    if (document.visibilityState !== 'hidden') timer = setTimeout(() => { over(); ui.dismiss(id); }, ms);
+    if (!waits || document.visibilityState !== 'hidden') timer = setTimeout(() => { over(); ui.dismiss(id); }, waits ? ms : till - Date.now());
   };
   document.addEventListener('visibilitychange', run);
   run();

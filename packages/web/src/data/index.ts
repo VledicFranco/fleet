@@ -9,7 +9,7 @@ export * from './vault.ts';
 export * from './build.ts';
 export * from './ws.ts';
 export * from './store.ts';
-export { CUT, newMark, NOBODY_KNOWS, NOT_TAKEN, NotKnown, reads, sendFrom, sendPrompt, takeUp, useOnItsWay, type Sent } from './sent.ts';
+export { CUT, CUT_ELSEWHERE, newMark, NOBODY_KNOWS, NOT_TAKEN, NotKnown, reads, sendFrom, sendPrompt, takeUp, useOnItsWay, type Sent } from './sent.ts';
 export * from './saved.ts';
 export { useNodeUse, useResources } from './resources.ts';
 export { measureApi } from './measure.ts';
