@@ -233,7 +233,8 @@ export class MemoryStore {
    * Forgets a fact: it is closed and its subject and words are erased at once (a forgotten thing is gone,
    * unlike a replaced one, which keeps what Fleet used to believe), its source and its quote with them, and so are the facts it
    * replaced that said the same (a trigger of the file's: schema.ts), in `also`. `stillKept` names what is left of the matter: its
-   * versions that said something else, or stand, and the same words kept as another fact. A replaced one can be forgotten too: a
+   * versions that said something else, or stand, the same words kept as another fact, and a fact whose quote holds (`quoteFinder`) those
+   * words, or a quote that went with them: one sentence may bear out two. A replaced one can be forgotten too: a
    * hit on the one that replaced it tells its words. Lysica forgets only what she wrote, and hers never replaced one of the owner's.
    */
   forget(id: number, by: Fact['author'], now = new Date().toISOString()): { fact: Fact; also: number[]; stillKept: StillKept[] } {
@@ -241,13 +242,15 @@ export class MemoryStore {
     if (!f) throw new MemoryRefused('unknown_fact', `there is no fact ${id}`);
     if (f.closed === 'forgotten') throw new MemoryRefused('closed', `fact ${id} was already forgotten`);
     if (!atLeast(integrityOf(by), f.integrity)) throw new MemoryRefused('outranked', `fact ${id} was written by the owner; only the owner forgets it`);
-    const related = (this.db.prepare(`SELECT o.id FROM facts f JOIN facts o ON o.id <> f.id AND o.closed IS NOT 'forgotten'
-      AND (o.chain = f.chain OR ${anyCase('o.text')} = ${anyCase('f.text')}) WHERE f.id = ? ORDER BY o.id DESC`).all(id) as Row[]);
+    const others = this.db.prepare(`SELECT o.id, o.quote, (o.chain = f.chain OR ${anyCase('o.text')} = ${anyCase('f.text')}) AS related
+      FROM facts f JOIN facts o ON o.id <> f.id AND o.closed IS NOT 'forgotten' WHERE f.id = ? AND (related OR o.quote IS NOT NULL) ORDER BY o.id DESC`).all(id) as Row[];
     this.db.prepare(`UPDATE facts SET valid_to = coalesce(valid_to, ?), closed = 'forgotten', subject = '', text = '', embedding = NULL, embed_after = ? WHERE id = ?`).run(now, NEVER, id);
-    const after = related.map((r) => this.fact(Number(r.id))!);
+    const also = others.filter((o) => o.related && this.fact(Number(o.id))!.closed === 'forgotten');
+    const gone = [f.text, f.quote, ...also.map((o) => o.quote)].flatMap((w) => quoteFinder(String(w ?? '')) ?? []);
+    const kept = others.filter((o) => !also.includes(o) && (o.related || gone.some((inIt) => inIt(rejoined([String(o.quote)])))));
     return {
-      fact: this.fact(id)!, also: after.filter((o) => o.closed === 'forgotten').map((o) => o.id),
-      stillKept: after.filter((o) => o.closed !== 'forgotten').map(({ id: other, author, integrity, closed }) => ({ id: other, author, integrity, closed })),
+      fact: this.fact(id)!, also: also.map((o) => Number(o.id)),
+      stillKept: kept.map((o) => { const { id: other, author, integrity, closed } = this.fact(Number(o.id))!; return { id: other, author, integrity, closed }; }),
     };
   }
 

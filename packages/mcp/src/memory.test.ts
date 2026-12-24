@@ -38,8 +38,9 @@ test('A-18 AC-9: the tool that forgets says what goes with a note, and what to d
   const { run, says, described } = memoryTools();
   const text = described.get('memory_forget')!;
   assert.match(text, /it is erased, and with it every version it replaced that said the same \(`also`\)/);
-  assert.match(text, /`stillKept` names by id what is left of it: a version that said something else \(`closed` "replaced"\), one that stands \(`closed` null\), or the same words kept as another fact/);
+  assert.match(text, /`stillKept` names by id what is left of it: a version that said something else \(`closed` "replaced"\), one that stands \(`closed` null\), the same words kept as another fact, or a fact whose quote holds them or the words they rested on/);
   assert.match(text, /Forget each of those too when the owner wants the whole matter gone; else tell them it is still kept/);
+  assert.match(text, /Only facts are forgotten: what was said stays recorded, the owner's own messages to you too, and memory_search finds it until it is 180 days old, unless the owner set other days\. Tell them, and never that nothing is left/);
   assert.match(says('memory_facts', 'id'), /also one that was replaced/);
   assert.deepEqual((await run('memory_forget', { id: 7 })).slice(0, 2), ['POST', '/api/memory/facts/7/forget']);
 });

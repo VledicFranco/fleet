@@ -87,6 +87,29 @@ test('A-18 AC-9: what a forget leaves is named without its words: a version that
   assert.deepEqual(forget(anew), [[], [of(about, { closed: null }), of(elsewhere, { closed: null }), of(replaced)]], 'about another subject, in another domain, and replaced by something else before the words were kept anew: notes of their own');
 });
 
+test('A-18 AC-9: a forget names also every note whose quote still holds the words forgotten or those they rested on, and no other', async () => {
+  const m = new MemoryStore(':memory:');
+  const said = 'My salary is ninety and I save ten a month';
+  m.addEpisode(told(`${said}, since the café opened.`));
+  m.addEpisode(told('Paid by the month, always', '2026-10-17T08:00:00.000Z'));
+  const keep = (subject: string, text: string, quote: string, over: Partial<NewFact> = {}) => m.remember(hers(text, { subject, source: owner, quote, ...over })).fact.id;
+  const forget = (id: number) => { const { also, stillKept } = m.forget(id, 'lysica'); return [also, stillKept.map((k) => [k.id, k.closed])]; };
+  const salary = keep('salary', NINETY, said);
+  const savings = keep('savings', 'Ten a month goes aside', `${said.toUpperCase()}, SINCE THE CAFE\u0301 OPENED.`);
+  const open = keep('café', 'The café is open', 'the café opened');
+  const month = keep('month', 'Counted by the month', 'ten a month');
+  assert.deepEqual(forget(salary), [[], [[savings, null]]], 'its quote lies whole in another\'s, in capitals and with more around it; one that quotes only a part of it is not named');
+  assert.match((await hit(m, 'aside')).lines[1], /MY SALARY IS NINETY/, 'where a search still tells it');
+
+  const opened = keep('opening', 'The CAFÉ opened', 'since the café opened.');
+  assert.deepEqual(forget(opened), [[], [[open, null], [savings, null]]], 'or its own words do');
+  const later = keep('savings', 'Twelve a month goes aside', 'ten a month', { replaces: savings });
+  const bare = keep('pay', 'Paid by the month', said);
+  const given = keep('pay', 'Paid by the month', 'by the month, always', { replaces: bare });
+  assert.deepEqual(forget(given), [[bare], [[savings, 'replaced']]], 'also one that was replaced, and for what an older version, erased with it, rested on');
+  assert.deepEqual([forget(later), forget(savings)], [[[], [[month, null], [savings, 'replaced']]], [[], []]]);
+});
+
 test('A-18 AC-9: the versions of a note from before this release kept them together are found all the same', () => onFile((file) => {
   const first = new MemoryStore(file);
   const old = before(first.db);

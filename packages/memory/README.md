@@ -48,7 +48,7 @@ secret. It never calls a network; vectors come through the `Embedder` port.
   standing one in `replaces` and a source: so a fact without a source is given one). A replaced fact can be forgotten too.
 - **A forgotten fact takes its older versions along** when they said the same about the same subject, whatever the case (`schema.ts`, a trigger on the
   `chain` they share); `forget` answers with their ids (`also`) and names what is left without its words (`stillKept`): a version that said
-  something else, one that stands, the same words kept as another fact.
+  something else, one that stands, the same words kept as another fact, one whose quote holds them or a quote that went with them, compared as a quote is.
 - **Where a fact comes from** (A-18): `source.ts` reads the form it is written in; `store.ts` finds the quoted words in what was
   recorded (`text.ts` puts a long message's fragments together again and compares whole words without case or spacing), takes their
   day, and refuses Lysica's fact from the owner or a session when nobody said them. One of hers that quotes a session, a task or a web page is
