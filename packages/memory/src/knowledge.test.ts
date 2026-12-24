@@ -264,6 +264,23 @@ test('A-18 AC-3 and AC-4: in a search of one domain, what a note of another said
   assert.match((await hit(m, 'oven')).lines[1], /rehearsal room/, 'a search of everything says it');
 });
 
+test('A-18 AC-4: in a search of one domain, a note found there only by its mark is told without the words it rests on: the owner marked the note, not those', async () => {
+  const m = new MemoryStore(':memory:');
+  m.addEpisode(told('My salary at the bakery is ninety, and nobody works on Sundays'));
+  m.addEpisode(answered('The till holds ninety, so nobody works on Mondays'));
+  const general = (text: string, over: Partial<NewFact>) => m.markGeneral(m.remember(hers(text, over), DAY).fact.id, true);
+  general('Nobody works on Sundays', { subject: 'sundays', source: owner, quote: 'My salary at the bakery is ninety' });
+  general('Nobody works on Mondays', { subject: 'mondays', source: session(), session: { id: 's1', domain: 'bakery' }, quote: 'The till holds ninety' });
+  const says = async (q: string, domain?: string) => (await hit(m, q, domain)).lines[1];
+  assert.equal(await says('sundays', 'band'), '(from the owner, 2026-10-16; no domain, general)', 'kept in no domain');
+  assert.equal(await says('sundays', 'bakery'), '(from the owner, 2026-10-16; no domain, general)');
+  assert.equal(await says('mondays', 'band'), '(from session s1, 2026-11-02; domain bakery, general)', 'kept in another');
+  for (const domain of ['bakery', undefined]) assert.equal(await says('mondays', domain), '(from session s1, 2026-11-02: «The till holds ninety»; domain bakery, general)', `${domain}: its own domain, and everything, tell them`);
+  assert.equal(await says('sundays'), '(from the owner, 2026-10-16: «My salary at the bakery is ninety»; no domain, general)');
+  const newest = (await search(m, null, '', { domain: 'band', limit: 25 })).hits;
+  assert.deepEqual([newest.length, JSON.stringify(newest).includes('ninety')], [2, false], 'the newest neither');
+});
+
 test('A-18 AC-2: what a hit adds counts for nothing in a search\'s 9,000 characters: the same rows are found', async () => {
   const m = new MemoryStore(':memory:');
   const text = (i: number) => `Oven rule ${i}: ${'x'.repeat(585)}`.slice(0, 600);

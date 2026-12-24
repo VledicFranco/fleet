@@ -140,7 +140,7 @@ test('A-18 AC-4: a note marked general stays so when it is replaced with exactly
   assert.equal(stays({ source: session(), session: { id: 's1', domain: 'bakery' } }), false, 'a worker\'s words: trusted less');
   assert.equal(stays({ taint: 'untrusted' }), false, 'kept after she read outside text');
   for (const [source, quote] of [['workstream:7', 'the plan of the bakery'], ['https://example.com/plan-of-the-bakery', null]] as const) {
-    assert.equal(stays({ source: readSource(source), quote }), false, `${source}: a hit would tell words in every domain that the owner did not mark`);
+    assert.equal(stays({ source: readSource(source), quote }), false, `${source}: it brings a quote or an address that the owner did not mark`);
   }
   assert.equal(stays({ source: session(), session: { id: 's1', domain: 'bakery' } }, { taint: 'untrusted' }), false, 'nor a worker\'s under a note as little trusted');
   for (const text of ['Nobody works on Sundays but Ana', 'Nobody works on sundays', 'Nobody works on Mondays']) assert.equal(stays({ text }), false, text);

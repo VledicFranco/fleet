@@ -66,16 +66,18 @@ function origin(f: Fact): string {
 /**
  * Fleet's own line under a note's words in a hit: where it comes from, its day and its domain, and what held before it (`old`)
  * said, with the day that held until. A note is one line, so nothing it says can pass for this one. In a search of one domain
- * (`within`) an old note of another, which that search would not find, is not quoted. `integrity` is the hit's: as trusted as
- * the least trusted of what it quotes.
+ * (`within`) a note kept outside it, found there by its mark alone, is told without the words it rests on: the owner marked the
+ * note, not those, and they may tell of another part of their life. Nor is an old note quoted that such a search would not find.
+ * `integrity` is the hit's: as trusted as the least trusted of what it quotes.
  */
 export function provenance(f: Fact, old: Fact | null, within?: string): { line: string; integrity: Integrity } {
+  const outside = (n: Fact) => within !== undefined && n.domain !== within;
   const domain = `${f.domain ? `domain ${f.domain}` : 'no domain'}${f.general ? ', general' : ''}`;
-  const from = `(${origin(f)}, ${f.day}${f.quote ? `: ${quoted(f.quote)}` : ''}; ${domain})`;
+  const from = `(${origin(f)}, ${f.day}${f.quote && !outside(f) ? `: ${quoted(f.quote)}` : ''}; ${domain})`;
   if (!old) return { line: from, integrity: f.integrity };
   const until = old.validTo?.slice(0, 10) ?? f.validFrom.slice(0, 10);
   if (old.closed === 'forgotten') return { line: `${from} (until ${until} another note held, since forgotten)`, integrity: f.integrity };
-  if (within !== undefined && old.domain !== within && !old.general) return { line: `${from} (until ${until} another note held, kept outside this domain)`, integrity: f.integrity };
+  if (outside(old) && !old.general) return { line: `${from} (until ${until} another note held, kept outside this domain)`, integrity: f.integrity };
   return { line: `${from} (until ${until}: ${quoted(old.text)})`, integrity: lower(f.integrity, old.integrity) };
 }
 

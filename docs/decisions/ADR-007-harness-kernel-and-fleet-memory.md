@@ -40,7 +40,7 @@
    not checked, and the fact is trusted as her conversation is. The hub alone decides the
    domain: that of the session named, or of the task's; a domain in the request is not read, and what comes from neither has none, or that of the fact it
    replaces. Only the owner's credential says that a fact holds in every domain (`general`); the mark outlives a replacement of
-   Lysica's only on exactly the words the owner marked. No quote and no mark raises a fact's trust. What no check
+   Lysica's only on exactly the words the owner marked, and covers those alone: a search of another domain tells the fact without the words it rests on. No quote and no mark raises a fact's trust. What no check
    proves: that the words quoted bear out what the fact says.
 
 ## Alternatives rejected
@@ -72,7 +72,7 @@
 and a new owner prompt passes without a `gate.shadow` entry; a fact Lysica keeps after reading untrusted text is stored
 above `untrusted`; a fact holds a token-shaped string; Lysica replaces or
 forgets a fact the owner wrote; a fact of hers says it is from the owner and quotes what they never told her, or a search in one
-domain returns a row of another that nobody marked general (A-18); session text reaches Gemini while `FLEET_MEMORY_EMBED` is unset; or the harness tests in
+domain returns a row of another that nobody marked general, or the quote of one that is (A-18); session text reaches Gemini while `FLEET_MEMORY_EMBED` is unset; or the harness tests in
 Fleet stop matching the source's 206.
 
 ## From RFC 002 (removed 2026-12-18; its last version is `git show b0e037b2:docs/rfcs/002-agent-architecture.md`)

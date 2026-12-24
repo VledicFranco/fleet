@@ -82,8 +82,8 @@ export function migrate(db: DatabaseSync): void {
   db.exec('CREATE INDEX IF NOT EXISTS facts_chain ON facts(chain) WHERE chain IS NOT NULL');
   // What must hold whichever release writes is a trigger, the file's own. A file keeps the trigger it has: one that changes later needs a new name.
   // A fact that names no session is filed where the one it replaces is, or a search there would find neither. One the owner marked
-  // as general stays so when the owner replaces it, or when its replacement is the very words they marked, trusted no less, and a
-  // hit on it tells no others (a quote, an address) but the owner's.
+  // as general stays so when the owner replaces it, or when its replacement is the very words they marked, trusted no less, and
+  // brings no quote but the owner's and no web address: that one a hit tells in every domain (a quote it does not: source.ts).
   db.exec(`CREATE TRIGGER IF NOT EXISTS facts_replaced AFTER UPDATE OF replaced_by ON facts WHEN new.replaced_by IS NOT NULL BEGIN
     UPDATE facts SET domain = new.domain, session_id = new.session_id WHERE id = new.replaced_by AND session_id IS NULL;
     UPDATE facts SET general = new.general WHERE id = new.replaced_by

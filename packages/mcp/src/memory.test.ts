@@ -48,6 +48,7 @@ test('A-18 AC-14: the tool that searches says to name the domain when what she f
   const { run, says, described } = memoryTools();
   assert.match(described.get('memory_search')!, /When what you find is for work in one of the owner's domains, name that `domain`/);
   assert.match(described.get('memory_search')!, /Where two statements differ, the newest one wins/);
+  assert.match(says('memory_search', 'domain'), /the facts the owner marked as general, those from elsewhere without the words they rest on/);
   assert.match(says('memory_search', 'domain'), /Name it whenever what you find is for work in that domain/);
   assert.equal((await run('memory_search', { query: 'the oven', domain: 'bakery' }))[1], '/api/memory/search?q=the+oven&domain=bakery');
   assert.equal((await run('memory_search', { query: 'the oven', domain: '' }))[1], '/api/memory/search?q=the+oven&domain=', 'an empty one is sent, for the hub to refuse: without it every domain would be searched');

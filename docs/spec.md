@@ -929,9 +929,10 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   one (a trigger too, as the release before this one replaces facts as well). The same words about the same subject are one fact in a domain, and another in the next. When a session's domain is recorded or
   corrected (`session.domain`, `audit.domain`), all that is kept from it moves to the one the hub's registry has it in; a hub that starts to serve, and
   once a day, files the rest: what was kept before domains were, or by the release before this one. What came from a session that was gone
-  by then stays in none. `general`, a mark on a fact that only the owner's credential sets, makes a search in any domain find it. It stays on
+  by then stays in none. `general`, a mark on a fact that only the owner's credential sets, makes a search in any domain find it. The mark is on the fact, not on the words it
+  rests on: a search of a domain it was not kept in tells it without its quote («Search»). It stays on
   the fact the owner replaces a general one with. On one Lysica replaces it with it stays only when that has exactly the same subject and words, is trusted no less, and
-  brings no others into every domain: it comes from the owner, or without a quote from a task or a workstream (a trigger too). Any other is
+  brings no quote but the owner's and no web address: it comes from the owner, or without a quote from a task or a workstream (a trigger too). Any other is
   not general until the owner marks it (her tool tells her to say so).
 - **What she is answered when she keeps one**: `nearest`, the three standing facts nearest to it, in any domain, so that she sees what it contradicts and
   can replace it; by meaning (no similarity floor) and by words, fused as a search is, and by words alone, those that share one, while the model gives no
@@ -945,7 +946,9 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   ['words'|'meaning']}`. The `text` of a fact is its words, a line break, and a line of Fleet's own (A-18): where it comes from (told by its author when no source was named), its day,
   the words it rests on, and its domain or `no domain`, with `general` when it is; then, for a fact that replaced another, what that one said and until which
   day (one that said the same, as when a fact is given its source, is passed over for what held before it): `(from the owner, 2026-10-16: «only on Wednesdays»; no domain) (until 2026-10-16: «Tuesdays and Thursdays»)`. A fact is one line and
-  quoted words have no `«»` left, so no fact can write that line. The hit's `integrity` is then the less trusted of the two. A search of one domain says
+  quoted words have no `«»` left, so no fact can write that line. The hit's `integrity` is then the less trusted of the two. A search of one domain that finds a fact by its
+  mark alone (kept in another domain, or in none) leaves out the words it rests on, which may tell of another part of the owner's life; where it comes from, a web address too, its day and its domain are
+  told. A fact kept in that domain is told whole, also when it quotes the owner, whose words have no domain. Such a search says
   only that another fact held when it was kept outside that domain and is not general; so does every search when it was forgotten since. What the line adds is not counted in the 9,000 characters. Vectors are made in the background (a tick every 10 s and after each new episode); until a row
   has one it is found by words, and a query whose vector takes over 3 s is answered by words (`mode: 'words'`). Without a query the
   newest rows answer, newest first (`mode: 'newest'`): «the last thing I told you» has no word to look for. `only=owner` keeps

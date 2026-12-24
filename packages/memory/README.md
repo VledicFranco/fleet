@@ -56,7 +56,7 @@ secret. It never calls a network; vectors come through the `Embedder` port.
   a session, is the caller's to say; so is who may mark a fact `general`.
 - **A hit says it** (`source.ts` `provenance`): under a fact's words, one line with its source, its day, its quote and its domain, and what the
   fact it replaced said, until which day, passing over one that said the same; the hit is as trusted as the less trusted of the two. In a search of one domain the
-  words of an old fact kept outside it are left out, and in every search those of one forgotten since.
+  words of an old fact kept outside it are left out, and so is the quote of a fact found there only by the owner's mark; and in every search those of one forgotten since.
 - **The nearest** (`nearest.ts`): cosine without a floor and BM25 without the half-the-words rule, fused by rank; by words alone when no vector comes in time.
 - **Domains** are ids the caller hands in, null for none. A fact's `session_id` (never shown) is the session it moves with. The same
   standing text about the same subject is one fact per domain. A fact that names no session takes the domain and the session of the one it replaces.

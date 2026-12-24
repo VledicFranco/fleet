@@ -18,7 +18,7 @@ export function registerMemoryTools(server: McpServer, c: FleetClient): void {
     session: z.string().optional().describe('only this session id'),
     only: z.enum(['facts', 'episodes', 'owner']).optional().describe('only facts, only what sessions were told and answered, or only what the owner said to you'),
     since: z.string().optional().describe('ISO time: only episodes at or after it'),
-    domain: z.string().optional().describe('the id of one of the owner\'s domains (fleet_status lists them): only what was kept from it, and the facts the owner marked as general. Name it whenever what you find is for work in that domain (a worker\'s brief, a task); leave it out when you look for the owner or yourself: only then is what has no domain found'),
+    domain: z.string().optional().describe('the id of one of the owner\'s domains (fleet_status lists them): only what was kept from it, and the facts the owner marked as general, those from elsewhere without the words they rest on. Name it whenever what you find is for work in that domain (a worker\'s brief, a task); leave it out when you look for the owner or yourself: only then is what has no domain found'),
   }, async (a) => {
     const q = new URLSearchParams(a.query ? { q: a.query } : {});
     if (a.limit) q.set('limit', String(a.limit));
