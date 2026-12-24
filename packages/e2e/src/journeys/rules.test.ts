@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { costOf, judged, reckoned, report, type Miss, type Step } from './rules.ts';
 
-const step = (does: string, words: number, touches = 0, said = 0): Step => ({ does, reads: words ? 'the tray' : null, words, touches, said });
+const step = (does: string, words: number, touches = 0, said = 0): Step => ({ does, reads: words ? { name: 'the tray', ids: ['needs-you'] } : null, words, touches, said });
 const limit = { seconds: 10, touches: 1 };
 /** 5 s, then 3.5 s and a touch, then 4 s: over ten with the third. */
 const slow = [step('looks', 20), step('opens it', 8, 1), step('reads on', 16)], within = slow.slice(0, 2);
@@ -47,13 +47,14 @@ test('U-11 AC-8: a recorded one that reaches its result within its limit fails t
   assert.deepEqual([v.ok, v.says], [false, 'reaches its result within its limit: delete its record (X-1)']);
 });
 
-test('U-11 AC-3: the report has a line for each journey with its seconds, its touches, its limit and the task of one that misses, and a line for each step with the part that was read', () => {
-  assert.deepEqual(report([{ n: 12, says: 'Later', limit, walk: { steps: [step('says it', 0, 1, 3)] } }, { n: 2, says: 'Done?', limit, record, walk: { steps: slow } }]), [
+test('U-11 AC-3: the report has a line for each journey with its seconds, its touches, its limit and the task of one that misses, and a line for each step with the part that was read, by its name and its place on the page', () => {
+  assert.deepEqual(report([{ n: 12, says: 'Later', limit, walk: { steps: [{ ...step('looks', 4), reads: { name: 'the whole screen', ids: [] } }, step('says it', 0, 1, 3)] } }, { n: 2, says: 'Done?', limit, record, walk: { steps: slow } }]), [
     ' 2 «Done?»: 12.5 s, 1 touch. Limit 10 s, 1 touch: misses it: X-1, one card says it',
-    '     looks: 5 s, 0 touches, 20 words of the tray',
-    '     opens it: 3.5 s, 1 touch, 8 words of the tray',
-    '     reads on: 4 s, 0 touches, 16 words of the tray',
-    '12 «Later»: 1.5 s, 1 touch. Limit 10 s, 1 touch: within its limit',
+    '     looks: 5 s, 0 touches, 20 words of the tray (needs-you)',
+    '     opens it: 3.5 s, 1 touch, 8 words of the tray (needs-you)',
+    '     reads on: 4 s, 0 touches, 16 words of the tray (needs-you)',
+    '12 «Later»: 2.5 s, 1 touch. Limit 10 s, 1 touch: within its limit',
+    '     looks: 1 s, 0 touches, 4 words of the whole screen',
     '     says it: 1.5 s, 1 touch; 3 words said',
   ]);
 });

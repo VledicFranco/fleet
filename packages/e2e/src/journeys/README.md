@@ -7,7 +7,7 @@ makes a journey longer is seen. It measures the page, not the owner: the seconds
 ## Interface
 `node tools/ci/run.mjs --worktree --only journeys`, in local CI's image (`npm run journeys` runs the same on Linux and macOS).
 It ends with a line for each journey (seconds, touches, its limit, and the task that fixes one that misses) and under it a line
-for each step, with the part of the page that was read and how many words of it. No whole run of local CI starts it
+for each step, with the part of the page that was read, by its name and its test names, and how many words of it. No whole run of local CI starts it
 ([`local-ci.md`](../../../../docs/standards/local-ci.md)): **whoever changes a screen that a journey crosses runs it.**
 One journey: `npx playwright test -c journeys.config.ts -g "journey 4 "` in `packages/e2e`, once the web UI is built.
 
@@ -15,12 +15,12 @@ One journey: `npx playwright test -c journeys.config.ts -g "journey 4 "` in `pac
 | # | The owner's words | It is over | Screens | Limit | Today |
 |---|---|---|---|---|---|
 | 1 | «Does anything need me?» | known when the owner knows whether a decision waits | the canvas, the tray | 10 s, 1 touch | 106.25 s, 8 touches: B-16, the first screen says whether a decision waits |
-| 2 | «She asked while the phone was in my pocket» | done when Lysica's card is answered | the tray | 10 s, 1 touch | 13.75 s, 1 touch: B-16, a card says it in fewer words |
+| 2 | «She asked while the phone was in my pocket» | done when Lysica's card is answered | the canvas, the tray | 10 s, 1 touch | 28.5 s, 1 touch: B-16, what asks stands alone on the screen, in fewer words |
 | 3 | «Get this done» | done when the page says it has started | her dock | 20 s, 2 touches | within it |
 | 4 | «Is it working?» | known when the page says which job is at work | the canvas | 10 s, 1 touch | 25.5 s, 1 touch: B-16, the first screen says in a few words what is at work |
 | 5 | «Is it done?» | known when the page says that it is over and not solved | the canvas, the audit log | 10 s, 1 touch | 44.25 s, 2 touches: B-16, the page says by itself that a job ended |
-| 6 | «May it write this file?» | done when the file is there | the tray | 10 s, 1 touch | within it |
-| 7 | «An account ran out» | known when the page says that the work goes on elsewhere, or until when it waits | the canvas, the audit log | 10 s, 1 touch | 46 s, 2 touches: B-16, the page says by itself where the work went on |
+| 6 | «May it write this file?» | done when the file is there | the canvas, the tray | 10 s, 1 touch | 20.25 s, 1 touch: B-16, what asks stands alone on the screen |
+| 7 | «An account ran out» | known when the page says that the work goes on elsewhere, or until when it waits | the canvas, the session's page | 10 s, 1 touch | 31.5 s, 1 touch: B-16, the page says by itself where the work went on |
 | 8 | «A computer is away» | known when the page names it as away | the canvas | 10 s, 1 touch | 23.5 s, 1 touch: B-16, the first screen says in a few words what is away |
 | 9 | «The update failed» | known when the page says that it did not go out | the canvas, the list of everything | 10 s, 1 touch | 61.25 s, 3 touches: B-16, the page says by itself that an update failed |
 | 10 | «What did she do this week?» | known when her acts of the week are read | the canvas, the audit log | 30 s, 2 touches | 44.75 s, 3 touches: V-14, her week stands in a short review |
@@ -29,9 +29,13 @@ One journey: `npx playwright test -c journeys.config.ts -g "journey 4 "` in `pac
 | 13 | «Remind me every Friday» | done when the page says that she will | her dock | 15 s, 2 touches | not run: A-12 |
 
 - **What is known, not only seen.** 1 ends when all that waits was read: the page counts a decision and a message alike, so only
-  who has read all of it knows that none is one. 7 also ends where the page says until when the work waits.
+  who has read all of it knows that none is one.
+- **What the run stages.** 7 has an account that takes over: that the page says until when the work waits is not walked. The week of 10 is
+  four acts of hers, made in the minute before: a real week has more of them, and takes longer to read than its number says.
 - **The kinds of things in them are invented** (a contract, a garden, a receipt), never the owner's own: their profile stays on the hub.
-- **A journey is the shortest way there is today.** Whoever makes one shorter changes its steps (`walks.ts`) and its record.
+- **A journey is the shortest way there is today.** Whoever makes one shorter changes its steps (`walks.ts`) and its record. No check
+  knows whether a shorter way exists: a run measures the way that is written down. For 4, 5, 7, 8 and 9 every thing that can be tapped on
+  the first screen, and on the menu it opens, was tried on 24 December 2026, and none was shorter.
 - 11 to 13 are written down and not run: their result cannot be reached yet. The task that makes it possible gives them their walk.
 
 ## Domain
@@ -39,11 +43,13 @@ One journey: `npx playwright test -c journeys.config.ts -g "journey 4 "` in `pac
   silent reading ([238 a minute](https://www.bps.org.uk/research-digest/most-comprehensive-review-date-finds-average-persons-reading-speed-slower));
   1.5 is a guess. A swipe is a touch. Wrong if they rank the journeys differently from the owner's own weeks (H-12 has the minutes of each page).
 - **What is read.** Each step names the whole part of the page that answers (a card, the tray, her dock, a page), never a piece of
-  it. The first look is the whole screen wherever Fleet is opened to find something out: the owner does not know yet where the
-  answer stands. Where it lies open and what asks comes to the front by itself (2, 6), it is the tray; where they come to give an
-  order (3), nothing is read before it. A button whose place they know is not read. After a swipe, only what came into sight is.
+  it. The first look is the whole screen: the owner does not know yet where the answer stands, and what has come to the front by
+  itself (2, 6) stands among the rest. Only where they come to give an order (3) is nothing read before it: they look nothing up. With
+  the whole screen first, 3 would go over its limit too. A button whose place they know is not read. After a swipe, only what came
+  into sight is.
 - **A word counts** when it is in sight: drawn inside the window, not cut by a box that hides, and on top (`sight.ts`; its cases:
-  `sight.spec.ts`). An icon is no word, and neither is what is painted: a terminal's screen is read by no journey, and would count for nothing.
+  `sight.spec.ts`). An icon is no word, and neither is what is painted: the live terminal on a session's page (7) counts for nothing. The
+  preview of each terminal in the list of everything (9) is text, and counts: with other previews, 9 has another number.
 - **What the owner says or types** is counted apart and never in the seconds. Neither is how long the computer takes (S-7, S-19), nor
   how long the real Lysica's answers are (V-12, V-16): what she says in 2 and 3 is this folder's, and as long as it was made.
 - **A record** says why a journey may miss its limit or its result for now: the task on the roadmap that fixes it (its epic where none

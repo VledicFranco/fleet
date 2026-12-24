@@ -4,11 +4,14 @@
 /** Four words a second is the average for silent reading (238 a minute); 1.5 s a touch is a guess, the walk's of 2026-12-22. */
 const WORDS_A_SECOND = 4, SECONDS_A_TOUCH = 1.5;
 
+/** A whole part of the page: what the report calls it, and the test names of its places (none: the whole screen). It says both, so that a review sees one that was made smaller. */
+export interface Part { name: string; ids: readonly string[] }
+
 /** One thing the owner does: up to a few touches, then what they read of the page. */
 export interface Step {
   does: string;
-  /** The whole part of the page that is read, by name; null where nothing is. */
-  reads: string | null;
+  /** Null where nothing is read. */
+  reads: Part | null;
   words: number;
   /** A swipe is one too. */
   touches: number;
@@ -60,6 +63,6 @@ export function judged({ limit, record }: { limit: Cost; record?: Miss }, { step
 export function report(walked: ReadonlyArray<{ n: number; says: string; limit: Cost; record?: Miss; walk: Walk }>): string[] {
   return [...walked].sort((a, b) => a.n - b.n).flatMap(({ walk, ...j }) => [
     `${String(j.n).padStart(2)} «${j.says}»: ${costText(costOf(walk.steps))}. Limit ${costText(j.limit)}: ${judged(j, walk).says}`,
-    ...walk.steps.map((s) => `     ${s.does}: ${costText({ seconds: reckoned(s), touches: s.touches })}${s.reads === null ? '' : `, ${s.words} words of ${s.reads}`}${s.said ? `; ${s.said} words said` : ''}`),
+    ...walk.steps.map((s) => `     ${s.does}: ${costText({ seconds: reckoned(s), touches: s.touches })}${s.reads === null ? '' : `, ${s.words} words of ${s.reads.name}${s.reads.ids.length ? ` (${s.reads.ids.join(', ')})` : ''}`}${s.said ? `; ${s.said} words said` : ''}`),
   ]);
 }

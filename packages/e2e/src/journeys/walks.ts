@@ -1,6 +1,6 @@
 // How each journey is walked: the shortest way there is today, touch by touch. Whoever makes one shorter changes it here, with its
-// numbers in journeys.ts. The first look is the whole screen where Fleet is opened to find something out; where it lies open and
-// what asks comes to the front by itself, what is read is the card (README.md, «What is read»).
+// numbers in journeys.ts. The first look is the whole screen, also where what asks has come to the front by itself (README.md,
+// «What is read»).
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DecisionCard } from '@fleet/protocol';
@@ -47,7 +47,7 @@ export const WAYS: Readonly<Record<number, Way>> = {
           recommend: 'sign', undo: 'within two weeks, by one letter',
         }));
       });
-      await p.does('reads what stands in front', { reads: tray(p), until: /Sign for another year/ });
+      await p.does('looks at Fleet', { reads: p.screen, until: /Sign for another year/ });
       await p.does('answers it', { taps: [p.page.getByTestId('card-option-sign')] });
       await p.done('the card answered', async () => (await s.fleet.ok<DecisionCard>('GET', `/api/cards/${id}`)).state === 'answered');
     },
@@ -89,12 +89,12 @@ export const WAYS: Readonly<Record<number, Way>> = {
       const file = path.join(s.fleet.root('desk'), 'shop', 'prices.txt');
       await p.opens();
       await s.prompt(await s.fleet.session('shop'), 'create file prices.txt');
-      await p.does('reads what stands in front', { reads: tray(p), until: /prices\.txt/ });
+      await p.does('looks at Fleet', { reads: p.screen, until: /prices\.txt/ });
       await p.does('approves it', { taps: [p.page.getByTestId('quick-approve')] });
       await p.done('the file there', async () => fs.existsSync(file));
     },
   },
-  // The canvas says on which account it is now, and nowhere that it moved: the log does.
+  // The canvas says on which account it is now, and not that it moved: its own page does.
   7: {
     before: async (s) => {
       await s.fleet.ok('POST', `/api/sessions/${(await s.fleet.session('shop')).id}/auto-rotate`, { autoRotate: true });
@@ -105,7 +105,7 @@ export const WAYS: Readonly<Record<number, Way>> = {
     },
     walk: async (p) => {
       await looks(p);
-      await p.does('opens the audit log', { ...opened(p, 'nav-audit'), until: /Handed off to another account/ });
+      await p.does('opens the session that worked on it', { taps: [p.page.getByTestId('session-card-shop')], reads: p.part('its page', 'panel'), until: /moved from first/ });
     },
   },
   8: {

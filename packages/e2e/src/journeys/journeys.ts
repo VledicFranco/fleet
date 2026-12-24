@@ -18,21 +18,22 @@ export interface Journey {
   waits?: string;
 }
 
-const CANVAS = 'the canvas', TRAY = 'the tray', DOCK = 'her dock', LOG = 'the audit log', LIST = 'the list of everything';
+const CANVAS = 'the canvas', TRAY = 'the tray', DOCK = 'her dock', SESSION = 'the session\'s page', LOG = 'the audit log', LIST = 'the list of everything';
 
 export const JOURNEYS: readonly Journey[] = [
   { n: 1, says: 'Does anything need me?', over: 'known when the owner knows whether a decision waits', screens: [CANVAS, TRAY], limit: LOOK,
     record: { task: 'B-16', why: 'the first screen says whether a decision waits', seconds: 106.25, touches: 8 } },
-  { n: 2, says: 'She asked while the phone was in my pocket', over: 'done when Lysica\'s card is answered', screens: [TRAY], limit: LOOK,
-    record: { task: 'B-16', why: 'a card says it in fewer words', seconds: 13.75, touches: 1 } },
+  { n: 2, says: 'She asked while the phone was in my pocket', over: 'done when Lysica\'s card is answered', screens: [CANVAS, TRAY], limit: LOOK,
+    record: { task: 'B-16', why: 'what asks stands alone on the screen, in fewer words', seconds: 28.5, touches: 1 } },
   { n: 3, says: 'Get this done', over: 'done when the page says it has started', screens: [DOCK], limit: ORDER },
   { n: 4, says: 'Is it working?', over: 'known when the page says which job is at work', screens: [CANVAS], limit: LOOK,
     record: { task: 'B-16', why: 'the first screen says in a few words what is at work', seconds: 25.5, touches: 1 } },
   { n: 5, says: 'Is it done?', over: 'known when the page says that it is over and not solved', screens: [CANVAS, LOG], limit: LOOK,
     record: { task: 'B-16', why: 'the page says by itself that a job ended', seconds: 44.25, touches: 2 } },
-  { n: 6, says: 'May it write this file?', over: 'done when the file is there', screens: [TRAY], limit: LOOK },
-  { n: 7, says: 'An account ran out', over: 'known when the page says that the work goes on elsewhere, or until when it waits', screens: [CANVAS, LOG], limit: LOOK,
-    record: { task: 'B-16', why: 'the page says by itself where the work went on', seconds: 46, touches: 2 } },
+  { n: 6, says: 'May it write this file?', over: 'done when the file is there', screens: [CANVAS, TRAY], limit: LOOK,
+    record: { task: 'B-16', why: 'what asks stands alone on the screen', seconds: 20.25, touches: 1 } },
+  { n: 7, says: 'An account ran out', over: 'known when the page says that the work goes on elsewhere, or until when it waits', screens: [CANVAS, SESSION], limit: LOOK,
+    record: { task: 'B-16', why: 'the page says by itself where the work went on', seconds: 31.5, touches: 1 } },
   { n: 8, says: 'A computer is away', over: 'known when the page names it as away', screens: [CANVAS], limit: LOOK,
     record: { task: 'B-16', why: 'the first screen says in a few words what is away', seconds: 23.5, touches: 1 } },
   { n: 9, says: 'The update failed', over: 'known when the page says that it did not go out', screens: [CANVAS, LIST], limit: LOOK,

@@ -3,7 +3,7 @@
 import type { Browser, Locator, Page } from '@playwright/test';
 import { swipe } from '../ui.ts';
 import { Day } from './day.ts';
-import type { Step, Walk } from './rules.ts';
+import type { Part, Step, Walk } from './rules.ts';
 import { wordsInSight, type Seen } from './sight.ts';
 
 /** The one phone the limits are for; its letters are those of local CI's image (README). */
@@ -12,9 +12,6 @@ const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
 const PATIENCE_MS = 20_000;
 /** A screen is read once it says the same for this long. */
 const STILL_MS = 1200;
-
-/** A whole part of the page, by the name the report gives it. More than one place where the canvas draws a part in pieces. */
-export interface Part { name: string; at: Locator[] }
 
 /** What the owner does in one step. */
 interface Does {
@@ -55,9 +52,10 @@ export class Phone {
     } finally { await context.close(); }
   }
 
-  /** The whole screen: the first look. */
-  get screen(): Part { return { name: 'the whole screen', at: [this.page.locator('body')] }; }
-  part(name: string, ...testIds: string[]): Part { return { name, at: testIds.map((id) => this.page.getByTestId(id)) }; }
+  /** The first look. */
+  readonly screen: Part = { name: 'the whole screen', ids: [] };
+  /** More than one place where the canvas draws a part in pieces. */
+  part(name: string, ...ids: string[]): Part { return { name, ids }; }
 
   /** Fleet is opened, and nothing read yet. */
   async opens(): Promise<void> {
@@ -72,7 +70,7 @@ export class Phone {
     if (says) await this.page.keyboard.type(says);
     if (swipes) await this.swipe(swipes);
     await meanwhile?.();
-    const step: Step = { does, reads: reads?.name ?? null, words: 0, touches: taps.length + (swipes ? 1 : 0), said: says ? says.split(' ').length : 0 };
+    const step: Step = { does, reads: reads ?? null, words: 0, touches: taps.length + (swipes ? 1 : 0), said: says ? says.split(' ').length : 0 };
     this.steps.push(step);
     if (!reads) return;
     const before = new Set(swipes ? this.seen.map((s) => s.at) : []);
@@ -115,9 +113,9 @@ export class Phone {
 
   /** The words of a part once they stay as they are, and say `until`; what they are when they do not get there. A number in them may go on, as «21s ago» does. */
   private async still(part: Part, until?: RegExp): Promise<Seen[]> {
-    const end = Date.now() + PATIENCE_MS;
+    const end = Date.now() + PATIENCE_MS, at = part.ids.length ? part.ids.map((id) => this.page.getByTestId(id)) : [this.page.locator('body')];
     for (let was = '', since = 0; ;) {
-      const seen = (await Promise.all(part.at.map((l) => l.evaluate(wordsInSight, undefined, { timeout: PATIENCE_MS })))).flat();
+      const seen = (await Promise.all(at.map((l) => l.evaluate(wordsInSight, undefined, { timeout: PATIENCE_MS })))).flat();
       const words = wordsOf(seen), now = words.replace(/\d+/g, '0');
       if (now !== was) { was = now; since = Date.now(); }
       if ((Date.now() - since >= STILL_MS && (!until || until.test(words))) || Date.now() > end) return seen;

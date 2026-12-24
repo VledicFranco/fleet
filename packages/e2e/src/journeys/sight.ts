@@ -8,7 +8,7 @@ export interface Seen { at: string; word: string }
  * finds the word's own element (`document.elementsFromPoint`, which knows all three) with nothing drawn over it. What draws
  * nothing, as the button that lies over a whole card, is looked through. A mark that is no letter and no number («·», «→») is no
  * word. An empty field counts by its hint, a choice by what is chosen; what stands written in a field is the owner's own.
- * What is painted counts for nothing: a terminal's screen, a picture.
+ * What is painted counts for nothing: a picture, the live terminal of a session's page. Its preview in the list of everything is text.
  */
 export function wordsInSight(part: Element): Seen[] {
   const isWord = (w: string) => /[\p{L}\p{N}]/u.test(w);
