@@ -48,13 +48,13 @@ export class Workstreams {
 
   /**
    * The texts in one that are outside text: the entries marked so, and what Lysica wrote, the objective too, while her conversation
-   * held some, or on a hub from before that was recorded (`trustOfWords`).
+   * held some, or on a hub from before that was recorded (`trustOfWords`). That one was taken up again is said in words of Fleet's own.
    */
   outsideWords(id: number): string[] {
     const w = this.get(id);
     const doubted = (by: WorkstreamEntry['source'], integrity?: WrittenWith) => by === 'lysica' && trustOfWords(false, integrity) === 'untrusted';
     return [...(doubted(w.by, w.integrity) ? [w.objective, w.done] : []),
-      ...[...this.entries(id).all().values()].filter((e) => e.outside || doubted(e.source, e.integrity)).map((e) => e.text)];
+      ...[...this.entries(id).all().values()].filter((e) => e.outside || (e.kind !== 'reopened' && doubted(e.source, e.integrity))).map((e) => e.text)];
   }
 
   /** Every decision on the open ones' timelines, newest first; never one whose words are somebody else's (`outside`). */
