@@ -85,6 +85,10 @@ test('a copy whose transcript is not there is no conversation to go on in: the o
   assert.deepEqual(again(), ['--resume', CLEARED], 'not the one that was cleared');
   c.said(COPY); // written after all: nobody went on there
   assert.deepEqual(again(), ['--resume', CLEARED]);
+  c.starts(s, 'resume', CLEARED);
+  c.starts(s, 'fork', THIRD);
+  await c.moves(s, 'acc_2');
+  assert.deepEqual([c.how(), fs.readFileSync(c.file(CLEARED, 'acc_2'), 'utf8')], [['--resume', CLEARED], `{"in":"${CLEARED}"}\n`], 'nor is it on another account');
 });
 
 test('after a /clear a start goes on in the conversation it began, and before anything was said there in a new one under its id: what was cleared does not come back, also over the node\'s restart and on another account', async (t) => {

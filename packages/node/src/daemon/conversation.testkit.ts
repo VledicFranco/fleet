@@ -59,8 +59,9 @@ export function computer(t: { after(f: () => Promise<void>): void }) {
     return node();
   };
   const starts = (s: ManagedSession, source: string, id: string, account?: string) => s.handleHook({ hook_event_name: 'SessionStart', source, session_id: id, transcript_path: file(id, account) });
-  /** `/clear`, with both its hooks: the end of the conversation it was typed in, then the start of the one it began. */
-  const clears = (s: ManagedSession, from: string, to: string) => { s.handleHook({ hook_event_name: 'SessionEnd', reason: 'clear', session_id: from, transcript_path: file(from) }); starts(s, 'clear', to); };
+  /** `/clear` or `/resume`, with both its hooks: the end of the conversation it was typed in, then the start of the one it began or chose. */
+  const leaves = (s: ManagedSession, reason: 'clear' | 'resume', from: string, to: string) => { s.handleHook({ hook_event_name: 'SessionEnd', reason, session_id: from, transcript_path: file(from) }); starts(s, reason, to); };
+  const clears = (s: ManagedSession, from: string, to: string) => leaves(s, 'clear', from, to), resumes = (s: ManagedSession, from: string, to: string) => leaves(s, 'resume', from, to);
   const prompted = (s: ManagedSession, id: string) => s.handleHook({ hook_event_name: 'UserPromptSubmit', prompt: 'x', session_id: id, transcript_path: file(id) });
   const spawn = async (name: string, more = {}) => {
     const s = d!.session((await d!.spawn({ accountId: 'acc_1', cwd: work, role: 'worker', name, ...more })).id);
@@ -82,5 +83,5 @@ export function computer(t: { after(f: () => Promise<void>): void }) {
   };
   /** How the last claude, or the one of session `name`, was started. */
   const how = (name?: string) => runs.map((r) => r.opts.args).findLast((a) => !name || a[a.indexOf('-n') + 1] === name)!.slice(0, 2);
-  return { dir, work, state, accounts, runs, events, node, older, file, said, wrote, starts, clears, prompted, spawn, forked, moves, how, last: () => runs.at(-1)! };
+  return { dir, work, state, accounts, runs, events, node, older, file, said, wrote, starts, clears, resumes, prompted, spawn, forked, moves, how, last: () => runs.at(-1)! };
 }

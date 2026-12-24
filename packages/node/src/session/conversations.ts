@@ -1,7 +1,7 @@
 // Which of Claude Code's conversations a session is in (docs/spec.md «The conversation a session is in»). Its first one has the session's own id. Claude Code goes on under an
 // id of its own after a `/clear`, a `/resume` or a `/branch`, and where somebody answers «This session belongs to another account» with a copy: its SessionStart hook
 // names the transcript. A copy that runs in the background, and an agent, tell theirs here too, by the same settings: the next prompt taken in the terminal says which one the
-// session is in, and the SessionEnd hook of a `/clear` in which one that was typed.
+// session is in, and the SessionEnd hook of a `/clear` or a `/resume` in which one that was typed.
 import { conversationId, projectFolder } from '@fleet/claude';
 
 /** How many are kept: a person makes each. */
@@ -19,8 +19,8 @@ export interface Conversation {
 export class Conversations {
   /** The ones it was in, the one it is in last. Never empty. */
   private list: Conversation[];
-  /** The `/clear` whose end was told last was typed in none of them: what it begins is another's. */
-  private othersClear = false;
+  /** The `/clear` or `/resume` told last was typed in none of them: the conversation it begins or chooses, which the next start names, is another's. */
+  private others: 'clear' | 'resume' | null = null;
 
   /** `saved`: as the node last wrote them. */
   constructor(own: string, saved?: readonly Conversation[]) {
@@ -42,9 +42,10 @@ export class Conversations {
     const id = conversationId(p.transcript_path), known = this.list.some((c) => c.id === id);
     if (!id) return;
     if (p.hook_event_name === 'UserPromptSubmit') { if (known) this.goTo(id).said = true; }
-    else if (p.hook_event_name === 'SessionEnd' && p.reason === 'clear') { if (known) this.goTo(id); this.othersClear = !known; }
+    else if (p.hook_event_name === 'SessionEnd' && (p.reason === 'clear' || p.reason === 'resume')) { if (known) this.goTo(id); this.others = known ? null : p.reason; }
     else if (p.hook_event_name !== 'SessionStart' || p.source === 'startup') return;
-    else if (p.source === 'clear') { if (!this.othersClear && projectFolder(configDir(), String(p.transcript_path))) this.begin(id); this.othersClear = false; }
+    else if (this.others && p.source === this.others) this.others = null;
+    else if (p.source === 'clear') { if (projectFolder(configDir(), String(p.transcript_path))) this.begin(id); }
     else if (p.source !== 'compact' || known) this.goTo(id);
   }
 
@@ -54,21 +55,21 @@ export class Conversations {
   /** It goes on in a copy of its own on another account, where none of the others is its to go back to. */
   copied(id: string): void { this.list = [{ id }]; }
 
-  private goTo(id: string): Conversation {
+  /** It is in that one, and in none of those after it any more. */
+  goTo(id: string): Conversation {
     const at = this.list.findIndex((c) => c.id === id);
     this.list = at >= 0 ? this.list.slice(0, at + 1) : [...this.list, { id }].slice(-KEPT);
     return this.list.at(-1)!;
   }
 
   /**
-   * A start goes on in the last one that is `there`, and is in no later one any more. False where none is: the one it began with nothing in begins anew, under its id.
-   * `refused`: Claude Code would not go on in the last one, so it is one before that; where none is there, it stays as it is. Where that one runs in the
-   * background, a `/clear` that began it was typed there, not in the terminal: then those before it count too, back to the `/clear` before that.
+   * The one a start goes on in: the last that is `there`. Not `kept` where none is: the one it began with nothing in begins anew, under its id.
+   * `refused`: Claude Code would not go on in the last one, so it is one before that; where none is there, it stays in the last. Where that one runs in the
+   * background, a `/clear` that began it is taken as typed there, not in the terminal: then those before it count too, back to the `/clear` before that.
    */
-  back(there: (id: string) => boolean, refused?: 'background' | 'none'): boolean {
+  next(there: (id: string) => boolean, refused?: 'background' | 'none'): { id: string; kept: boolean } {
     const to = this.list.length - (refused ? 1 : 0), from = this.began(refused === 'background' ? to : undefined);
     const at = this.list.findLastIndex((c, i) => i >= from && i < to && there(c.id));
-    if (at >= 0 || !refused) this.list.length = Math.max(at, from) + 1;
-    return at >= 0;
+    return { id: at >= 0 ? this.list[at].id : refused ? this.last : this.list[from].id, kept: at >= 0 };
   }
 }

@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import type { ManagedSession } from '../session/index.ts';
 import { CLEARED, COPY, NONE, REFUSED, THIRD, computer } from './conversation.testkit.ts';
 
 test('a copy that runs in the background tells its own starts here: the next prompt taken in the terminal says that the session is where it was; an agent started beside it is never gone on in', async (t) => {
@@ -77,6 +78,36 @@ test('a /clear in a copy that runs in the background takes nothing from the sess
   fs.rmSync(c.file(THIRD));
   await c.node();
   assert.deepEqual(c.how(), ['--session-id', THIRD], 'what was cleared before it stays away');
+});
+
+test('a /resume in the terminal leaves the copy behind that runs in the background: what is said or cleared there takes nothing from the session, and the terminal\'s own /clear counts; one typed in the copy or in an agent changes nothing', async (t) => {
+  const OTHER = 'c0ffee00-0000-4000-8000-0000000000c4';
+  /** `/fork <what to do>`, then `/resume` of THIRD in the terminal, a prompt there, what comes `then`, and a revive. */
+  const after = async (then: (c: ReturnType<typeof computer>, s: ManagedSession) => void) => {
+    const c = computer(t), d = await c.node(), s = await c.spawn('w');
+    for (const id of [s.id, COPY, THIRD, CLEARED, OTHER]) c.said(id);
+    c.prompted(s, s.id);
+    c.starts(s, 'fork', COPY);
+    c.prompted(s, COPY);
+    c.resumes(s, s.id, THIRD);
+    c.prompted(s, THIRD);
+    then(c, s);
+    c.last().end(1);
+    d.revive({ sessionId: s.id });
+    return c.how();
+  };
+  const goesOn = (c: ReturnType<typeof computer>, s: ManagedSession) => { for (let i = 0; i < 5; i++) c.prompted(s, THIRD); };
+  assert.deepEqual(await after((c, s) => { c.prompted(s, COPY); goesOn(c, s); }), ['--resume', THIRD], 'one more prompt in the copy');
+  assert.deepEqual(await after((c, s) => { c.clears(s, COPY, CLEARED); goesOn(c, s); }), ['--resume', THIRD], 'a /clear in the copy');
+  assert.deepEqual(await after((c, s) => { c.prompted(s, COPY); c.clears(s, THIRD, CLEARED); c.prompted(s, CLEARED); }), ['--resume', CLEARED], 'the terminal\'s own /clear');
+  // A /resume of another's: with no prompt in the terminal after it, whether it chose one this session never was in or one it had been in; and the terminal's own after that.
+  for (const from of [COPY, CLEARED]) for (const to of [OTHER, 'its first']) assert.deepEqual(await after((c, s) => c.resumes(s, from, to === OTHER ? to : s.id)), ['--resume', THIRD], `${from} to ${to}`);
+  assert.deepEqual(await after((c, s) => { c.resumes(s, COPY, CLEARED); c.resumes(s, THIRD, OTHER); }), ['--resume', OTHER], 'the terminal\'s own /resume');
+  // Another's whose start never came, and one that is over: what the terminal goes on in next counts all the same.
+  const begun = (c: ReturnType<typeof computer>, s: ManagedSession) => s.handleHook({ hook_event_name: 'SessionEnd', reason: 'resume', transcript_path: c.file(COPY) });
+  assert.deepEqual(await after((c, s) => { begun(c, s); c.resumes(s, THIRD, OTHER); }), ['--resume', OTHER], 'a /resume');
+  assert.deepEqual(await after((c, s) => { begun(c, s); c.starts(s, 'fork', OTHER); }), ['--resume', OTHER], 'a copy');
+  assert.deepEqual(await after((c, s) => { c.clears(s, COPY, OTHER); c.starts(s, 'clear', CLEARED); }), ['--resume', CLEARED], 'a /clear whose SessionEnd hook did not come');
 });
 
 test('where Claude Code says that a conversation runs in the background, and ends, the one before it is gone on in, and the session never shows as ended; with none before it there, or on any other end, its end is an end and it stays where it was', async (t) => {
@@ -161,6 +192,30 @@ test('where Claude Code says that a conversation runs in the background, and end
   }
   d.revive({ sessionId: s.id });
   assert.deepEqual(c.how(), ['--resume', COPY], 'and it is where it was');
+});
+
+test('a copy that Claude Code would not go on in is not forgotten where the one before it, the session\'s first, is open in another session: it ends, stays in the copy, and is tried there again', async (t) => {
+  const c = computer(t), d = await c.node(), s = await c.forked('w'), other = await c.spawn('other');
+  c.starts(other, 'resume', s.id);
+  const refused = () => { c.runs.findLast((r) => r.opts.args.includes('w'))!.end(0); d.revive({ sessionId: s.id }); assert.deepEqual(c.how(), ['--resume', COPY]); c.last().prints(REFUSED); c.last().end(1); };
+  for (const what of ['once', 'and again']) {
+    refused();
+    assert.deepEqual([c.how(), s.info.state, s.conversations.all], [['--resume', COPY], 'exited', [{ id: s.id }, { id: COPY }]], what);
+  }
+  await other.stop();
+  refused();
+  assert.deepEqual([c.how(), s.info.state], [['--resume', s.id], 'spawning'], 'once the other one has ended');
+  // Nor at a start that finds the copy's transcript gone, and is refused for the same reason.
+  c.starts(s, 'resume', s.id);
+  c.starts(s, 'fork', COPY);
+  c.last().end(0);
+  d.revive({ sessionId: other.id });
+  c.starts(other, 'resume', s.id);
+  fs.renameSync(c.file(COPY), `${c.file(COPY)}.away`);
+  assert.throws(() => d.revive({ sessionId: s.id }), /its conversation is open in the session other/);
+  fs.renameSync(`${c.file(COPY)}.away`, c.file(COPY));
+  d.revive({ sessionId: s.id });
+  assert.deepEqual(c.how(), ['--resume', COPY]);
 });
 
 test('where Claude Code finds no conversation in the transcript of what a /clear began, an empty one begins under a new id, and the cleared one does not come back; in that of a copy, the one before it is gone on in; the session\'s own first one ends, as it did', async (t) => {

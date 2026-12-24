@@ -207,7 +207,7 @@ that starts with a file: tokens, the vault's key, `mcp.json`, every account dir,
 also forge the hook events of any session on that computer, Lysica's included: it reads that session's secret from its
 `settings.json` and posts to the loopback receiver (`packages/node/src/hooks/receiver.ts#startHookReceiver`). A forged
 SessionStart from `startup` resets her conversation's taint (`packages/hub/src/rules/supervisor-gate.ts#conversationTaint`),
-one from `resume`, `fork` or `clear` says in which conversation of her account's her next start goes on, or that it begins an empty one (`packages/node/src/session/conversations.ts#heard`), where such a process can write into her transcript itself,
+one from `resume`, `fork` or `clear` says in which conversation of her account's her next start goes on, or that it begins an empty one, and a forged prompt or SessionEnd that it goes on in an earlier one of hers (`packages/node/src/session/conversations.ts#heard`), where such a process can write into her transcript itself,
 and forged permission hooks steer which dialog Fleet takes to be standing (T-20). ADR-007's known gaps put this out of
 the gate's scope, as OS-level work. It can also open the hub's or the node's debugger by a signal: only the keeper
 starts with that closed, and the hub and the node it starts do not get the flag

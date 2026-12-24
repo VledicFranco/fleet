@@ -37,15 +37,16 @@ export function othersIn(id: string, accountId: string, s: ManagedSession, sessi
 }
 
 /**
- * Has the session's next start go on in the right one, and says whether that is there to be resumed. Throws where its own first one is open in another session.
- * `refused`: Claude Code would not go on in the last one (Conversations.back).
+ * Has the session's next start go on in the right one, and says whether that is there to be resumed. Throws, and leaves it where it is, where its own first one is open in another session.
+ * `refused`: Claude Code would not go on in the last one (Conversations.next).
  */
 export function goOn(s: ManagedSession, configDir: string, sessions: Iterable<ManagedSession>, refused?: 'background' | 'none'): boolean {
   const { conversations: c, info } = s, all = [...sessions];
   // (Not ended: it runs, or this start of the node has it run too. The one a session began is its own to go on in: the other one stays out.)
   const taken = (id: string) => othersIn(id, info.accountId, s, all).some((o) => o.info.state !== 'exited');
-  const kept = c.back((id) => fs.existsSync(transcriptOf(info, configDir, id)) && (id === c.first || !taken(id)), refused);
-  const open = othersIn(c.last, info.accountId, s, all).find((o) => o.place);
+  const { id, kept } = c.next((id) => fs.existsSync(transcriptOf(info, configDir, id)) && (id === c.first || !taken(id)), refused);
+  const open = othersIn(id, info.accountId, s, all).find((o) => o.place);
   if (open) throw new Error(`its conversation is open in the session ${open.info.name}: end that one first`);
+  c.goTo(id);
   return kept;
 }

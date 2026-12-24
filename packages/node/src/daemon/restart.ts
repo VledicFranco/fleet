@@ -121,7 +121,7 @@ export class Restarts {
     stopped();
     if (this.host.shuttingDown()) throw new Error('node is shutting down');
     const at = s.conversations;
-    at.back((id) => fs.existsSync(transcriptOf(s.info, from.configDir, id)));
+    at.goTo(at.next((id) => fs.existsSync(transcriptOf(s.info, from.configDir, id))).id);
     // Where another session has that conversation there, this one takes a copy under an id of its own: both would write into one file.
     const id = othersIn(at.last, to.id, s, this.host.sessions()).length ? crypto.randomUUID() : at.last;
     let copied: string | null;
