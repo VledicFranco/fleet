@@ -52,7 +52,7 @@ secret. It never calls a network; vectors come through the `Embedder` port.
 - **Where a fact comes from** (A-18): `source.ts` reads the form it is written in; `store.ts` finds the quoted words in what was
   recorded (`text.ts` puts a long message's fragments together again and compares whole words without case or spacing), takes their
   day, and refuses Lysica's fact from the owner or a session when nobody said them. One of hers that quotes a session, a task or a web page is
-  `untrusted` (`fromOutside`), whoever said the words in that session; whether a workstream keeps them as outside text is the caller's to say, by `taint` (`holds` compares). An address with a key among its parameters is refused (`readSource`). Whether a session, a task or a workstream exists, and the domain of
+  `untrusted` (`fromOutside`), whoever said the words in that session; whether a workstream keeps them as outside text is the caller's to say, by `taint` (`holds` compares). An address with a key among its parameters, by their names and for a doubtful name by the value, is refused (`readSource`). Whether a session, a task or a workstream exists, and the domain of
   a session, is the caller's to say; so is who may mark a fact `general`.
 - **A hit says it** (`source.ts` `provenance`): under a fact's words, one line with its source, its day, its quote and its domain, and what the
   fact it replaced said, until which day, passing over one that said the same; the hit is as trusted as the less trusted of the two. In a search of one domain the

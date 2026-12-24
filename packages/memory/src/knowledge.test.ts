@@ -47,15 +47,16 @@ test('A-18 AC-1: an address with a key in it is refused by what its parameter is
   const at = (rest: string) => readSource(`https://example.com/${rest}`);
   const KEY = 'a1b2c3d4e5f60718'; // sixteen letters and digits
   for (const named of ['?api%5Fkey=abcdefgh', '?api_key=abcdefgh', '?%61uth=abcdefgh', '?credentials=abcdefgh', '?authorization=abcdefgh', '?tokens=abcdefgh', '?token=abcdefgh', '?hmac=abcdefgh', '?a=1?api_key=abcdefgh',
-    '#/back?a=1?sig=abcdefgh', '?user[password]=abcdefgh', '?privateKey=abcdefgh', '?next=https%3A%2F%2Fexample.com%2F%3Faccess_token%3Dabcdefgh', '?password=p%26ssw0rd', '?api%5Fkey=p%26ssw0rd', '/a;jwt=abcdefgh']) {
+    '#/back?a=1?sig=abcdefgh', '?user[password]=abcdefgh', '?privateKey=abcdefgh', '?next=https%3A%2F%2Fexample.com%2F%3Faccess_token%3Dabcdefgh', '?password=p%26ssw0rd', '?api%5Fkey=p%26ssw0rd', '/a;jwt=abcdefgh',
+    '?authkey=!abcdefgh', '?auth_key=abcdefgh', '?api_key[0]=abcdefgh', '?api_key[]=abcdefgh', '?api%5Fkey%5B0%5D=abcdefgh', '?api_key[old]=abcdefgh', '?user[api_key][0]=abcdefgh', '?next=https%3A%2F%2Fexample.com%2F%3Fapi_key%5B0%5D%3Dabcdefgh']) {
     assert.throws(() => at(named), refusal('secret', /without/), named);
   }
-  for (const maybe of ['key', 'spaceKey', 'pageToken', 'next_page_token', 'my%20key', 'max_tokens']) {
+  for (const maybe of ['key', 'spaceKey', 'pageToken', 'next_page_token', 'my%20key', 'max_tokens', 'resourcekey', 'licensekey', 'gridtoken', 'key[0]', 'filter[key]', 'monkey']) {
     assert.throws(() => at(`?${maybe}=${KEY}`), refusal('secret', /without/), maybe);
     for (const plain of ['ENGINEERING', 'overview', 'CAUQAA', 'chapter-of-the-oven', KEY.slice(1), 'pan-de-cada-a%C3%B1o']) assert.equal(at(`?${maybe}=${plain}`).kind, 'web', `${maybe}=${plain}`);
   }
-  for (const other of ['author', 'gridToken', 'keyword', 'tokenizer', 'hmacs']) assert.equal(at(`?${other}=abcdefgh`).kind, 'web', other);
-  for (const other of ['monkey', 'q', 'id']) assert.equal(at(`?${other}=${KEY}`).kind, 'web', `${other}: a key under another name is not seen`);
+  for (const other of ['author', 'gridToken', 'keyword', 'tokenizer', 'hmacs', 'filter[name]', 'page[0]']) assert.equal(at(`?${other}=abcdefgh`).kind, 'web', other);
+  for (const other of ['q', 'id', 'keys[0]']) assert.equal(at(`?${other}=${KEY}`).kind, 'web', `${other}: a key under another name is not seen`);
   for (const whole of ['?a=%', '?%E0%A4%A=1', '?a=%ZZ&b', 'token=abcdefgh/a?b=1', '?=abcdefgh']) assert.equal(at(whole).kind, 'web', `${whole}: read all the same`);
 });
 

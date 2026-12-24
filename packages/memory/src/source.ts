@@ -11,21 +11,24 @@ export const ADDRESS_MAX = 500;
  * What the name of a parameter ends with, its words apart, when its value opens what the address names (`access_token`,
  * `clientSecret`, `X-Amz-Signature`): such an address is a key, unless the value is too short to be one.
  */
-const KEYED = /(?:secret|password|passwd|signature|credentials?|authorization|hmac)$|(?:^| )(?:sig|pwd|pass|auth|jwt)$|^tokens?$|(?:^| )(?:access|refresh|id|o?auth|bearer|session|security|api|login|reset) ?tokens?$|(?:api|access|secret|private) ?key$/;
-/** And when it may as well say something ordinary (`spaceKey=ENGINEERING`, `pageToken`): the value tells, one as long as a key and with a digit in it. */
-const PERHAPS = /(?:^| )key$|tokens?$/;
+const KEYED = /(?:secret|password|passwd|signature|credentials?|authorization|hmac)$|(?:^| )(?:sig|pwd|pass|auth|jwt)$|^tokens?$|(?:^| )(?:access|refresh|id|o?auth|bearer|session|security|api|login|reset) ?tokens?$|(?:api|access|secret|private|auth) ?key$/;
+/** And when it may as well say something ordinary (`spaceKey=ENGINEERING`, `pageToken`, `monkey`): the value tells, one as long as a key and with a digit in it. */
+const PERHAPS = /key$|tokens?$/;
 const LIKE_A_KEY = /^(?=.*\d).{16,}$/s;
 
 /** Percent-encoding undone, byte by byte: enough to read a name written in it, and it never throws. */
 const decoded = (s: string): string => s.replace(/%([\da-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
 
+/** A parameter's name as its words, whole and up to each of its brackets: `user[api_key][0]` is also «user api key». */
+const readings = (name: string): string[] => name.split('[').map((_, i, to) =>
+  to.slice(0, i + 1).join(' ').replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z\d]+/g, ' ').trim());
+
 /** The name of a parameter that is a key, as it is written in the address; also in its fragment, and in an address that one of its values holds. */
 function keyIn(address: string): string | undefined {
   for (const part of [address, decoded(address)].flatMap((a) => a.split(/[?&#;]/).slice(1))) {
     const [written] = part.split('=', 1);
-    const name = decoded(written).replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z\d]+/g, ' ').trim();
     const value = decoded(part.slice(written.length + 1));
-    if ((value.length >= 6 && KEYED.test(name)) || (LIKE_A_KEY.test(value) && PERHAPS.test(name))) return written;
+    if (readings(decoded(written)).some((name) => (value.length >= 6 && KEYED.test(name)) || (LIKE_A_KEY.test(value) && PERHAPS.test(name)))) return written;
   }
   return undefined;
 }
