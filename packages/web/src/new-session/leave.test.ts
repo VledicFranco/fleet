@@ -312,3 +312,40 @@ test('the words of a start nobody answered come back with the folder they were f
     await p.close();
   }
 });
+
+test('they come back over the computer they were for too: one opened from that computer on the map, also once another start went well elsewhere, and in its other folder; what the owner opens the form on now goes first, and a computer that is gone is not offered', async () => {
+  const two = (online = true) => [...nodes(), { ...nodes(online)[0], id: 'n2', name: 'laptop', roots: ['/b'] }], both = [...accounts, { ...accounts[0], id: 'a2', nodeId: 'n2' }];
+  const at = (p: Awaited<ReturnType<typeof open>>) => [reads(p), ['mini', 'laptop'].find((n) => p.props(`ns-node-${n}`)['aria-checked']), p.props('ns-cwd').value];
+  const given = { nodes: two(), accounts: both };
+  /** A start asked for in the form opened from this computer on the map. */
+  const begin = async (initialNodeId: string, cwd: string, words: string) => {
+    const p = await open({ ...given, initialNodeId });
+    await type(p, 'ns-cwd', cwd);
+    await type(p, 'ns-prompt', words);
+    await start(p);
+    return p;
+  };
+  let p = await begin('n1', '/w/blog', '');
+  await answer({ id: 's1', name: 'blog' });
+  await p.close();
+  p = await begin('n2', '/b/shop', WORDS);
+  const shop = answer;
+  await p.close();
+  p = await begin('n2', '/b/blog', '');
+  await shop(NOTHING());
+  await wait(11_000);
+  await answer({ id: 's2', name: 'blog' });
+  await p.close();
+  p = await open(given);
+  assert.deepEqual(at(p), [WORDS, 'laptop', '/b/shop']);
+  await p.close();
+  p = await open({ ...given, initialNodeId: 'n1' });
+  assert.deepEqual(at(p), [WORDS, 'mini', '/w/blog'], 'opened on this one');
+  await p.close();
+  p = await open({ ...given, nodes: two(false) });
+  assert.deepEqual([...at(p), p.text('ns-why')], [WORDS, 'laptop', '/b/shop', 'laptop is offline.'], 'said, and not started elsewhere');
+  await p.close();
+  p = await open({ ...given, nodes: nodes() });
+  assert.deepEqual([reads(p), p.props('ns-cwd').value], [WORDS, '/w/blog']);
+  await p.close();
+});

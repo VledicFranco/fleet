@@ -37,11 +37,13 @@ interface Option { path: string; name: string; sub: string; git: boolean; tag?: 
 export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, initialProfile }: { nodes: NodeInfo[]; accounts: AccountInfo[]; sessions: SessionInfo[]; initialNodeId?: string; initialProfile?: string }) {
   const [savedNode, saveNode] = useSaved('ns.node', '');
   const firstOnline = nodes.find((n) => n.online) ?? nodes[0];
-  const start = initialNodeId ?? (nodes.some((n) => n.id === savedNode && n.online) ? savedNode : firstOnline?.id ?? '');
+  /** Where the words that are back in the form were for, of a start that nobody answered: they are not one tap from starting elsewhere. What it was opened on now goes first. */
+  const [wasFor] = useState(opens);
+  const start = initialNodeId ?? (wasFor && nodes.some((n) => n.id === wasFor.nodeId) ? wasFor.nodeId : nodes.some((n) => n.id === savedNode && n.online) ? savedNode : firstOnline?.id ?? '');
   const [nodeId, setNodeIdRaw] = useState(start);
   const node = nodes.find((n) => n.id === nodeId);
-  /** The folder offered on a computer: the last one used there, else its first root (e.g. ~/Repositories). */
-  const offered = (id: string) => recentCwds(id)[0] ?? nodes.find((n) => n.id === id)?.roots[0] ?? '';
+  /** The folder offered on a computer: the one those words were for, or the last one used there, else its first root (e.g. ~/Repositories). */
+  const offered = (id: string) => (wasFor?.nodeId === id ? wasFor.cwd : recentCwds(id)[0]) ?? nodes.find((n) => n.id === id)?.roots[0] ?? '';
 
   const [accountId, setAccountId] = useState('');
   // There from the first drawing on. Written after it, it took the choice of the whole field away (below), and what the owner typed stood behind it: two paths in one.
@@ -64,7 +66,6 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   const [autoRotate, setAutoRotate] = useSaved('ns.autoRotate', true);
   // Kept as every prompt box's text is: a wrong tap closes the form and takes no words. While they are on their way they are
   // only shown here, so a form opened meanwhile for the next session begins empty.
-  useState(opens);
   const [prompt, setPrompt] = useDraft(WORDS);
   useDraft(LOST);
   /** The starts they went with that nobody answered: they may be read already. */
@@ -215,7 +216,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
     } catch (err) {
       const lost = err instanceof NoAnswer;
       if (lost) rememberCwd(nodeId, cwd.trim()); // its words come back, and they were for that folder
-      const unsent: Unsent = { words, doubts: lost ? [...doubts, { words, name: called, id: err.id }] : doubts };
+      const unsent: Unsent = { words, doubts: lost ? [...doubts, { words, name: called, id: err.id, at: { nodeId, cwd: cwd.trim() } }] : doubts };
       if (here.current) {
         // «Start over» undone while these were on their way: that is another session's, and stays where there were none.
         const since = inBox();

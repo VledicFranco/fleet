@@ -44,12 +44,14 @@ export async function started(body: Record<string, unknown>, waits: () => void, 
   }
 }
 
-/** A start that nobody answered: the words that went with it, its name and its id. */
-export interface Doubt { words: string; name: string; id: string }
+/** Where a start was for: the computer and the folder there. */
+export interface Place { nodeId: string; cwd: string }
+/** A start that nobody answered: the words that went with it, its name, its id and where it was for (an earlier page did not keep that). */
+export interface Doubt { words: string; name: string; id: string; at?: Place }
 /** Words of New session, as the owner has them now, and the starts they went with that nobody answered, newest last. One that is refused did nothing: what is not known of those before it stays so. */
 export interface Unsent { words: string; doubts: Doubt[] }
 const has = (x: unknown, ...texts: string[]): boolean => typeof x === 'object' && x !== null && texts.every((k) => typeof (x as Record<string, unknown>)[k] === 'string');
-const isDoubt = (x: unknown): x is Doubt => has(x, 'words', 'name', 'id');
+const isDoubt = (x: unknown): x is Doubt => has(x, 'words', 'name', 'id') && ((x as Doubt).at === undefined || has((x as Doubt).at, 'nodeId', 'cwd'));
 const isUnsent = (x: unknown): x is Unsent => has(x, 'words') && Array.isArray((x as Unsent).doubts) && (x as Unsent).doubts.every(isDoubt);
 /** The list of these that this browser has. Another version of the page may have kept another shape: what this one does not know, or no list at all, is nothing kept. */
 const read = <T>(raw: string, is: (x: unknown) => x is T): T[] => { try { return (JSON.parse(raw) as unknown[]).filter(is); } catch { return []; } };
@@ -99,11 +101,13 @@ function drop(): void {
   putInBox(left(box()));
 }
 
-/** For a form that opens: with no words in it, it does so with those that were kept last. */
-export function opens(): void {
+/** For a form that opens: with no words in it, it does so with those that were kept last. Tells where the last start was for that they went with and nobody answered. */
+export function opens(): Place | undefined {
   drop();
   const kept = all(), next = box().words ? undefined : kept.pop();
-  if (!next) return;
-  putInBox(next);
-  keep(kept);
+  if (next) {
+    putInBox(next);
+    keep(kept);
+  }
+  return inBox().doubts.at(-1)?.at;
 }
