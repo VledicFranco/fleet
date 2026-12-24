@@ -50,7 +50,7 @@ worker's «Stop» ends its session, and the stop button of her chat is there onl
 
 | Goes by the screen | Why |
 |---|---|
-| mode `plan`, but for the plan itself | auto mode decides there by default. In the trial it let reads outside the folder through unasked; what it could not check got a dialog and no hook. `classifyScreen` does not know that dialog: it is answered in its terminal, and until slice 3 it gets no card, as today |
+| mode `plan`, but for the plan itself | auto mode decides there by default. In the trial it let reads outside the folder through unasked; what it could not check got a dialog and no hook. `classifyScreen` does not know that dialog: it is answered in its terminal, and until slice 3 no card says what it asks. Today a menu that no hook tells of has a card that opens its terminal once it stood there 5 s, where «enter to confirm» stands under its options; whether it does here was not written down |
 | mode `auto` | Claude Code [can ignore the hook's yes](https://code.claude.com/docs/en/permission-modes#critical-path-removals-in-each-permission-mode) to a dangerous `rm`, whose dialog [says no by itself after two minutes](https://code.claude.com/docs/en/permission-modes#time-limits-and-denials-in-auto-and-bypasspermissions-modes). Part B tries it |
 | modes `bypassPermissions`, `dontAsk` and any Fleet does not know | the first has the same two minutes and was not tried; the second refuses and does not ask |
 | the sandbox's network question; a teammate's question, asked in its lead's terminal ([#82418](https://github.com/anthropics/claude-code/issues/82418)) | no hook comes |
@@ -150,6 +150,9 @@ slice 3 this rule replaces it. **A permission's dialog that stands is always tol
 | only agents' | the card adds «its terminal asks something too», without buttons: an agent in the foreground draws a dialog for its held call, and nothing tells that from another's |
 | the main conversation's | it is taken for that call's. If it is another's, it gets its own card once that call is over |
 
+One dialog is known to be no call's: the sandbox's question about a website (`Dialog.noCall` and `NETWORK`). Whatever is held, it gets its own card at
+once, by the first row, and is what the owner is asked while it stands, as today.
+
 ### 7. When something goes wrong
 
 | What happens | What Fleet does |
@@ -175,7 +178,7 @@ decision 5's row. Its decision 7 (asked anew, the 5 s waits, a repeated call kep
 slice 1 and most agents' calls until slice 2, and is deleted in slice 3. That slice deletes `questions.ts`; from `classify.ts` all that knows a call by its
 words (`asksFor`, `mayAskFor`, `byWords`, `writtenOut`, `draws`, `planIn`, `retitled`, `sameCall`); and the tests `asks-for`, `side-by-side`, `remembered`,
 `ruled-out`, `random`, `topless` and `same-call`: about 600 lines of source and 1,651 of tests, less what decision 6 needs. `sameDialog`, `answerKey` and
-`classifyScreen` stay.
+`classifyScreen` stay, and with them what tells the sandbox's question from a call's (`noCall`, `NETWORK`, `website`).
 
 ## What the trial still owes
 **Part A has run, and cost no tokens and no login.** `docs/spikes/tui-web/scripts/hook-trial.mjs` and `hook-probes.mjs` run the real program against a
@@ -185,9 +188,10 @@ Esc yet (as a key code of its own it is taken within 12 ms, and the yes then doe
 decision 5's second Fleet sends none.
 
 **A night was held, on 2.1.341 on Linux:** a call of the main conversation's and one of a background agent's waited eight hours each, once, and the hook's
-yes then ran them. So the limit stays at 86,400 s, and no command hook is needed in the HTTP one's place. Not shown is a longer hold, a night on another
-version or on a computer that sleeps meanwhile, nor one on Windows, where the main conversation's longest was 61 minutes and no long one of an agent's
-was tried. Where Claude Code gives a hold up early, or its connection breaks, decision 7 says what is left: the dialog, and nothing run.
+yes then ran them. The limit stays at 86,400 s by choice, for eight hours are shown and no more. Not shown is a longer hold, a night on another
+version or on a computer that sleeps meanwhile, nor one on Windows, where the main conversation's longest was 61 minutes and an agent's was one minute.
+Past those times decision 7 is what is relied on: where Claude Code gives a hold up early, or its connection breaks, the dialog is left, and nothing
+ran. No command hook is built in the HTTP one's place unless a hold is seen to fail.
 
 Before this can be accepted:
 - **Part B, which needs the owner's yes, for this one act,** as an account's own feature flags can change what a stand-in shows. The owner logs in

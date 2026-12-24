@@ -67,7 +67,8 @@ at 86,400 s. Both ended «as expected».
 
 After the main conversation's `Notification`, 6 s after its dialog, no hook came in either session until the answer: nothing tells a node that a question
 still waits. Some 30 s into its hold Claude Code sent the agent's conversation to the model once more, and again just after the `{}`. The stand-in answered
-with a call as before, and nothing came of it: no `PreToolUse`, no second run. What it asks there was not looked into.
+with a call as before, and nothing came of it: no `PreToolUse`, no second run. What it asks there was not looked into. The first comes in every run of
+step 10 that held for 30 s or more; on 2.1.357 it is a call without tools that looks like a progress summary. The second was seen only in the night.
 
 This was read from the log each run prints (its last lines are below), not from the journals, which stayed in the containers. Nobody used either session
 meanwhile, and the computer did not sleep, by its own event log.
