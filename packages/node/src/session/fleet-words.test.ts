@@ -50,7 +50,7 @@ test('where somebody types between its paste and its Enter, no Enter is pressed,
   }
 });
 
-test('where a handoff begins while Fleet still looks for what became of words that somebody typed behind, those went with the claude it stops: a retry, a brief and a prompt of Lysica\'s are each answered `cut`, so that they are sent again, and nothing is said not sent', async (t) => {
+test('where a handoff begins while Fleet still looks for what became of words that somebody typed behind, those went with the claude it stops: a retry, a brief and a prompt of Lysica\'s are each answered `cut`, by which a brief and hers are sent again and a retry counts as one that may be in, and nothing is said not sent', async (t) => {
   const hers = (c: Pick<Claude, 's'>) => c.s.submit(RETRY, { hers: true, wait: false });
   // At work what somebody sent with an Enter of theirs waits in Claude Code's queue; at rest they cleared the box, and its hook could still come.
   await Promise.all(([['sent', retry], ['sent', hers], ['cleared', retry], ['cleared', brief], ['cleared', hers]] as const).map(async ([did, send]) => {
