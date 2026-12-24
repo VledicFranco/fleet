@@ -50,6 +50,9 @@ export const HANDING_OFF = 'a handoff of this session is already under way';
  */
 export interface NoteSession { mirror(): TerminalMirror; info(): SessionInfo; sealed(): boolean; look(): Promise<void>; wait(until: () => boolean, ms: number): Promise<boolean>; changed(): void }
 
+/** Whether `words` hold `want` whole and in its order (both `promptWords`): «no» is in «say no», not in «notification». */
+export const holdsWords = (words: string, want: string): boolean => ` ${words} `.includes(` ${want} `);
+
 export class NoteGuard {
   /** Prompts of Fleet's on their way in, notes included, from their submit (a note's: its paste) to their end, Enters held for a question included. */
   private underWay = 0;
@@ -57,7 +60,9 @@ export class NoteGuard {
   private typing = 0;
   /** Of those, Enters held for a question, or for its prompt box to show again (pressWhenFree): their words wait in the box for a key there. */
   private holding = 0;
-  /** A spawn's first prompt is not typed yet. */
+  /** An Enter of Fleet's waits behind a question, or for its prompt box to show again. */
+  get enterHeld(): boolean { return this.holding > 0; }
+  /** A spawn's first prompt is not typed yet, or not known to be in or lost. */
   private firstPrompt = false;
   /**
    * When keys last went into its terminal, whoever typed them, what xterm sends by itself included; and keys typed there (`input`: through
@@ -80,7 +85,7 @@ export class NoteGuard {
     if (input) this.inputAt = this.keysAt;
   }
 
-  /** Runs `f`, a prompt of Fleet's on its way in, or a spawn's first one (`first`) until it is typed. */
+  /** Runs `f`, a prompt of Fleet's on its way in, or a spawn's first one (`first`) until it is in, or given up. */
   async carrying<T>(f: () => Promise<T>, first = false): Promise<T> {
     if (first) this.firstPrompt = true; else this.underWay++;
     try { return await f(); } finally { if (first) this.firstPrompt = false; else this.underWay--; }
@@ -122,7 +127,7 @@ export class NoteGuard {
     // Its whole words: a short one ("no", "1") is in many another ("notification"), unless keys typed into its box between
     // `at` and its last Enter (`until`) joined its first or last word; one typed after that Enter joins nothing of it.
     const want = promptWords(text), glued = this.inputAt >= at && this.inputAt <= until;
-    return this.took16.some((x) => x.n > since && (glued ? x.words.includes(want) : ` ${x.words} `.includes(` ${want} `)));
+    return this.took16.some((x) => x.n > since && (glued ? x.words.includes(want) : holdsWords(x.words, want)));
   }
 
   /** A note of Fleet's is pasted, in this very step: until it ends, no other prompt goes in (`noteOut`). */

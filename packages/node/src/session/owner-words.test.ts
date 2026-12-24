@@ -137,8 +137,8 @@ test('F12: where the owner types into the box between a prompt of hers and its E
 });
 
 test('F12: a spawn\'s first prompt of hers behind which the owner typed before it went in, or that was not typed as they had, is said not sent, with why: so the hub tells a task at work again, and the timeline does not say it was sent', async (t) => {
-  const [behind, before] = [claude(t), claude(t)], first = (c: Claude) => c.events.filter((e) => e.kind.startsWith('session.initial-prompt')).map((e) => [e.kind, (e.data as { reason?: string }).reason ?? '']);
-  await Promise.all([behind.idle(), before.idle()]);
+  const [behind, before, held] = [claude(t), claude(t), claude(t)], first = (c: Claude) => c.events.filter((e) => e.kind.startsWith('session.initial-prompt')).map((e) => [e.kind, (e.data as { reason?: string }).reason ?? '']);
+  await Promise.all([behind.idle(), before.idle(), held.idle()]);
   await Promise.all([
     (async () => {
       const sent = behind.s.promptWhenReady('run the tests', true);
@@ -157,8 +157,21 @@ test('F12: a spawn\'s first prompt of hers behind which the owner typed before i
       assert.deepEqual([kind, before.written], ['session.initial-prompt.skipped', [HALF]]);
       assert.match(why, HAS_WORDS);
     })(),
+    // The same behind a question that opened before its Enter.
+    (async () => {
+      held.whenPasted(() => held.asks({ tool_name: 'Bash', tool_input: { command: 'ls' } }));
+      held.whenAnswered(() => setTimeout(() => owner(held, 'wait'), 30));
+      const sent = held.s.promptWhenReady('run the tests', true);
+      await until(() => held.s.lastClass?.menu === true);
+      await sleep(2600); // her words did not show: its Enter is held from here on
+      await owner(held, '1');
+      await sent;
+      assert.deepEqual(first(held), [['session.initial-prompt.skipped', unsent(held)[0]]]);
+      assert.match(unsent(held).join('|'), STANDS);
+      assert.deepEqual(held.s.info.firstPrompt, { text: 'run the tests', why: unsent(held)[0] });
+    })(),
   ]);
-  assert.deepEqual([behind.prompts, before.prompts], [[], []]);
+  assert.deepEqual([behind.prompts, before.prompts, held.prompts], [[], [], []]);
 });
 
 test('F12: that a key was typed there is what the node goes by, not what the box shows as her Enter is due: none is pressed where the owner\'s words show later than 2 s, nor in the middle of a frame', async (t) => {

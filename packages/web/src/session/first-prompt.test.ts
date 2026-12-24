@@ -43,6 +43,13 @@ test('nothing is said of one that waits to go in, nor of one from an older compu
     assert.deepEqual([/Fleet gives it the task again by itself/.test(task.text('first-prompt')!), task.text('first-prompt-use') === null], [itself, itself], status);
     await task.close();
   }
+  // It may have it: that is not said to be a task it never had, and Fleet sends that one no second time, also not to a task's worker.
+  hub.set('/api/tasks', () => ({ tasks: [{ id: 1, sessionId: 's', status: 'working' }] }));
+  const unsure = await draw(view(session({ firstPrompt: { text: 'build it', why: 'it was typed there, and nothing said that it was taken: its terminal shows whether it was', unsure: true } })));
+  await wait(100);
+  assert.match(unsure.text('first-prompt')!, /Nothing says that it has its first task\. It was typed there, and nothing said that it was taken: its terminal shows whether it was\.build it/);
+  assert.notEqual(unsure.text('first-prompt-use'), null);
+  await unsure.close();
   const ended = await draw(view(session({ state: 'exited', firstPrompt: { text: 'build it', why: 'its session was stopped, or ended, before it went in' } })));
   assert.match(ended.text('first-prompt')!, /Its session was stopped, or ended, before it went in\..*build it/s);
   assert.equal(ended.text('first-prompt-use'), null);

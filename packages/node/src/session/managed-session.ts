@@ -4,7 +4,7 @@
 // the owner's word (trust.ts).
 import fs from 'node:fs';
 import path from 'node:path';
-import { promptWords, TRUSTS, type Asked, type RpcResults, type SessionInfo, type Usage } from '@fleet/protocol';
+import { pasteable, promptWords, TRUSTS, type Asked, type RpcResults, type SessionInfo, type Usage } from '@fleet/protocol';
 import { TerminalMirror, stopPty, terminateTree, type PtyProcess, type PtySpawner, type ProcInfo } from '@fleet/terminal';
 import { buildClaudeArgs, buildClaudeEnv, buildSessionSettings, classifyScreen, findExecutable, resumeRefused, usageFromStatusline, type ScreenClass } from '@fleet/claude';
 import { Waiters, now, secret } from '../util.ts';
@@ -13,7 +13,7 @@ import { cutOf, type Cut } from './cut.ts';
 import type { Hers } from './hers.ts';
 import type { LaunchExtras, ResolvedLaunch } from './launch.ts';
 import { Marks } from './marks.ts';
-import type { NoteGuard } from './note.ts';
+import { holdsWords, type NoteGuard } from './note.ts';
 import { DIALOG_GONE_MS, Questions } from './questions.ts';
 import { NO_WORDS, exitCodeOf, hookOutcome, IdleSince, limitedBy, screenOutcome, sealOutcome } from './signals.ts';
 import { Stands } from './stands.ts';
@@ -87,7 +87,9 @@ export class ManagedSession {
   stateChangedAt = Date.now();
   private readonly idle = new IdleSince();
   /** A handoff to another account is under way (the daemon's): a second one is refused, a node update waits, and no prompt goes in. */
-  handingOff = false;
+  get handingOff(): boolean { return this.moving; }
+  set handingOff(now: boolean) { this.moving = now; this.waiters.notify(); }
+  private moving = false;
   /** Its folder's trust question, and this start's one yes to it: trust is kept per CLAUDE_CONFIG_DIR, so after a handoff the new account asks again. */
   readonly trust = new TrustGate();
   /** The messages that came with a mark, each typed once (marks.ts). */
@@ -305,9 +307,10 @@ export class ManagedSession {
   submit(text: string, only?: Parameters<Typing['submit']>[1]): Promise<RpcResults['session.submit']> { return this.typing.submit(text, only); }
   /** A spawn's first prompt (first-prompt.ts). Until its session took those words, whoever sent them, `info.firstPrompt` holds it, and why it did not go in once that is so: what everyone reads of it, and what is saved. */
   async promptWhenReady(prompt: string, hers = false, limitMs?: number): Promise<void> {
-    this.set({ firstPrompt: { text: prompt, why: null } });
-    const why = await this.typing.promptWhenReady(prompt, hers, limitMs);
-    if (why !== null && !this.disposed) this.set({ firstPrompt: { text: prompt, why } });
+    const waits = () => { this.set({ firstPrompt: { text: prompt, why: null } }); };
+    waits();
+    const unsent = await this.typing.promptWhenReady(prompt, hers, limitMs, waits);
+    if (!this.disposed && (unsent || this.info.firstPrompt)) this.set({ firstPrompt: unsent && { text: prompt, ...unsent } });
   }
 
   resize(cols: number, rows: number): void {
@@ -335,7 +338,7 @@ export class ManagedSession {
       const prompt = typeof p.prompt === 'string' ? p.prompt : '', first = this.info.firstPrompt;
       this.notes.took(prompt);
       this.trust.passed();
-      if (first && promptWords(prompt).includes(promptWords(first.text))) o.patch = { ...o.patch, firstPrompt: null };
+      if (first && holdsWords(promptWords(prompt), promptWords(pasteable(first.text)))) o.patch = { ...o.patch, firstPrompt: null };
     }
     if (o.clearedLimit !== null) this.wentOnAfter(o.clearedLimit);
     if (o.promptTaken || o.turnEnded || o.patch?.state === 'busy') this.untried = false;

@@ -7,7 +7,7 @@ import { BOX_HAS_WORDS, BOX_QUEUED } from '@fleet/claude';
 import type { PtyProcess } from '@fleet/terminal';
 import { sleep } from '../util.ts';
 import { stopsTurn } from './cut.ts';
-import { typeFirst } from './first-prompt.ts';
+import { typeFirst, type Typed, type Unsent } from './first-prompt.ts';
 import { pressWhenFree } from './held-enter.ts';
 import { Hers, type Whose } from './hers.ts';
 import { HANDING_OFF, NoteGuard, TURN_MS, type NoteSession } from './note.ts';
@@ -109,10 +109,11 @@ export class Typing {
     return (whose && this.hers.refusesPrompt(whose)) ?? this.asking();
   }
 
-  /** The Enter of words that stand in `p`'s prompt while a question is open (held-enter.ts). */
-  private holdEnter(p: PtyProcess, press: () => void): Promise<void> {
-    return pressWhenFree({ gone: () => this.s.pty() !== p || this.s.over(), look: () => this.s.look(), safe: () => this.enterIsSafe(), asking: () => this.asking() !== null,
-      wait: (until, ms) => this.s.wait(until, ms), press, undelivered: (reason) => this.s.event('session.submit.undelivered', { reason }) });
+  /** The Enter of words that stand in `p`'s prompt while a question is open (held-enter.ts). `lost`: it is never pressed though that one still runs, and why. */
+  private holdEnter(p: PtyProcess, press: () => void, lost: (why: string) => void): Promise<void> {
+    const gone = () => this.s.pty() !== p || this.s.over();
+    return pressWhenFree({ gone, look: () => this.s.look(), safe: () => this.enterIsSafe(), asking: () => this.asking() !== null,
+      wait: (until, ms) => this.s.wait(until, ms), press, undelivered: (reason) => { if (!gone()) lost(reason); this.s.event('session.submit.undelivered', { reason }); } });
   }
 
   /**
@@ -120,13 +121,13 @@ export class Typing {
    * asks something (promptRefusal): the question stays open and the words stay with whoever wrote them. `emptyBox`: a note of
    * Fleet's (session.note), refused unless its box is empty (note.ts), looked at last in the same step as the paste. Any other is on its
    * way from its start, so no note slips in, and first waits for its turn, or is refused (note.ts, inTurn): one at a time, never one prompt with another.
-   * `over`: whether it was given up while it waited (a spawn's first prompt, `promptWhenReady`): then nothing is typed.
+   * `over`: whether it was given up while it waited (a spawn's first prompt, `promptWhenReady`): then nothing is typed. `follow` is given what becomes of it once it is typed.
    * `wait: false`: refused at once where it is not its turn, nothing typed: its sender may lose the right to prompt it while it waits.
    * `hers`: the supervisor's words, whoever sends them: only into a prompt box Fleet sees with no words of somebody else's in it, looked at once what was last typed there
    * shows (hers.ts), and no Enter once somebody typed there since her paste (`mixed`, `left`): `reason` says so to whoever sent them.
    * `alone`: Fleet's own words for the worker of a task the owner filed, held to the same (and to nothing else that hers are held to).
    */
-  async submit(text: string, only: { emptyBox?: boolean; wait?: boolean; hers?: boolean; alone?: boolean; over?: () => boolean } = {}): Promise<RpcResults['session.submit']> {
+  async submit(text: string, only: { emptyBox?: boolean; wait?: boolean; hers?: boolean; alone?: boolean; over?: () => boolean; follow?: (typed: Typed) => void } = {}): Promise<RpcResults['session.submit']> {
     if (only.hers) this.hers.mustBePrompt(text);
     const whose = only.hers ? 'hers' : only.alone ? 'fleet' : null;
     if (only.emptyBox) {
@@ -135,7 +136,7 @@ export class Typing {
       if (refused) throw new Error(refused);
       return this.typeIn(p, text, true, whose);
     }
-    const type = (p: PtyProcess) => { if (only.over?.()) throw new Error('it was given up while it waited'); return this.typeIn(p, text, false, whose); };
+    const type = (p: PtyProcess) => { if (only.over?.()) throw new Error('it was given up while it waited'); return this.typeIn(p, text, false, whose, only.follow); };
     return this.notes.inTurn(() => this.asking() !== null, () => this.typable(whose), type, only.wait === false ? 0 : TURN_MS);
   }
 
@@ -150,8 +151,10 @@ export class Typing {
   }
 
   /** The paste (of a note of Fleet's: `note`), its Enter and the wait for it to be taken; typed (note.ts) until it is in, or queued. Nothing in it throws. */
-  private async typeIn(p: PtyProcess, text: string, note: boolean, whose: Whose | null): Promise<RpcResults['session.submit']> {
+  private async typeIn(p: PtyProcess, text: string, note: boolean, whose: Whose | null, follow?: (typed: Typed) => void): Promise<RpcResults['session.submit']> {
     const sent = pasteable(text), take = this.notes.watch(sent), taken = take.taken; // by its own UserPromptSubmit alone (note.ts)
+    let lost: string | null = null;
+    follow?.({ taken, lost: () => lost });
     const wasLimited = this.s.info().state === 'limited', working = this.s.info().state === 'busy';
     const settled = () => taken() || this.s.moved(p) || this.s.info().state === 'exited' || (!wasLimited && this.s.info().state === 'limited');
     // Nothing below may throw once the text is pasted: the hub reads an error answer as "not typed" and offers the
@@ -186,7 +189,7 @@ export class Typing {
         // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
         // or a new Claude Code could stop every prompt.)
         let looks: Promise<unknown> | null = null; // it is on its way until that is told: the next one's paste would make their keys forgotten, and its words be read as hers
-        void this.holdEnter(p, () => { if (mixed()) looks = left(); else enter(); }).then(() => looks).finally(this.notes.typed(true));
+        void this.holdEnter(p, () => { if (mixed()) looks = left().then((r) => { lost = r.reason ?? null; }); else enter(); }, (why) => { lost = why; }).then(() => looks).finally(this.notes.typed(true));
         return { accepted: false, queued: true };
       }
       if (this.s.moved(p)) return { accepted: false, cut: true }; // no Enter for a claude that is stopped: its sender is told to send them again
@@ -222,13 +225,19 @@ export class Typing {
   /** Tells whether it was since this was called: also where one runs there again. */
   overSince(): () => boolean { const ends = this.ends; return () => this.ends !== ends; }
 
-  /** A spawn's first prompt (SpawnParams.prompt), typed once the session is idle (first-prompt.ts); the supervisor's (`hers`), at its prompt box. Gives why it did not go in, or null. */
-  promptWhenReady(prompt: string, hers = false, limitMs?: number): Promise<string | null> {
-    const over = this.overSince(), idle = () => this.s.info().state === 'idle';
+  /**
+   * A spawn's first prompt (SpawnParams.prompt), typed once the session is idle (first-prompt.ts); the supervisor's (`hers`), at its prompt box. `again` is called where it is
+   * to go in once more. Gives why it did not go in, or null.
+   */
+  promptWhenReady(prompt: string, hers = false, limitMs?: number, again = () => {}): Promise<Unsent | null> {
+    const over = this.overSince(), state = () => this.s.info().state, idle = () => state() === 'idle';
     const asks = () => ['trust', 'permission', 'setup', 'menu'].includes(this.hers.shows());
-    return this.notes.carrying(() => typeFirst({ over, idle, asks, ready: (again) => idle() && !asks() && (!(hers || again) || this.hers.shows() === 'box'), keptOut: () => this.keptOut(),
-      wait: (until, ms) => this.s.wait(until, ms), claude: () => this.s.pty(), moved: (p) => this.s.moved(p), type: () => this.submit(prompt, { hers, over }),
-      event: (kind, data) => this.s.event(kind, data) }, limitMs), true);
+    let typed: Typed | null = null;
+    const taken = () => this.s.info().firstPrompt === null || typed?.taken() === true; // by another hand too (managed-session.ts)
+    return this.notes.carrying(() => typeFirst({ over, idle, asks, taken, ready: (refused) => idle() && !asks() && (!(hers || refused) || this.hers.shows() === 'box'), keptOut: () => this.keptOut(),
+      rests: () => (idle() || state() === 'limited') && !asks() && !this.notes.enterHeld && !this.s.over(), lost: () => typed?.lost() ?? null, again: () => { typed = null; again(); },
+      wait: (until, ms) => this.s.wait(until, ms), claude: () => this.s.pty(), moved: (p) => this.s.moved(p), event: (kind, data) => this.s.event(kind, data),
+      type: () => this.submit(prompt, { hers, over: () => over() || taken(), follow: (t) => { typed = t; } }) }, limitMs), true);
   }
   /** What keeps a first prompt out of a session that was idle, as it is this moment. */
   private keptOut(): string | null {
