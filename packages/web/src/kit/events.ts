@@ -12,7 +12,10 @@ const EVENT_TEXT: Record<string, string> = {
   'account.created': 'Account added',
   'account.depleted': 'Account ran out of usage',
   'account.recovered': 'Account has headroom again',
+  'account.refresh.failed': 'Could not check an account\'s login',
   'session.started': 'Session started',
+  'session.start.failed': 'A session did not start',
+  'session.orphan.reaped': 'Ended what a session that is gone had left running',
   'session.resumed': 'Came back after Fleet restarted on its computer',
   // Work a restart cut (ADR-035): what became of it.
   'cut.resumed': 'Goes on by itself with the work the restart cut',
@@ -32,6 +35,11 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.spawn': 'Started a session',
   'audit.kill': 'Stopped a session',
   'memory.read': 'Lysica read the kept facts',
+  'audit.memory.remember': 'Kept a fact',
+  'audit.memory.forget': 'Forgot a fact',
+  'audit.memory.general': 'Made a fact true in every domain',
+  // The rule on what she does after reading outside text (ADR-007) is only counted by yet: it holds nothing back.
+  'audit.gate.shadow': 'Went ahead; a rule that is only being tried would have asked you, for Lysica had read outside text',
   // Once a conversation (hub api/common.ts countUnfilteredRead), so it says what ends it: her computer takes the release by itself,
   // last in a rollout; only one that runs from a checkout (`data.checkout`) waits for the owner (eventText).
   'fleet.read.unfiltered': 'Lysica\'s tools are from an older Fleet until her computer takes this release, so this conversation of hers counts as having read outside text',
@@ -118,6 +126,8 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.account.create': 'Added an account',
   'audit.account.login': 'Opened an account login',
   'account.login.complete': 'Account logged in',
+  'account.login.incomplete': 'An account is still not logged in',
+  'account.login.error': 'Could not tell whether an account is logged in',
   'audit.account.probe': 'Checked account usage',
   'audit.account.remove': 'Removed an account',
   // The vault (ADR-010): audits carry the secret's name, never its value.
@@ -181,6 +191,7 @@ const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
   'release.committed': 'ok', 'release.failed': 'err', 'release.rolled-back': 'err', 'release.rollout.done': 'ok', 'release.rollout.failed': 'err',
   'observe.errors': 'warn',
   'node.update.done': 'ok', 'node.update.failed': 'err',
+  'session.start.failed': 'err', 'account.refresh.failed': 'warn', 'account.login.incomplete': 'warn', 'account.login.error': 'warn',
 };
 
 /** The toast's second line when rotation could not move a session: the cap when the hub says it blocked it
@@ -260,6 +271,7 @@ export function eventText(e: FleetEvent): string {
   }
   if (e.kind === 'node.disconnected' && e.data.update === true) return 'Computer is restarting';
   if (e.kind === 'audit.kill' && e.data.failed) return 'A stop did not go through';
+  if (e.kind === 'audit.memory.general' && e.data.general === false) return 'Made a fact true in its own domain only';
   // A start in its own worktree that git refused for someone else: its detail is git's own line, which only the owner's page shows (N-7).
   if (e.kind === 'audit.spawn' && e.data.failed) return 'A start did not go through';
   if (e.kind === 'audit.lysica.persona' && typeof e.data.act === 'string' && Object.hasOwn(PERSONA_ACT, e.data.act)) return PERSONA_ACT[e.data.act];

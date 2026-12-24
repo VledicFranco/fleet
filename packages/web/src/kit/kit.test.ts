@@ -42,6 +42,7 @@ test('events are sentences with a tone and one detail', () => {
   assert.equal(eventText(event('rotation.complete')), 'Switched accounts and continued');
   assert.equal(eventText(event('rotation.complete', { resumed: false })), 'Switched accounts', 'nothing had it go on');
   assert.equal(eventText(event('session.state', { from: 'idle', to: 'busy' })), 'State: idle → busy');
+  assert.deepEqual([true, false].map((general) => eventText(event('audit.memory.general', { general }))), ['Made a fact true in every domain', 'Made a fact true in its own domain only']);
   assert.equal(eventText(event('something.new')), 'something.new');
   assert.equal(eventTone(event('rotation.failed')), 'err');
   assert.equal(eventDetail(event('audit.spawn', { cwd: '/home/me/repo' })), '~/repo');
