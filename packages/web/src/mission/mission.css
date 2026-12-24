@@ -280,6 +280,13 @@ body:has(.hud-notes > .hud-note + .hud-note) .mission[data-shape='low'] .tray.op
   .mission[data-shape='low'] .lys-dock textarea::placeholder { white-space: nowrap; }
   .mission[data-shape='low'] .lys-dock-status { flex-basis: 80px; }
 }
+/* What is being written has more need of the room than her words, and beside the folded count on the narrowest than her face: it has the width, and the buttons stand under it. */
+.mission[data-shape='low'] .lys-dock:has(textarea:not(:placeholder-shown)) .lys-said-text { -webkit-line-clamp: 3; }
+@media (max-width: 480px) {
+  .mission[data-shape='low'] .tray:not(.open) ~ .lys-dock .lys-dock-row:has(textarea:not(:placeholder-shown)) .lys-dock-face { display: none; }
+  .mission[data-shape='low'] .tray:not(.open) ~ .lys-dock .lys-inputrow { flex-wrap: wrap; justify-content: flex-end; }
+  .mission[data-shape='low'] .tray:not(.open) ~ .lys-dock textarea:not(:placeholder-shown) { flex-basis: 100%; max-height: 100px; }
+}
 @media (max-width: 700px) {
   /* Fingers do the zooming; the one button left brings everything back. */
   .hud-zoom, .hud-arrange { display: none; }

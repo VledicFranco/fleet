@@ -104,6 +104,26 @@ test('in a low window, a phone on its side or two apps on one screen, no answer 
   await answered();
 });
 
+test('in such a window what the owner is writing to her can be read as they write it, with the microphone and Send beside or under it, and her words over it can be closed', async ({ browser }) => {
+  const her = await fleet.session('Lysica'), { page, answered } = await low(browser), dock = page.getByTestId('lys-dock'), line = dock.locator('textarea');
+  await page.route('**/api/lysica', async (route) => { const res = await route.fetch(); await route.fulfill({ json: { ...((await res.json()) as object), gemini: true } }); });
+  await page.reload();
+  await expect(dock.locator('.lys-mic')).toBeVisible();
+  await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree\nfour\nfive\nsix\nand nine' });
+  await expect(page.getByTestId('lys-dock-last')).toContainText('and nine', { timeout: 20_000 });
+  await line.fill('Tell the shop to wait for');
+  for (const [width, height] of [[412, 400], [345, 330], [360, 330], [412, 300], [480, 360], [481, 360], [568, 320]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => line.evaluate((e) => e.getBoundingClientRect().width), { message: `how wide what is written stands at ${width}x${height}` }).toBeGreaterThan(100);
+    for (const id of ['lys-send', 'lys-dock-dismiss']) await expect.poll(() => page.getByTestId(id).evaluate((e) => { const b = e.getBoundingClientRect(); return [.15, .5, .85].every((y) => e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height * y))); }), { message: `${id} at ${width}x${height}` }).toBe(true);
+    await page.screenshot({ path: test.info().outputPath(`low-${width}x${height}-writes.png`), animations: 'disabled' });
+  }
+  await line.fill('');
+  await page.getByTestId('lys-dock-dismiss').tap();
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await answered();
+});
+
 test('in such a window why words to her came back, of two messages for two reasons, leaves the dock on the screen, and every answer of the opened tray clear; what there is no room for scrolls', async ({ browser }) => {
   const { page, toggle, answers, answered } = await low(browser);
   const line = page.getByTestId('lys-input'), why = page.getByTestId('lys-back'), dock = page.getByTestId('lys-dock');

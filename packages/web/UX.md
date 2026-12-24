@@ -89,7 +89,7 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
 - **A low window** (a phone on its side) has them in one row, at most three cards high: «Life» and her board to her left,
   the computers and the engine room to her right. The count of what waits stands beside the dock and opens over the canvas. Open, it ends above the dock, where meanwhile
   one line of her words stands, two of why she cannot wake, two of what is being written and as many of why words are back: no answer is ever under her line.
-  Up to 600 px wide (two apps on one phone's screen, a small phone on its side) the dock takes what the count and the camera's button leave. «Stop driving» stands under the bar at the left, in the opened tray's head beside the count: over neither her words nor an answer. On her page it is beside the title, and up to 480 px wide her picture goes for the line to her.
+  Up to 600 px wide (two apps on one phone's screen, a small phone on its side) the dock takes what the count and the camera's button leave; up to 480 px what is being written has all of that, her face gives way and the buttons stand under it. Over what is being written stand three lines of her words. «Stop driving» stands under the bar at the left, in the opened tray's head beside the count: over neither her words nor an answer. On her page it is beside the title, and up to 480 px wide her picture goes for the line to her.
   In both of these shapes every card is one row; the rest is read opened. Here her lines run behind the zones, amber ones
   too: over them they would cross the names of the zone before.
 - **Three distances.** A distance is left a little later than it is entered, so a slow pinch never flickers.
