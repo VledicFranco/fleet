@@ -914,7 +914,9 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   those can be quoted. That the words were said is all this proves: one word is enough, and whether they bear out what the fact says is for its
   reader to judge, who is shown them. A fact of hers that quotes a session, a task or a web page is `untrusted`, as those are outside text; in a session also the
   words of a prompt, which may repeat what the worker answered. The owner's
-  words never lift one. Nothing checks a quote from a task, a workstream or a web page, nor one in a fact the owner writes; a task's that its
+  words never lift one. One that quotes a workstream is `untrusted` when an entry of it holds those words, by the same comparison, and is marked `outside` or was
+  written by Lysica while her conversation held outside text, and so for its objective and `done`; words that stand in none of these, or nowhere in it, are not
+  refused and leave the fact trusted as her conversation is. Nothing else checks a quote from a task, a workstream or a web page, nor one in a fact the owner writes; a task's that its
   session did say takes the day of those words all the same. Without a quote such a fact is trusted as her conversation is. Secret-shaped
   text in either is refused, and so is an address with a parameter (after a `?`, `&`, `#` or `;`, percent-encoded or not, also in an address inside a value) whose name says it is a key
   (`access_token`, `X-Amz-Signature`, `sig`) and whose value has 6 characters or more. A name that ends in any other `key` or `token` (`key`, `spaceKey`, `pageToken`) may

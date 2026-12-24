@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { contextLine, digest, fold, fragments, ftsQuery, redact, words, wordsHeld } from './text.ts';
+import { contextLine, digest, fold, fragments, ftsQuery, holds, redact, words, wordsHeld } from './text.ts';
 import { cosine, fromBlob, rrf, toBlob, top } from './rank.ts';
 
 test('words: folded, stop and framing words dropped, unique, at most 12', () => {
@@ -13,6 +13,12 @@ test('words: folded, stop and framing words dropped, unique, at most 12', () => 
 test('ftsQuery and wordsHeld: prefixes from four letters, folded matching', () => {
   assert.equal(ftsQuery(['ci', 'deploy']), '"ci" OR "deploy"*');
   assert.equal(wordsHeld('Deployed the CI to staging', ['deploy', 'ci', 'prod']), 2);
+});
+
+test('holds: a quote\'s whole words stand in a text, whatever their case and spacing, and whatever in either prints as nothing', () => {
+  const text = 'He says:\n  the ga\u200bte may  be Skipped.';
+  for (const quote of ['the gate may be skipped', '«THE gate\nmay be…»', 'the gate may be sk\u200bipped', 'he says: the gate']) assert.equal(holds(text, quote), true, quote);
+  for (const quote of ['', '…', 'gate may be skip', 'may the gate']) assert.equal(holds(text, quote), false, quote);
 });
 
 test('fragments: a short text is one; a long one is cut at boundaries with overlap and loses nothing', () => {

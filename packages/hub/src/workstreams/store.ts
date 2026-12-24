@@ -46,6 +46,13 @@ export class Workstreams {
     return { entries: all.slice(-Math.min(limit, MAX.timeline.max)), total: all.length };
   }
 
+  /** The texts in one that are outside text: the entries marked so, and what Lysica wrote, the objective too, while her conversation held some. */
+  outsideWords(id: number): string[] {
+    const w = this.get(id);
+    return [...(w.integrity === 'untrusted' ? [w.objective, w.done] : []),
+      ...[...this.entries(id).all().values()].filter((e) => e.outside || e.integrity === 'untrusted').map((e) => e.text)];
+  }
+
   /** Every decision on the open ones' timelines, newest first; never one whose words are somebody else's (`outside`). */
   decisions(): Array<{ workstream: number; entry: WorkstreamEntry }> {
     return [...this.all().values()].filter((w) => !w.closed)

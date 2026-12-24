@@ -2,6 +2,7 @@
 // overlapping fragments, a fragment's context line (Anthropic's contextual retrieval: the session, the place and the
 // day go into what is indexed), a content hash, and the filter that keeps credentials and secrets out of memory (P-3).
 import { createHash } from 'node:crypto';
+import { visible } from '@fleet/protocol';
 
 /** Lower case, accents removed: «Canción» and «cancion» are one word, as FTS5's `remove_diacritics 2` folds them. */
 export const fold = (s: string): string => s.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase();
@@ -99,6 +100,9 @@ export function quoteFinder(quote: string): ((text: string) => boolean) | null {
   const whole = new RegExp(`(?<![\\p{L}\\p{N}])${said.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u');
   return (text) => whole.test(text.toLowerCase());
 }
+
+/** Whether one text holds a quote's words, by the same rule; both without the characters that print as nothing, as a note is kept. */
+export const holds = (text: string, quote: string): boolean => quoteFinder(visible(quote))?.(oneLine(visible(text))) ?? false;
 
 /** The line indexed with every fragment of a source: what it is, where, and the day. */
 export function contextLine(title: string, where: string | null, at: string): string {

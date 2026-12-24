@@ -5,7 +5,7 @@
 // Lysica keeps is stored no more trusted than her conversation (RFC 002 §2), and her writes pass the provenance gate. What a
 // fact comes from is the request's to name (A-18); which domain that is in is Fleet's to say, and that a fact holds in every
 // domain the owner's alone (`general`).
-import { FACT_KINDS, MemoryRefused, nearest, ONLY, readSource, search, type Fact, type FactKind, type NewFact } from '@fleet/memory';
+import { FACT_KINDS, holds, MemoryRefused, nearest, ONLY, readSource, search, type Fact, type FactKind, type NewFact } from '@fleet/memory';
 import { noSuchDomain } from '../connections/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
@@ -45,11 +45,15 @@ function refused<T>(f: () => T): T {
 /**
  * Where a fact comes from, as the request names it, and the session it is filed with: the one named, or the one a task's work
  * ran in. Its domain is the hub's word, never the request's (A-18 AC-5); one gone from the hub's list left it on its episodes.
+ * `outside`: a workstream it names keeps the quoted words as outside text (what a session, a task or a web page said is so by itself).
  */
-function comesFrom(hub: Hub, m: MemoryFeed, given: unknown): Pick<NewFact, 'source' | 'session'> | null {
+function comesFrom(hub: Hub, m: MemoryFeed, given: unknown, quote: string | null): Pick<NewFact, 'source' | 'session'> & { outside?: boolean } | null {
   if (given === undefined || given === null || given === '') return null;
   const source = refused(() => readSource(str(given, 'source')));
-  if (source.kind === 'workstream') new Workstreams(hub.db).get(Number(source.id)); // a 404 when there is none
+  if (source.kind === 'workstream') {
+    const words = new Workstreams(hub.db).outsideWords(Number(source.id)); // a 404 when there is none
+    return { source, outside: quote !== null && words.some((t) => holds(t, quote)) };
+  }
   const task = source.kind === 'task' ? hub.db.tasks.get(Number(source.id)) : undefined;
   if (task === null) throw new HttpError(404, 'there is no such task');
   const id = source.kind === 'session' ? source.id : task?.sessionId;
@@ -133,11 +137,11 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
     if (c.body.general !== undefined && c.body.general !== null) {
       throw c.actor === 'human' ? new HttpError(400, 'keep the fact first, then mark it: PUT /api/memory/facts/<id>/general') : new HttpError(403, 'only the owner marks a fact as general');
     }
-    const from = comesFrom(hub, m, c.body.source);
     const quote = c.body.quote ? str(c.body.quote, 'quote') : null;
+    const { outside, ...from } = comesFrom(hub, m, c.body.source, quote) ?? { source: c.actor === 'human' ? 'page' as const : 'lysica' as const };
     const taint = c.actor === 'supervisor' ? safeSupervisorTaint(hub) : undefined;
     if (c.actor === 'supervisor' && replaces !== null) mustCountReads(hub); // the answer carries the old fact's words
-    const out = refused(() => m.store.remember({ kind, subject, text, author: author(c), replaces, taint, quote, ...(from ?? { source: c.actor === 'human' ? 'page' : 'lysica' }) }));
+    const out = refused(() => m.store.remember({ kind, subject, text, author: author(c), replaces, taint: taint && outside ? 'untrusted' : taint, quote, ...from }));
     if (c.actor === 'supervisor' && !out.existing) shadowGate(hub, c, 'memory.remember', { sessionId: null }, taint);
     if (!out.existing) hub.audit(c.actor, 'memory.remember', {}, { fact: out.fact.id, kind: out.fact.kind, integrity: out.fact.integrity, replaces: out.replaced?.id ?? null });
     return c.actor === 'supervisor' ? toHer(hub, out, await nearest(m.store, m.embedder, out.fact)) : out;

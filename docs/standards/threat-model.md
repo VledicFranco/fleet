@@ -563,7 +563,7 @@ ADR-007's known gaps say the gate does not judge her Gemini routes yet; whoever 
 - Planned: A-2
 
 ### T-24 The memory turns outside text into trusted facts, or Lysica rewrites what the owner decided
-- Mitigation: a writer's taint lowers what is stored, and the author comes from the credential (ADR-007 §2, §4); what the owner decided Lysica cannot change (ADR-020 §4). A note of hers that says it comes from the owner or a session quotes words Fleet recorded from them, one that quotes a session, a task or a web page is `untrusted`, the hub files it in its session's domain, and only the owner makes one general (ADR-007 §5). Of a note kept from outside text, the answer to one she keeps gives the id alone while her conversation holds none.
+- Mitigation: a writer's taint lowers what is stored, and the author comes from the credential (ADR-007 §2, §4); what the owner decided Lysica cannot change (ADR-020 §4). A note of hers that says it comes from the owner or a session quotes words Fleet recorded from them, one that quotes a session, a task, a web page or what a workstream keeps as outside text is `untrusted`, the hub files it in its session's domain, and only the owner makes one general: when she replaces it, the mark stays on the very words they marked or goes (ADR-007 §5). Of a note kept from outside text, the answer to one she keeps gives the id alone while her conversation holds none.
 - Test: `packages/hub/src/api/gate.test.ts` — a fact Lysica keeps after reading untrusted text is stored untrusted, her write is gated, and reading it taints for good
 - Test: `packages/memory/src/memory.test.ts` — facts: a writer's taint lowers what is stored, a writer replaces their own fact, caps are per author, forget erases the subject
 - Test: `packages/memory/src/knowledge.test.ts` — A-18 AC-7: a note from the owner or a session quotes words Fleet recorded from them, or is refused with the reason
@@ -572,6 +572,8 @@ ADR-007's known gaps say the gate does not judge her Gemini routes yet; whoever 
 - Test: `packages/hub/src/api/knowledge.test.ts` — A-18 AC-8: only the owner marks a note as general, and every domain finds it then
 - Test: `packages/hub/src/api/knowledge.test.ts` — A-18 AC-12: of a note kept from outside text only the id is told while her conversation holds none; a conversation that does is shown it, and it counts
 - Test: `packages/hub/src/api/knowledge.test.ts` — A-18 AC-12: a worker's words stay outside text when a later prompt to that worker repeats them; the one she is told by its id she can ask for by it
+- Test: `packages/hub/src/api/knowledge.test.ts` — A-18: Lysica's note that quotes a workstream is outside text when those words are kept there as outside text, or as hers from a conversation that held some
+- Test: `packages/memory/src/versions.test.ts` — A-18 AC-4: a note marked general stays so when it is replaced with exactly its own words and trusted no less, and brings no others; in any other way only the owner keeps the mark
 - Test: `packages/hub/src/events/rules.test.ts` — what the owner decided only the owner changes
 
 ### T-25 Domains are not walls yet
