@@ -61,7 +61,7 @@ export function registerWorkstreamTools(server: McpServer, c: FleetClient): void
     return { id: ws, added: e.kind, at: e.at, outside: e.outside ?? false };
   });
 
-  tool('fleet_workstream_next', 'Set a workstream\'s next step and what it waits for. A new step replaces both: leave `waits` out when it waits for nothing. null clears. One that waits for a day comes back to you by itself as that day begins for the owner, as an event workstream.due: nothing else has to remind you. Each day does so once: the same day set again does not. `parent` puts it under another workstream, or with null on its own. ' + OWN_WORDS, {
+  tool('fleet_workstream_next', 'Set a workstream\'s next step and what it waits for. A new step replaces both: leave `waits` out when it waits for nothing. null clears. One that waits for a day comes back to you by itself as that day begins for the owner, as an event workstream.due: nothing else has to remind you. Each day does so once: the same day set again does not. A day 80 or more days ago brings nothing at once: check the year. `parent` puts it under another workstream, or with null on its own. ' + OWN_WORDS, {
     id,
     next: z.string().nullable().optional().describe('one step (at most 300 characters)'),
     waits: z.object({ kind: z.enum(WAIT_KINDS), what: z.string().describe('who or which document, named in a few words of yours and never quoted (at most 200 characters), or the day as YYYY-MM-DD') }).nullable().optional(),

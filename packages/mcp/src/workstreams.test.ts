@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import type { Workstream, WorkstreamEntry } from '@fleet/protocol';
+import { EVENT_LIMITS, type Workstream, type WorkstreamEntry } from '@fleet/protocol';
 import { registerWorkstreamTools, type FleetClient } from './index.ts';
 
 type Handler = (args: Record<string, unknown>) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>;
@@ -60,6 +60,8 @@ test('V-13 AC-8: the tool that sets what a workstream waits for says that a day 
   const says = tools(() => record).says.get('fleet_workstream_next')!;
   assert.match(says, /waits for a day comes back to you by itself as that day begins for the owner/);
   assert.match(says, /the same day set again does not\./, 'nor that it does so more than once');
+  // Ten fewer than the event door remembers a decision (hub reminders/rules.ts): a year written wrong would wait in silence.
+  assert.ok(says.includes(` A day ${EVENT_LIMITS.decidedDays - 10} or more days ago brings nothing at once: check the year.`));
 });
 
 test('V-13 AC-9: the tool that shows one workstream says what to do with one that came back: its next step, a new one, or a card for the owner unless one of it waits already', () => {
