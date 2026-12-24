@@ -31,14 +31,16 @@ export class Answers {
   /**
    * Gives the answer `c` brings with `give`, the first time its mark comes. Any other time it gets what became of that: the same reply while it is
    * on its way, then its refusal in the same words, or `now`, the reply as it is by now. One without a mark is given each time it comes.
-   * Among what fails (O-4) it counts once, as it ends.
+   * Among what fails (O-4) it counts once, as it ends. `serves` throws where another hub of a release serves by now: that says nothing of the
+   * answer, so it is asked before the mark is written down, and the same request counts with the hub that serves.
    */
-  async once<T>(c: Pick<Ctx, 'actor' | 'body' | 'url' | 'countOnce'>, give: () => T | Promise<T>, now: () => T): Promise<T> {
+  async once<T>(c: Pick<Ctx, 'actor' | 'body' | 'url' | 'countOnce'>, give: () => T | Promise<T>, now: () => T, serves: () => void = () => undefined): Promise<T> {
     if (c.body.mark === undefined) return give();
     if (c.actor !== 'human') throw new HttpError(403, 'only the owner gives an answer its mark');
     const { data: mark } = MessageMark.safeParse(c.body.mark);
     if (mark === undefined) throw new HttpError(400, 'mark is a text of 1 to 64 characters');
     const mine: Given = { asked: hashOf(JSON.stringify([c.url.pathname, c.body])), at: Date.now() };
+    if (!this.kept.get(mark)) serves();
     let first: Given;
     try { first = firstOf(this.kept, mark, mine, MARK_KEPT_MS); } catch (e) { throw new HttpError(507, `not given: Fleet could not write down that it was going to (${said(e)})`); }
     if (first.asked !== mine.asked) throw new HttpError(409, 'this mark came with another answer: give each its own');

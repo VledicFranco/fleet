@@ -320,10 +320,10 @@ export class RuleDesk {
 
   /**
    * Taken back by the owner, or by Lysica on their word or her own: that only narrows. It holds for every act not sent yet; `underWay` is how
-   * many were, and no computer has answered for. Again, it changes nothing.
+   * many were, and no computer has answered for. Again, it changes nothing, so any hub says it then.
    */
   takeBack(id: string, actor: Actor, credential: HeldCredential): { rule: string; takenBack: true; underWay: number } {
-    this.mustServe();
+    if (this.state.get(id)?.state !== 'ended') this.mustServe();
     const record = this.hub.db.atomic(() => {
       const k = this.state.get(id);
       if (!k || (k.state !== 'standing' && k.state !== 'ended')) throw new HttpError(404, 'no such rule');
@@ -355,7 +355,8 @@ export class RuleDesk {
   }
 
   private serving(): boolean { return this.timer !== null && !this.hub.handingOver; }
-  private mustServe(): void { if (!this.serving()) throw new HttpError(503, 'another hub serves now: ask again'); }
+  /** Throws where another hub of a release serves by now, or this one does not yet: what the owner says here is that one's to take. */
+  mustServe(): void { if (!this.serving()) throw new HttpError(503, 'another hub serves now: ask again'); }
 }
 
 /** Whether arbitration lets the supervisor act on such a session, nobody typing there. */

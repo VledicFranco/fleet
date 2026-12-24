@@ -359,6 +359,7 @@ move a session on to a third account. So the page gives each answer a random id 
 - **Kept for 7 days**, through `db.state('answers.marks')` (ADR-016): a hash of what was sent, never its words, when it came, and how it ended. It is written before anything is done: where it cannot be, 507, and nothing is done. A
   hub that finds a mark with no end waits up to 10 s for the hub before it, then answers 504 (`what became of this is not known: look at how it stands before you do it again`), which the page takes as no reply: it looks whether it is still asked, whether the rule that was granted stands by now, the rule that was taken back still stands, or the worker that was started again has ended still. Of a move chosen in a session's own settings, where
   nothing was asked, it shows those words. So the hub does where a full disk kept the end from being written down.
+- A hub that serves no more, or not yet, refuses a rule granted, declined or taken back (503 `another hub serves now: ask again`) before the mark is written down, so the same request counts with the hub that serves.
 - A hub of an older release takes no notice of it. The supervisor gives none (403), and an answer without one is given each time it comes. A decision card's needs none: the same one again changes nothing.
 
 ### Vault (ADR-010)

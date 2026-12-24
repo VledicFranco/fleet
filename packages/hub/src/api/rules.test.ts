@@ -87,6 +87,31 @@ test('H-10 AC-1 AC-2 AC-3 AC-6: a card is answered, its rule offered and granted
   } finally { await f.done(); }
 });
 
+test('H-10 AC-1, AC-6: a hub that serves no more refuses a yes to a rule, a «Not now» and a rule taken back, and the same request sent again counts with the hub that serves; then both tell it as given', async () => {
+  for (const [what, body] of [['yes', { grant: true, words: WORDS, mark: 'm1' }], ['not now', { grant: false, mark: 'm1' }]] as const) {
+    const f = await fleet(), next = await world(f.w.dir, null, undefined, {}, { cards: {} });
+    try {
+      const id = await f.heard(asks('End w?', 's-n1'), 'end'), { base, cookie } = await owner(next);
+      const there = async (path: string, sent: object) => {
+        const r = await fetch(`http://${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify(sent) });
+        return { status: r.status, body: await r.json() as Record<string, unknown> };
+      };
+      f.w.hub.standby();
+      next.hub.activate();
+      const ELSEWHERE = { status: 503, body: { error: 'another hub serves now: ask again' } }, path = `/api/cards/${id}/rule`, back = `/api/rules/${id}/take-back`;
+      const rules = what === 'yes' ? 1 : 0, counted = (r: { status: number; body: object }) => [r.status, (r.body as Rules).rules?.length];
+      assert.deepEqual([await f.me('POST', path, body), await f.me('POST', path, body)], [ELSEWHERE, ELSEWHERE], what);
+      assert.deepEqual([counted(await there(path, body)), counted(await there(path, body)), counted(await f.me('POST', path, body))], [[200, rules], [200, rules], [200, rules]], what);
+      assert.equal(f.log(what === 'yes' ? 'audit.rule.grant' : 'audit.rule.decline').length, 1, 'given once');
+      if (what !== 'yes') continue;
+      const TAKEN = { status: 200, body: { rule: id, takenBack: true, underWay: 0 } };
+      assert.deepEqual(await f.me('POST', back, { mark: 'm2' }), ELSEWHERE);
+      assert.deepEqual([await there(back, { mark: 'm2' }), await there(back, { mark: 'm2' }), await f.me('POST', back, { mark: 'm2' })], [TAKEN, TAKEN, TAKEN]);
+      assert.equal(f.log('audit.rule.take-back').length, 1, 'taken back once');
+    } finally { await next.done(true); await f.done(); }
+  }
+});
+
 test('H-10 AC-2: a rule gives no power she has not: while she may end no worker none is offered, and one that stands says that it does nothing and asks', async () => {
   const f = await fleet({ drive: false });
   try {

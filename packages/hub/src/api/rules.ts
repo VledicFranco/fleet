@@ -21,14 +21,14 @@ export function held(c: Pick<Ctx, 'credential'>): HeldCredential {
 }
 
 export function ruleRoutes(r: Router, hub: Hub, rules: RuleDesk | null): void {
-  const answers = new Answers(hub);
+  const answers = new Answers(hub), serves = () => rulesOf(rules).mustServe();
   r.route('GET', '/api/rules', () => rulesOf(rules).list());
   r.route('POST', '/api/cards/:id/rule', (c) => answers.once(c, () => {
     if (typeof c.body.grant !== 'boolean') throw new HttpError(400, 'grant must be true or false');
     return c.body.grant ? rulesOf(rules).grant(c.params[0], c.body.words, held(c)) : rulesOf(rules).decline(c.params[0], held(c));
-  }, () => rulesOf(rules).list()), true);
+  }, () => rulesOf(rules).list(), serves), true);
   r.route('POST', '/api/rules/:id/take-back', (c) => {
     const takeBack = () => rulesOf(rules).takeBack(c.params[0], c.actor, held(c));
-    return answers.once(c, takeBack, takeBack); // again, it changes nothing
+    return answers.once(c, takeBack, takeBack, serves); // again, it changes nothing
   });
 }
