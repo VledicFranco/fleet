@@ -17,6 +17,8 @@ interface Stub extends PtyProcess { account: string; asked: string[]; written: s
 
 /** Claude Code's prompt box. */
 const BOX = `${'─'.repeat(60)}\r\n❯ \r\n${'─'.repeat(60)}`;
+/** Its question whether to trust its folder, before it is ready. */
+const TRUST = ' Quick safety check: Is this a project you created or one you trust?\r\n\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n\r\n enter to confirm · esc to cancel';
 const until = async (what: () => boolean, ms = 10_000) => { for (const t = Date.now(); !what() && Date.now() - t < ms;) await sleep(20); };
 
 /** A process that ends only where it `obeys`. Pids past any real one: a stop looks its pid up on the real computer. */
@@ -134,22 +136,22 @@ test('a stop that comes once the claude a handoff or a restart of the node takes
   const { all, spawner } = stubs(), f = fixture(spawner);
   try {
     /** A worker with a first prompt whose claude a handoff ends, and what `then` does in that very moment, as what that one started is still being ended. */
-    const leaving = async <T,>(name: string, then: (id: string) => T) => {
+    const leaving = async <T,>(name: string, then: (id: string) => T, screen = BOX) => {
       const { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name, prompt: 'build it' }), s = f.d.session(id), claude = all.at(-1)!;
       const moved = f.answer('session.handoff', { sessionId: id, toAccountId: 'acc_2' });
-      s.handleHook({ hook_event_name: 'SessionStart' });
-      claude.draw(BOX);
+      if (screen === BOX) s.handleHook({ hook_event_name: 'SessionStart' });
+      claude.draw(screen);
       await until(() => claude.asked.length > 0);
       claude.end();
-      assert.deepEqual([s.pty, s.info.state], [null, 'idle'], 'nothing is said of it: the next one takes its place');
+      assert.deepEqual([s.pty, s.info.state], [null, screen === BOX ? 'idle' : 'gate'], 'nothing is said of it: the next one takes its place');
       const started = all.length, exits = f.exits().length;
       return { id, s, started, exits, said: await Promise.all([then(id), moved]) };
     };
     const ended = { exitCode: 0, requested: true };
     const givenUp = async (id: string) => {
-      const said = () => f.of(id).filter((e) => e.kind.startsWith('session.initial-prompt')).map((e) => e.kind);
+      const said = () => f.of(id).filter((e) => e.kind.startsWith('session.initial-prompt')).map((e) => [e.kind, e.data]);
       await until(() => said().length > 0);
-      assert.deepEqual(said(), ['session.initial-prompt.skipped']);
+      assert.deepEqual(said(), [['session.initial-prompt.skipped', { reason: 'its session was stopped, or ended, before it went in' }]]);
     };
     const w = await leaving('stopped', (sessionId) => f.answer('session.kill', { sessionId }));
     assert.deepEqual(w.said.map((x) => (x.t === 'rpc.result' && !x.ok ? x.error : 'ok')), ['ok', 'the session was stopped during the handoff']);
@@ -160,13 +162,22 @@ test('a stop that comes once the claude a handoff or a restart of the node takes
     assert.equal((await f.answer('session.handoff', { sessionId: w.id, toAccountId: 'acc_2' })).ok, true, 'and it can be started again');
     assert.deepEqual([all.length, all.at(-1)!.account, w.s.info.state], [w.started + 1, 'acc_2', 'spawning']);
 
-    // The start on the other account failed, which ended the session: a stop after that has no other end to tell.
-    const lost = await leaving('lost', () => { fs.rmSync(f.work, { recursive: true }); });
-    assert.equal(lost.said[1].ok, false);
-    await givenUp(lost.id);
-    await lost.s.stop();
-    assert.deepEqual([lost.s.info.state, f.exits().length, f.said('session.start.failed').length], ['exited', lost.exits, 1]);
-    fs.mkdirSync(f.work);
+    // The start on the other account failed, which ended the session: a stop after that has no other end to tell. Its first prompt is given up in that moment, also
+    // where it still waited for its session to be idle: what is started there later is typed nothing of it.
+    for (const [n, screen] of [BOX, TRUST].entries()) {
+      const lost = await leaving('lost', () => { fs.rmSync(f.work, { recursive: true }); }, screen);
+      assert.equal(lost.said[1].ok, false);
+      await givenUp(lost.id);
+      await lost.s.stop();
+      assert.deepEqual([lost.s.info.state, f.exits().length, f.said('session.start.failed').length], ['exited', lost.exits, n + 1]);
+      fs.mkdirSync(f.work);
+      f.d.revive({ sessionId: lost.id });
+      lost.s.handleHook({ hook_event_name: 'SessionStart' });
+      all.at(-1)!.draw(BOX);
+      await until(() => lost.s.lastClass?.box === true);
+      await sleep(900);
+      assert.deepEqual([lost.s.info.state, all.at(-1)!.written], ['idle', []]);
+    }
 
     // A restart of the node takes it away: the next start does not bring it back.
     const { id } = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: 'restarted' }), s = f.d.session(id), before = f.exits().length;

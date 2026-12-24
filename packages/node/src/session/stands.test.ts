@@ -125,6 +125,21 @@ test('F13: what its turn does goes on under a question that stands there: a turn
   assert.deepEqual(told(w), ['idle', null, false]);
 });
 
+test('F13: a question that a start opens and Fleet does not know is told too; a menu over a session that is out of usage is not: that is what it waits for', async (t) => {
+  const [starts, limited] = [typed(t), typed(t)], real = Date.now;
+  await starts.s.stop({ replacing: true });
+  starts.s.start(true); // its start hook did not come yet
+  limited.s.markLimited('Usage limit reached');
+  assert.deepEqual([told(starts), told(limited)], [['spawning', null, false], ['limited', null, false]]);
+  for (const w of [starts, limited]) w.draw(KEY);
+  await until(() => [starts, limited].every((w) => w.s.lastClass?.offer === true));
+  Date.now = () => real() + STANDS_MS;
+  try { for (const w of [starts, limited]) w.draw(KEY); await until(() => starts.s.info.state === 'gate'); await sleep(300); } finally { Date.now = real; }
+  assert.deepEqual([told(starts), starts.s.base.state, told(limited)], [['gate', 'other', false], 'spawning', ['limited', null, false]]);
+  await box(starts);
+  await until(() => starts.s.info.state === 'idle');
+});
+
 test('F13: a limit, an end and another start leave nothing of it behind', async (t) => {
   for (const over of ['limited', 'exited', 'spawning'] as const) {
     const w = typed(t), real = Date.now;
