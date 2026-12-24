@@ -1654,7 +1654,7 @@ there or it takes a prompt, and then decides as above. A question that only stan
 
 **A handoff and prompts:** from the start of a handoff until the claude on the new account is started, no prompt goes in, whoever sends it, a note of Fleet's neither: 409 `a handoff of this session is already under way`, with
 nothing typed. One already being typed as the handoff begins goes with the claude that is stopped: if its Enter was not pressed yet it is not pressed any more, and the answer is `{accepted: false, cut: true}`, never
-`queued`, also where that claude just took it or had it in its queue. `cut` says that it is to be sent again. The owner's words are then back in the box they were sent from, the session page's or Lysica's (but not what
+`queued`, also where that claude just took it or had it in its queue, or where somebody typed behind it and Fleet still looks for what became of both. `cut` says that it is to be sent again. The owner's words are then back in the box they were sent from, the session page's or Lysica's (but not what
 answers a login's question), and `fleet_send_prompt` tells the supervisor to send hers again. A spawn's first prompt the node types again itself, once the session is idle on the new account; the event `session.initial-prompt`
 comes only then. No other is sent again because of it: not an accepted suggestion (it counts as accepted, and its event says to check the session), a rotation's resume prompt, a task's retry or a note of Fleet's (it counts as
 one that may be in). Known limits: keys typed into its terminal meanwhile still go into the claude that is stopped, and what they sent is cut with it. So is a prompt answered `queued` before the handoff began that still

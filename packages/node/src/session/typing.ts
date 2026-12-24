@@ -166,7 +166,8 @@ export class Typing {
     const left = async (): Promise<RpcResults['session.submit']> => {
       const sent = () => this.hers.sentByThem, stand = () => this.notes.box() === BOX_HAS_WORDS;
       if (sent() || this.notes.boxWithout()) await this.s.wait(() => settled() || (!sent() && stand()), THEIRS_MS);
-      if (taken() || this.s.pty() !== p || this.s.moved(p)) return { accepted: taken() && !this.s.moved(p) };
+      if (this.s.moved(p)) return { accepted: false, cut: true }; // theirs and hers went with the claude that is stopped (as below)
+      if (taken() || this.s.pty() !== p) return { accepted: taken() };
       // Sent by them while it works: it waits in Claude Code's queue, whose hook comes only as the turn ends. Said not sent, she would order it twice. (Words that
       // stand there with no key after that Enter are these: it was a new line.)
       if (sent() && !(stand() && sent() === 'sent') && (this.s.info().state === 'busy' || this.asking() !== null || this.notes.box() === BOX_QUEUED)) return { accepted: false, queued: true };

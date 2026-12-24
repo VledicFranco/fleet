@@ -50,6 +50,37 @@ test('where somebody types between its paste and its Enter, no Enter is pressed,
   }
 });
 
+test('where a handoff begins while Fleet still looks for what became of words that somebody typed behind, those went with the claude it stops: a retry, a brief and a prompt of Lysica\'s are each answered `cut`, so that they are sent again, and nothing is said not sent', async (t) => {
+  const hers = (c: Pick<Claude, 's'>) => c.s.submit(RETRY, { hers: true, wait: false });
+  // At work what somebody sent with an Enter of theirs waits in Claude Code's queue; at rest they cleared the box, and its hook could still come.
+  await Promise.all(([['sent', retry], ['sent', hers], ['cleared', retry], ['cleared', brief], ['cleared', hers]] as const).map(async ([did, send]) => {
+    const c = claude(t, { queue: true, echoMs: 60 });
+    await c.idle();
+    if (did === 'sent') c.turn('a report');
+    const sent = send(c);
+    await until(() => c.written.length > 0);
+    await owner(c, ' and');
+    await sleep(60);
+    await owner(c, did === 'sent' ? KEYS.enter : KEYS['ctrl-c']);
+    await sleep(2700);
+    c.s.handingOff = true;
+    c.s.set({});
+    assert.deepEqual([await sent, unsent(c)], [{ accepted: false, cut: true }, []], `${did}, ${send.name}`);
+  }));
+});
+
+test('a brief is not typed where somebody typed there while it waited for what Fleet itself had typed to show, though their keys left the box empty: whether they are at the terminal was looked at before that wait', async (t) => {
+  const w = typed(t);
+  w.draw(BOX);
+  await until(() => w.s.lastClass?.box === true && w.s.info.state === 'idle');
+  w.s.hers.typed(Date.now()); // an Enter of Fleet's own, say
+  const sent = brief(w);
+  await sleep(300);
+  w.s.write(KEYS.esc, { human: true });
+  await refused(sent, /^typing into its terminal is already under way: keys came in since this prompt was sent/);
+  assert.deepEqual(w.written, [KEYS.esc]);
+});
+
 test('one that nobody typed behind goes in as before; words of Fleet\'s whose Enter was lost are not Lysica\'s, and the next retry may join them', async (t) => {
   const w = typed(t), pasted = () => w.written.filter((x) => x === bracketedPaste(RETRY)).length;
   w.draw(BOX);
