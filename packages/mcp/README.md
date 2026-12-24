@@ -50,7 +50,8 @@ tools are left out, and stderr says so.
 and the tools that act answer with states, counts and identifiers only (`STATES_ONLY_TOOLS` in `@fleet/protocol`, which the
 hub's provenance gate counts as steering nothing): a session's name and folder through `asIdentifier` (null: withheld), a
 worker's own branch (N-7) only in its node's form, `fleet/` and a slug, through the same guard (else null), the
-tool a question asks for through `askedTool`, a release's changes and rollout as counts and states, a suggestion by id. Among
+tool a question asks for through `askedTool`, a tool counted by `fleet_counts` only where it is Claude Code's own or one this server has
+(`register.ts` keeps their names, the plugins' too; the rest is `other`), a release's changes and rollout as counts and states, a suggestion by id. Among
 the session tools, a worker's words (which website it wants to reach, too) come only through `fleet_last_message` and `fleet_read_screen`: Fleet's JSON first, then
 one JSON line each between two marks made for that answer, under a label that says they are data. Elsewhere they come
 labelled, not fenced, and counted all the same: `memory_search`'s hits hold a worker's replies word for word, and
@@ -79,7 +80,7 @@ every answer about a worker in its own worktree has its `branch` (null when it i
 Fleet's; when the list is asked and what a hub that is away means is in the spec («Plugins»).
 
 ## Inside
-`client.ts` (REST client and name resolution: `findSession`, `findSessionOrHeld`), `fence.ts` (the fence around words Fleet did not write), `register.ts` (the tool helper: JSON results, errors as tool errors) ←
+`client.ts` (REST client and name resolution: `findSession`, `findSessionOrHeld`), `fence.ts` (the fence around words Fleet did not write), `register.ts` (the tool helper: JSON results, errors as tool errors, and the names of all tools it put on a server) ←
 `tools.ts` (the fleet tool table), `studio.ts`, `memory.ts`, `tasks.ts`, `workstreams.ts`, `events.ts` (what other people wrote
 fenced and apart), `cards.ts` (asking by a decision card, and reading one: Fleet's record of it, its maker's words fenced, never what somebody outside wrote on it), `connections.ts` (the owner's accounts outside Fleet), `observe.ts` (what fails, in numbers) and `vault.ts` (the tools of each), `plugins.ts`
 (the relay of the plugins' tools) ← `main.ts` (process wiring and exit). `stub.testkit.ts` is what `tools.test.ts`,
@@ -91,7 +92,7 @@ probe sessions hidden, what sessions take (and a hub that cannot say), the statu
 browser, slug-only name and worktree (refused before anything starts on a Fleet that predates worktrees, or a git that cannot make one); `studio.test.ts`: references and `saveTo` refused
 before anything leaves the machine or is painted, the real extension, never overwriting; `plugins.test.ts`, through the real
 SDK: a plugin's tool listed with the hub's schema and called through the hub, a change told once, an impostor's name
-refused, a hub that is away or has no plugins; `observe.test.ts`: the days she asks for, whole, and only names in a name's form; `events.test.ts`: nothing from outside stands out of its fence, and a decision answers with ids
+refused, a hub that is away or has no plugins, its tools counted by name; `observe.test.ts`: the days she asks for, whole, and only names Fleet knows, the rest added up as `other`; `events.test.ts`: nothing from outside stands out of its fence, and a decision answers with ids
 and states alone; `cards.test.ts`: a card asked as she wrote it and answered with states alone, a card read by its id, how it ended and that the owner chose it, its maker's words only inside the fence, never its `outside`;
 `reads.test.ts`: a worker's screen and words only inside a fence made for that answer, a permission's
 question told whole there, as the hub serves it to that read (on a hub without the route, the fleet's state's copy), and answered as it was read, and a suggestion read once its session is gone; `states-only.test.ts`: every tool of `STATES_ONLY_TOOLS` against a hub
@@ -100,7 +101,8 @@ field but those it names with a reason (the hub's info, a TypeScript type, is pl
 owner's whole `Domain`), and a name or folder with no control, markup or invisible character, a sentence included, still shown:
 ADR-007's known gap, pinned. The walk runs a second time with a slug that names its field, which passes the guard: it may come
 out only at a session's name and folder, so a field shown through `asIdentifier` anywhere else fails. A worker's own branch
-comes out only in its node's form (`fleet/` and a slug), and in any other is withheld.
+comes out only in its node's form (`fleet/` and a slug), and in any other is withheld. What `fleet_counts` shows is held against words in the
+very form of each name, which the walk's plants do not have: they come out only where the hub alone writes (a feature, a route).
 `packages/e2e/tests/supervisor.spec.ts` and `lysica.spec.ts` drive the real server over stdio against a real hub (the
 latter with a fake Gemini), and `npm run e2e:live` lets a real Haiku supervisor use it.
 

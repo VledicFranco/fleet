@@ -38,7 +38,7 @@ export class Observe {
     if (e.kind === 'hook.PostToolUse' || e.kind === 'hook.PostToolUseFailure') this.used(e, e.kind === 'hook.PostToolUse');
   };
 
-  /** Only her own computer says what she used: another one's word on it would put names in what she reads. */
+  /** Only the computer that reports her session is heard; whoever holds the node token can report one (threat model T-2). */
   private used(e: FleetEvent, done: boolean): void {
     const s = e.sessionId ? this.hub.sessions.get(e.sessionId) : undefined;
     if (s?.role === 'supervisor' && s.nodeId === e.nodeId) this.count({ tools: [{ tool: countedName('tool', e.data.tool), done: done ? 1 : 0, failed: done ? 0 : 1 }] });

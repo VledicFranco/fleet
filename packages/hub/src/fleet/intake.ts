@@ -2,7 +2,7 @@
 // and logged (@fleet/protocol's DropLog): versions differ every day, since a release moves the hub first and never a Windows computer. An
 // inventory is read one session and one account at a time, so what is wrong with one costs no other, and it still names all the computer has.
 // Of events a computer tells only what happened on it, by nobody's name: who acted, a card's end and a release's are the hub's own to write.
-import { DropLog, NodeToHub, PROTOCOL_VERSION } from '@fleet/protocol';
+import { COMPUTER_EVENTS as ITS_EVENTS, DropLog, NodeToHub, PROTOCOL_VERSION } from '@fleet/protocol';
 import { unreadSession, type UnreadSession } from './unread.ts';
 
 type Refused = NonNullable<ReturnType<typeof NodeToHub.safeParse>['error']>;
@@ -11,9 +11,6 @@ type Inventory = Extract<NodeToHub, { t: 'inventory' }>;
 export interface Listed { accounts: ReadonlySet<string>; sessions: ReadonlySet<string>; unread: readonly UnreadSession[] }
 /** A message as the hub takes it. `session.unread`: a `session` that cannot be read, but for whose it is. */
 export type FromNode = Exclude<NodeToHub, Inventory> | (Inventory & { listed: Listed }) | { t: 'session.unread'; session: UnreadSession };
-
-/** The events a computer may write. Any other kind is the hub's own, and memory, cards and the owner's week act on those as things that were done. */
-const ITS_EVENTS = /^(?:hook|session|account|node)\./;
 
 /** A computer as the log names it: its name is its own text. */
 export const computer = (name: string): string => `computer ${JSON.stringify(name)}`;
@@ -57,6 +54,7 @@ export class Intake {
     if (m.t === 'hello' && m.protocol !== PROTOCOL_VERSION) this.log.once(computer(m.name), `${computer(m.name)} speaks version ${m.protocol} of the protocol and this hub version ${PROTOCOL_VERSION}: its link stays, and what this hub cannot read of it is left out and logged`);
     if (m.t !== 'event') return m;
     const { kind } = m.event;
+    // Any other kind is the hub's own, and memory, cards and the owner's week act on those as things that were done.
     if (ITS_EVENTS.test(kind)) return { ...m, event: { ...m.event, actor: 'system' } };
     this.log.once(`${from} (events it may not write)`, `${from} sent an event a computer may not write (only hook.*, session.*, account.* and node.*), so it is refused: ${/^[\w.-]{1,60}$/.test(kind) ? kind : 'one of no kind Fleet has'}`);
     return null;

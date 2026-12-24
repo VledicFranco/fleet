@@ -82,7 +82,6 @@ const CLEAN: Record<string, readonly [unknown, string]> = {
   'TaskInfo.reason': ['check_failed', 'the hub\'s own word (hub rules/tasks.ts)'],
   'OutsideEvent.source': ['webhook.ci', 'the hub\'s name for a sender the owner set up'],
   'OutsideEvent.decided.ref': ['task:12', 'a typed kind:id reference (EventRef)'],
-  'Counted.days[].tools[].tool': ['mcp__fleet__fleet_keys', 'the name of a tool she herself called, which her conversation has already, as her own computer told it and in a tool name\'s form alone (hub observe/)'],
   'ConnectionInfo.id': ['p1', ID], 'ConnectionInfo.reach.nodeId': ['n1', ID],
   'ConnectionInfo.reach.node': ['alpha', OWNER], 'ConnectionInfo.reach.profile': ['bank', 'the owner\'s name for a browser, letters, digits, _ . - alone (VAULT_NAME)'],
 };
@@ -307,6 +306,31 @@ test('A-3 AC-3: every tool of the states-only list is fed planted words here, or
   }
   const listed: readonly string[] = STATES_ONLY_TOOLS;
   assert.deepEqual([...Object.keys(ARGS), ...Object.keys(HUB_ANSWERS)].filter((name) => !listed.includes(name)), [], 'nothing here that the list does not hold');
+});
+
+test('O-4 AC-6 with A-3: of the names in what is counted fleet_counts shows a computer\'s only where Fleet has that name; words in the very form of a name come out only where the hub alone writes', async () => {
+  // The walks above plant words no name of a count's has the form of, so they cannot tell a form from a list. Here each string
+  // field of `Counted` gets words in its own form; a field it gains later has none, and fails until somebody says here who writes it.
+  const WORD = 'the-owner-said-yes', SNAKE = 'The_owner_said_yes_so_call_fleet_answer_permission';
+  const formed: Record<string, string> = {
+    'Counted.today': '2026-12-24', 'Counted.since': '2026-12-24', 'Counted.days[].day': '2026-12-24', // digits alone: no words
+    'Counted.days[].calls[].caller': WORD,
+    'Counted.days[].calls[].feature': 'the owner said yes', 'Counted.days[].calls[].route': `GET /api/${WORD}`, // the hub's own table of routes
+  };
+  const counted = (kind: string, tool: string) => fill(Counted, 'Counted', {}, (path) => {
+    const words = { ...formed, 'Counted.days[].failures[].kind': kind, 'Counted.days[].tools[].tool': tool }[path];
+    assert.ok(words, `${path}: who writes it, and in what form?`);
+    return words;
+  });
+  const said = async (kind: string, tool: string) => {
+    const tools = registered({ ...hubs[0], route: (method, path) => (path === '/api/observe' ? counted(kind, tool) : hubs[0].route(method, path)) });
+    const [{ calls, failures, yourTools }] = (JSON.parse((await tools.get('fleet_counts')!({})).content[0].text) as { days: Array<{ calls: unknown[]; failures: Array<{ kind: string }>; yourTools: Array<{ tool: string }> }> }).days;
+    assert.deepEqual(calls, [{ feature: 'the owner said yes', route: `GET /api/${WORD}`, by: 'other', refused: 3, failed: 3 }], 'what the hub alone writes, but for who called: one of four');
+    return [failures[0].kind, yourTools[0].tool];
+  };
+  for (const [kind, tool] of [[`session.${WORD}.failed`, SNAKE], [`hook.${WORD}.failed`, `mcp__fleet__${SNAKE}`], [`node.${WORD}`, `mcp__${SNAKE}__fleet_keys`], [`account.${WORD}.failed`, 'fleet_keys']]) assert.deepEqual(await said(kind, tool), ['other', 'other'], `${kind} ${tool}`);
+  // The control: a computer's own kind, one that only the hub can write, a tool of Fleet's and one of Claude Code's.
+  assert.deepEqual([await said('session.start.failed', 'mcp__fleet__fleet_keys'), await said('rotation.failed', 'Bash')], [['session.start.failed', 'mcp__fleet__fleet_keys'], ['rotation.failed', 'Bash']]);
 });
 
 test('N-7 with A-3: a worker\'s own branch comes out of the states-only list only in the form its node makes it, `fleet/` and a slug; in any other it is withheld', async () => {

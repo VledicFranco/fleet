@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { STATES_ONLY_TOOLS, type Counted } from '@fleet/protocol';
-import { registerObserveTools } from './index.ts';
+import { registerFleetTools, registerObserveTools } from './index.ts';
 import { fakeServer, stubClient, type Calls, type Reply } from './stub.testkit.ts';
 
 const counted: Counted = { today: '2026-12-24', since: '2026-12-20', days: [
@@ -14,7 +14,7 @@ const counted: Counted = { today: '2026-12-24', since: '2026-12-20', days: [
 function asked(reply: Reply = () => ({ status: 200, data: counted })) {
   const calls: Calls = [];
   const { tools, shapes, described, server } = fakeServer();
-  registerObserveTools(server as never, stubClient(calls, reply));
+  for (const register of [registerObserveTools, registerFleetTools]) register(server as never, stubClient(calls, reply));
   const call = async (args: Record<string, unknown> = {}) => { const out = await tools.get('fleet_counts')!(args); return { failed: out.isError === true, text: out.content[0].text }; };
   return { calls, call, takes: (args: object) => z.object(shapes.get('fleet_counts')!).safeParse(args).success, says: described.get('fleet_counts')! };
 }
@@ -40,6 +40,14 @@ test('O-4 AC-6: only names of Fleet\'s own come through, whatever a hub answers,
     { day: null, calls: [{ feature: 'other', route: 'other', by: 'other', refused: 0, failed: 1 }], failures: [{ kind: 'other', times: 1 }], yourTools: [{ tool: 'other', done: 1, failed: 0 }] },
   ] });
   assert.ok((STATES_ONLY_TOOLS as readonly string[]).includes('fleet_counts'));
+});
+
+test('O-4 AC-5 AC-6: a tool that is neither this server\'s nor Claude Code\'s own, and a failure no computer of Fleet\'s tells of, count under one other, none lost and the most first', async () => {
+  const tools = [{ tool: 'mcp__fleet__fleet_keys', done: 5, failed: 0 }, { tool: 'other', done: 3, failed: 0 }, { tool: 'mcp__elsewhere__fleet_keys', done: 1, failed: 1 }, { tool: 'Bash', done: 1, failed: 0 }, { tool: 'mcp__fleet__do_this', done: 0, failed: 1 }];
+  const failures = [{ kind: 'node.update.failed', times: 3 }, { kind: 'session.do-this.failed', times: 2 }, { kind: 'other', times: 2 }, { kind: 'hook.do-this.failed', times: 1 }];
+  const [day] = JSON.parse((await asked(() => ({ status: 200, data: { ...counted, days: [{ ...counted.days[1], tools, failures }] } })).call()).text).days;
+  assert.deepEqual(day.yourTools, [{ tool: 'other', done: 4, failed: 2 }, { tool: 'mcp__fleet__fleet_keys', done: 5, failed: 0 }, { tool: 'Bash', done: 1, failed: 0 }]);
+  assert.deepEqual(day.failures, [{ kind: 'other', times: 5 }, { kind: 'node.update.failed', times: 3 }]);
 });
 
 test('O-4 AC-5: a hub from before it is said to count nothing yet, any other refusal in the hub\'s words; and she is told what must not be added up', async () => {

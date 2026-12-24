@@ -216,6 +216,8 @@ export const FleetEvent = z.object({
 });
 export type FleetEvent = z.infer<typeof FleetEvent>;
 export type NewFleetEvent = Omit<FleetEvent, 'id'>;
+/** The kinds of event a computer may write; the hub refuses any other from one (its fleet/intake.ts). */
+export const COMPUTER_EVENTS = /^(?:hook|session|account|node)\./;
 
 /**
  * How far the one who wrote a text could be trusted then (the harness's integrity): `principal` is the owner; `model`

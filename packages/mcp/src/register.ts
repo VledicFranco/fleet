@@ -8,9 +8,18 @@ export const fail = (e: unknown) => ({ isError: true, content: [{ type: 'text' a
 
 export type Tool = <S extends z.ZodRawShape>(name: string, description: string, shape: S, fn: (a: z.objectOutputType<S, z.ZodTypeAny>) => Promise<unknown>) => void;
 
+const offered = new WeakMap<McpServer, Set<string>>();
+/** The names of the tools `server` has or had: its own, and the plugins' (plugins.ts). A tool of this server's that is not here is none (observe.ts). */
+export function offers(server: McpServer): Set<string> {
+  const names = offered.get(server) ?? new Set<string>();
+  offered.set(server, names);
+  return names;
+}
+
 export function registrar(server: McpServer): Tool {
   const register = server.tool.bind(server) as unknown as (name: string, description: string, shape: z.ZodRawShape, cb: (args: Record<string, unknown>) => Promise<unknown>) => void;
   return (name, description, shape, fn) => {
+    offers(server).add(name);
     register(name, description, shape, async (args) => { try { return text(await fn(args as never)); } catch (e) { return fail(e); } });
   };
 }

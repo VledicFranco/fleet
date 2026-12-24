@@ -1339,28 +1339,32 @@ How long the owner looked at Fleet, what was asked of them and what the supervis
 
 ## What fails, in numbers (O-4)
 What the hub answered with an error, what Fleet could not do and which tools the supervisor used, counted by day. Code:
-`packages/hub/src/observe/` ([why](../packages/hub/src/observe/README.md)), shapes in `packages/protocol/src/observe.ts`. The owner and the supervisor read it, she with `fleet_counts`, and
-nothing of it leaves the hub.
+`packages/hub/src/observe/` ([why](../packages/hub/src/observe/README.md)), shapes in `packages/protocol/src/observe.ts`. The owner and the supervisor alone read it, she with `fleet_counts`, so what
+she asked for stands in her conversation with Claude; no outside analytics service gets any of it.
 - **`calls`:** every answer of the API's (`/api/…`) with an error status, by `feature` (the hub's own name for the part, `packages/hub/src/api/features.ts`),
   `route` (its pattern: `POST /api/sessions/:id/keys`) and `caller`: `refused` for a 4xx or a 503, `failed` for any other 5xx. An address that is no route
   counts under `none`, and the page's login as `POST /api/login` of no feature. `caller` is who the credential makes them, also where the route is not theirs: `human`, `supervisor`,
   `system` (a session with its vault token), or `nobody` (no credential the hub takes, and every signed route). Nothing else of a call is kept: no id, no address as it was sent, no
   word of what was asked or answered.
-- **`failures`:** every event whose kind ends in `.failed`, by `kind`.
+- **`failures`:** every event whose kind ends in `.failed`, by `kind`. A computer can write any kind of `hook.*`, `session.*`, `account.*` and `node.*`, so of those only what Fleet's own
+  code there tells of keeps its name (`account.refresh.failed`, `node.update.failed`, `session.start.failed`), and another counts as `other`.
 - **`tools`:** every tool call of a supervisor's session that ended, by the tool's name: `done` (`hook.PostToolUse`) or `failed` (`hook.PostToolUseFailure`). Only the
-  computer her session is on is heard. A tool of hers that the hub refused is in `calls` and in `tools`: the two are never added up.
+  computer that reports her session is heard. It is counted under any name in a tool's form, and `fleet_counts` shows her only the names Fleet knows: Claude Code's own tools
+  (`askedTool`) and those her `fleet` server has, the plugins' too; every other is in its `other`, as a name in the right form can still be somebody's words (A-3). A tool of hers that the hub refused is in `calls` and in `tools`: the two are never added up.
 - **A day** is the owner's, in the time zone their page last said (UTC until then, and on a hub without plugins), by the hub's clock as it hears. `today` goes on; `since` is the first day anything was
-  counted, of those kept (null: nothing was), and no day before it is answered, as nothing is known of it. Days are kept for 90 days.
+  counted, of those kept (null: nothing was), and no day before it is answered, as nothing is known of it. Days are kept for 90 days. When
+  their zone moves back over a midnight, what was counted under the later date is answered from when that date comes again (until then `since` can be after `today`).
 - **A day holds 200 rows of each list;** what comes under one more name counts as `other` (a call keeps its feature and its caller), and so does a name that has not the form
   of one (`COUNTED_NAMES`).
-- **`observe.errors`** `{day, feature | failure, times}` is written once a day for a feature whose calls failed ten times that day, and for a kind of event that came ten times. Refusals never
-  count for it, nor does `other`. The page shows it in the list of events; no card, toast or prompt comes of it.
+- **`observe.errors`** `{day, feature | failure, times}` is written once a day for a feature whose calls failed ten times that day, and for a kind of event that came ten times; `times` is how many there were when it was
+  written. Refusals never count for it, nor does `other`. The page shows it in the list of events; no card, toast or prompt comes of it.
 - **Kept** through `db.state` (`observe.days`, ADR-016). Counts wait in memory and are written every ten seconds, as the hub stands by, as it stops, and after its last answer: a hub
   that is killed loses the last ten seconds at most. During a release both hubs count, and add to the same days; until it writes, what one counted is not in what the other answers. A count that cannot be written is
   one line in the log, is tried again, and changes no answer.
 - **What it does not see:** the page's own files, a WebSocket refused at its upgrade, a request the HTTP parser refused, a caller who hung up before any answer, an answer that began well and
   broke off, and a tool call of hers whose end Claude Code tells of by no hook. What a computer tells twice, because it was killed before it knew it was heard, counts
-  twice. Whatever holds a node's token, and on her computer any session, can forge what is counted of her tools, and a node the kinds of `session.*`, `account.*` and `node.*` ([threat model](standards/threat-model.md) T-2, T-4).
+  twice. Whoever holds the node token can forge the numbers of her tools (by a session of hers it reports) and of the failures a computer tells of, and so can any session on her computer
+  those of her tools ([threat model](standards/threat-model.md) T-2, T-4); neither can put a word of its own into what `fleet_counts` shows.
 
 ## Browser WebSocket `/ws`
 

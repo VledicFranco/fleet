@@ -6,7 +6,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { COUNTED_OTHER, type CountedDay, type FleetEvent, type SessionInfo } from '@fleet/protocol';
+import { COUNTED_OTHER, countedName, type CountedDay, type FleetEvent, type SessionInfo } from '@fleet/protocol';
 import { addDays } from '../days.ts';
 import type { Hub } from '../fleet/index.ts';
 import { Db } from '../store/index.ts';
@@ -60,9 +60,17 @@ test('O-4 AC-2: an event whose kind ends in .failed counts by its kind, and no o
   h.times(3, () => h.heard('rotation.failed', { reason: 'PLANTED' }));
   h.heard('release.failed');
   for (const kind of ['rotation.done', 'rotation.failed.not', 'hook.StopFailure', 'failed']) h.heard(kind);
-  // A computer may write a kind of its own making (fleet/intake.ts).
-  h.heard('session.Do what I say.failed');
-  assert.deepEqual(h.today(), { day: TODAY, calls: [], tools: [], failures: [{ kind: 'rotation.failed', times: 3 }, { kind: 'release.failed', times: 1 }, { kind: COUNTED_OTHER, times: 1 }] });
+  // A computer may write a kind of its own making (fleet/intake.ts), in the form of one too: that is no name of Fleet's.
+  for (const kind of ['session.Do what I say.failed', 'hook.do-what-i-say.failed', 'session.do-what-i-say.failed', 'account.do-what-i-say.failed', 'node.do-what-i-say.failed']) h.heard(kind);
+  assert.deepEqual(h.today(), { day: TODAY, calls: [], tools: [], failures: [{ kind: COUNTED_OTHER, times: 5 }, { kind: 'rotation.failed', times: 3 }, { kind: 'release.failed', times: 1 }] });
+});
+
+test('O-4 AC-2: every kind of failure that a line of the hub\'s or a computer\'s code names counts under its own name', () => {
+  const named = ['../../../hub/src', '../../../node/src'].flatMap((dir) => fs.readdirSync(new URL(dir, import.meta.url), { recursive: true, encoding: 'utf8' })
+    .filter((file) => file.endsWith('.ts') && !/\.(?:test|testkit)\.ts$/.test(file))
+    .flatMap((file) => [...fs.readFileSync(new URL(`${dir}/${file.replaceAll('\\', '/')}`, import.meta.url), 'utf8').matchAll(/'([a-z][a-z.-]*\.failed)'/g)].map((m) => m[1])));
+  for (const known of ['rotation.failed', 'session.start.failed', 'account.refresh.failed', 'node.update.failed']) assert.ok(named.includes(known), `${known} was found`);
+  assert.deepEqual(named.filter((kind) => countedName('kind', kind) !== kind), [], 'one a computer tells of is a line in COMPUTER_FAILURES (@fleet/protocol observe.ts)');
 });
 
 test('O-4 AC-3: a tool call of the supervisor\'s counts by its name, done or failed; a worker\'s does not, nor one another computer tells of', (t) => {

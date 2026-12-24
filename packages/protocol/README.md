@@ -49,7 +49,7 @@ when the two disagree, this package wins.
     media store and the supervisor's studio tools share (ADR-005);
   - what a node's sessions take (`src/resources.ts`, O-12): `ResourceReading`, its message `ResourcesMessage` and `NodeResources`.
   - the owner's week (`src/measure.ts`, H-12): `Looked` and `LookReport` as a page sends them, `MeasuredWeek` and `Measured` as the hub answers;
-  - what fails, in numbers (`src/observe.ts`, O-4): `Counted` and its `CountedDay` as the hub keeps and answers them, and the form each name must have (`countedName`);
+  - what fails, in numbers (`src/observe.ts`, O-4): `Counted` and its `CountedDay` as the hub keeps and answers them, and what counts as a name (`countedName`: its form, and of a computer's failures the ones Fleet has);
   - the workstream (`src/workstreams.ts`, A-21): `Workstream`, `WorkstreamEntry`, `WorkstreamSource`, `WaitsFor`, `WAIT_KINDS`, `ENTRY_KINDS` and
     `ADDED_KINDS`, the kinds a request may add;
   - the commander's persona (`src/persona.ts`, V-10, ADR-023): `Persona` (what the owner may set), `SavedPersona` (one of

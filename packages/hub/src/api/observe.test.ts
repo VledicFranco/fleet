@@ -96,10 +96,10 @@ test('O-4 AC-2 AC-3: what a computer tells of over its link counts: a tool call 
   const tells = (kind: string, tool = 'mcp__fleet__fleet_keys') => n.send({ t: 'event', event: { kind, at, sessionId: 's-n1', data: { tool } } });
   tells('hook.PostToolUse', 'Edit');
   n.session('busy', { role: 'supervisor' });
-  for (const kind of ['hook.PreToolUse', 'hook.PostToolUse', 'hook.PreToolUse', 'hook.PostToolUseFailure', 'session.start.failed']) tells(kind);
+  for (const kind of ['hook.PreToolUse', 'hook.PostToolUse', 'hook.PreToolUse', 'hook.PostToolUseFailure', 'session.start.failed', 'session.start.failed', 'hook.do-what-i-say.failed']) tells(kind);
   await n.heard();
   const { calls, failures, tools } = (await counted()).days[0];
-  assert.deepEqual({ calls, failures, tools }, { calls: [], failures: [{ kind: 'session.start.failed', times: 1 }], tools: [{ tool: 'mcp__fleet__fleet_keys', done: 1, failed: 1 }] });
+  assert.deepEqual({ calls, failures, tools }, { calls: [], failures: [{ kind: 'session.start.failed', times: 2 }, { kind: 'other', times: 1 }], tools: [{ tool: 'mcp__fleet__fleet_keys', done: 1, failed: 1 }] });
 });
 
 test('O-4 AC-5: the owner and the supervisor read as many days as they ask for, up to ninety, and nobody else any', async (t) => {

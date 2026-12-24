@@ -10,7 +10,8 @@ the shapes and the form of every name `@fleet/protocol`'s `observe.ts`, the cont
 «What fails, in numbers».
 
 ## Boundary
-It is told what happened and changes nothing but its own numbers, and nothing of it leaves the hub. Of a call it is given its
+It is told what happened and changes nothing but its own numbers. The owner and the supervisor read them (she in her conversation with
+Claude), and no outside service gets any. Of a call it is given its
 route's own pattern, its feature, who called and the status, never the request: there is no id, address or word to keep. It acts on
 nothing it counts, and asks nobody.
 
@@ -25,9 +26,13 @@ is), file (`db.state`: `observe.days`) and `announce`, the zone the owner is in 
   the same transaction as the count that reached it: of two hubs on one file one tells it, and after a restart nobody again.
 - **A day is the owner's,** by the zone their page last said, and a count's day is decided as it is counted, not as it is written.
 - **Two hundred names.** Routes, kinds and tools are few, and their names are Fleet's and Claude Code's. Should something make up
-  names, the day stays small: one more than two hundred counts as `other`. A call keeps its feature then, so what a feature failed is always whole.
-- **A name has a form** (`COUNTED_NAMES`). A computer writes some kinds of event and names her tools, and she reads the names as
-  Fleet's own: what is not in the form counts as `other`. Only her own computer's word is taken for what she used.
+  tools, the day stays small: one more than two hundred counts as `other`. A call keeps its feature then, so what a feature failed is always whole.
+- **A name is one Fleet knows, or `other`.** What is not in a name's form is none (`COUNTED_NAMES`). A form alone still lets a slug of
+  somebody's words through, and a computer writes some kinds of event and names her tools: of the failures it can write, only those Fleet's
+  own code there tells of keep their name (`countedName`), and which tools there are is known where they are offered, so `fleet_counts` puts
+  the unknown ones under `other` (`packages/mcp/src/observe.ts`).
+- **Whose word it is.** Only the computer that reports her session is heard on what she used. Whoever holds the node token can report a
+  session of hers, and so forge these numbers (threat model T-2), as any session on her computer can (T-4).
 
 ## Inside
 `counts.ts` (how a day adds up, what is told; pure) ← `observe.ts` (what is heard and kept). What was counted waits in memory at most

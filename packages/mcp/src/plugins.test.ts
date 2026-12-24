@@ -7,6 +7,8 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import type { FleetClient } from './client.ts';
+import { registerObserveTools } from './observe.ts';
 import { relayPluginTools, type HubCalls } from './plugins.ts';
 import { registrar } from './register.ts';
 
@@ -22,7 +24,7 @@ async function world(answer: (method: string, path: string, body: unknown, timeo
   client.setNotificationHandler(ToolListChangedNotificationSchema, async () => { changed++; });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(a), client.connect(b)]);
-  return { client, relay, changed: () => changed, done: async () => { relay.stop(); await client.close(); } };
+  return { server, hub, client, relay, changed: () => changed, done: async () => { relay.stop(); await client.close(); } };
 }
 const said = (r: unknown) => (r as { content: Array<{ text: string }> }).content[0].text;
 
@@ -39,6 +41,23 @@ test('a plugin\'s tool is listed with the hub\'s schema beside Fleet\'s own, and
   assert.equal(said(await w.client.callTool({ name: 'calendar_agenda', arguments: { date: '2026-12-19' } })), 'Facts: 2 events');
   assert.deepEqual(calls, [['/api/plugins/tools/calendar_agenda', { input: { date: '2026-12-19' } }, 15_000]]);
   assert.equal(JSON.parse(said(await w.client.callTool({ name: 'fleet_status', arguments: {} }))).ok, true, 'Fleet\'s own still answer');
+  await w.done();
+});
+
+test('O-4 AC-5: a plugin\'s tool counts under its own name in fleet_counts from when the hub lists it, also once it is gone', async () => {
+  let listed: unknown[] = [];
+  const tools = [{ tool: 'mcp__fleet__calendar_agenda', done: 2, failed: 0 }];
+  const w = await world((_method, path) => (path === '/api/observe' ? { today: '2026-12-24', since: '2026-12-24', days: [{ day: '2026-12-24', calls: [], failures: [], tools }] } : { tools: listed }));
+  registerObserveTools(w.server, w.hub as FleetClient);
+  const used = async () => (JSON.parse(said(await w.client.callTool({ name: 'fleet_counts', arguments: {} }))) as { days: Array<{ yourTools: unknown }> }).days[0].yourTools;
+  await w.relay.refresh();
+  assert.deepEqual(await used(), [{ ...tools[0], tool: 'other' }], 'a name no plugin has could be anybody\'s words');
+  listed = [agenda];
+  await w.relay.refresh();
+  assert.deepEqual(await used(), tools);
+  listed = [];
+  await w.relay.refresh();
+  assert.deepEqual([(await w.client.listTools()).tools.map((t) => t.name), await used()], [['fleet_status', 'fleet_counts'], tools]);
   await w.done();
 });
 

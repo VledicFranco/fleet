@@ -6,7 +6,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { PluginTool, PluginToolAnswer } from '@fleet/protocol';
 import type { FleetClient } from './client.ts';
-import { fail, text } from './register.ts';
+import { fail, offers, text } from './register.ts';
 
 const ASK_EVERY_MS = 30_000;
 /** Past the tool's own deadline on the hub, so the hub's words arrive instead of a timeout here. */
@@ -61,6 +61,7 @@ export function relayPluginTools(server: McpServer, client: HubCalls, o: { log?:
     if (now === known) return;
     known = now;
     tools = next;
+    for (const t of next) offers(server).add(t.name);
     if (server.isConnected()) server.sendToolListChanged();
   };
   const timer = setInterval(() => void refresh(), ASK_EVERY_MS);
