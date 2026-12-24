@@ -54,7 +54,7 @@ test('the event desk is there with the webhook source behind it: a sender in the
   }
 });
 
-test('H-10 AC-1, AC-2: the rule desk is there over the hub\'s own cards: it offers what their answer allows, and asks about a worker whose own card waits', async () => {
+test('H-10 AC-1, AC-2: the rule desk is there over the hub\'s own cards: it offers what their answer allows, and asks about a worker whose own card waits, or whose work a restart cut', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-parts-'));
   const db = new Db(dir);
   const config = readHubEnv({ FLEET_HUB_DATA: dir, FLEET_VAULT_KEY: 'file', FLEET_MEMORY: 'off', FLEET_LYSICA_KEEP: 'off', FLEET_PLUGINS: 'off' }, false);
@@ -77,6 +77,11 @@ test('H-10 AC-1, AC-2: the rule desk is there over the hub\'s own cards: it offe
     assert.equal(rules.grant(offer.id, offer.words, 'page-cookie').rules.length, 1);
     const act = () => rules.act(proposal.act, 'api-token', () => {});
     assert.deepEqual(await act(), { uncovered: 'in-use' }, 'its computer is away: nothing else keeps it');
+    const cuts = db.state('cuts', (v) => v);
+    cuts.set('w1', { event: 1, at: '', heard: 0, nodeId: 'n1', cut: 'turn', since: null, phase: 'asked' });
+    assert.deepEqual(await act(), { uncovered: 'asked' });
+    cuts.delete('w1');
+    assert.deepEqual(await act(), { uncovered: 'in-use' });
     cards.ask({ ...question, what: 'May I go on?' }, 'human', 'w1');
     assert.deepEqual(await act(), { uncovered: 'asked' });
   } finally {

@@ -18,7 +18,7 @@
 1. **A closed list.** A rule names an act Fleet knows, never words. The first and only kind is `session.stop`: end an idle worker of one domain. A new
    kind is a new decision of the owner's. Money, a message in the owner's name, what cannot be undone and a login outside have no rule until H-11.
 2. **Every rule has its whole limit:** idle for at least 12 hours (to 720), at most 10 in 24 hours, at most 90 days. All rules together
-   do no more than 10 in 24 hours, for a domain has a rule of its own and the owner was told of ten workers a day, whatever the domain. One without its limit is refused, and one found without it does nothing.
+   do no more than 10 in 24 hours, for a domain has a rule of its own, and the owner was told of ten workers a day and nothing of domains. One without its limit is refused, and one found without it does nothing.
 3. **Fleet writes the rule's words**, from the act, the domain's name and the limit. The owner grants exactly those; if they would read otherwise, the rule stops and the owner is asked.
 4. **The credential decides who:** the supervisor drafts on a card of hers, and may take a rule back. She never grants, widens or renews one.
 5. **A rule spares the question and gives no power:** arbitration, the gate and the drive switch decide about the act as they do without a rule. Where she may not do it, the owner is

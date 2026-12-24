@@ -42,8 +42,8 @@ export function desk(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-rules-')
       hub.sessions.set(id, s);
       return s;
     },
-    /** What its computer says each session takes, in % of a core; null: its first reading. */
-    takes: (cpu: Record<string, number | null>) => hub.resources.take('n1', { at: iso(), tookMs: 1, node: { memMb: 1, totalMb: 2, cpuPct: 1, cores: 8, sessionsMb: 1, limitMb: null }, sessions: Object.entries(cpu).map(([sessionId, cpuPct]) => ({ sessionId, memMb: 1, cpuPct, procs: 1 })) }),
+    /** What its computer says each session takes, in % of a core; null: its first reading. `at`: when, by that computer's clock. */
+    takes: (cpu: Record<string, number | null>, at = iso()) => hub.resources.take('n1', { at, tookMs: 1, node: { memMb: 1, totalMb: 2, cpuPct: 1, cores: 8, sessionsMb: 1, limitMb: null }, sessions: Object.entries(cpu).map(([sessionId, cpuPct]) => ({ sessionId, memMb: 1, cpuPct, procs: 1 })) }),
     /** Lysica's act on a worker, as her card names it. */
     act: (session = 's1', allow: (s: SessionInfo) => void = () => {}) => w.rules.act({ kind: 'session.stop', option: 'end', session }, 'api-token', allow),
     /** The owner's switch, as its route sets it. */

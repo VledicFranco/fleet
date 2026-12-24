@@ -45,5 +45,11 @@ export class UnreadSessions {
   /** What its computer last told of this one that could not be read, whether or not the hub knows it from before. */
   told(sessionId: string): UnreadSession | undefined { return this.listed.find((s) => s.id === sessionId); }
 
+  /** Whether its computer has told of this one again since, in a way this hub cannot read: what the hub has of it may be over. In doubt it has. */
+  since(s: Pick<SessionInfo, 'id' | 'updatedAt'>): boolean {
+    const told = this.told(s.id);
+    return told !== undefined && !(Date.parse(told.updatedAt ?? '') < Date.parse(s.updatedAt));
+  }
+
   has(sessionId: string): boolean { return this.all().some((s) => s.id === sessionId); }
 }

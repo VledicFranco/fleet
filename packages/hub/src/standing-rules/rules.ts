@@ -147,26 +147,33 @@ export interface Seen {
   /** What was done in the last 24 hours, under rules of this kind and domain and under all there are. */
   used: number;
   usedByAll: number;
-  /** Its state, and since when; undefined: its computer does not say. */
-  state: string;
+  /** Its state; undefined: its computer has told of it since in a way this hub cannot read. */
+  state: string | undefined;
+  /** Since when, by its computer's clock; undefined: that does not say. */
   stateAt: string | undefined;
+  /** When its computer last said what its sessions take, by the same clock; undefined: it has not (nor is `cpuPct` known then). */
+  readAt: string | undefined;
   /** Something is on its way there, or the owner writes (fleet/note.ts `noteRefusal`). */
   hindered: boolean;
   /** A move to another account was asked for a moment ago: its computer may not have said yet that it starts there. */
   moving: boolean;
   tasked: boolean;
-  /** A card about it waits, what becomes of its cut work is not settled, or the owner chose otherwise on a card (`holdsBack`). */
+  /** A card about it waits or a prompt for it does, what becomes of its cut work is not settled, or the owner chose otherwise on a card (`holdsBack`). */
   asked: boolean;
   /** What it takes of one core with all it started, by its computer's last word; null or undefined: not known. */
   cpuPct: number | null | undefined;
 }
+
+/** Idle for so long by the hub's clock, and by the computer's own, which says since when: either may be hours off. */
+const idleFor = ({ now, state, stateAt, readAt }: Seen, ms: number): boolean =>
+  state === 'idle' && [now, readAt === undefined ? now : Date.parse(readAt)].every((at) => at - Date.parse(stateAt ?? '') >= ms);
 
 /** Why the owner is asked although this rule stands, or null: it covers the act. */
 export function whyAsk(rule: Pick<Kept, 'limit' | 'words'>, seen: Seen): RuleWhy | null {
   if (!rule.limit) return 'no-limit';
   if (seen.words === null || seen.words !== rule.words) return 'changed';
   if (seen.used >= rule.limit.perDay || seen.usedByAll >= RULES_PER_DAY) return 'used-up';
-  if (seen.state !== 'idle' || !(seen.now - Date.parse(seen.stateAt ?? '') >= rule.limit.idleHours * HOUR_MS)) return 'not-idle';
+  if (!idleFor(seen, rule.limit.idleHours * HOUR_MS)) return 'not-idle';
   if (seen.tasked) return 'task';
   if (seen.asked) return 'asked';
   if (seen.hindered || seen.moving) return 'in-use';

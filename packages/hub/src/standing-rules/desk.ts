@@ -13,11 +13,11 @@ import type { FeatureState } from '../store/index.ts';
 import { bars, endOf, holdsBack, keyOf, NO_BAR, offeredUntil, readKept, ruled, RULES, spent, standingFor, stands, usedLately, whyAsk, type Bar, type Kept, type Proposal } from './rules.ts';
 import { ruleWords } from './words.ts';
 
-/** What it asks of others (parts.ts binds them): it writes no card, and knows neither tasks nor cut work. */
+/** What it asks of others (rule-ports.ts binds them): it writes no card, and knows neither tasks nor cut work. */
 export interface RulePorts {
   /** The card by this id, or null when none is kept. */
   card(id: string): DecisionCard | null;
-  /** Whether something about this session is not settled: a card of its own waits, for the owner or for the session to hear, or what becomes of work that a restart cut there (cuts/). */
+  /** Whether something about this session is not settled: a card of its own waits, for the owner or for the session to hear, a prompt for it waits for the owner's yes, or what becomes of work that a restart cut there (cuts/). */
   waits(sessionId: string): boolean;
   /** Has its computer end this session, as whoever presses Stop does (tasks/ `stopSession`). It is sent before this returns. */
   stop(s: SessionInfo): Promise<unknown>;
@@ -202,12 +202,13 @@ export class RuleDesk {
   }
 
   private whyAsk(k: Kept, s: SessionInfo, all: All): RuleWhy | null {
-    const takes = this.hub.resources.latest().find((n) => n.nodeId === s.nodeId)?.sessions.find((x) => x.sessionId === s.id);
+    const reading = this.hub.resources.latest().find((n) => n.nodeId === s.nodeId);
     return whyAsk(k, {
-      now: this.now(), words: k.limit && this.words(k, k.limit), used: usedLately(all, k, this.now()), usedByAll: usedLately(all, null, this.now()), state: s.state, stateAt: s.stateAt,
+      now: this.now(), words: k.limit && this.words(k, k.limit), used: usedLately(all, k, this.now()), usedByAll: usedLately(all, null, this.now()),
+      state: this.hub.unread.since(s) ? undefined : s.state, stateAt: s.stateAt, readAt: reading?.at,
       hindered: noteRefusal(this.hub, s) !== null, moving: this.moving(s), tasked: this.hub.db.tasks.bySession(s.id) !== null,
       asked: this.port.waits(s.id) || [...all.values()].some((r) => holdsBack(r) && r.about.some((w) => w.session === s.id)),
-      cpuPct: takes?.cpuPct,
+      cpuPct: reading?.sessions.find((x) => x.sessionId === s.id)?.cpuPct,
     });
   }
 

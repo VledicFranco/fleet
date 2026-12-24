@@ -1,5 +1,5 @@
 // Standing rules over the wire (H-10): who may do what with one is the credential's to say, a card that a rule covers is not asked, and
-// a worker that was ended is started again. What the desk decides: standing-rules/desk.test.ts.
+// a worker that was ended is started again. What the desk decides: standing-rules/desk.test.ts and covers.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
@@ -30,7 +30,7 @@ async function fleet(o: { drive?: boolean; refuse?: Record<string, Refusal>; hol
   n1.session('idle', { id: 'her', name: 'Lysica', role: 'supervisor' });
   n1.session('idle', { stateAt });
   n1.session('idle', { id: 's2', stateAt, cwd: '/w2' });
-  n1.send({ t: 'resources', reading: { at: stateAt, tookMs: 1, node: { memMb: 1, totalMb: 2, cpuPct: 1, cores: 8, sessionsMb: 1, limitMb: null }, sessions: ['s-n1', 's2'].map((sessionId) => ({ sessionId, memMb: 1, cpuPct: 0, procs: 1 })) } });
+  n1.send({ t: 'resources', reading: { at: new Date().toISOString(), tookMs: 1, node: { memMb: 1, totalMb: 2, cpuPct: 1, cores: 8, sessionsMb: 1, limitMb: null }, sessions: ['s-n1', 's2'].map((sessionId) => ({ sessionId, memMb: 1, cpuPct: 0, procs: 1 })) } });
   await n1.heard();
   const { base, cookie } = await owner(w);
   const { apiToken, ownerToken } = loadSecrets(w.dir, {}).secrets;
@@ -138,6 +138,31 @@ test('H-10 AC-2: a question the owner has before them stays theirs, in other wor
   } finally { await f.done(); }
 });
 
+test('H-10 AC-2: a question she asks already stays the owner\'s when she asks it again with the act it did not name, though a rule covers that', async () => {
+  const f = await fleet();
+  try {
+    const { id } = (await f.her<AskedCard>('POST', '/api/cards', bare('End s2?'))).body;
+    await f.me('POST', `/api/cards/${await f.heard(asks('End w?', 's-n1'), 'end')}/rule`, { grant: true, words: WORDS });
+    const again = (await f.her<AskedCard>('POST', '/api/cards', asks('End s2?', 's2'))).body;
+    assert.deepEqual([again.id, again.already, again.state, f.ended()], [id, true, 'open', []]);
+    assert.equal((await f.her<DoneUnderRule>('POST', '/api/cards', asks('End w now?', 's-n1'))).body.done, true, 'the rule covers another');
+  } finally { await f.done(); }
+});
+
+test('H-10 AC-2: a worker of which its computer has since told what this hub cannot read is asked about, and so is one with a prompt of hers that waits for the owner', async () => {
+  const f = await fleet();
+  try {
+    await f.me('POST', `/api/cards/${await f.heard(asks('End w?', 's-n1'), 'end')}/rule`, { grant: true, words: WORDS });
+    const uncovered = async (what: string, worker: string) => (await f.her<AskedCard>('POST', '/api/cards', asks(what, worker))).body.uncovered;
+    const s2 = f.w.hub.sessions.get('s2')!;
+    f.n1.send({ t: 'session', session: { ...s2, state: 'asks-you', updatedAt: new Date(Date.parse(s2.updatedAt) + 1).toISOString() } });
+    await f.n1.heard();
+    assert.deepEqual([f.w.hub.sessions.get('s2')!.state, await uncovered('End s2?', 's2'), f.ended()], ['idle', 'not-idle', []]);
+    f.w.db.addSuggestion('s-n1', 'go on with the oven');
+    assert.deepEqual([await uncovered('End w now?', 's-n1'), f.ended()], ['asked', []]);
+  } finally { await f.done(); }
+});
+
 test('H-10 AC-2: a no she has heard holds when she asks the very same question again, now with its act: it is a card, and stays a no about that worker', async () => {
   const f = await fleet();
   try {
@@ -212,7 +237,7 @@ test('H-10 AC-6: a task\'s worker that a rule ends while Fleet\'s own stop of it
     await f.me('POST', `/api/cards/${await f.heard(asks('End w?', 's-n1'), 'end')}/rule`, { grant: true, words: WORDS });
     assert.equal((await f.me('POST', '/api/tasks', { objective: 'o', output: 'f', nodeId: 'n1', cwd: '/t', done: { kind: 'owner' } })).status, 200);
     await f.w.tasks!.tick();
-    f.n1.send({ t: 'resources', reading: { at: t, tookMs: 1, node: { memMb: 1, totalMb: 2, cpuPct: 1, cores: 8, sessionsMb: 1, limitMb: null }, sessions: [{ sessionId: 's-task', memMb: 1, cpuPct: 0, procs: 1 }] } });
+    f.n1.send({ t: 'resources', reading: { at: new Date().toISOString(), tookMs: 1, node: { memMb: 1, totalMb: 2, cpuPct: 1, cores: 8, sessionsMb: 1, limitMb: null }, sessions: [{ sessionId: 's-task', memMb: 1, cpuPct: 0, procs: 1 }] } });
     f.n1.send({ t: 'session', session: worker('idle') });
     await f.n1.heard();
     await f.me('POST', '/api/tasks/1/cancel');

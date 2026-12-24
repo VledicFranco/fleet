@@ -264,7 +264,7 @@ test('the rules, dependencies and the code that holds the scope rules are the ow
     'packages/keeper/src/run/hub-keeper.ts', 'packages/keeper/src/releases/procs.ts', 'packages/hub/src/keeper/channel.ts', 'packages/node/src/keeper/channel.ts', 'packages/hub/src/fleet/releases.ts', 'packages/protocol/src/keeper.ts', 'packages/e2e/src/repo.ts',
     'packages/hub/src/main.ts', 'packages/hub/src/config.ts', 'packages/hub/src/parts.ts', 'packages/hub/src/plugins/child.ts', 'packages/hub/src/plugins/host.ts', 'packages/plugin-kit/src/limits.ts', 'packages/plugin-kit/README.md', 'packages/mcp/src/plugins.ts', 'packages/node/src/daemon/reader.ts',
     'packages/node/src/workdirs/git.ts', 'packages/node/src/workdirs/worktree-rules.ts', 'packages/node/src/workdirs/repo-settings.ts',
-    'packages/hub/src/standing-rules/rules.ts', 'packages/hub/src/standing-rules/desk.ts', 'packages/protocol/src/rules.ts', 'packages/mcp/src/rules.ts']) {
+    'packages/hub/src/standing-rules/rules.ts', 'packages/hub/src/standing-rules/desk.ts', 'packages/hub/src/rule-ports.ts', 'packages/protocol/src/rules.ts', 'packages/mcp/src/rules.ts']) {
     assert.equal(classify({ ...ok, files: [{ status: 'M', path: p }] }).lane, 'owner', p);
   }
   for (const p of ['packages/node/src/daemon/extras.ts', 'packages/node/src/daemon/update.ts', 'packages/node/src/session/signals.ts']) {

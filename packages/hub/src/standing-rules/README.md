@@ -30,8 +30,8 @@ that one has done nothing, and all else, the hub reads from its own records.
 
 ## Ports
 The hub (`fleet/`: sessions, resources, domains, events, pages, `rpc`, and `noteRefusal`: whether something is on its way into a session), arbitration (`rules/`), its file through
-`db.state('rules.standing', …)` (ADR-016), the clock, and three things it asks of others (`RulePorts`, bound in `parts.ts`; none of them knows of rules): a card by its id; whether
-something about a session waits, a card of its own (`cards/`) or what becomes of work a restart cut (`cuts/`); and to stop one, the way everybody's stop goes (`tasks/` `stopSession`).
+`db.state('rules.standing', …)` (ADR-016), the clock, and three things it asks of others (`RulePorts`, bound in [`../rule-ports.ts`](../rule-ports.ts), which the api folder's tests run too; none of them knows of rules): a card by its id; whether
+something about a session waits, a card of its own (`cards/`), a prompt that waits for the owner's yes, or what becomes of work a restart cut (`cuts/`); and to stop one, the way everybody's stop goes (`tasks/` `stopSession`).
 
 ## Domain
 - **A closed list.** `RULE_KINDS` has one kind, `session.stop`: end an idle worker of one domain. `PROTECTED_KINDS` (money, a message in the owner's name, what
@@ -50,8 +50,8 @@ something about a session waits, a card of its own (`cards/`) or what becomes of
   heard or not. If they chose any option but the yes to the act, the owner is asked again, and that no is kept for the worker she names now too. Which option was the yes, that card's own record
   says; without one (it named no act, or its record is spent) the option they chose must have the label that the yes has now, and any other counts as a no: one card more is
   the cheaper mistake. A later yes to the question lets a rule cover the next worker she asks it for, never one that a no is kept for.
-- **Every doubt asks** (`whyAsk`): the worker is not idle, not for long enough, or its computer does not say since when; a task has it; a card about it waits, or
-  the owner chose otherwise on one; a restart cut its work, and what becomes of that is open or was left there; something is on its way in, a move to another account was asked for
+- **Every doubt asks** (`whyAsk`): the worker is not idle, not for long enough by the hub's clock or by its computer's own, or its computer does not say since when, or has told of it since in a way this
+  hub cannot read (one gone back to an older release); a task has it; a card about it or a prompt for it waits, or the owner chose otherwise on one; a restart cut its work, and what becomes of that is open or was left there; something is on its way in, a move to another account was asked for
   a moment ago (until its computer says that it starts there it reads as idle as before), or the owner writes there; what it started takes more than a tenth of a core, or nobody can say what it takes.
 - **The use is written before the act is sent**, in one transaction with its audit, and never given back, whatever came of the act: `perDay` is the most that is
   tried in 24 hours, also across a rule taken back and granted anew. A worker that is being ended is not ended twice.
@@ -65,8 +65,8 @@ rule's too. One that offers no rule and holds no worker back is dropped at the n
 What narrows a rule later goes in `limit`, which an older release reads whole or not at all: never beside it, where it would be missed.
 
 ## Verification
-[`desk.test.ts`](desk.test.ts): each criterion of H-10 on a real hub and its file, with every reason to ask, two hubs on one file, a rule
-taken back between the look and the act, and records an older or newer release wrote. [`../api/rules.test.ts`](../api/rules.test.ts): the same over HTTP with
+[`desk.test.ts`](desk.test.ts): each criterion of H-10 on a real hub and its file, two hubs on one file, a rule
+taken back between the look and the act, and records an older or newer release wrote; [`covers.test.ts`](covers.test.ts): every reason to ask, and the owner's no. [`../api/rules.test.ts`](../api/rules.test.ts): the same over HTTP with
 real credentials. `packages/e2e/tests/rules.spec.ts`: from the first question to taken back, in the page, against fake-claude.
 
 ## Observability
@@ -78,7 +78,8 @@ Events: `rule.refused` (a rule stands and the owner is asked: `why`), `rule.fail
 the owner said in the conversation, on a card that was not hers, or on one of hers that did not name this worker (`act`), unless she asks that very question again for this one
 while the desk of cards keeps the card (it goes only once 200 others ended later). In other words, or after that, Lysica's charter alone holds her to such a no.
 Which option of a card is the yes to its act is her word. How long a worker
-has done nothing is its computer's word (`stateAt`). A restart of its Fleet keeps it (`@fleet/node`'s `IdleSince`), but a Fleet from before H-10, or one restarted again while
+has done nothing is its computer's word (`stateAt`), so a clock there that was hours behind and was put right while the worker stood idle makes it idle for longer than it was. A computer on an older Fleet, which
+a release does not move on Windows, says less: not that a restart cut the worker's work (from before ADR-035), nor that it stands at a question only its terminal shows; there it reads as idle. A restart of its Fleet keeps it (`@fleet/node`'s `IdleSince`), but a Fleet from before H-10, or one restarted again while
 the worker still starts, begins anew: then the owner is asked, and the log says `not-idle`. A record this release cannot read does nothing and is on no list.
 
 ## Documentation

@@ -18,8 +18,9 @@ import { MediaStore, PersonaFile } from './lysica/index.ts';
 import { geminiEmbedder, MemoryFeed } from './memory/index.ts';
 import { PluginHost, PLUGINS, ReaderDesk } from './plugins/index.ts';
 import { WorkstreamReminders } from './reminders/index.ts';
+import { rulePorts } from './rule-ports.ts';
 import { RuleDesk } from './standing-rules/index.ts';
-import { stopSession, TaskRunner } from './tasks/index.ts';
+import { TaskRunner } from './tasks/index.ts';
 import { ClockSource, openMeteo, TIME_PLACE_FILE, TimePlaceFile, WeatherSource } from './time-place/index.ts';
 import { SessionGrants } from './vault/index.ts';
 import { WebhookSource } from './webhook/index.ts';
@@ -47,9 +48,7 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
   // Tasks (RFC 002 A-4): briefs handed to workers, outcomes decided by their done-checks.
   const tasks = new TaskRunner(hub, hub.db.tasks, { held: (id) => cuts.holds(id) });
   // What they said yes to for the next ones too (H-10): it reads the cards, and the cards know nothing of it.
-  const rules = new RuleDesk(hub, {
-    card: (id) => cards.find(id), waits: (id) => cuts.holds(id) || cards.shown().some((c) => c.asker.sessionId === id), stop: (s) => stopSession(hub, tasks.workers, s),
-  });
+  const rules = new RuleDesk(hub, rulePorts(hub, cards, cuts, tasks.workers));
   // What Lysica needs to go on when Claude Code starts her conversation (A-17): her computer asks for it, or her tool does.
   // What the owner's tray shows is in it: the decision cards, and of the plugins the board's lines that ask the owner.
   const digest = new Digest(hub, feed?.store ?? null, { cards: { unanswered: () => waitingCards(cards.open()) }, plugins: () => plugins.host?.state() ?? [] });
