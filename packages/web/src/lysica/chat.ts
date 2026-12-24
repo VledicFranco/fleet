@@ -5,7 +5,7 @@
 // need: safe markdown blocks, a reply as plain lines, what goes with words that were said, speech text, speech chunks. Pure.
 import type { FleetEvent } from '@fleet/protocol';
 import { EVENTS_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords, RESTART_NOTE } from '@fleet/protocol/browser';
-import { noAnswer } from '../data/index.ts';
+import { unanswered } from '../data/index.ts';
 
 /** The node keeps a prompt's first 2000 and a reply's first 4000 characters in its hook events (node/session/signals.ts). */
 export const PROMPT_CAP = 2000;
@@ -185,7 +185,7 @@ export function refusedEvent(body: unknown): number | null {
 }
 
 /** What a toast says when sending her a message failed with `e`; the reason stands under it. */
-export const unsent = (e: unknown): string => (noAnswer(e) ? 'Your message may not have arrived' : 'Your message was not sent');
+export const unsent = (e: unknown): string => (unanswered(e) ? 'Your message may not have arrived' : 'Your message was not sent');
 
 /** The newest reply's id, or 0. */
 export const lastReplyId = (items: ThreadItem[]): number => items.reduce((m, i) => (i.kind === 'her' ? Math.max(m, i.id) : m), 0);

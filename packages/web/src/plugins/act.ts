@@ -2,7 +2,7 @@
 // item, a link (opened in a tab of its own, with no way back to this page), and the one button that mends a connection.
 import { useSyncExternalStore } from 'react';
 import type { CardAction, PluginCard } from '@fleet/protocol';
-import { errorText, noAnswer, notAnswered, pluginsApi, ui, type Press } from '../data/index.ts';
+import { errorText, notAnswered, pluginsApi, ui, unanswered, type Press } from '../data/index.ts';
 import { connectionPath, navigate, type Fix } from '../kit/index.ts';
 
 export const openLink = (href: string): void => { window.open(href, '_blank', 'noopener,noreferrer'); };
@@ -56,7 +56,7 @@ export async function logIn(id: string): Promise<void> {
 }
 
 /** What a toast says of a «Read now» that failed: it answered nothing. */
-export const notRead = (e: unknown): string => (noAnswer(e) ? 'It may not have been read' : 'It was not read');
+export const notRead = (e: unknown): string => (unanswered(e) ? 'It may not have been read' : 'It was not read');
 
 /** `says`: of a failure; it is an answer to what the connection asked, unless told otherwise. */
 export async function mend(id: string, fix: Fix, says = notAnswered): Promise<void> {

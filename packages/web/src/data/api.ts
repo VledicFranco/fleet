@@ -11,14 +11,13 @@ export class ApiError extends Error {
   }
 }
 
-/** Nobody answered: the network, the hub's computer or its proxy. Whether what was asked was done is not known. */
+/** Nobody answered: the network, the hub's computer or its proxy. */
 const NO_ANSWER = 'Fleet is out of reach: nothing came back.';
-/** Whether a request failed that way: who says so must not say that it was not done. */
-export const noAnswer = (e: unknown): boolean => e instanceof Error && e.message === NO_ANSWER;
 
 /**
  * Whether a request failed with nobody saying what became of it, so that what it asked may be done all the same: no answer, a proxy's in
  * the hub's place, or the hub's that it lost the session's computer over it (hub errors.ts: any other refusal of a computer's did nothing).
+ * Who tells of it must not say then that it was not done: a start, a login, an answer, a message to her.
  */
 export function unanswered(e: unknown): boolean {
   if (!(e instanceof ApiError)) return true;

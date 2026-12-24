@@ -84,6 +84,12 @@ test('an answer that nothing came back for is not said to have failed: it may ha
     put('fetch', async () => { throw new TypeError('Failed to fetch'); });
     await p.tap('yes');
     assert.deepEqual([ui.get().toasts.at(-1)?.title, ui.get().toasts.at(-1)?.body], ['Your answer may not have arrived', 'Fleet is out of reach: nothing came back.']);
+    // Nor does the hub know, where it lost the session's computer over it or never heard back from it.
+    for (const [status, error] of [[503, 'node disconnected'], [504, 'node rpc session.answer timed out']] as const) {
+      put('fetch', async () => new Response(JSON.stringify({ error }), { status }));
+      await p.tap('yes');
+      assert.deepEqual([ui.get().toasts.at(-1)?.title, ui.get().toasts.at(-1)?.body], ['Your answer may not have arrived', error]);
+    }
   } finally { put('fetch', was); await p.close(); }
 });
 

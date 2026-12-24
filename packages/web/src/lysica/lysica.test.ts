@@ -6,7 +6,7 @@ import type { FleetEvent } from '@fleet/protocol';
 import { NOTE_OPENING } from '@fleet/protocol/browser';
 import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, newestId, plainText, refusedEvent, safeImage, speechChunks, speechText, stillPending, threadFrom, unsent, withoutToasted, withSaid, withSent, withUnsent, type Pending, type ThreadItem } from './chat.ts';
 import { stillOf } from './still.ts';
-import { post, type LysicaManifest } from '../data/index.ts';
+import { ApiError, post, type LysicaManifest } from '../data/index.ts';
 import { isNight, moodFor, pickMood, replyMood, stickerFor, HOLD_MS, SLEEP_AFTER_MS, type MoodInput } from './mood.ts';
 
 const ev = (id: number, kind: string, data: Record<string, unknown>) => ({ id, kind, data, at: `2026-12-12T00:00:${String(id).padStart(2, '0')}Z`, sessionId: 'l' }) as FleetEvent;
@@ -192,7 +192,8 @@ test('a message nothing came back for may have arrived, and its toast does not s
   const was = globalThis.fetch;
   Object.assign(globalThis, { fetch: async () => { throw new TypeError('Load failed'); } });
   try { assert.equal(await post('/api/sessions/l/prompt').catch(unsent), 'Your message may not have arrived'); } finally { globalThis.fetch = was; }
-  assert.equal(unsent(new Error('It asks for a permission: answer that first')), 'Your message was not sent');
+  assert.equal(unsent(new ApiError(409, 'It asks for a permission: answer that first', null)), 'Your message was not sent');
+  assert.equal(unsent(new ApiError(503, 'node disconnected', null)), 'Your message may not have arrived', 'her computer was lost over it');
 });
 
 test('the thread: prompts, her acts and replies, and a message of the owner\'s refused with nothing typed, in event order, once each', () => {
