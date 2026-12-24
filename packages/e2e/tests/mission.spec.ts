@@ -402,17 +402,20 @@ test.describe('in use, one test after another on the same fleet', () => {
       await picture(p, `tray-open-${name}.png`);
       await c.close();
     }
+    await page.getByTestId('needs-you-toggle').tap();
+    await expect(tray.locator('.decision')).toHaveCount(1);
     for (let left = 2; left >= 0; left--) {
       const yes = tray.getByTestId('quick-approve').first();
       await yes.scrollIntoViewIfNeeded();
       const at = (await yes.boundingBox())!, x = at.x + at.width / 2, y = at.y + at.height / 2;
-      // Tapped again because nothing seemed to happen: the next question was never read, and is not answered by it.
+      // Tapped again because nothing seemed to happen: folded, the next question comes under the finger, was never read, and is not answered by it.
       const again = left === 2 && await tapsAgain(page, x, y);
       await yes.tap();
       if (again) {
-        await again();
+        expect(await again(), 'taps that met the next question').toBeGreaterThan(0);
         await page.waitForTimeout(1500);
         expect((await fleet.state()).sessions.filter((s) => s.pendingPermission).length, 'the two that were not read still ask').toBe(2);
+        await page.getByTestId('needs-you-toggle').tap();
       }
       if (left) await expect(tray.locator('.decision')).toHaveCount(left);
     }

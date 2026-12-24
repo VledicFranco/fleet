@@ -129,18 +129,23 @@ export async function swipe(page: Page, on: Locator, by: number, from = 0): Prom
 /**
  * From the next click on, keeps tapping the answer that lies at `x`, `y` until 300 ms after the tray's next question took the place
  * of the one before (it takes no tap for 450, kit/moved.ts). In the page, so that no tap comes later than it means to on a busy
- * computer. The answer waits until it is over.
+ * computer. What it gives waits until it is over, and says how many of those taps met an answer of that next question.
  */
-export async function tapsAgain(page: Page, x: number, y: number): Promise<() => Promise<void>> {
+export async function tapsAgain(page: Page, x: number, y: number): Promise<() => Promise<number>> {
   const taps = await page.evaluateHandle(({ x, y }) => {
-    const asked = () => document.querySelectorAll('[data-testid="needs-you"] .decision').length, before = asked();
-    const over = new Promise<void>((done) => document.addEventListener('click', () => {
-      let came = 0;
-      const t = setInterval(() => {
-        if (!came && asked() < before) came = performance.now();
-        if (came && performance.now() - came > 300) { clearInterval(t); done(); return; }
-        document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-testid^="quick-"]')?.click();
-      }, 50);
+    const tray = document.querySelector('[data-testid="needs-you"]')!, asks = () => tray.querySelector<HTMLElement>('.decision')?.dataset.key, before = asks();
+    const over = new Promise<number>((done) => document.addEventListener('click', () => {
+      let came = 0, met = 0;
+      const tap = () => {
+        if (came && performance.now() - came > 300) { clearInterval(t); drawn.disconnect(); done(met); return; }
+        const answer = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-testid^="quick-"]');
+        if (came && answer) met++;
+        answer?.click();
+      };
+      // Told in the step in which the page is changed: counted from there, no tap comes after the 450 ms.
+      const drawn = new MutationObserver(() => { if (!came && asks() !== before) { came = performance.now(); tap(); } });
+      drawn.observe(tray, { childList: true, subtree: true });
+      const t = setInterval(tap, 50);
     }, { once: true }));
     return { over };
   }, { x, y });
