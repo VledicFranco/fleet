@@ -208,12 +208,13 @@ After a press on what stands beside a field that was written in (Send, Stop, Pai
   steps that came one after another («3 steps»), which a tap opens. A step that failed or was not allowed is said on the closed row too. At its end stands what it does now or waits for. The
   answers to what it asks stay over it; on a phone one that comes while the page is scrolled a little moves the conversation down and is in sight, and from further down «Show it» goes to it.
   - Its side says whose words they are, to a screen reader a name («Prompt», «Claude»); a time that the line before says already is not said again, and an error is its own words.
-  - It says only what is known. Nobody is named as the sender of a prompt. A step reads as done once it ended; where several of one tool ran together and one failed, it says that one of
-    them did. Words that Fleet has only the beginning of say so. Loading, a conversation that did not load (with «Try again»), an empty one and one whose words were not kept each say what is so.
+  - It says only what is known. Nobody is named as the sender of a prompt. A step reads as done once it ended; where several of one tool ran together, or one never said that it ended, it says that nothing tells
+    which of them did, or which failed or was not allowed, and one that failed before the steps that stand there is told as that. A tool of an MCP server is «server: tool», never in Fleet's own words. Words that Fleet has only the beginning of say so. Loading, a conversation that did not load (with «Try again»), an empty one and one whose words were not kept each say what is so.
   - Known limits, for it is made of Claude Code's hooks alone: Claude's words before the end of its turn, and what a step gave back, stand only in the terminal; of an older prompt it has the first
     2,000 characters and of an older answer the first 4,000; the newest 400 events are read, and what lies before them is not shown, which it says.
 - **«Chat» and «Terminal» are two views of the same session**, and the prompt box is one for both. The page opens on the one the owner chose last, at first the chat; on the terminal where
-  only that can answer what the session asks. Once it is open only the owner changes it: a question for the terminal that comes later is said over the conversation, with «Open the terminal», which counts for this page alone.
+  only that can answer what the session asks, also a question of Claude's with answers of its own to choose from, which comes as a permission. Once it is open only the owner changes it: a question for the terminal that comes later is said over the conversation, with «Open the terminal», which counts for this page alone.
+  That keys may be lost stays said in both, until the owner goes on typing in the terminal or leaves the page.
   A login's page and Lysica's own session's are the terminal, with no switch: her conversation is on her page. The switch is quiet, for the colour belongs to an answer or a prompt.
 - On a computer a session's page is as high as its panel, and the column at its side scrolls by itself, with one scroll bar. The conversation, or its
   terminal, takes the room that the keys and the prompt box leave, so both are in sight with it. While it asks something in a
@@ -226,7 +227,7 @@ After a press on what stands beside a field that was written in (Send, Stop, Pai
   Stop was: a session stopped with two presses stays stopped, and in the list.
 - **A session that ended is quiet**: no keys, nothing to set, no prompt box unless words were left in it, which then stands there also where its terminal does not. What it said and did
   is there, with what can still be done with it, and its terminal only when something is left on that.
-- The last answer has a card of its own beside the terminal; with the conversation only where that has no answer in what it could read. What a session was told last is two lines under it, and where they cut it a tap opens the rest. A last answer
+- The last answer has a card of its own beside the terminal; with the conversation only where that has no answer, or not what the session was told last, in what it could read. What a session was told last is two lines under it, and where they cut it a tap opens the rest. A last answer
   too long for its place is faded where it goes on.
 - **The keys and the prompt box are one piece at the foot of a narrow panel**, whole and in sight as the page opens and until the
   timeline, which stands below them, is scrolled to: neither ever lies over the other. On a phone the last answer and the prompt box come first: the terminal's end is under

@@ -10,7 +10,7 @@ export { LysicaView } from './LysicaView.tsx';
 export { Dock } from './Dock.tsx';
 export { DriveWarning, LysicaFace } from './Face.tsx';
 export { Rich } from './Thread.tsx';
-export { actOf, bareTool, PROMPT_CAP, REPLY_CAP } from './chat.ts';
+export { actOf, PROMPT_CAP, REPLY_CAP, serverTool } from './chat.ts';
 export { Before, useReading } from './reading.tsx';
 export { useHistory } from './useHistory.ts';
 export { herSession, HISTORY, isLysica } from './her.ts';

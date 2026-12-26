@@ -1,23 +1,27 @@
 // A worker's conversation, as its session's page opens (UX.md, «A session's page is a conversation»): what it was told on the right, what Claude answered on the left, and between
 // them what it did, folded, one row for the steps that came one after another. Its words are only text to the page (Rich): no HTML of theirs reaches it, and a link says its host.
-import { memo, useMemo, useRef } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { useOnItsWay } from '../data/index.ts';
 import { AnswerButton, asksItsFolder, Icon, useLost, whenText } from '../kit/index.ts';
 import { Before, HISTORY, PROMPT_CAP, REPLY_CAP, Rich, useHistory, useReading } from '../lysica/index.ts';
-import { stepText, turnsFrom, withWhole, type Step, type Turn } from './turns.ts';
+import { reused, stepText, turnsFrom, withWhole, type Step, type Steps as Run, type Turn } from './turns.ts';
 
 export interface Talk { turns: Turn[]; load: ReturnType<typeof useHistory>['shown']['load']; /** Something was said before the first of these. */ more: boolean; again: () => void }
 
 /** What the page has of its conversation while that is on show (`on`). */
 export function useTalk(s: SessionInfo, on: boolean): Talk {
   const { shown, live, again } = useHistory(on ? s.id : null);
-  const turns = useMemo(() => turnsFrom([...shown.events, ...shown.came, ...live], s.cwd), [shown.events, shown.came, live, s.cwd]);
-  return { turns: useMemo(() => withWhole(turns, s), [turns, s.lastPrompt, s.lastMessage]), load: shown.load, more: shown.events.length >= HISTORY, again };
+  const made = useMemo(() => turnsFrom([...shown.events, ...shown.came, ...live], s.cwd), [shown.events, shown.came, live, s.cwd]);
+  const had = useRef<Turn[]>([]), turns = useMemo(() => reused(had.current, withWhole(made, s)), [made, s.lastPrompt, s.lastMessage]);
+  had.current = turns;
+  return { turns, load: shown.load, more: shown.events.length >= HISTORY, again };
 }
 
-/** Its terminal alone can answer what it asks: a menu, another folder, a setup screen. */
-export const asksInTerminal = (s: SessionInfo): boolean => s.state === 'gate' && !asksItsFolder(s);
+/** It asks the owner to choose among answers of Claude's own: it comes as a permission, and the node finds no yes among them (@fleet/claude, `answerKey`). It is the one tool of which the page can tell that. */
+const asksToChoose = (s: SessionInfo): boolean => s.state === 'awaiting-permission' && s.pendingPermission?.tool === 'AskUserQuestion';
+/** Its terminal alone can answer what it asks: a menu, another folder, a setup screen, a question with answers of its own. */
+export const asksInTerminal = (s: SessionInfo): boolean => (s.state === 'gate' && !asksItsFolder(s)) || asksToChoose(s);
 
 const count = (n: number, what: string) => (n ? ` · ${n} ${what}` : '');
 /** What is known of a step beside what it was. `now`: Claude is still at this run of them. */
@@ -25,18 +29,25 @@ function known(s: Step, now: boolean): string | null {
   if (s.state === 'failed') return 'failed';
   if (s.state === 'denied') return 'not allowed';
   if (s.state === 'over') return null;
+  if (s.state === 'maybe') return 'may have ended';
   if (now) return s.asked ? 'asked for permission' : 'under way';
   return s.asked ? 'asked for permission; nothing says that it ran' : 'nothing says that it ended';
 }
 
-function Steps({ t, now }: { t: Extract<Turn, { kind: 'steps' }>; now: boolean }) {
-  const { steps, failed } = t, of = (state: Step['state']) => steps.filter((s) => s.state === state).length, bad = of('failed') + failed.length;
+const each = (all: readonly string[]) => [...new Set(all)].join(', ');
+function Steps({ t, now }: { t: Run; now: boolean }) {
+  const { steps, failed, denied, before } = t, of = (state: Step['state']) => steps.filter((s) => s.state === state);
+  const bad = of('failed').length + failed.length, maybe = of('maybe');
+  const old = before.length ? <span className="chat-bad">{steps.length ? ' · ' : ''}{before.length} from before failed</span> : null;
   return (
     <details className="chat-steps" data-testid="chat-steps">
-      <summary><Icon name="chevron" size={14} /><span className="min0">{steps.length ? `${steps.length} step${steps.length === 1 ? '' : 's'}` : 'A step'}{steps.length ? <span className={bad ? 'chat-bad' : ''}>{count(bad, 'failed')}</span> : <span className="chat-bad"> failed</span>}{count(of('denied'), 'not allowed')}</span></summary>
+      <summary><Icon name="chevron" size={14} /><span className="min0">{steps.length > 0 && <>{steps.length} step{steps.length === 1 ? '' : 's'}<span className="chat-bad">{count(bad, 'failed')}</span>{count(of('denied').length + denied.length, 'not allowed')}</>}{old}</span></summary>
       <ul>
         {steps.map((s) => { const says = known(s, now); return <li key={s.id}>{stepText(s)}{s.detail && <> <code>{s.detail}</code></>}{says && <span className={s.state === 'failed' ? 'chat-bad' : 'muted'}> · {says}</span>}</li>; })}
+        {maybe.length > 0 && <li className="muted">Nothing says which of these ended: {each(maybe.map((s) => s.label))}.</li>}
         {failed.map((label, i) => <li key={`f${i}`} className="chat-bad">One of these failed: {label}. Which one, nothing says.</li>)}
+        {denied.map((label, i) => <li key={`d${i}`}>One of these was not allowed: {label}. Which one, nothing says.</li>)}
+        {before.map((label, i) => <li key={`b${i}`} className="chat-bad">A step from before {steps.length ? 'these' : 'this'} failed: {label}.</li>)}
       </ul>
     </details>
   );
@@ -82,6 +93,7 @@ const ASKS = 'It waits for your answer, above.';
 /** What it is at, at the end of the conversation, or null: the header has its state in every case. */
 function atNow(s: SessionInfo, last: Turn | undefined): string | null {
   if (s.state === 'exited') return 'This session has ended.';
+  if (asksInTerminal(s)) return null; // that is said over the conversation
   if (s.state === 'awaiting-permission' || (s.state === 'gate' && asksItsFolder(s))) return ASKS;
   if (s.state !== 'busy') return null;
   const step = last?.kind === 'steps' ? last.steps.findLast((x) => x.state === 'open') : undefined;
@@ -100,15 +112,18 @@ export function Chat({ s, online, talk: { turns, load, more, again }, onTerminal
   const lost = useLost() !== null, live = online && !lost, last = turns.at(-1), now = atNow(s, last), shown = s.state === 'exited' || live ? now : null;
   const lines = useMemo(() => turns.map((t) => ({ id: t.id, kind: t.kind === 'answer' ? 'her' as const : t.kind === 'steps' ? 'act' as const : t.kind === 'told' ? 'you' as const : t.kind })), [turns]);
   const reading = useReading(lines, load, turns.findLast((t) => t.kind === 'answer' || t.kind === 'told')?.kind === 'answer' ? turns.findLast((t) => t.kind === 'answer')!.id : null, useSends(s.id), `${shown ?? ''}`);
+  // What was said before is not read out as it loads: only what comes after.
+  const [heard, setHeard] = useState(false);
+  useEffect(() => setHeard(load !== 'loading'), [load]);
   const empty = turns.length ? null : emptyText(s, load), today = new Date().toDateString(), dated = useMemo(() => datedOf(turns), [turns, today]);
   return (
     <Before on={reading.key} tell={reading.before}>
       <div className="chat">
         {online && asksInTerminal(s) && (
-          <div className="chat-asks" data-testid="chat-asks"><span className="grow min0">Only its terminal can answer what it asks.</span>
+          <div className="chat-asks" data-testid="chat-asks"><span className="grow min0">{asksToChoose(s) ? 'It asks you to choose: the answers are in its terminal.' : 'Only its terminal can answer what it asks.'}</span>
             <AnswerButton answers="its terminal" className="btn btn-primary btn-small" onClick={onTerminal} data-testid="chat-open-terminal"><Icon name="terminal" size={13} /> Open the terminal</AnswerButton></div>
         )}
-        <div ref={reading.box} className="chat-lines" tabIndex={0} role="log" aria-label="The conversation" data-testid="chat" data-history={load}
+        <div ref={reading.box} className="chat-lines" tabIndex={0} role="log" aria-live={heard ? undefined : 'off'} aria-label="The conversation" data-testid="chat" data-history={load}
           onScroll={reading.scrolled} onWheel={reading.hold} onTouchMove={reading.hold} onPointerDown={reading.hold} onKeyDown={reading.hold} onClick={reading.pressed}>
           <div ref={reading.lines} className="chat-column">
             {load === 'failed' && <div className="chat-note" data-testid="chat-failed">The conversation {turns.length ? 'before this ' : ''}did not load. <button className="btn btn-small" onClick={again} data-testid="chat-retry">Try again</button></div>}

@@ -882,7 +882,8 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   localhost: from another computer over plain http the page shows the mic disabled and says why.
 - **A worker's conversation**: its session's page builds one from the same events in the same way (`packages/web/src/session/turns.ts`, asked for and kept as hers is): `hook.UserPromptSubmit`, the tools between
   (`hook.PreToolUse`, `hook.PostToolUse`, `hook.PostToolUseFailure`, `hook.PermissionRequest`, and the owner's no, `audit.answer`), `hook.Stop` and `hook.StopFailure`; never from the transcript. The end of a tool names the tool and
-  not the call: a failure is told of one step only where that tool had one under way. The newest prompt and answer are whole from the session (`lastPrompt`, `lastMessage`), older ones as far as the event holds them (2,000 and 4,000
+  not the call: a failure is told of one step only where that tool had one under way, and one of a step before the oldest event is told as that. The owner's no is told of the call that asked in the words the answer's record
+  has (`permission.summary`), and of none where they fit several or none. A tool of an MCP server has that server's name and its own, never Fleet's words for a tool, and characters that cannot be seen are spelled out. The newest prompt and answer are whole from the session (`lastPrompt`, `lastMessage`), older ones as far as the event holds them (2,000 and 4,000
   characters). Not in it: words of Claude's before its turn ends, and what a tool gave back; the terminal, the other view of the same page, has both.
 - **Her art** is static, one look per built-in persona, built by `scripts/looks/build.py` into
   `packages/web/assets/<look>/` (with `manifest.json`) and served under `/<look>/`: `/lysica/`, `/aurora/`. The page shows

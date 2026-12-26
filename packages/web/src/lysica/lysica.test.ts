@@ -208,11 +208,12 @@ test('the thread: prompts, her acts and replies, and a message of the owner\'s r
   assert.equal(t[5].kind === 'error' && t[5].text, 'Your message «and the docs» was not sent: another prompt of Fleet\'s is already under way into it');
   assert.deepEqual(t[1], { kind: 'act', id: 2, at: events[2].at, tool: 'fleet_spawn', label: 'Started a worker', icon: 'spawn', detail: 'build-fix' });
   assert.equal(lastReplyId(t), 5);
-  assert.equal(bareTool('mcp__claude_ai_Docs__batch'), 'batch');
+  assert.deepEqual(['mcp__fleet__fleet_spawn', 'mcp__claude_ai_Docs__batch', 'mcp__fleet__Read'].map(bareTool), ['fleet_spawn', 'mcp__claude_ai_Docs__batch', 'mcp__fleet__Read'], 'only what is Fleet\'s own');
   assert.equal(actOf('mcp__fleet__gemini_design_image').label, 'Painted a picture');
   assert.equal(actOf('mcp__fleet__fleet_workstream_next').label, 'Set the next step');
   assert.equal(actOf('mcp__fleet__fleet_task_cancel').label, 'Canceled a task'); // its worker is stopped too (A-24)
-  assert.equal(actOf('mcp__other__do_thing').label, 'do thing');
+  assert.deepEqual(['mcp__other__do_thing', 'mcp__other__vault_read', 'mcp__claude_ai_Docs__batch'].map((t) => actOf(t).label), ['other: do thing', 'other: vault read', 'claude ai Docs: batch'], 'another server\'s tool never has the words of Fleet\'s');
+  assert.deepEqual(threadFrom([ev(1, 'hook.PreToolUse', { tool: 'mcp__other__fleet_spawn', input: 'x' })]).map((i) => i.kind === 'act' && i.label), ['other: fleet spawn']);
 });
 
 test('markdown: paragraphs, lists, code, links; pictures only from her studio or her art; stickers on their own line', () => {

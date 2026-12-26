@@ -12,6 +12,11 @@ export type Asked = NonNullable<SessionInfo['pendingPermission']>;
  */
 export const NETWORK = 'the network';
 
+/** What prints as nothing, or turns the line round: a command must read as it runs. */
+const UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+/** These words with each of those spelled out (`visible`, prompts.ts, leaves them out). */
+export const spelledOut = (s: string): string => s.replace(UNSEEN, (c) => `\\u{${c.charCodeAt(0).toString(16)}}`);
+
 /** One question, not two with the same words. A node of an older release says no time: then the words decide. */
 export const sameQuestion = (a: Asked | null | undefined, b: Asked | null | undefined): boolean =>
   !!a && !!b && a.tool === b.tool && a.summary === b.summary && (a.at === undefined || b.at === undefined || a.at === b.at);

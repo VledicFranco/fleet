@@ -1,9 +1,9 @@
 // One session's page: what it asks (Asks.tsx), its conversation (Chat.tsx) or its live terminal with the key bar (KeyBar.tsx), the composer (Composer.tsx), the grant
 // (what Lysica may do) and account controls, its browser and granted secrets, and the session's events.
-import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { promptRefusal } from '@fleet/protocol/browser';
-import { del, errorText, give, named, post, sessionName, useLocal } from '../data/index.ts';
+import { del, errorText, give, named, post, sessionName, useLocal, wsManager } from '../data/index.ts';
 import { askedBy, baseName, browserLabel, canTake, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, moveFirst, SessionTakes, shortPath, StateBadge, stuckOnUsage, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
@@ -72,8 +72,11 @@ function Page({ s }: { s: SessionInfo }) {
   const asks = promptRefusal(s);
   // The button that opened it is gone with the chat: whoever works by keyboard goes on from the switch.
   const openTerminal = () => { show('terminal'); toTerminal.current?.focus(); };
-  // The chat ends in the last answer: the card says it only where that is not among what the page has of the conversation.
-  const answered = !chat || (talk.load !== 'loading' && s.lastMessage != null && !talk.turns.some((t) => t.kind === 'answer'));
+  // Who leaves the page leaves the keys they typed into its terminal, and who only goes to its conversation does not.
+  useEffect(() => () => wsManager.goOn(s.id), [s.id]);
+  // The chat has the last prompt and the last answer: the card says them only where one is not among what the page has of the conversation.
+  const lacks = (words: string | null | undefined, kind: 'told' | 'answer') => !!words && !talk.turns.some((t) => t.kind === kind);
+  const answered = !chat || (talk.load !== 'loading' && (lacks(s.lastMessage, 'answer') || lacks(s.lastPrompt, 'told')));
   return (
     <div ref={top} data-session={s.id}>
       <Header s={s} views={s.role === 'worker' ? <Switch view={view} choose={choose} terminal={toTerminal} /> : null} online={online} suggestions={suggestions.length} cardAsks={askedBy(fleet.cards).get(s.id) ?? null} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} domain={domainShown(s, fleet.domains)} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})`, free: free.includes(a) }))} first={moveFirst(s, fleet.accounts)} />
@@ -93,7 +96,7 @@ function Page({ s }: { s: SessionInfo }) {
           {(live || box) && (
             <div className="session-foot">
               {live && !chat && <KeyBar sessionId={s.id} />}
-              {box && <Composer key={s.id} s={s} asks={asks} onGoOn={() => enterTerminal.current()} />}
+              {box && <Composer key={s.id} s={s} asks={asks} onGoOn={() => (chat ? openTerminal() : enterTerminal.current())} />}
             </div>
           )}
         </div>

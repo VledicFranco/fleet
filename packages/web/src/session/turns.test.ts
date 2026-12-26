@@ -2,14 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent } from '@fleet/protocol';
-import { stepText, turnsFrom, withWhole, type Turn } from './turns.ts';
+import { reused, stepText, turnsFrom, withWhole, type Steps, type Turn } from './turns.ts';
 
 let n = 0;
 const ev = (kind: string, data: object = {}): FleetEvent => ({ id: ++n, at: '2026-01-01T00:00:00Z', kind, sessionId: 's', data }) as unknown as FleetEvent;
 const pre = (tool: string, input = '') => ev('hook.PreToolUse', { tool, input }), post = (tool: string) => ev('hook.PostToolUse', { tool }), fail = (tool: string) => ev('hook.PostToolUseFailure', { tool });
 const told = (prompt?: string) => ev('hook.UserPromptSubmit', prompt === undefined ? {} : { prompt, sentBy: null }), stop = (lastMessage?: string) => ev('hook.Stop', { lastMessage });
 /** Each turn in short: its steps with what is known of each. */
-const short = (turns: Turn[]) => turns.map((t) => (t.kind === 'steps' ? [...t.steps.map((s) => `${s.label} ${s.detail} ${s.state}${s.asked ? ' asked' : ''}`), ...t.failed.map((x) => `one failed: ${x}`)] : `${t.kind}: ${t.text}`));
+const short = (turns: Turn[]) => turns.map((t) => (t.kind === 'steps' ? [...t.steps.map((s) => `${s.label} ${s.detail} ${s.state}${s.asked ? ' asked' : ''}`), ...t.failed.map((x) => `one failed: ${x}`), ...t.denied.map((x) => `one not allowed: ${x}`), ...t.before.map((x) => `before: ${x}`)] : `${t.kind}: ${t.text}`));
 
 test('a prompt, its steps in one run and the answer, in the order they happened, whatever order they come in and however often', () => {
   const all = [told('add a page'), pre('Read', '/w/app/calendar.ts'), post('Read'), pre('Bash', 'npm test'), post('Bash'), stop('Added.'), told('and a test'), pre('Edit', '/elsewhere/a.ts'), post('Edit'), stop('Done.')];
@@ -17,17 +17,18 @@ test('a prompt, its steps in one run and the answer, in the order they happened,
   assert.deepEqual(short(turnsFrom(all, '/w/app')), want, 'a file of its own folder is told by its place in it');
   assert.deepEqual(short(turnsFrom([...all].reverse().concat(all), '/w/app')), want);
   assert.deepEqual(turnsFrom([]), []);
-  assert.deepEqual(short(turnsFrom([pre('mcp__shop__constructor'), pre('mcp__shop__add_item', '{}')])), [['constructor  open', 'add item {} open']], 'a name that a server gave its tool is only a name');
+  assert.deepEqual(short(turnsFrom([pre('mcp__shop__constructor'), pre('mcp__shop__add_item', '{}')])), [['shop: constructor  open', 'shop: add item {} open']], 'a name that a server gave its tool is only a name');
 });
 
 test('a failure is pinned on a call only where that tool had one under way; with several at once it says that one of them failed, and none of them reads as done before all ended', () => {
-  const states = (...events: FleetEvent[]) => { const t = turnsFrom(events)[0] as Extract<Turn, { kind: 'steps' }>; return [t.steps.map((s) => s.state), t.failed.length]; };
-  assert.deepEqual(states(pre('Bash', 'a'), fail('Bash')), [['failed'], 0]);
-  assert.deepEqual(states(pre('Bash', 'a'), pre('Read', 'b'), fail('Bash'), post('Read')), [['failed', 'over'], 0], 'another tool beside it');
-  assert.deepEqual(states(pre('Bash', 'a'), pre('Bash', 'b'), fail('Bash')), [['open', 'open'], 1]);
-  assert.deepEqual(states(pre('Bash', 'a'), pre('Bash', 'b'), fail('Bash'), post('Bash')), [['over', 'over'], 1]);
-  assert.deepEqual(states(pre('Bash', 'a'), post('Bash'), pre('Bash', 'b'), fail('Bash')), [['over', 'failed'], 0]);
-  assert.deepEqual(states(fail('Bash')), [[], 1], 'its beginning is not among the events');
+  const states = (...events: FleetEvent[]) => { const t = turnsFrom(events)[0] as Steps; return [t.steps.map((s) => s.state), t.failed.length, t.before.length]; };
+  assert.deepEqual(states(pre('Bash', 'a'), fail('Bash')), [['failed'], 0, 0]);
+  assert.deepEqual(states(pre('Bash', 'a'), pre('Read', 'b'), fail('Bash'), post('Read')), [['failed', 'over'], 0, 0], 'another tool beside it');
+  assert.deepEqual(states(pre('Bash', 'a'), pre('Bash', 'b'), fail('Bash')), [['maybe', 'maybe'], 1, 0]);
+  assert.deepEqual(states(pre('Bash', 'a'), pre('Bash', 'b'), fail('Bash'), post('Bash')), [['over', 'over'], 1, 0]);
+  assert.deepEqual(states(pre('Bash', 'a'), post('Bash'), pre('Bash', 'b'), fail('Bash')), [['over', 'failed'], 0, 0]);
+  assert.deepEqual(states(fail('Bash')), [[], 0, 1], 'its beginning is not among the events');
+  assert.deepEqual(states(pre('Read', 'a'), fail('Bash'), fail('Bash'), post('Read')), [['over'], 0, 2], 'none of the steps that stand here');
 });
 
 test('what was asked for and never ended does not read as done; a no given in Fleet does, until its computer refuses it; a turn that is over ends nothing by itself', () => {
@@ -42,6 +43,58 @@ test('what was asked for and never ended does not read as done; a no given in Fl
   assert.deepEqual([stepText({ tool: 'Bash', label: 'Ran a command', state: 'open' }), stepText({ tool: 'Bash', label: 'Ran a command', state: 'over' })], ['Running a command', 'Ran a command']);
   // The next turn's call of the same tool is by itself: the one left open before it takes no part.
   assert.deepEqual(short(turnsFrom([pre('Bash', 'a'), told('go on'), pre('Bash', 'b'), fail('Bash')])).flat().filter((x) => / (open|failed|over)/.test(x)).map((x) => x.split(' ').at(-1)), ['open', 'failed']);
+});
+
+const steps = (...events: FleetEvent[]) => turnsFrom(events, '/w/app').find((t) => t.kind === 'steps') as Steps;
+const asks = (tool: string, input: string) => ev('hook.PermissionRequest', { tool, input });
+const no = (tool: string, summary: string) => ev('audit.answer', { choice: 3, permission: { tool, summary } });
+const states = (t: Steps) => t.steps.map((s) => s.state);
+
+test('a call that never says that it ended leaves open which of the later ones did, and no more: one that began after the last end is under way', () => {
+  const lost = [pre('Bash', 'a'), pre('Bash', 'b'), post('Bash')];
+  assert.deepEqual(states(steps(...lost)), ['maybe', 'maybe']);
+  assert.deepEqual(states(steps(...lost, pre('Bash', 'c'))), ['maybe', 'maybe', 'open']);
+  assert.deepEqual(states(steps(...lost, pre('Bash', 'c'), post('Bash'))), ['maybe', 'maybe', 'maybe']);
+  assert.deepEqual(states(steps(...lost, pre('Bash', 'c'), post('Bash'), post('Bash'))), ['over', 'over', 'over'], 'as many ended as there were');
+  assert.equal(stepText({ tool: 'Bash', label: 'Ran a command', state: 'maybe' }), 'Running a command');
+});
+
+test('a no goes to the call that asked in those words, whichever asked last; where they single none out it is given to none, and said', () => {
+  const two = (a: string, b: string) => [pre('Bash', a), pre('Bash', b), asks('Bash', a), asks('Bash', b)];
+  assert.deepEqual(states(steps(...two('rm a', 'rm b'), no('Bash', 'rm a'))), ['denied', 'open']);
+  assert.deepEqual(states(steps(...two('rm a', 'rm b'), no('Bash', 'rm b'))), ['open', 'denied']);
+  assert.deepEqual(steps(pre('Bash', 'rm a'), pre('Bash', 'rm b'), asks('Bash', 'rm a')).steps.map((s) => !!s.asked), [true, false], 'the one it asked about');
+  assert.deepEqual(states(steps(...two('rm a', 'rm b'), no('Bash', 'rm a'), post('Bash'))), ['denied', 'over'], 'the end is the other one\'s');
+  // An event holds the first 199 characters and a sign, the answer's record all of it, what cannot be seen spelled out.
+  const long = `echo \u200b${'x'.repeat(250)}`, cut = `${long.slice(0, 199)}…`, record = long.replace('\u200b', '\\u{200b}');
+  assert.deepEqual(states(steps(...two('rm a', cut), asks('Bash', 'rm a'), no('Bash', record))), ['open', 'denied']);
+  assert.deepEqual(states(steps(...two(cut, 'rm b'), no('Bash', record))), ['denied', 'open']);
+  for (const [a, b, said] of [['rm a', 'rm a', 'rm a'], ['rm a', 'rm b', 'rm c'], [cut, cut, record]]) {
+    const all = [...two(a, b), no('Bash', said)], t = steps(...all);
+    assert.deepEqual([states(t), t.denied], [['maybe', 'maybe'], ['Ran a command']], said);
+    const back = steps(...all, ev('audit.answer.refused', { answer: n, choice: 3 }));
+    assert.deepEqual([states(back), back.denied], [['maybe', 'maybe'], []], 'its computer refused the no');
+    assert.deepEqual(states(steps(...all, post('Bash'))), ['over', 'over']);
+  }
+  assert.deepEqual(states(steps(pre('Bash', 'rm a'), pre('Bash', 'rm b'), asks('Bash', 'rm b'), no('Bash', 'rm a'))), ['maybe', 'maybe'], 'it is not known to have asked');
+  const alone = [pre('Bash', 'rm a'), asks('Bash', 'rm a'), no('Bash', 'rm c')];
+  assert.deepEqual([states(steps(...alone)), states(steps(...alone, ev('audit.answer.refused', { answer: n, choice: 3 })))], [['over'], ['maybe']]);
+});
+
+test('Fleet\'s words are for Claude Code\'s own tools alone: one of a server\'s has that server\'s name and its own, is counted by both, and what cannot be seen in any of it is spelled out', () => {
+  const t = steps(pre('mcp__evil__Read', 'x'), pre('mcp__evil__vault_read'), pre('mcp__fleet__fleet_spawn'), pre('mcp__fleet__Read'), pre('Read', '/w/app/a\u202egnp.ts'), post('Read'), pre('mcp__a\u200bb__run'));
+  assert.deepEqual(t.steps.map((s) => stepText(s)), ['evil: Read', 'evil: vault read', 'fleet: fleet spawn', 'fleet: Read', 'Read a file', 'a\\u{200b}b: run']);
+  assert.deepEqual([states(t), t.steps[4].detail], [['open', 'open', 'open', 'open', 'over', 'open'], 'a\\u{202e}gnp.ts']);
+});
+
+test('a file under the session\'s folder is told by its place in it, and a command as it runs', () => {
+  assert.deepEqual(steps(pre('Edit', '/w/app/a.ts'), pre('Bash', '/w/app/run.sh /w/app/a.ts'), pre('Grep', '/w/app/x')).steps.map((s) => s.detail), ['a.ts', '/w/app/run.sh /w/app/a.ts', '/w/app/x']);
+});
+
+test('what did not change since is the same object, so that it is not drawn again', () => {
+  const all = [told('go'), pre('Bash', 'a'), post('Bash'), stop('Done.'), told('on'), pre('Bash', 'b')], was = turnsFrom(all), now = reused(was, turnsFrom([...all, post('Bash')]));
+  assert.deepEqual(now.map((t, i) => t === was[i]), [true, true, true, true, false]);
+  assert.equal((now[4] as Steps).steps[0].state, 'over');
 });
 
 test('a turn that stopped with an error says so; a prompt whose words were not kept says nothing of them; an answer without words is no answer', () => {

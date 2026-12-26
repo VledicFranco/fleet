@@ -5,7 +5,7 @@
 // Fleet never parses transcripts; the hooks already say all of it. Also the text helpers the thread, the dock and her voice
 // need: safe markdown blocks, a reply as plain lines, what goes with words that were said, speech text, speech chunks. Pure.
 import type { FleetEvent } from '@fleet/protocol';
-import { EVENTS_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords, RESTART_NOTE } from '@fleet/protocol/browser';
+import { EVENTS_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords, RESTART_NOTE, spelledOut } from '@fleet/protocol/browser';
 import { ASKS, questions, type Act, type ActIcon } from './asked.ts';
 
 /** The node keeps a prompt's first 2000 and a reply's first 4000 characters in its hook events (node/session/signals.ts). */
@@ -63,12 +63,17 @@ const ACTS: Record<string, [string, ActIcon]> = {
   Glob: ['Looked for files', 'read'], Grep: ['Searched the code', 'read'],
 };
 
-/** A tool's name without its MCP prefix (`mcp__fleet__fleet_spawn` → `fleet_spawn`). */
-export const bareTool = (tool: string): string => tool.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, '');
+/** A tool of Fleet's own server without that prefix (`mcp__fleet__fleet_spawn` → `fleet_spawn`). Any other name stays whole: a repository names its servers and their tools as it likes. */
+export const bareTool = (tool: string): string => tool.replace(/^mcp__fleet__(?=[a-z])/, '');
+/** A tool of an MCP server in its server's own words, or null for a tool of Claude Code's. */
+export function serverTool(tool: string): string | null {
+  const [, server, name] = /^mcp__(.+?)__(.+)$/.exec(tool) ?? [];
+  return name === undefined ? null : spelledOut(`${server}: ${name}`.replace(/_/g, ' '));
+}
 
 export function actOf(tool: string): { label: string; icon: ActIcon } {
-  const name = bareTool(tool); // an MCP server names its tools as it likes, `constructor` too
-  const [label, icon] = Object.hasOwn(ACTS, name) ? ACTS[name] : [name.replace(/_/g, ' '), 'tool' as ActIcon];
+  const name = bareTool(tool);
+  const [label, icon] = Object.hasOwn(ACTS, name) ? ACTS[name] : [serverTool(name) ?? name.replace(/_/g, ' '), 'tool' as ActIcon];
   return { label, icon };
 }
 
@@ -246,8 +251,12 @@ export const STICKER_LINE = /^\[sticker:\s*([a-z0-9-]+)\]$/i;
 
 /** An address she wrote as it is, without the marks of the sentence around it: a full stop, a bracket it did not open. */
 function bareLink(found: string): string {
-  const url = found.replace(/[.,;:!?'*_…]+$/, '');
-  return url.endsWith(')') && url.split(')').length > url.split('(').length ? bareLink(url.slice(0, -1)) : url;
+  let end = found.length, unopened = found.split(')').length - found.split('(').length;
+  for (; end > 0; end--) {
+    const last = found[end - 1];
+    if (last === ')' && unopened > 0) unopened--; else if (!".,;:!?'*_…".includes(last)) break;
+  }
+  return found.slice(0, end);
 }
 
 /** A mark stands around words: the _ in my_config_file.ts or in an address, and the * in 2*3*4 or *.ts, are none. */

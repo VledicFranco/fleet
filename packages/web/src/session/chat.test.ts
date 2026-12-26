@@ -132,6 +132,86 @@ test('a time stands where it is another than the one over it, and an error is it
   }
 });
 
+const CHOOSES = { state: 'awaiting-permission', pendingPermission: { tool: 'AskUserQuestion', summary: '{"questions":[]}', at: '2026-01-01T00:00:00Z' } }, WRITES = { state: 'awaiting-permission', pendingPermission: { tool: 'Write', summary: 'a.txt', at: '2026-01-01T00:00:00Z' } };
+test('a question with answers of its own is one for the terminal, though it comes as a permission: that is what opens, or the chat leads there; any other permission is answered above', async () => {
+  let p = await open(session(CHOOSES));
+  assert.deepEqual([shown(p), p.text('view-chat') !== null], ['terminal', true]);
+  await p.tap('view-chat');
+  await answered();
+  assert.match(p.text('chat-asks')!, /^It asks you to choose: the answers are in its terminal\./);
+  assert.equal(p.text('chat-now'), null, 'nothing above answers it');
+  await p.close();
+  p = await open(session({ state: 'busy' }));
+  await socket.says({ t: 'session', session: session(CHOOSES) });
+  assert.deepEqual([shown(p), p.text('chat-asks') !== null, p.text('chat-now')], ['chat', true, null], 'it came later');
+  await wait(1100);
+  await p.tap('chat-open-terminal');
+  assert.equal(shown(p), 'terminal');
+  await p.close();
+  p = await open(session(WRITES));
+  assert.deepEqual([shown(p), p.text('chat-asks'), p.text('chat-now')], ['chat', null, 'It waits for your answer, above. Show it']);
+  await p.close();
+});
+
+test('on a turn longer than what the page has of it, the card beside the conversation says what the session was told', async () => {
+  const steps = Array.from({ length: 400 }, (_, i) => event(i + 2, i % 2 ? 'hook.PostToolUse' : 'hook.PreToolUse', { tool: 'Read', input: `/w/${i}.ts` }));
+  const p = await open(session({ state: 'busy', lastPrompt: 'read all of it' }), steps);
+  assert.deepEqual([p.text('chat-told'), p.text('session-last-prompt')], [null, 'Last prompt: read all of it']);
+  await p.close();
+  const q = await open(session({ lastPrompt: 'add <b>a page</b>', lastMessage: 'Added.' }));
+  assert.equal(q.text('session-last-prompt'), null, 'the conversation has it');
+  await q.close();
+});
+
+test('what came while the page is open stays in the conversation once the fleet\'s newest events are others', async () => {
+  const p = await open(session());
+  await socket.says({ t: 'event', event: event(7, 'hook.UserPromptSubmit', { prompt: 'and the prices' }) });
+  assert.match(p.text('chat')!, /and the prices/);
+  await socket.opens({ ...fleet(session(), []), events: Array.from({ length: 500 }, (_, i) => ({ ...event(i + 8, 'session.state'), sessionId: 'another' })) });
+  await answered();
+  assert.match(p.text('chat')!, /and the prices/);
+  await p.close();
+});
+
+test('the closed row and the last line say of a step only what is known of it', async () => {
+  const pre = (id: number, input: string) => event(id, 'hook.PreToolUse', { tool: 'Bash', input }), post = (id: number) => event(id, 'hook.PostToolUse', { tool: 'Bash' });
+  const says = async (log: FleetEvent[]) => { const p = await open(session({ state: 'busy' }), log), out = [p.text('chat-steps'), p.text('chat-now')]; await p.close(); return out; };
+  const lost = [pre(1, 'a'), pre(2, 'b'), post(3)];
+  assert.deepEqual(await says(lost), ['2 stepsRunning a command a · may have endedRunning a command b · may have endedNothing says which of these ended: Ran a command.', 'Claude is working…']);
+  assert.equal((await says([...lost, pre(4, 'c')]))[1], 'Running a command…');
+  assert.equal((await says([...lost, pre(4, 'c'), post(5)]))[1], 'Claude is working…');
+  assert.deepEqual(await says([event(1, 'hook.PreToolUse', { tool: 'Read', input: '/w/a.ts' }), event(2, 'hook.PostToolUseFailure', { tool: 'Bash' }), event(3, 'hook.PostToolUse', { tool: 'Read' })]),
+    ['1 step · 1 from before failedRead a file a.tsA step from before these failed: Ran a command.', 'Claude is working…']);
+  assert.equal((await says([event(2, 'hook.PostToolUseFailure', { tool: 'Bash' })]))[0], '1 from before failedA step from before this failed: Ran a command.');
+  const ask = (id: number) => event(id, 'hook.PermissionRequest', { tool: 'Bash', input: 'a' });
+  assert.match((await says([pre(1, 'a'), pre(2, 'a'), ask(3), ask(4), event(5, 'audit.answer', { choice: 3, permission: { tool: 'Bash', summary: 'a' } })]))[0]!, /^2 steps · 1 not allowed.*One of these was not allowed: Ran a command\. Which one, nothing says\.$/);
+});
+
+test('that keys may be lost is said in the conversation too, whose button goes to the terminal to look; it is over once they went on there or left the page', async () => {
+  const lose = async () => { const p = await open(session()); await p.tap('view-terminal'); await socket.gone(); assert.equal(wsManager.type('s', 'x'), false); await wait(1000); await socket.opens(fleet(session())); await answered(); return p; };
+  const p = await lose();
+  await p.tap('view-chat');
+  await answered();
+  assert.deepEqual([shown(p), p.text('keys-lost') !== null], ['chat', true]);
+  await wait(1100);
+  await p.tap('keys-go-on');
+  assert.deepEqual([shown(p), p.text('keys-lost') !== null], ['terminal', true], 'not looked at yet');
+  await p.close();
+  assert.equal(wsManager.getState().keysLost, null);
+});
+
+test('what was said before is not read out while it loads, and what comes after it is', async () => {
+  let arrive!: (v: unknown) => void;
+  hub.set(PATH, () => new Promise((r) => { arrive = r; }));
+  await socket.opens(fleet(session(), []));
+  const p = await draw(createElement(SessionView, { id: 's' }));
+  assert.equal(p.props('chat')['aria-live'], 'off');
+  arrive({ events: TALK });
+  await answered();
+  assert.deepEqual([p.props('chat')['aria-live'], p.text('chat-answer') !== null], [undefined, true]);
+  await p.close();
+});
+
 test('its computer goes offline and comes back while the page is open: the conversation stands, and nothing reads as going on now', async () => {
   const s = session({ state: 'busy' }), p = await open(s), at = (online: boolean) => ({ ...fleet(s, []), nodes: [{ id: 'n', name: 'desk', online }] });
   for (const online of [false, true]) {
