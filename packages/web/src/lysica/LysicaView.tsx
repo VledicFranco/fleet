@@ -13,12 +13,13 @@ import { UNDER_RULE } from './asked.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
 import { isPrompt, lastReplyId, LINE, newestId, refusedEvent, renumbered, stillPending, threadFrom, withoutToasted, withSent, withUnsent, type Pending } from './chat.ts';
 import { Composer } from './Composer.tsx';
-import { askHistory, canWake, DRIVE_ALL_TITLE, herStatus, HISTORY, historyView, keepCame, lineOff, markSeen, overOlderLog, settleHistory, speechBaseline, takesOrders, type History } from './her.ts';
+import { canWake, DRIVE_ALL_TITLE, herStatus, lineOff, markSeen, speechBaseline, takesOrders } from './her.ts';
 import { StickerBook, Studio } from './Gallery.tsx';
 import { LineOff, Notice } from './LineOff.tsx';
 import { isNight, moodFor } from './mood.ts';
 import { StandingRules } from './Rules.tsx';
 import { Thread } from './Thread.tsx';
+import { useHistory } from './useHistory.ts';
 import { useLysica, useManifest, useSame } from './useLysica.ts';
 import { notReached, recorder, speaker, tell, useSaid, useVoice } from './talk.ts';
 import { Recorder } from './voice.ts';
@@ -28,13 +29,6 @@ export function LysicaView() {
   const manifest = useManifest();
   usePreload(manifest);
   useTick(1000);
-  const [hist, setHist] = useState<History | null>(null);
-  const [known, setKnown] = useState(fleet.back);
-  // The hub is back with an older log: what of hers is not in it goes before anything is drawn again, for its numbers are other events' now.
-  if (known !== fleet.back) { setKnown(fleet.back); setHist((h) => (h && fleet.back ? overOlderLog(h, fleet.back, fleet.events) : h)); }
-  const [retry, setRetry] = useState(0); // a trigger for "Try again" (the load's number is `loads`)
-  const loads = useRef(0); // each load of her history has its number (History.gen)
-  const load = useRef<string | null>(null); // the one on show: whose, and after which "Try again"
   const [pending, setPending] = useState<readonly Pending[]>([]);
   const sends = useRef(0); // each send's own id (Pending.id)
   const { looking } = useOnItsWay(LINE);
@@ -49,32 +43,9 @@ export function LysicaView() {
   const { name } = useCommander();
   const lost = useLost() !== null;
   const sid = s?.id ?? null;
-  // The same list until one of hers comes or goes: what is made of it is not made anew at each event of another session.
-  const live = useSame(fleet.events.filter((e) => e.sessionId === sid));
+  const { shown, live, again } = useHistory(sid);
   // What a rule of the owner's let her do (H-10) is logged on the worker it was done to.
   const ruled = useSame(fleet.events.filter((e) => UNDER_RULE.has(e.kind))), names = useSame(ruled.map((e) => fleet.sessions.find((x) => x.id === e.sessionId)?.name));
-  // Asked for once she is shown, at "Try again", and each time the hub is back: it greets with the newest events of the whole fleet
-  // (hub fleet/hub.ts), and what she said meanwhile may be in none of them.
-  useEffect(() => {
-    const now = sid && `${sid} ${retry}`, again = now === load.current;
-    load.current = now;
-    if (!sid || (again && !fleet.connected)) return;
-    const gen = again ? loads.current : ++loads.current;
-    setHist((h) => askHistory(h, sid, gen));
-    // Applied only for the session still shown (settleHistory); a request she moved off from is also aborted. One that
-    // never answers fails after 15 s.
-    const ctl = new AbortController();
-    let moved = false;
-    const timer = setTimeout(() => ctl.abort(), 15_000);
-    void lysicaApi.events(sid, HISTORY, ctl.signal)
-      .then((events) => { if (!moved) setHist((h) => settleHistory(h, sid, gen, { events })); })
-      .catch(() => { if (!moved) setHist((h) => settleHistory(h, sid, gen, { failed: true })); })
-      .finally(() => clearTimeout(timer));
-    return () => { moved = true; clearTimeout(timer); ctl.abort(); };
-  }, [sid, retry, fleet.connected]);
-  // After the request, which notes how far the page had her words until then.
-  useEffect(() => { if (sid) setHist((h) => keepCame(h, sid, live)); }, [live, sid]);
-  const shown = historyView(hist, sid ?? '');
   useVoice();
 
   const items = useMemo(() => threadFrom([...shown.events, ...shown.came, ...live, ...ruled], (id) => names[ruled.findIndex((e) => e.sessionId === id)]), [shown.events, shown.came, live, ruled, names]);
@@ -214,7 +185,7 @@ export function LysicaView() {
                     <button className="btn btn-small" onClick={() => navigate(`/session/${s.id}`)}>Open her terminal</button></>}
               </Notice>
             )}
-            {tab === 'chat' && <Thread key={s.id} items={lines} pending={[...others, ...pending]} session={s} history={shown.load} onRetry={() => setRetry((n) => n + 1)} manifest={manifest}
+            {tab === 'chat' && <Thread key={s.id} items={lines} pending={[...others, ...pending]} session={s} history={shown.load} onRetry={again} manifest={manifest}
               hears={!!status?.gemini && Recorder.supported()} onResend={send} />}
             {tab === 'studio' && <Studio gemini={!!status?.gemini} onError={fail} />}
             {tab === 'stickers' && <StickerBook manifest={manifest} onSend={(t) => { setTab('chat'); send(t); }} />}

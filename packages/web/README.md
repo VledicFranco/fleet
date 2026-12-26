@@ -113,7 +113,10 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   counts a worker's. Who she is (V-10) is chosen in `Personas.tsx`, over `data/persona.ts`: the first step that asks, and the
   dialog that chooses, makes or changes a persona. What she does without asking (`Rules.tsx`, H-10) is folded under her switch, each rule with
   the button that takes it back; one whose reply was lost says so only where the rule still stands.
-- `session` owns the xterm.js terminal (`Terminal.tsx`; `follow.ts` keeps it at its end), which the keyboard enters with Enter and leaves with F6, and what a
+- `session` shows a worker as a conversation (`Chat.tsx`), built from its hook events by `turns.ts` (pure: prompts, runs of steps, answers; a tool's end names no call, so it never guesses which one
+  failed), with what `lysica` shares through its door: `Rich`, the history of a session's events (`useHistory`) and where a conversation stands while it is read (`useReading`). `SessionView.tsx` decides once, as the page opens, whether
+  that or the terminal is shown; the owner's last choice is kept in the browser (`fleet.session.view`). It has no words of Claude's before a turn ends and no result of a step, and of older long words the beginning ([`UX.md`](UX.md)).
+- `session` also owns the xterm.js terminal (`Terminal.tsx`; `follow.ts` keeps it at its end), which the keyboard enters with Enter and leaves with F6, and what a
   session asks above it (`Asks.tsx`), the first task it never had, to be put in its prompt box (`FirstPrompt.tsx`), what Claude said last beside it (`LastAnswer.tsx`), what is left to do once it ended, to start a worker again and to take it off the list (`Ended.tsx`), whether its prompt box has a use
   (`box.ts`: not once it ended, unless words stand in it or are on their way), the page a login asks to open
   (`link.ts` reads it from the terminal, `LoginLink.tsx` offers it), the end of a login (`login.ts`), and under it the keys for a hand
@@ -131,6 +134,7 @@ form, an opened card whose list moves or changes, and what an answer to a card t
 `kit/usage.test.ts`: which account can take a session on, until when one is used up and whether it has usage again, never a guess told as known, and what helps where none can;
 `kit/takes.test.ts` and `mission/takes.test.ts`: what sessions take, in words, following each reading, and nothing where it is not known;
 `kit/timeline.test.ts`: a session's timeline says each thing once;
+`session/turns.test.ts` and `session/chat.test.ts`: a worker's conversation from its events, in any order and twice, with nothing made up, and which view its page opens on;
 `kit/asked.test.ts`: a command too long for its place never looks whole, at any height;
 `mission/domains.test.ts`: a session's domain on its card, under the pointer over it and on its row, and nothing of domains without them; `mission/sheet.test.ts`: the room kept for a phone's sheet, and a page that stands while the window's height changes;
 `measure/measure.test.ts`: when a page counts as looked at, what is kept while the hub is away, and the week's line;

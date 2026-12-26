@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { SessionInfo, WorktreeFate } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { covered, login, openPanel, openSession, expectScreen, expectBrowserMatchesServer, browserScreen } from '../src/ui.ts';
+import { covered, login, openPanel, openSession, expectScreen, expectBrowserMatchesServer, browserScreen, showTerminal } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => { fleet = await Fleet.start({ nodes: ['alpha'] }); });
@@ -75,6 +75,7 @@ test('spawn from the form: the Claude Code TUI renders in the browser and matche
   await page.getByTestId('ns-submit').click();
   await page.waitForURL(/#\/session\//);
   const s = await fleet.session('w1');
+  await showTerminal(page);
   await page.waitForFunction((id) => (window as unknown as { __fleetTerm?: { sessionId: string } }).__fleetTerm?.sessionId === id, s.id);
   await expectScreen(page, /Quick safety check/);
   await expect(page.getByTestId('panel').getByTestId('state-badge')).toHaveAttribute('data-state', 'gate');

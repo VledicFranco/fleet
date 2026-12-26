@@ -5,7 +5,7 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Fleet } from '../src/harness.ts';
-import { expectScreen, login, openPanel, openSession, picture } from '../src/ui.ts';
+import { expectScreen, login, openPanel, openSession, picture, showTerminal } from '../src/ui.ts';
 
 // It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
 test.use({ serviceWorkers: 'block' });
@@ -114,6 +114,7 @@ test('repo picker: git repos first, type to filter, arrow keys to choose; the se
   await picture(page, '06-trust-banner.png');
   await page.getByTestId('trust-folder').click();
   await expect(page.getByTestId('gate-banner')).toHaveCount(0);
+  await showTerminal(page);
   await expect(page.getByTestId('session-last-message')).toContainText('Echo: hello from the dialog');
 
   // Next time the same folder is offered first, tagged "recent".

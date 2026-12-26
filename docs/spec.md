@@ -647,7 +647,7 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
     kept (P-3): it never waits in `prompts.sent`, and `audit.prompt` is `{gate, reason, accepted}`, without `text`. That goes for every session.
   - **The owner's answer to a decision card** (V-8): a note that brings one is kept with it, and the event of the prompt that is that note alone has `ownerAnswer: {card, option}`
     beside `sentBy: system`; what a node writes under that name is dropped. It says whose answer it is, and lifts no integrity.
-  - A worker's prompts are not told apart (`null`). Events from before this have no `sentBy`: after the update, too, her conversation counts
+  - A worker's prompts are not told apart (`null`), so its session's page names no sender. Events from before this have no `sentBy`: after the update, too, her conversation counts
     as `untrusted` until its next fresh start.
 - **The supervisor's budget (V-4)**, `packages/hub/src/rules/budget.ts` and `fleet/budget.ts`. Three limits, each off
   until its variable is set: **workers at once** (`FLEET_SUPERVISOR_MAX_WORKERS`): live worker sessions started for the
@@ -880,6 +880,10 @@ the hub keeps awake. The API token is hers; there is no other way to start a sup
   they said; so it does where the browser ends the recording (the microphone is unplugged, a call takes it), and where Space is held to talk and the page can no longer hear it let go of (its window or tab loses the keyboard, or Space goes down anew).
   Then nothing is sent, and what it heard waits in her line, with why, for the rest; where no line is on screen, as she takes nothing, a toast says so. A transcription that Gemini broke off is refused (422), never handed over as all that was said. Browsers open the microphone only on https or
   localhost: from another computer over plain http the page shows the mic disabled and says why.
+- **A worker's conversation**: its session's page builds one from the same events in the same way (`packages/web/src/session/turns.ts`, asked for and kept as hers is): `hook.UserPromptSubmit`, the tools between
+  (`hook.PreToolUse`, `hook.PostToolUse`, `hook.PostToolUseFailure`, `hook.PermissionRequest`, and the owner's no, `audit.answer`), `hook.Stop` and `hook.StopFailure`; never from the transcript. The end of a tool names the tool and
+  not the call: a failure is told of one step only where that tool had one under way. The newest prompt and answer are whole from the session (`lastPrompt`, `lastMessage`), older ones as far as the event holds them (2,000 and 4,000
+  characters). Not in it: words of Claude's before its turn ends, and what a tool gave back; the terminal, the other view of the same page, has both.
 - **Her art** is static, one look per built-in persona, built by `scripts/looks/build.py` into
   `packages/web/assets/<look>/` (with `manifest.json`) and served under `/<look>/`: `/lysica/`, `/aurora/`. The page shows
   the look of the persona in force (`look` in `GET /api/lysica`). Her mood and her stickers are picked by code (`packages/web/src/lysica/mood.ts`).

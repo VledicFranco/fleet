@@ -1,0 +1,63 @@
+/* A worker's conversation on its session's page (Chat.tsx), and the switch between it and the terminal. It takes the place the terminal has (terminal.css), and what the page shows there
+   keeps its height, so that the prompt box under both stands in the same place. */
+.session-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.view-switch { flex: none; display: inline-flex; padding: 2px; border-radius: 999px; background: var(--well); }
+.view-switch > .pill { min-height: var(--press); padding: 3px 14px; font-size: 12px; }
+/* Quiet: the colour is for what the owner does next, an answer or a prompt. */
+.view-switch > .pill:not(.on) { background: transparent; color: var(--muted); }
+.view-switch > .pill.on { background: var(--glass-3); color: var(--text); }
+
+.chat { position: relative; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--box); border-radius: var(--radius); background: var(--glass); overflow: hidden; }
+.chat-lines { height: calc(100vh - 400px); height: calc(100dvh - 400px); min-height: 280px; padding-block: 14px; }
+.chat-lines:focus-visible { outline-offset: -3px; border-radius: var(--radius); }
+/* What is read goes out of sight under its upper edge, and is not cut there. */
+.chat-lines:not(:focus-visible) { -webkit-mask-image: linear-gradient(transparent, #000 12px); mask-image: linear-gradient(transparent, #000 12px); }
+.chat-column { display: flex; flex-direction: column; gap: 14px; }
+.chat-said { margin-bottom: 4px; font-size: 11px; color: var(--muted); }
+.chat-told { align-self: flex-end; max-width: min(85%, 640px); }
+.chat-told > .chat-said { text-align: right; }
+.chat-bubble { padding: 10px 14px; border-radius: var(--r-3); border-bottom-right-radius: var(--r-1); background: var(--glass-3); font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-bubble > .small { margin: 6px 0 0; }
+/* As wide as a line is still easy to read. A table in it is set by the room it has (lysica/panel.css). */
+.chat-answer { max-width: 760px; }
+.chat-answer > .rich { container: panel / inline-size; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.chat-steps { font-size: 12px; color: var(--muted); }
+/* As high as a press must be, and no further from what is around it. */
+.chat-steps > summary { margin-block: calc((24px - var(--press)) / 2); display: inline-flex; align-items: center; gap: 6px; max-width: 100%; list-style: none; cursor: pointer; border-radius: var(--r-1); }
+.chat-steps > summary::-webkit-details-marker { display: none; }
+.chat-steps > summary:hover { color: var(--text); }
+.chat-steps > summary > .icon { flex: none; transform: rotate(-90deg); transition: transform .15s; }
+.chat-steps[open] > summary > .icon { transform: none; }
+.chat-steps > ul { list-style: none; margin: 4px 0 0 6px; padding: 0 0 0 13px; border-left: 1px solid var(--line-2); display: flex; flex-direction: column; gap: 5px; overflow-wrap: anywhere; }
+.chat-steps code { font-family: var(--mono); font-size: 11.5px; color: var(--text); white-space: pre-wrap; }
+.chat-bad { color: var(--err); }
+.chat-error { padding: 10px 14px; border-radius: var(--r-3); background: rgba(255, 107, 107, .12); font-size: 13px; overflow-wrap: anywhere; }
+.chat-note { font-size: 13px; color: var(--muted); }
+.chat-now { font-size: 13px; }
+/* The question stands right over the conversation, in one column a swipe away. */
+.chat-now > .link-btn { display: none; color: var(--accent-2); font-size: inherit; }
+.chat-asks { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; background: rgba(242, 184, 75, .14); font-size: 13px; }
+.chat-new { position: absolute; right: 16px; bottom: 12px; background: rgb(52, 55, 72); }
+.chat-new:hover:not(:disabled) { background: rgb(64, 68, 88); }
+.session-term > .chat + .session-foot { margin-top: 12px; }
+
+@container panel (min-width: 901px) {
+  /* What the prompt box leaves of the panel, as the terminal. */
+  .session-term > .chat { flex: 1; min-height: 0; }
+  .chat-lines { flex: 1; height: auto; min-height: 240px; }
+}
+@container panel (max-width: 900px) {
+  /* The room its terminal and the keys under that have. A swipe that began in it goes on in the page at its end. */
+  .chat-lines { height: calc(100vh - 404px); height: calc(100dvh - 404px); overscroll-behavior: auto; }
+  .session-term > .chat + .session-foot { margin-top: 0; }
+  .chat-now > .link-btn { display: inline-flex; }
+  /* A question that comes in over it moves it down, and is not kept out of sight above for its sake: the browser would, for whoever had scrolled a little. */
+  .session-main:has(.chat) { overflow-anchor: none; }
+}
+@media (max-width: 700px) {
+  .session-tools { position: relative; width: 100%; }
+  /* Beside the button that opens the settings, which open under both. */
+  .session-tools:has(> .session-set) > .view-switch { position: absolute; top: -2px; right: 0; }
+  .chat-lines { height: calc(100vh - 354px); height: calc(100dvh - 354px); min-height: 240px; }
+  .chat-told { max-width: 92%; }
+}

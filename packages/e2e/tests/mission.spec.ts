@@ -3,7 +3,7 @@
 // from, and what it says while a computer or the hub is away.
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
-import { login, openPanel, picture, tapsAgain } from '../src/ui.ts';
+import { login, openPanel, picture, tapsAgain, showTerminal } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => {
@@ -136,7 +136,7 @@ test.describe('at every size it opens in', () => {
         await expect(page.getByTestId('panel')).toHaveCount(0);
       }
       await page.goto(`${fleet.url}/#/session/${(await fleet.session('api')).id}`);
-      await expect(page.getByTestId('terminal')).toBeVisible();
+      await showTerminal(page); await expect(page.getByTestId('terminal')).toBeVisible();
       if (await page.getByTestId('session-settings').isVisible()) await page.getByTestId('session-settings').click();
       if (look) await fits(page, s, 'a session');
       await page.getByTestId('back-to-fleet').click();

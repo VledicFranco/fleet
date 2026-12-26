@@ -67,7 +67,8 @@ const ACTS: Record<string, [string, ActIcon]> = {
 export const bareTool = (tool: string): string => tool.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, '');
 
 export function actOf(tool: string): { label: string; icon: ActIcon } {
-  const [label, icon] = ACTS[bareTool(tool)] ?? [bareTool(tool).replace(/_/g, ' '), 'tool' as ActIcon];
+  const name = bareTool(tool); // an MCP server names its tools as it likes, `constructor` too
+  const [label, icon] = Object.hasOwn(ACTS, name) ? ACTS[name] : [name.replace(/_/g, ' '), 'tool' as ActIcon];
   return { label, icon };
 }
 
