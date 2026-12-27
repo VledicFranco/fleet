@@ -84,6 +84,36 @@ test('a question that only the terminal can answer: a page that is open says so,
   await expect(page.getByTestId('chat-answer')).toContainText('Echo: hello');
 });
 
+test('an offer of Claude Code\'s own over the prompt box: the session asks in its terminal, on the page and in the tray, no prompt goes in and nothing picks an answer; once it is gone all is as before', async ({ page, browser }) => {
+  const s = await fleet.readyWorker('alpha', 'offered');
+  await open(page, s);
+  await prompt(s, 'hello then offer');
+  await expect(page.getByTestId('chat-asks')).toBeVisible();
+  await expect(page.getByTestId('chat-answer')).toContainText('Echo: hello');
+  expect([(await fleet.session('offered')).state, (await fleet.session('offered')).gate]).toEqual(['gate', 'other']);
+  await expect(page.locator('[data-testid^="perm-"]')).toHaveCount(0);
+  await page.getByTestId('composer').fill('go on');
+  await expect(page.getByTestId('composer-send')).toBeDisabled();
+  const refused = await fleet.api('POST', `/api/sessions/${s.id}/prompt`, { text: 'go on' });
+  expect(refused.status).toBe(409);
+  await picture(page, 'offer-over-the-box.png');
+  const ctx = await browser.newContext(), then = await ctx.newPage();
+  await login(then, fleet);
+  const card = then.getByTestId('needs-you').locator('.decision').filter({ hasText: 'offered' });
+  await expect(card).toContainText(/in its terminal/);
+  await expect(card.getByRole('button', { name: /approve|yes|deny|not now/i })).toHaveCount(0);
+  await then.goto(`${fleet.url}/#/session/${s.id}`);
+  await expect(then.locator('.term-pane')).toBeVisible();
+  await ctx.close();
+  await page.getByTestId('chat-open-terminal').click();
+  await expectScreen(page, /❯ 1\. Yes/); // nothing of what was refused moved or took it
+  await page.getByTestId('key-2').click();
+  await expectScreen(page, /Took the offer: Not now/);
+  await expect.poll(async () => (await fleet.session('offered')).state).toBe('idle');
+  await prompt(s, 'and hello again');
+  await said('offered', /Echo: and hello again/);
+});
+
 test('a long conversation opens at its last answer and says when something came while the owner reads further up; an answer is set as words, and holds no HTML of its own', async ({ page }) => {
   const s = await fleet.readyWorker('alpha', 'long');
   for (let i = 1; i <= 8; i++) { await prompt(s, `turn ${i}\n\n${'one more line\n'.repeat(12)}`); await said('long', new RegExp(`Echo: turn ${i}\\n`)); }

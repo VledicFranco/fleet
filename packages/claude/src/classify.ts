@@ -17,7 +17,7 @@ export interface Dialog { text: string; end: string; asks: string; tool: string 
 
 export interface ScreenClass {
   gate: GateKind | null;
-  /** The prompt box is drawn, also while it works: the only proof that nothing is asked. A question Fleet cannot read is not «no question». */
+  /** The prompt box is drawn, also while it works, and nothing of Claude Code's own stands `over` it: the only proof that nothing is asked. A question Fleet cannot read is not «no question». */
   box: boolean;
   /** The prompt box is drawn in shell mode, «!» in the place of its mark: whatever is sent there runs as a shell command. */
   shell: boolean;
@@ -30,6 +30,11 @@ export interface ScreenClass {
    * question whether to trust its folder and the one about an API key. An Enter takes what is marked. A question without that line, such as a picker with a search box, is not told.
    */
   offer: boolean;
+  /**
+   * A question of Claude Code's own stands right over the prompt box, which is drawn with it (then an `offer` and no `box`, nor any `menu`: its options are nobody's to pick from here), as 2.1.358
+   * asked once a turn had ended. What a key or a prompt does there was not tried. One whose top rule is above the screen is not told from the conversation, and is none.
+   */
+  over: boolean;
   /**
    * The marked option can be the conversation's: a line of it stands below (then no `menu` and no `offer`), or above with no rule of a dialog's between, as where the whole
    * conversation is shown (ctrl+o, never recorded). Nothing is typed at one of those either, but nobody is told of it: a worker can have written it.
@@ -84,6 +89,20 @@ function tipUnder(place: string[], head: string[], title: number): number {
   if (!/^Bash command\b/.test(head[title]) || !/^Tip: /.test(head[title + 1] ?? '')) return 0;
   const blank = head.indexOf('', title);
   return blank > 0 && place.slice(title, blank).every((l) => column(l) === column(place[title])) ? blank - title - 1 : 0;
+}
+
+/**
+ * Whether a question stands in these lines, those above the rule that opens the prompt box. By its shape, whatever its words: from a rule at the screen's very edge, as wide as the one that closes
+ * the box, down to the box all is set in: a title, two or more options that count from 1 under each other, with no mark but on one of them, and «enter to confirm» as its last paragraph.
+ * An answer, a prompt and what a tool printed can hold all of that but the rule: Claude Code sets their every line in, or draws its own sign before it.
+ */
+function asksOver(lines: readonly string[], closing: string): boolean {
+  const from = lines.findLastIndex((l) => column(l) === 0), block = lines.slice(from + 1);
+  if (from < 0 || lines[from].trimEnd() !== closing.trimEnd()) return false;
+  const title = block.findIndex((l) => l.trim()), first = block.findLastIndex((l) => /^[\s❯]*1\.\s/.test(l));
+  if (first <= title || !CONFIRM.test(block.join('\n').trimEnd().split(/\n\s*\n/).at(-1)!)) return false;
+  const at = (l: string): number => l.search(/\d/), options = block.slice(first).filter((l) => OPTION.test(l) && at(l) === at(block[first]));
+  return options.length > 1 && options.every((l, i) => Number(OPTION.exec(l)![1]) === i + 1) && block.every((l) => !MARK.test(l) || options.includes(l)) && block.filter((l) => MARK.test(l)).length < 2;
 }
 
 /** The lines of the trust screen, of older releases too. Two of them make it one: a phone may show only its top or its end. */
@@ -196,7 +215,8 @@ export function classifyScreen(text: string): ScreenClass {
   const spinner = above.slice(above.findLastIndex((l) => /^[^\s❯─━]/.test(l))).join('\n').split(/\n\s*(?:[⎿❯─━]|\n)/)[0];
   const limitUnderPrompt = limit !== null && limitNotice(lines.slice(Math.max(above.findLastIndex((l) => /^❯\s*\S/.test(l)), 0)).join('\n')) !== null;
   const busy = (/^[^\s\w⏺●❯─━]/.test(spinner) && INTERRUPT.test(spinner)) || (drawn && INTERRUPT.test(below.join('\n')));
-  const box = drawn && !gate && !menu && !usagePanel;
+  const over = drawn && asksOver(lines.slice(0, Math.max(start - 1, 0)), lines[end]);
+  const box = drawn && !over && !gate && !menu && !usagePanel;
 
   // By its title, by as much of its question as there is, or, on a screen too short for that, by its last line, which no call's dialog was seen with (2.1.341).
   const question = close(head.slice(asked).join('')), short = !drawn && !head.length && close(lines.slice(-8).join('')).endsWith('entertoconfirm·esctocancel');
@@ -208,7 +228,8 @@ export function classifyScreen(text: string): ScreenClass {
     shell,
     busy,
     menu,
-    offer,
+    offer: offer || over,
+    over,
     quoted: mark >= 0 && (quoted || place.slice(0, marked).some(TALKS)),
     // The top of the dialog is above the screen and what is there is not one list: which of them is real, nobody can say.
     options: torn && !from ? [] : options,

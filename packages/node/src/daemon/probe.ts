@@ -9,9 +9,13 @@ import { sleep } from '../util.ts';
 export async function readUsagePanel(s: ManagedSession): Promise<ParsedUsage> {
   const ready = await s.waitFor((i) => i.state === 'idle' || (i.state === 'gate' && i.gate !== 'trust') || i.state === 'exited', 45_000);
   if (!ready || s.info.state !== 'idle') throw new Error(`probe could not reach the prompt (state ${s.info.state}${s.info.gate ? `/${s.info.gate}` : ''})`);
+  /** (A question of Claude Code's own can come to stand over its box: nothing typed here may answer it.) */
+  const free = async () => { if (classifyScreen(await s.screen()).over) throw new Error('probe met a question over the prompt box'); };
   await sleep(300);
+  await free();
   s.write('/usage');
   await sleep(400);
+  await free();
   s.write(KEYS.enter);
   let parsed: ParsedUsage | null = null;
   let prev = '';

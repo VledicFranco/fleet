@@ -210,17 +210,18 @@ export class Questions {
   see(c: ScreenClass, now: number): boolean {
     if (c.menu && !(this.screen?.menu && sameDialog(this.screen.dialog, c.dialog))) this.dialogAt = now;
     this.screen = c;
-    if (c.box) this.sizedAt = -Infinity;
+    const free = c.box || c.over; // (what stands over the box is no call's question: that takes its place)
+    if (free) this.sizedAt = -Infinity;
     this.sized = now - this.sizedAt < REDRAWN_MS;
     this.all = this.all.filter((q) => q.goneAt === null || now - q.goneAt < REMEMBERED_MS);
     for (const q of this.over) if (now - q.goneAt! >= REMEMBERED_MS) this.over.delete(q);
     // Whether to trust a folder is no call's question, whatever words of one stand there.
     if (c.menu) { this.menuAt = now; this.noMenuAt = null; if (c.trusts) this.told = this.kept = this.again = false; else this.look(c, now); return false; }
     this.noMenuAt ??= now;
-    if (c.box) { this.boxAt = now; for (const q of this.all) q.boxSince = q.dialog !== null; if (now - this.strayAt >= KEY_READ_MS) this.strayAt = -Infinity; }
+    if (free) { this.boxAt = now; for (const q of this.all) q.boxSince = q.dialog !== null; if (now - this.strayAt >= KEY_READ_MS) this.strayAt = -Infinity; }
     let again = false;
     for (const q of this.waiting) {
-      const sure = c.box || q.ended, seen = q.dialog !== null;
+      const sure = free || q.ended, seen = q.dialog !== null;
       const ms = sure ? (seen ? DIALOG_GONE_MS : DIALOG_DRAWN_MS) : seen && q.answered ? ANSWERED_GONE_MS : Infinity;
       if (now - (seen ? this.noMenuAt : Math.max(at(q), this.menuAt)) >= ms) this.leave(q, now);
       else again ||= ms !== Infinity;
@@ -348,7 +349,7 @@ export class Questions {
   refusesAnswer(asked: Asked | undefined, now: number, no = false): string | null {
     const q = this.current;
     if (this.screen?.trusts) return TRUSTS; // no answer to a card is a yes to a folder, nor a no to it
-    if (!q || this.screen?.box || (q.answered && now - q.answered.at < ANSWER_MS)) return NOTHING;
+    if (!q || this.screen?.box || this.screen?.over || (q.answered && now - q.answered.at < ANSWER_MS)) return NOTHING;
     if (asked && !sameQuestion(asked, q.asked)) return MOVED;
     if (!no && q.keyedAt !== null && now - q.keyedAt < ANSWER_MS) return KEYED;
     if (now - this.lostAt < REMEMBERED_MS) return LOST;

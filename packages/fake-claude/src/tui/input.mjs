@@ -1,9 +1,9 @@
 // Keyboard input: an escape-sequence parser over the raw terminal stream (arrows, Esc, Shift+Tab, bracketed paste,
 // Ctrl-C) and what each key does on each screen.
 import fs from 'node:fs';
-import { FILES, MODES, configDir, cwd, log, readJson, writeJson } from './config.mjs';
+import { COLOR, FILES, MODES, configDir, cwd, log, readJson, writeJson } from './config.mjs';
 import { S } from './state.mjs';
-import { render } from './render.mjs';
+import { L, OFFERED, render } from './render.mjs';
 import { afterOnboarding, nextAfterLogin, enterMain, answerAccount, processQueue, submit, exit } from './flows.mjs';
 
 function onKey(k) {
@@ -77,6 +77,15 @@ function onMainKey(k) {
     if (k.type === 'up' || k.type === 'down') S.moveTo.sel = S.moveTo.sel ? 0 : 1;
     else if (k.type === 'esc' || k.type === 'enter') { S.moveTo = null; processQueue(); }
     render();
+    return;
+  }
+  // An offer over the box: a digit or an Enter takes one, which the conversation says; what else is typed there is lost. (What real Claude Code does with a paste there is not known.)
+  if (S.offer) {
+    const o = S.offer, take = (i) => { S.offer = null; S.conv.push(L(`  ⎿ \u00a0${i < 0 ? 'Left the offer' : `Took the offer: ${OFFERED[i]}`}`, COLOR.gray)); render(); processQueue(); };
+    if (k.type === 'up' || k.type === 'down') { o.sel = Math.min(OFFERED.length - 1, Math.max(0, o.sel + (k.type === 'up' ? -1 : 1))); render(); }
+    else if (k.type === 'char' && Number(k.ch) >= 1 && Number(k.ch) <= OFFERED.length) take(Number(k.ch) - 1);
+    else if (k.type === 'enter') take(o.sel);
+    else if (k.type === 'esc') take(-1);
     return;
   }
   if (S.permission) {
