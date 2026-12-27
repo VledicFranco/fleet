@@ -76,6 +76,9 @@
 .tray-sheet:not(.open) .decision-trust .decision-body .small { display: block; }
 /* Out of usage with no account to switch to: what helps is what the card has to say. */
 .tray-sheet:not(.open) .decision-stuck .decision-body .small { display: block; }
+/* Why a decision card is asked is two lines there, and says how many more there are: a tap shows them where they stand (Decisions.tsx, Why). The
+   question, how it is undone and the answers are what a glance needs; the canvas keeps the rest of the screen. */
+.tray-sheet:not(.open) .decision-card .decision-why:not(.open) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 /* On a phone of ordinary height a decision card's answers and how they are undone stay in sight: what somebody outside wrote
    gives way first, then the words above them scroll, faded where they go on (the fade lies on nothing once they are at their
    end). Where the sheet has less room than that needs (a very short screen), a long card scrolls as

@@ -5,6 +5,7 @@
 // What was answered stays a moment, taking no tap. A card that moved all the same takes none either, until it stood still
 // (kit, AnswerButton). The cards are built by decide.ts; this file draws them and sends the answer to the hub.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { answer, errorText, give, MOVES_MS, notCounted, post, stillAsked, ui, unanswered, wsManager, type Press, type StillAsked } from '../data/index.ts';
 import { AskedFor, Glyph, Host, Icon, navigate, sessionPath, SETTLE_MS, spanText, ToneIcon, whenText, useSteady, YES_MS, AnswerButton, askedClass, isSite, type Fix } from '../kit/index.ts';
 import type { SessionInfo } from '@fleet/protocol';
@@ -146,6 +147,53 @@ function Asked({ d }: { d: Decision }) {
   return exact && d.what.endsWith(exact) ? <>{d.what.slice(0, -exact.length)}<span className={askedClass(d.asked!, exact)} data-testid="decision-exact"><AskedFor key={exact} text={exact} whole={isSite(d.asked!)} /></span></> : <>{d.what}</>;
 }
 
+/** How much room more than the cut card's words need there must be for a reason that opened by itself to be cut again: under that it stays as it is. */
+const SPARE = 4;
+
+/**
+ * Why a card is asked. On a phone's closed sheet it is two lines, and says how many more there are (decisions.css): a tap shows them where they
+ * stand. The sheet grows upward then, so no answer comes under the finger, and none is given by that tap. It is cut only where that spares the
+ * owner something: one line alone is not hidden (the words that would say so take the room it does), and while the card's words scroll (her
+ * conversation dragged high under the sheet) it is whole, one swipe away as before and no tap more.
+ */
+function Why({ text }: { text: string }) {
+  const words = useRef<HTMLParagraphElement>(null);
+  /** Whole: `asked` for by a tap, or for one line, and so it stays; `room`, by itself while the card's words would scroll with it cut. */
+  const [open, setOpen] = useState<'asked' | 'room' | null>(null);
+  const [more, setMore] = useState(0);
+  /** How high the card's words were with it cut, as it opened by itself: with room for that again it is cut again. */
+  const cut = useRef(0);
+  // Before it is drawn, and again as its box or that of the card's words changes, in the frame that changed it (no drawing is under way as an
+  // observer calls): at no moment does a part of it look like the whole, nor does it say of the whole that more is hidden.
+  useLayoutEffect(() => {
+    const e = words.current!, body = e.closest<HTMLElement>('.decision-body');
+    const look = (drawn: boolean) => {
+      if (open === 'room') { if (body!.clientHeight >= cut.current + SPARE) setOpen(null); return; }
+      if (open) return;
+      const hidden = e.scrollHeight - e.clientHeight;
+      const lines = hidden > 1 ? Math.max(1, Math.round(hidden / (parseFloat(getComputedStyle(e).lineHeight) || hidden))) : 0;
+      setMore(lines);
+      if (lines === 1) setOpen('asked');
+      // Not as it is first drawn: what stands under the sheet has not given way to its answers yet (mission/sheet.ts), and the words' room is not theirs yet.
+      else if (drawn && lines > 1 && body !== null && body.scrollHeight - body.clientHeight > 1) { cut.current = body.scrollHeight; setOpen('room'); }
+    };
+    look(false);
+    const sizes = new ResizeObserver(() => flushSync(() => look(true)));
+    for (const one of body ? [e, body] : [e]) sizes.observe(one);
+    return () => sizes.disconnect();
+  }, [text, open]);
+  return (
+    <>
+      <p ref={words} className={`decision-why${open ? ' open' : ''}`} tabIndex={-1} data-testid="decision-why">{text}</p>
+      {!open && more > 0 && (
+        <button type="button" className="asked-more decision-more" onClick={() => { setOpen('asked'); words.current?.focus({ preventScroll: true }); }} data-testid="decision-more">
+          <Icon name="down" size={13} />{more} more lines
+        </button>
+      )}
+    </>
+  );
+}
+
 /** Told that an answer to the card with this key goes out (`given`), and, false, that nothing is waited for from it any more: it was refused, or no reply came to it. */
 export type OnAnswer = (key: string, given: boolean) => void;
 
@@ -184,10 +232,10 @@ export function DecisionCard({ d, gone, lost, plugins, onAnswer }: { d: Decision
     // With more than one thing to answer, the words are what an answer allows: shown whole.
     <article className={`decision decision-${d.kind}${d.kind === 'card' || d.options.filter((o) => o.answer === 'press').length > 1 ? ' decision-asks' : ''}${d.stuck ? ' decision-stuck' : ''}${gone || said ? ' gone' : ''}`} data-testid={gone ? undefined : d.testId} data-kind={d.kind} data-key={d.key}>
       <span className="decision-icon"><Glyph icon={d.icon ?? ICON[d.kind]} size={17} /></span>
-      <div className="decision-body">
+      <div className="decision-body" data-testid="decision-body">
         <p className={`decision-what${d.what.length - (d.asked?.summary.length ?? 0) > LONG ? ' decision-long' : ''}`}><b>{d.who}</b> {by && <><time className="decision-by" dateTime={d.until}>{by}</time> </>}{(time || d.what) && <span title={d.what}>{time && <time>{time}</time>}<Asked d={d} /></span>}</p>
         {d.gist && <p className="decision-gist"><Icon name="sparkles" size={12} /><span className="sr">Written by a model: </span>{d.gist}</p>}
-        {d.why && <p className="decision-why">{d.why}</p>}
+        {d.why && <Why text={d.why} />}
         {d.outside?.map((o, i) => <blockquote key={i} className="decision-outside" data-testid="decision-outside"><span className="sr">Quoted, written by </span><cite>{o.from}</cite>{o.text}</blockquote>)}
         {d.effect && d.kind !== 'card' && <p className="muted small">{d.effect}</p>}
         {d.from && <span className="pi-from">{d.from}</span>}

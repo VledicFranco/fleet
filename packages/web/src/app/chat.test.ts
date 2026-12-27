@@ -31,7 +31,7 @@ const start = async (height: number): Promise<Drawn> => {
 const now = () => [chat.pane.size, JSON.parse(localStorage.getItem('fleet.chat.height') ?? 'null') as number | null];
 const key = (p: Drawn, k: string) => p.fire('chat-grip', 'onKeyDown', { key: k, preventDefault: () => undefined });
 const lacks = (px: number | null, anew = false) => act(async () => { chat.lacks(px, anew); });
-type Grip = Record<'onPointerDown' | 'onPointerMove' | 'onPointerUp', (e: object) => void>;
+type Grip = Record<'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel', (e: object) => void>;
 const finger = (y: number) => ({ button: 0, pointerId: 1, clientX: 100, clientY: y, preventDefault: () => undefined, currentTarget: { setPointerCapture: () => undefined } });
 
 beforeEach(() => newPage());
@@ -113,16 +113,16 @@ test('a visit to her address under a question leaves the height that question ho
 
 test('a tap on the line acts as its click comes and not as the finger lifts, for what it draws lies under that finger by then; the click a short drag still brings presses nothing that came under it', async () => {
   const p = await start(88), grip = () => p.props('chat-grip') as unknown as Grip;
-  await happens('pointerdown'); // a drag in a test before this one waits for its click on this window still
   await act(async () => { grip().onPointerDown(finger(HIGH - 88)); grip().onPointerUp({}); });
   assert.deepEqual([...now(), chat.pane.alone], [88, 88, true], 'the finger lifted: nothing yet');
   await p.tap('chat-grip');
   assert.deepEqual(now(), [354, 354], 'its click: open, as high as a tap opens it');
   await p.tap('chat-grip');
   assert.deepEqual([...now(), chat.pane.alone], [88, 88, true], 'and folded to her line again');
-  // Ten pixels, which a browser still takes for a tap: the click it sends goes to whatever lies under the finger after the drag was drawn.
+  // Ten pixels of a mouse: a browser sends a click after any drag that ends on what it began on, and that click goes to whatever lies under the pointer after
+  // the drag was drawn.
   const taken: string[] = [], click = (detail: number) => ({ detail, stopPropagation: () => taken.push('stopped'), preventDefault: () => taken.push('prevented') });
-  const drag = () => act(async () => { grip().onPointerDown(finger(HIGH - 88)); grip().onPointerMove(finger(HIGH - 98)); grip().onPointerUp({}); });
+  const drag = () => act(async () => { grip().onPointerDown(finger(HIGH - 88)); grip().onPointerMove({ ...finger(HIGH - 98), pointerType: 'mouse' }); grip().onPointerUp({}); });
   await drag();
   await happens('click', click(1));
   await happens('click', click(1));
@@ -135,17 +135,59 @@ test('a tap on the line acts as its click comes and not as the finger lifts, for
   await happens('pointerdown');
   await happens('click', click(1));
   assert.deepEqual([taken.length, ...now()], [2, 88, 88], 'no click came with the drag: the next press is the owner\'s own');
-  // A finger is never as still as a mouse: eight pixels of one are a tap still, whose click is the line's; of a mouse they are a drag.
-  const moved = (pointerType: string) => act(async () => { const at = (y: number) => ({ ...finger(y), pointerType }); grip().onPointerDown(at(HIGH - 88)); grip().onPointerMove(at(HIGH - 96)); grip().onPointerUp({}); });
-  await moved('mouse');
+  // A press that did not drag has its click coming, and that click is the line's wherever the finger lifted. On the line it is the line's own (`tap`);
+  // beside it, where a browser sends it to what lies under the finger, it presses nothing there and taps the line. One click, until the next press.
+  const press = (ends: 'onPointerUp' | 'onPointerCancel' = 'onPointerUp') => act(async () => { grip().onPointerDown(finger(HIGH - 88)); grip()[ends]({ type: ends === 'onPointerUp' ? 'pointerup' : 'pointercancel' }); });
+  const onLine = { closest: (what: string) => (what === '.chat-grip' ? {} : null) }, took = (): number => taken.length; // said: the checks above narrowed it
+  taken.length = 0;
+  await press();
+  await happens('click', { ...click(1), target: onLine });
+  assert.deepEqual([took(), ...now()], [0, 88, 88], 'on the line: the click is its own, and nothing is taken from it');
+  await press();
+  await happens('click', { ...click(1), target: { closest: () => null } });
+  assert.deepEqual([taken.join(), ...now()], ['stopped,prevented', 354, 354], 'beside it: taken from what lies there, and the line\'s tap');
   await happens('click', click(1));
-  assert.equal(taken.length, 4, 'a mouse dragged it, and its click is taken');
-  await moved('touch');
+  assert.deepEqual([took(), ...now()], [2, 354, 354], 'that one click, and no other');
+  await press();
   await happens('click', click(1));
-  assert.deepEqual([taken.length, ...now()], [4, 88, 88], 'a finger did not: nothing is taken from its click');
+  assert.deepEqual([took(), ...now()], [4, 88, 88], 'the next folds it to her line again');
+  for (const [what, ends] of [['a key\'s click', () => happens('click', click(0))], ['the next press, anywhere', () => happens('pointerdown')], ['a press on the line', () => press('onPointerCancel')]] as const) {
+    await press();
+    await ends();
+    await happens('click', click(1));
+    assert.deepEqual([took(), ...now()], [4, 88, 88], `${what} ends the wait: the click after it is its own`);
+  }
+  await drag();
+  await happens('click', { ...click(1), target: onLine });
+  assert.deepEqual([took(), ...now()], [6, 88, 88], 'a drag\'s click is taken on the line too, where a mouse\'s lands, and taps nothing');
+  // The tap is the line's as the page is when its click comes: pressed while open and folded by a key before the click, it opens.
   await p.tap('chat-grip');
-  assert.deepEqual(now(), [354, 354], 'which opens the conversation');
+  await press();
+  await key(p, 'Home');
+  assert.deepEqual(now(), [88, 88], 'folded by the key');
+  await happens('click', click(1));
+  assert.deepEqual([took(), ...now()], [8, 354, 354], 'and opened by the click that was still to come');
+  await p.tap('chat-grip');
+  // A finger or a pen is never as still as a mouse: one that is less than 16 px from where it came down, whichever way it went, has not dragged, so that the
+  // click a browser still sends for it (Chromium up to 15 px) taps; a mouse drags from 4. A drag's click opens nothing.
+  type Way = readonly [by: string, dragged: boolean, ...to: Array<readonly [across: number, up: number]>];
+  const WAYS: Way[] = [['mouse', false, [0, 3]], ['mouse', false, [2, 3]], ['mouse', true, [0, 4]], ['mouse', true, [0, 8]], ['touch', false, [0, 8]], ['touch', false, [0, 15]],
+    ['touch', false, [10, 10]], ['touch', false, [15, 0]], ['touch', false, [0, -15]], ['touch', false, [-15, 0]], ['touch', false, [10, 0], [0, 0], [-10, 0], [0, 0]], ['pen', false, [0, 15]],
+    ['', false, [0, 15]], ['touch', true, [0, 16]], ['touch', true, [16, 0]], ['touch', true, [0, -16]], ['touch', true, [-16, 0]], ['touch', true, [12, 12]], ['touch', true, [-12, -12]],
+    ['pen', true, [0, 16]], ['', true, [0, 16]]];
+  for (const [by, dragged, ...to] of WAYS) {
+    const before = took(), at = (across: number, up: number) => ({ ...finger(HIGH - 88 - up), clientX: 100 + across, pointerType: by });
+    await act(async () => { grip().onPointerDown(at(0, 0)); for (const [across, up] of to) grip().onPointerMove(at(across, up)); grip().onPointerUp({}); });
+    await happens('click', click(1));
+    const how = `${by || 'a pointer that names no kind'} went ${to.map(([across, up]) => `${across} px across and ${up} up`).join(', then ')}`;
+    assert.deepEqual([took() - before, chat.pane.alone], [2, dragged], `${how}: ${dragged ? 'a drag, whose click opens nothing' : 'no drag, and its click is the tap that opens the conversation'}`);
+    if (!dragged) await p.tap('chat-grip');
+    assert.equal(chat.pane.alone, true, 'her line alone again');
+  }
+  await press();
   await p.close();
+  await happens('click', click(1));
+  assert.equal(took(), 8 + 2 * WAYS.length, 'the line is gone, and so is its wait for a click');
 });
 
 test('her line alone under a question that waits: it lacks nothing there and told of none, so it is asked what it would lack over the opened conversation before a tap or a key opens it; where it leaves none, they lead to her address and no height is chosen', async () => {

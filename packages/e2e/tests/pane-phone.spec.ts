@@ -363,3 +363,45 @@ test('a question that comes while the owner writes in a field of the conversatio
   await wish.fill('');
   await page.context().close();
 });
+
+test('a finger that is not still on the line taps all the same: at 390x844 one that goes 15 px up, across, at a slant or down off the line before it lifts opens the conversation and folds it as a still one does, pressing nothing under the line, and one that goes 40 px drags it', async ({ browser }) => {
+  const page = await phone(browser, { width: 390, height: 844 });
+  // What a click reaches once the page had its say: one that the line took from what lies under the finger never comes this far.
+  await page.addInitScript(() => {
+    const reached: string[] = [];
+    Object.assign(window, { reached });
+    document.addEventListener('click', (e) => reached.push((e.target as Element).closest('[data-testid]')?.getAttribute('data-testid') ?? 'the page'));
+  });
+  await page.reload();
+  await expect(page.getByTestId('lys-input')).toBeVisible();
+  await expect(pane(page)).toHaveAttribute('data-short', 'true');
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...touchPoints: Array<{ x: number; y: number }>) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  /** A finger comes down on the line (its middle, or the last pixel of it), goes that far in one move, and lifts. */
+  const goes = async (across: number, down: number, from: 'middle' | 'foot' = 'middle') => {
+    const b = (await grip(page).boundingBox())!, x = b.x + b.width / 2, y = from === 'middle' ? b.y + b.height / 2 : b.y + b.height - 1;
+    await touch('touchStart', { x, y });
+    await touch('touchMove', { x: x + across, y: y + down });
+    await touch('touchEnd');
+  };
+  // Fifteen pixels is as far as this browser still sends a click from (measured on an empty page). From the line's foot that is 14 px under it, and the
+  // click goes to what lies there (seen here: her line's field, then her name's row, and the line did nothing): it is the line's tap all the same. A still finger is the last, for the measure.
+  let open = false;
+  for (const [across, down, from] of [[0, -15, 'middle'], [15, 0, 'middle'], [10.6, -10.6, 'middle'], [-10.6, 10.6, 'middle'], [0, 15, 'foot'], [0, 15, 'foot'], [0, 0, 'middle']] as const) {
+    await goes(across, down, from);
+    open = !open;
+    const what = `${across} px across and ${down} down from the line's ${from}: ${open ? 'the conversation opens' : 'it folds to her line'}`;
+    if (open) await expect(pane(page), what).not.toHaveAttribute('data-short', 'true');
+    else await expect(pane(page), what).toHaveAttribute('data-short', 'true');
+  }
+  const reached = await page.evaluate(() => (window as unknown as { reached: string[] }).reached);
+  expect([...new Set(reached)], 'no click reached anything but the line: what lies under it was not pressed').toEqual(['chat-grip']);
+  expect(reached.length, 'the five that lifted on the line reached it, and the two that lifted under it were taken before').toBe(5);
+  const high = await size(page);
+  expect([high, await kept(page)], 'as high as a tap opens it, and that is the height it keeps').toEqual([354, 354]);
+  await goes(0, -40);
+  await expect.poll(() => size(page), { message: 'forty pixels are a drag: it is higher by about that' }).toBeGreaterThan(high + 20);
+  expect([await size(page) < high + 45, await kept(page)], 'and no higher, and kept').toEqual([true, await size(page)]);
+  await cdp.detach();
+  await page.context().close();
+});
