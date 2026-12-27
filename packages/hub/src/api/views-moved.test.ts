@@ -2,8 +2,13 @@
 // through the hub's routes and its own rotation, against the stand-in node of views.testkit.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
 import type { SessionInfo } from '@fleet/protocol';
-import { until } from './world.testkit.ts';
+import { loadSecrets } from '../auth/index.ts';
+import { until, world } from './world.testkit.ts';
 import { JOIN, OBSERVED, spawned, TOUCHED, viewWorld } from './views.testkit.ts';
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -186,4 +191,35 @@ test('ADR-040 §5: a session whose move waited for the owner\'s hand is moved as
     await says('limited', null);
     await until('moved once the browser is gone', () => moves(node) === 1);
   } finally { await done(); }
+});
+
+test('ADR-010 §7, ADR-040 §6: the session a helper joined counts as gone only once its computer has reported: a hub that has just started again, and has not heard of that session yet, neither moves her helper onto a closed profile nor starts an ended one unjudged', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-views-gone-'));
+  const accounts = [{ id: 'a2', status: 'ready' }, { id: 'a3', status: 'ready' }], hello = { views: true, guardsTrust: true };
+  // Two sessions of a release newer than this hub's, which it cannot read, each with a helper of hers: one on a profile
+  // never opened to agents, whose helper runs, and an isolated one, whose helper has ended.
+  const odd = (id: string, profile: string | null) => ({ ...spawned({ id, browser: { profile } }), state: 'a-state-of-tomorrow' });
+  const running = spawned({ id: 's-far', grant: 'drive', browser: { profile: 'gmail', join: 's-odd' } });
+  const ended = spawned({ id: 's-over', state: 'exited', grant: 'drive', browser: { profile: null, join: 's-odd2' } });
+  const hers = async (w: Awaited<ReturnType<typeof world>>, id: string) => {
+    const r = await fetch(`http://127.0.0.1:${(w.server.address() as AddressInfo).port}/api/sessions/${id}/handoff`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` }, body: JSON.stringify({ accountId: 'a3' }) });
+    return [r.status, /whose browser it joined/.test(String(((await r.json()) as { error?: string }).error))];
+  };
+  const refused = [[403, false], [503, true]];
+  const first = await world(dir);
+  const n1 = await first.node('idle', { hello, accounts });
+  for (const s of [odd('s-odd', 'gmail'), odd('s-odd2', null), running, ended]) n1.send({ t: 'session', session: s });
+  await n1.heard();
+  assert.deepEqual([await hers(first, 's-far'), await hers(first, 's-over')], refused);
+  n1.close();
+  await first.done(true);
+  // The same hub started again on its data: it recalls the helpers, not the sessions they joined, and nothing is unread until their computer reports.
+  const again = await world(dir);
+  try {
+    assert.deepEqual([again.hub.sessions.has('s-far'), again.hub.sessions.has('s-over'), again.hub.sessions.has('s-odd'), again.hub.unread.has('s-odd'), again.hub.reported.has('n1')], [true, true, false, false, false]);
+    let early: unknown;
+    const n2 = await again.node('idle', { hello, accounts, results: { 'session.handoff': { ...running, accountId: 'a3' } }, before: async () => { early = [again.hub.reported.has('n1'), await hers(again, 's-far'), await hers(again, 's-over')]; } });
+    assert.deepEqual(early, [false, ...refused], 'linked, and not yet reported');
+    assert.equal(moves(n2), 0, 'its computer was never asked');
+  } finally { await again.done(); }
 });

@@ -147,7 +147,7 @@ test('ADR-040: the folder is named under every letter case, with a stream\'s nam
   const spellings = ['.playwright-mcp', '.Playwright-MCP', '.PLAYWRIGHT-MCP', '.playwright-MCP', 'PLAYWR~1', 'playwr~1', 'PLAYWR~2', 'PLE94B~1', 'pl0a1f~2',
     '.playwright-mcp::$INDEX_ALLOCATION', '.playwright-mcp:$I30:$INDEX_ALLOCATION', '.Playwright-Mcp::$index_allocation'];
   for (const folder of spellings) assert.equal(excluded(folder), true, folder);
-  // What a project keeps its own instructions in stays: nothing here names a folder a project has for itself.
+  // Not every folder that begins alike: these stay. (One that begins with `.playwright-mcp`, or whose short name has such a shape, goes too: ADR-040, Consequences.)
   for (const folder of ['playwright-mcp', '.playwright', 'src', 'PLAYWR', 'docs~1', 'plan~1', 'PLUGIN~1', '.claude', 'packages']) assert.equal(excluded(folder), false, folder);
 });
 

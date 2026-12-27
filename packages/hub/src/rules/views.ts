@@ -166,13 +166,13 @@ export function joinRefusal(actor: Actor, target: Host | undefined, nodeId: stri
  * it joined has ended, or has no browser just now (one that could not be made ready is there again at its next start),
  * its grant and the secrets held there are judged all the same: the helper is in its browser as soon as there is one,
  * and nobody is asked then. Only the owner's hands are not: they ended with that browser. `unread`: its computer
- * tells of that session now in a way this hub cannot read, known from before or not: it may run, what the hub last read
- * of it may be over, and none of this can be told (503).
+ * tells of that session now in a way this hub cannot read, known from before or not, or has not reported since this
+ * hub started: it may run, what the hub last read of it may be over, and none of this can be told (503).
  * Where that session is gone, or itself works in another's browser, there is nothing to join.
  */
 export function rejoinRefusal(actor: Actor, host: Host | undefined, f: HostFacts, unread = false): SpawnRefusal | null {
   if (actor !== 'supervisor') return null;
-  if (unread) return { status: 503, error: `this hub cannot read what its computer tells of the session whose browser it joined, so whether ${f.her} may work there cannot be told: the owner starts it again` };
+  if (unread) return { status: 503, error: `this hub cannot read what its computer tells of the session whose browser it joined, or has not heard of it yet, so whether ${f.her} may work there cannot be told: the owner starts it again` };
   if (!host || host.browser?.join !== undefined) return null;
   return hostRefusal(actor, host.state === 'exited' || !host.browser ? { ...host, browsing: null } : host, f);
 }

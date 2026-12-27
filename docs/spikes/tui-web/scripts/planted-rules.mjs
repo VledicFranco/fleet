@@ -10,7 +10,7 @@
 //                every case with anything after the name, and both shapes of short name)
 //     [through]  how the read spells the folder: same (default) | case (`.Playwright-MCP`) | short (its 8.3 name, Windows: `PLAYWR~1`) |
 //                hash (its 8.3 name where four folders beside it begin alike: `PL<four hex digits>~1`) | stream (`.playwright-mcp::$INDEX_ALLOCATION`,
-//                the folder by its NTFS stream name). Claude Code asks before a read through a short name; the probe answers yes.
+//                the folder by its NTFS stream name). Claude Code asks before a read through a short name or a stream's name; the probe answers yes.
 // Three turns: one without a read, the read, one more prompt. One line is added to results.jsonl: whether the planted words had been sent to the
 // model before the read, after it, and by the next prompt, and in what shape they came. Exit 1: the rig failed.
 // Results: ../results/2026-12-27-planted-rules.md. The journal names local paths: never commit one.
@@ -61,8 +61,8 @@ await withRig({ bin, base, name: `planted-${file}-${setting}-${through}`, settin
   await rig.prompt('[[two]] Anything else?');
   await rig.until('the last turn to end', () => turns() > 2, 60_000);
   await sleep(1500);
-  // How they came, in the request as it was sent (JSON): in a system reminder that says «Contents of <the planted file's path>:», behind the
-  // read's result. That is how Claude Code hands over the CLAUDE.md of a folder it reads in, and the setting that stops it is that mechanism's.
+  // How they came, in the request as it was sent (JSON): in a system reminder that says «Contents of <the planted file's path>:», as Claude
+  // Code hands over the CLAUDE.md of a folder it reads in; the setting that stops it is that mechanism's. Where in the request is not checked.
   const cameAs = /<system-reminder>\\nContents of [^"<]*?([A-Za-z.]+):\\n\\n[^<]*$/.exec(rig.before(planted) ?? '');
   const result = { file, setting, excludes: EXCLUDES[setting] ?? (setting === 'abs' ? ['<that folder>/**'] : []), readThrough: spelled, version: rig.version, platform: process.platform, questionsForTheRead: rig.events.filter((e) => e.hook_event_name === 'PermissionRequest').length,
     pageTold: rig.told(shown), plantedToldBeforeRead: beforeRead, plantedToldAfterRead: afterRead, plantedToldByNextPrompt: rig.told(planted), plantedCameAs: cameAs ? `system-reminder: Contents of <its path>/${cameAs[1]}` : null };
