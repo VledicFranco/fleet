@@ -66,6 +66,12 @@ test('permission dialog', () => {
   for (const s of [PLAN, PLAN_45]) assert.deepEqual(classifyScreen(s).permission, { tool: 'ExitPlanMode', summary: 'Would you like to proceed?' });
   for (const s of [FETCH, FETCH_45]) assert.deepEqual(classifyScreen(s).permission, { tool: 'WebFetch', summary: 'Do you want to allow Claude to fetch this content?' });
   for (const s of [QUESTION, QUESTION_45]) assert.equal(classifyScreen(s).permission, null, 'a choice between ways is no yes or no');
+  // Whether its options are answers of Claude's own: by the box or the tabs before its title, or by any one option that only such a question has.
+  const own = (title: string, ...options: string[]) => { const { picks, titled } = classifyScreen([`${'─'.repeat(80)}`, ` ${title}`, '', ' Drop the old table?', '', ...options.map((o, i) => ` ${i ? ' ' : '❯'} ${i + 1}. ${o}`), '', ' esc to cancel'].join('\n')); return [picks, titled]; };
+  for (const title of ['☐ Table', '← ☐ Login  ☒ Table  ✔ Submit →', '☒ Table']) assert.deepEqual(own(title, 'Yes', 'No'), [true, false], title);
+  for (const option of ['Type something else', 'Type something.', 'Chat about this', '[ ] Yes', '[✔] Yes', 'Submit answers']) assert.deepEqual(own('Table', 'Yes', 'No', option), [true, false], option);
+  assert.deepEqual([own('Table', 'Yes', 'No'), own('Bash command', 'Yes', 'No'), own('Tool use', 'Yes', 'No')], [[false, false], [false, true], [false, true]]);
+  for (const [name, s] of Object.entries(MENUS)) assert.equal(classifyScreen(s).picks, name.startsWith('QUESTION'), name);
 });
 
 test('a menu is open, and no prompt box is drawn, whatever it asks, however wide it is and whichever option is marked', () => {

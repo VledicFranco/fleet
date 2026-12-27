@@ -5,7 +5,7 @@
 // one supervisor and the hub keeps her awake (ADR-008). Pure but for her name in what the hub says of her (`named`).
 import type { AccountInfo, DecisionCard, FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
 import { isHerSession, named, save, saved, wentBack, type KeeperStatus, type LogBack, type LysicaStatus, type Reply } from '../data/index.ts';
-import { answerWaits, askedBy, asksItsFolder, hasUsage, outOfUsage, saidLast, stuckOnUsage, usageAgain } from '../kit/index.ts';
+import { answerWaits, askedBy, asksItsFolder, choosing, hasUsage, outOfUsage, saidLast, stuckOnUsage, usageAgain } from '../kit/index.ts';
 import { newestId } from './chat.ts';
 import { isNight } from './mood.ts';
 
@@ -74,7 +74,7 @@ export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | nu
   if (o.recording) return { text: 'Listening to you', tone: 'listen' };
   if (o.speaking) return { text: 'Speaking', tone: 'speak' };
   switch (s.state) {
-    case 'awaiting-permission': return { text: 'Waiting for your permission', tone: 'warn' };
+    case 'awaiting-permission': return { text: choosing(s) ? 'Asks you to choose' : 'Waiting for your permission', tone: 'warn' };
     case 'gate': return { text: asksItsFolder(s) ? 'Asks to enter her base camp' : GATE_ASKS[s.gate ?? 'other'], tone: 'warn' };
     case 'limited': return { text: usedUp(s, o.fleet), tone: 'warn' };
     case 'spawning': case 'exited': return { text: 'Waking up', tone: 'busy' }; // Fleet starts her again
@@ -106,7 +106,7 @@ const ASK = 'Ask her to start work on any of your computers, check on your agent
 export function emptyLead(state: SessionState): { lead: string; rest: string } {
   switch (state) {
     case 'gate': return { lead: 'She is waiting for you.', rest: 'Once you answer Claude Code\'s screen, she is ready for orders.' };
-    case 'awaiting-permission': return { lead: 'She is waiting for your permission.', rest: 'Approve or deny her request and she carries on.' };
+    case 'awaiting-permission': return { lead: 'She is waiting for your answer.', rest: 'Once you answer what she asks, she carries on.' };
     case 'limited': return { lead: 'Her account ran out of usage.', rest: 'Tell her to go on in her terminal once it has some again: nothing starts her by itself.' };
     case 'spawning': case 'exited': return { lead: 'She is waking.', rest: 'Fleet starts her; she is ready in a moment.' };
     case 'busy': return { lead: 'She is thinking.', rest: ASK };

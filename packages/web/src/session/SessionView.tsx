@@ -71,7 +71,7 @@ function Page({ s }: { s: SessionInfo }) {
   // Words sent now would answer what it asks.
   const asks = promptRefusal(s);
   // The button that opened it is gone with the chat: whoever works by keyboard goes on from the switch.
-  const openTerminal = () => { show('terminal'); toTerminal.current?.focus(); };
+  const openTerminal = () => { show('terminal'); toTerminal.current?.focus(); }, goToTerminal = () => (chat ? openTerminal() : enterTerminal.current());
   // Who leaves the page leaves the keys they typed into its terminal, and who only goes to its conversation does not.
   useEffect(() => () => wsManager.goOn(s.id), [s.id]);
   // The chat has the last prompt and the last answer: the card says them only where one is not among what the page has of the conversation.
@@ -86,7 +86,7 @@ function Page({ s }: { s: SessionInfo }) {
           <div><ToneIcon tone="unknown" label="" /> <span className="grow min0"><b>{node?.name ?? 'Its computer'} is offline.</b> This is how it was.</span></div>
         </div>
       )}
-      <Asks s={s} online={online} node={node?.name ?? 'this computer'} account={account?.name ?? s.accountId} stuck={stuckOnUsage(s, fleet.accounts, fleet.sessions)} suggestions={suggestions} asks={asks} link={link} />
+      <Asks s={s} online={online} node={node?.name ?? 'this computer'} account={account?.name ?? s.accountId} stuck={stuckOnUsage(s, fleet.accounts, fleet.sessions)} suggestions={suggestions} asks={asks} link={link} onTerminal={goToTerminal} />
       <FirstPrompt s={s} />
 
       <div className="session-main">
@@ -96,7 +96,7 @@ function Page({ s }: { s: SessionInfo }) {
           {(live || box) && (
             <div className="session-foot">
               {live && !chat && <KeyBar sessionId={s.id} />}
-              {box && <Composer key={s.id} s={s} asks={asks} onGoOn={() => (chat ? openTerminal() : enterTerminal.current())} />}
+              {box && <Composer key={s.id} s={s} asks={asks} onGoOn={goToTerminal} />}
             </div>
           )}
         </div>

@@ -60,7 +60,7 @@ const ACTS: Record<string, [string, ActIcon]> = {
   gemini_gallery: ['Opened the gallery', 'look'],
   Bash: ['Ran a command', 'tool'], Read: ['Read a file', 'read'], Write: ['Wrote a file', 'tool'], Edit: ['Edited a file', 'tool'],
   WebSearch: ['Searched the web', 'search'], WebFetch: ['Read a web page', 'search'], Task: ['Sent a helper', 'spawn'], Agent: ['Sent a helper', 'spawn'],
-  Glob: ['Looked for files', 'read'], Grep: ['Searched the code', 'read'],
+  AskUserQuestion: ['Asked you to choose', 'tool'], Glob: ['Looked for files', 'read'], Grep: ['Searched the code', 'read'],
 };
 
 /** A tool of Fleet's own server without that prefix (`mcp__fleet__fleet_spawn` → `fleet_spawn`). Any other name stays whole: a repository names its servers and their tools as it likes. */

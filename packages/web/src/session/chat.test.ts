@@ -138,18 +138,31 @@ test('a question with answers of its own is one for the terminal, though it come
   assert.deepEqual([shown(p), p.text('view-chat') !== null], ['terminal', true]);
   await p.tap('view-chat');
   await answered();
-  assert.match(p.text('chat-asks')!, /^It asks you to choose: the answers are in its terminal\./);
-  assert.equal(p.text('chat-now'), null, 'nothing above answers it');
+  assert.deepEqual([p.text('chat-asks'), p.text('chat-now')], [null, 'It waits for your answer, above. Show it'], 'the question above says it');
+  assert.match(p.text('permission-panel')!, /^ ?Claude asks you to choose/);
   await p.close();
   p = await open(session({ state: 'busy' }));
   await socket.says({ t: 'session', session: session(CHOOSES) });
-  assert.deepEqual([shown(p), p.text('chat-asks') !== null, p.text('chat-now')], ['chat', true, null], 'it came later');
+  assert.deepEqual([shown(p), p.text('permission-panel') !== null], ['chat', true], 'it came later');
   await wait(1100);
-  await p.tap('chat-open-terminal');
+  await p.tap('perm-terminal');
   assert.equal(shown(p), 'terminal');
   await p.close();
   p = await open(session(WRITES));
   assert.deepEqual([shown(p), p.text('chat-asks'), p.text('chat-now')], ['chat', null, 'It waits for your answer, above. Show it']);
+  await p.close();
+});
+
+test('a question that was dismissed is said to be that, on the closed row and on its step, never «not allowed»; a call that got a no is', async () => {
+  const q = { tool: 'AskUserQuestion', input: '{questions}' }, run = { tool: 'Bash', input: 'rm x' };
+  let n = 0;
+  const ev = (kind: string, data: object) => event(++n, kind, data), no = (tool: string, summary: string) => ev('audit.answer', { choice: 3, permission: { tool, summary } });
+  const p = await open(session({ state: 'idle' }), [ev('hook.PreToolUse', q), ev('hook.PermissionRequest', q), no(q.tool, q.input), ev('hook.PreToolUse', run), ev('hook.PermissionRequest', run), no(run.tool, run.input), ev('hook.PreToolUse', q)]);
+  const text = p.text('chat-steps')!;
+  assert.match(text, /^3 steps · 1 not allowed · 1 dismissed/);
+  assert.match(text, /Asking you to choose · dismissed/);
+  assert.match(text, /rm x · not allowed/);
+  assert.match(text, /Asking you to choose · nothing says that it ended/);
   await p.close();
 });
 

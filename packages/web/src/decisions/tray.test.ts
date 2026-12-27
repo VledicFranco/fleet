@@ -381,3 +381,19 @@ test('the command a permission is about is set apart from what is wanted with it
   assert.deepEqual([p.text('decision-exact'), p.props('decision-exact').className, p.props('asked-lines').className], ['files.example.com', 'asked-for asked-site', 'asked-lines open']);
   await p.close();
 });
+
+for (const sheet of [true, false]) {
+  test(`a question of Claude's own is no permission, ${sheet ? 'on the sheet' : 'beside the canvas'}: its card has its answers to read, opens its terminal, and only dismisses it`, async () => {
+    const summary = 'Drop the old table?\n1. Yes\n2. No', asks = session('api', summary);
+    const p = await draw(tray(sheet, { ...asks, pendingPermission: { ...asks.pendingPermission!, tool: 'AskUserQuestion' } }));
+    assert.deepEqual([p.text('quick-approve'), p.text('quick-deny'), p.text('need-open'), p.text('quick-dismiss')], [null, null, 'Open the terminal', 'Dismiss the question']);
+    assert.deepEqual([p.text('decision-exact'), p.props('decision-exact').className], [summary, 'asked-for asked-words']);
+    assert.match(p.text('needs-you')!, /api Asks you to choose:/);
+    await p.tap('quick-dismiss');
+    assert.equal(calls.length, 0, 'it has just come');
+    await wait(500);
+    for (let i = 0; i < 2; i++) await p.tap('quick-dismiss');
+    assert.deepEqual(calls.map((c) => [c.path, c.body.choice, (c.body.asked as { tool: string }).tool]), [['/api/sessions/api/answer', 3, 'AskUserQuestion']]);
+    await p.close();
+  });
+}

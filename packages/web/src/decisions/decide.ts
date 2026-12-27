@@ -7,7 +7,7 @@
 // limit is over (a memo of the cards depends on both): the view runs the answers.
 import type { AccountInfo, CardAction, DecisionCard, OutsideWords, PluginState, RuleOffer, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { named, sessionName, type Press } from '../data/index.ts';
-import { accountTone, attention, cardPath, gateIcon, sessionPath, shortPath, stuckOnUsage, taskTone, troubleOf, waits, type Fix, type Waits } from '../kit/index.ts';
+import { accountTone, attention, cardPath, CHOOSE_THERE, choosing, DISMISS, gateIcon, sessionPath, shortPath, stuckOnUsage, taskTone, troubleOf, waits, type Fix, type Waits } from '../kit/index.ts';
 
 /** What an answer does; the view maps each to one hub call. `go` only opens a panel, `link` a page elsewhere. */
 export type Answer = 'card' | 'approve' | 'deny' | 'trust' | 'handoff' | 'confirm' | 'reject' | 'login' | 'press' | 'mend' | 'link' | 'go' | 'rule' | 'no-rule';
@@ -125,13 +125,15 @@ export function decisions({ online, sessions, everyone, suggestions, tasks, acco
     if (!why) continue;
     const stuck = why.kind === 'limited' ? stuckOnUsage(s, accounts, everyone) : null;
     const answerable = why.kind === 'permission' || why.kind === 'trust' || (why.kind === 'limited' && stuck === null) ? why.kind : null;
+    const chooses = why.kind === 'permission' && choosing(s);
     // When it began to wait: what is last heard of it moves with everything on its screen. A node of an older release says neither.
     const since = (why.kind === 'permission' ? s.pendingPermission?.seenAt ?? s.pendingPermission?.at : undefined) ?? s.stateAt ?? s.createdAt;
     out.push({
       // Her session keeps the name Lysica whatever persona commands (ADR-023): her card says who asks by the name she goes by.
       key: `s-${s.id}:${why.kind}:${since}`, kind: why.kind, who: sessionName(s), what: why.text, at: since, ...(why.kind === 'gate' ? { icon: gateIcon(s) } : {}),
-      effect: answerable ? EFFECT[answerable] : stuck?.says ?? null,
-      options: answerable ? [...SESSION_OPTIONS[answerable], open(sessionPath(s.id))]
+      effect: chooses ? CHOOSE_THERE : answerable ? EFFECT[answerable] : stuck?.says ?? null,
+      options: chooses ? [{ ...open(sessionPath(s.id), 'Open the terminal'), primary: true, icon: 'terminal' }, { answer: 'deny', label: DISMISS, testId: 'quick-dismiss' }]
+        : answerable ? [...SESSION_OPTIONS[answerable], open(sessionPath(s.id))]
         : stuck?.logIn ? [{ answer: 'login', label: `Log in to ${stuck.logIn.name}`, primary: true, testId: 'need-login' }, open(sessionPath(s.id))]
           : stuck && !stuck.goOn ? [{ ...open('/accounts', 'Claude accounts'), primary: true, testId: 'need-accounts' }, open(sessionPath(s.id))]
             : [{ ...open(sessionPath(s.id)), primary: true }],

@@ -6,7 +6,7 @@
 import { Fragment, memo, useMemo } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { named, type LysicaManifest } from '../data/index.ts';
-import { AnswerButton, Host, Icon, PageLink, saysHost, useLost, useQuestion, whenText } from '../kit/index.ts';
+import { AnswerButton, CHOOSE_THERE, DISMISS, Host, Icon, navigate, PageLink, saysHost, useLost, useQuestion, whenText } from '../kit/index.ts';
 import { ArtImage, Portrait } from './Avatar.tsx';
 import type { ActIcon } from './asked.ts';
 import { blocks, isPrompt, type Inline, type Pending, type ThreadItem } from './chat.ts';
@@ -87,17 +87,21 @@ const Said = ({ at }: { at: string }) => <time title={at && new Date(at).toLocal
  * What she asks to use, whole, and the owner's answers. It stands under the conversation, not
  * in it: what her helpers do meanwhile comes into the list and scrolls it, and would hold the answers for as long as they work.
  */
-function Asks({ q }: { q: NonNullable<ReturnType<typeof useQuestion>> }) {
+function Asks({ q, sid }: { q: NonNullable<ReturnType<typeof useQuestion>>; sid: string }) {
   return (
     <div className={`lys-ask${q.gone ? ' gone' : ''}`} data-testid={q.gone ? undefined : 'lys-permission'}>
-      <div><b>{named('Lysica wants permission')}</b>{q.asked?.tool && <> for <code>{q.asked.tool}</code></>}</div>
+      <div><b>{named(q.chooses ? 'Lysica asks you to choose' : 'Lysica wants permission')}</b>{q.asked?.tool && <> for <code>{q.asked.tool}</code></>}</div>
       {q.asked?.summary && <p className={q.asked.className} data-testid="lys-asked">{q.asked.summary}</p>}
       {q.asked?.lasting && <p className="asked-lasting" data-testid="lys-lasting"><Icon name="shield" size={13} />{q.asked.lasting}</p>}
-      <div className="answers">
+      {q.chooses && <div className="muted small">{CHOOSE_THERE}</div>}
+      {q.chooses ? <div className="answers">
+        <AnswerButton answers={q.key} className="btn btn-primary btn-small" disabled={q.gone} onClick={() => navigate(`/session/${encodeURIComponent(sid)}`)} data-testid="lys-terminal">Open her terminal</AnswerButton>
+        <AnswerButton className="btn btn-small" {...q.press(3)} data-testid="lys-dismiss">{DISMISS}</AnswerButton>
+      </div> : <div className="answers">
         <AnswerButton className="btn btn-primary btn-small" {...q.press(1)} data-testid="lys-allow">Approve</AnswerButton>
         <AnswerButton className="btn btn-danger btn-small" {...q.press(3)} data-testid="lys-deny">Deny</AnswerButton>
         <AnswerButton className="btn btn-small" {...q.press(2)} data-testid="lys-allow-always">Approve and stop asking</AnswerButton>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -209,7 +213,7 @@ export function Thread({ items, pending, session, history, manifest, hears = fal
     </div>
     </div>
     {reading.fresh && <button className="btn btn-small lys-new" onClick={reading.go} aria-label="Go to what is new" data-testid="lys-new"><Icon name={reading.fresh.above ? 'up' : 'down'} size={14} /> New</button>}
-    {q && <Asks key={q.key} q={q} />}
+    {q && <Asks key={q.key} q={q} sid={session.id} />}
     </Before>
   );
 }

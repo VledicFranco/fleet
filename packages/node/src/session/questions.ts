@@ -2,7 +2,7 @@
 // turn ended beside it, and the dialog it was seen with. Agents ask side by side and Claude Code shows one dialog at a time, so which question stands on
 // the screen is worked out here, and all else follows from it: the card, whether an answer may be typed, whether a prompt may, and when a question is
 // over. Pure: hooks, screens, typed answers and the time are passed in.
-import { keysCanAnswer, MENU_OPEN, NETWORK, promptRefusal, sameQuestion, TRUSTS, type Asked, type SessionInfo } from '@fleet/protocol';
+import { asksToChoose, KEYS, keysCanAnswer, MENU_OPEN, NETWORK, promptRefusal, sameQuestion, TRUSTS, type Asked, type SessionInfo } from '@fleet/protocol';
 import { answerKey, asksFor, hasAll, mayAskFor, retitled, sameCall, sameDialog, type Given, type ScreenClass } from '@fleet/claude';
 import type { HookOutcome } from './signals.ts';
 
@@ -12,8 +12,13 @@ const NO_SUCH_YES = {
   2: 'It asks to choose, and no option there says not to ask again: answer in its terminal',
 };
 
-/** The key that answers `choice` (1 yes, 2 yes and never ask again, 3 no) to a dialog with these `options`; throws why none does. */
-export function answerKeys(choice: number, options: readonly string[]): string {
+/** Why no yes is typed into a question whose options are answers of Claude's own, or can be. */
+const CHOOSE_THERE = 'It asks to choose among answers of its own: choose in its terminal';
+
+/** The key that answers `choice` (1 yes, 2 yes and never ask again, 3 no) to a dialog with these `options`; throws why none does. `chooses`: none of them is a yes or a no, whatever its words. */
+export function answerKeys(choice: number, options: readonly string[], chooses = false): string {
+  if (chooses && choice !== 3) throw new Error(CHOOSE_THERE);
+  if (chooses) return KEYS.esc;
   const key = answerKey(choice, options);
   if (key === null) throw new Error(NO_SUCH_YES[choice === 2 ? 2 : 1]);
   return key;
@@ -124,6 +129,14 @@ export class Questions {
   private get current(): Question | null { const a = this.asking, sure = a.filter((q) => !q.unsure); return sure.find((q) => q === this.shown) ?? sure[0] ?? a[0] ?? null; }
   /** What the owner is asked: the question on the screen, else the first one that waits; one that was answered and may still stand there comes last. */
   get card(): Asked | null { return this.current?.asked ?? null; }
+  /**
+   * Whether what is answered now is a question with answers of Claude's own, or can be one: by its hook, by the dialog that stands there, or where no hook told of that dialog
+   * and its title is none that a permission has (the sandbox's question, which no hook ever tells of, can stand there without its top). One of these is enough.
+   */
+  get chooses(): boolean {
+    const q = this.current, c = this.screen, menu = c?.menu ? c : null;
+    return asksToChoose(q?.asked) || menu?.picks === true || (q?.read === true && q.asked.tool !== NETWORK && !menu?.titled);
+  }
   /** The state once nothing is asked any more. */
   get next(): 'busy' | 'idle' { return this.then ?? (this.screen?.busy ? 'busy' : 'idle'); }
 
@@ -340,6 +353,8 @@ export class Questions {
     if (!no && q.keyedAt !== null && now - q.keyedAt < ANSWER_MS) return KEYED;
     if (now - this.lostAt < REMEMBERED_MS) return LOST;
     if (this.screen?.menu && this.kept) return KEPT;
+    // (The next part of the one question that waits does not say whose it is; an Esc chooses in none of its parts.)
+    if (no && this.asking.length === 1 && asksToChoose(q.asked) && this.screen?.menu && this.screen.picks) return null;
     return (this.screen?.menu ? this.told && q === this.shown : this.asking.length === 1 && !this.screen?.dialog.noCall) ? null : WHICH;
   }
 

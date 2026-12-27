@@ -2,7 +2,7 @@
 // means for the session, what the screen classifier's reading means, and whether the node may restart under the
 // session now (ADR-006). What a session asks is questions.ts, which goes over the state that is said here. ManagedSession
 // applies the results; these files decide them, so every transition is tested without a PTY.
-import { spelledOut, type Asked, type SessionInfo, type SessionState } from '@fleet/protocol';
+import { CHOOSES, spelledOut, type Asked, type SessionInfo, type SessionState } from '@fleet/protocol';
 import { isNotice, limitNotice, oneNotice, type Given, type ScreenClass } from '@fleet/claude';
 
 /** What a tool call is about: the file, the command, the address; of a tool Fleet does not know, what `otherwise` makes of all it was given. */
@@ -34,8 +34,21 @@ const whole = (s: string): string => {
   return s.length > MAX_ASKED ? `${shown}… (${s.length - MAX_ASKED} more characters: read them in the terminal)` : shown;
 };
 
+/** A question of Claude's own as it is read: each of its parts, and under it the answers it offers. Null where it was given something else. */
+const choices = (input: unknown): string | null => {
+  const line = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''), { questions } = (input ?? {}) as { questions?: unknown };
+  const parts = Array.isArray(questions) ? questions.map((q: { question?: unknown; options?: unknown; multiSelect?: unknown } | null) => {
+    const options = Array.isArray(q?.options) ? q.options.map((o: { label?: unknown; description?: unknown } | null) => [line(o?.label), line(o?.description)]) : [];
+    return line(q?.question) && options.every(([label]) => label)
+      ? [`${line(q?.question)}${q?.multiSelect === true ? ' (several can be chosen)' : ''}`, ...options.map(([label, more], i) => `${i + 1}. ${label}${more ? `: ${more}` : ''}`)].join('\n') : null;
+  }) : [];
+  return parts.length && parts.every((p) => p !== null) ? parts.join('\n\n') : null;
+};
+
 /** What a yes would allow, for whoever answers: a plan as its text, then whatever else was given with it, each cut by itself. (Where it is kept is nothing that a yes allows.) */
 const askedFor = (tool: unknown, input: unknown): string => {
+  const asks = tool === CHOOSES ? choices(input) : null;
+  if (asks !== null) return whole(asks);
   const { plan, planFilePath: _, ...more } = (tool === 'ExitPlanMode' && input ? input : {}) as Record<string, unknown>;
   if (typeof plan !== 'string' || !plan.trim()) return whole(inputOf(input, JSON.stringify));
   return whole(plan.replaceAll('\r\n', '\n').trim()) + (Object.keys(more).length ? `\n\nWith it: ${whole(JSON.stringify(more))}` : '');

@@ -31,6 +31,8 @@ test('decisions: one card per thing that waits, blocked agents first, each answe
   ]);
   const answers = (kind: string, n = 0) => out.filter((d) => d.kind === kind)[n].options.map((o) => o.answer);
   assert.deepEqual(answers('permission'), ['approve', 'deny', 'go']);
+  const chooses = decide({ online, sessions: [session('ask', 'awaiting-permission', { pendingPermission: { tool: 'AskUserQuestion', summary: 'Who may read the bucket?\n1. Only me\n2. Yes, allow everybody' } } as Partial<SessionInfo>)], suggestions: new Map(), tasks: [] });
+  assert.deepEqual(chooses.map((d) => d.options.map((o) => [o.answer, o.label])), [[['go', 'Open the terminal'], ['deny', 'Dismiss the question']]], 'a question of Claude\'s own is allowed by nothing here');
   assert.deepEqual(answers('limited'), ['handoff', 'go']);
   assert.deepEqual(answers('trust'), ['trust', 'go']);
   assert.deepEqual(answers('gate'), ['go'], 'a setup screen can only be answered in the session');

@@ -79,7 +79,7 @@ export class Typing {
     await this.settled(choice === 3);
     const refused = this.s.info().state === 'awaiting-permission' ? this.s.questions().refusesTyping(asked, Date.now(), choice === 3) : 'It asks for nothing now';
     if (refused) throw new Error(refused);
-    this.write(answerKeys(choice, this.s.questions().screen?.options ?? []));
+    this.write(answerKeys(choice, this.s.questions().screen?.options ?? [], this.s.questions().chooses));
     this.s.questions().answer(choice !== 3, Date.now());
     this.lookLater();
   }

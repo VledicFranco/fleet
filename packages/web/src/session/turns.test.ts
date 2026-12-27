@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent } from '@fleet/protocol';
+import { PROMPT_CAP } from '../lysica/index.ts';
 import { reused, stepText, turnsFrom, withWhole, type Steps, type Turn } from './turns.ts';
 
 let n = 0;
@@ -79,6 +80,28 @@ test('a no goes to the call that asked in those words, whichever asked last; whe
   assert.deepEqual(states(steps(pre('Bash', 'rm a'), pre('Bash', 'rm b'), asks('Bash', 'rm b'), no('Bash', 'rm a'))), ['maybe', 'maybe'], 'it is not known to have asked');
   const alone = [pre('Bash', 'rm a'), asks('Bash', 'rm a'), no('Bash', 'rm c')];
   assert.deepEqual([states(steps(...alone)), states(steps(...alone, ev('audit.answer.refused', { answer: n, choice: 3 })))], [['over'], ['maybe']]);
+});
+
+test('a no that its computer refuses late takes nothing from the calls that began since: they stay counted, in their own turn', () => {
+  const refused = (id: number) => ev('audit.answer.refused', { answer: id, choice: 3 });
+  // Both ended by that no, as far as anybody could tell, and another began.
+  const three = [pre('Bash', 'a'), no('Bash', 'x')], said = n, more = [pre('Bash', 'b'), refused(said)];
+  assert.deepEqual(states(steps(...three, ...more)), ['maybe', 'open']);
+  assert.deepEqual(states(steps(...three, ...more, post('Bash'))), ['maybe', 'maybe'], 'which of the two');
+  assert.deepEqual(states(steps(...three, ...more, post('Bash'), post('Bash'))), ['over', 'over']);
+  // One whose call was known, or not, and that a prompt has left behind: the next turn's call is alone.
+  for (const before of [[pre('Bash', 'a'), asks('Bash', 'a')], [pre('Bash', 'a')]]) {
+    const all = [...before, no('Bash', 'a')], id = n, runs = turnsFrom([...all, told('go on'), pre('Bash', 'b'), refused(id), fail('Bash')]).filter((t) => t.kind === 'steps');
+    assert.deepEqual(states(runs[1]), ['failed']);
+  }
+});
+
+test('a prompt is shown with what cannot be seen in it spelled out, as a step is, also the whole one; a line\'s end is one, however it came', () => {
+  const words = 'run\u200b it\u202e\r\nnow', shown = 'run\\u{200b} it\\u{202e}\nnow', long = `${words}${'x'.repeat(5000)}`;
+  assert.deepEqual(turnsFrom([told(words)]).map((t) => t.kind === 'told' && [t.text, t.cut]), [[shown, false]]);
+  const turns = turnsFrom([told(long.slice(0, PROMPT_CAP))]);
+  assert.deepEqual(turns.map((t) => t.kind === 'told' && t.cut), [true]);
+  assert.deepEqual(withWhole(turns, { lastPrompt: long }).map((t) => t.kind === 'told' && [t.text === `${shown}${'x'.repeat(5000)}`, t.cut]), [[true, false]]);
 });
 
 test('Fleet\'s words are for Claude Code\'s own tools alone: one of a server\'s has that server\'s name and its own, is counted by both, and what cannot be seen in any of it is spelled out', () => {

@@ -43,6 +43,10 @@ export interface ScreenClass {
    * one about a repository. The words of those are read out of the program (2.1.355, 2.1.357), never seen drawn, and they may number no option (then no `menu`).
    */
   trusts: boolean;
+  /** That menu is a question of Claude's own, whose options are its answers: by the box or the tabs before its title, or by an option that only such a question has. */
+  picks: boolean;
+  /** The title over that menu is one that Claude Code's permissions have. */
+  titled: boolean;
   /** What that menu asks to be allowed, where its words are known; of «tool» where neither they nor its title say of which; of NETWORK (`website`). */
   permission: { tool: string; summary: string; always?: string | null } | null;
   /** The last limit notice on it, as the same words at any width (limit.ts). */
@@ -92,6 +96,8 @@ const aboutTrust = (s: string): boolean => /\bNo,\s+stay\s+put\b/.test(s) || (/\
  * itself, not Claude Code's own words. In 2.1.112's published source every tool's permission has one of these titles or of TITLES, but «Enter plan mode?», where nobody else has words.
  */
 const ANYONES = /^(?:Tool use|Use skill|Read file|Monitor|Network request outside of sandbox)\b/;
+/** What stands before the title of a question of Claude's own (a box for each of its parts, an arrow where it has several), and the options that Claude Code adds to its answers, or draws before them where several can be taken. */
+const PARTS = /^(?:[←☐☒☑✔✓]\s*)+\S/u, ITS_OPTION = /^(?:\[[ x✔✓]?\]|Type something\b|Chat about this\b|Submit answers\b)/iu;
 /** The sandbox's question, its title set close, and as far as a narrow terminal leaves that on one line. */
 const CONNECTION = 'Do you want to allow this connection?', SANDBOX = 'Networkrequestoutsideofsandbox', NETWORK_TITLE = /^Network\b/;
 /** What the frame of the sandbox's question holds, of the lines `above` that on a terminal `wide`, as one line, for `website` to judge. */
@@ -153,8 +159,10 @@ export function classifyScreen(text: string): ScreenClass {
   const said = title < 0 ? [] : [...(title < asked ? [head[title]] : []), ...own, ...head.slice(asked)];
   const titled = title < 0 ? '' : head.slice(title).join(' '); // its title and what follows: a narrow screen breaks a title into lines too
 
+  const picks = menu && (PARTS.test(head[title] ?? '') || options.some((o) => ITS_OPTION.test(o)));
   const more = options.find((o) => YES_AND_MORE.test(o));
   let permission: ScreenClass['permission'] = null, file = '', tool = TITLES.find(([t]) => t.test(titled))?.[1] ?? null;
+  const known = tool !== null || ANYONES.test(titled);
   // Claude Code's own words in it ask to trust a folder: then its last line, which can be that folder's name, asks for no permission. (Under the title of a
   // permission none are: what is written there is the call's.)
   const asksYesNo = !quoted && !tool && !ANYONES.test(titled) && YES_NO.test(place[marked] ?? '');
@@ -206,6 +214,8 @@ export function classifyScreen(text: string): ScreenClass {
     options: torn && !from ? [] : options,
     dialog: { text: from ? words : '', end: words, asks: question, tool, own, said, file, noCall },
     trusts,
+    picks,
+    titled: known,
     permission,
     limit,
     limitUnderPrompt,
