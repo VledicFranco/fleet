@@ -24,7 +24,7 @@ it is idle; the owner's next word there begins the count anew. A **preference** 
 counts and what waits; `decisions.ts` three decisions the same way running.
 
 ## Verification
-`rules.test.ts` the verdict row by row; in [`../api/`](../api/), where the ports are bound: `idle-desk.test.ts` and `idle-preferences.test.ts` (with `idle.testkit.ts`) on a real file with a moved clock, and
+`rules.test.ts` the verdict row by row; in [`../api/`](../api/), where the ports are bound: `idle-desk.test.ts`, `idle-answers.test.ts` and `idle-preferences.test.ts` (with `idle.testkit.ts`) on a real file with a moved clock, and
 `idle.test.ts` who may do what; `packages/e2e/tests/idle.spec.ts` with real processes.
 
 ## Observability
