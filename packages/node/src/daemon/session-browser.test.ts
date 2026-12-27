@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { PtyExit, PtyOptions, PtyProcess } from '@fleet/terminal';
-import { HOLD_HOOK_TIMEOUT_S, OUTPUT_MAX } from '../browser/index.ts';
+import { HOLD_HOOK_TIMEOUT_S } from '../browser/index.ts';
 import { JOIN_TOUCHED } from './launch.ts';
 import { Daemon } from './daemon.ts';
 import type { DaemonConfig } from './config.ts';
@@ -45,8 +45,6 @@ function fixture(more: Partial<DaemonConfig> = {}) {
 const argAfter = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
 const json = (p: StubPty, flag: string) => JSON.parse(fs.readFileSync(argAfter(p.opts.args, flag), 'utf8'));
 const browserOf = (p: StubPty): { args: string[]; env: Record<string, string> } | undefined => (p.opts.args.includes('--mcp-config') ? json(p, '--mcp-config').mcpServers.playwright : undefined);
-/** Where a session's server writes by itself: its own folder in the data dir, never its working folder (the last arguments of every start). */
-const outOf = (f: { cfg: DaemonConfig }, id: string) => ['--output-dir', path.join(f.cfg.dataDir, 'sessions', id, 'browser-out'), '--output-max-size', String(OUTPUT_MAX), '--file-paths', 'absolute'];
 /** An isolated browser's own arguments: its server never closes it for want of a tool call (the node does). */
 const ISOLATED = ['--isolated', '--headless', '--idle-timeout', '0'];
 const extrasOf = (d: Daemon, id: string) => (d as unknown as { extras: Map<string, { browser?: unknown }> }).extras.get(id);
@@ -57,8 +55,7 @@ test('W-1 AC-1: a worker started without a word about a browser has one of its o
     const info = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker' });
     assert.deepEqual(info.browser, { profile: null }, 'the session says it has one');
     const pw = browserOf(f.spawned[0])!;
-    assert.deepEqual(pw.args.slice(1), [...ISOLATED, '--browser', 'msedge', '--bind', `fleet-${info.id}`, ...outOf(f, info.id)]);
-    assert.deepEqual(fs.readdirSync(path.join(f.cfg.dataDir, 'sessions', info.id, 'browser-out')), [], 'its output folder is there, empty');
+    assert.deepEqual(pw.args.slice(1), [...ISOLATED, '--browser', 'msedge', '--bind', `fleet-${info.id}`]);
     const registry = path.join(f.cfg.dataDir, 'sessions', info.id, 'browser');
     assert.deepEqual(pw.env, { PWTEST_SERVER_REGISTRY: registry, ...(process.platform === 'win32' ? {} : { PWTEST_SOCKETS_DIR: path.join(f.cfg.dataDir, 'pw') }) });
     assert.ok(fs.statSync(registry).isDirectory());
@@ -87,14 +84,14 @@ test('W-1 AC-1: FLEET_SESSION_BROWSER=off: no browser by itself, one that is ask
     assert.equal(browserOf(f.spawned[0]), undefined);
     const asked = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', browser: { profile: null } });
     assert.deepEqual(asked.browser, { profile: null });
-    assert.deepEqual(browserOf(f.spawned[1])!.args.slice(1), [...ISOLATED, '--bind', `fleet-${asked.id}`, ...outOf(f, asked.id)]);
+    assert.deepEqual(browserOf(f.spawned[1])!.args.slice(1), [...ISOLATED, '--bind', `fleet-${asked.id}`]);
     assert.deepEqual(argAfter(f.spawned[1].opts.args, '--allowedTools'), 'mcp__playwright', 'one that was asked for is allowed ahead, as before');
     // The same session, started again by a node that gives every session a browser.
     f.cfg.noSessionBrowser = false;
     f.spawned[0].end(0);
     const back = await f.d.revive({ sessionId: plain.id });
     assert.deepEqual(back.browser, { profile: null });
-    assert.deepEqual(browserOf(f.spawned[2])!.args.slice(1), [...ISOLATED, '--bind', `fleet-${plain.id}`, ...outOf(f, plain.id)]);
+    assert.deepEqual(browserOf(f.spawned[2])!.args.slice(1), [...ISOLATED, '--bind', `fleet-${plain.id}`]);
     assert.ok(!f.spawned[2].opts.args.includes('--allowedTools'), 'the one it gained by itself is asked for at its first use');
   } finally { f.cleanup(); }
 });
@@ -106,7 +103,7 @@ test('ADR-040 §6: a session asked to work in another\'s browser starts none and
     const guest = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: 'guest', browser: { profile: null, join: host.id } });
     assert.deepEqual(guest.browser, { profile: 'mail', join: host.id });
     const pw = browserOf(f.spawned[1])!;
-    assert.deepEqual(pw.args.slice(1), ['--endpoint', `fleet-${host.id}`, ...outOf(f, guest.id)]);
+    assert.deepEqual(pw.args.slice(1), ['--endpoint', `fleet-${host.id}`, '--shared-browser-context']);
     assert.deepEqual(pw.env, { PWTEST_SERVER_REGISTRY: path.join(f.cfg.dataDir, 'sessions', guest.id, 'browser'), ...(process.platform === 'win32' ? {} : { PWTEST_SOCKETS_DIR: path.join(f.cfg.dataDir, 'pw') }) }, 'a folder of its own, which the node writes: never the host\'s');
     assert.deepEqual(argAfter(f.spawned[1].opts.args, '--allowedTools'), 'mcp__playwright', 'a browser it was started into by request is allowed ahead');
     assert.match(argAfter(f.spawned[1].opts.args, '--append-system-prompt'), /no browser of its own: its browser tools work in the browser of the session «host»/);
@@ -189,7 +186,7 @@ test('ADR-040: a browser nobody asked for that cannot be made ready does not sto
   } finally { console.error = error; f.cleanup(); }
 });
 
-test('ADR-040 §6: a start with the supervisor\'s words is not let into a browser the owner has held, by what the node itself knows at the moment of the start; the owner\'s own start is', async () => {
+test('ADR-040 §6: a start of the supervisor\'s is not let into an isolated browser the owner has held, by what the node itself knows at the moment of the start; the owner\'s own start is, and so is hers into a named profile', async () => {
   const f = fixture();
   try {
     const host = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: 'host' });
@@ -199,5 +196,9 @@ test('ADR-040 §6: a start with the supervisor\'s words is not let into a browse
     (f.d.browsers as unknown as { touched: Set<string> }).touched.add(host.id);
     await assert.rejects(f.d.spawn({ ...join, by: 'supervisor' }), new RegExp(`^Error: ${JOIN_TOUCHED}$`));
     assert.equal((await f.d.spawn(join)).browser?.join, host.id, 'the owner\'s «Add an agent»');
+    // A named profile is judged by the owner's record of it on the hub, held or not: logging in to one through the picture is a hold, and does not close it to her here.
+    const mail = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: 'mail', browser: { profile: 'mail' } });
+    (f.d.browsers as unknown as { touched: Set<string> }).touched.add(mail.id);
+    assert.equal((await f.d.spawn({ ...join, browser: { profile: null, join: mail.id }, by: 'supervisor' })).browser?.join, mail.id);
   } finally { f.cleanup(); }
 });

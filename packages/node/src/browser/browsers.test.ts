@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeViewFrame, VIEW_FRAME_MAX, VIEW_HOLD_IDLE_MS } from '@fleet/protocol';
-import { HELD_ANSWER, HOLD_HOOK_TIMEOUT_S, HOLD_WAIT_MS, LOOK_FAILED, LOOK_MAX, VIEW_BACKLOG } from './browsers.ts';
+import { HELD_ANSWER, HOLD_HOOK_TIMEOUT_S, HOLD_WAIT_MS, VIEW_BACKLOG } from './browsers.ts';
+import { LOOK_FAILED, LOOK_MAX } from './look.ts';
 import { jpeg, settle, tab, world } from './world.testkit.ts';
 
 test('a session says which site is in front of its browser, and whether the owner holds it: never an address or a title; nothing while no browser runs, and nothing again once it ended', async () => {
@@ -332,7 +333,7 @@ test('ADR-040 §6: a session that joined a browser reports that browser\'s profi
     assert.deepEqual(patches, [{ browser: { profile: 'mail', join: 'host' }, browsing: null }]);
     assert.deepEqual(now.browser, { profile: null, join: 'host' });
     assert.match(now.appendSystemPrompt!, /^charter\n\nThis session has no browser of its own: .*«name-host» \(host\)/);
-    assert.deepEqual(w.b.server('guest', now.browser!).args.slice(1, 3), ['--endpoint', 'fleet-host']);
+    assert.deepEqual(w.b.server('guest', now.browser!).args.slice(1), ['--endpoint', 'fleet-host', '--shared-browser-context']);
     const a = tab('https://mail.example.com/');
     w.open('host', a);
     await w.b.tick();

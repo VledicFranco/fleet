@@ -7,7 +7,7 @@
 // started there again (rejoinRefusal), and that no yes starts a browser tool while the owner holds the browser.
 import type { Actor, SessionInfo, VaultEntry } from '@fleet/protocol';
 import { arbitrate } from './arbitration.ts';
-import { closedSecrets, profileRefusal, type ProfileChooser, type ProfileRecord, type SpawnRefusal } from './vault.ts';
+import { closedSecrets, profileRefusal, type ProfileRecord, type SpawnRefusal } from './vault.ts';
 
 type Browsing = Pick<SessionInfo, 'id' | 'nodeId' | 'state' | 'browser' | 'browsing'>;
 /** A session whose browser another would work in. */
@@ -113,23 +113,26 @@ export function lookRefusal<T extends Browsing>(actor: Actor, s: T, find: (id: s
  * Whether `actor` may have a session work in the browser of `target`, at its start and when it is started again: the
  * owner always. Anyone else only in a browser they could have been given (an isolated one the owner has not held since
  * it opened, or a profile open to agents), of a session they may act on as arbitration judges every other act (the
- * supervisor needs the drive grant, and never while the owner is at work there), which holds no vault secret the owner
- * closed to agents: a login made with one may be open in that browser (503 while the vault is shut: which it holds cannot be told).
+ * supervisor needs the drive grant, and never while the owner is at work there; her own browser she shares without
+ * one), where no session in that browser holds a vault secret the owner closed to agents: a login made with one may be
+ * open there (503 while the vault is shut: which are held cannot be told).
  */
 export function hostRefusal(actor: Actor, target: Host, f: HostFacts): SpawnRefusal | null {
   if (actor === 'human') return null;
   const profile = target.browser?.profile ?? null;
   if (profile === null && target.browsing?.touched) return { status: 403, error: 'the owner has had their hands in that session\'s browser, so it may hold a login of theirs: a helper there is theirs to start' };
   if (profileRefusal(actor, profile, profile === null ? null : f.record(profile), f.her)) return { status: 403, error: `that session works in the browser profile ${profile}, which the owner has not opened to agents (${f.her} may join a session with a fresh browser)` };
-  const may = arbitrate(actor, target, f.humanActive, 'act', f.driveAll);
+  // Her own browser is hers to share: a supervisor session has no grant to give, so none is asked, only that the owner is not at work there.
+  const hers = actor === 'supervisor' && target.role === 'supervisor';
+  const may = hers ? (f.humanActive ? { verdict: 'refuse' as const, status: 409 as const, reason: '' } : { verdict: 'ok' as const }) : arbitrate(actor, target, f.humanActive, 'act', f.driveAll);
   if (may.verdict === 'refuse') {
     if (may.status === 409) return { status: 409, error: 'the owner is at work in that session: a helper in its browser waits until they are done' };
     return { status: 403, error: `${f.her} may not act on that session (${may.reason}), and a helper in its browser acts in it: the owner starts one there, or gives ${f.her} that session to drive` };
   }
   if (!f.held.length) return null;
-  if (!f.entries) return { status: 503, error: 'that session holds vault secrets and the vault is not open, so whether one is closed to agents cannot be told: a helper in its browser is the owner\'s to start' };
+  if (!f.entries) return { status: 503, error: 'a session in that browser holds vault secrets and the vault is not open, so whether one is closed to agents cannot be told: a helper there is the owner\'s to start' };
   const closed = closedSecrets(f.held, f.entries);
-  return closed.length ? { status: 403, error: `that session holds a secret closed to agents (${closed.join(', ')}), and its browser may be logged in with it: a helper there is the owner's to start` } : null;
+  return closed.length ? { status: 403, error: `a session in that browser holds a secret closed to agents (${closed.join(', ')}), and the browser may be logged in with it: a helper there is the owner's to start` } : null;
 }
 
 /**
@@ -148,14 +151,16 @@ export function joinRefusal(actor: Actor, target: Host | undefined, nodeId: stri
 }
 
 /**
- * Whether `actor` may start a session again (a handoff, a rotation) that joined the browser of `host`: judged as its
- * start was (hostRefusal), so what changed since counts: the owner's hands in that browser, a grant taken back, a
- * profile or a secret closed. The owner always; the hub itself (`system`) one the owner put there (`chosenBy`; no
- * record counts as the supervisor's). Where the session it joined is gone, has ended or has no browser, it starts
- * without one to join: nothing of anyone's is there to reach.
+ * Whether `actor` may start a session again that joined the browser of `host`. The owner always. The hub itself
+ * always (`system`, a rotation: P-5): it moves a session that runs, which is in that browser already and stays there
+ * whatever is refused here. The supervisor (a handoff) as that start would be judged now (hostRefusal), so what changed
+ * since counts: the owner's hands in that browser, a grant taken back, a profile or a secret closed. Where the session
+ * it joined has ended, its grant and the secrets held there are judged all the same: the helper is in its browser as
+ * soon as it runs again, and nobody is asked then. Only the owner's hands are not: they ended with that browser.
+ * Where that session is gone or has no browser of its own, there is nothing to join.
  */
-export function rejoinRefusal(actor: Actor, chosenBy: ProfileChooser | null, host: Host | undefined, f: HostFacts): SpawnRefusal | null {
-  if (actor === 'human' || (actor === 'system' && chosenBy === 'human')) return null;
-  if (!host || host.state === 'exited' || !host.browser || host.browser.join !== undefined) return null;
-  return hostRefusal(actor, host, f);
+export function rejoinRefusal(actor: Actor, host: Host | undefined, f: HostFacts): SpawnRefusal | null {
+  if (actor !== 'supervisor') return null;
+  if (!host || !host.browser || host.browser.join !== undefined) return null;
+  return hostRefusal(actor, host.state === 'exited' ? { ...host, browsing: null } : host, f);
 }

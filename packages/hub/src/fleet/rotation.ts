@@ -6,7 +6,7 @@
 // one, and types it): a session it waits for is moved to another account and told nothing else. The hub (hub.ts) owns the registry and the node calls; this file decides when a session is rotated and
 // carries the rotation out.
 import type { AccountInfo, Actor, FleetEvent, NewFleetEvent, NodeInfo, SessionInfo } from '@fleet/protocol';
-import { pickAccount, type SpawnRefusal } from '../rules/index.ts';
+import { browserHeldAmong, pickAccount, type SpawnRefusal } from '../rules/index.ts';
 import type { AccountCaps } from './caps.ts';
 
 /** After a rotation's handoff or a restart, how long a resume prompt waits for the session to be idle again. */
@@ -49,14 +49,20 @@ export class Rotation {
   private readonly resuming = { rotated: new Set<string>(), cut: new Set<string>() };
   /** Sessions that ran out while this hub was on standby: rotated if it gets the port back (a rollback). */
   private readonly missed = new Set<string>();
+  /** Sessions that ran out while the owner held the browser they work in: moved once they let go (changed). */
+  private readonly heldBack = new Set<string>();
   /** What a rotation would have this session go on with is work a restart cut, and whether it does is said by cuts/, which sets this: the session is moved and told nothing. */
   cutHeld: (sessionId: string) => boolean = () => false;
 
   constructor(private readonly h: RotationHost) {}
 
-  /** A session changed: rotated when it has just run out (and rotates itself). */
+  /** A session changed: rotated when it has just run out (and rotates itself). The owner let go of a browser: what waited for that is looked at again. */
   changed(prev: SessionInfo | undefined, s: SessionInfo): void {
     if (s.state === 'limited' && prev?.state !== 'limited' && s.autoRotate && (s.role === 'worker' || s.role === 'supervisor')) void this.rotate(s.id);
+    if (!prev?.browsing?.held || s.browsing?.held || !this.heldBack.size) return;
+    const waited = [...this.heldBack];
+    this.heldBack.clear();
+    for (const id of waited) if (this.h.sessions.get(id)?.state === 'limited') void this.rotate(id);
   }
 
   /**
@@ -108,6 +114,9 @@ export class Rotation {
       }, pending.until - Date.now() + 1000).unref();
       return;
     }
+    // The owner holds the browser it works in (ADR-040): a handoff ends its claude, and a browser of its own with it,
+    // under their hand, a login half typed. It waits until they let go; a hold nobody moves in ends by itself.
+    if (browserHeldAmong(h.sessions.get(sessionId), h.sessions.values())) { this.heldBack.add(sessionId); return; }
     this.rotating.add(sessionId);
     try {
       const s = h.sessions.get(sessionId)!;

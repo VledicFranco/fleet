@@ -49,6 +49,19 @@ test('ADR-040: a no to a browser tool\'s question goes in while the owner holds 
   assert.deepEqual(hers.written, [KEYS.esc]);
 });
 
+test('ADR-040: a question whose hook did not come names no tool, so it may be a browser tool\'s: no yes is typed to it either while the owner holds the browser', async (t) => {
+  const held = { now: true };
+  const w = typed(t, false, {}, undefined, { browserHeld: () => held.now });
+  w.hook('UserPromptSubmit', { prompt: 'log in' });
+  w.draw(uses('playwright - browser_click(element: "Sign in")'));
+  await until(() => w.s.info.pendingPermission?.tool === 'tool');
+  await menu(w);
+  await refused(answer(w, 1), BROWSER_HELD);
+  assert.deepEqual(w.written, [], 'no key reached the dialog');
+  await answer(w, 3);
+  assert.equal(w.written.length, 1, 'a no goes in');
+});
+
 test('ADR-040: a hold stops a yes to no other tool: a command\'s question is answered while the owner holds the browser', async (t) => {
   const w = typed(t, false, {}, undefined, { browserHeld: () => true });
   w.hook('UserPromptSubmit', { prompt: 'list' });

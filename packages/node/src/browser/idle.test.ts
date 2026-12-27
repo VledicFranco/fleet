@@ -17,7 +17,7 @@ test('the rule: an isolated browser is closed an hour after its last use, and ne
   assert.equal(idleNow({ ...idle, isolated: false }, 1000 + 9 * HOUR), false);
 });
 
-test('ADR-040: an isolated browser no session called a tool in for an hour is closed by the node; a tool call of its own session or of one that joined, the owner\'s hold and a watcher each keep it open', async () => {
+test('ADR-040: an isolated browser no session called a tool in for an hour is closed by the node; a tool call of its own session or of one that joined, a read of its page, the owner\'s hold and a watcher each keep it open', async () => {
   let now = 1_000_000;
   const w = world({ now: () => now });
   try {
@@ -39,6 +39,11 @@ test('ADR-040: an isolated browser no session called a tool in for an hour is cl
     now += HOUR - 1000;
     await w.b.tick();
     assert.equal(br.ended, 0);
+    // Read as text, for the owner or for Lysica (`browser.look`): in use, as by a tool.
+    assert.equal((await w.b.look('host')).open, true);
+    now += HOUR - 1000;
+    await w.b.tick();
+    assert.equal(br.ended, 0, 'a browser someone reads is not closed under them');
     // The owner takes it over and stays for hours (their hand keeps the hold): never closed under it, and not in the hour after they let go.
     w.b.hold('host', true);
     now += 3 * HOUR;

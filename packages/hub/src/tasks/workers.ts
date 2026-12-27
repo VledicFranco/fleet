@@ -6,7 +6,7 @@
 import type { SessionInfo, TaskInfo, TaskStatus } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
-import { sameFolder, TASK_LIMITS } from '../rules/index.ts';
+import { browserHeldAmong, sameFolder, TASK_LIMITS } from '../rules/index.ts';
 import type { OwedStop, TaskStore } from '../store/index.ts';
 
 /**
@@ -122,6 +122,8 @@ export class TaskWorkers {
     if (recent) return; // a stop is under way that may still end it, theirs or not
     if (this.theirs(t, id)) { this.over(t, id, false); return; }
     if (!told) return;
+    // The owner holds its browser (ADR-040): the stop would end it under their hand. It is asked for once they let go (the next look).
+    if (id !== null && browserHeldAmong(this.hub.sessions.get(id), this.hub.sessions.values())) return;
     // It ended before a worker of it was known. One that a start with a lost answer left shows within a lease, as while the task ran.
     if (id !== null) this.ask(t, id);
     else if (this.now() - Date.parse(t.finishedAt ?? t.updatedAt) >= TASK_LIMITS.leaseMs) this.over(t, id, false);

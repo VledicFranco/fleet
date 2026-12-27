@@ -6,12 +6,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { socketsDir } from './registry.ts';
-import { adoptLegacyProfile, browserServer, joinPrompt, OUTPUT_MAX, playwrightServer, profileDir, sessionBrowser } from './server.ts';
+import { adoptLegacyProfile, browserServer, joinPrompt, playwrightServer, profileDir, sessionBrowser } from './server.ts';
 
 const cmd = { node: '/bin/node', cli: '/pw/cli.js' };
-const at = { sessionId: 's1', registry: '/d/sessions/s1/browser', output: '/d/sessions/s1/browser-out' };
-/** Where each server writes what it names by itself: the session's own folder in the data dir, never its working folder. */
-const OUT = ['--output-dir', '/d/sessions/s1/browser-out', '--output-max-size', String(OUTPUT_MAX), '--file-paths', 'absolute'];
+const at = { sessionId: 's1', registry: '/d/sessions/s1/browser' };
 /** An isolated browser: without a window, and never closed by its own server for want of a tool call (the node does that: idle.ts). */
 const ISOLATED = ['--isolated', '--headless', '--idle-timeout', '0'];
 
@@ -25,7 +23,7 @@ test('W-1 AC-1: a worker and the supervisor have a browser of their own that nob
   assert.equal(sessionBrowser('worker', {}, false), null);
   assert.equal(sessionBrowser('supervisor', {}, false), null);
   assert.deepEqual(sessionBrowser('worker', { browser: { profile: null } }, false), { profile: null });
-  assert.deepEqual(playwrightServer(cmd, at), { command: '/bin/node', args: ['/pw/cli.js', ...ISOLATED, '--bind', 'fleet-s1', ...OUT], env: { PWTEST_SERVER_REGISTRY: '/d/sessions/s1/browser' } });
+  assert.deepEqual(playwrightServer(cmd, at), { command: '/bin/node', args: ['/pw/cli.js', ...ISOLATED, '--bind', 'fleet-s1'], env: { PWTEST_SERVER_REGISTRY: '/d/sessions/s1/browser' } });
 });
 
 test('W-1 AC-2: the browser gives a page as text: no start asks for the vision tools, for pictures in answers, or for a picture in place of the page\'s structure', () => {
@@ -37,36 +35,25 @@ test('W-1 AC-2: the browser gives a page as text: no start asks for the vision t
 });
 
 test('the playwright server: a persistent profile with its window as before, isolated, and the browser FLEET_BROWSER names; each bound to its session', () => {
-  assert.deepEqual(playwrightServer(cmd, { ...at, profileDir: '/d/browser-profiles/wa', browser: null }).args, ['/pw/cli.js', '--user-data-dir', '/d/browser-profiles/wa', '--bind', 'fleet-s1', ...OUT]);
-  assert.deepEqual(playwrightServer(cmd, { ...at, profileDir: null }).args, ['/pw/cli.js', ...ISOLATED, '--bind', 'fleet-s1', ...OUT]);
-  assert.deepEqual(playwrightServer(cmd, { ...at, browser: 'firefox' }).args, ['/pw/cli.js', ...ISOLATED, '--browser', 'firefox', '--bind', 'fleet-s1', ...OUT]);
+  assert.deepEqual(playwrightServer(cmd, { ...at, profileDir: '/d/browser-profiles/wa', browser: null }).args, ['/pw/cli.js', '--user-data-dir', '/d/browser-profiles/wa', '--bind', 'fleet-s1']);
+  assert.deepEqual(playwrightServer(cmd, { ...at, profileDir: null }).args, ['/pw/cli.js', ...ISOLATED, '--bind', 'fleet-s1']);
+  assert.deepEqual(playwrightServer(cmd, { ...at, browser: 'firefox' }).args, ['/pw/cli.js', ...ISOLATED, '--browser', 'firefox', '--bind', 'fleet-s1']);
 });
 
-test('ADR-040: no server writes into its session\'s working folder: each start names a folder of the session\'s own in the data dir, private and empty, with a limit, for a session that joins too; and only an isolated browser has its server\'s idle timer off', () => {
+test('ADR-040: only an isolated browser has its server\'s idle timer off (the node closes it instead), and no server is told where to write: what it names by itself stays in the session\'s working folder', () => {
   for (const s of [playwrightServer(cmd, at), playwrightServer(cmd, { ...at, profileDir: '/d/browser-profiles/wa' }), playwrightServer(cmd, { ...at, join: 's0' })]) {
-    assert.deepEqual(s.args.slice(-OUT.length), OUT, s.args.join(' '));
+    for (const flag of ['--output-dir', '--output-max-size', '--file-paths']) assert.ok(!s.args.includes(flag), s.args.join(' '));
   }
+  assert.ok(playwrightServer(cmd, at).args.includes('--idle-timeout'));
   assert.ok(!playwrightServer(cmd, { ...at, profileDir: '/d/browser-profiles/wa' }).args.includes('--idle-timeout'), 'a profile\'s window is never closed for want of use, as before');
   assert.ok(!playwrightServer(cmd, { ...at, join: 's0' }).args.includes('--idle-timeout'), 'a joiner starts no browser');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-out-'));
-  try {
-    for (const [id, b] of [['s1', { profile: null }], ['joiner', { profile: null, join: 's1' }]] as const) {
-      const out = path.join(dir, 'sessions', id, 'browser-out');
-      const args = browserServer(dir, id, b, null).args;
-      assert.equal(args[args.indexOf('--output-dir') + 1], out);
-      if (process.platform !== 'win32') assert.equal(fs.statSync(out).mode & 0o777, 0o700);
-      fs.writeFileSync(path.join(out, 'page-1.yml'), '- text: what a page behind a login said');
-      browserServer(dir, id, b, null);
-      assert.deepEqual(fs.readdirSync(out), [], 'what the last start wrote is gone');
-    }
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('ADR-040 §6: a session that joins another\'s browser starts none: its server looks that one up by its name, in a folder of the joiner\'s own and never in that session\'s, and its charter says whose it is and what to do while it is not open', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-join-'));
   try {
     const e = browserServer(dir, 'joiner', { profile: null, join: 'host-1' }, 'msedge');
-    assert.deepEqual(e.args.slice(1, 3), ['--endpoint', 'fleet-host-1']);
+    assert.deepEqual(e.args.slice(1), ['--endpoint', 'fleet-host-1', '--shared-browser-context'], 'and may not close it');
     const own = path.join(dir, 'sessions', 'joiner', 'browser'), sockets = socketsDir(dir);
     assert.deepEqual(e.env, { PWTEST_SERVER_REGISTRY: own, ...(sockets ? { PWTEST_SOCKETS_DIR: sockets } : {}) });
     assert.deepEqual(fs.readdirSync(own), [], 'its own folder, empty while that browser is not open');
@@ -83,6 +70,11 @@ test('ADR-040 §6: a session that joins another\'s browser starts none: its serv
     assert.match(said, /call the tool again/);
     // The truth about when it closes: not «only while that session has opened a page», and not under a helper's work or the owner's hand.
     assert.match(said, /stays open as long as any session calls a browser tool in it or the owner watches or holds it: after an hour of neither, Fleet closes it/);
+    // A profile's browser is never closed for want of use, so its helper is not told that it is; nor may a helper close any (the server refuses it).
+    const kept = joinPrompt({ id: 'host-1', profile: 'mail' });
+    assert.doesNotMatch(kept, /after an hour/);
+    assert.match(kept, /keeps its logins in the profile mail/);
+    assert.match(said, /`browser_close` is refused here/);
     assert.doesNotMatch(said, /does not run/);
     // A helper started again after its host ended or was removed (a handoff, a revive) is told that it has no browser now.
     assert.match(joinPrompt({ id: 'host-1', runs: false }), /that session does not run \(it ended, or was removed from this computer\): until it runs again and opens a page there is no browser here/);

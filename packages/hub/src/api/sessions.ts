@@ -92,9 +92,9 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     const closed = profile === null ? null : profileRefusal(c.actor, profile, hub.db.profiles.get(nodeId, profileKey(profile)), hub.commander());
     if (closed) throw new HttpError(closed.status, closed.error);
     // One that works in another session's browser (ADR-040) holds no profile of its own: that session does. It reports that
-    // browser's profile, and who chose to put it there is on record as for a profile of its own (`chosen`, and `host` for
-    // an isolated one), so a relaunch of it is judged as its start is here (Hub.relaunchRefused). Anyone but the owner
-    // joins only where they may act on that session, which holds no secret closed to agents (rules/views.ts hostRefusal).
+    // browser's profile, and who chose to put it there is on record as for a profile of its own (`chosen`), so a relaunch
+    // of it is judged as one of a session with that profile is (Hub.relaunchRefused). Anyone but the owner joins only
+    // where they may act on that session, and no session in that browser holds a secret closed to agents (rules/views.ts hostRefusal).
     const host = wants.browser?.join === undefined ? undefined : hub.sessions.get(wants.browser.join);
     const joined = wants.browser?.join === undefined ? null : joinRefusal(c.actor, host, nodeId, hub.views.can(nodeId), hostFacts(hub, host));
     if (joined) throw new HttpError(joined.status, joined.error);
@@ -150,8 +150,10 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
       // A profile's first use puts it on record, closed to agents until the owner opens it; who chose it for this session
       // decides whether the hub may start it there again once the owner closes it (Hub.relaunchRefused).
       if (profile !== null) hub.db.profiles.ensure(nodeId, profileKey(profile), profile);
-      if (chosen !== null || host) hub.db.profiles.chose(s.id, nodeId, by);
-      if (chosen !== null) hub.db.profiles.settled(spawnId!);
+      if (chosen !== null) {
+        hub.db.profiles.chose(s.id, nodeId, by);
+        hub.db.profiles.settled(spawnId!);
+      }
       if (grant) {
         vault.grants!.bind(grant.hash, s, names, c.actor === 'human' ? 'human' : 'supervisor');
         hub.audit(c.actor, 'vault.grant', refs(s), { names });

@@ -1,9 +1,8 @@
 // Where a session's running browser is found (ADR-040): `@playwright/mcp`, started with `--bind fleet-<session>` and
 // PWTEST_SERVER_REGISTRY, writes one file into that folder once its browser runs (at the session's first browser tool),
 // naming the pipe the browser answers on, and takes it away as the browser ends. The folder is the session's own,
-// `<data>/sessions/<id>/browser`, private (0700) and emptied at each start, as is the folder beside it that the server
-// writes into by itself (`browser-out`). Only a pipe of this computer is taken from the first, and elsewhere than on
-// Windows only a socket file in the node's own folder for them (`socketsDir`).
+// `<data>/sessions/<id>/browser`, private (0700) and emptied at each start. Only a pipe of this computer is taken from
+// it, and elsewhere than on Windows only a socket file in the node's own folder for them (`socketsDir`).
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,25 +17,17 @@ export function registryDir(dataDir: string, sessionId: string): string {
   return path.join(dataDir, 'sessions', sessionId, 'browser');
 }
 
-/** Where a session's browser server writes what it names by itself (a screenshot, a page saved): the session's own folder in the data dir, never its working folder. */
-export function outputDir(dataDir: string, sessionId: string): string { return path.join(path.dirname(registryDir(dataDir, sessionId)), 'browser-out'); }
-
 /** Tried again for a moment: on Windows a scanner, or a server that is just leaving, can hold a file of the last start. */
 const AGAIN = { maxRetries: 3, retryDelay: 100 };
 
-/** `dir` for one start, empty and private (0700). */
-function fresh(dir: string): string {
+/** The folder for one start, empty and private: what a browser that was killed left there names a pipe that is gone. */
+export function freshRegistry(dataDir: string, sessionId: string): string {
+  const dir = registryDir(dataDir, sessionId);
   fs.rmSync(dir, { recursive: true, force: true, ...AGAIN });
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (process.platform !== 'win32') fs.chmodSync(dir, 0o700);
   return dir;
 }
-
-/** The folder for one start, empty and private: what a browser that was killed left there names a pipe that is gone. */
-export const freshRegistry = (dataDir: string, sessionId: string): string => fresh(registryDir(dataDir, sessionId));
-
-/** The folder for what one start's server writes by itself, empty and private: what the last start left there can hold a page's words. */
-export const freshOutput = (dataDir: string, sessionId: string): string => fresh(outputDir(dataDir, sessionId));
 
 /** The longest path of a socket file, as Playwright counts it (bytes), and the longest name it gives one (`<16 hex>.sock`) in its `browser` folder. */
 const SOCKET_PATH_MAX = 103, SOCKET_NAME_MAX = '/browser/'.length + 21;

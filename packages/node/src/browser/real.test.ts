@@ -12,6 +12,7 @@ import { decodeViewFrame, type SessionInfo, type ViewState } from '@fleet/protoc
 import { SessionBrowsers } from './browsers.ts';
 import { startMcp, testBrowser, until, type Mcp } from './mcp.testkit.ts';
 import { bindName } from './registry.ts';
+import { OWN_DIR, ownFile, removeOwnFiles } from './own-files.ts';
 import { browserServer } from './server.ts';
 
 const PAGE = `<!doctype html><title>Fleet test page</title><body style="margin:0">
@@ -89,6 +90,11 @@ test('W-2 AC-3, ADR-040 §6: a real session browser is found by its name, shown,
     assert.match(there.text, /Clicked/);
     assert.equal((await guest.call('browser_navigate', { url: `${at}/second` })).error, false);
     assert.match((await host.call('browser_snapshot')).text, /The guest was here/);
+    // The guest may not close the browser: it is the host's, with its tabs and logins. The server refuses the tool (without `--shared-browser-context` it leaves the host on an empty page).
+    const closing = await guest.call('browser_close');
+    assert.ok(closing.error, closing.text);
+    assert.match(closing.text, /shared between clients and cannot be closed/);
+    assert.match((await host.call('browser_snapshot')).text, /The guest was here/, 'the host\'s page stands');
     await until('the node follows the tab', () => states.some((s) => s.url === `${at}/second` && s.title === 'Second'));
     assert.ok(frames.length > 1, 'and pictures the page it moved to');
     // The host's browser closes and opens again, under a hostile file in the host's own folder: the guest, never started
@@ -123,10 +129,10 @@ test('W-2 AC-3, ADR-040 §6: a real session browser is found by its name, shown,
   }
 });
 
-test('ADR-040: a real session browser writes nothing into its session\'s working folder, and the node closes it after an hour of nobody: the session\'s next browser tool opens a new one', { timeout: 150_000 }, async () => {
+test('ADR-040: a real session browser writes the pages it opens into its session\'s working folder, and only those are taken away with a worktree; the node closes it after an hour of nobody, and the session\'s next browser tool opens a new one', { timeout: 150_000 }, async () => {
   const browser = testBrowser();
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-real-idle-')));
-  const cwd = path.join(dir, 'work'), out = path.join(dir, 'sessions', 'host', 'browser-out'), reg = path.join(dir, 'sessions', 'host', 'browser');
+  const cwd = path.join(dir, 'work'), own = path.join(cwd, OWN_DIR), reg = path.join(dir, 'sessions', 'host', 'browser');
   fs.mkdirSync(cwd);
   const site = http.createServer((_q, a) => { a.writeHead(200, { 'content-type': 'text/html' }).end('<title>Idle</title><h1>Still here</h1>'); });
   await new Promise<void>((r) => site.listen(0, '127.0.0.1', r));
@@ -143,15 +149,17 @@ test('ADR-040: a real session browser writes nothing into its session\'s working
   let host: Mcp | undefined;
   try {
     const entry = browserServer(dir, 'host', { profile: null }, browser);
-    assert.deepEqual(entry.args.slice(entry.args.indexOf('--output-dir'), entry.args.indexOf('--output-dir') + 2), ['--output-dir', out]);
     host = await startMcp(entry, cwd);
-    // A page opened and looked at, as a session does: what the server writes by itself (the page as text) is in the session's own folder in the data dir.
+    // A page opened and looked at, as a session does. The server writes by itself, into the working folder where the
+    // session reads without a question: its own .gitignore, the page as text, and the screenshot that was asked for.
     const went = await host.call('browser_navigate', { url: `${at}/` });
     assert.equal(went.error, false, went.text);
     assert.equal((await host.call('browser_take_screenshot')).error, false);
-    assert.deepEqual(fs.readdirSync(cwd), [], 'nothing in its working folder: no .playwright-mcp that would keep a worktree');
-    assert.ok(fs.readdirSync(out).length > 0, 'what it wrote is in its own folder');
-    assert.ok(went.text.includes(out) || !/page-.*\.yml/.test(went.text), 'and a file it names is named by its whole path');
+    const wrote = fs.readdirSync(own);
+    assert.equal(fs.readFileSync(path.join(own, '.gitignore'), 'utf8').trim(), '*');
+    assert.ok(wrote.some((n) => n.endsWith('.yml') && ownFile(n)), `a page as text, under the name Fleet knows: ${wrote.join(' ')}`);
+    const asked = wrote.filter((n) => /\.(?:png|jpe?g)$/.test(n));
+    assert.equal(asked.length, 1, wrote.join(' '));
     await looks('the node finds the browser', () => sessions[0].info.browsing?.site === '127.0.0.1');
     // An hour of nobody, on the node's clock: the node closes the browser itself, and its file goes with it.
     now += 60 * 60_000;
@@ -160,6 +168,11 @@ test('ADR-040: a real session browser writes nothing into its session\'s working
     const again = await host.call('browser_navigate', { url: `${at}/` });
     assert.equal(again.error, false, again.text);
     await looks('the node finds the new browser', () => sessions[0].info.browsing?.site === '127.0.0.1');
+    // The session is removed with its worktree: what the server makes again by opening the page goes, the screenshot stays (and keeps the worktree, as any file git ignores).
+    await host.close();
+    host = undefined;
+    removeOwnFiles(cwd);
+    assert.deepEqual(fs.readdirSync(own).sort(), ['.gitignore', ...asked].sort());
   } finally {
     b.stop();
     await host?.close().catch(() => undefined);

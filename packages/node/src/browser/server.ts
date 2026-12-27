@@ -10,10 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { profileKey, VAULT_NAME, type SessionBrowser, type SessionInfo } from '@fleet/protocol';
 import type { LaunchExtras } from '../session/index.ts';
 import { shareBrowser } from './join.ts';
-import { bindName, findBrowser, freshOutput, freshRegistry, privateDir, registryDir, socketsDir } from './registry.ts';
-
-/** What a server's own output folder may hold before it drops the oldest files (bytes). */
-export const OUTPUT_MAX = 20 * 1024 * 1024;
+import { bindName, findBrowser, freshRegistry, privateDir, registryDir, socketsDir } from './registry.ts';
 
 /** The `playwright` server entry: it inherits the session's environment, and `env` adds where its browser is found and where its socket file lies. */
 export interface BrowserEntry { command: string; args: string[]; env: Record<string, string> }
@@ -32,32 +29,34 @@ export function sessionBrowser(role: SessionInfo['role'], x: Pick<LaunchExtras, 
  * `@playwright/mcp` run by this node binary (ADR-010, ADR-040). A named profile (`profileDir`) is started as before; an
  * isolated one without a window (`--headless`). Both are bound to their session's name in `registry`, where the node
  * finds the running browser. `join`: no browser is started, the server works in the one bound to that session, looked up
- * by name in `registry` at each tool call: the joiner's own folder (join.ts), never that session's. `sockets`: the node's
+ * by name in `registry` at each tool call: the joiner's own folder (join.ts), never that session's. It may not close
+ * that browser (`--shared-browser-context`: its close tool is refused by the server; without it that tool ends the
+ * other session's tabs and logins, measured on 0.0.88). `sockets`: the node's
  * folder for socket files (none on Windows), so that none lies in a shared temp folder. The page is read as text: no
- * `--caps vision` (W-1 AC-2). `output`: where it writes what it names by itself (the page as text after each step, a
- * screenshot without a name), up to OUTPUT_MAX, named to the session by its whole path: without it that would be
- * `.playwright-mcp` in the session's working folder, which keeps a worktree from being removed. An isolated browser
+ * `--caps vision` (W-1 AC-2). What it names by itself (the page as text after each step, its console's lines, a
+ * download) it writes to `.playwright-mcp` in the session's working folder, as Playwright MCP does by itself: there
+ * Claude Code reads it without a question, and a file the owner asked for stays. A worktree is not kept for the
+ * pages and console lines among them (own-files.ts). An isolated browser
  * is never closed by its server for want of a tool call (`--idle-timeout 0`): that server counts its own session's
  * calls alone, not the owner's hand nor a session that joined; the node closes one nobody uses (idle.ts).
  */
-export function playwrightServer(cmd: { node: string; cli: string }, o: { sessionId: string; registry: string; output: string; sockets?: string | null; profileDir?: string | null; browser?: string | null; join?: string }): BrowserEntry {
+export function playwrightServer(cmd: { node: string; cli: string }, o: { sessionId: string; registry: string; sockets?: string | null; profileDir?: string | null; browser?: string | null; join?: string }): BrowserEntry {
   const env = { PWTEST_SERVER_REGISTRY: o.registry, ...(o.sockets ? { PWTEST_SOCKETS_DIR: o.sockets } : {}) };
-  const out = ['--output-dir', o.output, '--output-max-size', String(OUTPUT_MAX), '--file-paths', 'absolute'];
-  if (o.join) return { command: cmd.node, args: [cmd.cli, '--endpoint', bindName(o.join), ...out], env };
+  if (o.join) return { command: cmd.node, args: [cmd.cli, '--endpoint', bindName(o.join), '--shared-browser-context'], env };
   const args = [cmd.cli, ...(o.profileDir ? ['--user-data-dir', o.profileDir] : ['--isolated', '--headless', '--idle-timeout', '0'])];
   if (o.browser) args.push('--browser', o.browser);
-  return { command: cmd.node, args: [...args, '--bind', bindName(o.sessionId), ...out], env };
+  return { command: cmd.node, args: [...args, '--bind', bindName(o.sessionId)], env };
 }
 
 /**
  * What a session that works in another's browser is told with its charter: whose it is, when it is open, and what to do
  * while it is not. `runs` false: that session does not run as this one starts, or is no longer on this computer.
  */
-export function joinPrompt(host: { id: string; name?: string; runs?: boolean }): string {
+export function joinPrompt(host: { id: string; name?: string; runs?: boolean; profile?: string | null }): string {
   return [
     `This session has no browser of its own: its browser tools work in the browser of the session ${host.name ? `«${host.name}» (${host.id})` : host.id} on this computer, in the same tabs, with the same logins.`,
-    'What you do there that session sees, and what it does you see: take a snapshot before you act on a page.',
-    `That browser opens when that session opens its first page, and ends with that session. While it runs it stays open as long as any session calls a browser tool in it or the owner watches or holds it: after an hour of neither, Fleet closes it, and logins that no profile keeps end with it. If a browser tool answers that it cannot connect (\`connect ENOENT ${bindName(host.id)}\`), the browser is not open: say so, ask for that session to open a page, and call the tool again then. Nothing needs to be started again.`,
+    'What you do there that session sees, and what it does you see: take a snapshot before you act on a page. The browser is that session\'s to close: `browser_close` is refused here, so leave it open when you are done.',
+    `That browser opens when that session opens its first page, and ends with that session. ${host.profile ? `It keeps its logins in the profile ${host.profile}.` : 'While it runs it stays open as long as any session calls a browser tool in it or the owner watches or holds it: after an hour of neither, Fleet closes it, and its logins end with it.'} If a browser tool answers that it cannot connect (\`connect ENOENT ${bindName(host.id)}\`), the browser is not open: say so, ask for that session to open a page, and call the tool again then. Nothing needs to be started again.`,
     ...(host.runs === false ? ['As this session starts, that session does not run (it ended, or was removed from this computer): until it runs again and opens a page there is no browser here. Go on with the work that needs none, and say so where a task needs one.'] : []),
   ].join(' ');
 }
@@ -127,8 +126,7 @@ export function adoptLegacyProfile(dataDir: string, profile: string, log: (m: st
  * The `playwright` server for one start of session `sessionId`: its profile folder made (0700) first, or isolated when
  * it has none, and the folder its browser is found in made anew, as is the folder for its socket file. One that joins
  * another's starts no browser: its folder is made anew too, and holds the node's own file for that browser if it runs
- * (none while that session does not run, or is gone: its tools then say that no browser is open). Either has its own
- * output folder, made anew.
+ * (none while that session does not run, or is gone: its tools then say that no browser is open).
  */
 export function browserServer(dataDir: string, sessionId: string, b: SessionBrowser, browser?: string | null): BrowserEntry {
   const cmd = { node: process.execPath, cli: playwrightCli() };
@@ -137,7 +135,7 @@ export function browserServer(dataDir: string, sessionId: string, b: SessionBrow
     const found = findBrowser(registryDir(dataDir, b.join), b.join, sockets);
     const registry = freshRegistry(dataDir, sessionId);
     shareBrowser(dataDir, sessionId, b.join, found);
-    return playwrightServer(cmd, { sessionId, registry, output: freshOutput(dataDir, sessionId), sockets, join: b.join });
+    return playwrightServer(cmd, { sessionId, registry, sockets, join: b.join });
   }
   let dir: string | null = null;
   if (b.profile) {
@@ -153,5 +151,5 @@ export function browserServer(dataDir: string, sessionId: string, b: SessionBrow
       if (process.platform !== 'win32') fs.chmodSync(d, 0o700);
     }
   }
-  return playwrightServer(cmd, { sessionId, registry: freshRegistry(dataDir, sessionId), output: freshOutput(dataDir, sessionId), sockets, profileDir: dir, browser });
+  return playwrightServer(cmd, { sessionId, registry: freshRegistry(dataDir, sessionId), sockets, profileDir: dir, browser });
 }

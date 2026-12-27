@@ -24,7 +24,8 @@ const JOINED = 'somebody typed into its prompt box before anything said that it 
  * question that stood there as they took over has passed it, and a yes would run the tool in the tab under their hand. A no goes in.
  */
 export const BROWSER_HELD = 'The owner is using its browser themselves right now (they took it over in Fleet), and this asks to run a browser tool there: a yes waits until they hand the browser back. Answer it then; a no can be given now';
-const BROWSER_TOOL = /^mcp__playwright__/;
+/** A browser tool, or a tool the screen alone tells of (its hook did not come: classify.ts names it `tool`), which may be one. */
+const BROWSER_TOOL = /^(?:mcp__playwright__|tool$)/;
 const STANDS = `${JOINED}what stands there now has to be sent or cleared, in its terminal`, EMPTIED = `${JOINED}that box is empty now, and nothing says that Claude has it`;
 
 /** What it needs of its session, beside what a note does. */

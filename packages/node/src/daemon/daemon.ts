@@ -411,7 +411,7 @@ export class Daemon implements RpcTarget {
     const s = this.session(id);
     if (s.pty || (s.handingOff && s.info.state !== 'exited')) throw new Error('session is still running; kill it first'); // (between the two claudes of a handoff too)
     this.watched.leave(id);
-    this.browsers.forget(id);
+    this.browsers.forget(id, s.info.worktree && s.info.browser ? s.info.cwd : undefined);
     const pending = this.sendTimers.get(id);
     if (pending) { clearTimeout(pending); this.sendTimers.delete(id); }
     this.lastScannedState.delete(id);

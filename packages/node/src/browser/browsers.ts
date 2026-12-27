@@ -17,6 +17,8 @@ import { shareBrowser } from './join.ts';
 import { attachPlaywright } from './playwright.ts';
 import type { Attach, Attached, Frame, Tab } from './port.ts';
 import { findBrowser, registryDir, socketsDir, type Found } from './registry.ts';
+import { lookAt } from './look.ts';
+import { removeOwnFiles } from './own-files.ts';
 import { browserServer, joinPrompt, sessionBrowser, type BrowserEntry } from './server.ts';
 
 /** How often a session's browser is looked for, and its tabs counted again (ms). */
@@ -27,10 +29,6 @@ export const VIEW_MAX = { width: 1280, height: 800 };
 export const VIEW_BACKLOG = 512 * 1024;
 /** No more pictures than one in this many ms go to the hub: the newest of those between is sent when the time is up. */
 export const VIEW_EVERY_MS = 100;
-/** The longest text `browser.look` gives. */
-export const LOOK_MAX = 20_000;
-/** What `browser.look` says when the page could not be read. Fleet's own words: what the browser said of it may quote the page. */
-export const LOOK_FAILED = 'the page in front could not be read as text now (it did not answer in time, or it closed): look again shortly';
 /** How long one call of a browser tool waits for the owner to let go before it is refused with the reason (ms). */
 export const HOLD_WAIT_MS = VIEW_HOLD_IDLE_MS;
 /** The `timeout` of the hook that waits (s): past the wait, so that Claude Code never gives up on it first and runs the tool. */
@@ -135,7 +133,7 @@ export class SessionBrowsers {
     const was = info.browser ?? null;
     if (was?.profile !== reported?.profile || was?.join !== reported?.join || (was === null) !== (reported === null) || info.browsing) set({ browser: reported, browsing: null });
     if (!b) return x;
-    const prompt = b.join ? [x.appendSystemPrompt, joinPrompt({ id: b.join, name: joined?.name, runs: this.find(b.join)?.running === true })].filter(Boolean).join('\n\n') : x.appendSystemPrompt;
+    const prompt = b.join ? [x.appendSystemPrompt, joinPrompt({ id: b.join, name: joined?.name, runs: this.find(b.join)?.running === true, profile: own })].filter(Boolean).join('\n\n') : x.appendSystemPrompt;
     return { ...x, browser: b, ...(prompt ? { appendSystemPrompt: prompt } : {}) };
   }
 
@@ -153,8 +151,13 @@ export class SessionBrowsers {
     return null;
   }
 
-  /** Whether the owner has held the browser of session `hostId` since it started: it may hold a login of theirs, which no session of the supervisor's joins. */
-  ownerTouched(hostId: string | undefined): boolean { return hostId !== undefined && this.touched.has(hostId); }
+  /**
+   * Whether the owner has held the isolated browser of session `hostId` since it started: it may hold a login of theirs,
+   * which no session of the supervisor's joins. A named profile is judged by the owner's record of it on the hub, held or not.
+   */
+  ownerTouched(hostId: string | undefined): boolean {
+    return hostId !== undefined && this.touched.has(hostId) && !this.find(hostId)?.info.browser?.profile;
+  }
 
   /** Whether the owner holds the browser that session works in now: its own, or the one it joined (so the one a session that joined it holds, too). */
   held(sessionId: string): boolean { return Boolean(this.liveOf(sessionId)?.hold); }
@@ -243,8 +246,14 @@ export class SessionBrowsers {
     this.refresh(live);
   }
 
-  /** The session is removed from this computer: nothing of it is kept. */
-  forget(sessionId: string): void { this.seqs.delete(sessionId); this.watching.delete(sessionId); this.touched.delete(sessionId); }
+  /**
+   * The session is removed from this computer: nothing of it is kept. `worktree`: its working folder, where that is a git
+   * worktree of its own: what its browser's server wrote there by itself goes too, for a worktree is kept for what git ignores.
+   */
+  forget(sessionId: string, worktree?: string): void {
+    this.seqs.delete(sessionId); this.watching.delete(sessionId); this.touched.delete(sessionId);
+    if (worktree) removeOwnFiles(worktree);
+  }
 
   private drop(hostId: string): void {
     const live = this.lives.get(hostId);
@@ -467,15 +476,7 @@ export class SessionBrowsers {
   async look(sessionId: string): Promise<RpcResults['browser.look']> {
     const live = this.liveOf(sessionId);
     if (!live) return { open: false };
-    const tab = frontOf(live);
-    if (!tab) return { open: true, tabs: 0 };
-    let url: string, title: string, text: string;
-    try {
-      [title, text] = await Promise.all([tab.title().catch(() => ''), tab.text()]);
-      url = tab.url();
-      if (typeof text !== 'string' || typeof title !== 'string' || typeof url !== 'string') throw new Error('no text');
-    } catch { throw new Error(LOOK_FAILED); }
-    const cut = text.length > LOOK_MAX;
-    return { open: true, url: url.slice(0, 2048), title: title.slice(0, 300), text: cut ? text.slice(0, LOOK_MAX) : text, ...(cut ? { cut: true } : {}), tabs: live.tabs.length };
+    live.usedAt = this.now(); // read for the owner or for Lysica: in use, as by a tool
+    return lookAt(frontOf(live), live.tabs.length);
   }
 }
