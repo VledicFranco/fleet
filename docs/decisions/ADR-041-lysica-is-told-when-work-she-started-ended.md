@@ -23,7 +23,7 @@
 2. **One note for all of them,** 30 seconds after the first end she was not told of, by the queue the two others use (`packages/hub/src/tasks/told.ts`).
 3. **The note has numbers, outcomes, tries and closed words only** (`packages/hub/src/tasks/words.ts`): what failed first, twenty by number, the rest counted, «confirmed by the owner» where they did.
    It asks for one short sentence each: what the owner has now, or what is missing and what she does about it; and to leave out what they know already. Where the same work failed twice it has her ask the owner instead of filing it a third time.
-   Where a note before it was typed for one of these ends, it says that some may be a repeat and has her look in `fleet_tasks` before she files one again.
+   Where a note before it was typed for one of these ends, it says that some may be a repeat and has her look in `fleet_tasks` and in the briefs of the newer ones before she files one again.
 4. **A failure is hers first.** No card of Fleet's, no colour that calls the owner. She decides what to do about it and says so.
 5. **These notes are not among the 12 and 60, and wait for neither them, her account's percentages nor the switch for idle workers.** One is made for a task she filed that ended, so no sender from outside and no worker
    can cause more of them; counted in, a busy day would leave the owner without the news they wait for most.
@@ -58,7 +58,7 @@
 - A hint the owner typed into a worker is no wish to keep it: after their half hour and the notes of ADR-038 they get its card, as before this.
 - **A hub put back to an older release** writes no `told_in`: what ends under it is told by no later one either.
 - Where nothing says that she takes notes at all, what is given up waits for the next task that ends, or another session of hers; the owner sees its card until then.
-- **An answer the owner interrupted before a word of it is not asked for again.** So a failure may be said by nobody: she has read the note, and its card goes back to an ordinary one with the next reply of hers the owner sees. The same where she ends her turn on a note without a word.
+- **An answer the owner interrupted before a word of it is not asked for again.** So a failure may be said by nobody: she has read the note, and its card goes back to an ordinary one with the next reply of hers the owner sees. The same where she ends her turn on a note without a word, and where a restart of her computer cut that turn and she never goes on with it: the note counts as told once she rests, also while the owner is asked on a card whether she goes on, or after a turn on something else they wrote first (ADR-035 then leaves that work). To type it again there could set work going that a card holds, or tell her twice of what she goes on with. Not so where her conversation was gone after that restart, or where an error or another start of her claude came before a turn of hers ended or she rested: then her turn on it broke off (7), and it is typed again.
 - A prompt nobody sent through Fleet (a task of hers in the background reports, keys in her terminal) ends the search for her sentence too. It is then in her last reply alone.
 - **The page half must mark a reply as seen only while somebody can look at it.** Today an open conversation marks each as it arrives (`packages/web/src/lysica/LysicaView.tsx`), and since seen no longer goes back, one left open at home would take the sentence from the phone.
 

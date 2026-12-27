@@ -12,7 +12,7 @@ import { endedNote, type TaskEnd } from './words.ts';
 
 const on = (run: (w: World) => Promise<void>) => async () => { const w = world(); try { await run(w); } finally { w.done(); } };
 /** What a note says of itself where it is on an end that a note before it was typed for. */
-const REPEAT = 'Some of these may be a repeat: an earlier note on them was lost, or the turn on it broke off. Before you file one again, look in fleet_tasks whether that was done already.';
+const REPEAT = 'Some of these may be a repeat: an earlier note on them was lost, or the turn on it broke off. Before you file one again, look whether that was done already: in fleet_tasks, and what each newer one is for in fleet_task_brief.';
 /** The lines of a note that name a task. */
 const named = (note: string): string[] => note.split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2));
 
@@ -161,6 +161,26 @@ test('A-25 AC-1: a session that takes her place after notes that did not go in h
     await w.pass(20 * MIN);
     assert.deepEqual([w.notes.length - before - given, typeof w.toldIn(id)[0]], [3, 'number'], her);
   }
+}));
+
+test('A-25 AC-1: the session before is her again before the one that took her place was told: it is told, whatever it had been typed before', on(async (w) => {
+  const how = ['hook.StopFailure', 'hook.StopFailure', 'session.started'];
+  w.note = async (text) => { w.takes(text); w.ends(how.shift()); return { accepted: true }; };
+  const { id } = await w.ended(false);
+  await w.pass(2 * MIN);
+  assert.equal(w.notes.length, 2);
+  let there = 0;
+  const cut = w.note;
+  w.note = async (text) => { const r = await cut(text); w.db.setSetting(LYSICA_RETIRED, JSON.stringify(['her'])); w.session({ id: 'new', createdAt: '2027-01-02T00:00:00Z' }); w.note = async () => { there++; throw nodeError('words stand in its prompt box'); }; return r; };
+  await w.pass(6 * MIN);
+  assert.ok(there > 0, 'the newer one is asked to take it, and her computer refuses');
+  w.session({ id: 'new', createdAt: '2027-01-02T00:00:00Z', state: 'exited' });
+  w.db.setSetting(LYSICA_RETIRED, JSON.stringify(['new']));
+  w.session();
+  back(w);
+  const before = w.notes.length;
+  await w.pass(2 * MIN);
+  assert.deepEqual([w.notes.slice(before).map((n) => n.split('\n').includes(REPEAT)), typeof w.toldIn(id)[0]], [[true], 'number']);
 }));
 
 test('A-25 AC-1: her claude ends in the middle of her turn on the note and she is woken in the same conversation, or is moved to another account: she is told once more, and no answer to the owner counts for it', on(async (w) => {

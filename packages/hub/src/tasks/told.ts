@@ -109,8 +109,8 @@ export class TaskTeller {
     const became = this.notes.became(t.her, t.note, noteNumber(n.no)), over: Note = { no: n.no, at: n.at, tries: [] }, { tasks } = this.hub.db;
     if (became === 'heard') { this.last.set('lysica', over); return; }
     const before = new Map(n.tries), tries = t.of.map((id): [number, number] => [id, (before.get(id) ?? 0) + 1]);
-    // Another session is her now, and has not heard it: she has tries of her own.
-    if (t.her !== her.id) { this.wrote({ ...over, her: t.her, tries }, () => tasks.untoldYet(t.of)); return; }
+    // Another session is her now, and has not heard it. Whoever is her next has tries of her own, also where that is this one again: these only say that a note was typed.
+    if (t.her !== her.id) { this.wrote({ ...over, tries }, () => tasks.untoldYet(t.of)); return; }
     const tried = (is: (times: number) => boolean): number[] => tries.filter(([, times]) => is(times)).map(([id]) => id);
     this.wrote({ ...over, her: her.id, tries, ...(became === 'failed' && took !== null ? { broke: took } : {}) }, () => tasks.untoldYet(t.of, tried((times) => times >= TYPINGS)));
     const givenUp = tried((times) => times === TYPINGS); // said once of each
