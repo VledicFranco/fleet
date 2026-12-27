@@ -84,7 +84,7 @@ test('ADR-038: her charter has her end her turn instead of waiting, take one ste
   assert.match(line('- After starting work end your turn'), /not when one exits\. fleet_wait only when the owner waits for the result now\./);
   assert.match(line('- Tasks: '), / No note says one ended: fleet_wait if the owner wants its result, else fleet_tasks and fleet_task_brief\.$/);
   assert.match(line('- Workers that stand still: '), /end one you started that is done/);
-  assert.match(line('- How the owner wants workers managed '), /, but end none you did not start\./);
+  assert.match(line('- How the owner wants workers managed '), /, but end none you did not start, unless fleet_idle says ownerEnds \(the owner chose it\)\. A new one /);
 });
 
 test('H-10 AC-1: her charter has her draft a rule on the card she would ask anyway; the rest her tools say (mcp, rules.test.ts)', () => {

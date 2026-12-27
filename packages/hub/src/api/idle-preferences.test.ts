@@ -212,7 +212,10 @@ test('a card for another step that names no act counts, whatever was asked on it
   assert.deepEqual(p.offers().map((o) => o.text), [`Workers: have one go on with its task without asking me first; ${STILL_ASKS}.`]);
 }));
 
-test('the count began anew with this release: nothing the first one counted is proposed, nor does a yes to a card from before it count', () => {
+/** As a release before this wrote it: it says nothing of the act. */
+const older = (w: World, id: string): string => { w.hub.db.state('cards', (v) => v as { card: { guarded?: boolean } }).update(id, (k) => { if (!k) return k; const { guarded: _none, ...card } = k.card; return { ...k, card }; }); return id; };
+
+test('the count began anew with this release: nothing the first one counted is proposed, nor does a yes to a card of that one count, also where Fleet went back to it for a while', () => {
   const w = world(), store = new MemoryStore(':memory:');
   try {
     hers(w, 'w1');
@@ -221,12 +224,16 @@ test('the count began anew with this release: nothing the first one counted is p
     w.hub.db.setSetting('idle.decisionsSeen', '0');
     const p = new WorkerPreferences(w.hub, store, w.desk.runs);
     const asks = (n: number) => w.cards.askAsLysica({ what: `Q ${n}?`, why: 'w', options: [{ id: 'yes', label: 'Do it', cost: 'n' }, { id: 'no', label: 'Leave', cost: 'n' }], recommend: 'yes', undo: 'u', worker: { session: 'w1', step: 'go-on', option: 'yes' } }).id;
-    const before = [1, 2, 3].map(asks);
+    const before = [1, 2, 3].map((n) => older(w, asks(n)));
     w.clock.t += SECOND;
     w.desk.runs.read();
     for (const id of before) w.answer(id, 'yes');
     w.desk.runs.read();
     assert.deepEqual(p.offers(), []);
+    w.clock.t += SECOND;
+    for (const id of [4, 5, 6].map((n) => older(w, asks(n)))) w.answer(id, 'yes');
+    w.desk.runs.read();
+    assert.deepEqual(p.offers(), [], 'made after the count began');
     for (let i = 0; i < 3; i++) decides(w, 'go-on', true);
     assert.equal(p.offers().length, 1);
   } finally { store.close(); w.done(); }

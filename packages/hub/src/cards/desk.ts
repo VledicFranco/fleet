@@ -118,7 +118,7 @@ export class CardDesk {
     const hers = asker.sessionId !== undefined && asker.sessionId === this.lysica()?.id;
     const full = fullRefusal(open, hers ? { ...asker, name: this.hub.commander() } : asker);
     if (full) throw new HttpError(429, full);
-    const card: DecisionCard = { id: crypto.randomUUID(), ...asked, ...(guarded ? { guarded } : {}), asker, by, createdAt: new Date(now).toISOString(), state: 'open' };
+    const card: DecisionCard = { id: crypto.randomUUID(), ...asked, ...(by === 'supervisor' ? { guarded } : {}), asker, by, createdAt: new Date(now).toISOString(), state: 'open' };
     this.state.set(card.id, { card, typed: 0 });
     this.hub.audit(by, 'card.create', refs(card), { card: card.id, what: card.what, asker: asker.name });
     this.pages({ t: 'card', card });

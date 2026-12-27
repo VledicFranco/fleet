@@ -235,17 +235,19 @@ test('what she may do there is said by the walls that stand, and whether somethi
 
 test('one that had ended and the owner handed on is theirs from then on; by handing one on Lysica gains none, nor loses one that they moved while it ran', on(async (w) => {
   const starts = (id: string, by: 'human' | 'supervisor') => { w.log('audit.spawn', id, by); w.log('session.started', id, 'system'); w.stops(id, { grant: 'drive' }); };
-  const handsOn = (id: string, by: 'human' | 'supervisor', ended: boolean) => { if (ended) w.log('session.exited', id, 'system'); w.log('audit.handoff', id, by); w.log('session.started', id, 'system'); w.stops(id, { grant: 'drive' }); };
+  const handsOn = (id: string, by: 'human' | 'supervisor', ended: false | 'session.exited' | 'session.start.failed') => { if (ended) w.log(ended, id, 'system'); w.log('audit.handoff', id, by); w.log('session.started', id, 'system'); w.stops(id, { grant: 'drive' }); };
   const says = () => Object.fromEntries(w.desk.list().map((x) => [x.session, [x.startedBy, x.may.end]]));
   starts('hers', 'supervisor');
   starts('theirs', 'human');
   handsOn('hers', 'human', false);
   starts('again', 'supervisor');
-  for (const id of ['theirs', 'again']) handsOn(id, 'supervisor', true);
+  for (const id of ['theirs', 'again']) handsOn(id, 'supervisor', 'session.exited');
   assert.deepEqual(says(), { hers: ['supervisor', true], theirs: ['human', false], again: ['supervisor', true] });
-  handsOn('hers', 'human', true);
+  handsOn('hers', 'human', 'session.exited');
   handsOn('hers', 'human', false);
   assert.deepEqual(says().hers, ['human', false], 'also where it was moved again since');
+  handsOn('again', 'human', 'session.start.failed');
+  assert.deepEqual(says().again, ['human', false], 'one that ended as it could not be started again');
 }));
 
 test('«End it» ends one that stands at its limit, a permission or a gate by then at once, and is never done where the owner came after it', on(async (w) => {

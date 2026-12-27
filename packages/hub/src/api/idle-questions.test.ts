@@ -2,25 +2,15 @@
 // meanwhile, and gone for good only once somebody answered it, wrote there, or its week was over. On a real hub's file with a clock of the test's own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { NodeInfo } from '@fleet/protocol';
-import { HOUR, MIN, on, SECOND, type World } from './idle.testkit.ts';
+import { cardOf, chosen, chosenInVain, elsewhere, HOUR, MIN, on, SECOND, spent, type World } from './idle.testkit.ts';
 
 const DAY = 24 * HOUR;
-const cardOf = (w: World, id: string) => w.asked().find((c) => c.what.includes(`«${id}»`))!;
 const askedOf = (w: World) => w.events('idle.asked').length;
 const record = (w: World, id: string) => w.hub.db.state('idle.workers', (v) => v as { card?: { id: string }; rounds: number }).get(id);
-/** Told of so often that the owner is asked: five rounds with no word of theirs. */
-async function spent(w: World, id: string) {
-  for (let i = 0; i < 5; i++) { w.stops(id); await w.pass(7 * MIN); }
-  w.stops(id);
-  await w.pass(2 * MIN);
-  assert.ok(cardOf(w, id), 'asked after five rounds');
-}
 /** It works by itself, and stops again: a loop of its own, or a command that woke it. */
 async function cycles(w: World, id: string, times: number, every = 10 * MIN) {
   for (let i = 0; i < times; i++) { w.works(id); await w.pass(MIN); w.stops(id); await w.pass(every); }
 }
-const elsewhere = (w: World) => { w.hub.nodes.set('n2', { id: 'n2', name: 'n2', online: true } as NodeInfo); w.hub.reported.add('n2'); };
 
 test('three answered questions about workers on a computer that is away hold no place: the next worker is asked about, and what was answered is done', on(async (w) => {
   elsewhere(w);
@@ -193,25 +183,20 @@ test('«End it» ends one that came to its limit, a permission or a gate by itse
   assert.deepEqual([w.stopped, w.events('idle.not-ended').length], [[...states, 'away'], 0]);
 }));
 
-/** The owner chose to end it, and it was at work by itself for too long; then it stands still. */
-async function chosenInVain(w: World, id: string) {
-  await spent(w, id);
-  w.works(id);
-  w.answer(cardOf(w, id).id, 'end');
-  await w.pass(11 * MIN);
-  assert.deepEqual([w.stopped, cardOf(w, id)], [[], undefined]);
+/** So it was, and then it stands still, and she is told. */
+async function stoodAfter(w: World, id: string) {
+  await chosenInVain(w, id);
   w.stops(id, { grant: 'drive' });
   await w.pass(5 * MIN);
 }
-const chosen = (w: World) => w.desk.list().map((x) => [x.session, x.ownerEnds, x.may.end]);
 
 test('where «End it» could not be done Lysica is told that they chose it, and to end it is hers then, whoever started it, until the owner\'s next word there or its end', on(async (w) => {
-  await chosenInVain(w, 'a');
+  await stoodAfter(w, 'a');
   assert.deepEqual([w.events('idle.not-ended').map((d) => d.why), /^- a: (.*)$/m.exec(w.notes.at(-1)!.text)?.[1], chosen(w), w.desk.list()[0].startedBy], [['it is at work by itself'], 'idle; the owner chose to end it, and that could not be done', [['a', true, true]], null]);
   w.log('audit.prompt', 'a', 'human');
   assert.deepEqual(chosen(w), [['a', undefined, false]]);
   w.hub.sessions.delete('a');
-  await chosenInVain(w, 'b');
+  await stoodAfter(w, 'b');
   w.session({ ...w.hub.sessions.get('b')!, state: 'exited' });
   await w.pass(10 * SECOND);
   w.log('audit.handoff', 'b', 'supervisor');
@@ -234,7 +219,7 @@ for (const who of ['human', 'supervisor'] as const) {
 
 for (const answer of ['leave', null]) {
   test(`that they chose to end one ${answer ? 'is over with another answer of theirs' : 'stands where they do not answer when asked again'}`, on(async (w) => {
-    await chosenInVain(w, 'a');
+    await stoodAfter(w, 'a');
     await w.pass(25 * MIN);
     assert.equal(askedOf(w), 2, 'she took no step');
     if (answer) w.answer(cardOf(w, 'a').id, answer);
@@ -318,7 +303,7 @@ test('what became of one question is never written over another that is on the r
   assert.deepEqual([w.stopped, record(w, 'a')?.card?.id], [['a'], 'another']);
 }));
 
-test('a question the first release settled is over as that one had it: only one the owner left is told of again for new work of hers', on(async (w) => {
+test('a question the first release settled is over as that one had it: what she had one do before is old, but for one the owner left, and what she has it do from then on is news of each', on(async (w) => {
   for (const id of ['a', 'left']) {
     w.log('audit.spawn', id, 'supervisor');
     w.stops(id);
@@ -328,6 +313,11 @@ test('a question the first release settled is over as that one had it: only one 
   }
   await w.pass(3 * HOUR);
   assert.deepEqual([w.notes.some((n) => /^- a: /m.test(n.text)), w.notes.some((n) => /^- left: /m.test(n.text)), w.asked().map((c) => c.what.includes('«a»'))], [false, true, [false]]);
+  w.log('audit.prompt', 'a', 'supervisor');
+  w.clock.t += SECOND;
+  w.stops('a');
+  await w.pass(5 * MIN);
+  assert.match(w.notes.at(-1)!.text, /^- a: idle$/m);
 }));
 
 test('a hub that is replaced while it ends one leaves the next question to the hub that serves', on(async (w) => {

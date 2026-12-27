@@ -15,8 +15,8 @@ const DECLINED_MS = 30 * 24 * 3_600_000;
 /** What the owner decided, by its events. A suggestion counts as it reached its worker: one that did not waits for the same tap again. */
 const KINDS = ['audit.card.answer', 'audit.suggestion.delivered', 'audit.suggestion.dismiss', 'audit.start-again'];
 const READ_AT_ONCE = 200;
-/** The runs, the last event of the log that was looked at, and since when it is counted (ms). Not the first release's names: that one counted yeses that do not, so the count began anew. */
-const RUNS = 'idle.decided', SEEN = 'idle.decidedSeen', FROM = 'idle.decidedFrom';
+/** The runs, and the last event of the log that was looked at. Not the first release's names: that one counted yeses that do not, so the count began anew. */
+const RUNS = 'idle.decided', SEEN = 'idle.decidedSeen';
 
 /** How they decided last for one step in one domain, how often running (0: only by what does not count), and since when no proposal of it is wanted. */
 interface Run { step: WorkerStep; domain: string; yes: boolean; times: number; /** By the direction. */ declined?: { yes?: number; no?: number }; /** They said yes to it: it is not proposed again while they decide so. */ taken?: true }
@@ -49,7 +49,7 @@ export class DecisionRuns {
   /** Counts what the owner decided since it last looked. Decisions from before there was this count for nothing. */
   read(): void {
     const { db } = this.hub, was = db.setting(SEEN);
-    if (was === null) { db.setSetting(FROM, String(this.now())); db.setSetting(SEEN, String(db.recentEvents(1)[0]?.id ?? 0)); return; }
+    if (was === null) { db.setSetting(SEEN, String(db.recentEvents(1)[0]?.id ?? 0)); return; }
     const events = KINDS.flatMap((kind) => db.eventsAfter(kind, Number(was), READ_AT_ONCE)).filter((e) => e.actor === 'human' || e.kind === 'audit.suggestion.delivered').sort((a, b) => a.id - b.id).slice(0, READ_AT_ONCE);
     if (!events.length) return;
     db.atomic(() => {
@@ -80,9 +80,9 @@ export class DecisionRuns {
     return ended?.actor === 'supervisor' && ended.data.failed === undefined ? { session: e.sessionId, step: 'end', yes: false, counts: true } : null;
   }
 
-  /** A card from before it was counted does not say whether its act is one no rule may cover. */
+  /** Only a card that says its act is none of those no rule may cover: one the first release made, also where Fleet went back to it for a while, says nothing of it. */
   private yesCounts(card: DecisionCard, { session, step }: { session: string; step: WorkerStep }): boolean {
-    if (step === 'answer' || card.guarded || Date.parse(card.createdAt) < Number(this.hub.db.setting(FROM))) return false;
+    if (step === 'answer' || card.guarded !== false) return false;
     return step !== 'end' || startedBy(this.hub.db, session) === 'supervisor';
   }
 

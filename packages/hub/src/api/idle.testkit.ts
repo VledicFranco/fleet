@@ -1,6 +1,7 @@
 // Test support for the tests of who sees that no worker stands still in vain: the desk on a real hub and its file, with a clock of the
 // test's, Lysica's session on a computer that types a note as she then takes and answers it, and workers that stop. Its .testkit.ts name
 // makes it test support: G-FCA refuses a source file that imports it.
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -79,4 +80,25 @@ export function world(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-idle-')
   return w;
 }
 export type World = ReturnType<typeof world>;
+/** The hub's open question about it. */
+export const cardOf = (w: World, id: string) => w.asked().find((c) => c.what.includes(`«${id}»`))!;
+/** Told of so often that the owner is asked: five rounds with no word of theirs. */
+export async function spent(w: World, id: string) {
+  for (let i = 0; i < 5; i++) { w.stops(id); await w.pass(7 * MIN); }
+  w.stops(id);
+  await w.pass(2 * MIN);
+  assert.ok(cardOf(w, id), 'asked after five rounds');
+}
+/** A second computer, that can go away. */
+export const elsewhere = (w: World) => { w.hub.nodes.set('n2', { id: 'n2', name: 'n2', online: true } as NodeInfo); w.hub.reported.add('n2'); };
+/** The owner chose to end it, and it was at work by itself for too long. */
+export async function chosenInVain(w: World, id: string) {
+  await spent(w, id);
+  w.works(id);
+  w.answer(cardOf(w, id).id, 'end');
+  await w.pass(11 * MIN);
+  assert.deepEqual([w.stopped, cardOf(w, id)], [[], undefined]);
+}
+/** Of each that stands still: whether she is told that they chose its end, and whether that is hers. */
+export const chosen = (w: World) => w.desk.list().map((x) => [x.session, x.ownerEnds, x.may.end]);
 export const on = (run: (w: World) => Promise<void>) => async () => { const w = world(); try { await run(w); } finally { w.done(); } };

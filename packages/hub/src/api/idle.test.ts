@@ -126,10 +126,10 @@ test('the owner\'s tap answers what their page showed: where she linked it to an
 
 test('a card of hers that asks leave for what no rule may cover is marked so, also where she says it only as she asks again', () => on(async (w, f) => {
   await stops(w, f);
-  const ask = async (what: string, act?: object) => (await f.call('lysica', '/cards', { what, why: 'w', options: [{ id: 'yes', label: 'Yes', cost: 'n' }, { id: 'no', label: 'No', cost: 'n' }], recommend: 'yes', undo: 'u', worker: { session: 's-n1', step: 'answer', option: 'yes' }, ...(act ? { act } : {}) })).body as unknown as { id: string; guarded?: true };
+  const ask = async (what: string, act?: object) => (await f.call('lysica', '/cards', { what, why: 'w', options: [{ id: 'yes', label: 'Yes', cost: 'n' }, { id: 'no', label: 'No', cost: 'n' }], recommend: 'yes', undo: 'u', worker: { session: 's-n1', step: 'answer', option: 'yes' }, ...(act ? { act } : {}) })).body as unknown as { id: string; guarded?: boolean };
   const act = { kind: 'message', option: 'yes' };
   const [plain, named] = [await ask('Let it read?'), await ask('Let it send?', act)];
-  assert.deepEqual([plain.guarded, named.guarded, w.cards!.get(plain.id).guarded], [undefined, true, undefined]);
+  assert.deepEqual([plain.guarded, named.guarded, w.cards!.get(plain.id).guarded], [false, true, false]);
   await ask('Let it read?', act);
   assert.equal(w.cards!.get(plain.id).guarded, true);
 }));
