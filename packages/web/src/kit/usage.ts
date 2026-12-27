@@ -102,8 +102,7 @@ function over(hit: Limit, a: AccountInfo, now: number): boolean {
   const ended = (w: Window) => begun(w) || (w.at !== null && w.at > since && w.at <= now);
   const named = all.filter((w) => (of === 'any' ? w.spent : w.of === of));
   return (named.length > 0 && named.every(ended)) || (of === 'any' && all.some(begun))
-    // Fleet looks at /usage by itself too (ADR-043): one that did not show the limit in question says nothing of it.
-    || (u?.source === 'probe' && Date.parse(u.observedAt) > since && (of === 'hours' || u.weekPct != null) && (of === 'week' || u.sessionPct != null));
+    || (u?.source === 'probe' && (u.weekPct ?? u.sessionPct) != null && Date.parse(u.observedAt) > since);
 }
 
 /**

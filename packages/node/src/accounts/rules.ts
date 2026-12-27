@@ -11,9 +11,9 @@ const SPENT = 'usage at 100%';
 
 /**
  * The account as somebody else's login: the figures read before are gone. One out of usage stays so until it is read again, at the next look, for a notice
- * may just have said so; that reading decides, whatever words the login before was stopped with.
+ * may just have said so; that reading decides, whatever words the login before was stopped with. One that was logged out in between begins as any new login.
  */
-export const underNewLogin = (a: AccountInfo): AccountInfo => ({ ...a, usage: null, ...(a.status === 'depleted' ? { depletedReason: SPENT } : {}) });
+export const underNewLogin = (a: AccountInfo): AccountInfo => ({ ...a, usage: null, ...(a.status === 'depleted' ? { depletedReason: SPENT } : { depletedUntil: null, depletedReason: null }) });
 
 /** After `claude auth status`: logged out is needs-login; a first or renewed login is ready, or depleted if spent. */
 export function statusAfterAuth(a: AccountInfo, loggedIn: boolean): AccountStatus {

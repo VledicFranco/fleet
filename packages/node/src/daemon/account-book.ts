@@ -132,9 +132,9 @@ export class AccountBook {
     const known = this.must(id);
     if (n < (this.heard.get(id) ?? 0) || (starting && !st.loggedIn)) return known;
     this.heard.set(id, n);
-    const { email, event } = loginAfterAuth(known, st), status = statusAfterAuth(known, st.loggedIn);
+    const { email, event } = loginAfterAuth(known, st), was = event ? underNewLogin(known) : known, status = statusAfterAuth(was, st.loggedIn);
     if (event) this.host.emit(null, event.kind, event.data, id);
-    return this.publish({ ...(event ? underNewLogin(known) : known), status, email, plan: st.plan, loginExpiresAt: st.loginExpiresAt });
+    return this.publish({ ...was, status, email, plan: st.plan, loginExpiresAt: st.loginExpiresAt });
   }
 
   /**

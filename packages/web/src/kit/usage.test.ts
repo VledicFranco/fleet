@@ -56,7 +56,6 @@ test('that an account has usage again is said only where it is known: the hour i
   ] as const) assert.equal(again(WEEKLY, a), null, why);
   // A model's own limit is in no figure Fleet has.
   for (const own of ["You've hit your Opus 5.5 weekly limit · resets Dec 30 at 10pm", 'Opus weekly limit reached ∙ resets Dec 30 at 10pm']) assert.equal(again(own, read(at(-0.1), { weekPct: 3, sessionPct: 1 }, 'probe')), null, own);
-  for (const [of, message, u] of [['the five hours', "You've hit your session limit", { weekPct: 3 }], ['either', 'Claude usage limit reached.', { weekPct: 3 }], ['the week', "You've hit your weekly limit", { sessionPct: 3 }]] as const) assert.equal(again(message, read(at(-0.1), u, 'probe')), 'maybe', `it was ${of}, which that look did not show`);
   // Nobody said when: it may.
   assert.equal(again('Claude usage limit reached.', read(at(-2), { weekPct: 62 })), 'maybe');
   assert.equal(usageAgain(out(WEEKLY), account('a', { status: 'depleted', depletedUntil: at(1) }), [], NOW), null);

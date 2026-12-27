@@ -248,7 +248,24 @@ test('logged in as somebody else, an account that a notice had stopped is back w
   assert.deepEqual([d.accounts.must('acc_1').status, d.accounts.must('acc_1').usage?.weekPct], ['ready', 72]);
 });
 
-test('a node that goes down waits for no prompt and no answer of a hidden session whose claude has ended: its run is over by then, and a reader\'s transcript is gone', { timeout: 160_000 }, async (t) => {
+test('logged out in between, an account is ready with somebody else\'s login, whatever the one before was stopped by and for how long', async (t) => {
+  const c = computer(t), d = await c.node(), logged = d.accounts.authStatus;
+  for (const [id, until] of [['acc_1', 4 * 86_400_000], ['acc_2', -1000]] as const) {
+    c.logsIn(id, 'a@example.com');
+    await d.accounts.refresh(id);
+    d.accounts.applyUsage(id, { weekPct: 100, weekResetsAt: new Date(Date.now() + until).toISOString(), observedAt: new Date(Date.now() - 5000).toISOString(), source: 'statusline' });
+    d.accounts.markDepleted(id, "You've hit your weekly limit");
+    d.accounts.recover();
+    d.accounts.authStatus = async () => ({ loggedIn: false, email: null, plan: null, loginExpiresAt: null });
+    assert.equal((await d.accounts.refresh(id)).status, 'needs-login');
+    d.accounts.authStatus = logged;
+    c.logsIn(id, 'b@example.com');
+    const a = await d.accounts.refresh(id);
+    assert.deepEqual([a.status, a.usage, a.depletedUntil, a.depletedReason], ['ready', null, null, null], id);
+  }
+});
+
+for (const answering of [false, true]) test(`a node that goes down waits for no ${answering ? 'answer' : 'prompt'} of a hidden session whose claude has ended: its run is over by then, and a reader's transcript is gone`, { timeout: 160_000 }, async (t) => {
   const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 });
   Object.assign(d.accounts, { platform: 'linux' }); // refused on Windows; its claude is the stub here
   const over: string[] = [], ends = (what: string) => () => { over.push(what); };
@@ -258,6 +275,15 @@ test('a node that goes down waits for no prompt and no answer of a hidden sessio
   const reader = [...d.sessions.values()].find((s) => s.info.accountId === 'acc_2')!, kept = transcriptPath(d.accounts.must('acc_2').configDir, reader.info.cwd, reader.id);
   fs.mkdirSync(path.dirname(kept), { recursive: true });
   fs.writeFileSync(kept, 'x');
+  if (answering) {
+    const run = c.runs[[...d.sessions.values()].indexOf(reader)], submit = reader.submit.bind(reader);
+    let taken = false;
+    reader.submit = async (...of) => { const r = await submit(...of); taken = true; return r; };
+    run.prints(BOX);
+    await until(() => run.written.includes('\r'));
+    reader.handleHook({ hook_event_name: 'UserPromptSubmit', prompt: 'Summarise.', session_id: reader.id });
+    await until(() => taken); // from here it waits for its answer alone
+  }
   await d.shutdown();
   assert.deepEqual([over.sort(), fs.existsSync(kept)], [['check', 'reader'], false]);
 });
