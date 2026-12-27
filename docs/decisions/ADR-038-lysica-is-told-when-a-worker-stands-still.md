@@ -1,9 +1,10 @@
 # ADR-038 · Lysica is told when a worker stands still, and decides its next step by preferences the owner said yes to
 
-- **Status:** Proposed (binds nothing until the owner accepts it: Law 5). It would amend [ADR-008](ADR-008-lysica-is-the-supervisor-and-always-awake.md)
+- **Status:** Accepted 2026-12-26 by Lysica, on the owner's word of that day: «decide for me and make it build it and deploy it, and you validate it». She chose what this ADR recommended
+  (Answers, below). The numbers of Decision (7) are looked at again after a week of use. It amends [ADR-008](ADR-008-lysica-is-the-supervisor-and-always-awake.md)
   (what wakes her) and share the mechanism of [ADR-032](ADR-032-lysica-is-told-that-outside-events-wait.md). It changes nothing in ADR-024, ADR-029 or ADR-030.
 - **Date:** 2026-12-26
-- **Decided by:** nobody yet. Written by an agent on the owner's request: «Improve Fleet, so that Lysica gets prompted whenever a worker goes idle, so that you can
+- **Decided by:** Lysica, for the owner. Written by an agent on the owner's request: «Improve Fleet, so that Lysica gets prompted whenever a worker goes idle, so that you can
   pick decisions for me and you never let a session go idle in vain. Also this should be trainable: how I prefer you manage the sessions.»
 
 ## Context
@@ -22,6 +23,13 @@
 - A fact the owner keeps is `principal`, she cannot replace or forget it (409), and one of hers that names the owner as its source must quote words Fleet recorded from
   them (`docs/spec.md`, «Memory»). No page lists facts yet (A-11).
 - None of the repository's documents names a roadmap task for this. The nearest are E-2 (rules that act on outside events) and A-11 (the memory page). GitHub was not asked.
+
+## Answers
+1. **Who wakes her:** her own workers at once, a session the owner was writing in only after 30 quiet minutes (2, 3).
+2. **«Drives every worker»** is better on for this, but that switch is the owner's alone: it stays as they set it, its default too, and with it off her follow-ups are suggestions (8).
+3. **A preference counts after one tap of the owner's** (10).
+4. **At most 12 notes an hour and 60 a day,** fewer as her account runs low, and a switch on her page that ends all of it (7). Looked at again after a week.
+5. **The gate (A-2) is left as it is.** Today it writes down what it would hold and holds nothing (`packages/hub/src/api/common.ts`, `shadowGate`). Which follow-ups may pass once it holds is a decision of its own, not made here.
 
 ## Decision
 ### A. She is told
@@ -98,13 +106,21 @@
 - A worker the owner left on purpose is told of after 30 minutes. «Leave it» holds for a day at most, so a session kept open for weeks comes to a card after its five rounds.
 - Asleep, or with no account left, she decides nothing: the owner's tray shows permissions and limits as today, and an idle worker waits.
 
-## How it would be built
-No code before the owner's yes and a roadmap task for each phase (ADR-009). Each is of use alone.
+## How it is built
+Built in one change, on the owner's word above, with no roadmap task: GitHub was not asked. The three phases, each of use alone:
 1. **Told (A).** `hub/src/notes/` (out of `events/telling.ts`, whose tests stay as they are) · `hub/src/idle/`: `rules.ts` (who stands still, rounds, limits; pure), `words.ts`, `desk.ts` (`serve` to `standby`),
    README · `hub/src/api/idle.ts`, a line in `features.ts`, `parts.ts` · `protocol`: `IDLE_NOTE`, the shapes, `fleet_idle_leave` in `STATES_ONLY_TOOLS`; `fleet_idle` is counted by the hub as `fleet_digest` is ·
    `mcp/src/idle.ts` · the charter · web: the switch, and the note among the answers nobody asked for (`lysica/chat.ts`) · `docs/spec.md`, the threat model.
 2. **Preferences (B, but for learning from decisions).** `hub/src/idle/preferences.ts` over `@fleet/memory` (the tap is `remember` with `replaces` and the source named again: without it the store gives back the proposal as it stood) · the check on the subject `workers` in `hub/src/api/memory.ts` · the digest's section · the list on her page, which A-11 can take over.
 3. **Learning from decisions.** A closed `step` on her cards about a worker · counting in `hub/src/idle/` · the proposal, with «Not now» as in `standing-rules/`.
+
+**What was settled as it was built:**
+- The limit by the hour and the day is one for both kinds of notes, and it is the limit ADR-032 waited for. News from outside gets at most half of it (6 and 30), so that no sender can keep her from hearing of her workers.
+- A tap on a suggestion of hers is a word of the owner's for the rounds: they looked there. For the 30 minutes it is hers, as the words are.
+- One the owner dismissed settles that stop: neither she nor they are asked again until the worker went on and stopped anew.
+- «End it» on the hub's card is done by the hub, once, and only while the worker still stands as it stood; «go on» and «leave it» hold whatever it did meanwhile.
+- One at its limit is no round and makes no card: there is nothing to decide until there is room.
+- A note she never took, or whose turn broke off, is no round.
 
 **What proves it** (unit tests on a moved clock, and `packages/e2e/tests/idle.spec.ts` against fake-claude; no gate is added or loosened):
 - a worker that stops is told of within 2 minutes while she is free; ten that stop together are one note; planted words in a worker's name, folder and answer are in no note (`states-only.test.ts` for the tool that acts);

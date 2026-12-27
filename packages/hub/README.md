@@ -131,7 +131,7 @@ Both keep by the owner's day (`days.ts`), which `reminders/` goes by too.
 `events/` (ADR-020), on `workstreams/`, since an event goes only to a workstream that is there and open: `port.ts` what a source implements,
 `rules.ts` what may be kept and who may decide, pure, `desk.ts` keeps what the sources bring, once and bounded, and records what is
 decided, an event carded to a decision card only to one `cards/` keeps and that waits for the owner (`cardState`, wired in `parts.ts`); its records are `store/outside.ts`.
-`telling.ts` tells Lysica that some wait (E-12, ADR-032), with `fleet/`'s `note.ts`: one note, between her turns and after what the owner is writing to her (a page says so,
+`telling.ts` tells Lysica that some wait (E-12, ADR-032), through `notes/` (`HerNotes`: what is typed between her turns, whether she had it, and the limit by the hour and the day that it shares with [`idle/`](src/idle/README.md), which tells her that a worker stands still: ADR-038): one note, between her turns and after what the owner is writing to her (a page says so,
 `POST /api/lysica/writing`), and whether she had it is read off her session's log (`Db.turnsSince`); `words.ts` is the note, pure, made of sources and counts and never handed an event. `webhook/`, on `events/`: the signed webhook, the first source (`signature.ts`,
 pure, and `source.ts`). Their routes are `api/events.ts` and `api/webhooks.ts`. `time-place/` (E-3), on `events/` too: the owner's file (`file.ts`), when a schedule is due
 through the changes of a zone's clock (`when.ts`, pure) and the source `clock` (`clock.ts`); whether a forecast is past a threshold (`crossing.ts`, pure), who is asked for it

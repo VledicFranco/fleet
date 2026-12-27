@@ -5,7 +5,7 @@
 // Fleet never parses transcripts; the hooks already say all of it. Also the text helpers the thread, the dock and her voice
 // need: safe markdown blocks, a reply as plain lines, what goes with words that were said, speech text, speech chunks. Pure.
 import type { FleetEvent } from '@fleet/protocol';
-import { EVENTS_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords, RESTART_NOTE } from '@fleet/protocol/browser';
+import { EVENTS_NOTE, IDLE_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords, RESTART_NOTE } from '@fleet/protocol/browser';
 import { ASKS, questions, type Act, type ActIcon } from './asked.ts';
 
 /** The node keeps a prompt's first 2000 and a reply's first 4000 characters in its hook events (node/session/signals.ts). */
@@ -47,6 +47,7 @@ const ACTS: Record<string, [string, ActIcon]> = {
   fleet_workstream_next: ['Set the next step', 'order'], fleet_workstream_close: ['Closed a workstream', 'order'], fleet_workstream_reopen: ['Reopened a workstream', 'order'],
   fleet_counts: ['Checked what fails', 'read'], fleet_digest: ['Read where things stand', 'read'], fleet_connections: ['Looked at your accounts', 'read'],
   fleet_rules: ['Looked at your rules', 'read'], fleet_rule_take_back: ['Took back a rule of yours', 'order'],
+  fleet_idle: ['Looked at who stands still', 'fleet'], fleet_idle_leave: ['Left a worker as it is', 'wait'],
   fleet_tasks: ['Checked the tasks', 'fleet'], fleet_task: ['Checked a task', 'read'], fleet_task_brief: ['Read what a task asks for', 'read'],
   fleet_task_start: ['Started a task', 'spawn'], fleet_task_cancel: ['Canceled a task', 'stop'],
   memory_search: ['Searched the memory', 'search'], memory_facts: ['Read what is remembered', 'read'],
@@ -218,12 +219,12 @@ const isNote = (i: ThreadItem, note: { begins: string; ends: string }): boolean 
   i.kind === 'note' && `${NOTE_FROM_FLEET}${i.text}`.startsWith(note.begins) && i.text.trimEnd().endsWith(note.ends);
 
 /**
- * Whether nobody asked for this reply: what she took last before it is Fleet's note that outside events wait (E-12). After the note that
+ * Whether nobody asked for this reply: what she took last before it is Fleet's note that outside events wait (E-12) or that workers stand still (ADR-038). After the note that
  * a restart of her computer cut her turn, it is what that turn was on. It stands in her conversation, marked unread, and is not said.
  */
 export function unasked(items: readonly ThreadItem[], reply: number): boolean {
   const asked = items.findLast((i) => i.id < reply && isPrompt(i) && !isNote(i, RESTART_NOTE));
-  return asked !== undefined && isNote(asked, EVENTS_NOTE);
+  return asked !== undefined && (isNote(asked, EVENTS_NOTE) || isNote(asked, IDLE_NOTE));
 }
 
 // ---------------------------------------------------------------- safe markdown

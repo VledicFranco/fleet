@@ -3,6 +3,7 @@
 - **Status:** Accepted 2026-12-23 by Lysica, on the owner's word of 2026-12-22 to take the product decisions for them; E-12 was built on the
   owner's go of 2026-12-22. It takes back a sentence of [ADR-020](ADR-020-one-door-for-what-happens-outside.md) (§9), and builds «of what kind» in E-12's AC-1 as «from which source». The owner
   was not asked about what the notes can cost (Decision 2), so the threat model's T-9 cites no acceptance of it: **a limit by the hour comes before the first outside webhook.**
+  That limit came with [ADR-038](ADR-038-lysica-is-told-when-a-worker-stands-still.md) (7), 2026-12-26: 6 notes about events an hour and 30 a day, of 12 and 60 in all. What Decision 2 says of no limit was true until then.
 - **Date:** 2026-12-22
 - **Decided by:** an agent, for task E-12 (issue #339)
 

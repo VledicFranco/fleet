@@ -12,8 +12,10 @@ import { Cuts, type CutsOptions } from '../cuts/index.ts';
 import { MemoryStore } from '@fleet/memory';
 import { Digest } from '../digest/index.ts';
 import { Hub, type HubConfig } from '../fleet/index.ts';
+import { IdleDesk, WorkerPreferences } from '../idle/index.ts';
 import { MemoryFeed } from '../memory/index.ts';
-import { rulePorts } from '../rule-ports.ts';
+import { HerNotes } from '../notes/index.ts';
+import { idlePorts, rulePorts } from '../rule-ports.ts';
 import { RuleDesk } from '../standing-rules/index.ts';
 import { Db } from '../store/index.ts';
 import { TaskRunner } from '../tasks/index.ts';
@@ -37,8 +39,8 @@ export async function soon<T>(p: Promise<T>, ms = 1000): Promise<T | 'still wait
   try { return await Promise.race([p, late]); } finally { over = true; }
 }
 
-/** `more`: Lysica's routes (her studio), a task runner, memory with her digest (A-17; a store of the test's own stays when the hub goes), the decision cards with the standing rules (H-9, H-10), what has cut work go on (`cuts`, with the cards) and the plugins (`close` what they opened yourself), for the tests that need them. */
-export async function world(shared?: string, release: string | null = null, vault?: (hub: Hub, db: Db, dir: string) => VaultDeps, cfg: Partial<HubConfig> = {}, more: { lysica?: (hub: Hub, db: Db, dir: string) => LysicaDeps; tasks?: boolean; digest?: boolean | MemoryStore; cards?: CardDeskOptions; cuts?: boolean | CutsOptions; plugins?: (db: Db, dir: string) => PluginDeps } = {}) {
+/** `more`: Lysica's routes (her studio), a task runner, memory with her digest (A-17; a store of the test's own stays when the hub goes), the decision cards with the standing rules (H-9, H-10), what has cut work go on (`cuts`, with the cards), who sees that no worker stands still (`idle`, with the cards) and the plugins (`close` what they opened yourself), for the tests that need them. */
+export async function world(shared?: string, release: string | null = null, vault?: (hub: Hub, db: Db, dir: string) => VaultDeps, cfg: Partial<HubConfig> = {}, more: { lysica?: (hub: Hub, db: Db, dir: string) => LysicaDeps; tasks?: boolean; digest?: boolean | MemoryStore; cards?: CardDeskOptions; cuts?: boolean | CutsOptions; idle?: boolean; plugins?: (db: Db, dir: string) => PluginDeps } = {}) {
   const dir = shared ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-hub-world-'));
   const db = new Db(dir);
   const hub = new Hub(db, { publicUrl: 'http://hub', allowedPermissionModes: [], rotateResumePrompt: 'continue', humanActiveMs: 200, heartbeatMs: 60_000, release, ...cfg });
@@ -57,7 +59,10 @@ export async function world(shared?: string, release: string | null = null, vaul
   const digest = feed ? new Digest(hub, feed.store) : undefined;
   if (digest) hub.digestFor = (nodeId, ask) => digest.forStart(nodeId, ask);
   feed?.start();
-  const features = hubFeatures(hub, { lysica: more.lysica?.(hub, db, dir), memory: { feed, digest }, tasks, vault: deps, cards, cuts, rules, plugins: more.plugins?.(db, dir) });
+  const desk = more.idle && cards ? new IdleDesk(hub, idlePorts(hub, cards, cuts ?? { holds: () => false }, tasks?.workers ?? { stoppedByHand: () => () => {} }), new HerNotes(hub, { now: more.cards?.now }), { tickMs: 3_600_000, now: more.cards?.now }) : null;
+  desk?.serve();
+  const idle = desk ? { desk, preferences: feed && new WorkerPreferences(hub, feed.store, desk.runs) } : undefined;
+  const features = hubFeatures(hub, { lysica: more.lysica?.(hub, db, dir), memory: { feed, digest }, tasks, vault: deps, cards, cuts, rules, idle, plugins: more.plugins?.(db, dir) });
   const server = createServer({ hub, auth: new Auth(loadSecrets(dir, { FLEET_NODE_TOKEN: 'node-token' }).secrets), webDir: dir, features, grants: deps?.grants });
   // Not Node's 5 s: a client that lost that long to a busy computer asks on a connection just as the server closes it, and gets «other side closed».
   server.keepAliveTimeout = 60_000;
@@ -139,8 +144,8 @@ export async function world(shared?: string, release: string | null = null, vaul
   // A link's close reaches the hub a moment later (it records the node offline): the database stays open for it, and then
   // for the 200 ms that what a test left under way always had.
   const offline = () => until('the hub to see every node gone', () => ![...hub.nodes.values()].some((n) => n.online && hub.linkedNodes().includes(n.id)));
-  const done = async (keep = false) => { tasks?.stop(); feed?.stop(); cuts?.standby(); rules?.standby(); cards?.standby(); hub.closeAll(); server.closeAllConnections(); await new Promise((r) => server.close(r)); await offline(); await sleep(200); db.close(); if (!keep) fs.rmSync(dir, { recursive: true, force: true }); };
-  return { dir, hub, db, server, dial, node, done, tasks, cards, cuts, rules, feed };
+  const done = async (keep = false) => { tasks?.stop(); feed?.stop(); cuts?.standby(); desk?.standby(); rules?.standby(); cards?.standby(); hub.closeAll(); server.closeAllConnections(); await new Promise((r) => server.close(r)); await offline(); await sleep(200); db.close(); if (!keep) fs.rmSync(dir, { recursive: true, force: true }); };
+  return { dir, hub, db, server, dial, node, done, tasks, cards, cuts, rules, desk, feed };
 }
 
 /** Resolves once `cond` holds; a test waits for what it needs, never a fixed time (a busy computer takes longer). */

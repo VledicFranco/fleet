@@ -1,8 +1,8 @@
-// The browser's port to Lysica (ADR-005, ADR-008): her status and the hub keeper's, waking her now, the owner's drive switch, her conversation (her
+// The browser's port to Lysica (ADR-005, ADR-008): her status and the hub keeper's, waking her now, the owner's drive switch, whether she is told of workers that stand still and how the owner wants them managed, her conversation (her
 // session's events; what is said to her goes by sent.ts), her studio's pictures, speech for her replies, transcription of the owner's
 // voice, and the art manifest of each look (static files the hub serves under /<look>/: /lysica/, /aurora/). Who she is
 // (her name, her look, the persona chosen) is persona.ts. Views never fetch; they call these.
-import type { FleetEvent, SessionInfo } from '@fleet/protocol';
+import type { FleetEvent, SessionInfo, WorkersPage } from '@fleet/protocol';
 import { give } from './answer.ts';
 import { api, ApiError, get, post } from './api.ts';
 
@@ -61,6 +61,13 @@ export const lysicaApi = {
   /** The owner is writing or speaking to her on this page now (lysica/writing.ts). Sent again by itself: its 401 asks for no new cookie. */
   writing: () => api('POST', '/api/lysica/writing', {}, undefined, true),
   setDrive: (drive: boolean) => post<{ driveAll: boolean }>('/api/lysica/drive', { drive }),
+  workers: () => get<WorkersPage>('/api/idle/page'),
+  tellHer: (on: boolean) => api<WorkersPage>('PUT', '/api/idle/switch', { on }),
+  /** One in the owner's own words, or in the place of another: it counts at once. */
+  prefer: (text: string, replaces?: number) => post<WorkersPage>('/api/idle/preferences', { text, ...(replaces === undefined ? {} : { replaces }) }),
+  takeBack: (id: number) => post<WorkersPage>(`/api/idle/preferences/${id}/take-back`, {}),
+  /** The owner's tap on one that waits: it counts from now on, or «Not now». */
+  settleOffer: (id: string, count: boolean) => post<WorkersPage>(`/api/idle/offers/${enc(id)}`, { count }),
   trust: (sessionId: string) => give(`/api/sessions/${enc(sessionId)}/trust`),
   interrupt: (sessionId: string) => post(`/api/sessions/${enc(sessionId)}/interrupt`),
   events: (sessionId: string, limit = 400, signal?: AbortSignal) => get<{ events: FleetEvent[] }>(`/api/sessions/${enc(sessionId)}/events?limit=${limit}`, signal).then((r) => r.events),

@@ -9,6 +9,7 @@ import { FACT_KINDS, holds, MemoryRefused, nearest, ONLY, readSource, search, ty
 import { noSuchDomain } from '../connections/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
+import { isWorkers, type WorkerPreferences } from '../idle/index.ts';
 import { domainFrom, type MemoryFeed } from '../memory/index.ts';
 import { lowest } from '../rules/index.ts';
 import { Workstreams } from '../workstreams/index.ts';
@@ -94,7 +95,7 @@ function toHer(hub: Hub, kept: Kept, near: readonly Fact[]): Record<string, unkn
   };
 }
 
-export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, minSimilarity?: number): void {
+export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, minSimilarity?: number, preferences: WorkerPreferences | null = null): void {
   r.route('GET', '/api/memory/search', async (c) => {
     const m = need(memory);
     const q = (c.url.searchParams.get('q') ?? '').trim();
@@ -139,9 +140,15 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
     }
     const quote = c.body.quote ? str(c.body.quote, 'quote') : null;
     const { outside, ...from } = comesFrom(hub, m, c.body.source, quote) ?? { source: c.actor === 'human' ? 'page' as const : 'lysica' as const };
+    // How the owner wants workers managed: hers is a proposal, on the owner's own words, until they tap it (ADR-038).
+    const onWorkers = isWorkers(subject) || (replaces !== null && isWorkers(m.store.fact(replaces)?.subject ?? ''));
+    if (onWorkers && !preferences) throw new HttpError(503, 'this hub keeps no preferences on workers');
+    if (onWorkers && !isWorkers(subject)) throw new HttpError(400, 'a preference on workers is replaced only by another one');
+    const checked = onWorkers ? preferences!.check({ kind, text, author: author(c), owners: 'source' in from && typeof from.source === 'object' && from.source?.kind === 'owner', quote, replaces }) : null;
     const taint = c.actor === 'supervisor' ? safeSupervisorTaint(hub) : undefined;
     if (c.actor === 'supervisor' && replaces !== null) mustCountReads(hub); // the answer carries the old fact's words
-    const out = refused(() => m.store.remember({ kind, subject, text, author: author(c), replaces, taint: taint && outside ? 'untrusted' : taint, quote, ...from }));
+    const out = refused(() => m.store.remember({ kind, subject, text, author: author(c), replaces: checked ? checked.replaces : replaces, taint: taint && outside ? 'untrusted' : taint, quote, ...from }));
+    if (!out.existing) checked?.noted(out.fact.id);
     if (c.actor === 'supervisor' && !out.existing) shadowGate(hub, c, 'memory.remember', { sessionId: null }, taint);
     if (!out.existing) hub.audit(c.actor, 'memory.remember', {}, { fact: out.fact.id, kind: out.fact.kind, integrity: out.fact.integrity, replaces: out.replaced?.id ?? null });
     return c.actor === 'supervisor' ? toHer(hub, out, await nearest(m.store, m.embedder, out.fact)) : out;

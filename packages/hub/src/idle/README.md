@@ -1,0 +1,34 @@
+# `hub/src/idle/` · no worker stands still in vain
+
+Who sees that a worker stands still, tells Lysica, and asks the owner where that brought nothing; and how the owner wants workers managed
+([ADR-038](../../../../docs/decisions/ADR-038-lysica-is-told-when-a-worker-stands-still.md)). A sub-component of [`@fleet/hub`](../../README.md).
+
+## Interface
+[`index.ts`](index.ts): `IdleDesk` (built in `parts.ts`, an ability of `api/features.ts` that runs between `serve` and `standby`), its `IdlePorts`, `WorkerPreferences` and
+`isWorkers` (whether a fact is on this subject). The routes are `api/idle.ts`, the shapes `@fleet/protocol`'s `idle.ts`, the contract [`docs/spec.md`](../../../../docs/spec.md) «Workers that stand still».
+
+## Boundary
+It decides nothing about a worker but one thing: to end it where the owner chose that on its card. It gives no power: arbitration, the gate and the standing rules never read a preference. The note is made
+of ids and states (`words.ts` is handed nothing else). A worker's words reach neither the note, the list nor a proposal.
+
+## Ports
+The hub (sessions, accounts, events, `rpc`), `notes/` (what is typed between her turns, its limit shared with `events/`), its file through `db.state`, the clock, the memory store, and `IdlePorts`, bound in
+[`../rule-ports.ts`](../rule-ports.ts): what waits for the owner about a session, whether it is moving or its task goes on, a card made and read, what she may do there, and to end one.
+
+## Domain
+`rules.ts` has every number (`IDLE`) and the one verdict: tell, ask, or nothing and why. A **stop** is one time a worker came to stand still, known by its latest turn, question or limit. A **round** is one time she took a note that says
+it is idle; the owner's next word there begins the count anew. A **preference** counts with the owner's credential as its author, and a **proposal** never does.
+
+## Inside
+`desk.ts` the looks, the note and the cards; `rules.ts` pure; `words.ts` the note and the card; `log.ts` what the hub's own log says of a stop, of who spoke last and of a dismissed suggestion; `preferences.ts` what
+counts and what waits; `decisions.ts` three decisions the same way running.
+
+## Verification
+`rules.test.ts` the verdict row by row; in [`../api/`](../api/), where the ports are bound: `idle-desk.test.ts` and `idle-preferences.test.ts` (with `idle.testkit.ts`) on a real file with a moved clock, and
+`idle.test.ts` who may do what; `packages/e2e/tests/idle.spec.ts` with real processes.
+
+## Observability
+`lysica.idle.told`, `lysica.idle.failed`, `idle.asked`, `audit.idle.*`, `audit.preference.*`; `fleet_status` says what holds the notes back.
+
+## Documentation
+This file, the ADR and the spec.

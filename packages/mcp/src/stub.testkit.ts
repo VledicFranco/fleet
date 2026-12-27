@@ -23,7 +23,7 @@ export const session = (over: Partial<SessionInfo> = {}) => ({ id: 's1', nodeId:
 export const state = (sessions: SessionInfo[]): FleetState => ({ nodes: [{ id: 'n1', name: 'alpha' }], accounts: [{ id: 'a1', name: 'main', nodeId: 'n1', status: 'ready' }], sessions, events: [], suggestions: [] }) as unknown as FleetState;
 
 /** All that fleet_status asks besides the fleet's state. */
-export const STATUS_ASKS = [['GET', '/api/events?limit=0', undefined], ['GET', '/api/resources', undefined]];
+export const STATUS_ASKS = [['GET', '/api/events?limit=0', undefined], ['GET', '/api/idle?brief=1', undefined], ['GET', '/api/resources', undefined]];
 
 /** A hub client over `st` (a worker `builder` and a probe unless given): a session is found as the real client finds it. */
 export function stubClient(calls: Calls, reply: Reply, st: FleetState = state([session(), session({ id: 'p1', name: 'probe-main', role: 'probe' })])) {

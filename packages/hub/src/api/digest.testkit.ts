@@ -37,10 +37,15 @@ export async function fleet(w: World) {
     const r = await fetch(`http://${base}/api${p}`, body ? { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) } : { headers });
     return { status: r.status, body: await r.json() as Record<string, never> & { text: string } };
   };
+  /** A PUT of theirs, by its status. */
+  const put = async (as: 'owner' | 'lysica', p: string, body: Record<string, unknown>): Promise<number> => {
+    const by: Record<string, string> = as === 'owner' ? { cookie, origin: `http://${base}` } : { authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` };
+    return (await fetch(`http://${base}/api${p}`, { method: 'PUT', headers: { ...by, 'content-type': 'application/json' }, body: JSON.stringify(body) })).status;
+  };
   const heard = (kind: string, count: number) => until(`${count} ${kind}`, () => w.db.sessionEvents('l1').filter((e) => e.kind === kind).length >= count);
   return {
     get n() { return n; },
-    her, hook, call, heard,
+    her, hook, call, put, heard,
     /** Her computer's link goes down: it holds her hooks until it is back. */
     unlinked: async () => { n.close(); await until('the hub to count her computer offline', () => w.hub.nodes.get('n1')?.online === false); },
     /** Her computer links again and reports her session. */

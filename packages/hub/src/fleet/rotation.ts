@@ -201,6 +201,9 @@ export class Rotation {
     }
   }
 
+  /** This session is being moved to another account by itself, or has yet to go on there (idle/). */
+  moving(sessionId: string): boolean { return this.rotating.has(sessionId) || this.hasPendingResume(sessionId); }
+
   /** A resume prompt still waits to be sent to this session (here, or by the hub that replaces this one). */
   hasPendingResume(sessionId: string): boolean {
     const p = this.pending()[sessionId];

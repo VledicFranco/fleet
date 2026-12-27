@@ -23,7 +23,8 @@ the hub's policy, grants, arbitration and audit apply, and the supervisor can ne
   `fleet_card_ask`, which asks the owner by a decision card of Lysica's own and answers with its id and state alone and, for a question asked already, the names of what differs, on `POST /api/cards` (V-8), and
   `fleet_card`, one decision card as the hub records it, its question and labels fenced (A-3), with the hub's word on whether it is hers (`forYou`), on
   `GET /api/cards/:id` (H-9); with `act` a card names what it asks leave for, and where a standing rule of the owner's covers that it is done and there is no card, and with `rule`
-  she drafts one (H-10); `registerRuleTools(server, client)` registers `fleet_rules` (which stand, their limits and how much is used, without their words) and
+  she drafts one (H-10); `registerIdleTools(server, client)` registers `fleet_idle` (which workers stand still, what she may do there, and how the owner wants them managed) and `fleet_idle_leave` (ADR-038);
+  `registerRuleTools(server, client)` registers `fleet_rules` (which stand, their limits and how much is used, without their words) and
   `fleet_rule_take_back`, on `/api/rules*`: no tool grants one; `registerConnectionTools(server, client)` registers `fleet_connections`, the owner's accounts outside
   Fleet with what each is for and how she reaches it, as states, on `GET /api/connections` (E-5, ADR-031);
   `FleetClient(hubUrl, token)` is the hub REST client they share.

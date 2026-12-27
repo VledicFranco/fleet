@@ -1,5 +1,5 @@
 // What this hub is made of, opened from its configuration: Lysica's persona, keeper, studio and voice, memory and its embedder, her digest,
-// the decision cards, the standing rules, the tasks, the vault, the master's datastores, the plugins, the sources of outside events. One that cannot open leaves the hub up, and its routes say why.
+// the decision cards, the standing rules, who sees that no worker stands still, the tasks, the vault, the master's datastores, the plugins, the sources of outside events. One that cannot open leaves the hub up, and its routes say why.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createGemini, DEFAULT_VOICE, type Gemini } from '@fleet/gemini';
@@ -14,11 +14,13 @@ import { Datastores } from './datastores/index.ts';
 import { Digest, waitingCards } from './digest/index.ts';
 import { EventDesk, EventTeller } from './events/index.ts';
 import { LysicaKeeper, type Hub } from './fleet/index.ts';
+import { IdleDesk, WorkerPreferences } from './idle/index.ts';
 import { MediaStore, PersonaFile } from './lysica/index.ts';
 import { geminiEmbedder, MemoryFeed } from './memory/index.ts';
+import { HerNotes } from './notes/index.ts';
 import { PluginHost, PLUGINS, ReaderDesk } from './plugins/index.ts';
 import { WorkstreamReminders } from './reminders/index.ts';
-import { rulePorts } from './rule-ports.ts';
+import { idlePorts, rulePorts } from './rule-ports.ts';
 import { RuleDesk } from './standing-rules/index.ts';
 import { TaskRunner } from './tasks/index.ts';
 import { ClockSource, openMeteo, TIME_PLACE_FILE, TimePlaceFile, WeatherSource } from './time-place/index.ts';
@@ -49,6 +51,10 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
   const tasks = new TaskRunner(hub, hub.db.tasks, { held: (id) => cuts.holds(id) });
   // What they said yes to for the next ones too (H-10): it reads the cards, and the cards know nothing of it.
   const rules = new RuleDesk(hub, rulePorts(hub, cards, cuts, tasks.workers));
+  // Who tells Lysica that something waits, by one queue and under one limit: of outside events, and of workers that stand still (ADR-038).
+  const notes = new HerNotes(hub);
+  const desk = new IdleDesk(hub, idlePorts(hub, cards, cuts, tasks.workers), notes);
+  const idle = { desk, preferences: feed && new WorkerPreferences(hub, feed.store, desk.runs) };
   // What Lysica needs to go on when Claude Code starts her conversation (A-17): her computer asks for it, or her tool does.
   // What the owner's tray shows is in it: the decision cards, and of the plugins the board's lines that ask the owner.
   const digest = new Digest(hub, feed?.store ?? null, { cards: { unanswered: () => waitingCards(cards.open()) }, plugins: () => plugins.host?.state() ?? [] });
@@ -63,10 +69,11 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
       // at GET /api/datastores. One that is down never stops the hub; their URLs are never logged.
       datastores: new Datastores({ mongoUrl: env.FLEET_MONGO_URL, pgUrl: env.FLEET_PG_URL }),
       plugins,
-      events: openEvents(hub, c, vault, cards, plugins),
+      events: openEvents(hub, c, vault, cards, plugins, notes),
       cards,
       cuts,
       rules,
+      idle,
     },
     more: [{
       name: 'embedder',
@@ -129,12 +136,12 @@ function openVault(hub: Hub, { env, dataDir }: HubEnv): VaultDeps {
  * bring nothing, and the weather asks nothing, until the owner writes their file (E-3). A day of the owner's, for the
  * workstreams that come back (V-13), is one in that file's time zone, else in the one their page last said, else in UTC.
  */
-function openEvents(hub: Hub, { dataDir }: HubEnv, { vault }: VaultDeps, cards: CardDesk, plugins: PluginDeps): EventDeps {
+function openEvents(hub: Hub, { dataDir }: HubEnv, { vault }: VaultDeps, cards: CardDesk, plugins: PluginDeps, notes: HerNotes): EventDeps {
   const webhooks = new WebhookSource(vault);
   const timePlace = new TimePlaceFile(path.join(dataDir, TIME_PLACE_FILE));
   const reminders = new WorkstreamReminders(hub.db, () => timePlace.read().plans?.timeZone ?? plugins.host?.zone ?? 'UTC');
   const sources = [webhooks, new ClockSource(timePlace, hub.db), new WeatherSource(timePlace, hub.db, openMeteo()), reminders];
-  return { desk: new EventDesk(hub, sources, { cardState: (id) => cards.stateOf(id) }), webhooks, teller: new EventTeller(hub) };
+  return { desk: new EventDesk(hub, sources, { cardState: (id) => cards.stateOf(id) }), webhooks, teller: new EventTeller(hub, { notes }) };
 }
 
 /** The plugins (ADR-017): their secrets and the keys that seal what they keep are in the vault, so without it none connects. */

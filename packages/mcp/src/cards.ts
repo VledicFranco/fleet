@@ -6,7 +6,7 @@
 // by her session's id), never the name it was asked for: a worker may be called Lysica too.
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { asIdentifier, CARD_LIMITS, CARD_READ_FIELDS, DRAFT_SAID, NAME_SHOWN_MAX, PROTECTED_KINDS, RULE_KINDS, RULE_WHYS, type AskedCard, type DoneUnderRule, type ReadCard } from '@fleet/protocol';
+import { asIdentifier, CARD_LIMITS, CARD_READ_FIELDS, DRAFT_SAID, NAME_SHOWN_MAX, PROTECTED_KINDS, RULE_KINDS, RULE_WHYS, WORKER_STEPS, type AskedCard, type DoneUnderRule, type ReadCard } from '@fleet/protocol';
 import type { FleetClient } from './client.ts';
 import { fenced } from './fence.ts';
 import { registrar } from './register.ts';
@@ -35,9 +35,13 @@ export function registerCardTools(server: McpServer, c: FleetClient): void {
     rule: z.object({
       idleHours: z.number().describe('how long a worker has done nothing, 12 to 720'), perDay: z.number().describe('how many in 24 hours, 1 to 10; all rules together do no more than 10'), days: z.number().describe('how long the rule stands, 1 to 90'),
     }).strict().optional().describe('with act session.stop: the limit of the rule you would keep to, were the owner to say yes for the next ones too, such as 24, 5 and 30. Fleet words it and offers it to them once they chose that option; the answer\'s rule says what became of it. Never ask them for a rule yourself, and never look for a worker to end because a rule would cover it'),
+    worker: z.object({
+      session: z.string().describe('the worker this card is about'), step: z.enum(WORKER_STEPS).describe('the step you would take there: go-on (a prompt), answer (its permission question), handoff, end, leave'), option: z.string().describe('the id of the option that is the yes to that step'),
+    }).strict().optional().describe('when the card asks what to do with one worker: Fleet then tells you no more that it stands still while the card is open, and learns from the answer how the owner wants it. A hub that refuses it (400) is older: ask without it'),
   }, async (a) => {
+    const worker = a.worker && { ...a.worker, session: (await c.resolveSession(a.worker.session)).id };
     const act = a.act?.session === undefined ? a.act : { ...a.act, session: (await c.resolveSession(a.act.session)).id };
-    const r = (await c.call<AskedCard | DoneUnderRule>('POST', '/api/cards', { ...a, ...(act ? { act } : {}) })).data;
+    const r = (await c.call<AskedCard | DoneUnderRule>('POST', '/api/cards', { ...a, ...(act ? { act } : {}), ...(worker ? { worker } : {}) })).data;
     if ('done' in r) return { state: 'done', underRule: r.rule, session: r.session, used: r.used, perDay: r.perDay };
     const { id, state, until, already, differs } = r;
     // Names alone, and only those known here: this tool answers with states (STATES_ONLY_TOOLS).

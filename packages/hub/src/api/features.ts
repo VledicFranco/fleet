@@ -21,6 +21,7 @@ import { domainRoutes } from './domains.ts';
 import { eventRoutes, NO_EVENTS, type EventDeps } from './events.ts';
 import type { Feature } from './feature.ts';
 import { fleetRoutes } from './fleet.ts';
+import { idleRoutes, NO_IDLE, type IdleDeps } from './idle.ts';
 import { lysicaRoutes, NO_LYSICA, type LysicaDeps } from './lysica.ts';
 import { measureRoutes } from './measure.ts';
 import { memoryRoutes } from './memory.ts';
@@ -58,10 +59,12 @@ export interface Parts {
   cuts?: Cuts | null;
   /** What the owner no longer wants to be asked (H-10); it works with the cards, and a hub without them has none. */
   rules?: RuleDesk | null;
+  /** Who sees that no worker stands still in vain, and how the owner wants workers managed (ADR-038). */
+  idle?: IdleDeps;
 }
 
 export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
-  const { memory = { feed: null }, tasks = null, vault = NO_VAULT, plugins = NO_PLUGINS, events = NO_EVENTS, cards = null, cuts = null, rules = null } = parts;
+  const { memory = { feed: null }, tasks = null, vault = NO_VAULT, plugins = NO_PLUGINS, events = NO_EVENTS, cards = null, cuts = null, rules = null, idle = NO_IDLE } = parts;
   const lysica: NonNullable<Parts['lysica']> = parts.lysica ?? NO_LYSICA;
   const datastores: NonNullable<Parts['datastores']> = parts.datastores ?? NO_DATASTORES;
   let unfollow = (): void => {};
@@ -89,7 +92,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'measure', routes: (r) => measureRoutes(r, measure), start: () => measure.start(), serve: () => measure.serve(), standby: () => measure.standby(), stop: () => measure.stop() },
     { name: 'lysica', routes: (r) => lysicaRoutes(r, hub, lysica, events.teller), start: () => lysica.run?.start(), stop: () => lysica.run?.stop() },
     { name: 'persona', routes: (r) => personaRoutes(r, hub, lysica) },
-    { name: 'memory', routes: (r) => memoryRoutes(r, hub, memory.feed, memory.minSimilarity), start: () => memory.feed?.start(), serve: () => memory.feed?.serve(), stop: () => memory.feed?.stop(), close: () => memory.feed?.store.close() },
+    { name: 'memory', routes: (r) => memoryRoutes(r, hub, memory.feed, memory.minSimilarity, idle.preferences), start: () => memory.feed?.start(), serve: () => memory.feed?.serve(), stop: () => memory.feed?.stop(), close: () => memory.feed?.store.close() },
     // Lysica's digest (A-17): her computer asks for it over its link (parts.ts sets `hub.digestFor`), her tool here.
     { name: 'digest', routes: (r) => digestRoutes(r, hub, memory.digest ?? null) },
     // Before the tasks, whose ends it writes: it listens from their first pass until they stopped.
@@ -107,6 +110,8 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'standing rules', routes: (r) => ruleRoutes(r, hub, rules), serve: () => rules?.serve(), standby: () => rules?.standby() },
     // Sources run, and Lysica is told of what waits, only on the hub that holds the port. Before the plugins: whatever one may offer some day finds the door open.
     { name: 'outside events', routes: (r) => { eventRoutes(r, events.desk); webhookRoutes(r, hub, events.webhooks); }, serve: () => { events.desk?.serve(); events.teller?.serve(); }, standby: () => { events.teller?.standby(); events.desk?.standby(); } },
+    // As outside events, whose queue to her it shares.
+    { name: 'workers that stand still', routes: (r) => idleRoutes(r, hub, idle), serve: () => idle.desk?.serve(), standby: () => idle.desk?.standby() },
     // Only on the hub that holds the port: never two readers on one account (feature.ts).
     { name: 'plugins', routes: (r) => pluginRoutes(r, hub, plugins), serve: () => plugins.host?.serve(), standby: (fatal) => { void plugins.host?.standby(fatal); }, close: () => plugins.host?.closed() },
     { name: 'connections', routes: (r) => connectionRoutes(r, hub, connections, browserAccounts) },

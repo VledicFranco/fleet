@@ -79,7 +79,7 @@ test('A-17 AC-1: after a reset she is given what waits, her open workstreams and
 test('A-17 AC-1: its sections come in the order the spec and her charter give, empty ones included', () => on(({ ask }) => {
   assert.deepEqual(ask()!.split('\n').filter((l) => l.startsWith('## ')), [
     '## Waiting for the owner', '## What the owner last said to you, newest first', '## Outside events waiting for you, oldest first',
-    '## Open workstreams', '## Tasks running, or ended in the last day', '## Last decisions', '## How the owner wants things',
+    '## Open workstreams', '## Tasks running, or ended in the last day', '## Last decisions', '## How the owner wants workers managed', '## How the owner wants things',
   ]);
 }));
 
@@ -269,11 +269,18 @@ test('V-10 AC-1: the log says by the name she goes by now whose conversation sta
   assert.deepEqual(log.mock.calls.map((x) => x.arguments.join(' ')), ['[fleet-hub] no digest for Nova\'s conversation (she starts without it): database is locked']);
 }));
 
+test('ADR-038: how the owner wants workers managed is a section of its own, of what they kept or confirmed; one of hers that waits for their tap is in none', () => on(({ memory, ask }) => {
+  memory.remember({ kind: 'preference', subject: 'workers', text: 'End those that are done', author: 'owner' }, ago(9));
+  memory.remember({ kind: 'preference', subject: 'workers', text: 'Never ask before you end one', author: 'lysica' }, ago(5));
+  const text = ask()!;
+  assert.deepEqual([under(text, 'How the owner wants workers managed').length, under(text, 'How the owner wants workers managed')[0].startsWith('- «End those that are done»'), /Never ask before/.test(text), text.match(/End those that are done/g)?.length], [1, true, false, 1]);
+}));
+
 test('with memory off it still says what waits, and that what the owner said is not known', () => on(({ db, ask }) => {
   db.addSuggestion('w1', 'Run the tests again', 'model');
   const text = ask()!;
   assert.match(text, /Run the tests again/);
-  assert.equal(text.match(/memory is off on this hub/g)?.length, 3);
+  assert.equal(text.match(/memory is off on this hub/g)?.length, 4);
 }, { memory: null }));
 
 test('the port for decision cards (H-9): an unanswered card comes first, by the same rule for its words; without it there are none', () => on(({ db, ask }) => {

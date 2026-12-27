@@ -1,0 +1,96 @@
+// Which worker that stands still Lysica is told of, how often, and when the owner is asked instead (ADR-038, «She is told»). Pure: what the
+// hub's log and its sessions say comes in, one verdict goes out.
+import type { AccountInfo, QuietWhy, StandingState } from '@fleet/protocol';
+
+const MIN = 60_000;
+/** The numbers of the ADR: chosen, not measured, and to be looked at again after a week of use. */
+export const IDLE = {
+  /** How long one stands still before she is told. */
+  afterMs: { idle: MIN, 'awaiting-permission': MIN / 2, limited: MIN } satisfies Record<StandingState, number>,
+  /** Where the last words were the owner's, once they were quiet there for this long. */
+  ownerMs: 30 * MIN,
+  /** Told of one, she has this long to take a step. Then she is told once more, and then the owner is asked. */
+  stepMs: 10 * MIN,
+  tellings: 2,
+  /** So often she is told that one is idle, with no word of the owner's in between. */
+  rounds: 5,
+  /** So many questions of this kind wait for the owner at once. */
+  cards: 3,
+  /** The least time between two notes, and where a permission waits. */
+  spacingMs: 5 * MIN,
+  permissionSpacingMs: MIN,
+  /** From here on her account has only enough left for permissions, in % of its 5-hour and its weekly limit. */
+  low: { session: 80, week: 90 },
+} as const;
+
+/** Why the owner is asked what becomes of one: she was told often enough, or took no step. */
+export type AskWhy = 'rounds' | 'no-step';
+
+/** What the hub keeps of a worker that stands or stood still. It grows by optional fields only (ADR-016). */
+export interface Kept {
+  node: string;
+  /** How often she was told that it is idle since the owner's last word there, and when that word was (ms). */
+  rounds: number;
+  word: number;
+  told?: { stop: string; at: number; times: number };
+  left?: { stop: string; until: number };
+  /** The question to the owner that waits, and about which stop. */
+  card?: { id: string; stop: string };
+  /** The owner said to leave it there, or did not answer: of this stop nothing more is said. */
+  silent?: string;
+}
+
+export function readKept(v: unknown): Kept {
+  const k = v as Kept, num = Number.isFinite, text = (t: unknown) => typeof t === 'string';
+  const ok = text(k?.node) && Number.isSafeInteger(k.rounds) && num(k.word)
+    && (k.told === undefined || (text(k.told?.stop) && num(k.told.at) && num(k.told.times)))
+    && (k.left === undefined || (text(k.left?.stop) && num(k.left.until)))
+    && (k.card === undefined || (text(k.card?.id) && text(k.card.stop))) && (k.silent === undefined || text(k.silent));
+  if (!ok) throw new Error('not a worker that stands still');
+  return k;
+}
+
+/** One that stands still, as it is now. */
+export interface Standing {
+  state: StandingState;
+  /** Names this stop: another turn, question or limit is another. */
+  stop: string;
+  /** Since when this hub sees it stand so: its computer's clock may differ. */
+  seen: number;
+  /** When the owner's last words there were, where they were the last; null: hers were, or nobody's. */
+  ownerAt: number | null;
+  /** The owner is typing there. */
+  ownerTypes: boolean;
+  /** Something about it waits for the owner already. */
+  waits: 'card' | 'suggestion' | 'cut-work' | null;
+  /** A message of the owner's or a prompt of Fleet's is on its way there, or it is being moved to another account. */
+  coming: boolean;
+  /** Its task goes on: the hub checks and ends its work. */
+  tasked: boolean;
+  /** The owner dismissed what she suggested for this stop. */
+  dismissed: boolean;
+}
+
+/** `tell` her, `ask` the owner, or why neither. */
+export type Verdict = { does: 'tell' } | { does: 'ask'; why: AskWhy } | { does: 'nothing'; why: QuietWhy };
+const quiet = (why: QuietWhy): Verdict => ({ does: 'nothing', why });
+
+export function verdict(s: Standing, k: Pick<Kept, 'rounds' | 'told' | 'left' | 'card' | 'silent'>, now: number): Verdict {
+  const idle = s.state === 'idle', spent = idle && k.rounds >= IDLE.rounds, told = k.told?.stop === s.stop ? k.told : null;
+  if (s.waits) return quiet(s.waits);
+  if (k.card) return quiet('card');
+  if (s.coming) return quiet('on-its-way');
+  if (idle && s.tasked) return quiet('task');
+  if (k.left?.stop === s.stop && now < k.left.until) return quiet('left');
+  if (s.dismissed || k.silent === s.stop || (spent && k.silent !== undefined)) return quiet('owner-asked');
+  if (s.ownerTypes || (s.ownerAt !== null && now - s.ownerAt < IDLE.ownerMs)) return quiet('owner-there');
+  if (now - s.seen < IDLE.afterMs[s.state]) return quiet('too-soon');
+  if (told && now - told.at < IDLE.stepMs) return quiet('told');
+  // A permission and a limit are in the owner's tray as it is: no second question about them.
+  if (told && told.times >= IDLE.tellings) return idle ? { does: 'ask', why: 'no-step' } : quiet('told');
+  return spent ? { does: 'ask', why: 'rounds' } : { does: 'tell' };
+}
+
+/** Whether her account has only enough left for permissions. What is not known holds nothing back. */
+export const runsLow = (a: Pick<AccountInfo, 'usage'> | undefined): boolean =>
+  (a?.usage?.sessionPct ?? 0) >= IDLE.low.session || (a?.usage?.weekPct ?? 0) >= IDLE.low.week;

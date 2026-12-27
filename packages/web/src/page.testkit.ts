@@ -219,6 +219,8 @@ export function newPage(): void {
   mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
   kept.clear();
   hub.clear();
+  // As a hub from before it: a test of that list says what it holds.
+  hub.set('/api/idle/page', () => { throw refusal('no such endpoint', 404); });
   drawing.clear();
   calls.length = 0;
   scrolls.length = 0;

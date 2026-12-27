@@ -8,6 +8,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   RELEASE_ANSWER_MS, VAULT_NAME, WORKTREE_SPAWN_MS, FOLDER_SHOWN_MAX, NAME_BY_SUPERVISOR, NAME_SHOWN_MAX, WORKTREE_BRANCH, asIdentifier, askedTool, byHand,
   type AccountInfo, type Asked, type NodeResources, type SessionInfo, type FleetState, type Rollout,
+  type IdleBrief,
 } from '@fleet/protocol';
 import { findSessionOrHeld, type FleetClient } from './client.ts';
 import { fenced } from './fence.ts';
@@ -102,7 +103,7 @@ export const WAIT_CALL_SLACK_MS = 15_000;
 export function registerFleetTools(server: McpServer, c: FleetClient): void {
   const tool = registrar(server);
 
-  tool('fleet_status', 'Overview of the fleet, in states, counts and ids: nodes (online), accounts (status + usage %), the owner\'s domains (their jobs, businesses, home), sessions (state, the tool a question asks for, domain; `gate`: a question no tool asks, `other` for one in its terminal, `otherFolder` for one about another folder than its own: both the owner answers there), your prompts that wait for the owner\'s yes (pendingSuggestions, by id), how many outside events wait for you (eventsWaiting: fleet_events) and how many commits the live release brought (release.changes). A session\'s name or folder shown as null is withheld: fleet_last_message has it. A worker\'s words (its prompt, its reply, its question, its screen) and your suggestions\' are fleet_last_message\'s and fleet_read_screen\'s. With the memory (MB, paged out included) and CPU (% of one core) each session takes with everything it started, and each node (memMb: its RAM in use); a node with sessionsLimitMb starts no new worker while its sessions take more than that, and refusesWorkers, when there, says why it starts none now. A node with byHand runs Fleet from a folder of its code: its release is null and a rollout has it as skipped, which is meant so.', {}, async () => {
+  tool('fleet_status', 'Overview of the fleet, in states, counts and ids: nodes (online), accounts (status + usage %), the owner\'s domains (their jobs, businesses, home), sessions (state, the tool a question asks for, domain; `gate`: a question no tool asks, `other` for one in its terminal, `otherFolder` for one about another folder than its own: both the owner answers there), your prompts that wait for the owner\'s yes (pendingSuggestions, by id), how many outside events wait for you (eventsWaiting: fleet_events), how many workers stand still (workersIdle: fleet_idle; `held`: why no note about them comes now: off, hour or day for so many notes, account for yours running low; `notes`: how many came in the last hour and day) and how many commits the live release brought (release.changes). A session\'s name or folder shown as null is withheld: fleet_last_message has it. A worker\'s words (its prompt, its reply, its question, its screen) and your suggestions\' are fleet_last_message\'s and fleet_read_screen\'s. With the memory (MB, paged out included) and CPU (% of one core) each session takes with everything it started, and each node (memMb: its RAM in use); a node with sessionsLimitMb starts no new worker while its sessions take more than that, and refusesWorkers, when there, says why it starts none now. A node with byHand runs Fleet from a folder of its code: its release is null and a rollout has it as skipped, which is meant so.', {}, async () => {
     // The rest stands without the count. A hub from before outside events has no such route (404): left out. Any other
     // failure is said, or events could wait with nobody knowing: in Fleet's fixed words (the status code, or that the hub
     // did not answer), never the failure's text, since this answer counts as states only.
@@ -110,9 +111,10 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
       const status = /^(\d{3}):/.exec(e instanceof Error ? e.message : String(e))?.[1];
       return status === '404' ? undefined : `unknown: ${status ?? 'no answer'}`;
     };
-    const [st, eventsWaiting, takes] = await Promise.all([
+    const [st, eventsWaiting, idle, takes] = await Promise.all([
       c.fleet(),
       c.call<{ waiting: number }>('GET', '/api/events?limit=0').then((r) => r.data.waiting, uncounted),
+      c.call<IdleBrief>('GET', '/api/idle?brief=1').then(({ data: { standing, held, notes } }) => ({ standing, held, notes: { hour: notes?.hour, day: notes?.day } }), uncounted),
       // A hub from before it has no such route: the overview comes without what things take.
       c.call<{ nodes?: NodeResources[] }>('GET', '/api/resources', undefined, 10_000).then((r) => r.data.nodes ?? [], () => []),
     ]);
@@ -136,6 +138,7 @@ export function registerFleetTools(server: McpServer, c: FleetClient): void {
       // Their words are fleet_last_message's, of their session (ADR-024).
       pendingSuggestions: st.suggestions.map((x) => ({ id: x.id, session: x.sessionId, since: x.createdAt })),
       eventsWaiting,
+      workersIdle: idle,
     };
   });
 

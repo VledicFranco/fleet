@@ -4,7 +4,7 @@
 // nothing yet to make it doubt them. Of such a record she gets its id and state, and reads the words with the tool named.
 import { atLeast, type Integrity } from '@fleet/harness';
 import type { Episode, Fact } from '@fleet/memory';
-import { askedTool, EventSourceId, type AccountInfo, type OutsideEvent, type SessionInfo, type Suggestion, type TaskInfo, type WaitsFor, type Workstream, type WorkstreamEntry } from '@fleet/protocol';
+import { askedTool, EventSourceId, WORKER_PREFERENCES, WORKERS_SUBJECT, type AccountInfo, type OutsideEvent, type SessionInfo, type Suggestion, type TaskInfo, type WaitsFor, type Workstream, type WorkstreamEntry } from '@fleet/protocol';
 import { lowest, trustOfWords } from '../rules/index.ts';
 import { quote, type Item, type Section } from './text.ts';
 
@@ -39,7 +39,7 @@ export interface Records {
   /** On the open workstreams' timelines, newest first, none of them somebody else's words. */
   decisions: ReadonlyArray<{ workstream: number; entry: WorkstreamEntry }>;
   /** Null: this hub keeps no memory. */
-  memory: { said: { latest: readonly Episode[]; total: number }; facts: readonly Fact[] } | null;
+  memory: { said: { latest: readonly Episode[]; total: number }; facts: readonly Fact[]; /** Those on how workers are managed. */ workers: readonly Fact[] } | null;
   nodeName: (id: string) => string;
 }
 
@@ -60,7 +60,7 @@ export function digestSections(r: Records): Section[] {
   const suspended = r.tasks.filter((t) => t.status === 'suspended');
   const others = r.tasks.filter((t) => t.status !== 'suspended');
   const facts = (title: string, kinds: readonly Fact['kind'][], most: number, max: number, rest: string, also: readonly Item[] = []): Section => {
-    const all = r.memory?.facts.filter((f) => kinds.includes(f.kind)) ?? [];
+    const all = r.memory?.facts.filter((f) => kinds.includes(f.kind) && f.subject !== WORKERS_SUBJECT) ?? [];
     const items = all.filter((f) => atLeast(f.integrity, 'model')).map((f) => fact(f, max));
     return { title, items: also.length ? newestFirst([...items, ...also]) : items, total: all.length + also.length, most, rest, ...(r.memory ? {} : { away: NO_MEMORY }) };
   };
@@ -78,6 +78,8 @@ export function digestSections(r: Records): Section[] {
     { title: 'Open workstreams', most: 8, rest: 'fleet_workstreams', items: r.workstreams.workstreams.map(workstream), total: r.workstreams.total },
     { title: 'Tasks running, or ended in the last day', most: 8, rest: 'fleet_tasks shows them, fleet_task_brief the words of one', items: others.map((t) => task(t, r.nodeName)) },
     facts('Last decisions', ['decision'], 6, 200, 'memory_facts with kind "decision", fleet_workstream for a workstream\'s', r.decisions.map(decision)),
+    // Only what the owner's credential kept: one of hers is a proposal until they tap it (ADR-038).
+    { title: 'How the owner wants workers managed', most: WORKER_PREFERENCES.standing, rest: 'fleet_idle', items: (r.memory?.workers ?? []).filter((f) => f.author === 'owner').map((f) => fact(f, WORKER_PREFERENCES.chars)), ...(r.memory ? {} : { away: NO_MEMORY }) },
     facts('How the owner wants things', ['preference', 'procedure'], 7, 140, 'memory_facts'),
   ];
 }

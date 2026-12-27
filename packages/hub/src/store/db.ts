@@ -7,7 +7,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import type { FleetEvent, NewFleetEvent, NodeInfo, Suggestion, WrittenWith } from '@fleet/protocol';
+import type { Actor, FleetEvent, NewFleetEvent, NodeInfo, Suggestion, WrittenWith } from '@fleet/protocol';
 import { TaskStore } from './tasks.ts';
 import { GrantStore } from './grants.ts';
 import { ProfileStore } from './profiles.ts';
@@ -109,6 +109,12 @@ export class Db {
   /** The newest event of one of these kinds in this session's log, of those before the one numbered `before` and after `after` (no older one is looked at); null when there is none. */
   lastOf(sessionId: string, kinds: readonly string[], before = Number.MAX_SAFE_INTEGER, after = 0): FleetEvent | null {
     const r = this.db.prepare(`SELECT * FROM events WHERE session_id = ? AND id < ? AND id > ? AND kind IN (${kinds.map(() => '?').join(',')}) ORDER BY id DESC LIMIT 1`).get(sessionId, before, after, ...kinds) as Row | undefined;
+    return r ? this.toEvent(r) : null;
+  }
+
+  /** The newest event of these kinds in one session by this actor; null when it has none. */
+  lastBy(sessionId: string, actor: Actor, kinds: readonly string[]): FleetEvent | null {
+    const r = this.db.prepare(`SELECT * FROM events WHERE session_id = ? AND actor = ? AND kind IN (${kinds.map(() => '?').join(',')}) ORDER BY id DESC LIMIT 1`).get(sessionId, actor, ...kinds) as Row | undefined;
     return r ? this.toEvent(r) : null;
   }
 

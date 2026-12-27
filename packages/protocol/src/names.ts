@@ -2,8 +2,8 @@
 // and the words a note from Fleet itself begins with. Zod-free: the browser bundle uses it.
 
 /**
- * How a prompt the hub itself writes into a session begins: to Lysica, a release that went live or was taken back, or that
- * outside events wait; to the session that asked by a decision card, how the owner answered it; to one whose work a restart of its
+ * How a prompt the hub itself writes into a session begins: to Lysica, a release that went live or was taken back, that
+ * outside events wait, or that workers stand still; to the session that asked by a decision card, how the owner answered it; to one whose work a restart of its
  * computer cut, to go on. Her charter tells her what it means. Anyone can type it,
  * so it makes nobody's words Fleet's: the page shows a prompt as Fleet's only by the hub's record of who sent it (`sentBy`),
  * and the hub counts a prompt holding the mark anywhere as untrusted (hub rules/supervisor-gate.ts).
@@ -19,6 +19,14 @@ export const NOTE_OPENING = `${NOTE_FROM_FLEET}This is Fleet itself`;
 export const EVENTS_NOTE = {
   begins: `${NOTE_OPENING}, not the owner: something happened outside Fleet and waits for you.`,
   ends: 'Then end with one short sentence: what came of it, or that nothing waited any more.',
+} as const;
+/**
+ * The first and the last words of the note that workers of hers stand still (ADR-038, hub idle/words.ts). As for the one about outside
+ * events, nobody asked for her answer to it.
+ */
+export const IDLE_NOTE = {
+  begins: `${NOTE_OPENING}, not the owner: workers stand still.`,
+  ends: 'Then end with one short sentence: what you decided, or that none needed anything.',
 } as const;
 /**
  * The first and the last words of the note that has a session go on whose work a restart of its computer cut (ADR-035, hub cuts/words.ts).

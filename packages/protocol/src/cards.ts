@@ -3,6 +3,7 @@
 // what it asks: the owner answers what they read, and another question is another card. The hub keeps these, and two
 // releases of it read them (ADR-016): they grow by optional fields only.
 import { z } from 'zod';
+import { WORKER_STEPS } from './idle.ts';
 import { Actor } from './model.ts';
 import type { RuleWhy } from './rulelog.ts';
 import type { DraftSaid } from './rules.ts';
@@ -27,6 +28,9 @@ const NewOption = z.object({
 export const OutsideWords = z.object({ from: z.string(), text: z.string() });
 export type OutsideWords = z.infer<typeof OutsideWords>;
 
+/** The worker a card of Lysica's is about (ADR-038), and the step she would take there: `option` is the owner's yes to it. While it waits she is not told of that worker again. */
+const CardWorker = z.object({ session: text('"worker.session" (the id of the worker)', 100), step: z.enum(WORKER_STEPS), option: text('"worker.option" (the id of the option that is the yes to it)', 32) }).strict();
+
 /**
  * A card as it is asked for. Every text but `outside` is the asker's own. A field that is not known is refused, never
  * dropped: `money` misspelt would be a money card nobody knows of.
@@ -44,6 +48,7 @@ export const NewDecisionCard = z.object({
   outside: z.array(z.object({ from: text('"from" (who wrote it)', CARD_LIMITS.from), text: text('"text"', CARD_LIMITS.outside) }).strict()).max(CARD_LIMITS.outsideParts).optional(),
   /** The last moment an answer is of use. Without it the hub sets one. */
   until: z.string().datetime({ offset: true, message: '"until" must be a time such as 2027-01-31T18:00:00Z' }).optional(),
+  worker: CardWorker.optional(),
   /** It moves money. Refused until the owner's own device can prove the tap (H-11). */
   money: z.boolean().optional(),
 }).strict().superRefine((c, ctx) => {
@@ -51,6 +56,7 @@ export const NewDecisionCard = z.object({
   const ids = c.options.map((o) => o.id);
   const wrong = (path: string, message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path], message });
   if (new Set(ids).size < ids.length || new Set(c.options.map((o) => o.label.toLowerCase())).size < ids.length) wrong('options', 'two options have the same "id" or "label"');
+  if (c.worker && !ids.includes(c.worker.option)) wrong('worker', `"worker.option" must be the id of one of the options (${ids.join(', ')})`);
   if (!ids.includes(c.recommend)) wrong('recommend', `"recommend" must be the id of one of the options (${ids.join(', ')})`);
 });
 export type NewDecisionCard = z.infer<typeof NewDecisionCard>;
@@ -80,6 +86,7 @@ export const DecisionCard = z.object({
   recommend: z.string(),
   undo: z.string(),
   outside: z.array(OutsideWords).optional(),
+  worker: z.object({ session: z.string(), step: z.enum(WORKER_STEPS), option: z.string() }).optional().catch(undefined),
   asker: CardAsker,
   /** Whose credential made it: the owner's (`human`), or the supervisor's, and then it is Lysica's own (V-8) and goes on to the session that takes her place. */
   by: Actor,

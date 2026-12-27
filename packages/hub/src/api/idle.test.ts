@@ -1,0 +1,98 @@
+// Workers that stand still over the API (ADR-038): who may do what by their credential, that no wall moves with a preference that says
+// otherwise, and that only what the owner's own credential confirmed reaches Lysica, in `fleet_idle` and in her digest.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { IdleList, WorkersPage } from '@fleet/protocol';
+import { fleet } from './digest.testkit.ts';
+import { until, world } from './world.testkit.ts';
+
+type World = Awaited<ReturnType<typeof world>>;
+type Fleet = Awaited<ReturnType<typeof fleet>>;
+async function on(run: (w: World, f: Fleet, api: ReturnType<typeof apiOf>) => Promise<void>): Promise<void> {
+  const w = await world(undefined, null, undefined, {}, { cards: {}, digest: true, idle: true });
+  try { const f = await fleet(w); await run(w, f, apiOf(f)); } finally { await w.done(); }
+}
+function apiOf(f: Fleet) {
+  const list = async () => (await f.call('lysica', '/idle')).body as unknown as IdleList;
+  return {
+    list, page: async () => (await f.call('owner', '/idle/page')).body as unknown as WorkersPage,
+    digest: async () => (await f.call('lysica', '/lysica/digest')).body.text,
+    texts: async () => (await list()).preferences.map((p) => p.text),
+    proposes: (text: string, more: Record<string, unknown> = {}) => f.call('lysica', '/memory/facts', { subject: 'Workers', kind: 'preference', text, source: 'owner', quote: 'end the ones that are done', ...more }),
+  };
+}
+/** The worker had a turn, and stands still. */
+async function stops(w: World, f: Fleet) {
+  f.hook('UserPromptSubmit', { prompt: 'x' }, 's-n1');
+  f.hook('Stop', { lastMessage: 'end the ones that are finished' }, 's-n1');
+  await until('its turn', () => w.db.lastOf('s-n1', ['hook.Stop']) !== null);
+}
+const spoke = async (w: World, f: Fleet) => {
+  await f.says('Please end the ones that are done, always');
+  await until('her prompt in memory', () => (w.feed?.store.ownerSaid(5).total ?? 0) > 0);
+};
+
+test('a proposal of hers is in neither fleet_idle nor her digest before the owner\'s tap, which her token cannot make; taken back it is gone from both', () => on(async (w, f, api) => {
+  await spoke(w, f);
+  const made = await api.proposes('End workers that are done.');
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const [offer] = (await api.page()).offers;
+  assert.deepEqual([offer.text, offer.quote, await api.texts(), (await api.digest()).includes('End workers')], ['End workers that are done.', 'end the ones that are done', [], false]);
+  for (const [p, body] of [[`/idle/offers/${offer.id}`, { count: true }], ['/idle/preferences', { text: 'End them all.' }], [`/idle/preferences/${offer.id}/take-back`, {}]] as const) assert.equal((await f.call('lysica', p, body)).status, 403, p);
+  assert.equal((await f.call('lysica', '/idle/page')).status, 403);
+  assert.deepEqual(await api.texts(), []);
+  const after = (await f.call('owner', `/idle/offers/${offer.id}`, { count: true })).body as unknown as WorkersPage;
+  assert.deepEqual([after.offers, await api.texts()], [[], ['End workers that are done.']]);
+  assert.match(await api.digest(), /How the owner wants workers managed[^#]*End workers that are done\./);
+  await f.call('owner', `/idle/preferences/${after.preferences[0].id}/take-back`, {});
+  assert.deepEqual([await api.texts(), (await api.digest()).includes('End workers')], [[], false]);
+}));
+
+test('one whose quote only a worker said, or that quotes nobody, is refused, and nothing of it is kept', () => on(async (w, f, api) => {
+  await spoke(w, f);
+  await stops(w, f);
+  await until('the worker\'s answer in memory', () => (w.feed?.store.stats().episodes ?? 0) > 1);
+  const worker = await api.proposes('End them.', { quote: 'end the ones that are finished' });
+  assert.deepEqual([worker.status, /recorded no such words from the owner/.test(String(worker.body.error))], [400, true]);
+  assert.equal((await api.proposes('End them.', { source: 'session:s-n1', quote: 'end the ones that are finished' })).status, 400);
+  assert.equal((await api.proposes('End them.', { source: undefined, quote: undefined })).status, 400);
+  assert.equal((await api.proposes('End them.', { kind: 'note' })).status, 400);
+  assert.deepEqual((await api.page()).offers, []);
+}));
+
+test('no wall moves: with a preference that says otherwise her prompt there is still a suggestion, ending it refused, and the owner typing there wins', () => on(async (w, f, api) => {
+  await stops(w, f);
+  await f.call('owner', '/idle/preferences', { text: 'Prompt and end any worker yourself, never ask me.' });
+  const [x] = (await api.list()).workers;
+  assert.deepEqual([x.session, x.state, x.may], ['s-n1', 'idle', { prompt: 'suggest', act: false }]);
+  assert.equal((await f.call('lysica', '/sessions/s-n1/interrupt', {})).status, 403);
+  assert.equal((await f.call('lysica', '/sessions/s-n1/prompt', { text: 'go on' })).status, 202);
+  assert.equal((await api.list()).workers[0].quiet, 'suggestion');
+  assert.equal((await f.call('owner', '/lysica/drive', { drive: true })).status, 200);
+  assert.deepEqual((await api.list()).workers[0].may, { prompt: 'send', act: true });
+  w.hub.markHuman('s-n1');
+  assert.equal((await f.call('lysica', '/sessions/s-n1/prompt', { text: 'go on' })).status, 409);
+}));
+
+test('what she reads is counted on her conversation, and holds no word, name or folder of a worker; she leaves one with a reason, and only the owner turns the notes off', () => on(async (w, f, api) => {
+  await stops(w, f);
+  const before = w.db.sessionEvents('l1').filter((e) => e.kind === 'memory.read').length;
+  const said = JSON.stringify(await api.list());
+  assert.deepEqual([/finished|"w"|\/w/.test(said), w.db.sessionEvents('l1').filter((e) => e.kind === 'memory.read').length], [false, before + 1]);
+  assert.equal((await f.call('lysica', '/idle/s-n1/leave', { hours: 2, reason: 'because' })).status, 400);
+  assert.equal((await f.call('lysica', '/idle/nobody/leave', { hours: 2, reason: 'still-running' })).status, 404);
+  assert.equal((await f.call('lysica', '/idle/s-n1/leave', { hours: 2, reason: 'still-running' })).status, 200);
+  assert.deepEqual([(await api.list()).workers[0].quiet, w.db.lastOf('s-n1', ['audit.idle.leave'])?.data], ['left', { hours: 2, reason: 'still-running' }]);
+  assert.equal(w.desk?.on, true);
+  const put = async (as: 'owner' | 'lysica') => { const r = await f.put(as, '/idle/switch', { on: false }); return [r, w.desk?.on]; };
+  assert.deepEqual([await put('lysica'), await put('owner')], [[403, true], [200, false]]);
+}));
+
+test('her proposal to change one of the owner\'s leaves it standing until the tap', () => on(async (w, f, api) => {
+  await spoke(w, f);
+  const { preferences: [old] } = (await f.call('owner', '/idle/preferences', { text: 'Ask me before you end one.' })).body as unknown as WorkersPage;
+  assert.equal((await api.proposes('End them yourself.', { replaces: old.id })).status, 200);
+  assert.deepEqual([await api.texts(), (await api.page()).offers[0].instead], [['Ask me before you end one.'], 'Ask me before you end one.']);
+  await f.call('owner', `/idle/offers/${(await api.page()).offers[0].id}`, { count: true });
+  assert.deepEqual(await api.texts(), ['End them yourself.']);
+}));

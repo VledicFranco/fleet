@@ -8,7 +8,7 @@ import * as browser from './browser.ts';
 const importsOf = (f: string) => ts.preProcessFile(fs.readFileSync(new URL(f, import.meta.url), 'utf8'), true, true).importedFiles.map((i) => i.fileName);
 
 test('the browser door offers the frame codec, the keys, the name rule, what a session waits for, how a prompt it took is read, what the hub logs of a card and of a rule, why a node has no room, which computers a release leaves alone and one word of a command to paste, and pulls in no zod', () => {
-  for (const name of ['encodeTermFrame', 'decodeTermFrame', 'KEYS', 'keysToData', 'chunkInput', 'bracketedPaste', 'VAULT_NAME', 'promptRefusal', 'sameQuestion', 'visible', 'promptWords', 'promptMadeOf', 'CARD_LOG', 'RULE_LOG']) assert.ok(name in browser, name);
+  for (const name of ['encodeTermFrame', 'decodeTermFrame', 'KEYS', 'keysToData', 'chunkInput', 'bracketedPaste', 'VAULT_NAME', 'promptRefusal', 'sameQuestion', 'visible', 'promptWords', 'promptMadeOf', 'CARD_LOG', 'RULE_LOG', 'WORKER_STEPS']) assert.ok(name in browser, name);
   // frames.ts, keys.ts, names.ts and prompts.ts import nothing at all, and asks.ts and byhand.ts only a type, which the bundler erases, so nothing can pull zod in
   // behind them; the door re-exports only them.
   assert.deepEqual(importsOf('frames.ts'), [], 'frames.ts must import nothing: the web bundle takes it');
@@ -18,10 +18,11 @@ test('the browser door offers the frame codec, the keys, the name rule, what a s
   assert.deepEqual(importsOf('cardlog.ts'), [], 'cardlog.ts must import nothing: the web bundle takes it');
   assert.deepEqual(importsOf('rulelog.ts'), [], 'rulelog.ts must import nothing: the web bundle takes it');
   assert.deepEqual(importsOf('room.ts'), [], 'room.ts must import nothing: the web bundle takes it');
+  assert.deepEqual(importsOf('idle.ts'), [], 'idle.ts must import nothing: the web bundle takes it');
   assert.deepEqual(importsOf('shell.ts'), [], 'shell.ts must import nothing: the web bundle takes it');
   const asks = fs.readFileSync(new URL('asks.ts', import.meta.url), 'utf8');
   assert.deepEqual([importsOf('asks.ts'), asks.match(/^import (?!type )/gm)], [['./model.ts'], null], 'asks.ts may import types only: the web bundle takes it');
   const byhand = fs.readFileSync(new URL('byhand.ts', import.meta.url), 'utf8');
   assert.deepEqual([importsOf('byhand.ts'), byhand.match(/^import (?!type )/gm)], [['./model.ts'], null], 'byhand.ts may import types only: the web bundle takes it');
-  assert.deepEqual(importsOf('browser.ts').sort(), ['./asks.ts', './byhand.ts', './cardlog.ts', './frames.ts', './keys.ts', './names.ts', './prompts.ts', './room.ts', './rulelog.ts', './shell.ts']);
+  assert.deepEqual(importsOf('browser.ts').sort(), ['./asks.ts', './byhand.ts', './cardlog.ts', './frames.ts', './idle.ts', './keys.ts', './names.ts', './prompts.ts', './room.ts', './rulelog.ts', './shell.ts']);
 });

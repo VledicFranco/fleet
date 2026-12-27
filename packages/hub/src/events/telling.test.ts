@@ -79,8 +79,8 @@ test('E-12 AC-2: told once: silent until a newer event waits, through a decision
 }));
 
 // The numbers ADR-032 and the threat model (T-9) give, for a third of an hour. The queue's limit does not bound them: she settles what waits, so it never fills.
-test('E-12 AC-2: what a steady sender costs while she settles what each note told her of: never two notes within 30 s nor one within 15 s of her turn, and no other limit', async () => {
-  for (const [every, turn, notes] of [[5, 0, 40], [20, 20, 30], [60, 20, 20], [120, 30, 10], [5, 120, 9]]) {
+test('E-12 AC-2: what a steady sender costs while she settles what each note told her of: never two notes within 30 s nor one within 15 s of her turn, and six in an hour at most (ADR-038)', async () => {
+  for (const [every, turn, notes] of [[5, 0, 6], [20, 20, 6], [60, 20, 6], [120, 30, 6], [240, 20, 5]]) {
     await on(async (w) => {
       const said = `an event every ${every} s, turns of ${turn} s`, at: number[] = [], rests: number[] = [];
       let ends = Infinity, ended = -Infinity, most = 0;
@@ -100,7 +100,11 @@ test('E-12 AC-2: what a steady sender costs while she settles what each note tol
       }
       assert.equal(at.length, notes, `${said}: notes in 20 minutes`);
       assert.ok(at.slice(1).every((x, i) => x - at[i] >= 30 * SECOND) && rests.every((ms) => ms >= 15 * SECOND), said);
-      assert.ok(most < 30, `${said}: at most ${most} waited`);
+      if (every === 5) { // what waits past the limit is told once the hour is over, in one note
+        w.note = async (text) => { at.push(w.clock.t); w.takes(text); w.ends(); return { accepted: true }; };
+        await w.pass(50 * MIN);
+        assert.ok(at.length > notes && at[notes] - at[0] >= 60 * MIN, said);
+      } else assert.ok(most <= 60, `${said}: at most ${most} waited`);
     })();
   }
 });
@@ -137,7 +141,7 @@ test('E-12 AC-3: a hub that just took over gives a page a moment to say the owne
   await w.pass(5 * MIN);
   assert.deepEqual(w.notes, [], 'it tells nobody while another hub has the port');
   w.session();
-  w.teller['rest'] = { after: `her ${w.hub.sessions.get('her')!.stateAt}`, since: w.clock.t - MIN };
+  w.teller['notes']['rest'] = { after: `her ${w.hub.sessions.get('her')!.stateAt}`, since: w.clock.t - MIN };
   w.teller.serve();
   await w.pass(5 * SECOND);
   assert.deepEqual(w.notes, []);

@@ -72,6 +72,11 @@
 .lys-rules li.idle p { color: var(--muted); }
 .lys-rules p { margin: 0 0 6px; line-height: 1.4; overflow-wrap: anywhere; }
 .lys-rules .btn { flex: none; }
+.lys-workers .switch-row { width: 100%; margin: 4px 0; background: rgba(185, 163, 227, .1); }
+.lys-workers li.offer { border: 1px solid var(--box); }
+.lys-workers li small { overflow-wrap: anywhere; }
+.lys-workers form { display: flex; gap: 6px; margin-top: 6px; }
+.lys-workers form input { flex: 1; min-width: 0; }
 .lys-worker { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; padding: 5px 8px; border-radius: var(--r-2); color: var(--text); font-size: 12.5px; }
 .lys-worker:hover { background: rgba(185, 163, 227, .1); text-decoration: none; }
 

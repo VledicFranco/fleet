@@ -1,0 +1,284 @@
+// Sees that no worker stands still in vain (ADR-038): it looks at the hub's own sessions, tells Lysica of those that wait for a decision in
+// one note (notes/, the queue and the limit she has for every such note), and asks the owner where telling her brought nothing. What it
+// keeps is on the hub's file (ADR-016): how often she was told of each, what was left, which question waits. So a restart or a release
+// begins no count anew. It acts only between `serve` and `standby` (api/feature.ts): two hubs of a release never both tell her.
+import { LEAVE_HOURS, LEAVE_REASONS, STANDING_STATES, type Actor, type DecisionCard, type IdleBrief, type IdleHeld, type NewDecisionCard, type SessionInfo, type StandingState, type StandingWorker } from '@fleet/protocol';
+import { HttpError } from '../errors.ts';
+import type { Hub } from '../fleet/index.ts';
+import { AGAIN_MS, TYPINGS, type HerNotes } from '../notes/index.ts';
+import { arbitrate, DRIVE_ALL } from '../rules/index.ts';
+import { RULES } from '../standing-rules/index.ts';
+import { DecisionRuns } from './decisions.ts';
+import { dismissedSince, lastWords, stopOf } from './log.ts';
+import { IDLE, readKept, runsLow, verdict, type AskWhy, type Kept, type Standing, type Verdict } from './rules.ts';
+import { END, GO_ON, noteNumber, standingNote, whatNowCard } from './words.ts';
+
+/** The owner's switch on her page: `off`, or on. */
+const SWITCH = 'lysica.idle';
+/** What an owner types in a terminal is written down this often at most. */
+const TYPED_MS = 30_000;
+
+/** What this asks of the hub's other parts (bound in rule-ports.ts). */
+export interface IdlePorts {
+  waits(session: string): Standing['waits'];
+  coming(session: string): boolean;
+  stop(s: SessionInfo): Promise<unknown>;
+  ask(card: NewDecisionCard): DecisionCard;
+  card(id: string): DecisionCard | null;
+  takeBack(id: string, why: string): void;
+}
+
+/** The last note: its number, when it went in, and until it is known whether she took it, what it told of and how that stood before. */
+interface Note { no: number; at: number; fails: number; typing?: { her: string; note: string; of: Array<{ id: string; was: Kept | null }> } }
+function readNote(v: unknown): Note {
+  const n = v as Note;
+  if (![n?.no, n?.at, n?.fails].every(Number.isFinite) || (n.typing && (typeof n.typing.her !== 'string' || typeof n.typing.note !== 'string' || !Array.isArray(n.typing.of)))) throw new Error('not a note on workers');
+  return n;
+}
+const NONE: Note = { no: 0, at: 0, fails: 0 };
+const readMs = (v: unknown): number => { if (!Number.isFinite(v)) throw new Error('not a time'); return v as number; };
+const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+interface Seen { s: SessionInfo & { state: StandingState }; standing: Standing; kept: Kept; verdict: Verdict }
+
+export class IdleDesk {
+  private timer: NodeJS.Timeout | null = null;
+  private readonly now: () => number;
+  /** What the owner's own decisions say of how they want it. */
+  readonly runs: DecisionRuns;
+  /** Since when this hub sees each stand at its stop. */
+  private readonly seen = new Map<string, { stop: string; since: number }>();
+  /** The look under way: two at once would tell twice. */
+  private under: Promise<void> | null = null;
+  /** What the last note was refused with, logged once for as long as it is the same. */
+  private error: string | null = null;
+  private readonly onTyped = (id: string): void => {
+    if (this.now() - (this.typed.get(id) ?? 0) >= TYPED_MS) this.typed.set(id, this.now());
+  };
+
+  constructor(private readonly hub: Hub, private readonly port: IdlePorts, private readonly notes: HerNotes, private readonly o: { now?: () => number; tickMs?: number } = {}) {
+    this.now = o.now ?? Date.now;
+    this.runs = new DecisionRuns(hub, (id) => port.card(id), this.now);
+  }
+
+  private get workers() { return this.hub.db.state('idle.workers', readKept); }
+  private get typed() { return this.hub.db.state('idle.typed', readMs); }
+  private get last() { return this.hub.db.state('idle.note', readNote); }
+
+  /** This hub has the port. The notes' own queue is served with whoever tells of outside events. */
+  serve(): void {
+    if (this.timer) return;
+    this.notes.serve();
+    this.timer = setInterval(() => void this.tick(), this.o.tickMs ?? 5_000).unref();
+    this.hub.bus.on('typed', this.onTyped);
+  }
+
+  standby(): void {
+    this.notes.standby();
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    this.hub.bus.off('typed', this.onTyped);
+  }
+
+  private serving(): boolean { return this.timer !== null && this.notes.serving(); }
+  mustServe(): void { if (!this.serving()) throw new HttpError(503, 'this hub is being replaced: try again in a moment'); }
+
+  get on(): boolean { return this.hub.db.setting(SWITCH) !== 'off'; }
+  /** The owner's alone: its route says so. */
+  switch(on: boolean): void { this.hub.db.setSetting(SWITCH, on ? 'on' : 'off'); }
+
+  /** Looks at every worker, and tells or asks what is due; done when her computer answered. Never throws. */
+  tick(): Promise<void> {
+    if (!this.serving()) return Promise.resolve();
+    return this.under ??= this.look().catch((e) => console.error(`[fleet-hub] workers that stand still: ${said(e)}`)).finally(() => { this.under = null; });
+  }
+
+  /** Counts what the owner decided up to now, for a page that asks; only the hub that serves counts. */
+  readDecisions(): void { if (this.serving()) this.runs.read(); }
+
+  // ================================================================== who stands still
+  /** Everyone that stands still now, each with what is to be done about it. It writes nothing. */
+  private standing(): Seen[] {
+    const { hub } = this, all = this.workers.all(), now = this.now(), here = new Set<string>();
+    const out = [...hub.sessions.values()].flatMap((s): Seen[] => {
+      if (s.role !== 'worker' || !(STANDING_STATES as readonly string[]).includes(s.state)) return [];
+      if (!hub.reported.has(s.nodeId) || !hub.nodes.get(s.nodeId)?.online || hub.unread.since(s)) return [];
+      const stop = stopOf(hub.db, s, s.state === 'limited' && hub.pickAccount(s.nodeId) !== null);
+      if (!stop) return [];
+      here.add(s.id);
+      if (this.seen.get(s.id)?.stop !== stop) this.seen.set(s.id, { stop, since: now });
+      const words = lastWords(hub.db, s.id, this.typed.get(s.id) ?? 0);
+      const was = all.get(s.id);
+      // A word of the owner's there begins the count anew, and what they had left is theirs to go on with.
+      const kept: Kept = was && words.word <= was.word ? was : { node: s.nodeId, rounds: 0, word: words.word, ...(was?.card ? { card: was.card } : {}) };
+      const standing: Standing = {
+        state: s.state as StandingState, stop, seen: this.seen.get(s.id)!.since, ownerAt: words.ownerAt, ownerTypes: hub.humanIsActive(s.id),
+        waits: this.port.waits(s.id), coming: this.port.coming(s.id) || hub.telling.has(s.id) || hub.rotation.moving(s.id),
+        tasked: hub.db.tasks.bySession(s.id) !== null, dismissed: s.state === 'idle' && dismissedSince(hub.db, s.id),
+      };
+      return [{ s: s as Seen['s'], standing, kept, verdict: verdict(standing, kept, now) }];
+    });
+    for (const id of this.seen.keys()) if (!here.has(id)) this.seen.delete(id);
+    return out;
+  }
+
+  private async look(): Promise<void> {
+    this.runs.read();
+    this.settleNote();
+    await this.settleCards();
+    if (!this.on || !this.serving()) return;
+    const all = this.standing();
+    for (const x of all) if (x.verdict.does === 'ask') this.ask(x, x.verdict.why);
+    await this.tell(all.filter((x) => x.verdict.does === 'tell'));
+  }
+
+  // ================================================================== telling her
+  /** Which limit holds the next note back; `account` lets one about permissions through. */
+  held(): IdleHeld | null {
+    if (!this.on) return 'off';
+    const { held } = this.notes.room('workers');
+    if (held) return held;
+    const her = this.notes.her();
+    return her && runsLow(this.hub.accounts.get(her.accountId)) ? 'account' : null;
+  }
+
+  /** Nothing is awaited between the last look and the typing. Written first: a hub that dies meanwhile leaves the note behind, and the next one asks her log. */
+  private async tell(due: readonly Seen[]): Promise<void> {
+    const her = this.notes.rested();
+    if (!her) return;
+    const held = this.held(), asks = due.filter((x) => x.s.state === 'awaiting-permission');
+    const of = held === 'account' ? asks : due;
+    if (!of.length || (held && held !== 'account')) return;
+    const n = this.last.get('lysica') ?? NONE;
+    if (n.typing) return; // whether she had the last one is not known yet
+    if (!this.notes.past(n.at, Math.max(asks.length ? IDLE.permissionSpacingMs : IDLE.spacingMs, n.fails ? AGAIN_MS(n.fails) : 0))) return;
+    if (!this.notes.free(her, 'workers')) return;
+    const at = this.now(), no = n.no + 1, was = this.workers.all();
+    const note = standingNote(of.map((x) => ({ id: x.s.id, state: x.s.state })), no);
+    this.hub.db.atomic(() => {
+      this.last.set('lysica', { no, at, fails: n.fails, typing: { her: her.id, note, of: of.map((x) => ({ id: x.s.id, was: was.get(x.s.id) ?? null })) } });
+      for (const { s, standing: { stop }, kept } of of) {
+        const { left: _over, ...k } = kept, again = k.told?.stop === stop ? k.told.times : 0;
+        this.workers.set(s.id, { ...k, told: { stop, at, times: again + 1 }, rounds: k.rounds + (s.state === 'idle' ? 1 : 0) });
+      }
+    });
+    const refused = await this.notes.type(her, 'workers', note, 'workers that stand still');
+    if (!this.serving()) return; // the hub that serves now finds out for itself what became of it
+    if (refused) {
+      this.untold();
+      this.last.set('lysica', { ...n, no });
+      if (refused.again !== this.error) this.failed(her, refused.again, true);
+      this.error = refused.again;
+      return;
+    }
+    this.error = null;
+    this.hub.event({ kind: 'lysica.idle.told', actor: 'system', sessionId: her.id, nodeId: her.nodeId, data: { workers: of.length, idle: of.length - asks.length - of.filter((x) => x.s.state === 'limited').length, permissions: asks.length } });
+  }
+
+  /** What became of the last note, once she rests: one she never took, or whose turn broke off, told her of nothing, and is no round. */
+  private settleNote(): void {
+    const n = this.last.get('lysica'), her = this.notes.rested();
+    if (!n?.typing || !her) return;
+    const became = her.id === n.typing.her ? this.notes.became(her.id, n.typing.note, noteNumber(n.no)) : 'unheard';
+    const { typing: _done, ...rest } = n;
+    if (became === 'heard') { this.last.set('lysica', { ...rest, fails: 0 }); return; }
+    // Given up: it counts as told, so that the owner is asked in the end.
+    if (n.fails + 1 >= TYPINGS) {
+      this.last.set('lysica', { ...rest, fails: 0 });
+      return this.failed(her, `typed ${TYPINGS} times: ${became === 'failed' ? 'her turn on it broke off' : 'nothing says she took it'}`, false);
+    }
+    this.untold();
+    this.last.set('lysica', { ...rest, fails: n.fails + 1 });
+  }
+
+  /** Puts back how each worker of the last note stood before it, but for what was decided about it since. */
+  private untold(): void {
+    const n = this.last.get('lysica');
+    for (const { id, was } of n?.typing?.of ?? []) {
+      this.workers.update(id, (k) => (!k?.told || k.told.at !== n!.at ? k : was === null ? null : { ...k, rounds: Math.min(k.rounds, was.rounds), told: was.told }));
+    }
+  }
+
+  private failed(s: SessionInfo, error: string, again: boolean): void {
+    this.hub.event({ kind: 'lysica.idle.failed', actor: 'system', sessionId: s.id, nodeId: s.nodeId, data: { error, again } });
+  }
+
+  // ================================================================== asking the owner
+  private ask({ s, standing: { stop }, kept }: Seen, why: AskWhy): void {
+    if ([...this.workers.all().values()].filter((k) => k.card).length >= IDLE.cards) return; // once one of those is answered
+    let card: DecisionCard;
+    try { card = this.port.ask(whatNowCard(s.id, s.name, this.hub.commander(), why)); } catch { return; } // no room for one more question: at the next look
+    this.workers.set(s.id, { ...kept, card: { id: card.id, stop } });
+    this.log(s, 'idle.asked', { card: card.id, why });
+  }
+
+  /** Does what the owner answered, takes a question back whose worker went on, and forgets those that are gone. */
+  private async settleCards(): Promise<void> {
+    const { hub } = this;
+    for (const [id, k] of this.workers.all()) {
+      if (hub.gone(k.node, id)) {
+        if (k.card) this.port.takeBack(k.card.id, 'the session was removed');
+        this.workers.delete(id);
+        this.typed.delete(id);
+        continue;
+      }
+      const s = hub.sessions.get(id);
+      if (!k.card || !s || !hub.reported.has(s.nodeId)) continue;
+      const { card: asked, ...rest } = k, card = this.port.card(asked.id);
+      // Another turn, or an end: what was asked is over, whatever the answer was.
+      const over = s.state === 'exited' ? 'it has ended' : s.state === 'busy' || s.state === 'awaiting-permission' || (s.state === 'idle' && stopOf(hub.db, s, false) !== asked.stop) ? 'it goes on' : null;
+      if (over && card?.state === 'open') { this.port.takeBack(asked.id, over); this.workers.set(id, rest); continue; }
+      if (card?.state === 'open') continue;
+      const option = card?.answer?.by === 'human' ? card.answer.option : null;
+      // Their «end it» was about the stop they read of; the other two answers hold for the worker, whatever it did meanwhile.
+      if (over && option === END) { this.workers.set(id, rest); continue; }
+      const { told: _told, silent: _silent, ...anew } = rest;
+      if (option === GO_ON) this.workers.set(id, { ...anew, rounds: 0 });
+      else this.workers.set(id, { ...rest, silent: asked.stop }); // written first: a hub that dies as it ends the worker never tries twice
+      if (option === END) await this.end(s, asked.id);
+    }
+  }
+
+  /** The owner's own word, on a card that names this worker. */
+  private async end(s: SessionInfo, card: string): Promise<void> {
+    const refs = { sessionId: s.id, nodeId: s.nodeId, accountId: s.accountId }, reason = 'the owner chose to end it on a card';
+    try { await this.port.stop(s); this.hub.audit('system', 'kill', refs, { reason, card }); } catch (e) {
+      this.hub.audit('system', 'kill', refs, { reason, card, failed: said(e) });
+    }
+  }
+
+  private log(s: SessionInfo, kind: string, data: Record<string, unknown>): void { this.hub.event({ kind, actor: 'system', sessionId: s.id, nodeId: s.nodeId, data }); }
+
+  // ================================================================== what she reads, and the step the hub cannot see
+  brief(): IdleBrief {
+    const held = this.held(), { hour, day } = this.notes.room('workers');
+    return { standing: this.standing().length, ...(held ? { held } : {}), notes: { hour, day } };
+  }
+
+  list(): StandingWorker[] {
+    const { hub } = this, driveAll = hub.db.setting(DRIVE_ALL) === 'true', used = new Map(hub.resources.latest().flatMap((n) => n.sessions.map((x) => [x.sessionId, x.cpuPct])));
+    return this.standing().map(({ s, standing, kept, verdict: v }) => {
+      const can = (op: 'prompt' | 'act') => arbitrate('supervisor', s, false, op, driveAll).verdict === 'ok', cpu = used.get(s.id) ?? null;
+      return {
+        session: s.id, state: s.state, since: s.stateAt ?? new Date(standing.seen).toISOString(), runs: cpu === null ? null : cpu > RULES.quietCpuPct,
+        may: { prompt: can('prompt') ? 'send' : 'suggest', act: can('act') }, roundsLeft: Math.max(0, IDLE.rounds - kept.rounds), ...(v.does === 'nothing' ? { quiet: v.why } : {}),
+      };
+    });
+  }
+
+  /** «Leave it»: she is told of it again once that time is over, or it stands still anew. */
+  leave(id: string, hours: unknown, reason: unknown, by: Actor): { session: string; until: string } {
+    this.mustServe();
+    const { min, max } = LEAVE_HOURS;
+    if (typeof hours !== 'number' || !(hours >= min && hours <= max)) throw new HttpError(400, `hours is from ${min} to ${max}`);
+    if (!(LEAVE_REASONS as readonly unknown[]).includes(reason)) throw new HttpError(400, `reason is one of ${LEAVE_REASONS.join(', ')}`);
+    const s = this.hub.sessions.get(id);
+    if (!s) throw new HttpError(404, 'no such session');
+    const x = this.standing().find((w) => w.s.id === id);
+    if (!x) throw new HttpError(409, 'it does not stand still: there is nothing to leave');
+    const { told: _told, ...kept } = x.kept, until = this.now() + hours * 3_600_000;
+    this.workers.set(id, { ...kept, left: { stop: x.standing.stop, until } });
+    this.hub.audit(by, 'idle.leave', { sessionId: id, nodeId: s.nodeId, accountId: s.accountId }, { hours, reason });
+    return { session: id, until: new Date(until).toISOString() };
+  }
+}

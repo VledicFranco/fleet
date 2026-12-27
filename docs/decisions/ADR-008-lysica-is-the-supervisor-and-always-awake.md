@@ -1,7 +1,7 @@
 # ADR-008 · Lysica is the fleet's only supervisor, and the hub keeps her awake
 
 - **Status:** Accepted (2026-12-14, by the owner, «make the supervisor and lysica be the same, and Lysica to always be
-  awake and ready»)
+  awake and ready»). Amended by [ADR-038](ADR-038-lysica-is-told-when-a-worker-stands-still.md): Fleet also tells her that a worker stands still.
 - **Date:** 2026-12-14
 - **Decided by:** the owner (the request); the shape below by the agent that built it. Amends ADR-005 decision 1 ("the
   owner wakes her") and its rejected "new role" alternative stands: she keeps the `supervisor` role.

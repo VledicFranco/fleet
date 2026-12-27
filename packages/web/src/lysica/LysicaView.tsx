@@ -19,6 +19,7 @@ import { LineOff, Notice } from './LineOff.tsx';
 import { isNight, moodFor } from './mood.ts';
 import { StandingRules } from './Rules.tsx';
 import { Thread } from './Thread.tsx';
+import { WorkerWishes } from './Workers.tsx';
 import { useLysica, useManifest, useSame } from './useLysica.ts';
 import { notReached, recorder, speaker, tell, useSaid, useVoice } from './talk.ts';
 import { Recorder } from './voice.ts';
@@ -182,6 +183,7 @@ export function LysicaView() {
           </label>
         )}
         <StandingRules rules={fleet.rules} />
+        <WorkerWishes lost={lost} />
         {voiceOn && voiceError && <p className="lys-host small lys-voice-hint" data-testid="lys-voice-hint">{voiceError}</p>}
         {s && <p className="lys-host muted small">on {node?.name ?? 'a computer'} · {accountLabel(account, 'an account')}{s.model ? ` · ${s.model}` : ''}</p>}
         {workers.length > 0 && (

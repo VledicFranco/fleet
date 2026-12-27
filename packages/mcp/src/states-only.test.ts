@@ -18,7 +18,7 @@ import {
   AccountInfo, ConnectionInfo, Counted, DecisionCard, Domain, NodeInfo, OutsideEvent, ResourceReading, SessionInfo, STATES_ONLY_TOOLS, Suggestion, TaskInfo, Workstream, WorkstreamEntry,
   type FleetState,
 } from '@fleet/protocol';
-import { registerCardTools, registerConnectionTools, registerEventTools, registerFleetTools, registerMemoryTools, registerObserveTools, registerRuleTools, registerStudioTools, registerTaskTools, registerVaultTools, registerWorkstreamTools } from './index.ts';
+import { registerCardTools, registerConnectionTools, registerEventTools, registerFleetTools, registerIdleTools, registerMemoryTools, registerObserveTools, registerRuleTools, registerStudioTools, registerTaskTools, registerVaultTools, registerWorkstreamTools } from './index.ts';
 import { fakeServer, stubClient } from './stub.testkit.ts';
 
 /** No separators, so no spelling of the plant (a tool's name, a slug, JSON) can carry its words without it. */
@@ -117,7 +117,7 @@ function fill(schema: ZodTypeAny, path: string, choice: Choice, plant: Plant): u
   if (path in CLEAN) { cleanAt.add(path); return CLEAN[path][0]; }
   const def = schema._def as { typeName: string; innerType?: ZodTypeAny; schema?: ZodTypeAny; type?: ZodTypeAny; options?: ZodTypeAny[]; values?: string[]; value?: unknown };
   switch (def.typeName) {
-    case 'ZodOptional': case 'ZodNullable': case 'ZodDefault': return fill(def.innerType!, path, choice, plant);
+    case 'ZodOptional': case 'ZodNullable': case 'ZodDefault': case 'ZodCatch': return fill(def.innerType!, path, choice, plant);
     case 'ZodEffects': return fill(def.schema!, path, choice, plant);
     case 'ZodObject': return Object.fromEntries(Object.entries((schema as AnyZodObject).shape).map(([k, v]) => [k, fill(v as ZodTypeAny, `${path}.${k}`, choice, plant)]));
     case 'ZodArray': return [fill(def.type!, `${path}[]`, choice, plant)];
@@ -191,6 +191,8 @@ function plantedHub(choice: Choice, plant: Plant = MARKED): { fleet: FleetState;
     // The owner's rules: a rule's words are Fleet's, with the domain's name in them, and are not hers to read all the same.
     if (p === '/api/rules') return { rules: [{ id: 'c1', kind: 'session.stop', domain: 'bakery', words: plant('/api/rules.words'), limit: { idleHours: 24, perDay: 5, days: 30 }, grantedAt: AT, endsAt: AT, used: 1 }], offers: [{ id: 'c2', words: plant('/api/rules.offers[].words'), until: AT }] };
     if (/^\/api\/rules\/[^/]+\/take-back$/.test(p)) return { rule: 'c1', takenBack: true, underWay: 0, words: plant('/api/rules/:id/take-back.words') };
+    if (p === '/api/idle') return { standing: 1, held: undefined, notes: { hour: 1, day: 2, of: plant('/api/idle.notes.of') }, workers: [{ session: 's1', name: plant('/api/idle.workers[].name') }] };
+    if (/^\/api\/idle\/[^/]+\/leave$/.test(p)) return { session: 's1', until: AT, name: plant('/api/idle/:id/leave.name') };
     if (p === '/api/connections' && method === 'GET') return { connections: [connection], noDomain: 1, left: [plant('/api/connections.left[]')] };
     if (p === '/api/observe') return counted;
     if (p === '/api/resources') return { nodes: [reading] };
@@ -222,7 +224,7 @@ const plainHubs = choices.map((choice) => plantedHub(choice, PLAIN));
 function registered({ fleet, route }: ReturnType<typeof plantedHub>) {
   const { tools, server } = fakeServer();
   const c = stubClient([], (method, path) => ({ status: 200, data: route(method, path) }), fleet);
-  for (const register of [registerFleetTools, registerTaskTools, registerWorkstreamTools, registerEventTools, registerCardTools, registerConnectionTools, registerObserveTools, registerRuleTools, registerMemoryTools, registerStudioTools, registerVaultTools]) register(server as never, c);
+  for (const register of [registerFleetTools, registerTaskTools, registerWorkstreamTools, registerEventTools, registerCardTools, registerConnectionTools, registerObserveTools, registerRuleTools, registerIdleTools, registerMemoryTools, registerStudioTools, registerVaultTools]) register(server as never, c);
   return tools;
 }
 
@@ -239,6 +241,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   fleet_card_ask: { what: 'w', why: 'y', options: [], recommend: 'a', undo: 'u' },
   fleet_connections: {},
   fleet_rules: {}, fleet_rule_take_back: { rule: 'c1' },
+  fleet_idle_leave: { session: 's1', hours: 2, reason: 'still-running' },
 };
 
 /** The tools of the list whose answer is the hub's to keep clean, and why: this stub would only test itself there. */

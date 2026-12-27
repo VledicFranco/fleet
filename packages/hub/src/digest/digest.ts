@@ -4,7 +4,7 @@
 // so the provenance gate knows what is in it.
 import type { Integrity } from '@fleet/harness';
 import type { MemoryStore } from '@fleet/memory';
-import type { DigestAsk, PluginState, SessionInfo } from '@fleet/protocol';
+import { WORKERS_SUBJECT, type DigestAsk, type PluginState, type SessionInfo } from '@fleet/protocol';
 import { LYSICA_RETIRED, type Hub } from '../fleet/index.ts';
 import { isLysica, readList } from '../lysica/index.ts';
 import { lowest, MEMORY_READ } from '../rules/index.ts';
@@ -109,7 +109,7 @@ export class Digest {
       tasks: [...db.tasks.list({ active: true, limit: 200 }), ...ended],
       workstreams: workstreams.list({ limit: 200 }),
       decisions: workstreams.decisions(),
-      memory: this.memory && { said: this.memory.ownerSaid(20), facts: this.memory.facts({ limit: 500 }) },
+      memory: this.memory && { said: this.memory.ownerSaid(20), facts: this.memory.facts({ limit: 500 }), workers: this.memory.facts({ kind: 'preference', subject: WORKERS_SUBJECT }) },
       nodeName: (id) => nodes.get(id)?.name ?? id,
     };
   }

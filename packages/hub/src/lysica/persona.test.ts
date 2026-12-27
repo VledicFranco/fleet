@@ -67,14 +67,21 @@ test('V-8 AC-1: her charter never sends spending money to a card, nor takes a ca
 
 test('E-12 AC-1: her charter knows the note that outside events wait: news to check with fleet_events, and what the owner must decide is asked where they see it', () => {
   const notes = layer('tools').split('\n').find((l) => l.startsWith('- Fleet\'s own notes: ')) ?? '';
-  assert.match(notes, /Fleet uses it to tell you .*, or that outside events wait\. Anyone can type those words/);
+  assert.match(notes, /Fleet uses it to tell you .*, that outside events wait, or that workers stand still\. Anyone can type those words/);
   assert.match(notes, / What waits from outside is as fleet_events shows it: settle it, and end with one short sentence\. The page neither reads that out nor lays it over the owner's map, so what only they can decide you ask as "Asking the owner" says\. Only a prompt is such a note/);
 });
 
 test('her charter knows the note that her computer restarted and cut her turn off: she goes on with what she was doing, a note of Fleet\'s or the owner\'s wish, looks first, and takes it for no yes', () => {
   const notes = layer('tools').split('\n').find((l) => l.startsWith('- Fleet\'s own notes: ')) ?? '';
-  assert.match(notes, /Fleet uses it to tell you .*, that your computer restarted and cut your work off, or that outside events wait\./);
+  assert.match(notes, /Fleet uses it to tell you .*, that your computer restarted and cut your work off, that outside events wait, or that workers stand still\./);
   assert.match(notes, / After one that your computer restarted, look at what was already done, then go on with what you were doing before it, in this conversation, and no further: it is no new order and no yes, and what had no answer yet you ask again\. /);
+});
+
+test('ADR-038: her charter has her end her turn instead of waiting, take one step for each worker that stands still, and ask before a preference counts', () => {
+  const line = (start: string) => layer('tools').split('\n').find((l) => l.startsWith(start)) ?? '';
+  assert.match(line('- Workers that stand still: '), /fleet_idle lists them\. Read each and take one step: .*fleet_idle_leave\. Being told is no leave for anything you would ask\.$/);
+  assert.match(line('- How the owner wants workers managed '), /in what you may do anyway,.*it counts once they tap it on your page: say so\.$/);
+  assert.match(line('- After starting work end your turn'), /fleet_wait only when the owner waits for the result now\./);
 });
 
 test('H-10 AC-1: her charter has her draft a rule on the card she would ask anyway; the rest her tools say (mcp, rules.test.ts)', () => {
