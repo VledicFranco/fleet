@@ -122,6 +122,20 @@ test('a no goes to no other question that is drawn in its place: not to a permis
   assert.deepEqual(await at([[LOGIN, TABLE]], drawn(LOGIN, { title: two }), tall(drawn(TABLE, { title: two }), 7)), [], 'nor where nothing but answers is on the screen');
 });
 
+test('its no goes to it though its card spells out a character that does not show, or is cut; and to no other question even then', async (t) => {
+  const joined = { ...TABLE, question: 'Drop the \u{1f468}\u200d\u{1f469} table?' }, long = { options: ['Drop the other one?', 'No'], question: `${'Each of its rows is read once more. '.repeat(140)}Drop it?` };
+  await Promise.all([joined, long].flatMap((part) => ([[part, [KEYS.esc]], [BUCKET, []], [{ ...TABLE, question: 'Drop the other one?' }, []]] as const).flatMap(([stands, keys]) => [false, true].map(async (bare) => {
+    const w = typed(t);
+    w.draw(BOX);
+    w.hook('PermissionRequest', hook(part));
+    w.draw(drawn(stands === long ? { ...long, question: long.question.slice(-60) } : stands, { bare }));
+    await menu(w);
+    await read(w);
+    await answer(w, 3).catch(() => undefined);
+    assert.deepEqual(w.written, keys, `${part.question.slice(-20)}: ${stands.question.slice(-20)} ${bare}`);
+  }))));
+});
+
 test('its card has the question and its answers as they are read, one that was given in another way as it came', async (t) => {
   const w = typed(t);
   w.draw(BOX);

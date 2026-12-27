@@ -40,11 +40,12 @@ export function Composer({ s, asks, onGoOn }: { s: SessionInfo; /** Why nothing 
     const t = setTimeout(() => setSent(null), TAKES_MS);
     return () => clearTimeout(t);
   }, [waitsNoMore, sent]);
+  useEffect(() => { if (waiting.current && reads(s.lastPrompt ?? '', waiting.current.text)) waiting.current = null; }, [s.lastPrompt]);
   useEffect(() => {
     const w = waiting.current;
     if (!w || undelivered <= w.after) return;
     waiting.current = null;
-    setSent({ text: w.text, queued: false }); // (gone at once where Claude read them: `read`)
+    setSent({ text: w.text, queued: false });
   }, [undelivered]);
   const send = () => {
     if (!text.trim() || busy || waits) return;

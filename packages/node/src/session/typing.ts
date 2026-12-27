@@ -3,12 +3,12 @@
 // it (hers.ts); an Enter that has to wait is held-enter.ts's. Told by what it needs of its session (TypingSession, managed-session.ts).
 import type { Asked, RpcResults } from '@fleet/protocol';
 import { bracketedPaste, KEYS, pasteable, supervisorPromptRefusal, typedKeys } from '@fleet/protocol';
-import { BOX_HAS_WORDS, BOX_QUEUED } from '@fleet/claude';
+import { BOX_DRAWING, BOX_HAS_WORDS, BOX_QUEUED } from '@fleet/claude';
 import type { PtyProcess } from '@fleet/terminal';
 import { sleep } from '../util.ts';
 import { stopsTurn } from './cut.ts';
 import { typeFirst, type Typed, type Unsent } from './first-prompt.ts';
-import { pressWhenFree } from './held-enter.ts';
+import { pressWhenFree, type HeldEnter } from './held-enter.ts';
 import { Hers, type Whose } from './hers.ts';
 import { HANDING_OFF, NoteGuard, TURN_MS, type NoteSession } from './note.ts';
 import { ANSWER_MS, answerKeys, type Questions } from './questions.ts';
@@ -112,10 +112,10 @@ export class Typing {
     return (whose && this.hers.refusesPrompt(whose)) ?? this.asking();
   }
 
-  /** The Enter of words that stand in `p`'s prompt while a question is open (held-enter.ts). `sent`, `empty`: as there. `lost`: it is never pressed though that one still runs, and why. */
-  private holdEnter(p: PtyProcess, { sent, empty }: { sent(): boolean; empty(): boolean }, press: () => void, lost: (why: string) => void): Promise<void> {
+  /** The Enter of words that stand in `p`'s prompt while a question is open (held-enter.ts). `sent`, `shows`: as there. `lost`: it is never pressed though that one still runs, and why. */
+  private holdEnter(p: PtyProcess, { sent, shows }: Pick<HeldEnter, 'sent' | 'shows'>, press: () => void, lost: (why: string) => void): Promise<void> {
     const gone = () => this.s.pty() !== p || this.s.over();
-    return pressWhenFree({ gone, look: () => this.s.look(), safe: () => this.enterIsSafe(), asking: () => this.asking() !== null, sent, empty,
+    return pressWhenFree({ gone, look: () => this.s.look(), safe: () => this.enterIsSafe(), asking: () => this.asking() !== null, sent, shows,
       wait: (until, ms) => this.s.wait(until, ms), press, undelivered: (reason) => { if (!gone()) lost(reason); this.s.event('session.submit.undelivered', { reason }); } });
   }
 
@@ -194,7 +194,7 @@ export class Typing {
         if (await this.notes.lostUnder(pastedAt) && !settled()) { this.s.event('session.submit.undelivered', { reason: TOOK }); return { accepted: false, reason: TOOK }; }
         if (this.s.moved(p)) return { accepted: false, cut: true };
         // Sent by a key of the owner's meanwhile, it is in, or in the queue. (Behind keys typed there `left` looks at the box.)
-        const held = { sent: () => taken() || (this.notes.inputAt > pastedAt && this.notes.box() === BOX_QUEUED), empty: () => !mixed() && this.notes.boxWithout() };
+        const held = { sent: () => taken() || (this.notes.inputAt > pastedAt && this.notes.box() === BOX_QUEUED), shows: () => (mixed() ? 'words' as const : this.notes.boxWithout() ? 'none' as const : this.notes.box() === BOX_DRAWING ? 'drawing' as const : 'words' as const) };
         let looks: Promise<unknown> | null = null; // it is on its way until that is told: the next one's paste would make their keys forgotten, and its words be read as hers
         void this.holdEnter(p, held, () => { if (mixed()) looks = left().then((r) => { lost = r.reason ?? null; }); else enter(); }, (why) => { lost = why; }).then(() => looks).finally(this.notes.typed(true));
         return { accepted: false, queued: true };

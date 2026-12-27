@@ -62,6 +62,11 @@ test('words that were said to wait and whose Enter was never pressed are said to
   await p.show(view(session({ lastPrompt: 'and the docs' })));
   await never(22);
   assert.equal(p.text('composer-sent'), null, 'it was read');
+  await send(p, 'and the tests');
+  await wait(50);
+  for (const lastPrompt of ['and the tests', 'somebody else\'s']) await p.show(view(session({ lastPrompt })));
+  await never(23);
+  assert.equal(p.text('composer-sent'), null, 'it was read long ago');
   await p.close();
 });
 

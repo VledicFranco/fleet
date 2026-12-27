@@ -18,8 +18,8 @@ export interface HeldEnter {
   /** Whether an Enter can do no more than send what stands in the prompt, and whether something is asked, both as last read. */
   safe(): boolean;
   asking(): boolean;
-  /** Its prompt box is drawn without words. */
-  empty(): boolean;
+  /** What its prompt box shows as last drawn; `drawing`: a frame is half drawn, and tells nothing yet. */
+  shows(): 'words' | 'none' | 'drawing';
   /** Claude has those words, or they wait in its queue: somebody's own Enter sent them. */
   sent(): boolean;
   wait(until: () => boolean, ms: number): Promise<boolean>;
@@ -32,16 +32,16 @@ export async function pressWhenFree(s: HeldEnter): Promise<void> {
   let until = Date.now() + HELD_ENTER_MS;
   do {
     await s.look();
-    if (s.safe() && !s.gone() && s.empty()) {
-      await s.wait(() => s.gone() || s.sent() || !s.empty(), SHOWS_MS);
+    if (s.safe() && !s.gone() && s.shows() !== 'words') {
+      await s.wait(() => s.gone() || s.sent() || s.shows() === 'words', SHOWS_MS);
       await s.look();
       if (s.sent()) return;
-      if (s.safe() && !s.gone() && s.empty()) { s.undelivered(NOT_THERE); return; }
+      if (s.safe() && !s.gone() && s.shows() === 'none') { s.undelivered(NOT_THERE); return; }
     }
-    if (s.safe() && !s.gone()) { s.press(); return; }
+    if (s.safe() && !s.gone() && s.shows() === 'words') { s.press(); return; }
     // Never given up beside the question: the words would stay in the prompt and go in with whatever is typed there next.
     if (s.asking()) until = Date.now() + HELD_ENTER_MS;
-  } while (!s.gone() && (await s.wait(() => s.gone() || s.safe(), until - Date.now()) || s.asking()));
+  } while (!s.gone() && ((Date.now() < until && await s.wait(() => s.gone() || s.safe(), until - Date.now())) || s.asking()));
   // Whoever sent it was told never to send it again: this is all that says it never arrived.
   s.undelivered(s.gone() ? 'its claude stopped before the question was answered' : `its prompt box was not seen again for ${HELD_ENTER_MS / 60_000} minutes`);
 }

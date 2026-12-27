@@ -90,6 +90,8 @@ function explains(x: Dialog, y: Dialog): boolean {
   return x.text !== '' && y.text !== '' && x.tool === y.tool && x.asks === y.asks && s.length > 0 && l.length > s.length && s.every((v, i) => v === l[i]);
 }
 const same = (a: Asked, b: { tool: string; summary: string }): boolean => a.tool === b.tool && a.summary === b.summary;
+/** Words as a screen shows them: without what the card spells out of them (signals.ts, `whole`), and the end of a card that was cut there. */
+const seen = (s: string): string => close(s.replace(/\\u\{[0-9a-f]+\}/g, '')), CUT = /… \(\d+ more characters: read them in the terminal\)$/;
 /** The same call: the card says the same, and it was given the same (a card shows only some of it). */
 const alike = (a: Question, b: Question): boolean => sameCall({ ...a.asked, ...a.given }, { ...b.asked, ...b.given });
 
@@ -140,7 +142,10 @@ export class Questions {
   }
   /** Whether what stands there is this question of Claude's own: one of the parts its hook gave, by its last paragraph as far as it is on the screen, or any part of one that has several. Null: no question is seen there, as where the mark is on «Chat about this», under a rule of its own. */
   private partOf(q: Question, c: ScreenClass): boolean | null {
-    const { asks } = c.dialog, parts = q.asked.summary.split('\n').map((l) => close(l.replace(/ \(several can be chosen\)$/, '')));
+    const asks = seen(c.dialog.asks), parts = q.asked.summary.split('\n').map((l) => seen(l.replace(/ \(several can be chosen\)$/, '')));
+    // (One too long for its card is compared as it was given, never let pass: an Esc could go to another.)
+    const cut = CUT.test(q.asked.summary) ? seen(q.asked.summary.split('\n').at(-1)!.replace(CUT, '')) : null;
+    if (cut) parts.push(...(q.given.values ?? []).map(seen).filter((v) => v.startsWith(cut)));
     return c.tabs || (asks === '' ? null : parts.some((l) => l.endsWith(asks)));
   }
   /** The state once nothing is asked any more. */
