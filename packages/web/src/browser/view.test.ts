@@ -1,42 +1,16 @@
 // A session's browser on a page without a browser: it is watched only while it is in sight, taken over and handed back
 // with one button each, and while the owner holds it their keys and pointer go to its page and to nothing else.
-import { beforeEach, mock, test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
-import type { BrowserToHub, SessionInfo } from '@fleet/protocol';
-import { encodeViewFrame } from '@fleet/protocol/browser';
-import { ui, views, wsManager } from '../data/index.ts';
+import type { SessionInfo } from '@fleet/protocol';
+import { ui, views } from '../data/index.ts';
 import { useFleet } from '../kit/index.ts';
-import { answered, calls, draw, frames, happens, hub, hubSocket, newPage, refusal, seen, sleeps, wait, type Drawn } from '../page.testkit.ts';
+import { answered, calls, draw, frames, happens, hub, newPage, refusal, seen, sleeps, wait } from '../page.testkit.ts';
 import { BrowserChip, BrowserView, HerBrowser, PaneSwitch, usePane, watchBrowser, type Pane } from './index.ts';
+import { BROWSING, fleetOf, HOLD, key, laidOut, Page, picture, pointer, session, socketOf } from './view.testkit.ts';
 
 beforeEach(newPage);
-
-const HOLD = '/api/sessions/s1/browser/hold';
-const session = (more: object = {}) => ({ id: 's1', name: 'shop', nodeId: 'n1', role: 'worker', state: 'busy', cwd: '/w/shop', createdAt: '2026-01-01T00:00:00Z', browser: { profile: null }, ...more }) as unknown as SessionInfo;
-const BROWSING = { browsing: { site: 'example.com', held: false } };
-const fleetOf = (s: SessionInfo, online = true) => ({ nodes: [{ id: 'n1', name: 'laptop', online, roots: [] }], sessions: [s] });
-const picture = (seq: number) => encodeViewFrame({ sessionId: 's1', seq, width: 1280, height: 800, jpeg: new Uint8Array([0xff, 0xd8]) });
-/** The view of the session the fleet has now, as its page draws it. */
-function Page() {
-  const s = useFleet().sessions.find((x) => x.id === 's1');
-  return s ? createElement(BrowserView, { session: s }) : null;
-}
-/** What the page said to the hub over its socket. */
-function socketOf() {
-  const socket = hubSocket(), sent: BrowserToHub[] = [];
-  mock.method(wsManager, 'send', (m: BrowserToHub) => { sent.push(m); return true; });
-  wsManager.start();
-  return { socket, sent, inputs: () => sent.flatMap((m) => (m.t === 'view.input' ? [m.ev] : [])), stop: () => { wsManager.stop(); mock.restoreAll(); } };
-}
-/** The view has its place on the page: only then is it in sight. */
-const laidOut = (p: Drawn) => p.lay('browser-view', { clientWidth: 800, clientHeight: 500 } as object);
-const BOX = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 400 }), setPointerCapture: () => undefined };
-const pointer = (clientX: number, clientY: number, more: object = {}) => ({ pointerType: 'mouse', pointerId: 1, button: 0, clientX, clientY, currentTarget: BOX, ...more });
-const key = (k: string, more: object = {}) => {
-  const e = { key: k, ctrlKey: false, metaKey: false, stopped: 0, prevented: 0, nativeEvent: { key: k }, stopPropagation() { e.stopped++; }, preventDefault() { e.prevented++; }, ...more };
-  return e;
-};
 
 test('a browser is watched only while its view is in sight: a pane put away or a hidden tab lets the node stop, and coming back is silent', async () => {
   const { socket, sent, stop } = socketOf();
@@ -107,10 +81,14 @@ test('W-2 AC-3: Take over holds the browser at once and says who waits; keys and
   try {
     await laidOut(p);
     await act(async () => { views.frame(picture(1)); });
-    // Not held: the picture is only looked at.
+    // Not held: the picture is only looked at, whatever the mouse does over it, and a mouse has no button to make it larger.
     await p.fire('view-canvas', 'onPointerDown', pointer(320, 100));
+    await p.fire('view-canvas', 'onPointerMove', pointer(330, 110));
+    await p.fire('view-canvas', 'onPointerUp', pointer(330, 110));
     await p.fire('view-stage', 'onKeyDown', key('a'));
+    await frames(1);
     assert.deepEqual(inputs(), []);
+    assert.equal(p.text('view-zoom'), null);
     assert.equal(p.text('view-hand-back'), null);
 
     await p.tap('view-take-over'); await answered();
@@ -207,7 +185,8 @@ test('W-2 AC-3: the end of a hold is counted down in its last half minute only, 
     await sleeps(40_000);
     await wait(1000);
     assert.match(p.text('view-left') ?? '', /^1\d s$/);
-    assert.match(p.text('view-driving') ?? '', /^You are driving\. shop waits, and has it back in 1\d s unless you go on\.$/);
+    assert.match(p.text('view-driving') ?? '', /^In 1\d s shop has it back, unless you go on\.$/);
+    assert.equal(p.props('view-driving').title, p.text('view-driving'), 'cut where it has no room, it is read whole where the pointer rests on it');
     await p.fire('view-stage', 'onKeyDown', key('a'));
     await wait(1000);
     assert.equal(p.text('view-left'), null, 'the owner went on');
@@ -279,35 +258,6 @@ test('W-2 AC-3: no key stays down in the watched page: one that is down when the
     await p.fire('view-stage', 'onBlur', {});
     assert.equal(inputs().length, from + 4, 'none is left down');
   } finally { await p.close(); await answered(); stop(); }
-});
-
-test('W-2 AC-3: under a finger a tap is a click and a drag scrolls, and a line under the picture types into the page', async () => {
-  const { socket, inputs, stop } = socketOf();
-  hub.set(HOLD, (body) => ({ held: body.on }));
-  const was = globalThis.matchMedia;
-  globalThis.matchMedia = ((q: string) => ({ matches: q === '(pointer: coarse)', addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof matchMedia;
-  await socket.opens(fleetOf(session(BROWSING)));
-  const p = await draw(createElement(Page));
-  try {
-    await laidOut(p);
-    await act(async () => { views.frame(picture(1)); });
-    assert.equal(p.text('view-type'), null, 'no line before it is held');
-    await p.tap('view-take-over'); await answered();
-    const finger = (x: number, y: number) => pointer(x, y, { pointerType: 'touch' });
-    await p.fire('view-canvas', 'onPointerDown', finger(320, 100));
-    await p.fire('view-canvas', 'onPointerUp', finger(320, 100));
-    assert.deepEqual(inputs(), [{ k: 'move', x: 0.5, y: 0.25 }, { k: 'down', x: 0.5, y: 0.25, button: 0 }, { k: 'up', x: 0.5, y: 0.25, button: 0 }]);
-    await p.fire('view-canvas', 'onPointerDown', finger(320, 300));
-    await p.fire('view-canvas', 'onPointerMove', finger(320, 250));
-    await p.fire('view-canvas', 'onPointerUp', finger(320, 250));
-    await frames(1);
-    // The picture is half the page's width: 50 px of the finger are 100 of the page.
-    assert.deepEqual(inputs().slice(3), [{ k: 'wheel', x: 0.5, y: 0.75, dx: 0, dy: 100 }]);
-    await p.fire('view-type', 'onChange', { target: { value: 'two words' } });
-    await p.tap('view-enter');
-    assert.deepEqual(inputs().slice(4), [{ k: 'text', text: 'two words' }, { k: 'key', down: true, key: 'Enter' }, { k: 'key', down: false, key: 'Enter' }]);
-    assert.equal(p.props('view-type').value, '');
-  } finally { globalThis.matchMedia = was; await p.close(); await answered(); stop(); }
 });
 
 test('«Add an agent to this browser» opens New session on that computer with this browser chosen (ADR-040 §6)', async () => {
@@ -391,6 +341,14 @@ test('ADR-040 §6: a session that joined another\'s browser shows that one brows
     await p.tap('view-take-over'); await answered();
     assert.deepEqual(calls.filter((c) => c.path === HOLD).map((c) => c.body), [{ on: true }], 'held by the host\'s id too');
     assert.equal(p.text('view-driving'), 'You are driving. helper and shop wait.');
+    assert.equal(p.props('view-driving').title, 'You are driving. helper and shop wait.');
+    // Both have it back, when the owner leaves it be.
+    await socket.says({ t: 'session', session: session({ browsing: { site: 'example.com', held: true } }) });
+    await sleeps(120_000);
+    await wait(1000);
+    await sleeps(40_000);
+    await wait(1000);
+    assert.match(p.text('view-driving') ?? '', /^In 1\d s helper and shop have it back, unless you go on\.$/);
   } finally { await p.close(); await answered(); stop(); }
 });
 

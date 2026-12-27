@@ -11,28 +11,38 @@
 
 /* ---- the view ---- */
 .bv { container: bv / inline-size; display: flex; flex-direction: column; min-width: 0; background: var(--glass); border: 1px solid var(--box); border-radius: var(--radius); padding: 0 8px 8px; }
-/* As high in every state, so nothing under it moves when it is taken over. */
-.bv-bar { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 8px 0 8px 8px; }
+/* The site and the buttons in one line, the title (or who waits) in a line of its own under them, at every width and in every
+   state: nothing under the bar moves when it is taken over, nor as the end of a hold is counted down. */
+.bv-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 50px; padding: 8px 0 8px 8px; }
 .bv-state { display: inline-flex; align-items: center; flex: none; }
 .bv-nav { display: inline-flex; flex: none; margin: 0 -4px; }
-.bv-where { flex: 0 1 auto; min-width: 0; max-width: 52%; font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bv-where b { color: var(--text); font-weight: 600; }
-.bv-title { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The address has what the buttons leave. Its site gives way last: only once the rest of it has no letter left to give. */
+.bv-where { display: flex; flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.bv-where > * { flex: 0 9999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bv-where > b { flex: none; max-width: 100%; color: var(--text); font-weight: 600; }
+.bv-title { order: 5; flex-basis: 100%; min-width: 0; height: 18px; line-height: 18px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bv-tabs { flex: none; margin-left: 0; }
-.bv-acts { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
-/* The owner drives: the bar is theirs, in the colour of the one main action, and says who waits. */
+/* As high as the round buttons a hold brings, also where none stands beside them (Lysica's dialog): the first line is as high looking as driving. */
+.bv-acts { display: inline-flex; align-items: center; gap: 4px; flex: none; min-height: 34px; margin-left: auto; }
+/* The owner drives: the bar is theirs, in the colour of the one main action, and says who waits, or in how long they no longer do. */
 .bv-driving .bv-bar { margin: 0 -8px; padding: 8px 8px 8px 16px; border-radius: var(--radius) var(--radius) 0 0; background: rgba(255, 142, 99, .15); }
 .bv-says { color: var(--accent-2); font-weight: 600; }
 .bv-says b { font-variant-numeric: tabular-nums; }
 
 /* The picture keeps the page's own shape on a calm ground; before the first one its place is already there. */
-.bv-stage { position: relative; container-type: size; display: grid; place-items: center; width: 100%; aspect-ratio: var(--bv-shape, 1.6); max-height: 72vh; max-height: 72dvh; border-radius: var(--r-2); }
-.bv-driving .bv-stage { margin-top: 8px; }
+.bv-stage { position: relative; container-type: size; display: grid; place-items: center; width: 100%; margin-top: 8px; aspect-ratio: var(--bv-shape, 1.6); max-height: 72vh; max-height: 72dvh; border-radius: var(--r-2); }
 .bv-stage:focus { outline: none; }
-/* The keys go to the page: the ring is on the picture itself, wherever it stands in its place. */
-.bv-driving .bv-stage:focus .bv-picture { outline: 2px solid var(--accent); outline-offset: 2px; }
-.bv-picture { display: block; width: min(100cqw, calc(100cqh * var(--bv-shape, 1.6))); aspect-ratio: var(--bv-shape, 1.6); border-radius: var(--r-2); background: #fff; box-shadow: 0 10px 34px rgba(0, 0, 0, .34); }
-.bv:not([data-phase='live'], [data-phase='held']) .bv-picture { visibility: hidden; }
+/* The picture's place: as large as a page of this shape gets here. With the keys in the page, the ring is around it. */
+.bv-driving .bv-stage:focus .bv-place { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bv-place { position: relative; width: min(100cqw, calc(100cqh * var(--bv-shape, 1.6))); border-radius: var(--r-2); box-shadow: 0 10px 34px rgba(0, 0, 0, .34); }
+.bv-picture { display: block; width: 100%; aspect-ratio: var(--bv-shape, 1.6); border-radius: inherit; background: #fff; transform-origin: 0 0; touch-action: pan-y; }
+.bv:not([data-phase='live'], [data-phase='held']) .bv-place { visibility: hidden; }
+/* Larger than its place under two fingers or its button (a phone draws a desktop page about a quarter of its size), the picture is cut by its place,
+   and the bar and the keys stay where they are. At its own size a finger going up or down it scrolls Fleet's page, as anywhere on it. */
+.bv-place[data-zoomed] { overflow: hidden; }
+.bv-place[data-zoomed] .bv-picture { border-radius: 0; touch-action: none; }
+/* Its button, where a finger is the pointer: in the picture's corner, dark on any page, and never filled, for the one filled button is the hand-back. */
+.bv-zoom { position: absolute; right: 8px; bottom: 8px; min-width: var(--press); min-height: var(--press); padding: 0 14px; border: 1px solid var(--box); border-radius: 999px; background: rgba(12, 14, 22, .86); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .bv[data-stale] .bv-picture { opacity: .55; filter: grayscale(.7); }
 .bv-driving .bv-picture { touch-action: none; cursor: default; }
 .bv-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 20px; text-align: center; color: var(--muted); overflow: auto; }
@@ -44,19 +54,10 @@
 .bv-type { display: flex; align-items: center; gap: 6px; padding-top: 8px; }
 .bv-type input { flex: 1; min-width: 0; }
 
-@container bv (max-width: 620px) {
-  /* The site and the buttons in one line, the title (or who waits) under them: its line is there from the start. */
-  .bv-bar { flex-wrap: wrap; row-gap: 4px; }
-  .bv-where { flex: 1; max-width: none; }
-  .bv-title { order: 5; flex-basis: 100%; min-height: 17px; }
-  .bv-says { white-space: normal; }
+@container bv (max-width: 520px) {
+  /* A phone, or half of a narrow window: the address in a line of its own too, for the buttons leave its site no room beside them. */
+  .bv-where { order: 4; flex-basis: 100%; }
   .bv-tabs { display: none; }
-}
-@container bv (max-width: 460px) {
-  /* A phone: the site alone beside the buttons, and while the owner drives a line of its own, for the way back and forward stand there. */
-  .bv-where > b + span { display: none; }
-  .bv-driving .bv-where { order: 4; flex-basis: 100%; }
-  .bv-driving .bv-where > b + span { display: inline; }
   .bv-share { padding-inline: 8px; }
   .bv-share > span { display: none; }
 }
@@ -83,7 +84,7 @@
   .session-main.with-browser.browser-wide { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
   .session-main.with-browser > .session-side { display: none; }
   .session-main.with-browser > .bv { min-height: 0; }
-  .session-main.with-browser .bv-stage { flex: 1; min-height: 0; aspect-ratio: auto; max-height: none; }
+  .session-main.with-browser .bv-stage { flex: 1; min-height: 0; aspect-ratio: auto; max-height: none; align-items: start; }
   .session-main > .bv-switch { display: none; }
 }
 @container panel (max-width: 900px) {
@@ -91,5 +92,6 @@
   .session-main > .bv-switch { order: -2; margin-bottom: 0; }
   .session-main.with-browser > .bv { order: -1; }
   .session-main.with-browser .term-pane { display: none; }
-  .bv-size { display: none; }
+  /* The switch above is the way back to the terminal: the view's own close would say it twice, and beside it the buttons of a hold would not fit the smallest phone in one line. */
+  .bv-size, .bv-close { display: none; }
 }

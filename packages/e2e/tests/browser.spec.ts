@@ -2,7 +2,7 @@
 // nothing chosen has a browser of its own, which fake-claude opens as Claude Code does (`browse <url>`: the real
 // `@playwright/mcp` of its MCP config, a real browser without a window); its page and the map say where it is; the owner
 // watches the picture, takes it over (the session's own browser tools wait meanwhile), clicks and types in it, and hands
-// it back; a second session works in the same browser; and the supervisor reads the page as text and may not hold it.
+// it back; on a phone two fingers make the picture large enough to read and to aim at; a second session works in the same browser; and the supervisor reads the page as text and may not hold it.
 // The pages the sessions visit are this file's own, on 127.0.0.1: nothing leaves the computer.
 import { test, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
@@ -23,6 +23,7 @@ const PAGES: Record<string, string> = {
 <input aria-label="box" style="position:fixed;left:0;top:20vh;width:100vw;height:80vh;font-size:40px">`,
   '/second': '<!doctype html><title>Second</title><h1>The second page</h1>',
   '/guest': '<!doctype html><title>Guest page</title><h1>The guest was here</h1>',
+  '/untitled': '<!doctype html><h1>A page that says no title</h1>',
 };
 
 interface Looked { open: boolean; url?: string; title?: string; text?: string; tabs?: number }
@@ -70,6 +71,12 @@ async function startFromDialog(page: Page, name: string, choose: (ns: ReturnType
 
 /** Tells a session to open a page, as a prompt of the owner's. */
 const browse = (id: string, where: string) => fleet.typeLine(id, `browse ${at}${where}`);
+
+/** Where the picture's place is under the top of its view, and how large: what must not change as the bar over it does, however the page is scrolled. */
+async function placeIn(view: ReturnType<Page['getByTestId']>): Promise<{ left: number; under: number; width: number; height: number }> {
+  const [v, p] = [(await view.boundingBox())!, (await view.getByTestId('view-place').boundingBox())!];
+  return { left: p.x - v.x, under: p.y - v.y, width: p.width, height: p.height };
+}
 
 /** The colour of the picture at a place of it (shares of its width and height), as the canvas holds it: the test page's blue or yellow (a JPEG's, so nearly), else its numbers. */
 const colourAt = (page: Page, x: number, y: number) => page.getByTestId('view-canvas').evaluate((c: HTMLCanvasElement, p) => {
@@ -138,9 +145,11 @@ test('W-2 AC-3: the owner takes the browser over, clicks and types in the page w
   expect([hers.status, hers.data.open, hers.data.url]).toEqual([200, true, `${at}/`]);
   // Before the hold the owner's hand moves nothing (ADR-040, «Wrong if»).
   await clickAt(page, 0.5, 0.5);
+  const own = await placeIn(view);
   await view.getByTestId('view-take-over').click();
   await expect(view).toHaveAttribute('data-phase', 'held');
   await expect(view.getByTestId('view-driving'), 'who waits meanwhile').toContainText('surfer');
+  expect(await placeIn(view), 'the picture is where it was under its bar: a click aimed before the hold lands where it was aimed').toEqual(own);
   // From now on the browser says that the owner has had their hands in it, for as long as it is open.
   await expect.poll(() => browsing(host.id)).toEqual({ site: '127.0.0.1', held: true, touched: true });
   expect((await look(host.id)).data.url, 'the click before the hold did nothing').toBe(`${at}/`);
@@ -168,6 +177,12 @@ test('W-2 AC-3: the owner takes the browser over, clicks and types in the page w
   await expect(view.getByTestId('view-title')).toHaveText('Second');
   await expect(view.getByTestId('view-address')).toHaveText('127.0.0.1/second');
   await expect.poll(() => browsing(host.id)).toEqual({ site: '127.0.0.1', held: false, touched: true });
+  expect(await placeIn(view), 'nor did it move as it was handed back').toEqual(own);
+  // Nor for a page that has no title: its line stays, as high with nothing to say.
+  await browse(host.id, '/untitled');
+  await expect(view.getByTestId('view-address')).toHaveText('127.0.0.1/untitled');
+  await expect(view.getByTestId('view-title')).toHaveText('');
+  expect(await placeIn(view), 'nor with a page that has no title').toEqual(own);
 
   // Taken again and the view closed: the page hands it back as it closes.
   await view.getByTestId('view-take-over').click();
@@ -177,6 +192,130 @@ test('W-2 AC-3: the owner takes the browser over, clicks and types in the page w
   await expect.poll(() => browsing(host.id), { message: 'closing the view hands the browser back' }).toEqual({ site: '127.0.0.1', held: false, touched: true });
   const kinds = (await fleet.ok<{ events: Array<{ kind: string; data?: unknown }> }>('GET', '/api/audit?limit=500')).events.filter((e) => e.kind === 'audit.browser.hold');
   expect(kinds.length, 'each hold and each handing back is on record').toBeGreaterThanOrEqual(3);
+});
+
+test('W-2 AC-3: on the smallest phone a finger up the picture scrolls Fleet\'s page, two fingers make the picture larger in its place, which cuts it, a tap in the larger picture presses what is under the finger, and nothing under the bar moves as it is taken over', async ({ browser }) => {
+  // The first page again, its yellow button in the middle: the session goes there itself.
+  await browse(host.id, '/');
+  await expect.poll(async () => (await look(host.id)).data.url, { message: 'the session is at the first page again' }).toBe(`${at}/`);
+  await fleet.waitFor((st) => st.sessions.some((s) => s.id === host.id && s.state === 'idle'), 60_000, 'surfer idle');
+  // The smallest phone the page's rules hold themselves to: 320 by 568, a finger for a pointer.
+  const phone = await browser.newContext({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await phone.newPage();
+  try {
+    await openSession(page, fleet, host.id);
+    // A panel takes no tap as it arrives. Playwright would try again and scroll the page between its tries (seen on a
+    // calm computer: the page stood 174 px further down in 7 runs of 8): the journey waits for the panel instead.
+    await expect(page.locator('.arriving')).toHaveCount(0);
+    await page.getByTestId('pane-browser').tap();
+    const view = page.getByTestId('browser-view'), canvas = page.getByTestId('view-canvas'), place = page.getByTestId('view-place');
+    await expect(view).toHaveAttribute('data-phase', 'live');
+    await expect.poll(() => colourAt(page, 0.5, 0.4), { message: 'the button, in the middle of the picture' }).toBe('yellow');
+    const screen = await phone.newCDPSession(page);
+    /** The fingers that are down, as the screen is told of them: none ends the touch. */
+    const fingers = (down: Array<[number, number]>, first = false) => screen.send('Input.dispatchTouchEvent', { type: down.length === 0 ? 'touchEnd' : first ? 'touchStart' : 'touchMove', touchPoints: down.map(([x, y], id) => ({ x, y, id })) });
+    const box = async (of = canvas) => (await of.boundingBox())!;
+    /** The whole view in the middle of the screen, clear of the panel's bar: what a finger is to touch is in sight, wherever the page was scrolled to. */
+    const inSight = () => view.evaluate((v) => v.scrollIntoView({ block: 'center' }));
+    const stands = () => placeIn(view);
+    /** What is under a spot of the screen. */
+    const under = (x: number, y: number) => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.getAttribute('data-testid') ?? null, [x, y]);
+    /** How far the page that holds the picture is scrolled; -1 where nothing around it scrolls. */
+    const scrolled = () => canvas.evaluate((c) => {
+      for (let e = c.parentElement; e; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e.scrollTop;
+      return -1;
+    });
+
+    // Its own size: a finger that goes up the picture scrolls Fleet's page, as anywhere on it.
+    await inSight();
+    const from = await scrolled();
+    expect(from, 'a session\'s page is longer than a phone').toBeGreaterThanOrEqual(0);
+    let b = await box();
+    expect(await under(b.x + b.width / 2, b.y + b.height - 20), 'the finger starts on the picture').toBe('view-canvas');
+    await fingers([[b.x + b.width / 2, b.y + b.height - 20]], true);
+    for (let i = 1; i <= 6; i++) await fingers([[b.x + b.width / 2, b.y + b.height - 20 - i * 20]]);
+    await fingers([]);
+    await expect.poll(scrolled, { message: 'the page went up with the finger' }).toBeGreaterThan(from);
+    await expect(canvas, 'and the picture stayed its own size').not.toHaveAttribute('style', /scale/);
+
+    // Two fingers, 80 px apart to 200: two and a half times as large around their middle, cut by its place, which stays where it is.
+    await inSight();
+    b = await box();
+    const own = await stands();
+    const [mx, my] = [b.x + b.width / 2, b.y + b.height / 2];
+    expect([await under(mx - 40, my), await under(mx + 40, my)], 'both fingers start on the picture').toEqual(['view-canvas', 'view-canvas']);
+    await fingers([[mx - 40, my], [mx + 40, my]], true);
+    for (let i = 1; i <= 6; i++) await fingers([[mx - 40 - i * 10, my], [mx + 40 + i * 10, my]]);
+    await fingers([]);
+    await expect.poll(async () => (await box()).width / own.width, { message: 'how many times as wide the picture is drawn' }).toBeCloseTo(2.5, 1);
+    await expect(page.getByTestId('view-zoom')).toHaveText('Fit');
+    expect(await stands(), 'its place is where it was').toEqual(own);
+    const over = await box(place);
+    expect(await under(over.x + over.width / 2, over.y - 6), 'nothing of the larger picture lies over the bar').not.toBe('view-canvas');
+    await picture(page, 'browser-03-phone-larger.png');
+
+    // One finger moves the larger picture, quickly and lifted in motion. The page takes those moves for itself: the
+    // browser would follow them with a fling of its own, and the tap after it would press nothing (seen in Chromium on
+    // Windows: «Take over» tapped 200 ms after such a drag was no click, on a page of two elements as well; 1.5 s after
+    // it was one). This browser, in the container, clicks either way: what holds here is that the page takes the moves.
+    await inSight();
+    await page.evaluate(() => {
+      const kept: boolean[] = [];
+      (window as unknown as { moves: boolean[] }).moves = kept;
+      window.addEventListener('touchmove', (e) => kept.push(e.defaultPrevented));
+    });
+    b = await box(place);
+    const before = await canvas.getAttribute('style');
+    await fingers([[b.x + b.width / 2, b.y + b.height / 2 + 30]], true);
+    for (let i = 1; i <= 4; i++) await fingers([[b.x + b.width / 2, b.y + b.height / 2 + 30 - i * 15]]);
+    await fingers([]);
+    await expect(canvas, 'the picture went with the finger').not.toHaveAttribute('style', before ?? '');
+    const moves = await page.evaluate(() => (window as unknown as { moves: boolean[] }).moves);
+    expect(moves.length, 'the finger\'s moves reached the page').toBeGreaterThan(0);
+    expect(moves.every(Boolean), 'and the page took each for itself').toBe(true);
+
+    // Taken over, at once: the bar says who waits, whole, in as many lines as before, and the picture is where it was
+    // under it, on a page that did not scroll by itself.
+    const moved = await stands(), down = await scrolled();
+    await view.getByTestId('view-take-over').tap();
+    await expect(view).toHaveAttribute('data-phase', 'held');
+    const says = view.getByTestId('view-driving');
+    await expect(says).toHaveText('You are driving. surfer waits.');
+    expect(await says.evaluate((e) => e.scrollWidth <= e.clientWidth), 'none of it is cut').toBe(true);
+    expect([await stands(), await scrolled()], 'nothing under the bar moved, nor the page').toEqual([own, down]);
+    expect(moved, 'nor had it as the picture was moved').toEqual(own);
+    // The hub lets the owner's hand through once the browser's computer says it is held: a tap before that would be dropped.
+    await expect.poll(() => browsing(host.id), { message: 'the browser is held' }).toEqual({ site: '127.0.0.1', held: true, touched: true });
+    // All that is in sight of the larger picture is the button: its corner too, which at its own size is the page's blue ground.
+    await inSight();
+    const corner = await box(place);
+    expect(await under(corner.x + 12, corner.y + 12), 'the finger lands on the picture').toBe('view-canvas');
+    await page.touchscreen.tap(corner.x + 12, corner.y + 12);
+    await expect.poll(async () => (await look(host.id)).data.url, { message: 'the tap pressed what was under the finger' }).toBe(`${at}/pressed`);
+
+    // «Fit»: the whole page again, in the same place.
+    await page.getByTestId('view-zoom').tap();
+    await expect.poll(async () => Math.round((await box()).width), { message: 'the picture is as wide as its place again' }).toBe(Math.round(own.width));
+    await view.getByTestId('view-hand-back').tap();
+    await expect.poll(() => browsing(host.id)).toEqual({ site: '127.0.0.1', held: false, touched: true });
+    expect(await stands(), 'nor as it is handed back').toEqual(own);
+
+    // A site with a long name: on a phone the address has a line of its own, and of it the site gives way last. It is
+    // whole while the rest of the address is cut (seen before: from 33 letters the site was cut with the rest still on show).
+    const long = `a-site-with-a-rather-long.localhost`;
+    await fleet.typeLine(host.id, `browse http://${long}:${new URL(at).port}/a/long/way/into/the/site/and/further/still`);
+    const where = view.getByTestId('view-address');
+    await expect(where.locator('b')).toHaveText(long);
+    expect(await where.locator('b').evaluate((e) => e.scrollWidth <= e.clientWidth), 'the site is whole').toBe(true);
+    expect(await where.locator('span').evaluate((e) => e.scrollWidth > e.clientWidth), 'and the rest of the address is what is cut').toBe(true);
+    // A site longer than its line: its last 40 letters are what is said (words.ts), and what of those the line cannot hold
+    // is cut where the line ends, so the bar is no wider for it.
+    const longer = `a-site-with-a-name-about-as-long-as-one-part-of-a-name-may-be.localhost`;
+    await fleet.typeLine(host.id, `browse http://${longer}:${new URL(at).port}/`);
+    await expect(where.locator('b')).toHaveText(`…${longer.slice(-39)}`);
+    expect(await where.locator('b').evaluate((e) => e.scrollWidth > e.clientWidth), 'it is cut').toBe(true);
+    expect(await where.evaluate((e) => e.scrollWidth <= e.clientWidth), 'at the end of its line').toBe(true);
+  } finally { await phone.close(); }
 });
 
 test('ADR-040 §6: a session started as Shared works in the first one\'s browser, in the same tabs, and the map says whose browser it is in', async ({ page }) => {

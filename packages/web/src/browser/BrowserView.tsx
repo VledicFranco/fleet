@@ -6,12 +6,15 @@
 // hold outlasts a hidden tab, so a code read in another app can be typed. No key stays down in the page behind the
 // owner's back: one that is down when the keys leave the picture, or the hold ends, is let go of. Under a finger a tap
 // is a click, a drag scrolls, and a line under the picture types into the page, for a picture cannot raise a phone's keyboard.
+// A phone draws a desktop page about a quarter of its size: two fingers make the picture larger and move it in its place, and so
+// does a button in its corner; one finger stays the page's while the owner drives, and moves the larger picture while they
+// only look. The bar and the keys stay where they are.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SessionInfo, ViewFrame, ViewInput } from '@fleet/protocol';
 import { sameKey } from '@fleet/protocol/browser';
 import { errorText, sessionName, ui, views } from '../data/index.ts';
 import { Icon, useFleet, useLost, useMedia, useTick } from '../kit/index.ts';
-import { Burst, buttonOf, Finger, keyOf, LEAVE, placeOf, textOf, wheelOf } from './input.ts';
+import { Burst, buttonOf, Finger, Fingers, FIT, keyOf, LEAVE, placeOf, settled, textOf, wheelOf, zoomed, ZOOM_STEP, type Zoom } from './input.ts';
 import { useInSight, useView } from './useView.ts';
 import { addressOf, browsingOf, holdLeft, PHASE_WORD, phaseOf, phaseWords, viewTarget } from './words.ts';
 
@@ -34,7 +37,7 @@ export function BrowserView({ session: s, onClose, wide, onWide }: {
   // One browser can have several agents in it (W-2): a guest's view says whose it is, and taking it over makes them all wait.
   const host = target === s.id ? null : fleet.sessions.find((x) => x.id === target) ?? null;
   const others = fleet.sessions.filter((x) => x.id !== s.id && x.state !== 'exited' && viewTarget(x) === target);
-  const waits = others.length === 0 ? `${name} waits` : others.length === 1 ? `${name} and ${sessionName(others[0]!)} wait` : `${name} and ${others.length} others wait`;
+  const who = others.length === 0 ? name : others.length === 1 ? `${name} and ${sessionName(others[0]!)}` : `${name} and ${others.length} others`;
 
   const root = useRef<HTMLElement>(null), stage = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), back = useRef<HTMLButtonElement>(null);
   const inSight = useInSight(root);
@@ -106,6 +109,17 @@ export function BrowserView({ session: s, onClose, wide, onWide }: {
   useTick(driving ? 1000 : 60_000);
   const left = driving ? holdLeft(moved.current, Date.now()) : null;
 
+  // How large the picture stands in its place (a phone): this view's alone, and its own size again in another's browser.
+  const [zoom, setZoom] = useState<Zoom>(FIT);
+  const large = zoom.z > 1, fingers = useRef(new Fingers()), pan = useRef<{ clientX: number; clientY: number } | null>(null);
+  const place = useRef<HTMLDivElement>(null), zoomer = useRef<HTMLButtonElement>(null);
+  useEffect(() => { setZoom(FIT); }, [target]);
+  /** How far the larger picture may be pulled up past its lower edge, as a share of its place: the room its button takes there. */
+  const past = (): number => {
+    const p = place.current?.getBoundingClientRect(), b = zoomer.current?.getBoundingClientRect();
+    return p && b && p.height > 0 && b.top < p.bottom ? Math.min(1, (p.bottom - b.top) / p.height) : 0;
+  };
+
   // The owner's hand.
   const burst = useRef(new Burst()), finger = useRef(new Finger()), drawn = useRef(0);
   const go = (evs: ViewInput[]) => {
@@ -132,10 +146,38 @@ export function BrowserView({ session: s, onClose, wide, onWide }: {
     return () => c.removeEventListener('wheel', turn);
   }, [driving]);
 
+  // Another finger down, wherever it is, ends what the one on the picture began: the two are a pinch, also where one of
+  // them missed the picture, and never a tap or a drag in the watched page.
+  useEffect(() => {
+    const other = (e: PointerEvent) => { if (e.pointerType === 'touch') { finger.current.cancel(); pan.current = null; } };
+    window.addEventListener('pointerdown', other, true);
+    return () => window.removeEventListener('pointerdown', other, true);
+  }, []);
+
   const [typed, setTyped] = useState('');
   const press = (key: string) => { act({ k: 'key', down: true, key }); act({ k: 'key', down: false, key }); };
   const where = addressOf(shown?.url), words = phaseWords(phase, name, node?.name ?? 'Its computer', error);
   const label = `${PHASE_WORD[phase]}${lost ? ', as it was' : ''}`;
+  // What a finger began ends as a hold begins or ends under it: a drag begun in one hold scrolls nothing in the next, and a
+  // picture moved while looking does not jump once the hold is handed back.
+  useEffect(() => { finger.current.cancel(); pan.current = null; }, [driving]);
+
+  // Where the picture does not let a finger scroll Fleet's page (larger than its place, or driven), the browser still
+  // follows a finger lifted in motion with a fling of its own, which moves nothing, and a tap that comes while it lasts
+  // (half a second after a quick drag) only ends it: «Take over» or «Fit» pressed right after moving the picture did
+  // nothing. A move the page takes for itself is followed by none. Seen in Chromium on Windows with a finger lifted in
+  // motion (the tap got its down and up and no click), not in the Chromium of the test containers, nor after a finger that
+  // rested before it lifted.
+  useEffect(() => {
+    const picture = canvas.current;
+    if (!picture || !(large || driving)) return;
+    const own = (e: TouchEvent) => { if (e.cancelable) e.preventDefault(); };
+    picture.addEventListener('touchmove', own, { passive: false });
+    return () => picture.removeEventListener('touchmove', own);
+  }, [large, driving]);
+
+  // One line at any width: its end is cut before it grows, so the seconds stand at its head, and it is read whole where the pointer rests on it.
+  const says = left === null ? `You are driving. ${who} ${others.length ? 'wait' : 'waits'}.` : `In ${left} s ${who} ${others.length ? 'have' : 'has'} it back, unless you go on.`;
   const canShare = s.state !== 'exited' && s.role !== 'login' && (node?.online ?? false);
 
   return (
@@ -153,7 +195,7 @@ export function BrowserView({ session: s, onClose, wide, onWide }: {
           {where ? <>{where.host && <b>{where.host}</b>}{where.rest && <span>{where.rest}</span>}</> : <span>{phase === 'live' || phase === 'held' ? 'A blank tab' : `${name}'s browser`}</span>}
         </span>
         {driving
-          ? <span className="bv-title bv-says" role="status" data-testid="view-driving">You are driving. {waits}{left === null ? '.' : <>, and {others.length ? 'have' : 'has'} it back in <b data-testid="view-left">{left} s</b> unless you go on.</>}</span>
+          ? <span className="bv-title bv-says" role="status" title={says} data-testid="view-driving">{left === null ? says : <>In <b data-testid="view-left">{left} s</b>{says.slice(`In ${left} s`.length)}</>}</span>
           : <span className="bv-title" data-testid="view-title">{host && <b data-testid="view-host">{sessionName(host)}'s browser{shown?.title ? ' · ' : ''}</b>}{shown?.title ?? ''}</span>}
         {(shown?.tabs ?? 0) > 1 && <span className="chip bv-tabs" data-testid="view-tabs">{shown!.tabs} tabs</span>}
         <span className="bv-acts">
@@ -162,7 +204,7 @@ export function BrowserView({ session: s, onClose, wide, onWide }: {
             : <button className="btn btn-small" disabled={phase !== 'live' || lost} onClick={() => void hold(true)} title={`Click, type and scroll in it yourself. ${name} waits meanwhile.`} data-testid="view-take-over"><Icon name="target" size={14} /> Take over</button>}
           {canShare && !driving && <button className="btn btn-small btn-quiet bv-share" onClick={() => ui.open({ kind: 'new-session', nodeId: s.nodeId, join: target })} aria-label="Add an agent to this browser" title="Start another session that works in this same browser, with its tabs and logins" data-testid="view-add-agent"><Icon name="plus" size={14} /><span>Add an agent</span></button>}
           {onWide && <button className="icon-btn bv-size" onClick={() => onWide(!wide)} aria-pressed={!!wide} aria-label={wide ? 'Give the terminal more room' : 'Give the browser more room'} title={wide ? 'Give the terminal more room' : 'Give the browser more room'} data-testid="view-size"><Icon name="fit" /></button>}
-          {onClose && <button className="icon-btn" onClick={onClose} aria-label="Close the browser" title={driving ? 'Hand back and close' : 'Close the browser'} data-testid="view-close"><Icon name="x" /></button>}
+          {onClose && <button className="icon-btn bv-close" onClick={onClose} aria-label="Close the browser" title={driving ? 'Hand back and close' : 'Close the browser'} data-testid="view-close"><Icon name="x" /></button>}
         </span>
       </header>
       <div ref={stage} className="bv-stage" style={{ '--bv-shape': String(shape) } as React.CSSProperties} tabIndex={driving ? 0 : -1} role="group"
@@ -187,31 +229,55 @@ export function BrowserView({ session: s, onClose, wide, onWide }: {
           if (key !== null) for (const k of sameKey(down.current, key)) { down.current.delete(k); act({ k: 'key', down: false, key: k }); }
         }}
         onPaste={(e) => { if (!driving) return; e.preventDefault(); for (const ev of textOf(e.clipboardData.getData('text'))) act(ev); }}>
+        <div ref={place} className="bv-place" data-zoomed={large || undefined} data-testid="view-place">
         <canvas ref={canvas} className="bv-picture" width={1280} height={800} aria-hidden="true" data-testid="view-canvas"
+          style={large ? { transform: `translate(${zoom.x * 100}%, ${zoom.y * 100}%) scale(${zoom.z})` } : undefined}
           onContextMenu={(e) => { if (driving) e.preventDefault(); }}
           onPointerDown={(e) => {
-            if (!driving) return;
-            stage.current?.focus({ preventScroll: true });
-            if (e.pointerType === 'touch') { finger.current.down(e, Date.now()); return; }
+            const touched = e.pointerType === 'touch';
+            if (!driving && !touched) return;
+            if (driving) stage.current?.focus({ preventScroll: true });
+            if (touched) {
+              // Two fingers hold the picture itself, whoever drives: what the first one began (a tap, a drag) ends there, for good.
+              if (fingers.current.down(e.pointerId, e, e.currentTarget.getBoundingClientRect(), zoom, e.isPrimary)) { finger.current.cancel(); pan.current = null; }
+              else if (driving) finger.current.down(e, Date.now());
+              else pan.current = { clientX: e.clientX, clientY: e.clientY };
+              return;
+            }
             e.currentTarget.setPointerCapture?.(e.pointerId);
             const at = placeOf(e, e.currentTarget.getBoundingClientRect());
             act({ k: 'move', ...at });
             act({ k: 'down', ...at, button: buttonOf(e.button) });
           }}
           onPointerMove={(e) => {
-            if (!driving) return;
             const box = e.currentTarget.getBoundingClientRect();
-            if (e.pointerType !== 'touch') { act({ k: 'move', ...placeOf(e, box) }); return; }
-            const scroll = finger.current.move(e, box, page.current.width / (box.width || 1));
-            if (scroll) act(scroll);
+            if (e.pointerType !== 'touch') { if (driving) act({ k: 'move', ...placeOf(e, box) }); return; }
+            const held = fingers.current.move(e.pointerId, e, box, zoom, past());
+            if (held) { setZoom(held); return; }
+            if (driving) { const scroll = finger.current.move(e, box, page.current.width / (box.width || 1)); if (scroll) act(scroll); return; }
+            const from = pan.current;
+            if (!from) return;
+            // Only looking: one finger moves a picture larger than its place, as far as the finger went (at its own size there is nowhere to move it).
+            const dx = ((e.clientX - from.clientX) / (box.width || 1)) * zoom.z, dy = ((e.clientY - from.clientY) / (box.height || 1)) * zoom.z;
+            const room = past();
+            pan.current = { clientX: e.clientX, clientY: e.clientY };
+            setZoom((v) => settled({ z: v.z, x: v.x + dx, y: v.y + dy }, room));
           }}
           onPointerUp={(e) => {
-            if (!driving) return;
             const box = e.currentTarget.getBoundingClientRect();
-            if (e.pointerType === 'touch') { for (const ev of finger.current.up(box, Date.now())) act(ev); return; }
-            act({ k: 'up', ...placeOf(e, box), button: buttonOf(e.button) });
+            if (e.pointerType !== 'touch') { if (driving) act({ k: 'up', ...placeOf(e, box), button: buttonOf(e.button) }); return; }
+            fingers.current.up(e.pointerId);
+            pan.current = null;
+            // A click, if the finger began in this hold and stayed where it went down: a hold that began or ended under it left it nothing (above).
+            for (const ev of finger.current.up(box, Date.now())) act(ev);
           }}
-          onPointerCancel={() => finger.current.cancel()} />
+          onPointerCancel={(e) => { fingers.current.up(e.pointerId); pan.current = null; finger.current.cancel(); }} />
+        {touch && (phase === 'live' || phase === 'held') && (
+          // Its keys are its own while the owner drives: none of them goes to the watched page. While they look, a key is the page's that holds the view (Esc closes it).
+          <button ref={zoomer} type="button" className="bv-zoom" onClick={() => setZoom((v) => (v.z > 1 ? FIT : zoomed(FIT, ZOOM_STEP, { x: 0.5, y: 0.5 }, { x: 0.5, y: 0.5 })))} onKeyDown={driving ? (e) => e.stopPropagation() : undefined}
+            aria-label={large ? 'Fit: show the whole page again' : 'Zoom: make the page larger'} data-testid="view-zoom">{large ? 'Fit' : 'Zoom'}</button>
+        )}
+        </div>
         {words && (
           <div className="bv-empty" role="status" data-testid="view-empty">
             <Icon name="globe" size={26} />
