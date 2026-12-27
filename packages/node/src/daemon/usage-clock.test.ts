@@ -14,11 +14,11 @@ const EVERY = 900_000, NOW = Date.parse('2026-01-01T12:00:00Z');
 function world(t: { mock: { timers: { enable(o: { apis: ['Date']; now: number }): void; setTime(ms: number): void } } }, ids: string[]) {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const accounts = ids.map((id) => ({ id, status: 'ready', email: null, usage: null }) as unknown as AccountInfo);
-  const w = { accounts, read: [] as string[], failures: [] as Array<[string, number]>, occupied: new Set<string>(), broken: new Set<string>(), down: false, gate: null as Promise<void> | null };
+  const w = { accounts, read: [] as string[], failures: [] as Array<[string, number]>, occupied: new Set<string>(), broken: new Set<string>(), found: null as string | null, down: false, gate: null as Promise<void> | null };
   const clock = new UsageClock({
     accounts: () => w.accounts, occupied: (id) => w.occupied.has(id), shuttingDown: () => w.down,
     check: async (id) => { w.read.push(id); await w.gate; if (w.broken.has(id)) throw new Error('usage panel did not render'); },
-    failed: async (id, _, times) => { w.failures.push([id, times]); },
+    failed: async (id, _, times) => { w.failures.push([id, times]); if (w.found) w.accounts = w.accounts.map((a) => ({ ...a, email: w.found })); },
   }, EVERY);
   const after = async (min: number) => { t.mock.timers.setTime(NOW + min * 60_000); w.read = []; await clock.look(); return w.read; };
   return { w, clock, after };
@@ -156,4 +156,77 @@ test('an account is removed also while Fleet reads its usage by itself, and noth
   await assert.rejects(d.removeAccount('acc_2'), /running sessions/);
   c.runs[2].end(1);
   await assert.rejects(asked);
+});
+
+test('one that a failed reading found logged in as somebody else is read at the next look, and only that once', async (t) => {
+  const { w, after } = world(t, ['a']);
+  w.broken.add('a');
+  assert.deepEqual(await after(0), ['a']);
+  w.found = 'b@example.com';
+  assert.deepEqual(await after(15), ['a']);
+  assert.deepEqual(await after(16), ['a']);
+  assert.deepEqual(await after(17), []);
+});
+
+/** A routine check of acc_1 that has typed /usage and waits for its panel, with a transcript of it on the disk; `looks`: how often its screen was read. */
+async function waiting(c: ReturnType<typeof computer>, d: Awaited<ReturnType<ReturnType<typeof computer>['node']>>) {
+  const look = d.accounts.usage.look();
+  await until(() => c.runs.length > 0);
+  c.runs[0].prints(BOX);
+  await until(() => c.runs[0].written.includes('\r'));
+  const s = [...d.sessions.values()].find((x) => x.info.role === 'probe')!, kept = transcriptPath(d.accounts.must('acc_1').configDir, s.info.cwd, s.id), screen = s.screen.bind(s), n = { looks: 0 };
+  s.screen = () => { n.looks++; return screen(); };
+  fs.mkdirSync(path.dirname(kept), { recursive: true });
+  fs.writeFileSync(kept, 'x');
+  return { look, kept, n };
+}
+
+test('a check that waits for its panel is over once its claude is, when the account is removed', { timeout: 160_000 }, async (t) => {
+  const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 }), w = await waiting(c, d);
+  await until(() => w.n.looks > 0);
+  const before = w.n.looks;
+  await d.removeAccount('acc_1');
+  assert.ok(w.n.looks - before < 10, `${w.n.looks - before} more looks at a screen that is gone`);
+  await until(() => c.runs.length > 1);
+  c.runs[1].end(1);
+  await w.look;
+});
+
+test('a node that goes down while a check waits for its panel leaves no transcript of it', { timeout: 160_000 }, async (t) => {
+  const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 }), w = await waiting(c, d);
+  await d.shutdown();
+  assert.equal(fs.existsSync(w.kept), false);
+  await w.look;
+  assert.deepEqual(c.events.filter((e) => e.kind === 'account.usage.unread'), []);
+});
+
+test('a transcript that cannot be deleted does not undo what was read', { timeout: 160_000 }, async (t) => {
+  const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 });
+  t.mock.method(console, 'error', () => undefined);
+  const asked = d.probeAccount('acc_1');
+  await until(() => c.runs.length > 0);
+  c.runs[0].prints(BOX);
+  await until(() => c.runs[0].written.includes('\r'));
+  t.mock.method(fs, 'rmSync', () => { throw new Error('EBUSY'); });
+  c.runs[0].prints(PANEL);
+  assert.equal((await asked).usage?.weekPct, 72);
+  t.mock.restoreAll();
+});
+
+test('a reader on the account refuses its removal also beside a check of Fleet\'s own, and goes on', { timeout: 160_000 }, async (t) => {
+  const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 });
+  Object.assign(d.accounts, { platform: 'linux' }); // refused on Windows; its claude is the stub here
+  const look = d.accounts.usage.look();
+  await until(() => c.runs.length > 0);
+  const answer = d.accounts.read('acc_1', 'text');
+  answer.catch(() => undefined);
+  await until(() => c.runs.length > 1);
+  await assert.rejects(d.removeAccount('acc_1'), /running sessions/);
+  assert.equal([...d.sessions.values()].filter((s) => s.pty).length, 2, 'neither was ended');
+  c.runs[1].end(1);
+  await assert.rejects(answer);
+  c.runs[0].end(1);
+  await until(() => c.runs.length > 2);
+  c.runs[2].end(1);
+  await look;
 });

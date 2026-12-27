@@ -19,6 +19,8 @@ import { UsageClock } from './usage-clock.ts';
 const ASKED_MS = 5000;
 /** How long a login check has to end by itself as the node goes down, before it is killed. */
 const ENDS_MS = 1000;
+/** How long a node that goes down waits, at most, for a hidden session's run to be over once its claude has ended. */
+const OVER_MS = 5000;
 
 export interface AccountHost {
   nodeId(): string;
@@ -38,7 +40,9 @@ export interface AccountHost {
 
 export class AccountBook {
   private readonly accounts = new Map<string, AccountInfo>();
-  private readonly probing = new Map<string, { run: Promise<AccountInfo>; routine: boolean }>();
+  private readonly probing = new Map<string, { run: Promise<AccountInfo>; routine: boolean; session?: ManagedSession }>();
+  /** Every hidden session's run, until what it leaves is deleted. */
+  private readonly hiding = new Set<Promise<unknown>>();
   /** Reads every account's usage by itself (ADR-043). */
   readonly usage: UsageClock;
   private reading = false;
@@ -57,7 +61,7 @@ export class AccountBook {
   constructor(private readonly host: AccountHost, private readonly platform: NodeJS.Platform = process.platform, usageCheckMs = 0) {
     this.usage = new UsageClock({
       accounts: () => this.list(),
-      occupied: (id) => this.removing.has(id) || host.sessions().some((s) => s.info.accountId === id && (s.info.role === 'login' || s.info.role === 'probe') && s.pty),
+      occupied: (id) => host.sessions().some((s) => s.info.accountId === id && (s.info.role === 'login' || s.info.role === 'probe') && s.pty),
       check: (id) => this.probe(id, true),
       failed: (id, error, times) => this.unread(id, error, times),
       shuttingDown: () => host.shuttingDown(),
@@ -128,9 +132,10 @@ export class AccountBook {
     const known = this.must(id);
     if (n < (this.heard.get(id) ?? 0) || (starting && !st.loggedIn)) return known;
     this.heard.set(id, n);
-    const status = statusAfterAuth(known, st.loggedIn), { email, event } = loginAfterAuth(known, st);
+    const { email, event } = loginAfterAuth(known, st), status = statusAfterAuth(known, st.loggedIn);
+    // What was read is about the login before. That it is out of usage stays until it is read again, at the next look: a notice may just have said so.
     if (event) this.host.emit(null, event.kind, event.data, id);
-    return this.publish({ ...known, status, email, plan: st.plan, loginExpiresAt: st.loginExpiresAt });
+    return this.publish({ ...known, ...(event ? { usage: null } : {}), status, email, plan: st.plan, loginExpiresAt: st.loginExpiresAt });
   }
 
   /**
@@ -180,11 +185,14 @@ export class AccountBook {
     const inflight = this.probing.get(id);
     // Asked for by somebody while Fleet's own runs: it is theirs, and brings the account back as theirs does.
     if (inflight) { inflight.routine &&= routine; return inflight.run; }
-    const how = { routine }, configDir = this.accounts.get(id)?.configDir;
+    const how: { routine: boolean; session?: ManagedSession } = { routine }, configDir = this.accounts.get(id)?.configDir;
     const run = this.hidden(id, 'probe', { quiet: routine }, async (s) => {
-      if (this.removing.has(id)) throw new Error('the account is being removed');
+      how.session = s;
       return this.applyUsage(id, usageFromProbe(await readUsagePanel(s)), how.routine);
-    }, (s) => { if (configDir) dropTranscript(s, configDir); });
+    }, (s) => {
+      // What was read counts, also where a file of it cannot be deleted now (on Windows another program may hold it).
+      try { if (configDir) dropTranscript(s, configDir); } catch (e) { console.error(`[fleet-node] ${s.info.name}: its transcript stays: ${e instanceof Error ? e.message : String(e)}`); }
+    });
     this.probing.set(id, Object.assign(how, { run }));
     run.then(() => this.usage.read(id)).finally(() => this.probing.delete(id)).catch(() => undefined);
     return run;
@@ -206,14 +214,29 @@ export class AccountBook {
     // `claude` that holds other people's words on its screen. Refused before anything starts: the hub asks the next computer.
     if (this.platform === 'win32') throw new Error('this computer runs Windows, where Fleet starts no reader: another computer has to read it');
     if (this.reading) throw new Error('a reader is already running on this computer');
+    const { configDir } = this.must(id);
     this.reading = true;
     try {
-      return { answer: await this.hidden(id, 'reader', { model, sealed: true }, (s) => readerAnswer(s, text), (s) => dropTranscript(s, this.must(id).configDir)) };
+      return { answer: await this.hidden(id, 'reader', { model, sealed: true }, (s) => readerAnswer(s, text), (s) => dropTranscript(s, configDir)) };
     } finally { this.reading = false; }
   }
 
   /** Runs `use` on a session nobody sees, in an empty folder of its own, and ends it whatever happens. */
-  private async hidden<T>(id: string, what: 'probe' | 'reader', o: { model?: string; sealed?: boolean; quiet?: boolean }, use: (s: ManagedSession) => Promise<T>, after?: (s: ManagedSession) => void): Promise<T> {
+  private hidden<T>(...of: Parameters<typeof this.hide<T>>): Promise<T> {
+    const run = this.hide(...of);
+    this.hiding.add(run);
+    void run.catch(() => undefined).then(() => this.hiding.delete(run));
+    return run;
+  }
+
+  /** The node goes down and its sessions have ended: what the hidden ones leave is deleted before the process is over. */
+  async over(): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([Promise.allSettled(this.hiding), new Promise<void>((r) => { timer = setTimeout(r, OVER_MS); })]);
+    clearTimeout(timer);
+  }
+
+  private async hide<T>(id: string, what: 'probe' | 'reader', o: { model?: string; sealed?: boolean; quiet?: boolean }, use: (s: ManagedSession) => Promise<T>, after?: (s: ManagedSession) => void): Promise<T> {
     if (this.host.shuttingDown()) throw new Error('node is shutting down');
     const a = this.must(id);
     if (a.status === 'needs-login') throw new Error(`account ${a.name} needs login`);
@@ -262,18 +285,18 @@ export class AccountBook {
   /** Refused while a session runs there. A check of Fleet's own that nobody asked for is none: the owner sees it nowhere, so it is ended and waited for. */
   async remove(id: string): Promise<{ ok: true }> {
     this.must(id);
-    const own = this.probing.get(id), checks = (s: ManagedSession) => Boolean(own?.routine) && s.info.role === 'probe';
-    const refuseBusy = (but: (s: ManagedSession) => boolean) => {
-      if (this.host.sessions().some((s) => s.info.accountId === id && (s.pty || s.handingOff) && !but(s))) throw new Error('account has running sessions');
+    const own = this.probing.get(id), check = own?.routine ? own.session : undefined;
+    const refuseBusy = (but?: ManagedSession) => {
+      if (this.host.sessions().some((s) => s.info.accountId === id && (s.pty || s.handingOff) && s !== but)) throw new Error('account has running sessions');
     };
-    refuseBusy(checks);
-    if (own?.routine) {
+    refuseBusy(check);
+    if (own && check) {
       this.removing.add(id);
       try {
-        await Promise.all(this.host.sessions().filter((s) => s.info.accountId === id && checks(s)).map((s) => this.end(s)));
+        await this.end(check);
         await own.run.catch(() => undefined);
       } finally { this.removing.delete(id); }
-      refuseBusy(() => false);
+      refuseBusy();
     }
     const a = this.must(id);
     for (const s of this.host.sessions()) if (s.info.accountId === id) this.host.forget(s.id);

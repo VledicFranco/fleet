@@ -191,10 +191,7 @@ export class Daemon implements RpcTarget {
     this.link.connect();
   }
 
-  /**
-   * Graceful stop: stop every process (and what it started) but keep their persisted state "running" so
-   * the next start resumes them. Idempotent; never rejects.
-   */
+  /** Graceful stop: every process ends, and what it started; their persisted state stays "running", so the next start resumes them. Idempotent; never rejects. */
   shutdown(): Promise<void> {
     if (this.shutdownPromise) return this.shutdownPromise;
     this.shuttingDown = true;
@@ -205,7 +202,7 @@ export class Daemon implements RpcTarget {
       this.browsers.stop();
       safely('persist', () => this.flushPersist());
       this.link?.close();
-      await Promise.allSettled([this.worktrees.end(), this.accounts.endChecks(), ...[...this.sessions.values()].map((s) => s.stop({ replacing: true }))]);
+      await Promise.allSettled([this.worktrees.end(), this.accounts.endChecks(), ...[...this.sessions.values()].map((s) => s.stop({ replacing: true }))]).then(() => this.accounts.over());
       for (const t of this.sendTimers.values()) clearTimeout(t);
       this.sendTimers.clear();
       safely('persist', () => this.flushPersist());

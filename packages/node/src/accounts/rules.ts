@@ -6,6 +6,9 @@ import { depletedUntil, isExhausted, mergeUsage } from '@fleet/claude';
 
 export type AccountEvent = { kind: 'account.depleted' | 'account.recovered' | 'account.login.changed'; data: Record<string, unknown> };
 
+/** Why an account is depleted that its own figures had used up; any other reason is a notice's words. */
+const SPENT = 'usage at 100%';
+
 /** After `claude auth status`: logged out is needs-login; a first or renewed login is ready, or depleted if spent. */
 export function statusAfterAuth(a: AccountInfo, loggedIn: boolean): AccountStatus {
   if (!loggedIn) return 'needs-login';
@@ -38,10 +41,10 @@ export function afterUsage(a: AccountInfo, u: Usage, now = new Date(), routine =
     else if (status !== 'depleted') {
       status = 'depleted';
       until = depletedUntil(usage, now);
-      depletedReason = 'usage at 100%';
+      depletedReason = SPENT;
       event = { kind: 'account.depleted', data: { reason: depletedReason, until } };
     }
-  } else if (status === 'depleted' && u.source === 'probe' && (!routine || isExhausted(a.usage))) {
+  } else if (status === 'depleted' && u.source === 'probe' && (!routine || depletedReason === SPENT || isExhausted(a.usage))) {
     status = 'ready'; until = null; depletedReason = null;
     event = { kind: 'account.recovered', data: { reason: 'probe shows headroom' } };
   }

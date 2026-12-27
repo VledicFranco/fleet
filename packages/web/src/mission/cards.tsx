@@ -113,7 +113,8 @@ function Account({ c }: { c: Of<'account'> }) {
         {where && <span className="mc-word mc-where" title={where}>{where}</span>}
         {out ? <span className="mc-flag" title="Out of usage"><Icon name="clock" size={12} />{usageBack(a) && a.depletedUntil ? relTime(a.depletedUntil).replace(/^in /, '') : ''}<span className="sr">out of usage</span></span>
           : c.running > 0 && <span className="mc-flag" title="Sessions on it"><Icon name="terminal" size={12} />{c.running}</span>}
-        {!login && read && <span className="mc-age" title={`Usage ${read}`}>{read}</span>}
+        {/* Beside whose it is there is no room for it, or the name would go: from mid-way, and to who hears it, it is said. */}
+        {!login && read && !where && <span className="mc-age" title={`Usage ${read}`}>{read}</span>}
       </Head>
       {login
         ? <div className="mc-acts"><button className="btn btn-primary btn-small" disabled={c.tone === 'unknown' || (lost && !c.login)} onClick={() => (c.login ? navigate(sessionPath(c.login)) : void logInAccount(a.id))} data-testid={`card-login-${a.name}`}><Icon name="login" size={13} /> {c.login ? 'Continue login' : 'Log in'}</button></div>

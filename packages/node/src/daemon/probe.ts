@@ -7,7 +7,7 @@ import type { ManagedSession } from '../session/index.ts';
 import { sleep } from '../util.ts';
 
 export async function readUsagePanel(s: ManagedSession): Promise<ParsedUsage> {
-  const ready = await s.waitFor((i) => i.state === 'idle' || (i.state === 'gate' && i.gate !== 'trust') || i.state === 'exited', 45_000);
+  const ready = await s.waitFor((i) => i.state === 'idle' || (i.state === 'gate' && i.gate !== 'trust') || i.state === 'exited' || !s.pty, 45_000);
   if (!ready || s.info.state !== 'idle') throw new Error(`probe could not reach the prompt (state ${s.info.state}${s.info.gate ? `/${s.info.gate}` : ''})`);
   /** (A question of Claude Code's own can come to stand over its box: nothing typed here may answer it.) */
   const free = async () => { if (classifyScreen(await s.screen()).over) throw new Error('probe met a question over the prompt box'); };
@@ -21,6 +21,8 @@ export async function readUsagePanel(s: ManagedSession): Promise<ParsedUsage> {
   let prev = '';
   for (let i = 0; i < 60; i++) {
     await sleep(250);
+    // It ended: the account is being removed, or the node goes down. Nobody waits for a panel that cannot come.
+    if (!s.pty) throw new Error('claude ended before its usage panel was read');
     const text = await s.screen();
     const cur = classifyScreen(text).usagePanel ? parseUsagePanel(text) : null;
     const key = cur ? JSON.stringify(cur) : '';

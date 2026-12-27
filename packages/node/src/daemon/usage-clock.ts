@@ -51,19 +51,20 @@ export class UsageClock {
   }
 
   private async one(id: string): Promise<void> {
-    const failed = (this.last.get(id)?.failed ?? 0) + 1;
+    // Whom it was read as: a failure asks who is logged in there, and somebody else is read at once.
+    const failed = (this.last.get(id)?.failed ?? 0) + 1, login = this.host.accounts().find((a) => a.id === id)?.email ?? null;
     try {
       await this.host.check(id);
-      this.note(id, 0);
+      this.note(id, 0, login);
     } catch (e) {
       if (this.host.shuttingDown()) return;
       await this.host.failed(id, e instanceof Error ? e.message : String(e), failed).catch(() => undefined);
-      this.note(id, failed);
+      this.note(id, failed, login);
     }
   }
 
-  private note(id: string, failed: number): void {
+  private note(id: string, failed: number, login?: string | null): void {
     const a = this.host.accounts().find((x) => x.id === id);
-    if (a) this.last.set(id, { at: Date.now(), failed, login: a.email ?? null });
+    if (a) this.last.set(id, { at: Date.now(), failed, login: login === undefined ? a.email ?? null : login });
   }
 }

@@ -40,6 +40,8 @@ test('H-14 AC-1: from mid-way a session says its account, and an account what is
   const [read] = cardsOf([account('personal', 'laptop', { weekPct: 38, observedAt: after(-240_000) })]);
   assert.match((await said(read)).words, /^personalWeek 38%5 h —read 4m ago/);
   assert.equal((await said(read)).heard, 'personal: Week 38% used, read 4m ago. Open');
+  const two = cardsOf([account('p', 'laptop', { weekPct: 38, observedAt: after(-240_000) }), account('p', 'server', null)]);
+  assert.equal((await said(two[0])).words.split('read 4m ago').length - 1, 1, 'from near its head has the name and whose it is, and no room for more');
   const [spent, out, fresh] = cardsOf([account('a', 'laptop', { weekPct: 100, observedAt: after(-60_000) }, 'depleted'), account('b', 'laptop', { weekPct: 10 }, 'needs-login'), account('c', 'laptop', null)]);
   assert.deepEqual([(await said(spent)).heard, (await said(out)).heard, (await said(fresh)).heard], ['a: out of usage, Week 100% used, read 1m ago. Open', 'b: needs a login. Open', 'c: not measured. Open']);
   assert.match((await said(spent)).words, /^aWeek 100%5 h —out of usage/);
