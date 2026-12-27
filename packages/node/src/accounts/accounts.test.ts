@@ -108,6 +108,11 @@ test('ADR-043: a check nobody asked for brings back only an account whose own fi
   const early = acc({ status: 'depleted', depletedUntil: '2026-01-04T00:00:00.000Z', depletedReason: 'usage at 100%', usage: { weekPct: 3, observedAt: '2026-01-01T11:45:00Z', source: 'statusline' } });
   assert.deepEqual(read(early, 3, true), ['ready', null, 'account.recovered'], 'a statusline of a session there had it lower already');
   assert.deepEqual(read({ ...known(), usage: null, depletedReason: 'usage at 100%' }, 3, true), ['ready', null, 'account.recovered'], 'used up was the login before, whose figures are gone');
+  const told = { ...known(), depletedReason: "You've hit your weekly limit" };
+  const drawn = afterUsage(told, { weekPct: 3, observedAt: now.toISOString(), source: 'statusline' }, now).account;
+  assert.equal(drawn.status, 'depleted', 'a statusline brings none back');
+  assert.deepEqual(read(drawn, 3, true), ['ready', null, 'account.recovered'], 'also where a notice had said it as well');
+  assert.deepEqual([statusAfterAuth({ ...model, status: 'needs-login' }, true, now.getTime()), statusAfterAuth({ ...model, status: 'needs-login' }, true, now.getTime() + 3_600_000)], ['depleted', 'ready'], 'a login of the same person ends no limit before its time');
   assert.deepEqual(read(model, 60, true), ['depleted', '2026-01-01T12:05:00.000Z', null], 'perhaps at a limit no figure is about');
   assert.deepEqual(read(model, 60, false), ['ready', null, 'account.recovered'], 'the owner asked');
   assert.deepEqual(read(known(), 100, true), ['depleted', '2026-01-04T00:00:00.000Z', null], 'where the end is known it stays');

@@ -19,7 +19,7 @@
 3. **An account at work is read all the same,** in a session of its own: no session there is touched, typed into or waited for. Its statusline goes on telling in between.
 4. **Out of usage, it is read as often.** Still used up, the guessed hour begins anew, so it is not called ready in between. With usage left it is ready at once, but only where its own figures had it used up. One that a notice of Claude Code's stopped below 100%
    may be at a limit no figure is about (a model's own): it waits for its reset time, as before, or for the owner's own check.
-5. **Not read:** an account that needs a login, or whose login is not known yet; one with a login open, or with a hidden session of Fleet's own still running, so one that would not end is never joined by a second. Logged in, or logged in as somebody else, it is read within 15 seconds; the figures of the login before are dropped at once, and that they were used up with that reading.
+5. **Not read:** an account that needs a login, or whose login is not known yet; one with a login open, or with a hidden session of Fleet's own still running, so one that would not end is never joined by a second. Logged in, or logged in as somebody else, it is read within 15 seconds; the figures of the login before are dropped at once, and that they were used up with that reading, or at once where Fleet saw it logged out in between.
 6. **A computer that is off reads nothing.** The page keeps the last figure until its window is over, and says when it was read.
 7. **A failure** (no network, a panel that does not come, a changed screen) is tried again after 15, 30 and then every 60 minutes. The first of a row is said on the timeline (`account.usage.unread`), and each asks `claude auth status`, so a login that ran out shows as one, which only the owner can mend.
 8. **It is on no timeline, and leaves no conversation.** What such a session does is sent as no event. What it finds is: an account out of usage, or back. A transcript that Claude Code kept under its id is deleted, as a reader's is.
@@ -32,6 +32,7 @@
 - **Asking Anthropic's usage address with the account's token:** P-3 and P-4 forbid it.
 
 ## Consequences
+- With `FLEET_USAGE_CHECK_MS` at its longest, an hour, the guessed hour can end some seconds before the next reading: such an account is then called ready for that moment.
 - For some seconds a check takes memory: a computer at the owner's memory limit can refuse a new worker meanwhile, and says it is a short check of Fleet's own. An update of the node waits for it to end.
 - A statusline drawn again by an idle session can put an older figure over a newer reading, until the next one: 15 minutes at most.
 - The figures depend on Claude Code's `/usage` screen. Where a new version draws it otherwise, the page says the reading is old, and the timeline that it failed.

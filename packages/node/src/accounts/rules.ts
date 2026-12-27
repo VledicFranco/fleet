@@ -15,10 +15,10 @@ const SPENT = 'usage at 100%';
  */
 export const underNewLogin = (a: AccountInfo): AccountInfo => ({ ...a, usage: null, ...(a.status === 'depleted' ? { depletedReason: SPENT } : { depletedUntil: null, depletedReason: null }) });
 
-/** After `claude auth status`: logged out is needs-login; a first or renewed login is ready, or depleted if spent. */
-export function statusAfterAuth(a: AccountInfo, loggedIn: boolean): AccountStatus {
+/** After `claude auth status`: logged out is needs-login; a first or renewed login is ready, or depleted if spent or stopped until later. */
+export function statusAfterAuth(a: AccountInfo, loggedIn: boolean, now = Date.now()): AccountStatus {
   if (!loggedIn) return 'needs-login';
-  if (a.status === 'needs-login' || a.status === 'unknown') return isExhausted(a.usage) ? 'depleted' : 'ready';
+  if (a.status === 'needs-login' || a.status === 'unknown') return isExhausted(a.usage) || Date.parse(a.depletedUntil ?? '') > now ? 'depleted' : 'ready';
   return a.status;
 }
 
@@ -53,6 +53,9 @@ export function afterUsage(a: AccountInfo, u: Usage, now = new Date(), routine =
   } else if (status === 'depleted' && u.source === 'probe' && (!routine || depletedReason === SPENT || isExhausted(a.usage))) {
     status = 'ready'; until = null; depletedReason = null;
     event = { kind: 'account.recovered', data: { reason: 'probe shows headroom' } };
+  } else if (status === 'depleted' && isExhausted(a.usage)) {
+    // A statusline draws usage left over the figures that had it used up: they are gone, that it was them is kept, for the next check to bring it back.
+    depletedReason = SPENT;
   }
   return { account: { ...a, usage, status, depletedUntil: until, depletedReason }, event };
 }
