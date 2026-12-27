@@ -96,7 +96,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     // of it is judged as one of a session with that profile is (Hub.relaunchRefused). Anyone but the owner joins only
     // where they may act on that session, and no session in that browser holds a secret closed to agents (rules/views.ts hostRefusal).
     const host = wants.browser?.join === undefined ? undefined : hub.sessions.get(wants.browser.join);
-    const joined = wants.browser?.join === undefined ? null : joinRefusal(c.actor, host, nodeId, hub.views.can(nodeId), hostFacts(hub, host));
+    const joined = wants.browser?.join === undefined ? null : joinRefusal(c.actor, host, nodeId, hub.views.can(nodeId), hostFacts(hub, host), host !== undefined && hub.unread.since(host));
     if (joined) throw new HttpError(joined.status, joined.error);
     const chosen = host?.browser?.profile ?? profile;
     const lock = profile === null ? null : `${nodeId}\u0000${profileKey(profile)}`;

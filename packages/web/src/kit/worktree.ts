@@ -20,7 +20,7 @@ const REBUILT = 'Folders that git ignores and one command rebuilds (node_modules
 
 /** When a removed session's copy goes with it, and with what, in full: the tooltip of whatever says that
  *  it goes. New session says the least of it in sight once a copy is asked for, for a phone has no tooltip. */
-export const COPY_GOES = `only when git shows nothing uncommitted in it and its work is in the main checkout's branch. ${REBUILT} Otherwise it stays, and Fleet says where and why.`;
+export const COPY_GOES = `only when git shows nothing uncommitted in it and its work is in the main checkout's branch. ${REBUILT} Otherwise it stays, as it does while it holds any other file git ignores, such as the pages its browser opened, and Fleet says where and why.`;
 
 /** The Remove button's title for a session in a worktree of its own; undefined for any other. */
 export function removeTitle(s: Pick<SessionInfo, 'worktree'>): string | undefined {

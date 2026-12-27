@@ -114,7 +114,7 @@ export function lookRefusal<T extends Browsing>(actor: Actor, s: T, find: (id: s
  * owner always. Anyone else only in a browser they could have been given (an isolated one the owner has not held since
  * it opened, or a profile open to agents), of a session they may act on as arbitration judges every other act (the
  * supervisor needs the drive grant, and never while the owner is at work there; her own browser she shares without
- * one, but not while the owner holds it), where no session in that browser holds a vault secret the owner closed to
+ * one, never while the owner holds it, and as any isolated one not once they have), where no session in that browser holds a vault secret the owner closed to
  * agents: a login made with one may be open there (503 while the vault is shut: which are held cannot be told).
  */
 export function hostRefusal(actor: Actor, target: Host, f: HostFacts): SpawnRefusal | null {
@@ -122,8 +122,10 @@ export function hostRefusal(actor: Actor, target: Host, f: HostFacts): SpawnRefu
   const profile = target.browser?.profile ?? null;
   if (profile === null && target.browsing?.touched) return { status: 403, error: 'the owner has had their hands in that session\'s browser, so it may hold a login of theirs: a helper there is theirs to start' };
   if (profileRefusal(actor, profile, profile === null ? null : f.record(profile), f.her)) return { status: 403, error: `that session works in the browser profile ${profile}, which the owner has not opened to agents (${f.her} may join a session with a fresh browser)` };
-  // Her own browser is hers to share: a supervisor session has no grant to give, so none is asked. The owner's words to her are the order itself,
-  // not them at work there: only their hold of that browser is.
+  // Her own browser is hers to share: a supervisor session has no grant to give, so none is asked, and the owner's words to her are the order
+  // itself, not them at work there; their hold of that browser is. On an isolated one, as hers is when the hub starts her, a hold comes with
+  // `touched` and is closed above until she starts again, so this line is reached only for a browser of hers on a named profile, which no
+  // start gives her today.
   const hers = actor === 'supervisor' && target.role === 'supervisor';
   if (hers && target.browsing?.held) return { status: 409, error: 'the owner holds that browser: a helper in it waits until they hand it back' };
   const may = hers ? { verdict: 'ok' as const } : arbitrate(actor, target, f.humanActive, 'act', f.driveAll);
@@ -140,11 +142,15 @@ export function hostRefusal(actor: Actor, target: Host, f: HostFacts): SpawnRefu
 /**
  * Whether a session started by `actor` on `nodeId` may work in the browser of `target` (`browser.join`, ADR-040): that
  * session is known (404), runs on the same computer, has not ended, has a browser and that browser is its own, and its
- * computer shares browsers (`views`) (409 each). Then whether `actor` may work there at all: hostRefusal.
+ * computer shares browsers (`views`) (409 each). Then whether `actor` may work there at all: hostRefusal. `unread`:
+ * its computer tells of that session now in a way this hub cannot read, so what the hub has of it may be over, and
+ * nobody but the owner is put there on it (503).
  */
-export function joinRefusal(actor: Actor, target: Host | undefined, nodeId: string, views: boolean, f: HostFacts): SpawnRefusal | null {
+export function joinRefusal(actor: Actor, target: Host | undefined, nodeId: string, views: boolean, f: HostFacts, unread = false): SpawnRefusal | null {
   if (!target) return { status: 404, error: 'there is no such session to join' };
   if (target.nodeId !== nodeId) return { status: 409, error: 'a session joins the browser of one on its own computer, and that session runs on another' };
+  // Before anything is read off it: whether it has ended or has a browser may be over too.
+  if (unread && actor !== 'human') return { status: 503, error: `this hub cannot read what its computer tells of that session now, so whether ${f.her} may work in its browser cannot be told: a helper there is the owner's to start` };
   if (target.state === 'exited') return { status: 409, error: 'that session has ended, and its browser with it' };
   if (!target.browser) return { status: 409, error: 'that session has no browser to join' };
   if (target.browser.join !== undefined) return { status: 409, error: `that session works in the browser of session ${target.browser.join}: join that one` };
@@ -160,12 +166,13 @@ export function joinRefusal(actor: Actor, target: Host | undefined, nodeId: stri
  * it joined has ended, or has no browser just now (one that could not be made ready is there again at its next start),
  * its grant and the secrets held there are judged all the same: the helper is in its browser as soon as there is one,
  * and nobody is asked then. Only the owner's hands are not: they ended with that browser. `unread`: its computer
- * tells of that session in a way this hub cannot read, so it may run and none of this can be told (503).
+ * tells of that session now in a way this hub cannot read, known from before or not: it may run, what the hub last read
+ * of it may be over, and none of this can be told (503).
  * Where that session is gone, or itself works in another's browser, there is nothing to join.
  */
 export function rejoinRefusal(actor: Actor, host: Host | undefined, f: HostFacts, unread = false): SpawnRefusal | null {
   if (actor !== 'supervisor') return null;
-  if (!host) return unread ? { status: 503, error: `this hub cannot read what its computer tells of the session whose browser it joined, so whether ${f.her} may work there cannot be told: the owner starts it again` } : null;
-  if (host.browser?.join !== undefined) return null;
+  if (unread) return { status: 503, error: `this hub cannot read what its computer tells of the session whose browser it joined, so whether ${f.her} may work there cannot be told: the owner starts it again` };
+  if (!host || host.browser?.join !== undefined) return null;
   return hostRefusal(actor, host.state === 'exited' || !host.browser ? { ...host, browsing: null } : host, f);
 }

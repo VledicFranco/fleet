@@ -35,7 +35,7 @@ test('N-7 AC-3: Remove says when its copy stays, and why', () => {
   assert.deepEqual(worktreeToast(fate({ fate: 'partly', reason: 'git removed part of it and gave up' })), { tone: 'warn', title: 'Part of its separate copy stays', body: `What is left is in ${at.path}. Git removed part of it and gave up.` });
   assert.equal(worktreeToast(fate({ reason: undefined }))?.body, `It is in ${at.path}, on ${at.branch}.`, 'kept without a reason still says where');
   assert.equal(worktreeToast(undefined), null, 'a session without one, or an older node: nothing to say');
-  assert.match(removeTitle({ worktree: { ...at, base: 'a'.repeat(40), repo: '/w/repo' } }) ?? '', /^Its separate copy \(fleet\/fix-1a2b3c4d\) goes with it only when git shows nothing uncommitted in it and its work is in the main checkout's branch\. Folders that git ignores .* go too, .*by hand\. Otherwise it stays, and Fleet says where and why\.$/);
+  assert.match(removeTitle({ worktree: { ...at, base: 'a'.repeat(40), repo: '/w/repo' } }) ?? '', /^Its separate copy \(fleet\/fix-1a2b3c4d\) goes with it only when git shows nothing uncommitted in it and its work is in the main checkout's branch\. Folders that git ignores .* go too, .*by hand\. Otherwise it stays, as it does while it holds any other file git ignores, such as the pages its browser opened, and Fleet says where and why\.$/);
   assert.equal(removeTitle({}), undefined);
 });
 

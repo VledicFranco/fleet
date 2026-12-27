@@ -244,7 +244,7 @@ test('ADR-040 §6: while the vault is not open, the supervisor starts no helper 
   } finally { await done(); }
 });
 
-test('ADR-040 §6: a handoff by the supervisor starts an ended helper again in a browser only as its start would be judged now: not once the owner had their hands in it, nor where she may no longer act, though that session has ended too; the hub\'s own rotation is never held back by that browser', async () => {
+test('ADR-040 §6: a handoff by the supervisor starts an ended helper again in a browser only as its start would be judged now: not once the owner had their hands in it, nor where she may no longer act, though that session has ended too; the hub\'s own rotation is held back by none of that', async () => {
   const helper = spawned({ id: 's-join', state: 'exited', grant: 'drive', browser: { profile: null, join: 's-n1' } });
   const { w, node, call, apiToken, done } = await viewWorld({ results: { 'session.handoff': { ...helper, state: 'idle', accountId: 'a3' } } });
   try {

@@ -366,7 +366,7 @@ test('N-7 AC-1, AC-2, AC-4: off by default; two sessions in one repository get t
   await expect(page.getByTestId('ns-worktree')).not.toBeChecked();
   await expect(page.getByTestId('ns-worktree-more')).toHaveCount(0);
   await page.getByTestId('ns-worktree').check();
-  await expect(page.getByTestId('ns-worktree-more'), 'what it takes and what goes with it, in sight').toContainText(/must be in a git repository\. .*node_modules.*by hand/);
+  await expect(page.getByTestId('ns-worktree-more'), 'what it takes and what goes with it, in sight').toContainText(/must be in a git repository\. .*node_modules.*by hand; any other file git ignores, such as the pages its browser opened, keeps it\./);
   await page.getByTestId('ns-name').fill('wt1');
   await page.screenshot({ path: test.info().outputPath('10-worktree-dialog.png'), animations: 'disabled' });
   await page.getByTestId('ns-submit').click();

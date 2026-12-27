@@ -4,17 +4,20 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
 import { until } from './world.testkit.ts';
-import { OBSERVED, spawned, TOUCHED, viewWorld } from './views.testkit.ts';
+import { JOIN, OBSERVED, spawned, TOUCHED, viewWorld } from './views.testkit.ts';
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Node = Awaited<ReturnType<typeof viewWorld>>['node'];
 const moves = (node: Node) => node.calls.filter((c) => c.method === 'session.handoff').length;
 
-test('ADR-040 §6, P-5: the hub\'s own rotation moves a helper that works in a browser on a named profile the owner has closed to agents since, though Lysica put it there: one that joined holds no profile, and is in that browser already', async () => {
+test('ADR-010 §7, ADR-040 §6: a helper Lysica put into a browser on a named profile is not started there again once the owner has closed that profile to agents, though it runs: the hub\'s own rotation leaves it as it is and says why, her handoff is refused, the owner\'s moves it; once the profile is open again the rotation moves it', async () => {
   const helper = spawned({ grant: 'drive', browser: { profile: 'gmail', join: 's-n1' }, spawnId: undefined });
   const { w, node, call, apiToken, done } = await viewWorld({ browser: { profile: 'gmail' }, results: { 'session.spawn': helper, 'session.handoff': { ...helper, accountId: 'a3' } } });
   try {
     const open = (agents: boolean) => call('POST', '/api/vault/profiles/n1/gmail', { body: { agents } });
+    const gaveUp = () => w.db.recentEvents(100).filter((e) => e.kind === 'rotation.unavailable');
+    const runsOut = (more: Partial<SessionInfo> = {}) => node.send({ t: 'session', session: { ...helper, state: 'limited', autoRotate: true, ...more } });
+    const hers = () => call('POST', '/api/sessions/s-new/handoff', { auth: apiToken, body: { accountId: 'a3' } });
     assert.equal((await open(true)).status, 200);
     node.session('idle', { browser: { profile: 'gmail' }, grant: 'drive' });
     await node.heard();
@@ -22,14 +25,31 @@ test('ADR-040 §6, P-5: the hub\'s own rotation moves a helper that works in a b
     assert.equal(started.status, 200, JSON.stringify(started.body));
     assert.equal(w.db.profiles.chosenBy('s-new'), 'supervisor');
     assert.equal((await open(false)).status, 200);
-    // It runs out, and rotates itself.
-    node.send({ t: 'session', session: { ...helper, state: 'limited', autoRotate: true } });
-    await until('the hub to move it', () => moves(node) === 1);
-    assert.equal(w.db.recentEvents(100).some((e) => e.kind === 'rotation.unavailable'), false, 'nothing gave up');
+    // It runs out, and would rotate by itself: the hub leaves it, and says why.
+    runsOut();
+    await until('the rotation to be refused', () => gaveUp().length === 1);
+    assert.match(String(gaveUp()[0]!.data?.reason), /chose this session's browser profile gmail, which the owner has not opened to agents/);
+    // Her own handoff of it, as it runs: refused as one of any session on that profile.
+    const refused = await hers();
+    assert.equal(refused.status, 403, JSON.stringify(refused.body));
+    assert.match(String((refused.body as { error?: string }).error), /gmail/);
+    // One whose computer did not know the joined session as it started reports no profile: the joined session's own counts.
+    runsOut({ browser: { profile: null, join: 's-n1' } });
+    await node.heard();
+    assert.equal((await hers()).status, 403);
+    assert.equal(moves(node), 0, 'its computer was never asked');
+    // The owner's handoff is theirs.
+    assert.equal((await call('POST', '/api/sessions/s-new/handoff', { body: { accountId: 'a3' } })).status, 200);
+    assert.equal(moves(node), 1);
+    // Open again: it runs out, and the hub moves it.
+    assert.equal((await open(true)).status, 200);
+    runsOut({ accountId: 'a3' });
+    await until('the hub to move it', () => moves(node) === 2);
+    assert.equal(gaveUp().length, 1, 'nothing gave up this time');
   } finally { await done(); }
 });
 
-test('ADR-040 §6: Lysica moves a helper of hers that runs to another account whatever happened since in the browser it works in, where it is already and stays; not while the owner holds that browser, and one that has ended only as its start would be judged now', async () => {
+test('ADR-040 §6: Lysica moves a helper of hers that runs to another account whatever the owner\'s hands did since in the isolated browser it works in, where it is already and stays; not while the owner holds that browser, and one that has ended only as its start would be judged now', async () => {
   const helper = spawned({ id: 's-join', state: 'limited', grant: 'drive', browser: { profile: null, join: 's-n1' } });
   const { node, call, apiToken, done } = await viewWorld({ results: { 'session.handoff': { ...helper, state: 'idle', accountId: 'a3' } } });
   try {
@@ -53,7 +73,7 @@ test('ADR-040 §6: Lysica moves a helper of hers that runs to another account wh
 
 test('ADR-040 §6: Lysica starts an ended helper again neither where the session it joined runs without a browser just now and she may no longer act there, nor where this hub cannot read what that session\'s computer tells of it', async () => {
   const helper = spawned({ id: 's-join', state: 'exited', grant: 'drive', browser: { profile: null, join: 's-n1' } });
-  const { node, call, apiToken, done } = await viewWorld({ results: { 'session.handoff': { ...helper, state: 'idle', accountId: 'a3' } } });
+  const { w, node, call, apiToken, done } = await viewWorld({ results: { 'session.handoff': { ...helper, state: 'idle', accountId: 'a3' } } });
   try {
     const hers = (id = 's-join') => call('POST', `/api/sessions/${id}/handoff`, { auth: apiToken, body: { accountId: 'a3' } });
     // Its automatic browser could not be made ready at this start: its next start has one again, and the helper is in it with nobody asked.
@@ -71,10 +91,57 @@ test('ADR-040 §6: Lysica starts an ended helper again neither where the session
     node.session('idle', { browser: null, grant: 'drive' });
     await node.heard();
     assert.equal((await hers()).status, 200, 'where she drives it, it starts, and finds a browser once there is one');
+    // One the hub read before and no longer can: what it has of it (on drive, untouched) may be over. By the stamps alone, never the clock:
+    // a telling it could not read that is older than what it read stands for nothing, one as new or newer for all.
+    const read = Date.parse(w.hub.sessions.get('s-n1')!.updatedAt);
+    const tells = async (updatedAt: number) => {
+      node.send({ t: 'session', session: { ...helper, state: 'exited' } });
+      node.send({ t: 'session', session: { ...spawned({ id: 's-n1', grant: 'drive', browser: { profile: null }, updatedAt: new Date(updatedAt).toISOString() }), state: 'a-state-of-tomorrow' } });
+      await node.heard();
+    };
+    await tells(read - 1);
+    assert.equal((await hers()).status, 200, 'what it read since stands');
+    await tells(read);
+    assert.equal((await hers()).status, 503, 'judged by no old record');
+    // Nor is a new helper of hers started there on it.
+    const before = node.calls.length;
+    const start = await call('POST', '/api/sessions', { auth: apiToken, body: JOIN });
+    assert.deepEqual([start.status, /cannot read what its computer tells of that session now/.test(String(start.body.error))], [503, true]);
+    assert.equal(node.calls.length, before, 'its computer was not asked');
   } finally { await done(); }
 });
 
-test('ADR-040 §6: Lysica starts a helper in her own browser right after the owner wrote to her: their words are the order itself, not them at work in her session; while they hold her browser it waits', async () => {
+test('ADR-010 §7, ADR-040 §6: a helper is on a profile only where the session it joined is: with that one gone it is in no browser and the hub moves it, though the profile it reported is closed; one this hub merely cannot read is there; and one that works in another\'s browser itself lends no profile', async () => {
+  // Never opened to agents, and nobody on record as having chosen it: closed, and counted as Lysica's choice.
+  const helper = spawned({ id: 's-join', grant: 'drive', browser: { profile: 'gmail', join: 's-n1' } });
+  const { w, node, call, apiToken, done } = await viewWorld({ browser: { profile: 'gmail' }, results: { 'session.handoff': { ...helper, accountId: 'a3' } } });
+  try {
+    const gaveUp = () => w.db.recentEvents(100).filter((e) => e.kind === 'rotation.unavailable').length;
+    const hers = (id: string) => call('POST', `/api/sessions/${id}/handoff`, { auth: apiToken, body: { accountId: 'a3' } });
+    const tells = (s: SessionInfo) => { node.send({ t: 'session', session: s }); return node.heard(); };
+    // One whose joined session this hub cannot read: that one is there, and its profile counts.
+    await tells({ ...spawned({ id: 's-odd', browser: { profile: 'gmail' } }), state: 'a-state-of-tomorrow' as SessionInfo['state'] });
+    await tells({ ...helper, id: 's-far', browser: { profile: 'gmail', join: 's-odd' } });
+    assert.equal((await hers('s-far')).status, 403);
+    // One whose joined session works in another's browser itself reports no profile, and is lent none.
+    node.session('idle', { browser: { profile: 'gmail', join: 's-else' }, grant: 'drive' });
+    await tells({ ...helper, id: 's-third', browser: { profile: null, join: 's-n1' } });
+    assert.equal((await hers('s-third')).status, 200);
+    // The session it joined is there: left as it is. Then removed: in no browser, and moved.
+    node.session('idle', { browser: { profile: 'gmail' }, grant: 'drive' });
+    await tells(helper);
+    await tells({ ...helper, state: 'limited', autoRotate: true });
+    await until('the rotation to be refused', () => gaveUp() === 1);
+    assert.equal(moves(node), 1, 'only the handoff above');
+    node.removed();
+    await tells(helper);
+    await tells({ ...helper, state: 'limited', autoRotate: true });
+    await until('the hub to move it', () => moves(node) === 2);
+    assert.equal(gaveUp(), 1);
+  } finally { await done(); }
+});
+
+test('ADR-040 §6: Lysica starts a helper in her own browser right after the owner wrote to her: their words are the order itself, not them at work in her session; once they have held her browser it is closed to her, as any isolated one', async () => {
   const lys = spawned({ id: 's-lys', name: 'Lysica', role: 'supervisor', browser: { profile: null } });
   const { w, node, call, apiToken, done } = await viewWorld({ results: { 'session.spawn': spawned({ browser: { profile: null, join: 's-lys' }, spawnId: undefined }) } });
   try {
@@ -86,9 +153,12 @@ test('ADR-040 §6: Lysica starts a helper in her own browser right after the own
     const started = await hers();
     assert.equal(started.status, 200, JSON.stringify(started.body));
     assert.equal(w.db.profiles.chosenBy('s-new'), null, 'an isolated browser has no chooser, joined or not: nothing of it is the owner\'s to close later');
-    node.send({ t: 'session', session: { ...lys, browsing: { site: 'forms.example', held: true } } });
-    await node.heard();
-    assert.deepEqual(await hers(), { status: 409, body: { error: 'the owner holds that browser: a helper in it waits until they hand it back' } });
+    // A hold, as a node tells it: with `touched`, which stays after the hand-back.
+    for (const held of [true, false]) {
+      node.send({ t: 'session', session: { ...lys, browsing: { site: 'forms.example', held, touched: true } } });
+      await node.heard();
+      assert.deepEqual(await hers(), { status: 403, body: { error: TOUCHED } }, `held ${held}`);
+    }
   } finally { await done(); }
 });
 

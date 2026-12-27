@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BROWSER_TOOLS, buildClaudeArgs, buildClaudeEnv, isDefaultConfigDir, buildSessionSettings } from './launch.ts';
+import { BROWSER_FILES, BROWSER_TOOLS, buildClaudeArgs, buildClaudeEnv, isDefaultConfigDir, buildSessionSettings } from './launch.ts';
 
 test('per-account config dirs are passed as CLAUDE_CONFIG_DIR; credentials-bearing env is stripped', () => {
   const env = buildClaudeEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'y', CLAUDECODE: '1', CLAUDE_CONFIG_DIR: '/elsewhere', GEMINI_API_KEY: 'g' }, '/data/accounts/acc_1', {}, '/home/me');
@@ -137,7 +137,18 @@ test('a session of Fleet is given no suggested prompt: grey words in its box can
 
 test('ADR-040: no session of Fleet, with a browser or without, takes a file in the folder a browser\'s server writes into for the project\'s instructions: a page names its downloads, CLAUDE.md among them', () => {
   const base = { hookUrl: 'http://127.0.0.1:1/hook/s', statuslineUrl: 'http://127.0.0.1:1/statusline/s', secret: 'x', nodeBin: '/usr/bin/node' };
-  for (const s of [buildSessionSettings(base), buildSessionSettings({ ...base, holdUrl: 'http://127.0.0.1:1/hold/s', holdTimeoutS: 210 })]) assert.deepEqual(s.claudeMdExcludes, ['**/.playwright-mcp/**']);
+  for (const s of [buildSessionSettings(base), buildSessionSettings({ ...base, holdUrl: 'http://127.0.0.1:1/hold/s', holdTimeoutS: 210 })]) assert.deepEqual(s.claudeMdExcludes, [...BROWSER_FILES]);
+});
+
+test('ADR-040: the folder is named under every letter case, with a stream\'s name after it, and under both shapes of short name Windows gives it: Claude Code holds a pattern against the path as a read spelled it', () => {
+  // Each pattern is «anywhere, a folder of this name, anything in it»; the name as a glob of letters, classes and `*`.
+  const names = BROWSER_FILES.map((p) => { const m = /^\*\*\/(.+)\/\*\*$/.exec(p); assert.ok(m, p); return new RegExp(`^${m[1].replace(/[.~]/g, '\\$&').replace(/\*/g, '[^/]*')}$`); });
+  const excluded = (folder: string) => names.some((n) => n.test(folder));
+  const spellings = ['.playwright-mcp', '.Playwright-MCP', '.PLAYWRIGHT-MCP', '.playwright-MCP', 'PLAYWR~1', 'playwr~1', 'PLAYWR~2', 'PLE94B~1', 'pl0a1f~2',
+    '.playwright-mcp::$INDEX_ALLOCATION', '.playwright-mcp:$I30:$INDEX_ALLOCATION', '.Playwright-Mcp::$index_allocation'];
+  for (const folder of spellings) assert.equal(excluded(folder), true, folder);
+  // What a project keeps its own instructions in stays: nothing here names a folder a project has for itself.
+  for (const folder of ['playwright-mcp', '.playwright', 'src', 'PLAYWR', 'docs~1', 'plan~1', 'PLUGIN~1', '.claude', 'packages']) assert.equal(excluded(folder), false, folder);
 });
 
 test('W-2 AC-3: a session with a browser has a second PreToolUse hook, of its browser\'s tools alone, at its own address and with its own limit; one without has none', () => {

@@ -54,6 +54,9 @@ test('ADR-040 §6: a helper in a session\'s browser acts in that session: the su
   assert.deepEqual([observed?.status, observed?.error], [403, 'Mira may not act on that session (session grant is observe-only), and a helper in its browser acts in it: the owner starts one there, or gives Mira that session to drive']);
   assert.equal(joinRefusal('supervisor', s('h', { grant: 'observe', browser: { profile: 'gmail' } }), 'n1', true, facts({}, ['gmail', true]))?.status, 403, 'an open profile is no grant to act there');
   assert.equal(joinRefusal('supervisor', s('h', { grant: 'observe' }), 'n1', true, facts({ driveAll: true })), null, 'the owner lets her drive every worker');
+  // What this hub has of that session may be over (its computer tells of it now in a way the hub cannot read): nobody but the owner is put there, whatever the old record says.
+  for (const old of [s('h'), s('h', { state: 'exited' }), s('h', { browser: null })]) assert.equal(joinRefusal('supervisor', old, 'n1', true, facts(), true)?.status, 503);
+  assert.equal(joinRefusal('human', s('h'), 'n1', true, facts(), true), null);
   assert.equal(joinRefusal('supervisor', s('h', { role: 'login' }), 'n1', true, facts({ driveAll: true }))?.status, 403);
   const busy = joinRefusal('supervisor', s('h'), 'n1', true, facts({ humanActive: true }));
   assert.deepEqual([busy?.status, busy?.error], [409, 'the owner is at work in that session: a helper in its browser waits until they are done']);
@@ -97,18 +100,23 @@ test('ADR-040 §6: the supervisor starts a session again in a browser it joined 
   assert.equal(again('supervisor', none(), { held: ['bank'], entries: [secret('bank', false)] })?.status, 403);
   // Its computer tells of it in a way this hub cannot read: it may run, and nothing of it can be judged.
   assert.deepEqual([again('supervisor', undefined, {}, true)?.status, /cannot read what its computer tells/.test(again('supervisor', undefined, {}, true)!.error)], [503, true]);
+  assert.equal(again('supervisor', s('h'), {}, true)?.status, 503, 'one the hub read before and no longer can: what it has of it may be over');
   assert.equal(again('system', undefined, {}, true), null);
   // Nothing to join: it starts, and finds no browser.
   for (const gone of [undefined, s('h', { browser: { profile: null, join: 'x' }, grant: 'observe' })]) assert.equal(again('supervisor', gone), null);
 });
 
-test('ADR-040 §6: the supervisor shares her own browser without a grant, which a supervisor session never has: not while the owner holds it, nor once they had their hands in it, nor with a secret closed to agents; the owner\'s words to her, which are the order itself, do not close it', () => {
+test('ADR-040 §6: the supervisor shares her own browser without a grant, which a supervisor session never has: not once the owner has held it, as its computer tells a hold, nor with a secret closed to agents; the owner\'s words to her, which are the order itself, do not close it', () => {
   const hers = (more: Partial<S> = {}, f: Partial<HostFacts> = {}) => hostRefusal('supervisor', s('lys', { role: 'supervisor', grant: 'observe', ...more }), facts(f));
   assert.equal(hers(), null);
   assert.equal(hostRefusal('supervisor', s('w', { grant: 'observe' }), facts())?.status, 403, 'a worker she only observes stays closed');
   assert.equal(hers({}, { humanActive: true }), null, 'they wrote to her within the last seconds');
-  const held = hers({ browsing: { site: 'bank.example', held: true } }, { humanActive: true });
-  assert.deepEqual([held?.status, held?.error], [409, 'the owner holds that browser: a helper in it waits until they hand it back']);
+  // A hold is told with `touched`, as a node tells it: closed while they hold it, and after.
+  const TOUCHED = 'the owner has had their hands in that session\'s browser, so it may hold a login of theirs: a helper there is theirs to start';
+  for (const held of [true, false]) { const r = hers({ browsing: { site: 'bank.example', held, touched: true } }, { humanActive: held }); assert.deepEqual([r?.status, r?.error], [403, TOUCHED], `held ${held}`); }
+  // Were hers on a named profile (no start gives her one today), where `touched` closes nothing: a hold, told as a node tells one, waits, and it is open again once they hand back.
+  const named = (held: boolean) => hostRefusal('supervisor', s('lys', { role: 'supervisor', grant: 'observe', browser: { profile: 'mail' }, browsing: { site: 'mail.example', held, touched: true } }), facts({}, ['mail', true]));
+  assert.deepEqual([named(true)?.status, named(true)?.error, named(false)], [409, 'the owner holds that browser: a helper in it waits until they hand it back', null]);
   assert.equal(hostRefusal('supervisor', s('w'), facts({ humanActive: true }))?.status, 409, 'in a worker\'s session the owner typing is them at work there');
   assert.equal(hers({ browsing: { site: 'bank.example', held: false, touched: true } })?.status, 403);
   assert.equal(hers({}, { held: ['bank'], entries: [secret('bank', false)] })?.status, 403);

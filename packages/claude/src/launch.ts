@@ -104,8 +104,17 @@ export const BROWSER_TOOLS = '^mcp__playwright__.*';
  * A page names the files it has a browser download, so one can be named `CLAUDE.md`, and Claude Code takes a `CLAUDE.md` (or
  * `CLAUDE.local.md`) beside a file it reads for the project's own words: the page as text lies in that same folder. Measured on Claude Code
  * 2.1.341 (Linux) and 2.1.358 (Windows), below a dot folder too: docs/spikes/tui-web/results/2026-12-27-planted-rules.md.
+ * Claude Code holds a pattern against the path as a read spelled it, and a file system finds that folder under more spellings than one:
+ * any letter case (Windows, macOS), and on Windows its short name (`PLAYWR~1`, or `PL<four hex digits>~1` where four folders beside it
+ * begin alike) and its name with a stream's after it (`.playwright-mcp::$INDEX_ALLOCATION`). A read through each got past a pattern that
+ * did not name it (same results). So: the name in every case with anything after it, and both shapes of short name. **A list of spellings
+ * cannot be shown complete:** a link or junction to the folder under another name is not covered (ADR-040, Consequences).
  */
-export const BROWSER_FILES = '**/.playwright-mcp/**';
+export const BROWSER_FILES = [
+  '**/.[pP][lL][aA][yY][wW][rR][iI][gG][hH][tT]-[mM][cC][pP]*/**',
+  '**/[pP][lL][aA][yY][wW][rR]~*/**',
+  '**/[pP][lL][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]~*/**',
+] as const;
 
 export interface SettingsInput {
   hookUrl: string;          // http://127.0.0.1:<port>/hook/<sid>
@@ -142,6 +151,6 @@ export function buildSessionSettings(i: SettingsInput): Record<string, unknown> 
     // then, and with the terminal's own cursor in that box what Lysica sends is refused too (box.ts).
     promptSuggestionEnabled: false,
     // Every session, with a browser or without: two can share a working folder, and a file left there outlasts the session that browsed (ADR-040).
-    claudeMdExcludes: [BROWSER_FILES],
+    claudeMdExcludes: [...BROWSER_FILES],
   };
 }

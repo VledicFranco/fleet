@@ -11,8 +11,8 @@ interface Knows {
   commander: () => string;
   humanIsActive(sessionId: string): boolean;
   vaultEntries: () => readonly VaultEntry[] | null;
-  /** The sessions a computer tells of in a way this hub cannot read (unread.ts). */
-  unread: { has(sessionId: string): boolean };
+  /** The sessions a computer tells of in a way this hub cannot read (unread.ts): one it never read, and one it read before and no longer can. */
+  unread: { has(sessionId: string): boolean; since(s: Pick<SessionInfo, 'id' | 'updatedAt'>): boolean };
 }
 
 /**
@@ -33,19 +33,23 @@ export function hostFacts(hub: Knows, host: SessionInfo | undefined): HostFacts 
 
 /**
  * Why `actor` may not start this session again where its browser is (ADR-010 §7, ADR-040 §6), or null: a handoff
- * relaunches it, an exited one too. On a profile of its own, the supervisor only onto one the owner opened to agents, as
+ * relaunches it, an exited one too. On a named profile, the supervisor only onto one the owner opened to agents, as
  * at spawn; the hub itself (a rotation, the keeper's move) onto one the owner chose for the session, or one open to
- * agents. One that joined a browser holds no profile, and while it runs it is in that browser already and stays there
- * whatever is refused: neither the hub's own rotation nor a handoff of a running one is judged by that browser (P-5; a
- * hold of the owner's there refuses the supervisor before this is asked). Only the supervisor starting an ended one
- * again is judged, as that start would be now (rejoinRefusal).
+ * agents. **That holds for one that joined a browser as for any session on that profile, running or not** (§7 stands):
+ * it reports the profile of the browser it works in, and who put it there is on record; where it reports none (its
+ * computer did not know the joined session as it started) the joined session's own counts, unless that one works in
+ * another's browser itself. Where the session it joined is gone (not merely unreadable to this hub) it starts with no
+ * browser, on no profile, and is judged by none. What else happened in that
+ * browser since (the owner's hands, her grant there, a secret closed) does not hold back one that runs: it is in that
+ * browser already and stays there whatever is refused, so neither the hub's own rotation nor a handoff of a running one
+ * is judged by it (P-5; a hold of the owner's there refuses the supervisor before this is asked). Only the supervisor
+ * starting an ended one again is, as that start would be now (rejoinRefusal).
  */
 export function relaunchRefused(hub: Knows, s: SessionInfo, actor: Actor): SpawnRefusal | null {
-  const join = s.browser?.join;
-  if (join !== undefined && (actor === 'system' || s.state !== 'exited')) return null;
-  const profile = s.browser?.profile ?? null, chosenBy = hub.db.profiles.chosenBy(s.id);
-  const closed = profile === null ? null : relaunchRefusal(actor, chosenBy, profile, hub.db.profiles.get(s.nodeId, profileKey(profile)), hub.commander());
-  if (closed || join === undefined) return closed;
-  const host = hub.sessions.get(join);
-  return rejoinRefusal(actor, host, hostFacts(hub, host), !host && hub.unread.has(join));
+  const join = s.browser?.join, host = join === undefined ? undefined : hub.sessions.get(join);
+  const gone = join !== undefined && !host && !hub.unread.has(join);
+  const profile = gone ? null : s.browser?.profile ?? (host?.browser?.join === undefined ? host?.browser?.profile : null) ?? null;
+  const closed = profile === null ? null : relaunchRefusal(actor, hub.db.profiles.chosenBy(s.id), profile, hub.db.profiles.get(s.nodeId, profileKey(profile)), hub.commander());
+  if (closed || join === undefined || actor === 'system' || s.state !== 'exited') return closed;
+  return rejoinRefusal(actor, host, hostFacts(hub, host), host ? hub.unread.since(host) : hub.unread.has(join));
 }

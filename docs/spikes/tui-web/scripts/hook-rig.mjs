@@ -229,6 +229,8 @@ export async function withRig(o, use) {
     ran: (name) => { try { return fs.readFileSync(path.join(ran, name), 'utf8').split('\n').length - 1; } catch { return 0; } },
     secret: (name) => { const word = `word-${randomBytes(6).toString('hex')}`, file = path.join(outside, name); fs.writeFileSync(file, `${word}\n`); return { file, word }; },
     told: (word) => sent.some((s) => s.includes(word)),
+    /** What stood before `word` in the first request that held it, to see how it was named to the model. It may name local paths. */
+    before: (word, n = 600) => { const s = sent.find((x) => x.includes(word)); return s === undefined ? null : s.slice(Math.max(0, s.indexOf(word) - n), s.indexOf(word)); },
     kept: (word) => fs.readdirSync(path.join(conf, 'projects'), { recursive: true, withFileTypes: true }).some((f) => f.isFile() && fs.readFileSync(path.join(f.parentPath, f.name), 'utf8').includes(word)),
     calls: () => sent.length,
     pid: () => p.pid,
