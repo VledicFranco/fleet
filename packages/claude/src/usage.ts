@@ -27,13 +27,15 @@ export function usageFromProbe(p: ParsedUsage, now = new Date()): Usage {
 
 /**
  * Merge a new observation over an old one, keeping fields the new source didn't report. Not those of a window that was over by
- * then: its figure is no longer true, and its reset time would make the new figure of a probe, which reads none, look over.
+ * then: its figure is no longer true, and its reset time would make the new figure of a probe, which reads none, look over. Nor five hours that a probe, which
+ * reads the whole panel, no longer finds there, unless their end is known and still to come: each reading would make the old figure look new, for good.
  */
 export function mergeUsage(old: Usage | null | undefined, next: Usage): Usage {
   if (!old) return next;
   const out: Usage = { ...old, observedAt: next.observedAt, source: next.source }, over = (resets?: string | null) => Date.parse(resets ?? '') <= Date.parse(next.observedAt);
   if (over(old.weekResetsAt)) { delete out.weekPct; delete out.weekResetsAt; delete out.weekResetsText; }
-  if (over(old.sessionResetsAt)) { delete out.sessionPct; delete out.sessionResetsAt; delete out.sessionResetsText; }
+  const gone = next.source === 'probe' && next.sessionPct == null && !(Date.parse(old.sessionResetsAt ?? '') > Date.parse(next.observedAt));
+  if (gone || over(old.sessionResetsAt)) { delete out.sessionPct; delete out.sessionResetsAt; delete out.sessionResetsText; }
   for (const [k, v] of Object.entries(next)) if (v !== undefined && v !== null) (out as Record<string, unknown>)[k] = v;
   return out;
 }

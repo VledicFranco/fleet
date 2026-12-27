@@ -2530,7 +2530,8 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   (`packages/node/src/daemon/usage-clock.ts`): each account every `FLEET_USAGE_CHECK_MS`, one at a time, also while sessions work there and while it is out of usage. Not while it needs a login or its login is `unknown`, nor beside an open login or another
   hidden session on it; within 15 s once it is logged in, or logged in as somebody else. A failure is tried again after one interval, two, four, but at least once an hour; the first of a row is `account.usage.unread {error}`, and each has `claude auth status` asked.
   The node's own reading makes an account `ready` only where its figures had it at 100 %; one that a notice stopped below that waits for `depletedUntil`. Any reading that finds it still at 100 % sets `depletedUntil` anew (the reset where it is known, else an hour on).
-  The session of the node's own reading sends no event. `usage.observedAt` says when it was last read, and the page shows it.
+  A reading whose panel has no five hours drops the figure from before, unless its reset is known and still to come. `DELETE` of an account ends the node's own reading first; any other session there refuses it.
+  The session of the node's own reading sends no event, and the transcript of any reading is deleted. `usage.observedAt` says when it was last read, and the page shows it.
 - If it names another address than the account had, the node emits `account.login.changed {from, email}`, once: the account's sessions go on under that login. An account that is logged out, or whose login tells no address, keeps the one it had, for the login that comes next. Only addresses are compared («A handoff and whose conversation it is»).
 
 **Stopping and cleanup** (`stopPty`, `terminateTree` in `packages/terminal`)

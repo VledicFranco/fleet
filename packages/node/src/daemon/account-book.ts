@@ -42,6 +42,7 @@ export class AccountBook {
   /** Reads every account's usage by itself (ADR-043). */
   readonly usage: UsageClock;
   private reading = false;
+  private readonly removing = new Set<string>();
   private readonly finishing = new Set<string>();
   /** Login checks begun so far, and of each account the one that was heard last: what one begun before it says is older, however late it comes. */
   private begun = 0;
@@ -56,7 +57,7 @@ export class AccountBook {
   constructor(private readonly host: AccountHost, private readonly platform: NodeJS.Platform = process.platform, usageCheckMs = 0) {
     this.usage = new UsageClock({
       accounts: () => this.list(),
-      occupied: (id) => host.sessions().some((s) => s.info.accountId === id && (s.info.role === 'login' || s.info.role === 'probe') && s.pty),
+      occupied: (id) => this.removing.has(id) || host.sessions().some((s) => s.info.accountId === id && (s.info.role === 'login' || s.info.role === 'probe') && s.pty),
       check: (id) => this.probe(id, true),
       failed: (id, error, times) => this.unread(id, error, times),
       shuttingDown: () => host.shuttingDown(),
@@ -179,8 +180,11 @@ export class AccountBook {
     const inflight = this.probing.get(id);
     // Asked for by somebody while Fleet's own runs: it is theirs, and brings the account back as theirs does.
     if (inflight) { inflight.routine &&= routine; return inflight.run; }
-    const how = { routine };
-    const run = this.hidden(id, 'probe', { quiet: routine }, async (s) => this.applyUsage(id, usageFromProbe(await readUsagePanel(s)), how.routine));
+    const how = { routine }, configDir = this.accounts.get(id)?.configDir;
+    const run = this.hidden(id, 'probe', { quiet: routine }, async (s) => {
+      if (this.removing.has(id)) throw new Error('the account is being removed');
+      return this.applyUsage(id, usageFromProbe(await readUsagePanel(s)), how.routine);
+    }, (s) => { if (configDir) dropTranscript(s, configDir); });
     this.probing.set(id, Object.assign(how, { run }));
     run.then(() => this.usage.read(id)).finally(() => this.probing.delete(id)).catch(() => undefined);
     return run;
@@ -188,7 +192,7 @@ export class AccountBook {
 
   /** Fleet's own reading failed: said once until one works, and it is asked whether anybody is logged in there still, which only the owner can mend. */
   private async unread(id: string, error: string, times: number): Promise<void> {
-    if (!this.has(id)) return;
+    if (!this.has(id) || this.removing.has(id)) return;
     if (times === 1) this.host.emit(null, 'account.usage.unread', { error }, id);
     await this.refresh(id);
   }
@@ -255,9 +259,23 @@ export class AccountBook {
     }
   }
 
+  /** Refused while a session runs there. A check of Fleet's own that nobody asked for is none: the owner sees it nowhere, so it is ended and waited for. */
   async remove(id: string): Promise<{ ok: true }> {
+    this.must(id);
+    const own = this.probing.get(id), checks = (s: ManagedSession) => Boolean(own?.routine) && s.info.role === 'probe';
+    const refuseBusy = (but: (s: ManagedSession) => boolean) => {
+      if (this.host.sessions().some((s) => s.info.accountId === id && (s.pty || s.handingOff) && !but(s))) throw new Error('account has running sessions');
+    };
+    refuseBusy(checks);
+    if (own?.routine) {
+      this.removing.add(id);
+      try {
+        await Promise.all(this.host.sessions().filter((s) => s.info.accountId === id && checks(s)).map((s) => this.end(s)));
+        await own.run.catch(() => undefined);
+      } finally { this.removing.delete(id); }
+      refuseBusy(() => false);
+    }
     const a = this.must(id);
-    if (this.host.sessions().some((s) => s.info.accountId === id && (s.pty || s.handingOff))) throw new Error('account has running sessions');
     for (const s of this.host.sessions()) if (s.info.accountId === id) this.host.forget(s.id);
     this.accounts.delete(id);
     if (!a.adopted) fs.rmSync(a.configDir, { recursive: true, force: true });

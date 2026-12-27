@@ -26,7 +26,7 @@ export function computer(t: { after(f: () => Promise<void>): void }) {
   fs.mkdirSync(work);
   const accounts = ['acc_1', 'acc_2'].map((id) => ({ id, nodeId: 'node_t', name: id, configDir: path.join(dir, id), status: 'ready' as const, usage: null, adopted: false }));
   saveState(state, { nodeId: 'node_t', accounts: accounts as never, sessions: [] });
-  const runs: Run[] = [], events: Array<{ sessionId?: string | null; kind: string; data: Record<string, unknown> }> = [];
+  const runs: Run[] = [], events: Array<{ sessionId?: string | null; accountId?: string | null; kind: string; data: Record<string, unknown> }> = [];
   let pid = 2 ** 25; // past any real one: a stop looks its pid up on the real computer
   const spawner = (opts: PtyOptions): PtyProcess => {
     const exits: Array<(e: PtyExit) => void> = [], reads: Array<(d: string) => void> = [];

@@ -2,6 +2,9 @@
 // test plays Claude Code's `/usage`: what the account says after, and that such a check is on no timeline.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { transcriptPath } from '@fleet/claude';
 import type { AccountInfo } from '@fleet/protocol';
 import { sleep } from '../util.ts';
 import { BOX, computer } from './conversation.testkit.ts';
@@ -69,7 +72,7 @@ test('a node that goes down begins no other, and what it cut short is no failure
 const PANEL = '\x1b[2J\x1b[H  Settings  Status   Config   Usage   Stats\r\n  Current session\r\n  ███   41% used\r\n  Resets 3pm (UTC)\r\n  Current week (all models)\r\n  ██████   72% used\r\n  Resets Dec 16 at 10pm (UTC)\r\n  ←/→ to switch · esc to close';
 const until = async (what: () => boolean) => { for (let n = 0; n < 3000 && !what(); n++) await sleep(20); assert.ok(what()); };
 
-test('a node reads an account with nobody asking, in a session of its own that types /usage and nothing else and is on no timeline; asked for by the owner it is', { timeout: 170_000 }, async (t) => {
+test('a node reads an account with nobody asking, in a session of its own that types /usage and nothing else and is on no timeline; asked for by the owner it is', { timeout: 160_000 }, async (t) => {
   const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 });
   /** Claude Code in the hidden session: its prompt box, then its panel once that was asked for. */
   const plays = async (n: number) => {
@@ -81,8 +84,14 @@ test('a node reads an account with nobody asking, in a session of its own that t
     return run;
   };
   const look = d.accounts.usage.look();
-  const runs = [await plays(0), await plays(1)];
+  const first = await plays(0), s = [...d.sessions.values()].find((x) => x.info.role === 'probe')!;
+  // What Claude Code may keep of it, beside a conversation of somebody else's.
+  const kept = transcriptPath(d.accounts.must('acc_1').configDir, s.info.cwd, s.id), other = path.join(path.dirname(kept), 'other.jsonl');
+  fs.mkdirSync(path.dirname(kept), { recursive: true });
+  for (const f of [kept, other]) fs.writeFileSync(f, 'x');
+  const runs = [first, await plays(1)];
   await look;
+  assert.deepEqual([fs.existsSync(kept), fs.existsSync(other)], [false, true], 'it leaves no conversation behind');
   for (const id of ['acc_1', 'acc_2']) { const u = d.accounts.must(id).usage; assert.deepEqual([u?.source, u?.weekPct, u?.sessionPct], ['probe', 72, 41], id); }
   for (const r of runs) assert.deepEqual(r.written.filter((x) => x !== '\x1b' && x !== '\r'), ['/usage'], 'no prompt: nothing that spends a token');
   assert.deepEqual(c.events.filter((e) => e.sessionId), [], 'no timeline has it');
@@ -94,7 +103,7 @@ test('a node reads an account with nobody asking, in a session of its own that t
   assert.ok(c.events.some((e) => e.kind === 'session.started'), 'the owner\'s own check is there as before');
 });
 
-test('a reading that cannot be had is said once, and whether anybody is still logged in there is asked: that is the owner\'s to mend', { timeout: 170_000 }, async (t) => {
+test('a reading that cannot be had is said once, and whether anybody is still logged in there is asked: that is the owner\'s to mend', { timeout: 160_000 }, async (t) => {
   const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 });
   d.accounts.authStatus = async () => ({ loggedIn: false, email: null, plan: null, loginExpiresAt: null });
   const look = d.accounts.usage.look();
@@ -104,4 +113,47 @@ test('a reading that cannot be had is said once, and whether anybody is still lo
   assert.deepEqual(d.accounts.list().map((a) => a.status), ['needs-login', 'needs-login']);
   await d.accounts.usage.look();
   assert.equal(c.runs.length, 2, 'and nobody is asked again until somebody logs in');
+});
+
+test('an account removed since the look began is not read', async (t) => {
+  const { w, clock } = world(t, ['a', 'b']);
+  let go!: () => void;
+  w.gate = new Promise((r) => { go = r; });
+  const look = clock.look();
+  w.accounts.pop();
+  go();
+  await look;
+  assert.deepEqual(w.read, ['a']);
+});
+
+test('the owner who asks while Fleet reads by itself gets that reading as theirs: it brings back an account that a notice stopped below 100%', { timeout: 160_000 }, async (t) => {
+  const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 });
+  for (const id of ['acc_1', 'acc_2']) d.accounts.markDepleted(id, "You've hit your Opus weekly limit");
+  const look = d.accounts.usage.look();
+  const plays = async (n: number) => { await until(() => c.runs.length > n); c.runs[n].prints(BOX); await until(() => c.runs[n].written.includes('\r')); };
+  await plays(0);
+  const asked = d.probeAccount('acc_1');
+  c.runs[0].prints(PANEL);
+  assert.equal((await asked).status, 'ready');
+  await plays(1);
+  c.runs[1].prints(PANEL);
+  await look;
+  assert.deepEqual([d.accounts.must('acc_2').status, c.runs.length], ['depleted', 2], 'the one nobody asked for waits for its reset');
+});
+
+test('an account is removed also while Fleet reads its usage by itself, and nothing is said of the reading that cut short; the owner\'s own check still holds it', { timeout: 160_000 }, async (t) => {
+  const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 });
+  const look = d.accounts.usage.look();
+  await until(() => c.runs.length > 0);
+  await d.removeAccount('acc_1');
+  assert.deepEqual([d.accounts.has('acc_1'), [...d.sessions.values()].some((s) => s.info.accountId === 'acc_1')], [false, false]);
+  await until(() => c.runs.length > 1);
+  c.runs[1].end(1);
+  await look;
+  assert.deepEqual(c.events.filter((e) => e.kind === 'account.usage.unread').map((e) => e.accountId), ['acc_2']);
+  const asked = d.probeAccount('acc_2');
+  await until(() => c.runs.length > 2);
+  await assert.rejects(d.removeAccount('acc_2'), /running sessions/);
+  c.runs[2].end(1);
+  await assert.rejects(asked);
 });

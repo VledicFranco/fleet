@@ -381,5 +381,7 @@ test('H-14 AC-1: a reading made after a window started again keeps nothing of th
   assert.equal(probe(0.5, 95).sessionResetsAt, at(1).toISOString(), 'the same five hours: they end when the statusline said');
   assert.equal(probe(3, null).sessionPct, undefined, 'not read, and over');
   assert.equal(probe(0.5, null).sessionPct, 90, 'not read, and still so');
+  const worded = usageFromProbe({ sessionPct: 85, sessionResetsText: '3pm', weekPct: 40, weekResetsText: 'Jan 3' }, at(0));
+  assert.deepEqual(mergeUsage(worded, usageFromProbe({ sessionPct: null, sessionResetsText: null, weekPct: 41, weekResetsText: 'Jan 3' }, at(1))), { observedAt: at(1).toISOString(), source: 'probe', weekPct: 41, weekResetsText: 'Jan 3' }, 'no end known, and the panel has it no more: it is not carried on as just read');
 });
 

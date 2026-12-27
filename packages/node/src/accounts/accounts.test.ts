@@ -101,6 +101,9 @@ test('ADR-043: a check nobody asked for brings back only an account whose own fi
   const model = acc({ status: 'depleted', depletedUntil: '2026-01-01T12:05:00.000Z', usage: { weekPct: 60, observedAt: '2026-01-01T11:05:00Z', source: 'statusline' }, depletedReason: "You've hit your Opus weekly limit" });
   assert.deepEqual(read(spent, 100, true), ['depleted', hour, null], 'the guess begins anew, and nothing is said twice');
   assert.deepEqual(read(spent, 3, true), ['ready', null, 'account.recovered']);
+  const five = acc({ status: 'depleted', depletedUntil: '2026-01-01T12:05:00.000Z', usage: { weekPct: 40, sessionPct: 100, observedAt: '2026-01-01T11:45:00Z', source: 'probe' } });
+  const back = afterUsage(five, { weekPct: 41, sessionPct: null, observedAt: now.toISOString(), source: 'probe' }, now, true).account;
+  assert.deepEqual([back.status, back.usage?.sessionPct], ['ready', undefined], 'its five hours are on the panel no more: it does not stay used up for good');
   assert.deepEqual(read(model, 60, true), ['depleted', '2026-01-01T12:05:00.000Z', null], 'perhaps at a limit no figure is about');
   assert.deepEqual(read(model, 60, false), ['ready', null, 'account.recovered'], 'the owner asked');
   const known = acc({ ...spent, usage: { ...spent.usage!, weekResetsAt: '2026-01-04T00:00:00.000Z' } });
