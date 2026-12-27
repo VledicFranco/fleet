@@ -41,8 +41,7 @@ export class Daemon implements RpcTarget {
   readonly sessions = new Map<string, ManagedSession>();
   readonly accounts: AccountBook;
   private readonly extras = new Map<string, LaunchExtras>();
-  /** Fleet's own routine checks (ADR-043): what such a session does is on no timeline. */
-  private readonly quiet = new WeakSet<ManagedSession>();
+  private readonly quiet = new WeakSet<ManagedSession>(); // Fleet's own routine checks (ADR-043): what they do is on no timeline
   private readonly lock: DataDirLock;
   private readonly procs: ProcWatch;
   private hooks: HookReceiver | null = null;
@@ -376,7 +375,6 @@ export class Daemon implements RpcTarget {
    * git's work, after the first check: every check is made again after it, and from then on nothing waits.
    */
   async spawn(p: OwnSpawn): Promise<SessionInfo> {
-    // The one wait, before every check: two starts at once must not both find the last place, the last memory or a browser profile free.
     const asked = p.cwdTrusted ?? await resolveCwd(this.roots, p.cwd);
     const begun = workerBegun(p, asked, this.sessions.values());
     if (begun) return begun;
@@ -464,8 +462,7 @@ export class Daemon implements RpcTarget {
   }
 
   private emit(s: ManagedSession | null, kind: string, data: Record<string, unknown>, accountId?: string): void {
-    if (s && this.quiet.has(s)) return;
-    this.send({ t: 'event', event: { at: now(), nodeId: this.nodeId, sessionId: s?.id ?? null, accountId: accountId ?? s?.info.accountId ?? null, kind, actor: 'system', data } });
+    if (!s || !this.quiet.has(s)) this.send({ t: 'event', event: { at: now(), nodeId: this.nodeId, sessionId: s?.id ?? null, accountId: accountId ?? s?.info.accountId ?? null, kind, actor: 'system', data } });
   }
 
   // ================================================================== persistence
