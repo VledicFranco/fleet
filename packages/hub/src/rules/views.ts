@@ -99,10 +99,13 @@ export function browserProfile<T extends Browsing>(s: T, find: (id: string) => T
 /**
  * Whether `actor` may read what the browser of `s` shows (`browser.look`): the owner always; the supervisor an isolated
  * one the owner has not held since it opened (`browserTouched`), and a named profile only while the owner has it open
- * to agents, by the rule a spawn with it is judged by.
+ * to agents, by the rule a spawn with it is judged by. `old`: what the hub has of it may be over (its computer has
+ * not reported since it last linked, or tells of it, or of the session it joined, known here or not, in a way this hub cannot read), so
+ * whether the owner's hands were in it since cannot be told: only the owner reads it then (503).
  * `record`: the hub's record of a profile on that computer. `her`: what the owner calls the supervisor now.
  */
-export function lookRefusal<T extends Browsing>(actor: Actor, s: T, find: (id: string) => T | undefined, record: (profile: string) => ProfileRecord | null, her: string): SpawnRefusal | null {
+export function lookRefusal<T extends Browsing>(actor: Actor, s: T, find: (id: string) => T | undefined, record: (profile: string) => ProfileRecord | null, her: string, old = false): SpawnRefusal | null {
+  if (old && actor !== 'human') return { status: 503, error: 'this hub cannot tell what became of this browser since it last read of it (its computer has yet to report, or tells of it in a way this hub cannot read): until it can, only the owner reads what it shows' };
   const profile = browserProfile(s, find);
   if (profile === null) return actor !== 'human' && browserTouched(s, find) ? { status: 403, error: 'the owner has had their hands in this browser, so it may hold a login of theirs: only the owner reads what it shows' } : null;
   if (!profileRefusal(actor, profile, record(profile), her)) return null;
@@ -166,8 +169,8 @@ export function joinRefusal(actor: Actor, target: Host | undefined, nodeId: stri
  * it joined has ended, or has no browser just now (one that could not be made ready is there again at its next start),
  * its grant and the secrets held there are judged all the same: the helper is in its browser as soon as there is one,
  * and nobody is asked then. Only the owner's hands are not: they ended with that browser. `unread`: its computer
- * tells of that session now in a way this hub cannot read, known from before or not, or has not reported since this
- * hub started: it may run, what the hub last read of it may be over, and none of this can be told (503).
+ * tells of that session now in a way this hub cannot read, known from before or not, or has not reported since it
+ * last linked (a hub that just started, a link that broke): it may run, what the hub last read of it may be over, and none of this can be told (503).
  * Where that session is gone, or itself works in another's browser, there is nothing to join.
  */
 export function rejoinRefusal(actor: Actor, host: Host | undefined, f: HostFacts, unread = false): SpawnRefusal | null {

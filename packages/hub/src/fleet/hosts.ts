@@ -41,7 +41,7 @@ export function hostFacts(hub: Knows, host: SessionInfo | undefined): HostFacts 
  * it reports the profile of the browser it works in, and who put it there is on record; where it reports none (its
  * computer did not know the joined session as it started) the joined session's own counts, unless that one works in
  * another's browser itself. Where the session it joined is gone it starts with no browser, on no profile, and is
- * judged by none: gone by the hub's one rule, so not while its computer has yet to report (a hub that just started) or
+ * judged by none: gone by the hub's one rule, so not while its computer has not reported since it last linked (a hub that just started, a link that broke) or
  * tells of it in a way this hub cannot read; then it is there, and an ended helper is not started (503). What else happened in that
  * browser since (the owner's hands, her grant there, a secret closed) does not hold back one that runs: it is in that
  * browser already and stays there whatever is refused, so neither the hub's own rotation nor a handoff of a running one

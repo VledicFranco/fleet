@@ -30,14 +30,23 @@ async function freePort(): Promise<number> {
  * The browser a session of this suite opens (FLEET_BROWSER, W-1): the one the shell names, else the Chromium that the node's own
  * `@playwright/mcp` looks for where it is installed (local CI's image, GitHub's CI, `npx playwright install chromium`), else
  * none named, which is Playwright MCP's default: the computer's Chrome. Only browser.spec.ts opens one.
+ * Where it was found is said too (PLAYWRIGHT_BROWSERS_PATH), unless the shell says it (local CI's image does): Playwright looks
+ * under the home folder, and this suite gives its nodes a home of their own, where a session would find none (GitHub's CI).
  */
 function sessionBrowser(): Record<string, string> {
   if (process.env.FLEET_BROWSER?.trim()) return {};
   try {
     const node = createRequire(path.join(FLEET_ROOT, 'packages/node/package.json'));
     const core = createRequire(node.resolve('@playwright/mcp/package.json'))('playwright-core') as { chromium: { executablePath(): string } };
-    return fs.existsSync(core.chromium.executablePath()) ? { FLEET_BROWSER: 'chromium' } : {};
+    const found = core.chromium.executablePath();
+    return fs.existsSync(found) ? { FLEET_BROWSER: 'chromium', ...browsersFolder(found, process.env.PLAYWRIGHT_BROWSERS_PATH) } : {};
   } catch { return {}; }
+}
+
+/** The folder Playwright keeps its browsers in, by where one of them lies (the last `…/chromium-<revision>/…` of its path), as the setting that names it; nothing where `said` names one already, or the path has no such part. */
+export function browsersFolder(executable: string, said: string | undefined): Record<string, string> {
+  const at = executable.search(/[\\/]chromium-\d+(?=[\\/])(?!.*[\\/]chromium-\d+[\\/])/);
+  return said?.trim() || at < 1 ? {} : { PLAYWRIGHT_BROWSERS_PATH: executable.slice(0, at) };
 }
 
 export interface NodeHandle { name: string; proc: ChildProcess | null; dataDir: string; root: string; log: string; env: Record<string, string> }

@@ -328,10 +328,10 @@ export class Hub {
         // The supervisor's workers on this node are known from here on (V-4); not on standby: the database is the new hub's.
         if (!this.standingBy) this.budget.inventory(nodeId, m.starting);
         for (const s of m.sessions) this.setSession(s, false);
+        this.reported.add(nodeId); // before any reacts: to a rotation, a session this report does not list is gone (Hub.gone)
         m.sessions.forEach((s, k) => this.sessionChanged(prevs[k], s));
         for (const s of m.listed.unread) this.unread.take(nodeId, s);
         this.relay.reattach([...m.listed.sessions]);
-        this.reported.add(nodeId);
         this.recall.inventory(nodeId, m.listed.sessions, m.listed.accounts);
         // Choices of sessions it no longer has (removed while this hub was not listening) go too, as grants do, and domains.
         if (!this.standingBy) this.db.profiles.prune(nodeId, m.listed.sessions);

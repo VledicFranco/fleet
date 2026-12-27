@@ -33,7 +33,11 @@ export function viewRoutes(r: Router, hub: Hub): void {
   r.route('GET', '/api/sessions/:id/browser', async (c) => {
     const s = mustBrowse(hub, c.params[0]);
     const find = (id: string) => hub.sessions.get(id);
-    const refused = lookRefusal(c.actor, s, find, (profile) => hub.db.profiles.get(s.nodeId, profileKey(profile)), hub.commander());
+    // What the hub has of it may be over: its computer has yet to report on this link, or tells of it, or of the one whose browser it joined, in a way this hub cannot read,
+    // that one known from before or not: a helper that ended says nothing of the browser it was in, which is open as long as the session it joined runs.
+    const join = s.browser?.join, host = join === undefined ? undefined : find(join);
+    const old = !hub.reported.has(s.nodeId) || hub.unread.since(s) || (join !== undefined && (host ? hub.unread.since(host) : !hub.gone(s.nodeId, join)));
+    const refused = lookRefusal(c.actor, s, find, (profile) => hub.db.profiles.get(s.nodeId, profileKey(profile)), hub.commander(), old);
     if (refused) throw new HttpError(refused.status, refused.error);
     const record = hub.audit(c.actor, 'browser.look', refs(s), { profile: browserProfile(s, find), ...(s.browser?.join === undefined ? {} : { join: s.browser.join }) });
     // Whatever its computer answered a failed read with stays there: the status says what kind of failure, the words are Fleet's.

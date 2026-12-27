@@ -73,6 +73,38 @@ test('ADR-040 §6, §7: once the owner has had their hands in an isolated browse
   } finally { await done(); }
 });
 
+test('ADR-040 §7: the supervisor reads no browser on a record that may be over: once its computer tells of that session in a way this hub cannot read, it is the owner\'s alone to read, also through a session that joined it, known to the hub or not (503), and its computer is not asked', async () => {
+  const { w, node, call, apiToken, done } = await viewWorld();
+  try {
+    node.send({ t: 'session', session: spawned({ id: 's-join', browser: { profile: null, join: 's-n1' } }) });
+    await node.heard();
+    const hers = (id: string) => call('GET', `/api/sessions/${id}/browser`, { auth: apiToken });
+    const looks = () => node.calls.filter((c) => c.method === 'browser.look').length;
+    assert.deepEqual([(await hers('s-n1')).status, (await hers('s-join')).status, looks()], [200, 200, 2], 'as last read: an isolated browser nobody held');
+    // Its computer (a newer release) tells of it in a state this hub does not know, the owner's hands in its browser since: the hub keeps what it last read.
+    const read = Date.parse(w.hub.sessions.get('s-n1')!.updatedAt);
+    node.send({ t: 'session', session: { ...spawned({ id: 's-n1', browser: { profile: null }, browsing: { site: 'bank.example', held: false, touched: true }, updatedAt: new Date(read + 1000).toISOString() }), state: 'a-state-of-tomorrow' } });
+    await node.heard();
+    assert.deepEqual([w.hub.sessions.get('s-n1')!.browsing?.touched, w.hub.unread.since(w.hub.sessions.get('s-n1')!)], [undefined, true], 'the old record stands, and is known to be old');
+    const refused = await hers('s-n1');
+    assert.equal(refused.status, 503, JSON.stringify(refused.body));
+    assert.match(String(refused.body.error), /until it can, only the owner reads what it shows/);
+    assert.equal((await hers('s-join')).status, 503, 'through a session that joined it');
+    assert.equal(looks(), 2, 'its computer was not asked');
+    assert.deepEqual(await call('GET', '/api/sessions/s-n1/browser'), { status: 200, body: PAGE }, 'the owner reads it');
+    // A session this hub never read, the owner's hands in its browser, and a helper of it that has ended: it says nothing of that browser, which is open still.
+    node.send({ t: 'session', session: { ...spawned({ id: 's-odd', browser: { profile: null }, browsing: { site: 'bank.example', held: false, touched: true } }), state: 'a-state-of-tomorrow' } });
+    node.send({ t: 'session', session: spawned({ id: 's-over', state: 'exited', browser: { profile: null, join: 's-odd' } }) });
+    await node.heard();
+    assert.deepEqual([w.hub.sessions.has('s-odd'), w.hub.unread.has('s-odd'), (await hers('s-over')).status, looks()], [false, true, 503, 3], 'through a helper of a session the hub does not know');
+    assert.equal((await call('GET', '/api/sessions/s-over/browser')).status, 200, 'the owner reads it');
+    // Once that session is gone (its computer no longer lists it) the helper is in no browser: nothing of it is unknown, and her read is asked of its computer.
+    node.send({ t: 'session.removed', sessionId: 's-odd' });
+    await node.heard();
+    assert.deepEqual([w.hub.gone('n1', 's-odd'), (await hers('s-over')).status, looks()], [true, 200, 5]);
+  } finally { await done(); }
+});
+
 test('ADR-040 §7: the supervisor reads a named profile\'s browser only once the owner opened that profile to agents, also through a session that joined it', async () => {
   const { w, node, call, apiToken, done } = await viewWorld({ browser: { profile: 'bank' } });
   try {

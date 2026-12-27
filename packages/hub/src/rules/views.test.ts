@@ -200,6 +200,17 @@ test('ADR-040 §6, §7: an isolated browser the owner has had their hands in may
   assert.equal(lookRefusal('supervisor', named, among(named), records(['gmail', false]), 'Lysica')?.status, 403);
 });
 
+test('ADR-040 §7: where the hub cannot tell what became of a browser since it last read of it, only the owner reads it: nobody else on a record that may be over, whatever that record says (503)', () => {
+  const host = s('h'), find = among(host), named = s('p', { browser: { profile: 'gmail' } });
+  assert.equal(lookRefusal('supervisor', host, find, records(), 'Lysica'), null, 'as last read: an isolated one nobody held');
+  const old = lookRefusal('supervisor', host, find, records(), 'Lysica', true);
+  assert.deepEqual([old?.status, /until it can, only the owner reads what it shows/.test(old?.error ?? '')], [503, true]);
+  assert.equal(lookRefusal('system', host, find, records(), 'Lysica', true)?.status, 503, 'nobody but the owner');
+  assert.equal(lookRefusal('supervisor', named, among(named), records(['gmail', true]), 'Lysica', true)?.status, 503, 'a profile open to agents too');
+  assert.equal(lookRefusal('human', host, find, records(), 'Lysica', true), null);
+  assert.equal(lookRefusal('human', named, among(named), records(['gmail', false]), 'Lysica', true), null);
+});
+
 test('ADR-040 §7: the supervisor reads what a browser shows only where she could have been given it; the owner any', () => {
   const closed = s('h', { browser: { profile: 'bank' } }), open = s('o', { browser: { profile: 'gmail' } });
   const joiner = s('j', { browser: { profile: 'bank', join: 'h' } }), find = among(closed, open, joiner);

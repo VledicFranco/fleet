@@ -81,12 +81,12 @@ export async function world(shared?: string, release: string | null = null, vaul
   /**
    * A stand-in node with one session in `state`; it answers every RPC (but those in `hold`, kept in `held` with their ids to answer by hand) and remembers the calls, the digests it is sent (`told`) and what else it is told (`heardOf`: who watches a browser, the owner's hand in it); `bytes` sends a binary frame.
    * `hello` adds to its hello (its release, a keeper), `results` answers a method, `refuse` refuses one (its error, or
-   * that and the owner's telling, `ownerError`), `accounts` are its accounts.
+   * that and the owner's telling, `ownerError`), `accounts` are its accounts, `session` adds to its one session.
    * It is given once the hub has its inventory (sent after `before`); `heard` waits for the hub to take all it sent since,
    * `left` for its link to be closed there.
    */
   type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; held: Array<{ method: string; id: number }>; told: Array<{ id: number; text: string | null }>; heardOf: Array<Record<string, unknown>>; bytes(raw: Uint8Array): void; welcome: Record<string, unknown>; session(st: SessionInfo['state'], extra?: Partial<SessionInfo>): void; send(m: Record<string, unknown>): void; forget(): void; removed(): void; close(): void; heard(): Promise<void>; left(): Promise<void> };
-  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; refuse?: Record<string, Refusal>; delayMs?: number; accounts?: Array<{ id: string; status: string; usage?: Record<string, unknown> }>; before?: () => Promise<unknown> } = {}) => new Promise<StandIn>((resolve, reject) => {
+  const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; refuse?: Record<string, Refusal>; delayMs?: number; accounts?: Array<{ id: string; status: string; usage?: Record<string, unknown> }>; before?: () => Promise<unknown>; session?: Partial<SessionInfo> } = {}) => new Promise<StandIn>((resolve, reject) => {
     const nodeId = o.nodeId ?? 'n1';
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' }, autoPong: o.autoPong ?? true });
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
@@ -99,7 +99,7 @@ export async function world(shared?: string, release: string | null = null, vaul
     const heard = () => { const n = ++asked; ws.ping(); return until(`the hub to hear ${nodeId}`, () => answered >= n); };
     const left = () => until(`the hub to see ${nodeId} gone`, () => !hub.nodes.get(nodeId)?.online);
     const t = new Date().toISOString();
-    const info = (st: SessionInfo['state']): SessionInfo => ({ id: `s-${nodeId}`, nodeId, accountId: 'a2', name: 'w', cwd: '/w', role: 'worker', state: st, createdAt: t, updatedAt: t, cols: 80, rows: 24, autoRotate: true, grant: 'observe' });
+    const info = (st: SessionInfo['state']): SessionInfo => ({ id: `s-${nodeId}`, nodeId, accountId: 'a2', name: 'w', cwd: '/w', role: 'worker', state: st, createdAt: t, updatedAt: t, cols: 80, rows: 24, autoRotate: true, grant: 'observe', ...o.session });
     /** Each session as this node last sent it: alone, in an inventory or as an answer. */
     const last = new Map<string, SessionInfo>();
     const say = (m: Record<string, unknown>) => {

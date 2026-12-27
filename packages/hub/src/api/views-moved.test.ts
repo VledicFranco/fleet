@@ -205,21 +205,39 @@ test('ADR-010 §7, ADR-040 §6: the session a helper joined counts as gone only 
     const r = await fetch(`http://127.0.0.1:${(w.server.address() as AddressInfo).port}/api/sessions/${id}/handoff`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` }, body: JSON.stringify({ accountId: 'a3' }) });
     return [r.status, /whose browser it joined/.test(String(((await r.json()) as { error?: string }).error))];
   };
+  // Her read of a third session's browser, isolated and never held: hers to read as long as the hub knows what became of it.
+  const reads = async (w: Awaited<ReturnType<typeof world>>) => (await fetch(`http://127.0.0.1:${(w.server.address() as AddressInfo).port}/api/sessions/s-free/browser`, { headers: { authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` } })).status;
   const refused = [[403, false], [503, true]];
   const first = await world(dir);
-  const n1 = await first.node('idle', { hello, accounts });
-  for (const s of [odd('s-odd', 'gmail'), odd('s-odd2', null), running, ended]) n1.send({ t: 'session', session: s });
-  await n1.heard();
-  assert.deepEqual([await hers(first, 's-far'), await hers(first, 's-over')], refused);
-  n1.close();
-  await first.done(true);
+  let kept = false;
+  try {
+    const n1 = await first.node('idle', { hello, accounts });
+    for (const s of [odd('s-odd', 'gmail'), odd('s-odd2', null), running, ended, spawned({ id: 's-free', browser: { profile: null } })]) n1.send({ t: 'session', session: s });
+    await n1.heard();
+    assert.deepEqual([await hers(first, 's-far'), await hers(first, 's-over'), await reads(first)], [...refused, 200]);
+    n1.close();
+    kept = true;
+  } finally { await first.done(kept); } // closed whatever failed; its data is kept for the hub below only where nothing did
   // The same hub started again on its data: it recalls the helpers, not the sessions they joined, and nothing is unread until their computer reports.
   const again = await world(dir);
   try {
     assert.deepEqual([again.hub.sessions.has('s-far'), again.hub.sessions.has('s-over'), again.hub.sessions.has('s-odd'), again.hub.unread.has('s-odd'), again.hub.reported.has('n1')], [true, true, false, false, false]);
     let early: unknown;
-    const n2 = await again.node('idle', { hello, accounts, results: { 'session.handoff': { ...running, accountId: 'a3' } }, before: async () => { early = [again.hub.reported.has('n1'), await hers(again, 's-far'), await hers(again, 's-over')]; } });
-    assert.deepEqual(early, [false, ...refused], 'linked, and not yet reported');
-    assert.equal(moves(n2), 0, 'its computer was never asked');
+    const n2 = await again.node('idle', { hello, accounts, results: { 'session.handoff': { ...running, accountId: 'a3' } }, before: async () => { early = [again.hub.reported.has('n1'), await hers(again, 's-far'), await hers(again, 's-over'), await reads(again)]; } });
+    assert.deepEqual(early, [false, ...refused, 503], 'linked, and not yet reported');
+    assert.deepEqual(n2.calls.filter((c) => c.method === 'session.handoff' || c.method === 'browser.look'), [], 'its computer was never asked');
   } finally { await again.done(); }
+});
+
+test('ADR-040 §6, P-5: a computer counts as reported before the sessions of its report react: a helper found out of usage in that very report, whose joined session it no longer lists, is moved, and not left for the closed profile of a browser it is no longer in', async () => {
+  const w = await world();
+  try {
+    // Never opened to agents, and nobody on record as its chooser: closed to a rotation. The session it joined is on no computer any more.
+    // As its computer starts it again: on the other account, in a browser of its own, idle.
+    const moved = spawned({ id: 's-n1', accountId: 'a3', grant: 'drive', browser: { profile: null } });
+    const n = await w.node('limited', { hello: { views: true, guardsTrust: true }, accounts: [{ id: 'a2', status: 'ready' }, { id: 'a3', status: 'ready' }], session: { grant: 'drive', browser: { profile: 'gmail', join: 's-was' } }, results: { 'session.handoff': moved } });
+    const said = (kind: string) => w.db.recentEvents(100).filter((e) => e.kind === kind).map((e) => String(e.data?.reason ?? e.data?.error ?? e.data?.to));
+    await until('the hub to have moved it, or to say why not', () => ['rotation.complete', 'rotation.failed', 'rotation.unavailable'].some((kind) => said(kind).length > 0));
+    assert.deepEqual([w.hub.gone('n1', 's-was'), said('rotation.unavailable'), said('rotation.failed'), said('rotation.complete'), moves(n)], [true, [], [], ['a3'], 1]);
+  } finally { await w.done(); }
 });
