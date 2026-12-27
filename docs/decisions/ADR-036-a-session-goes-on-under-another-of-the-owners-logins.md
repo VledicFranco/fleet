@@ -2,13 +2,13 @@
 
 - **Status:** Accepted 2026-12-26 by the owner.
 - **Date:** 2026-12-24
-- **Decided by:** the owner, 2026-12-26: «yes», to «May your sessions carry on under another of your logins without asking?», asked with the risk beside it (the admins of a company or a client an account belongs to may be able to read the conversation, and that cannot be taken back) and with the advice to say no then. An agent wrote it from a fault in the owner's Fleet (two sessions stood at that question for seven hours, Lysica's one of them)
+- **Decided by:** the owner, 2026-12-26: «yes», to «May your sessions carry on under another of your logins without asking?», asked with the risk beside it (the admins of a company or a client an account belongs to may be able to read the conversation, and that cannot be taken back) and with the advice: no then, yes if all are theirs alone. They did not say whose the accounts are, so nothing here says that none is a company's or a client's. An agent wrote it from a fault in the owner's Fleet (two sessions stood at that question for seven hours, Lysica's one of them)
 
-## What the owner said yes to
+## What the yes means
 - A session that changes login (a restart, a handoff, a rotation) goes on by itself. Before, Claude Code asked first (seen after a restart), and the session waited for you.
 - All that was said in it goes to the other login's organization, whose admins may be able to read it.
 - That can happen in seconds, with nobody there. Rotation takes the account with the most room, an employer's too.
-- The session's page tells you as it starts, but not in every case («What is not told», below). What was sent cannot be taken back.
+- The session's page tells you as it starts, but not in every case («What is not told», below; the owner was not asked about that). What was sent cannot be taken back.
 - It is for all your accounts or for none, and nobody has tried it with real Claude Code yet. Withdraw the yes if one of them must not get what the others hold: the question then comes back.
 
 ## Context
