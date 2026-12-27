@@ -204,6 +204,12 @@ test('what the page keeps: the owner\'s only, checked, and there after a restart
     assert.equal((await call(w, 'PUT', '/api/state/seen', {})).status, 400);
     assert.equal((await call(w, 'PUT', '/api/state/..%2Fx', { value: 1 })).status, 400);
     assert.equal((await call(w, 'PUT', '/api/state/big', { value: 'x'.repeat(17_000) })).status, 400);
+    // A-25 AC-8: which reply of hers they saw last only moves forward, and never past the log's end.
+    const sees = async (value: unknown) => { const { status } = await call(w, 'PUT', '/api/state/lysica.seen', { value }); return [status, w.db.ownerSaw()]; };
+    const replies = Array.from({ length: 3 }, () => w.db.addEvent({ at: 'x', sessionId: 'l', kind: 'hook.Stop', data: { lastMessage: 'x' } }).id);
+    assert.deepEqual([w.db.ownerSaw(), await sees(replies[1]), await sees(replies[0]), await sees(replies[2])], [0, [200, replies[1]], [200, replies[1]], [200, replies[2]]]);
+    assert.deepEqual([await sees(9_999_999), w.db.newest() < 9_999_999, await sees('x'), await sees(-1)], [[200, w.db.newest()], true, [400, w.db.newest()], [400, w.db.newest()]]);
+    assert.equal((await call(w, 'DELETE', '/api/state/lysica.seen')).status, 200);
   } finally { await w.done(true); }
   const r = await world(w.dir);
   try {

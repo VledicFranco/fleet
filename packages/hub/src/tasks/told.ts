@@ -1,0 +1,128 @@
+// Tells Lysica that tasks she started ended, solved or not (A-25, ADR-041): one note for all of them, by the queue every such note goes through
+// (notes/), once she is between turns. Which ends she is still to be told of is on their own records, written in the same step as the end (runner.ts
+// `finish`), and the note on its way on the hub's file (ADR-016), so a hub that dies in between loses none and tells none twice. That she took it is
+// read off her session's log: that very event goes on the records (`TaskInfo.toldIn`), and by it her page knows what the owner has yet to hear.
+// It acts only between `serve` and `standby` (api/feature.ts): two hubs of a release never both tell her.
+import { EVENTS_NOTE, IDLE_NOTE, type EndedWork, type SessionInfo, type TaskInfo } from '@fleet/protocol';
+import type { Hub } from '../fleet/index.ts';
+import { AGAIN_MS, GATHER_MS, TYPINGS, type HerNotes } from '../notes/index.ts';
+import { residualOf } from '../rules/index.ts';
+import type { Db } from '../store/index.ts';
+import { endedNote, noteNumber, type TaskEnd } from './words.ts';
+
+/** A note on its way, or in her conversation with her turn on it not over: to which session, its words, the tasks it is about, and by which event she took it. */
+interface Typing { her: string; note: string; of: number[]; took?: number }
+/** The last note: its number, when it went in, and how often in a row she did not take one or her turn on it broke off. */
+interface Note { no: number; at: number; fails: number; typing?: Typing }
+const NONE: Note = { no: 0, at: 0, fails: 0 };
+function readNote(v: unknown): Note {
+  const n = v as Note, t = n?.typing;
+  if (![n?.no, n?.at, n?.fails].every(Number.isSafeInteger) || (t && !(typeof t.her === 'string' && typeof t.note === 'string' && Array.isArray(t.of) && t.of.every(Number.isSafeInteger)))) throw new Error('not a note on tasks');
+  return n;
+}
+const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+const endOf = (t: TaskInfo): TaskEnd => ({ id: t.id, solved: t.status === 'solved', owner: t.status === 'solved' && t.done.kind === 'owner', tries: t.attempts, why: t.status === 'solved' ? null : residualOf(t.reason) });
+
+export class TaskTeller {
+  private timer: NodeJS.Timeout | null = null;
+  private readonly now: () => number;
+  /** The look under way: two at once would tell her twice. */
+  private under: Promise<void> | null = null;
+  /** What the last note was refused with, logged once for as long as it is the same. */
+  private error: string | null = null;
+
+  constructor(private readonly hub: Hub, private readonly notes: HerNotes, private readonly o: { now?: () => number; tickMs?: number } = {}) { this.now = o.now ?? Date.now; }
+
+  private get last() { return this.hub.db.state('tasks.note', readNote); }
+
+  /** This hub has the port. */
+  serve(): void {
+    this.notes.serve();
+    this.timer ??= setInterval(() => void this.tick(), this.o.tickMs ?? 5_000).unref();
+  }
+
+  /** Another hub has the port, or this one stops: it tells nothing more, and writes nothing of a note still on its way. */
+  standby(): void {
+    this.notes.standby();
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  /** Tells her if there is something to tell and nothing is in its way; done when her computer answered. Never throws. */
+  tick(): Promise<void> {
+    if (!this.serving()) return Promise.resolve();
+    return this.under ??= this.look().catch((e) => console.error(`[fleet-hub] telling of ended tasks: ${said(e)}`)).finally(() => { this.under = null; });
+  }
+
+  private serving(): boolean { return this.timer !== null && this.notes.serving(); }
+
+  private async look(): Promise<void> {
+    this.settle();
+    const her = this.notes.rested(), n = this.last.get('lysica') ?? NONE;
+    if (!her || n.typing) return; // whether she had the last one is not known yet
+    if (n.fails && !this.notes.past(n.at, AGAIN_MS(n.fails))) return;
+    const ended = this.hub.db.tasks.untold();
+    if (!ended.some((t) => this.notes.past(Date.parse(t.finishedAt ?? t.updatedAt), GATHER_MS)) || !this.notes.free(her, 'tasks')) return;
+    await this.tell(her, n, ended);
+  }
+
+  /** Nothing is awaited between the last look at what is in its way and the typing. Written first: a hub that dies meanwhile leaves the note behind, and the next one asks her log. */
+  private async tell(her: SessionInfo, n: Note, ended: readonly TaskInfo[]): Promise<void> {
+    const no = n.no + 1, note = endedNote(ended.map(endOf), no);
+    this.last.set('lysica', { no, at: this.now(), fails: n.fails, typing: { her: her.id, note, of: ended.map((t) => t.id) } });
+    const refused = await this.notes.type(her, 'tasks', note, 'tasks that ended');
+    if (!this.serving()) return; // the hub that serves now finds out for itself what became of it
+    if (refused) {
+      this.last.set('lysica', { ...n, no }); // surely not typed
+      if (refused.again !== this.error) this.failed(her, refused.again, true);
+    }
+    this.error = refused?.again ?? null;
+  }
+
+  /** What became of the last note: that she took it is written down at once, that her turn on it broke off, or that she never took it, once she rests. */
+  private settle(): void {
+    const n = this.last.get('lysica'), t = n?.typing;
+    if (!n || !t) return;
+    const took = t.took ?? this.notes.took(t.her, t.note, noteNumber(n.no));
+    if (took !== null && t.took === undefined) {
+      this.wrote({ ...n, typing: { ...t, took } }, t.of, took);
+      this.hub.event({ kind: 'task.told', actor: 'system', sessionId: t.her, nodeId: this.hub.sessions.get(t.her)?.nodeId ?? null, data: { tasks: t.of } });
+    }
+    const her = this.notes.rested();
+    if (!her) return;
+    const became = this.notes.became(t.her, t.note, noteNumber(n.no)), over = { no: n.no, at: n.at, fails: 0 };
+    if (became === 'heard') { this.last.set('lysica', over); return; }
+    // Another session is her now, and has not heard it: she is told as if for the first time.
+    if (t.her !== her.id) { this.wrote(over, t.of, 0); return; }
+    if (n.fails + 1 < TYPINGS) { this.wrote({ ...over, fails: n.fails + 1 }, t.of, 0); return; }
+    // Given up. The page has the event for the one that told her: the owner sees the tasks' cards until they next hear from her.
+    this.wrote(over, t.of, this.failed(her, `typed ${TYPINGS} times: ${became === 'failed' ? 'her turn on it broke off' : 'nothing says she took it'}`, false));
+  }
+
+  /** The note and its tasks' records are one: a hub that dies here leaves both as they were, or neither. */
+  private wrote(n: Note, tasks: readonly number[], toldIn: number): void {
+    this.hub.db.atomic(() => { this.last.set('lysica', n); this.hub.db.tasks.told(tasks, toldIn); });
+  }
+
+  /** Its kind begins as a task's do, so that a page reads the tasks again. `again`: it was not typed, and will be tried again. */
+  private failed(s: SessionInfo, error: string, again: boolean): number {
+    return this.hub.event({ kind: 'task.telling.failed', actor: 'system', sessionId: s.id, nodeId: s.nodeId, data: { error, again } }).id;
+  }
+}
+
+/** So many of her answers at most, the newest: what is older is in her conversation. */
+const ANSWERS = 8;
+
+/**
+ * What Lysica said of ended work that the owner has not seen yet, the oldest first: her answer to each note that tasks ended, whatever she
+ * answered since, to a note about outside events too, and whichever session of hers it was (AC-6 to AC-8). None while she is still at it.
+ */
+export function endedWork(db: Db): EndedWork[] {
+  const byNote = new Map<number, number[]>();
+  for (const t of db.tasks.list({ unseen: db.ownerSaw(), limit: 200 })) if (t.toldIn) byNote.set(t.toldIn, [t.id, ...(byNote.get(t.toldIn) ?? [])]);
+  return [...byNote].sort(([a], [b]) => a - b).slice(-ANSWERS).flatMap(([note, tasks]) => {
+    const said = db.answerTo(note, [EVENTS_NOTE.begins, IDLE_NOTE.begins]);
+    return said ? [{ ...said, tasks }] : [];
+  });
+}

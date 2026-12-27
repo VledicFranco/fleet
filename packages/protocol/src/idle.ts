@@ -15,7 +15,7 @@ export const LEAVE_HOURS = { min: 1, max: 24 } as const;
 export const STANDING_STATES = ['idle', 'awaiting-permission', 'limited'] as const;
 export type StandingState = (typeof STANDING_STATES)[number];
 
-/** Why she is not told of one now, though it stands still: the owner's words were the last there lately, something waits for them or is on its way there, its task goes on, or it was left. */
+/** Why she is not told of one now, though it stands still: the owner's words were the last there lately, something waits for them or is on its way there, its task goes on or she is told of its end by itself, or it was left. */
 export const QUIET_WHYS = ['too-soon', 'owner-there', 'card', 'suggestion', 'cut-work', 'on-its-way', 'task', 'left', 'told', 'owner-asked'] as const;
 export type QuietWhy = (typeof QUIET_WHYS)[number];
 

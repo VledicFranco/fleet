@@ -22,7 +22,7 @@ import { PluginHost, PLUGINS, ReaderDesk } from './plugins/index.ts';
 import { WorkstreamReminders } from './reminders/index.ts';
 import { idlePorts, rulePorts } from './rule-ports.ts';
 import { RuleDesk } from './standing-rules/index.ts';
-import { TaskRunner } from './tasks/index.ts';
+import { TaskRunner, TaskTeller } from './tasks/index.ts';
 import { ClockSource, openMeteo, TIME_PLACE_FILE, TimePlaceFile, WeatherSource } from './time-place/index.ts';
 import { SessionGrants } from './vault/index.ts';
 import { WebhookSource } from './webhook/index.ts';
@@ -51,7 +51,7 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
   const tasks = new TaskRunner(hub, hub.db.tasks, { held: (id) => cuts.holds(id) });
   // What they said yes to for the next ones too (H-10): it reads the cards, and the cards know nothing of it.
   const rules = new RuleDesk(hub, rulePorts(hub, cards, cuts, tasks.workers, (id) => desk.staysPut(id)));
-  // Who tells Lysica that something waits, by one queue and under one limit: of outside events, and of workers that stand still (ADR-038).
+  // Who tells Lysica of something between her turns, by one queue: of outside events, of workers that stand still (ADR-038), and of her tasks that ended (ADR-041).
   const notes = new HerNotes(hub);
   const desk = new IdleDesk(hub, idlePorts(hub, cards, cuts, tasks.workers), notes);
   const idle = { desk, preferences: feed && new WorkerPreferences(hub, feed.store, desk.runs) };
@@ -64,6 +64,7 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
       lysica,
       memory: { feed, minSimilarity: setting(env, 'FLEET_MEMORY_MIN_SIMILARITY', { min: 0, max: 1 }), digest },
       tasks,
+      teller: new TaskTeller(hub, notes),
       vault,
       // The master's MongoDB and Postgres with pgvector (ADR-012), when configured: opened in the background, their health
       // at GET /api/datastores. One that is down never stops the hub; their URLs are never logged.

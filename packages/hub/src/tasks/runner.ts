@@ -3,13 +3,13 @@
 // worker says. Decisions are rules/tasks.ts; this file does them: spawn, check, prompt again, record, announce
 // (`task.*` events). Every write names the statuses it may change, so a stale step (a tick that read the task before a
 // Stop decided it) never brings a task back; a final task stays final. A step that fails is logged and retried on a
-// later tick; nothing here throws into the hub. What becomes of the worker once its task ended is workers.ts; how Fleet prompts it, prompts.ts.
+// later tick; nothing here throws into the hub. What becomes of the worker once its task ended is workers.ts; how Fleet prompts it, prompts.ts; how Lysica hears of the end, told.ts.
 import { DoneCheck, supervisorWordsRefusal, type Actor, type FleetEvent, type SessionInfo, type TaskInfo, type TaskStatus, type WrittenWith } from '@fleet/protocol';
 import { HttpError, noRoom, saysNoRoom } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import {
   afterCheck, afterLapse, cancelStops, checkVerdict, deadlineReason, DRIVE_ALL, endStops, FINAL, leaseStep, lowest, pastDeadline, retryPrompt, roomReason,
-  TASK_LIMITS, taskCharter, taskPrompt, trustOfWords, waitsForTask, type TaskMove,
+  TASK_LIMITS, taskCharter, taskPrompt, tellsHer, trustOfWords, waitsForTask, type TaskMove,
 } from '../rules/index.ts';
 import { ACTIVE_TASKS, type TaskStore } from '../store/index.ts';
 import { TaskFolders } from './folders.ts';
@@ -440,9 +440,9 @@ export class TaskRunner {
 
   /** `leaves`: its worker runs on, whatever the end (a cancel of Lysica's, `cancel`). */
   private finish(t: TaskInfo, status: 'solved' | 'residual' | 'canceled', p: { reason: string; verified?: boolean; leaves?: boolean }): TaskInfo | null {
-    // Whose stop is owed is written in the same step as the end: a hub that dies here loses neither.
+    // Whose stop is owed, and that Lysica is still to be told (told.ts), is written in the same step as the end: a hub that dies here loses none of it.
     const stopOwed = !p.leaves && endStops(t, p.reason);
-    const done = this.store.update(t.id, { attempts: t.attempts, from: ACTIVE_TASKS }, { status, reason: p.reason, verified: p.verified ?? false, leaseUntil: null, finishedAt: this.iso(), stopOwed }, this.iso());
+    const done = this.store.update(t.id, { attempts: t.attempts, from: ACTIVE_TASKS }, { status, reason: p.reason, verified: p.verified ?? false, leaseUntil: null, finishedAt: this.iso(), stopOwed, toldIn: tellsHer(t, status) ? 0 : null }, this.iso());
     if (done) { this.dropSuggestion(t); this.announce(done, `task.${status}`); }
     return done;
   }

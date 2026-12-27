@@ -6,7 +6,7 @@
 import type { SessionInfo, TaskInfo, TaskStatus } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
-import { browserHeldAmong, sameFolder, TASK_LIMITS } from '../rules/index.ts';
+import { browserHeldAmong, sameFolder, TASK_LIMITS, taskOf } from '../rules/index.ts';
 import type { OwedStop, TaskStore } from '../store/index.ts';
 
 /**
@@ -53,10 +53,9 @@ export class TaskWorkers {
 
   /** Writes this down on the task whose worker the session is, by its name, if it is one's. */
   private noted(sessionId: string, what: string, write: (id: number) => void): void {
-    const s = this.hub.sessions.get(sessionId);
-    const task = s?.role === 'worker' ? /^task-([1-9]\d*)$/.exec(s.name ?? '')?.[1] : undefined;
-    if (!task) return;
-    try { write(Number(task)); } catch (e) { this.log(`task ${task}: it could not be written down that ${what} (${said(e)})`); }
+    const task = taskOf(this.hub.sessions.get(sessionId));
+    if (task === null) return;
+    try { write(task); } catch (e) { this.log(`task ${task}: it could not be written down that ${what} (${said(e)})`); }
   }
 
   /**

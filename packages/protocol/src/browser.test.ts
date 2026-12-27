@@ -7,9 +7,9 @@ import * as browser from './browser.ts';
 /** Every module a file depends on, as TypeScript's own parser reads it (any quote style, dynamic imports too). */
 const importsOf = (f: string) => ts.preProcessFile(fs.readFileSync(new URL(f, import.meta.url), 'utf8'), true, true).importedFiles.map((i) => i.fileName);
 
-test('the browser door offers the frame codec, the keys, the name rule, what a session waits for, how a prompt it took is read, what the hub logs of a card and of a rule, why a node has no room, which computers a release leaves alone and one word of a command to paste, and pulls in no zod', () => {
-  for (const name of ['encodeTermFrame', 'decodeTermFrame', 'KEYS', 'keysToData', 'chunkInput', 'bracketedPaste', 'VAULT_NAME', 'promptRefusal', 'sameQuestion', 'visible', 'promptWords', 'promptMadeOf', 'CARD_LOG', 'RULE_LOG', 'WORKER_STEPS', 'decodeViewFrame', 'siteOf']) assert.ok(name in browser, name);
-  // frames.ts, keys.ts, names.ts and prompts.ts import nothing at all, and asks.ts and byhand.ts only a type, which the bundler erases, so nothing can pull zod in
+test('the browser door offers the frame codec, the keys, the name rule, what a session waits for, how a prompt it took is read, what the hub logs of a card and of a rule, why a node has no room, which computers a release leaves alone, one word of a command to paste and which ended work the owner has yet to hear of, and pulls in no zod', () => {
+  for (const name of ['encodeTermFrame', 'decodeTermFrame', 'KEYS', 'keysToData', 'chunkInput', 'bracketedPaste', 'VAULT_NAME', 'promptRefusal', 'sameQuestion', 'visible', 'promptWords', 'promptMadeOf', 'CARD_LOG', 'RULE_LOG', 'WORKER_STEPS', 'decodeViewFrame', 'siteOf', 'endUnseen']) assert.ok(name in browser, name);
+  // frames.ts, keys.ts, names.ts and prompts.ts import nothing at all, and asks.ts, byhand.ts and told.ts only a type, which the bundler erases, so nothing can pull zod in
   // behind them; the door re-exports only them.
   assert.deepEqual(importsOf('frames.ts'), [], 'frames.ts must import nothing: the web bundle takes it');
   assert.deepEqual(importsOf('keys.ts'), [], 'keys.ts must import nothing: the web bundle takes it');
@@ -25,5 +25,7 @@ test('the browser door offers the frame codec, the keys, the name rule, what a s
   assert.deepEqual([importsOf('asks.ts'), asks.match(/^import (?!type )/gm)], [['./model.ts'], null], 'asks.ts may import types only: the web bundle takes it');
   const byhand = fs.readFileSync(new URL('byhand.ts', import.meta.url), 'utf8');
   assert.deepEqual([importsOf('byhand.ts'), byhand.match(/^import (?!type )/gm)], [['./model.ts'], null], 'byhand.ts may import types only: the web bundle takes it');
-  assert.deepEqual(importsOf('browser.ts').sort(), ['./asks.ts', './byhand.ts', './cardlog.ts', './frames.ts', './idle.ts', './keys.ts', './names.ts', './prompts.ts', './room.ts', './rulelog.ts', './shell.ts', './usage.ts', './view.ts']);
+  const told = fs.readFileSync(new URL('told.ts', import.meta.url), 'utf8');
+  assert.deepEqual([importsOf('told.ts'), told.match(/^import (?!type )/gm)], [['./model.ts'], null], 'told.ts may import types only: the web bundle takes it');
+  assert.deepEqual(importsOf('browser.ts').sort(), ['./asks.ts', './byhand.ts', './cardlog.ts', './frames.ts', './idle.ts', './keys.ts', './names.ts', './prompts.ts', './room.ts', './rulelog.ts', './shell.ts', './told.ts', './usage.ts', './view.ts']);
 });

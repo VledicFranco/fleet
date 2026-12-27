@@ -3,7 +3,7 @@
 // the outcome. A lease is renewed while the worker's session lives and lapses when it is gone; a lapse retries while
 // attempts remain. Every way a task ends without being solved has a closed reason (TASK_RESIDUALS).
 import path from 'node:path';
-import { folderKey, type DoneCheck, type SessionInfo, type TaskInfo, type TaskResidual, type TaskStatus } from '@fleet/protocol';
+import { folderKey, TASK_RESIDUALS, type DoneCheck, type SessionInfo, type TaskInfo, type TaskResidual, type TaskStatus } from '@fleet/protocol';
 import { saysNoRoom } from '../errors.ts';
 
 export const TASK_LIMITS = {
@@ -105,6 +105,22 @@ const OWNERS_NO: readonly string[] = ['owner_rejected', 'retry_dismissed'] satis
  */
 export const endStops = (t: Pick<TaskInfo, 'attempts' | 'startLost'>, reason: string): boolean =>
   (t.attempts > 0 || Boolean(t.startLost)) && !OWNERS_NO.includes(reason);
+
+/** How the key of a routine's run begins (ADR-033). What the owner hears of those is the routine's to say. */
+export const ROUTINE_KEY = 'routine:';
+
+/** Whether the supervisor is told that this task ended (A-25): of work she started, solved or not. Not of what was canceled, of what the owner filed, nor of a routine's run. */
+export const tellsHer = (t: Pick<TaskInfo, 'createdBy' | 'key'>, status: TaskStatus): boolean =>
+  t.createdBy === 'supervisor' && status !== 'canceled' && !t.key.startsWith(ROUTINE_KEY);
+
+/** The closed word of a task's reason, without what `deadlineReason` puts behind it; null where it is none of them. */
+export const residualOf = (reason: string | null): TaskResidual | null => TASK_RESIDUALS.find((r) => reason === r || reason?.startsWith(`${r}: `)) ?? null;
+
+/** Which task this session works on, or did: only the hub names one `task-<id>`. Null: none. */
+export function taskOf(s: Pick<SessionInfo, 'role' | 'name'> | undefined): number | null {
+  const id = s?.role === 'worker' ? /^task-([1-9]\d*)$/.exec(s.name ?? '')?.[1] : undefined;
+  return id === undefined ? null : Number(id);
+}
 
 /** After a lapse: try again with a new worker while attempts remain, else end. */
 export const afterLapse = (t: Pick<TaskInfo, 'attempts' | 'maxAttempts'>): TaskMove =>

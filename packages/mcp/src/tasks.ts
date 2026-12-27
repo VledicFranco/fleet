@@ -12,7 +12,7 @@ import { registrar } from './register.ts';
 export function registerTaskTools(server: McpServer, c: FleetClient): void {
   const tool = registrar(server);
 
-  tool('fleet_task_start', 'Start a task: a new worker gets the objective as its prompt and the brief in its charter. Say how it is checked: `done_file` (a file the worker must leave in its folder, optionally containing `done_contains`) or `done_owner` (the owner confirms). The hub checks when the worker stops, sends it back once if the check fails, and records solved or residual. When the task ends Fleet stops its worker, within half a minute, and what it said stays readable; not one the owner wrote in, or whose result or retry they refused: that one is theirs, and fleet_status shows whether it still runs. One task per folder.', {
+  tool('fleet_task_start', 'Start a task: a new worker gets the objective as its prompt and the brief in its charter. Say how it is checked: `done_file` (a file the worker must leave in its folder, optionally containing `done_contains`) or `done_owner` (the owner confirms). The hub checks when the worker stops, sends it back once if the check fails, and records solved or residual. When the task ends Fleet stops its worker, within half a minute, and what it said stays readable; not one the owner wrote in, or whose result or retry they refused: that one is theirs, and fleet_status shows whether it still runs. Fleet tells you once it ended, solved or not. One task per folder.', {
     objective: z.string().describe('what the worker must do, as a complete prompt'),
     output: z.string().describe('what it must produce (a file, a PR, a passing test)'),
     node: z.string().describe('computer name or id'),

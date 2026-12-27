@@ -3,6 +3,7 @@
 // write is audited, and Lysica's pass the provenance gate.
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
+import { ROUTINE_KEY } from '../rules/index.ts';
 import type { TaskRunner } from '../tasks/index.ts';
 import { Answers } from './answers.ts';
 import { limitParam, shadowGate, supervisorsWords } from './common.ts';
@@ -30,6 +31,7 @@ export function taskRoutes(r: Router, hub: Hub, tasks: TaskRunner | null): void 
     const runner = need(tasks);
     const known = typeof c.body.key === 'string' ? runner.store.byKey(c.body.key.trim()) : null;
     if (known) return { task: known, existing: true };
+    if (typeof c.body.key === 'string' && c.body.key.trim().startsWith(ROUTINE_KEY)) throw new HttpError(400, `a key that begins with ${ROUTINE_KEY} is Fleet's own, for a routine's run`); // nobody would be told of its end
     // The gate sees a supervisor's filing before it lands, as it sees a spawn before the node is asked.
     if (c.actor === 'supervisor') shadowGate(hub, c, 'task', { sessionId: null, nodeId: typeof c.body.nodeId === 'string' ? c.body.nodeId : null });
     // A filing is a start in the supervisor's budget (V-4), and holds a worker's place until its worker runs; taken back
@@ -43,8 +45,9 @@ export function taskRoutes(r: Router, hub: Hub, tasks: TaskRunner | null): void 
     return out;
   });
 
+  // `unseen`: those whose end the owner has yet to see (A-25), by the last reply of hers they saw; with `active`, both.
   r.route('GET', '/api/tasks', (c) => ({
-    tasks: need(tasks).store.list({ active: c.url.searchParams.get('active') === '1', limit: limitParam(c, 50) }),
+    tasks: need(tasks).store.list({ active: c.url.searchParams.get('active') === '1', unseen: c.url.searchParams.get('unseen') === '1' ? hub.db.ownerSaw() : undefined, limit: limitParam(c, 50) }),
   }));
 
   r.route('GET', '/api/tasks/:id', (c) => read(c.params[0]));

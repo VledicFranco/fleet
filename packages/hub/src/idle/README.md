@@ -12,12 +12,12 @@ It decides nothing about a worker but one thing: to end it where the owner chose
 of ids, states and whether the owner chose to end one in vain (`words.ts` is handed nothing else). A worker's words reach neither the note, the list nor a proposal.
 
 ## Ports
-The hub (sessions, accounts, events, `rpc`), `notes/` (what is typed between her turns, its limit shared with `events/`), its file through `db.state`, the clock, the memory store, and `IdlePorts`, bound in
+The hub (sessions, accounts, events, `rpc`), `notes/` (what is typed between her turns, its limit shared with `events/`; `tasks/` uses it too, outside the limit), its file through `db.state`, the clock, the memory store, and `IdlePorts`, bound in
 [`../rule-ports.ts`](../rule-ports.ts): what waits for the owner about a session, whether something is on its way in, a card made, read and taken back, and to end one.
 
 ## Domain
 `rules.ts` has every number (`IDLE`) and the one verdict: tell, ask, or nothing and why. A **stop** is one time a worker came to stand still, known by its latest turn, question or limit. A **round** is one time she took a note that says
-it is idle; the owner's next word there begins the count anew. An «End it» of theirs is on the worker's own record as soon as it is seen, so it outlives its card; one that could not be done in ten minutes stands until that word too: Lysica is told of it. Their answer to another card about the worker is such a word, and which word is the later the hub's clock says. A **preference** counts with the owner's credential as its author, and a **proposal** never does.
+it is idle; the owner's next word there begins the count anew. An «End it» of theirs is on the worker's own record as soon as it is seen, so it outlives its card; one that could not be done in ten minutes stands until that word too: Lysica is told of it. One that stands where its task ended is told of by [`../tasks/`](../tasks/) alone, where that end is told of (ADR-041). Their answer to another card about the worker is such a word, and which word is the later the hub's clock says. A **preference** counts with the owner's credential as its author, and a **proposal** never does.
 
 ## Inside
 `desk.ts` the looks, the note and the cards; `rules.ts` pure; `words.ts` the note and the card; `log.ts` what the hub's own log says of a stop, of who spoke last, of who started it and of a dismissed suggestion; `preferences.ts` what

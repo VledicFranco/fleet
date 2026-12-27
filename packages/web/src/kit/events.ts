@@ -56,6 +56,8 @@ const EVENT_TEXT: Record<string, string> = {
   'task.solved': 'Task solved (checked)',
   'task.residual': 'Task ended unsolved',
   'task.canceled': 'Task canceled',
+  'task.told': 'Told Lysica that her tasks ended',
+  'task.telling.failed': 'Could not tell Lysica that her tasks ended',
   'audit.workstream.open': 'Opened a workstream',
   'audit.workstream.update': 'Changed a workstream',
   'audit.workstream.entry': 'Added to a workstream\'s timeline',

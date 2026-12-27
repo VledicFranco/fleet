@@ -85,7 +85,7 @@ export interface Standing {
   waits: 'card' | 'suggestion' | 'cut-work' | null;
   /** A message of the owner's or a prompt of Fleet's is on its way there, or it is being moved to another account. */
   coming: boolean;
-  /** Its task goes on: the hub checks and ends its work. */
+  /** Its task goes on, and the hub checks and ends its work; or she is told of that task's end by itself. */
   tasked: boolean;
   /** She gave it new work after the last question about it was over, or by which it was. */
   sent: boolean;

@@ -7,7 +7,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import type { Actor, FleetEvent, NewFleetEvent, NodeInfo, Suggestion, WrittenWith } from '@fleet/protocol';
+import { LAST_SEEN, type Actor, type FleetEvent, type NewFleetEvent, type NodeInfo, type Suggestion, type WrittenWith } from '@fleet/protocol';
 import { TaskStore } from './tasks.ts';
 import { GrantStore } from './grants.ts';
 import { ProfileStore } from './profiles.ts';
@@ -118,6 +118,9 @@ export class Db {
   /** The id of the newest event of one session; 0 when it has none. */
   newestOf(sessionId: string): number { return Number((this.db.prepare('SELECT MAX(id) AS id FROM events WHERE session_id = ?').get(sessionId) as Row).id ?? 0); }
 
+  /** The id of the newest event there is; 0 when there is none. */
+  newest(): number { return Number((this.db.prepare('SELECT MAX(id) AS id FROM events').get() as Row).id ?? 0); }
+
   /** The newest event of these kinds in one session by this actor; null when it has none. `done`: none that says it was `refused`. */
   lastBy(sessionId: string, actor: Actor, kinds: readonly string[], done = false): FleetEvent | null {
     const r = this.db.prepare(`SELECT * FROM events WHERE session_id = ? AND actor = ? AND kind IN (${kinds.map(() => '?').join(',')})${done ? " AND json_extract(data, '$.refused') IS NULL" : ''} ORDER BY id DESC LIMIT 1`).get(sessionId, actor, ...kinds) as Row | undefined;
@@ -130,6 +133,22 @@ export class Db {
     return r ? { id: Number(r.id), at: String(r.at), text: String(r.text) } : null;
   }
 
+  /** The newest reply of Lysica's the owner saw on any of their devices, as their page keeps it here (api/state.ts); 0: none that is known. */
+  ownerSaw(): number { const seen = this.state<unknown>('page', (v) => v).get(LAST_SEEN); return Number.isSafeInteger(seen) ? Number(seen) : 0; }
+
+  /**
+   * What the session said first in words after it took the prompt of event `prompt`, but nothing it said after one that holds any of `others`: that answered
+   * something else. Null: nothing yet, or that event is no prompt it took (any more).
+   */
+  answerTo(prompt: number, others: readonly string[]): { id: number; at: string; text: string } | null {
+    const took = this.db.prepare("SELECT session_id FROM events WHERE id = ? AND kind = 'hook.UserPromptSubmit'").get(prompt) as Row | undefined;
+    if (!took) return null;
+    const since = this.db.prepare(`SELECT id, at, json_extract(data, '$.prompt') AS prompt, json_extract(data, '$.lastMessage') AS text FROM events
+      WHERE session_id = ? AND id > ? AND kind IN ('hook.UserPromptSubmit', 'hook.Stop') ORDER BY id LIMIT 50`).all(took.session_id as string, prompt) as Row[];
+    const first = since.find((r) => String(r.text ?? '').trim() !== '' || others.some((x) => String(r.prompt ?? '').includes(x)));
+    return first && first.prompt === null ? { id: Number(first.id), at: String(first.at), text: String(first.text) } : null;
+  }
+
   /** The prompts Claude Code took in this session that hold `words`, however much it did since (a decision card's note, cards/). */
   promptsHolding(sessionId: string, words: string): string[] {
     return (this.db.prepare("SELECT json_extract(data, '$.prompt') AS prompt FROM events WHERE session_id = ? AND kind = 'hook.UserPromptSubmit' AND instr(json_extract(data, '$.prompt'), ?) > 0").all(sessionId, words) as Row[]).map((r) => String(r.prompt));
@@ -139,11 +158,11 @@ export class Db {
    * What this session's turns did since it took a prompt that holds `words`, oldest first: each such prompt, and every end of a turn
    * after the first of them, done (`hook.Stop`) or broken off (`hook.StopFailure`). Empty: it took none (events/telling.ts).
    */
-  turnsSince(sessionId: string, words: string): Array<{ kind: string; prompt: string | null }> {
+  turnsSince(sessionId: string, words: string): Array<{ id: number; kind: string; prompt: string | null }> {
     const holds = "kind = 'hook.UserPromptSubmit' AND instr(json_extract(data, '$.prompt'), ?) > 0";
-    return (this.db.prepare(`SELECT kind, json_extract(data, '$.prompt') AS prompt FROM events WHERE session_id = ?
+    return (this.db.prepare(`SELECT id, kind, json_extract(data, '$.prompt') AS prompt FROM events WHERE session_id = ?
       AND id >= (SELECT MIN(id) FROM events WHERE session_id = ? AND ${holds}) AND ((${holds}) OR kind IN ('hook.Stop', 'hook.StopFailure')) ORDER BY id`)
-      .all(sessionId, sessionId, words, words) as Row[]).map((r) => ({ kind: String(r.kind), prompt: r.prompt === null ? null : String(r.prompt) }));
+      .all(sessionId, sessionId, words, words) as Row[]).map((r) => ({ id: Number(r.id), kind: String(r.kind), prompt: r.prompt === null ? null : String(r.prompt) }));
   }
 
   auditEvents(limit = 200): FleetEvent[] {

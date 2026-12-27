@@ -27,6 +27,32 @@ test('ten that stop together are one note that names eight and counts the rest, 
   assert.deepEqual([named(w)[0].length, /10 wait for your decision/.test(w.notes[0].text), /and 2 more/.test(w.notes[0].text), w.notes[0].text.includes('PLANTED')], [8, true, true, false]);
 }));
 
+test('A-25: she hears of an end once: of a worker that stands where its task ended nothing is told, nor while its stop is owed; what it does after a new prompt is news, and so is one whose end nobody tells her of', on(async (w) => {
+  const { tasks } = w.db;
+  const ended = (id: number, by: string, stopOwed = false) => {
+    const { task } = tasks.add({ key: `k${id}`, objective: 'o', output: 'f', done: { kind: 'owner' }, nodeId: 'n1', cwd: '/w', accountId: null, model: null, maxAttempts: 1, deadlineAt: '2099-01-01T00:00:00.000Z', createdBy: by });
+    assert.equal(task.id, id);
+    tasks.update(id, { attempts: 0 }, { status: 'working', sessionId: `s${id}` });
+    w.stops(`s${id}`, { name: `task-${id}` });
+    tasks.update(id, { attempts: 0 }, { status: 'residual', stopOwed, toldIn: by === 'supervisor' ? 0 : null });
+    w.log('task.residual', `s${id}`, 'system', { task: id });
+  };
+  ended(1, 'supervisor');
+  ended(2, 'supervisor', true);
+  w.clock.t += SECOND;
+  w.stops('s2', { name: 'task-2' }); // its deadline ended it in the middle of a turn, and its stop has not gone through
+  ended(3, 'human');
+  await w.pass(4 * MIN);
+  assert.deepEqual(named(w), [['s3 idle']]);
+  tasks.told([1], 99);
+  await w.pass(4 * MIN);
+  assert.deepEqual([w.notes.length, w.desk.list().map((x) => [x.session, x.quiet])], [1, [['s1', 'task'], ['s2', 'task'], ['s3', 'told']]], 'also once she was told of the end');
+  w.stops('s1', { name: 'task-1' });
+  tasks.stopSettled(2);
+  await w.pass(8 * MIN);
+  assert.deepEqual([...new Set(named(w).flat())].sort(), ['s1 idle', 's2 idle', 's3 idle']);
+}));
+
 test('each state has its time: a permission half a minute, a limit a minute and again once there is room, a gate or an end never', on(async (w) => {
   limit(w, 'depleted');
   w.stops('asks', { state: 'awaiting-permission', pendingPermission: { tool: 'Bash', summary: 'PLANTED', at: 'q1' } });

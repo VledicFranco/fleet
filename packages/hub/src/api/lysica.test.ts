@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Actor, NodeInfo, SessionInfo } from '@fleet/protocol';
+import { EVENTS_NOTE, IDLE_NOTE, RESTART_NOTE, TASKS_NOTE, type Actor, type NodeInfo, type SessionInfo } from '@fleet/protocol';
 import { GeminiError, type Gemini } from '@fleet/gemini';
 import { SupervisorBudget, type Hub } from '../fleet/index.ts';
 import { HttpError } from '../errors.ts';
@@ -118,6 +118,39 @@ test('her last reply is the newest she gave in words, however much the rest of t
     assert.deepEqual(await last(), { id, at: '2026-12-19T10:00:00Z', text: 'All three are done.' });
     t.hub.sessions.clear();
     assert.equal(await last(), null, 'nobody is she now');
+  } finally { t.done(); }
+});
+
+test('A-25 AC-6 to AC-8: her sentence on ended work that the owner has not seen is given apart from her last reply, whatever she answered since and whoever she is now, until they saw it on any device', async () => {
+  const t = setup({ sessions: [{ id: 'l2', nodeId: 'n1', role: 'supervisor', name: 'Lysica', state: 'idle', createdAt: '2026-12-13' } as SessionInfo] });
+  try {
+    const log = (kind: string, data: Record<string, unknown>, sessionId = 'l2') => t.db.addEvent({ at: '2026-12-19T10:00:00Z', sessionId, kind, data }).id;
+    const prompt = (text: string, s?: string) => log('hook.UserPromptSubmit', { prompt: text }, s), says = (lastMessage?: string, s?: string) => log('hook.Stop', { lastMessage }, s);
+    const status = async () => await t.call('GET', '/api/lysica', 'human') as { lastReply: { text: string } | null; endedWork: Array<{ id: number; text: string; tasks: number[] }> };
+    const ended = (key: string) => {
+      const { id } = t.db.tasks.add({ key, objective: 'PLANTED', output: 'f', done: { kind: 'owner' }, nodeId: 'n1', cwd: '/w', accountId: null, model: null, maxAttempts: 1, deadlineAt: '2099-01-01T00:00:00.000Z', createdBy: 'supervisor' }).task;
+      t.db.tasks.update(id, { attempts: 0 }, { status: 'solved', toldIn: 0 });
+      return id;
+    };
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map(ended);
+    t.db.tasks.told([a, b], prompt(`${TASKS_NOTE.begins} 2`, 'l1')); // of a session of hers since replaced
+    assert.deepEqual((await status()).endedWork, [], 'she has not said it yet');
+    says(' ', 'l1');
+    prompt(RESTART_NOTE.begins, 'l1');
+    const first = says('The notes are written; the build is broken.', 'l1');
+    t.db.tasks.told([c], prompt(`${TASKS_NOTE.begins} 1`));
+    const second = says('The site is up.');
+    prompt(EVENTS_NOTE.begins);
+    const other = says('Nothing in the mail needs you.');
+    t.db.tasks.told([d], prompt(`${TASKS_NOTE.begins} 1 `));
+    prompt(IDLE_NOTE.begins);
+    says('None needed anything.');
+    assert.deepEqual((await status()).endedWork, [{ id: first, at: '2026-12-19T10:00:00Z', text: 'The notes are written; the build is broken.', tasks: [a, b] }, { id: second, at: '2026-12-19T10:00:00Z', text: 'The site is up.', tasks: [c] }], 'AC-6, AC-7: both, the oldest first, and no answer to another note for one');
+    assert.equal((await status()).lastReply?.text, 'None needed anything.', 'as before: it is unread');
+    // Read on one device, while another that knows less says so later.
+    await t.call('PUT', '/api/state/lysica.seen', 'human', { value: other });
+    await t.call('PUT', '/api/state/lysica.seen', 'human', { value: first });
+    assert.deepEqual((await status()).endedWork, [], 'AC-8');
   } finally { t.done(); }
 });
 

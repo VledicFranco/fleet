@@ -9,6 +9,7 @@ import type { EventTeller } from '../events/index.ts';
 import { LYSICA_ASLEEP, LYSICA_RETIRED, type Hub, type KeeperStatus, type LysicaKeeper } from '../fleet/index.ts';
 import { AUDIO_TYPES, IMAGE_TYPES, LYSICA_NAME, NotAPicture, baseType, findLysica, readList, type MediaInfo, type MediaKind, type MediaStore, type PersonaFile } from '../lysica/index.ts';
 import { geminiBilled } from '../rules/index.ts';
+import { endedWork } from '../tasks/index.ts';
 import { DRIVE_ALL, limitParam, refs, str } from './common.ts';
 import type { Ctx, Router } from './router.ts';
 
@@ -122,6 +123,8 @@ export function lysicaRoutes(r: Router, hub: Hub, deps: LysicaDeps, teller: Pick
       budget: hub.budget.usage(),
       // From the database: a busy fleet pushes it out of the recent events the page holds.
       lastReply: session && hub.db.lastReply(session.id),
+      // Apart from it, for she may have answered something nobody asked since (A-25 AC-7).
+      endedWork: endedWork(hub.db),
     };
   });
 

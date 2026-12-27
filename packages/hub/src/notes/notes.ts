@@ -1,5 +1,5 @@
-// The one way a note that something waits goes to Lysica (E-12, ADR-032, ADR-038): once she is between turns and the owner is not writing
-// or speaking to her, so many in an hour and in a day at most, whoever has something to tell. Whether she took one, and whether her turn on
+// The one way a note that something waits goes to Lysica (E-12, ADR-032, ADR-038, ADR-041): once she is between turns and the owner is not writing
+// or speaking to her, and of what she did not begin herself so many in an hour and in a day at most, whoever has something to tell. Whether she took one, and whether her turn on
 // it was cut off by an error, is read off her session's own log. When the last ones went in is on the hub's file (ADR-016), so a restart
 // or a release begins no new count. It acts only between `serve` and `standby` (api/feature.ts): two hubs of a release never both tell her.
 import { promptWords, type SessionInfo } from '@fleet/protocol';
@@ -10,6 +10,8 @@ import { findLysica } from '../lysica/index.ts';
 const QUIET_MS = 15_000;
 /** The owner is writing or speaking to her on a page for this long after it said so. It says so more often (web lysica/writing.ts). */
 const WRITING_MS = 10_000;
+/** So long after the first thing she was not told of: what comes in one burst is one note. */
+export const GATHER_MS = 30_000;
 /** What her computer refused, with nothing typed, is offered again this soon. */
 const REFUSED_MS = 10_000;
 /** The same note is typed so often at most, a minute after the first time and five after the second. */
@@ -17,18 +19,21 @@ export const TYPINGS = 3;
 export const AGAIN_MS = (times: number): number => 60_000 * 5 ** (times - 1);
 
 const HOUR_MS = 3_600_000, DAY_MS = 24 * HOUR_MS;
-/** What a note tells of: outside events, or workers that stand still. */
-export type NoteOf = 'events' | 'workers';
+/** What a note tells of: outside events, workers that stand still, or tasks she started that ended. */
+export type NoteOf = 'events' | 'workers' | 'tasks';
 /**
- * So many notes that something waits go in within an hour and within a day, whatever they tell of: each is a turn over her whole conversation.
- * Of those at most half tell of outside events, or whoever sends many could keep her from hearing of the owner's own workers.
+ * So many notes that something waits go in within an hour and within a day, on events and on workers together: each is a turn over her whole conversation.
+ * Of those at most half tell of outside events, or whoever sends many could keep her from hearing of the owner's own workers. Notes that her tasks ended
+ * are not among them, and hold none of these back: there is one at most for each task she filed, of which there are so many a day (rules/ TASK_LIMITS).
  */
 export const NOTE_LIMITS = { hour: 12, day: 60 } as const;
 
 /** How many went in lately, and which limit holds the next one back. */
 export interface NoteRoom { hour: number; day: number; held: 'hour' | 'day' | null }
 
-interface Sent { at: number; of: NoteOf }
+type Limited = Exclude<NoteOf, 'tasks'>;
+const limited = (of: NoteOf): of is Limited => of !== 'tasks';
+interface Sent { at: number; of: Limited }
 const readSent = (v: unknown): Sent[] => {
   if (!Array.isArray(v) || !v.every((x) => Number.isSafeInteger(x?.at) && typeof x.of === 'string')) throw new Error('not when notes went in');
   return v as Sent[];
@@ -71,7 +76,7 @@ export class HerNotes {
   }
 
   /** How many went in within the hour and the day, and whether one more `of` this may. */
-  room(of: NoteOf): NoteRoom {
+  room(of: Limited): NoteRoom {
     const now = this.now(), sent = this.sent(), hourly = sent.filter((x) => now - x.at < HOUR_MS);
     const full = (xs: readonly Sent[], most: number) => xs.length >= most || (of === 'events' && xs.filter((x) => x.of === of).length >= most / 2);
     return { hour: hourly.length, day: sent.length, held: full(sent, NOTE_LIMITS.day) ? 'day' : full(hourly, NOTE_LIMITS.hour) ? 'hour' : null };
@@ -82,7 +87,7 @@ export class HerNotes {
 
   /** Whether a note of this may go in to her this moment. */
   free(her: SessionInfo, of: NoteOf): boolean {
-    return this.past(this.writing, WRITING_MS) && this.past(this.refusedAt, REFUSED_MS) && this.room(of).held === null && noteRefusal(this.hub, her) === null;
+    return this.past(this.writing, WRITING_MS) && this.past(this.refusedAt, REFUSED_MS) && (!limited(of) || this.room(of).held === null) && noteRefusal(this.hub, her) === null;
   }
 
   /**
@@ -91,12 +96,12 @@ export class HerNotes {
    */
   async type(her: SessionInfo, of: NoteOf, note: string, reason: string): Promise<{ again: string } | null> {
     const at = this.now();
-    this.typed.set('lysica', [...this.sent(), { at, of }]); // first: a hub that dies meanwhile has counted it
+    if (limited(of)) this.typed.set('lysica', [...this.sent(), { at, of }]); // first: a hub that dies meanwhile has counted it
     const typed = await typeNote(this.hub, her, note, reason);
     if (!this.serving()) return null;
     if (typed.how === 'no') {
       const sent = this.sent(), mine = sent.findLastIndex((x) => x.at === at && x.of === of);
-      this.typed.set('lysica', sent.filter((_, k) => k !== mine));
+      if (mine >= 0) this.typed.set('lysica', sent.filter((_, k) => k !== mine));
       this.refusedAt = this.now();
       return { again: typed.error ?? '' };
     }
@@ -104,16 +109,24 @@ export class HerNotes {
     return null;
   }
 
-  /**
-   * What became of a note, by the session's log, now that she rests: she never took a prompt that holds every word of it (`unheard`; its
-   * opening anyone can type); since then a turn only broke off, by an error (`failed`); or a turn ended, or she was interrupted, which was no accident (`heard`).
-   * `finds`: words of it no other note has.
-   */
-  became(sessionId: string, note: string, finds: string): 'unheard' | 'failed' | 'heard' {
+  /** The session's turns since it took this note, the prompt that holds every word of it first (its opening anyone can type); empty: it never did. `finds`: words of it no other note has. */
+  private since(sessionId: string, note: string, finds: string) {
     const turns = this.hub.db.turnsSince(sessionId, finds);
     const at = turns.findLastIndex((t) => t.prompt !== null && promptWords(t.prompt).includes(promptWords(note)));
-    if (at < 0) return 'unheard';
-    const ends = turns.slice(at + 1).map((t) => t.kind);
-    return ends.includes('hook.StopFailure') && !ends.includes('hook.Stop') ? 'failed' : 'heard';
+    return at < 0 ? [] : turns.slice(at);
+  }
+
+  /** The event in which the session took this note, or null: it did not, as far as its log goes. Her turn on it may go on. */
+  took(sessionId: string, note: string, finds: string): number | null { return this.since(sessionId, note, finds)[0]?.id ?? null; }
+
+  /**
+   * What became of a note, by the session's log, now that she rests: she never took it (`unheard`); since then a turn only broke off, by an error, or by
+   * another session that is her now (`failed`); or a turn ended, or she was interrupted, which was no accident (`heard`).
+   */
+  became(sessionId: string, note: string, finds: string): 'unheard' | 'failed' | 'heard' {
+    const [took, ...since] = this.since(sessionId, note, finds), ends = since.map((t) => t.kind);
+    if (!took) return 'unheard';
+    if (ends.includes('hook.Stop')) return 'heard';
+    return ends.includes('hook.StopFailure') || this.her()?.id !== sessionId ? 'failed' : 'heard';
   }
 }

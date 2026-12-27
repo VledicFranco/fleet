@@ -6,11 +6,8 @@
 // It acts only between `serve` and `standby` (api/feature.ts): two hubs of a release never both tell her.
 import type { SessionInfo } from '@fleet/protocol';
 import type { Hub } from '../fleet/index.ts';
-import { AGAIN_MS, HerNotes, TYPINGS } from '../notes/index.ts';
+import { AGAIN_MS, GATHER_MS, HerNotes, TYPINGS } from '../notes/index.ts';
 import { upToWords, waitingNote } from './words.ts';
-
-/** From the first event she was not told of: what comes in one burst is one note. */
-const GATHER_MS = 30_000;
 
 /** A note on its way, or in her conversation with its turn not over: it told of the events up to `upTo`. `times`, `at`: how often it was typed, and when last. */
 interface Typing { upTo: number; times: number; at: number; note: string }

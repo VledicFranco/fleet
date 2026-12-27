@@ -2,17 +2,39 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import { endUnseen } from '@fleet/protocol';
 import { TaskStore } from './tasks.ts';
 
 test('a table without the newer columns gets them, and keeps its tasks', () => {
   const db = new DatabaseSync(':memory:');
   const { task } = new TaskStore(db).add({ key: 'k', objective: 'o', output: 'f', done: { kind: 'owner' }, nodeId: 'n1', cwd: '/w', accountId: null, model: null, maxAttempts: 1, deadlineAt: '2099-01-01T00:00:00.000Z', createdBy: 'owner' });
-  db.exec('DROP INDEX tasks_stop_owed');
-  for (const c of ['stop_owed', 'owner_wrote', 'brief_owed', 'started_at', 'checked_at', 'suggestion_id', 'start_lost']) db.exec(`ALTER TABLE tasks DROP COLUMN ${c}`);
+  db.exec('DROP INDEX tasks_stop_owed; DROP INDEX tasks_told_in');
+  for (const c of ['told_in', 'stop_owed', 'owner_wrote', 'brief_owed', 'started_at', 'checked_at', 'suggestion_id', 'start_lost']) db.exec(`ALTER TABLE tasks DROP COLUMN ${c}`);
   const store = new TaskStore(db);
   assert.deepEqual(store.get(task.id), task);
   assert.equal(store.update(task.id, { attempts: 0 }, { startLost: true })!.startLost, true);
-  assert.deepEqual([store.owed(), store.owesBrief(task.id)], [[], false]);
+  assert.deepEqual([store.owed(), store.owesBrief(task.id), store.untold()], [[], false, []]);
+});
+
+test('A-25 AC-5: the tasks whose end the owner has yet to see, by the last reply of hers they saw, as the page judges each: still to be told of, or told since; with the active ones where both are asked for', () => {
+  const store = new TaskStore(new DatabaseSync(':memory:'));
+  const add = (key: string, toldIn: 0 | null) => {
+    const { id } = store.add({ key, objective: 'o', output: 'f', done: { kind: 'owner' }, nodeId: 'n1', cwd: '/w', accountId: null, model: null, maxAttempts: 1, deadlineAt: '2099-01-01T00:00:00.000Z', createdBy: 'supervisor' }).task;
+    if (key !== 'active') store.update(id, { attempts: 0 }, { status: 'solved', toldIn });
+    return id;
+  };
+  const [active, untold, old, late] = [add('active', null), add('untold', 0), add('old', 0), add('late', 0)];
+  add('nobody is', null);
+  store.told([old], 10);
+  store.told([late, active], 20);
+  assert.deepEqual(store.untold().map((t) => t.id), [untold]);
+  assert.deepEqual([untold, old, late, active].map((id) => store.get(id)!.toldIn), [null, 10, 20, undefined], 'only an end that somebody is told of has an event');
+  for (const seen of [0, 9, 10, 15, 20, 99]) {
+    const judged = store.list().filter((t) => endUnseen(t, seen)).map((t) => t.id);
+    assert.deepEqual(store.list({ unseen: seen }).map((t) => t.id), judged, `${seen}`);
+    assert.deepEqual(store.list({ unseen: seen, active: true }).map((t) => t.id), [...judged, active]);
+  }
+  assert.deepEqual(store.list({ unseen: 15 }).map((t) => t.id), [late, untold]);
 });
 
 test('that a worker was never told its task is kept by the session, for a task at work alone, until it is told or another worker has it; the record the API answers with does not grow', () => {

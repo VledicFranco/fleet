@@ -33,5 +33,6 @@ export * from './shell.ts'; // the command that removes a session's copy by hand
 export * from './workstreams.ts'; // an objective with a timeline, a next step and an end (A-21)
 export * from './persona.ts';
 export * from './idle.ts'; // workers that stand still, what she may decide of one, and how the owner wants it (ADR-038)
+export * from './told.ts'; // what the owner has yet to hear of ended work (A-25)
 export { usageNow } from './usage.ts';
 export * from './supervisor.ts'; // the tools that answer states only, the guard on the names and folders they show, the header her MCP says so by (A-3)

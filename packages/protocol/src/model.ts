@@ -312,6 +312,11 @@ export const TaskInfo = z.object({
   /** A start of it once got no answer and cost no attempt: the next one that gets none costs one. */
   startLost: z.boolean().optional(),
   finishedAt: z.string().nullable(),
+  /**
+   * Of an end the supervisor is told of (A-25): the event in which she was (her prompt with the note, or that she could not be told), or null while she is
+   * still to be. Absent: nobody is told of it, as it goes on, was canceled, is the owner's own or a routine's, or ended before Fleet told of any.
+   */
+  toldIn: z.number().nullable().optional(),
 });
 export type TaskInfo = z.infer<typeof TaskInfo>;
 

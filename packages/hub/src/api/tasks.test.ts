@@ -43,6 +43,7 @@ test('task routes: Lysica files a task (audited, gated), anyone reads it, only t
   assert.equal(list.tasks.length, 1);
   assert.equal(r.match('POST', `/api/tasks/${out.task.id}/confirm`)!.route.humanOnly, true);
   assert.equal(r.match('POST', `/api/tasks/${out.task.id}/cancel`)!.route.humanOnly, false);
+  await assert.rejects(async () => r.match('POST', '/api/tasks')!.route.h(ctx('supervisor', '/api/tasks', [], { ...body, cwd: '/w3', key: ' routine:1:x:1' })), (e: { status?: number }) => e.status === 400, 'A-25 AC-4: nobody is told of a routine\'s run, so only Fleet files one');
   await assert.rejects(async () => r.match('GET', '/api/tasks/x')!.route.h(ctx('human', '/api/tasks/x', ['x'])), (e: { status?: number }) => e.status === 400);
   await assert.rejects(async () => r.match('POST', '/api/sessions')!.route.h(ctx('supervisor', '/api/sessions', [], { nodeId: 'n1', cwd: '/w2', name: 'task-9' })), (e: { status?: number }) => e.status === 400, 'task- names are the hub\'s');
   await assert.rejects(async () => r.match('POST', '/api/sessions')!.route.h(ctx('human', '/api/sessions', [], { nodeId: 'n1', cwd: '/w' })), (e: { status?: number }) => e.status === 409, 'a queued task holds its folder');

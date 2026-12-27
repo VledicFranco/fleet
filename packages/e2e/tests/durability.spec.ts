@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Page } from '@playwright/test';
-import type { AccountInfo } from '@fleet/protocol';
+import { TASKS_NOTE, type AccountInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
 import { login, openPanel, openSession, expectScreen } from '../src/ui.ts';
 
@@ -84,6 +84,25 @@ test('hub restart: nodes reconnect on their own and the fleet rebuilds from thei
   const s = await fleet.session('survivor');
   await openSession(page, fleet, s.id);
   await expectScreen(page, /Echo: under the new login/);
+});
+
+test('A-25 AC-2: the hub restarts between the end of a task of Lysica\'s and its note: she is told once, also when it restarts again after that', async () => {
+  test.setTimeout(300_000);
+  const f = await Fleet.start({ nodes: ['alpha'] });
+  try {
+    await f.loggedInAccount('alpha', 'main');
+    const her = (await f.readyLysica()).id;
+    const restart = async () => { await f.stopHub(); await f.startHub(); await f.waitFor((s) => s.nodes.every((n) => n.online) && s.sessions.some((x) => x.id === her && x.state === 'idle'), 60_000, 'her computer back'); };
+    const notes = () => f.notesTaken(her, TASKS_NOTE.begins);
+    const id = await f.taskOfHers('alpha', 'work', 'create file DONE.md', 'DONE.md');
+    await restart();
+    expect(await notes(), 'the hub went away before it told her').toEqual([]);
+    await expect.poll(async () => (await notes()).length, { timeout: 75_000, message: 'the note' }).toBe(1);
+    await restart();
+    // Well after another would have gone in.
+    await new Promise((r) => setTimeout(r, 50_000));
+    expect((await notes()).map((n) => n.prompt.split('\n')[1])).toEqual([`- task ${id}: solved, 1 try`]);
+  } finally { await f.stop(); }
 });
 
 test('hub restart while a computer is away: its sessions stay listed, offline, and a prompt being written survives a reload', async ({ page }) => {

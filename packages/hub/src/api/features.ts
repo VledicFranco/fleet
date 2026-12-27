@@ -10,7 +10,7 @@ import { Measure } from '../measure/index.ts';
 import { Observe } from '../observe/index.ts';
 import type { MemoryFeed } from '../memory/index.ts';
 import type { RuleDesk } from '../standing-rules/index.ts';
-import type { TaskRunner } from '../tasks/index.ts';
+import type { TaskRunner, TaskTeller } from '../tasks/index.ts';
 import { followTasks } from '../workstreams/index.ts';
 import { accountRoutes } from './accounts.ts';
 import { cardRoutes } from './cards.ts';
@@ -50,6 +50,8 @@ export interface Parts {
   lysica?: LysicaDeps & { run?: Pick<LysicaKeeper, 'start' | 'stop'> };
   memory?: MemoryDeps;
   tasks?: TaskRunner | null;
+  /** Who tells Lysica that tasks she started ended (A-25); null: nobody does. */
+  teller?: TaskTeller | null;
   vault?: VaultDeps;
   datastores?: DatastoresDeps & { start?(): void; close?(): Promise<void> };
   plugins?: PluginDeps;
@@ -65,7 +67,7 @@ export interface Parts {
 }
 
 export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
-  const { memory = { feed: null }, tasks = null, vault = NO_VAULT, plugins = NO_PLUGINS, events = NO_EVENTS, cards = null, cuts = null, rules = null, idle = NO_IDLE } = parts;
+  const { memory = { feed: null }, tasks = null, teller = null, vault = NO_VAULT, plugins = NO_PLUGINS, events = NO_EVENTS, cards = null, cuts = null, rules = null, idle = NO_IDLE } = parts;
   hub.vaultEntries = () => vault.vault?.list() ?? null; // what a session holds is judged by it (fleet/hosts.ts)
   const lysica: NonNullable<Parts['lysica']> = parts.lysica ?? NO_LYSICA;
   const datastores: NonNullable<Parts['datastores']> = parts.datastores ?? NO_DATASTORES;
@@ -99,7 +101,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
     { name: 'digest', routes: (r) => digestRoutes(r, hub, memory.digest ?? null) },
     // Before the tasks, whose ends it writes: it listens from their first pass until they stopped.
     { name: 'workstreams', routes: (r) => workstreamRoutes(r, hub), start: () => { unfollow = followTasks(hub); }, stop: () => unfollow() },
-    { name: 'tasks', routes: (r) => taskRoutes(r, hub, tasks), start: () => tasks?.start(), stop: () => tasks?.stop() },
+    { name: 'tasks', routes: (r) => taskRoutes(r, hub, tasks), start: () => tasks?.start(), serve: () => teller?.serve(), standby: () => teller?.standby(), stop: () => tasks?.stop() },
     { name: 'vault', routes: (r) => vaultRoutes(r, hub, vault), start: () => vault.grants?.start(), stop: () => vault.grants?.stop(), close: () => vault.vault?.close() },
     // Which domain a session is in is the hub's registry's own (fleet/hub.ts), so there is nothing to start here.
     { name: 'domains', routes: (r) => domainRoutes(r, hub, vault) },

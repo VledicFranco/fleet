@@ -6,7 +6,7 @@ import { LEAVE_HOURS, LEAVE_REASONS, STANDING_STATES, type Actor, type DecisionC
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { AGAIN_MS, TYPINGS, type HerNotes } from '../notes/index.ts';
-import { arbitrate, browserHeldAmong, DRIVE_ALL } from '../rules/index.ts';
+import { arbitrate, browserHeldAmong, DRIVE_ALL, taskOf } from '../rules/index.ts';
 import { RULES } from '../standing-rules/index.ts';
 import { DecisionRuns } from './decisions.ts';
 import { lastWords, Logs, stopOf } from './log.ts';
@@ -134,12 +134,22 @@ export class IdleDesk {
       const standing: Standing = {
         state: s.state as StandingState, stop, seen: this.seen.get(s.id)!.since, ownerAt: words.ownerAt, ownerTypes: hub.humanIsActive(s.id),
         waits: asked.waits(s.id), coming: this.port.coming(s.id) || hub.telling.has(s.id) || this.moves(s.id),
-        tasked: hub.db.tasks.bySession(s.id) !== null, dismissed: s.state === 'idle' && log.dismissed && !endsThere(kept), sent, hears: hears.has(s.id),
+        tasked: hub.db.tasks.bySession(s.id) !== null || this.taskTold(s, log.turn), dismissed: s.state === 'idle' && log.dismissed && !endsThere(kept), sent, hears: hears.has(s.id),
       };
       return [{ s: s as Seen['s'], standing, kept, verdict: verdict(standing, kept, now) }];
     });
     for (const id of this.seen.keys()) if (!here.has(id)) this.seen.delete(id);
     return out;
+  }
+
+  /**
+   * Whether it stands where its task ended, or is about to be stopped for that, and she is told of the end by itself (tasks/told.ts): one thing is told once. What
+   * it does after a new prompt there is news again.
+   */
+  private taskTold(s: SessionInfo, turn: number | null): boolean {
+    const { db } = this.hub, id = taskOf(s), task = id === null ? null : db.tasks.get(id);
+    if (task?.sessionId !== s.id || task.toldIn === undefined) return false;
+    return db.tasks.owes(task.id) || (turn ?? 0) < (db.lastOf(s.id, ['task.solved', 'task.residual'])?.id ?? 0);
   }
 
   private async look(): Promise<void> {

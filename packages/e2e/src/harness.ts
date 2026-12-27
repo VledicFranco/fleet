@@ -8,7 +8,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import type { FleetState, AccountInfo, SessionInfo } from '@fleet/protocol';
+import type { FleetEvent, FleetState, AccountInfo, SessionInfo } from '@fleet/protocol';
 import type { Page } from '@playwright/test';
 
 export const FLEET_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -336,6 +336,27 @@ export class Fleet {
     if ((await this.session(name)).gate === 'trust') await this.ok('POST', `/api/sessions/${s.id}/keys`, { keys: ['down', 'enter'] });
     await this.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle'), HANG_MS, `${name} idle`);
     return this.session(name);
+  }
+
+  /** Lysica files a task whose worker writes `file` where its words are `create file <file>`, in a folder of its own on that computer, and it ends as Fleet's check of that file says. Returns its number. */
+  async taskOfHers(node: string, folder: string, objective: string, file: string): Promise<number> {
+    const cwd = path.join(this.root(node), folder);
+    fs.mkdirSync(cwd, { recursive: true });
+    const { data, status } = await this.api<{ task: { id: number } }>('POST', '/api/tasks', { objective, output: file, nodeId: await this.nodeId(node), cwd, done: { kind: 'file', path: file }, maxAttempts: 1 }, 'supervisor');
+    if (status !== 200) throw new Error(`task ${folder}: ${status}`);
+    const id = data.task.id, worker = async (is: (s: SessionInfo) => boolean, what: string) => (await this.waitFor((st) => st.sessions.some((s) => s.name === `task-${id}` && is(s)), HANG_MS, what)).sessions.find((s) => s.name === `task-${id}`)!;
+    // With the page's buttons: keys in its terminal would be the owner writing there.
+    const s = await worker((x) => x.gate === 'trust', `task ${id}'s worker at its gate`);
+    await this.ok('POST', `/api/sessions/${s.id}/trust`);
+    if (objective === `create file ${file}`) { await worker((x) => Boolean(x.pendingPermission), 'the worker asks to write'); await this.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 1 }); }
+    await this.soon(async () => (await this.ok<{ finishedAt: string | null }>('GET', `/api/tasks/${id}`)).finishedAt !== null, `task ${id} ends`, 300);
+    return id;
+  }
+
+  /** The notes of Fleet's with this opening that a session took, the oldest first: which event of its log each is, and its words. */
+  async notesTaken(sessionId: string, begins: string): Promise<Array<{ id: number; at: string; prompt: string }>> {
+    const { events } = await this.ok<{ events: FleetEvent[] }>('GET', `/api/sessions/${sessionId}/events?limit=500`);
+    return events.filter((e) => e.kind === 'hook.UserPromptSubmit' && String(e.data.prompt).startsWith(begins)).map((e) => ({ id: e.id, at: e.at, prompt: String(e.data.prompt) })).sort((a, b) => a.id - b.id);
   }
 
   /** Wakes Lysica and lets her into her folder; returns her idle session. */

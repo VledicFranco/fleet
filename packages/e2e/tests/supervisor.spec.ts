@@ -8,7 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Fleet, FLEET_ROOT, humanWindowPassed } from '../src/harness.ts';
 import { login, openSession, expectScreen } from '../src/ui.ts';
-import type { SessionInfo } from '@fleet/protocol';
+import { TASKS_NOTE, type EndedWork, type SessionInfo, type TaskInfo } from '@fleet/protocol';
 
 let fleet: Fleet;
 let mcp: Client;
@@ -323,6 +323,36 @@ test('A-24 AC-1, AC-4: the worker of a solved task ends by itself and keeps its 
   const second = await solved('SECOND.md');
   expect(second.id).not.toBe(first.id);
   await stopped(second.name);
+});
+
+test('A-25 AC-1, AC-3: one task she started is solved and one is not: within a minute she is told of both in one note, with none of their words; what she says of it is the owner\'s to hear until they saw it', async () => {
+  test.setTimeout(240_000);
+  const f = await Fleet.start({ nodes: ['alpha'] });
+  try {
+    await f.loggedInAccount('alpha', 'main');
+    const her = (await f.readyLysica()).id;
+    // The owner is writing to her until both ended, however slow this computer is: so it is one note.
+    const writes = setInterval(() => void f.ok('POST', '/api/lysica/writing').catch(() => {}), 2000);
+    let solved = 0, failed = 0;
+    try {
+      solved = await f.taskOfHers('alpha', 'PLANTED-done', 'create file PLANTED.md', 'PLANTED.md');
+      failed = await f.taskOfHers('alpha', 'PLANTED-not', 'PLANTED say hello', 'PLANTED.md');
+    } finally { clearInterval(writes); }
+    const task = (id: number) => f.ok<TaskInfo>('GET', `/api/tasks/${id}`);
+    await expect.poll(async () => (await f.notesTaken(her, TASKS_NOTE.begins)).length, { timeout: 75_000, message: 'the note' }).toBe(1);
+    const [note] = await f.notesTaken(her, TASKS_NOTE.begins);
+    expect(note.prompt.split('\n').slice(0, 3)).toEqual([`${TASKS_NOTE.begins} 2 (note 1 on tasks):`, `- task ${failed}: not solved, 1 try, check_failed`, `- task ${solved}: solved, 1 try`]);
+    expect(note.prompt).not.toMatch(/planted/i);
+    expect(Date.parse(note.at) - Date.parse((await task(failed)).finishedAt!), 'within a minute').toBeLessThanOrEqual(60_000);
+    // What her page goes by: which event told her, what she said to it, and what the owner has seen (AC-5, AC-6, AC-8).
+    await expect.poll(async () => [(await task(solved)).toldIn, (await task(failed)).toldIn]).toEqual([note.id, note.id]);
+    const unseen = async () => [(await f.ok<{ tasks: TaskInfo[] }>('GET', '/api/tasks?unseen=1')).tasks.map((t) => t.id), (await f.ok<{ endedWork: EndedWork[] }>('GET', '/api/lysica')).endedWork];
+    const said = { id: expect.any(Number), at: expect.any(String), text: expect.stringContaining('Echo: [Fleet] This is Fleet itself'), tasks: [solved, failed] };
+    await expect.poll(unseen).toEqual([[failed, solved], [said]]);
+    const [, [{ id }]] = await unseen() as [number[], EndedWork[]];
+    await f.ok('PUT', '/api/state/lysica.seen', { value: id });
+    expect(await unseen()).toEqual([[], []]);
+  } finally { await f.stop(); }
 });
 
 test('N-7: a worktree git refuses in words of the repository: fleet_spawn tells Lysica Fleet\'s words only, and the owner reads git\'s line', async () => {
