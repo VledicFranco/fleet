@@ -24,5 +24,5 @@ test('the browser door offers the frame codec, the keys, the name rule, what a s
   assert.deepEqual([importsOf('asks.ts'), asks.match(/^import (?!type )/gm)], [['./model.ts'], null], 'asks.ts may import types only: the web bundle takes it');
   const byhand = fs.readFileSync(new URL('byhand.ts', import.meta.url), 'utf8');
   assert.deepEqual([importsOf('byhand.ts'), byhand.match(/^import (?!type )/gm)], [['./model.ts'], null], 'byhand.ts may import types only: the web bundle takes it');
-  assert.deepEqual(importsOf('browser.ts').sort(), ['./asks.ts', './byhand.ts', './cardlog.ts', './frames.ts', './idle.ts', './keys.ts', './names.ts', './prompts.ts', './room.ts', './rulelog.ts', './shell.ts']);
+  assert.deepEqual(importsOf('browser.ts').sort(), ['./asks.ts', './byhand.ts', './cardlog.ts', './frames.ts', './idle.ts', './keys.ts', './names.ts', './prompts.ts', './room.ts', './rulelog.ts', './shell.ts', './usage.ts']);
 });

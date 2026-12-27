@@ -1,6 +1,6 @@
 // How the owner has workers managed that stand still (ADR-038): whether Lysica is told of them, what the owner prefers, each with the words it
 // rests on and since when, and what waits for their tap: a proposal of hers or one Fleet made of their decisions counts for nothing before it.
-// Folded under her rules; it opens by itself while something waits. The hub says what counts; this draws it and sends the tap.
+// Folded under her rules, with how many wait on its line; on a short phone that line is a button beside her name (panel.css). The hub says what counts; this draws it and sends the tap.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { WorkerPreference, WorkersPage } from '@fleet/protocol';
 import { WORKER_PREFERENCES } from '@fleet/protocol/browser';
@@ -40,8 +40,8 @@ export function WorkerWishes({ lost }: { lost: boolean }) {
     setChanging(null);
   };
   return (
-    <details className="lys-rules lys-workers" data-testid="lys-workers" open={page.offers.length > 0 || undefined}>
-      <summary><Icon name="bot" /> Workers that stand still {page.offers.length > 0 ? <span className="count" data-testid="lys-workers-waits">{page.offers.length} to confirm</span> : page.preferences.length > 0 && <span className="count">{page.preferences.length}</span>}</summary>
+    <details className="lys-rules lys-workers" data-testid="lys-workers">
+      <summary><Icon name="bot" /> <span className="lys-workers-title">Workers that stand still</span> {page.offers.length > 0 ? <span className="count" data-testid="lys-workers-waits">{page.offers.length}<span className="lys-workers-title"> to confirm</span></span> : page.preferences.length > 0 && <span className="count">{page.preferences.length}</span>}</summary>
       <label className="switch-row">
         <input type="checkbox" className="switch" checked={page.on} disabled={off} onChange={(e) => { const on = e.target.checked; void send(() => lysicaApi.tellHer(on), 'The switch stays as it was'); }} data-testid="lys-idle" />
         <span><b>{named('Tell Lysica of them')}</b><small className="muted">{page.on ? named('On: she decides their next step, up to 12 times an hour and 60 a day.') : 'Off: they wait until you look.'}</small></span>

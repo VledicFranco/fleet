@@ -48,6 +48,7 @@ const READ: Record<CardReadField, (c: NewDecisionCard) => unknown> = {
   recommend: (c) => c.recommend,
   undo: (c) => c.undo,
   outside: (c) => (c.outside ?? []).map((w) => [w.from, w.text]),
+  worker: (c) => (c.worker ? [c.worker.session, c.worker.step, c.worker.option] : null),
 };
 const differing = (a: NewDecisionCard, b: NewDecisionCard): CardReadField[] =>
   CARD_READ_FIELDS.filter((f) => JSON.stringify(READ[f](a)).normalize('NFC') !== JSON.stringify(READ[f](b)).normalize('NFC'));

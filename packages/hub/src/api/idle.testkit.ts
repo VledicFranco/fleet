@@ -26,7 +26,7 @@ export function world(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-idle-')
   const notes = new HerNotes(hub, { now });
   const cut = new Set<string>();
   const stopped: string[] = [];
-  const port = idlePorts(hub, cards, { holds: (id) => cut.has(id) }, { stoppedByHand: () => () => {} });
+  const port = idlePorts(hub, cards, { holds: (id) => cut.has(id) }, { stoppedByHand: () => () => {} }, now);
   const w = {
     dir, db, hub, clock, cards, cut, stopped, notes: [] as Array<{ text: string; at: number }>,
     note: async (text: string): Promise<{ accepted: boolean }> => { w.takes(text); w.ends(); return { accepted: true }; },

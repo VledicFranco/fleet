@@ -11,3 +11,4 @@ export * from './room.ts';
 export * from './byhand.ts';
 export * from './shell.ts';
 export * from './idle.ts';
+export { usageNow } from './usage.ts';

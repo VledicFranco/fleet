@@ -119,6 +119,8 @@ Built in one change, on the owner's word above, with no roadmap task: GitHub was
 - A tap on a suggestion of hers is a word of the owner's for the rounds: they looked there. For the 30 minutes it is hers, as the words are.
 - One the owner dismissed settles that stop: neither she nor they are asked again until the worker went on and stopped anew.
 - «End it» on the hub's card is done by the hub, once, and only while the worker still stands as it stood; «go on» and «leave it» hold whatever it did meanwhile.
+- Her ten minutes for a step begin when her turn on the note is over. The owner's answer to a card of hers about a worker is their word there.
+- The hub's card holds back no standing rule, so what ADR-030 grants goes on; «leave it there» is a word against one, until the owner writes there.
 - One at its limit is no round and makes no card: there is nothing to decide until there is room.
 - A note she never took, or whose turn broke off, is no round.
 

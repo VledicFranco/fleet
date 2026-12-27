@@ -33,9 +33,8 @@ export function whatNowCard(session: string, name: string, commander: string, wh
     options: [
       { id: GO_ON, label: `Let ${clip(commander, 20)} go on with it`, cost: `Up to ${IDLE.rounds} more turns, then you are asked again` },
       { id: END, label: 'End it', cost: 'What it has not finished stays so; it can be started again' },
-      { id: LEAVE, label: 'Leave it there', cost: 'It waits until you write to it' },
+      { id: LEAVE, label: 'Leave it there', cost: 'Nobody is told of it until you write to it' },
     ],
-    // Names the worker, so that nothing else is decided about it while this waits: no rule ends it (rule-ports.ts).
     worker: { session, step: 'end', option: END },
     recommend: why === 'rounds' ? LEAVE : GO_ON,
     undo: 'You can write to it, or start it again, at any time.',

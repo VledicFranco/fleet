@@ -68,12 +68,12 @@ test('ADR-038: a worker that stops has Fleet tell Lysica within two minutes, onc
     const box = page.getByTestId('lys-workers');
     await expect(box.getByTestId('lys-workers-waits')).toHaveText('1 to confirm');
     await expect(box.getByTestId('lys-offer')).toContainText('You said: «end the ones that are done»');
+    await box.locator('summary').click();
     await box.scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath('workers-offer.png'), animations: 'disabled' });
     await box.getByTestId('offer-count').click();
     await expect(box.getByTestId('lys-offer')).toHaveCount(0);
     expect((await hers<IdleList>('fleet_idle')).preferences.map((p) => p.text)).toEqual(['End workers that are done.']);
-    if (!(await box.getByTestId('preference-text').isVisible())) await box.locator('summary').click();
     await box.getByTestId('preference-text').fill('Ask me before you end one of mine.');
     await box.getByTestId('preference-keep').click();
     await expect(box.getByTestId('lys-preference')).toHaveCount(2);

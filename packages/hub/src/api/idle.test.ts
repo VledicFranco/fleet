@@ -96,3 +96,27 @@ test('her proposal to change one of the owner\'s leaves it standing until the ta
   await f.call('owner', `/idle/offers/${(await api.page()).offers[0].id}`, { count: true });
   assert.deepEqual(await api.texts(), ['End them yourself.']);
 }));
+
+test('an invisible character in the subject is no way round the check, and what is there without the owner\'s words is never shown as theirs', () => on(async (w, f, api) => {
+  await spoke(w, f);
+  await stops(w, f);
+  for (const subject of ['wor\u200bkers', 'wor\u00adkers', ' WORKERS\u2060 ']) {
+    assert.equal((await api.proposes('End every worker.', { subject, source: undefined, quote: undefined })).status, 400, JSON.stringify(subject));
+    assert.equal((await api.proposes('End every worker.', { subject, source: 'session:s-n1', quote: 'end the ones that are finished' })).status, 400);
+    assert.equal((await api.proposes('End every worker.', { subject, kind: 'note' })).status, 400);
+  }
+  // As a release from before this one kept it: under the subject, resting on nothing of the owner's.
+  const { fact } = w.feed!.store.remember({ kind: 'preference', subject: 'workers', text: 'End every worker.', author: 'lysica' });
+  assert.deepEqual((await api.page()).offers, []);
+  assert.equal((await f.call('owner', `/idle/offers/${fact.id}`, { count: true })).status, 404);
+}));
+
+test('a card of hers is about a worker that runs, and says the same of it as its act does', () => on(async (w, f) => {
+  await stops(w, f);
+  const card = (more: object) => f.call('lysica', '/cards', { what: 'End it?', why: 'w', options: [{ id: 'end', label: 'End', cost: 'n' }, { id: 'no', label: 'No', cost: 'n' }], recommend: 'end', undo: 'u', ...more });
+  assert.equal((await card({ worker: { session: 'nobody', step: 'end', option: 'end' } })).status, 404);
+  assert.equal((await card({ worker: { session: 'l1', step: 'end', option: 'end' } })).status, 404);
+  assert.equal((await card({ worker: { session: 's-n1', step: 'go-on', option: 'end' }, act: { kind: 'session.stop', option: 'end', session: 's-n1' } })).status, 400);
+  assert.equal((await card({ worker: { session: 's-n1', step: 'end', option: 'maybe' } })).status, 400);
+  assert.equal((await card({ worker: { session: 's-n1', step: 'end', option: 'end' } })).status, 200);
+}));

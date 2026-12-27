@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { visible } from '@fleet/protocol';
 import { anyCase, migrate, type VectorTable } from './schema.ts';
 import { fromOutside, QUOTE_MAX, sourceText } from './source.ts';
-import { contextLine, digest, fragments, quoteFinder, redact, rejoined } from './text.ts';
+import { contextLine, digest, fragments, quoteFinder, redact, rejoined, subjectOf } from './text.ts';
 import { toBlob } from './rank.ts';
 import {
   FACT_KINDS, MemoryRefused, OWNER_SAID, atLeast, integrityOf, lower, trustOfRow,
@@ -159,7 +159,7 @@ export class MemoryStore {
   remember(f: NewFact, now = new Date().toISOString()): { fact: Fact; replaced: Fact | null; existing: boolean } {
     if (!(FACT_KINDS as readonly string[]).includes(f.kind)) throw new MemoryRefused('bad_kind', `a fact's kind is one of ${FACT_KINDS.join(', ')}`);
     const text = visible(f.text).replace(/\s+/g, ' ').trim();
-    const subject = visible(f.subject).replace(/\s+/g, ' ').trim().toLowerCase();
+    const subject = subjectOf(f.subject);
     if (text.length < FACT_LIMITS.minChars || !subject) throw new MemoryRefused('too_short', 'a fact needs a subject and at least a few words');
     if (text.length > FACT_LIMITS.maxChars || subject.length > FACT_LIMITS.maxSubject) {
       throw new MemoryRefused('too_long', `a fact is at most ${FACT_LIMITS.maxChars} characters and its subject ${FACT_LIMITS.maxSubject}`);
@@ -267,13 +267,14 @@ export class MemoryStore {
   }
 
   /** Standing facts (newest first), or also the closed ones; optionally of one kind or subject, or the one with this id. */
-  facts(o: { id?: number; kind?: FactKind; subject?: string; includeClosed?: boolean; limit?: number } = {}): Fact[] {
+  facts(o: { id?: number; kind?: FactKind; subject?: string; author?: Fact['author']; includeClosed?: boolean; limit?: number } = {}): Fact[] {
     const where: string[] = [];
     const args: Array<string | number> = [];
     if (!o.includeClosed) where.push('valid_to IS NULL');
     if (o.id !== undefined) { where.push('id = ?'); args.push(o.id); }
     if (o.kind) { where.push('kind = ?'); args.push(o.kind); }
-    if (o.subject) { where.push('subject = ?'); args.push(o.subject.trim().toLowerCase()); }
+    if (o.subject) { where.push('subject = ?'); args.push(subjectOf(o.subject)); }
+    if (o.author) { where.push('author = ?'); args.push(o.author); }
     const sql = `SELECT * FROM facts ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`;
     return (this.db.prepare(sql).all(...args, Math.min(o.limit ?? 100, 500)) as Row[]).map(factOf);
   }

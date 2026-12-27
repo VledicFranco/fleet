@@ -112,6 +112,9 @@ export class Db {
     return r ? this.toEvent(r) : null;
   }
 
+  /** The id of the newest event of one session; 0 when it has none. */
+  newestOf(sessionId: string): number { return Number((this.db.prepare('SELECT MAX(id) AS id FROM events WHERE session_id = ?').get(sessionId) as Row).id ?? 0); }
+
   /** The newest event of these kinds in one session by this actor; null when it has none. */
   lastBy(sessionId: string, actor: Actor, kinds: readonly string[]): FleetEvent | null {
     const r = this.db.prepare(`SELECT * FROM events WHERE session_id = ? AND actor = ? AND kind IN (${kinds.map(() => '?').join(',')}) ORDER BY id DESC LIMIT 1`).get(sessionId, actor, ...kinds) as Row | undefined;

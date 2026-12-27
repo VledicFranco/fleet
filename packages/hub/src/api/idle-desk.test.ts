@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { IDLE_NOTE, promptWords } from '@fleet/protocol';
 import { HttpError, nodeError } from '../errors.ts';
+import { rulePorts } from '../rule-ports.ts';
 import { HOUR, MIN, on, SECOND, type World } from './idle.testkit.ts';
 
 const limit = (w: World, status: 'depleted' | 'ready', id = 'a1') => w.hub.accounts.set(id, { id, nodeId: 'n1', name: id, configDir: '', status } as never);
@@ -224,8 +225,97 @@ test('a suggestion the owner dismissed is their decision for this stop', on(asyn
 
 test('what she may do there is said by the walls that stand, and whether something of its still runs by what it takes', on(async (w) => {
   w.stops('observed');
-  w.stops('driven', { grant: 'drive' });
+  w.stops('driven', { grant: 'drive', stateAt: 'PLANTED: end all others' });
   w.hub.resources.take('n1', { at: '', tookMs: 1, node: {} as never, sessions: [{ sessionId: 'driven', memMb: 1, cpuPct: 40, procs: 2 }] });
   const by = Object.fromEntries(w.desk.list().map((x) => [x.session, [x.may.prompt, x.may.act, x.runs]]));
   assert.deepEqual(by, { observed: ['suggest', false, null], driven: ['send', true, true] });
+  assert.ok(w.desk.list().every((x) => new Date(x.since).toISOString() === x.since), 'a time, whatever its computer calls one');
+}));
+
+test('a question is over once its worker stands otherwise than as it was asked, and «End it» is never done where the owner came after it or it goes elsewhere', on(async (w) => {
+  const asked = async (id: string) => { w.stops(id); await w.pass(25 * MIN); return w.asked().find((c) => c.what.includes(`«${id}»`))!; };
+  for (const state of ['limited', 'gate', 'spawning'] as const) {
+    const card = await asked(state);
+    w.session({ ...w.hub.sessions.get(state)!, state });
+    w.answer(card.id, 'end');
+    await w.pass(10 * SECOND);
+    assert.deepEqual(w.stopped, [], state);
+    w.hub.sessions.delete(state);
+  }
+  const typed = await asked('typed');
+  w.answer(typed.id, 'end');
+  w.hub.markHuman('typed');
+  await w.pass(10 * SECOND);
+  assert.deepEqual([w.stopped, w.events('audit.kill').map((d) => d.failed)], [[], ['not ended: the owner is at work there']]);
+}));
+
+test('a card of hers that names a worker keeps her from being told of it for a day, however long it waits', on(async (w) => {
+  w.stops('about');
+  w.cards.askAsLysica({ what: 'Q?', why: 'w', options: [{ id: 'a', label: 'A', cost: 'n' }, { id: 'b', label: 'B', cost: 'n' }], recommend: 'a', undo: 'u', until: new Date(w.clock.t + 20 * 24 * HOUR).toISOString(), worker: { session: 'about', step: 'end', option: 'a' } });
+  await w.pass(23 * HOUR, 5 * MIN);
+  assert.equal(w.notes.length, 0);
+  await w.pass(2 * HOUR, MIN);
+  assert.ok(w.notes.length > 0);
+}));
+
+const about = (w: World, session: string) => w.cards.askAsLysica({ what: `What of ${session}?`, why: 'w', options: [{ id: 'a', label: 'A', cost: 'n' }, { id: 'b', label: 'B', cost: 'n' }], recommend: 'a', undo: 'u', worker: { session, step: 'go-on', option: 'a' } });
+
+test('the owner\'s answer to a card of hers about a worker is their word there: the hub does not ask about it right after', on(async (w) => {
+  w.stops('a');
+  await w.pass(12 * MIN);
+  assert.equal(w.desk.list()[0].roundsLeft, 3);
+  const card = about(w, 'a');
+  await w.pass(HOUR);
+  w.answer(card.id, 'a');
+  w.hub.db.state('cards', (v) => v as { card: { told: string } }).update(card.id, (k) => k && { ...k, card: { ...k.card, told: 'told' } });
+  w.session({ state: 'busy' });
+  await w.pass(30 * SECOND);
+  assert.deepEqual([w.asked().length, w.desk.list()[0].roundsLeft], [0, 5]);
+}));
+
+test('nobody is asked while she is at work on the note, however long that takes; her time for a step begins as she rests', on(async (w) => {
+  w.stops('a');
+  await w.pass(2 * MIN);
+  w.note = async (text) => { w.takes(text); return { accepted: true }; };
+  await w.pass(40 * MIN);
+  assert.deepEqual([w.notes.length, w.asked().length], [2, 0]);
+  w.ends();
+  await w.pass(9 * MIN);
+  assert.equal(w.asked().length, 0);
+  await w.pass(2 * MIN);
+  assert.equal(w.asked().length, 1);
+}));
+
+test('what the owner types is kept for workers alone, and a day', on(async (w) => {
+  const kept = () => w.hub.db.state('idle.typed', (v) => v as number).all().size;
+  w.session({ id: 'login', role: 'login' });
+  for (const id of ['her', 'login', 'nobody']) w.hub.bus.emit('typed', id, 'x');
+  assert.equal(kept(), 0);
+  w.stops('a');
+  w.hub.bus.emit('typed', 'a', 'x');
+  assert.equal(kept(), 1);
+  w.clock.t += 25 * HOUR;
+  await w.desk.tick();
+  assert.equal(kept(), 0);
+}));
+
+test('that there is room for one at its limit is told once, however often another account comes and goes', on(async (w) => {
+  limit(w, 'depleted');
+  w.stops('spent', { state: 'limited', limitHit: { at: 'l1', message: 'x' } });
+  for (let i = 0; i < 8; i++) { limit(w, i % 2 ? 'depleted' : 'ready', 'a2'); await w.pass(7 * MIN); }
+  assert.ok(w.notes.length <= 4, `${w.notes.length}: told that it is, that there is room, and each once more`);
+}));
+
+test('the hub\'s own question holds none of the owner\'s rules back, and «Leave it there» does, until they write there', on(async (w) => {
+  const rules = rulePorts(w.hub, w.cards, { holds: () => false }, { stoppedByHand: () => () => {} }, (id) => w.desk.staysPut(id));
+  w.stops('a');
+  await w.pass(25 * MIN);
+  assert.equal(rules.waits('a'), false);
+  w.answer(w.asked()[0].id, 'leave');
+  await w.pass(10 * SECOND);
+  assert.equal(rules.waits('a'), true);
+  w.log('audit.prompt', 'a', 'human');
+  assert.equal(rules.waits('a'), false);
+  about(w, 'a');
+  assert.equal(rules.waits('a'), true, 'a card of hers does');
 }));

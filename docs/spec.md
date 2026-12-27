@@ -987,13 +987,13 @@ Fleet tells Lysica which workers wait for a decision, so that none waits in vain
 - **The note** (`session.note`, audited as `audit.prompt` as `system`, reason `workers that stand still`) has the number of them, and id and state of eight at most: no name, folder or word. It goes in as the one about
   outside events does, and her answer to it is not read out either (`IDLE_NOTE`).
 - **Limits:** one in 5 minutes, or in 1 minute where a permission waits; 12 in an hour and 60 in a day together with the notes about events. From 80 % of her account's 5-hour limit or 90 % of its weekly
-  one she is told of permissions alone. `fleet_status` says how many stand still, how many notes there were and what holds them back (`workersIdle`, `held`: `off`, `hour`, `day`, `account`).
+  one she is told of permissions alone, by figures whose window is not over (`usageNow`, `packages/protocol/src/usage.ts`). `fleet_status` says how many stand still, how many notes there were and what holds them back (`workersIdle`, `held`: `off`, `hour`, `day`, `account`).
 - **Each ends in a step** the hub reads in its own records, or in `fleet_idle_leave`. With none in 10 minutes she is told once more, then the owner is asked. After five rounds (told that one is idle, with no word of
-  the owner's between) they are asked too: a card of the hub's, go on for five more · end it · leave it; three such at once at most. «End it» is done by the hub, if the worker still stands as it stood.
+  the owner's between) they are asked too: a card of the hub's, go on for five more · end it · leave it; three such at once at most. It holds no standing rule back, and one that was left is ended by none until the owner's next word there. Their answer to a card of Lysica's about the worker is such a word too. «End it» is done by the hub, if the worker still stands as it stood, nothing is on its way into it and the owner did nothing there since; else the log says why not.
 - **Kept** in `db.state`: `idle.workers`, `idle.typed`, `idle.note`, `idle.decisions`, `idle.instead` and `notes.typed`, so a restart or a release begins no count anew; only the hub that serves tells or asks. Events
-  `lysica.idle.told` `{workers, note}`, `lysica.idle.failed` `{error, again}`, `idle.asked`.
+  `lysica.idle.told` `{workers, idle, permissions}`, `lysica.idle.failed` `{error, again}`, `idle.asked`.
 - **How the owner wants workers managed:** facts of the kind `preference` with the subject `workers` (a reserved subject: no other kind). They count only with the owner's credential as author: written on
-  her page, or confirmed there by one tap. One of Lysica's needs a quote of the owner's words and is a proposal, in neither `fleet_idle` nor her digest until then; at most 10 wait. With `replaces` naming one of the owner's it leaves that
+  her page, or confirmed there by one tap. One of Lysica's needs a quote of the owner's words (the subject is read as the store keeps it, so no invisible character gets round that) and is a proposal, in neither `fleet_idle` nor her digest until then; at most 10 wait. With `replaces` naming one of the owner's it leaves that
   one standing until the tap. Three decisions the same way running about one step (go on, answer, hand off, end, leave) in one domain, on cards with `worker`, on suggestions, or by starting again what she ended, have
   the hub propose one in its own words; «Not now» holds for 30 days.
 - **A preference gives no power:** neither arbitration, the gate nor the standing rules read one. It chooses among what she may do already.
@@ -1362,8 +1362,9 @@ desk), routes in `api/cards.ts`, shapes in `packages/protocol/src/cards.ts`, the
   `{from, text}`, what somebody outside wrote, kept apart and never typed into a session). A field the hub does not know is refused,
   and `money: true` is refused (403) until the owner's device can prove the tap (H-11). A card never changes: another question is
   another card.
-- **About a worker** (ADR-038): `worker {session, step, option}`, optional: which one, the step its asker would take there (`go-on`, `answer`, `handoff`, `end`, `leave`) and which option is the yes to it. While it waits
-  Lysica is not told that this worker stands still and no standing rule ends it, and from the answers Fleet learns how the owner wants it («Workers that stand still»).
+- **About a worker** (ADR-038): `worker {session, step, option}`, optional: which one, the step its asker would take there (`go-on`, `answer`, `handoff`, `end`, `leave`) and which option is the yes to it. The owner reads it on
+  the card in Fleet's words («End it» is your yes to ending oven). Of Lysica's cards it has to be a worker that runs (404), and the same as her `act` says (400). While a card of hers waits no standing rule ends that worker and, for a day,
+  Lysica is not told that it stands still; from the answers Fleet learns how the owner wants it («Workers that stand still»).
 - **Who asks.** The owner's credential, for a worker or supervisor session (`sessionId`, `asker.kind: session`), which is told the
   answer, or for nobody (`asker.kind: owner`). The supervisor's token, for Lysica herself (next). It never answers one, her own included
   (403). The hub itself (`by: system`), for a session whose work a restart of its computer cut («Work a restart cut»), 10 at once at most; it takes such a card back

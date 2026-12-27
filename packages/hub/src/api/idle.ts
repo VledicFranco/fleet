@@ -22,7 +22,7 @@ export function idleRoutes(r: Router, hub: Hub, { desk: made, preferences }: Idl
     if (!preferences) throw new HttpError(503, 'memory is off on this hub (FLEET_MEMORY=off): it keeps no preference');
     return preferences;
   };
-  const page = (): WorkersPage => { desk().readDecisions(); return { on: desk().on, notes: desk().brief().notes, preferences: preferences?.standing() ?? [], offers: preferences?.offers() ?? [], ...(preferences ? {} : { noMemory: true as const }) }; };
+  const page = (): WorkersPage => { desk().readDecisions(); return { on: desk().on, notes: desk().brief(0).notes, preferences: preferences?.standing() ?? [], offers: preferences?.offers() ?? [], ...(preferences ? {} : { noMemory: true as const }) }; };
   /** A change of the owner's: audited, and answered with the page as it is after it. */
   const changed = (action: string, data: Record<string, unknown>): WorkersPage => { hub.audit('human', action, {}, data); return page(); };
   const refused = <T>(f: () => T): T => {
@@ -36,7 +36,8 @@ export function idleRoutes(r: Router, hub: Hub, { desk: made, preferences }: Idl
 
   r.route('GET', '/api/idle', (c) => {
     if (c.url.searchParams.has('brief')) return desk().brief();
-    const list: IdleList = { ...desk().brief(), workers: desk().list(), preferences: (preferences?.standing() ?? []).map(({ id, text, since }) => ({ id, text, since })) };
+    const workers = desk().list();
+    const list: IdleList = { ...desk().brief(workers.length), workers, preferences: (preferences?.standing() ?? []).map(({ id, text, since }) => ({ id, text, since })) };
     // All of it is the hub's states and the owner's own words; counted as it is served, as her digest is.
     if (c.actor === 'supervisor') recordMemoryRead(hub, 'principal');
     return list;

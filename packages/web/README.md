@@ -111,7 +111,7 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
   the page has of her conversation (`her.ts` `History`) is kept beside the store's `events`, which are every session's newest 500 and begin anew with each connection. Her
   status line (`her.ts` `herStatus`, in the dock, under her face and on her page) counts a decision card of hers as the map
   counts a worker's. Who she is (V-10) is chosen in `Personas.tsx`, over `data/persona.ts`: the first step that asks, and the
-  dialog that chooses, makes or changes a persona. How the owner wants workers managed (`Workers.tsx`, ADR-038) is folded there too, and opens by itself while a proposal waits. What she does without asking (`Rules.tsx`, H-10) is folded under her switch, each rule with
+  dialog that chooses, makes or changes a persona. How the owner wants workers managed (`Workers.tsx`, ADR-038) is folded there too, with how many proposals wait on its line. What she does without asking (`Rules.tsx`, H-10) is folded under her switch, each rule with
   the button that takes it back; one whose reply was lost says so only where the rule still stands.
 - `session` owns the xterm.js terminal (`Terminal.tsx`; `follow.ts` keeps it at its end), which the keyboard enters with Enter and leaves with F6, and what a
   session asks above it (`Asks.tsx`), the first task it never had, to be put in its prompt box (`FirstPrompt.tsx`), what Claude said last beside it (`LastAnswer.tsx`), what is left to do once it ended, to start a worker again and to take it off the list (`Ended.tsx`), whether its prompt box has a use

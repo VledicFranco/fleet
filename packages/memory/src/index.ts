@@ -6,7 +6,7 @@ export { nearest } from './nearest.ts';
 export { createIndexer } from './indexer.ts';
 export type { Indexer } from './indexer.ts';
 export { readSource } from './source.ts';
-export { holds, redact } from './text.ts';
+export { holds, redact, subjectOf } from './text.ts';
 export { rrf, cosine } from './rank.ts';
 export { FACT_KINDS, MemoryRefused } from './types.ts';
 export type { Embedder, Episode, Fact, FactKind, NewEpisode, NewFact, Source } from './types.ts';

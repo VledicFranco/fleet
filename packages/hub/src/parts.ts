@@ -50,7 +50,7 @@ export function openParts(hub: Hub, c: HubEnv, apiToken: string): { parts: Requi
   // Tasks (RFC 002 A-4): briefs handed to workers, outcomes decided by their done-checks.
   const tasks = new TaskRunner(hub, hub.db.tasks, { held: (id) => cuts.holds(id) });
   // What they said yes to for the next ones too (H-10): it reads the cards, and the cards know nothing of it.
-  const rules = new RuleDesk(hub, rulePorts(hub, cards, cuts, tasks.workers));
+  const rules = new RuleDesk(hub, rulePorts(hub, cards, cuts, tasks.workers, (id) => desk.staysPut(id)));
   // Who tells Lysica that something waits, by one queue and under one limit: of outside events, and of workers that stand still (ADR-038).
   const notes = new HerNotes(hub);
   const desk = new IdleDesk(hub, idlePorts(hub, cards, cuts, tasks.workers), notes);

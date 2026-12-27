@@ -3,7 +3,7 @@
 // the owner answers one. Anyone with a credential reads one back, the supervisor with whether it is hers (`forYou`). A card of hers does
 // not pass the provenance gate: what the gate would do is ask the owner, which is what a card does. One that says which act it asks leave
 // for (`act`, H-10) may not be asked at all: where a standing rule of the owner's covers it, the act is done, and that passes the gate.
-import type { AskedCard, DoneUnderRule } from '@fleet/protocol';
+import type { AskedCard, DoneUnderRule, NewDecisionCard } from '@fleet/protocol';
 import type { CardDesk } from '../cards/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
@@ -16,6 +16,15 @@ export function cardRoutes(r: Router, hub: Hub, cards: CardDesk | null, rules: R
   const desk = (): CardDesk => {
     if (!cards) throw new HttpError(503, 'decision cards are not running on this hub');
     return cards;
+  };
+
+  /** The worker a card of hers says it is about is one that runs, and no other than its act names: the owner reads it on the card, and Fleet learns from the answer (ADR-038). */
+  const aboutOne = (worker: unknown, act: unknown): void => {
+    const w = worker as NewDecisionCard['worker'], a = act as { kind?: unknown; session?: unknown; option?: unknown } | undefined;
+    if (typeof w !== 'object' || w === null || typeof w.session !== 'string') return; // the card's own check says what is wrong
+    const s = hub.sessions.get(w.session);
+    if (s?.role !== 'worker' || s.state === 'exited') throw new HttpError(404, '"worker.session" names no worker that runs');
+    if (a?.kind === 'session.stop' && (a.session !== w.session || w.step !== 'end' || a.option !== w.option)) throw new HttpError(400, '"worker" says something else than "act": the same session, the step "end" and the same option');
   };
 
   /** A card of hers that names its act: done under a rule that covers it and where she may do it, else asked, with the rule she drafted from it. */
@@ -39,6 +48,7 @@ export function cardRoutes(r: Router, hub: Hub, cards: CardDesk | null, rules: R
     const { sessionId, act, rule, ...card } = c.body;
     if (c.actor === 'supervisor') {
       if (sessionId !== undefined) throw new HttpError(403, 'a card of yours is asked for yourself: only the owner asks one for another session');
+      aboutOne(card.worker, act);
       return act === undefined && rule === undefined ? desk().askAsLysica(card) : askOrAct(c, card, act, rule);
     }
     if (act !== undefined || rule !== undefined) throw new HttpError(400, 'only a card of Lysica\'s names an act or drafts a rule');

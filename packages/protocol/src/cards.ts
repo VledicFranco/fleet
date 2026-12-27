@@ -103,7 +103,7 @@ export const DecisionCard = z.object({
 export type DecisionCard = z.infer<typeof DecisionCard>;
 
 /** What the owner reads on a card besides its question, and answers by: where one differs, a yes to one card is no yes to the other (V-8). `until` is not of it: when an answer ends says nothing of what it is to. */
-export const CARD_READ_FIELDS = ['why', 'options', 'recommend', 'undo', 'outside'] as const;
+export const CARD_READ_FIELDS = ['why', 'options', 'recommend', 'undo', 'outside', 'worker'] as const;
 export type CardReadField = (typeof CARD_READ_FIELDS)[number];
 
 /**

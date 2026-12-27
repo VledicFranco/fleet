@@ -109,7 +109,7 @@ export class Digest {
       tasks: [...db.tasks.list({ active: true, limit: 200 }), ...ended],
       workstreams: workstreams.list({ limit: 200 }),
       decisions: workstreams.decisions(),
-      memory: this.memory && { said: this.memory.ownerSaid(20), facts: this.memory.facts({ limit: 500 }), workers: this.memory.facts({ kind: 'preference', subject: WORKERS_SUBJECT }) },
+      memory: this.memory && { said: this.memory.ownerSaid(20), facts: this.memory.facts({ limit: 500 }), workers: this.memory.facts({ kind: 'preference', subject: WORKERS_SUBJECT, author: 'owner' }) },
       nodeName: (id) => nodes.get(id)?.name ?? id,
     };
   }

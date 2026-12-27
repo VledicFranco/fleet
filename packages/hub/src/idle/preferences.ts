@@ -2,7 +2,7 @@
 // their author, source, quote and history). Only one the owner's credential kept counts. One of Lysica's is a proposal, on the owner's words
 // as Fleet recorded them, and counts once they tap it, by which the same words are kept as theirs. Nothing that decides what she may do reads
 // one: a preference chooses among what she may do already.
-import type { Fact, MemoryStore } from '@fleet/memory';
+import { subjectOf, type Fact, type MemoryStore } from '@fleet/memory';
 import { WORKER_PREFERENCES, WORKERS_SUBJECT, type PreferenceOffer, type WorkerPreference } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
@@ -15,7 +15,9 @@ const { standing: STANDING, chars: CHARS, proposed: PROPOSED } = WORKER_PREFEREN
 interface Instead { of: number }
 const readInstead = (v: unknown): Instead => { if (!Number.isSafeInteger((v as Instead)?.of)) throw new Error('not a preference'); return v as Instead; };
 
-export const isWorkers = (subject: string): boolean => subject.replace(/\s+/g, ' ').trim().toLowerCase() === WORKERS_SUBJECT;
+export const isWorkers = (subject: string): boolean => subjectOf(subject) === WORKERS_SUBJECT;
+/** One of hers is shown and can be confirmed only on the owner's own words: one kept in any other way, by an older release say, is none. */
+const onTheirWords = (f: Fact): boolean => f.author === 'owner' || (f.source === 'owner' && !!f.quote);
 
 export class WorkerPreferences {
   constructor(private readonly hub: Hub, private readonly store: MemoryStore, private readonly runs: DecisionRuns) {}
@@ -23,7 +25,7 @@ export class WorkerPreferences {
   private get instead() { return this.hub.db.state('idle.instead', readInstead); }
 
   private of(author: Fact['author']): Fact[] {
-    return this.store.facts({ kind: KIND, subject: WORKERS_SUBJECT, limit: 500 }).filter((f) => f.author === author);
+    return this.store.facts({ kind: KIND, subject: WORKERS_SUBJECT, author, limit: 500 }).filter(onTheirWords);
   }
 
   /** Those that count, the newest first. */
@@ -58,7 +60,12 @@ export class WorkerPreferences {
       if (!f.owners || !f.quote) throw new HttpError(400, 'a preference on workers is the owner\'s: name the owner as its source and quote the words of theirs it rests on');
       const theirs = old?.author === 'owner' && !old.closed;
       if (mine.length >= PROPOSED && (theirs || !old)) throw new HttpError(429, `${PROPOSED} of your proposals wait for the owner already`);
-      return { replaces: theirs ? null : f.replaces, noted: (kept) => { if (theirs) this.instead.set(String(kept), { of: old.id }); } };
+      return { replaces: theirs ? null : f.replaces, noted: (kept) => {
+        // One of hers in the place of another of hers still stands for what that one would replace.
+        const of = theirs ? old.id : old && this.instead.get(String(old.id))?.of;
+        for (const id of this.instead.all().keys()) if (this.store.fact(Number(id))?.closed !== null) this.instead.delete(id); // forgotten or replaced meanwhile
+        if (of) this.instead.set(String(kept), { of });
+      } };
     }
     if (mine.length >= STANDING && old?.author !== 'owner') throw new HttpError(429, `${STANDING} preferences stand: take one back first`);
     return { replaces: f.replaces, noted: () => undefined };
@@ -108,7 +115,7 @@ export class WorkerPreferences {
 
   private mine(id: number, whose: Fact['author']): Fact {
     const f = this.store.fact(id);
-    if (!f || f.closed || f.kind !== KIND || !isWorkers(f.subject) || f.author !== whose) throw new HttpError(404, 'there is no such preference any more');
+    if (!f || f.closed || f.kind !== KIND || !isWorkers(f.subject) || f.author !== whose || !onTheirWords(f)) throw new HttpError(404, 'there is no such preference any more');
     return f;
   }
 }

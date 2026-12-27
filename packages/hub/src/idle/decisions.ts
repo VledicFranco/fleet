@@ -13,7 +13,7 @@ const READ_AT_ONCE = 200;
 const SEEN = 'idle.decisionsSeen';
 
 /** How they decided last for one step in one domain, how often running, and since when no proposal of it is wanted. */
-interface Run { step: WorkerStep; domain: string; yes: boolean; times: number; declined?: number; /** They said yes to it: it is not proposed again while they decide so. */ taken?: true }
+interface Run { step: WorkerStep; domain: string; yes: boolean; times: number; /** By the direction. */ declined?: { yes?: number; no?: number }; /** They said yes to it: it is not proposed again while they decide so. */ taken?: true }
 function readRun(v: unknown): Run {
   const r = v as Run;
   if (!WORKER_STEPS.includes(r?.step) || typeof r.domain !== 'string' || typeof r.yes !== 'boolean' || !Number.isSafeInteger(r.times)) throw new Error('not how they decided');
@@ -27,9 +27,9 @@ const SAYS: Record<WorkerStep, { yes: string; no: string }> = {
   end: { yes: 'end one that is done without asking me first, where you may', no: 'ask me before you end one' },
   leave: { yes: 'leave one that stands still where it is, if you see no next step', no: 'do not leave one standing still: decide its next step' },
 };
-/** `domain`: its name as the owner's file has it, or null: they have none, or the worker is in none. */
+/** `domain`: its name as the owner's file has it; '': the workers that are in none of theirs; null: they have no domains. */
 export const decidedWords = (step: WorkerStep, yes: boolean, domain: string | null): string =>
-  `${domain ? `Workers in ${domain}` : 'Workers'}: ${SAYS[step][yes ? 'yes' : 'no']}.`.slice(0, WORKER_PREFERENCES.chars);
+  `${domain === null ? 'Workers' : domain ? `Workers in ${domain}` : 'Workers in no domain'}: ${SAYS[step][yes ? 'yes' : 'no']}.`.slice(0, WORKER_PREFERENCES.chars);
 
 export class DecisionRuns {
   constructor(private readonly hub: Hub, private readonly card: (id: string) => DecisionCard | null, private readonly now: () => number) {}
@@ -54,7 +54,7 @@ export class DecisionRuns {
     const domain = s.domain ?? DEFAULT_DOMAIN;
     // Within `read`'s one step, so no other hub comes between.
     const key = `${d.step}.${domain}`, r = this.runs.get(key);
-    this.runs.set(key, r?.yes === d.yes ? { ...r, times: r.times + 1 } : { step: d.step, domain, yes: d.yes, times: 1 });
+    this.runs.set(key, r?.yes === d.yes ? { ...r, times: r.times + 1 } : { step: d.step, domain, yes: d.yes, times: 1, ...(r?.declined ? { declined: r.declined } : {}) });
   }
 
   private decided(e: FleetEvent): { session: string; step: WorkerStep; yes: boolean } | null {
@@ -69,20 +69,23 @@ export class DecisionRuns {
     return ended?.actor === 'supervisor' && ended.data.failed === undefined ? { session: e.sessionId, step: 'end', yes: false } : null;
   }
 
-  private words(r: Pick<Run, 'step' | 'domain'>, yes: boolean): string {
-    return decidedWords(r.step, yes, this.hub.domains.brief().find((d) => d.id === r.domain)?.name ?? null);
+  /** Null: decided in a domain the owner's file has no more. What they decided there is said of no other. */
+  private words(r: Pick<Run, 'step' | 'domain'>, yes: boolean): string | null {
+    const all = this.hub.domains.brief(), at = all.find((d) => d.id === r.domain);
+    if (!at && r.domain !== DEFAULT_DOMAIN) return null;
+    return decidedWords(r.step, yes, at?.name ?? (all.length ? '' : null));
   }
 
   /** What they are proposed now; `standing`: the words that count already. */
   offers(standing: readonly string[]): PreferenceOffer[] {
     return [...this.runs.all()].flatMap(([id, r]): PreferenceOffer[] => {
       const text = this.words(r, r.yes);
-      if (r.times < RUN || r.taken || (r.declined !== undefined && Math.abs(this.now() - r.declined) < DECLINED_MS) || standing.includes(text)) return [];
+      if (text === null || r.times < RUN || r.taken || Math.abs(this.now() - (r.declined?.[r.yes ? 'yes' : 'no'] ?? 0)) < DECLINED_MS || standing.includes(text)) return [];
       const other = this.words(r, !r.yes);
-      return [{ id, text, from: 'decisions', ...(standing.includes(other) ? { instead: other } : {}) }];
+      return [{ id, text, from: 'decisions', ...(other !== null && standing.includes(other) ? { instead: other } : {}) }];
     });
   }
 
   taken(id: string): void { this.runs.update(id, (r) => r && { ...r, taken: true }); }
-  declined(id: string): void { this.runs.update(id, (r) => r && { ...r, times: 0, declined: this.now() }); }
+  declined(id: string): void { this.runs.update(id, (r) => r && { ...r, times: 0, declined: { ...r.declined, [r.yes ? 'yes' : 'no']: this.now() } }); }
 }

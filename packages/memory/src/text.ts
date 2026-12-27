@@ -101,6 +101,9 @@ export function quoteFinder(quote: string): ((text: string) => boolean) | null {
   return (text) => whole.test(text.toLowerCase());
 }
 
+/** A subject as the store keeps and finds it: whoever asks whether two are one goes by this, never by a rule of its own. */
+export const subjectOf = (raw: string): string => visible(raw).replace(/\s+/g, ' ').trim().toLowerCase();
+
 /** Whether one text holds a quote's words, by the same rule; both without the characters that print as nothing, as a note is kept. */
 export const holds = (text: string, quote: string): boolean => quoteFinder(visible(quote))?.(oneLine(visible(text))) ?? false;
 

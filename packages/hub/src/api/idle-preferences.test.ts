@@ -34,6 +34,9 @@ test('one the owner writes counts at once; one of hers counts for nothing until 
 
 test('hers in the place of one of theirs leaves that one standing until the tap, and turned down it is gone', on((_w, p, store) => {
   const old = p.write('Ask me before you end a worker.').id;
+  const first = proposes(p, store, 'End those that are done yourself.', old), second = proposes(p, store, 'End those that are done, and say so.', first);
+  assert.deepEqual(p.offers().map((o) => [o.id, o.instead]), [[String(second), 'Ask me before you end a worker.']], 'said anew, it still stands for the owner\'s');
+  p.decline(String(second));
   const id = proposes(p, store, 'End them yourself.', old);
   assert.deepEqual([texts(p), p.offers()[0].instead], [['Ask me before you end a worker.'], 'Ask me before you end a worker.']);
   p.decline(String(id));
@@ -84,18 +87,23 @@ test('three decisions the same way running about one step in one domain are prop
   decides(w, 'end', true);
   decides(w, 'end', true);
   assert.deepEqual(p.offers(), [], 'two running');
+  w.hub.domains.brief = () => [{ id: 'bakery', name: 'The bakery' }];
   w.stops('other', { domain: 'bakery' } as Partial<SessionInfo>);
   decides(w, 'end', true, 'other');
   decides(w, 'go-on', true);
   assert.deepEqual(p.offers(), [], 'another domain, and another step');
   decides(w, 'end', true);
-  assert.deepEqual([p.offers().map((o) => [o.text, o.from]), texts(p)], [[['Workers: end one that is done without asking me first, where you may.', 'decisions']], []]);
+  assert.deepEqual([p.offers().map((o) => [o.text, o.from]), texts(p)], [[['Workers in no domain: end one that is done without asking me first, where you may.', 'decisions']], []]);
   p.confirm(p.offers()[0].id);
   assert.deepEqual([texts(p).length, p.offers()], [1, []]);
   for (let i = 0; i < 3; i++) decides(w, 'end', false);
   assert.equal(p.offers()[0].instead, texts(p)[0], 'they decide otherwise now');
   p.confirm(p.offers()[0].id);
-  assert.deepEqual(texts(p), ['Workers: ask me before you end one.']);
+  assert.deepEqual(texts(p), ['Workers in no domain: ask me before you end one.']);
+  for (let i = 0; i < 2; i++) decides(w, 'end', true, 'other');
+  assert.deepEqual(p.offers().map((o) => o.text), ['Workers in The bakery: end one that is done without asking me first, where you may.']);
+  w.hub.domains.brief = () => [];
+  assert.deepEqual(p.offers(), [], 'a domain the owner has no more: what they decided there is said of no other');
 }));
 
 test('«Not now» holds for thirty days', on((w, p) => {
@@ -106,6 +114,10 @@ test('«Not now» holds for thirty days', on((w, p) => {
   assert.deepEqual(p.offers(), []);
   w.clock.t += 31 * DAY;
   assert.equal(p.offers().length, 1);
+  p.decline(p.offers()[0].id);
+  decides(w, 'leave', false);
+  for (let i = 0; i < 3; i++) decides(w, 'leave', true);
+  assert.deepEqual(p.offers(), [], 'nor after they once decided otherwise');
 }));
 
 test('suggestions they accept or dismiss count for having one go on, and starting again one she ended for ending; what a worker says never does', on((w, p) => {

@@ -1,6 +1,6 @@
 // Which worker that stands still Lysica is told of, how often, and when the owner is asked instead (ADR-038, «She is told»). Pure: what the
 // hub's log and its sessions say comes in, one verdict goes out.
-import type { AccountInfo, QuietWhy, StandingState } from '@fleet/protocol';
+import { LEAVE_HOURS, usageNow, type AccountInfo, type QuietWhy, type StandingState } from '@fleet/protocol';
 
 const MIN = 60_000;
 /** The numbers of the ADR: chosen, not measured, and to be looked at again after a week of use. */
@@ -38,6 +38,8 @@ export interface Kept {
   card?: { id: string; stop: string };
   /** The owner said to leave it there, or did not answer: of this stop nothing more is said. */
   silent?: string;
+  /** They chose «leave it there»: until their next word there no rule of theirs ends it either. */
+  stays?: true;
 }
 
 export function readKept(v: unknown): Kept {
@@ -67,12 +69,16 @@ export interface Standing {
   coming: boolean;
   /** Its task goes on: the hub checks and ends its work. */
   tasked: boolean;
+  /** The last note told of it, and whether she took that is not known yet: nobody is asked meanwhile. */
+  hears: boolean;
   /** The owner dismissed what she suggested for this stop. */
   dismissed: boolean;
 }
 
 /** `tell` her, `ask` the owner, or why neither. */
 export type Verdict = { does: 'tell' } | { does: 'ask'; why: AskWhy } | { does: 'nothing'; why: QuietWhy };
+/** Whether so long went by since `at`. One in the future was written before the clock was set back: long ago (as in notes/). */
+const past = (now: number, at: number, ms: number): boolean => Math.abs(now - at) >= ms;
 const quiet = (why: QuietWhy): Verdict => ({ does: 'nothing', why });
 
 export function verdict(s: Standing, k: Pick<Kept, 'rounds' | 'told' | 'left' | 'card' | 'silent'>, now: number): Verdict {
@@ -81,16 +87,19 @@ export function verdict(s: Standing, k: Pick<Kept, 'rounds' | 'told' | 'left' | 
   if (k.card) return quiet('card');
   if (s.coming) return quiet('on-its-way');
   if (idle && s.tasked) return quiet('task');
-  if (k.left?.stop === s.stop && now < k.left.until) return quiet('left');
+  if (k.left?.stop === s.stop && now < k.left.until && !past(now, k.left.until, LEAVE_HOURS.max * 60 * MIN + MIN)) return quiet('left');
   if (s.dismissed || k.silent === s.stop || (spent && k.silent !== undefined)) return quiet('owner-asked');
-  if (s.ownerTypes || (s.ownerAt !== null && now - s.ownerAt < IDLE.ownerMs)) return quiet('owner-there');
-  if (now - s.seen < IDLE.afterMs[s.state]) return quiet('too-soon');
-  if (told && now - told.at < IDLE.stepMs) return quiet('told');
+  if (s.ownerTypes || (s.ownerAt !== null && !past(now, s.ownerAt, IDLE.ownerMs))) return quiet('owner-there');
+  if (!past(now, s.seen, IDLE.afterMs[s.state])) return quiet('too-soon');
+  if (told && !past(now, told.at, IDLE.stepMs)) return quiet('told');
+  if (s.hears) return quiet('told');
   // A permission and a limit are in the owner's tray as it is: no second question about them.
   if (told && told.times >= IDLE.tellings) return idle ? { does: 'ask', why: 'no-step' } : quiet('told');
   return spent ? { does: 'ask', why: 'rounds' } : { does: 'tell' };
 }
 
-/** Whether her account has only enough left for permissions. What is not known holds nothing back. */
-export const runsLow = (a: Pick<AccountInfo, 'usage'> | undefined): boolean =>
-  (a?.usage?.sessionPct ?? 0) >= IDLE.low.session || (a?.usage?.weekPct ?? 0) >= IDLE.low.week;
+/** Whether her account has only enough left for permissions. What is not known, or was read of a window that is over, holds nothing back: held back she takes no turn, and nobody reads it anew. */
+export function runsLow(a: AccountInfo | undefined, now: number): boolean {
+  const u = a && usageNow(a, now);
+  return (u?.fiveHours ?? 0) >= IDLE.low.session || (u?.week ?? 0) >= IDLE.low.week;
+}

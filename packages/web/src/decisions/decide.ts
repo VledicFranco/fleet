@@ -5,7 +5,7 @@
 // each answer does, and carries its answers. Everything that waits is here and nowhere else counted: the canvas can be
 // panned away from a card, the tray cannot. Pure but for the commander's name in Fleet's own words and the time, by which a
 // limit is over (a memo of the cards depends on both): the view runs the answers.
-import type { AccountInfo, CardAction, DecisionCard, OutsideWords, PluginState, RuleOffer, SessionInfo, TaskInfo } from '@fleet/protocol';
+import type { AccountInfo, CardAction, DecisionCard, OutsideWords, PluginState, RuleOffer, SessionInfo, TaskInfo, WorkerStep } from '@fleet/protocol';
 import { named, sessionName, type Press } from '../data/index.ts';
 import { accountTone, attention, cardPath, gateIcon, sessionPath, shortPath, stuckOnUsage, taskTone, troubleOf, waits, type Fix, type Waits } from '../kit/index.ts';
 
@@ -196,12 +196,21 @@ export function decisions({ online, sessions, everyone, suggestions, tasks, acco
  */
 // Who asks: the session by the name it goes by now, else as it was asked; her own by the commander's, as everywhere, also when the page
 // has no session of hers: a card made with the supervisor's credential is hers (V-8).
+/** What Fleet takes the owner's yes for, in its own words: they read which worker, and to what (ADR-038). */
+const STEP: Record<WorkerStep, (name: string) => string> = {
+  'go-on': (n) => `having ${n} go on`, answer: (n) => `answering ${n}'s permission question`, handoff: (n) => `moving ${n} to another account`, end: (n) => `ending ${n}`, leave: (n) => `leaving ${n} as it is`,
+};
+function yesTo(c: DecisionCard, sessions: readonly SessionInfo[]): string {
+  const w = c.worker, s = w && sessions.find((x) => x.id === w.session), yes = w && c.options.find((o) => o.id === w.option);
+  return w && yes ? `«${yes.label}» is your yes to ${STEP[w.step](s ? sessionName(s) : 'a worker that is gone')}. ` : '';
+}
+
 function fromCard(c: DecisionCard, sessions: readonly SessionInfo[]): Decision {
   const session = c.asker.kind === 'session' ? c.asker.sessionId : undefined;
   const asks = session ? sessions.find((x) => x.id === session) : undefined;
   return {
     key: `card-${c.id}`, kind: 'card', who: c.asker.kind === 'session' ? sessionName(asks ?? { role: c.by === 'supervisor' ? 'supervisor' : 'worker', name: c.asker.name }) : 'Fleet',
-    what: c.what, why: c.why, effect: `Undo: ${c.undo}`, at: c.createdAt, until: c.until, ...(c.outside?.length ? { outside: c.outside } : {}),
+    what: c.what, why: c.why, effect: `${yesTo(c, sessions)}Undo: ${c.undo}`, at: c.createdAt, until: c.until, ...(c.outside?.length ? { outside: c.outside } : {}),
     options: [
       ...c.options.map((o): Option => ({ answer: 'card', label: o.label, cost: o.cost, primary: o.id === c.recommend, recommended: o.id === c.recommend, card: { id: c.id, option: o.id }, testId: `card-option-${o.id}` })),
       ...(session ? [open(sessionPath(session))] : []),

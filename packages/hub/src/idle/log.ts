@@ -9,16 +9,38 @@ const WORDS = ['audit.prompt', 'audit.keys', 'audit.spawn'];
 /** What of the owner's shows that they looked at it, without a word of theirs. */
 const TAPS = ['audit.answer', 'audit.interrupt', 'audit.suggestion.accept', 'audit.suggestion.dismiss', 'audit.start-again'];
 
+/** What the log says of one worker: its latest turn, when each of the two last wrote there or did anything (ms, 0: never), and whether the owner dismissed a suggestion since that turn. */
+export interface Logged { turn: number | null; owner: number; hers: number; taps: number; dismissed: boolean }
+
+/** Reads that, and again only where the log of a session grew: it is asked of every worker every few seconds. */
+export class Logs {
+  private readonly read = new Map<string, { newest: number; says: Logged }>();
+  constructor(private readonly db: Db) {}
+
+  of(id: string): Logged {
+    const newest = this.db.newestOf(id), was = this.read.get(id);
+    if (was?.newest === newest) return was.says;
+    const at = (actor: 'human' | 'supervisor', kinds: string[]): number => Date.parse(this.db.lastBy(id, actor, kinds)?.at ?? '') || 0;
+    const turn = this.db.lastOf(id, TURN)?.id ?? null;
+    const says: Logged = {
+      turn, owner: at('human', WORDS), hers: Math.max(at('supervisor', WORDS), at('human', ['audit.suggestion.accept'])), taps: at('human', TAPS),
+      dismissed: this.db.lastOf(id, ['audit.suggestion.dismiss'], undefined, turn ?? 0) !== null,
+    };
+    if (this.read.size > 500) this.read.clear();
+    this.read.set(id, { newest, says });
+    return says;
+  }
+}
+
 /**
  * Names the stop this session stands at, or null: it does not stand still for anybody to decide. One that is idle has had a turn, and no
  * first prompt of its is still to go in. `room`: another account, or its own again, can go on with one that is out of usage.
  */
-export function stopOf(db: Db, s: SessionInfo, room: boolean): string | null {
+export function stopOf(log: Logged, s: SessionInfo, room: boolean): string | null {
   if (s.state === 'awaiting-permission') return `permission ${s.pendingPermission?.seenAt ?? s.pendingPermission?.at ?? s.stateAt ?? ''}`;
   if (s.state === 'limited') return `limited ${s.limitHit?.at ?? s.stateAt ?? ''}${room ? ' room' : ''}`;
   if (s.state !== 'idle' || (s.firstPrompt && s.firstPrompt.why === null)) return null;
-  const turn = db.lastOf(s.id, TURN);
-  return turn && `idle ${turn.id}`;
+  return log.turn === null ? null : `idle ${log.turn}`;
 }
 
 export interface LastWords {
@@ -28,15 +50,8 @@ export interface LastWords {
   word: number;
 }
 
-/** `typed`: when they last typed in its terminal (0: never). A suggestion they accepted is her words, and their tap. */
-export function lastWords(db: Db, id: string, typed: number): LastWords {
-  const at = (actor: 'human' | 'supervisor', kinds: string[]): number => Date.parse(db.lastBy(id, actor, kinds)?.at ?? '') || 0;
-  const owner = Math.max(at('human', WORDS), typed), hers = Math.max(at('supervisor', WORDS), at('human', ['audit.suggestion.accept']));
-  return { ownerAt: owner > hers ? owner : null, word: Math.max(owner, at('human', TAPS)) };
-}
-
-/** Whether the owner dismissed a suggestion for this session since its last turn. */
-export function dismissedSince(db: Db, id: string): boolean {
-  const turn = db.lastOf(id, TURN)?.id ?? 0;
-  return db.lastOf(id, ['audit.suggestion.dismiss'], undefined, turn) !== null;
+/** `typed`: when they last typed in its terminal; `answered`: when they last answered a card about it (0: never). A suggestion they accepted is her words, and their tap. */
+export function lastWords(log: Logged, typed: number, answered: number): LastWords {
+  const owner = Math.max(log.owner, typed);
+  return { ownerAt: owner > log.hers ? owner : null, word: Math.max(owner, log.taps, answered) };
 }

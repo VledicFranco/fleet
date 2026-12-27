@@ -1,10 +1,11 @@
 // The one verdict on a worker that stands still (ADR-038), row by row: what keeps her from being told comes before what is due.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { AccountInfo } from '@fleet/protocol';
 import { IDLE, runsLow, verdict, type Kept, type Standing } from './rules.ts';
 
 const NOW = 10 * 3_600_000;
-const s = (over: Partial<Standing> = {}): Standing => ({ state: 'idle', stop: 'x', seen: 0, ownerAt: null, ownerTypes: false, waits: null, coming: false, tasked: false, dismissed: false, ...over });
+const s = (over: Partial<Standing> = {}): Standing => ({ state: 'idle', stop: 'x', seen: 0, ownerAt: null, ownerTypes: false, waits: null, coming: false, tasked: false, hears: false, dismissed: false, ...over });
 const says = (over: Partial<Standing>, kept: Partial<Kept> = {}) => { const v = verdict(s(over), { rounds: 0, ...kept }, NOW); return v.does === 'nothing' ? v.why : v.does === 'ask' ? `ask: ${v.why}` : v.does; };
 const told = (ago: number, times: number, stop = 'x') => ({ told: { stop, at: NOW - ago, times } });
 
@@ -24,11 +25,16 @@ test('ADR-038 (2) (3) (5) (6): what is done about a worker that stands still', (
     ['ask: rounds', {}, { rounds: IDLE.rounds }], ['tell', { state: 'awaiting-permission' }, { rounds: IDLE.rounds }],
     ['owner-asked', {}, { silent: 'x' }], ['tell', {}, { silent: 'before' }], ['owner-asked', {}, { silent: 'before', rounds: IDLE.rounds }],
     ['owner-asked', { dismissed: true }, {}],
+    ['told', { hears: true }, told(IDLE.stepMs, 2)], ['told', { hears: true }, { rounds: IDLE.rounds }],
+    // The clock was set back a day: nothing waits for that time to come again.
+    ['tell', { seen: NOW + 24 * 3_600_000, ownerAt: NOW + 24 * 3_600_000 }, { ...told(-24 * 3_600_000, 1), left: { stop: 'x', until: NOW + 48 * 3_600_000 } }],
   ];
   assert.deepEqual(rows.map(([, over, kept]) => says(over, kept)), rows.map(([want]) => want));
 });
 
-test('ADR-038 (7): her account runs low from 80 % of its five hours or 90 % of its week; what is not known holds nothing back', () => {
-  const low = (sessionPct: number | null, weekPct: number | null) => runsLow({ usage: { sessionPct, weekPct, observedAt: '', source: 'probe' } });
-  assert.deepEqual([low(79, 89), low(80, 0), low(0, 90), low(null, null), runsLow(undefined)], [false, true, true, false, false]);
+test('ADR-038 (7): her account runs low from 80 % of its five hours or 90 % of its week, for as long as that window lasts; what is not known holds nothing back', () => {
+  const iso = (ms: number) => new Date(ms).toISOString(), H = 3_600_000;
+  const low = (sessionPct: number | null, weekPct: number | null, more: object = {}) => runsLow({ status: 'ready', usage: { sessionPct, weekPct, observedAt: iso(NOW - H), source: 'statusline', ...more } } as unknown as AccountInfo, NOW);
+  assert.deepEqual([low(79, 89), low(80, 0), low(0, 90), low(null, null), runsLow(undefined, NOW)], [false, true, true, false, false]);
+  assert.deepEqual([low(85, 0, { sessionResetsAt: iso(NOW + 1) }), low(85, 0, { sessionResetsAt: iso(NOW) }), low(85, 0, { observedAt: iso(NOW - 5 * H) })], [true, false, false], 'its window is over: nobody read it since, and while she is told nothing nobody would');
 });

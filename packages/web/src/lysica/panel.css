@@ -77,7 +77,16 @@
 /* What she is doing can take two lines on a narrow phone (at night it does): on a short one they stand close, or Send is past the panel's foot. */
 @media (max-height: 680px) { @container panel (max-width: 560px) { .lys-stage .lys-status { padding-block: 2px; line-height: 1.2; } } }
 /* On the shortest upright phones two lines of what is being written stand there, and the line of a rule takes the place of the words under her switch, or Send is past the panel's foot. */
-@media (max-height: 680px) { @container panel (max-width: 560px) { .lys:has(.lys-rules) .lys-drive small { display: none; } } }
+@media (max-height: 680px) { @container panel (max-width: 560px) { .lys:has(.lys-rules:not(.lys-workers)) .lys-drive small { display: none; } } }
+/* How the owner wants workers managed takes no line of a short phone while it is folded: her line and Send need it. It is a button beside «Change», with how many wait. */
+@media (max-height: 680px) {
+  @container panel (max-width: 560px) {
+    .lys-stage > .lys-workers:not([open]) { position: absolute; z-index: 2; top: 4px; right: 56px; width: auto; }
+    .lys-workers:not([open]) summary { min-width: 44px; min-height: 44px; justify-content: center; padding: 0 6px; }
+    .lys-workers:not([open]) .lys-workers-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .lys-stage:has(.lys-workers:not([open])) .lys-name { padding-right: 116px; }
+  }
+}
 @media (max-height: 640px) { @container panel (max-width: 560px) { .lys-panel .lys-inputrow textarea { max-height: 66px; } } }
 /* The narrowest phones: the words are enough. */
 @container panel (max-width: 326px) { .lys-controls .icon { display: none; } }
