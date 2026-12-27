@@ -41,6 +41,21 @@ test('what needs the owner is first, whatever it does besides, and says what it 
   wsManager.stop();
 });
 
+test('a terminal is previewed once there is something to see there: not Claude Code\'s start screen of a session nothing was ever asked of', async () => {
+  newPage();
+  hub.set('/api/tasks', () => ({ tasks: [] }));
+  const s = (id: string, more: object) => ({ id, name: id, role: 'worker', state: 'idle', nodeId: 'n', accountId: 'a', cwd: '/w', updatedAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-01T00:00:00Z', lastPrompt: null, lastMessage: null, preview: `screen of ${id}`, ...more });
+  const shown = { asked: { lastPrompt: 'Count them' }, answered: { lastMessage: 'Four' }, works: { state: 'busy' }, gate: { state: 'gate', gate: 'trust' }, held: { firstPrompt: { text: 'Count them', why: 'it was not taken' } } };
+  wsManager.start();
+  await act(async () => says({ t: 'fleet', nodes: [{ id: 'n', name: 'desk', online: true, sessions: [], roots: [] }], accounts: [], suggestions: [], hub: null, events: [], sessions: [s('new', {}), ...Object.entries(shown).map(([id, more]) => s(id, more))] }));
+  const p = await draw(createElement(ListView));
+  const list = p.text('list-view')!;
+  assert.deepEqual(['new', ...Object.keys(shown)].filter((id) => list.includes(`screen of ${id}`)), Object.keys(shown));
+  assert.match(p.text('session-row-new')!, /^newidle/, 'its row says what it is');
+  await p.close();
+  wsManager.stop();
+});
+
 test('a burst of events from outside pushes nothing out of the last events; a decision about one is there', async () => {
   newPage();
   hub.set('/api/tasks', () => ({ tasks: [] }));

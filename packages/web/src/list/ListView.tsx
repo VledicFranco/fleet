@@ -1,4 +1,4 @@
-// Everything on the canvas, as rows (UX.md rule 13): the live sessions with a preview of their terminals, the logins left
+// Everything on the canvas, as rows (UX.md rule 13): the live sessions with a preview of their terminals (SessionRow.tsx), the logins left
 // open, the tasks, the cards of the owner's life, the finished sessions and the last events. The same states, in words.
 import { useMemo } from 'react';
 import type { FleetEvent } from '@fleet/protocol';

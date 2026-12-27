@@ -37,7 +37,7 @@ export const JOURNEYS: readonly Journey[] = [
   { n: 8, says: 'A computer is away', over: 'known when the page names it as away', screens: [CANVAS], limit: LOOK,
     record: { task: 'B-16', why: 'the first screen says in a few words what is away', seconds: 23.5, touches: 1 } },
   { n: 9, says: 'The update failed', over: 'known when the page says that it did not go out', screens: [CANVAS, LIST], limit: LOOK,
-    record: { task: 'B-16', why: 'the page says by itself that an update failed', seconds: 61.25, touches: 3 } },
+    record: { task: 'B-16', why: 'the page says by itself that an update failed', seconds: 47.5, touches: 2 } },
   { n: 10, says: 'What did she do this week?', over: 'known when her acts of the week are read', screens: [CANVAS, LOG], limit: WEEK,
     record: { task: 'V-14', why: 'her week stands in a short review', seconds: 42.75, touches: 3 } },
   { n: 11, says: 'Later, I am at the till', over: 'done when the card is put off and comes back by itself', screens: [TRAY], limit: LOOK, waits: 'B-16' },

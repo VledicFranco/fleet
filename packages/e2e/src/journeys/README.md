@@ -22,7 +22,7 @@ One journey: `npx playwright test -c journeys.config.ts -g "journey 4 "` in `pac
 | 6 | «May it write this file?» | done when the file is there | the canvas, the tray | 10 s, 1 touch | 20.25 s, 1 touch: B-16, what asks stands alone on the screen |
 | 7 | «An account ran out» | known when the page says that the work goes on elsewhere, or until when it waits | the canvas, the session's page | 10 s, 1 touch | 31.5 s, 1 touch: B-16, the page says by itself where the work went on |
 | 8 | «A computer is away» | known when the page names it as away | the canvas | 10 s, 1 touch | 23.5 s, 1 touch: B-16, the first screen says in a few words what is away |
-| 9 | «The update failed» | known when the page says that it did not go out | the canvas, the list of everything | 10 s, 1 touch | 61.25 s, 3 touches: B-16, the page says by itself that an update failed |
+| 9 | «The update failed» | known when the page says that it did not go out | the canvas, the list of everything | 10 s, 1 touch | 47.5 s, 2 touches: B-16, the page says by itself that an update failed |
 | 10 | «What did she do this week?» | known when her acts of the week are read | the canvas, the audit log | 30 s, 2 touches | 42.75 s, 3 touches: V-14, her week stands in a short review |
 | 11 | «Later, I am at the till» | done when the card is put off and comes back by itself | the tray | 10 s, 1 touch | not run: B-16 |
 | 12 | «Don't ask me that again» | done when her card's answer is a rule | the tray | 10 s, 1 touch | not run: H-10 |
@@ -49,7 +49,7 @@ One journey: `npx playwright test -c journeys.config.ts -g "journey 4 "` in `pac
   into sight is.
 - **A word counts** when it is in sight: drawn inside the window, not cut by a box that hides, and on top (`sight.ts`; its cases:
   `sight.spec.ts`). An icon is no word, and neither is what is painted: the live terminal on a session's page (7) counts for nothing. The
-  preview of each terminal in the list of everything (9) is text, and counts: with other previews, 9 has another number.
+  preview of a terminal in the list of everything (9) is text, and counts; nothing was asked of the two sessions there, so their rows have none.
 - **What the owner says or types** is counted apart and never in the seconds. Neither is how long the computer takes (S-7, S-19), nor
   how long the real Lysica's answers are (V-12, V-16): what she says in 2 and 3 is this folder's, and as long as it was made.
 - **A record** says why a journey may miss its limit or its result for now: the task on the roadmap that fixes it (its epic where none
