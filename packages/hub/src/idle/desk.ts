@@ -134,7 +134,7 @@ export class IdleDesk {
       const standing: Standing = {
         state: s.state as StandingState, stop, seen: this.seen.get(s.id)!.since, ownerAt: words.ownerAt, ownerTypes: hub.humanIsActive(s.id),
         waits: asked.waits(s.id), coming: this.port.coming(s.id) || hub.telling.has(s.id) || this.moves(s.id),
-        tasked: hub.db.tasks.bySession(s.id) !== null || this.taskTold(s, log.turn), dismissed: s.state === 'idle' && log.dismissed && !endsThere(kept), sent, hears: hears.has(s.id),
+        tasked: hub.db.tasks.bySession(s.id) !== null || this.endStandsFor(s, log.turn), dismissed: s.state === 'idle' && log.dismissed && !endsThere(kept), sent, hears: hears.has(s.id),
       };
       return [{ s: s as Seen['s'], standing, kept, verdict: verdict(standing, kept, now) }];
     });
@@ -143,13 +143,18 @@ export class IdleDesk {
   }
 
   /**
-   * Whether it stands where its task ended, or is about to be stopped for that, and she is told of the end by itself (tasks/told.ts): one thing is told once. What
-   * it does after a new prompt there is news again.
+   * Whether the news that its task ended, which she is told by itself (tasks/told.ts), stands for the news that it stands still: while Fleet is about to stop it for that, until she
+   * was told, and then for as long as she has to take a step. One that Fleet leaves running (the owner wrote in it, or refused its result or its retry) is told of after that as any
+   * other, or it would stand there for good. So is one she could not be told the end of, and what it does after a new prompt.
    */
-  private taskTold(s: SessionInfo, turn: number | null): boolean {
+  private endStandsFor(s: SessionInfo, turn: number | null): boolean {
     const { db } = this.hub, id = taskOf(s), task = id === null ? null : db.tasks.get(id);
     if (task?.sessionId !== s.id || task.toldIn === undefined) return false;
-    return db.tasks.owes(task.id) || (turn ?? 0) < (db.lastOf(s.id, ['task.solved', 'task.residual'])?.id ?? 0);
+    if (db.tasks.owes(task.id)) return true;
+    if ((turn ?? 0) >= (db.lastOf(s.id, ['task.solved', 'task.residual'])?.id ?? 0)) return false;
+    if (task.toldIn === null) return !db.tasks.givenUp(task.id);
+    // By her computer's clock: one that is off makes it sooner, or ten minutes later at most.
+    return !this.notes.past(Date.parse(db.event(task.toldIn)?.at ?? '') || 0, IDLE.stepMs);
   }
 
   private async look(): Promise<void> {

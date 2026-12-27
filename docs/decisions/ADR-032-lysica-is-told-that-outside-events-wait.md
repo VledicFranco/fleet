@@ -4,7 +4,7 @@
   owner's go of 2026-12-22. It takes back a sentence of [ADR-020](ADR-020-one-door-for-what-happens-outside.md) (§9), and builds «of what kind» in E-12's AC-1 as «from which source». The owner
   was not asked about what the notes can cost (Decision 2), so the threat model's T-9 cites no acceptance of it: **a limit by the hour comes before the first outside webhook.**
   That limit came with [ADR-038](ADR-038-lysica-is-told-when-a-worker-stands-still.md) (7), 2026-12-26: 6 notes about events an hour and 30 a day, of 12 and 60 in all. What Decision 2 says of no limit was true until then.
-  **Amended 2026-12-27 by [ADR-041](ADR-041-lysica-is-told-when-work-she-started-ended.md):** notes that her own tasks ended use the same way and are not among the 12 and 60; and what she said of ended work is kept apart from her last reply, so her answer to an event covers it no more.
+  **Amended 2026-12-27 by [ADR-041](ADR-041-lysica-is-told-when-work-she-started-ended.md):** notes that her own tasks ended use the same way and are not among the 12 and 60; and what she said of ended work is kept apart from her last reply, so her answer to an event covers it no more. In (4) a turn also broke off where her claude ended or was replaced in the middle of it and Fleet did not have her go on, and the end of a later turn no longer counts for it.
 - **Date:** 2026-12-22
 - **Decided by:** an agent, for task E-12 (issue #339)
 

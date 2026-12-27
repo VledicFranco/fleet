@@ -200,6 +200,21 @@ test('a turn on the note that an error broke off is asked for again; one that wa
   assert.deepEqual(w.events('lysica.events.failed'), []);
 }));
 
+test('her claude ends in the middle of her turn on the note and she is woken in the same conversation: it is typed once more, also where she answered the owner first', on(async (w) => {
+  for (const [k, asked] of [false, true].entries()) {
+    w.note = async (text) => { w.takes(text); return { accepted: true }; };
+    w.event();
+    await w.pass(MIN);
+    assert.equal(w.notes.length, 2 * k + 1);
+    for (const kind of ['session.exited', 'session.started', 'session.revived']) w.hub.event({ kind, actor: 'system', sessionId: 'her', nodeId: 'n1', data: {} });
+    w.session();
+    if (asked) { w.takes('What is the weather?'); w.ends(); }
+    w.note = async (text) => { w.takes(text); w.ends(); return { accepted: true }; };
+    await w.pass(40 * MIN);
+    assert.equal(w.notes.length, 2 * k + 2);
+  }
+}));
+
 test('an event that comes while her turn on the note lasts is told once that turn is over, and what she settled in it is not repeated', on(async (w) => {
   w.note = async (text) => { w.takes(text); return { accepted: true }; };
   const first = w.event();

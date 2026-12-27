@@ -27,7 +27,7 @@ export interface NewTask {
  * Three things stay on this record, and nobody outside the hub is told. `stopOwed`: Fleet ended the task and its worker
  * is still to be stopped (A-24). `ownerWrote`: '' as a hub that notes where the owner writes starts a worker for it.
  * `briefOwed`: the worker that was never told the task (`briefUntold`), null once it is.
- * `toldIn` is written with the end: 0 where the supervisor is still to be told of it, null where nobody is (A-25); by which event she was, `told` writes.
+ * `toldIn` is written with the end: 0 where the supervisor is still to be told of it, null where nobody is (A-25); what became of that `told` and `untoldYet` write.
  */
 export type TaskPatch = Partial<Pick<TaskInfo, 'status' | 'sessionId' | 'accountId' | 'attempts' | 'leaseUntil' | 'reason' | 'verified' | 'finishedAt' | 'cwd' | 'startedAt' | 'checkedAt' | 'suggestionId' | 'startLost'> & { stopOwed: boolean; ownerWrote: ''; briefOwed: string | null; toldIn: 0 | null }>;
 
@@ -36,6 +36,9 @@ export type TaskPatch = Partial<Pick<TaskInfo, 'status' | 'sessionId' | 'account
  * session of it the owner wrote in, '' for none, null where nobody noted it: a release before A-24 started its worker.
  */
 export type OwedStop = TaskInfo & { asked: boolean; ownerWrote: string | null };
+
+/** `told_in` of an end she is still to be told of, but not by itself: so many notes on it did not go in that it goes along with a later one. The page is told of it as of any she is still to be told of. */
+const GIVEN_UP = -1;
 
 const COLS: Record<keyof TaskPatch, string> = {
   status: 'status', sessionId: 'session_id', accountId: 'account_id', attempts: 'attempts', leaseUntil: 'lease_until',
@@ -58,7 +61,7 @@ export class TaskStore {
     // A table made before these columns existed gets them.
     addColumns(db, 'tasks', { started_at: 'TEXT', checked_at: 'TEXT', suggestion_id: 'INTEGER', start_lost: 'INTEGER', integrity: 'TEXT', stop_owed: 'INTEGER', owner_wrote: 'TEXT', brief_owed: 'TEXT', told_in: 'INTEGER' });
     db.exec('CREATE INDEX IF NOT EXISTS tasks_stop_owed ON tasks(id) WHERE stop_owed > 0'); // 1: owed; 2: and asked for
-    db.exec('CREATE INDEX IF NOT EXISTS tasks_told_in ON tasks(told_in) WHERE told_in IS NOT NULL'); // 0: still to be told
+    db.exec('CREATE INDEX IF NOT EXISTS tasks_told_in ON tasks(told_in) WHERE told_in IS NOT NULL'); // 0: still to be told, GIVEN_UP: with a later note
   }
 
   /** Files a task, or returns the one already filed under its key (`existing`). */
@@ -86,21 +89,34 @@ export class TaskStore {
     return r ? toTask(r) : null;
   }
 
-  /** The newest first: all of them, or those that go on (`active`) and those whose end the owner has yet to see (`unseen`: the last reply of the supervisor's they saw; protocol `endUnseen`). */
+  /**
+   * The newest first: all of them, or those that go on (`active`) and those whose end the owner has yet to see (`unseen`: the last reply of the supervisor's they saw; protocol
+   * `endUnseen`). With both, those that go on come before any that ended, so that `limit` leaves none of them out for one.
+   */
   list(o: { active?: boolean; unseen?: number; limit?: number } = {}): TaskInfo[] {
-    const some = [...(o.active ? [`status IN (${ACTIVE.map(() => '?').join(',')})`] : []), ...(o.unseen === undefined ? [] : ['told_in = 0 OR told_in > ?'])];
-    const args = [...(o.active ? ACTIVE : []), ...(o.unseen === undefined ? [] : [o.unseen])];
-    return (this.db.prepare(`SELECT * FROM tasks ${some.length ? `WHERE ${some.join(' OR ')}` : ''} ORDER BY id DESC LIMIT ?`).all(...args, Math.min(o.limit ?? 50, 200)) as Row[]).map(toTask);
+    const goesOn = `status IN (${ACTIVE.map(() => '?').join(',')})`, both = o.active && o.unseen !== undefined;
+    const some = [...(o.active ? [goesOn] : []), ...(o.unseen === undefined ? [] : ['told_in <= 0 OR told_in > ?'])];
+    const args = [...(o.active ? ACTIVE : []), ...(o.unseen === undefined ? [] : [o.unseen]), ...(both ? ACTIVE : [])];
+    return (this.db.prepare(`SELECT * FROM tasks ${some.length ? `WHERE ${some.join(' OR ')}` : ''} ORDER BY ${both ? `${goesOn} DESC, ` : ''}id DESC LIMIT ?`).all(...args, Math.min(o.limit ?? 50, 200)) as Row[]).map(toTask);
   }
 
   /** The ended tasks the supervisor is still to be told of, the oldest first. */
-  untold(): TaskInfo[] { return (this.db.prepare('SELECT * FROM tasks WHERE told_in = 0 ORDER BY id').all() as Row[]).map(toTask); }
+  untold(): TaskInfo[] { return (this.db.prepare('SELECT * FROM tasks WHERE told_in <= 0 ORDER BY id').all() as Row[]).map(toTask); }
 
-  /** By this event she was told that these ended; 0: after all she was not, and is still to be. */
+  /** By this event she was told that these ended. */
   told(ids: readonly number[], event: number): void {
     const write = this.db.prepare('UPDATE tasks SET told_in = ? WHERE id = ? AND told_in IS NOT NULL');
     for (const id of ids) write.run(event, id);
   }
+
+  /** After all she was not told of these, and is still to be: of those `givenUp` with a later note only. */
+  untoldYet(ids: readonly number[], givenUp: readonly number[] = []): void {
+    this.told(ids, 0);
+    this.told(givenUp, GIVEN_UP);
+  }
+
+  /** Whether she is still to be told that this one ended, and no note is tried for it alone any more. */
+  givenUp(id: number): boolean { return this.db.prepare('SELECT 1 FROM tasks WHERE id = ? AND told_in = ?').get(id, GIVEN_UP) !== undefined; }
 
   /** Whether the stop of this task's worker is still owed. */
   owes(id: number): boolean { return this.db.prepare('SELECT 1 FROM tasks WHERE id = ? AND stop_owed > 0').get(id) !== undefined; }
@@ -173,6 +189,6 @@ function toTask(r: Row): TaskInfo {
     createdBy: String(r.created_by), integrity: writtenWith(r.integrity), createdAt: String(r.created_at), updatedAt: String(r.updated_at),
     startedAt: (r.started_at as string) ?? null, checkedAt: (r.checked_at as string) ?? null,
     suggestionId: r.suggestion_id === null || r.suggestion_id === undefined ? null : Number(r.suggestion_id), startLost: Boolean(r.start_lost), finishedAt: (r.finished_at as string) ?? null,
-    ...(r.told_in === null || r.told_in === undefined ? {} : { toldIn: Number(r.told_in) || null }),
+    ...(r.told_in === null || r.told_in === undefined ? {} : { toldIn: Number(r.told_in) > 0 ? Number(r.told_in) : null }),
   };
 }

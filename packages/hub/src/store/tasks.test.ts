@@ -16,7 +16,7 @@ test('a table without the newer columns gets them, and keeps its tasks', () => {
   assert.deepEqual([store.owed(), store.owesBrief(task.id), store.untold()], [[], false, []]);
 });
 
-test('A-25 AC-5: the tasks whose end the owner has yet to see, by the last reply of hers they saw, as the page judges each: still to be told of, or told since; with the active ones where both are asked for', () => {
+test('A-25 AC-5: the tasks whose end the owner has yet to see, by the last reply of hers they saw, as the page judges each: still to be told of, or told since; with the active ones before them where both are asked for, so that no limit leaves one of those out', () => {
   const store = new TaskStore(new DatabaseSync(':memory:'));
   const add = (key: string, toldIn: 0 | null) => {
     const { id } = store.add({ key, objective: 'o', output: 'f', done: { kind: 'owner' }, nodeId: 'n1', cwd: '/w', accountId: null, model: null, maxAttempts: 1, deadlineAt: '2099-01-01T00:00:00.000Z', createdBy: 'supervisor' }).task;
@@ -32,9 +32,13 @@ test('A-25 AC-5: the tasks whose end the owner has yet to see, by the last reply
   for (const seen of [0, 9, 10, 15, 20, 99]) {
     const judged = store.list().filter((t) => endUnseen(t, seen)).map((t) => t.id);
     assert.deepEqual(store.list({ unseen: seen }).map((t) => t.id), judged, `${seen}`);
-    assert.deepEqual(store.list({ unseen: seen, active: true }).map((t) => t.id), [...judged, active]);
+    assert.deepEqual(store.list({ unseen: seen, active: true }).map((t) => t.id), [active, ...judged]);
   }
   assert.deepEqual(store.list({ unseen: 15 }).map((t) => t.id), [late, untold]);
+  assert.deepEqual(store.list({ unseen: 0, active: true, limit: 1 }).map((t) => t.id), [active]);
+  store.untoldYet([old, late, active], [late]);
+  assert.deepEqual([store.untold().map((t) => t.id), store.get(late)!.toldIn, store.list({ unseen: 99 }).map((t) => t.id)], [[untold, old, late], null, [late, old, untold]], 'one given up is still to be told, and unseen until it is');
+  assert.deepEqual([untold, old, late, active].map((id) => store.givenUp(id)), [false, false, true, false]);
 });
 
 test('that a worker was never told its task is kept by the session, for a task at work alone, until it is told or another worker has it; the record the API answers with does not grow', () => {

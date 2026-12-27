@@ -151,6 +151,16 @@ test('A-25 AC-6 to AC-8: her sentence on ended work that the owner has not seen 
     await t.call('PUT', '/api/state/lysica.seen', 'human', { value: other });
     await t.call('PUT', '/api/state/lysica.seen', 'human', { value: first });
     assert.deepEqual((await status()).endedWork, [], 'AC-8');
+    // She was interrupted before she said a word, or ended without one: what she says to the owner then, or of the next work, is not on this one.
+    const [e, f, g] = ['e', 'f', 'g'].map(ended);
+    t.db.tasks.told([e], prompt(`${TASKS_NOTE.begins} 1 (note 4`));
+    prompt('What is the weather?');
+    says('Sunny.');
+    t.db.tasks.told([f], prompt(`${TASKS_NOTE.begins} 1 (note 5`));
+    says('');
+    t.db.tasks.told([g], prompt(`${TASKS_NOTE.begins} 1 (note 6`));
+    says('The shop is up.');
+    assert.deepEqual((await status()).endedWork.map((x) => [x.text, x.tasks]), [['The shop is up.', [g]]], 'one reply is given once, on the work it is about');
   } finally { t.done(); }
 });
 

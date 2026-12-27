@@ -7,6 +7,7 @@ import { nodeError } from '../errors.ts';
 import { LYSICA_RETIRED } from '../fleet/index.ts';
 import { residualOf } from '../rules/index.ts';
 import { MIN, SECOND, world, type World } from './told.testkit.ts';
+import { endedWork } from './told.ts';
 import { endedNote, type TaskEnd } from './words.ts';
 
 const on = (run: (w: World) => Promise<void>) => async () => { const w = world(); try { await run(w); } finally { w.done(); } };
@@ -23,7 +24,7 @@ test('A-25 AC-1: two tasks of hers, one solved and one not, are one note within 
     '[Fleet] This is Fleet itself, not the owner: tasks you started ended. 2 (note 1 on tasks):',
     '- task 2: not solved, 1 try, check_failed',
     '- task 1: solved, 1 try',
-    'What each was for is in fleet_task_brief. One that is not solved is yours first: decide now what you do about it. Then tell the owner, in one short sentence for each: what they have now, or what is missing and what you do about it. Leave out what they know already.',
+    'What each was for is in fleet_task_brief. One that is not solved is yours first: decide now what you do about it, and where the same work failed twice ask the owner instead of filing it a third time. Then tell the owner, in one short sentence for each: what they have now, or what is missing and what you do about it. Leave out what they know already.',
   ].join('\n')]);
   assert.deepEqual(w.db.auditEvents().filter((e) => e.kind === 'audit.prompt').map((e) => [e.actor, (e.data as { reason?: string }).reason]), [['system', 'tasks that ended']]);
   await w.pass(3 * 60 * MIN);
@@ -71,8 +72,8 @@ test('A-25 AC-1: her record names the event in which she took the note, at once,
   const { id } = await w.ended();
   const going = await w.begins();
   assert.deepEqual(w.toldIn(id, going.id), [null, undefined]);
-  await w.pass(50 * SECOND);
-  assert.deepEqual([w.notes.length, w.hub.sessions.get('her')?.state, w.toldIn(id)], [1, 'busy', [took]]);
+  for (let i = 0; i < 10 && !w.notes.length; i++) await w.pass(5 * SECOND);
+  assert.deepEqual([w.notes.length, w.hub.sessions.get('her')?.state, w.toldIn(id)], [1, 'busy', [took]], 'at the very look that typed it: she may answer before the next');
   assert.deepEqual(w.events('task.told').map((e) => [e.sessionId, e.data]), [['her', { tasks: [id] }]]);
   const now = w.db.tasks.get(id)!;
   assert.deepEqual([endUnseen(now, took - 1), endUnseen(now, w.ends()), endUnseen(going, 0)], [true, false, false], 'seen with the first reply of hers after it');
@@ -92,10 +93,93 @@ test('A-25 AC-1: a note she never took, or whose turn an error broke off, is typ
   assert.equal(w.notes.length, 2, 'not before five minutes');
   await w.pass(3 * MIN);
   const [failed, ...more] = w.events('task.telling.failed');
-  assert.deepEqual([w.notes.length, failed.data, more], [3, { error: 'typed 3 times: nothing says she took it', again: false }, []]);
-  assert.deepEqual(w.toldIn(id), [failed.id], 'unseen until the owner next hears from her');
+  assert.deepEqual([w.notes.length, failed.data, more], [3, { error: 'typed 3 times: nothing says she took it', again: false, tasks: [id] }, []]);
+  assert.deepEqual([w.toldIn(id), endUnseen(w.db.tasks.get(id)!, w.ends())], [[null], true], 'she was not told: the owner sees it on the page until she is');
   await w.pass(60 * MIN);
+  assert.equal(w.notes.length, 3, 'also after a turn of hers: nothing said that she took one, so nothing would say it of the next');
+  const next = await w.ended();
+  await w.pass(MIN);
+  assert.deepEqual([named(w.notes[3]).length, w.toldIn(id, next.id)[0]], [2, w.toldIn(next.id)[0]], 'it goes along with the next one that ends');
+}));
+
+/** Her turn on each note breaks off, as while the network is away. */
+const away = (w: World) => { w.note = async (text) => { w.takes(text); w.ends('hook.StopFailure'); return { accepted: true }; }; };
+const back = (w: World) => { w.note = async (text) => { w.takes(text); w.ends(); return { accepted: true }; }; };
+
+test('A-25 AC-1: an end that comes while notes on another did not go in waits for none of those, and has three tries of its own', on(async (w) => {
+  away(w);
+  const first = await w.ended();
+  await w.pass(2 * MIN);
+  assert.equal(w.notes.length, 2);
+  const second = await w.ended(false);
+  await w.pass(MIN);
+  assert.deepEqual(w.notes.slice(2).map(named), [['task 2: not solved, 1 try, check_failed', 'task 1: solved, 1 try']], 'within a minute, not after the five of the one before');
+  assert.deepEqual(w.events('task.telling.failed').map((e) => e.data), [{ error: 'typed 3 times: her turn on it broke off', again: false, tasks: [first.id] }], 'the first alone is given up');
+  back(w);
+  await w.pass(2 * MIN);
+  assert.deepEqual(w.notes.slice(3).map((n) => named(n).length), [2], 'the one given up goes along');
+  const [told] = w.toldIn(second.id);
+  assert.deepEqual([typeof told, w.toldIn(first.id)], ['number', [told]]);
+  await w.pass(3 * 60 * MIN);
+  assert.equal(w.notes.length, 4);
+}));
+
+test('A-25 AC-1: given up as every turn of hers broke off, they are told once one of her turns has ended again; with none in between there is no fourth note', on(async (w) => {
+  away(w);
+  const { id } = await w.ended(false);
+  await w.pass(3 * 60 * MIN);
   assert.equal(w.notes.length, 3);
+  w.takes('What is the weather?');
+  w.ends('hook.Stop', 'her', 'Sunny.');
+  await w.pass(MIN);
+  assert.equal(w.notes.length, 4);
+  await w.pass(3 * 60 * MIN);
+  assert.deepEqual([w.notes.length, w.events('task.telling.failed').length], [4, 1], 'one for each such turn, said once');
+  back(w);
+  w.takes('And tomorrow?');
+  w.ends();
+  await w.pass(3 * 60 * MIN);
+  assert.deepEqual([w.notes.length, typeof w.toldIn(id)[0]], [5, 'number']);
+}));
+
+test('A-25 AC-1: a session that takes her place after notes that did not go in has three tries of its own, also on what was given up', on(async (w) => {
+  for (const given of [2, 3]) {
+    away(w);
+    const { id } = await w.ended(), before = w.notes.length, her = `her${given}`;
+    await w.pass(given === 2 ? 2 * MIN : 60 * MIN);
+    assert.equal(w.notes.length - before, given);
+    w.db.setSetting(LYSICA_RETIRED, JSON.stringify([...w.hub.sessions.values()].filter((s) => s.role === 'supervisor').map((s) => s.id)));
+    w.session({ id: her, createdAt: `2027-01-0${given}T00:00:00Z` });
+    w.note = async (text) => { w.takes(text, her); w.ends(w.notes.length - before - given < 3 ? 'hook.StopFailure' : 'hook.Stop', her); return { accepted: true }; };
+    await w.pass(20 * MIN);
+    assert.deepEqual([w.notes.length - before - given, typeof w.toldIn(id)[0]], [3, 'number'], her);
+  }
+}));
+
+test('A-25 AC-1: her claude ends in the middle of her turn on the note and she is woken in the same conversation, or is moved to another account: she is told once more, and no answer to the owner counts for it', on(async (w) => {
+  for (const [k, gone] of [['session.exited', 'session.started', 'session.revived'], ['session.started', 'session.handoff']].entries()) {
+    w.note = async (text) => { w.takes(text); return { accepted: true }; };
+    const { id } = await w.ended(false), before = w.notes.length;
+    await w.pass(MIN);
+    assert.deepEqual([w.notes.length - before, typeof w.toldIn(id)[0]], [1, 'number']);
+    for (const kind of gone) w.log(kind, 'her');
+    w.session();
+    back(w);
+    if (k) { w.takes('What is the weather?'); w.ends('hook.Stop', 'her', 'Sunny.'); assert.deepEqual(endedWork(w.db).filter((x) => x.tasks.includes(id)), []); }
+    await w.pass(60 * MIN);
+    assert.deepEqual([w.notes.length - before, endedWork(w.db).filter((x) => x.tasks.includes(id)).map((x) => x.text)], [2, ['Said.']], gone.join());
+  }
+}));
+
+test('A-25 AC-1: her account runs out in the middle of her turn on the note, and Fleet has her go on with it on another: that turn is not over before, so she is told once', on(async (w) => {
+  w.note = async (text) => { w.takes(text); w.log('hook.StopFailure', 'her'); w.log('session.started', 'her'); w.hub.queueResume('her', 'continue'); w.session(); return { accepted: true }; };
+  const { id } = await w.ended();
+  await w.pass(5 * MIN);
+  w.hub.queueResume('her', null);
+  w.log('hook.UserPromptSubmit', 'her', { prompt: 'continue', sentBy: 'system' });
+  w.ends('hook.Stop', 'her', 'It is done.');
+  await w.pass(60 * MIN);
+  assert.deepEqual([w.notes.length, endedWork(w.db).map((x) => [x.text, x.tasks])], [1, [['It is done.', [id]]]]);
 }));
 
 test('A-25 AC-1: one her computer refused was not typed: it is offered again, and said once', on(async (w) => {

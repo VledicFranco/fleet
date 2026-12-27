@@ -18,6 +18,11 @@ import { addColumns, writtenWith } from './columns.ts';
 
 type Row = Record<string, unknown>;
 
+/** What Claude Code's hooks and a session's computer tell of its turns: a prompt it took, a turn that ended or that an error broke off, and its claude started, for the first time or again, or taken up after a restart of its computer. */
+const TURNS = ['hook.UserPromptSubmit', 'hook.Stop', 'hook.StopFailure', 'session.started', 'session.resumed'];
+/** `by`: who sent the prompt through Fleet, null for nobody. `text`: what the turn ended with. `fresh`: taken up without its conversation. */
+export interface LoggedTurn { id: number; at: string; kind: string; prompt: string | null; by: string | null; text: string | null; fresh: boolean }
+
 export class Db {
   private readonly db: DatabaseSync;
   private inserts = 0;
@@ -81,6 +86,12 @@ export class Db {
     return { id: Number(r.id), at: String(r.at), nodeId: (r.node_id as string) ?? null, sessionId: (r.session_id as string) ?? null, accountId: (r.account_id as string) ?? null, kind: String(r.kind), actor: (r.actor as FleetEvent['actor']) ?? null, data: JSON.parse(String(r.data)) };
   }
 
+  /** The event by this number; null: the log has it no more, or never had. */
+  event(id: number): FleetEvent | null {
+    const r = this.db.prepare('SELECT * FROM events WHERE id = ?').get(id) as Row | undefined;
+    return r ? this.toEvent(r) : null;
+  }
+
   /** An event of `kind` with this `data.id` is kept, or may have been: the log dropped events newer than `at` (addEvent). */
   mayHold(kind: string, id: string, at: string): boolean {
     if (this.db.prepare("SELECT 1 FROM events WHERE kind = ? AND json_extract(data, '$.id') = ? LIMIT 1").get(kind, id)) return true;
@@ -136,33 +147,22 @@ export class Db {
   /** The newest reply of Lysica's the owner saw on any of their devices, as their page keeps it here (api/state.ts); 0: none that is known. */
   ownerSaw(): number { const seen = this.state<unknown>('page', (v) => v).get(LAST_SEEN); return Number.isSafeInteger(seen) ? Number(seen) : 0; }
 
-  /**
-   * What the session said first in words after it took the prompt of event `prompt`, but nothing it said after one that holds any of `others`: that answered
-   * something else. Null: nothing yet, or that event is no prompt it took (any more).
-   */
-  answerTo(prompt: number, others: readonly string[]): { id: number; at: string; text: string } | null {
-    const took = this.db.prepare("SELECT session_id FROM events WHERE id = ? AND kind = 'hook.UserPromptSubmit'").get(prompt) as Row | undefined;
-    if (!took) return null;
-    const since = this.db.prepare(`SELECT id, at, json_extract(data, '$.prompt') AS prompt, json_extract(data, '$.lastMessage') AS text FROM events
-      WHERE session_id = ? AND id > ? AND kind IN ('hook.UserPromptSubmit', 'hook.Stop') ORDER BY id LIMIT 50`).all(took.session_id as string, prompt) as Row[];
-    const first = since.find((r) => String(r.text ?? '').trim() !== '' || others.some((x) => String(r.prompt ?? '').includes(x)));
-    return first && first.prompt === null ? { id: Number(first.id), at: String(first.at), text: String(first.text) } : null;
-  }
-
   /** The prompts Claude Code took in this session that hold `words`, however much it did since (a decision card's note, cards/). */
   promptsHolding(sessionId: string, words: string): string[] {
     return (this.db.prepare("SELECT json_extract(data, '$.prompt') AS prompt FROM events WHERE session_id = ? AND kind = 'hook.UserPromptSubmit' AND instr(json_extract(data, '$.prompt'), ?) > 0").all(sessionId, words) as Row[]).map((r) => String(r.prompt));
   }
 
-  /**
-   * What this session's turns did since it took a prompt that holds `words`, oldest first: each such prompt, and every end of a turn
-   * after the first of them, done (`hook.Stop`) or broken off (`hook.StopFailure`). Empty: it took none (events/telling.ts).
-   */
-  turnsSince(sessionId: string, words: string): Array<{ id: number; kind: string; prompt: string | null }> {
-    const holds = "kind = 'hook.UserPromptSubmit' AND instr(json_extract(data, '$.prompt'), ?) > 0";
-    return (this.db.prepare(`SELECT id, kind, json_extract(data, '$.prompt') AS prompt FROM events WHERE session_id = ?
-      AND id >= (SELECT MIN(id) FROM events WHERE session_id = ? AND ${holds}) AND ((${holds}) OR kind IN ('hook.Stop', 'hook.StopFailure')) ORDER BY id`)
-      .all(sessionId, sessionId, words, words) as Row[]).map((r) => ({ id: Number(r.id), kind: String(r.kind), prompt: r.prompt === null ? null : String(r.prompt) }));
+  /** What this session's log says of its turns (`TURNS`) from the event numbered `from` on, oldest first; no more than `most`, where that is given (notes/turn.ts). */
+  turnsFrom(sessionId: string, from: number, most = -1): LoggedTurn[] {
+    return (this.db.prepare(`SELECT id, at, kind, json_extract(data, '$.prompt') AS prompt, json_extract(data, '$.sentBy') AS sent_by, json_extract(data, '$.lastMessage') AS text, json_extract(data, '$.fresh') AS fresh
+      FROM events WHERE session_id = ? AND id >= ? AND kind IN (${TURNS.map(() => '?').join(',')}) ORDER BY id LIMIT ?`).all(sessionId, from, ...TURNS, most) as Row[])
+      .map((r) => ({ id: Number(r.id), at: String(r.at), kind: String(r.kind), prompt: r.kind === 'hook.UserPromptSubmit' ? String(r.prompt ?? '') : null, by: (r.sent_by as string) ?? null, text: r.text === null ? null : String(r.text), fresh: Boolean(r.fresh) }));
+  }
+
+  /** The same from the first prompt that holds `words`. Empty: it took none. */
+  turnsSince(sessionId: string, words: string): LoggedTurn[] {
+    const { id } = this.db.prepare("SELECT MIN(id) AS id FROM events WHERE session_id = ? AND kind = 'hook.UserPromptSubmit' AND instr(json_extract(data, '$.prompt'), ?) > 0").get(sessionId, words) as Row;
+    return id === null ? [] : this.turnsFrom(sessionId, Number(id));
   }
 
   auditEvents(limit = 200): FleetEvent[] {

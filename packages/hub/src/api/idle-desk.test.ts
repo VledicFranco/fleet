@@ -27,30 +27,57 @@ test('ten that stop together are one note that names eight and counts the rest, 
   assert.deepEqual([named(w)[0].length, /10 wait for your decision/.test(w.notes[0].text), /and 2 more/.test(w.notes[0].text), w.notes[0].text.includes('PLANTED')], [8, true, true, false]);
 }));
 
-test('A-25: she hears of an end once: of a worker that stands where its task ended nothing is told, nor while its stop is owed; what it does after a new prompt is news, and so is one whose end nobody tells her of', on(async (w) => {
+/** A task of `by`'s whose worker `s<id>` stands still where Fleet ended it. */
+const endedTask = (w: World, id: number, by = 'supervisor', stopOwed = false) => {
+  const { tasks } = w.db, { task } = tasks.add({ key: `k${id}`, objective: 'o', output: 'f', done: { kind: 'owner' }, nodeId: 'n1', cwd: '/w', accountId: null, model: null, maxAttempts: 1, deadlineAt: '2099-01-01T00:00:00.000Z', createdBy: by });
+  assert.equal(task.id, id);
+  tasks.update(id, { attempts: 0 }, { status: 'working', sessionId: `s${id}` });
+  w.stops(`s${id}`, { name: `task-${id}` });
+  tasks.update(id, { attempts: 0 }, { status: 'residual', stopOwed, toldIn: by === 'supervisor' ? 0 : null });
+  w.log('task.residual', `s${id}`, 'system', { task: id });
+};
+/** She takes the note that it ended, as tasks/told.ts writes it down. */
+const toldOf = (w: World, id: number) => { w.takes('tasks you started ended'); w.db.tasks.told([id], w.db.newestOf('her')); w.ends(); };
+
+test('A-25: she hears of an end once: of a worker that stands where its task ended nothing is told until she was told of the end, nor while its stop is owed; what it does after a new prompt is news, and so is one whose end nobody tells her of', on(async (w) => {
   const { tasks } = w.db;
-  const ended = (id: number, by: string, stopOwed = false) => {
-    const { task } = tasks.add({ key: `k${id}`, objective: 'o', output: 'f', done: { kind: 'owner' }, nodeId: 'n1', cwd: '/w', accountId: null, model: null, maxAttempts: 1, deadlineAt: '2099-01-01T00:00:00.000Z', createdBy: by });
-    assert.equal(task.id, id);
-    tasks.update(id, { attempts: 0 }, { status: 'working', sessionId: `s${id}` });
-    w.stops(`s${id}`, { name: `task-${id}` });
-    tasks.update(id, { attempts: 0 }, { status: 'residual', stopOwed, toldIn: by === 'supervisor' ? 0 : null });
-    w.log('task.residual', `s${id}`, 'system', { task: id });
-  };
-  ended(1, 'supervisor');
-  ended(2, 'supervisor', true);
+  endedTask(w, 1);
+  endedTask(w, 2, 'supervisor', true);
   w.clock.t += SECOND;
   w.stops('s2', { name: 'task-2' }); // its deadline ended it in the middle of a turn, and its stop has not gone through
-  ended(3, 'human');
+  endedTask(w, 3, 'human');
   await w.pass(4 * MIN);
   assert.deepEqual(named(w), [['s3 idle']]);
-  tasks.told([1], 99);
+  toldOf(w, 1);
   await w.pass(4 * MIN);
-  assert.deepEqual([w.notes.length, w.desk.list().map((x) => [x.session, x.quiet])], [1, [['s1', 'task'], ['s2', 'task'], ['s3', 'told']]], 'also once she was told of the end');
+  assert.deepEqual([w.notes.length, w.desk.list().map((x) => [x.session, x.quiet])], [1, [['s1', 'task'], ['s2', 'task'], ['s3', 'told']]], 'nor in the time she has to take a step on the end');
   w.stops('s1', { name: 'task-1' });
   tasks.stopSettled(2);
   await w.pass(8 * MIN);
   assert.deepEqual([...new Set(named(w).flat())].sort(), ['s1 idle', 's2 idle', 's3 idle']);
+}));
+
+test('A-25: a worker that Fleet left running as its task ended does not stand there for good: ten minutes after she was told of the end she is told of it as of any other, and then the owner is asked; where they wrote in it after their half hour', on(async (w) => {
+  endedTask(w, 1); // the owner refused its result, say
+  await w.pass(2 * MIN);
+  toldOf(w, 1);
+  const at = w.clock.t;
+  await w.pass(60 * MIN);
+  assert.deepEqual([named(w), w.notes.map((n) => Math.round((n.at - at) / MIN))], [[['s1 idle'], ['s1 idle']], [10, 20]]);
+  assert.match(w.asked()[0]?.what ?? '', /task-1/);
+  w.log('audit.prompt', 's2', 'human');
+  endedTask(w, 2);
+  toldOf(w, 2);
+  const wrote = w.clock.t, before = w.notes.length;
+  await w.pass(60 * MIN);
+  assert.deepEqual([named(w).slice(before), w.notes.slice(before).map((n) => Math.round((n.at - wrote) / MIN)), w.asked().length], [[['s2 idle'], ['s2 idle']], [30, 40], 2]);
+}));
+
+test('A-25: a worker whose task ended without her being told of it, as no note on it went in, is told of as any other', on(async (w) => {
+  endedTask(w, 1);
+  w.db.tasks.untoldYet([1], [1]);
+  await w.pass(2 * MIN);
+  assert.deepEqual([named(w), w.db.tasks.get(1)!.toldIn], [[['s1 idle']], null]);
 }));
 
 test('each state has its time: a permission half a minute, a limit a minute and again once there is room, a gate or an end never', on(async (w) => {

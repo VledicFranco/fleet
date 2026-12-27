@@ -313,8 +313,8 @@ export const TaskInfo = z.object({
   startLost: z.boolean().optional(),
   finishedAt: z.string().nullable(),
   /**
-   * Of an end the supervisor is told of (A-25): the event in which she was (her prompt with the note, or that she could not be told), or null while she is
-   * still to be. Absent: nobody is told of it, as it goes on, was canceled, is the owner's own or a routine's, or ended before Fleet told of any.
+   * Of an end the supervisor is told of (A-25): the event in which she was, her prompt with the note, or null while she is still to
+   * be, also after notes on it that did not go in. Absent: nobody is told of it, as it goes on, was canceled, is the owner's own or a routine's, or ended before Fleet told of any.
    */
   toldIn: z.number().nullable().optional(),
 });

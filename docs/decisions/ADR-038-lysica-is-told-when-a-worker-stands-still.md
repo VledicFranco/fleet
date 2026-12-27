@@ -3,7 +3,7 @@
 - **Status:** Accepted 2026-12-26 by Lysica, on the owner's word of that day: «decide for me and make it build it and deploy it, and you validate it». She chose what this ADR recommended
   (Answers, below). The numbers of Decision (7) are looked at again after a week of use. It amends [ADR-008](ADR-008-lysica-is-the-supervisor-and-always-awake.md)
   (what wakes her) and share the mechanism of [ADR-032](ADR-032-lysica-is-told-that-outside-events-wait.md). It changes nothing in ADR-024, ADR-029 or ADR-030.
-  **Amended 2026-12-27 by [ADR-041](ADR-041-lysica-is-told-when-work-she-started-ended.md):** a note tells her that a task of hers ended, outside the limits of (7), and she is told nothing here of a worker that stands where such a task ended.
+  **Amended 2026-12-27 by [ADR-041](ADR-041-lysica-is-told-when-work-she-started-ended.md):** a note tells her that a task of hers ended, outside the limits of (7), and she is told nothing here of a worker that stands where such a task ended until ten minutes after that note: one that Fleet left running is then told of as any other.
 - **Date:** 2026-12-26
 - **Decided by:** Lysica, for the owner. Written by an agent on the owner's request: «Improve Fleet, so that Lysica gets prompted whenever a worker goes idle, so that you can
   pick decisions for me and you never let a session go idle in vain. Also this should be trainable: how I prefer you manage the sessions.»

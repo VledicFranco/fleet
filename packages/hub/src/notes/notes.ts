@@ -5,6 +5,8 @@
 import { promptWords, type SessionInfo } from '@fleet/protocol';
 import { noteRefusal, replacedSessions, typeNote, type Hub } from '../fleet/index.ts';
 import { findLysica } from '../lysica/index.ts';
+import type { Db, LoggedTurn } from '../store/index.ts';
+import { turnOn, type TurnOnNote } from './turn.ts';
 
 /** She must have been between turns for this long: right after an answer of hers the owner may be about to go on. */
 const QUIET_MS = 15_000;
@@ -24,7 +26,8 @@ export type NoteOf = 'events' | 'workers' | 'tasks';
 /**
  * So many notes that something waits go in within an hour and within a day, on events and on workers together: each is a turn over her whole conversation.
  * Of those at most half tell of outside events, or whoever sends many could keep her from hearing of the owner's own workers. Notes that her tasks ended
- * are not among them, and hold none of these back: there is one at most for each task she filed, of which there are so many a day (rules/ TASK_LIMITS).
+ * are not among them, and hold none of these back: she files so many tasks a day at most (rules/ TASK_LIMITS), and a note is made for one that ended, typed `TYPINGS` times
+ * where it does not go in (tasks/told.ts).
  */
 export const NOTE_LIMITS = { hour: 12, day: 60 } as const;
 
@@ -69,7 +72,7 @@ export class HerNotes {
   /** Her session once she has been between turns for a while, else null. Counted by this hub's clock from when it first saw this rest of hers: her computer's clock may differ. */
   rested(): SessionInfo | null {
     const her = this.her();
-    if (her?.state !== 'idle') { this.rest = null; return null; }
+    if (her?.state !== 'idle' || this.hub.hasPendingResume(her.id)) { this.rest = null; return null; } // what has her go on with her last turn is on its way
     const after = `${her.id} ${her.stateAt ?? ''}`;
     if (this.rest?.after !== after) this.rest = { after, since: this.now() };
     return this.past(this.rest.since, QUIET_MS) ? her : null;
@@ -110,7 +113,7 @@ export class HerNotes {
   }
 
   /** The session's turns since it took this note, the prompt that holds every word of it first (its opening anyone can type); empty: it never did. `finds`: words of it no other note has. */
-  private since(sessionId: string, note: string, finds: string) {
+  private since(sessionId: string, note: string, finds: string): LoggedTurn[] {
     const turns = this.hub.db.turnsSince(sessionId, finds);
     const at = turns.findLastIndex((t) => t.prompt !== null && promptWords(t.prompt).includes(promptWords(note)));
     return at < 0 ? [] : turns.slice(at);
@@ -120,13 +123,21 @@ export class HerNotes {
   took(sessionId: string, note: string, finds: string): number | null { return this.since(sessionId, note, finds)[0]?.id ?? null; }
 
   /**
-   * What became of a note, by the session's log, now that she rests: she never took it (`unheard`); since then a turn only broke off, by an error, or by
-   * another session that is her now (`failed`); or a turn ended, or she was interrupted, which was no accident (`heard`).
+   * What became of a note, by the session's log, now that she rests: she never took it (`unheard`); her turn on it only broke off, by an error, with its claude, or by
+   * another session that is her now (`failed`); or it ended, or she was interrupted, which was no accident (`heard`). What a restart of her computer cut is cuts/'s to have go on.
    */
   became(sessionId: string, note: string, finds: string): 'unheard' | 'failed' | 'heard' {
-    const [took, ...since] = this.since(sessionId, note, finds), ends = since.map((t) => t.kind);
-    if (!took) return 'unheard';
-    if (ends.includes('hook.Stop')) return 'heard';
-    return ends.includes('hook.StopFailure') || this.her()?.id !== sessionId ? 'failed' : 'heard';
+    const log = this.since(sessionId, note, finds);
+    if (!log.length) return 'unheard';
+    const { ended, broke } = turnOn(log);
+    return !ended && (broke || this.her()?.id !== sessionId) ? 'failed' : 'heard';
   }
+}
+
+/** So far behind a note her words on it are looked for: this many events of her turns. */
+const ANSWER_WITHIN = 50;
+/** What she said first in words to the note she took in this event, before anything else that she may have answered. Null: nothing yet, or that event is no prompt (any more). */
+export function answerTo(db: Db, event: number): TurnOnNote['said'] {
+  const took = db.event(event);
+  return took?.kind === 'hook.UserPromptSubmit' && took.sessionId ? turnOn(db.turnsFrom(took.sessionId, event, ANSWER_WITHIN)).said : null;
 }
