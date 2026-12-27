@@ -42,7 +42,8 @@ test('a login into an account that is out of usage is done too: its page closes,
   const reset = new Date(Date.now() + 3 * 3_600_000).toISOString();
   for (const [more, says] of [
     [{ usage: { weekPct: 40, sessionPct: 100, sessionResetsAt: reset, observedAt: new Date().toISOString(), source: 'statusline' } }, `personal is logged in, out of usage until ${whenText(reset)}`],
-    [{ depletedReason: "You've hit your Opus weekly limit · resets 3am (UTC)", depletedUntil: reset }, 'personal is logged in, out of usage · resets 3am (UTC)'],
+    [{ usage: null, depletedReason: 'usage at 100%', depletedUntil: reset }, 'personal is logged in, its usage is being read'],
+    [{ usage: { weekPct: 60, observedAt: new Date().toISOString(), source: 'probe' }, depletedReason: "You've hit your Opus weekly limit · resets 3am (UTC)", depletedUntil: reset }, 'personal is logged in, out of usage · resets 3am (UTC)'],
   ] as const) {
     newPage();
     went.length = 0;

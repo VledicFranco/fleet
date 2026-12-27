@@ -6,12 +6,12 @@ import { closePanel, outOfUsage } from '../kit/index.ts';
 
 /**
  * Closes the page of a login that is done, and says there, where the owner is now, that the account is ready, or that it is logged in and out of usage, and
- * until when where that is known. (App.tsx says «ready» as it happens: seconds before, while Claude Code still ends. The two stand there once.)
+ * until when where that is known; of somebody else's login nothing was read yet. (App.tsx says «ready» as it happens: seconds before, while Claude Code still ends. The two stand there once.)
  */
 export function useLoginDone(s: SessionInfo | undefined, accounts: AccountInfo[]): void {
   const was = useRef(s);
   if (s) was.current = s;
   const account = !s && was.current?.role === 'login' ? accounts.find((a) => a.id === was.current!.accountId) : undefined;
   const spent = account?.status === 'depleted', done = spent || account?.status === 'ready';
-  useEffect(() => { if (done) { closePanel(); ui.toast('ok', `${account!.name} is ${spent ? `logged in, ${outOfUsage(account)}` : 'ready'}`, account!.email ?? undefined); } }, [done]);
+  useEffect(() => { if (done) { closePanel(); ui.toast('ok', `${account!.name} is ${!spent ? 'ready' : account!.usage ? `logged in, ${outOfUsage(account)}` : 'logged in, its usage is being read'}`, account!.email ?? undefined); } }, [done]);
 }
