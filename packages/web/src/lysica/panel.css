@@ -143,9 +143,10 @@
   .panel-body > .lys:has(> .asked-here) { height: auto; grid-template-rows: auto 20rem; }
   .lys:has(> .asked-here) > .lys-stage { contain: size; }
 }
-/* As low, and no wider than an upright phone (two apps share its screen): half the width is the conversation's, or her line has a letter in a row, and her picture
-   goes for it. While she asks, on a card too, that has her place as well: beside her a command would have two letters in a line, under her it would be out of sight.
-   Not while the owner writes there how workers should be managed: until they leave that, the question stands beside it. */
+/* As low, and no wider than an upright phone (two apps share its screen): where she stands beside the conversation (above: a window at least as wide as high) half the
+   width is the conversation's, or her line has a letter in a row; and her picture goes for it, in one column too. While she asks, on a card too, that has her place as
+   well: beside her a command would have two letters in a line, under her it would be out of sight. Not while the owner writes there how workers should be managed:
+   until they leave that, both stand there, side by side, or in one column where the window is higher than wide. */
 @media (max-height: 480px) and (max-width: 480px) {
   .panel-body > .lys { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .panel-body > .lys .lys-stage, .panel-body > .lys:has(.lys-ask, > .asked-here):not(:has(form:focus-within)) { grid-template-columns: minmax(0, 1fr); }

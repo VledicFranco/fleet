@@ -44,6 +44,30 @@ test('a session\'s panel shows what that session asked and is still open, each a
   } finally { store.stop(); await p.close(); }
 });
 
+test('ADR-038: a card about a worker that goes by another name now takes no tap for 450 ms, though its question reads as before: what the yes is to does not', async () => {
+  const { says } = await linked(), oven = { id: 'oven', name: 'oven', nodeId: 'n', role: 'worker', state: 'idle', cwd: '/w', createdAt: '2026-01-01T00:00:00Z' };
+  const p = await draw(createElement(AskedHere, { session: 'builder' })), yes = () => p.text('decision-yes') ?? '', rest = () => p.text('decision-card')?.replace(yes(), '');
+  try {
+    await says({ t: 'fleet', nodes: [], accounts: [], sessions: [oven], events: [], suggestions: [] });
+    await says({ t: 'cards', cards: [{ ...card('c1', 'builder', 'Is its work done?'), worker: { session: 'oven', option: 'now', step: 'end' } }] });
+    await wait(500);
+    const before = rest();
+    assert.equal(yes(), '«Put it online» is your yes to ending oven.');
+    await says({ t: 'session', session: { ...oven, name: 'bakery' } });
+    assert.equal(yes(), '«Put it online» is your yes to ending bakery.');
+    assert.equal(rest(), before, 'nothing else on the card changed');
+    const answers = () => calls.filter((c) => c.path.startsWith('/api/cards/')).map((c) => [c.path, c.body]);
+    for (let ms = 0; ms < 450; ms += 50) {
+      for (const option of ['now', 'later']) await p.tap(`card-option-${option}`);
+      assert.deepEqual(answers(), [], `${ms} ms after`);
+      await wait(50);
+    }
+    await wait(10);
+    await p.tap('card-option-now');
+    assert.deepEqual(answers(), [['/api/cards/c1/answer', { option: 'now' }]]);
+  } finally { store.stop(); await p.close(); }
+});
+
 test('H-21 AC-4: her page shows what she asks with its answers, a question at a time, the nearest end first; what is there keeps its place until it is answered, here or elsewhere, also while she sleeps', async () => {
   const her = { id: 'her', name: 'Lysica', nodeId: 'n', role: 'supervisor', state: 'idle', cwd: '/w', createdAt: '2026-01-01T00:00:00Z' };
   const hers = (id: string, what: string, day: number, state = 'open') => ({ ...card(id, 'her', what, state), asker: { kind: 'session', name: 'Lysica', sessionId: 'her', nodeId: 'n' }, by: 'supervisor', until: `2026-01-0${day}T00:00:00Z` });
