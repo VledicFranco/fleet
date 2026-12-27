@@ -115,6 +115,38 @@ for (const [height, where, lengths] of [[732, 'end', 'long short short'], [732, 
   });
 }
 
+for (const [width, height, low] of [[390, 664, false], [360, 640, false], [412, 400, true], [360, 340, true], [400, 470, true]] as const) {
+  test(`H-21, ADR-038: at ${width}x${height} how workers should be managed, as the owner writes it on her side, stays in sight with the keyboard in it as her question takes the place over it and another follows${low ? '; her side gives way to the question once they leave it' : ''}`, async ({ browser }) => {
+    const { page, here } = await herPage(browser, width, height), field = page.getByTestId('preference-text'), add = page.getByTestId('preference-keep');
+    await page.getByTestId('lys-workers').locator('summary').tap();
+    await field.tap();
+    await field.fill('Ask me before you end one of mine.');
+    const written = async (when: string) => { for (const what of [field, add]) await expect(what, when).toBeInViewport({ ratio: 1 }); await expect(field, when).toBeFocused(); };
+    await written('before');
+    const first = await short('Release tonight?', 1);
+    await expect(here).toContainText('Release tonight?');
+    await written('her question came');
+    await page.screenshot({ path: test.info().outputPath('writes-on-her-side.png'), animations: 'disabled' });
+    const second = await table(2);
+    await answered(first);
+    await expect(here).toContainText('Book the table');
+    await written('the next took its place');
+    // The keyboard leaves it by a tap on the button beside it, which is still under the finger.
+    await add.tap();
+    await expect(page.getByTestId('lys-preference')).toContainText('Ask me before you end one of mine.');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await expect(page.locator('.lys-stage')).toBeVisible({ visible: !low });
+    await answered(second);
+    await expect(here).toHaveCount(0);
+    await expect(page.locator('.lys-stage')).toBeVisible();
+    const take = page.getByTestId('preference-take-back');
+    await expect(take).not.toHaveAttribute('aria-disabled', 'true');
+    await take.tap();
+    await expect(page.getByTestId('lys-preference')).toHaveCount(0);
+    await page.context().close();
+  });
+}
+
 test('H-21 AC-5: neither an answer that was refused nor one they scrolled on from while it was on its way brings anybody back from the conversation', async ({ browser }) => {
   const { page, here, line } = await herPage(browser, 390, 664), later = here.getByTestId('card-option-later');
   const first = await short('Release tonight?', 1);

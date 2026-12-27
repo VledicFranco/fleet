@@ -24,6 +24,9 @@ test('she wants to reach a website, on a short phone: its whole name and what th
     const e = document.querySelector(`[data-testid="${id}"]`), b = e?.getBoundingClientRect();
     return !e || !b || ![b.top + 3, b.bottom - 3].every((y) => e.contains(document.elementFromPoint(b.x + 20, y)));
   }), ids);
+  /** Which of her own buttons a finger does not find everywhere on it. */
+  const covered = () => page.evaluate(() => [...document.querySelectorAll('.lys-controls .pill')].filter((e) => { const b = e.getBoundingClientRect(); return ![.15, .5, .85].every((x) => e.contains(document.elementFromPoint(b.x + b.width * x, b.y + b.height / 2))); }).map((e) => e.textContent!.trim()));
+  await expect(page.getByTestId('lys-workers')).toBeVisible();
   const stops = (host: string) => `The yes that stops asking: «Yes, and don't ask again for ${host}»`, unread = `${'a-long-name.'.repeat(8)}example.com`;
   const question = page.getByTestId('lys-permission'), name = question.getByTestId('asked-lines');
   /** As a finger does it, on the middle of her question. */
@@ -41,6 +44,7 @@ test('she wants to reach a website, on a short phone: its whole name and what th
         await expect.poll(() => hidden(longest ? all.slice(0, 3) : all), { message: `${host} at ${width}x${height}, driving: ${drive}` }).toEqual([]);
         if (!longest) expect(await question.evaluate((e) => e.scrollHeight - e.clientHeight), `nothing is scrolled to: ${host} at ${width}x${height}, driving: ${drive}`).toBeLessThan(2);
         expect(await endInSight(name), `the end of ${host} at ${width}x${height}`).toBe(true);
+        expect(await covered(), `her own buttons at ${width}x${height}, driving: ${drive}`).toEqual([]);
         if (!longest) continue;
         await expect(async () => { await swipe(1000); expect(await hidden(all.slice(1))).toEqual([]); }, `its answers at ${width}x${height}, driving: ${drive}`).toPass({ timeout: 60_000 });
         await expect(async () => { await swipe(-1000); expect(await question.evaluate((e) => e.scrollTop)).toBe(0); }).toPass({ timeout: 60_000 });

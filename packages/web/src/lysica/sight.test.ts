@@ -61,6 +61,19 @@ for (const [what, begin] of [['is written in', (p: Drawn) => p.focus('lys-input'
   });
 }
 
+test('H-21, ADR-038: how workers should be managed, as it is written on her side, stays in sight as the line to her does; a switch there that was tapped keeps the keyboard, and is no writing', async () => {
+  hub.set('/api/idle/page', () => ({ on: true, notes: { hour: 0, day: 0 }, preferences: [], offers: [] }));
+  await page([her], async (p, says) => {
+    await p.focus('preference-text');
+    await says({ t: 'cards', cards: [card('c1', ONE, 4), card('c2', TWO, 5), card('c3', 'The third one?', 6)] });
+    const next = async (id: string, what: string, day: number) => { brought.length = 0; await says({ t: 'card', card: card(id, what, day, 'answered') }); await wait(1000); return brought.map((x) => /one\?/.test(x)); };
+    assert.deepEqual(brought.map((x) => /one\?/.test(x)), [false], 'the first to come moves it as well');
+    assert.deepEqual(await next('c1', ONE, 4), [false]);
+    await p.focus('lys-idle');
+    assert.deepEqual(await next('c2', TWO, 5), [true]);
+  });
+});
+
 test('H-21 AC-5: nobody writes: the next question is shown from its beginning as it takes the place of the one before it, also where a button of the line has the keyboard; the first to come moves nothing', async () => {
   await page([her], async (p, says) => {
     await p.focus('lys-send');

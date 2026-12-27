@@ -94,8 +94,8 @@ class Node {
     return { left: 0, top, width: 0, height: this.tall, bottom: top + this.tall };
   }
   contains(n: Node | null): boolean { return this.all().includes(n!); }
-  /** By their names alone, as fields are looked for: `input, textarea`. */
-  matches(what = '') { return what.toUpperCase().split(', ').includes(this.nodeName); }
+  /** By their names alone, as fields are looked for: `input, textarea`; or by a name and its types, as switches are: `input:is([type="checkbox"], …)`. */
+  matches(what = '') { const [names, types] = what.split(':is('); return names.toUpperCase().split(', ').includes(this.nodeName) && (!types || types.includes(`[type="${this.attributes.type}"]`)); }
   /** By one class: `.a`. */
   closest(what = ''): Node | null { return (this.attributes.class ?? '').split(' ').includes(what.slice(1)) ? this : this.parentElement?.closest(what) ?? null; }
   get textContent(): string { return this.words + this.nodeValue + this.childNodes.map((c) => c.textContent).join(''); }

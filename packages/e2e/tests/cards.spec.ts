@@ -340,7 +340,7 @@ test('H-21 AC-4 AC-5 AC-6 AC-7: in her panel the question stands with its answer
   const table = {
     what: 'Book the table at the corner place for Saturday at eight, for four?', why: 'It is the last free one that evening, and they hold it until noon tomorrow. The other two places you like are full.',
     options: [{ id: 'now', label: 'Book it', cost: 'nothing now; 20 euros if nobody comes' }, { id: 'later', label: 'Look for another evening', cost: 'a day of waiting for answers' }],
-    recommend: 'now', undo: 'They take a cancellation by phone until six on Saturday.', until: until(3),
+    recommend: 'now', undo: 'They take a cancellation by phone until six on Saturday.', until: until(3), worker: { session: worker.id, step: 'go-on', option: 'now' }, // so it says what the yes is to as well
   };
   const longest = {
     what: long(CARD_LIMITS.what, 'a question of many words'), why: long(CARD_LIMITS.why, 'because it matters now'), recommend: 'o1', undo: long(CARD_LIMITS.undo, 'undone by hand slowly'), until: until(4),
@@ -360,6 +360,7 @@ test('H-21 AC-4 AC-5 AC-6 AC-7: in her panel the question stands with its answer
     if (height === 640) await widerLetters(page);
     await expect(here, `${size}: one at a time`).toHaveCount(1);
     await expect(here).toContainText('Book the table');
+    await expect(here.getByTestId('decision-yes')).toHaveText('«Book it» is your yes to having builder go on.');
     await expect(page.getByTestId('lys-status'), 'her line names the same one').toHaveText(/^Asks you: Book the table/);
     await expect.poll(() => herQuestion(page), { message: size }).toMatchObject({ beginning: true, rest: true, scrolled: 0 });
     const { part, wide, rows } = await herQuestion(page);
@@ -392,6 +393,13 @@ test('H-21 AC-4 AC-5 AC-6 AC-7: in her panel the question stands with its answer
   await o2.click();
   await expect(phone.here, 'answered in the tray, it goes from her panel').toHaveCount(0);
   expect((await card(second.id)).answer?.option).toBe('o2');
+  // The longest that says what its yes is to as well needs the whole width for that, and a phone a little higher: 360x640 is 30 px too low for it, and it scrolls there.
+  const third = await ask({ ...longest, worker: { session: worker.id, step: 'answer', option: 'o1' } });
+  await phone.page.setViewportSize({ width: 390, height: 664 });
+  await expect(phone.here.getByTestId('decision-yes')).toContainText('answering builder\'s permission question');
+  await expect.poll(() => herQuestion(phone.page)).toMatchObject({ beginning: true, rest: true, scrolled: 0 });
+  await phone.page.screenshot({ path: test.info().outputPath('her-longest-yes-390x664.png'), animations: 'disabled' });
+  await fleet.ok('POST', `/api/cards/${third.id}/answer`, { option: 'o2' });
   await phone.ctx.close();
   await desk.ctx.close();
 });
