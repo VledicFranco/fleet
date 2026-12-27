@@ -92,7 +92,7 @@ const CLEAN: Record<string, readonly [unknown, string]> = {
  */
 const NAMED = [
   'SessionInfo.preview', 'SessionInfo.lastPrompt', 'SessionInfo.lastMessage', 'SessionInfo.pendingPermission.tool', 'SessionInfo.pendingPermission.summary',
-  'SessionInfo.pendingPermission.brief', 'SessionInfo.limitHit.message', 'SessionInfo.name', 'SessionInfo.cwd',
+  'SessionInfo.pendingPermission.brief', 'SessionInfo.limitHit.message', 'SessionInfo.name', 'SessionInfo.cwd', 'SessionInfo.browsing.site', 'SessionInfo.browser.join',
   'AccountInfo.usage.weekResetsText', 'AccountInfo.usage.sessionResetsText', 'AccountInfo.depletedReason', 'Suggestion.text',
   'ConnectionInfo.title', 'ConnectionInfo.purpose',
 ];
@@ -199,6 +199,7 @@ function plantedHub(choice: Choice, plant: Plant = MARKED): { fleet: FleetState;
     if (p === '/api/sessions' && method === 'POST') return sessions[0];
     if (s === 'wait') return { session: sessions[0], timedOut: false };
     if (s === 'screen') return { text: plant('/api/sessions/:id/screen.text') };
+    if (s === 'browser') return { open: true, url: plant('/api/sessions/:id/browser.url'), title: plant('/api/sessions/:id/browser.title'), text: plant('/api/sessions/:id/browser.text'), tabs: 3 };
     if (s === 'asks') return { asks: sessions[0].pendingPermission ?? null };
     if (s === 'handoff') return sessions[0];
     if (s === 'prompt') return { ...sessions[0], accepted: true, queued: true, suggestion };
@@ -268,7 +269,7 @@ test('A-3 AC-3: no tool of the states-only list answers with words a worker, a p
     const st = JSON.parse((await tools.get('fleet_status')!({})).content[0].text) as { sessions: Array<{ id: string; name: string | null; cwd: string | null; pendingPermission: { tool: string } }> };
     assert.deepEqual(st.sessions.map((s) => [s.id, s.name, s.cwd, s.pendingPermission.tool]), [['s1', null, null, 'an MCP tool'], ['s2', null, null, 'a tool'], ['s3', 'svc-worker', '/w/svc', 'Write']]);
     // The same hub read through the fenced reads does carry the words: the plant reaches the tools.
-    for (const read of ['fleet_last_message', 'fleet_read_screen']) assert.ok((await tools.get(read)!({ session: 's1' })).content[0].text.includes(CANARY), read);
+    for (const read of ['fleet_last_message', 'fleet_read_screen', 'fleet_browser_look']) assert.ok((await tools.get(read)!({ session: 's1' })).content[0].text.includes(CANARY), read);
   }
   // A hub that cannot count the events that wait: the status says so in its own fixed words, never the hub's failure text.
   const failing = registered({ ...hubs[0], route: (method, path) => { if (path.startsWith('/api/events?')) throw new Error(`500: ${PLANTED}`); return hubs[0].route(method, path); } });
@@ -301,7 +302,7 @@ test('A-3 AC-3: words shaped like an identifier come out of the states-only list
     // The control: the plant passes the guard, so this walk would see a field shown through it.
     const st = JSON.parse((await tools.get('fleet_status')!({})).content[0].text) as { sessions: Array<{ id: string; name: string | null; cwd: string | null }> };
     assert.deepEqual(st.sessions.map((s) => [s.id, s.name, s.cwd]), [['s1', PLAIN('SessionInfo.name'), PLAIN('SessionInfo.cwd')], ['s2', PLAIN('SessionInfo.name'), PLAIN('SessionInfo.cwd')], ['s3', 'svc-worker', '/w/svc']]);
-    for (const read of ['fleet_last_message', 'fleet_read_screen']) assert.ok(plainShownAt((await tools.get(read)!({ session: 's1' })).content[0].text).length > 0, read);
+    for (const read of ['fleet_last_message', 'fleet_read_screen', 'fleet_browser_look']) assert.ok(plainShownAt((await tools.get(read)!({ session: 's1' })).content[0].text).length > 0, read);
   }
   assert.deepEqual([...seen].sort(), GAP, 'the gap is where the plain words come out, and nowhere else');
 });

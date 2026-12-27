@@ -8,6 +8,7 @@ export { answer, give, MOVES_MS, notAnswered, notCounted, STARTING_AGAIN, stillA
 export * from './vault.ts';
 export * from './build.ts';
 export * from './ws.ts';
+export { ViewChannel, type ViewShown, type ViewWatcher } from './views.ts';
 export * from './store.ts';
 export { CUT, CUT_ELSEWHERE, newMark, NOBODY_KNOWS, NOT_TAKEN, NotKnown, reads, sendFrom, sendPrompt, takeUp, useOnItsWay, type Sent } from './sent.ts';
 export * from './saved.ts';

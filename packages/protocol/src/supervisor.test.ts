@@ -40,7 +40,7 @@ test('the only name Lysica may give a session is a slug: a letter, then letters,
 
 test('the states-only list names each tool once, and never one that reads a worker\'s, a page\'s or anybody\'s words', () => {
   assert.equal(new Set(STATES_ONLY_TOOLS).size, STATES_ONLY_TOOLS.length);
-  for (const reads of ['fleet_read_screen', 'fleet_last_message', 'fleet_events', 'fleet_task_brief', 'fleet_workstreams', 'fleet_workstream', 'memory_search', 'vault_list', 'vault_read', 'gemini_look', 'gemini_search', 'gemini_gallery', 'fleet_digest', 'memory_facts', 'fleet_release']) {
+  for (const reads of ['fleet_read_screen', 'fleet_last_message', 'fleet_events', 'fleet_task_brief', 'fleet_workstreams', 'fleet_workstream', 'memory_search', 'vault_list', 'vault_read', 'gemini_look', 'gemini_search', 'gemini_gallery', 'fleet_digest', 'memory_facts', 'fleet_release', 'fleet_browser_look']) {
     assert.ok(!(STATES_ONLY_TOOLS as readonly string[]).includes(reads), reads);
   }
 });

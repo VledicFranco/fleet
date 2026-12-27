@@ -1,5 +1,6 @@
 // How a daemon is set up: built from the environment by main.ts (docs/spec.md «Configuration»), by hand in tests.
 import type { MemoryLimit } from '../resources/index.ts';
+import type { Attach } from '../browser/index.ts';
 import type { KeeperPort } from './update.ts';
 
 export interface DaemonConfig {
@@ -29,4 +30,8 @@ export interface DaemonConfig {
   memoryLimit?: MemoryLimit;
   /** FLEET_BROWSER: the browser a session's `@playwright/mcp` runs (ADR-010); null for its default. */
   browser?: string | null;
+  /** FLEET_SESSION_BROWSER is `off`: a session has a browser only when it was asked with one (ADR-040). Absent: every worker and the supervisor have one. */
+  noSessionBrowser?: boolean;
+  /** How the node attaches to a session's running browser; absent, Playwright's own client (browser/playwright.ts). A stand-in in tests. */
+  attachBrowser?: Attach;
 }

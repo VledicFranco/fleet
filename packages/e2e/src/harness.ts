@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import type { FleetState, AccountInfo, SessionInfo } from '@fleet/protocol';
 import type { Page } from '@playwright/test';
@@ -23,6 +24,20 @@ async function freePort(): Promise<number> {
     const s = net.createServer();
     s.listen(0, '127.0.0.1', () => { const p = (s.address() as net.AddressInfo).port; s.close(() => resolve(p)); });
   });
+}
+
+/**
+ * The browser a session of this suite opens (FLEET_BROWSER, W-1): the one the shell names, else the Chromium that the node's own
+ * `@playwright/mcp` looks for where it is installed (local CI's image, GitHub's CI, `npx playwright install chromium`), else
+ * none named, which is Playwright MCP's default: the computer's Chrome. Only browser.spec.ts opens one.
+ */
+function sessionBrowser(): Record<string, string> {
+  if (process.env.FLEET_BROWSER?.trim()) return {};
+  try {
+    const node = createRequire(path.join(FLEET_ROOT, 'packages/node/package.json'));
+    const core = createRequire(node.resolve('@playwright/mcp/package.json'))('playwright-core') as { chromium: { executablePath(): string } };
+    return fs.existsSync(core.chromium.executablePath()) ? { FLEET_BROWSER: 'chromium' } : {};
+  } catch { return {}; }
 }
 
 export interface NodeHandle { name: string; proc: ChildProcess | null; dataDir: string; root: string; log: string; env: Record<string, string> }
@@ -127,7 +142,7 @@ export class Fleet {
     const env: Record<string, string> = {
       ...withoutGemini(process.env),
       FLEET_HUB_URL: `ws://127.0.0.1:${this.port}`, FLEET_NODE_TOKEN: token, FLEET_NODE_NAME: name, FLEET_NODE_DATA: dataDir,
-      FLEET_ROOTS: root, FLEET_CLAUDE_BIN: this.claudeBin, FAKE_CLAUDE_DELAY_MS: '300', ...this.keeperEnv(), ...(existing?.env ?? {}), ...extraEnv,
+      FLEET_ROOTS: root, FLEET_CLAUDE_BIN: this.claudeBin, FAKE_CLAUDE_DELAY_MS: '300', ...sessionBrowser(), ...this.keeperEnv(), ...(existing?.env ?? {}), ...extraEnv,
     };
     // Fake mode: the nodes get a home of their own, so nothing a test does can reach the owner's real ~/.claude
     // (a `~` in an adopted config dir resolves inside the temp dir). The live suite keeps the real home: it adopts

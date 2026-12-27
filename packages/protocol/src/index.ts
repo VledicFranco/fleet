@@ -17,6 +17,7 @@ export * from './domains.ts'; // the owner's lives, as they describe them in a f
 export * from './time-place.ts'; // the owner's schedules, place and weather thresholds, as they write them in a file (E-3)
 export * from './env.ts'; // a number in a process's environment, a typo said and never taken
 export * from './frames.ts';
+export * from './view.ts'; // a session's browser as pictures, and the owner's hand in it (W-2)
 export * from './keys.ts';
 export * from './names.ts';
 export * from './asks.ts';

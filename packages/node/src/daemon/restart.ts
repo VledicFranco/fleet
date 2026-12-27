@@ -9,7 +9,7 @@ import { copyTranscript } from '@fleet/claude';
 import { HANDING_OFF, type LaunchExtras, type ManagedSession } from '../session/index.ts';
 import { othersIn, transcriptOf } from './conversation.ts';
 import { mcpCommand } from './extras.ts';
-import { launchExtras, profileHolder, reviveRefusal } from './launch.ts';
+import { launchExtras, ownProfile, profileHolder, reviveRefusal } from './launch.ts';
 
 /** How long a handoff waits, at most, for the screen of a session that just started to show whether it got past its folder's trust question. */
 const SEEN_MS = 5000;
@@ -26,6 +26,8 @@ export interface RestartHost {
   /** Why this computer may not start one more session with this role now, or null (launch.ts `roomRefusal`). */
   noRoom(role: SessionInfo['role']): string | null;
   shuttingDown(): boolean;
+  /** Why the browser of that session cannot be worked in now (ADR-040), or null: asked for a session that joined one. */
+  joinRefused(join: string | undefined): string | null;
   /** What each session was started with, kept for its next start; a relaunch replaces a session's entry. */
   readonly extras: Map<string, LaunchExtras>;
   /** Starts the session's claude, going on in its last conversation that is there (conversation.ts); throws if it cannot start. `trusted`: ManagedSession.start. */
@@ -68,11 +70,12 @@ export class Restarts {
   private mayRevive(s: ManagedSession): void {
     if (s.handingOff && s.info.state !== 'exited') throw new Error(HANDING_OFF); // between its two claudes: the next one is about to be started
     const acc = this.host.account(s.info.accountId);
-    const profileHeldBy = profileHolder(s.info.browser?.profile, this.host.liveSessions())?.name;
+    const profileHeldBy = profileHolder(ownProfile(s.info.browser), this.host.liveSessions())?.name;
     const refused = reviveRefusal({
       info: s.info, accountName: acc.name, accountStatus: acc.status, shuttingDown: this.host.shuttingDown(), noRoom: this.host.noRoom(s.info.role), profileHeldBy,
     });
-    if (refused) throw new Error(refused);
+    const noJoin = refused ?? this.host.joinRefused(s.info.browser?.join);
+    if (noJoin) throw new Error(noJoin);
   }
 
   /**
@@ -124,7 +127,9 @@ export class Restarts {
     if (to.status === 'needs-login') throw new Error(`account ${to.name} needs login`);
     if (s.info.role !== 'worker' && s.info.role !== 'supervisor') throw new Error('only worker/supervisor sessions can be handed off');
     if (this.host.shuttingDown()) throw new Error('node is shutting down');
-    const holder = profileHolder(s.info.browser?.profile, this.host.liveSessions(), s.id);
+    const holder = profileHolder(ownProfile(s.info.browser), this.host.liveSessions(), s.id);
+    const noJoin = this.host.joinRefused(s.info.browser?.join);
+    if (noJoin) throw new Error(noJoin);
     if (holder) throw new Error(`browser profile ${s.info.browser?.profile} is in use by session ${holder.name}`);
     return to;
   }

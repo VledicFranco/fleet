@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { VaultEntry } from '@fleet/protocol';
-import { browserLabel, browserProblem, keySourceText, ownSecrets, profilesOn, profileSwitchText, vaultNameProblem, vaultSpawnFields } from './vault.ts';
+import type { SessionInfo } from '@fleet/protocol';
+import { sharable, browserLabel, browserProblem, keySourceText, ownSecrets, profilesOn, profileSwitchText, vaultNameProblem, vaultSpawnFields } from './vault.ts';
 
 test('what Fleet keeps for a plugin is never among the secrets the owner changes or gives to a session', () => {
   const all = ['b', 'plugin.slack-1.token', 'plugins', 'plugin-key.board', 'a'].map((name) => ({ name }) as VaultEntry);
@@ -38,15 +39,23 @@ test('a profile held by a live session on that computer blocks Start before subm
   assert.equal(browserProblem({ mode: 'profile', name: 'chat' }, profiles, 'n1', name), null);
   assert.equal(browserProblem({ mode: 'profile', name: 'new-one' }, profiles, 'n1', name), null, 'a new profile is made on first use');
   assert.match(browserProblem({ mode: 'profile', name: '' }, profiles, 'n1', name) ?? '', /^Profile name: Give it a name/);
-  assert.equal(browserProblem({ mode: 'isolated' }, profiles, 'n1', name), null);
-  assert.equal(browserProblem({ mode: 'none' }, profiles, 'n1', name), null);
+  assert.equal(browserProblem({ mode: 'own' }, profiles, 'n1', name), null);
   assert.deepEqual(profilesOn(profiles, 'n1').map((p) => p.name), ['chat', 'gmail']);
 });
 
+const live = (id: string, more: object = {}) => ({ id, name: id, nodeId: 'n1', role: 'worker', state: 'idle', createdAt: `2026-01-01T00:00:0${id.length}Z`, browser: { profile: null }, ...more }) as unknown as SessionInfo;
+
+test('ADR-040 §6: a session can start in the browser of one that runs on the same computer with a browser of its own, and of no other', () => {
+  const all = [live('shop'), live('ended', { state: 'exited' }), live('elsewhere', { nodeId: 'n2' }), live('guest', { browser: { profile: null, join: 'shop' } }), live('login', { role: 'login' }), live('old', { browser: undefined }), live('mail', { browser: { profile: 'gmail' }, createdAt: '2026-01-02T00:00:00Z' })];
+  assert.deepEqual(sharable(all, 'n1').map((s) => s.id), ['shop', 'mail'], 'oldest first; not one that ended, is elsewhere, is itself a guest, logs an account in or has none');
+  assert.deepEqual(vaultSpawnFields([], { mode: 'shared', join: 'shop' }), { browser: { profile: null, join: 'shop' } });
+  assert.equal(browserProblem({ mode: 'shared', join: 'shop' }, [], 'n1', (id) => id, all), null);
+  for (const gone of ['ended', 'elsewhere', 'guest', 'nobody', '']) assert.match(browserProblem({ mode: 'shared', join: gone }, [], 'n1', (id) => id, all) ?? '', /no longer runs on that computer/, gone);
+});
+
 test('the New session body carries secrets and browser only when set', () => {
-  assert.deepEqual(vaultSpawnFields([], { mode: 'none' }), {});
-  assert.deepEqual(vaultSpawnFields(['A', 'B', 'A'], { mode: 'none' }), { secrets: ['A', 'B'] });
-  assert.deepEqual(vaultSpawnFields([], { mode: 'isolated' }), { browser: { profile: null } });
+  assert.deepEqual(vaultSpawnFields(['A', 'B', 'A'], { mode: 'own' }), { secrets: ['A', 'B'] });
+  assert.deepEqual(vaultSpawnFields([], { mode: 'own' }), {}, 'its own is what the hub gives by itself');
   assert.deepEqual(vaultSpawnFields(['K'], { mode: 'profile', name: ' whatsapp ' }), { secrets: ['K'], browser: { profile: 'whatsapp' } });
 });
 

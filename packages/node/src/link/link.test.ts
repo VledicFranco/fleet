@@ -69,3 +69,8 @@ test('events the node could not send are on disk a moment later, with no stop, a
     assert.equal(sent.length, 3, 'a torn file does not stop the node');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('W-2: a node says in its hello that it shows its sessions\' browsers (`views`), and the hub reads it', () => {
+  const m = NodeToHub.parse(hello({ nodeId: 'n', name: 'n', version: '0', claudeVersion: null, roots: [], release: null, keeper: false, worktreesRefusal: null }));
+  assert.equal(m.t === 'hello' && m.views, true);
+});

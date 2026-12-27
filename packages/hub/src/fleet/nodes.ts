@@ -9,7 +9,7 @@
 // 4500, never the hub; any other failure, its own wrong SQL too, is the hub's own fault and ends it, as one anywhere else does, so that its
 // keeper gives a broken release back (ADR-006).
 import type { WebSocket } from 'ws';
-import type { HubToNode, RpcMethod, RpcParams, RpcResults } from '@fleet/protocol';
+import type { HubToNode, NodeInfo, RpcMethod, RpcParams, RpcResults } from '@fleet/protocol';
 import { HttpError, nodeError } from '../errors.ts';
 import { computer, Intake, type FromNode } from './intake.ts';
 import { guardSocket } from './sockets.ts';
@@ -24,11 +24,18 @@ type Pending = Map<number, { resolve: (v: unknown) => void; reject: (e: Error) =
 export type { FromNode };
 export type NodeHello = Extract<FromNode, { t: 'hello' }>;
 
+/** A computer as the hub lists it from its hello, online since `at`: what an older one leaves out is no, or none. */
+export const nodeInfo = (m: NodeHello, at: string): NodeInfo => ({
+  id: m.nodeId, name: m.name, hostname: m.hostname, os: m.os, version: m.version, claudeVersion: m.claudeVersion, roots: m.roots, online: true, connectedAt: at, lastSeen: at,
+  release: m.release ?? null, keeper: m.keeper ?? false, worktrees: m.worktrees ?? false, ...(m.worktreesRefusal ? { worktreesRefusal: m.worktreesRefusal } : {}), guardsTrust: m.guardsTrust ?? false,
+});
+
 /** What the links report to the hub. */
 export interface NodeLinkEvents {
   hello(m: NodeHello): void;
   message(nodeId: string, m: FromNode): void;
-  frame(raw: Buffer): void;
+  /** A binary frame, and the computer it came from: a picture of a browser is taken only of that computer's own sessions. */
+  frame(raw: Buffer, nodeId: string): void;
   closed(nodeId: string): void;
 }
 
@@ -84,7 +91,7 @@ export class NodeLinks {
       // A link replaced by a newer one, or one that failed, reports nothing more (a late inventory on it would be out of
       // date); an answer on it still settles its call (ids are unique).
       const current = !!conn && !failed && this.conns.get(conn.nodeId) === conn;
-      if (isBinary) { if (current) this.events.frame(data as Buffer); return; }
+      if (isBinary) { if (current) this.events.frame(data as Buffer, conn!.nodeId); return; }
       const msg = this.intake.take(conn && this.nameOf(conn.nodeId), data.toString());
       if (!msg) return;
       if (!conn) {

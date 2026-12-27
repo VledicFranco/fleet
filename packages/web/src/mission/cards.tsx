@@ -9,6 +9,7 @@ import { OpenTask } from './ask.ts';
 import { errorText, named, post, ui, useCommander } from '../data/index.ts';
 import { attention, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionFolder, sessionPath, SessionTakes, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, usageLine, usageNow, useLost, useTick, type Tone } from '../kit/index.ts';
 import { Body, mend } from '../plugins/index.ts';
+import { watchBrowser } from '../browser/index.ts';
 import type { Card, OnAccount } from './scene.ts';
 
 /** Opens the login of an account in a session of its own. */
@@ -49,11 +50,17 @@ function Session({ c }: { c: Of<'session'> }) {
   const s = c.session;
   const why = attention(s, c.suggestions, c.tone !== 'unknown', c.asks);
   const says = sessionWords(s, c.tone, why);
+  const browsing = c.browsing ?? null;
+  /** Its line has room unless the two lines a card holds are taken: then the mark stands beside its name. */
+  const lined = browsing !== null && !(c.task && c.answerWaits);
+  /** The mark of an open browser: it leads to the picture, which the map does not draw. */
+  const look = browsing !== null && <button className="mc-flag mc-look" onClick={() => { watchBrowser(s.id); navigate(sessionPath(s.id)); }} aria-label={`${s.name} ${browsing}. Watch its browser`} title={`${browsing}: watch its browser`} data-testid="browsing-mark"><Icon name="globe" size={13} /></button>;
   return (
-    <Frame tone={c.tone} name={s.name} says={says} gist={<AccountWords on={c} />} about={sessionAbout(s, c.account, c.domain)} open={() => navigate(sessionPath(s.id))} testId={`session-card-${s.name}`} className="mc-session">
+    <Frame tone={c.tone} name={s.name} says={browsing ? `${says}, ${browsing}` : says} gist={<>{browsing && <span className="mc-globe" data-testid="browsing-mark-mid"><Icon name="globe" size={18} /></span>}<AccountWords on={c} /></>} about={sessionAbout(s, c.account, c.domain)} open={() => navigate(sessionPath(s.id))} testId={`session-card-${s.name}`} className="mc-session">
       <Head tone={c.tone} name={s.name} icon={s.role === 'supervisor' ? <Icon name="bot" size={14} /> : undefined}>
         {c.suggestions > 0 && <span className="mc-flag" data-testid="suggestion-count" title={named('Lysica\'s suggestions waiting')}><Icon name="bot" size={12} />{c.suggestions}</span>}
         {!why && <SessionTakes id={s.id} short className="mc-flag" />}
+        {!lined && look}
         <span className={why ? 'mc-word' : 'sr'} data-testid="state-badge" data-state={s.state}>{says}</span>
       </Head>
       {/* A move has the line to itself while it shows: both names would not fit beside the rest. */}
@@ -64,8 +71,9 @@ function Session({ c }: { c: Of<'session'> }) {
       </p>
       {c.task && <p className="mc-task" title={c.task.objective}><Icon name="check" size={12} />{c.task.objective}</p>}
       {c.answerWaits && <p className="mc-task" data-testid="answer-waits" title={c.answerWaits}><Icon name="clock" size={12} />Your answer waits: {c.answerWaits}</p>}
+      {lined && <p className="mc-task mc-browsing" data-testid="browsing">{look}<span>{browsing}</span></p>}
       {/* Two lines at most, or none could be read. What it needs is said beside its name, and whole in the tray. */}
-      {[c.task, c.answerWaits, why].filter(Boolean).length < 2 && <p className="mc-last" data-testid="last-message">{why ? why.text : s.lastMessage ?? ''}</p>}
+      {[c.task, c.answerWaits, browsing, why].filter(Boolean).length < 2 && <p className="mc-last" data-testid="last-message">{why ? why.text : s.lastMessage ?? ''}</p>}
     </Frame>
   );
 }

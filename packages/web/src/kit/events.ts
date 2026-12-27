@@ -150,6 +150,8 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.vault.use': 'A session read a secret',
   'audit.vault.grant': 'Gave a session secrets',
   'audit.vault.profile': 'Changed whether Lysica may use a browser',
+  'audit.browser.hold': 'Took a session\'s browser over, or handed it back',
+  'audit.browser.look': 'Read the page in a session\'s browser',
   // The owner's accounts in a browser (E-5): by id, never by name.
   'audit.connection.add': 'Added an account in a browser',
   'audit.connection.update': 'Changed an account in a browser',

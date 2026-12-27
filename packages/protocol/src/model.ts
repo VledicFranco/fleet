@@ -74,8 +74,12 @@ export const VaultEntry = z.object({
 });
 export type VaultEntry = z.infer<typeof VaultEntry>;
 
-/** A session's browser (ADR-010): a named persistent profile on its node, or isolated (profile null, nothing kept). */
-export const SessionBrowser = z.object({ profile: VaultName.nullable() });
+/**
+ * A session's browser (ADR-010): a named persistent profile on its node, or isolated (profile null, nothing kept).
+ * `join` (ADR-040): it has no browser of its own and works in the one of that session, on the same computer, tabs and
+ * logins and all; `profile` is then null in what is asked, and the joined browser's own in what a session reports.
+ */
+export const SessionBrowser = z.object({ profile: VaultName.nullable(), join: z.string().min(1).max(64).optional() });
 export type SessionBrowser = z.infer<typeof SessionBrowser>;
 
 /**
@@ -167,6 +171,13 @@ export const SessionInfo = z.object({
   pendingPermission: PendingPermission.nullable().optional(),
   /** Its browser, if it has one (ADR-010). */
   browser: SessionBrowser.nullable().optional(),
+  /**
+   * While its browser is open (W-2, ADR-040): the site of the tab in front (`siteOf`: a host's name, never a title or a
+   * path; null for a blank tab or a page that is no site), and whether the owner holds it, so that the session's own
+   * browser tools wait. `touched`: the owner has held this session's browser since the session started, so it may hold a login of theirs
+   * (an older hub strips it, an older node never sends it). Absent: no browser is open, or its node is older.
+   */
+  browsing: z.object({ site: z.string().max(253).nullable(), held: z.boolean(), touched: z.boolean().optional() }).nullable().optional(),
   /** Names of the vault secrets granted to it (ADR-010); never values. */
   secrets: z.array(VaultName).optional(),
   /** The id of the spawn that started it (SpawnParams.spawnId), kept by the node for its whole life: the page knows by it a session it asked for. */

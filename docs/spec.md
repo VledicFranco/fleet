@@ -71,6 +71,7 @@ range is said in the log and its default holds. Where a typo must not lift a lim
   - `FLEET_HEARTBEAT_MS` (default 15000; 100 to 3600000): the node pings the hub this often; a link silent for two intervals is dropped and redialled.
   - `FLEET_FIRST_PROMPT_MS` (default 300000; 1000 to 3600000): how long a spawn's first prompt waits for its session to be idle, and then again for its prompt box to take it («A spawn's first prompt»).
   - `FLEET_BROWSER`: the browser a session's `@playwright/mcp` runs (its `--browser`: `chrome`, `msedge`, `chromium`, `firefox`, `webkit`); unset, Playwright MCP's default (Chrome).
+  - `FLEET_SESSION_BROWSER`: `off` turns off the browser every worker and the supervisor get by themselves (W-1, ADR-040); a session asked with a browser still has it. Unset, or anything else: every such session has one, from its next start.
   - Set by the node in the environment of a session granted vault secrets (see «Vault»), never read by Fleet: `FLEET_VAULT_URL` (the hub's `/api/vault/session` base, built by the node from `FLEET_HUB_URL`, so a session on another computer reaches the hub its node does) and `FLEET_VAULT_TOKEN` (that session's vault token).
 - **Keeper** (`fleet-keeper hub` takes the hub's variables, `fleet-keeper node` the node's, and passes them on)
   - `FLEET_KEEPER_DATA` (default `~/.fleet/keeper`): `releases/<sha>/` and the state files (`hub.json`, `node-<name>.json`).
@@ -103,6 +104,7 @@ range is said in the log and its default holds. Where a typo must not lift a lim
 - `procs.json` (mode 0600): per session, the processes its `claude` has started (pid and full command line), refreshed about 1.5 s after each state change and every 30 s. Used only after a crash (see "Stopping and cleanup").
 - `accounts/<id>/` (each a `CLAUDE_CONFIG_DIR`), `sessions/<id>/` (settings, MCP config, and `marks.json`, mode 0600: the marks of the owner's messages of the last 7 days, older ones until the next such message comes, and what became of each, never their words, and since when one of them may be missing, «A message sent twice»), `scratch/<account>/{login,probe,reader}/`.
 - `browser-profiles/<name>/`: a session browser's persistent profile (ADR-010); kept when sessions end, as sensitive as a password.
+- `pw/` (0700; not on Windows): the socket files the sessions' running browsers answer on (ADR-040, «Every session has one»).
 
 ## Auth (single user, P-1)
 
@@ -139,7 +141,7 @@ GET    /api/workdirs?nodeId=&q=         -> {dirs: string[], items: WorkdirItem[]
 POST   /api/sessions/:id/trust {mark?}  (human only) -> {ok}  (mark: «An answer sent twice») answers a start's question whether to trust its folder with "Yes" (verified selection), read on its
                                             screen in that moment; 409, with nothing typed, when it is not asked, when another folder is asked about (`otherFolder`), and
                                             when a yes was given less than 5 s ago or is on its way: pressed twice, one goes in, and only that one is audited `trust` (the page's buttons stay off for 7 s after one)
-POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null}, worktree?: boolean, spawnId?: string}
+POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, prompt?, autoRotate?, secrets?: name[], browser?: {profile: name|null, join?: session id}, worktree?: boolean, spawnId?: string}
                                          -> SessionInfo. With no accountId the hub picks the ready account on that node
                                             with the most headroom; 409 if there is none. spawnId: the page's own id for this start, which is done once
                                             however often it is sent («A start sent twice»; 409 with another body or when a session has it already, 400 not a text of 1 to 64 characters,
@@ -147,7 +149,10 @@ POST   /api/sessions {nodeId, accountId?, cwd, name?, model?, permissionMode?, p
                                             may read (400 unknown; 409 a tampered one; 403 one kept for a plugin, and for the supervisor one whose agents flag is off);
                                             browser: its Playwright browser (403 for the supervisor a named profile the owner
                                             has not opened to agents, or one the hub has no record of on that node; 409 the
-                                            profile is in use by a live session on that node). worktree: true runs it in a new git
+                                            profile is in use by a live session on that node); with `join` (and `profile: null`: 400 with a name) it gets none of
+                                            its own and works in that session's browser (ADR-040, «Browser WebSocket `/ws`»: 404 no such session; 409 one on
+                                            another node, one that ended, one without a browser, one that itself joined another's, or a node from before it;
+                                            403 for the supervisor a browser whose profile the owner has not opened to agents, or an isolated one the owner has held since it opened: `browsing.touched`). worktree: true runs it in a new git
                                             worktree of the repository cwd is in («A session's own worktree»; 400 given and not a boolean (null is no), or the
                                             node cannot make one, with its reason: Fleet's words, and for the owner git's own line too, which the
                                             supervisor never reads (her refused try is audited `spawn` {failed, worktree: true} with it, and her token reads that record without it, `GET /api/audit`); 409 that node predates them, or its git cannot make
@@ -192,6 +197,11 @@ POST   /api/sessions/:id/answer {choice:number, asked?: {tool, summary, brief?, 
 GET    /api/sessions/:id/asks           -> {asks: {tool, summary, brief?, at?, always?} | null}  (the question it asks, whole: `fleet_last_message`'s, fenced. Served
                                             to the supervisor, it is the one her yes may answer, by an answer or by keys, until another read serves her another)
 GET    /api/sessions/:id/screen         -> {text}
+POST   /api/sessions/:id/browser/hold {on:boolean}     (human only) -> {held}  (the owner takes the browser the session works in, or hands it back: «Browser WebSocket `/ws`»;
+                                            400 `on` no boolean; 409 a session without a browser, or on a node from before it; audited `browser.hold` with `{on}` alone)
+GET    /api/sessions/:id/browser        -> {open, url?, title?, text?, cut?, tabs?}  (what the tab in front of its browser holds, as text: `fleet_browser_look`'s, fenced. 409 as above;
+                                            403 for the supervisor where that browser's profile is not open to agents, or it is an isolated one the owner has held since it opened; a read its node fails is answered in the hub's own
+                                            fixed words under the status of that failure (400 a page that could not be read), never in the node's: those can quote the page; audited `browser.look` with the profile's name and the session it joined, never a word of the page)
 GET    /api/sessions/:id/events?limit=  -> {events: FleetEvent[]}  (limit: a positive whole number, else the default, 100)
 POST   /api/sessions/:id/wait {until:'idle'|'permission'|'change'|'exited', timeoutMs?} -> {session, timedOut}  (at most 10 min, default 60 s; 400 when `until` is none of the four or `timeoutMs` is not a number (or a string of digits) of 0 or more; ends early if the caller hangs up, and with timedOut when the session is removed (its node forgets it or no longer lists it) or when the hub stops or hands over to a new release: the waits open then; one asked while the hub stops is answered at once, timedOut unless its condition holds, and one asked on standby is sent on to the new hub, or waits as usual if the keeper routed it there («Releases»); `session` is the session as it is then, or, once removed, as it was when the wait began)
 POST   /api/sessions/:id/handoff {accountId?, mark?}  -> SessionInfo (mark: «An answer sent twice»; same node; picks the best other account if omitted; 409 one already under way; the new account can ask again whether to trust the folder: «A handoff and trust»; the supervisor: 409 a session not known to be past that question on a node whose hello has no `guardsTrust`; 403 a session holding a vault secret closed to agents, or on a browser profile closed to agents, see «Vault»; 429 restarting an exited session past its budget, 503 (with a workers limit) while an online node has not reported, «Arbitration»)
@@ -397,13 +407,47 @@ move a session on to a third account. So the page gives each answer a random id 
   `@fleet/protocol`, so `Work` and `work` are one folder and one record; a folder made under the name before, on a
   case-sensitive file system, moves to its key at its next use in any case (the one named as asked, else the only one
   whose key matches; with several none moves) unless something is at the key; a case-variant folder left is named in the
-  node log; something at the key that is no folder, such as a link to nothing, refuses the start by name) or `--isolated`, plus `--browser $FLEET_BROWSER` when set) and allows
-  `mcp__playwright`. The browser is the session's child: stopping the session ends it.
+  node log; something at the key that is no folder, such as a link to nothing, refuses the start by name) or `--isolated --headless` (no window), plus `--browser $FLEET_BROWSER` when set) and, for a browser the session
+  was started with by request (a profile, an isolated one asked for, another session's), allows `mcp__playwright`. The browser is the session's child: stopping the session ends it.
+- **Every session has one** (W-1, ADR-040; `packages/node/src/browser/`): at each start a worker or the supervisor with no browser saved gets an isolated one (never a login, a usage check or a reader), unless the node runs with
+  `FLEET_SESSION_BROWSER=off`; it is decided anew at each start and never saved, so a session from before has one at its next start, and `SessionInfo.browser` says `{profile: null}`. Its tools are not allowed ahead (no `--allowedTools mcp__playwright`): a browser is a way out to any site and in to the computer's own ports, so the first use
+  is asked as the session's permission mode says, as any other tool's is, and shows as that session's question does. The page reaches the model as text
+  (Playwright MCP's snapshot of its structure): no start asks for its vision tools. Each is started with `--bind fleet-<session id>` and, in the server's own `env`, `PWTEST_SERVER_REGISTRY=<data>/sessions/<id>/browser` (0700, emptied
+  at each start), where Playwright writes a file once the browser runs, which is at the session's first browser tool, naming the pipe (Windows) or socket file it answers on. Elsewhere than on Windows the server's `env` also has `PWTEST_SOCKETS_DIR=<data>/pw` (0700, made by the node; a folder that is there and is not the node user's
+  refuses the start), so that the socket file lies in `<data>/pw/browser/` and never under a name anyone can guess in a shared temp folder; where the data dir is so long that a socket's path (103 bytes) would not fit, the folder is
+  `<tmp>/fleet-pw-<8 hex of the data dir's hash>`, made and checked the same way. An isolated browser without a window that no tool used
+  for an hour is closed by Playwright MCP, and started again by the next tool.
+- **The node beside it:** for each running session with a browser of its own the node looks into that folder every 2 s (nothing more while no browser runs), and attaches to the one bound to the session's name with Playwright's own
+  client, the copy `@playwright/mcp` brings; only a named pipe (Windows) or a socket file inside the node's own folder for them (above) is taken from the file, never an address on a network or a socket elsewhere; a file there is read only if it is a plain file of at most
+  64 kB (a pipe or a link is not opened). It follows the tabs: the one opened or moved last is **the tab in front**, except under the owner's hold (below).
+  `SessionInfo.browsing` is `{site, held, touched?}` while the browser runs (`siteOf` of the tab in front, null for a blank tab; `touched: true` once the owner has held it, until its session ends or starts again, also where the node lost the browser and found it or another; sent when it changes) and null otherwise, for a
+  session that joined it only while that session runs. While the hub watches (`view.sub`) the tab in front is pictured, 1280x800 at
+  most, each picture a binary frame, at most one in 100 ms (of those between, the newest goes when the time is up); while more than 512 kB wait on the link none is sent and the newest is held back and tried again each 100 ms, so that a page that stands still is shown once there is room; one past `VIEW_FRAME_MAX` is never sent; `view.state` (address cut at 2048, title at 300, the count of tabs) is sent at
+  `view.sub` (again for one repeated) and as it changes, a title that changes by itself at the next look. Nobody watching, nothing is pictured. When the link to the hub closes every watch is forgotten. A session's pictures are numbered (`seq`) upwards for as long as the node process lives, across tabs, watches, links and
+  browsers that start again; when a browser closes its watchers are sent `view.state {open: false}` before any picture of a next one.
+- **The owner's hold** (`browser.hold`): refused while no browser runs. While held, the tab in front is the one that was in front as the hold began, whatever another tab does (one that loads again by itself does not come in front): it changes only to a tab
+  that tab's own page opened, or, when it closes, back to the tab whose page opened it, and `view.state` says which. Where it closed and no open tab opened it, or no tab was open as the hold began, the newest tab is shown and no `view.input` is obeyed but a `down`, which makes that tab the one held. `view.input` is obeyed in that tab (a place is a share of the page as its last picture measured it; ignored when not held; one
+  on its way when the hold ended or the tab changed is dropped), each one keeping the hold. A key that Playwright has no name for (it knows a US keyboard) is typed as its character when it is one, and its release is nothing; a letter released in the other case than it went down in (`sameKey`) is released as it went down; a key
+  still down when the hold ends, or the tab changes, is released. The hold ends when handed back, `VIEW_HOLD_IDLE_MS` (3 min) after the owner's last move, when the browser closes or its session ends. Meanwhile the session's own browser tools wait: a session with a browser has a second
+  `PreToolUse` hook, `{matcher: '^mcp__playwright__.*', hooks: [{type: 'http', url: 'http://127.0.0.1:<port>/hold/<sid>', timeout: 210}]}`, which the node answers `{}` at once while nobody holds the browser, else when the hold ends;
+  a call that waited 3 min under a hold that goes on is answered `permissionDecision: 'deny'` with the reason for the model (the owner uses the browser, call again shortly). The hook's limit is 30 s past that wait, because Claude Code
+  lets a tool run whose hook was cut off at its limit (<https://code.claude.com/docs/en/hooks>, read 2026-12-26: an HTTP hook's default limit is 600 s; a timeout is a non-blocking error). A hold lost with the node (a restart) is gone.
+- **The page as text** (`browser.look`): `{open: false}` while no browser runs; else the tab in front's address, title and the page's own `ariaSnapshot`, cut at 20,000 characters (`cut: true`), and the count of tabs. A page that cannot be read is an error in the node's
+  own fixed words, never Playwright's, which can quote the page.
+- **A session in another's browser** (`SpawnParams.browser = {profile: null, join: <session id>}`): refused in plain words unless that session is on the same node, runs, and has a browser of its own (not one it joined
+  itself); a revive or a handoff of the joiner is refused the same way while that session does not run (a resume after a node restart is not: both come back). The joiner starts no browser: its server is
+  `@playwright/mcp --endpoint fleet-<that id>` with a folder of its own as `PWTEST_SERVER_REGISTRY` (`<data>/sessions/<joiner's id>/browser`, 0700, emptied at each start), never that session's: Playwright's lookup loads the code and
+  connects to the address a file there names, so the node alone writes the one file in it (`packages/node/src/browser/join.ts`), with its own Playwright as the code and, of that session's own file, only the pipe or socket and the
+  browser's kind, each as judged above; it writes it as that session's browser appears (at the joiner's start, else within 2 s), removes it as it goes, and clears anything else from the folder at each look. The server looks the
+  browser up by its name at each tool call, so it works once that session opened a page, and again after that browser was closed and opened, with nothing started anew; before that a tool answers `connect ENOENT fleet-<id>`, and the joiner's charter has a paragraph that says whose browser it works in and to ask for a page to be opened there. It reports
+  `browser: {profile: <that browser's>, join}`, holds no profile, and its `browsing`, a watch, a hold (it waits too), `view.input` and `browser.look` are that browser's, each under the joiner's own id.
 - Browser profiles on record: the hub's `browser_profiles` table (node, name compared case-folded with a trailing dot
   ignored, `agents`, created at, and `used`: 0 when the owner's switch made the row and no session had the profile since),
   a row made when a session first uses a profile, `agents` off. The supervisor may start
   a session with a named profile, or hand off (relaunch) one that has it, only when its row says `agents` (403
-  otherwise, and for a name with no row); an isolated browser (`{profile: null}`) is always allowed. The owner sets it on the Vault page, or on the
+  otherwise, and for a name with no row); an isolated browser (`{profile: null}`) is always allowed, and never on record: the one every session gets by itself (ADR-040), Lysica's too, is no profile, has no chooser and holds nothing against another session. A session that joined another's browser
+  (`SessionInfo.browser.join`) reports that browser's profile and holds none: the one it joined does (a second joiner, and a handoff of either, is not refused for a profile «in use»). Who started it into a named profile is on record as a chooser is,
+  so a relaunch of it (a handoff, a rotation) is judged as one of a session with that profile; it keeps its `join`, and where the session it joined is gone its node refuses the start in words. The owner sets it on the Vault page, or on the
   Plugins page for one an account of theirs is in («Connections»): both by `POST /api/vault/profiles/:nodeId/:name`. The hub records who chose each session's profile at spawn (`browser_choices`:
   session, node, `human` or `supervisor`; dropped with the session, or once its node's inventory no longer lists it,
   never by a hub on standby). A spawn with a named profile carries `SpawnParams.spawnId`, a random id for that one
@@ -548,6 +592,11 @@ name. Bodies on `/api/lysica/*` may be up to 24 MiB, and are read only after the
   task it filed is Fleet's to stop when the task ends, its cancel included; its cancel of a task the owner filed stops that worker only where its
   `kill` would be allowed (A-24, «Tasks»; `packages/hub/src/rules/arbitration.ts` `cancelStops`).
 - Supervisors cannot touch `login` or `probe` sessions.
+- **A session's browser** (W-2, ADR-040; `packages/hub/src/rules/views.ts`): only the owner watches it and moves in it (the page socket `/ws` takes their cookie alone, and its
+  `view.input` is passed on only while they hold the browser), and only the owner holds it (`POST /api/sessions/:id/browser/hold`: 403 for the supervisor). The supervisor reads what it shows
+  (`GET /api/sessions/:id/browser`) and starts a session into it (`browser.join`) only where she could have been given that browser: an isolated one that the owner has not held since it opened
+  (`browsing.touched`: they may have logged in there by hand), or a profile the owner opened to agents (403 otherwise; for a session that joined another's, the joined browser decides). The owner joins any. Her read is outside text: the provenance gate counts a conversation that called
+  `fleet_browser_look` untrusted, as one that read a worker's screen.
 - **What of the supervisor's goes in** (A-23, ADR-029; the table is `packages/protocol/src/hers.ts`): by what the session shows. The hub reads it with
   the state its node last told (`packages/hub/src/rules/asked.ts`), the node with its screen, in the same step as it types
   (`packages/node/src/session/hers.ts`). The rest is a 409 that says why, with nothing typed. The owner's keys are held to none of it.
@@ -1547,6 +1596,17 @@ she asked for stands in her conversation with Claude; no outside analytics servi
 - **Release:** `{t:'hub', hub: HubInfo}` when the release, a release under way or a rollout changes (`FleetState.hub` on connect; its `web` is read then, so a page learns of a rebuilt UI when it reconnects). A hub handing over to a new release closes sockets with 1012; the page redials after 100 ms.
 - **Decision cards:** `{t:'cards', cards: DecisionCard[]}` right after `fleet` on connect, those that wait for the owner and those answered whose asker has not heard yet, then `{t:'card', card: DecisionCard}` at each change: it replaces what the page had of that card, and one neither open nor waiting to be heard goes. Only browsers get them (see «Decision cards»).
 - **Standing rules:** `{t:'rules', rules, offers}` right after `fleet` on connect, and whole again at each change (see «Standing rules»). Only browsers get them; from a hub that never sends it the page has none.
+- **A session's browser** (W-2, ADR-040; `packages/hub/src/views/`): send `{t:'view.attach', sessionId}` to watch the browser a session works in. A session the hub does not know, one without a browser
+  and one on a node from before this are answered `{t:'view.error', sessionId, message}` in plain words, and the page watches nothing. Else the page is a viewer: the first one has the hub send the node `view.sub`,
+  and the page gets `{t:'view.state', sessionId, open, url?, title?, tabs?}` as it changes and **binary** picture frames (`decodeViewFrame`, kind 2: a JPEG of the tab in front with its `seq`, `width` and `height`),
+  the node's bytes untouched. A viewer who comes later gets the latest state and picture the hub passed on. Pictures are never queued: a viewer with more than 1 MiB waiting on its socket gets none until it has room, then the latest one.
+  While the node's link is down the viewers are told `view.error` («Its computer is not connected…») and stay viewers: the node is told again once it is back. A session that is removed ends the watch with a `view.error`, and its node is sent `view.unsub`. A `view.attach` said again by a page that watches already is judged anew and answered
+  with the refusal, or the latest state and picture (and `view.sub` once more where the node was not reached): «Try again».
+  `{t:'view.input', sessionId, ev}` (`ViewInput`: the mouse at a share of the page, the wheel, a key, a text, back, forward, reload) is the owner's hand: the hub passes it to the node only from a viewer of that session and
+  only while `SessionInfo.browsing.held` (the session's, or the one it joined) says the owner holds the browser; any other is dropped without an answer. `{t:'view.detach', sessionId}`, or the socket closing, ends it: after the last
+  viewer the node is sent `view.unsub`, also where the hub no longer knows the session. A viewer that leaves hands nothing back: the hold ends when the owner hands back, when their view closes or their page goes away (the page then
+  calls the hold route with `on: false`), on the node 3 min after their last move, or with the browser; the page that holds goes on watching behind a hidden tab, so a code read in another app can be typed. `view.state` holds a page's own words: it goes to the viewers and is kept nowhere else,
+  not in the fleet's state, an event, the audit or anything the supervisor reads. Only browsers get any of this.
 - **Plugins:** `{t:'plugins', plugins: PluginState[]}` right after `fleet` on connect, every plugin with its connections and cards (a hub without plugins never sends it), then `{t:'plugin', plugin: PluginState}` when one changed: it replaces what the page had of that plugin. Only browsers get them: the supervisor has the tools (see «Plugins»).
 
 ## Node <-> hub `/ws/node`
@@ -1554,11 +1614,12 @@ she asked for stands in her conversation with Claude; no outside analytics servi
 1. The node sends `hello`, and nothing else but answers until the hub said something: a hub that could not take it in says nothing (11).
    Then it sends `inventory` (its accounts and sessions, and in `starting` the `spawnId`s of spawns whose worktree git is still making; an older node sends none),
    and right behind it the events that waited, in their order. A node from before this sends all of it with its `hello`.
-2. The hub replies to a `hello` it kept with `welcome {hubVersion, release, digest?}` (`release`: what it runs, null from a checkout; `digest: true`: it answers `digest.ask` and reads a supervisor's long prompt's `whole`, which an older hub does not say: it is neither asked nor sent one), then sends `rpc` (see `RpcMethods`) and `term.sub` / `term.unsub`.
+2. The hub replies to a `hello` it kept with `welcome {hubVersion, release, digest?}` (`release`: what it runs, null from a checkout; `digest: true`: it answers `digest.ask` and reads a supervisor's long prompt's `whole`, which an older hub does not say: it is neither asked nor sent one), then sends `rpc` (see `RpcMethods`) and `term.sub` / `term.unsub`; to a node whose `hello` says `views: true` also `view.sub` / `view.unsub` (the first page watches a session's browser, the last one left) and `view.input` (the owner's hand, only while they hold it), and never to another: there a watch, a hold, a read and a `join` are refused by the hub (ADR-040).
 3. The node answers each `rpc` with `rpc.result` (same id): `{ok: true, result}` or `{ok: false, error, ownerError?}`. `error` is
    for anyone; `ownerError`, when there, is the same refusal with words a repository may have written (git's own line, a
    folder git named), which the hub gives the owner alone (N-7). An older node sends none; an older hub drops it.
-4. While subscribed, the node streams binary term frames for that session.
+4. While subscribed, the node streams binary term frames for that session. Between `view.sub` and `view.unsub` it sends `view.state` and binary picture frames (kind 2, `packages/protocol/src/view.ts`). The hub takes a picture only of a session of the node that sent it
+   (`frameSession`, against its own registry) and of at most `VIEW_FRAME_MAX` (1 MiB), and a `view.state` only of such a session; anything else is dropped. Both go to the pages that watch, and nowhere else. After each `inventory` on a new link the hub sends `view.sub` again for every session of that node a page watches.
 5. Session and account changes go up as `session` / `account` messages.
 6. Hook-derived and lifecycle events go up as `event`; one raised while the link is down, or not welcomed yet, waits (`outbox.json`). What its sessions take goes up as `resources` every 10 s, only while the link is up (never queued: the next one replaces it). A hub from before it drops the message and keeps the link; a node from before it sends none. As a supervisor's conversation starts, the node, once the events before
    it are sent, asks `digest.ask {id, sessionId, source, idleSeconds?}` and the hub answers `digest {id, text|null}` («Her working memory»).
@@ -2206,6 +2267,7 @@ the task may end meanwhile; and for a task Lysica filed `by: 'supervisor'`, whic
 
 **The generated settings file**
 - `hooks` for UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, PermissionRequest, Stop, StopFailure and Notification: `{type:'http', url:'http://127.0.0.1:<port>/hook/<sid>', headers:{Authorization:'Bearer <secret>'}}`.
+- A session with a browser: one more `PreToolUse` group, for `^mcp__playwright__.*` alone, to `/hold/<sid>` with the same header («Every session has one», the owner's hold).
 - SessionStart and SessionEnd: `{type:'command', command:'<node> <relay> <url> <secret>'}`. Real Claude Code does not call HTTP hooks for SessionStart.
   The relay prints what the node answers a SessionStart with, when it is `{hookSpecificOutput: {hookEventName: 'SessionStart',
   additionalContext}}` (Lysica's digest): Claude Code adds it to the conversation and holds the first prompt until the hook ends.
@@ -2390,7 +2452,8 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
 - A prompt `env NAME` answers `env NAME=<value>` (or `(unset)`): what reached the session's environment.
 - A prompt `plan …` opens the plan dialog; a no ends that turn with no hook.
 - A prompt `bash <command>` opens a command's dialog, with Claude Code's tip; the command is never run.
-- A prompt `use <tool>` fires that tool's `PreToolUse` and `PostToolUse` hooks and nothing else, as Claude Code does for its own (`ToolSearch`, for one).
+- A prompt `use <tool>` fires that tool's `PreToolUse` and `PostToolUse` hooks and nothing else, as Claude Code does for its own (`ToolSearch`, for one). A group's `matcher` is read as Claude Code reads it (none, empty or `*`: every tool; only letters, digits, `_`, `-`, spaces, `,` and `|`: a name or a list, compared whole; else a regular expression), the call waits for its `PreToolUse` hooks, and one that answers `permissionDecision: 'deny'` stops it: no `PostToolUse`, and the answer is `Denied <tool>: <reason>` (fake-claude's own words: no real screen of a denied call is recorded).
+- A prompt `browse <url>` opens a page in the session's browser as Claude Code calls a tool of an MCP server (W-1, ADR-040): the call is `mcp__playwright__browser_navigate` with `{url}`, it waits for its `PreToolUse` hooks and a `deny` stops it as above; then the `playwright` entry of `--mcp-config` is started as a child over stdio (its `command` and `args`, its `env` over fake-claude's own, in the working directory; at the first call and once, kept for the calls that follow), asked `initialize`, `notifications/initialized` and `tools/call browser_navigate`, and `PostToolUse` follows with what the tool answered. The answer is `Opened <url>`; where the tool fails, the server does not answer or the config names none, `PostToolUseFailure` in the place of `PostToolUse` and `Could not open <url>: <the first line of why>`. The server ends with fake-claude: its input closes, and one that has not left 3 s later is ended through its own handle. The line drawn for the call (`⏺ playwright - browser_navigate (MCP)(url: "…")`) and the answers are fake-claude's own words: no real screen of an MCP call is recorded. With `--tools ""` it is only words.
 - Started with `--tools ""` (a reader's session), it answers a prompt with the first fenced `json` example in it, and creates no file and calls no tool.
 - A prompt `context` answers with what its SessionStart hooks told the conversation (or `(no context)`): a hook's
   `additionalContext`, or plain output, whole up to 10,000 characters and past that as a file's path and the first 2,000. A

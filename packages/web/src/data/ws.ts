@@ -6,6 +6,7 @@
 import type { BrowserToHub, DecisionCard, FleetEvent, FleetState, HubToBrowser, PluginState, RuleOffer, StandingRule, TermSnapshot } from '@fleet/protocol';
 import { decodeTermFrame } from '@fleet/protocol/browser';
 import { withPlugin } from './plugins.ts';
+import { ViewChannel } from './views.ts';
 
 export interface TermHandler {
   onSnapshot(s: TermSnapshot): void;
@@ -280,6 +281,7 @@ class WsManager {
       this.patch({ connected: true, asOf: null });
       this.send({ t: 'ping' });
       for (const id of this.attached.keys()) this.send({ t: 'attach', sessionId: id });
+      views.opened();
     };
     ws.onmessage = (ev) => {
       if (this.ws !== ws) return;
@@ -287,7 +289,7 @@ class WsManager {
       if (this.spoke === 'nothing') this.spoke = 'words';
       if (typeof ev.data !== 'string') {
         const f = decodeTermFrame(ev.data as ArrayBuffer);
-        if (f) this.attached.get(f.sessionId)?.onData(f.seq, f.data);
+        if (f) this.attached.get(f.sessionId)?.onData(f.seq, f.data); else views.frame(ev.data as ArrayBuffer);
         return;
       }
       let msg: HubToBrowser;
@@ -435,6 +437,9 @@ class WsManager {
       case 'term.error':
         this.attached.get(msg.sessionId)?.onError(msg.message);
         break;
+      case 'view.state': case 'view.error':
+        views.said(msg);
+        break;
       case 'pong':
         this.spoke = 'pong';
         this.greetedWith(); // all it had to say came before this, its greeting too (hub fleet/relay.ts)
@@ -447,3 +452,5 @@ class WsManager {
 }
 
 export const wsManager = new WsManager();
+/** The browsers the page watches (W-2), over that one socket. */
+export const views = new ViewChannel((msg) => wsManager.send(msg));

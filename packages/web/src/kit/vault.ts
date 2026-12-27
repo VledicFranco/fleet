@@ -2,7 +2,7 @@
 // are the owner's own, the name rule in the owner's words,
 // what a session's browser reads as, whether a browser choice can start, what switching a profile for Lysica means, and
 // the vault part of a New session body (sent only when set).
-import type { SessionBrowser, VaultEntry } from '@fleet/protocol';
+import type { SessionBrowser, SessionInfo, VaultEntry } from '@fleet/protocol';
 import { isPluginSecret, profileKey, VAULT_NAME } from '@fleet/protocol/browser';
 import { named, type BrowserProfile, type VaultKeySource } from '../data/index.ts';
 
@@ -29,8 +29,17 @@ export function keySourceText(key: VaultKeySource): string {
     : "Encrypted with a key in a key file in the hub's data folder.";
 }
 
-/** The browser picked in New session: none, a fresh one that keeps nothing, or a named profile that keeps its logins. */
-export type BrowserChoice = { mode: 'none' } | { mode: 'isolated' } | { mode: 'profile'; name: string };
+/**
+ * The browser picked in New session. Every session has one (ADR-040): its own, which keeps nothing; a named profile that
+ * keeps its logins; or the one of a session that runs on the same computer (`join`: that session's id), tabs and logins and all.
+ */
+export type BrowserChoice = { mode: 'own' } | { mode: 'profile'; name: string } | { mode: 'shared'; join: string };
+
+/** The sessions on one computer whose browser another can work in: live, with a browser of their own, oldest first. A login has none to share. */
+export function sharable(sessions: readonly SessionInfo[], nodeId: string): SessionInfo[] {
+  return sessions.filter((s) => s.nodeId === nodeId && s.state !== 'exited' && s.role !== 'login' && !!s.browser && !s.browser.join)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+}
 
 /** A session's browser as a short label, or null when it has none. */
 export function browserLabel(b: SessionBrowser | null | undefined): string | null {
@@ -45,9 +54,11 @@ export function profilesOn(profiles: BrowserProfile[], nodeId: string): BrowserP
 
 /**
  * Why this browser choice cannot start on that computer, known before submit (UX rule 4): a bad profile name, or a
- * profile a live session already holds (its browser locks it). `sessionName` turns that session's id into its name.
+ * profile a live session already holds (its browser locks it), or a session to share with that no longer runs there with
+ * a browser of its own. `sessionName` turns a session's id into its name.
  */
-export function browserProblem(choice: BrowserChoice, profiles: BrowserProfile[], nodeId: string, sessionName: (id: string) => string): string | null {
+export function browserProblem(choice: BrowserChoice, profiles: BrowserProfile[], nodeId: string, sessionName: (id: string) => string, sessions: readonly SessionInfo[] = []): string | null {
+  if (choice.mode === 'shared') return sharable(sessions, nodeId).some((s) => s.id === choice.join) ? null : 'The session whose browser it would share no longer runs on that computer. Pick another, or give it its own.';
   if (choice.mode !== 'profile') return null;
   const name = choice.name.trim();
   const bad = vaultNameProblem(name);
@@ -76,7 +87,8 @@ export function vaultSpawnFields(secrets: string[], browser: BrowserChoice): { s
   const out: { secrets?: string[]; browser?: SessionBrowser } = {};
   const names = [...new Set(secrets)];
   if (names.length) out.secrets = names;
-  if (browser.mode === 'isolated') out.browser = { profile: null };
+  // Its own is what the hub gives a session that asks for none.
+  if (browser.mode === 'shared') out.browser = { profile: null, join: browser.join };
   else if (browser.mode === 'profile') out.browser = { profile: browser.name.trim() };
   return out;
 }

@@ -4,7 +4,7 @@
 // the owner opened to agents), and the browser profiles sessions have used.
 import { isPluginSecret, profileKey, SessionBrowser, VaultName, type Actor, type SessionInfo, type VaultEntry } from '@fleet/protocol';
 
-export type SpawnRefusal = { status: 400 | 403 | 409; error: string };
+export type SpawnRefusal = { status: 400 | 403 | 404 | 409; error: string };
 
 /** A spawn's `secrets`: absent → none; else distinct, valid names (400 otherwise). */
 export function secretsAsked(v: unknown): { names: string[] } | SpawnRefusal {
@@ -13,11 +13,16 @@ export function secretsAsked(v: unknown): { names: string[] } | SpawnRefusal {
   return { names: [...new Set(v as string[])] };
 }
 
-/** A spawn's `browser`: absent → none; else `{profile: name | null}` (400 otherwise). */
+/**
+ * A spawn's `browser`: absent → none; else `{profile: name | null}`, or `{profile: null, join: a session's id}` for one that works
+ * in that session's browser (ADR-040; whether it may: views.ts joinRefusal). 400 otherwise, a `join` with a named profile too.
+ */
 export function browserAsked(v: unknown): { browser: SessionBrowser | undefined } | SpawnRefusal {
   if (v === undefined || v === null) return { browser: undefined };
   const p = SessionBrowser.safeParse(v);
-  return p.success ? { browser: { profile: p.data.profile } } : { status: 400, error: 'browser is {profile: a name, or null for an isolated one}' };
+  if (!p.success) return { status: 400, error: 'browser is {profile: a name, or null for an isolated one}, or {profile: null, join: the id of the session whose browser it works in}' };
+  if (p.data.join === undefined) return { browser: { profile: p.data.profile } };
+  return p.data.profile === null ? { browser: { profile: null, join: p.data.join } } : { status: 400, error: 'a session that joins another\'s browser names no profile of its own: {profile: null, join: that session\'s id}' };
 }
 
 /**
@@ -45,13 +50,14 @@ export { profileKey };
 
 /**
  * A session that holds this profile's browser: on that node, not exited, other than `except` (a session relaunched
- * with its own profile). Null when the profile is free (or isolated).
+ * with its own profile). Null when the profile is free (or isolated). A session that joined another's browser (ADR-040)
+ * reports that browser's profile and holds none: the one it joined does.
  */
 export function profileHolder(sessions: Iterable<Pick<SessionInfo, 'id' | 'nodeId' | 'state' | 'browser'>>, nodeId: string, profile: string | null, except?: string): string | null {
   if (profile === null) return null;
   const k = profileKey(profile);
   for (const s of sessions) {
-    if (s.id === except || s.nodeId !== nodeId || s.state === 'exited' || !s.browser?.profile) continue;
+    if (s.id === except || s.nodeId !== nodeId || s.state === 'exited' || !s.browser?.profile || s.browser.join !== undefined) continue;
     if (profileKey(s.browser.profile) === k) return s.id;
   }
   return null;
@@ -114,7 +120,7 @@ export function profilesUsed(sessions: Iterable<Pick<SessionInfo, 'id' | 'nodeId
     if (!name) continue;
     const k = `${s.nodeId}\u0000${profileKey(name)}`;
     const p = out.get(k) ?? { nodeId: s.nodeId, name, inUse: null, agents: false };
-    if (s.state !== 'exited' && !p.inUse) p.inUse = s.id;
+    if (s.state !== 'exited' && !p.inUse && s.browser?.join === undefined) p.inUse = s.id;
     out.set(k, p);
   }
   return [...out.values()].sort((a, b) => a.nodeId.localeCompare(b.nodeId) || a.name.localeCompare(b.name));

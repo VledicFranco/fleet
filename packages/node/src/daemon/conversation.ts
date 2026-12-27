@@ -1,5 +1,6 @@
 // The conversation a start goes on in (docs/spec.md «The conversation a session is in»): of those the session was in (session/conversations.ts), the last whose
 // transcript is on its account, never one that another session here is in.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { conversationId, projectFolder, transcriptPath } from '@fleet/claude';
@@ -49,4 +50,19 @@ export function goOn(s: ManagedSession, configDir: string, sessions: Iterable<Ma
   if (open) throw new Error(`its conversation is open in the session ${open.info.name}: end that one first`);
   c.goTo(id);
   return kept;
+}
+
+/**
+ * Claude Code would not go on in the conversation a session was started in, and ended: starts it in the one before, if that is there; where a /clear began that one
+ * and nothing was said there, in a new one: its id is in use. Says whether it started; one that cannot be is ended then, as it is.
+ */
+export function startAgain(s: ManagedSession, why: 'background' | 'none', configDir: () => string, sessions: Iterable<ManagedSession>): boolean {
+  try {
+    const kept = goOn(s, configDir(), sessions, why);
+    if (!kept && (why === 'background' || !s.conversations.empty)) return false;
+    if (!kept) s.conversations.begin(crypto.randomUUID());
+    console.error(`[fleet-node] Claude Code would not resume the last conversation of session ${s.info.name} (${why}): ${kept ? 'going on in the one before' : 'beginning a new one'}`);
+    s.start(kept);
+    return true;
+  } catch { return false; }
 }

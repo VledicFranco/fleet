@@ -7,8 +7,8 @@ the hub's policy, grants, arbitration and audit apply, and the supervisor can ne
 ([`architecture.md`](../../docs/standards/architecture.md)): it imports only `@fleet/protocol`.
 
 ## Interface
-- `@fleet/mcp` (`src/index.ts`): `registerFleetTools(server, client)` registers the fifteen `fleet_*` tools
-  (`fleet_status`, `fleet_digest`, `fleet_list_sessions`, `fleet_spawn`, `fleet_send_prompt`, `fleet_wait`, `fleet_read_screen`,
+- `@fleet/mcp` (`src/index.ts`): `registerFleetTools(server, client)` registers the sixteen `fleet_*` tools
+  (`fleet_status`, `fleet_digest`, `fleet_list_sessions`, `fleet_spawn`, `fleet_send_prompt`, `fleet_wait`, `fleet_read_screen`, `fleet_browser_look`,
   `fleet_last_message`, `fleet_answer_permission`, `fleet_interrupt`, `fleet_keys`, `fleet_handoff`,
   `fleet_probe_usage`, `fleet_kill`, `fleet_release`); `registerStudioTools(server, client, files?)` registers the five studio tools
   (`gemini_design_image`, `gemini_edit_image`, `gemini_look`, `gemini_search`, `gemini_gallery`) on `/api/lysica/*`;
@@ -55,7 +55,7 @@ hub's provenance gate counts as steering nothing): a session's name and folder t
 worker's own branch (N-7) only in its node's form, `fleet/` and a slug, through the same guard (else null), the
 tool a question asks for through `askedTool`, a tool counted by `fleet_counts` only where it is Claude Code's own or one this server has
 (`register.ts` keeps their names, the plugins' too; the rest is `other`), a release's changes and rollout as counts and states, a suggestion by id. That a session never had its first prompt is a flag (`firstPromptUnsent`: true, or in Fleet's words that Fleet sends a task's again by itself, or that it may be in). Among
-the session tools, a worker's words (which website it wants to reach, too), and the words of such a prompt with why it did not go in, come only through `fleet_last_message` and `fleet_read_screen`: Fleet's JSON first, then
+the session tools, a worker's words (which website it wants to reach, too), and the words of such a prompt with why it did not go in, come only through `fleet_last_message` and `fleet_read_screen`, and what a session's browser shows (the address, the title and the content of the tab in front: a page's words) only through `fleet_browser_look` (ADR-040): Fleet's JSON first, then
 one JSON line each between two marks made for that answer, under a label that says they are data. Elsewhere they come
 labelled, not fenced, and counted all the same: `memory_search`'s hits hold a worker's replies word for word, and
 `fleet_workstream` marks an entry `outside`. `memory_remember`, which acts, answers with kept facts as well: the hub counts them as it

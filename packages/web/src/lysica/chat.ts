@@ -33,6 +33,7 @@ const ACTS: Record<string, [string, ActIcon]> = {
   fleet_wait: ['Waited on a worker', 'wait'],
   fleet_read_screen: ['Read a screen', 'read'],
   fleet_last_message: ['Read a report', 'read'],
+  fleet_browser_look: ['Read a page in a browser', 'read'],
   fleet_answer_permission: ['Answered a permission', 'order'],
   fleet_interrupt: ['Interrupted a worker', 'stop'],
   fleet_keys: ['Pressed keys', 'order'],

@@ -26,5 +26,7 @@ export interface ResolvedLaunch {
   appendSystemPrompt?: string;
   allowedTools?: string[];
   sealed?: boolean;
+  /** It has a browser (ADR-040): how long Claude Code waits for the hook asked before each of its browser tools (s), which the node answers once the owner let go of that browser. */
+  holdHookS?: number;
   env: Record<string, string>;
 }

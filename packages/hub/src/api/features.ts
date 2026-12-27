@@ -39,6 +39,7 @@ import { stateRoutes } from './state.ts';
 import { suggestionRoutes } from './suggestions.ts';
 import { taskRoutes } from './tasks.ts';
 import { NO_VAULT, vaultRoutes, type VaultDeps } from './vault.ts';
+import { viewRoutes } from './views.ts';
 import { webhookRoutes } from './webhooks.ts';
 import { workstreamRoutes } from './workstreams.ts';
 
@@ -80,7 +81,7 @@ export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
   const connections = new Connections([plugins.host ?? without('plugins-off'), browserAccounts], domains);
   return [
     { name: 'fleet', routes: (r) => fleetRoutes(r, hub, shown) },
-    { name: 'sessions', routes: (r) => { sessionRoutes(r, hub, shown, tasks, vault); startAgainRoute(r, hub, tasks); }, start: () => { unfollowShown = shown.follow(hub.bus, (id) => hub.sessions.get(id)); }, serve: () => shown.clear(), stop: () => unfollowShown() },
+    { name: 'sessions', routes: (r) => { sessionRoutes(r, hub, shown, tasks, vault); startAgainRoute(r, hub, tasks); viewRoutes(r, hub); }, start: () => { unfollowShown = shown.follow(hub.bus, (id) => hub.sessions.get(id)); }, serve: () => shown.clear(), stop: () => unfollowShown() },
     { name: 'accounts', routes: (r) => accountRoutes(r, hub, tasks) },
     { name: 'suggestions', routes: (r) => suggestionRoutes(r, hub) },
     { name: 'releases', routes: (r) => releaseRoutes(r, hub) },

@@ -96,12 +96,21 @@ export const HTTP_HOOK_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse'
 /** Real Claude Code (2.1.341) does not call HTTP hooks for these; they go through the command relay. */
 export const COMMAND_HOOK_EVENTS = ['SessionStart', 'SessionEnd'] as const;
 
+/** Every tool of the `playwright` MCP server, as a hook's `matcher`: a regular expression, since a plain name would be compared whole and match none. */
+export const BROWSER_TOOLS = '^mcp__playwright__.*';
+
 export interface SettingsInput {
   hookUrl: string;          // http://127.0.0.1:<port>/hook/<sid>
   statuslineUrl: string;    // http://127.0.0.1:<port>/statusline/<sid>
   secret: string;
   nodeBin: string;          // absolute path of the node executable
   chainStatusline?: string | null;
+  /**
+   * A session with a browser (ADR-040): http://127.0.0.1:<port>/hold/<sid>, asked before each of its browser tools runs, and how long
+   * Claude Code waits for the answer (s). The node answers once the owner, who can take that browser over, has let go of it.
+   */
+  holdUrl?: string;
+  holdTimeoutS?: number;
 }
 
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -111,6 +120,9 @@ export function buildSessionSettings(i: SettingsInput): Record<string, unknown> 
   for (const ev of HTTP_HOOK_EVENTS) {
     hooks[ev] = [{ hooks: [{ type: 'http', url: i.hookUrl, headers: { Authorization: `Bearer ${i.secret}` }, timeout: 5 }] }];
   }
+  // A second hook of the browser's tools alone, at its own address (two with one address count as one hook), with a limit as long as its wait:
+  // a hook that is cut off does not stop its tool (https://code.claude.com/docs/en/hooks, «HTTP response handling», read 2026-12-26).
+  if (i.holdUrl) (hooks.PreToolUse as unknown[]).push({ matcher: BROWSER_TOOLS, hooks: [{ type: 'http', url: i.holdUrl, headers: { Authorization: `Bearer ${i.secret}` }, timeout: i.holdTimeoutS ?? 600 }] });
   for (const ev of COMMAND_HOOK_EVENTS) {
     hooks[ev] = [{ hooks: [{ type: 'command', command: `${q(i.nodeBin)} ${q(hookRelayScript)} ${q(i.hookUrl)} ${q(i.secret)}`, timeout: 5 }] }];
   }

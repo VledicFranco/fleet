@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DecisionCard, FleetEvent, FleetState, SessionInfo } from '@fleet/protocol';
 import { ApiError, errorText, lysicaApi, named, notCounted, stillAsked, ui, useCommander, useLocal, useOnItsWay, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
+import { HerBrowser } from '../browser/index.ts';
 import { AskedHere } from '../decisions/index.ts';
 import { askedBy, asksItsFolder, Icon, PageLink, StateBadge, accountLabel, burst, navigate, stateWords, TrustButton, useFleet, useLost, useTick, YES_MS } from '../kit/index.ts';
 import { UNDER_RULE } from './asked.ts';
@@ -161,6 +162,7 @@ export function LysicaView() {
             </button>
             {speaking && <button className="pill" onClick={() => speaker.stop()} data-testid="lys-hush">Hush</button>}
             <button className="pill" onClick={() => navigate(`/session/${s.id}`)} title="Her own terminal"><Icon name="terminal" /> Terminal</button>
+            <HerBrowser session={s} />
             <button className="pill" onClick={() => ui.open({
               kind: 'confirm', title: `Put ${name} to sleep?`, confirmLabel: 'Put her to sleep',
               body: 'Fleet keeps her awake. Put to sleep, she stops now and stays down until you wake her; her workers keep running.',

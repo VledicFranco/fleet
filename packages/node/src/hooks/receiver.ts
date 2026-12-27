@@ -1,9 +1,11 @@
-// The loopback receiver for Claude Code's hooks and statusline: http://127.0.0.1:<port>/hook/<session> and
-// /statusline/<session>, each guarded by that session's secret (Bearer). Anything else is a 404. It hands the JSON to the
+// The loopback receiver for Claude Code's hooks and statusline: http://127.0.0.1:<port>/hook/<session>,
+// /statusline/<session> and /hold/<session>, each guarded by that session's secret (Bearer). Anything else is a 404. It hands the JSON to the
 // session, then answers. A permission's dialog does not wait for the PermissionRequest hook's answer
 // (https://github.com/anthropics/claude-code/issues/12176). A permission (or a hook that does not say
 // what it is) cut off on its way, malformed, or that the session failed on is reported lost; other malformed bodies are dropped.
 // Only a SessionStart's answer waits for more: what the conversation that starts is told (`told`, A-17); any other is `{}`.
+// /hold is asked before each browser tool of a session (a PreToolUse hook of its own, ADR-040) and tells the session nothing:
+// its answer waits while the owner holds that browser (`held`), and is `{}` or the refusal that says why.
 import http from 'node:http';
 
 export interface HookTarget {
@@ -19,11 +21,13 @@ export interface HookReceiver { readonly port: number; close(): void }
 
 /** What a SessionStart hook is answered with (null: nothing), asked once its session has taken it. Claude Code waits for it. */
 export type StartReply = (sessionId: string, hook: Record<string, unknown>) => Promise<object | null>;
+/** What a browser tool's hook is answered with, once the session's browser is free (null: go on) or was held too long (the refusal). */
+export type HoldReply = (sessionId: string) => Promise<object | null>;
 
-export function startHookReceiver(lookup: (sessionId: string) => HookTarget | undefined, told: StartReply = async () => null): Promise<HookReceiver> {
+export function startHookReceiver(lookup: (sessionId: string) => HookTarget | undefined, told: StartReply = async () => null, held: HoldReply = async () => null): Promise<HookReceiver> {
   const server = http.createServer((req, res) => {
     req.on('error', () => { /* the relay gave up (its own timeout): nothing to answer */ });
-    const m = req.url?.match(/^\/(hook|statusline)\/([\w-]+)/);
+    const m = req.url?.match(/^\/(hook|statusline|hold)\/([\w-]+)/);
     const s = m ? lookup(m[2]) : undefined;
     const auth = req.headers.authorization ?? '';
     if (!m || !s || auth !== `Bearer ${s.secret}`) { res.writeHead(404).end(); return; }
@@ -35,6 +39,7 @@ export function startHookReceiver(lookup: (sessionId: string) => HookTarget | un
     // The session hears of it before the reply leaves, and does nothing slow: a permission's dialog does not wait for the reply (above).
     req.on('end', () => {
       const answer = (o: object | null) => { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(o ?? {})); };
+      if (m[1] === 'hold') { held(m[2]).then(answer, () => answer(null)); return; }
       let j: Record<string, unknown>;
       try {
         const p: unknown = JSON.parse(body || '{}');

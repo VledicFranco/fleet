@@ -6,6 +6,7 @@
 import type { AccountInfo, DomainBrief, HubInfo, NodeInfo, PluginCard, PluginInstance, PluginState, SessionInfo, TaskInfo } from '@fleet/protocol';
 import { byHand } from '@fleet/protocol/browser';
 import { accountTone, cardKey, cardTone, domainShown, isLoginOpen, nodeTone, sessionTone, silent, taskTone, worstTone, type DomainShown, type Tone, type Trouble } from '../kit/index.ts';
+import { browsingLine } from '../browser/index.ts';
 import { herSession, isLysica } from '../lysica/index.ts';
 import type { Side } from './layout.ts';
 import type { Move } from './moves.ts';
@@ -16,7 +17,9 @@ export interface OnAccount { account: string; movedFrom?: string }
 export type Card = { id: string; rows: number; tone: Tone } & (
   | OnAccount & { kind: 'session'; session: SessionInfo; suggestions: number; task: TaskInfo | null; domain: DomainShown | null;
       /** The question of the decision card it waits on (H-9), while that is open; why the owner's answer has not reached it yet. */
-      asks: string | null; answerWaits: string | null }
+      asks: string | null; answerWaits: string | null;
+      /** While its browser is open (W-2): what it is doing there, in a few words. */
+      browsing?: string | null }
   | { kind: 'task'; task: TaskInfo }
   | { kind: 'account'; account: AccountInfo; computer: string | null; running: number; login: string | null;
       /** Another computer has an account of this name: the card says whose this one is. */
@@ -93,6 +96,8 @@ export function sceneOf(o: SceneIn): Zone[] {
   const board = o.plugins.filter((p) => p.info?.place === 'board');
   if (board.some((p) => p.cards.length)) zones.push(zone({ id: 'board', side: 'north', kind: 'board', title: 'Board', node: null, cards: board.flatMap(pluginCards) }));
 
+  /** Whose browser a session joined is said by that one's name: Lysica has one too. */
+  const browsers = o.her ? [...o.work, o.her] : o.work;
   const byName = [...o.nodes].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   for (const node of byName) {
     const mine = o.work.filter((s) => s.nodeId === node.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
@@ -102,7 +107,7 @@ export function sceneOf(o: SceneIn): Zone[] {
       const asks = o.asks?.get(session.id) ?? null;
       return {
         id: `s:${session.id}`, kind: 'session', rows: 1, session, ...onAccount(session, o.accounts, o.moves), suggestions,
-        asks, answerWaits: o.answerWaits?.get(session.id) ?? null,
+        asks, answerWaits: o.answerWaits?.get(session.id) ?? null, browsing: browsingLine(session, browsers),
         task: tasks.find((t) => t.sessionId === session.id) ?? null, tone: sessionTone(session, suggestions, node.online, asks), domain: domainShown(session, o.domains),
       };
     });

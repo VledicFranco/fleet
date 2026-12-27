@@ -113,6 +113,9 @@ export class HubLink {
     if (this.ws && this.connected) this.ws.send(buf, { binary: true });
   }
 
+  /** How many bytes wait to leave on this link: a picture that would only wait behind them is not sent (browser/). */
+  buffered(): number { return this.ws?.bufferedAmount ?? 0; }
+
   close(): void {
     this.closed = true;
     this.connected = false; // what happens from now on waits for the next start (the outbox), not for a closing socket

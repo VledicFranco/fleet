@@ -88,3 +88,28 @@ test('the session hears of a hook before its reply leaves: Claude Code, in anoth
     assert.ok(handled > 0 && replied >= handled, `replied ${replied - handled} ms after the session took it in`);
   } finally { r.close(); }
 });
+
+test('W-2 AC-3: the hook asked before a browser tool is answered only once the browser is free, with what the node says then; it tells the session nothing, and a wrong secret reaches nothing', async () => {
+  const { t, got } = target();
+  const asked: string[] = [];
+  let free!: (answer: object | null) => void;
+  const r = await startHookReceiver((id) => (id === 'abc' ? t : undefined), undefined, (id) => { asked.push(id); return new Promise((done) => { free = done; }); });
+  const post = (secret: string) => fetch(`http://127.0.0.1:${r.port}/hold/abc`, { method: 'POST', headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'mcp__playwright__browser_click' }) });
+  try {
+    assert.equal((await post('wrong')).status, 404);
+    assert.deepEqual(asked, []);
+    let answer: unknown;
+    const waiting = post('s3cret').then(async (res) => { answer = await res.json(); });
+    await until(() => asked.length === 1);
+    await new Promise((res) => setTimeout(res, 50)); // what must not happen: an answer before the browser is free
+    assert.equal(answer, undefined, 'the tool waits');
+    free(null);
+    await waiting;
+    assert.deepEqual(answer, {}, 'free: the tool goes on');
+    const refused = post('s3cret').then((res) => res.json());
+    await until(() => asked.length === 2);
+    free({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'held' } });
+    assert.deepEqual(await refused, { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'held' } });
+    assert.deepEqual(got, [], 'the session heard of no hook: its own PreToolUse hook tells it of the call');
+  } finally { r.close(); }
+});

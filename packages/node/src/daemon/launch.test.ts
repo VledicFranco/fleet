@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import type { SessionInfo } from '@fleet/protocol';
-import { launchExtras, newSessionInfo, playwrightServer, profileHolder, resolveLaunch, reviveRefusal, spawnRefusal, vaultPrompt, vaultUrlFor, workerBegun } from './launch.ts';
+import { HOLD_HOOK_TIMEOUT_S } from '../browser/index.ts';
+import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefusal, spawnRefusal, vaultPrompt, vaultUrlFor, workerBegun } from './launch.ts';
 import { currentExtras } from './extras.ts';
 
 const cmd = { node: '/bin/node', tsx: 'file:///tsx', main: '/mcp/main.ts' };
@@ -61,14 +62,7 @@ test('N-7 AC-1: the same refusal is checked before and after git works: shutting
   assert.match(spawnRefusal({ ...p, role: 'probe' }, { ...ok, settling: '/w/x' }) ?? '', /being removed/);
 });
 
-const pw = (b: { profile: string | null }) => ({ command: '/bin/node', args: ['/pw/cli.js', ...(b.profile ? ['--user-data-dir', `/data/browser-profiles/${b.profile}`] : ['--isolated'])] });
-
-test('the playwright server: a persistent profile, isolated, and the browser FLEET_BROWSER names', () => {
-  const cmd = { node: '/bin/node', cli: '/pw/cli.js' };
-  assert.deepEqual(playwrightServer(cmd, '/d/browser-profiles/wa', null), { command: '/bin/node', args: ['/pw/cli.js', '--user-data-dir', '/d/browser-profiles/wa'] });
-  assert.deepEqual(playwrightServer(cmd, null, undefined).args, ['/pw/cli.js', '--isolated']);
-  assert.deepEqual(playwrightServer(cmd, null, 'firefox').args, ['/pw/cli.js', '--isolated', '--browser', 'firefox']);
-});
+const pw = (b: { profile: string | null }) => ({ command: '/bin/node', args: ['/pw/cli.js', ...(b.profile ? ['--user-data-dir', `/data/browser-profiles/${b.profile}`] : ['--isolated'])], env: { PWTEST_SERVER_REGISTRY: '/data/sessions/s/browser' } });
 
 test('a resolved launch: the browser joins the fleet server, the vault paragraph follows the charter, the grant is env', () => {
   const vault = { token: 'tok', names: ['A', 'B'] };
@@ -76,15 +70,18 @@ test('a resolved launch: the browser joins the fleet server, the vault paragraph
   const sup = launchExtras({ mcp: { hubUrl: 'http://hub', apiToken: 'tok-2' }, appendSystemPrompt: '<identity>', browser: { profile: 'wa' }, vault }, cmd)!;
   assert.deepEqual(sup.browser, { profile: 'wa' });
   assert.deepEqual(sup.vault, vault);
-  const r = resolveLaunch(sup, pw, url);
+  const r = resolveLaunch(sup, pw, url, true);
   assert.deepEqual(Object.keys((r.mcpConfig as { mcpServers: object }).mcpServers), ['fleet', 'playwright']);
   assert.deepEqual(r.allowedTools, ['mcp__fleet', 'mcp__playwright']);
   assert.equal(r.appendSystemPrompt, `<identity>\n\n${vaultPrompt(['A', 'B'])}`);
   assert.deepEqual(r.env, { FLEET_VAULT_URL: url, FLEET_VAULT_TOKEN: 'tok', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' });
   assert.ok(!r.appendSystemPrompt?.includes('tok'), 'the prompt names secrets, never the token');
   // A worker with a browser only: an MCP config with playwright alone.
-  const w = resolveLaunch(launchExtras({ browser: { profile: null } }, cmd)!, pw);
-  assert.deepEqual(w, { env: {}, mcpConfig: { mcpServers: { playwright: pw({ profile: null }) } }, allowedTools: ['mcp__playwright'] });
+  const w = resolveLaunch(launchExtras({ browser: { profile: null } }, cmd)!, pw, '', true);
+  assert.deepEqual(w, { env: {}, mcpConfig: { mcpServers: { playwright: pw({ profile: null }) } }, allowedTools: ['mcp__playwright'], holdHookS: HOLD_HOOK_TIMEOUT_S });
+  // A browser nobody asked for (the one every session has): its server and the hook that waits, and no tool allowed ahead: the session's permission mode asks.
+  assert.deepEqual(resolveLaunch({ browser: { profile: null } }, pw), { env: {}, mcpConfig: { mcpServers: { playwright: pw({ profile: null }) } }, holdHookS: HOLD_HOOK_TIMEOUT_S });
+  assert.deepEqual(resolveLaunch({ ...sup, browser: { profile: null } }, pw, url).allowedTools, ['mcp__fleet'], 'the supervisor\'s own too: her fleet tools alone are allowed ahead');
   // Secrets only: no MCP config, the paragraph alone.
   const v = resolveLaunch(launchExtras({ vault }, cmd)!, pw, url);
   assert.deepEqual(v, { env: { FLEET_VAULT_URL: url, FLEET_VAULT_TOKEN: 'tok' }, appendSystemPrompt: vaultPrompt(['A', 'B']) });

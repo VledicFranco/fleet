@@ -212,7 +212,7 @@ test('a session started with secrets and a browser profile shows them, gets Play
   const i = args.findIndex((a) => a === '--user-data-dir' || a.startsWith('--user-data-dir='));
   expect(i, `--user-data-dir in ${JSON.stringify(args)}`).toBeGreaterThanOrEqual(0);
   const dir = args[i].includes('=') ? args[i].slice(args[i].indexOf('=') + 1) : args[i + 1];
-  // The browser makes the profile folder when it first runs (fake-claude starts no MCP server): resolve its parent only.
+  // The browser makes the profile folder when it first runs (fake-claude starts its MCP server only when told to browse): resolve its parent only.
   const resolved = path.resolve(dir);
   expect(path.join(fs.realpathSync(path.dirname(path.dirname(resolved))), path.basename(path.dirname(resolved)), path.basename(resolved)))
     .toBe(path.join(fs.realpathSync(node.dataDir), 'browser-profiles', 'whatsapp'));

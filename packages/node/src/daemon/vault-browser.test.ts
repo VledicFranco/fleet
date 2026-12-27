@@ -14,7 +14,7 @@ import { loadState, saveState } from '../store/index.ts';
 import { Daemon } from './daemon.ts';
 import { currentExtras } from './extras.ts';
 import { resolveLaunch } from './launch.ts';
-import { adoptLegacyProfile, browserServer, playwrightCli, profileDir } from './browser.ts';
+import { browserServer, playwrightCli } from '../browser/index.ts';
 import { savedSessions } from './saved.ts';
 
 const TOKEN = 'vault-token-that-must-not-leak';
@@ -59,7 +59,7 @@ function fixture() {
 }
 
 const argAfter = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
-const mcpOf = (p: StubPty) => JSON.parse(fs.readFileSync(argAfter(p.opts.args, '--mcp-config'), 'utf8')) as { mcpServers: Record<string, { command: string; args: string[] }> };
+const mcpOf = (p: StubPty) => JSON.parse(fs.readFileSync(argAfter(p.opts.args, '--mcp-config'), 'utf8')) as { mcpServers: Record<string, { command: string; args: string[]; env?: Record<string, string> }> };
 const tick = () => new Promise((r) => setTimeout(r, 80));
 
 test('a vault grant goes into that session\'s environment alone and its prompt by name; never SessionInfo or an event', async () => {
@@ -98,7 +98,7 @@ test('a browser: playwright in the MCP config (a worker\'s only server), its pro
     const servers = mcpOf(w).mcpServers;
     assert.deepEqual(Object.keys(servers), ['playwright']);
     const profile = path.join(f.dataDir, 'browser-profiles', 'whatsapp');
-    assert.deepEqual(servers.playwright, { command: process.execPath, args: [playwrightCli(), '--user-data-dir', profile, '--browser', 'msedge'] });
+    assert.deepEqual(servers.playwright, { command: process.execPath, args: [playwrightCli(), '--user-data-dir', profile, '--browser', 'msedge', '--bind', `fleet-${info.id}`], env: { PWTEST_SERVER_REGISTRY: path.join(f.dataDir, 'sessions', info.id, 'browser'), ...(process.platform === 'win32' ? {} : { PWTEST_SOCKETS_DIR: path.join(f.dataDir, 'pw') }) } });
     assert.ok(fs.statSync(profile).isDirectory());
     if (process.platform !== 'win32') assert.equal(fs.statSync(profile).mode & 0o777, 0o700);
     assert.deepEqual(w.opts.args.slice(w.opts.args.indexOf('--allowedTools') + 1), ['mcp__playwright']);
@@ -106,7 +106,7 @@ test('a browser: playwright in the MCP config (a worker\'s only server), its pro
     await assert.rejects(f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', browser: { profile: 'WhatsApp' } }), /in use/, 'the same folder on Windows and macOS');
     const iso = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', browser: { profile: null } });
     assert.deepEqual(iso.browser, { profile: null });
-    assert.deepEqual(mcpOf(f.spawned[1]).mcpServers.playwright.args.slice(1), ['--isolated', '--browser', 'msedge']);
+    assert.deepEqual(mcpOf(f.spawned[1]).mcpServers.playwright.args.slice(1), ['--isolated', '--headless', '--browser', 'msedge', '--bind', `fleet-${iso.id}`]);
     // Stopped, it can be forgotten: its session folder goes, its profile stays.
     w.end(0);
     await tick();
@@ -130,9 +130,6 @@ test('of two sessions started at once on one profile, or for the node\'s last pl
 });
 
 test('a profile name and its folder are one: Work and work open browser-profiles/work, as the hub keeps one record', async () => {
-  assert.equal(profileDir('/d', 'Work'), path.join('/d', 'browser-profiles', 'work'));
-  assert.equal(profileDir('/d', 'work'), profileDir('/d', 'WORK'));
-  assert.throws(() => profileDir('/d', '../x'), /not a browser profile name/);
   const f = fixture();
   try {
     await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', browser: { profile: 'Work' } });
@@ -140,71 +137,6 @@ test('a profile name and its folder are one: Work and work open browser-profiles
     assert.deepEqual(mcpOf(f.spawned[0]).mcpServers.playwright.args.slice(1, 3), ['--user-data-dir', dir]);
     assert.deepEqual(fs.readdirSync(path.join(f.dataDir, 'browser-profiles')), ['work'], 'one folder, named by its key');
   } finally { f.cleanup(); }
-});
-
-test('a profile folder made under its name before folders were keyed moves to its key, logins and all; an existing key wins', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-legacy-profile-'));
-  try {
-    const legacy = path.join(dir, 'browser-profiles', 'Work');
-    fs.mkdirSync(legacy, { recursive: true });
-    fs.writeFileSync(path.join(legacy, 'Cookies'), 'signed-in');
-    browserServer(dir, { profile: 'Work' }, null);
-    assert.equal(fs.readFileSync(path.join(dir, 'browser-profiles', 'work', 'Cookies'), 'utf8'), 'signed-in', 'the logins came along');
-    // One folder (on a case-insensitive system it keeps the case it had: it is the same folder).
-    assert.deepEqual(fs.readdirSync(path.join(dir, 'browser-profiles')).map((n) => n.toLowerCase()), ['work']);
-    // A second legacy folder whose key exists already stays where it is (on a case-insensitive system the two are one).
-    const other = path.join(dir, 'browser-profiles', 'WORK');
-    const logged: string[] = [];
-    adoptLegacyProfile(dir, 'Work', (m) => logged.push(m));
-    assert.equal(logged.length, 0, 'the key\'s own folder, whatever case it keeps, is never named as left behind');
-    if (!fs.existsSync(other)) {
-      fs.mkdirSync(other);
-      adoptLegacyProfile(dir, 'WORK', (m) => logged.push(m));
-      assert.ok(fs.existsSync(other), "never overwrites the key's folder");
-      assert.equal(logged.length, 1, 'the folder left behind is named in the node log');
-      assert.match(logged[0], /^browser profile work: the folder WORK is the same name in another case and is not used/);
-      assert.ok(!logged[0].includes(dir), 'names only, no paths');
-    }
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('an old profile folder moves to its key whatever case the spawn asks with; with several candidates none moves and each is named', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-legacy-case-'));
-  try {
-    const root = path.join(dir, 'browser-profiles');
-    fs.mkdirSync(path.join(root, 'Work'), { recursive: true });
-    if (fs.existsSync(path.join(root, 'work'))) { t.skip('a case-insensitive file system: Work and work are one folder'); return; }
-    fs.writeFileSync(path.join(root, 'Work', 'Cookies'), 'signed-in');
-    browserServer(dir, { profile: 'work' }, null);
-    assert.equal(fs.readFileSync(path.join(root, 'work', 'Cookies'), 'utf8'), 'signed-in', 'asked as work, the logins of Work came along');
-    assert.deepEqual(fs.readdirSync(root), ['work']);
-    fs.mkdirSync(path.join(root, 'Mail'));
-    fs.mkdirSync(path.join(root, 'MAIL'));
-    const logged: string[] = [];
-    adoptLegacyProfile(dir, 'mail', (m) => logged.push(m));
-    assert.equal(fs.existsSync(path.join(root, 'mail')), false, 'two candidates: which holds the logins is the owner\'s call');
-    assert.deepEqual(logged.map((m) => m.split(' is ')[0]).sort(), ['browser profile mail: the folder MAIL', 'browser profile mail: the folder Mail']);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-test("something at a profile's key that is no folder (a link to nothing, a file) is refused by name, never moved onto or replaced", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-profile-link-'));
-  try {
-    const root = path.join(dir, 'browser-profiles');
-    const gone = path.join(dir, 'gone');
-    fs.mkdirSync(gone);
-    fs.mkdirSync(root);
-    // A junction on Windows needs no privilege; a symlink elsewhere. Its target removed: a link to nothing.
-    fs.symlinkSync(gone, path.join(root, 'work'), process.platform === 'win32' ? 'junction' : 'dir');
-    fs.rmdirSync(gone);
-    const logged: string[] = [];
-    adoptLegacyProfile(dir, 'Work', (m) => logged.push(m));
-    assert.ok(fs.lstatSync(path.join(root, 'work')).isSymbolicLink(), 'the link is left as it is');
-    assert.throws(() => browserServer(dir, { profile: 'Work' }, null), (e: Error) => /^browser profile work: its folder under browser-profiles is not a folder/.test(e.message) && !e.message.includes(dir));
-    fs.rmSync(path.join(root, 'work'), { recursive: true, force: true });
-    fs.writeFileSync(path.join(root, 'mail'), 'not a folder');
-    assert.throws(() => browserServer(dir, { profile: 'mail' }, null), /browser profile mail: its folder under browser-profiles is not a folder/);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a revive with a new charter keeps the browser and the grant', async () => {
@@ -267,12 +199,12 @@ test('the grant and the browser survive a node restart: state.json keeps them, t
       claudeBin: claude, dataDir: dir, hookBaseUrl: () => 'http://127.0.0.1:1', spawner: (o) => { spawned.push(o); throw new Error('stub'); },
       configDirFor: () => path.join(dir, 'acc'), chainStatuslineFor: () => null, loginFor: () => ({ account: 'main', email: null }),
       changed: () => {}, event: () => {}, hubReadsWhole: () => false, usage: () => {}, limit: () => {}, exited: () => {}, again: () => false,
-      launch: (x) => resolveLaunch(x, (b) => browserServer(dir, b, null)),
+      launch: (x) => resolveLaunch(x, (b) => browserServer(dir, 's1', b, null), '', true),
     };
     assert.throws(() => new ManagedSession(host, { ...ps.info }, back).start(true), /stub/);
     assert.equal(spawned[0].env.FLEET_VAULT_TOKEN, TOKEN);
     const mcp = JSON.parse(fs.readFileSync(argAfter(spawned[0].args, '--mcp-config'), 'utf8'));
-    assert.deepEqual(mcp.mcpServers.playwright.args, [playwrightCli(), '--user-data-dir', path.join(dir, 'browser-profiles', 'whatsapp')]);
+    assert.deepEqual(mcp.mcpServers.playwright.args, [playwrightCli(), '--user-data-dir', path.join(dir, 'browser-profiles', 'whatsapp'), '--bind', 'fleet-s1']);
     assert.ok(argAfter(spawned[0].args, '--append-system-prompt').includes('GITHUB_TOKEN'));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

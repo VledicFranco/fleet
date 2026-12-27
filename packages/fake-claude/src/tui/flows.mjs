@@ -1,5 +1,5 @@
 // What happens between screens: onboarding, login and trust lead to the main screen; a prompt runs a turn (echo,
-// a file write behind a permission dialog, a plan behind its own, a website behind the sandbox's, a limit notice when usage is spent), and exit fires SessionEnd.
+// a file write behind a permission dialog, a plan behind its own, a website behind the sandbox's, a page in its browser, a limit notice when usage is spent), and exit fires SessionEnd.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -9,6 +9,7 @@ import { fireHook, runStatusline } from './hooks.mjs';
 import { L, render } from './render.mjs';
 import { clearConversation, compactConversation, copyConversation, startConversation } from './context.mjs';
 import { COPY, EXIT, LOGIN, goOn, isAnothers } from './account.mjs';
+import { callTool, stopServers } from './mcp.mjs';
 
 function nextAfterLogin() {
   if (!isTrusted()) { S.screen = 'trust'; S.trustSel = 0; render(); return; }
@@ -127,10 +128,41 @@ function inShape(text) {
   return JSON.stringify({ items: notes.map(([, n, s]) => ({ notes: [Number(n)], gist: `In short: ${JSON.parse(s).split(': ').at(-1).split(' ').slice(0, 10).join(' ')}` })) });
 }
 
+/** A call waits for its PreToolUse hooks, and one that answers `deny` stops it: the tool does not run (no PostToolUse) and the model is given the reason, which this gives. Null: it may run. */
+async function refused(call) {
+  const answers = [];
+  await fireHook('PreToolUse', call, answers);
+  const no = answers.map((a) => a.hookSpecificOutput).find((o) => o?.permissionDecision === 'deny');
+  return no ? `Denied ${call.tool_name}: ${no.permissionDecisionReason ?? ''}` : null;
+}
+
 /** A tool called by name, for what its hooks tell: Claude Code runs them for its own tools too (ToolSearch, for one). */
 async function doUse(tool) {
-  for (const hook of ['PreToolUse', 'PostToolUse']) await fireHook(hook, { tool_name: tool, tool_input: {} });
+  const call = { tool_name: tool, tool_input: {} };
+  const no = await refused(call);
+  if (no) return no;
+  await fireHook('PostToolUse', call);
   return `Used ${tool}`;
+}
+
+/**
+ * A page opened in its browser, as Claude Code calls a tool of an MCP server: the `playwright` server of its --mcp-config is asked
+ * to go there (mcp.mjs: started at the first call), after the call's PreToolUse hooks and unless one refused it. A call that fails
+ * tells PostToolUseFailure in the place of PostToolUse.
+ */
+async function doBrowse(url) {
+  const call = { tool_name: 'mcp__playwright__browser_navigate', tool_input: { url }, tool_use_id: `toolu_${crypto.randomBytes(6).toString('hex')}` };
+  S.conv.push(L(`⏺ playwright - browser_navigate (MCP)(url: "${url}")`, COLOR.bold));
+  render();
+  const no = await refused(call);
+  if (no) return no;
+  const r = await callTool('playwright', 'browser_navigate', { url });
+  if (r.error) {
+    await fireHook('PostToolUseFailure', { ...call, error: r.text });
+    return `Could not open ${url}: ${r.text.split('\n').find((l) => l.trim()) ?? ''}`;
+  }
+  await fireHook('PostToolUse', { ...call, tool_response: [{ type: 'text', text: r.text }] });
+  return `Opened ${url}`;
 }
 
 async function runTurn(text) {
@@ -160,6 +192,7 @@ async function runTurn(text) {
   const bash = opts.sealed ? null : /^bash (.+)/.exec(text);
   const slp = /^sleep (\d+)/i.exec(text);
   const tool = opts.sealed ? null : /^use (\w+)$/.exec(text);
+  const browse = opts.sealed ? null : /^browse (\S+)$/.exec(text);
   const envName = /^env ([A-Z_][A-Z0-9_]*)$/.exec(text);
   S.interrupt = null;
   const r = early ? 'interrupted' : await busyWait(slp ? Number(slp[1]) : DELAY);
@@ -171,6 +204,7 @@ async function runTurn(text) {
   else if (bash) answer = await doBash(bash[1]);
   else if (create) answer = await doCreate(create[1]);
   else if (tool) answer = await doUse(tool[1]);
+  else if (browse) answer = await doBrowse(browse[1]);
   else if (envName) answer = `env ${envName[1]}=${process.env[envName[1]] ?? '(unset)'}`;
   else if (text === 'context') answer = S.context.join('\n') || '(no context)';
   else answer = ANSWERS.find(([part]) => text.includes(part))?.[1] ?? `Echo: ${text}`;
@@ -219,6 +253,7 @@ async function exit(code, reason) {
   if (S.exiting) return;
   if (S.started) await Promise.race([fireHook('SessionEnd', { reason }), sleep(1000)]);
   S.exiting = true;
+  await stopServers();
   try { process.stdout.write('\x1b[?2004l\x1b[?1049l'); } catch {}
   log('exit', code, reason);
   process.exit(code);

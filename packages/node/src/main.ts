@@ -37,6 +37,7 @@ const cfg = {
   heartbeatMs: ms('FLEET_HEARTBEAT_MS', 100) ?? 15_000,
   firstPromptMs: ms('FLEET_FIRST_PROMPT_MS', 1000),
   browser: env.FLEET_BROWSER?.trim() || null,
+  noSessionBrowser: env.FLEET_SESSION_BROWSER?.trim().toLowerCase() === 'off',
   version: '0.1.0',
   release,
   keeper,

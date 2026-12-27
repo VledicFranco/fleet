@@ -17,12 +17,13 @@ import { Recall } from './recall.ts';
 import { Rotation } from './rotation.ts';
 import { NEWS, readNews, ReleaseNews } from './news.ts';
 import { DRAFTS, OlderHubDrafts, readDraft } from './older-hub.ts';
-import { NodeLinks, type FromNode, type NodeHello } from './nodes.ts';
+import { nodeInfo, NodeLinks, type FromNode, type NodeHello } from './nodes.ts';
 import { outcome } from './outcome.ts';
 import { ReleaseDesk } from './releases.ts';
 import { TermRelay } from './relay.ts';
 import { LatestResources } from './resources.ts';
 import { UnreadSessions } from './unread.ts';
+import { ViewRelay } from '../views/index.ts';
 import { SessionWaits } from './waits.ts';
 
 /** After the public port is routed to this hub, how long an RPC waits for a known node to redial before saying it is offline. */
@@ -82,6 +83,7 @@ export class Hub {
   private readonly waits = new SessionWaits(this.bus, this.sessions);
   private readonly links: NodeLinks;
   private readonly relay: TermRelay;
+  readonly views = new ViewRelay(this, (nodeId, m) => this.links.send(nodeId, m)); // sessions' browsers, watched (ADR-040)
   readonly releases: ReleaseDesk;
   /** What Lysica is still to hear of Fleet's releases; her keeper tells her (teller.ts). */
   readonly news: ReleaseNews;
@@ -124,10 +126,10 @@ export class Hub {
       event: (e) => this.event(e),
     });
     this.links = new NodeLinks({
-      hello: (m) => this.nodeHello(m),
-      message: (nodeId, m) => this.onNodeMessage(nodeId, m),
-      frame: (raw) => this.relay.frame(raw),
-      closed: (nodeId) => this.nodeClosed(nodeId),
+      hello: (m) => { this.views.hello(m.nodeId, m.views ?? false); this.nodeHello(m); },
+      message: (nodeId, m) => { this.onNodeMessage(nodeId, m); this.views.fromNode(nodeId, m); },
+      frame: (raw, nodeId) => { if (!this.views.frame(nodeId, raw)) this.relay.frame(raw); },
+      closed: (nodeId) => { this.views.nodeGone(nodeId); this.nodeClosed(nodeId); },
     }, cfg.heartbeatMs, (id) => this.nodes.get(id)?.name ?? id, cfg.release ?? null);
     this.relay = new TermRelay({
       session: (id) => this.sessions.get(id),
@@ -224,7 +226,7 @@ export class Hub {
 
   // ================================================================== sockets
   acceptNode(ws: WebSocket): void { this.links.accept(ws); }
-  acceptBrowser(ws: WebSocket): void { this.relay.accept(ws); }
+  acceptBrowser(ws: WebSocket): void { this.relay.accept(ws); this.views.accept(ws); }
 
   /**
    * Hub shutdown: tell every peer, so nodes redial at once and browsers show "reconnecting", and end the long polls
@@ -281,7 +283,7 @@ export class Hub {
   // ================================================================== nodes
   private nodeHello(m: NodeHello): void {
     const t = new Date().toISOString();
-    const info: NodeInfo = { id: m.nodeId, name: m.name, hostname: m.hostname, os: m.os, version: m.version, claudeVersion: m.claudeVersion, roots: m.roots, online: true, connectedAt: t, lastSeen: t, release: m.release ?? null, keeper: m.keeper ?? false, worktrees: m.worktrees ?? false, ...(m.worktreesRefusal ? { worktreesRefusal: m.worktreesRefusal } : {}), guardsTrust: m.guardsTrust ?? false };
+    const info = nodeInfo(m, t);
     this.nodes.set(info.id, info);
     // A new hello means a new link: its sessions are known again only from its next inventory (also when the hub never
     // saw the old link close).
@@ -460,7 +462,7 @@ export class Hub {
     if (refused) throw new HttpError(409, refused, true);
     const closed = this.relaunchRefused(s, actor);
     if (closed) throw new HttpError(closed.status, closed.error, true);
-    const profile = s.browser?.profile ?? null;
+    const profile = s.browser?.join === undefined ? s.browser?.profile ?? null : null; // one that joined a browser holds no profile itself (ADR-040)
     // Its browser profile must not be another live session's (ADR-010).
     const holder = profileHolder(this.sessions.values(), s.nodeId, profile, s.id);
     if (holder) throw new HttpError(409, `its browser profile ${profile} is in use by session ${holder} on that node`, true);

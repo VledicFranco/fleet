@@ -5,9 +5,27 @@ import { AccountInfo, NodeInfo, SessionInfo, FleetEvent, PendingPermission, Sugg
 import type { DecisionCard } from './cards.ts';
 import type { Rules } from './rules.ts';
 import type { DomainBrief } from './domains.ts';
+import { VIEW_KEY_MAX, VIEW_TEXT_MAX } from './view.ts';
 import type { PluginState } from './plugin.ts';
 import { ResourcesMessage } from './resources.ts';
 import type { ReleaseChanges } from './keeper.ts';
+
+/** What a watched browser shows (`view.state`, node->hub and hub->page). */
+export const ViewState = z.object({
+  t: z.literal('view.state'), sessionId: z.string(), open: z.boolean(),
+  url: z.string().max(2048).optional(), title: z.string().max(300).optional(), tabs: z.number().int().min(0).optional(),
+});
+export type ViewState = z.infer<typeof ViewState>;
+
+/** The owner's hand in the picture (`ViewInput` of view.ts, checked): a place is a share of the page, 0 to 1. */
+const Share = z.number().min(0).max(1);
+export const ViewInputMsg = z.discriminatedUnion('k', [
+  z.object({ k: z.enum(['move', 'down', 'up']), x: Share, y: Share, button: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional() }),
+  z.object({ k: z.literal('wheel'), x: Share, y: Share, dx: z.number().min(-10000).max(10000), dy: z.number().min(-10000).max(10000) }),
+  z.object({ k: z.literal('key'), down: z.boolean(), key: z.string().min(1).max(VIEW_KEY_MAX) }),
+  z.object({ k: z.literal('text'), text: z.string().min(1).max(VIEW_TEXT_MAX) }),
+  z.object({ k: z.literal('go'), to: z.enum(['back', 'forward', 'reload']) }),
+]);
 
 // ---------------------------------------------------------------- node -> hub
 export const NodeHello = z.object({
@@ -35,6 +53,11 @@ export const NodeHello = z.object({
    * screen lets them, and says yes after a handoff only for a session seen past that question, in that start alone. An older node omits it.
    */
   guardsTrust: z.boolean().optional(),
+  /**
+   * It gives every session a browser, shows it (`view.sub`, picture frames, `view.state`), lets the owner hold it and a
+   * session join another's (ADR-040). An older node omits it: it is sent none of those, and a `join` is refused.
+   */
+  views: z.boolean().optional(),
 });
 export const NodeToHub = z.discriminatedUnion('t', [
   NodeHello,
@@ -52,6 +75,12 @@ export const NodeToHub = z.discriminatedUnion('t', [
    * folder's name in full), which the hub gives the owner alone; `error` then says it in Fleet's words, for anyone who
    * asked, the supervisor too (N-7, ADR-025). An older hub drops it and answers with `error`.
    */
+  /**
+   * What the browser a watched session works in shows (W-2), sent as it changes while somebody watches: whether it is
+   * open, and of the tab in front the address and title, which a page wrote: the hub passes them to the owner's page
+   * alone, never to the supervisor. `tabs`: how many are open.
+   */
+  ViewState,
   z.object({ t: z.literal('rpc.result'), id: z.number(), ok: z.boolean(), result: z.unknown().optional(), error: z.string().optional(), ownerError: z.string().optional() }),
   /**
    * Claude Code (re)started Lysica's conversation and holds its first prompt for a moment: what must she know to go on
@@ -168,6 +197,13 @@ export const RpcMethods = {
   'session.resize': z.object({ sessionId: z.string(), cols: z.number().int().min(20).max(500), rows: z.number().int().min(5).max(200) }),
   'session.snapshot': z.object({ sessionId: z.string() }),
   'session.screen': z.object({ sessionId: z.string(), scrollback: z.boolean().optional() }),
+  /**
+   * The owner takes the browser a session works in, or hands it back (W-2, ADR-040): while held, that session's browser
+   * tools, and those of every session that joined it, wait. It ends by itself VIEW_HOLD_IDLE_MS after the owner's last move.
+   */
+  'browser.hold': z.object({ sessionId: z.string(), on: z.boolean() }),
+  /** What the tab in front of a session's browser holds, as text (ADR-040): for the supervisor, who reads it as outside words. */
+  'browser.look': z.object({ sessionId: z.string() }),
   /** Move a session to another account on its node, resuming its conversation; the Relaunch fields as for revive. */
   'session.handoff': z.object({ sessionId: z.string(), toAccountId: z.string() }).extend(Relaunch),
   /** Start an exited worker or supervisor session again on its own account, resuming its conversation (ADR-008). */
@@ -234,6 +270,9 @@ export interface RpcResults {
   'session.resize': { ok: true };
   'session.snapshot': TermSnapshot;
   'session.screen': { text: string };
+  'browser.hold': { held: boolean };
+  /** `open: false`: no browser runs. Else the tab in front: its address, title and its content as an accessibility tree, cut at 20,000 characters (`cut`). */
+  'browser.look': { open: boolean; url?: string; title?: string; text?: string; cut?: boolean; tabs?: number };
   'session.handoff': SessionInfo;
   'session.revive': SessionInfo;
   'session.update': SessionInfo;
@@ -260,6 +299,14 @@ export const HubToNode = z.discriminatedUnion('t', [
   z.object({ t: z.literal('rpc'), id: z.number(), method: z.string(), params: z.unknown() }),
   z.object({ t: z.literal('term.sub'), sessionId: z.string() }),
   z.object({ t: z.literal('term.unsub'), sessionId: z.string() }),
+  /**
+   * Somebody watches a session's browser, or the last one left (W-2): between the two the node sends `view.state` and
+   * picture frames of the tab in front, each new one in place of one not yet sent. `view.input`: the owner's hand, which
+   * the node obeys only while the owner holds that browser (`browser.hold`). Sent only to a node whose hello has `views`.
+   */
+  z.object({ t: z.literal('view.sub'), sessionId: z.string() }),
+  z.object({ t: z.literal('view.unsub'), sessionId: z.string() }),
+  z.object({ t: z.literal('view.input'), sessionId: z.string(), ev: ViewInputMsg }),
   /** The answer to `digest.ask`: the text Claude Code adds to her conversation, or null for nothing (A-17). */
   z.object({ t: z.literal('digest'), id: z.number(), text: z.string().nullable() }),
 ]);
@@ -271,6 +318,10 @@ export const BrowserToHub = z.discriminatedUnion('t', [
   z.object({ t: z.literal('detach'), sessionId: z.string() }),
   z.object({ t: z.literal('input'), sessionId: z.string(), data: z.string() }),
   z.object({ t: z.literal('resize'), sessionId: z.string(), cols: z.number().int(), rows: z.number().int() }),
+  /** Watch a session's browser, stop watching it, and the owner's hand in it while they hold it (W-2, ADR-040). */
+  z.object({ t: z.literal('view.attach'), sessionId: z.string() }),
+  z.object({ t: z.literal('view.detach'), sessionId: z.string() }),
+  z.object({ t: z.literal('view.input'), sessionId: z.string(), ev: ViewInputMsg }),
   /** Answered with `pong` on the same socket: a page cannot see the pings below it, and an answer over http says nothing of this socket. */
   z.object({ t: z.literal('ping') }),
 ]);
@@ -329,5 +380,8 @@ export type HubToBrowser =
   | ({ t: 'rules' } & Rules)
   | ({ t: 'term.snapshot' } & TermSnapshot)
   | { t: 'term.error'; sessionId: string; message: string }
+  /** What a watched browser shows, and why it cannot be watched (W-2). Picture frames come as binary (view.ts). Only a browser gets them. */
+  | ViewState
+  | { t: 'view.error'; sessionId: string; message: string }
   | { t: 'error'; message: string }
   | { t: 'pong' };

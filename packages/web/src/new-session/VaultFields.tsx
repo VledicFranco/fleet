@@ -1,10 +1,11 @@
-// The New session dialog's vault part (ADR-010): which secrets the session may read, and whether it gets a browser
-// (none, isolated, or a named profile that keeps its logins). Nothing here is remembered between sessions: a grant is
-// the owner's decision each time (UX rule 9).
+// The New session dialog's vault part (ADR-010): which secrets the session may read, and which browser it works in:
+// its own, which keeps nothing; a named profile that keeps its logins; or, picked from those that run on that computer,
+// another session's (W-2, ADR-040). Nothing here is remembered between sessions: a grant is the owner's decision each
+// time (UX rule 9).
 import { useEffect, useState } from 'react';
-import type { VaultEntry } from '@fleet/protocol';
-import { ui, vault, type BrowserProfile } from '../data/index.ts';
-import { ownSecrets, PageLink, profilesOn, type BrowserChoice } from '../kit/index.ts';
+import type { SessionInfo, VaultEntry } from '@fleet/protocol';
+import { sessionName, ui, vault, type BrowserProfile } from '../data/index.ts';
+import { ownSecrets, PageLink, profilesOn, sharable, type BrowserChoice } from '../kit/index.ts';
 
 /** The secrets (null: the vault could not be read) and browser profiles to offer, read once when the dialog opens. */
 export function useVaultChoices(): { secrets: VaultEntry[] | null; profiles: BrowserProfile[] } {
@@ -20,15 +21,17 @@ export function useVaultChoices(): { secrets: VaultEntry[] | null; profiles: Bro
 }
 
 const BROWSER_MODES: Array<{ mode: BrowserChoice['mode']; label: string }> = [
-  { mode: 'none', label: 'None' },
-  { mode: 'isolated', label: 'Isolated' },
+  { mode: 'own', label: 'Its own' },
   { mode: 'profile', label: 'Profile' },
+  { mode: 'shared', label: 'Shared' },
 ];
 
-export function VaultFields({ nodeId, nodeName, available, profiles, secrets, setSecrets, browser, setBrowser }: {
+export function VaultFields({ nodeId, nodeName, available, profiles, sessions, secrets, setSecrets, browser, setBrowser }: {
   nodeId: string; nodeName: string; available: VaultEntry[] | null; profiles: BrowserProfile[];
+  /** The fleet's sessions: those on that computer with a browser of their own can be shared with. */ sessions: readonly SessionInfo[];
   secrets: string[]; setSecrets: (s: string[]) => void; browser: BrowserChoice; setBrowser: (b: BrowserChoice) => void;
 }) {
+  const hosts = sharable(sessions, nodeId), joined = browser.mode === 'shared' ? hosts.find((s) => s.id === browser.join) : undefined;
   const toggle = (name: string) => setSecrets(secrets.includes(name) ? secrets.filter((n) => n !== name) : [...secrets, name]);
   const onNode = profilesOn(profiles, nodeId);
   const profileName = browser.mode === 'profile' ? browser.name : '';
@@ -55,11 +58,13 @@ export function VaultFields({ nodeId, nodeName, available, profiles, secrets, se
         </div>
       )}
       <div className="field">
-        <span className="field-label">Browser <span className="optional">optional</span></span>
+        <span className="field-label">Browser</span>
         <div className="pills" role="radiogroup" aria-label="Browser">
-          {BROWSER_MODES.map((m) => (
+          {/* Shared is offered only where there is a browser to share: picked, never typed (UX rule 6). */}
+          {BROWSER_MODES.filter((m) => m.mode !== 'shared' || hosts.length > 0 || browser.mode === 'shared').map((m) => (
             <button key={m.mode} type="button" role="radio" aria-checked={browser.mode === m.mode} className={`pill${browser.mode === m.mode ? ' on' : ''}`}
-              onClick={() => setBrowser(m.mode === 'profile' ? { mode: 'profile', name: profileName || onNode.find((p) => !p.inUse)?.name || '' } : { mode: m.mode })} data-testid={`ns-browser-${m.mode}`}>
+              onClick={() => setBrowser(m.mode === 'profile' ? { mode: 'profile', name: profileName || onNode.find((p) => !p.inUse)?.name || '' }
+                : m.mode === 'shared' ? { mode: 'shared', join: joined?.id ?? hosts[0]?.id ?? '' } : { mode: 'own' })} data-testid={`ns-browser-${m.mode}`}>
               {m.label}
             </button>
           ))}
@@ -70,9 +75,17 @@ export function VaultFields({ nodeId, nodeName, available, profiles, secrets, se
             </>
           )}
         </div>
-        <span className="field-hint">
-          {browser.mode === 'none' && 'A browser the session drives with Playwright, on that computer.'}
-          {browser.mode === 'isolated' && 'A fresh browser that keeps nothing when the session ends.'}
+        {browser.mode === 'shared' && hosts.length > 0 && (
+          <div className="pills" role="radiogroup" aria-label="Whose browser" data-testid="ns-browser-hosts">
+            {hosts.map((s) => (
+              <button key={s.id} type="button" role="radio" aria-checked={s.id === browser.join} className={`pill${s.id === browser.join ? ' on' : ''}`} title={s.browsing?.site ? `Now on ${s.browsing.site}` : undefined}
+                onClick={() => setBrowser({ mode: 'shared', join: s.id })} data-testid={`ns-browser-join-${s.name}`}>{sessionName(s)}{s.browsing?.site ? <small className="ns-site"> · {s.browsing.site}</small> : null}</button>
+            ))}
+          </div>
+        )}
+        <span className="field-hint" data-testid="ns-browser-hint">
+          {browser.mode === 'own' && 'A browser of its own, on that computer. It keeps nothing when the session ends.'}
+          {browser.mode === 'shared' && (joined ? <>It works in {sessionName(joined)}'s browser on {nodeName}: the same tabs and logins. You can watch both there.</> : 'That session no longer runs there. Pick another, or give it its own.')}
           {browser.mode === 'profile' && <>Keeps its logins in this profile on {nodeName}. Sign in once by hand on that computer's screen; later sessions reuse it.</>}
         </span>
       </div>

@@ -2,6 +2,7 @@
 // handed to the part of the daemon that does it (a task's done-check to check.ts, read-only). An unknown method, or a refusal, comes back to the hub as an error.
 import type { AccountInfo, Asked, NodeToHub, RpcMethod, RpcParams, SessionInfo, SpawnParams, WorkdirItem, WorktreeFate } from '@fleet/protocol';
 import { RpcMethods } from '@fleet/protocol';
+import type { SessionBrowsers } from '../browser/index.ts';
 import type { ManagedSession } from '../session/index.ts';
 import { WorktreeRefusal } from '../workdirs/index.ts';
 import { checkFile } from './check.ts';
@@ -24,6 +25,8 @@ export interface RpcTarget {
   /** The main checkout a worktree from that (resolved) folder would be made in, or why none can be (N-7); `given`: as the hub wrote it. */
   repositoryOf(cwd: string, given?: string): Promise<string>;
   update(release: string, drainMs?: number, humanActiveMs?: number): { started: boolean; reason?: string };
+  /** The sessions' browsers (ADR-040): the owner's hold, and the page in front as text. */
+  readonly browsers: Pick<SessionBrowsers, 'hold' | 'look'>;
 }
 
 /**
@@ -64,7 +67,7 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
   if (!schema) throw new Error(`unknown method ${method}`);
   const p = schema.parse(raw) as Record<string, unknown> & { sessionId: string; accountId: string };
   // A reader's session holds other people's words and is nobody's to read or type into: it can only be ended.
-  if (method.startsWith('session.') && method !== 'session.spawn' && method !== 'session.kill' && p.sessionId && d.session(p.sessionId).sealed) throw new Error('that session is Fleet\'s own reader: it cannot be opened');
+  if ((method.startsWith('session.') || method.startsWith('browser.')) && method !== 'session.spawn' && method !== 'session.kill' && p.sessionId && d.session(p.sessionId).sealed) throw new Error('that session is Fleet\'s own reader: it cannot be opened');
   switch (method) {
     case 'session.spawn': return d.spawn(p as unknown as SpawnParams);
     case 'session.kill': { const s = d.session(p.sessionId); await s.stop(); return { ok: true }; }
@@ -80,6 +83,8 @@ export async function dispatchRpc(d: RpcTarget, method: RpcMethod, raw: unknown)
     case 'session.resize': d.session(p.sessionId).resize(Number(p.cols), Number(p.rows)); return { ok: true };
     case 'session.snapshot': { const s = d.session(p.sessionId); return { sessionId: s.id, ...(await s.mirror.snapshot()) }; }
     case 'session.screen': return { text: await d.session(p.sessionId).screen(Boolean(p.scrollback)) };
+    case 'browser.hold': return d.browsers.hold(d.session(p.sessionId).id, p.on === true);
+    case 'browser.look': return d.browsers.look(d.session(p.sessionId).id);
     case 'session.handoff': return d.handoff(p as unknown as RpcParams<'session.handoff'>);
     case 'session.revive': return d.revive(p as unknown as RpcParams<'session.revive'>);
     case 'session.update': {

@@ -1,10 +1,11 @@
 // One session's page: what it asks (Asks.tsx), its live terminal, the composer (Composer.tsx) and key bar (KeyBar.tsx), the grant (what Lysica may do)
-// and account controls, its browser and granted secrets, and the session's events.
+// and account controls, its browser (the chip that is live while it is open, and the picture beside the terminal: browser/) and granted secrets, and the session's events.
 import { useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { promptRefusal } from '@fleet/protocol/browser';
 import { del, errorText, give, named, post, sessionName } from '../data/index.ts';
-import { askedBy, baseName, browserLabel, canTake, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, moveFirst, SessionTakes, shortPath, StateBadge, stuckOnUsage, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
+import { BrowserChip, BrowserView, PaneSwitch, usePane, type Pane } from '../browser/index.ts';
+import { askedBy, baseName, canTake, closePanel, COPY_GOES, domainShown, DomainTag, EventList, forgetSession, Icon, moveFirst, SessionTakes, shortPath, StateBadge, stuckOnUsage, ToneIcon, useFleet, useMedia, type DomainShown } from '../kit/index.ts';
 import { isLysica, useLysica } from '../lysica/index.ts';
 import { Asks } from './Asks.tsx';
 import { Composer } from './Composer.tsx';
@@ -25,6 +26,7 @@ export function SessionView({ id }: { id: string }) {
   const box = useHasBox(s);
   const [link, setLink] = useState<string | null>(null);
   const enterTerminal = useRef(() => undefined as void);
+  const pane = usePane(s, fleet.sessions);
   if (!s) {
     return (
       <div className="card empty">
@@ -44,7 +46,7 @@ export function SessionView({ id }: { id: string }) {
   const asks = promptRefusal(s);
   return (
     <div>
-      <Header s={s} online={online} suggestions={suggestions.length} cardAsks={askedBy(fleet.cards).get(s.id) ?? null} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} domain={domainShown(s, fleet.domains)} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})`, free: free.includes(a) }))} first={moveFirst(s, fleet.accounts)} />
+      <Header s={s} pane={pane} online={online} suggestions={suggestions.length} cardAsks={askedBy(fleet.cards).get(s.id) ?? null} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} domain={domainShown(s, fleet.domains)} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})`, free: free.includes(a) }))} first={moveFirst(s, fleet.accounts)} />
 
       {!online && live && (
         <div className="banner" data-testid="session-offline">
@@ -54,7 +56,8 @@ export function SessionView({ id }: { id: string }) {
       <Asks s={s} online={online} node={node?.name ?? 'this computer'} account={account?.name ?? s.accountId} stuck={stuckOnUsage(s, fleet.accounts, fleet.sessions)} suggestions={suggestions} asks={asks} link={link} />
       <FirstPrompt s={s} />
 
-      <div className="session-main">
+      <div className={`session-main${pane.open ? ` with-browser${pane.wide ? ' browser-wide' : ''}` : ''}`}>
+        <PaneSwitch session={s} pane={pane} />
         <div className="session-term">
           <TerminalPane sessionId={s.id} cols={s.cols} rows={s.rows} title={`${baseName(s.cwd)} — ${sessionName(s)}`} ended={!live} onLogin={s.role === 'login' ? setLink : undefined} enterRef={enterTerminal} />
           {(live || box) && (
@@ -64,6 +67,7 @@ export function SessionView({ id }: { id: string }) {
             </div>
           )}
         </div>
+        {pane.open && <BrowserView key={s.id} session={s} onClose={() => pane.show(false)} wide={pane.wide} onWide={pane.setWide} />}
         <aside className="session-side">
           <LastAnswer key={s.id} s={s} />
           <div className="card">
@@ -91,7 +95,7 @@ function StopLysica({ busy, stop }: { busy: boolean; stop: () => void }) {
 /** A secret the session may read, by its name. */
 const secret = (n: string) => <span key={n} className="chip mono name" data-testid="session-secret">{n}</span>;
 
-function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domain, others, first }: { s: SessionInfo; online: boolean; suggestions: number; /** What it asks by a decision card (H-9). */ cardAsks: string | null; nodeName: string; accountName: string; domain: DomainShown | null; others: { id: string; label: string; /** It can take the session on now. */ free: boolean }[]; /** What «Move to» says first. */ first: string }) {
+function Header({ s, pane, online, suggestions, cardAsks, nodeName, accountName, domain, others, first }: { s: SessionInfo; /** Whether its browser shows, and the button that says so. */ pane: Pane; online: boolean; suggestions: number; /** What it asks by a decision card (H-9). */ cardAsks: string | null; nodeName: string; accountName: string; domain: DomainShown | null; others: { id: string; label: string; /** It can take the session on now. */ free: boolean }[]; /** What «Move to» says first. */ first: string }) {
   const [handoffTo, setHandoffTo] = useState(''), free = others.some((a) => a.free);
   const { accounts } = useFleet();
   /** The account it ran on before this one. */
@@ -128,11 +132,7 @@ function Header({ s, online, suggestions, cardAsks, nodeName, accountName, domai
             {s.state !== 'exited' && <SessionTakes id={s.id} />}
             {s.permissionMode && s.permissionMode !== 'default' && <span data-testid="session-mode">{MODES.find((m) => m.value === s.permissionMode)?.label ?? s.permissionMode}</span>}
             {movedFrom !== null && <span data-testid="session-moved">moved from <b className="name">{movedFrom}</b></span>}
-            {browserLabel(s.browser) !== null && (
-              <span title={s.browser?.profile ? `A browser with the profile ${s.browser.profile}: it keeps its logins on ${nodeName}` : 'A browser that keeps nothing when the session ends'} data-testid="session-browser" data-profile={s.browser?.profile ?? ''}>
-                <Icon name="globe" size={13} /><span className="chip name">{s.browser?.profile ? `browser: ${s.browser.profile}` : 'isolated browser'}</span>
-              </span>
-            )}
+            <BrowserChip session={s} node={nodeName} pane={pane} />
             {s.secrets?.length ? (
               <span className="chips" title="Vault secrets this session may read" data-testid="session-secrets">
                 <span className="lead"><Icon name="key" size={13} />{secret(s.secrets[0])}</span>{s.secrets.slice(1).map(secret)}

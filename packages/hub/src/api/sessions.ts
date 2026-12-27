@@ -1,4 +1,4 @@
-// The session routes: spawn (with vault secrets and a browser, ADR-010, or in a worktree of its own, ADR-025; once for an id
+// The session routes: spawn (with vault secrets and a browser, ADR-010, its own or one it joins, ADR-040, or in a worktree of its own, ADR-025; once for an id
 // its sender gave it, starts.ts), read, kill,
 // forget, trust (owner only), prompt (or a suggestion), keys, interrupt, answer, the question it asks, screen, events, wait,
 // handoff, grant and auto-rotate (owner only). Every supervisor write goes through arbitration first, and every write is
@@ -10,7 +10,7 @@ import { keysCanAnswer, keysToData, keysWrittenDown, NAME_BY_SUPERVISOR, Pending
 import { HttpError } from '../errors.ts';
 import { LYSICA_TRUSTED, outcome, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
-import { answerRefusal, browserAsked, grantRefusal, handoffRefusal, heldSecretsRefusal, keysRefusal, NO_CHOICE, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest, writtenDown } from '../rules/index.ts';
+import { answerRefusal, browserAsked, grantRefusal, handoffRefusal, heldSecretsRefusal, joinRefusal, keysRefusal, NO_CHOICE, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest, writtenDown } from '../rules/index.ts';
 import { countUnfilteredRead, guard, limitParam, mustSession, mustTakePrompt, refs, shadowGate, str, supervisorsWords } from './common.ts';
 import { stopSession, type TaskRunner } from '../tasks/index.ts';
 import { Answers } from './answers.ts';
@@ -91,6 +91,13 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     const profile = wants.browser?.profile ?? null;
     const closed = profile === null ? null : profileRefusal(c.actor, profile, hub.db.profiles.get(nodeId, profileKey(profile)), hub.commander());
     if (closed) throw new HttpError(closed.status, closed.error);
+    // One that works in another session's browser (ADR-040) holds no profile of its own: that session does. It reports that
+    // browser's profile, and who chose to put it there is on record as for a profile of its own (`chosen`), so a relaunch
+    // of it is judged as one of a session with that profile is (Hub.relaunchRefused).
+    const host = wants.browser?.join === undefined ? undefined : hub.sessions.get(wants.browser.join);
+    const joined = wants.browser?.join === undefined ? null : joinRefusal(c.actor, host, nodeId, hub.views.can(nodeId), (p) => hub.db.profiles.get(nodeId, profileKey(p)), hub.commander());
+    if (joined) throw new HttpError(joined.status, joined.error);
+    const chosen = host?.browser?.profile ?? profile;
     const lock = profile === null ? null : `${nodeId}\u0000${profileKey(profile)}`;
     const holder = profileHolder(hub.sessions.values(), nodeId, profile);
     if (holder || (lock && starting.has(lock))) throw new HttpError(409, `the browser profile ${profile} is in use by ${holder ? `session ${holder}` : 'a session starting'} on that node`);
@@ -108,8 +115,8 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
       // A named profile's spawn gets an id the node keeps with the session, and its chooser is recorded under that id
       // before the node is asked: only the session carrying it takes that chooser (ADR-010 §7). Written before the lock
       // is taken, so a write that fails holds nothing. A worktree's spawn has one too: it can be long under way (caps.ts).
-      const spawnId = given ?? spent?.spawnId ?? (profile === null && !worktree ? undefined : crypto.randomUUID());
-      if (spawnId && profile !== null) hub.db.profiles.pending(spawnId, nodeId, by, Date.now() + unsureMs);
+      const spawnId = given ?? spent?.spawnId ?? (chosen === null && !worktree ? undefined : crypto.randomUUID());
+      if (spawnId && chosen !== null) hub.db.profiles.pending(spawnId, nodeId, by, Date.now() + unsureMs);
       if (lock) starting.add(lock);
       let s;
       try {
@@ -127,7 +134,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
         if (e instanceof HttpError && e.unsent) {
           spent?.refused();
           if (lock) starting.delete(lock);
-          if (spawnId && profile !== null) hub.db.profiles.settled(spawnId);
+          if (spawnId && chosen !== null) hub.db.profiles.settled(spawnId);
         } else {
           unsure = true;
           if (lock) setTimeout(() => starting.delete(lock), unsureMs).unref();
@@ -138,11 +145,11 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
       if (lock) starting.delete(lock);
       started = s;
       // The spawn is recorded first: a grant that fails to bind (its reads then fail closed) still leaves the session on record.
-      hub.audit(c.actor, 'spawn', refs(s), { cwd: s.cwd, account: acc.name, autoPicked: !c.body.accountId, model: s.model, permissionMode: s.permissionMode, ...(wants.browser ? { browser: wants.browser.profile } : {}), ...(s.worktree ? { branch: s.worktree.branch } : {}) });
+      hub.audit(c.actor, 'spawn', refs(s), { cwd: s.cwd, account: acc.name, autoPicked: !c.body.accountId, model: s.model, permissionMode: s.permissionMode, ...(wants.browser ? { browser: wants.browser.profile } : {}), ...(host ? { join: host.id } : {}), ...(s.worktree ? { branch: s.worktree.branch } : {}) });
       // A profile's first use puts it on record, closed to agents until the owner opens it; who chose it for this session
       // decides whether the hub may start it there again once the owner closes it (Hub.relaunchRefused).
-      if (profile !== null) {
-        hub.db.profiles.ensure(nodeId, profileKey(profile), profile);
+      if (profile !== null) hub.db.profiles.ensure(nodeId, profileKey(profile), profile);
+      if (chosen !== null) {
         hub.db.profiles.chose(s.id, nodeId, by);
         hub.db.profiles.settled(spawnId!);
       }

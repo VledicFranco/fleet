@@ -3,8 +3,8 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 
 export type Dialog =
   | null
-  /** `profile`: the browser it starts with, to log in there. */
-  | { kind: 'new-session'; nodeId?: string; profile?: string }
+  /** `profile`: the browser it starts with, to log in there. `join`: the session whose browser it starts in (W-2). */
+  | { kind: 'new-session'; nodeId?: string; profile?: string; join?: string }
   | { kind: 'add-account'; nodeId?: string }
   | { kind: 'shortcuts' }
   /** Add a secret (no name) or replace one. The value lives only in the dialog, never here. */

@@ -27,18 +27,33 @@ function runCommand(command, input, timeoutMs = 5000) {
  */
 const limitOf = (event, h) => (h.timeout ?? (event === 'UserPromptSubmit' ? 30 : 600)) * 1000;
 
-/** Runs an event's hooks; answers with what its commands that succeeded printed. */
-async function fireHook(event, extra = {}) {
+/**
+ * Whether a group of hooks is for this tool, as Claude Code reads its `matcher` (https://code.claude.com/docs/en/hooks, read 2026-12-26): none, an empty one
+ * or `*` is every tool; one of only letters, digits, `_`, `-`, spaces, `,` and `|` is a name, or a list of names, compared whole; any other is a regular
+ * expression, tested anywhere in the name.
+ */
+function forTool(matcher, tool) {
+  if (tool === undefined || matcher === undefined || matcher === '' || matcher === '*') return true;
+  if (/^[\w\- ,|]+$/.test(matcher)) return matcher.split(/[,|]/).map((s) => s.trim()).includes(tool);
+  try { return new RegExp(matcher).test(tool); } catch { return false; }
+}
+
+/**
+ * Runs an event's hooks, one after the other, each waited for; answers with what its commands that succeeded printed. `answers`: what its HTTP
+ * hooks answered, each a JSON object (Claude Code reads a decision from it; one that answers nothing, or is cut off at its limit, decides nothing).
+ */
+async function fireHook(event, extra = {}, answers = []) {
   const groups = settings.hooks?.[event];
   const printed = [];
   if (!Array.isArray(groups)) return printed;
   const payload = { session_id: sessionId, transcript_path: transcriptPath, cwd, hook_event_name: event, permission_mode: S.mode, ...extra };
   const body = JSON.stringify(payload);
   for (const g of groups) {
+    if (!forTool(g?.matcher, extra.tool_name)) continue;
     for (const h of g?.hooks ?? []) {
       try {
         if (h.type === 'http' && h.url) {
-          await fetch(h.url, { method: 'POST', headers: { 'content-type': 'application/json', ...(h.headers || {}) }, body, signal: AbortSignal.timeout(limitOf(event, h)) }).then((r) => r.text()).catch(() => {});
+          await fetch(h.url, { method: 'POST', headers: { 'content-type': 'application/json', ...(h.headers || {}) }, body, signal: AbortSignal.timeout(limitOf(event, h)) }).then((r) => r.text()).then((t) => { const j = JSON.parse(t); if (j && typeof j === 'object') answers.push(j); }).catch(() => {});
         } else if (h.type === 'command' && h.command) {
           const { code, out } = await runCommand(h.command, body, limitOf(event, h));
           if (code === 0 && out) printed.push(out);

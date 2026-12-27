@@ -4,6 +4,7 @@
 // the session's first record, whether the computer has room for it, and whether a new session
 // may start (before a worktree's git works and again after it, N-7) or an exited one start again.
 import { profileKey, type SessionBrowser, type SessionInfo, type SessionWorktree, type SpawnParams } from '@fleet/protocol';
+import { HOLD_HOOK_TIMEOUT_S, type BrowserEntry } from '../browser/index.ts';
 import type { LaunchExtras, ResolvedLaunch, VaultGrant } from '../session/index.ts';
 
 /** How to run the `fleet` MCP server: this node binary, tsx, and the server's entry file. */
@@ -12,9 +13,6 @@ export interface McpCommand { node: string; tsx: string; main: string }
 /** One `fleet` server entry of an --mcp-config. */
 export interface McpEntry { command: string; args: string[]; env: Record<string, string>; alwaysLoad: boolean }
 
-/** The `playwright` server entry: it inherits the session's environment, so it has no `env` of its own. */
-export interface BrowserEntry { command: string; args: string[] }
-
 /**
  * The `fleet` MCP server run with `cmd`, talking to `hubUrl` with the supervisor's API token. Its tools load with her
  * conversation (`alwaysLoad`: «Exempt a server from deferral», https://code.claude.com/docs/en/mcp, read 2026-12-20), so
@@ -22,16 +20,6 @@ export interface BrowserEntry { command: string; args: string[] }
  */
 export function fleetServer(cmd: McpCommand, hubUrl: string, apiToken: string): McpEntry {
   return { command: cmd.node, args: ['--import', cmd.tsx, cmd.main], env: { FLEET_HUB_URL: hubUrl, FLEET_API_TOKEN: apiToken }, alwaysLoad: true };
-}
-
-/**
- * `@playwright/mcp` run by this node binary: a persistent profile (`profileDir`) or an isolated one (null), and the
- * browser FLEET_BROWSER names, if any (ADR-010).
- */
-export function playwrightServer(cmd: { node: string; cli: string }, profileDir: string | null, browser?: string | null): BrowserEntry {
-  const args = [cmd.cli, ...(profileDir ? ['--user-data-dir', profileDir] : ['--isolated'])];
-  if (browser) args.push('--browser', browser);
-  return { command: cmd.node, args };
 }
 
 /** What a spawn (or a revive or handoff with newer values) saves with the session. */
@@ -46,7 +34,7 @@ export function launchExtras(
     x.allowedTools = ['mcp__fleet'];
   }
   if (p.appendSystemPrompt) x.appendSystemPrompt = p.appendSystemPrompt;
-  if (p.browser) x.browser = { profile: p.browser.profile };
+  if (p.browser) x.browser = { profile: p.browser.profile, ...(p.browser.join ? { join: p.browser.join } : {}) };
   if (p.vault) x.vault = { token: p.vault.token, names: [...p.vault.names] };
   return Object.keys(x).length ? x : undefined;
 }
@@ -80,16 +68,20 @@ export function vaultUrlFor(hubUrl: string): string {
  * One start's launch: the saved extras with the `playwright` server added for a browser (`browserServer` builds it
  * for the code that runs now, so a resume after an update gets this release's paths), the vault paragraph appended to
  * the charter, the vault grant (its token, and `vaultUrl`) as variables for this session alone, and Claude Code's own
- * notes switched off for a supervisor.
+ * notes switched off for a supervisor. `browserAsked`: the browser is one the session was started with by request (a
+ * profile, an isolated one asked for, another session's): its tools are allowed without a question, as before ADR-040.
+ * The one every session gets by itself is not: it is a way out to any site and in to this computer's own ports, so its
+ * first use is asked as the session's permission mode says, like any other tool's, and the hook that waits for the
+ * owner's hold is there either way.
  */
-export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser) => BrowserEntry, vaultUrl = ''): ResolvedLaunch {
+export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser) => BrowserEntry, vaultUrl = '', browserAsked = false): ResolvedLaunch {
   const out: ResolvedLaunch = { env: {} };
   // Claude Code keeps no copy of what a reader is given: no transcript, no pasted text, no history.
   if (x.sealed) return { env: { CLAUDE_CODE_SKIP_PROMPT_HISTORY: '1' }, sealed: true };
   const servers = { ...((x.mcpConfig as { mcpServers?: Record<string, unknown> } | undefined)?.mcpServers ?? {}) };
-  if (x.browser) servers.playwright = browserServer(x.browser);
+  if (x.browser) { servers.playwright = browserServer(x.browser); out.holdHookS = HOLD_HOOK_TIMEOUT_S; }
   if (Object.keys(servers).length) out.mcpConfig = { ...x.mcpConfig, mcpServers: servers };
-  const tools = [...(x.allowedTools ?? []), ...(x.browser ? ['mcp__playwright'] : [])];
+  const tools = [...(x.allowedTools ?? []), ...(x.browser && browserAsked ? ['mcp__playwright'] : [])];
   if (tools.length) out.allowedTools = [...new Set(tools)];
   const prompt = [x.appendSystemPrompt, x.vault ? vaultPrompt(x.vault.names) : ''].filter(Boolean).join('\n\n');
   if (prompt) out.appendSystemPrompt = prompt;
@@ -112,22 +104,25 @@ export function newSessionInfo(p: SpawnParams, o: { id: string; nodeId: string; 
     model: p.model ?? null, permissionMode: p.permissionMode ?? null, role: p.role, state: 'spawning', gate: null,
     createdAt: o.at, updatedAt: o.at, cols: p.cols ?? 120, rows: p.rows ?? 36, autoRotate: p.autoRotate ?? false,
     grant: p.grant ?? 'observe', previousAccounts: [], lastMessage: null, lastPrompt: null, limitHit: null, preview: '',
-    ...(p.browser ? { browser: { profile: p.browser.profile } } : {}),
+    ...(p.browser ? { browser: { profile: p.browser.profile, ...(p.browser.join ? { join: p.browser.join } : {}) } } : {}),
     ...(p.vault ? { secrets: [...p.vault.names] } : {}),
     ...(p.spawnId ? { spawnId: p.spawnId } : {}),
     ...(o.worktree ? { worktree: o.worktree } : {}),
   };
 }
 
+/** The profile a session's own browser keeps: none for one that works in another session's (ADR-040), which reports that one's. */
+export const ownProfile = (b: SessionBrowser | null | undefined): string | null => (b && !b.join ? b.profile : null);
+
 /**
  * The live session (other than `exceptId`) that holds a browser profile (one live session per profile per node,
- * ADR-010), if any.
+ * ADR-010), if any. A session that joined another's browser holds none.
  */
 export function profileHolder(profile: string | null | undefined, sessions: Iterable<{ info: SessionInfo; running: boolean }>, exceptId?: string): SessionInfo | null {
   if (!profile) return null;
   const key = profileKey(profile);
   for (const s of sessions) {
-    const held = s.info.browser?.profile;
+    const held = ownProfile(s.info.browser);
     if (s.running && s.info.id !== exceptId && held && profileKey(held) === key) return s.info;
   }
   return null;
@@ -151,6 +146,8 @@ export function roomRefusal(role: SessionInfo['role'], sessions: Iterable<{ plac
  */
 export function spawnRefusal(p: Pick<SpawnParams, 'accountId' | 'role' | 'browser'>, o: {
   account: { name: string; status: string } | null; shuttingDown: boolean; noRoom: string | null; profileHeldBy?: string | null; settling?: string | null;
+  /** Why the browser it asks to work in cannot be joined (ADR-040), in plain words. */
+  joinRefused?: string | null;
 }): string | null {
   if (o.shuttingDown) return 'node is shutting down';
   if (!o.account) return `no account ${p.accountId}`;
@@ -158,6 +155,7 @@ export function spawnRefusal(p: Pick<SpawnParams, 'accountId' | 'role' | 'browse
     if (o.account.status === 'needs-login') return `account ${o.account.name} needs login`;
     if (o.noRoom) return o.noRoom;
   }
+  if (o.joinRefused) return o.joinRefused;
   if (o.profileHeldBy) return `browser profile ${p.browser?.profile} is in use by session ${o.profileHeldBy}`;
   if (o.settling) return `its folder is inside the worktree ${o.settling}, which is being removed`;
   return null;

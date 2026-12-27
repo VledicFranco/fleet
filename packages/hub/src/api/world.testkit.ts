@@ -79,19 +79,20 @@ export async function world(shared?: string, release: string | null = null, vaul
     ws.on('error', () => undefined);
   });
   /**
-   * A stand-in node with one session in `state`; it answers every RPC (but those in `hold`, kept in `held` with their ids to answer by hand) and remembers the calls, and the digests it is sent (`told`).
+   * A stand-in node with one session in `state`; it answers every RPC (but those in `hold`, kept in `held` with their ids to answer by hand) and remembers the calls, the digests it is sent (`told`) and what else it is told (`heardOf`: who watches a browser, the owner's hand in it); `bytes` sends a binary frame.
    * `hello` adds to its hello (its release, a keeper), `results` answers a method, `refuse` refuses one (its error, or
    * that and the owner's telling, `ownerError`), `accounts` are its accounts.
    * It is given once the hub has its inventory (sent after `before`); `heard` waits for the hub to take all it sent since,
    * `left` for its link to be closed there.
    */
-  type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; held: Array<{ method: string; id: number }>; told: Array<{ id: number; text: string | null }>; welcome: Record<string, unknown>; session(st: SessionInfo['state'], extra?: Partial<SessionInfo>): void; send(m: Record<string, unknown>): void; forget(): void; removed(): void; close(): void; heard(): Promise<void>; left(): Promise<void> };
+  type StandIn = { calls: Array<{ method: string; params: Record<string, unknown> }>; held: Array<{ method: string; id: number }>; told: Array<{ id: number; text: string | null }>; heardOf: Array<Record<string, unknown>>; bytes(raw: Uint8Array): void; welcome: Record<string, unknown>; session(st: SessionInfo['state'], extra?: Partial<SessionInfo>): void; send(m: Record<string, unknown>): void; forget(): void; removed(): void; close(): void; heard(): Promise<void>; left(): Promise<void> };
   const node = (state: SessionInfo['state'], o: { nodeId?: string; autoPong?: boolean; hello?: Record<string, unknown>; results?: Record<string, unknown>; hold?: string[]; refuse?: Record<string, Refusal>; delayMs?: number; accounts?: Array<{ id: string; status: string; usage?: Record<string, unknown> }>; before?: () => Promise<unknown> } = {}) => new Promise<StandIn>((resolve, reject) => {
     const nodeId = o.nodeId ?? 'n1';
     const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/node`, { headers: { authorization: 'Bearer node-token' }, autoPong: o.autoPong ?? true });
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
     const held: Array<{ method: string; id: number }> = [];
     const told: StandIn['told'] = [];
+    const heardOf: StandIn['heardOf'] = [];
     // The hub takes a link's messages one at a time, each to its end, and answers a ping in its turn.
     let [asked, answered] = [0, 0];
     ws.on('pong', () => { answered++; });
@@ -121,7 +122,7 @@ export async function world(shared?: string, release: string | null = null, vaul
           await o.before?.();
           say({ t: 'inventory', accounts, sessions: [info(state)] });
           await heard();
-          resolve({ calls, held, told, heard, left, welcome: m, session: (st, extra = {}) => say({ t: 'session', session: { ...info(st), ...extra } }), send: say,
+          resolve({ calls, held, told, heardOf, bytes: (raw) => ws.send(raw, { binary: true }), heard, left, welcome: m, session: (st, extra = {}) => say({ t: 'session', session: { ...info(st), ...extra } }), send: say,
             forget: () => ws.send(JSON.stringify({ t: 'inventory', accounts, sessions: [] })),
             removed: () => ws.send(JSON.stringify({ t: 'session.removed', sessionId: `s-${nodeId}` })), close: () => ws.close() });
         };
@@ -134,7 +135,7 @@ export async function world(shared?: string, release: string | null = null, vaul
         const result = o.results?.[m.method ?? ''];
         const answer = { t: 'rpc.result', id: m.id, ...(refusal ? { ok: false, ...(typeof refusal === 'string' ? { error: refusal } : refusal) } : (result === undefined && relaunched(m.method ?? '', m.params ?? {})) || { ok: true, result: result === undefined ? { accepted: true } : result }) };
         if (o.delayMs) setTimeout(() => say(answer), o.delayMs); else say(answer);
-      }
+      } else heardOf.push(m as unknown as Record<string, unknown>);
     });
     ws.on('error', () => undefined);
     // A hub that refuses the link fails the test now, instead of leaving it waiting for a welcome that never comes.

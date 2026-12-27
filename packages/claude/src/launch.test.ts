@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildClaudeArgs, buildClaudeEnv, isDefaultConfigDir, buildSessionSettings } from './launch.ts';
+import { BROWSER_TOOLS, buildClaudeArgs, buildClaudeEnv, isDefaultConfigDir, buildSessionSettings } from './launch.ts';
 
 test('per-account config dirs are passed as CLAUDE_CONFIG_DIR; credentials-bearing env is stripped', () => {
   const env = buildClaudeEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'y', CLAUDECODE: '1', CLAUDE_CONFIG_DIR: '/elsewhere', GEMINI_API_KEY: 'g' }, '/data/accounts/acc_1', {}, '/home/me');
@@ -133,4 +133,18 @@ test('authStatus gives the process of its check, by which one that hangs is ende
 test('a session of Fleet is given no suggested prompt: grey words in its box can be taken for a draft of the owner\'s, behind which nothing goes in', () => {
   const s = buildSessionSettings({ hookUrl: 'http://127.0.0.1:1/hook/s', statuslineUrl: 'http://127.0.0.1:1/statusline/s', secret: 'x', nodeBin: '/usr/bin/node' });
   assert.equal(s.promptSuggestionEnabled, false);
+});
+
+test('W-2 AC-3: a session with a browser has a second PreToolUse hook, of its browser\'s tools alone, at its own address and with its own limit; one without has none', () => {
+  const base = { hookUrl: 'http://127.0.0.1:1/hook/s', statuslineUrl: 'http://127.0.0.1:1/statusline/s', secret: 'x', nodeBin: '/usr/bin/node' };
+  const plain = buildSessionSettings(base).hooks as Record<string, Array<{ matcher?: string; hooks: Array<Record<string, unknown>> }>>;
+  assert.equal(plain.PreToolUse.length, 1);
+  const s = buildSessionSettings({ ...base, holdUrl: 'http://127.0.0.1:1/hold/s', holdTimeoutS: 210 }).hooks as typeof plain;
+  assert.deepEqual(s.PreToolUse[0], plain.PreToolUse[0], 'the hook that tells the node of every call is as it was');
+  assert.deepEqual(s.PreToolUse[1], { matcher: '^mcp__playwright__.*', hooks: [{ type: 'http', url: 'http://127.0.0.1:1/hold/s', headers: { Authorization: 'Bearer x' }, timeout: 210 }] });
+  // As Claude Code reads a matcher with other characters than letters, digits, `_`, `-`, `,`, `|` and spaces: a regular expression, tested anywhere in the name.
+  const m = new RegExp(BROWSER_TOOLS);
+  assert.ok(m.test('mcp__playwright__browser_navigate') && m.test('mcp__playwright__browser_click'));
+  for (const other of ['Bash', 'mcp__fleet__fleet_status', 'mcp__playwright', 'xmcp__playwright__browser_click', 'mcp__playwrightx__y']) assert.ok(!m.test(other), other);
+  for (const ev of ['PostToolUse', 'PermissionRequest', 'Stop']) assert.equal(s[ev].length, 1, ev);
 });

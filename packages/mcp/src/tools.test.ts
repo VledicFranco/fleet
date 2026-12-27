@@ -10,10 +10,10 @@ import { FleetClient, registerFleetTools } from './index.ts';
 import { RELEASE_CALL_MS, WAIT_CALL_SLACK_MS, WAIT_MAX_SEC, WORKTREE_SPAWN_CALL_MS } from './tools.ts';
 import { fakeServer, session, state, stubClient, STATUS_ASKS } from './stub.testkit.ts';
 
-test('registers the fifteen supervisor tools', () => {
+test('registers the sixteen supervisor tools', () => {
   const { tools, server } = fakeServer();
   registerFleetTools(server as never, stubClient([], () => ({ status: 200, data: {} })));
-  assert.deepEqual([...tools.keys()].sort(), ['fleet_answer_permission', 'fleet_digest', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_release', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait']);
+  assert.deepEqual([...tools.keys()].sort(), ['fleet_answer_permission', 'fleet_browser_look', 'fleet_digest', 'fleet_handoff', 'fleet_interrupt', 'fleet_keys', 'fleet_kill', 'fleet_last_message', 'fleet_list_sessions', 'fleet_probe_usage', 'fleet_read_screen', 'fleet_release', 'fleet_send_prompt', 'fleet_spawn', 'fleet_status', 'fleet_wait']);
 });
 
 test('a prompt to an observe-only session comes back as a suggestion, a driven one as accepted', async () => {

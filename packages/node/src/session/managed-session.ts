@@ -45,8 +45,8 @@ export interface SessionHost {
   exited(s: ManagedSession): void;
   /** Claude Code would not go on in the conversation it was started in, and ended: starts it in another, and says whether it did. */
   again(s: ManagedSession, why: NonNullable<ReturnType<typeof resumeRefused>>): boolean;
-  /** What a start runs with, from the saved extras: the browser's MCP server and the vault grant added (ADR-010). */
-  launch(extras: LaunchExtras): ResolvedLaunch;
+  /** What a start of `s` runs with, from the saved extras: the browser's MCP server and the vault grant added (ADR-010). */
+  launch(extras: LaunchExtras, s: ManagedSession): ResolvedLaunch;
 }
 
 export class ManagedSession {
@@ -137,7 +137,7 @@ export class ManagedSession {
     let cwdOk = false;
     try { cwdOk = fs.statSync(this.info.cwd).isDirectory(); } catch { /* missing */ }
     if (!cwdOk) throw new Error(`working directory no longer exists: ${this.info.cwd}`);
-    const launch = this.host.launch(this.extras);
+    const launch = this.host.launch(this.extras, this);
     const env = buildClaudeEnv(process.env, this.host.configDirFor(this.info.accountId), launch.env);
     // The PATH the child gets (Windows usually spells it Path).
     const childPath = Object.entries(env).find(([k]) => k.toUpperCase() === 'PATH')?.[1];
@@ -151,6 +151,7 @@ export class ManagedSession {
     const settingsFile = path.join(this.dir, 'settings.json');
     fs.writeFileSync(settingsFile, JSON.stringify(buildSessionSettings({
       hookUrl: `${base}/hook/${this.id}`,
+      ...(launch.holdHookS ? { holdUrl: `${base}/hold/${this.id}`, holdTimeoutS: launch.holdHookS } : {}),
       statuslineUrl: `${base}/statusline/${this.id}`,
       secret: this.secret,
       nodeBin: process.execPath,

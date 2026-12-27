@@ -11,12 +11,12 @@ import { nodePtySpawner, type PtySpawner } from '@fleet/terminal';
 import { claudeVersion } from '@fleet/claude';
 import { startHookReceiver, type HookReceiver } from '../hooks/index.ts';
 import { hello, HubLink, Outbox } from '../link/index.ts';
+import { SessionBrowsers } from '../browser/index.ts';
 import { ResourceWatch, systemReader, type ResourceReader } from '../resources/index.ts';
 import { canaryHealth, ManagedSession, RESTARTED, type LaunchExtras, type SessionHost } from '../session/index.ts';
-import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, roomRefusal, spawnRefusal, vaultUrlFor, workerBegun } from './launch.ts';
-import { browserServer } from './browser.ts';
+import { launchExtras, newSessionInfo, ownProfile, profileHolder, resolveLaunch, roomRefusal, spawnRefusal, vaultUrlFor, workerBegun } from './launch.ts';
 import type { DaemonConfig } from './config.ts';
-import { conversationsOf, goOn } from './conversation.ts';
+import { conversationsOf, goOn, startAgain } from './conversation.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
 import { listWorkdirItems, realPath, resolveCwd, worktreeRefusal, worktreeRepository } from '../workdirs/index.ts';
 import { dropTemps, now, safely } from '../util.ts';
@@ -46,6 +46,7 @@ export class Daemon implements RpcTarget {
   private link: HubLink | null = null;
   private readonly outbox: Outbox;
   private readonly watched = new WatchedTerminals((frame) => this.link?.sendBinary(frame));
+  readonly browsers: SessionBrowsers;
   private readonly sendTimers = new Map<string, NodeJS.Timeout>();
   private readonly lastScannedState = new Map<string, string>();
   private persistTimer: NodeJS.Timeout | null = null;
@@ -73,6 +74,7 @@ export class Daemon implements RpcTarget {
     liveSessions: () => this.liveSessions(),
     noRoom: (role) => this.noRoom(role),
     shuttingDown: () => this.shuttingDown,
+    joinRefused: (join) => this.browsers.joinRefusal(join),
     extras: this.extras,
     sessions: () => this.sessions.values(),
     start: (s, trusted) => this.startSession(s, trusted),
@@ -127,6 +129,8 @@ export class Daemon implements RpcTarget {
       said: (s, fate) => this.send({ t: 'event', event: { at: now(), nodeId: this.nodeId, sessionId: s.id, accountId: s.accountId, kind: 'session.worktree', actor: 'system', data: fate } }),
       saveEvents: () => this.outbox.save(),
     });
+    // The browsers the sessions work in (ADR-040): found, shown to the hub, held by the owner, read as text.
+    this.browsers = new SessionBrowsers(cfg, { sessions: () => this.liveSessions(), browsing: (id, browsing) => this.sessions.get(id)?.set({ browsing }), send: (m) => this.send(m), link: () => this.link });
     this.resources = new ResourceWatch(reader, {
       running: () => [...this.sessions.values()].flatMap((s) => s.place ?? []),
       send: (reading) => this.send({ t: 'resources', reading }),
@@ -145,7 +149,7 @@ export class Daemon implements RpcTarget {
     this.accounts.load(st.accounts);
     this.outbox.load();
     this.worktrees.load();
-    this.hooks = await startHookReceiver((id) => this.sessions.get(id), (id, hook) => this.digests.forStart(id, hook));
+    this.hooks = await startHookReceiver((id) => this.sessions.get(id), (id, hook) => this.digests.forStart(id, hook), (id) => this.browsers.free(id));
     [this.claudeVersion, this.worktreesRefusal] = await Promise.all([claudeVersion(this.cfg.claudeBin), worktreeRefusal()]);
     await Promise.all(this.accounts.list().map((a) => this.accounts.refresh(a.id).catch(() => undefined)));
     // Stopped meanwhile: the data dir is no longer ours, and what the last run saved stays for the next start.
@@ -177,11 +181,12 @@ export class Daemon implements RpcTarget {
     this.recoveryTimer = setInterval(() => this.accounts.recover(), 15_000);
     this.procs.start();
     this.resources.start();
+    this.browsers.start();
     this.link = new HubLink(`${this.cfg.hubUrl.replace(/\/$/, '')}/ws/node`, this.cfg.nodeToken, {
       onOpen: () => this.onHubOpen(),
       onWelcome: () => this.onWelcome(),
       onMessage: (m) => { this.onHubMessage(m).catch((e) => console.error('[fleet-node] hub message failed:', e)); },
-      onClose: () => { this.digests.unlinked(); this.watched.leaveAll(); },
+      onClose: () => { this.digests.unlinked(); this.watched.leaveAll(); this.browsers.leaveAll(); },
     }, this.cfg.heartbeatMs);
     this.link.connect();
   }
@@ -197,6 +202,7 @@ export class Daemon implements RpcTarget {
       if (this.recoveryTimer) clearInterval(this.recoveryTimer);
       this.procs.stop();
       this.resources.stop();
+      this.browsers.stop();
       safely('persist', () => this.flushPersist());
       this.link?.close();
       await Promise.allSettled([this.worktrees.end(), this.accounts.endChecks(), ...[...this.sessions.values()].map((s) => s.stop({ replacing: true }))]);
@@ -257,6 +263,7 @@ export class Daemon implements RpcTarget {
       const s = this.sessions.get(m.sessionId);
       if (s) this.watched.watch(s);
     } else if (m.t === 'term.unsub') this.watched.leave(m.sessionId);
+    else this.browsers.heard(m);
   }
 
   // ================================================================== what the hub may call (rpc.ts)
@@ -326,8 +333,8 @@ export class Daemon implements RpcTarget {
       usage: (s, u) => this.accounts.applyUsage(s.info.accountId, u),
       limit: (s, msg) => this.accounts.markDepleted(s.info.accountId, msg),
       exited: (s) => this.sessionExited(s),
-      again: (s, why) => this.startAgain(s, why),
-      launch: (x) => resolveLaunch(x, (b) => browserServer(this.cfg.dataDir, b, this.cfg.browser), vaultUrlFor(this.cfg.hubUrl)),
+      again: (s, why) => !this.shuttingDown && startAgain(s, why, () => this.accounts.must(s.info.accountId).configDir, this.sessions.values()),
+      launch: (x, s) => resolveLaunch(this.browsers.starts(s.info, x, (patch) => s.set(patch)), (b) => this.browsers.server(s.id, b), vaultUrlFor(this.cfg.hubUrl), x.browser !== undefined),
     };
   }
 
@@ -345,19 +352,6 @@ export class Daemon implements RpcTarget {
     return kept;
   }
 
-  /** In the conversation before the one Claude Code would not go on in, if that is there; where a /clear began that one and nothing was said there, in a new one: its id is in use. */
-  private startAgain(s: ManagedSession, why: 'background' | 'none'): boolean {
-    try {
-      if (this.shuttingDown) return false;
-      const kept = goOn(s, this.accounts.must(s.info.accountId).configDir, this.sessions.values(), why);
-      if (!kept && (why === 'background' || !s.conversations.empty)) return false;
-      if (!kept) s.conversations.begin(crypto.randomUUID());
-      console.error(`[fleet-node] Claude Code would not resume the last conversation of session ${s.info.name} (${why}): ${kept ? 'going on in the one before' : 'beginning a new one'}`);
-      s.start(kept);
-      return true;
-    } catch { return false; } // ended then, as it is
-  }
-
   /** Sessions as profile holders: running, or between the stop and the restart of a handoff. */
   private liveSessions() { return [...this.sessions.values()].map((s) => ({ info: s.info, running: s.pty !== null || s.handingOff })); }
 
@@ -366,8 +360,8 @@ export class Daemon implements RpcTarget {
 
   /** Throws why this spawn may not start in `cwd` now (launch.ts spawnRefusal). */
   private refuseSpawn(p: SpawnParams, cwd: string): void {
-    const holder = profileHolder(p.browser?.profile, this.liveSessions());
-    const refused = spawnRefusal(p, { account: this.accounts.get(p.accountId) ?? null, shuttingDown: this.shuttingDown, noRoom: this.noRoom(p.role), profileHeldBy: holder?.name, settling: this.worktrees.settlingAt(cwd) });
+    const holder = profileHolder(ownProfile(p.browser), this.liveSessions());
+    const refused = spawnRefusal(p, { account: this.accounts.get(p.accountId) ?? null, shuttingDown: this.shuttingDown, noRoom: this.noRoom(p.role), profileHeldBy: holder?.name, settling: this.worktrees.settlingAt(cwd), joinRefused: this.browsers.joinRefusal(p.browser?.join) });
     if (refused) throw new Error(refused);
   }
 
@@ -416,6 +410,7 @@ export class Daemon implements RpcTarget {
     const s = this.session(id);
     if (s.pty || (s.handingOff && s.info.state !== 'exited')) throw new Error('session is still running; kill it first'); // (between the two claudes of a handoff too)
     this.watched.leave(id);
+    this.browsers.forget(id);
     const pending = this.sendTimers.get(id);
     if (pending) { clearTimeout(pending); this.sendTimers.delete(id); }
     this.lastScannedState.delete(id);
@@ -457,6 +452,7 @@ export class Daemon implements RpcTarget {
   }
 
   private sessionExited(s: ManagedSession): void {
+    this.browsers.ended(s.id);
     if (s.info.role === 'login') void this.accounts.refresh(s.info.accountId).catch(() => undefined);
     if ((s.info.role === 'login' || s.info.role === 'probe') && !this.shuttingDown) {
       setTimeout(() => { if (this.sessions.get(s.id) === s && !s.pty) { try { this.forget(s.id); } catch { /* already gone */ } } }, 4000);

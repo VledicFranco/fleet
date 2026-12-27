@@ -29,14 +29,14 @@ WebSocket with the owner token; the plugins' providers are `@fleet/fake-provider
 ## Domain
 The owner's journeys: open the fleet, add and log in accounts through the web terminal, start sessions, prompt, approve
 permissions, trust folders, see usage, rotate an account that runs out, survive node, hub and crash restarts, run a
-supervisor under grants and arbitration, keep secrets in the vault and give a session a browser or a git worktree of its own, let a signed webhook reach
+supervisor under grants and arbitration, keep secrets in the vault and give a session a browser or a git worktree of its own, watch a session's browser, take it over and share it with another session (`browser.spec.ts`: the real `@playwright/mcp` and a real browser without a window, on pages of its own), let a signed webhook reach
 Lysica, also while a release changes the hub, have a workstream whose day has come go back to her, and leave no process behind.
 
 ## Inside
 `src/harness.ts` (the Fleet under test and its processes), `src/ui.ts` (browser helpers), `src/late-clock.mjs` (a clock a spec puts forward, the hub's and its computers', so that a worker counts as idle for half a day), `src/*.test.ts` (what needs the hub
 and the node in one process, through their doors, with a stub computer: run by `npm test`, not by Playwright), `src/journeys/` (the
 owner's daily journeys, each with its limit of screen time, and `journeys.config.ts` that runs them), `tests/*.spec.ts` (one
-file per area: platform, sessions, rotation, durability, supervisor, lysica, persona, workstreams, workstreams-back, digest, mission, glass, plugins, ux, vault, events, events-told, idle, domains, connections, hygiene, release, release-sessions, resources, cards, rules, phone, tray, low-window, websites, forms, conversation, keys, mission-room, measure, links, network, live), `playwright.config.ts`.
+file per area: platform, sessions, rotation, durability, supervisor, lysica, persona, workstreams, workstreams-back, digest, mission, glass, plugins, ux, vault, events, events-told, idle, domains, connections, hygiene, release, release-sessions, resources, cards, rules, phone, tray, low-window, websites, forms, conversation, keys, mission-room, measure, links, network, browser, live), `playwright.config.ts`.
 
 ## Verification
 It is the verification, on one worker (`live.spec.ts` aside); `tools/ci-local.sh` runs it before anything

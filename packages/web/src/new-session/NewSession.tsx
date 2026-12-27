@@ -1,6 +1,6 @@
 // "New session" dialog. Everything has a working default, so the shortest path is: open, pick a repo,
 // Start. The repo picker lists the folders on that computer (recently used first, then git repos by
-// last activity); it also accepts a typed path. Optional: vault secrets and a browser for the session (VaultFields.tsx),
+// last activity); it also accepts a typed path. Optional: vault secrets, and which browser the session works in (VaultFields.tsx),
 // and a git worktree of its own (N-7).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo, WorkdirItem } from '@fleet/protocol';
@@ -79,7 +79,11 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   // Secrets and the browser start empty every time: a grant is decided per session, never remembered (UX rule 12). A browser
   // the owner just asked for, to log in to an account there (E-5), is that decision.
   const [secrets, setSecrets] = useState<string[]>([]);
-  const [browser, setBrowser] = useState<BrowserChoice>(initialProfile ? { mode: 'profile', name: initialProfile } : { mode: 'none' });
+  // Opened from a session's browser («Add an agent to this browser»), it starts in that one: that press is the decision too.
+  const [browser, setBrowser] = useState<BrowserChoice>(() => {
+    const d = ui.get().dialog, join = d?.kind === 'new-session' ? d.join : undefined;
+    return initialProfile ? { mode: 'profile', name: initialProfile } : join ? { mode: 'shared', join } : { mode: 'own' };
+  });
   const vaultChoices = useVaultChoices();
   // Off every time too: remembered, the next session's work would land on a branch nobody asked for (UX rule 5).
   const [worktree, setWorktree] = useState(false);
@@ -107,6 +111,8 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
     if (id === nodeId) return;
     setNodeIdRaw(id);
     setAccountId('');
+    // Another computer's session cannot share its browser with one here.
+    if (browser.mode === 'shared') setBrowser({ mode: 'own' });
     setTyped(false);
     setCwd(offered(id));
   };
@@ -168,7 +174,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
   /** Why it cannot start: said beside Start, which is always in sight. */
   const blocked = !node ? 'No computer is connected.' : !node.online ? `${node.name} is offline.` : noAccount !== null ? noAccount : !cwd.trim() ? 'Choose a folder.'
     : isCustom && !customModel.trim() ? 'Write the model\'s id, or pick one above.'
-    : browserProblem(browser, vaultChoices.profiles, nodeId, sessionName) ?? worktreeProblem(worktree, node);
+    : browserProblem(browser, vaultChoices.profiles, nodeId, sessionName, sessions) ?? worktreeProblem(worktree, node);
 
   const write = (words: string) => { setWrote(words); if (words) setPrompt(words); else putInBox({ words, doubts: [] }); };
   const startOver = () => {
@@ -319,7 +325,7 @@ export function NewSessionDialog({ nodes, accounts, sessions, initialNodeId, ini
           </label>
         </div>
 
-        <VaultFields nodeId={nodeId} nodeName={node?.name ?? 'that computer'} available={vaultChoices.secrets} profiles={vaultChoices.profiles}
+        <VaultFields nodeId={nodeId} nodeName={node?.name ?? 'that computer'} available={vaultChoices.secrets} profiles={vaultChoices.profiles} sessions={sessions}
           secrets={secrets} setSecrets={setSecrets} browser={browser} setBrowser={setBrowser} />
 
         {(node?.worktrees || worktree) && (

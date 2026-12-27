@@ -18,6 +18,7 @@ const OWNER_ONLY = [
   'POST /api/sessions/:id/trust',
   'POST /api/sessions/:id/grant',
   'POST /api/sessions/:id/auto-rotate',
+  'POST /api/sessions/:id/browser/hold',
   'DELETE /api/sessions/:id/domain',
   'POST /api/accounts',
   'POST /api/accounts/:id/login',

@@ -43,12 +43,15 @@ const DELAY = Number(process.env.FAKE_CLAUDE_DELAY_MS ?? 400);
 const ANSWERS = Object.entries(JSON.parse(process.env.FAKE_CLAUDE_ANSWERS ?? '{}'));
 const PCT_PER_PROMPT = Number(process.env.FAKE_CLAUDE_PCT_PER_PROMPT ?? 1);
 let mcpLine = null;
+/** The servers its --mcp-config names, each as Claude Code reads a stdio one: `{command, args, env}`. */
+let mcpServers = {};
 if (opts.mcp != null) {
   const m = fileOrJson(opts.mcp);
+  if (m && m.mcpServers && typeof m.mcpServers === 'object') mcpServers = m.mcpServers;
   mcpLine = m && m.mcpServers ? `MCP servers: ${Object.keys(m.mcpServers).join(', ')}` : 'MCP servers: (invalid config)';
 }
 
 const COLOR = { orange: '\x1b[38;2;215;119;87m', gray: '\x1b[38;5;245m', dim: '\x1b[38;5;240m', red: '\x1b[38;2;255;107;128m', yellow: '\x1b[38;2;255;193;7m', blue: '\x1b[38;2;177;185;249m', bold: '\x1b[1m', reset: '\x1b[0m' };
 const MODES = ['default', 'acceptEdits', 'plan', 'auto'];
 
-export { VERSION, LIMIT_MSG, argv, configDir, email, FILES, log, sleep, readJson, writeJson, opts, sessionId, cwd, transcriptPath, settings, modelId, modelDisplay, DELAY, ANSWERS, PCT_PER_PROMPT, mcpLine, COLOR, MODES };
+export { VERSION, LIMIT_MSG, argv, configDir, email, FILES, log, sleep, readJson, writeJson, opts, sessionId, cwd, transcriptPath, settings, modelId, modelDisplay, DELAY, ANSWERS, PCT_PER_PROMPT, mcpLine, mcpServers, COLOR, MODES };

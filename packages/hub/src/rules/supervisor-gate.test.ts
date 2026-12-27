@@ -19,7 +19,7 @@ test('toolIntegrity: fleet tools that act steer nothing; kept facts count throug
 });
 
 /** Every tool of Fleet's own that answers with somebody's words (the whole list: e2e supervisor.spec.ts), and none of the hub's counted reads. */
-const GIVES_WORDS = ['fleet_last_message', 'fleet_read_screen', 'fleet_events', 'fleet_task_brief', 'fleet_workstreams', 'fleet_workstream', 'fleet_release', 'memory_search', 'vault_list', 'vault_read', 'gemini_look', 'gemini_search', 'gemini_gallery', 'board_list'];
+const GIVES_WORDS = ['fleet_last_message', 'fleet_read_screen', 'fleet_browser_look', 'fleet_events', 'fleet_task_brief', 'fleet_workstreams', 'fleet_workstream', 'fleet_release', 'memory_search', 'vault_list', 'vault_read', 'gemini_look', 'gemini_search', 'gemini_gallery', 'board_list'];
 const call = (tool: string) => ev('hook.PreToolUse', { tool });
 /** Her calls of the three status tools, as their hooks tell them: before, after, and one that failed. */
 const statusReads = ['fleet_status', 'fleet_list_sessions', 'fleet_wait'].flatMap((t) => [call(`mcp__fleet__${t}`), read(`mcp__fleet__${t}`), ev('hook.PostToolUseFailure', { tool: `mcp__fleet__${t}` })]);
