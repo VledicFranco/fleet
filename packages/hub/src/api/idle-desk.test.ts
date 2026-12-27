@@ -233,23 +233,37 @@ test('what she may do there is said by the walls that stand, and whether somethi
   assert.ok(w.desk.list().every((x) => new Date(x.since).toISOString() === x.since), 'a time, whatever its computer calls one');
 }));
 
-test('a question is over once its worker stands otherwise than as it was asked, and «End it» is never done where the owner came after it or it goes elsewhere', on(async (w) => {
+test('one that had ended and the owner handed on is theirs from then on; by handing one on Lysica gains none, nor loses one that they moved while it ran', on(async (w) => {
+  const starts = (id: string, by: 'human' | 'supervisor') => { w.log('audit.spawn', id, by); w.log('session.started', id, 'system'); w.stops(id, { grant: 'drive' }); };
+  const handsOn = (id: string, by: 'human' | 'supervisor', ended: boolean) => { if (ended) w.log('session.exited', id, 'system'); w.log('audit.handoff', id, by); w.log('session.started', id, 'system'); w.stops(id, { grant: 'drive' }); };
+  const says = () => Object.fromEntries(w.desk.list().map((x) => [x.session, [x.startedBy, x.may.end]]));
+  starts('hers', 'supervisor');
+  starts('theirs', 'human');
+  handsOn('hers', 'human', false);
+  starts('again', 'supervisor');
+  for (const id of ['theirs', 'again']) handsOn(id, 'supervisor', true);
+  assert.deepEqual(says(), { hers: ['supervisor', true], theirs: ['human', false], again: ['supervisor', true] });
+  handsOn('hers', 'human', true);
+  handsOn('hers', 'human', false);
+  assert.deepEqual(says().hers, ['human', false], 'also where it was moved again since');
+}));
+
+test('«End it» ends one that stands at its limit, a permission or a gate by then at once, and is never done where the owner came after it', on(async (w) => {
   const asked = async (id: string) => { w.stops(id); await w.pass(25 * MIN); return w.asked().find((c) => c.what.includes(`«${id}»`))!; };
-  for (const state of ['limited', 'gate'] as const) {
+  const states = ['limited', 'awaiting-permission', 'gate'] as const;
+  for (const state of states) {
     const card = await asked(state);
     w.session({ ...w.hub.sessions.get(state)!, state });
     w.answer(card.id, 'end');
     await w.pass(10 * SECOND);
-    assert.deepEqual(w.stopped, [], state);
-    w.hub.sessions.delete(state);
+    assert.equal(w.stopped.at(-1), state);
   }
-  const typed = await asked('typed'), before = w.events('idle.not-ended').length;
+  const typed = await asked('typed');
   w.answer(typed.id, 'end');
   w.clock.t += SECOND;
   w.hub.bus.emit('typed', 'typed', 'x');
   await w.pass(10 * SECOND);
-  assert.equal(before, 2, 'and each time the log says why');
-  assert.deepEqual([w.stopped, w.events('idle.not-ended').filter((d) => d.why === 'the owner wrote there after that').length], [[], 1]);
+  assert.deepEqual([w.stopped, w.events('idle.not-ended').map((d) => d.why)], [[...states], ['the owner wrote there after that']], 'and the log says why');
 }));
 
 test('a card of hers that names a worker keeps her from being told of it for a day, however long it waits', on(async (w) => {

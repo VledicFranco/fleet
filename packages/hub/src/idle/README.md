@@ -9,7 +9,7 @@ Who sees that a worker stands still, tells Lysica, and asks the owner where that
 
 ## Boundary
 It decides nothing about a worker but one thing: to end it where the owner chose that on its card. It gives no power: arbitration, the gate and the standing rules never read a preference. The note is made
-of ids and states (`words.ts` is handed nothing else). A worker's words reach neither the note, the list nor a proposal.
+of ids, states and whether the owner chose to end one in vain (`words.ts` is handed nothing else). A worker's words reach neither the note, the list nor a proposal.
 
 ## Ports
 The hub (sessions, accounts, events, `rpc`), `notes/` (what is typed between her turns, its limit shared with `events/`), its file through `db.state`, the clock, the memory store, and `IdlePorts`, bound in
@@ -17,7 +17,7 @@ The hub (sessions, accounts, events, `rpc`), `notes/` (what is typed between her
 
 ## Domain
 `rules.ts` has every number (`IDLE`) and the one verdict: tell, ask, or nothing and why. A **stop** is one time a worker came to stand still, known by its latest turn, question or limit. A **round** is one time she took a note that says
-it is idle; the owner's next word there begins the count anew. A **preference** counts with the owner's credential as its author, and a **proposal** never does.
+it is idle; the owner's next word there begins the count anew. An «End it» of theirs that could not be done in ten minutes stands until that word too: Lysica is told of it. A **preference** counts with the owner's credential as its author, and a **proposal** never does.
 
 ## Inside
 `desk.ts` the looks, the note and the cards; `rules.ts` pure; `words.ts` the note and the card; `log.ts` what the hub's own log says of a stop, of who spoke last, of who started it and of a dismissed suggestion; `preferences.ts` what

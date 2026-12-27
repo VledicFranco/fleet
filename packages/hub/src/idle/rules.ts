@@ -34,14 +34,16 @@ export interface Kept {
   word: number;
   told?: { stop: string; at: number; times: number };
   left?: { stop: string; until: number };
-  /** The question to the owner, until what became of it is done, and the stop it was first asked about. `tried`: since when something stands in the way of their «End it» (ms). */
-  card?: { id: string; stop: string; tried?: number };
+  /** The question to the owner, until what became of it is done, and the stop it was first asked about. */
+  card?: { id: string; stop: string };
   /** The owner said to leave it there or to end it, or did not answer: of this stop nothing more is said. */
   silent?: string;
-  /** From when on new work of hers is news again: when the last question about it was over, or, where a word there took it back, was asked (ms). Gone once she is told of that work. */
+  /** From when on new work of hers is news again: when the last question about it was over, or, where that was taken back, was asked (ms). Gone once she is told of that work. The first release wrote none. */
   since?: number;
   /** They chose «leave it there»: she is told of none of its stops until one of the two writes there, and until their next word there no rule of theirs ends it. */
   stays?: true;
+  /** They chose «End it», and that could not be done: she is told so, until their next word there or its end. */
+  ownerEnds?: true;
 }
 
 export function readKept(v: unknown): Kept {
@@ -49,7 +51,7 @@ export function readKept(v: unknown): Kept {
   const ok = text(k?.node) && Number.isSafeInteger(k.rounds) && num(k.word)
     && (k.told === undefined || (text(k.told?.stop) && num(k.told.at) && num(k.told.times)))
     && (k.left === undefined || (text(k.left?.stop) && num(k.left.until)))
-    && (k.card === undefined || (text(k.card?.id) && text(k.card.stop) && (k.card.tried === undefined || num(k.card.tried)))) && (k.silent === undefined || text(k.silent)) && (k.since === undefined || num(k.since));
+    && (k.card === undefined || (text(k.card?.id) && text(k.card.stop))) && (k.silent === undefined || text(k.silent)) && (k.since === undefined || num(k.since));
   if (!ok) throw new Error('not a worker that stands still');
   return k;
 }

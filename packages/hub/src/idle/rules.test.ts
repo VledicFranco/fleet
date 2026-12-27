@@ -42,8 +42,9 @@ test('ADR-038 (7): her account runs low from 80 % of its five hours or 90 % of i
   assert.deepEqual([low(85, 0, { sessionResetsAt: iso(NOW + 1) }), low(85, 0, { sessionResetsAt: iso(NOW) }), low(85, 0, { observedAt: iso(NOW - 5 * H) })], [true, false, false], 'its window is over: nobody read it since, and while she is told nothing nobody would');
 });
 
-test('ADR-038: no words Fleet proposes are longer than a preference may be, however long its domain\'s name; a yes to have one go on, or to a permission, names what still takes the owner', () => {
-  for (const step of WORKER_STEPS) for (const yes of [true, false]) assert.ok(decidedWords(step, yes, 'x'.repeat(60)).length <= WORKER_PREFERENCES.chars, step);
-  for (const step of ['go-on', 'answer'] as const) assert.match(decidedWords(step, true, 'x'.repeat(60)), /; still ask me for money, messages, logins and what cannot be undone\.$/);
-  assert.match(decidedWords('end', true, null), /: end one you started .*; any other takes my yes on a card, or a rule\.$/);
+test('ADR-038: no words Fleet proposes are longer than a preference may be, however long its domain\'s name; a yes to have one go on names what still takes the owner, and none to a permission is proposed', () => {
+  for (const step of WORKER_STEPS) for (const yes of [true, false]) assert.ok((decidedWords(step, yes, 'x'.repeat(60)) ?? '').length <= WORKER_PREFERENCES.chars, step);
+  assert.match(decidedWords('go-on', true, 'x'.repeat(60))!, /; still ask me for money, messages, logins and what cannot be undone\.$/);
+  assert.deepEqual(WORKER_STEPS.flatMap((step) => [true, false].filter((yes) => decidedWords(step, yes, null) === null).map((yes) => [step, yes])), [['answer', true]]);
+  assert.match(decidedWords('end', true, null)!, /: end one you started .*; any other takes my yes on a card, or a rule\.$/);
 });

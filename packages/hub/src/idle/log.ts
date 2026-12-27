@@ -16,8 +16,11 @@ export interface Logged { turn: number | null; owner: number; hers: number; taps
 
 /** Who started it, or started it again since it ended. Null: Fleet did, for a task, or the log does not say (any more). */
 export type Starter = 'supervisor' | 'human' | null;
+/** To hand on one that had ended starts it: by the owner that makes it theirs. By Lysica it changes nothing, so she gains no worker that way. */
 export function startedBy(db: Db, id: string): Starter {
-  const by = db.lastOf(id, ['audit.spawn', 'audit.start-again'])?.actor;
+  const start = db.lastOf(id, ['audit.spawn', 'audit.start-again']), by = start?.actor;
+  const handedOn = (before?: number) => db.lastOf(id, ['audit.handoff'], before, start?.id);
+  for (let h = handedOn(); h; h = handedOn(h.id)) if (h.actor === 'human' && db.lastOf(id, ['session.started', 'session.exited'], h.id)?.kind === 'session.exited') return 'human';
   return by === 'supervisor' || by === 'human' ? by : null;
 }
 

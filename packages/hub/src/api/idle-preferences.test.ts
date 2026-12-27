@@ -196,9 +196,41 @@ test('a yes to what no rule may cover counts towards no preference, whichever st
   decides(w, 'answer', true, 'w1', true);
   decides(w, 'answer', false);
   assert.deepEqual(p.offers(), [], 'they said yes in between');
-  for (let i = 0; i < 3; i++) decides(w, 'answer', true);
-  assert.deepEqual(p.offers().map((o) => o.text), [`Workers: answer yourself a permission its task plainly needs; ${STILL_ASKS}.`]);
 }));
+
+test('a yes to a permission question counts for nothing, also on a card that names no act; each no counts, also to what no rule may cover', on((w, p) => {
+  hers(w, 'w1');
+  for (let i = 0; i < 6; i++) decides(w, 'answer', true);
+  assert.deepEqual([p.offers(), w.hub.db.state('idle.decided', (v) => v as { times: number }).get('answer.default')?.times], [[], 0]);
+  for (let i = 0; i < 3; i++) decides(w, 'answer', false, 'w1', i > 0);
+  assert.deepEqual(p.offers().map((o) => o.text), ['Workers: ask me before you answer a permission question.']);
+}));
+
+test('a card for another step that names no act counts, whatever was asked on it, and so the words proposed say what still takes the owner', on((w, p) => {
+  hers(w, 'w1');
+  for (let i = 0; i < 3; i++) decides(w, 'go-on', true);
+  assert.deepEqual(p.offers().map((o) => o.text), [`Workers: have one go on with its task without asking me first; ${STILL_ASKS}.`]);
+}));
+
+test('the count began anew with this release: nothing the first one counted is proposed, nor does a yes to a card from before it count', () => {
+  const w = world(), store = new MemoryStore(':memory:');
+  try {
+    hers(w, 'w1');
+    // As 47c6d92c wrote it after three yeses.
+    w.hub.db.state('idle.decisions', (v) => v).set('go-on.default', { step: 'go-on', domain: 'default', yes: true, times: 3 });
+    w.hub.db.setSetting('idle.decisionsSeen', '0');
+    const p = new WorkerPreferences(w.hub, store, w.desk.runs);
+    const asks = (n: number) => w.cards.askAsLysica({ what: `Q ${n}?`, why: 'w', options: [{ id: 'yes', label: 'Do it', cost: 'n' }, { id: 'no', label: 'Leave', cost: 'n' }], recommend: 'yes', undo: 'u', worker: { session: 'w1', step: 'go-on', option: 'yes' } }).id;
+    const before = [1, 2, 3].map(asks);
+    w.clock.t += SECOND;
+    w.desk.runs.read();
+    for (const id of before) w.answer(id, 'yes');
+    w.desk.runs.read();
+    assert.deepEqual(p.offers(), []);
+    for (let i = 0; i < 3; i++) decides(w, 'go-on', true);
+    assert.equal(p.offers().length, 1);
+  } finally { store.close(); w.done(); }
+});
 
 test('a yes to ending a worker she did not start counts towards no preference: it takes the owner\'s yes each time, or a rule with its limits', on((w, p) => {
   w.stops('tasks');

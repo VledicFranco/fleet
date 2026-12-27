@@ -167,6 +167,169 @@ test('a restart of its computer is no going on: the question stays, and an «End
   assert.deepEqual([w.stopped, w.events('idle.not-ended').length, w.cards.get(b).state, askedOf(w)], [['a'], 0, 'open', 2]);
 }));
 
+test('«End it» ends one that came to its limit, a permission or a gate by itself, however long ago, also where the answer is from while its computer was away', on(async (w) => {
+  elsewhere(w);
+  const states = ['limited', 'awaiting-permission', 'gate'] as const;
+  for (const state of states) {
+    await spent(w, state);
+    w.works(state);
+    await w.pass(MIN);
+    w.session({ ...w.hub.sessions.get(state)!, state });
+    await w.pass(DAY, 10 * MIN);
+    w.answer(cardOf(w, state).id, 'end');
+    await w.pass(10 * SECOND);
+    assert.equal(w.stopped.at(-1), state);
+  }
+  w.stops('away', { nodeId: 'n2' });
+  await w.pass(25 * MIN);
+  w.hub.reported.delete('n2');
+  w.answer(cardOf(w, 'away').id, 'end');
+  await w.pass(HOUR);
+  w.session({ ...w.hub.sessions.get('away')!, state: 'spawning' });
+  w.hub.reported.add('n2');
+  await w.pass(MIN);
+  w.session({ ...w.hub.sessions.get('away')!, state: 'gate', gate: 'login' });
+  await w.pass(10 * SECOND);
+  assert.deepEqual([w.stopped, w.events('idle.not-ended').length], [[...states, 'away'], 0]);
+}));
+
+/** The owner chose to end it, and it was at work by itself for too long; then it stands still. */
+async function chosenInVain(w: World, id: string) {
+  await spent(w, id);
+  w.works(id);
+  w.answer(cardOf(w, id).id, 'end');
+  await w.pass(11 * MIN);
+  assert.deepEqual([w.stopped, cardOf(w, id)], [[], undefined]);
+  w.stops(id, { grant: 'drive' });
+  await w.pass(5 * MIN);
+}
+const chosen = (w: World) => w.desk.list().map((x) => [x.session, x.ownerEnds, x.may.end]);
+
+test('where «End it» could not be done Lysica is told that they chose it, and to end it is hers then, whoever started it, until the owner\'s next word there or its end', on(async (w) => {
+  await chosenInVain(w, 'a');
+  assert.deepEqual([w.events('idle.not-ended').map((d) => d.why), /^- a: (.*)$/m.exec(w.notes.at(-1)!.text)?.[1], chosen(w), w.desk.list()[0].startedBy], [['it is at work by itself'], 'idle; the owner chose to end it, and that could not be done', [['a', true, true]], null]);
+  w.log('audit.prompt', 'a', 'human');
+  assert.deepEqual(chosen(w), [['a', undefined, false]]);
+  w.hub.sessions.delete('a');
+  await chosenInVain(w, 'b');
+  w.session({ ...w.hub.sessions.get('b')!, state: 'exited' });
+  await w.pass(10 * SECOND);
+  w.log('audit.handoff', 'b', 'supervisor');
+  w.stops('b', { grant: 'drive' });
+  assert.deepEqual(chosen(w), [['b', undefined, false]], 'it was ended: that is done');
+}));
+
+for (const who of ['human', 'supervisor'] as const) {
+  test(`«End it» tapped right after a word of ${who === 'human' ? 'the owner\'s' : 'hers'} there had it go on ends nothing, and Lysica is told that they chose it`, on(async (w) => {
+    await spent(w, 'a');
+    w.log('audit.prompt', 'a', who);
+    w.works('a');
+    w.clock.t += SECOND;
+    w.answer(cardOf(w, 'a').id, 'end');
+    await w.pass(10 * SECOND);
+    w.stops('a', { grant: 'drive' });
+    assert.deepEqual([w.stopped, w.events('idle.not-ended').map((d) => d.why), chosen(w)], [[], ['it goes on'], [['a', true, true]]]);
+  }));
+}
+
+for (const answer of ['leave', null]) {
+  test(`that they chose to end one ${answer ? 'is over with another answer of theirs' : 'stands where they do not answer when asked again'}`, on(async (w) => {
+    await chosenInVain(w, 'a');
+    await w.pass(25 * MIN);
+    assert.equal(askedOf(w), 2, 'she took no step');
+    if (answer) w.answer(cardOf(w, 'a').id, answer);
+    else for (let i = 0; i < 7 * 24 + 1; i++) { await w.pass(HOUR, 10 * MIN); w.cards.tick(); }
+    await w.pass(10 * SECOND);
+    assert.deepEqual([w.asked().length, chosen(w)], [0, [['a', answer ? undefined : true, !answer]]]);
+  }));
+}
+
+test('what is in the way of «End it» is waited for only while a hub looks', on(async (w) => {
+  await spent(w, 'a');
+  w.works('a');
+  w.answer(cardOf(w, 'a').id, 'end');
+  await w.pass(30 * SECOND);
+  // Another hub was tried meanwhile, and this one serves again.
+  w.desk.standby();
+  w.clock.t += 20 * MIN;
+  w.desk.serve();
+  await w.pass(30 * SECOND);
+  assert.equal(w.events('idle.not-ended').length, 0);
+  w.clock.t += 20 * MIN;
+  const b = w.restart();
+  try {
+    await b.pass(30 * SECOND);
+    assert.equal(b.events('idle.not-ended').length, 0);
+    b.stops('a');
+    await b.pass(10 * SECOND);
+    assert.deepEqual(b.stopped, ['a']);
+  } finally { b.close(); }
+}));
+
+for (const how of ['idle', 'limited'] as const) {
+  test(`one ended on its card${how === 'idle' ? '' : ' at its limit'} and handed on with no new work is news to nobody`, on(async (w) => {
+    w.log('audit.spawn', 'a', 'supervisor');
+    w.stops('a');
+    await w.pass(25 * MIN);
+    await cycles(w, 'a', 1);
+    if (how === 'limited') { w.works('a'); w.log('hook.StopFailure', 'a', 'system'); w.session({ ...w.hub.sessions.get('a')!, state: 'limited', limitHit: { at: 'l1', message: 'x' } }); }
+    w.answer(cardOf(w, 'a').id, 'end');
+    await w.pass(10 * SECOND);
+    assert.deepEqual(w.stopped, ['a']);
+    const told = w.notes.length;
+    w.clock.t += HOUR;
+    w.log('audit.handoff', 'a', 'supervisor');
+    w.session({ ...w.hub.sessions.get('a')!, state: 'idle' });
+    await w.pass(DAY, 10 * MIN);
+    assert.deepEqual([w.notes.length - told, askedOf(w), w.desk.list()[0].quiet], [0, 1, 'owner-asked']);
+  }));
+}
+
+test('a question nobody answers after fewer than five rounds covers the stop its worker stands at by then', on(async (w) => {
+  w.stops('a');
+  await w.pass(25 * MIN);
+  await cycles(w, 'a', 1);
+  const told = w.notes.length;
+  for (let i = 0; i < 8 * 24; i++) { await w.pass(HOUR, 10 * MIN); w.cards.tick(); }
+  assert.deepEqual([w.asked().length, askedOf(w), w.notes.length - told, w.desk.list()[0].quiet], [0, 1, 0, 'owner-asked']);
+}));
+
+test('a hub that died as it had taken a question back, before it wrote that down, keeps no new work of hers from the next', on(async (w) => {
+  await spent(w, 'a');
+  w.log('audit.prompt', 'a', 'supervisor');
+  w.clock.t += SECOND;
+  w.works('a');
+  w.cards.takeBack(cardOf(w, 'a').id, 'it goes on');
+  const b = w.restart();
+  try {
+    await b.pass(10 * SECOND);
+    b.stops('a');
+    await b.pass(5 * MIN);
+    assert.equal(b.notes.length, 1);
+  } finally { b.close(); }
+}));
+
+test('what became of one question is never written over another that is on the record by then', on(async (w) => {
+  await spent(w, 'a');
+  w.answer(cardOf(w, 'a').id, 'end');
+  const rpc = w.hub['links'].rpc, file = w.hub.db.state('idle.workers', (v) => v as { card?: { id: string; stop: string } });
+  w.hub['links'].rpc = (async (...x: Parameters<typeof rpc>) => { if (x[1] === 'session.kill') file.update('a', (k) => ({ ...k, card: { id: 'another', stop: 'idle 1' } })); return rpc.apply(w.hub['links'], x); }) as never;
+  await w.desk.tick();
+  assert.deepEqual([w.stopped, record(w, 'a')?.card?.id], [['a'], 'another']);
+}));
+
+test('a question the first release settled is over as that one had it: only one the owner left is told of again for new work of hers', on(async (w) => {
+  for (const id of ['a', 'left']) {
+    w.log('audit.spawn', id, 'supervisor');
+    w.stops(id);
+    // As 47c6d92c wrote it: `silent` with no `since`.
+    const silent = `idle ${w.db.lastOf(id, ['hook.Stop'])!.id}`;
+    w.hub.db.state('idle.workers', (v) => v as object).set(id, { node: 'n1', rounds: 5, word: 0, told: { stop: silent, at: w.clock.t - DAY, times: 1 }, silent, ...(id === 'left' ? { stays: true } : {}) });
+  }
+  await w.pass(3 * HOUR);
+  assert.deepEqual([w.notes.some((n) => /^- a: /m.test(n.text)), w.notes.some((n) => /^- left: /m.test(n.text)), w.asked().map((c) => c.what.includes('«a»'))], [false, true, [false]]);
+}));
+
 test('a hub that is replaced while it ends one leaves the next question to the hub that serves', on(async (w) => {
   for (const id of ['a', 'b']) w.stops(id);
   await w.pass(25 * MIN);

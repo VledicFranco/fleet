@@ -26,10 +26,12 @@ export interface StandingWorker {
   since: string;
   /** Something it started takes the processor. One that waits quietly does not show. Null: not known. */
   runs: boolean | null;
-  /** Whose credential started it, or started it again since it ended. Null: Fleet did, for a task, or it is not known. */
+  /** Whose credential started it, or started it again since it ended, by handing it on too where that was the owner. Null: Fleet did, for a task, or it is not known. */
   startedBy: 'supervisor' | 'human' | null;
   /** What the supervisor may do there now: `suggest`: a prompt of hers waits for the owner's tap. `end`: it is hers to end by herself; of any other the owner's yes is asked, on a card or by a standing rule (ADR-030). */
   may: { prompt: 'send' | 'suggest'; act: boolean; end: boolean };
+  /** They chose to end it on Fleet's own card and that could not be done: to end it is hers now, whoever started it. Until their next word there. */
+  ownerEnds?: true;
   /** How often she may still be told that it is idle before the owner is asked. */
   roundsLeft: number;
   quiet?: QuietWhy;

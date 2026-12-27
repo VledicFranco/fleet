@@ -37,7 +37,7 @@ export function registerCardTools(server: McpServer, c: FleetClient): void {
     }).strict().optional().describe('with act session.stop: the limit of the rule you would keep to, were the owner to say yes for the next ones too, such as 24, 5 and 30. Fleet words it and offers it to them once they chose that option; the answer\'s rule says what became of it. Never ask them for a rule yourself, and never look for a worker to end because a rule would cover it'),
     worker: z.object({
       session: z.string().describe('the worker this card is about'), step: z.enum(WORKER_STEPS).describe('the step you would take there: go-on (a prompt), answer (its permission question), handoff, end, leave'), option: z.string().describe('the id of the option that is the yes to that step'),
-    }).strict().optional().describe('when the card asks what to do with one worker: Fleet then tells you no more that it stands still while the card is open, and learns from the answer how the owner wants it. A hub that refuses it (400) is older: ask without it'),
+    }).strict().optional().describe('when the card asks what to do with one worker: Fleet then tells you no more that it stands still while the card is open, and learns from the answer how the owner wants it. Where the yes lets that worker send words to somebody, spend, log in or do what cannot be undone, name act as well (message, money, outside-login, irreversible): such a yes is no wish to be asked less. A hub that refuses it (400) is older: ask without it'),
   }, async (a) => {
     const worker = a.worker && { ...a.worker, session: (await c.resolveSession(a.worker.session)).id };
     const act = a.act?.session === undefined ? a.act : { ...a.act, session: (await c.resolveSession(a.act.session)).id };

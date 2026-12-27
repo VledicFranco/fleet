@@ -134,6 +134,16 @@ test('a card of hers that asks leave for what no rule may cover is marked so, al
   assert.equal(w.cards!.get(plain.id).guarded, true);
 }));
 
+test('three yeses to a worker\'s permission to write to a customer, on cards that name no act, propose nothing', () => on(async (w, f, api) => {
+  await stops(w, f);
+  await api.page(); // counted from here on
+  for (const to of ['Ana', 'Ben', 'Cy']) {
+    const { body } = await f.call('lysica', '/cards', { what: `May it send the offer to ${to}, the customer?`, why: 'It asks.', options: [{ id: 'send', label: 'Send it', cost: 'n' }, { id: 'no', label: 'Do not', cost: 'n' }], recommend: 'send', undo: 'It cannot be undone.', worker: { session: 's-n1', step: 'answer', option: 'send' } });
+    assert.equal((await f.call('owner', `/cards/${String(body.id)}/answer`, { option: 'send' })).status, 200);
+  }
+  assert.deepEqual((await api.page()).offers, []);
+}));
+
 test('an invisible character in the subject is no way round the check, and what is there without the owner\'s words is never shown as theirs', () => on(async (w, f, api) => {
   await spoke(w, f);
   await stops(w, f);
