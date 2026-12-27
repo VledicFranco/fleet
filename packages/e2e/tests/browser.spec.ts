@@ -2,7 +2,7 @@
 // nothing chosen has a browser of its own, which fake-claude opens as Claude Code does (`browse <url>`: the real
 // `@playwright/mcp` of its MCP config, a real browser without a window); its page and the map say where it is; the owner
 // watches the picture, takes it over (the session's own browser tools wait meanwhile), clicks and types in it, and hands
-// it back; on a phone two fingers make the picture large enough to read and to aim at; a second session works in the same browser; and the supervisor reads the page as text and may not hold it.
+// it back; on a phone two fingers make the picture large enough to read and to aim at; a second session works in the same browser; the supervisor reads the page as text and may not hold it; and the commander has a browser of her own, which her page shows.
 // The pages the sessions visit are this file's own, on 127.0.0.1: nothing leaves the computer.
 import { test, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
@@ -12,7 +12,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import type { SessionInfo } from '@fleet/protocol';
 import { alive, Fleet } from '../src/harness.ts';
-import { login, openSession, picture } from '../src/ui.ts';
+import { login, openPanel, openSession, picture } from '../src/ui.ts';
 
 // What the sessions visit. `/`: a blue page with a yellow button in its middle, which leads to `/pressed`: a text field over
 // the whole page. Colours no blank picture has, and a place for the pointer that no layout moves.
@@ -377,4 +377,67 @@ test('W-1 AC-1: stopping the session ends its browser, and the session that work
   await expect.poll(async () => [await browsing(host.id), await browsing(guest.id)], { message: 'no browser for either' }).toEqual([null, null]);
   await expect.poll(() => started.filter(alive), { message: 'what the session started' }).toEqual([]);
   expect((await look(guest.id)).data.open, 'the browser the helper worked in is gone').toBe(false);
+});
+
+test('ADR-040 §1: the commander has a browser of her own, and her page says where she is and shows it live behind one button', async ({ page }) => {
+  const her = await fleet.readyLysica();
+  expect(her.browser, 'as every session started with nothing chosen').toEqual({ profile: null });
+  await browse(her.id, '/');
+  await fleet.shows(her.id, `Opened ${at}/`);
+  await expect.poll(() => browsing(her.id), { message: 'the map is told where she is' }).toEqual({ site: '127.0.0.1', held: false });
+  await login(page, fleet);
+  await openPanel(page, 'lysica');
+  // One button on her page, which says the site: it asks no room before her first page.
+  const button = page.getByTestId('her-browser');
+  await expect(button).toHaveText('127.0.0.1');
+  await expect(page.getByTestId('her-browser-view')).toHaveCount(0);
+  await button.click();
+  // Behind it, all the view can do: the live picture of her tab (the test page's yellow button in its middle), its address and title.
+  const view = page.getByTestId('her-browser-view').getByTestId('browser-view');
+  await expect(view).toHaveAttribute('data-phase', 'live');
+  await expect(view.getByTestId('view-title')).toHaveText('Fleet e2e start');
+  await expect.poll(() => colourAt(page, 0.5, 0.4), { message: 'her page, as she sees it' }).toBe('yellow');
+  await picture(page, 'browser-06-her-own.png');
+  // Hers to take over, as any: in a dialog nothing stands beside the buttons of a hold, and the picture is where it was all the same.
+  // (Measured once the dialog has grown into its place, which is when its animation has ended, not when its «arriving» mark
+  // goes: a timer takes the mark, frames drawn move the animation. Seen: 2.5% smaller in its first frame, and once still so
+  // with the mark gone.)
+  const dialog = page.getByTestId('her-browser-view');
+  await dialog.evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished)));
+  await expect(dialog).not.toHaveClass(/arriving/);
+  const own = await placeIn(view);
+  await view.getByTestId('view-take-over').click();
+  await expect(view).toHaveAttribute('data-phase', 'held');
+  expect(await placeIn(view), 'nothing under the bar moved').toEqual(own);
+  await view.getByTestId('view-hand-back').click();
+  await expect(view).toHaveAttribute('data-phase', 'live');
+  await expect.poll(() => browsing(her.id)).toEqual({ site: '127.0.0.1', held: false, touched: true });
+  expect(await placeIn(view), 'nor as it was handed back').toEqual(own);
+
+  // One dialog at a time: one opened from the view (a session to start in her browser) takes its place. As that one closes
+  // her page is there and in reach, and her button brings the view back.
+  await view.getByTestId('view-add-agent').click();
+  await expect(page.getByTestId('new-session-dialog')).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('new-session-dialog')).toHaveCount(0);
+  await button.click();
+  await expect(view).toHaveAttribute('data-phase', 'live');
+
+  // An open dialog first (UX rule 1): Escape closes her browser, and not her page under it with it.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  // What must not happen: her page closing a moment after the dialog (seen: it did, 6 to 57 ms after the key, by a step
+  // back that lands late, so a look at once still found the button).
+  await page.waitForTimeout(1500);
+  await expect(page).toHaveURL(/#\/lysica$/);
+  await expect(button).toHaveText('127.0.0.1');
+  // Back does the same: the dialog has an entry of the history of its own.
+  await button.click();
+  await expect(view).toHaveAttribute('data-phase', 'live');
+  await page.evaluate(() => history.back());
+  await expect(dialog).toHaveCount(0);
+  await page.waitForTimeout(1500); // as above
+  await expect(page).toHaveURL(/#\/lysica$/);
+  await expect(button).toHaveText('127.0.0.1');
 });

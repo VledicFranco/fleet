@@ -30,6 +30,7 @@ export function Panel({ id, title, titleId, icon, size, form = false, modal, not
   const arriving = useArriving(id);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // An open dialog first (UX rule 1): this listener hears the key before the dialog's own does.
       if (e.key !== 'Escape' || e.defaultPrevented || ui.get().dialog || typing(e.target)) return;
       closePanel();
     };

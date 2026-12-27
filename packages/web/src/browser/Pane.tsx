@@ -2,9 +2,9 @@
 // view; whether the view is open, which this device remembers and nothing else decides (a browser that opens while the
 // owner is on the page moves nothing: the chip moves once); the switch between terminal and browser where there is room
 // for one; the way from the map's mark to the view; and Lysica's, whole in one piece, for a page that gives it no room.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { named, useLocal } from '../data/index.ts';
+import { named, ui, useLocal, useUi } from '../data/index.ts';
 import { Icon, Modal, useFleet } from '../kit/index.ts';
 import { BrowserView } from './BrowserView.tsx';
 import { browsingOf, chipOf } from './words.ts';
@@ -67,20 +67,27 @@ export function PaneSwitch({ session: s, pane }: { session: SessionInfo; pane: P
 
 /**
  * What Lysica is looking at, for her own page: one button, off until it is pressed, that opens her browser over the page
- * with all the view can do. It asks no room of the page that holds it.
+ * with all the view can do. It asks no room of the page that holds it. The view is one of the app's dialogs, as a page's
+ * own are: Escape and Back close it and not her page under it, the page's keys wait, and what is under it is out of reach.
+ * One dialog shows at a time, as everywhere: another opened from the view (a session to start in her browser) takes its
+ * place, and her button brings the view back.
  */
 export function HerBrowser({ session: s }: { session: SessionInfo | null | undefined }) {
   const { sessions } = useFleet();
-  const [open, setOpen] = useState(false);
+  const open = useUi().dialog?.kind === 'her-browser';
+  const here = !!s;
+  // It goes with her page, and with her: a dialog nobody draws would keep the page under it out of reach.
+  useEffect(() => { if (open && !here) ui.close(); }, [open, here]);
+  useEffect(() => () => { if (ui.get().dialog?.kind === 'her-browser') ui.close(); }, []);
   const c = s ? chipOf(s, sessions, 'her computer') : null;
   // Her button comes with her first page; a view the owner opened stays until they close it, and says itself what became of the browser.
   if (!s || (!c && !open)) return null;
   return (
     <>
-      {c && <button className={`pill bv-her${c.live ? ' live' : ''}`} onClick={() => setOpen(true)} title={named('Watch what Lysica is looking at')} data-site={browsingOf(s, sessions)?.site ?? ''} data-testid="her-browser">
+      {c && <button className={`pill bv-her${c.live ? ' live' : ''}`} onClick={() => ui.open({ kind: 'her-browser' })} title={named('Watch what Lysica is looking at')} data-site={browsingOf(s, sessions)?.site ?? ''} data-testid="her-browser">
         <Mark live={c.live} held={c.held} /> {c.text}
       </button>}
-      {open && <Modal title={named('What Lysica is looking at')} icon="globe" onClose={() => setOpen(false)} wide testId="her-browser-view"><BrowserView key={s.id} session={s} /></Modal>}
+      {open && <Modal title={named('What Lysica is looking at')} icon="globe" onClose={() => ui.close()} wide testId="her-browser-view"><BrowserView key={s.id} session={s} /></Modal>}
     </>
   );
 }

@@ -13,6 +13,8 @@ export type Dialog =
   | { kind: 'vault-reveal'; name: string }
   /** The commander's personas: choose one, make one (`edit: 'new'`) or change a saved one (`edit: its id`). */
   | { kind: 'personas'; edit?: string }
+  /** What the commander is looking at: her browser, over her page (browser/Pane.tsx draws it). */
+  | { kind: 'her-browser' }
   | { kind: 'confirm'; title: string; body: string; confirmLabel: string; danger?: boolean; onConfirm: () => Promise<unknown> | void };
 
 export type ToastTone = 'ok' | 'warn' | 'err' | 'info';

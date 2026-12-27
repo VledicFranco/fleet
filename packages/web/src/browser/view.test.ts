@@ -365,13 +365,37 @@ test('W-2 AC-1: Lysica\'s button comes with her first page; a view the owner ope
     assert.equal(view(), null, 'off until pressed');
     await p.tap('her-browser');
     assert.notEqual(view(), null);
+    assert.deepEqual(ui.get().dialog, { kind: 'her-browser' }, 'one of the app\'s dialogs: Escape and Back are its own while it is open, and not the page\'s under it');
     await socket.says({ t: 'session', session: session({ role: 'supervisor' }) });
     assert.equal(p.text('her-browser'), null);
     assert.notEqual(view(), null, 'the view stays, and says itself that no page is open');
     await p.tap('modal-close');
     assert.equal(view(), null);
+    assert.equal(ui.get().dialog, null);
     await socket.says({ t: 'session', session: session({ role: 'supervisor', ...BROWSING }) });
     assert.notEqual(p.text('her-browser'), null);
     assert.equal(view(), null, 'nothing opens unasked');
-  } finally { await p.close(); await answered(); stop(); }
+    // It goes with her: once she is gone nobody draws it, and a dialog that stayed open would keep the page out of reach.
+    await p.tap('her-browser');
+    assert.notEqual(view(), null);
+    await socket.says({ t: 'session.removed', sessionId: 's1' });
+    assert.deepEqual([view(), ui.get().dialog], [null, null]);
+    // One dialog at a time: another opened from the view takes its place, and none opens by itself as that one closes.
+    await socket.says({ t: 'session', session: session({ role: 'supervisor', ...BROWSING }) });
+    await p.tap('her-browser');
+    assert.notEqual(view(), null);
+    await act(async () => { ui.open({ kind: 'shortcuts' }); });
+    assert.equal(view(), null, 'hers is not drawn under another');
+    await act(async () => { ui.close(); });
+    assert.deepEqual([view(), ui.get().dialog], [null, null]);
+    // It goes with her page: closed as the page goes, it is not found open by the next one. Another dialog is not hers to close.
+    await p.tap('her-browser');
+    assert.notEqual(view(), null);
+    await p.show(null);
+    assert.equal(ui.get().dialog, null);
+    await p.show(createElement(Her));
+    await act(async () => { ui.open({ kind: 'shortcuts' }); });
+    await p.show(null);
+    assert.deepEqual(ui.get().dialog, { kind: 'shortcuts' });
+  } finally { ui.close(); await p.close(); await answered(); stop(); }
 });
