@@ -12,7 +12,6 @@ import { decodeViewFrame, type SessionInfo, type ViewState } from '@fleet/protoc
 import { SessionBrowsers } from './browsers.ts';
 import { startMcp, testBrowser, until, type Mcp } from './mcp.testkit.ts';
 import { bindName } from './registry.ts';
-import { OWN_DIR, ownFile, removeOwnFiles } from './own-files.ts';
 import { browserServer } from './server.ts';
 
 const PAGE = `<!doctype html><title>Fleet test page</title><body style="margin:0">
@@ -129,10 +128,10 @@ test('W-2 AC-3, ADR-040 §6: a real session browser is found by its name, shown,
   }
 });
 
-test('ADR-040: a real session browser writes the pages it opens into its session\'s working folder, and only those are taken away with a worktree; the node closes it after an hour of nobody, and the session\'s next browser tool opens a new one', { timeout: 150_000 }, async () => {
+test('ADR-040: a real session browser writes the pages it opens into its session\'s working folder, as Playwright MCP names them; the node closes it after an hour of nobody, and the session\'s next browser tool opens a new one', { timeout: 150_000 }, async () => {
   const browser = testBrowser();
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-real-idle-')));
-  const cwd = path.join(dir, 'work'), own = path.join(cwd, OWN_DIR), reg = path.join(dir, 'sessions', 'host', 'browser');
+  const cwd = path.join(dir, 'work'), own = path.join(cwd, '.playwright-mcp'), reg = path.join(dir, 'sessions', 'host', 'browser');
   fs.mkdirSync(cwd);
   const site = http.createServer((_q, a) => { a.writeHead(200, { 'content-type': 'text/html' }).end('<title>Idle</title><h1>Still here</h1>'); });
   await new Promise<void>((r) => site.listen(0, '127.0.0.1', r));
@@ -157,7 +156,7 @@ test('ADR-040: a real session browser writes the pages it opens into its session
     assert.equal((await host.call('browser_take_screenshot')).error, false);
     const wrote = fs.readdirSync(own);
     assert.equal(fs.readFileSync(path.join(own, '.gitignore'), 'utf8').trim(), '*');
-    assert.ok(wrote.some((n) => n.endsWith('.yml') && ownFile(n)), `a page as text, under the name Fleet knows: ${wrote.join(' ')}`);
+    assert.ok(wrote.some((n) => /^page-\d{4}-\d{2}-\d{2}T[\d-]+Z\.yml$/.test(n)), `a page as text, named with its time: ${wrote.join(' ')}`);
     const asked = wrote.filter((n) => /\.(?:png|jpe?g)$/.test(n));
     assert.equal(asked.length, 1, wrote.join(' '));
     await looks('the node finds the browser', () => sessions[0].info.browsing?.site === '127.0.0.1');
@@ -168,11 +167,6 @@ test('ADR-040: a real session browser writes the pages it opens into its session
     const again = await host.call('browser_navigate', { url: `${at}/` });
     assert.equal(again.error, false, again.text);
     await looks('the node finds the new browser', () => sessions[0].info.browsing?.site === '127.0.0.1');
-    // The session is removed with its worktree: what the server makes again by opening the page goes, the screenshot stays (and keeps the worktree, as any file git ignores).
-    await host.close();
-    host = undefined;
-    removeOwnFiles(cwd);
-    assert.deepEqual(fs.readdirSync(own).sort(), ['.gitignore', ...asked].sort());
   } finally {
     b.stop();
     await host?.close().catch(() => undefined);

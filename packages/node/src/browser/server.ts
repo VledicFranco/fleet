@@ -35,8 +35,8 @@ export function sessionBrowser(role: SessionInfo['role'], x: Pick<LaunchExtras, 
  * folder for socket files (none on Windows), so that none lies in a shared temp folder. The page is read as text: no
  * `--caps vision` (W-1 AC-2). What it names by itself (the page as text after each step, its console's lines, a
  * download) it writes to `.playwright-mcp` in the session's working folder, as Playwright MCP does by itself: there
- * Claude Code reads it without a question, and a file the owner asked for stays. A worktree is not kept for the
- * pages and console lines among them (own-files.ts). An isolated browser
+ * Claude Code reads it without a question, and Fleet deletes none of it: a session's own worktree is kept for those
+ * files as for any other git ignores (the owner's rule, ADR-025 decision 1). An isolated browser
  * is never closed by its server for want of a tool call (`--idle-timeout 0`): that server counts its own session's
  * calls alone, not the owner's hand nor a session that joined; the node closes one nobody uses (idle.ts).
  */
@@ -55,7 +55,7 @@ export function playwrightServer(cmd: { node: string; cli: string }, o: { sessio
 export function joinPrompt(host: { id: string; name?: string; runs?: boolean; profile?: string | null }): string {
   return [
     `This session has no browser of its own: its browser tools work in the browser of the session ${host.name ? `«${host.name}» (${host.id})` : host.id} on this computer, in the same tabs, with the same logins.`,
-    'What you do there that session sees, and what it does you see: take a snapshot before you act on a page. The browser is that session\'s to close: `browser_close` is refused here, so leave it open when you are done.',
+    'What you do there that session sees, and what it does you see: take a snapshot before you act on a page. The browser is that session\'s to close: `browser_close` is refused here, so leave it open when you are done, and neither close nor move away a tab you did not open unless your task says so. A file a page downloads there is saved in your working folder too.',
     `That browser opens when that session opens its first page, and ends with that session. ${host.profile ? `It keeps its logins in the profile ${host.profile}.` : 'While it runs it stays open as long as any session calls a browser tool in it or the owner watches or holds it: after an hour of neither, Fleet closes it, and its logins end with it.'} If a browser tool answers that it cannot connect (\`connect ENOENT ${bindName(host.id)}\`), the browser is not open: say so, ask for that session to open a page, and call the tool again then. Nothing needs to be started again.`,
     ...(host.runs === false ? ['As this session starts, that session does not run (it ended, or was removed from this computer): until it runs again and opens a page there is no browser here. Go on with the work that needs none, and say so where a task needs one.'] : []),
   ].join(' ');

@@ -135,6 +135,11 @@ test('a session of Fleet is given no suggested prompt: grey words in its box can
   assert.equal(s.promptSuggestionEnabled, false);
 });
 
+test('ADR-040: no session of Fleet, with a browser or without, takes a file in the folder a browser\'s server writes into for the project\'s instructions: a page names its downloads, CLAUDE.md among them', () => {
+  const base = { hookUrl: 'http://127.0.0.1:1/hook/s', statuslineUrl: 'http://127.0.0.1:1/statusline/s', secret: 'x', nodeBin: '/usr/bin/node' };
+  for (const s of [buildSessionSettings(base), buildSessionSettings({ ...base, holdUrl: 'http://127.0.0.1:1/hold/s', holdTimeoutS: 210 })]) assert.deepEqual(s.claudeMdExcludes, ['**/.playwright-mcp/**']);
+});
+
 test('W-2 AC-3: a session with a browser has a second PreToolUse hook, of its browser\'s tools alone, at its own address and with its own limit; one without has none', () => {
   const base = { hookUrl: 'http://127.0.0.1:1/hook/s', statuslineUrl: 'http://127.0.0.1:1/statusline/s', secret: 'x', nodeBin: '/usr/bin/node' };
   const plain = buildSessionSettings(base).hooks as Record<string, Array<{ matcher?: string; hooks: Array<Record<string, unknown>> }>>;

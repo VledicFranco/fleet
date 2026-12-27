@@ -152,29 +152,20 @@ test('N-7 AC-3: forgetting a session keeps a worktree with work in it and says s
   assert.deepEqual(await forget(plain.id), { ok: true }, 'a session without one: the answer as before');
 }));
 
-test('ADR-040, N-7 AC-3: a session that browsed leaves a worktree that can go: the pages and console lines its browser\'s server wrote there by itself are taken away first; a download beside them keeps the worktree, as any file git ignores does', () => fixture(async ({ d, started, spawn, forget, fates }) => {
+test('ADR-040, ADR-025 decision 1: Fleet deletes nothing its browser\'s server wrote into a working folder: a session that browsed keeps its worktree for those files, as for any file git ignores, and the reason names them', () => fixture(async ({ d, started, spawn, forget }) => {
   const browsed = await spawn({ name: 'browsed', worktree: true });
-  const saved = await spawn({ name: 'saved', worktree: true });
-  assert.deepEqual([browsed.browser, saved.browser], [{ profile: null }, { profile: null }], 'each has the browser nobody asked for');
-  // As Playwright MCP leaves a working folder once pages were opened: its own .gitignore, a page as text, a console's lines.
-  for (const s of [browsed, saved]) {
-    const own = path.join(s.cwd, '.playwright-mcp');
-    fs.mkdirSync(own);
-    fs.writeFileSync(path.join(own, '.gitignore'), '*\n');
-    fs.writeFileSync(path.join(own, 'page-2026-01-02T03-04-05-678Z.yml'), '- heading "Welcome"');
-    fs.writeFileSync(path.join(own, 'console-2026-01-02T03-04-05-678Z.log'), '[log] ready');
-  }
-  fs.writeFileSync(path.join(saved.cwd, '.playwright-mcp', 'statement.pdf'), 'what the owner asked for');
+  assert.deepEqual(browsed.browser, { profile: null }, 'it has the browser nobody asked for');
+  // As Playwright MCP leaves a working folder once pages were opened: its own .gitignore, a page as text, a console's lines; and a download.
+  const own = path.join(browsed.cwd, '.playwright-mcp');
+  const files = { '.gitignore': '*\n', 'page-2026-01-02T03-04-05-678Z.yml': '- heading "Welcome"', 'console-2026-01-02T03-04-05-678Z.log': '[log] ready', 'statement.pdf': 'what the owner asked for' };
+  fs.mkdirSync(own);
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(own, name), text);
   for (const p of started) p.end();
-  await until(() => [browsed, saved].every((s) => d.sessions.get(s.id)?.pty === null), 'both to exit');
-  assert.equal((await forget(browsed.id)).worktree?.fate, 'removing');
-  await until(() => fates().some((x) => x.sessionId === browsed.id && x.data.fate === 'removed'), 'its removal');
-  assert.equal(fs.existsSync(browsed.cwd), false);
-  const kept = (await forget(saved.id)).worktree;
+  await until(() => d.sessions.get(browsed.id)?.pty === null, 'it to exit');
+  const kept = (await forget(browsed.id)).worktree;
   assert.equal(kept?.fate, 'kept');
-  assert.match(kept?.reason ?? '', /git ignores.*\.playwright-mcp\//);
-  assert.deepEqual(fs.readdirSync(path.join(saved.cwd, '.playwright-mcp')).sort(), ['.gitignore', 'statement.pdf']);
-  assert.equal(fs.readFileSync(path.join(saved.cwd, '.playwright-mcp', 'statement.pdf'), 'utf8'), 'what the owner asked for');
+  assert.match(kept?.reason ?? '', /files that git ignores and no commit holds: \.playwright-mcp\//);
+  for (const [name, text] of Object.entries(files)) assert.equal(fs.readFileSync(path.join(own, name), 'utf8'), text, name);
 }));
 
 test('N-7 AC-3: removing an account settles its sessions\' worktrees and reports each (session.worktree)', () => fixture(async ({ repo, d, started, spawn, fates }) => {

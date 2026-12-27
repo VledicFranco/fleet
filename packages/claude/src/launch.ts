@@ -99,6 +99,14 @@ export const COMMAND_HOOK_EVENTS = ['SessionStart', 'SessionEnd'] as const;
 /** Every tool of the `playwright` MCP server, as a hook's `matcher`: a regular expression, since a plain name would be compared whole and match none. */
 export const BROWSER_TOOLS = '^mcp__playwright__.*';
 
+/**
+ * The folder a session's browser server writes into, in the session's working folder, anywhere: nothing in it is the project's instructions.
+ * A page names the files it has a browser download, so one can be named `CLAUDE.md`, and Claude Code takes a `CLAUDE.md` (or
+ * `CLAUDE.local.md`) beside a file it reads for the project's own words: the page as text lies in that same folder. Measured on Claude Code
+ * 2.1.341 (Linux) and 2.1.358 (Windows), below a dot folder too: docs/spikes/tui-web/results/2026-12-27-planted-rules.md.
+ */
+export const BROWSER_FILES = '**/.playwright-mcp/**';
+
 export interface SettingsInput {
   hookUrl: string;          // http://127.0.0.1:<port>/hook/<sid>
   statuslineUrl: string;    // http://127.0.0.1:<port>/statusline/<sid>
@@ -133,5 +141,7 @@ export function buildSessionSettings(i: SettingsInput): Record<string, unknown> 
     // After a turn Claude Code can suggest a next prompt, grey in the empty box, and asks a model for each. Fleet cannot tell it from a draft: its own notes wait
     // then, and with the terminal's own cursor in that box what Lysica sends is refused too (box.ts).
     promptSuggestionEnabled: false,
+    // Every session, with a browser or without: two can share a working folder, and a file left there outlasts the session that browsed (ADR-040).
+    claudeMdExcludes: [BROWSER_FILES],
   };
 }

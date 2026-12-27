@@ -9,7 +9,7 @@ package builds its command line, environment and per-session settings, and reads
 - **Launch** (`src/launch.ts`): `buildClaudeArgs` (with `sealed`, a session that can only answer: `--tools ""
   --strict-mcp-config --disable-slash-commands`), `buildClaudeEnv` (strips `STRIPPED_ENV`, turns off Claude Code's
   question whose account a conversation is, sets or unsets `CLAUDE_CONFIG_DIR`), `resumeRefused(printed)` (why a resume ended, by Claude Code's own line, never by a conversation it drew: that one runs in the background, or none was found), `buildSessionSettings` (HTTP hooks, the command-hook relay for SessionStart/SessionEnd, the
-  statusline relay and its chaining, no suggested prompts), `isDefaultConfigDir`, `DEFAULT_CONFIG_DIR`, `HTTP_HOOK_EVENTS`,
+  statusline relay and its chaining, no suggested prompts, no project instructions from the folder a browser's server writes into: `BROWSER_FILES`), `isDefaultConfigDir`, `DEFAULT_CONFIG_DIR`, `HTTP_HOOK_EVENTS`,
   `COMMAND_HOOK_EVENTS`, and the relay scripts' paths (`relay/hook-relay.mjs`, `relay/statusline-relay.mjs`).
 - **What a conversation starts with** (`src/context.ts`, A-17): `startOf(hook)` (where a SessionStart hook says it starts from, and how long
   ago its last reply was) and `sessionStartAnswer(text)` (the answer that adds a text to it; the relay prints it).

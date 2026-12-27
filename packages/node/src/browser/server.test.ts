@@ -75,6 +75,8 @@ test('ADR-040 §6: a session that joins another\'s browser starts none: its serv
     assert.doesNotMatch(kept, /after an hour/);
     assert.match(kept, /keeps its logins in the profile mail/);
     assert.match(said, /`browser_close` is refused here/);
+    assert.match(said, /neither close nor move away a tab you did not open/);
+    assert.match(said, /A file a page downloads there is saved in your working folder too/);
     assert.doesNotMatch(said, /does not run/);
     // A helper started again after its host ended or was removed (a handoff, a revive) is told that it has no browser now.
     assert.match(joinPrompt({ id: 'host-1', runs: false }), /that session does not run \(it ended, or was removed from this computer\): until it runs again and opens a page there is no browser here/);

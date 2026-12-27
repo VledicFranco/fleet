@@ -114,17 +114,19 @@ export function lookRefusal<T extends Browsing>(actor: Actor, s: T, find: (id: s
  * owner always. Anyone else only in a browser they could have been given (an isolated one the owner has not held since
  * it opened, or a profile open to agents), of a session they may act on as arbitration judges every other act (the
  * supervisor needs the drive grant, and never while the owner is at work there; her own browser she shares without
- * one), where no session in that browser holds a vault secret the owner closed to agents: a login made with one may be
- * open there (503 while the vault is shut: which are held cannot be told).
+ * one, but not while the owner holds it), where no session in that browser holds a vault secret the owner closed to
+ * agents: a login made with one may be open there (503 while the vault is shut: which are held cannot be told).
  */
 export function hostRefusal(actor: Actor, target: Host, f: HostFacts): SpawnRefusal | null {
   if (actor === 'human') return null;
   const profile = target.browser?.profile ?? null;
   if (profile === null && target.browsing?.touched) return { status: 403, error: 'the owner has had their hands in that session\'s browser, so it may hold a login of theirs: a helper there is theirs to start' };
   if (profileRefusal(actor, profile, profile === null ? null : f.record(profile), f.her)) return { status: 403, error: `that session works in the browser profile ${profile}, which the owner has not opened to agents (${f.her} may join a session with a fresh browser)` };
-  // Her own browser is hers to share: a supervisor session has no grant to give, so none is asked, only that the owner is not at work there.
+  // Her own browser is hers to share: a supervisor session has no grant to give, so none is asked. The owner's words to her are the order itself,
+  // not them at work there: only their hold of that browser is.
   const hers = actor === 'supervisor' && target.role === 'supervisor';
-  const may = hers ? (f.humanActive ? { verdict: 'refuse' as const, status: 409 as const, reason: '' } : { verdict: 'ok' as const }) : arbitrate(actor, target, f.humanActive, 'act', f.driveAll);
+  if (hers && target.browsing?.held) return { status: 409, error: 'the owner holds that browser: a helper in it waits until they hand it back' };
+  const may = hers ? { verdict: 'ok' as const } : arbitrate(actor, target, f.humanActive, 'act', f.driveAll);
   if (may.verdict === 'refuse') {
     if (may.status === 409) return { status: 409, error: 'the owner is at work in that session: a helper in its browser waits until they are done' };
     return { status: 403, error: `${f.her} may not act on that session (${may.reason}), and a helper in its browser acts in it: the owner starts one there, or gives ${f.her} that session to drive` };
@@ -155,12 +157,15 @@ export function joinRefusal(actor: Actor, target: Host | undefined, nodeId: stri
  * always (`system`, a rotation: P-5): it moves a session that runs, which is in that browser already and stays there
  * whatever is refused here. The supervisor (a handoff) as that start would be judged now (hostRefusal), so what changed
  * since counts: the owner's hands in that browser, a grant taken back, a profile or a secret closed. Where the session
- * it joined has ended, its grant and the secrets held there are judged all the same: the helper is in its browser as
- * soon as it runs again, and nobody is asked then. Only the owner's hands are not: they ended with that browser.
- * Where that session is gone or has no browser of its own, there is nothing to join.
+ * it joined has ended, or has no browser just now (one that could not be made ready is there again at its next start),
+ * its grant and the secrets held there are judged all the same: the helper is in its browser as soon as there is one,
+ * and nobody is asked then. Only the owner's hands are not: they ended with that browser. `unread`: its computer
+ * tells of that session in a way this hub cannot read, so it may run and none of this can be told (503).
+ * Where that session is gone, or itself works in another's browser, there is nothing to join.
  */
-export function rejoinRefusal(actor: Actor, host: Host | undefined, f: HostFacts): SpawnRefusal | null {
+export function rejoinRefusal(actor: Actor, host: Host | undefined, f: HostFacts, unread = false): SpawnRefusal | null {
   if (actor !== 'supervisor') return null;
-  if (!host || !host.browser || host.browser.join !== undefined) return null;
-  return hostRefusal(actor, host.state === 'exited' ? { ...host, browsing: null } : host, f);
+  if (!host) return unread ? { status: 503, error: `this hub cannot read what its computer tells of the session whose browser it joined, so whether ${f.her} may work there cannot be told: the owner starts it again` } : null;
+  if (host.browser?.join !== undefined) return null;
+  return hostRefusal(actor, host.state === 'exited' || !host.browser ? { ...host, browsing: null } : host, f);
 }

@@ -6,6 +6,7 @@
 // and nothing can leave.
 //
 //   await withRig({ bin, base, name }, async (rig) => { ... })      starts Claude Code, always ends it and removes its folder
+//   `settings`: more of its settings file, or a function ({ cwd, dir }) => them, for one that names the run's own folder.
 //   `work`: where that folder is made, else in `base`, where the journal is. In a container give its own disk (/tmp): on a folder of Windows's
 //   mounted into it a file takes some 75 times as long. One run there stood still (Claude Code sent nothing more and heeded no Ctrl-C); why was not
 //   found, and it did not come back. A run that fails now writes down what each of its threads waits for.
@@ -279,7 +280,7 @@ export async function withRig(o, use) {
     // The limit of a held permission is ADR-034's; every other hook has Fleet's 5 s.
     const hook = (ev) => [{ hooks: [{ type: 'http', url: `http://127.0.0.1:${hookPort}/hook`, timeout: ev === 'PermissionRequest' ? o.holdSeconds ?? 86_400 : 5 }] }];
     const settings = path.join(dir, 'settings.json'), mcpFile = path.join(dir, 'mcp.json');
-    fs.writeFileSync(settings, JSON.stringify({ hooks: Object.fromEntries(EVENTS.map((ev) => [ev, hook(ev)])), ...o.settings }));
+    fs.writeFileSync(settings, JSON.stringify({ hooks: Object.fromEntries(EVENTS.map((ev) => [ev, hook(ev)])), ...(typeof o.settings === 'function' ? o.settings({ cwd, dir }) : o.settings) }));
     fs.writeFileSync(mcpFile, JSON.stringify({ mcpServers: { trial: { type: 'http', url: `http://127.0.0.1:${mcpPort}/mcp` } } }));
     // fake-claude's own marks of a login and a trusted folder; the real program knows no such files.
     if (/\.m?js$/.test(o.bin)) for (const [f, v] of [['.fake-onboarded', '1'], ['.fake-credentials.json', '{"fake":true}'], ['.fake-trusted.json', JSON.stringify([cwd])]]) fs.writeFileSync(path.join(conf, f), v);

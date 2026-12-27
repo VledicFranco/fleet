@@ -18,7 +18,6 @@ import { attachPlaywright } from './playwright.ts';
 import type { Attach, Attached, Frame, Tab } from './port.ts';
 import { findBrowser, registryDir, socketsDir, type Found } from './registry.ts';
 import { lookAt } from './look.ts';
-import { removeOwnFiles } from './own-files.ts';
 import { browserServer, joinPrompt, sessionBrowser, type BrowserEntry } from './server.ts';
 
 /** How often a session's browser is looked for, and its tabs counted again (ms). */
@@ -246,14 +245,8 @@ export class SessionBrowsers {
     this.refresh(live);
   }
 
-  /**
-   * The session is removed from this computer: nothing of it is kept. `worktree`: its working folder, where that is a git
-   * worktree of its own: what its browser's server wrote there by itself goes too, for a worktree is kept for what git ignores.
-   */
-  forget(sessionId: string, worktree?: string): void {
-    this.seqs.delete(sessionId); this.watching.delete(sessionId); this.touched.delete(sessionId);
-    if (worktree) removeOwnFiles(worktree);
-  }
+  /** The session is removed from this computer: nothing the node knew of its browser is kept. What its server wrote into its working folder stays there. */
+  forget(sessionId: string): void { this.seqs.delete(sessionId); this.watching.delete(sessionId); this.touched.delete(sessionId); }
 
   private drop(hostId: string): void {
     const live = this.lives.get(hostId);

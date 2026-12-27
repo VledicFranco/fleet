@@ -333,6 +333,8 @@ test('ADR-040 §6: a session that joined a browser reports that browser\'s profi
     assert.deepEqual(patches, [{ browser: { profile: 'mail', join: 'host' }, browsing: null }]);
     assert.deepEqual(now.browser, { profile: null, join: 'host' });
     assert.match(now.appendSystemPrompt!, /^charter\n\nThis session has no browser of its own: .*«name-host» \(host\)/);
+    assert.match(now.appendSystemPrompt!, /It keeps its logins in the profile mail\./, 'told of the profile it joined, not of an hour after which an isolated one closes');
+    assert.doesNotMatch(now.appendSystemPrompt!, /after an hour/);
     assert.deepEqual(w.b.server('guest', now.browser!).args.slice(1), ['--endpoint', 'fleet-host', '--shared-browser-context']);
     const a = tab('https://mail.example.com/');
     w.open('host', a);

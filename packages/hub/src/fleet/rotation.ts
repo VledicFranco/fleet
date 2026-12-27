@@ -56,13 +56,13 @@ export class Rotation {
 
   constructor(private readonly h: RotationHost) {}
 
-  /** A session changed: rotated when it has just run out (and rotates itself). The owner let go of a browser: what waited for that is looked at again. */
+  /** A session changed: rotated when it has just run out (and rotates itself). The owner let go of a browser: what waited for that is looked at again, and moved if it still rotates itself. */
   changed(prev: SessionInfo | undefined, s: SessionInfo): void {
     if (s.state === 'limited' && prev?.state !== 'limited' && s.autoRotate && (s.role === 'worker' || s.role === 'supervisor')) void this.rotate(s.id);
     if (!prev?.browsing?.held || s.browsing?.held || !this.heldBack.size) return;
     const waited = [...this.heldBack];
     this.heldBack.clear();
-    for (const id of waited) if (this.h.sessions.get(id)?.state === 'limited') void this.rotate(id);
+    for (const id of waited) { const x = this.h.sessions.get(id); if (x?.state === 'limited' && x.autoRotate) void this.rotate(id); }
   }
 
   /**
