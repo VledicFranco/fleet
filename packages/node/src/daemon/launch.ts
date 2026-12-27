@@ -7,6 +7,9 @@ import { profileKey, type SessionBrowser, type SessionInfo, type SessionWorktree
 import { HOLD_HOOK_TIMEOUT_S, type BrowserEntry } from '../browser/index.ts';
 import type { LaunchExtras, ResolvedLaunch, VaultGrant } from '../session/index.ts';
 
+/** A spawn as the node itself may ask for it: in a folder it made (`cwdTrusted`), with no tools (`sealed`), on no timeline (`quiet`). */
+export type OwnSpawn = SpawnParams & { cwdTrusted?: string; sealed?: boolean; quiet?: boolean };
+
 /** How to run the `fleet` MCP server: this node binary, tsx, and the server's entry file. */
 export interface McpCommand { node: string; tsx: string; main: string }
 

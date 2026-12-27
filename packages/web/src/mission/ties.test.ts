@@ -30,12 +30,21 @@ async function said(card: Card): Promise<{ words: string; heard: string }> {
   return at;
 }
 
-test('H-14 AC-1: from mid-way a session says its account, and an account the fuller of its two limits, as used', async () => {
+test('H-14 AC-1: from mid-way a session says its account, and an account what is used of both its limits, each at its level, and when that was read', async () => {
   const accounts = [account('personal', 'laptop', { weekPct: 38, sessionPct: 12 }), account('work', 'laptop', { weekPct: 71, sessionPct: 95.4 })];
   const [api, personal, work] = cardsOf(accounts, [session('api', 'laptop', 'laptop-work')]);
   assert.match((await said(api)).words, /^apiwork/, 'the first face, its name and then its account');
-  assert.match((await said(personal)).words, /^personalWeek 38% used/);
-  assert.deepEqual([(await said(work)).words.slice(0, 16), (await said(work)).heard], ['work5 h 95% used', 'work: 5 h 95% used. Open']);
+  assert.match((await said(personal)).words, /^personalWeek 38%5 h 12%/);
+  assert.match((await said(work)).words, /^workWeek 71%5 h 95%/);
+  assert.equal((await said(work)).heard, 'work: Week 71% used, 5 h 95% used, near its limit. Open');
+  const [read] = cardsOf([account('personal', 'laptop', { weekPct: 38, observedAt: after(-240_000) })]);
+  assert.match((await said(read)).words, /^personalWeek 38%5 h —read 4m ago/);
+  assert.equal((await said(read)).heard, 'personal: Week 38% used, read 4m ago. Open');
+  const [spent, out, fresh] = cardsOf([account('a', 'laptop', { weekPct: 100, observedAt: after(-60_000) }, 'depleted'), account('b', 'laptop', { weekPct: 10 }, 'needs-login'), account('c', 'laptop', null)]);
+  assert.deepEqual([(await said(spent)).heard, (await said(out)).heard, (await said(fresh)).heard], ['a: out of usage, Week 100% used, read 1m ago. Open', 'b: needs a login. Open', 'c: not measured. Open']);
+  assert.match((await said(spent)).words, /^aWeek 100%5 h —out of usage/);
+  assert.match((await said(out)).words, /^bneeds a login/, 'no figure where nobody is logged in');
+  assert.match((await said(fresh)).words, /^cWeek —5 h —not measured/);
 });
 
 test('H-14 AC-1: an account never says a figure that is over, nor a zero nobody read', async () => {
@@ -51,9 +60,9 @@ test('H-14 AC-1: an account never says a figure that is over, nor a zero nobody 
   assert.deepEqual(usageNow(account('a', 'laptop', reset), 60_000), { week: 40, fiveHours: null }, 'from near too');
   // The card says it by itself, without a word from the hub.
   const p = await draw(createElement(CardView, { card: cardsOf([account('a', 'laptop', reset)])[0] }));
-  assert.match(p.text('account-card-a') ?? '', /^a5 h 90% used/);
+  assert.match(p.text('account-card-a') ?? '', /^aWeek 40%5 h 90%/);
   await wait(90_000);
-  assert.match(p.text('account-card-a') ?? '', /^aWeek 40% used/);
+  assert.match(p.text('account-card-a') ?? '', /^aWeek 40%5 h —/);
   await p.close();
 });
 
@@ -67,7 +76,7 @@ test('H-14 AC-1: a figure read after the last reset that is known is said, until
   }
   assert.equal(says({ ...older, source: 'statusline' }, 3), 'not measured', 'a statusline says each figure with its reset: that one is of the window before');
   const p = await draw(createElement(CardView, { card: cardsOf([account('a', 'laptop', { ...checked, observedAt: after(0) })])[0] }));
-  assert.match(p.text('account-card-a') ?? '', /^a5 h 85% used.*5 h85%/);
+  assert.match(p.text('account-card-a') ?? '', /^aWeek 41%5 h 85%.*5 h85%/);
   await p.close();
 });
 
@@ -75,7 +84,7 @@ test('H-14 AC-1: where two computers have an account of one name, each says whos
   const accounts = [account('personal', 'desk', { weekPct: 40 }), account('personal', 'laptop', { weekPct: 38 }), account('spare', 'laptop', { weekPct: 4 })];
   const [desk, laptop, spare] = cardsOf(accounts);
   assert.deepEqual([(await said(desk)).heard, (await said(laptop)).heard, (await said(spare)).heard], ['personal: on desk, Week 40% used. Open', 'personal: on laptop, Week 38% used. Open', 'spare: Week 4% used. Open']);
-  assert.match((await said(laptop)).words, /^personalon laptopWeek 38% used/, 'from mid-way too');
+  assert.match((await said(laptop)).words, /^personalWeek 38%5 h —.* · on laptop/, 'from mid-way too');
   const nodes = [node('laptop'), node('desk')], her = (id: string) => onAccount(session('her', 'laptop', id), accounts, [], nodes);
   assert.deepEqual([her('laptop-personal'), her('laptop-spare')], [{ account: 'personal on laptop' }, { account: 'spare' }]);
 });

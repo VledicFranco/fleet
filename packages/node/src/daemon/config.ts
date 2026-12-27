@@ -28,6 +28,8 @@ export interface DaemonConfig {
   onTrial?: boolean;
   /** FLEET_MAX_MEMORY_MB: the memory all sessions may take together; past it no new worker starts (O-12). Absent: no limit. */
   memoryLimit?: MemoryLimit;
+  /** FLEET_USAGE_CHECK_MS: how often each account's usage is read by itself (ADR-043); absent or 0: only when asked. */
+  usageCheckMs?: number;
   /** FLEET_BROWSER: the browser a session's `@playwright/mcp` runs (ADR-010); null for its default. */
   browser?: string | null;
   /** FLEET_SESSION_BROWSER is `off`: a session has a browser only when it was asked with one (ADR-040). Absent: every worker and the supervisor have one. */

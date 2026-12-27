@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Daemon } from './daemon/index.ts';
 import { KeeperChannel } from './keeper/index.ts';
+import { USAGE_CHECK_MS } from './accounts/index.ts';
 import { limitsOf } from './resources/index.ts';
 import { NODE_EXIT_HELD, NODE_EXIT_REFUSED, numberEnv } from '@fleet/protocol';
 import { DataDirInUse } from './store/index.ts';
@@ -36,6 +37,7 @@ const cfg = {
   accountTemplate: env.FLEET_ACCOUNT_TEMPLATE ?? null,
   heartbeatMs: ms('FLEET_HEARTBEAT_MS', 100) ?? 15_000,
   firstPromptMs: ms('FLEET_FIRST_PROMPT_MS', 1000),
+  usageCheckMs: ms('FLEET_USAGE_CHECK_MS', 0) ?? USAGE_CHECK_MS,
   browser: env.FLEET_BROWSER?.trim() || null,
   noSessionBrowser: env.FLEET_SESSION_BROWSER?.trim().toLowerCase() === 'off',
   version: '0.1.0',

@@ -27,3 +27,18 @@ test('H-14 AC-1: the accounts page says what the account\'s card on the map does
   assert.deepEqual(says(), ['Week—', '5 hours—', false]);
   await p.close();
 });
+
+test('the accounts page says when each account\'s usage was read, and of one out of usage until when only where that is known', async () => {
+  newPage();
+  const at = (ms: number) => new Date(ms).toISOString();
+  const accounts = [
+    { id: 'a', name: 'told', usage: { source: 'statusline', observedAt: at(-120_000), weekPct: 100, weekResetsAt: at(3_600_000) }, depletedUntil: at(3_600_000), status: 'depleted' },
+    { id: 'b', name: 'guessed', usage: { source: 'probe', observedAt: at(-120_000), weekPct: 100, weekResetsText: 'Dec 30 at 10pm (UTC)' }, depletedUntil: at(3_600_000), status: 'depleted' },
+    { id: 'c', name: 'never', usage: null, status: 'ready' },
+  ].map((a) => ({ nodeId: 'n1', ...a })) as unknown as AccountInfo[];
+  const p = await draw(createElement(AccountsPanel, { nodes: [{ id: 'n1', name: 'mini', online: true }] as unknown as NodeInfo[], accounts, sessions: [] }));
+  assert.match(p.text('account-row-told')!, /until .+ · read 2m ago$/);
+  assert.match(p.text('account-row-guessed')!, /resets Dec 30 at 10pm \(UTC\) · read 2m ago$/, 'the hour its computer looks again is a guess');
+  assert.doesNotMatch(p.text('account-row-never')!, /read \d|read just/);
+  await p.close();
+});

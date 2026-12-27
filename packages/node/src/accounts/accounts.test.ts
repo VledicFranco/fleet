@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AccountInfo, Usage } from '@fleet/protocol';
-import { afterLimit, afterUsage, loginAfterAuth, prepareAccountDir, resetPassed, statusAfterAuth, statuslineCommandOf } from './index.ts';
+import { afterLimit, afterUsage, loginAfterAuth, nextCheck, dueForCheck, USAGE_CHECK_MS, type Checked, prepareAccountDir, resetPassed, statusAfterAuth, statuslineCommandOf } from './index.ts';
 
 const acc = (over: Partial<AccountInfo> = {}) => ({ id: 'a', nodeId: 'n', name: 'main', configDir: '/c', status: 'ready', usage: null, ...over }) as AccountInfo;
 const usage = (weekPct: number, source: Usage['source'] = 'statusline'): Usage => ({ weekPct, sessionPct: 1, observedAt: '2026-01-01T00:00:00Z', source, weekResetsAt: '2026-01-05T00:00:00Z' });
@@ -75,4 +75,34 @@ test('account dirs: a new one is private and seeded from the template; an adopte
     assert.throws(() => prepareAccountDir({ dataDir: tmp, id: 'acc_3', adoptConfigDir: own, existing: [acc({ configDir: own })] }), /already an account/);
     assert.throws(() => prepareAccountDir({ dataDir: tmp, id: 'acc_4', adoptConfigDir: path.join(tmp, 'nope'), existing: [] }), /not found/);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('ADR-043: an account is read a quarter of an hour after its last check, or at once where there was none or somebody else is logged in; not while nobody is, or it is not known', () => {
+  const now = Date.parse('2026-01-01T12:00:00Z'), MIN = 60_000, at = (min: number) => new Date(now + min * MIN).toISOString();
+  const next = (a: Partial<AccountInfo>, last?: Partial<Checked>) => { const n = nextCheck(acc(a), last && { at: now, failed: 0, login: null, ...last }, USAGE_CHECK_MS, now); return n === null || n === 0 ? n : (n - now) / MIN; };
+  const probed = (min: number) => ({ usage: { ...usage(40, 'probe'), observedAt: at(min) } });
+  assert.equal(next({}), 0, 'never read');
+  assert.equal(next(probed(-5)), 10, 'a node that starts again goes by the record');
+  assert.equal(next({ usage: { ...usage(40), observedAt: at(-1) } }), 0, 'a statusline says nothing of when /usage was read');
+  assert.equal(next(probed(30)), 0, 'the clock was set back');
+  assert.equal(next({ usage: { ...usage(40, 'probe'), observedAt: 'x' } }), 0);
+  assert.equal(next({ status: 'depleted' }, {}), 15, 'one out of usage as any other');
+  for (const status of ['needs-login', 'unknown'] as const) assert.equal(next({ status }), null, status);
+  assert.equal(next({ email: 'b@example.com' }, { login: 'a@example.com' }), 0);
+  assert.deepEqual([1, 2, 3, 4, 50].map((failed) => next({}, { failed })), [15, 30, 60, 60, 60], 'later and later while it fails, but once an hour');
+  const all = [acc({ id: 'late', ...probed(-20) }), acc({ id: 'new' }), acc({ id: 'fresh', ...probed(-1) }), acc({ id: 'later', ...probed(-40) })];
+  assert.deepEqual(dueForCheck(all, new Map(), USAGE_CHECK_MS, now), ['new', 'later', 'late'], 'who waited longest first');
+});
+
+test('ADR-043: a check nobody asked for brings back only an account whose own figures had it used up; one still used up is not called ready in between', () => {
+  const now = new Date('2026-01-01T12:00:00Z'), hour = new Date(now.getTime() + 3_600_000).toISOString();
+  const read = (a: AccountInfo, week: number, routine: boolean) => { const r = afterUsage(a, { weekPct: week, sessionPct: 1, observedAt: now.toISOString(), source: 'probe' }, now, routine); return [r.account.status, r.account.depletedUntil, r.event?.kind ?? null]; };
+  const spent = acc({ status: 'depleted', depletedUntil: '2026-01-01T12:05:00.000Z', usage: { weekPct: 100, observedAt: '2026-01-01T11:05:00Z', source: 'probe' } });
+  const model = acc({ status: 'depleted', depletedUntil: '2026-01-01T12:05:00.000Z', usage: { weekPct: 60, observedAt: '2026-01-01T11:05:00Z', source: 'statusline' }, depletedReason: "You've hit your Opus weekly limit" });
+  assert.deepEqual(read(spent, 100, true), ['depleted', hour, null], 'the guess begins anew, and nothing is said twice');
+  assert.deepEqual(read(spent, 3, true), ['ready', null, 'account.recovered']);
+  assert.deepEqual(read(model, 60, true), ['depleted', '2026-01-01T12:05:00.000Z', null], 'perhaps at a limit no figure is about');
+  assert.deepEqual(read(model, 60, false), ['ready', null, 'account.recovered'], 'the owner asked');
+  const known = acc({ ...spent, usage: { ...spent.usage!, weekResetsAt: '2026-01-04T00:00:00.000Z' } });
+  assert.deepEqual(read(known, 100, true), ['depleted', '2026-01-04T00:00:00.000Z', null], 'where the end is known it stays');
 });

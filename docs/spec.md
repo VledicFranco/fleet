@@ -70,6 +70,7 @@ range is said in the log and its default holds. Where a typo must not lift a lim
   - `FLEET_MAX_MEMORY_MB` (default unset: no limit; a whole number of MB from 1 to 1000000): the most memory this node's sessions may take together before it refuses new work (see «What sessions take»). Any other value is said in the log and refuses new work until it is fixed: a typo never lifts a limit.
   - `FLEET_HEARTBEAT_MS` (default 15000; 100 to 3600000): the node pings the hub this often; a link silent for two intervals is dropped and redialled.
   - `FLEET_FIRST_PROMPT_MS` (default 300000; 1000 to 3600000): how long a spawn's first prompt waits for its session to be idle, and then again for its prompt box to take it («A spawn's first prompt»).
+  - `FLEET_USAGE_CHECK_MS` (default 900000, which is 15 minutes; 0 to 3600000; `0`: never): how often the node reads each account's usage by itself («An account's usage»).
   - `FLEET_BROWSER`: the browser a session's `@playwright/mcp` runs (its `--browser`: `chrome`, `msedge`, `chromium`, `firefox`, `webkit`); unset, Playwright MCP's default (Chrome).
   - `FLEET_SESSION_BROWSER`: `off` turns off the browser every worker and the supervisor get by themselves (W-1, ADR-040); a session asked with a browser still has it. Unset, or anything else: every such session has one, from its next start.
   - No variable: `<FLEET_NODE_DATA>/presence.json`, the owner's own file of what to look out for on this computer (see «What a computer is used for»). Nothing in Fleet writes it.
@@ -2525,6 +2526,11 @@ longer exists, or `FLEET_CLAUDE_BIN` is not an executable (`claude binary not fo
   `session.start.failed {reason, error}`; the other sessions still resume and the node still starts.
 - If `claude auth status` cannot run or prints nothing readable, the account keeps its status and the node emits
   `account.refresh.failed {error}`: a broken binary never makes a logged-in account look logged out.
+- **An account's usage** (ADR-043) comes from its sessions' statusline and from `/usage`, read in a hidden session that types nothing else, so it spends no token. That is done when asked (`POST /api/accounts/:id/probe`) and by the node itself
+  (`packages/node/src/daemon/usage-clock.ts`): each account every `FLEET_USAGE_CHECK_MS`, one at a time, also while sessions work there and while it is out of usage. Not while it needs a login or its login is `unknown`, nor beside an open login or another
+  hidden session on it; within 15 s once it is logged in, or logged in as somebody else. A failure is tried again after one interval, two, four, but at least once an hour; the first of a row is `account.usage.unread {error}`, and each has `claude auth status` asked.
+  The node's own reading makes an account `ready` only where its figures had it at 100 %; one that a notice stopped below that waits for `depletedUntil`. Any reading that finds it still at 100 % sets `depletedUntil` anew (the reset where it is known, else an hour on).
+  The session of the node's own reading sends no event. `usage.observedAt` says when it was last read, and the page shows it.
 - If it names another address than the account had, the node emits `account.login.changed {from, email}`, once: the account's sessions go on under that login. An account that is logged out, or whose login tells no address, keeps the one it had, for the login that comes next. Only addresses are compared («A handoff and whose conversation it is»).
 
 **Stopping and cleanup** (`stopPty`, `terminateTree` in `packages/terminal`)

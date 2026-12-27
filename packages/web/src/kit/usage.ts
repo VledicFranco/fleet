@@ -6,7 +6,7 @@
 // usage while no other can take it on. A guess is never told as known. Pure.
 import type { AccountInfo, SessionInfo } from '@fleet/protocol';
 import { usageNow } from '@fleet/protocol/browser';
-import { whenText } from './format.ts';
+import { relTime, whenText } from './format.ts';
 
 export { usageNow } from '@fleet/protocol/browser';
 
@@ -17,6 +17,22 @@ export function usageLine(a: AccountInfo, now: number): string {
   const { week, fiveHours } = usageNow(a, now);
   if (fiveHours !== null && fiveHours > (week ?? -1)) return `5 h ${Math.round(fiveHours)}% used`;
   return week === null ? 'not measured' : `Week ${Math.round(week)}% used`;
+}
+
+export type UsageLevel = 'none' | 'low' | 'mid' | 'high';
+/** How near its limit a figure is: calm, from 70% a warning, from 90% near the limit. The colours are app.css's. */
+export const usageLevel = (pct: number | null | undefined): UsageLevel => (typeof pct !== 'number' ? 'none' : pct >= 90 ? 'high' : pct >= 70 ? 'mid' : 'low');
+
+/** When its usage was last read, by Fleet's own check or a session's statusline: «read 4m ago»; '' where it never was. */
+export const usageRead = (a: AccountInfo): string => (a.usage && !Number.isNaN(Date.parse(a.usage.observedAt)) ? `read ${relTime(a.usage.observedAt)}` : '');
+
+/** Both of its figures in words, for who hears the page: «Week 38% used, 5 h 12% used, read 4m ago»; that it is out of usage goes first. */
+export function usageSaid(a: AccountInfo, now: number): string {
+  if (a.status === 'needs-login') return usageLine(a, now);
+  const { week, fiveHours } = usageNow(a, now), out = a.status === 'depleted';
+  const figure = (of: string, pct: number | null) => pct !== null && `${of} ${Math.round(pct)}% used${!out && usageLevel(pct) === 'high' ? ', near its limit' : ''}`;
+  const figures = [figure('Week', week), figure('5 h', fiveHours)].filter(Boolean);
+  return [out && 'out of usage', ...figures, !out && !figures.length && 'not measured', usageRead(a)].filter(Boolean).join(', ');
 }
 
 // ---- whether it can take a session on

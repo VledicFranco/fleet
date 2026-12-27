@@ -14,6 +14,7 @@ const EVENT_TEXT: Record<string, string> = {
   'account.depleted': 'Account ran out of usage',
   'account.recovered': 'Account has headroom again',
   'account.refresh.failed': 'Could not check an account\'s login',
+  'account.usage.unread': 'Could not read an account\'s usage',
   'session.started': 'Session started',
   'session.start.failed': 'A session did not start',
   'session.orphan.reaped': 'Ended what was still running from before Fleet stopped on its computer',
@@ -211,7 +212,7 @@ const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
   'release.committed': 'ok', 'release.failed': 'err', 'release.rolled-back': 'err', 'release.rollout.done': 'ok', 'release.rollout.failed': 'err',
   'observe.errors': 'warn',
   'node.update.done': 'ok', 'node.update.failed': 'err',
-  'session.start.failed': 'err', 'account.refresh.failed': 'warn', 'account.login.incomplete': 'warn', 'account.login.error': 'warn',
+  'session.start.failed': 'err', 'account.refresh.failed': 'warn', 'account.usage.unread': 'warn', 'account.login.incomplete': 'warn', 'account.login.error': 'warn',
 };
 
 /** The toast's second line when rotation could not move a session: the cap when the hub says it blocked it

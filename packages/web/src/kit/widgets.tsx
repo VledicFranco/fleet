@@ -13,6 +13,7 @@ import { useArriving, useStill, YES_MS } from './moved.ts';
 import { copyLine } from './worktree.ts';
 import { attention } from './attention.ts';
 import { sessionTone, sessionWords, ToneBadge } from './tone.tsx';
+import { usageLevel } from './usage.ts';
 
 // ---------------------------------------------------------------- session state
 export function StateBadge({ s, suggestions = 0, online, asks = null }: { s: SessionInfo; suggestions?: number; online: boolean; asks?: string | null }) {
@@ -24,14 +25,18 @@ export function StateBadge({ s, suggestions = 0, online, asks = null }: { s: Ses
 export function Meter({ label, pct, testId }: { label: string; pct: number | null | undefined; testId?: string }) {
   const has = typeof pct === 'number';
   const v = has ? Math.max(0, Math.min(100, pct)) : 0;
-  const level = !has ? 'none' : v >= 90 ? 'high' : v >= 70 ? 'mid' : 'low';
   return (
-    <span className={`meter meter-${level}`} data-testid={testId} title={has ? `${label}: ${Math.round(v)}% used` : `${label}: not measured yet`}>
+    <span className={`meter meter-${usageLevel(pct)}`} data-testid={testId} title={has ? `${label}: ${Math.round(v)}% used` : `${label}: not measured yet`}>
       <span className="meter-label">{label}</span>
       <span className="meter-bar"><span className="meter-fill" style={{ width: `${v}%` }} /></span>
       <span className="meter-text">{has ? `${Math.round(v)}%` : '—'}</span>
     </span>
   );
+}
+
+/** One figure of usage to be read at a glance, on a ground of its level's colour: calm, a warning, near its limit. */
+export function UsageFigure({ label, pct }: { label: string; pct: number | null }) {
+  return <span className={`use use-${usageLevel(pct)}`} data-level={usageLevel(pct)}><span>{label}</span> <b>{pct === null ? '—' : `${Math.round(pct)}%`}</b></span>;
 }
 
 /** A command to run by hand: whole, on lines of its own, with a button that copies it. */

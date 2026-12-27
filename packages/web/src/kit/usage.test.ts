@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountInfo, SessionInfo } from '@fleet/protocol';
-import { canTake, hasUsage, moveFirst, outOfUsage, saidLast, stuckOnUsage, usageAgain, usageBack, whenText } from './index.ts';
+import { canTake, hasUsage, moveFirst, outOfUsage, saidLast, stuckOnUsage, usageAgain, usageBack, usageLevel, whenText } from './index.ts';
 
 const NOW = Date.parse('2026-01-01T12:00:00Z');
 const at = (h: number) => new Date(NOW + h * 3_600_000).toISOString();
@@ -12,6 +12,10 @@ test('an account can take a session that is logged in, has usage left and is on 
   const all = [account('own'), account('free'), account('back', { depletedUntil: at(-1) }), account('spent', { status: 'depleted' }), account('soon', { depletedUntil: at(1) }), account('out', { status: 'needs-login' }), account('new', { status: 'unknown' }), account('away', { nodeId: 'm' })];
   assert.deepEqual(canTake({ nodeId: 'n', accountId: 'own' } as SessionInfo, all, NOW).map((a) => a.id), ['free', 'back']);
   assert.equal(hasUsage(all[0], NOW), true);
+});
+
+test('a figure is calm, a warning from 70% and near its limit from 90%; one nobody read is at no level', () => {
+  assert.deepEqual([0, 69.9, 70, 89.9, 90, 100, null, undefined].map(usageLevel), ['low', 'low', 'mid', 'mid', 'high', 'high', 'none', 'none']);
 });
 
 test('until when: the end of what is used up, of two the later as its computer counts it; Claude Code\'s own words where Fleet has no hour; a guess is never told as known', () => {

@@ -53,8 +53,9 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
   lines where it is alone. What it needs is said beside its name in any case («out of usage»), and whole in the tray.
 - **Which account it spends** (H-14). At rest it is said in words, and no line is drawn: with twenty sessions a line each is a
   tangle nobody reads. A session's card names its account, from mid-way too, and so do the words under Lysica's face. An
-  account's card says the fuller of its two limits («Week 38% used», «5 h 95% used»), or «out of usage», «needs a login» or
-  «not measured». A figure that is over is not said, nor on the accounts page or in New session: its window has started again, or
+  account's card says both its limits («Week 38%», «5 h 95%») and when they were read («read 4m ago», ADR-043), or «out of usage», «needs a login» or
+  «not measured». From mid-way, which is how a phone opens, the two figures are the largest thing on it. Each stands on a ground of its level's colour, on the card and on the
+  accounts page: green, amber from 70%, light red from 90%, its letters at 7:1 or more. The number says the level too, so the colour is never alone, and who hears the page hears «near its limit». The page has one palette, dark, whatever the phone is set to. A figure that is over is not said, nor on the accounts page or in New session: its window has started again, or
   the account was out of usage and is back. A check of `/usage` reads the reset only as words, not as
   a time Fleet can compare: where nothing else told the time, a figure stands until five hours, or seven days, after the account's last reading.
   Where two computers have an account of the same name, the cards of both say whose they are («on laptop»).

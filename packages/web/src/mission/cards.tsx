@@ -7,7 +7,7 @@ import { memo, useContext, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { OpenTask } from './ask.ts';
 import { errorText, named, post, ui, useCommander } from '../data/index.ts';
-import { attention, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionFolder, sessionPath, SessionTakes, sessionWords, shortPath, taskEnded, taskReasonText, taskStatusText, taskUnsolved, ToneIcon, usageLine, usageNow, useLost, useTick, type Tone } from '../kit/index.ts';
+import { attention, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionFolder, sessionPath, SessionTakes, sessionWords, shortPath, taskEnded, taskReasonText, taskStatusText, taskUnsolved, ToneIcon, usageBack, UsageFigure, usageLine, usageNow, usageRead, usageSaid, useLost, useTick, type Tone } from '../kit/index.ts';
 import { Body, mend } from '../plugins/index.ts';
 import { watchBrowser } from '../browser/index.ts';
 import { endedOn, type Card, type OnAccount } from './scene.ts';
@@ -21,10 +21,12 @@ export async function logInAccount(id: string): Promise<void> {
 export const AccountWords = ({ on }: { on: OnAccount }) => (on.movedFrom === undefined ? <span>{on.account}</span>
   : <span className="mc-moved" data-testid="moved"><span>{on.movedFrom}</span>→<span>{on.account}</span></span>);
 
-function Frame({ tone, unsolved, name, says, gist, where, about, open, testId, icon, className = '', data, children }: {
+function Frame({ tone, unsolved, name, says, gist, figures, where, about, open, testId, icon, className = '', data, children }: {
   tone: Tone; /** Done, and not solved (`ToneIcon`). */ unsolved?: boolean; name: string; says: string;
   /** The one line that is worth reading from mid-way. */
   gist?: ReactNode;
+  /** What is to be read first of all from mid-way, on a line of its own. */
+  figures?: ReactNode;
   /** The computer it is on, where its name alone does not tell it from another. */
   where?: string;
   /** What the pointer shows over the card, which lies under its button: whole, what the near face may cut. */
@@ -34,7 +36,7 @@ function Frame({ tone, unsolved, name, says, gist, where, about, open, testId, i
   return (
     <article className={`mc mc-tone-${tone} ${className}`} data-tone={tone} data-testid={testId} {...data}>
       <button className="mc-open" onClick={open} aria-label={`${name}: ${says}. Open`} title={about} data-testid="card-open" />
-      <div className="mc-mid" aria-hidden="true"><span className="mc-mid-mark">{icon && <span className="mc-mid-kind">{icon}</span>}<ToneIcon tone={tone} unsolved={unsolved} size={icon ? 25 : 36} label="" /></span><span className="mc-mid-text"><b>{name}</b>{where && <small>{where}</small>}{gist && <small>{gist}</small>}</span></div>
+      <div className="mc-mid" aria-hidden="true"><span className="mc-mid-mark">{icon && <span className="mc-mid-kind">{icon}</span>}<ToneIcon tone={tone} unsolved={unsolved} size={icon ? 25 : 36} label="" /></span><span className="mc-mid-text"><b>{name}</b>{figures}{where && <small>{where}</small>}{gist && <small>{gist}</small>}</span></div>
       <div className="mc-near">{children}</div>
     </article>
   );
@@ -100,20 +102,23 @@ function Account({ c }: { c: Of<'account'> }) {
   const a = c.account;
   const lost = useLost() !== null;
   useTick(30_000);
-  const out = a.status === 'depleted', says = usageLine(a, Date.now()), used = usageNow(a, Date.now());
+  const out = a.status === 'depleted', says = usageSaid(a, Date.now()), used = usageNow(a, Date.now()), read = usageRead(a);
+  const login = a.status === 'needs-login', gist = login || out || !read ? usageLine(a, Date.now()) : read;
   const where = c.namesake && c.computer ? `on ${c.computer}` : undefined;
   const go = () => navigate('/accounts');
   return (
-    <Frame tone={c.tone} name={a.name} says={where ? `${where}, ${says}` : says} gist={says} where={where} open={go} testId={`account-card-${a.name}`} className="mc-account" icon={<Icon name="user" size={26} />} data={{ 'data-status': a.status }}>
+    <Frame tone={c.tone} name={a.name} says={where ? `${where}, ${says}` : says} gist={!login && where ? `${gist} · ${where}` : gist} where={login ? where : undefined}
+      figures={!login && <span className="mc-uses"><UsageFigure label="Week" pct={used.week} /><UsageFigure label="5 h" pct={used.fiveHours} /></span>} open={go} testId={`account-card-${a.name}`} className="mc-account" icon={<Icon name="user" size={26} />} data={{ 'data-status': a.status }}>
       <Head tone={c.tone} name={a.name} icon={<Icon name="user" size={14} />}>
         {where && <span className="mc-word mc-where" title={where}>{where}</span>}
-        {out ? <span className="mc-flag" title="Out of usage"><Icon name="clock" size={12} />{a.depletedUntil ? relTime(a.depletedUntil).replace(/^in /, '') : ''}<span className="sr">out of usage</span></span>
+        {out ? <span className="mc-flag" title="Out of usage"><Icon name="clock" size={12} />{usageBack(a) && a.depletedUntil ? relTime(a.depletedUntil).replace(/^in /, '') : ''}<span className="sr">out of usage</span></span>
           : c.running > 0 && <span className="mc-flag" title="Sessions on it"><Icon name="terminal" size={12} />{c.running}</span>}
+        {!login && read && <span className="mc-age" title={`Usage ${read}`}>{read}</span>}
       </Head>
-      {a.status === 'needs-login'
+      {login
         ? <div className="mc-acts"><button className="btn btn-primary btn-small" disabled={c.tone === 'unknown' || (lost && !c.login)} onClick={() => (c.login ? navigate(sessionPath(c.login)) : void logInAccount(a.id))} data-testid={`card-login-${a.name}`}><Icon name="login" size={13} /> {c.login ? 'Continue login' : 'Log in'}</button></div>
         : <div className="meters"><Meter label="Week" pct={used.week} /><Meter label="5 h" pct={used.fiveHours} /></div>}
-      {a.status !== 'needs-login' && c.computer && !where && <span className="sr">on {c.computer}</span>}
+      {!login && c.computer && !where && <span className="sr">on {c.computer}</span>}
     </Frame>
   );
 }

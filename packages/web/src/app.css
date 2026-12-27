@@ -221,7 +221,19 @@ section { margin-bottom: 22px; }
 .meter-fill { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #41c98b, #7be3b4); box-shadow: 0 0 12px rgba(95, 211, 154, .6); transition: width .7s var(--ease); }
 .meter-mid .meter-fill { background: linear-gradient(90deg, #f2b84b, #ffd27d); box-shadow: 0 0 12px rgba(242, 184, 75, .6); }
 .meter-high .meter-fill { background: linear-gradient(90deg, #ff6b6b, #ff9d76); box-shadow: 0 0 12px rgba(255, 107, 107, .7); }
-.meter-text { width: 38px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+.meter-text { min-width: 50px; padding: 1px 5px; border-radius: var(--r-1); text-align: center; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* A figure of usage, by its level: calm, a warning (70%), near its limit (90%). Each stands on a ground of its own, at 7:1 or more
+   (packages/e2e/tests/usage.spec.ts), so what lies behind the card never decides whether it can be read. */
+:is(.meter-low .meter-text, .use-low) { color: #a5f0cb; background: rgb(18, 56, 41); }
+:is(.meter-mid .meter-text, .use-mid) { color: #ffe0a3; background: rgb(84, 58, 10); }
+:is(.meter-high .meter-text, .use-high) { color: #2b0505; background: rgb(255, 138, 128); }
+:is(.meter-none .meter-text, .use-none) { color: #c3c9da; background: rgb(38, 42, 56); }
+@media (max-width: 700px) {
+  .account .meter { min-height: 34px; }
+  .account .meter-label { width: 62px; white-space: nowrap; font-size: 13px; }
+  .account .meter-bar { height: 10px; }
+  .account .meter-text { min-width: 74px; padding: 3px 8px; font-size: 20px; line-height: 1.3; }
+}
 
 .events { list-style: none; padding: 0; margin: 0; font-size: 12px; max-height: 340px; overflow: auto; scrollbar-gutter: stable; margin-right: calc(-1 * var(--bar)); }
 .list-view .events { margin-right: 0; padding-right: calc(var(--inset) - var(--bar)); }

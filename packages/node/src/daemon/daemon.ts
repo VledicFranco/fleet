@@ -14,7 +14,7 @@ import { SessionBrowsers } from '../browser/index.ts';
 import { PresenceWatch } from '../presence/index.ts';
 import { ResourceWatch, systemReader, type ResourceReader } from '../resources/index.ts';
 import { canaryHealth, dropPictures, ManagedSession, RESTARTED, type LaunchExtras, type SessionHost } from '../session/index.ts';
-import { launchExtras, newSessionInfo, ownProfile, profileHolder, resolveLaunch, roomRefusal, spawnRefusal, vaultUrlFor, workerBegun } from './launch.ts';
+import { type OwnSpawn, launchExtras, newSessionInfo, ownProfile, profileHolder, resolveLaunch, roomRefusal, spawnRefusal, vaultUrlFor, workerBegun } from './launch.ts';
 import type { DaemonConfig } from './config.ts';
 import { conversationsOf, goOn, startAgain } from './conversation.ts';
 import { DataDirLock, loadState, saveState, type PersistedSession } from '../store/index.ts';
@@ -41,6 +41,8 @@ export class Daemon implements RpcTarget {
   readonly sessions = new Map<string, ManagedSession>();
   readonly accounts: AccountBook;
   private readonly extras = new Map<string, LaunchExtras>();
+  /** Fleet's own routine checks (ADR-043): what such a session does is on no timeline. */
+  private readonly quiet = new WeakSet<ManagedSession>();
   private readonly lock: DataDirLock;
   private readonly procs: ProcWatch;
   private hooks: HookReceiver | null = null;
@@ -51,7 +53,6 @@ export class Daemon implements RpcTarget {
   private readonly sendTimers = new Map<string, NodeJS.Timeout>();
   private readonly lastScannedState = new Map<string, string>();
   private persistTimer: NodeJS.Timeout | null = null;
-  private recoveryTimer: NodeJS.Timeout | null = null;
   private shuttingDown = false;
   private shutdownPromise: Promise<void> | null = null;
   private readonly updater: Updater;
@@ -103,7 +104,7 @@ export class Daemon implements RpcTarget {
       send: (m) => this.send(m),
       persist: () => this.persist(),
       shuttingDown: () => this.shuttingDown,
-    });
+    }, process.platform, cfg.usageCheckMs);
     this.procs = new ProcWatch(path.join(cfg.dataDir, 'procs.json'), {
       running: () => [...this.sessions.values()].filter((s) => s.pty),
       shuttingDown: () => this.shuttingDown,
@@ -178,7 +179,7 @@ export class Daemon implements RpcTarget {
     }
     this.recovered = true;
     this.persist();
-    this.recoveryTimer = setInterval(() => this.accounts.recover(), 15_000);
+    this.accounts.start();
     this.procs.start();
     this.resources.start();
     this.browsers.start();
@@ -199,7 +200,7 @@ export class Daemon implements RpcTarget {
     if (this.shutdownPromise) return this.shutdownPromise;
     this.shuttingDown = true;
     this.shutdownPromise = (async () => {
-      if (this.recoveryTimer) clearInterval(this.recoveryTimer);
+      this.accounts.stop();
       this.procs.stop();
       this.resources.stop();
       this.browsers.stop();
@@ -374,7 +375,7 @@ export class Daemon implements RpcTarget {
    * while the first start still looked its folder up gets the worker of whichever begins first. A worktree (N-7) is
    * git's work, after the first check: every check is made again after it, and from then on nothing waits.
    */
-  async spawn(p: SpawnParams & { cwdTrusted?: string; sealed?: boolean }): Promise<SessionInfo> {
+  async spawn(p: OwnSpawn): Promise<SessionInfo> {
     // The one wait, before every check: two starts at once must not both find the last place, the last memory or a browser profile free.
     const asked = p.cwdTrusted ?? await resolveCwd(this.roots, p.cwd);
     const begun = workerBegun(p, asked, this.sessions.values());
@@ -386,9 +387,10 @@ export class Daemon implements RpcTarget {
   }
 
   /** Starts a session judged free to start, at once; if its claude cannot start, throws and leaves nothing behind. */
-  private begin(p: SpawnParams, id: string, asked: string, cwd: string, worktree?: SessionWorktree): SessionInfo {
+  private begin(p: OwnSpawn, id: string, asked: string, cwd: string, worktree?: SessionWorktree): SessionInfo {
     const info = newSessionInfo(p, { id, nodeId: this.nodeId, accountId: p.accountId, cwd, name: `${path.basename(asked)}-${id.slice(0, 4)}`, at: now(), worktree });
     const s = this.createSession(info, launchExtras(p, mcpCommand()));
+    if (p.quiet) this.quiet.add(s);
     try {
       s.start(false);
     } catch (e) {
@@ -462,6 +464,7 @@ export class Daemon implements RpcTarget {
   }
 
   private emit(s: ManagedSession | null, kind: string, data: Record<string, unknown>, accountId?: string): void {
+    if (s && this.quiet.has(s)) return;
     this.send({ t: 'event', event: { at: now(), nodeId: this.nodeId, sessionId: s?.id ?? null, accountId: accountId ?? s?.info.accountId ?? null, kind, actor: 'system', data } });
   }
 

@@ -128,8 +128,10 @@ const drawn = (page: Page) => page.getByTestId('tie').evaluateAll((all) => all.m
 /** Every session's and account's card as it is seen from here: its words, and those that are cut or lie outside of it. */
 const cards = (page: Page) => page.locator('.mc-session, .mc-account').evaluateAll((all) => all.map((card) => {
   const face = card.querySelector<HTMLElement>('.mc-mid-text')!, b = card.getBoundingClientRect();
-  const bad = [face, ...face.querySelectorAll<HTMLElement>('b, small')].filter((e) => { const r = e.getBoundingClientRect(); return r.top < b.top || r.bottom > b.bottom || r.right > b.right || e.scrollWidth > e.clientWidth + 1; });
-  return { says: face.innerText.split('\n'), bad: bad.map((e) => e.innerText) };
+  const bad = [face, ...face.querySelectorAll<HTMLElement>('b, small, .use')].filter((e) => { const r = e.getBoundingClientRect(); return r.top < b.top || r.bottom > b.bottom || r.right > b.right || e.scrollWidth > e.clientWidth + 1; });
+  // An account's two figures are a line together, each its label and its number.
+  const says = [...face.children].flatMap((e) => (e.matches('.mc-uses') ? [...e.children] : [e])).map((e) => (e as HTMLElement).innerText.replace(/\s+/g, ' '));
+  return { says, bad: bad.map((e) => e.innerText) };
 }));
 
 for (const s of SCREENS) {
@@ -142,8 +144,7 @@ for (const s of SCREENS) {
     const running = (await fleet.state()).sessions.filter((x) => x.role === 'worker' && x.state !== 'exited');
     expect(running.map((x) => x.accountId), 'the fleet the tests above leave').toEqual([work.id, work.id, work.id]);
     const spare = (await fleet.account('personal')).usage!;
-    expect(spare.weekPct, 'the fuller of its two limits').toBeGreaterThan(spare.sessionPct!);
-    expect(seen.map((c) => c.says).sort()).toEqual([...running.map((x) => [x.name, 'work']), ['personal', `Week ${Math.round(spare.weekPct!)}% used`], ['work', 'out of usage']].sort());
+    expect(seen.map((c) => c.says.map((w) => w.replace(/^read .*/, 'read …'))).sort()).toEqual([...running.map((x) => [x.name, 'work']), ['personal', `Week ${Math.round(spare.weekPct!)}%`, `5 h ${Math.round(spare.sessionPct!)}%`, 'read …'], ['work', 'Week 100%', '5 h 100%', 'out of usage']].sort());
     expect(await drawn(page), 'at rest').toEqual([]);
     await page.screenshot({ path: test.info().outputPath('rest.png') });
 

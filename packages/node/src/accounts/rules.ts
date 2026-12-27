@@ -23,19 +23,25 @@ export function loginAfterAuth(a: AccountInfo, now: { loggedIn: boolean; email: 
   return { email, event: known && email !== known ? { kind: 'account.login.changed', data: { from: known, email } } : null };
 }
 
-/** A new usage reading: merged into what was known; it may deplete the account, or (a probe) recover it. */
-export function afterUsage(a: AccountInfo, u: Usage, now = new Date()): { account: AccountInfo; event: AccountEvent | null } {
+/**
+ * A new usage reading: merged into what was known; it may deplete the account, or (a probe) recover it. `routine`: a probe nobody asked for (ADR-043). It
+ * recovers only an account whose own figures said it was used up: one that Claude Code's notice stopped below 100% may be at a limit no figure is
+ * about (a model's own), and would be sent work, stopped and brought back every quarter of an hour. That one waits for its reset time, or for the owner.
+ */
+export function afterUsage(a: AccountInfo, u: Usage, now = new Date(), routine = false): { account: AccountInfo; event: AccountEvent | null } {
   const usage = mergeUsage(a.usage, u);
   let { status, depletedUntil: until, depletedReason } = a;
   let event: AccountEvent | null = null;
   if (isExhausted(usage)) {
-    if (status !== 'depleted') {
+    // Read again and still used up: where nobody said when it ends, the hour that is guessed begins anew, or it would be called ready in between.
+    if (status === 'depleted' && u.source === 'probe') until = depletedUntil(usage, now);
+    else if (status !== 'depleted') {
       status = 'depleted';
       until = depletedUntil(usage, now);
       depletedReason = 'usage at 100%';
       event = { kind: 'account.depleted', data: { reason: depletedReason, until } };
     }
-  } else if (status === 'depleted' && u.source === 'probe') {
+  } else if (status === 'depleted' && u.source === 'probe' && (!routine || isExhausted(a.usage))) {
     status = 'ready'; until = null; depletedReason = null;
     event = { kind: 'account.recovered', data: { reason: 'probe shows headroom' } };
   }

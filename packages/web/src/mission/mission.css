@@ -171,6 +171,19 @@
 /* The account a session runs on, what an account has used: a line each, and the name in the room they leave. */
 :is(.mc-session, .mc-account) .mc-mid small { display: block; line-height: 1.35; white-space: nowrap; text-overflow: ellipsis; }
 .mc-mid-text:has(small + small) b { -webkit-line-clamp: 1; }
+/* An account: its two figures first of all, large and on their level's colour, under its name; its state stands beside that. */
+.mc-account .mc-mid:has(.mc-uses) { padding: 0 12px; }
+.mc-account .mc-mid:has(.mc-uses) .mc-mid-mark { position: absolute; top: 8px; right: 12px; }
+.mc-account .mc-mid:has(.mc-uses) .mc-mid-kind { display: none; }
+.mc-account .mc-mid:has(.mc-uses) .mc-mid-kind + .tone { position: static; padding: 0; background: none; }
+.mc-account .mc-mid-text:has(.mc-uses) > b { padding-right: 32px; font-size: 21px; line-height: 1.15; -webkit-line-clamp: 1; word-break: break-all; }
+.mc-account .mc-mid-text:has(.mc-uses) > small { font-size: 18px; line-height: 1.2; }
+.mc-account .mc-mid:has(.mc-uses) .mc-mid-text { gap: 3px; }
+/* Each as wide as it needs, «100%» too, then of what is left the same; where letters are so wide that both do not fit, the label gives way and never the number. */
+.mc-uses { display: flex; gap: 5px; }
+.use { flex: 1 1 auto; display: flex; align-items: baseline; justify-content: center; gap: 4px; min-width: 0; padding: 1px 3px 2px; border-radius: var(--r-2); white-space: nowrap; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.use > span { min-width: 0; overflow: hidden; }
+.mc-mid .use b { flex: none; display: inline; overflow: visible; font-size: 23px; line-height: 1.2; }
 /* What it is, with its state at the corner. */
 .mc-mid-mark { position: relative; display: inline-flex; align-items: center; flex: none; }
 .mc-mid-kind { display: inline-flex; padding: 4px 12px 8px 0; color: #a6aec1; }

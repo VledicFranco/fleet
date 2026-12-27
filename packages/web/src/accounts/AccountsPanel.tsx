@@ -4,7 +4,7 @@
 import { useRef, useState } from 'react';
 import type { AccountInfo, NodeInfo, SessionInfo } from '@fleet/protocol';
 import { del, errorText, post, ui } from '../data/index.ts';
-import { accountTone, Icon, Meter, navigate, relTime, shortPath, ToneBadge, usageNow, useTick } from '../kit/index.ts';
+import { accountTone, Icon, Meter, navigate, outOfUsage, shortPath, ToneBadge, usageNow, usageRead, useTick } from '../kit/index.ts';
 
 const LABEL: Record<AccountInfo['status'], string> = { unknown: 'checking', 'needs-login': 'needs login', ready: 'ready', depleted: 'out of usage' };
 
@@ -56,7 +56,9 @@ function AccountRow({ a, online, node, running }: { a: AccountInfo; online: bool
   const needsLogin = a.status === 'needs-login' || a.status === 'unknown';
   const used = usageNow(a, Date.now());
   const foot = [
-    a.status === 'depleted' && a.depletedUntil ? `back ${relTime(a.depletedUntil)}` : used.week !== null && a.usage?.weekResetsText ? `resets ${a.usage.weekResetsText}` : null,
+    // The badge says that it is out of usage: here, until when, or in Claude Code's words where Fleet only guesses the hour.
+    a.status === 'depleted' ? outOfUsage(a).replace(/^out of usage(?: · )?/, '').trim() : used.week !== null && a.usage?.weekResetsText ? `resets ${a.usage.weekResetsText}` : null,
+    !needsLogin && usageRead(a),
     running > 0 ? `${running} session${running === 1 ? '' : 's'}` : null,
   ].filter(Boolean).join(' · ');
   return (
@@ -96,7 +98,7 @@ function AccountRow({ a, online, node, running }: { a: AccountInfo; online: bool
           <Meter label="5 hours" pct={used.fiveHours} testId="account-session" />
         </div>
       )}
-      {foot && <div className="muted small" title={a.usage ? `Usage checked ${relTime(a.usage.observedAt)}` : undefined}>{foot}</div>}
+      {foot && <div className="muted small" data-testid="account-foot">{foot}</div>}
       {needsLogin && (
         <button className="btn btn-primary btn-small" disabled={!!busy} onClick={() => void login()} data-testid={`account-login-${a.name}`}><Icon name="login" size={14} /> Log in</button>
       )}

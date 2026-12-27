@@ -1,17 +1,19 @@
 // The node's accounts, each a CLAUDE_CONFIG_DIR the owner logged in with Claude Code's own /login (P-2): create or
 // adopt, refresh the login state from `claude auth status` (P-3), log in through a web terminal session, probe usage
-// with /usage, follow depletion and recovery, remove. The status rules are in ../accounts; this is where they meet
+// with /usage (when asked, and by itself: usage-clock.ts), follow depletion and recovery, remove. The status rules are in ../accounts; this is where they meet
 // sessions and the hub. A reader (reader.ts) is a hidden session too, as the probe is.
 import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AccountInfo, NodeToHub, SessionInfo, SpawnParams, Usage } from '@fleet/protocol';
+import type { AccountInfo, NodeToHub, SessionInfo, Usage } from '@fleet/protocol';
 import { authStatus, usageFromProbe } from '@fleet/claude';
 import { afterLimit, afterUsage, loginAfterAuth, prepareAccountDir, resetPassed, statusAfterAuth, statuslineCommandOf } from '../accounts/index.ts';
 import type { ManagedSession } from '../session/index.ts';
 import { randomId, sleep } from '../util.ts';
+import type { OwnSpawn } from './launch.ts';
 import { readUsagePanel } from './probe.ts';
 import { dropTranscript, readerAnswer } from './reader.ts';
+import { UsageClock } from './usage-clock.ts';
 
 /** How long a session's start waits, at most, to hear whom its account is logged in as now. */
 const ASKED_MS = 5000;
@@ -24,7 +26,7 @@ export interface AccountHost {
   readonly claudeBin: string;
   readonly template: string | null | undefined;
   /** Starts a Fleet-owned session (login, probe) in a scratch dir Fleet made. */
-  spawn(p: SpawnParams & { cwdTrusted: string; sealed?: boolean }): Promise<SessionInfo>;
+  spawn(p: OwnSpawn & { cwdTrusted: string }): Promise<SessionInfo>;
   session(id: string): ManagedSession;
   sessions(): ManagedSession[];
   forget(id: string): void;
@@ -36,7 +38,9 @@ export interface AccountHost {
 
 export class AccountBook {
   private readonly accounts = new Map<string, AccountInfo>();
-  private readonly probing = new Map<string, Promise<AccountInfo>>();
+  private readonly probing = new Map<string, { run: Promise<AccountInfo>; routine: boolean }>();
+  /** Reads every account's usage by itself (ADR-043). */
+  readonly usage: UsageClock;
   private reading = false;
   private readonly finishing = new Set<string>();
   /** Login checks begun so far, and of each account the one that was heard last: what one begun before it says is older, however late it comes. */
@@ -49,7 +53,15 @@ export class AccountBook {
   /** `claude auth status` (a test answers in its place). */
   authStatus = authStatus;
 
-  constructor(private readonly host: AccountHost, private readonly platform: NodeJS.Platform = process.platform) {}
+  constructor(private readonly host: AccountHost, private readonly platform: NodeJS.Platform = process.platform, usageCheckMs = 0) {
+    this.usage = new UsageClock({
+      accounts: () => this.list(),
+      occupied: (id) => host.sessions().some((s) => s.info.accountId === id && (s.info.role === 'login' || s.info.role === 'probe') && s.pty),
+      check: (id) => this.probe(id, true),
+      failed: (id, error, times) => this.unread(id, error, times),
+      shuttingDown: () => host.shuttingDown(),
+    }, usageCheckMs);
+  }
 
   load(list: AccountInfo[]): void { for (const a of list) this.accounts.set(a.id, { ...a, nodeId: this.host.nodeId() }); }
   list(): AccountInfo[] { return [...this.accounts.values()]; }
@@ -162,14 +174,23 @@ export class AccountBook {
     } finally { this.finishing.delete(s.id); }
   }
 
-  /** `/usage` probe (RFC §4.6, S-11): hidden TUI session, read the panel, close. No tokens spent. One at a time per account. */
-  probe(id: string): Promise<AccountInfo> {
+  /** `/usage` probe (RFC §4.6, S-11): hidden TUI session, read the panel, close. No tokens spent. One at a time per account. `routine`: Fleet's own (ADR-043), which leaves no session on the timeline. */
+  probe(id: string, routine = false): Promise<AccountInfo> {
     const inflight = this.probing.get(id);
-    if (inflight) return inflight;
-    const run = this.hidden(id, 'probe', {}, async (s) => this.applyUsage(id, usageFromProbe(await readUsagePanel(s))));
-    this.probing.set(id, run);
-    run.finally(() => this.probing.delete(id)).catch(() => undefined);
+    // Asked for by somebody while Fleet's own runs: it is theirs, and brings the account back as theirs does.
+    if (inflight) { inflight.routine &&= routine; return inflight.run; }
+    const how = { routine };
+    const run = this.hidden(id, 'probe', { quiet: routine }, async (s) => this.applyUsage(id, usageFromProbe(await readUsagePanel(s)), how.routine));
+    this.probing.set(id, Object.assign(how, { run }));
+    run.then(() => this.usage.read(id)).finally(() => this.probing.delete(id)).catch(() => undefined);
     return run;
+  }
+
+  /** Fleet's own reading failed: said once until one works, and it is asked whether anybody is logged in there still, which only the owner can mend. */
+  private async unread(id: string, error: string, times: number): Promise<void> {
+    if (!this.has(id)) return;
+    if (times === 1) this.host.emit(null, 'account.usage.unread', { error }, id);
+    await this.refresh(id);
   }
 
   /**
@@ -188,7 +209,7 @@ export class AccountBook {
   }
 
   /** Runs `use` on a session nobody sees, in an empty folder of its own, and ends it whatever happens. */
-  private async hidden<T>(id: string, what: 'probe' | 'reader', o: { model?: string; sealed?: boolean }, use: (s: ManagedSession) => Promise<T>, after?: (s: ManagedSession) => void): Promise<T> {
+  private async hidden<T>(id: string, what: 'probe' | 'reader', o: { model?: string; sealed?: boolean; quiet?: boolean }, use: (s: ManagedSession) => Promise<T>, after?: (s: ManagedSession) => void): Promise<T> {
     if (this.host.shuttingDown()) throw new Error('node is shutting down');
     const a = this.must(id);
     if (a.status === 'needs-login') throw new Error(`account ${a.name} needs login`);
@@ -204,8 +225,8 @@ export class AccountBook {
     await s.stop().catch((e: Error) => { console.error(`[fleet-node] ${s.info.name}: ${e.message}`); });
   }
 
-  applyUsage(id: string, u: Usage): AccountInfo {
-    const { account, event } = afterUsage(this.must(id), u);
+  applyUsage(id: string, u: Usage, routine = false): AccountInfo {
+    const { account, event } = afterUsage(this.must(id), u, new Date(), routine);
     if (event) this.host.emit(null, event.kind, event.data, id);
     return this.publish(account);
   }
@@ -217,6 +238,11 @@ export class AccountBook {
     this.publish(next);
     this.host.emit(null, 'account.depleted', { reason: message, until: next.depletedUntil }, id);
   }
+
+  private recovery: NodeJS.Timeout | null = null;
+  /** From then on an account comes back when its time has come, and every one's usage is read by itself. */
+  start(): void { this.recovery = setInterval(() => this.recover(), 15_000); this.usage.start(); }
+  stop(): void { if (this.recovery) clearInterval(this.recovery); this.usage.stop(); }
 
   /** Every 15 s: a depleted account whose reset time has passed is ready again. */
   recover(): void {
