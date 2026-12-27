@@ -11,12 +11,13 @@ const goesOn = (prompt: string, by: string | null): boolean => prompt.includes(R
 
 /** `log`: the prompt with the note, and what followed it. */
 export function turnOn([took, ...since]: readonly LoggedTurn[]): TurnOnNote {
-  // `on`: she is on it. `was`: whether she was before what broke that off. `alone`: nothing else came that what she says next may answer.
-  let on = true, was = true, alone = true, ended = false, said: TurnOnNote['said'] = null;
+  // `on`: she is on it. `was`: whether she was before what broke that off. `other`: she was given something else after that, so what has her go on is on that.
+  // `alone`: nothing else came that what she says next may answer.
+  let on = true, was = true, other = false, alone = true, ended = false, said: TurnOnNote['said'] = null;
   for (const t of since) {
     if (t.prompt !== null) {
-      if (goesOn(t.prompt, t.by)) on = true;
-      else if (t.prompt !== took.prompt) alone = false; // the same words again: its computer told of it twice
+      if (goesOn(t.prompt, t.by)) on ||= !other;
+      else if (t.prompt !== took.prompt) { alone = false; other ||= !on; } // the same words again: its computer told of it twice
     } else if (t.kind === 'hook.Stop') {
       if (!on) continue; // the end of another turn
       ended = true;

@@ -13,13 +13,17 @@ const tries = (n: number): string => (n === 0 ? 'never begun' : `${n} ${n === 1 
 /** Words of a note no other note has: how her log is asked for it. */
 export const noteNumber = (no: number): string => `(note ${no} on tasks)`;
 
-/** What failed comes first: that is hers to do something about. */
-export function endedNote(ends: readonly TaskEnd[], no: number): string {
+/**
+ * What failed comes first: that is hers to do something about. `again`: a note before this one was typed for some of them, and nothing says that a turn on
+ * it ended: she may have filed the work again in it, or in one the owner had her go on with, which her log does not tell from any other.
+ */
+export function endedNote(ends: readonly TaskEnd[], no: number, again = false): string {
   const sorted = [...ends].sort((a, b) => Number(a.solved) - Number(b.solved) || a.id - b.id), more = sorted.length - LISTED;
   return [
     `${TASKS_NOTE.begins} ${sorted.length} ${noteNumber(no)}:`,
     ...sorted.slice(0, LISTED).map((t) => `- task ${t.id}: ${t.solved ? 'solved' : 'not solved'}, ${tries(t.tries)}${t.owner ? ', confirmed by the owner' : ''}${t.why ? `, ${t.why}` : ''}`),
     ...(more > 0 ? [`and ${more} more, in fleet_tasks`] : []),
+    ...(again ? ['Some of these may be a repeat: an earlier note on them was lost, or the turn on it broke off. Before you file one again, look in fleet_tasks whether that was done already.'] : []),
     `What each was for is in fleet_task_brief. One that is not solved is yours first: decide now what you do about it, and where the same work failed twice ask the owner instead of filing it a third time. Then tell the owner, in one short sentence for each: what they have now, or what is missing and what you do about it. ${TASKS_NOTE.ends}`,
   ].join('\n');
 }

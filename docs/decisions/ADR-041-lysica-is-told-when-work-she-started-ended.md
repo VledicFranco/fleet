@@ -23,6 +23,7 @@
 2. **One note for all of them,** 30 seconds after the first end she was not told of, by the queue the two others use (`packages/hub/src/tasks/told.ts`).
 3. **The note has numbers, outcomes, tries and closed words only** (`packages/hub/src/tasks/words.ts`): what failed first, twenty by number, the rest counted, «confirmed by the owner» where they did.
    It asks for one short sentence each: what the owner has now, or what is missing and what she does about it; and to leave out what they know already. Where the same work failed twice it has her ask the owner instead of filing it a third time.
+   Where a note before it was typed for one of these ends, it says that some may be a repeat and has her look in `fleet_tasks` before she files one again.
 4. **A failure is hers first.** No card of Fleet's, no colour that calls the owner. She decides what to do about it and says so.
 5. **These notes are not among the 12 and 60, and wait for neither them, her account's percentages nor the switch for idle workers.** One is made for a task she filed that ended, so no sender from outside and no worker
    can cause more of them; counted in, a busy day would leave the owner without the news they wait for most.
@@ -32,9 +33,9 @@
    - **The three tries are each end's own.** One that comes while notes on others do not go in is told within its minute, and those go along.
    - **Given up is not told:** `toldIn` stays null, so the owner sees its card, and it goes along in the next note. Where her turns broke off, as while the network is away, it is typed once more for each turn of hers that ended since. Where nothing says that she
      took a note, nothing would say it of the next, so it waits for the next task that ends.
-   - **Broken off is also a turn whose claude ended or was replaced,** by a crash, her sleep or a move to another account, where Fleet did not have her go on (`packages/hub/src/notes/turn.ts`, for all three tellers). What a restart of her computer cut stays ADR-035's. The end of a later turn does not count for it.
+   - **Broken off is also a turn whose claude ended or was replaced,** by a crash, her sleep or a move to another account, where Fleet did not have her go on (`packages/hub/src/notes/turn.ts`, for all three tellers). Where another prompt came after the break, what Fleet has her go on with is that one's turn, not the note's. What a restart of her computer cut stays ADR-035's. The end of a later turn does not count for it.
    - A session that takes her place is told only of what the one before did not hear to its end, with three tries of its own.
-8. **What she said of ended work is a value of its own** (`endedWork` of `GET /api/lysica`): the first words she said after each such note, whatever she answered since and in whichever session, until the owner saw them. Where she took any other prompt before she said a word, but one that has her go on, there are none: what she says then may be about that. `lastReply` stays what it was: ADR-032 (5) promises
+8. **What she said of ended work is a value of its own** (`endedWork` of `GET /api/lysica`): the first words she said after each such note, whatever she answered since and in whichever session, until the owner saw them. Where she took any other prompt before she said a word, but one of Fleet's that has her go on, there are none: what she says then may be about that. `lastReply` stays what it was: ADR-032 (5) promises
    the unread mark for her answer to an outside event, and a page reads from it that the log was restored.
 9. **Seen only moves forward,** and never past the end of the log (`lysica.seen`, `packages/hub/src/api/state.ts`). So what one device showed no other shows again.
 10. **Hub and page go by one rule** for an end the owner has yet to see (`endUnseen`, `packages/protocol/src/told.ts`), and `GET /api/tasks?unseen=1` gives those tasks.
@@ -49,6 +50,9 @@
 ## Consequences
 - Each note is a turn of hers over her whole conversation: up to 60 more a day, and more for those that have to be typed again.
 - **A chain of failures can run unseen:** she files the failed work again, and its end is the next note. The note has her ask the owner after two failures, which nothing enforces; what bounds it is the 60 tasks a day, the owner's own among them.
+- **She may be told of one end twice,** where the owner has her go on with it in their own words. A limit breaks her turn on the note off, no other account is free, and hours later they write «continue»: her log does not tell that from any other
+  prompt, so what she says then is no answer to the note. It is in her last reply alone, and the note goes in again. The same where she went on with the note though the owner had asked something else after it broke off. Twice is the safe side of never. What it could cost is the work filed twice, so
+  the second note says that it may be a repeat (3); nothing enforces that she looks. Her sentence to that one is what the page has as her answer, also where it is only that the owner knows already.
 - **She may say what the owner knows:** one she followed in `fleet_wait` is in the note too. The note asks her to leave that out; nothing checks it.
 - What she says is hers: the note has no outside word, but she reads the brief or the worker before she speaks, so her sentence can hold what they say. She may also say nothing of one; its card (AC-5) will be there still.
 - A hint the owner typed into a worker is no wish to keep it: after their half hour and the notes of ADR-038 they get its card, as before this.

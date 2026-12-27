@@ -33,6 +33,9 @@ test('her turn on a note: Fleet has her go on with it on another account, and af
   assert.deepEqual(after(starts, restarted, goOn, ends('Task 1 is solved.')), ['ended', 'Task 1 is solved.']);
   assert.deepEqual(after(error, starts, restarted), ['broke off', null], 'it had broken off before that');
   assert.deepEqual(after(starts, { ...restarted, fresh: true }), ['broke off', null]);
+  assert.deepEqual(after(error, asks, error, starts, rotated, ends('Sunny.')), ['broke off', null], 'what the move cut was her turn on the owner\'s question, so that is what she goes on with');
+  assert.deepEqual(after(error, asks, starts, restarted, goOn, ends('Sunny.')), ['broke off', null], 'a restart of her computer the same');
+  assert.deepEqual(after(asks, error, starts, rotated, ends('Both are done.')), ['ended', null], 'asked while she was on the note: she goes on with both');
 });
 
 test('her words on a note: the first in words, and none once she was given anything else before she said a word; the note told twice by her computer is the same one', () => {

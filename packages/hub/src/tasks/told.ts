@@ -14,7 +14,8 @@ import { endedNote, noteNumber, type TaskEnd } from './words.ts';
 interface Typing { her: string; note: string; of: number[]; took?: number }
 /**
  * The last note: its number and when it went in. `tries`: of each end this session (`her`) is still to be told of, how many notes on it did not go in: she never took them,
- * or her turn on them broke off. An end that comes later has tries of its own, and so has another session. `broke`: by which event she took the last one, where her turn on it broke off.
+ * or her turn on them broke off. An end that comes later has tries of its own, and so has another session, whose first note on them says that it may be a repeat. `broke`: by which event
+ * she took the last one, where her turn on it broke off.
  */
 interface Note { no: number; at: number; her?: string; tries: Array<[task: number, times: number]>; broke?: number; typing?: Typing }
 const NONE: Note = { no: 0, at: 0, tries: [] };
@@ -82,7 +83,7 @@ export class TaskTeller {
 
   /** Nothing is awaited between the last look at what is in its way and the typing. Written first: a hub that dies meanwhile leaves the note behind, and the next one asks her log. */
   private async tell(her: SessionInfo, n: Note, tries: Note['tries'], ended: readonly TaskInfo[]): Promise<void> {
-    const no = n.no + 1, note = endedNote(ended.map(endOf), no);
+    const no = n.no + 1, note = endedNote(ended.map(endOf), no, ended.some((t) => n.tries.some(([id]) => id === t.id)));
     this.last.set('lysica', { no, at: this.now(), her: her.id, tries, typing: { her: her.id, note, of: ended.map((t) => t.id) } });
     const refused = await this.notes.type(her, 'tasks', note, 'tasks that ended');
     if (!this.serving()) return; // the hub that serves now finds out for itself what became of it
@@ -107,9 +108,9 @@ export class TaskTeller {
     if (!her) return;
     const became = this.notes.became(t.her, t.note, noteNumber(n.no)), over: Note = { no: n.no, at: n.at, tries: [] }, { tasks } = this.hub.db;
     if (became === 'heard') { this.last.set('lysica', over); return; }
-    // Another session is her now, and has not heard it: she is told as if for the first time.
-    if (t.her !== her.id) { this.wrote(over, () => tasks.untoldYet(t.of)); return; }
     const before = new Map(n.tries), tries = t.of.map((id): [number, number] => [id, (before.get(id) ?? 0) + 1]);
+    // Another session is her now, and has not heard it: she has tries of her own.
+    if (t.her !== her.id) { this.wrote({ ...over, her: t.her, tries }, () => tasks.untoldYet(t.of)); return; }
     const tried = (is: (times: number) => boolean): number[] => tries.filter(([, times]) => is(times)).map(([id]) => id);
     this.wrote({ ...over, her: her.id, tries, ...(became === 'failed' && took !== null ? { broke: took } : {}) }, () => tasks.untoldYet(t.of, tried((times) => times >= TYPINGS)));
     const givenUp = tried((times) => times === TYPINGS); // said once of each
@@ -127,7 +128,7 @@ export class TaskTeller {
   }
 }
 
-/** So many of her answers at most, the newest: what is older is in her conversation. */
+/** So many of her answers at most, the newest: what is older is in her conversation. A note without one counts for none. */
 const ANSWERS = 8;
 
 /**
@@ -138,8 +139,10 @@ const ANSWERS = 8;
 export function endedWork(db: Db): EndedWork[] {
   const byNote = new Map<number, number[]>();
   for (const t of db.tasks.list({ unseen: db.ownerSaw(), limit: 200 })) if (t.toldIn) byNote.set(t.toldIn, [t.id, ...(byNote.get(t.toldIn) ?? [])]);
-  return [...byNote].sort(([a], [b]) => a - b).slice(-ANSWERS).flatMap(([note, tasks]) => {
+  const answers: EndedWork[] = [];
+  for (const [note, tasks] of [...byNote].sort(([a], [b]) => b - a)) {
     const said = answerTo(db, note);
-    return said ? [{ ...said, tasks }] : [];
-  });
+    if (said && answers.unshift({ ...said, tasks }) === ANSWERS) break;
+  }
+  return answers;
 }

@@ -11,6 +11,8 @@ import { endedWork } from './told.ts';
 import { endedNote, type TaskEnd } from './words.ts';
 
 const on = (run: (w: World) => Promise<void>) => async () => { const w = world(); try { await run(w); } finally { w.done(); } };
+/** What a note says of itself where it is on an end that a note before it was typed for. */
+const REPEAT = 'Some of these may be a repeat: an earlier note on them was lost, or the turn on it broke off. Before you file one again, look in fleet_tasks whether that was done already.';
 /** The lines of a note that name a task. */
 const named = (note: string): string[] => note.split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2));
 
@@ -60,7 +62,7 @@ test('A-25 AC-1: what the owner confirmed themself says so, one that never got a
 test('A-25 AC-1: twenty are named, those that failed first, and the rest counted: the longest note stays short enough to be found in her log', () => {
   const why = [...TASK_RESIDUALS].sort((a, b) => b.length - a.length)[0];
   const ends = Array.from({ length: 60 }, (_, i): TaskEnd => ({ id: 1_000_000 + i, solved: i < 40, owner: i < 40, tries: 5, why: i < 40 ? null : why }));
-  const note = endedNote(ends, 1_000_000);
+  const note = endedNote(ends, 1_000_000, true);
   assert.ok(note.length < 2000, `${note.length} characters`);
   assert.deepEqual([named(note).length, named(note).every((l) => l.includes('not solved')), note.includes('\nand 40 more, in fleet_tasks\n')], [20, true, true]);
   assert.ok(note.startsWith(TASKS_NOTE.begins) && note.endsWith(TASKS_NOTE.ends), 'what the page knows it by');
@@ -97,9 +99,14 @@ test('A-25 AC-1: a note she never took, or whose turn an error broke off, is typ
   assert.deepEqual([w.toldIn(id), endUnseen(w.db.tasks.get(id)!, w.ends())], [[null], true], 'she was not told: the owner sees it on the page until she is');
   await w.pass(60 * MIN);
   assert.equal(w.notes.length, 3, 'also after a turn of hers: nothing said that she took one, so nothing would say it of the next');
+  back(w);
   const next = await w.ended();
   await w.pass(MIN);
-  assert.deepEqual([named(w.notes[3]).length, w.toldIn(id, next.id)[0]], [2, w.toldIn(next.id)[0]], 'it goes along with the next one that ends');
+  const [told] = w.toldIn(next.id);
+  assert.deepEqual([named(w.notes[3]).length, typeof told, w.toldIn(id)], [2, 'number', [told]], 'it goes along with the next one that ends');
+  await w.ended();
+  await w.pass(MIN);
+  assert.deepEqual(w.notes.map((n) => n.split('\n').includes(REPEAT)), [false, true, true, true, false], 'each after the first may be a repeat, and says so; not the one on what ended since');
 }));
 
 /** Her turn on each note breaks off, as while the network is away. */
@@ -171,6 +178,35 @@ test('A-25 AC-1: her claude ends in the middle of her turn on the note and she i
   }
 }));
 
+test('A-25 AC-1: her turn on the note hits a limit, no other account is free, and the owner has her go on in words of their own: she is told once more, and that note says that it may be a repeat', on(async (w) => {
+  w.note = async (text) => { w.takes(text); w.log('hook.StopFailure', 'her'); w.session({ state: 'limited' }); return { accepted: true }; };
+  const { id } = await w.ended(false);
+  await w.pass(3 * 60 * MIN);
+  w.log('hook.UserPromptSubmit', 'her', { prompt: 'continue', sentBy: 'human' });
+  w.ends('hook.Stop', 'her', 'Task 1 failed; I filed it again as task 2.');
+  assert.deepEqual([w.notes.length, endedWork(w.db)], [1, []], 'nothing says that this was about the note');
+  back(w);
+  await w.pass(60 * MIN);
+  assert.deepEqual(w.notes.map((n) => [named(n), n.split('\n').includes(REPEAT)]), [false, true].map((again) => [['task 1: not solved, 1 try, check_failed'], again]));
+  assert.deepEqual(endedWork(w.db).map((x) => [x.text, x.tasks]), [['Said.', [id]]]);
+}));
+
+test('A-25 AC-7: of what she said of ended work the owner is given the newest eight sentences: a note she was interrupted at takes the place of none', on(async (w) => {
+  let k = 0;
+  w.note = async (text) => {
+    w.takes(text);
+    if (++k !== 5) w.ends('hook.Stop', 'her', `Note ${k}.`);
+    else { w.session(); w.takes('What is the weather?'); w.ends('hook.Stop', 'her', 'Sunny.'); }
+    return { accepted: true };
+  };
+  const said = () => endedWork(w.db).map((x) => x.text);
+  for (let i = 0; i < 9; i++) { await w.ended(); await w.pass(MIN); }
+  assert.deepEqual([w.notes.length, said()], [9, [1, 2, 3, 4, 6, 7, 8, 9].map((n) => `Note ${n}.`)]);
+  await w.ended();
+  await w.pass(MIN);
+  assert.deepEqual(said(), [2, 3, 4, 6, 7, 8, 9, 10].map((n) => `Note ${n}.`), 'the oldest makes room');
+}));
+
 test('A-25 AC-1: her account runs out in the middle of her turn on the note, and Fleet has her go on with it on another: that turn is not over before, so she is told once', on(async (w) => {
   w.note = async (text) => { w.takes(text); w.log('hook.StopFailure', 'her'); w.log('session.started', 'her'); w.hub.queueResume('her', 'continue'); w.session(); return { accepted: true }; };
   const { id } = await w.ended();
@@ -189,6 +225,7 @@ test('A-25 AC-1: one her computer refused was not typed: it is offered again, an
   await w.ended();
   await w.pass(2 * MIN);
   assert.deepEqual([w.notes.length, w.events('task.telling.failed').map((e) => e.data)], [5, [{ error: 'words stand in its prompt box', again: true }]]);
+  assert.ok(!w.notes[4].includes(REPEAT), 'no note before it can have reached her');
 }));
 
 test('A-25 AC-2: a hub that goes away between the end and the note leaves it to the next one, which tells her once', on(async (w) => {
@@ -252,12 +289,14 @@ test('A-25 AC-2: a session that takes her place is told only of what the one bef
   w.note = async (text) => { w.takes(text, 'new'); w.ends('hook.Stop', 'new'); return { accepted: true }; };
   await w.pass(MIN);
   assert.deepEqual(w.notes.slice(2).map(named), [[`task ${second.id}: solved, 1 try`]]);
+  assert.deepEqual(w.notes.map((n) => n.split('\n').includes(REPEAT)), [false, false, true], 'the one before may have done something about it');
   await w.pass(60 * MIN);
   assert.deepEqual([w.notes.length, w.toldIn(first.id)], [3, [heard]]);
 }));
 
 test('A-25 AC-3: no word of the objective, the output, the folder, the key or what its computer said is in the note', on(async (w) => {
   const P = 'PLANTED';
+  away(w);
   await w.ended(true, { objective: `${P} read this`, output: `${P} file`, cwd: `/w/${P}`, key: `${P}-key`, done: { kind: 'file', path: `${P}.md`, contains: P } });
   const waits = await w.begins({ objective: P, output: P, cwd: `/w/${P}2` });
   w.db.tasks.update(waits.id, { attempts: 1 }, { attempts: 0, reason: `${P} has no room` });
@@ -271,6 +310,8 @@ test('A-25 AC-3: no word of the objective, the output, the folder, the key or wh
   assert.equal(w.notes.length, 1);
   assert.doesNotMatch(w.notes[0], /planted/i);
   assert.deepEqual(named(w.notes[0]), ['task 2: not solved, never begun, deadline', 'task 1: solved, 1 try']);
+  await w.pass(2 * MIN);
+  assert.deepEqual([w.notes.length, w.notes[1].includes(REPEAT), /planted/i.test(w.notes[1])], [2, true, false], 'nor in the one that may be a repeat');
 }));
 
 test('A-25 AC-4: nothing is told of one that was canceled, one the owner filed, a routine\'s run, or one that ended under a release before this one', on(async (w) => {
