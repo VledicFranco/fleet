@@ -112,6 +112,11 @@ test('ADR-043: a check nobody asked for brings back only an account whose own fi
   const drawn = afterUsage(told, { weekPct: 3, observedAt: now.toISOString(), source: 'statusline' }, now).account;
   assert.equal(drawn.status, 'depleted', 'a statusline brings none back');
   assert.deepEqual(read(drawn, 3, true), ['ready', null, 'account.recovered'], 'also where a notice had said it as well');
+  const out = afterUsage({ ...told, status: 'needs-login' }, { weekPct: 3, observedAt: now.toISOString(), source: 'statusline' }, now).account;
+  assert.equal(out.status, 'needs-login');
+  const again = { ...out, status: statusAfterAuth(out, true, now.getTime()) };
+  assert.equal(again.status, 'depleted');
+  assert.deepEqual(read(again, 3, true), ['ready', null, 'account.recovered'], 'also where that came while it was seen logged out');
   assert.deepEqual([statusAfterAuth({ ...model, status: 'needs-login' }, true, now.getTime()), statusAfterAuth({ ...model, status: 'needs-login' }, true, now.getTime() + 3_600_000)], ['depleted', 'ready'], 'a login of the same person ends no limit before its time');
   assert.deepEqual(read(model, 60, true), ['depleted', '2026-01-01T12:05:00.000Z', null], 'perhaps at a limit no figure is about');
   assert.deepEqual(read(model, 60, false), ['ready', null, 'account.recovered'], 'the owner asked');

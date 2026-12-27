@@ -2,16 +2,16 @@
 import { useEffect, useRef } from 'react';
 import type { AccountInfo, SessionInfo } from '@fleet/protocol';
 import { ui } from '../data/index.ts';
-import { closePanel } from '../kit/index.ts';
+import { closePanel, outOfUsage } from '../kit/index.ts';
 
 /**
- * Closes the page of a login that is done, and says there, where the owner is now, that the account is ready. (App.tsx says so as it
- * happens: seconds before, while Claude Code still ends. The two stand there once.)
+ * Closes the page of a login that is done, and says there, where the owner is now, that the account is ready, or that it is logged in and out of usage, and
+ * until when where that is known. (App.tsx says «ready» as it happens: seconds before, while Claude Code still ends. The two stand there once.)
  */
 export function useLoginDone(s: SessionInfo | undefined, accounts: AccountInfo[]): void {
   const was = useRef(s);
   if (s) was.current = s;
   const account = !s && was.current?.role === 'login' ? accounts.find((a) => a.id === was.current!.accountId) : undefined;
-  const done = account?.status === 'ready';
-  useEffect(() => { if (done) { closePanel(); ui.toast('ok', `${account!.name} is ready`, account!.email ?? undefined); } }, [done]);
+  const spent = account?.status === 'depleted', done = spent || account?.status === 'ready';
+  useEffect(() => { if (done) { closePanel(); ui.toast('ok', `${account!.name} is ${spent ? `logged in, ${outOfUsage(account)}` : 'ready'}`, account!.email ?? undefined); } }, [done]);
 }

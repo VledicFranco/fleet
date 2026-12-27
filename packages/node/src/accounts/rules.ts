@@ -53,8 +53,9 @@ export function afterUsage(a: AccountInfo, u: Usage, now = new Date(), routine =
   } else if (status === 'depleted' && u.source === 'probe' && (!routine || depletedReason === SPENT || isExhausted(a.usage))) {
     status = 'ready'; until = null; depletedReason = null;
     event = { kind: 'account.recovered', data: { reason: 'probe shows headroom' } };
-  } else if (status === 'depleted' && isExhausted(a.usage)) {
+  } else if (status !== 'ready' && isExhausted(a.usage)) {
     // A statusline draws usage left over the figures that had it used up: they are gone, that it was them is kept, for the next check to bring it back.
+    // Also while it is seen logged out: the login that follows leaves it depleted until its hour (statusAfterAuth).
     depletedReason = SPENT;
   }
   return { account: { ...a, usage, status, depletedUntil: until, depletedReason }, event };
