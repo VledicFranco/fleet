@@ -447,3 +447,15 @@ test('one the owner interrupted is theirs for half an hour, and a prompt of hers
   await w.pass(4 * MIN);
   assert.ok(w.notes.length > 0);
 }));
+
+test('one that was left and then given new work by Lysica is told of again; no rule ends it all the same', on(async (w) => {
+  await answered(w, 'a', 'leave');
+  await w.pass(HOUR);
+  const told = w.notes.length;
+  w.log('audit.prompt', 'a', 'supervisor');
+  w.stops('a');
+  await w.pass(5 * MIN);
+  assert.deepEqual([w.notes.length - told, w.desk.staysPut('a')], [1, true]);
+  await w.pass(HOUR);
+  assert.deepEqual([w.notes.length - told <= 2, w.asked().length], [true, 1], 'and the owner is asked again, once');
+}));

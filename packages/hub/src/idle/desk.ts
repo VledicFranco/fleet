@@ -123,11 +123,14 @@ export class IdleDesk {
       if (this.seen.get(s.id)?.stop !== stop) this.seen.set(s.id, { stop, since: now });
       const words = lastWords(log, this.typed.get(s.id) ?? 0, asked.answered(s.id));
       // A word of the owner's there begins the count anew, and what they had left is theirs to go on with.
-      const kept: Kept = was && words.word <= was.word ? was : { node: s.nodeId, rounds: 0, word: words.word, ...(was?.card ? { card: was.card } : {}) };
+      let kept: Kept = was && words.word <= was.word ? was : { node: s.nodeId, rounds: 0, word: words.word, ...(was?.card ? { card: was.card } : {}) };
+      // Left there, and since then she gave it new work: she is told of that again, one round at least. No rule of theirs ends it all the same (`staysPut`).
+      const sent = kept.stays === true && log.hers > kept.word;
+      if (sent && kept.silent !== undefined) { const { silent: _silent, told: _told, ...rest } = kept; kept = { ...rest, rounds: Math.min(rest.rounds, IDLE.rounds - 1) }; }
       const standing: Standing = {
         state: s.state as StandingState, stop, seen: this.seen.get(s.id)!.since, ownerAt: words.ownerAt, ownerTypes: hub.humanIsActive(s.id),
         waits: asked.waits(s.id), coming: this.port.coming(s.id) || hub.telling.has(s.id) || this.moves(s.id),
-        tasked: hub.db.tasks.bySession(s.id) !== null, dismissed: s.state === 'idle' && log.dismissed, hears: hears.has(s.id),
+        tasked: hub.db.tasks.bySession(s.id) !== null, dismissed: s.state === 'idle' && log.dismissed, sent, hears: hears.has(s.id),
       };
       return [{ s: s as Seen['s'], standing, kept, verdict: verdict(standing, kept, now) }];
     });

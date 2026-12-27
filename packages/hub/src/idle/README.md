@@ -28,7 +28,7 @@ counts and what waits; `decisions.ts` three decisions the same way running.
 `idle.test.ts` who may do what; `packages/e2e/tests/idle.spec.ts` with real processes.
 
 ## Observability
-`lysica.idle.told`, `lysica.idle.failed`, `idle.asked`, `audit.idle.*`, `audit.preference.*`; `fleet_status` says what holds the notes back.
+`lysica.idle.told`, `lysica.idle.failed`, `idle.asked`, `idle.not-ended`, `audit.idle.*`, `audit.preference.*`; `fleet_status` says what holds the notes back.
 
 ## Documentation
 This file, the ADR and the spec.

@@ -5,7 +5,7 @@ import type { AccountInfo } from '@fleet/protocol';
 import { IDLE, runsLow, verdict, type Kept, type Standing } from './rules.ts';
 
 const NOW = 10 * 3_600_000;
-const s = (over: Partial<Standing> = {}): Standing => ({ state: 'idle', stop: 'x', seen: 0, ownerAt: null, ownerTypes: false, waits: null, coming: false, tasked: false, hears: false, dismissed: false, ...over });
+const s = (over: Partial<Standing> = {}): Standing => ({ state: 'idle', stop: 'x', seen: 0, ownerAt: null, ownerTypes: false, waits: null, coming: false, tasked: false, sent: false, hears: false, dismissed: false, ...over });
 const says = (over: Partial<Standing>, kept: Partial<Kept> = {}) => { const v = verdict(s(over), { rounds: 0, ...kept }, NOW); return v.does === 'nothing' ? v.why : v.does === 'ask' ? `ask: ${v.why}` : v.does; };
 const told = (ago: number, times: number, stop = 'x') => ({ told: { stop, at: NOW - ago, times } });
 
@@ -25,6 +25,7 @@ test('ADR-038 (2) (3) (5) (6): what is done about a worker that stands still', (
     ['ask: rounds', {}, { rounds: IDLE.rounds }], ['tell', { state: 'awaiting-permission' }, { rounds: IDLE.rounds }],
     ['owner-asked', {}, { silent: 'x' }], ['tell', {}, { silent: 'before' }], ['owner-asked', {}, { silent: 'before', rounds: IDLE.rounds }],
     ['owner-asked', { dismissed: true }, {}],
+    ['owner-asked', {}, { stays: true }], ['tell', { sent: true }, { stays: true }],
     ['told', { hears: true }, told(IDLE.stepMs, 2)], ['told', { hears: true }, { rounds: IDLE.rounds }],
     // The clock was set back a day: nothing waits for that time to come again.
     ['tell', { seen: NOW + 24 * 3_600_000, ownerAt: NOW + 24 * 3_600_000 }, { ...told(-24 * 3_600_000, 1), left: { stop: 'x', until: NOW + 48 * 3_600_000 } }],

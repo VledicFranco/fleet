@@ -38,7 +38,7 @@ export interface Kept {
   card?: { id: string; stop: string };
   /** The owner said to leave it there, or did not answer: of this stop nothing more is said. */
   silent?: string;
-  /** They chose «leave it there»: until their next word there she is told of none of its stops, and no rule of theirs ends it. */
+  /** They chose «leave it there»: she is told of none of its stops until one of the two writes there, and until their next word there no rule of theirs ends it. */
   stays?: true;
 }
 
@@ -69,6 +69,8 @@ export interface Standing {
   coming: boolean;
   /** Its task goes on: the hub checks and ends its work. */
   tasked: boolean;
+  /** She gave it new work after they chose to leave it there. */
+  sent: boolean;
   /** The last note told of it, and whether she took that is not known yet: nobody is asked meanwhile. */
   hears: boolean;
   /** The owner dismissed what she suggested for this stop. */
@@ -88,7 +90,7 @@ export function verdict(s: Standing, k: Pick<Kept, 'rounds' | 'told' | 'left' | 
   if (s.coming) return quiet('on-its-way');
   if (idle && s.tasked) return quiet('task');
   if (k.left?.stop === s.stop && now < k.left.until && !past(now, k.left.until, LEAVE_HOURS.max * 60 * MIN + MIN)) return quiet('left');
-  if (k.stays || s.dismissed || k.silent === s.stop || (spent && k.silent !== undefined)) return quiet('owner-asked');
+  if ((k.stays && !s.sent) || s.dismissed || k.silent === s.stop || (spent && k.silent !== undefined)) return quiet('owner-asked');
   if (s.ownerTypes || (s.ownerAt !== null && !past(now, s.ownerAt, IDLE.ownerMs))) return quiet('owner-there');
   if (!past(now, s.seen, IDLE.afterMs[s.state])) return quiet('too-soon');
   if (told && !past(now, told.at, IDLE.stepMs)) return quiet('told');

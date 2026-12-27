@@ -91,12 +91,12 @@ export class WorkerPreferences {
   /** Whether this is one of hers that waits for the owner's tap. */
   isOffer(f: Fact): boolean { return !f.closed && f.author === 'lysica' && isPreference(f); }
 
-  /** `also` goes with it. The same words, kept as theirs, on the same quote. The store gives back a fact that stands as it is unless its source is named again. */
+  /** `also`: the one they stand in the place of, where the owner named it. The same words, kept as theirs, on the same quote. The store gives back a fact that stands as it is unless its source is named again. */
   private confirmHers(proposal: number, also: number | null = null): Fact {
     const f = this.mine(proposal, 'lysica'), old = this.replaced(proposal);
     this.check({ kind: KIND, text: f.text, author: 'owner', owners: true, quote: f.quote, replaces: also ?? old?.id ?? null });
     const kept = this.store.remember({ kind: KIND, subject: WORKERS_SUBJECT, text: f.text, author: 'owner', source: { kind: 'owner' }, quote: f.quote, replaces: f.id }).fact;
-    for (const id of new Set([old?.id ?? null, also])) this.gone(id);
+    this.gone(also ?? old?.id ?? null);
     this.instead.delete(String(proposal));
     return kept;
   }
