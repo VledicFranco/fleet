@@ -58,8 +58,21 @@ export async function openPanel(page: Page, name: 'lysica' | 'list' | 'plugins' 
   await expect(page.getByTestId('lysica-view')).toBeVisible();
 }
 
+/** A worker's session page opens on its conversation: this goes to its terminal, as the owner does, and does nothing where that is what stands there. */
+export async function showTerminal(page: Page): Promise<void> {
+  const tab = page.getByTestId('view-terminal'), pane = page.locator('.term-pane');
+  await expect(tab.or(pane).first()).toBeAttached();
+  // Once its panel stands: a click on what still comes in is tried again, and each try scrolls the page.
+  await expect(page.locator('.panel-over.arriving')).toHaveCount(0);
+  if (!(await pane.count())) await tab.click();
+  await expect(pane).toBeAttached();
+}
+
+/** Opens a session's page at its terminal. */
 export async function openSession(page: Page, fleet: Fleet, sessionId: string): Promise<void> {
   await page.goto(`${fleet.url}/#/session/${sessionId}`);
+  await page.locator(`[data-session="${sessionId}"]`).waitFor();
+  await showTerminal(page);
   await page.waitForFunction((id) => (window as unknown as { __fleetTerm?: { sessionId: string } }).__fleetTerm?.sessionId === id, sessionId);
 }
 

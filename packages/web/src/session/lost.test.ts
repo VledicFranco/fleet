@@ -29,6 +29,7 @@ test('what became of a message is told as its first answer would have told it, t
     [() => ({ accepted: false, queued: true }), ['', false, QUEUED, null], session({ state: 'busy' })],
     [() => ({ accepted: false }), ['', false, NOT_TAKEN, null], session()],
     [() => ({ accepted: false, cut: true }), ['build it', false, null, CUT], session()],
+    [() => ({ accepted: false, reason: ASKS }), ['build it', false, null, ASKS], session()],
     [() => { throw refusal(ASKS); }, ['build it', false, null, ASKS], session()],
   ] as const) {
     at.says = says;
@@ -39,7 +40,34 @@ test('what became of a message is told as its first answer would have told it, t
     await type(p, '');
     await p.close();
   }
-  assert.equal(at.typed.length, 3);
+  assert.equal(at.typed.length, 4);
+});
+
+test('words that were said to wait and whose Enter was never pressed are said to be not taken, also once nothing was said of them any more; not where Claude read them, nor by what another session tells', async () => {
+  const asks = session({ state: 'gate', gate: 'other' }), never = (id: number, more: object = {}) => socket.says({ t: 'event', event: { ...event(id, 'session.submit.undelivered', { reason: 'gone' }), ...more } });
+  at.says = () => ({ accepted: false, queued: true });
+  const p = await draw(view(session()));
+  await send(p, 'build it');
+  await wait(50);
+  await p.show(view(asks, ASKS));
+  await never(20, { sessionId: 'other' });
+  assert.deepEqual(shows(p), ['', false, 'Sent. Claude reads it once you have answered what it asks.', null]);
+  await p.show(view(session()));
+  await wait(3000);
+  assert.equal(p.text('composer-sent'), null);
+  await never(21);
+  assert.deepEqual(shows(p), ['', false, NOT_TAKEN, null]);
+  await send(p, 'and the docs');
+  await wait(50);
+  await p.show(view(session({ lastPrompt: 'and the docs' })));
+  await never(22);
+  assert.equal(p.text('composer-sent'), null, 'it was read');
+  await send(p, 'and the tests');
+  await wait(50);
+  for (const lastPrompt of ['and the tests', 'somebody else\'s']) await p.show(view(session({ lastPrompt })));
+  await never(23);
+  assert.equal(p.text('composer-sent'), null, 'it was read long ago');
+  await p.close();
 });
 
 test('three with the same words, the first read, the second queued behind a slow answer, the third never there: all three go in, and none is taken for another', async () => {

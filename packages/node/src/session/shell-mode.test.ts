@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { bracketedPaste, KEYS, SHELL_MODE } from '@fleet/protocol';
 import { IN_ITS_BOX } from './note.ts';
-import { BOX, typed, until, type Typed } from './typed.testkit.ts';
+import { BOX, holds, typed, until, type Typed } from './typed.testkit.ts';
 
 /** Words that Fleet takes for a prompt, and what the box shows of them in these tests. */
 const WORDS = 'touch pwned', SHELL = BOX.replace('❯ ', '!\u00a0touch pwned');
@@ -18,7 +18,7 @@ const hers = (w: Typed, ms: number, key = bracketedPaste(WORDS)) => {
   return w.s.submit(WORDS, { hers: true, wait: false });
 };
 
-test('A-23 AC-1: words of hers that the box shows in shell mode get no Enter, however late in the 2 s they have to show; the owner\'s prompt is not typed behind them, and their Enter goes once the prompt box is back', async (t) => {
+test('A-23 AC-1: words of hers that the box shows in shell mode get no Enter, however late in the 2 s they have to show; the owner\'s prompt is not typed behind them, and their Enter goes once the prompt box is back with them', async (t) => {
   for (const ms of [30, 600, 1500]) {
     const w = typed(t);
     await box(w);
@@ -27,7 +27,13 @@ test('A-23 AC-1: words of hers that the box shows in shell mode get no Enter, ho
     await refused(w.s.submit('please go on', { wait: false }), IN_ITS_BOX);
     await refused(w.s.submit('go on', { hers: true, wait: false }), SHELL_MODE);
     assert.deepEqual(w.written, [bracketedPaste(WORDS)]);
-    await box(w); // somebody cleared it there
+    if (ms === 600) { // somebody cleared all of it there
+      await box(w);
+      await until(() => w.events.some((e) => e.kind === 'session.submit.undelivered'));
+      assert.deepEqual(w.written, [bracketedPaste(WORDS)]);
+      continue;
+    }
+    w.draw(holds(WORDS));
     await until(() => w.enters() > 0);
     assert.deepEqual(w.written, [bracketedPaste(WORDS), KEYS.enter]);
   }

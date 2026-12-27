@@ -8,8 +8,12 @@ export type Inline = { t: 'text' | 'b' | 'i' | 'code'; v: string } | { t: 'link'
 
 /** An address she wrote as it is, without the marks of the sentence around it: a full stop, a bracket it did not open. */
 function bareLink(found: string): string {
-  const url = found.replace(/[.,;:!?'*_…]+$/, '');
-  return url.endsWith(')') && url.split(')').length > url.split('(').length ? bareLink(url.slice(0, -1)) : url;
+  let end = found.length, unopened = found.split(')').length - found.split('(').length;
+  for (; end > 0; end--) {
+    const last = found[end - 1];
+    if (last === ')' && unopened > 0) unopened--; else if (!".,;:!?'*_…".includes(last)) break;
+  }
+  return found.slice(0, end);
 }
 
 /** A mark stands around words: the _ in my_config_file.ts or in an address, and the * in 2*3*4 or *.ts, are none. */

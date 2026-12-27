@@ -45,6 +45,7 @@ test('an address is a link, without the marks of the sentence around it', () => 
   assert.deepEqual(link('(at https://example.com/x), or https://example.org/Moon_(satellite)?'), ['https://example.com/x', 'https://example.org/Moon_(satellite)']);
   assert.deepEqual(link('(as in https://example.org/Moon_(satellite)).'), ['https://example.org/Moon_(satellite)']);
   assert.deepEqual(link('no address: ftp://example.com, javascript:alert(1), example.com'), []);
+  assert.deepEqual([link('https://example.org/a_(b)).)!)'), link(`https://example.org/a${')'.repeat(50_000)}`)], [['https://example.org/a_(b)'], ['https://example.org/a']], 'however many brackets close after it');
   assert.equal(inline('(at https://example.com/x), then').map((p) => p.v).join(''), '(at https://example.com/x), then', 'no letter is lost');
   // Its own words say the host; one too long to be read at a glance says it after them.
   assert.doesNotMatch(html('https://example.com/a'), /class="host"/);

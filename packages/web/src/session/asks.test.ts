@@ -13,7 +13,8 @@ const session = (over: object) => ({ id: 's', nodeId: 'n', name: 'api', cwd: '/w
 const busy = session({ state: 'busy' }), idle = session({ state: 'idle' });
 const asking = session({ state: 'awaiting-permission', pendingPermission: { tool: 'Bash', summary: 'npm test', at: '1' } });
 const suggestion = (id: number, status = 'pending') => ({ id, sessionId: 's', text: `step ${id}`, status, createdAt: '' }) as unknown as Suggestion;
-const view = (s: SessionInfo, ...suggestions: Suggestion[]) => createElement(Asks, { s, online: true, node: 'desk', account: 'main', stuck: null, suggestions, asks: null });
+let terminal = 0;
+const view = (s: SessionInfo, ...suggestions: Suggestion[]) => createElement(Asks, { s, online: true, node: 'desk', account: 'main', stuck: null, suggestions, asks: null, onTerminal: () => { terminal++; } });
 const sent = () => calls.map((c) => c.path.replace('/api/', ''));
 beforeEach(newPage);
 
@@ -58,7 +59,7 @@ for (const [button, does] of [['suggestion-dismiss', 'dismiss'], ['suggestion-ac
 }
 
 test('out of usage with no other account that can take it on: it says what helps, offers no switch, and has the button for it', async () => {
-  const at = (stuck: Stuck) => createElement(Asks, { s: session({ state: 'limited' }), online: true, node: 'desk', account: 'main', stuck, suggestions: [], asks: null });
+  const at = (stuck: Stuck) => createElement(Asks, { s: session({ state: 'limited' }), online: true, node: 'desk', account: 'main', stuck, suggestions: [], asks: null, onTerminal: () => undefined });
   const offers = () => ['limit-handoff', 'limit-login'].filter((id) => p.text(id) !== null);
   const p = await draw(at({ says: 'No other account has usage left.' }));
   assert.equal(p.text('limit-stuck'), 'No other account has usage left.');
@@ -196,7 +197,7 @@ test('what a session asks on a decision card stands first in its own panel, and 
 
 test('the page a login asks to open has its buttons while its terminal shows it; where nothing can be copied, the address is shown whole', async () => {
   const s = session({ state: 'gate', gate: 'login', role: 'login' }), href = 'https://claude.ai/oauth/authorize?a=1';
-  const at = (link: string | null) => createElement(Asks, { s, online: true, node: 'desk', account: 'main', stuck: null, suggestions: [], asks: null, link });
+  const at = (link: string | null) => createElement(Asks, { s, online: true, node: 'desk', account: 'main', stuck: null, suggestions: [], asks: null, onTerminal: () => undefined, link });
   const p = await draw(at(null));
   let selected = 0;
   put('getSelection', () => ({ selectAllChildren: () => { selected++; } }));
@@ -218,7 +219,7 @@ test('the page a login asks to open has its buttons while its terminal shows it;
   assert.equal(brought.length, 1, 'the terminal was only drawn again');
   // Claude Code stands at another screen by now, whatever the terminal still shows; and a session that is no login has none.
   for (const over of [{ gate: 'onboarding' }, { role: 'worker' }, { state: 'idle', gate: null }] as Array<Partial<SessionInfo>>) {
-    await p.show(createElement(Asks, { s: { ...s, ...over }, online: true, node: 'desk', account: 'main', stuck: null, suggestions: [], asks: null, link: href }));
+    await p.show(createElement(Asks, { s: { ...s, ...over }, online: true, node: 'desk', account: 'main', stuck: null, suggestions: [], asks: null, onTerminal: () => undefined, link: href }));
     assert.equal(p.text('login-open'), null, JSON.stringify(over));
   }
   assert.deepEqual(sent(), []);
@@ -290,5 +291,28 @@ for (const [what, button, path, within, was, counted] of [
         assert.equal(titles(), told);
       }
     } finally { store.stop(); await p.close(); }
+  });
+}
+
+for (const [question, said, ...answers] of [
+  ['Which login?', 'OAuth', 'No auth, open to all'], ['Who may read the bucket?', 'Only me', 'Yes, allow everybody'], ['Drop the old table?', 'Yes', 'No'],
+]) {
+  test(`a question of Claude's own, «${question}», has no yes here: it is shown with its answers, leads to its terminal, and is dismissed once, by a tap made after reading`, async () => {
+    const summary = [question, ...[said, ...answers].map((o, i) => `${i + 1}. ${o}`)].join('\n');
+    const p = await draw(view(busy));
+    await wait(1000);
+    await p.show(view(session({ state: 'awaiting-permission', pendingPermission: { tool: 'AskUserQuestion', summary, at: '1' } })));
+    assert.deepEqual(['perm-1', 'perm-2', 'perm-3', 'perm-lasting'].map((id) => p.text(id)), [null, null, null, null]);
+    assert.match(p.text('permission-panel')!, /^ ?Claude asks you to choose/);
+    assert.deepEqual([p.text('perm-asked'), p.props('perm-asked').className, p.text('perm-dismiss')], [summary, 'asked-for asked-words', 'Dismiss the question']);
+    terminal = 0;
+    for (const button of ['perm-terminal', 'perm-dismiss']) await p.tap(button);
+    assert.deepEqual([terminal, sent()], [0, []], 'it has just come');
+    await wait(500);
+    await p.tap('perm-terminal');
+    assert.deepEqual([terminal, sent()], [1, []], 'that answers nothing');
+    for (let i = 0; i < 2; i++) await p.tap('perm-dismiss');
+    assert.deepEqual(calls.map((c) => [c.path, c.body.choice, (c.body.asked as { tool: string }).tool]), [['/api/sessions/s/answer', 3, 'AskUserQuestion']]);
+    await p.close();
   });
 }

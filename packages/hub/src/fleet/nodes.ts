@@ -28,6 +28,7 @@ export type NodeHello = Extract<FromNode, { t: 'hello' }>;
 export const nodeInfo = (m: NodeHello, at: string): NodeInfo => ({
   id: m.nodeId, name: m.name, hostname: m.hostname, os: m.os, version: m.version, claudeVersion: m.claudeVersion, roots: m.roots, online: true, connectedAt: at, lastSeen: at,
   release: m.release ?? null, keeper: m.keeper ?? false, worktrees: m.worktrees ?? false, ...(m.worktreesRefusal ? { worktreesRefusal: m.worktreesRefusal } : {}), guardsTrust: m.guardsTrust ?? false,
+  dismissesQuestions: m.dismissesQuestions ?? false,
 });
 
 /** What the links report to the hub. */

@@ -17,10 +17,10 @@ function refusals(file: string, dir = 'node/src/session'): Record<string, string
 }
 
 test('each reason a node gives not to type an answer, a prompt or keys is a 409, a conflict with what the session shows now, never a 400', () => {
-  const { NETWORK: who, ...asks } = refusals('asks.ts', 'protocol/src'); // who asks where the sandbox does, and no reason
-  assert.equal(who, 'the network');
+  const { NETWORK: who, CHOOSES: tool, ...asks } = refusals('asks.ts', 'protocol/src'); // who asks where the sandbox does, and the tool that asks to choose: no reasons
+  assert.deepEqual([who, tool], ['the network', 'AskUserQuestion']);
   const all = { ...refusals('note.ts'), ...refusals('questions.ts'), ...refusals('hers.ts'), ...refusals('trust.ts'), ...asks };
-  for (const name of ['ON_ITS_WAY', 'IN_ITS_BOX', 'KEYS_MEANWHILE', 'NOTHING', 'WHICH', 'LOST', 'KEPT', 'MENU_OPEN', 'TRUSTS', 'GIVEN', 'NO_SUCH_YES.1', 'NO_SUCH_YES.2', 'UNTOLD', 'BESIDE']) assert.ok(all[name]?.includes(' '), `${name} is read from the node's source`);
+  for (const name of ['ON_ITS_WAY', 'IN_ITS_BOX', 'KEYS_MEANWHILE', 'NOTHING', 'WHICH', 'LOST', 'KEPT', 'CHOOSE_THERE', 'MENU_OPEN', 'TRUSTS', 'GIVEN', 'NO_SUCH_YES.1', 'NO_SUCH_YES.2', 'UNTOLD', 'BESIDE']) assert.ok(all[name]?.includes(' '), `${name} is read from the node's source`);
   for (const words of [SHELL_MODE, ...(['words', 'shell', 'trust', 'menu', 'unknown'] as const).map((shows) => supervisorPromptRefusal(shows)!)]) all[words] = words;
   assert.deepEqual(Object.entries(all).filter(([, words]) => nodeError(words).status !== 409), []);
 });

@@ -70,4 +70,4 @@
 }
 /* What scrolls in a surface: the bar has its place from the start (one that comes later would narrow a terminal), and
    `--inset` is counted with it where its width is known. */
-:is(.panel-body, .tray-list, .lys-thread, .lys-shelf) { overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable var(--both,); padding-inline: calc(var(--inset) - var(--bar)); }
+:is(.panel-body, .tray-list, .lys-thread, .lys-shelf, .chat-lines) { overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable var(--both,); padding-inline: calc(var(--inset) - var(--bar)); }

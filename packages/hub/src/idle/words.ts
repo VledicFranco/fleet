@@ -11,12 +11,12 @@ const SAYS: Record<StandingState, string> = { idle: 'idle', 'awaiting-permission
 /** Words of a note no other note has: how her log is asked for it. */
 export const noteNumber = (no: number): string => `(note ${no} on workers)`;
 
-/** `ownerEnds`: they chose to end it, and that could not be done. */
-export function standingNote(due: ReadonlyArray<{ id: string; state: StandingState; ownerEnds?: boolean }>, no: number): string {
+/** `ownerEnds`: they chose to end it, and that could not be done. `chooses`: what it asks is no permission: Claude's own question, with answers of its own. */
+export function standingNote(due: ReadonlyArray<{ id: string; state: StandingState; ownerEnds?: boolean; chooses?: boolean }>, no: number): string {
   const more = due.length - LISTED;
   return [
     `${IDLE_NOTE.begins} ${due.length} ${due.length === 1 ? 'waits' : 'wait'} for your decision ${noteNumber(no)}:`,
-    ...due.slice(0, LISTED).map((w) => `- ${asIdentifier(w.id, NAME_SHOWN_MAX) ?? 'one whose id cannot be shown'}: ${SAYS[w.state]}${w.ownerEnds ? '; the owner chose to end it, and that could not be done' : ''}`),
+    ...due.slice(0, LISTED).map((w) => `- ${asIdentifier(w.id, NAME_SHOWN_MAX) ?? 'one whose id cannot be shown'}: ${w.chooses ? 'asks to choose among answers of its own' : SAYS[w.state]}${w.ownerEnds ? '; the owner chose to end it, and that could not be done' : ''}`),
     ...(more > 0 ? [`and ${more} more`] : []),
     `fleet_idle says since when each stands still, what you may do there and how the owner wants it. Read a worker before you decide, and take one step for each: a prompt, an answer, another account, its end where may.end says so, a question to the owner that names it in worker, or fleet_idle_leave. ${IDLE_NOTE.ends}`,
   ].join('\n');

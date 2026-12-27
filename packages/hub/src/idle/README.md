@@ -9,7 +9,7 @@ Who sees that a worker stands still, tells Lysica, and asks the owner where that
 
 ## Boundary
 It decides nothing about a worker but one thing: to end it where the owner chose that on its card. It gives no power: arbitration, the gate and the standing rules never read a preference. The note is made
-of ids, states and whether the owner chose to end one in vain (`words.ts` is handed nothing else). A worker's words reach neither the note, the list nor a proposal.
+of ids, states, whether what one asks is Claude's own question with answers to choose from, and whether the owner chose to end one in vain (`words.ts` is handed nothing else). A worker's words reach neither the note, the list nor a proposal.
 
 ## Ports
 The hub (sessions, accounts, events, `rpc`), `notes/` (what is typed between her turns, its limit shared with `events/`; `tasks/` uses it too, outside the limit), its file through `db.state`, the clock, the memory store, and `IdlePorts`, bound in
@@ -24,7 +24,7 @@ it is idle; the owner's next word there begins the count anew. While a card of L
 counts and what waits; `decisions.ts` three decisions the same way running, and which count.
 
 ## Verification
-`rules.test.ts` the verdict row by row; in [`../api/`](../api/), where the ports are bound: `idle-desk.test.ts`, `idle-questions.test.ts`, `idle-one-card.test.ts` (ADR-042), `idle-ends.test.ts`, `idle-answers.test.ts` and `idle-preferences.test.ts` (with `idle.testkit.ts`) on a real file with a moved clock, and
+`rules.test.ts` the verdict row by row; in [`../api/`](../api/), where the ports are bound: `idle-desk.test.ts`, `idle-questions.test.ts`, `idle-one-card.test.ts` (ADR-042), `idle-asks.test.ts` (a question of Claude's own, and an offer over the prompt box), `idle-ends.test.ts`, `idle-answers.test.ts` and `idle-preferences.test.ts` (with `idle.testkit.ts`) on a real file with a moved clock, and
 `idle.test.ts` who may do what; `packages/e2e/tests/idle.spec.ts` with real processes.
 
 ## Observability

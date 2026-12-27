@@ -196,3 +196,15 @@ function broken(text: string, room: number): string[] {
 export const limited = (said: string, cols = 120, under = '/upgrade to increase your usage limit.') => [
   '❯ do some work', ...[said, under].filter(Boolean).flatMap((text) => broken(text, cols - 5)).map((l, i) => `${i ? '     ' : '  ⎿ \u00a0'}${l}`),
 ].join('\n');
+
+/**
+ * A question of Claude Code's own over the prompt box, laid out as 2.1.358 drew one once a turn had ended, at 120 columns: its words and the session's name are made up.
+ * `wide`: broken into lines as a narrower terminal breaks them. `over`: what stands above its rule; `typed`: what its box holds.
+ */
+export function offered({ title = 'Shorter answers on a small screen?', says = 'Claude can keep what it says short there. Takes about a minute.', options = ['Yes', 'Not now', "Don't show again"], mark = 0, wide = 120, typed = '',
+  over = '❯ Read the first line of README.md\n\n⏺ It is the name of the project.\n\n✻ Sautéed for 3s · done 5:26 PM\n\n' } = {}): string {
+  const broken = (l: string, edge: string) => { const out = ['']; for (const word of l.split(' ')) if (`${out.at(-1)} ${word}`.length < wide - edge.length) out.push(`${out.pop()} ${word}`.trim()); else out.push(word); return out.map((x) => edge + x); };
+  const list = options.flatMap((o, i) => broken(`${i + 1}. ${o}`, '     ').map((l, n) => (n ? `  ${l}` : `  ${i === mark ? '❯' : ' '} ${l.trim()}`)));
+  return [over + '─'.repeat(wide), ...broken(title, '  '), '', ...broken(says, '  '), '', ...list, '', ...broken('enter to confirm · esc to cancel', '  '),
+    `${'─'.repeat(wide - 12)} shop-hours ─`, `❯ ${typed}`, '─'.repeat(wide), '  ⏵⏵ auto mode on (shift+tab to cycle)'].join('\n');
+}

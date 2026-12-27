@@ -11,7 +11,7 @@ import { Outbox } from './outbox.ts';
 
 test('A-23 AC-5: a node says in its hello that it guards folder trust, and the hub reads it', () => {
   const m = NodeToHub.parse(hello({ nodeId: 'n', name: 'n', version: '0', claudeVersion: null, roots: [], release: null, keeper: false, worktreesRefusal: null }));
-  assert.equal(m.t === 'hello' && m.guardsTrust, true);
+  assert.deepEqual(m.t === 'hello' && [m.guardsTrust, m.dismissesQuestions], [true, true]);
 });
 
 test('a link handed over to a new hub (1012) redials at once without growing the backoff; others back off', () => {

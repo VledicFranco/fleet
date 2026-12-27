@@ -2,7 +2,7 @@
 // thing Fleet draws, and who asks their device for less see-through gets solid ground.
 import { test, expect, type Page } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
-import { login, openPanel } from '../src/ui.ts';
+import { login, openPanel, showTerminal } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => {
@@ -111,6 +111,7 @@ test('with less transparency or more contrast asked for, nothing is see-through,
   // A narrow session's prompt box, which its terminal scrolls under, is glass of its own.
   await page.setViewportSize({ width: 900, height: 900 });
   await page.goto(`${fleet.url}/#/session/${(await fleet.session('api')).id}`);
+  await showTerminal(page);
   const box = ['.panel-over', '.session-foot'];
   await expect(page.locator(box[1])).toBeVisible();
   await solid('more contrast', box);
@@ -133,6 +134,7 @@ test('on a phone what the keys and the prompt box cover is blurred: the terminal
   const page = await ctx.newPage();
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/session/${(await fleet.session('api')).id}`);
+  await showTerminal(page);
   const box = page.locator('.session-foot'), term = page.getByTestId('terminal-frame');
   await expect(box).toBeVisible();
   // White blocks as wide as a key in the terminal, and nothing of the foot's own: what is left of an edge is what comes through.

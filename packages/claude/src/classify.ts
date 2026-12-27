@@ -17,7 +17,7 @@ export interface Dialog { text: string; end: string; asks: string; tool: string 
 
 export interface ScreenClass {
   gate: GateKind | null;
-  /** The prompt box is drawn, also while it works: the only proof that nothing is asked. A question Fleet cannot read is not «no question». */
+  /** The prompt box is drawn, also while it works, and nothing of Claude Code's own stands `over` it: the only proof that nothing is asked. A question Fleet cannot read is not «no question». */
   box: boolean;
   /** The prompt box is drawn in shell mode, «!» in the place of its mark: whatever is sent there runs as a shell command. */
   shell: boolean;
@@ -31,6 +31,11 @@ export interface ScreenClass {
    */
   offer: boolean;
   /**
+   * A question of Claude Code's own stands right over the prompt box, which is drawn with it (then an `offer` and no `box`, nor any `menu`: its options are nobody's to pick from here), as 2.1.358
+   * asked once a turn had ended. What a key or a prompt does there was not tried. One whose top rule is above the screen is not told from the conversation, and is none.
+   */
+  over: boolean;
+  /**
    * The marked option can be the conversation's: a line of it stands below (then no `menu` and no `offer`), or above with no rule of a dialog's between, as where the whole
    * conversation is shown (ctrl+o, never recorded). Nothing is typed at one of those either, but nobody is told of it: a worker can have written it.
    */
@@ -43,6 +48,12 @@ export interface ScreenClass {
    * one about a repository. The words of those are read out of the program (2.1.355, 2.1.357), never seen drawn, and they may number no option (then no `menu`).
    */
   trusts: boolean;
+  /** That menu is a question of Claude's own, whose options are its answers: by the box or the tabs before its title, or by an option that only such a question has. */
+  picks: boolean;
+  /** It is one with several parts: a row of tabs is its title, whichever part stands there. */
+  tabs: boolean;
+  /** The title over that menu is one that Claude Code's permissions have. */
+  titled: boolean;
   /** What that menu asks to be allowed, where its words are known; of «tool» where neither they nor its title say of which; of NETWORK (`website`). */
   permission: { tool: string; summary: string; always?: string | null } | null;
   /** The last limit notice on it, as the same words at any width (limit.ts). */
@@ -82,6 +93,20 @@ function tipUnder(place: string[], head: string[], title: number): number {
   return blank > 0 && place.slice(title, blank).every((l) => column(l) === column(place[title])) ? blank - title - 1 : 0;
 }
 
+/**
+ * Whether a question stands in these lines, those above the rule that opens the prompt box. By its shape and never by its words, so one of another shape is not told: from a rule at the screen's very edge, as wide as the one that closes
+ * the box, down to the box all is set in: a title, two or more options that count from 1 under each other, with no mark but on one of them, and «enter to confirm» as its last paragraph.
+ * An answer, a prompt and what a tool printed can hold all of that but the rule: Claude Code sets their every line in, or draws its own sign before it.
+ */
+function asksOver(lines: readonly string[], closing: string): boolean {
+  const from = lines.findLastIndex((l) => column(l) === 0), block = lines.slice(from + 1);
+  if (from < 0 || lines[from].trimEnd() !== closing.trimEnd()) return false;
+  const title = block.findIndex((l) => l.trim()), first = block.findLastIndex((l) => /^[\s❯]*1\.\s/.test(l));
+  if (first <= title || !CONFIRM.test(block.join('\n').trimEnd().split(/\n\s*\n/).at(-1)!)) return false;
+  const at = (l: string): number => l.search(/\d/), options = block.slice(first).filter((l) => OPTION.test(l) && at(l) === at(block[first]));
+  return options.length > 1 && options.every((l, i) => Number(OPTION.exec(l)![1]) === i + 1) && block.every((l) => !MARK.test(l) || options.includes(l)) && block.filter((l) => MARK.test(l)).length < 2;
+}
+
 /** The lines of the trust screen, of older releases too. Two of them make it one: a phone may show only its top or its end. */
 const TRUST = [/^[\s│]*Accessing workspace:/m, /Quick safety check:/, /Do you trust the files in this folder/, /Yes, I trust this folder/, /^[\s│❯]*(?:\d\.\s*)?No, exit\b/m];
 /** An option of a yes-or-no question, marked, numbered or not; and whether words ask to trust a folder («No, stay put»: the no of `/cd`), not another thing. */
@@ -92,6 +117,8 @@ const aboutTrust = (s: string): boolean => /\bNo,\s+stay\s+put\b/.test(s) || (/\
  * itself, not Claude Code's own words. In 2.1.112's published source every tool's permission has one of these titles or of TITLES, but «Enter plan mode?», where nobody else has words.
  */
 const ANYONES = /^(?:Tool use|Use skill|Read file|Monitor|Network request outside of sandbox)\b/;
+/** What stands before the title of a question of Claude's own (a box for each of its parts, an arrow where it has several), and the options that Claude Code adds to its answers, or draws before them where several can be taken. */
+const PARTS = /^(?:[←☐☒☑✔✓]\s*)+\S/u, ITS_OPTION = /^(?:\[[ x✔✓]?\]|Type something\b|Chat about this\b|Submit answers\b)/iu;
 /** The sandbox's question, its title set close, and as far as a narrow terminal leaves that on one line. */
 const CONNECTION = 'Do you want to allow this connection?', SANDBOX = 'Networkrequestoutsideofsandbox', NETWORK_TITLE = /^Network\b/;
 /** What the frame of the sandbox's question holds, of the lines `above` that on a terminal `wide`, as one line, for `website` to judge. */
@@ -153,8 +180,10 @@ export function classifyScreen(text: string): ScreenClass {
   const said = title < 0 ? [] : [...(title < asked ? [head[title]] : []), ...own, ...head.slice(asked)];
   const titled = title < 0 ? '' : head.slice(title).join(' '); // its title and what follows: a narrow screen breaks a title into lines too
 
+  const picks = menu && (PARTS.test(head[title] ?? '') || options.some((o) => ITS_OPTION.test(o)));
   const more = options.find((o) => YES_AND_MORE.test(o));
   let permission: ScreenClass['permission'] = null, file = '', tool = TITLES.find(([t]) => t.test(titled))?.[1] ?? null;
+  const known = tool !== null || ANYONES.test(titled);
   // Claude Code's own words in it ask to trust a folder: then its last line, which can be that folder's name, asks for no permission. (Under the title of a
   // permission none are: what is written there is the call's.)
   const asksYesNo = !quoted && !tool && !ANYONES.test(titled) && YES_NO.test(place[marked] ?? '');
@@ -188,7 +217,8 @@ export function classifyScreen(text: string): ScreenClass {
   const spinner = above.slice(above.findLastIndex((l) => /^[^\s❯─━]/.test(l))).join('\n').split(/\n\s*(?:[⎿❯─━]|\n)/)[0];
   const limitUnderPrompt = limit !== null && limitNotice(lines.slice(Math.max(above.findLastIndex((l) => /^❯\s*\S/.test(l)), 0)).join('\n')) !== null;
   const busy = (/^[^\s\w⏺●❯─━]/.test(spinner) && INTERRUPT.test(spinner)) || (drawn && INTERRUPT.test(below.join('\n')));
-  const box = drawn && !gate && !menu && !usagePanel;
+  const over = drawn && asksOver(lines.slice(0, Math.max(start - 1, 0)), lines[end]);
+  const box = drawn && !over && !gate && !menu && !usagePanel;
 
   // By its title, by as much of its question as there is, or, on a screen too short for that, by its last line, which no call's dialog was seen with (2.1.341).
   const question = close(head.slice(asked).join('')), short = !drawn && !head.length && close(lines.slice(-8).join('')).endsWith('entertoconfirm·esctocancel');
@@ -200,12 +230,16 @@ export function classifyScreen(text: string): ScreenClass {
     shell,
     busy,
     menu,
-    offer,
+    offer: offer || over,
+    over,
     quoted: mark >= 0 && (quoted || place.slice(0, marked).some(TALKS)),
     // The top of the dialog is above the screen and what is there is not one list: which of them is real, nobody can say.
     options: torn && !from ? [] : options,
     dialog: { text: from ? words : '', end: words, asks: question, tool, own, said, file, noCall },
     trusts,
+    picks,
+    tabs: menu && (head[title] ?? '').startsWith('←'),
+    titled: known,
     permission,
     limit,
     limitUnderPrompt,

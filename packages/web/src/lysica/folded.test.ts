@@ -1,4 +1,4 @@
-// Folded to her line the conversation is not drawn (lysica/pane.css) and nobody reads it (useReading of Thread.tsx): nothing is measured or moved, and drawn
+// Folded to her line the conversation is not drawn (lysica/pane.css) and nobody reads it (useReading of reading.tsx): nothing is measured or moved, and drawn
 // again it stands where it was left, also when more came in above meanwhile, or at the first line of what she answered meanwhile.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';

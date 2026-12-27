@@ -96,6 +96,17 @@ test('a website she wants to reach is named, with what the yes that stops the as
   await plan.close();
 });
 
+test('a question of hers to choose among answers of its own has no yes here: it leads to her terminal, or is dismissed', async () => {
+  const summary = 'Which login?\n1. OAuth\n2. No auth, open to all', p = await draw(thread({ ...her(summary, '1'), pendingPermission: { tool: 'AskUserQuestion', summary, at: '1' } } as SessionInfo));
+  assert.deepEqual(['lys-allow', 'lys-deny', 'lys-allow-always'].map((id) => p.text(id)), [null, null, null]);
+  assert.match(p.text('lys-permission')!, /^Lysica asks you to chooseWhich login\?/);
+  assert.deepEqual([p.text('lys-asked'), p.text('lys-terminal')], [summary, 'Open her terminal']);
+  await wait(500);
+  await p.tap('lys-dismiss');
+  assert.deepEqual(sent(), [['/api/sessions/l/answer', 3, summary]]);
+  await p.close();
+});
+
 test('what she was about to do when Claude Code asked for it is no act of hers: the line that she asked says it', () => {
   const act = (id: number, tool: string, detail: string): ThreadItem => ({ kind: 'act', id, at: '', tool, ...actOf(tool), detail });
   const ask = (id: number, tool: string, detail: string): ThreadItem => ({ kind: 'ask', id, at: '', tool, detail });

@@ -7,7 +7,7 @@
 // limit is over (a memo of the cards depends on both): the view runs the answers.
 import type { AccountInfo, CardAction, DecisionCard, OutsideWords, PluginState, RuleOffer, SessionInfo, TaskInfo, WorkerStep } from '@fleet/protocol';
 import { isHerSession, named, sessionName, type Press } from '../data/index.ts';
-import { accountTone, attention, cardPath, gateIcon, sessionPath, shortPath, stuckOnUsage, taskTone, troubleOf, waits, type Fix, type Waits } from '../kit/index.ts';
+import { accountTone, attention, cardPath, CHOOSE_THERE, choosing, DISMISS, gateIcon, sessionPath, shortPath, stuckOnUsage, taskTone, troubleOf, waits, type Fix, type Waits } from '../kit/index.ts';
 
 /** What an answer does; the view maps each to one hub call. `go` only opens a panel, `link` a page elsewhere. */
 export type Answer = 'card' | 'approve' | 'deny' | 'trust' | 'handoff' | 'confirm' | 'reject' | 'login' | 'press' | 'mend' | 'link' | 'go' | 'rule' | 'no-rule';
@@ -129,13 +129,15 @@ export function decisions({ online, sessions, everyone, suggestions, tasks, acco
     if (!why) continue;
     const stuck = why.kind === 'limited' ? stuckOnUsage(s, accounts, everyone) : null;
     const answerable = why.kind === 'permission' || why.kind === 'trust' || (why.kind === 'limited' && stuck === null) ? why.kind : null;
+    const chooses = why.kind === 'permission' && choosing(s);
     // When it began to wait: what is last heard of it moves with everything on its screen. A node of an older release says neither.
     const since = (why.kind === 'permission' ? s.pendingPermission?.seenAt ?? s.pendingPermission?.at : undefined) ?? s.stateAt ?? s.createdAt;
     out.push({
       // Her session keeps the name Lysica whatever persona commands (ADR-023): her card says who asks by the name she goes by.
       key: `s-${s.id}:${why.kind}:${since}`, kind: why.kind, who: sessionName(s), what: why.text, at: since, ...(why.kind === 'gate' ? { icon: gateIcon(s) } : {}),
-      effect: answerable ? EFFECT[answerable] : stuck?.says ?? null,
-      options: answerable ? [...SESSION_OPTIONS[answerable], open(sessionPath(s.id))]
+      effect: chooses ? CHOOSE_THERE : answerable ? EFFECT[answerable] : stuck?.says ?? null,
+      options: chooses ? [{ ...open(sessionPath(s.id), 'Open the terminal'), primary: true, icon: 'terminal' }, { answer: 'deny', label: DISMISS, testId: 'quick-dismiss' }]
+        : answerable ? [...SESSION_OPTIONS[answerable], open(sessionPath(s.id))]
         : stuck?.logIn ? [{ answer: 'login', label: `Log in to ${stuck.logIn.name}`, primary: true, testId: 'need-login' }, open(sessionPath(s.id))]
           : stuck && !stuck.goOn ? [{ ...open('/accounts', 'Claude accounts'), primary: true, testId: 'need-accounts' }, open(sessionPath(s.id))]
             : [{ ...open(sessionPath(s.id)), primary: true }],
@@ -205,12 +207,12 @@ export const isHers = (c: DecisionCard, sessions: readonly SessionInfo[]): boole
  * or quoted from outside, and drawn as plain text.
  */
 /** What Fleet takes the owner's yes for, in its own words: they read which worker, and to what (ADR-038). */
-const STEP: Record<WorkerStep, (name: string) => string> = {
-  'go-on': (n) => `having ${n} go on`, answer: (n) => `answering ${n}'s permission question`, handoff: (n) => `moving ${n} to another account`, end: (n) => `ending ${n}`, leave: (n) => `leaving ${n} as it is`,
+const STEP: Record<WorkerStep, (name: string, chooses: boolean) => string> = {
+  'go-on': (n) => `having ${n} go on`, answer: (n, chooses) => `answering ${n}'s ${chooses ? '' : 'permission '}question`, handoff: (n) => `moving ${n} to another account`, end: (n) => `ending ${n}`, leave: (n) => `leaving ${n} as it is`,
 };
 function yesTo(c: DecisionCard, sessions: readonly SessionInfo[]): string {
   const w = c.worker, s = w && sessions.find((x) => x.id === w.session), yes = w && c.options.find((o) => o.id === w.option);
-  return w && yes ? `«${yes.label}» is your yes to ${STEP[w.step](s ? sessionName(s) : 'a worker that is gone')}.` : '';
+  return w && yes ? `«${yes.label}» is your yes to ${STEP[w.step](s ? sessionName(s) : 'a worker that is gone', !!s && choosing(s))}.` : '';
 }
 
 // Who asks: the session by the name it goes by now, else as it was asked; her own by the commander's, as everywhere. Opening it leads to that

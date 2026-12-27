@@ -274,7 +274,7 @@ test('«Add an agent to this browser» opens New session on that computer with t
 function Probe({ onPane }: { onPane: (p: Pane) => void }) {
   const { sessions } = useFleet(), s = sessions.find((x) => x.id === 's1'), pane = usePane(s, sessions);
   onPane(pane);
-  return s ? createElement('div', null, createElement(BrowserChip, { session: s, node: 'laptop', pane }), createElement(PaneSwitch, { session: s, pane }), pane.open ? createElement('i', { 'data-testid': 'open' }, 'open') : null) : null;
+  return s ? createElement('div', null, createElement(BrowserChip, { session: s, node: 'laptop', pane }), createElement(PaneSwitch, { session: s, pane, under: 'Terminal' }), pane.open ? createElement('i', { 'data-testid': 'open' }, 'open') : null) : null;
 }
 
 test('W-2 AC-1: the chip on a session\'s page is live while its browser is open and opens the view; a browser that opens meanwhile moves nothing', async () => {

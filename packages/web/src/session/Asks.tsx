@@ -6,13 +6,13 @@ import { useEffect, useRef, useState } from 'react';
 import type { RpcResults, SessionInfo, Suggestion } from '@fleet/protocol';
 import { del, errorText, give, MOVES_MS, named, notCounted, post, stillAsked, ui, type StillAsked } from '../data/index.ts';
 import { AskedHere } from '../decisions/index.ts';
-import { AnswerButton, asksItsFolder, gateIcon, Icon, navigate, sessionPath, shortPath, TrustButton, useLost, useQuestion, useSteady, YES_MS, type Stuck } from '../kit/index.ts';
+import { AnswerButton, asksItsFolder, CHOOSE_THERE, DISMISS, gateIcon, Icon, navigate, sessionPath, shortPath, TrustButton, useLost, useQuestion, useSteady, YES_MS, type Stuck } from '../kit/index.ts';
 import { LoginLink } from './LoginLink.tsx';
 
-export function Asks({ s, online, node, account, stuck, suggestions, asks, link: shown = null }: {
+export function Asks({ s, online, node, account, stuck, suggestions, asks, link: shown = null, onTerminal }: {
   s: SessionInfo; online: boolean; node: string; account: string; /** Out of usage, what helps while no other account can take it on; null while one can. */ stuck: Stuck | null;
   suggestions: Suggestion[]; /** Why nothing can be sent to it now. */ asks: string | null;
-  /** The page a login asks to open, as its terminal shows it. */ link?: string | null;
+  /** The page a login asks to open, as its terminal shows it. */ link?: string | null; /** To its terminal, where a question with answers of its own is answered. */ onTerminal: () => void;
 }) {
   const base = `/api/sessions/${encodeURIComponent(s.id)}`;
   const lost = useLost() !== null;
@@ -51,7 +51,7 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link:
           </div>}
         </div>
       )}
-      <PermissionPanel key={s.id} s={online && s.state === 'awaiting-permission' ? s : null} />
+      <PermissionPanel key={s.id} s={online && s.state === 'awaiting-permission' ? s : null} onTerminal={onTerminal} />
       <Suggestions key={`${s.id} suggestions`} all={suggestions} asks={asks} lost={lost} />
     </>
   );
@@ -66,19 +66,23 @@ async function logIn(to: { id: string; name: string }): Promise<void> {
 }
 
 /** `s`: the session while it asks and its computer is there. */
-function PermissionPanel({ s }: { s: SessionInfo | null }) {
+function PermissionPanel({ s, onTerminal }: { s: SessionInfo | null; onTerminal: () => void }) {
   const q = useQuestion(s);
   if (!q) return null;
   return (
     <div className={`banner banner-needs permission${q.gone ? ' gone' : ''}`} data-testid={q.gone ? undefined : 'permission-panel'}>
-      <div><Icon name="alert" /> <span className="grow min0"><b>Claude wants permission</b>{q.asked?.tool && <> for <code>{q.asked.tool}</code></>}</span></div>
+      <div><Icon name="alert" /> <span className="grow min0"><b>{q.chooses ? 'Claude asks you to choose' : 'Claude wants permission'}</b>{q.asked?.tool && <> for <code>{q.asked.tool}</code></>}</span></div>
       {q.asked?.summary && <p className={q.asked.className} data-testid="perm-asked">{q.asked.summary}</p>}
       {q.asked?.lasting && <p className="asked-lasting" data-testid="perm-lasting"><Icon name="shield" size={13} />{q.asked.lasting}</p>}
-      <div className="answers">
+      {q.chooses && <div className="muted small">{CHOOSE_THERE}</div>}
+      {q.chooses ? <div className="answers">
+        <AnswerButton answers={q.key} className="btn btn-primary" disabled={q.gone} onClick={onTerminal} data-testid="perm-terminal"><Icon name="terminal" /> Open the terminal</AnswerButton>
+        <AnswerButton className="btn" {...q.press(3)} data-testid="perm-dismiss">{DISMISS}</AnswerButton>
+      </div> : <div className="answers">
         <AnswerButton className="btn btn-primary" {...q.press(1)} data-testid="perm-1"><Icon name="check" /> Approve</AnswerButton>
         <AnswerButton className="btn btn-danger" {...q.press(3)} data-testid="perm-3">Deny</AnswerButton>
         <AnswerButton className="btn" {...q.press(2)} data-testid="perm-2">Approve and stop asking</AnswerButton>
-      </div>
+      </div>}
     </div>
   );
 }

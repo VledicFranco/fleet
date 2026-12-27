@@ -1,8 +1,8 @@
 // Where a session's browser shows (W-2): the chip on its page, which is live while the browser is open and opens the
 // view; whether the view is open, which this device remembers and nothing else decides (a browser that opens while the
-// owner is on the page moves nothing: the chip moves once); the switch between terminal and browser where there is room
-// for one; the way from the map's mark to the view; and Lysica's, whole in one piece, for a page that gives it no room.
-import { useEffect, useState } from 'react';
+// owner is on the page moves nothing: the chip moves once); the switch between the browser and what the page shows (its
+// conversation or its terminal) where there is room for one; the way from the map's mark to the view; and Lysica's, whole in one piece, for a page that gives it no room.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { named, ui, useLocal, useUi } from '../data/index.ts';
 import { Icon, Modal, useFleet } from '../kit/index.ts';
@@ -19,20 +19,25 @@ export interface Pane {
   open: boolean;
   /** The owner opens or closes it: that is what the next session's page starts from. */
   show(open: boolean): void;
-  /** Beside the terminal the picture has the larger share. */
+  /** Beside what the page shows the picture has the larger share. */
   wide: boolean;
   setWide(wide: boolean): void;
+  /** It stands in the place of the conversation or the terminal, where a page has no room for both: the stylesheet decides, and the switch looks (PaneSwitch). */
+  over: boolean;
+  setOne(one: boolean): void;
 }
 
 /** Whether a session's page shows its browser. It opens by itself only where the owner left it open last and something is in it, or the map's mark led here. */
 export function usePane(s: SessionInfo | undefined, sessions: readonly SessionInfo[]): Pane {
   const [last, setLast] = useLocal('browser.open', false);
   const [wide, setWide] = useLocal('browser.wide', false);
+  const [one, setOne] = useState(() => matchMedia('(max-width: 900px)').matches); // until the switch has looked
   const first = (x: SessionInfo | undefined): boolean => !!x && (takeAsked(x.id) || (last && browsingOf(x, sessions) !== null));
   const [at, setAt] = useState(() => ({ id: s?.id, open: first(s) }));
   let now = at;
   if (s?.id !== at.id) { now = { id: s?.id, open: first(s) }; setAt(now); }
-  return { open: now.open && !!s?.browser, show: (open) => { setAt({ id: s?.id, open }); setLast(open); }, wide, setWide };
+  const open = now.open && !!s?.browser;
+  return { open, over: open && one, setOne, show: (o) => { setAt({ id: s?.id, open: o }); setLast(o); }, wide, setWide };
 }
 
 /** A dot that moves while a browser is open, in the place of the globe. */
@@ -52,14 +57,23 @@ export function BrowserChip({ session: s, node, pane }: { session: SessionInfo; 
   );
 }
 
-/** Where a page has room for the terminal or the browser, not both: the two as one choice. The stylesheet shows it only there. */
-export function PaneSwitch({ session: s, pane }: { session: SessionInfo; pane: Pane }) {
+/** Where a page has room for one, its browser or what it shows else (`under`): the two as one choice. The stylesheet shows it only there. */
+export function PaneSwitch({ session: s, pane, under }: { session: SessionInfo; pane: Pane; under: 'Chat' | 'Terminal' }) {
   const { sessions } = useFleet();
   const b = browsingOf(s, sessions);
-  if (!s.browser || (!pane.open && !b)) return null;
+  const box = useRef<HTMLDivElement>(null), shown = !!s.browser && (pane.open || !!b), { setOne } = pane;
+  useLayoutEffect(() => {
+    const e = box.current;
+    if (!e) return;
+    const look = () => setOne(e.clientHeight > 0), watch = new ResizeObserver(look);
+    look();
+    watch.observe(e);
+    return () => watch.disconnect();
+  }, [shown]);
+  if (!shown) return null;
   return (
-    <div className="pills bv-switch" role="radiogroup" aria-label="Terminal or browser" data-testid="pane-switch">
-      <button type="button" role="radio" aria-checked={!pane.open} className={`pill${pane.open ? '' : ' on'}`} onClick={() => pane.show(false)} data-testid="pane-terminal"><Icon name="terminal" size={14} /> Terminal</button>
+    <div ref={box} className="pills bv-switch" role="radiogroup" aria-label={`${under} or browser`} data-testid="pane-switch">
+      <button type="button" role="radio" aria-checked={!pane.open} className={`pill${pane.open ? '' : ' on'}`} onClick={() => pane.show(false)} data-testid="pane-terminal">{under === 'Terminal' && <Icon name="terminal" size={14} />} {under}</button>
       <button type="button" role="radio" aria-checked={pane.open} className={`pill${pane.open ? ' on' : ''}`} onClick={() => pane.show(true)} data-testid="pane-browser"><Mark live={b !== null} held={b?.held ?? false} /> Browser</button>
     </div>
   );

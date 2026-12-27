@@ -6,7 +6,7 @@ import { bracketedPaste, KEYS } from '@fleet/protocol';
 import { sleep } from '../util.ts';
 import { test } from './clock.testkit.ts';
 import { ANSWER_MS, DIALOG_GONE_MS } from './questions.ts';
-import { answer, asks, bash, BOX, card, CONNECTS, creates, menu, rule, runs, tall, typed, until, uses, whole, type Typed } from './typed.testkit.ts';
+import { answer, asks, bash, BOX, card, CONNECTS, creates, holds, menu, rule, runs, tall, typed, until, uses, whole, type Typed } from './typed.testkit.ts';
 
 const TRUST = ' Accessing workspace:\r\n\r\n /w\r\n\r\n Quick safety check: Is this a project you created or one you trust?\r\n\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n\r\n Enter to confirm · Esc to cancel';
 /** What `/cd` asks, its yes marked: an Enter takes it. */
@@ -157,7 +157,7 @@ test('A-23 AC-1: a screen Fleet does not know that opens between a prompt of her
   w.draw(OFFER);
   assert.deepEqual(await sent, { accepted: false, queued: true });
   assert.equal(w.enters(), 0, 'it would buy more');
-  await box(w);
+  w.draw(holds('/usage'));
   await until(() => w.enters() > 0);
   assert.equal(w.enters(), 1);
 });

@@ -5,7 +5,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import type { DecisionCard } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { login, picture } from '../src/ui.ts';
+import { login, picture, showTerminal } from '../src/ui.ts';
 
 // It holds a request back, which a page the service worker has taken can slip past (README, «Boundary»).
 test.use({ serviceWorkers: 'block' });
@@ -95,7 +95,7 @@ for (const motion of ['reduce', 'no-preference'] as const) {
     await atItsFirstLine(page, 'Third report');
     // A worker's page opened from her address, her answer comes under it, and Back.
     await page.goto(`${fleet.url}/#/session/${worker}`);
-    await expect(page.getByTestId('terminal')).toBeVisible();
+    await showTerminal(page); await expect(page.getByTestId('terminal')).toBeVisible();
     await says(long('Fourth report'));
     await expect(page.getByTestId('lys-her').last()).toContainText('Fourth report');
     await page.goBack();

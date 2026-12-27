@@ -6,11 +6,11 @@
 // the one a read last served her (rules/asked.ts, ADR-024 decision 7); this file records what its reads serve (shown.ts). What of hers
 // goes at any other screen: rules/asked.ts too (A-23, ADR-029).
 import crypto from 'node:crypto';
-import { keysCanAnswer, keysToData, keysWrittenDown, NAME_BY_SUPERVISOR, PendingPermission, PERMISSION_MODES, sameQuestion, supervisorWordsRefusal, WORKTREE_FORGET_MS, WORKTREE_SPAWN_MS, type SessionInfo } from '@fleet/protocol';
+import { asksToChoose, keysCanAnswer, keysToData, keysWrittenDown, NAME_BY_SUPERVISOR, PendingPermission, PERMISSION_MODES, sameQuestion, supervisorWordsRefusal, WORKTREE_FORGET_MS, WORKTREE_SPAWN_MS, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import { hostFacts, LYSICA_TRUSTED, outcome, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
-import { answerRefusal, browserAsked, grantRefusal, handoffRefusal, heldAnswerRefusal, heldSecretsRefusal, joinRefusal, keysAreNo, keysRefusal, NO_CHOICE, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest, writtenDown } from '../rules/index.ts';
+import { answerRefusal, browserAsked, chooseRefusal, escIsNo, grantRefusal, handoffRefusal, heldAnswerRefusal, heldSecretsRefusal, joinRefusal, keysAreNo, keysRefusal, NO_CHOICE, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest, writtenDown } from '../rules/index.ts';
 import { countUnfilteredRead, guard, limitParam, mustSession, mustTakePrompt, refs, shadowGate, str, supervisorsWords } from './common.ts';
 import { stopSession, type TaskRunner } from '../tasks/index.ts';
 import { Answers } from './answers.ts';
@@ -276,12 +276,14 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     const asked = said.data;
     const moved = asked && !sameQuestion(asked, s.pendingPermission) ? 'It no longer asks that: look at what it asks now' : null;
     // A yes to a browser tool is not given, by anyone, while the owner holds that browser: it would run under their hand (ADR-040).
-    guard(hub, c, s, 'act', 'answer', moved ?? heldAnswerRefusal(c.actor, choice === NO_CHOICE, s, hub.sessions.values()) ?? answerRefusal(c.actor, choice === NO_CHOICE, shown.get(s.id), s));
+    guard(hub, c, s, 'act', 'answer', moved ?? chooseRefusal(choice, s) ?? heldAnswerRefusal(c.actor, choice === NO_CHOICE, s, hub.sessions.values()) ?? answerRefusal(c.actor, choice === NO_CHOICE, shown.get(s.id), s));
     const record = hub.audit(c.actor, 'answer', refs(s), { choice, permission: s.pendingPermission ? writtenDown(s.pendingPermission) : null });
     // Her yes goes with the question it was judged by, the one the hub holds (its `at` too, which her `asked` may leave out):
     // the node refuses it if another came since. Her no and the owner's answer go as they were sent.
     const judged = c.actor === 'supervisor' && choice !== NO_CHOICE ? s.pendingPermission ?? asked : asked;
-    const r = await outcome(record, () => hub.rpc(s.nodeId, 'session.answer', { sessionId: s.id, choice, ...(judged ? { asked: judged } : {}) })).catch((e: unknown) => {
+    // (To a question of Claude's own on a node of an older release the no is the bare Esc: that node would look for one among the options' words.)
+    const r = await outcome(record, () => (asksToChoose(s.pendingPermission) && escIsNo(hub.nodes.get(s.nodeId)) ? hub.rpc(s.nodeId, 'session.interrupt', { sessionId: s.id })
+      : hub.rpc(s.nodeId, 'session.answer', { sessionId: s.id, choice, ...(judged ? { asked: judged } : {}) }))).catch((e: unknown) => {
       // That record says that it was given. Refused by its computer, or never there, nothing was typed and the session still waits: this one says so behind it, by its id.
       if (e instanceof HttpError && e.unsent) hub.audit(c.actor, 'answer.refused', refs(s), { answer: record.id, choice, refused: e.message });
       throw e;

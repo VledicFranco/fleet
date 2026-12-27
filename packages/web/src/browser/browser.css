@@ -1,5 +1,5 @@
 /* A session's browser (browser/BrowserView.tsx, Pane.tsx): the picture with its bar, its chip, and its place beside the
-   terminal of a session's panel. Imported after the terminal's sheet (styles.css), whose window it stands beside. */
+   conversation or the terminal of a session's panel. Imported after their sheets (styles.css). */
 
 /* The dot of a browser's state: it moves only while pictures come. */
 .bv-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #555b6b; }
@@ -76,7 +76,7 @@
 .modal:has(> .bv) { max-width: min(1180px, 100%); }
 .modal > .bv { margin-inline: -4px; }
 
-/* ---- beside a session's terminal ---- */
+/* ---- beside a session's conversation or its terminal ---- */
 .bv-switch { margin-bottom: var(--gap); }
 @container panel (min-width: 901px) {
   /* Side by side, in halves or with the larger share to the picture; what Claude said last and the timeline give way, and are back when it closes. */
@@ -88,10 +88,10 @@
   .session-main > .bv-switch { display: none; }
 }
 @container panel (max-width: 900px) {
-  /* One at a time: the picture in the terminal's place, over the keys and the prompt box, which stay. */
+  /* One at a time: the picture in the place of the conversation or the terminal, over the keys and the prompt box, which stay. */
   .session-main > .bv-switch { order: -2; margin-bottom: 0; }
   .session-main.with-browser > .bv { order: -1; }
-  .session-main.with-browser .term-pane { display: none; }
-  /* The switch above is the way back to the terminal: the view's own close would say it twice, and beside it the buttons of a hold would not fit the smallest phone in one line. */
+  .session-main.with-browser .session-term > :is(.term-pane, .chat) { display: none; }
+  /* The switch above is the way back: the view's own close would say it twice, and beside it the buttons of a hold would not fit the smallest phone in one line. */
   .bv-size, .bv-close { display: none; }
 }

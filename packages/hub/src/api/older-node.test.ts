@@ -134,6 +134,29 @@ test('A-23 AC-5: a node that says so takes her handoff of any session: it carrie
   await each([true], async ({ post }) => { for (const at of EVERY) assert.equal((await post('supervisor', at, 'handoff', { accountId: 'a1' })).status, 200, at.join()); });
 });
 
+test('a question of Claude\'s own to choose from takes no 1 or 2 from anybody, which reaches no node; its no is an answer to a node that says it knows such a question, and to an older one the bare Esc', async () => {
+  const pick = { tool: 'AskUserQuestion', summary: 'Which login?\n1. OAuth\n2. No auth, open to all', at: 't1' }, run = { tool: 'Bash', summary: 'ls', at: 't2' };
+  for (const dismissesQuestions of [undefined, false, true]) {
+    const w = await world(undefined, null, undefined, { humanActiveMs: 0 });
+    w.db.setSetting(DRIVE_ALL, 'true');
+    try {
+      const n = await w.node('idle', { hello: { dismissesQuestions } }), { base, cookie } = await owner(w);
+      const post = async (as: 'owner' | 'supervisor', pendingPermission: typeof pick, choice: number) => {
+        n.session('awaiting-permission', { pendingPermission, autoRotate: false });
+        await n.heard();
+        const before = n.calls.length, headers: Record<string, string> = as === 'owner' ? { cookie, origin: `http://${base}` } : { authorization: `Bearer ${loadSecrets(w.dir, {}).secrets.apiToken}` };
+        const r = await fetch(`http://${base}/api/sessions/s-n1/answer`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ choice, asked: pendingPermission }) });
+        return [r.status, (await r.json() as { error?: string }).error, n.calls.slice(before).filter((c) => /^session\.(input|interrupt|answer)$/.test(c.method)).map((c) => [c.method, c.params])];
+      };
+      for (const as of ['owner', 'supervisor'] as const) {
+        for (const choice of [1, 2, 4]) assert.deepEqual(await post(as, pick, choice), [409, 'It asks to choose among answers of its own: choose in its terminal', []], `${as} ${choice}`);
+        assert.deepEqual(await post(as, pick, 3), [200, undefined, [dismissesQuestions ? ['session.answer', { sessionId: 's-n1', choice: 3, asked: pick }] : ['session.interrupt', { sessionId: 's-n1' }]]], `${as}, ${dismissesQuestions}`);
+        assert.deepEqual(await post(as, run, 3), [200, undefined, [['session.answer', { sessionId: 's-n1', choice: 3, asked: run }]]], 'a permission\'s no is an answer on any node');
+      }
+    } finally { await w.done(); }
+  }
+});
+
 test('A-23: every refusal of the node\'s to keys and words of hers reaches her as a 409, never as a request that was malformed', async () => {
   const { nodeError } = await import('../errors.ts');
   const { supervisorKeysRefusal, supervisorPromptRefusal, supervisorWordsRefusal } = await import('@fleet/protocol');

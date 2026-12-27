@@ -29,6 +29,7 @@ test('the line to her while it takes nothing says why, and leads to her terminal
     ['Waits at a question', 'Asks to log in,', 'Waits at a setup screen', 'Asks about another folder,', 'Waits at a question'].map((what) => [`${what} in her terminal`, true]));
   assert.deepEqual(off({ state: 'gate', gate: 'trust' }), ['Asks to enter her base camp', false], '«Let her in» stands beside it');
   assert.deepEqual(off({ state: 'awaiting-permission' }), ['Waiting for your permission', false]);
+  assert.deepEqual(off({ state: 'awaiting-permission', pendingPermission: { tool: 'AskUserQuestion', summary: '?', at: '1' } }), ['Asks you to choose', false]);
   assert.deepEqual(['spawning', 'exited'].map((state) => off({ state: state as SessionInfo['state'] })), Array(2).fill(['Waking up', false]));
   const limitHit = { at: new Date(Date.now() - 60_000).toISOString(), message: 'Claude usage limit reached.' };
   assert.equal(off({ state: 'limited', limitHit }, false, { status: 'depleted', usage: spent })![1], false, 'nothing to do there until it is over');
@@ -128,7 +129,7 @@ test('her newest answer: the hub remembers the one a busy fleet pushed out of th
 test('an empty conversation says what she is doing: listening only when she is', () => {
   const leads: Record<SessionInfo['state'], string> = {
     idle: 'She is listening.', busy: 'She is thinking.', gate: 'She is waiting for you.',
-    'awaiting-permission': 'She is waiting for your permission.', limited: 'Her account ran out of usage.',
+    'awaiting-permission': 'She is waiting for your answer.', limited: 'Her account ran out of usage.',
     spawning: 'She is waking.', exited: 'She is waking.',
   };
   for (const [state, lead] of Object.entries(leads)) {

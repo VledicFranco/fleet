@@ -12,6 +12,20 @@ export type Asked = NonNullable<SessionInfo['pendingPermission']>;
  */
 export const NETWORK = 'the network';
 
+/**
+ * The tool with which Claude asks the owner to choose among answers of its own. It comes as a permission and is none: no answer there is a yes or a no to a call, whatever
+ * its words, so no answer to a permission chooses one. It is answered in its terminal, or dismissed (Esc).
+ */
+export const CHOOSES = 'AskUserQuestion';
+/** Why nobody's 1 or 2 goes to it. */
+export const CHOOSE_THERE = 'It asks to choose among answers of its own: choose in its terminal';
+export const asksToChoose = (asked: Pick<Asked, 'tool'> | null | undefined): boolean => asked?.tool === CHOOSES;
+
+/** What prints as nothing, or turns the line round: a command must read as it runs. */
+const UNSEEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+/** These words with each of those spelled out (`visible`, prompts.ts, leaves them out). */
+export const spelledOut = (s: string): string => s.replace(UNSEEN, (c) => `\\u{${c.charCodeAt(0).toString(16)}}`);
+
 /** One question, not two with the same words. A node of an older release says no time: then the words decide. */
 export const sameQuestion = (a: Asked | null | undefined, b: Asked | null | undefined): boolean =>
   !!a && !!b && a.tool === b.tool && a.summary === b.summary && (a.at === undefined || b.at === undefined || a.at === b.at);
@@ -25,8 +39,8 @@ export const MENU_OPEN = 'It asks to choose from a menu in its terminal: choose 
  * Why no prompt may be typed into it now, or null. While Claude Code asks something, what is typed is lost and the Enter after it
  * takes the marked answer: «no, do not» would approve. A login is open to it: that is where its code goes.
  */
-export function promptRefusal(s: Pick<SessionInfo, 'state' | 'gate' | 'otherFolder'>): string | null {
-  if (s.state === 'awaiting-permission') return 'It asks for a permission: answer that first';
+export function promptRefusal(s: Pick<SessionInfo, 'state' | 'gate' | 'otherFolder' | 'pendingPermission'>): string | null {
+  if (s.state === 'awaiting-permission') return asksToChoose(s.pendingPermission) ? 'It asks you to choose: do that first, in its terminal' : 'It asks for a permission: answer that first';
   if (s.state !== 'gate' || s.gate === 'login') return null;
   if (s.gate === 'trust') return s.otherFolder ? TRUSTS : 'It asks whether to trust its folder: answer that first';
   return s.gate === 'other' ? MENU_OPEN : 'It is at a setup screen: finish that in its terminal first';

@@ -2,7 +2,7 @@
 // never says a thing twice and never talks while the owner does, and the microphone is never opened twice. Her voice stops
 // once the conversation is not on screen, the microphone once its button is not.
 import { useEffect, useRef } from 'react';
-import { CUT, CUT_ELSEWHERE, errorText, lysicaApi, NotKnown, sendPrompt, ui, wsManager, type Sent } from '../data/index.ts';
+import { CUT, CUT_ELSEWHERE, errorText, goesBack, lysicaApi, NotKnown, sendPrompt, ui, wsManager, type Sent } from '../data/index.ts';
 import { LINE, noAnswer, speechChunks, speechText, STICKER_LINE, unasked, UNHEARD, UNSENT, type ThreadItem } from './chat.ts';
 import { herStatus, speechStep, takesOrders, type Spoken } from './her.ts';
 import { MAX_RECORDING_MS, Recorder, Speaker } from './voice.ts';
@@ -65,7 +65,8 @@ export async function tell(sid: string | null, words: string): Promise<true | 'r
   speaker.unlock();
   speaker.stop();
   const own = !STICKER_LINE.test(words), r = await sendPrompt(LINE, s.id, words, own);
-  if (r.cut && own) throw new Error(CUT);
+  const back = goesBack(r);
+  if (back && own) throw new Error(back);
   return taken(s.id, r);
 }
 

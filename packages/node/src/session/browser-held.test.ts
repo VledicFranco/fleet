@@ -3,9 +3,9 @@
 // until they hand the browser back, whoever answers; a no goes in, and so does a yes to any other tool.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { KEYS } from '@fleet/protocol';
+import { CHOOSE_THERE, KEYS } from '@fleet/protocol';
 import { BROWSER_HELD } from './typing.ts';
-import { answer, asks, bash, menu, runs, typed, until, uses } from './typed.testkit.ts';
+import { answer, asks, bash, menu, runs, typed, until, uses, whole } from './typed.testkit.ts';
 
 const CLICK = { tool_name: 'mcp__playwright__browser_click', tool_input: { element: 'Sign in', ref: 'e7' } };
 const refused = (p: Promise<unknown>, why: string) => assert.rejects(p, (e: Error) => { assert.equal(e.message, why); return true; });
@@ -71,4 +71,16 @@ test('ADR-040: a hold stops a yes to no other tool: a command\'s question is ans
   await menu(w);
   await answer(w, 1);
   assert.deepEqual(w.written, ['1']);
+});
+
+test('ADR-040: a question of Claude\'s own says that it is chosen in its terminal, whether the owner holds the browser or not, and is dismissed meanwhile', async (t) => {
+  const w = typed(t, false, {}, undefined, { browserHeld: () => true });
+  w.hook('PermissionRequest', { tool_name: 'AskUserQuestion', tool_input: { questions: [{ question: 'Which login?', header: 'Login', options: [{ label: 'OAuth' }, { label: 'No auth' }] }] } });
+  w.draw(whole('☐ Login', '', '', 'Which login?', ['OAuth', 'No auth', 'Type something else']));
+  await until(() => w.s.info.pendingPermission?.tool === 'AskUserQuestion');
+  await menu(w);
+  for (const yes of [1, 2]) await refused(answer(w, yes), CHOOSE_THERE);
+  assert.deepEqual(w.written, []);
+  await answer(w, 3);
+  assert.deepEqual(w.written, [KEYS.esc]);
 });

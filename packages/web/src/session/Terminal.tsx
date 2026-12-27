@@ -136,7 +136,6 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin, ent
 
     return () => {
       wsManager.detach(sessionId, handler);
-      wsManager.goOn(sessionId);
       input.dispose();
       resized.dispose();
       end.stop();

@@ -4,7 +4,7 @@ import { createElement, useState, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { answer, notCounted, stillAsked } from '../data/index.ts';
 import { AskedFor } from './asked.tsx';
-import { askedClass, askedText, isSite, lastingText, toolNamed } from './attention.ts';
+import { askedClass, askedText, choosing, isSite, lastingText, toolNamed } from './attention.ts';
 import { SETTLE_MS, useSteady } from './moved.ts';
 import { useLost } from './route.ts';
 
@@ -13,6 +13,8 @@ export interface Question {
   key: string;
   /** The tool its heading names (toolNamed), and what a yes allows in the panel's words (askedText), drawn as it always is (AskedFor), with how it is set (`className`). */
   asked: { tool: string | null; className: string; summary: ReactNode; /** What the yes that stops the asking allows: beside its button, and never part of what is cut or counted. */ lasting: string | null } | null;
+  /** It asks to choose among answers of Claude's own (`choosing`): of the answers only 3 is offered, as what it is there, Esc. */
+  chooses: boolean;
   /** Answered, or over by itself: drawn as it was. */
   gone: boolean;
   /** What the button of one answer needs (AnswerButton). */
@@ -39,7 +41,7 @@ export function useQuestion(s: SessionInfo | null): Question | null {
     setSaid((x) => (x === key ? null : x));
   };
   return {
-    key: row.key, gone, asked: asked ? { tool: toolNamed(asked), className: askedClass(asked, text), summary: asked.summary && createElement(AskedFor, { key: row.key, text, whole: isSite(asked) }), lasting: lastingText(asked) } : null,
+    key: row.key, gone, chooses: choosing(row.item), asked: asked ? { tool: toolNamed(asked), className: askedClass(asked, text), summary: asked.summary && createElement(AskedFor, { key: row.key, text, whole: isSite(asked) }), lasting: lastingText(asked) } : null,
     press: (choice) => ({ answers: row.key, disabled: gone || lost, onClick: () => void say(choice) }),
   };
 }

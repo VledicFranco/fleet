@@ -1,0 +1,200 @@
+// A question of Claude Code's own that stands over the prompt box (packages/claude classify.ts, `over`), drawn as 2.1.358 drew one once a turn had ended, its words made up: while it stands nobody's
+// words and no answer go in, what waits goes in once it is gone, and the owner is told of it as of any question that only stands in the terminal. On a PTY that is none.
+import assert from 'node:assert/strict';
+import { bracketedPaste, KEYS, MENU_OPEN } from '@fleet/protocol';
+import { sleep } from '../util.ts';
+import { test } from './clock.testkit.ts';
+import { TOOK } from './typing.ts';
+import { answer, ASKS, asks, bash, BOX, dialog, holds, menu, OVER, read, runs, typed, type Typed } from './typed.testkit.ts';
+
+const MINUTE = 60_000, TASK = 'build the login page', IN = [bracketedPaste(TASK), KEYS.enter];
+const draws = async (w: Typed, screen: string) => { w.draw(screen); await read(w); };
+const told = (w: Typed) => [w.s.info.state, w.s.info.gate ?? null];
+const QUEUED = holds('\x1b[7mP\x1b[27m\x1b[38;2;95;95;95mress up to edit queued messages\x1b[39m');
+const unsent = (w: Typed) => w.events.filter((e) => e.kind === 'session.submit.undelivered').map((e) => e.data.reason);
+/** Pastes TASK, as `only` says; `screen` is drawn as it is pasted, before its Enter. */
+const meets = async (w: Typed, screen: string, only: Parameters<Typed['s']['submit']>[1] = {}) => {
+  await draws(w, BOX);
+  const sent = w.s.submit(TASK, only), n = w.written.length;
+  while (w.written.length === n) await sleep(10);
+  w.draw(screen);
+  return sent;
+};
+const settle = <T>(p: Promise<T>) => p.then((v) => v, (e: Error) => e.message);
+
+test('it is told once it stood a few seconds, as a question in its terminal, and is over as it is gone', async (t) => {
+  const w = typed(t);
+  await draws(w, BOX);
+  await draws(w, OVER);
+  assert.deepEqual([w.s.lastClass?.over, w.s.lastClass?.box], [true, false]);
+  await sleep(4000);
+  assert.deepEqual(told(w), ['idle', null], 'one that is answered at once is told to nobody');
+  await sleep(2000);
+  assert.deepEqual(told(w), ['gate', 'other']);
+  await sleep(10 * MINUTE);
+  assert.deepEqual([told(w), w.written], [['gate', 'other'], []], 'Fleet picks none by itself, however long it stands');
+  await draws(w, BOX);
+  assert.deepEqual(told(w), ['idle', null]);
+});
+
+test('nobody\'s words are typed while it stands, told of already or not: the owner\'s, the supervisor\'s, a note of Fleet\'s, nor keys of hers but Esc', async (t) => {
+  const w = typed(t);
+  await draws(w, BOX);
+  await draws(w, OVER);
+  for (const seconds of [0, 10]) {
+    await sleep(seconds * 1000);
+    assert.equal(await settle(w.s.submit('go on')), MENU_OPEN);
+    assert.match(String(await settle(w.s.submit('go on', { hers: true, wait: false }))), /^It shows a menu or a question of its own/);
+    assert.match(String(await settle(w.s.submit('a note', { emptyBox: true, wait: false }))), /^it is not idle (\(gate\))$|its prompt box is not drawn/);
+    for (const key of ['1', KEYS.enter, 'x']) assert.match(String(await settle(w.s.hers.type(key))), /^It shows a menu or a question of its own/, JSON.stringify(key));
+  }
+  assert.deepEqual(w.written, []);
+  await draws(w, BOX);
+  const sent = w.s.submit('go on');
+  await sleep(1000);
+  assert.equal(w.written[0], bracketedPaste('go on'));
+  w.hook('UserPromptSubmit', { prompt: 'go on' });
+  await sent;
+});
+
+test('what waits goes in once it is gone: a first prompt, hers and the owner\'s, and an Enter whose words were pasted as it came', async (t) => {
+  for (const hers of [true, false]) {
+    const w = typed(t, true), sent = w.s.promptWhenReady(TASK, hers);
+    await draws(w, OVER);
+    await sleep(6 * MINUTE);
+    assert.deepEqual([told(w), w.written], [['gate', 'other'], []]);
+    await draws(w, BOX);
+    await sent;
+    assert.deepEqual(w.written, IN);
+  }
+  const v = typed(t);
+  assert.deepEqual(await meets(v, holds(TASK, OVER)), { accepted: false, queued: true }, 'the box under it shows them');
+  await sleep(MINUTE);
+  assert.equal(v.enters(), 0, 'an Enter would take the marked one');
+  await draws(v, BOX);
+  await sleep(1000);
+  assert.equal(v.enters(), 0, 'the box can be drawn before the words in it');
+  await draws(v, holds(TASK));
+  await sleep(5000);
+  assert.deepEqual([v.written, unsent(v)], [IN, []]);
+});
+
+test('words pasted as it comes that the box under it does not show are given back with why, whoever sent them, and no Enter of theirs is held; sent again once it is gone they go in, once', async (t) => {
+  for (const only of [{}, { hers: true }, { alone: true }, { emptyBox: true, wait: false }]) {
+    const w = typed(t), what = JSON.stringify(only);
+    assert.deepEqual(await meets(w, OVER, only), { accepted: false, reason: TOOK }, what);
+    assert.deepEqual([w.enters(), unsent(w)], [0, [TOOK]], what);
+    await draws(w, BOX);
+    await sleep(MINUTE);
+    assert.deepEqual(w.written, IN.slice(0, 1), 'nothing waits there to be sent');
+    const again = w.s.submit(TASK, only);
+    await sleep(6000);
+    w.hook('UserPromptSubmit', { prompt: TASK });
+    assert.deepEqual([await again, w.written.slice(1, 3)], [{ accepted: true }, IN], what);
+  }
+  const late = typed(t), sent = meets(late, OVER);
+  await sleep(1500);
+  late.draw(holds(TASK, OVER));
+  assert.deepEqual([await sent, unsent(late)], [{ accepted: false, queued: true }, []], 'a loaded machine draws them late');
+});
+
+test('a held Enter is pressed into no box without the words: they are told as undelivered, unless somebody\'s own Enter sent them', async (t) => {
+  for (const [what, back, told] of [
+    ['gone with the question', () => undefined, [/came back without the words/]],
+    ['sent by the owner', (w: Typed) => w.hook('UserPromptSubmit', { prompt: TASK }), []],
+    ['sent by the owner into its queue', (w: Typed) => { w.s.write(KEYS.enter, { human: true }); w.draw(QUEUED); }, []],
+  ] as const) for (const only of [{}, { emptyBox: true, wait: false }]) {
+    const w = typed(t);
+    assert.deepEqual(await meets(w, holds(TASK, OVER), only), { accepted: false, queued: true });
+    await draws(w, BOX);
+    back(w);
+    await sleep(10_000);
+    assert.equal(w.written.filter((x) => x !== KEYS.enter).length, 1, what);
+    assert.equal(w.enters(), what.endsWith('queue') ? 1 : 0, `${what}: none but the owner's`);
+    assert.equal(unsent(w).length, told.length, `${what}: ${unsent(w)}`);
+    told.forEach((r, i) => assert.match(String(unsent(w)[i]), r));
+  }
+});
+
+test('a held Enter is pressed into no frame that is half drawn: it waits until that is whole, for as long as it waits for the box', async (t) => {
+  for (const [then, told] of [[holds(TASK), []], [BOX, [/came back without the words/]], [null, [/was not seen again for 10 minutes/]]] as const) {
+    const w = typed(t);
+    assert.deepEqual(await meets(w, holds(TASK, OVER)), { accepted: false, queued: true });
+    w.draw(`\x1b[?2026h${BOX}`);
+    await sleep(5000);
+    assert.deepEqual([w.enters(), unsent(w)], [0, []]);
+    if (then) w.draw(`${then}\x1b[?2026l`);
+    await sleep(then ? 5000 : 11 * MINUTE);
+    assert.deepEqual([w.enters(), unsent(w).length], [then === BOX || !then ? 0 : 1, told.length], String(unsent(w)));
+    told.forEach((r, i) => assert.match(String(unsent(w)[i]), r));
+  }
+});
+
+test('words that are gone are told so beside the hint of another message in the queue, where a handoff takes that claude, and where the owner typed as it came', async (t) => {
+  const w = typed(t);
+  await meets(w, holds(TASK, OVER));
+  await draws(w, QUEUED);
+  await sleep(5000);
+  assert.match(String(unsent(w)), /came back without the words/, 'nobody typed there: that message is not these');
+  const moved = typed(t), sent = meets(moved, OVER);
+  await sleep(1000);
+  moved.s.handingOff = true;
+  assert.deepEqual(await sent, { accepted: false, cut: true });
+  const v = typed(t), hers = meets(v, OVER, { hers: true });
+  while (!v.written.length) await sleep(10);
+  await draws(v, OVER);
+  v.s.write('x', { human: true });
+  assert.match(String((await hers).reason), /that box is empty now/);
+});
+
+test('a key the owner types while it stands keeps the Enter of the supervisor\'s words, and of Fleet\'s own, from being pressed: what they typed can stand beside them', async (t) => {
+  for (const only of [{ hers: true }, { alone: true }]) {
+    const w = typed(t);
+    assert.deepEqual(await meets(w, holds(TASK, OVER), only), { accepted: false, queued: true });
+    w.s.write('x', { human: true });
+    await draws(w, holds(`${TASK}x`));
+    await sleep(10_000);
+    assert.equal(w.enters(), 0);
+    assert.match(String(unsent(w)), /^somebody typed into its prompt box before/);
+    // Their Enter takes what is marked there, and a turn begins: it sent nothing of the words, which are gone.
+    const v = typed(t);
+    assert.deepEqual(await meets(v, holds(TASK, OVER), only), { accepted: false, queued: true });
+    v.s.write(KEYS.enter, { human: true });
+    v.hook('UserPromptSubmit', { prompt: 'what they chose there' });
+    await draws(v, BOX);
+    await sleep(10_000);
+    assert.match(String(unsent(v)), /that box is empty now/, 'not said to wait in its queue');
+  }
+});
+
+test('no answer to a permission goes to it: one whose dialog it proves gone is over, and one whose dialog did not come yet types nothing', async (t) => {
+  const w = typed(t);
+  await draws(w, BOX);
+  w.hook('PermissionRequest', bash('ls'));
+  w.draw(runs('ls'));
+  await asks(w, 'ls');
+  await menu(w);
+  await draws(w, OVER);
+  for (const choice of [1, 2, 3]) assert.equal(typeof await settle(answer(w, choice)), 'string', `${choice}`);
+  await sleep(2000);
+  assert.equal(w.s.info.pendingPermission ?? null, null, 'as at the prompt box, it is over');
+  w.hook('PermissionRequest', ASKS);
+  const { questions } = w.s as unknown as { questions: { refusesAnswer(asked: undefined, now: number, no: boolean): string | null } };
+  for (const no of [true, false]) assert.notEqual(questions.refusesAnswer(undefined, Date.now(), no), null, 'at once, while its own dialog can still come');
+  for (const choice of [1, 2, 3]) assert.equal(typeof await settle(answer(w, choice)), 'string', `${choice}`);
+  assert.deepEqual(w.written, []);
+  w.draw(dialog('Do you want to create x.txt?'));
+  await menu(w);
+  await answer(w, 1);
+  assert.deepEqual(w.written, ['1'], 'its own dialog takes it');
+});
+
+test('at a start it is told over the start, which ends with the box', async (t) => {
+  const w = typed(t);
+  w.s.set({ state: 'spawning' });
+  await draws(w, OVER);
+  await sleep(6000);
+  assert.deepEqual([told(w), w.s.base.state], [['gate', 'other'], 'spawning']);
+  await draws(w, BOX);
+  assert.deepEqual(told(w), ['idle', null]);
+});

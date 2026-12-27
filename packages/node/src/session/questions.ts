@@ -2,8 +2,8 @@
 // turn ended beside it, and the dialog it was seen with. Agents ask side by side and Claude Code shows one dialog at a time, so which question stands on
 // the screen is worked out here, and all else follows from it: the card, whether an answer may be typed, whether a prompt may, and when a question is
 // over. Pure: hooks, screens, typed answers and the time are passed in.
-import { keysCanAnswer, MENU_OPEN, NETWORK, promptRefusal, sameQuestion, TRUSTS, type Asked, type SessionInfo } from '@fleet/protocol';
-import { answerKey, asksFor, hasAll, mayAskFor, retitled, sameCall, sameDialog, type Given, type ScreenClass } from '@fleet/claude';
+import { asksToChoose, CHOOSE_THERE, KEYS, keysCanAnswer, MENU_OPEN, NETWORK, promptRefusal, sameQuestion, TRUSTS, type Asked, type SessionInfo } from '@fleet/protocol';
+import { answerKey, asksFor, close, hasAll, mayAskFor, retitled, sameCall, sameDialog, type Given, type ScreenClass } from '@fleet/claude';
 import type { HookOutcome } from './signals.ts';
 
 /** Why an answer is not typed into a dialog whose options hold none that does what was asked: someone answers in its terminal. */
@@ -12,8 +12,13 @@ const NO_SUCH_YES = {
   2: 'It asks to choose, and no option there says not to ask again: answer in its terminal',
 };
 
-/** The key that answers `choice` (1 yes, 2 yes and never ask again, 3 no) to a dialog with these `options`; throws why none does. */
-export function answerKeys(choice: number, options: readonly string[]): string {
+/** Why no yes is typed into a question that no hook told of and whose title is not on the screen, or none that Fleet knows: it can be a permission, and it can be one of Claude's own. */
+const UNKNOWN_KIND = 'It asks something, and Fleet cannot see what kind of question it is: answer in its terminal';
+
+/** The key that answers `choice` (1 yes, 2 yes and never ask again, 3 no) to a dialog with these `options`; throws why none does. `chooses`: why none of them is known to be a yes or a no, whatever its words. */
+export function answerKeys(choice: number, options: readonly string[], chooses: string | null = null): string {
+  if (chooses && choice !== 3) throw new Error(chooses);
+  if (chooses) return KEYS.esc;
   const key = answerKey(choice, options);
   if (key === null) throw new Error(NO_SUCH_YES[choice === 2 ? 2 : 1]);
   return key;
@@ -85,6 +90,8 @@ function explains(x: Dialog, y: Dialog): boolean {
   return x.text !== '' && y.text !== '' && x.tool === y.tool && x.asks === y.asks && s.length > 0 && l.length > s.length && s.every((v, i) => v === l[i]);
 }
 const same = (a: Asked, b: { tool: string; summary: string }): boolean => a.tool === b.tool && a.summary === b.summary;
+/** Words as a screen shows them: without what the card spells out of them (signals.ts, `whole`), and the end of a card that was cut there. */
+const seen = (s: string): string => close(s.replace(/\\u\{[0-9a-f]+\}/g, '')), CUT = /… \(\d+ more characters: read them in the terminal\)$/;
 /** The same call: the card says the same, and it was given the same (a card shows only some of it). */
 const alike = (a: Question, b: Question): boolean => sameCall({ ...a.asked, ...a.given }, { ...b.asked, ...b.given });
 
@@ -124,6 +131,23 @@ export class Questions {
   private get current(): Question | null { const a = this.asking, sure = a.filter((q) => !q.unsure); return sure.find((q) => q === this.shown) ?? sure[0] ?? a[0] ?? null; }
   /** What the owner is asked: the question on the screen, else the first one that waits; one that was answered and may still stand there comes last. */
   get card(): Asked | null { return this.current?.asked ?? null; }
+  /**
+   * Why no option of what is answered now is typed: it is a question with answers of Claude's own, by its hook or by the dialog that stands there, or it can be one, where no hook told
+   * of that dialog and its title is none that a permission has (the sandbox's question, which no hook ever tells of, can stand there without its top). Null: it is a permission.
+   */
+  get chooses(): string | null {
+    const q = this.current, c = this.screen, menu = c?.menu ? c : null;
+    if (asksToChoose(q?.asked) || menu?.picks) return CHOOSE_THERE;
+    return q?.read && q.asked.tool !== NETWORK && !menu?.titled ? UNKNOWN_KIND : null;
+  }
+  /** Whether what stands there is this question of Claude's own: one of the parts its hook gave, by its last paragraph as far as it is on the screen, or any part of one that has several. Null: no question is seen there, as where the mark is on «Chat about this», under a rule of its own. */
+  private partOf(q: Question, c: ScreenClass): boolean | null {
+    const asks = seen(c.dialog.asks), parts = q.asked.summary.split('\n').map((l) => seen(l.replace(/ \(several can be chosen\)$/, '')));
+    // (One too long for its card is compared as it was given, never let pass: an Esc could go to another.)
+    const cut = CUT.test(q.asked.summary) ? seen(q.asked.summary.split('\n').at(-1)!.replace(CUT, '')) : null;
+    if (cut) parts.push(...(q.given.values ?? []).map(seen).filter((v) => v.startsWith(cut)));
+    return c.tabs || (asks === '' ? null : parts.some((l) => l.endsWith(asks)));
+  }
   /** The state once nothing is asked any more. */
   get next(): 'busy' | 'idle' { return this.then ?? (this.screen?.busy ? 'busy' : 'idle'); }
 
@@ -197,17 +221,18 @@ export class Questions {
   see(c: ScreenClass, now: number): boolean {
     if (c.menu && !(this.screen?.menu && sameDialog(this.screen.dialog, c.dialog))) this.dialogAt = now;
     this.screen = c;
-    if (c.box) this.sizedAt = -Infinity;
+    const free = c.box || c.over; // (what stands over the box is no call's question: that takes its place)
+    if (free) this.sizedAt = -Infinity;
     this.sized = now - this.sizedAt < REDRAWN_MS;
     this.all = this.all.filter((q) => q.goneAt === null || now - q.goneAt < REMEMBERED_MS);
     for (const q of this.over) if (now - q.goneAt! >= REMEMBERED_MS) this.over.delete(q);
     // Whether to trust a folder is no call's question, whatever words of one stand there.
     if (c.menu) { this.menuAt = now; this.noMenuAt = null; if (c.trusts) this.told = this.kept = this.again = false; else this.look(c, now); return false; }
     this.noMenuAt ??= now;
-    if (c.box) { this.boxAt = now; for (const q of this.all) q.boxSince = q.dialog !== null; if (now - this.strayAt >= KEY_READ_MS) this.strayAt = -Infinity; }
+    if (free) { this.boxAt = now; for (const q of this.all) q.boxSince = q.dialog !== null; if (now - this.strayAt >= KEY_READ_MS) this.strayAt = -Infinity; }
     let again = false;
     for (const q of this.waiting) {
-      const sure = c.box || q.ended, seen = q.dialog !== null;
+      const sure = free || q.ended, seen = q.dialog !== null;
       const ms = sure ? (seen ? DIALOG_GONE_MS : DIALOG_DRAWN_MS) : seen && q.answered ? ANSWERED_GONE_MS : Infinity;
       if (now - (seen ? this.noMenuAt : Math.max(at(q), this.menuAt)) >= ms) this.leave(q, now);
       else again ||= ms !== Infinity;
@@ -335,11 +360,16 @@ export class Questions {
   refusesAnswer(asked: Asked | undefined, now: number, no = false): string | null {
     const q = this.current;
     if (this.screen?.trusts) return TRUSTS; // no answer to a card is a yes to a folder, nor a no to it
-    if (!q || this.screen?.box || (q.answered && now - q.answered.at < ANSWER_MS)) return NOTHING;
+    if (!q || this.screen?.box || this.screen?.over || (q.answered && now - q.answered.at < ANSWER_MS)) return NOTHING;
     if (asked && !sameQuestion(asked, q.asked)) return MOVED;
     if (!no && q.keyedAt !== null && now - q.keyedAt < ANSWER_MS) return KEYED;
     if (now - this.lostAt < REMEMBERED_MS) return LOST;
     if (this.screen?.menu && this.kept) return KEPT;
+    if (no && asksToChoose(q.asked) && this.screen?.menu) {
+      const its = this.partOf(q, this.screen);
+      if (its === false) return WHICH; // another one can be drawn before its hook comes, and an Esc would dismiss that
+      if (its && this.asking.length === 1 && this.screen.picks) return null; // (its next part has none of the words it was first seen with)
+    }
     return (this.screen?.menu ? this.told && q === this.shown : this.asking.length === 1 && !this.screen?.dialog.noCall) ? null : WHICH;
   }
 

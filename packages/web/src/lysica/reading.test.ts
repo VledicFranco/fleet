@@ -1,4 +1,4 @@
-// Where her conversation stands (UX.md rule 2, useReading of Thread.tsx): it follows what comes for who is at its end, and takes nobody away from what
+// Where her conversation stands (UX.md rule 2, useReading of reading.tsx): it follows what comes for who is at its end, and takes nobody away from what
 // they read; «New» tells what they have not seen, until they were there.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';

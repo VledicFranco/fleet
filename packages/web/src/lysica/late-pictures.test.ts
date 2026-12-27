@@ -1,4 +1,4 @@
-// What comes after its words, a sticker or a picture, moves nobody on her page (UX.md, «What comes never takes away what is being read»; useReading of Thread.tsx).
+// What comes after its words, a sticker or a picture, moves nobody on her page (UX.md, «What comes never takes away what is being read»; useReading of reading.tsx).
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';

@@ -5,7 +5,7 @@
 // Fleet never parses transcripts; the hooks already say all of it. Also the text helpers the thread and her voice
 // need: safe markdown blocks, what goes with words that were said, speech text, speech chunks. Pure.
 import type { FleetEvent } from '@fleet/protocol';
-import { EVENTS_NOTE, IDLE_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords, RESTART_NOTE } from '@fleet/protocol/browser';
+import { EVENTS_NOTE, IDLE_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords, RESTART_NOTE, spelledOut } from '@fleet/protocol/browser';
 import { inline, type Inline } from '../kit/index.ts';
 import { ASKS, questions, type Act, type ActIcon } from './asked.ts';
 import { parseElement, type El } from './elements/index.ts';
@@ -64,14 +64,20 @@ const ACTS: Record<string, [string, ActIcon]> = {
   gemini_gallery: ['Opened the gallery', 'look'],
   Bash: ['Ran a command', 'tool'], Read: ['Read a file', 'read'], Write: ['Wrote a file', 'tool'], Edit: ['Edited a file', 'tool'],
   WebSearch: ['Searched the web', 'search'], WebFetch: ['Read a web page', 'search'], Task: ['Sent a helper', 'spawn'], Agent: ['Sent a helper', 'spawn'],
-  Glob: ['Looked for files', 'read'], Grep: ['Searched the code', 'read'],
+  AskUserQuestion: ['Asked you to choose', 'tool'], Glob: ['Looked for files', 'read'], Grep: ['Searched the code', 'read'],
 };
 
-/** A tool's name without its MCP prefix (`mcp__fleet__fleet_spawn` → `fleet_spawn`). */
-export const bareTool = (tool: string): string => tool.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, '');
+/** A tool of Fleet's own server without that prefix (`mcp__fleet__fleet_spawn` → `fleet_spawn`). Any other name stays whole: a repository names its servers and their tools as it likes. */
+export const bareTool = (tool: string): string => tool.replace(/^mcp__fleet__(?=[a-z])/, '');
+/** A tool of an MCP server in its server's own words, or null for a tool of Claude Code's. */
+export function serverTool(tool: string): string | null {
+  const [, server, name] = /^mcp__(.+?)__(.+)$/.exec(tool) ?? [];
+  return name === undefined ? null : spelledOut(`${server}: ${name}`.replace(/_/g, ' '));
+}
 
 export function actOf(tool: string): { label: string; icon: ActIcon } {
-  const [label, icon] = ACTS[bareTool(tool)] ?? [bareTool(tool).replace(/_/g, ' '), 'tool' as ActIcon];
+  const name = bareTool(tool);
+  const [label, icon] = Object.hasOwn(ACTS, name) ? ACTS[name] : [serverTool(name) ?? name.replace(/_/g, ' '), 'tool' as ActIcon];
   return { label, icon };
 }
 

@@ -210,6 +210,7 @@ async function runTurn(text) {
   else if (text === 'context') answer = S.context.join('\n') || '(no context)';
   else answer = ANSWERS.find(([part]) => text.includes(part))?.[1] ?? `Echo: ${text}`;
   S.busy = false;
+  if (!opts.sealed && /\bthen offer$/.test(text)) S.offer = { sel: 0 };
   if (answer === null) { S.conv.push(L("  ⎿ \u00a0User rejected Claude's plan", COLOR.red)); render(); processQueue(); return; }
   S.conv.push(L(`⏺ ${answer}`), L('✻ Baked for 1s', COLOR.dim));
   appendTranscript('assistant', answer);
@@ -226,7 +227,7 @@ async function runTurn(text) {
 }
 
 function processQueue() {
-  if (S.busy || S.permission || S.moveTo || S.starting || S.screen !== 'main' || !S.started) return;
+  if (S.busy || S.permission || S.moveTo || S.offer || S.starting || S.screen !== 'main' || !S.started) return;
   const next = S.queue.shift();
   if (next != null) runTurn(next);
 }

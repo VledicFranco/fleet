@@ -3,12 +3,12 @@
 // it (hers.ts); an Enter that has to wait is held-enter.ts's. Told by what it needs of its session (TypingSession, managed-session.ts).
 import type { Asked, RpcResults } from '@fleet/protocol';
 import { bracketedPaste, KEYS, pasteable, supervisorPromptRefusal, typedKeys } from '@fleet/protocol';
-import { BOX_HAS_WORDS, BOX_QUEUED } from '@fleet/claude';
+import { BOX_DRAWING, BOX_HAS_WORDS, BOX_QUEUED } from '@fleet/claude';
 import type { PtyProcess } from '@fleet/terminal';
 import { sleep } from '../util.ts';
 import { stopsTurn } from './cut.ts';
 import { typeFirst, type Typed, type Unsent } from './first-prompt.ts';
-import { pressWhenFree } from './held-enter.ts';
+import { pressWhenFree, type HeldEnter } from './held-enter.ts';
 import { Hers, type Whose } from './hers.ts';
 import { HANDING_OFF, NoteGuard, TURN_MS, type NoteSession } from './note.ts';
 import { ANSWER_MS, answerKeys, type Questions } from './questions.ts';
@@ -27,6 +27,9 @@ export const BROWSER_HELD = 'The owner is using its browser themselves right now
 /** A browser tool, or a tool the screen alone tells of (its hook did not come: classify.ts names it `tool`), which may be one. */
 const BROWSER_TOOL = /^(?:mcp__playwright__|tool$)/;
 const STANDS = `${JOINED}what stands there now has to be sent or cleared, in its terminal`, EMPTIED = `${JOINED}that box is empty now, and nothing says that Claude has it`;
+
+/** Why words are given back that a question of Claude Code's own took as they were pasted: the box under it does not show them. */
+export const TOOK = 'It began to ask something as this was typed, and its prompt box does not show the words: answer that in its terminal, then send them again';
 
 /** What it needs of its session, beside what a note does. */
 export interface TypingSession extends NoteSession {
@@ -89,7 +92,7 @@ export class Typing {
     const refused = this.s.info().state === 'awaiting-permission' ? this.s.questions().refusesTyping(asked, Date.now(), choice === 3) : 'It asks for nothing now';
     const held = refused ?? (choice === 3 ? null : this.heldBrowser(asked));
     if (held) throw new Error(held);
-    this.write(answerKeys(choice, this.s.questions().screen?.options ?? []));
+    this.write(answerKeys(choice, this.s.questions().screen?.options ?? [], this.s.questions().chooses));
     this.s.questions().answer(choice !== 3, Date.now());
     this.lookLater();
   }
@@ -125,10 +128,10 @@ export class Typing {
     return (whose && this.hers.refusesPrompt(whose)) ?? this.asking();
   }
 
-  /** The Enter of words that stand in `p`'s prompt while a question is open (held-enter.ts). `lost`: it is never pressed though that one still runs, and why. */
-  private holdEnter(p: PtyProcess, press: () => void, lost: (why: string) => void): Promise<void> {
+  /** The Enter of words that stand in `p`'s prompt while a question is open (held-enter.ts). `sent`, `shows`: as there. `lost`: it is never pressed though that one still runs, and why. */
+  private holdEnter(p: PtyProcess, { sent, shows }: Pick<HeldEnter, 'sent' | 'shows'>, press: () => void, lost: (why: string) => void): Promise<void> {
     const gone = () => this.s.pty() !== p || this.s.over();
-    return pressWhenFree({ gone, look: () => this.s.look(), safe: () => this.enterIsSafe(), asking: () => this.asking() !== null,
+    return pressWhenFree({ gone, look: () => this.s.look(), safe: () => this.enterIsSafe(), asking: () => this.asking() !== null, sent, shows,
       wait: (until, ms) => this.s.wait(until, ms), press, undelivered: (reason) => { if (!gone()) lost(reason); this.s.event('session.submit.undelivered', { reason }); } });
   }
 
@@ -190,7 +193,7 @@ export class Typing {
       // Sent by them while it works: it waits in Claude Code's queue, whose hook comes only as the turn ends. Said not sent, she would order it twice. (Words that
       // stand there with no key after that Enter are these: it was a new line.)
       if (sent() && !(stand() && sent() === 'sent') && (this.s.info().state === 'busy' || this.asking() !== null || this.notes.box() === BOX_QUEUED)) return { accepted: false, queued: true };
-      const reason = this.notes.boxWithout() ? EMPTIED : STANDS;
+      const reason = this.notes.boxWithout() || this.notes.underWithout() ? EMPTIED : STANDS;
       this.s.event('session.submit.undelivered', { reason });
       return { accepted: false, reason };
     };
@@ -204,8 +207,12 @@ export class Typing {
       if (open && here) {
         // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
         // or a new Claude Code could stop every prompt.)
+        if (await this.notes.lostUnder(pastedAt) && !settled()) { this.s.event('session.submit.undelivered', { reason: TOOK }); return { accepted: false, reason: TOOK }; }
+        if (this.s.moved(p)) return { accepted: false, cut: true };
+        // Sent by a key of the owner's meanwhile, it is in, or in the queue. (Behind keys typed there `left` looks at the box.)
+        const held = { sent: () => taken() || (this.notes.inputAt > pastedAt && this.notes.box() === BOX_QUEUED), shows: () => (mixed() ? 'words' as const : this.notes.boxWithout() ? 'none' as const : this.notes.box() === BOX_DRAWING ? 'drawing' as const : 'words' as const) };
         let looks: Promise<unknown> | null = null; // it is on its way until that is told: the next one's paste would make their keys forgotten, and its words be read as hers
-        void this.holdEnter(p, () => { if (mixed()) looks = left().then((r) => { lost = r.reason ?? null; }); else enter(); }, (why) => { lost = why; }).then(() => looks).finally(this.notes.typed(true));
+        void this.holdEnter(p, held, () => { if (mixed()) looks = left().then((r) => { lost = r.reason ?? null; }); else enter(); }, (why) => { lost = why; }).then(() => looks).finally(this.notes.typed(true));
         return { accepted: false, queued: true };
       }
       if (this.s.moved(p)) return { accepted: false, cut: true }; // no Enter for a claude that is stopped: its sender is told to send them again

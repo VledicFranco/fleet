@@ -31,7 +31,7 @@ export interface HersSession {
   questions(): Questions;
   info(): SessionInfo;
   /** When a key was last typed into its terminal, the owner's or hers; why nothing may be typed into its prompt box beside a prompt of Fleet's; and what stands in that box, in shell mode or not, as drawn. */
-  notes: Pick<NoteGuard, 'inputAt' | 'held' | 'box' | 'inShell'>;
+  notes: Pick<NoteGuard, 'inputAt' | 'held' | 'box' | 'inShell' | 'under'>;
   /** Reads the screen anew, once a dialog was drawn and its hook could come. */
   look(): Promise<void>;
   /** Why no key of hers but Esc goes to the question `asked` now, or null: a browser tool's, while the owner holds that browser (typing.ts). */
@@ -117,8 +117,11 @@ export class Hers {
     this.at = now;
     if (!keys || !(this.own || this.theirs === 'joined' || this.theirs === 'sent')) return;
     const box = this.s.notes.box();
-    if (box === BOX_NOT_DRAWN && !this.s.notes.inShell()) return;
+    // (At a question that stands over the box it is not known which of the two takes a key.)
+    const over = this.s.notes.under() !== undefined;
+    if (box === BOX_NOT_DRAWN && !over && !this.s.notes.inShell()) return;
     this.own = null;
+    if (over) { this.theirs = 'joined'; return; }
     if (this.theirs === 'sent') this.theirs = 'went on';
     else this.theirs = keys === KEYS['ctrl-c'] || (this.stood && EMPTY.includes(box)) ? 'cleared' : keys === KEYS.enter ? 'sent' : 'joined';
     this.stood ||= box === BOX_HAS_WORDS;

@@ -31,6 +31,8 @@ test('decisions: one card per thing that waits, blocked agents first, each answe
   ]);
   const answers = (kind: string, n = 0) => out.filter((d) => d.kind === kind)[n].options.map((o) => o.answer);
   assert.deepEqual(answers('permission'), ['approve', 'deny', 'go']);
+  const chooses = decide({ online, sessions: [session('ask', 'awaiting-permission', { pendingPermission: { tool: 'AskUserQuestion', summary: 'Who may read the bucket?\n1. Only me\n2. Yes, allow everybody' } } as Partial<SessionInfo>)], suggestions: new Map(), tasks: [] });
+  assert.deepEqual(chooses.map((d) => d.options.map((o) => [o.answer, o.label])), [[['go', 'Open the terminal'], ['deny', 'Dismiss the question']]], 'a question of Claude\'s own is allowed by nothing here');
   assert.deepEqual(answers('limited'), ['handoff', 'go']);
   assert.deepEqual(answers('trust'), ['trust', 'go']);
   assert.deepEqual(answers('gate'), ['go'], 'a setup screen can only be answered in the session');
@@ -204,6 +206,8 @@ test('H-9 AC-1: a card of the hub\'s is first in the tray, says who asks, why, w
   const about = (worker: string) => decide({ online, sessions: [session('builder', 'idle')], suggestions: new Map(), tasks: [], cards: [decisionCard('w', { worker: { session: worker, step: 'end', option: decisionCard('w').options[0].id } })] })[0];
   assert.deepEqual([about('id-builder').yes, about('id-builder').effect], ['«Put it online» is your yes to ending builder.', 'Undo: One click puts the old page back.'], 'which worker, and to what, in Fleet\'s words, apart from how it is undone');
   assert.equal(about('gone').yes, '«Put it online» is your yes to ending a worker that is gone.');
+  const step = (tool: string) => decide({ online, sessions: [session('builder', 'awaiting-permission', { pendingPermission: { tool, summary: 'x' } as SessionInfo['pendingPermission'] })], suggestions: new Map(), tasks: [], cards: [decisionCard('w', { worker: { session: 'id-builder', step: 'answer', option: 'now' } })] })[0].yes;
+  assert.deepEqual([step('Bash'), step('AskUserQuestion')], ['«Put it online» is your yes to answering builder\'s permission question.', '«Put it online» is your yes to answering builder\'s question.'], 'a question of Claude\'s own asks for no permission');
   assert.equal(c1.yes, undefined, 'nothing to say of a card about no worker');
   assert.deepEqual([c1.what, c1.why, c1.effect, c1.outside, c1.sessionId], ['Question c1?', 'Its tests pass.', 'Undo: One click puts the old page back.', outside, 'id-builder']);
   assert.deepEqual(c1.options.map((o) => [o.answer, o.label, o.cost, o.primary === true, o.recommended === true, o.card?.option ?? o.to]), [

@@ -155,6 +155,21 @@ export class NoteGuard {
   /** Its prompt box is drawn without words: empty, or with Claude Code's hint that a message is queued. */
   boxWithout(): boolean { return [null, BOX_QUEUED].includes(this.box()); }
 
+  /** What `box` says of the prompt box that is drawn under a question of Claude Code's own (classify.ts, `over`); undefined where none stands over it. */
+  under(): string | null | undefined {
+    const m = this.s.mirror();
+    return classifyScreen(m.screenText()).over ? boxRefusal({ box: true }, m.drawn()) : undefined;
+  }
+
+  /** One stands over it, and the box under it has no words, as `boxWithout`. */
+  underWithout(): boolean { const under = this.under(); return under === null || under === BOX_QUEUED; }
+
+  /** Words pasted at `pastedAt`, as such a question came, are not in the box under it, though they had ECHO_MS to show: that question took them. */
+  async lostUnder(pastedAt: number): Promise<boolean> {
+    if (this.underWithout()) await this.s.wait(() => !this.underWithout(), pastedAt + ECHO_MS - Date.now());
+    return this.underWithout();
+  }
+
   /** Its prompt box is drawn in shell mode, this very moment: whatever is sent there runs as a command. */
   inShell(): boolean { return classifyScreen(this.s.mirror().screenText()).shell; }
 

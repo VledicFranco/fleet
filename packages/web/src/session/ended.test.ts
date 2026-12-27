@@ -77,6 +77,7 @@ test('H-10: a «Start again» whose reply was lost is said to have done nothing 
   newPage();
   const socket = hubSocket(), at = (state: string, online = true) => ({ ...fleet(session({ state })), nodes: [{ id: 'n', name: 'desk', online }] });
   await wait(10);
+  hub.set('/api/sessions/s/events', () => ({ events: [] })); // its conversation
   wsManager.start();
   const p = await draw(createElement(SessionView, { id: 's' }));
   const said = () => [ui.get().toasts.map((x) => [x.tone, x.title, x.body]), p.text('ctl-error')];

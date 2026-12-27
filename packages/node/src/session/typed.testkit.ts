@@ -27,6 +27,10 @@ export const info = (cwd: string): SessionInfo => ({
 });
 
 export const rule = '─'.repeat(60), BOX = `${rule}\r\n❯ \r\n${rule}\r\n  ? for shortcuts`;
+/** An offer of Claude Code's own that stands over the prompt box, laid out as 2.1.358 drew one once a turn had ended; its words are made up. */
+export const OVER = `⏺ Done.\r\n\r\n✻ Baked for 3s\r\n\r\n${rule}\r\n  Shorter answers on a small screen?\r\n\r\n  Claude can keep what it says short there. Takes about a minute.\r\n\r\n  ❯ 1. Yes\r\n    2. Not now\r\n    3. Don't show again\r\n\r\n  enter to confirm · esc to cancel\r\n${BOX}`;
+/** A screen (BOX, OVER) with words in its prompt box. */
+export const holds = (words: string, screen = BOX) => screen.replace(/❯ (?=\r\n─)/, `❯ ${words}`);
 /** The dialog as Claude Code draws it, where the prompt box was. */
 export const dialog = (question: string, title = 'Bash command') => `${rule}\r\n ${title}\r\n ${question}\r\n ❯ 1. Yes\r\n   2. No\r\n\r\n esc to cancel`;
 /** One with all its parts: its title, what it asks about right under it, what it frames, its question and its options. */

@@ -238,7 +238,7 @@ test('F12: whether an Enter of the owner\'s sent a prompt of hers is told by the
   /** What she is told of a prompt of hers, behind which keys came: each with what the box showed as it came. */
   const after = (...keys: Array<[box: string | null, keys: string]>) => {
     let box: string | null = null;
-    const h = new Hers({ notes: { box: () => box, inShell: () => false } } as unknown as HersSession);
+    const h = new Hers({ notes: { box: () => box, inShell: () => false, under: () => undefined } } as unknown as HersSession);
     h.pasted(true);
     for (const [shown, k] of keys) { box = shown; h.typed(Date.now(), k); }
     return [h.alone, h.sentByThem];
@@ -258,7 +258,7 @@ test('F12: whether an Enter of the owner\'s sent a prompt of hers is told by the
 test('F12: an Esc of hers leaves words of hers that stand there hers only where it stops nothing: no turn, by its hooks and by its screen, and no prompt of hers that waits for its Enter', () => {
   const W = BOX_HAS_WORDS, alone = ({ state = 'idle', busy = false, box = W, held = null }: { state?: string; busy?: boolean; box?: string | null; held?: string | null } = {}) => {
     const h: Hers = new Hers({
-      questions: () => ({ screen: { busy } }), info: () => ({ state }), notes: { box: () => box, inShell: () => false, held: () => held }, write: (d: string) => h.typed(Date.now(), d),
+      questions: () => ({ screen: { busy } }), info: () => ({ state }), notes: { box: () => box, inShell: () => false, under: () => undefined, held: () => held }, write: (d: string) => h.typed(Date.now(), d),
     } as unknown as HersSession);
     h.pasted(true);
     void h.type(KEYS.esc);

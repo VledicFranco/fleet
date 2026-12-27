@@ -3,7 +3,7 @@
 // §4). The whole question is for whoever answers it, and stays in memory. And which answer of the supervisor's it takes while a
 // question waits: only one to the question she was shown (A-3, ADR-024). And which keys, prompts and handoffs of hers it sends on at all, by what the
 // session's node last told it shows (A-23, ADR-029): the table is @fleet/protocol's (hers.ts), which the node reads again with its screen as it types.
-import { KEYS, sameQuestion, supervisorKeysRefusal, supervisorPromptRefusal, supervisorWordsRefusal, type Actor, type Asked, type NodeInfo, type SessionInfo, type Showing } from '@fleet/protocol';
+import { asksToChoose, CHOOSE_THERE, KEYS, sameQuestion, supervisorKeysRefusal, supervisorPromptRefusal, supervisorWordsRefusal, type Actor, type Asked, type NodeInfo, type SessionInfo, type Showing } from '@fleet/protocol';
 
 /** A node of an older release sends no brief, and its summary holds no such values. */
 export const writtenDown = (p: Asked): Asked => ({ tool: p.tool, summary: p.brief ?? p.summary, ...(p.always === undefined ? {} : { always: p.always }), ...(p.at ? { at: p.at } : {}) });
@@ -51,6 +51,11 @@ export function keysRefusal(actor: Actor, data: string, shown: Asked | undefined
   if (shows === 'permission' && !s.pendingPermission) return NO_WORDS;
   return blindRefusal(actor, false, shown, s) ?? (shows === 'setup' && !node?.guardsTrust ? `It is at a setup screen. ${OLDER}` : supervisorKeysRefusal(shows, data));
 }
+
+/** Why nobody's answer is sent on to a question of Claude's own, whose options are its answers, or null: only the no is, on whichever release its node runs. */
+export const chooseRefusal = (choice: number, s: Pick<SessionInfo, 'pendingPermission'>): string | null => (asksToChoose(s.pendingPermission) && choice !== NO_CHOICE ? CHOOSE_THERE : null);
+/** Whether the no to such a question goes to its node as the bare Esc: on one that does not say that its no to it is that. */
+export const escIsNo = (node: Pick<NodeInfo, 'dismissesQuestions'> | undefined): boolean => !node?.dismissesQuestions;
 
 /** Why no answer of hers is sent on, or null: a yes only to a question the hub holds the words of, and which a read showed her. */
 export function answerRefusal(actor: Actor, no: boolean, shown: Asked | undefined, s: State): string | null {

@@ -21,6 +21,9 @@ const GREY = '\x1b[38;2;168;168;168m';
 /** The agent view's hint: its first letter under the caret, the rest grey. */
 const AGENT_HINT = 'describe a task for a new session';
 
+/** What the offer over the prompt box has to choose from. */
+const OFFERED = ['Yes', 'Not now', "Don't show again"];
+
 /** A line broken at its words. `edge`: where the lines it goes on in are set in, of a text that stands behind a sign (else they begin with one blank). */
 function wrap(line, width) {
   const { text, color, edge = 1 } = line;
@@ -135,6 +138,11 @@ function mainLines(W, rule) {
     bottom = [];
     if (S.busy) bottom.push(L('✻ Thinking… (esc to interrupt)', COLOR.orange));
     else if (S.note) bottom.push(L(S.note, COLOR.gray));
+    // An offer of Claude Code's own, right over the box, as 2.1.358 drew one once a turn had ended (docs/spec.md); its title and its line are made up here.
+    if (S.offer) {
+      bottom.push(rule(), L('  Shorter answers on a small screen?', COLOR.bold), L(), L('  Claude can keep what it says short there. Takes about a minute.'), L(),
+        ...OFFERED.map((t, i) => L(`  ${S.offer.sel === i ? '❯' : ' '} ${i + 1}. ${t}`, S.offer.sel === i ? COLOR.blue : undefined)), L(), L('  enter to confirm · esc to cancel', COLOR.gray));
+    }
     bottom.push(rule());
     // Shell mode: a «!» typed first stands where the mark was. The caret stands behind the last line.
     const shell = S.input.startsWith('!');
@@ -182,4 +190,4 @@ function render() {
   try { process.stdout.write(`\x1b[?25l\x1b[H\x1b[2J${body}${body.includes(CARET) ? '\x1b8\x1b[?25h' : ''}`); } catch {}
 }
 
-export { L, render };
+export { L, OFFERED, render };
