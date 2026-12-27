@@ -94,7 +94,7 @@ function tipUnder(place: string[], head: string[], title: number): number {
 }
 
 /**
- * Whether a question stands in these lines, those above the rule that opens the prompt box. By its shape, whatever its words: from a rule at the screen's very edge, as wide as the one that closes
+ * Whether a question stands in these lines, those above the rule that opens the prompt box. By its shape and never by its words, so one of another shape is not told: from a rule at the screen's very edge, as wide as the one that closes
  * the box, down to the box all is set in: a title, two or more options that count from 1 under each other, with no mark but on one of them, and «enter to confirm» as its last paragraph.
  * An answer, a prompt and what a tool printed can hold all of that but the rule: Claude Code sets their every line in, or draws its own sign before it.
  */

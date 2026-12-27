@@ -21,6 +21,9 @@ const THEIRS_MS = 4000;
 const JOINED = 'somebody typed into its prompt box before anything said that it was taken: ';
 const STANDS = `${JOINED}what stands there now has to be sent or cleared, in its terminal`, EMPTIED = `${JOINED}that box is empty now, and nothing says that Claude has it`;
 
+/** Why words are given back that a question of Claude Code's own took as they were pasted: the box under it does not show them. */
+export const TOOK = 'It began to ask something as this was typed, and its prompt box does not show the words: answer that in its terminal, then send them again';
+
 /** What it needs of its session, beside what a note does. */
 export interface TypingSession extends NoteSession {
   /** Its process now, if it has one. */
@@ -109,10 +112,10 @@ export class Typing {
     return (whose && this.hers.refusesPrompt(whose)) ?? this.asking();
   }
 
-  /** The Enter of words that stand in `p`'s prompt while a question is open (held-enter.ts). `lost`: it is never pressed though that one still runs, and why. */
-  private holdEnter(p: PtyProcess, press: () => void, lost: (why: string) => void): Promise<void> {
+  /** The Enter of words that stand in `p`'s prompt while a question is open (held-enter.ts). `sent`, `empty`: as there. `lost`: it is never pressed though that one still runs, and why. */
+  private holdEnter(p: PtyProcess, { sent, empty }: { sent(): boolean; empty(): boolean }, press: () => void, lost: (why: string) => void): Promise<void> {
     const gone = () => this.s.pty() !== p || this.s.over();
-    return pressWhenFree({ gone, look: () => this.s.look(), safe: () => this.enterIsSafe(), asking: () => this.asking() !== null,
+    return pressWhenFree({ gone, look: () => this.s.look(), safe: () => this.enterIsSafe(), asking: () => this.asking() !== null, sent, empty,
       wait: (until, ms) => this.s.wait(until, ms), press, undelivered: (reason) => { if (!gone()) lost(reason); this.s.event('session.submit.undelivered', { reason }); } });
   }
 
@@ -174,7 +177,7 @@ export class Typing {
       // Sent by them while it works: it waits in Claude Code's queue, whose hook comes only as the turn ends. Said not sent, she would order it twice. (Words that
       // stand there with no key after that Enter are these: it was a new line.)
       if (sent() && !(stand() && sent() === 'sent') && (this.s.info().state === 'busy' || this.asking() !== null || this.notes.box() === BOX_QUEUED)) return { accepted: false, queued: true };
-      const reason = this.notes.boxWithout() ? EMPTIED : STANDS;
+      const reason = this.notes.boxWithout() || this.notes.underWithout() ? EMPTIED : STANDS;
       this.s.event('session.submit.undelivered', { reason });
       return { accepted: false, reason };
     };
@@ -188,8 +191,12 @@ export class Typing {
       if (open && here) {
         // A question opened in that moment: the Enter waits until it is answered. (A box that is only not recognised holds nothing back here,
         // or a new Claude Code could stop every prompt.)
+        if (await this.notes.lostUnder(pastedAt) && !settled()) { this.s.event('session.submit.undelivered', { reason: TOOK }); return { accepted: false, reason: TOOK }; }
+        if (this.s.moved(p)) return { accepted: false, cut: true };
+        // Sent by a key of the owner's meanwhile, it is in, or in the queue. (Behind keys typed there `left` looks at the box.)
+        const held = { sent: () => taken() || (this.notes.inputAt > pastedAt && this.notes.box() === BOX_QUEUED), empty: () => !mixed() && this.notes.boxWithout() };
         let looks: Promise<unknown> | null = null; // it is on its way until that is told: the next one's paste would make their keys forgotten, and its words be read as hers
-        void this.holdEnter(p, () => { if (mixed()) looks = left().then((r) => { lost = r.reason ?? null; }); else enter(); }, (why) => { lost = why; }).then(() => looks).finally(this.notes.typed(true));
+        void this.holdEnter(p, held, () => { if (mixed()) looks = left().then((r) => { lost = r.reason ?? null; }); else enter(); }, (why) => { lost = why; }).then(() => looks).finally(this.notes.typed(true));
         return { accepted: false, queued: true };
       }
       if (this.s.moved(p)) return { accepted: false, cut: true }; // no Enter for a claude that is stopped: its sender is told to send them again

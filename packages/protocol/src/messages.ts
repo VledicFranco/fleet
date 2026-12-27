@@ -221,7 +221,8 @@ export interface RpcResults {
    * `queued`: not to be sent again. It was typed while Claude works, which reads it when it is done; or a question opened before its
    * Enter, which then waits for the answer, or its box shows the supervisor's words in shell mode, where it waits until they are cleared
    * (if it can never be pressed, the event `session.submit.undelivered` says so). `cut`: to be sent again. A handoff takes the claude that
-   * had it away, whether that one had taken it or not (a node before this field never says it). Neither: nothing says it was taken. `reason`: why Fleet pressed no further Enter, where somebody typed there behind the supervisor's words or Fleet's own (F12), and nothing says that Claude has it; where
+   * had it away, whether that one had taken it or not (a node before this field never says it). Neither: nothing says it was taken. `reason`: why Fleet pressed no further Enter, where somebody typed there behind the supervisor's words or Fleet's own (F12), and nothing says that Claude has it, or
+   * that a question of Claude Code's own came over the box as it was typed, which does not show it: anybody's words, to be sent again once that is answered. Where
    * the node saw an Enter of theirs send both while Claude works, it is `queued`.
    */
   'session.submit': { accepted: boolean; queued?: true; cut?: true; reason?: string };

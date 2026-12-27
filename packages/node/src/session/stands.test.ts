@@ -7,7 +7,7 @@ import { bracketedPaste, KEYS, MENU_OPEN, TRUSTS } from '@fleet/protocol';
 import { classifyScreen } from '@fleet/claude';
 import { sleep } from '../util.ts';
 import { STANDS_MS, Stands } from './stands.ts';
-import { ASKS, asks, bash, BOX, card, connects, CONNECTS, dialog, menu, rule, runs, typed, until, type Typed } from './typed.testkit.ts';
+import { ASKS, asks, bash, BOX, card, connects, CONNECTS, dialog, holds, menu, rule, runs, typed, until, type Typed } from './typed.testkit.ts';
 
 const KEY = `${rule}\r\n  Detected a custom API key in your environment\r\n\r\n  ANTHROPIC_API_KEY: sk-ant-...pture-not-a-real-key\r\n\r\n  Do you want to use this API key?\r\n\r\n    Yes\r\n  ❯ No (recommended)\r\n\r\n  enter to confirm · esc to cancel`;
 const CD = `${rule}\r\n Moving to a new directory:\r\n\r\n /w/some-cloned-repo\r\n\r\n This session hasn't worked here before. Is this a directory you created or one you trust?\r\n\r\n ❯ No, stay put\r\n   Yes, move here\r\n\r\n enter to confirm · esc to cancel`;
@@ -173,7 +173,7 @@ test('F14: nobody\'s prompt is typed at an open question whose options bear no n
   assert.deepEqual(await sent, { accepted: false, queued: true });
   await sleep(500);
   assert.deepEqual(v.written, [bracketedPaste('please go on')]);
-  await box(v);
+  v.draw(holds('please go on'));
   await until(() => v.enters() > 0);
   assert.equal(v.enters(), 1);
 });

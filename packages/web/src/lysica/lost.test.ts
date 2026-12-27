@@ -229,6 +229,7 @@ for (const [where, view] of [['dock', Dock], ['panel', LysicaView]] as const) {
     for (const [title, says, why] of [
       ['Your message was not sent', () => { throw refusal(STOP); }, STOP],
       ['Your message was not sent', () => ({ accepted: false, cut: true }), 'The session was moving to another account, so this does not count as sent. It is back in the box: send it again once it has moved.'],
+      ['Your message was not sent', () => ({ accepted: false, reason: ASKS }), ASKS],
       ['She did not take that up', () => ({ accepted: false }), 'She did not take that up. Nothing says she read it. A command for Claude Code (/…) belongs in her terminal.'],
       ['Nobody can tell whether your message arrived', () => { throw refusal('nobody can tell', 409, { unknown: true }); }, 'Nobody can tell whether your message arrived. It is back in the line. Look at what she does before you send it again.'],
     ] as const) {

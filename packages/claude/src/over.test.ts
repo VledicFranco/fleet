@@ -8,7 +8,7 @@ import { CONNECTS, MENUS, offered } from './screens.testkit.ts';
 const seen = (screen: string) => { const c = classifyScreen(screen); return [c.over, c.offer, c.box, c.menu]; };
 const OVER = [true, true, false, false], BOX = [false, false, true, false];
 
-test('a question over the prompt box is one that waits, and the box is not free: at every width, whatever it says, whichever option is marked or none, and with words left in the box', () => {
+test('a question over the prompt box is one that waits, and the box is not free: at every width, in the shape Fleet knows, whichever option is marked or none, and with words left in the box', () => {
   for (const wide of [200, 120, 80, 45, 30]) assert.deepEqual(seen(offered({ wide })), OVER, `${wide} columns`);
   for (const mark of [1, 2, -1]) assert.deepEqual(seen(offered({ mark })), OVER, `option ${mark + 1} marked`);
   for (const other of [

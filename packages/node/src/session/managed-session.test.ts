@@ -8,7 +8,7 @@ import type { PtyOptions } from '@fleet/terminal';
 import { sleep } from '../util.ts';
 import { ManagedSession, type SessionHost } from './managed-session.ts';
 import { DIALOG_GONE_MS } from './questions.ts';
-import { ASKS, BOX, dialog, host, info, longAgo, pasted, PLAN, PLANNED, RM, rule, typed, until, type Typed } from './typed.testkit.ts';
+import { ASKS, BOX, dialog, holds, host, info, longAgo, pasted, PLAN, PLANNED, RM, rule, typed, until, type Typed } from './typed.testkit.ts';
 
 test('a session spawns the claude its PATH lookup resolved, not the bare name (on Windows: claude.exe)', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-session-'));
@@ -62,6 +62,7 @@ test('a question that opens between the words and their Enter holds the Enter un
   w.hook('PermissionRequest', ASKS);
   assert.deepEqual(await sent, { accepted: false, queued: true });
   assert.equal(w.enters(), 0);
+  w.draw(holds('then the tests'));
   w.hook('PostToolUse', ASKS);
   await until(() => w.enters() > 0);
   assert.equal(w.enters(), 1);
@@ -95,7 +96,7 @@ test('a held Enter waits for the question it was held for: another tool that end
   await sleep(300);
   assert.equal(w.enters(), 0, 'it looks once more before it is pressed');
   // Refused in the terminal, which no hook tells: the dialog leaves, and the wait with it.
-  w.draw(BOX);
+  w.draw(holds('no, keep the build folder'));
   await until(() => w.enters() > 0);
   assert.deepEqual([w.enters(), w.s.info.pendingPermission ?? null], [1, null]);
 });
@@ -186,7 +187,7 @@ test('an Enter held for a plan is not pressed into it, however long it stands th
   w.hook('Stop', { last_assistant_message: 'The plan is ready.' });
   await sleep(DIALOG_GONE_MS + 500);
   assert.deepEqual([w.enters(), w.s.info.state, w.s.info.lastMessage], [0, 'awaiting-permission', 'The plan is ready.']);
-  w.draw(BOX);
+  w.draw(holds('and the tests'));
   await until(() => w.enters() > 0);
   assert.deepEqual([w.enters(), w.s.info.state], [1, 'idle']);
 });
@@ -343,7 +344,7 @@ test('a held Enter waits for as long as the question stands, and is given up onl
     assert.deepEqual(await sent, { accepted: false, queued: true });
     await sleep(600);
     assert.deepEqual([w.enters(), given()], [0, []], 'the question still stands');
-    if (back) { await w.s.answerPermission(1); await until(() => w.enters() > 0); } else { w.hook('PostToolUse', ASKS); w.draw('> a box Fleet does not know'); await until(() => given().length > 0); }
+    if (back) { await w.s.answerPermission(1); w.draw(holds('then the tests')); await until(() => w.enters() > 0); } else { w.hook('PostToolUse', ASKS); w.draw('> a box Fleet does not know'); await until(() => given().length > 0); }
     assert.deepEqual([w.enters(), given()], back ? [1, []] : [0, [{ reason: 'its prompt box was not seen again for 10 minutes' }]]);
   }
 });

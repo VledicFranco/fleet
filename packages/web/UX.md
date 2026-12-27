@@ -221,6 +221,7 @@ After a press on what stands beside a field that was written in (Send, Stop, Pai
   low window the terminal is no lower than 240 px, and the page scrolls: the question and its answers come first.
 - **A terminal opens at its end**, where Claude writes and asks, and stays there as more comes and as its window changes, until
   the owner scrolls away from it. «Fit to window» measures what is in sight, so on a phone it makes lines a phone's width.
+  Where it leaves only a few lines, an offer of Claude Code's own whose top is out of sight is not told as a question: the session then looks at rest, and its terminal shows it.
   The keys under it stand in the order they are used: on a phone, from 360 px wide, what answers a question (Esc,
   Enter, ↑, ↓, 1, 2, 3) is in sight without scrolling the bar.
 - **«Start again» and «Remove from list» take no press for a second after they came**, and «Remove from list» does not stand where

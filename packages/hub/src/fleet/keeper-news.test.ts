@@ -111,6 +111,11 @@ test('a note that was never typed is kept for later; one that may have been is n
   const waits = live({ submitted: false, queued: true });
   await waits.keeper.settle();
   assert.deepEqual([waits.events, waits.hub.news.untold()], [[], []], 'typed, and waits for its Enter or her turn');
+  const reason = 'It began to ask something as this was typed', took = live({ submitted: false, reason });
+  const said: unknown[] = [], { event } = took.hub;
+  took.hub.event = (e) => { said.push((e as { data?: unknown }).data); return event.call(took.hub, e); };
+  await took.keeper.settle();
+  assert.deepEqual([said, took.hub.news.untold()], [[{ error: reason, again: false }], []], 'a question took it: said as its computer says it, not that it waits there');
   const ignored = live({ submitted: false });
   await ignored.keeper.settle();
   assert.deepEqual([ignored.events, ignored.hub.news.untold()], [['lysica.news.failed'], []], 'typed but not taken: said, not typed again');
@@ -134,7 +139,7 @@ test('words in her prompt box hold the note back, which her node says as it type
 test('a node of a release before session.note types nothing: the note waits for its update, and the owner reads why', async () => {
   const t = live({ failSubmit: new HttpError(400, 'unknown method session.note', true) });
   const said: unknown[] = [];
-  t.hub.event = (e: { kind: string; data?: unknown }) => { t.events.push(e.kind); said.push(e.data); };
+  t.hub.event = (e: { kind: string; data?: unknown }) => { t.events.push(e.kind); said.push((e as { data?: unknown }).data); };
   await t.keeper.settle();
   assert.equal(t.hub.news.untold().length, 1, 'kept');
   assert.deepEqual(said, [{ error: OLDER_NODE, again: true }]);

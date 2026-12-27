@@ -11,7 +11,7 @@ import type { OwnerAnswer } from './prompts.ts';
 
 /**
  * `taken`: Claude Code has it. `maybe`: it was typed, or may have been, and nothing says it was taken; `queued` where its Enter waits for a
- * question to be answered. `no`: surely not typed, and `error` says why (the node's own words where it refused).
+ * question to be answered; `error`, the node's own `reason` where it gave one. `no`: surely not typed, and `error` says why (the node's own words where it refused).
  */
 export interface Typed { how: 'taken' | 'maybe' | 'no'; error?: string; queued?: true }
 
@@ -48,7 +48,7 @@ export async function typeNote(hub: Hub, s: SessionInfo, text: string, reason: s
     const r = await sent;
     hub.audit('system', 'prompt', { sessionId: s.id, nodeId: s.nodeId, accountId: s.accountId }, { text: text.slice(0, 2000), reason, ...r });
     if (r.accepted) return { how: 'taken' };
-    return r.queued ? { how: 'maybe', error: 'typed, and its Enter waits for a question there to be answered', queued: true } : { how: 'maybe', error: 'typed, but it was not taken' };
+    return r.queued ? { how: 'maybe', error: 'typed, and its Enter waits for a question there to be answered', queued: true } : { how: 'maybe', error: r.reason ?? 'typed, but it was not taken' };
   } catch (e) {
     return { how: e instanceof HttpError && e.unsent ? 'no' : 'maybe', error: noteFailed(e) };
   }

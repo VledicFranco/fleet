@@ -124,7 +124,7 @@ test('a prompt whose Enter waits for a question is being typed until it goes in:
   c.whenPasted(() => c.asks(RM));
   assert.deepEqual(await c.s.submit('Book the window seats'), { accepted: false, queued: true });
   let plain: Promise<unknown> | null = null;
-  c.whenAnswered(() => { c.shows('❯ ^'); void c.s.screen().then(() => { plain = c.s.submit('and a taxi'); }); });
+  c.whenAnswered(() => { c.shows('❯ ^'); setTimeout(() => c.shows('❯ Book the window seats^'), 400); void c.s.screen().then(() => { plain = c.s.submit('and a taxi'); }); });
   c.s.write('1', { human: true });
   await until(() => plain !== null);
   assert.deepEqual(await plain, { accepted: true });
@@ -256,7 +256,7 @@ test('a note whose Enter waits for a question is on its way until it goes in: a 
   let plain: Promise<unknown> | null = null;
   // The box comes back drawn empty and its words a moment later (no synchronized output on Windows), and a prompt comes in that moment;
   // the question's dialog is still the screen as last read.
-  c.whenAnswered(() => { c.shows('❯ ^'); void c.s.screen().then(() => { plain = c.s.submit('Book the window seats'); }); });
+  c.whenAnswered(() => { c.shows('❯ ^'); setTimeout(() => c.shows(`❯ ${NOTE}^`), 400); void c.s.screen().then(() => { plain = c.s.submit('Book the window seats'); }); });
   c.s.write('1', { human: true });
   await until(() => plain !== null);
   assert.deepEqual(await plain, { accepted: true });

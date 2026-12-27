@@ -4,6 +4,11 @@
 /** How long the Enter of a prompt waits for the prompt box once nothing is asked any more. */
 const HELD_ENTER_MS = 10 * 60_000;
 
+/** How long the words have to show in the prompt box once that is back: a frame can show it before them. */
+const SHOWS_MS = 2000;
+/** Why it is not pressed where they never do. */
+const NOT_THERE = 'its prompt box came back without the words: they are not in it to be sent';
+
 /** What the held Enter needs of its session. */
 export interface HeldEnter {
   /** The process that got the words ended, or is being ended: they are in no other's prompt (after a handoff another process runs there). */
@@ -13,16 +18,26 @@ export interface HeldEnter {
   /** Whether an Enter can do no more than send what stands in the prompt, and whether something is asked, both as last read. */
   safe(): boolean;
   asking(): boolean;
+  /** Its prompt box is drawn without words. */
+  empty(): boolean;
+  /** Claude has those words, or they wait in its queue: somebody's own Enter sent them. */
+  sent(): boolean;
   wait(until: () => boolean, ms: number): Promise<boolean>;
   press(): void;
   undelivered(reason: string): void;
 }
 
-/** Presses it once the prompt box is back; says so if it never can be pressed. */
+/** Presses it once the prompt box is back with the words in it; says so if it never can be pressed. */
 export async function pressWhenFree(s: HeldEnter): Promise<void> {
   let until = Date.now() + HELD_ENTER_MS;
   do {
     await s.look();
+    if (s.safe() && !s.gone() && s.empty()) {
+      await s.wait(() => s.gone() || s.sent() || !s.empty(), SHOWS_MS);
+      await s.look();
+      if (s.sent()) return;
+      if (s.safe() && !s.gone() && s.empty()) { s.undelivered(NOT_THERE); return; }
+    }
     if (s.safe() && !s.gone()) { s.press(); return; }
     // Never given up beside the question: the words would stay in the prompt and go in with whatever is typed there next.
     if (s.asking()) until = Date.now() + HELD_ENTER_MS;

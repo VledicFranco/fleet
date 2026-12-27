@@ -47,6 +47,8 @@ const MOVING = 'The session was moving to another account, so this does not coun
 export const CUT = `${MOVING} It is back in the box: send it again once it has moved.`;
 /** The same where they are back elsewhere. */
 export const CUT_ELSEWHERE = `${MOVING} Send it again once it has moved.`;
+/** Why the owner's words are theirs to send again, or null: a move took them away, or they are not in its prompt box and `reason` says why (protocol messages.ts). */
+export const goesBack = (r: Sent): string | null => (r.cut ? CUT : (!r.accepted && !r.queued && r.reason) || null);
 /** Typed, though no prompt of its. */
 export const NOT_TAKEN = 'It was typed in, but nothing says Claude took it: look at the terminal before you send it again.';
 /** Of words that are back in the box. */
@@ -198,7 +200,8 @@ export async function sendFrom(s: SessionInfo, text: string): Promise<void> {
   try { settle(x, await sendPrompt(s.id, s.id, text), code); } catch (e) { failed(x, e, code); }
 }
 function settle(x: Pick<Sending, 'box' | 'session' | 'text' | 'own'>, r: Sent, code = false): void {
-  if (r.cut && !code && x.own !== false) failed(x, new Error(CUT)); else saysOf(x, code).taken(x.text, r, x.session);
+  const back = goesBack(r);
+  if (back && !code && x.own !== false) failed(x, new Error(back)); else saysOf(x, code).taken(x.text, r, x.session);
 }
 function failed(x: Pick<Sending, 'box' | 'session' | 'text' | 'own'>, e: unknown, code = false): void {
   if (!(e instanceof NotKnown) && x.own !== false) draftOf(x.box).putBack(x.text, errorText(e));
