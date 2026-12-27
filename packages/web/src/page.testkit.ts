@@ -42,7 +42,14 @@ class Node {
   nodeValue = '';
   offsetLeft = 0; offsetParent = null;
   private down = 0;
-  scrollLeft = 0; scrollTop = 0; scrollHeight = 0; clientHeight = 0;
+  scrollLeft = 0; clientHeight = 0;
+  private scrolled = 0; private high = 0;
+  /** As high as the test says (`lay`); else a list that scrolls is as high as what is in it. */
+  get scrollHeight(): number { return this.high || (this.clientHeight ? Math.max(this.clientHeight, this.whole) : 0); }
+  set scrollHeight(v: number) { this.high = v; }
+  /** One that got shorter is cut where it ends, and stays there. */
+  get scrollTop(): number { return this.scrolled = this.clientHeight ? Math.min(this.scrolled, Math.max(0, this.scrollHeight - this.clientHeight)) : this.scrolled; }
+  set scrollTop(v: number) { this.scrolled = v; }
   private words = '';
   constructor(readonly nodeName: string, readonly nodeType = 1) {}
   get tagName() { return this.nodeName; }
@@ -58,7 +65,8 @@ class Node {
     return top;
   }
   /** A list that scrolls (`clientHeight`) is as tall as it is, whatever is in it. */
-  get tall(): number { return this.nodeType !== 1 ? 0 : this.clientHeight || LINE + this.childNodes.reduce((sum, c) => sum + c.tall, 0); }
+  get tall(): number { return this.nodeType !== 1 ? 0 : this.clientHeight || this.whole; }
+  private get whole(): number { return LINE + this.childNodes.reduce((sum, c) => sum + c.tall, 0); }
   get firstChild(): Node | null { return this.childNodes[0] ?? null; }
   get lastChild(): Node | null { return this.childNodes.at(-1) ?? null; }
   get nextSibling(): Node | null { const all = this.parentNode?.childNodes ?? []; return all[all.indexOf(this) + 1] ?? null; }
@@ -72,21 +80,34 @@ class Node {
   removeChild(c: Node) { this.childNodes.splice(this.childNodes.indexOf(c), 1); c.parentNode = null; return c; }
   setAttribute(k: string, v: unknown) { this.attributes[k] = String(v); }
   removeAttribute(k: string) { delete this.attributes[k]; }
-  addEventListener() { /* a tap calls the button's own handler */ }
-  removeEventListener() { /* as above */ }
+  /** A tap calls the button's own handler. Who watches a list as it scrolls hears of it from `lay`: by how they listen, which React's own never says. */
+  addEventListener(what: string, fn: () => void, how?: unknown) { if (what === 'scroll' && typeof how === 'object') watching.add(fn); }
+  removeEventListener(_: string, fn: () => void) { watching.delete(fn); }
   /** A browser takes its time: the test says where it is by then (`lay`). */
   scrollTo(to: { top?: number }) { scrolls.push({ what: this.attributes.class, top: to.top }); }
   focus() { /* nobody is at the keyboard */ }
   select() { /* as above */ }
   scrollIntoView() { brought.push(this.textContent); }
-  getBoundingClientRect() { return { left: 0, top: 0, width: 0, height: 0 }; }
+  getBoundingClientRect() {
+    let top = this.offsetTop;
+    for (let at = this.parentNode; at; at = at.parentNode) top -= at.scrollTop;
+    return { left: 0, top, width: 0, height: this.tall, bottom: top + this.tall };
+  }
   contains(n: Node | null): boolean { return this.all().includes(n!); }
-  matches() { return false; }
-  closest() { return null; }
+  /** By their names alone, as fields are looked for: `input, textarea`. */
+  matches(what = '') { return what.toUpperCase().split(', ').includes(this.nodeName); }
+  /** By one class: `.a`. */
+  closest(what = ''): Node | null { return (this.attributes.class ?? '').split(' ').includes(what.slice(1)) ? this : this.parentElement?.closest(what) ?? null; }
   get textContent(): string { return this.words + this.nodeValue + this.childNodes.map((c) => c.textContent).join(''); }
   set textContent(v: string) { this.childNodes = []; this.words = v; }
   /** A <select>'s: React picks among them by their value. */
   get options(): Node[] { return this.all().filter((n) => n.nodeName === 'OPTION'); }
+  /** By classes alone: `.a, .b.c`. */
+  querySelectorAll(what: string): Node[] {
+    const any = what.split(',').map((one) => one.trim().slice(1).split('.'));
+    return this.all().slice(1).filter((n) => { const has = (n.attributes.class ?? '').split(' '); return any.some((all) => all.every((c) => has.includes(c))); });
+  }
+  querySelector(what: string): Node | null { return this.querySelectorAll(what)[0] ?? null; }
   all(): Node[] { return [this, ...this.childNodes.flatMap((c) => c.all())]; }
 }
 

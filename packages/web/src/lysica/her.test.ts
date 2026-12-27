@@ -101,6 +101,13 @@ test('H-9 AC-4: a decision card she asked shows her waiting for the owner, after
   assert.equal(at(her('idle'), [card('answered', 'l', { told: 'told' })]).text, 'Ready for orders');
 });
 
+test('H-21 AC-4: of two questions of hers her line names the one that ends first; on her page the one that stands there', () => {
+  const card = (what: string, until: string, createdAt: string) => ({ id: what, what, until, createdAt, state: 'open', asker: { kind: 'session', name: 'Lysica', sessionId: 'l', nodeId: 'n' } }) as DecisionCard;
+  const cards = [card('The oven?', '2026-01-08T00:00:00Z', '2026-01-01T00:00:00Z'), card('The table?', '2026-01-02T00:00:00Z', '2026-01-01T09:00:00Z')];
+  const says = (asks?: string | null) => herStatus({ id: 'l', state: 'idle' } as SessionInfo, { hour: 12, cards, asks }).text;
+  assert.deepEqual([says(), says(null), says('The oven?')], ['Asks you: The table?', 'Asks you: The table?', 'Asks you: The oven?']);
+});
+
 test('she takes an order only where words reach her: typed into a question they would answer it', () => {
   const takes = (state: SessionInfo['state']) => takesOrders({ state } as SessionInfo);
   assert.deepEqual([takes('idle'), takes('busy')], [true, true]);

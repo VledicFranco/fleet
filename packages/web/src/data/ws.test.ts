@@ -166,7 +166,7 @@ test('H-9 AC-1: the page knows when the hub has said all it greets with: its plu
   assert.equal(seen.getState().greeted, true, 'a hub that has neither');
 });
 
-test('come back to after a minute or more, the page is told anew what waits: until the hub answered, over the same socket or, where that died, a new one', async (t) => {
+test('H-21 AC-1: each time the page is seen again it is told anew what waits: until the hub answered, over the same socket or, where that died, a new one', async (t) => {
   const p = await page(t);
   const seen = p.wsManager, greeted = () => seen.getState().greeted;
   seen.stop();
@@ -176,17 +176,25 @@ test('come back to after a minute or more, the page is told anew what waits: unt
   s.say({ t: 'pong' });
   assert.equal(greeted(), true, 'the hub answers in order: all its greeting came before that');
   const away = async (ms: number) => { p.look(true); await p.wait(ms); p.look(); };
-  await away(30_000);
-  assert.equal(greeted(), true, 'a glance at something else');
+  await away(500);
+  assert.deepEqual([greeted(), seen.getState().glanced, seen.getState().returns], [false, true, 1], 'a glance at something else');
   s.say({ t: 'pong' });
+  assert.equal(greeted(), true);
   await away(62_000);
-  assert.equal(greeted(), false);
+  assert.deepEqual([greeted(), seen.getState().glanced, seen.getState().returns], [false, false, 2]);
   s.say({ t: 'card', card: { id: 'c', what: 'of the night', state: 'open' } });
   assert.equal(greeted(), false, 'one of the things it missed: more may come');
   s.say({ t: 'pong' });
   assert.equal(greeted(), true);
-  await away(20_000);
-  assert.equal(greeted(), true, 'a glance after a long time away is a glance');
+  // Asked as the page was left, and answered as it is seen again: from before what came since.
+  await p.wait(18_000);
+  await away(1000);
+  s.say({ t: 'pong' });
+  assert.equal(greeted(), false, 'the answer to the question from before');
+  s.say({ t: 'pong' });
+  assert.equal(greeted(), true);
+  p.look();
+  assert.equal(greeted(), true, 'nobody left it: the network is back, or a browser says it twice');
   s.say({ t: 'pong' });
   // The socket died in the pocket: that is found after five seconds, and the next one is a second later.
   await away(62_000);
@@ -209,6 +217,88 @@ test('come back to after a minute or more, the page is told anew what waits: unt
   while (Socket.all.at(-1)!.readyState === 3) await p.wait(500); // the last attempt was given up: until there is a new one
   p.open().say({ t: 'pong' });
   assert.equal(greeted(), true);
+});
+
+test('H-21 AC-1: seen again, only the answer to what was asked since says that the socket lives: five quiet seconds without it and there is a new one, however much was on its way before, also where the page was left while it asked by itself', async (t) => {
+  const p = await page(t), seen = p.wsManager, at = () => [seen.getState().connected, seen.getState().greeted, Socket.all.length];
+  seen.stop();
+  seen.start();
+  p.open().say({ t: 'pong' });
+  const n = Socket.all.length, back = async (ms: number) => { p.look(true); await p.wait(ms); p.look(); };
+  await back(2000);
+  // A slow network brings what was on its way first: each word of it gives the answer five seconds more.
+  for (let i = 0; i < 4; i++) { await p.wait(4000); Socket.all.at(-1)!.say({ t: 'hub', hub: null }); assert.deepEqual(at(), [true, false, n]); }
+  Socket.all.at(-1)!.say({ t: 'pong' });
+  assert.deepEqual(at(), [true, true, n]);
+  await p.wait(6000);
+  assert.deepEqual(at(), [true, true, n], 'answered: nothing waits for more');
+  await back(2000);
+  Socket.all.at(-1)!.say({ t: 'hub', hub: null });
+  await p.wait(4500);
+  assert.deepEqual(at(), [true, false, n]);
+  await p.wait(500);
+  assert.deepEqual(at(), [false, false, n], 'it died in the pocket');
+  await p.wait(1500);
+  assert.deepEqual(at(), [false, false, n + 1]);
+  p.open().say({ t: 'pong' });
+  assert.deepEqual(at(), [true, true, n + 1]);
+  // Left within the moment that its own question takes: what it asks as it is seen again has as long as any.
+  const last = Socket.all.at(-1)!, asks = async () => { for (const were = last.sent.length; last.sent.length === were;) await p.wait(500); };
+  await asks();
+  await back(4000);
+  await p.wait(3000);
+  assert.deepEqual(at(), [true, false, n + 1]);
+  last.say({ t: 'pong' });
+  last.say({ t: 'pong' });
+  assert.deepEqual(at(), [true, true, n + 1]);
+  // And dead since: the answer to the one from before is its last word.
+  await asks();
+  await back(1000);
+  last.say({ t: 'pong' });
+  await p.wait(5000);
+  assert.deepEqual(at(), [false, false, n + 1]);
+});
+
+test('H-21 AC-1: looked at again and again for less than that, a page over a dead socket still knows it five seconds after the first of these returns', async (t) => {
+  const p = await page(t), s = p.open(), at = () => [p.wsManager.getState().connected, Socket.all.length];
+  s.say({ t: 'pong' });
+  await p.wait(2000);
+  p.look(true);
+  await p.wait(1000);
+  p.look();
+  await p.wait(3000);
+  p.look(true);
+  await p.wait(1000);
+  p.look();
+  await p.wait(500);
+  assert.deepEqual(at(), [true, 1]);
+  await p.wait(500);
+  assert.deepEqual(at(), [false, 1]);
+  await p.wait(1500);
+  assert.deepEqual(at(), [false, 2]);
+  // Where it lives, only the answer to what was asked since the last return says that all is told.
+  const next = p.open();
+  next.say({ t: 'pong' });
+  for (let i = 0; i < 2; i++) { p.look(true); await p.wait(500); p.look(); }
+  next.say({ t: 'pong' });
+  assert.equal(p.wsManager.getState().greeted, false);
+  next.say({ t: 'pong' });
+  assert.equal(p.wsManager.getState().greeted, true);
+});
+
+test('H-21 AC-1: a page opened in a tab behind is told anew as it is first seen', async (t) => {
+  const p = await page(t);
+  p.wsManager.stop();
+  p.look(true);
+  p.wsManager.start();
+  const s = p.open();
+  s.say({ t: 'pong' });
+  await p.wait(8000);
+  assert.equal(p.wsManager.getState().greeted, true);
+  p.look();
+  assert.equal(p.wsManager.getState().greeted, false);
+  s.say({ t: 'pong' });
+  assert.equal(p.wsManager.getState().greeted, true);
 });
 
 test('come back to where the hub is older and answers over http alone, the page waits ten seconds at most', async (t) => {

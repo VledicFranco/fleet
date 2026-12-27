@@ -60,10 +60,10 @@ export function attention(s: SessionInfo, suggestions: number, online: boolean, 
 /** A session open to log an account in: it can be continued. */
 export const isLoginOpen = (s: SessionInfo): boolean => s.role === 'login' && s.state !== 'exited';
 
-/** What each session asks the owner by a decision card (H-9): the question of its oldest open one, by session id. */
+/** What each session asks the owner by a decision card (H-9), by session id: of its open ones the question that comes first in the tray's order (decisions/decide.ts), the nearest end, then the oldest. One that is on show already keeps its place before it. */
 export function askedBy(cards: readonly DecisionCard[]): ReadonlyMap<string, string> {
   const asks = new Map<string, string>();
-  for (const c of [...cards].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+  for (const c of [...cards].sort((a, b) => (a.until ?? '9').localeCompare(b.until ?? '9') || a.createdAt.localeCompare(b.createdAt))) {
     if (c.state === 'open' && c.asker.sessionId && !asks.has(c.asker.sessionId)) asks.set(c.asker.sessionId, c.what);
   }
   return asks;

@@ -3,9 +3,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { SessionInfo } from '@fleet/protocol';
+import type { DecisionCard, SessionInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { login } from '../src/ui.ts';
+import { login, turn } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => {
@@ -93,6 +93,58 @@ test('a phone that is turned while something waits keeps its map and its tray, b
     await page.goto(`${fleet.url}/#/`);
     await turn('back from its session');
     expect(failed).toEqual([]);
+    await ctx.close();
+  }
+  await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && !x.pendingPermission), 60_000, 'refused');
+});
+
+test('H-21 AC-1 AC-2 AC-3: a decision asked while the phone was in the pocket without a network is in front as it is looked at again, no tap that was on its way answers it, and while it is looked at the next one waits behind', async ({ browser }) => {
+  const s = await fleet.session('api'), until = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+  const ask = (what: string, hours: number) => fleet.ok<DecisionCard>('POST', '/api/cards', { what, why: 'Its tests pass.', recommend: 'now', undo: 'One click puts the old page back.', until: until(hours), options: [{ id: 'now', label: 'Put it online', cost: 'a minute offline' }, { id: 'later', label: 'Wait for tomorrow', cost: 'nothing' }] });
+  const state = async (c: DecisionCard) => (await fleet.ok<DecisionCard>('GET', `/api/cards/${c.id}`)).state;
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'create file pocket.txt' });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 60_000, 'it asks');
+  for (const [width, height] of [[390, 844], [360, 640]]) {
+    const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+    const page = await ctx.newPage(), tray = page.getByTestId('needs-you'), size = `${width}x${height}`;
+    await login(page, fleet);
+    await expect(tray.getByTestId('need-api')).toBeVisible();
+    await expect(tray.getByTestId('quick-approve')).not.toHaveAttribute('aria-disabled', 'true');
+    await turn(page, true);
+    await ctx.setOffline(true);
+    const first = await ask('Put the new shop page online tonight?', 20);
+    await page.waitForTimeout(500);
+    await expect(tray.getByTestId('need-api')).toBeVisible();
+    // Told in the step in which the card comes to the front: what lies there is pressed then, and until 300 ms after.
+    const pressed = await page.evaluateHandle(() => ({ over: new Promise<number>((done) => {
+      const from = document.querySelector('[data-testid="quick-approve"]')!.getBoundingClientRect(), [x, y] = [from.x + from.width / 2, from.y + from.height / 2];
+      let taps = 0;
+      new MutationObserver((_, seen) => {
+        if (!document.querySelector('[data-testid="needs-you"] [data-testid="decision-card"]')) return;
+        seen.disconnect();
+        const press = () => { taps++; document.elementFromPoint(x, y)?.closest('button')?.click(); document.querySelector<HTMLElement>('[data-testid="card-option-now"]')?.click(); };
+        press();
+        for (const ms of [100, 200, 300]) setTimeout(press, ms);
+        setTimeout(() => done(taps), 320);
+      }).observe(document.body, { childList: true, subtree: true });
+    }) }));
+    await turn(page, false);
+    await ctx.setOffline(false);
+    await expect(tray.getByTestId('decision-card'), `${size}: in front`).toContainText('Put the new shop page online', { timeout: 30_000 });
+    expect(await pressed.evaluate((p) => p.over)).toBe(4);
+    await expect(tray.getByTestId('need-api')).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath(`phone-back-${size}.png`), animations: 'disabled' });
+    // It ends sooner, so the fixed order has it first; this one is being read.
+    const next = await ask('Order the flour today?', 2);
+    await expect(tray.getByTestId('needs-you-toggle')).toContainText('3');
+    await expect(tray.getByTestId('decision-card'), `${size}: it moves for no other`).toContainText('Put the new shop page online');
+    expect(await Promise.all([first, next].map(state)), 'nothing that nobody read was answered').toEqual(['open', 'open']);
+    await tray.getByTestId('card-option-later').tap();
+    await expect.poll(() => state(first)).toBe('answered');
+    await expect(tray.getByTestId('decision-card')).toContainText('Order the flour today?');
+    expect(await state(next)).toBe('open');
+    await fleet.ok('POST', `/api/cards/${next.id}/answer`, { option: 'later' });
     await ctx.close();
   }
   await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });

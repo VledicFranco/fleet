@@ -6,7 +6,7 @@
 // panned away from a card, the tray cannot. Pure but for the commander's name in Fleet's own words and the time, by which a
 // limit is over (a memo of the cards depends on both): the view runs the answers.
 import type { AccountInfo, CardAction, DecisionCard, OutsideWords, PluginState, RuleOffer, SessionInfo, TaskInfo, WorkerStep } from '@fleet/protocol';
-import { named, sessionName, type Press } from '../data/index.ts';
+import { isHerSession, named, sessionName, type Press } from '../data/index.ts';
 import { accountTone, attention, cardPath, gateIcon, sessionPath, shortPath, stuckOnUsage, taskTone, troubleOf, waits, type Fix, type Waits } from '../kit/index.ts';
 
 /** What an answer does; the view maps each to one hub call. `go` only opens a panel, `link` a page elsewhere. */
@@ -193,6 +193,12 @@ export function decisions({ online, sessions, everyone, suggestions, tasks, acco
   return out.sort(order).flatMap((d) => { const more = rest.get(d.key); return more ? [d, more] : [d]; });
 }
 
+/** The session that asks by a card, as the page has it. While it has none of it, as when she is not running, what the card says: one made with the supervisor's credential is hers (V-8). Null: nobody's, Fleet asks. */
+const askerOf = (c: DecisionCard, sessions: readonly SessionInfo[]): { role: string; name: string } | null =>
+  (c.asker.kind !== 'session' ? null : sessions.find((x) => x.id === c.asker.sessionId) ?? { role: c.by === 'supervisor' ? 'supervisor' : 'worker', name: c.asker.name });
+/** Whether a card is Lysica's own, whichever session of hers asked it. */
+export const isHers = (c: DecisionCard, sessions: readonly SessionInfo[]): boolean => { const asks = askerOf(c, sessions); return asks !== null && isHerSession(asks); };
+
 /**
  * A decision card as the tray asks it: its question, why, what each option costs (the recommended one first in tone and
  * said so), and how it is undone. It is answered on the hub, whatever computer its asker is on. Every word is the asker's,
@@ -207,18 +213,17 @@ function yesTo(c: DecisionCard, sessions: readonly SessionInfo[]): string {
   return w && yes ? `«${yes.label}» is your yes to ${STEP[w.step](s ? sessionName(s) : 'a worker that is gone')}.` : '';
 }
 
-// Who asks: the session by the name it goes by now, else as it was asked; her own by the commander's, as everywhere, also when the page
-// has no session of hers: a card made with the supervisor's credential is hers (V-8).
+// Who asks: the session by the name it goes by now, else as it was asked; her own by the commander's, as everywhere. Opening it leads to that
+// session, and one of hers to her conversation, where it is answered too (H-21).
 function fromCard(c: DecisionCard, sessions: readonly SessionInfo[]): Decision {
-  const session = c.asker.kind === 'session' ? c.asker.sessionId : undefined;
-  const asks = session ? sessions.find((x) => x.id === session) : undefined;
+  const session = c.asker.kind === 'session' ? c.asker.sessionId : undefined, asks = askerOf(c, sessions);
   const yes = yesTo(c, sessions), about = c.worker && !session ? sessions.find((x) => x.id === c.worker!.session) : undefined;
   return {
-    key: `card-${c.id}`, kind: 'card', who: c.asker.kind === 'session' ? sessionName(asks ?? { role: c.by === 'supervisor' ? 'supervisor' : 'worker', name: c.asker.name }) : 'Fleet',
+    key: `card-${c.id}`, kind: 'card', who: asks ? sessionName(asks) : 'Fleet',
     what: c.what, why: c.why, effect: `Undo: ${c.undo}`, at: c.createdAt, until: c.until, ...(c.outside?.length ? { outside: c.outside } : {}),
     options: [
       ...c.options.map((o): Option => ({ answer: 'card', label: o.label, cost: o.cost, primary: o.id === c.recommend, recommended: o.id === c.recommend, card: { id: c.id, option: o.id }, testId: `card-option-${o.id}` })),
-      ...(session ? [open(sessionPath(session))] : []),
+      ...(session ? [open(asks && isHerSession(asks) ? '/lysica' : sessionPath(session))] : []),
       ...(about ? [open(sessionPath(about.id))] : []),
     ],
     ...(yes ? { yes } : {}), ...(c.by === 'system' && c.asker.kind === 'owner' && c.worker ? { still: true as const } : {}),

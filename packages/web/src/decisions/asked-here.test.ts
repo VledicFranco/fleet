@@ -44,6 +44,41 @@ test('a session\'s panel shows what that session asked and is still open, each a
   } finally { store.stop(); await p.close(); }
 });
 
+test('H-21 AC-4: her page shows what she asks with its answers, a question at a time, the nearest end first; what is there keeps its place until it is answered, here or elsewhere, also while she sleeps', async () => {
+  const her = { id: 'her', name: 'Lysica', nodeId: 'n', role: 'supervisor', state: 'idle', cwd: '/w', createdAt: '2026-01-01T00:00:00Z' };
+  const hers = (id: string, what: string, day: number, state = 'open') => ({ ...card(id, 'her', what, state), asker: { kind: 'session', name: 'Lysica', sessionId: 'her', nodeId: 'n' }, by: 'supervisor', until: `2026-01-0${day}T00:00:00Z` });
+  const { says } = await linked(), fleet = (...sessions: object[]) => says({ t: 'fleet', nodes: [], accounts: [], sessions, events: [], suggestions: [] });
+  try {
+    await fleet(her);
+    await says({ t: 'cards', cards: [hers('c1', 'The oven?', 5), hers('c2', 'The till?', 4), card('w', 'other', 'A worker\'s?')] });
+    const p = await draw(createElement(AskedHere, { session: 'her', one: true }));
+    const shown = () => /The oven|The till|The sign|A worker/g.exec(p.text('asked-here') ?? '')?.[0], count = () => (p.text('asked-here') ?? '').match(/Undo:/g)?.length;
+    assert.deepEqual([shown(), count()], ['The till', 1]);
+    await says({ t: 'card', card: hers('c3', 'The sign?', 3) });
+    assert.deepEqual([shown(), count()], ['The till', 1], 'it is being read');
+    await wait(1000);
+    await p.tap('card-option-later');
+    assert.deepEqual(calls.filter((c) => c.path.startsWith('/api/cards/')).map((c) => [c.path, c.body]), [['/api/cards/c2/answer', { option: 'later' }]]);
+    await says({ t: 'card', card: hers('c2', 'The till?', 4, 'answered') });
+    await wait(800);
+    assert.deepEqual([shown(), count()], ['The till', 1], 'a second tap finds it there, off');
+    await wait(200);
+    assert.deepEqual([shown(), count()], ['The sign', 1]);
+    // Answered in the tray, or on another device (AC-7).
+    await says({ t: 'card', card: hers('c3', 'The sign?', 3, 'answered') });
+    await wait(1000);
+    assert.deepEqual([shown(), count()], ['The oven', 1]);
+    // She sleeps: no session of hers is there, and her question waits on.
+    await fleet();
+    await p.show(createElement(AskedHere, { session: null, one: true }));
+    assert.deepEqual([shown(), count()], ['The oven', 1]);
+    await wait(1000);
+    await p.tap('card-option-now');
+    assert.equal(calls.at(-1)?.path, '/api/cards/c1/answer');
+    await p.close();
+  } finally { store.stop(); }
+});
+
 test('H-10 AC-1: the rule that an answer given here offers stands where its card stood, in the tray\'s words, behind every question; one from before the panel was opened, or of another\'s card, is in the tray alone', async () => {
   const words = 'Without asking you, end any worker, one you started too, once it has done nothing for 24 hours. What it left running ends with it. At most 5 in 24 hours, for 30 days.';
   const offer = (id: string) => ({ id, words, until: '2026-01-02T00:00:00Z' });

@@ -4,11 +4,11 @@
 // She is a Claude Code session (role supervisor, name Lysica) on one of the owner's accounts; this page talks to her
 // through that session's prompt route and reads her through its hook events. The hub keeps her awake (ADR-008): while
 // she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck and a try can help.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DecisionCard, FleetEvent, FleetState, SessionInfo } from '@fleet/protocol';
 import { ApiError, errorText, lysicaApi, named, notCounted, stillAsked, ui, useCommander, useLocal, useOnItsWay, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { HerBrowser } from '../browser/index.ts';
-import { AskedHere } from '../decisions/index.ts';
+import { AskedHere, type Stands } from '../decisions/index.ts';
 import { askedBy, asksItsFolder, Icon, PageLink, StateBadge, accountLabel, burst, navigate, stateWords, TrustButton, useFleet, useLost, useTick, YES_MS } from '../kit/index.ts';
 import { UNDER_RULE } from './asked.ts';
 import { Avatar, artUrl, usePreload } from './Avatar.tsx';
@@ -19,6 +19,7 @@ import { StickerBook, Studio } from './Gallery.tsx';
 import { LineOff, Notice } from './LineOff.tsx';
 import { isNight, moodFor } from './mood.ts';
 import { StandingRules } from './Rules.tsx';
+import { useInSight } from './sight.ts';
 import { Thread } from './Thread.tsx';
 import { WorkerWishes } from './Workers.tsx';
 import { useLysica, useManifest, useSame } from './useLysica.ts';
@@ -133,27 +134,21 @@ export function LysicaView() {
   const send = (text: string) => void say(text).catch((e) => fail(...notReached(e, false)));
   const workers = fleet.sessions.filter((x) => x.role === 'worker' && x.state !== 'exited');
   const asked = askedBy(fleet.cards);
-  const asking = fleet.cards.filter((c) => c.state === 'open' && c.asker.sessionId === sid).length;
-  const talk = useRef<HTMLElement>(null), had = useRef(0);
-  // On a phone what she asks on a decision card moves the rest down as it comes: a line that is being written to her stays in sight, with its buttons.
-  useLayoutEffect(() => {
-    const at = document.activeElement;
-    if (asking > had.current && talk.current?.contains(at)) (at!.closest('.lys-composer') ?? at!).scrollIntoView({ block: 'nearest' });
-    had.current = asking;
-  }, [asking]);
+  const [stands, setStands] = useState<Stands>({ keys: '', asks: null }), talk = useRef<HTMLElement>(null);
+  const answered = useInSight(talk, stands.keys);
   const account = fleet.accounts.find((a) => a.id === s?.accountId);
   const node = fleet.nodes.find((n) => n.id === s?.nodeId);
   const busy = s?.state === 'busy' || s?.state === 'spawning', off = lineOff(s, lost, fleet);
 
   return (
     <div className={`lys${isNight(new Date().getHours()) ? ' night' : ''}`} data-testid="lysica-view" onPointerDown={() => { setLastTouch(Date.now()); speaker.unlock(); }} onKeyDown={() => speaker.unlock()}>
-      {s && <AskedHere session={s.id} />}
+      <AskedHere session={sid} one onStands={setStands} onAnswer={answered} />
       <section className="lys-stage" aria-label={name}>
         <div className="lys-sky" aria-hidden="true"><i className="lys-moon" /><i className="lys-stars" /><i className="lys-stars lys-stars-2" /></div>
         <Avatar manifest={manifest} mood={mood} speaker={speaker} recorder={recorder} size={320} testId="lys-avatar" />
         <div className="lys-name"><h1 data-testid="lys-name">{name}</h1><span>Commander of your fleet</span>
           <button className="pill lys-persona" onClick={() => ui.open({ kind: 'personas' })} title="Choose another commander, or make your own" aria-label="Change who commands" data-testid="lys-persona"><Icon name="user" /><span className="lys-persona-text">Change</span></button></div>
-        <StatusLine s={s} keeper={status?.keeper ?? null} lost={lost} commanding={commanding} speaking={speaking} recording={recording} cards={fleet.cards} fleet={fleet} />
+        <StatusLine s={s} keeper={status?.keeper ?? null} lost={lost} commanding={commanding} speaking={speaking} recording={recording} cards={fleet.cards} asks={stands.asks} fleet={fleet} />
         {s && (
           <div className="lys-controls">
             <button className={`pill${voiceOn ? ' on' : ''}`} onClick={() => { speaker.unlock(); if (voiceOn) speaker.stop(); setVoiceOn(!voiceOn); }} disabled={!status?.gemini}
@@ -235,8 +230,8 @@ export function LysicaView() {
   );
 }
 
-function StatusLine({ s, keeper, lost, commanding, speaking, recording, cards, fleet }: { s: SessionInfo | null; keeper: KeeperStatus | null; lost: boolean; commanding: boolean; speaking: boolean; recording: boolean; cards: readonly DecisionCard[]; fleet: Pick<FleetState, 'accounts' | 'sessions'> }) {
-  const { text, tone } = herStatus(s, { keeper, lost, reasoned: true, commanding, speaking, recording, hour: new Date().getHours(), cards, fleet });
+function StatusLine({ s, keeper, lost, commanding, speaking, recording, cards, asks, fleet }: { s: SessionInfo | null; keeper: KeeperStatus | null; lost: boolean; commanding: boolean; speaking: boolean; recording: boolean; cards: readonly DecisionCard[]; asks: string | null; fleet: Pick<FleetState, 'accounts' | 'sessions'> }) {
+  const { text, tone } = herStatus(s, { keeper, lost, reasoned: true, commanding, speaking, recording, hour: new Date().getHours(), cards, asks, fleet });
   return <p className={`lys-status tone-${tone}`} role="status" data-testid="lys-status" data-state={s?.state ?? 'asleep'}><i className="dot" />{text}</p>;
 }
 

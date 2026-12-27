@@ -25,11 +25,13 @@ export interface StoreState extends FleetState {
   /** The owner's standing rules (H-10), and those they are offered to grant. */
   rules: StandingRule[];
   offers: RuleOffer[];
-  /** Whether the hub has said all that waits. False on a page just opened, until it said all it greets one with (`Greeted`) or had GREETED_MS to; and on one
-   * come back to from AWAY_MS or more away, until it answered since, on this socket or a new one. */
+  /** Whether the hub has said all that waits. False on a page just opened, until it said all it greets one with (`Greeted`) or had GREETED_MS to; and each
+   * time the page is seen again (H-21), until the hub answered since, on this socket or a new one. */
   greeted: boolean;
-  /** How often it was come back to so. While the hub is out of reach `greeted` stays false from one time to the next. */
+  /** How often it was seen again. While the hub is out of reach `greeted` stays false from one time to the next. */
   returns: number;
+  /** The last time after a glance at something else, less than AWAY_MS. */
+  glanced: boolean;
   /** The hub came back with an older log than the page had: what goes by its events' numbers begins anew. Null: it never did. */
   back: LogBack | null;
   /** While the hub is out of reach: when it last said something, so when what the page shows was true. */
@@ -38,7 +40,7 @@ export interface StoreState extends FleetState {
   keysLost: string | null;
 }
 
-const EMPTY: StoreState = { nodes: [], accounts: [], sessions: [], events: [], suggestions: [], plugins: [], cards: [], rules: [], offers: [], connected: false, loaded: false, greeted: false, returns: 0, back: null, asOf: null, keysLost: null };
+const EMPTY: StoreState = { nodes: [], accounts: [], sessions: [], events: [], suggestions: [], plugins: [], cards: [], rules: [], offers: [], connected: false, loaded: false, greeted: false, returns: 0, glanced: false, back: null, asOf: null, keysLost: null };
 const MAX_EVENTS = 500;
 /** A socket silent for this long is asked for a word, which has CHECK_MS to come. */
 const QUIET_MS = 15_000;
@@ -59,9 +61,9 @@ const ON_THE_WAY_MS = 1000;
  * within this has none (an older release, or the ability switched off), and what the page had of it goes.
  */
 const GREETED_MS = 3000;
-/** Away for longer than a glance at something else: what waits by then is another list. */
+/** Away for longer than a glance at something else: a list the owner was reading is another one by then. */
 const AWAY_MS = 60_000;
-/** How long a page come back to waits for a hub that answers but knows no `pong`. A dead socket is given up before that (CHECK_MS), and the next one greets. */
+/** How long a page come back to waits for a hub that is not known to say `pong`. One that said it before has CHECK_MS after its last word to say it again, or its socket is dead and the next one greets. */
 const ANSWERS_MS = 10_000;
 /** What the page has of each, and is left with when the hub says nothing of it. */
 const GONE = { plugins: { plugins: [] }, cards: { cards: [] }, rules: { rules: [], offers: [] } } satisfies Record<string, Partial<Record<keyof StoreState, []>>>;
@@ -122,8 +124,10 @@ class WsManager {
   private late = 0;
   /** The last keys that were typed: in which session, when, and whether the hub has said anything since. */
   private typed: { sessionId: string; at: number; heard: boolean } | null = null;
-  /** The question on its way, until anything at all comes back over the socket. */
+  /** The question on its way, until anything at all comes back over the socket; until its answer, where the page is seen again (`onmessage`). */
   private asking: ReturnType<typeof setTimeout> | null = null;
+  /** The questions on this socket whose `pong` is still to come. The hub answers in order: only the last one's says that all until now is here. */
+  private owed = 0;
   /** What this socket ever said: every hub greets, and one that says other things but no `pong` is an older release. */
   private spoke: 'nothing' | 'words' | 'pong' = 'nothing';
   private pulse: ReturnType<typeof setInterval> | null = null;
@@ -131,7 +135,7 @@ class WsManager {
   /** What the first hub has yet to greet this page with, and until when it may. */
   private readonly due = new Set<Greeted>(GREETINGS);
   private dueBy: ReturnType<typeof setTimeout> | null = null;
-  /** Since when nobody looks at the page. */
+  /** Since when nobody looks at the page; Infinity while somebody does. */
   private away = Infinity;
 
   getState = (): StoreState => this.state;
@@ -150,6 +154,7 @@ class WsManager {
     if (!this.stopped) return;
     this.stopped = false;
     this.backoff = 1000;
+    this.away = document.hidden ? Date.now() : Infinity; // opened in a tab behind: it is seen for the first time later
     this.pulse = setInterval(() => { if (!document.hidden) this.check(QUIET_MS); }, CHECK_MS);
     for (const [on, what] of BACK) on().addEventListener(what, this.back);
     window.addEventListener('offline', this.gone);
@@ -226,7 +231,7 @@ class WsManager {
   /** The page is looked at again, or the network is back: whatever it shows is checked at once, or reconnected. */
   private back = (): void => {
     if (document.hidden) { this.away = Math.min(this.away, Date.now()); return; }
-    if (Date.now() - this.away >= AWAY_MS) this.greetAgain();
+    if (this.away !== Infinity) this.greetAgain(Date.now() - this.away < AWAY_MS);
     this.away = Infinity;
     // One begun while the network was away may not hear that it is back for half a minute (TCP tries again ever more rarely).
     if (this.ws && this.ws.readyState !== WebSocket.OPEN && Date.now() - this.begun >= NEW_MS) this.lost(this.ws, 1006);
@@ -244,14 +249,21 @@ class WsManager {
   private check(quiet: number): void {
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN || this.asking || Date.now() - this.heard < quiet) return;
+    this.waitsFor(ws);
+    this.ping();
+    // That older release does not know the question: over http it says less, and no less than it always did.
+    if (this.spoke === 'words') fetch('/api/me', { credentials: 'same-origin', signal: AbortSignal.timeout(CHECK_MS) }).then((r) => { if (r.status >= 502) throw new Error('no hub behind the proxy'); this.said(); }).catch(() => this.lost(ws, 1006));
+  }
+
+  /** Nothing more from it in CHECK_MS, and it is dead. */
+  private waitsFor(ws: WebSocket): void {
     this.asking = setTimeout(() => {
       this.asking = null;
       if (this.spoke !== 'words') this.lost(ws, 1006);
     }, CHECK_MS);
-    this.send({ t: 'ping' });
-    // That older release does not know the question: over http it says less, and no less than it always did.
-    if (this.spoke === 'words') fetch('/api/me', { credentials: 'same-origin', signal: AbortSignal.timeout(CHECK_MS) }).then((r) => { if (r.status >= 502) throw new Error('no hub behind the proxy'); this.said(); }).catch(() => this.lost(ws, 1006));
   }
+
+  private ping(): void { if (this.send({ t: 'ping' })) this.owed++; }
 
   /** The hub is there. */
   private said(): void {
@@ -279,7 +291,8 @@ class WsManager {
       this.spoke = 'nothing';
       this.said();
       this.patch({ connected: true, asOf: null });
-      this.send({ t: 'ping' });
+      this.owed = 0;
+      this.ping();
       for (const id of this.attached.keys()) this.send({ t: 'attach', sessionId: id });
       views.opened();
     };
@@ -287,16 +300,22 @@ class WsManager {
       if (this.ws !== ws) return;
       this.said();
       if (this.spoke === 'nothing') this.spoke = 'words';
-      if (typeof ev.data !== 'string') {
-        const f = decodeTermFrame(ev.data as ArrayBuffer);
-        if (f) this.attached.get(f.sessionId)?.onData(f.seq, f.data); else views.frame(ev.data as ArrayBuffer);
-        return;
-      }
-      let msg: HubToBrowser;
-      try { msg = JSON.parse(ev.data) as HubToBrowser; } catch { return; }
-      this.apply(msg);
+      this.read(ev.data as string | ArrayBuffer);
+      // Seen again, the page waits for what it asked since: a word that was on its way as the socket died says only that there may be more.
+      if (this.ws === ws && !this.state.greeted && this.spoke === 'pong') this.waitsFor(ws);
     };
     ws.onclose = (ev) => this.lost(ws, ev.code);
+  }
+
+  private read(data: string | ArrayBuffer): void {
+    if (typeof data !== 'string') {
+      const f = decodeTermFrame(data);
+      if (f) this.attached.get(f.sessionId)?.onData(f.seq, f.data); else views.frame(data);
+      return;
+    }
+    let msg: HubToBrowser;
+    try { msg = JSON.parse(data) as HubToBrowser; } catch { return; }
+    this.apply(msg);
   }
 
   /** `late`: it had its time to open, which was wait enough. */
@@ -340,11 +359,17 @@ class WsManager {
   }
 
   /** What waits is being told anew: what came meanwhile is on its way, or the socket died and the next one greets. */
-  private greetAgain(): void {
+  private greetAgain(glanced: boolean): void {
     for (const what of GREETINGS) this.due.add(what);
     clearTimeout(this.dueBy ?? undefined);
-    this.dueBy = this.ws?.readyState === WebSocket.OPEN ? setTimeout(() => this.greetedWith(), ANSWERS_MS) : null;
-    this.patch({ greeted: false, returns: this.state.returns + 1 });
+    const open = this.ws?.readyState === WebSocket.OPEN;
+    this.dueBy = open && this.spoke !== 'pong' ? setTimeout(() => this.greetedWith(), ANSWERS_MS) : null;
+    // The answer that is on its way may be from before all that came since: the page asks again (check), and that has its own time. Not while it still waits since
+    // an earlier return: who only ever glances at it would never learn that the socket died. (Left again before the answer could come, and asleep past those 5 s, a
+    // live one is dropped too where its time rings before the answer is read: the page is live again as soon as the next one opens.)
+    if (this.state.greeted) { clearTimeout(this.asking ?? undefined); this.asking = null; }
+    else if (open && this.asking) this.ping();
+    this.patch({ greeted: false, returns: this.state.returns + 1, glanced });
   }
 
   /** It follows in its own message. From a hub that has none it never does, and what the page had of it goes. */
@@ -377,6 +402,7 @@ class WsManager {
           loaded: true,
           greeted: s.greeted,
           returns: s.returns,
+          glanced: s.glanced,
           back: wentBack(s.back, s.events, msg.events) ?? s.back,
           keysLost: s.keysLost,
         });
@@ -442,7 +468,8 @@ class WsManager {
         break;
       case 'pong':
         this.spoke = 'pong';
-        this.greetedWith(); // all it had to say came before this, its greeting too (hub fleet/relay.ts)
+        this.owed = Math.max(0, this.owed - 1);
+        if (!this.owed) this.greetedWith(); // all it had to say came before this, its greeting too (hub fleet/relay.ts)
         break;
       case 'error':
         console.warn('[fleet] hub error:', msg.message);

@@ -60,9 +60,9 @@ export type Tone = 'ok' | 'busy' | 'speak' | 'listen' | 'warn' | 'rest';
  * decision cards (H-9). One she asked waits for the owner as a worker's does on the map (kit `attention`), once nothing
  * keeps her from taking an order (that is said first: the dock says why she cannot); the owner's answer that has not reached
  * her yet says why in place of her idle line, as on a worker's card. `lost`: the hub is out of reach, so nothing known of her
- * is still true. `reasoned`: why she cannot wake stands under it (her page).
+ * is still true. `reasoned`: why she cannot wake stands under it (her page). `asks`: the question of hers that stands there to be answered; elsewhere it is the one that ends first.
  */
-export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | null; lost?: boolean; reasoned?: boolean; commanding?: boolean; speaking?: boolean; recording?: boolean; hour: number; cards: readonly DecisionCard[]; fleet?: Known }): { text: string; tone: Tone } {
+export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | null; lost?: boolean; reasoned?: boolean; commanding?: boolean; speaking?: boolean; recording?: boolean; hour: number; cards: readonly DecisionCard[]; asks?: string | null; fleet?: Known }): { text: string; tone: Tone } {
   if (o.lost) return { text: 'Out of reach', tone: 'rest' };
   if (!s) {
     const k = o.keeper;
@@ -79,7 +79,7 @@ export function herStatus(s: SessionInfo | null, o: { keeper?: KeeperStatus | nu
     case 'limited': return { text: usedUp(s, o.fleet), tone: 'warn' };
     case 'spawning': case 'exited': return { text: 'Waking up', tone: 'busy' }; // Fleet starts her again
   }
-  const asks = askedBy(o.cards).get(s.id);
+  const asks = o.asks ?? askedBy(o.cards).get(s.id);
   if (asks !== undefined) return { text: `Asks you: ${asks}`, tone: 'warn' };
   if (s.state === 'busy') return { text: o.commanding ? 'Commanding the fleet' : 'Thinking', tone: 'busy' };
   const waits = answerWaits(o.cards).get(s.id);

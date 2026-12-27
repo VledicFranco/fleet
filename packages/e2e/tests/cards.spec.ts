@@ -12,7 +12,7 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { Fleet, FLEET_ROOT, humanWindowPassed } from '../src/harness.ts';
-import { login, openPanel, openSession, swipe } from '../src/ui.ts';
+import { herQuestion, login, openPanel, openSession, swipe, widerLetters } from '../src/ui.ts';
 import { CARD_LIMITS, type DecisionCard, type SessionInfo } from '@fleet/protocol';
 
 // It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
@@ -332,6 +332,68 @@ test('H-9: on a phone, upright and on its side, what Lysica asks is whole on her
   await expect(line).toHaveValue('and the garden?');
   await expect(line).toBeInViewport({ ratio: 1 });
   await ctx.close();
+});
+
+test('H-21 AC-4 AC-5 AC-6 AC-7: in her panel the question stands with its answers, one at a time, at most half of an upright phone and all in sight on a short one; the arrow in the tray leads there, and answered in one place it goes from the other', async ({ browser }) => {
+  await fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 60_000, 'Lysica idle');
+  const long = (n: number, words: string) => `${words} `.repeat(n).slice(0, n - 1).trim() + '.', until = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+  const table = {
+    what: 'Book the table at the corner place for Saturday at eight, for four?', why: 'It is the last free one that evening, and they hold it until noon tomorrow. The other two places you like are full.',
+    options: [{ id: 'now', label: 'Book it', cost: 'nothing now; 20 euros if nobody comes' }, { id: 'later', label: 'Look for another evening', cost: 'a day of waiting for answers' }],
+    recommend: 'now', undo: 'They take a cancellation by phone until six on Saturday.', until: until(3),
+  };
+  const longest = {
+    what: long(CARD_LIMITS.what, 'a question of many words'), why: long(CARD_LIMITS.why, 'because it matters now'), recommend: 'o1', undo: long(CARD_LIMITS.undo, 'undone by hand slowly'), until: until(4),
+    options: [1, 2, 3, 4].map((n) => ({ id: `o${n}`, label: `${n} ${long(CARD_LIMITS.label - 2, 'a long label')}`, cost: long(CARD_LIMITS.cost, 'costs a lot of time') })),
+  };
+  const ask = (of: object) => fleet.ok<DecisionCard>('POST', '/api/cards', { ...of, sessionId: lysica.id });
+  const second = await ask(longest), first = await ask(table);
+  const open = async (width: number, height: number, at: string) => {
+    const phone = width < 1000, ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width, height }, hasTouch: phone, isMobile: phone, deviceScaleFactor: phone ? 2 : 1 }), page = await ctx.newPage();
+    await login(page, fleet);
+    await page.goto(`${fleet.url}/#/${at}`);
+    return { ctx, page, here: page.getByTestId('asked-here').getByTestId('decision-card') };
+  };
+  const sizes = [[390, 844], [360, 640], [1440, 900]] as const;
+  for (const [width, height] of sizes) {
+    const { ctx, page, here } = await open(width, height, 'lysica'), size = `${width}x${height}`;
+    if (height === 640) await widerLetters(page);
+    await expect(here, `${size}: one at a time`).toHaveCount(1);
+    await expect(here).toContainText('Book the table');
+    await expect(page.getByTestId('lys-status'), 'her line names the same one').toHaveText(/^Asks you: Book the table/);
+    await expect.poll(() => herQuestion(page), { message: size }).toMatchObject({ beginning: true, rest: true, scrolled: 0 });
+    const { part, wide, rows } = await herQuestion(page);
+    if (height === 844) expect(part, 'at most half the panel').toBeLessThanOrEqual(0.5);
+    if (width === 1440) expect([wide <= 640, rows], 'no wider than it is read, its answers in one row').toEqual([true, 1]);
+    if (height !== 640) for (const what of ['lys-input', 'lys-send']) await expect(page.getByTestId(what), `${size}: the line to her stays`).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath(`her-question-${size}.png`), animations: 'disabled' });
+    await ctx.close();
+  }
+  // Her panel on the phone, and the tray on the computer.
+  const desk = await open(1440, 900, ''), phone = await open(360, 640, ''), inTray = (c: DecisionCard) => desk.page.getByTestId('needs-you').locator(`[data-testid="decision-card"][data-key="card-${c.id}"]`);
+  await expect(inTray(first)).toHaveCount(1);
+  await expect(inTray(second)).toHaveCount(1);
+  await phone.page.getByTestId('needs-you-toggle').tap();
+  await phone.page.getByTestId('needs-you').locator(`[data-key="card-${first.id}"]`).getByTestId('need-open').tap();
+  await expect(phone.page).toHaveURL(/#\/lysica$/);
+  await expect(phone.page.getByTestId('lysica-view')).toBeVisible();
+  const later = phone.here.getByTestId('card-option-later');
+  await expect(later).not.toHaveAttribute('aria-disabled', 'true');
+  await later.tap();
+  await expect(inTray(first), 'answered in her panel, it goes from the tray').toHaveCount(0);
+  await expect(inTray(second)).toHaveCount(1);
+  expect((await card(first.id)).answer?.option).toBe('later');
+  // The next one takes its place, the longest there can be. (In wider letters its undo line and four answers alone are higher than this screen: it scrolls then, as a whole.)
+  await expect(phone.here).toContainText('a question of many words');
+  await expect.poll(() => herQuestion(phone.page)).toMatchObject({ beginning: true, rest: true, scrolled: 0 });
+  await phone.page.screenshot({ path: test.info().outputPath('her-longest-360x640.png'), animations: 'disabled' });
+  const o2 = inTray(second).getByTestId('card-option-o2');
+  await expect(o2).not.toHaveAttribute('aria-disabled', 'true');
+  await o2.click();
+  await expect(phone.here, 'answered in the tray, it goes from her panel').toHaveCount(0);
+  expect((await card(second.id)).answer?.option).toBe('o2');
+  await phone.ctx.close();
+  await desk.ctx.close();
 });
 
 test('V-8 AC-2: a folded note in her conversation says its whole line, on a phone too: an option\'s label of forty letters, and that nobody knows who sent a prompt', async ({ page }) => {

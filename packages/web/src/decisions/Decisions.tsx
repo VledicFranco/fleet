@@ -75,14 +75,16 @@ function useNear() {
 const NEEDS_HUB = (a: Answer) => a !== 'link' && a !== 'go';
 
 /** Kept mounted for as long as the tray may show: only so does a question that comes right after the last answer find that answer's card still in its place. */
-export function Decisions({ items, count, elsewhere = false, lost, greeted, returns, sheet, open, onOpen, plugins }: {
+export function Decisions({ items, count, elsewhere = false, lost, greeted, returns, glanced = false, sheet, open, onOpen, plugins }: {
   items: Decision[]; count: number; lost: boolean;
   /** Something is asked beside the tray (her folder question, in the dock) and not counted here: then the tray never says that nothing needs the owner. */
   elsewhere?: boolean;
-  /** False while the page is being told what waits, as it opens or is come back to (data/ws.ts): no card has a place to keep, so the first in the fixed order is the first shown. */
+  /** False while the page is being told what waits, as it opens or is seen again (data/ws.ts): no card has a place to keep, so the first in the fixed order is the first shown. */
   greeted: boolean;
-  /** Changes each time it is come back to so (data/ws.ts), also before what waited the last time was told: what was read then is old. */
+  /** Changes each time it is seen again (data/ws.ts), also before what waited the last time was told: what was read then is old. */
   returns: number;
+  /** The last time after a glance at something else: an opened tray is read on where it was. */
+  glanced?: boolean;
   /** Drawn as a sheet at the foot of a phone: one at a time until it is opened. */
   sheet: boolean; open: boolean; onOpen: (v: boolean) => void; plugins: PluginActs;
 }) {
@@ -95,6 +97,7 @@ export function Decisions({ items, count, elsewhere = false, lost, greeted, retu
   const [read, setRead] = useState(greeted);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (!greeted && open && glanced) return;
     setRead(greeted);
     if (!greeted) { forget(); list.current?.scrollTo({ top: 0 }); }
   }, [greeted, returns]);
@@ -143,8 +146,11 @@ function Asked({ d }: { d: Decision }) {
   return exact && d.what.endsWith(exact) ? <>{d.what.slice(0, -exact.length)}<span className={askedClass(d.asked!, exact)} data-testid="decision-exact"><AskedFor key={exact} text={exact} whole={isSite(d.asked!)} /></span></> : <>{d.what}</>;
 }
 
+/** Told that an answer to the card with this key goes out (`given`), and, false, that nothing is waited for from it any more: it was refused, or no reply came to it. */
+export type OnAnswer = (key: string, given: boolean) => void;
+
 /** One card: in the tray, and in the panel of the session that asks (AskedHere.tsx). */
-export function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: boolean; lost: boolean; plugins: PluginActs }) {
+export function DecisionCard({ d, gone, lost, plugins, onAnswer }: { d: Decision; gone: boolean; lost: boolean; plugins: PluginActs; onAnswer?: OnAnswer | undefined }) {
   const [busy, setBusy] = useState(false);
   /** The answer that was sent, marked until the card goes. */
   const [said, setSaid] = useState<Answer | null>(null);
@@ -157,6 +163,7 @@ export function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: bo
     const sent = () => { setSaid(o.answer); setChosen(o.card?.option ?? null); };
     const still = asked(d, o);
     setBusy(true);
+    if (ends) onAnswer?.(d.key, true);
     try {
       await send(d, o, plugins);
       if (ends) { sent(); await new Promise((r) => setTimeout(r, o.answer === 'trust' ? YES_MS : SETTLE_MS)); }
@@ -164,6 +171,7 @@ export function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: bo
       if (!ends) { ui.toast('err', `«${o.label}» did not work`, errorText(e)); return; }
       if (unanswered(e)) sent(); // it may count: it stands as given until that is known
       await notCounted(e, still, o.answer === 'handoff' ? MOVES_MS : o.answer === 'trust' ? YES_MS : undefined);
+      onAnswer?.(d.key, false);
     } finally { setBusy(false); setSaid(null); setChosen(null); }
   };
   const time = when(d), by = answerBy(d);

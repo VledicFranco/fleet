@@ -72,7 +72,7 @@ async function live(o: { sheet: boolean; open: boolean }, use: (p: Drawn, at: { 
   const Page = () => {
     const s = useSyncExternalStore(store.subscribe, store.getState);
     const items = decide({ online: new Set(['n']), sessions: s.sessions, suggestions: new Map(), tasks: [], plugins: s.plugins, cards: s.cards });
-    return createElement(Decisions, { items, count: items.length, lost: !s.connected, greeted: s.greeted, returns: s.returns, ...o, onOpen: () => undefined, plugins: acts });
+    return createElement(Decisions, { items, count: items.length, lost: !s.connected, greeted: s.greeted, returns: s.returns, glanced: s.glanced, ...o, onOpen: () => undefined, plugins: acts });
   };
   const says = (m: object) => act(async () => now.onmessage({ data: JSON.stringify(m) }));
   const p = await draw(createElement(Page));
@@ -129,20 +129,16 @@ for (const open of [false, true]) {
   });
 }
 
-for (const died of [false, true]) {
-  test(`a page come back to after a while is as one just opened: what comes first is first, ${died ? 'also where the old connection died without a word and the hub is found again six seconds later' : 'also when the hub tells of it a moment later'}`, async () => {
+for (const [away_ms, died, word] of [[2000, false], [20_000, true], [90_000, false], [90_000, true], [2000, true, true], [90_000, true, true]] as const) {
+  test(`H-21 AC-1: a page seen again after ${away_ms / 1000} s is as one just opened: what comes first is first, ${died ? 'also where the old connection died without a word and the hub is found again six seconds later' : 'also when the hub tells of it a moment later'}${word ? ', though a word from before is read as it is seen again' : ''}`, async () => {
     await live({ sheet: true, open: false }, async (p, { opens, says, sockets }) => {
       const first = () => /npm test|Put the new page|An older one/.exec(p.text('needs-you') ?? '')?.[0], asks = session('api', 'npm test'), add = (id: string, more: object = {}) => says({ t: 'card', card: { ...waiting, id, ...more } });
       await opens(fleet(asks), { t: 'plugins', plugins: [] }, { t: 'cards', cards: [] }, PONG);
       await wait(5000);
-      await away(20_000);
-      await add('c1');
-      assert.equal(first(), 'npm test', 'after a glance at something else they go on where they were');
-      await says({ t: 'cards', cards: [] });
-      await says(PONG);
-      await away(90_000);
+      await away(away_ms);
       assert.equal(first(), 'npm test');
       if (died) {
+        if (word) await says({ t: 'session', session: asks }); // it lay in the browser's queue as the phone woke
         await wait(6100);
         assert.equal(sockets(), 2);
         await opens(fleet(asks), { t: 'plugins', plugins: [] }, CARDS, PONG);
@@ -153,6 +149,86 @@ for (const died of [false, true]) {
     });
   });
 }
+
+/** The folded sheet that shows a permission, with nothing else waiting yet. */
+const shows = (use: Parameters<typeof live>[1]) => live({ sheet: true, open: false }, async (p, at) => {
+  await at.opens(fleet(session('api', 'npm test')), { t: 'plugins', plugins: [] }, { t: 'cards', cards: [] }, PONG);
+  await wait(5000);
+  assert.match(p.text('needs-you') ?? '', /npm test/);
+  await use(p, at);
+});
+
+test('H-21 AC-1: the hub\'s answer to a question from before the page was left says nothing of what came since, and a tray touched before the answer keeps its card', async () => {
+  await shows(async (p, { says, sockets }) => {
+    await wait(10_100); // the page has just asked by itself whether the hub is there
+    await away(1000);
+    assert.equal(sockets(), 1);
+    await says(PONG);
+    await says({ t: 'card', card: waiting });
+    await says(PONG);
+    assert.match(p.text('needs-you') ?? '', /Put the new page online/);
+  });
+  newPage();
+  await shows(async (p, { says }) => {
+    await away(20_000);
+    await p.fire('needs-you', 'onPointerDown', { pointerType: 'touch' });
+    await p.fire('needs-you', 'onPointerLeave', { pointerType: 'touch' });
+    await says({ t: 'card', card: waiting });
+    await says(PONG);
+    assert.match(p.text('needs-you') ?? '', /npm test/, 'they are at it');
+    await wait(5000);
+    assert.match(p.text('needs-you') ?? '', /npm test/, 'and it was seen since');
+  });
+});
+
+test('H-21 AC-1: an opened sheet is read on where it was after a glance at something else', async () => {
+  await live({ sheet: true, open: true }, async (p, { opens, says }) => {
+    await opens(fleet(session('api', 'npm test')), { t: 'plugins', plugins: [] }, { t: 'cards', cards: [] }, PONG);
+    await wait(5000);
+    scrolls.length = 0;
+    await away(20_000);
+    await says(CARDS);
+    await says(PONG);
+    assert.match(p.text('needs-you') ?? '', /npm test.*Put the new page/s);
+    assert.deepEqual(scrolls, []);
+  });
+});
+
+test('H-21 AC-2: while the page stays visible no card that holds work up moves for another, however much is told, also as the hub is found again', async () => {
+  await shows(async (p, { opens, says, sockets }) => {
+    const first = () => /npm test|Put the new page|An older one/.exec(p.text('needs-you') ?? '')?.[0];
+    await says({ t: 'card', card: waiting });
+    assert.equal(first(), 'npm test');
+    await wait(16_000);
+    await says(PONG);
+    assert.equal(first(), 'npm test');
+    await wait(25_000); // nothing answers: the connection died
+    assert.equal(sockets() > 1, true);
+    await opens(fleet(session('api', 'npm test')), { t: 'plugins', plugins: [] }, { t: 'cards', cards: [waiting, { ...waiting, id: 'c0', what: 'An older one?', until: '2026-01-02T00:00:00Z' }] }, PONG);
+    assert.equal(first(), 'npm test');
+    // Answered elsewhere: then the first of the others comes.
+    await says({ t: 'session', session: session('api', null) });
+    await wait(1000);
+    assert.equal(first(), 'An older one');
+  });
+});
+
+test('H-21 AC-3: a tap in the 450 ms after another card came to the front answers neither', async () => {
+  await shows(async (p, { says }) => {
+    const answers = () => calls.filter((c) => c.body.asked !== undefined || c.path.startsWith('/api/cards/')).map((c) => c.path);
+    await away(20_000);
+    await says({ t: 'card', card: waiting });
+    await says(PONG);
+    for (let at = 0; at < 450; at += 50) {
+      for (const what of ['card-option-now', 'quick-approve']) await p.tap(what);
+      assert.deepEqual(answers(), [], `${at} ms after`);
+      await wait(50);
+    }
+    await wait(10);
+    await p.tap('card-option-now');
+    assert.deepEqual(answers(), ['/api/cards/c1/answer']);
+  });
+});
 
 const two = [session('api', 'npm test'), session('web', 'rm -rf build', '2026-01-01T00:00:02Z')];
 for (const [when, first, before] of [

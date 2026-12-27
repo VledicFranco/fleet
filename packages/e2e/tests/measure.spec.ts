@@ -5,7 +5,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { Measured } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { login, openPanel } from '../src/ui.ts';
+import { login, openPanel, turn } from '../src/ui.ts';
 
 // It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
 test.use({ serviceWorkers: 'block' });
@@ -22,14 +22,6 @@ test.describe.configure({ mode: 'serial' });
 const read = () => fleet.ok<Measured>('GET', '/api/measure');
 /** This week's and last week's together: a run can begin on Sunday night. */
 const total = async () => { const { week, before } = await read(); return week.seconds + before.seconds; };
-/** The owner turns to another tab, or comes back: a browser that a test drives shows every page it has. Says when, by the page's own clock. */
-const turn = (page: Page, hidden: boolean) => page.evaluate((hidden) => {
-  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
-  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
-  const at = Date.now();
-  document.dispatchEvent(new Event('visibilitychange'));
-  return at;
-}, hidden);
 /**
  * The owner's hand on the page. Says when the page first heard of it, which is where it counts from: a clock read once
  * the calls are back is late by as long as they took, on a busy computer more than half a second.

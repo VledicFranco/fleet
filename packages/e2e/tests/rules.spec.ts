@@ -183,7 +183,17 @@ test('H-10 AC-1: on her page, which covers the tray, the rule stands where its c
     options: [{ id: 'now', label: 'Order it', cost: '80 euros' }, { id: 'later', label: 'Wait', cost: 'perhaps no bread on Wednesday' }],
     recommend: 'now', undo: 'The mill takes it back until tonight.', sessionId: her.id,
   });
-  const SIZES = [[844, 390], [568, 320], [412, 400], [390, 780], [1280, 800]];
+  // With nothing scrolled the question is whole over the rule, also where the two have half of the panel at most: it is not made smaller for it.
+  for (const [width, height] of [[390, 844], [430, 932]]) {
+    await page.setViewportSize({ width, height });
+    const { card, offer } = parts(here);
+    await expect(card).toContainText('Order the flour');
+    await expect(offer).toContainText(WORDS);
+    await expect.poll(() => card.evaluate((e) => [e.parentElement!.scrollTop, e.scrollHeight - e.clientHeight]), { message: `${width}x${height}` }).toEqual([0, 0]);
+    for (const answer of await card.locator('.decision-options .btn').all()) await expect(answer, `${width}x${height}`).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath(`rule-under-a-question-${width}x${height}.png`), animations: 'disabled' });
+  }
+  const SIZES = [[844, 390], [568, 320], [412, 400], [390, 780], [390, 844], [1280, 800]];
   const inOrder = async (at: Locator, where: string) => {
     const { card, offer } = parts(at);
     await expect(card).toContainText('Order the flour');

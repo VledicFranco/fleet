@@ -259,10 +259,10 @@ test('H-9: what she asks on a decision card is answered on her own page, which c
   await p.tap('lys-tab-chat');
   await p.focus('lys-input');
   await says({ t: 'card', card: card('c3', 'l', 'And after that?') });
-  assert.equal(brought.length, 2);
+  assert.equal(brought.length, 1, 'behind the one on show it moves nothing on the page');
   await says({ t: 'card', card: { ...card('c3', 'l', 'And after that?'), state: 'answered' } });
   await says({ t: 'card', card: { ...card('c4', 'l', 'Answered elsewhere?'), state: 'answered', told: 'waiting' } });
-  assert.equal(brought.length, 2, 'one that is answered pulls nobody away from the next');
+  assert.equal(brought.length, 1, 'one that is answered pulls nobody away from the next');
   await wait(500);
   await act(async () => socket.onclose({ code: 1006 }));
   await wait(3000);

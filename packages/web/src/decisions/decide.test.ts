@@ -227,6 +227,13 @@ test('ADR-038: Fleet\'s own question what should become of a worker that stands 
   assert.deepEqual(decide({ online, sessions: [], suggestions: new Map(), tasks: [], cards: [idle('i')] })[0].options.map((o) => o.answer), ['card', 'card'], 'one the page does not know is not opened');
 });
 
+test('H-21 AC-6: a card of hers opens her conversation, whoever made it and also while she is not running; one of a worker\'s opens that session', () => {
+  const asker = { kind: 'session' as const, name: 'Lysica', sessionId: 'id-Lysica', nodeId: 'n' }, her = { ...session('Lysica', 'idle'), role: 'supervisor' } as SessionInfo;
+  const opens = (sessions: SessionInfo[], over: Partial<DecisionCard>) => decide({ ...none, sessions, cards: [decisionCard('c1', over)] })[0].options.at(-1)!;
+  for (const [sessions, by] of [[[her], 'supervisor'], [[her], 'system'], [[], 'supervisor']] as const) assert.deepEqual([opens([...sessions], { asker, by }).answer, opens([...sessions], { asker, by }).to], ['go', '/lysica'], `${by}, ${sessions.length} running`);
+  assert.equal(opens([her], {}).to, '/session/id-builder');
+});
+
 test('H-9 AC-5: beside an open card the other kinds of «Needs you» are asked as before, and a session\'s card is not asked twice', () => {
   const perm = { tool: 'Write', summary: 'quick.txt' } as SessionInfo['pendingPermission'];
   const sessions = [session('builder', 'awaiting-permission', { pendingPermission: perm }), session('trust', 'gate', { gate: 'trust' }), session('out', 'limited'), session('nudge', 'idle')];

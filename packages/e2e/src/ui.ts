@@ -20,6 +20,28 @@ export async function picture(page: Page, name: string, options: PageScreenshotO
   await page.screenshot({ ...options, path: test.info().outputPath(name) });
 }
 
+/** The owner turns to another tab, or comes back: a browser that a test drives shows every page it has. Says when, by the page's own clock. */
+export const turn = (page: Page, hidden: boolean): Promise<number> => page.evaluate((hidden) => {
+  Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+  const at = Date.now();
+  document.dispatchEvent(new Event('visibilitychange'));
+  return at;
+}, hidden);
+
+/** Letters 15 % wider than this browser's, as some phones have them. */
+export const widerLetters = (page: Page) => page.addStyleTag({ content: '* { letter-spacing: .075em !important; }' });
+
+/** Of what Lysica asks on her own page: what a finger finds with nothing scrolled, of the question, how it is undone and each answer; and how the card stands in the panel. */
+export const herQuestion = (page: Page) => page.getByTestId('asked-here').evaluate((e) => {
+  const body = e.closest('.panel-body')!, card = e.querySelector('.decision-card')!.getBoundingClientRect(), found = (x: Element, y: number) => { const r = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(r.left + r.width / 2, y)); };
+  const box = (q: string) => [...e.querySelectorAll(q)].map((x) => [x, x.getBoundingClientRect()] as const);
+  return {
+    beginning: box('.decision-what > span').every(([x, r]) => found(x, r.top + 4)), rest: box('[data-testid="decision-undo"], .decision-options .btn').every(([x, r]) => [r.top + 3, (r.top + r.bottom) / 2, r.bottom - 3].every((y) => found(x, y))),
+    scrolled: body.scrollTop, part: card.height / body.clientHeight, wide: Math.round(card.width), rows: new Set(box('.decision-options .btn').map(([, r]) => Math.round(r.top))).size,
+  };
+});
+
 /** Opens a page of the top bar over the canvas (accounts, computers, list, plugins…), and waits for it. */
 export async function openPanel(page: Page, name: 'lysica' | 'list' | 'plugins' | 'accounts' | 'computers' | 'vault' | 'audit'): Promise<void> {
   const link = page.getByTestId(`nav-${name}`);
