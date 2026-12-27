@@ -35,6 +35,8 @@ export const NodeHello = z.object({
    * screen lets them, and says yes after a handoff only for a session seen past that question, in that start alone. An older node omits it.
    */
   guardsTrust: z.boolean().optional(),
+  /** To a question of Claude's own (`CHOOSES`) it types no option for any answer, and Esc for a no. An older node omits it, and looks for the no among the options' words. */
+  dismissesQuestions: z.boolean().optional(),
 });
 export const NodeToHub = z.discriminatedUnion('t', [
   NodeHello,

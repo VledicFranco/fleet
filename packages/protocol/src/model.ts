@@ -203,6 +203,8 @@ export const NodeInfo = z.object({
   worktreesRefusal: z.string().optional(),
   /** It keeps the question whether to trust a folder for the owner (NodeHello, A-23). False or absent: an older node, which does not. */
   guardsTrust: z.boolean().optional(),
+  /** Its no to a question of Claude's own is Esc (NodeHello). False or absent: an older node, to which the hub sends the bare Esc itself. */
+  dismissesQuestions: z.boolean().optional(),
 });
 export type NodeInfo = z.infer<typeof NodeInfo>;
 

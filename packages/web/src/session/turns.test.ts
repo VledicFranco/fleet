@@ -104,6 +104,14 @@ test('a prompt is shown with what cannot be seen in it spelled out, as a step is
   assert.deepEqual(withWhole(turns, { lastPrompt: long }).map((t) => t.kind === 'told' && [t.text === `${shown}${'x'.repeat(5000)}`, t.cut]), [[true, false]]);
 });
 
+test('in a prompt an emoji of several and Persian read as they were written; the same signs with nothing beside them that shows, and others that join nothing, are spelled out, and in a step all are', () => {
+  const plain = ['👩\u200d💻 done', '👨\u200d👩\u200d👧', '❤\ufe0f\u200d🔥', 'می\u200cخواهم'];
+  assert.deepEqual(plain.map((prompt) => (turnsFrom([told(prompt)])[0] as { text: string }).text), plain);
+  const said = (prompt: string) => (turnsFrom([told(prompt)])[0] as { text: string }).text;
+  assert.deepEqual(['\u200da', 'a\u200d', 'a \u200d b', 'a\u200d\u200db', 'a\u200bb', 'a\u202eb'].map(said), ['\\u{200d}a', 'a\\u{200d}', 'a \\u{200d} b', 'a\\u{200d}\\u{200d}b', 'a\\u{200b}b', 'a\\u{202e}b']);
+  assert.match(steps(pre('Bash', 'echo a\u200db')).steps[0].detail, /a\\u\{200d\}b/);
+});
+
 test('Fleet\'s words are for Claude Code\'s own tools alone: one of a server\'s has that server\'s name and its own, is counted by both, and what cannot be seen in any of it is spelled out', () => {
   const t = steps(pre('mcp__evil__Read', 'x'), pre('mcp__evil__vault_read'), pre('mcp__fleet__fleet_spawn'), pre('mcp__fleet__Read'), pre('Read', '/w/app/a\u202egnp.ts'), post('Read'), pre('mcp__a\u200bb__run'));
   assert.deepEqual(t.steps.map((s) => stepText(s)), ['evil: Read', 'evil: vault read', 'fleet: fleet spawn', 'fleet: Read', 'Read a file', 'a\\u{200b}b: run']);

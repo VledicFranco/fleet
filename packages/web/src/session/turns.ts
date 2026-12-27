@@ -32,8 +32,10 @@ const labelOf = (tool: string): string => serverTool(tool) ?? spelledOut(actOf(t
 export const QUESTION = labelOf(CHOOSES);
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
-/** The words of a prompt, with what cannot be seen in them spelled out as in a step. */
-const promptText = (s: string): string => spelledOut(s.replace(/\r\n/g, '\n'));
+/** Two signs that join or part what stands beside them, as in an emoji of several or in Persian: between two characters that show they are ordinary text. */
+const JOINS = /(?<=[^\s\p{Z}\p{Cc}\p{Cf}])([\u200c\u200d])(?=[^\s\p{Z}\p{Cc}\p{Cf}])/u;
+/** The words of a prompt, with what cannot be seen in them spelled out as in a step (but for those two there). */
+const promptText = (s: string): string => s.replace(/\r\n/g, '\n').split(JOINS).map((x, i) => (i % 2 ? x : spelledOut(x))).join('');
 /** The choice that says no to a permission (`POST /api/sessions/:id/answer`). */
 const DENY = 3;
 /** These are given the path of a file: under the session's folder it is told by its place in it. Of a command nothing is left out. */

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { KEYS } from '@fleet/protocol';
-import { answer, asks, BOX, menu, read, rule, runs, bash, typed, until, uses, type Typed } from './typed.testkit.ts';
+import { answer, asks, BOX, connects, menu, read, rule, runs, bash, tall, typed, until, uses, type Typed } from './typed.testkit.ts';
 
 type Part = { question: string; options: string[]; multi?: boolean };
 const hook = (...parts: Part[]) => ({ tool_name: 'AskUserQuestion', tool_input: { questions: parts.map(({ question, options, multi = false }) => ({ question, header: 'Part', options: options.map((label) => ({ label, description: '' })), multiSelect: multi })) } });
@@ -13,13 +13,13 @@ const drawn = ({ question, options, multi }: Part, { title = '☐ Part', bare = 
   return [rule, ` ${bare ? 'Part' : title}`, '', ` ${question}`, '', ...all.map(line), ...(bare ? [] : [rule, line('Chat about this', all.length)]), '', ' esc to cancel'].join('\r\n');
 };
 const LOGIN = { question: 'Which login?', options: ['OAuth', 'No auth, open to all'] }, BUCKET = { question: 'Who may read the bucket?', options: ['Only me', 'Yes, allow everybody'] }, TABLE = { question: 'Drop the old table?', options: ['Yes', 'No'] };
-const REFUSED = /^It asks to choose among answers of its own: choose in its terminal$/;
+const REFUSED = /^It asks to choose among answers of its own: choose in its terminal$/, UNKNOWN = /^It asks something, and Fleet cannot see what kind of question it is: answer in its terminal$/;
 
 /** A yes of either kind is refused and types nothing, and a no is Esc alone. */
-async function choosesNothing(w: Typed, says: string) {
+async function choosesNothing(w: Typed, says: string, why = REFUSED) {
   await until(() => w.s.info.state === 'awaiting-permission');
   await menu(w);
-  for (const yes of [1, 2]) await assert.rejects(answer(w, yes), (e: Error) => REFUSED.test(e.message), `${says}: ${yes}`);
+  for (const yes of [1, 2]) await assert.rejects(answer(w, yes), (e: Error) => why.test(e.message), `${says}: ${yes}`);
   assert.deepEqual(w.written, [], says);
   await answer(w, 3);
   assert.deepEqual(w.written, [KEYS.esc], says);
@@ -76,13 +76,50 @@ test('nor where only its screen tells of it: its hook has not come, or the call 
   for (const bare of [false, true]) {
     const w = typed(t);
     w.draw(drawn(go, { bare }));
-    await choosesNothing(w, `no hook, ${bare ? 'by its title' : 'by its options'}`);
+    await choosesNothing(w, `no hook, ${bare ? 'by its title' : 'by its options'}`, bare ? UNKNOWN : REFUSED);
   }
   const w = typed(t);
   w.draw(BOX);
   w.hook('PermissionRequest', { tool_name: 'mcp__bank__pay', tool_input: { to: 'Ana' } });
   w.draw(drawn({ question: 'Shall bank pay Ana?', options: ['Yes', 'No'] }));
   await choosesNothing(w, 'another tool\'s call');
+});
+
+test('a permission that no hook told of, its title above the screen, gets no yes either and is not said to be such a question; the sandbox\'s own, which no hook ever tells of, is answered by its options there too', async (t) => {
+  const w = typed(t);
+  w.draw(tall(runs('ls')));
+  await choosesNothing(w, 'its top is off the screen', UNKNOWN);
+  const known = typed(t);
+  known.draw(runs('ls'));
+  await until(() => known.s.info.state === 'awaiting-permission');
+  await answer(known, 1);
+  assert.deepEqual(known.written, ['1'], 'with its title there, it is a permission');
+  for (const [choice, key] of [[1, '1'], [2, '2'], [3, '3']] as const) {
+    const v = typed(t);
+    v.draw(tall(connects('example.com'), 9));
+    await until(() => v.s.info.pendingPermission?.tool === 'the network');
+    assert.equal(v.s.lastClass?.titled, false);
+    await answer(v, choice);
+    assert.deepEqual(v.written, [key]);
+  }
+});
+
+test('a no goes to no other question that is drawn in its place: not to a permission or another choice whose hook did not come yet, nor where two of them wait and the screen does not tell which it is', async (t) => {
+  const two = '← ☐ Login  ☐ Table  ✔ Submit →', at = async (parts: Part[][], ...screens: string[]) => {
+    const w = typed(t);
+    w.draw(BOX);
+    for (const p of parts) w.hook('PermissionRequest', hook(...p));
+    for (const screen of screens) { w.draw(screen); await menu(w); await read(w); }
+    await answer(w, 3).catch((e: Error) => { assert.match(e.message, /answer in its terminal|look at/, e.message); });
+    return w.written;
+  };
+  const proceed = { question: 'Do you want to proceed?', options: ['Yes', 'No'] };
+  assert.deepEqual(await at([[proceed]], runs('ls')), [], 'a permission with the words of that question');
+  assert.deepEqual(await at([[LOGIN]], drawn(TABLE)), [], 'another choice, one part and none of those the hook gave');
+  assert.deepEqual(await at([[LOGIN, TABLE], [BUCKET, TABLE]], drawn(proceed, { title: two })), [], 'two that wait');
+  assert.deepEqual(await at([[LOGIN, TABLE]], drawn(TABLE, { title: two })), [KEYS.esc]);
+  assert.deepEqual(await at([[LOGIN, TABLE]], drawn(LOGIN, { title: two }), drawn(TABLE, { title: two, mark: 4 })), [], 'its next part, the mark on «Chat about this»: no question is seen there');
+  assert.deepEqual(await at([[LOGIN, TABLE]], drawn(LOGIN, { title: two }), tall(drawn(TABLE, { title: two }), 7)), [], 'nor where nothing but answers is on the screen');
 });
 
 test('its card has the question and its answers as they are read, one that was given in another way as it came', async (t) => {

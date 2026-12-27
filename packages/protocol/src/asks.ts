@@ -14,9 +14,11 @@ export const NETWORK = 'the network';
 
 /**
  * The tool with which Claude asks the owner to choose among answers of its own. It comes as a permission and is none: no answer there is a yes or a no to a call, whatever
- * its words, so Fleet never types one. It is answered in its terminal, or dismissed (Esc).
+ * its words, so no answer to a permission chooses one. It is answered in its terminal, or dismissed (Esc).
  */
 export const CHOOSES = 'AskUserQuestion';
+/** Why nobody's 1 or 2 goes to it. */
+export const CHOOSE_THERE = 'It asks to choose among answers of its own: choose in its terminal';
 export const asksToChoose = (asked: Pick<Asked, 'tool'> | null | undefined): boolean => asked?.tool === CHOOSES;
 
 /** What prints as nothing, or turns the line round: a command must read as it runs. */

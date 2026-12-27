@@ -72,6 +72,7 @@ test('permission dialog', () => {
   for (const option of ['Type something else', 'Type something.', 'Chat about this', '[ ] Yes', '[✔] Yes', 'Submit answers']) assert.deepEqual(own('Table', 'Yes', 'No', option), [true, false], option);
   assert.deepEqual([own('Table', 'Yes', 'No'), own('Bash command', 'Yes', 'No'), own('Tool use', 'Yes', 'No')], [[false, false], [false, true], [false, true]]);
   for (const [name, s] of Object.entries(MENUS)) assert.equal(classifyScreen(s).picks, name.startsWith('QUESTION'), name);
+  assert.deepEqual(['☐ Login', '← ☐ Login  ☐ Table  ✔ Submit →'].map((title) => classifyScreen(`${'─'.repeat(80)}\n ${title}\n\n Which?\n\n ❯ 1. This\n   2. That`).tabs), [false, true]);
 });
 
 test('a menu is open, and no prompt box is drawn, whatever it asks, however wide it is and whichever option is marked', () => {

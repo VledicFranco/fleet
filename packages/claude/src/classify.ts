@@ -50,6 +50,8 @@ export interface ScreenClass {
   trusts: boolean;
   /** That menu is a question of Claude's own, whose options are its answers: by the box or the tabs before its title, or by an option that only such a question has. */
   picks: boolean;
+  /** It is one with several parts: a row of tabs is its title, whichever part stands there. */
+  tabs: boolean;
   /** The title over that menu is one that Claude Code's permissions have. */
   titled: boolean;
   /** What that menu asks to be allowed, where its words are known; of «tool» where neither they nor its title say of which; of NETWORK (`website`). */
@@ -236,6 +238,7 @@ export function classifyScreen(text: string): ScreenClass {
     dialog: { text: from ? words : '', end: words, asks: question, tool, own, said, file, noCall },
     trusts,
     picks,
+    tabs: menu && (head[title] ?? '').startsWith('←'),
     titled: known,
     permission,
     limit,
