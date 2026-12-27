@@ -1,7 +1,7 @@
 // Where everything stands on the canvas: nothing overlaps, and nothing moves because a session started or ended.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { arrange, boxOf, distance, farthest, overlap, tieCorners, tiePath, viewOf, type Box, type Memory, type Placed, type ZoneIn } from './layout.ts';
+import { arrange, boxOf, distance, farthest, heldTo, overlap, tieCorners, tiePath, viewOf, type Box, type Memory, type Origins, type Placed, type Room, type Shape, type View, type ZoneIn } from './layout.ts';
 
 const cards = (prefix: string, n: number, rows = 1) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i}`, rows }));
 const FLEET: ZoneIn[] = [
@@ -244,4 +244,105 @@ test('what a phone cannot show whole takes the width there is; what fits is not 
   assert.deepEqual(viewOf(small, phone, { fill: true }), viewOf(small, phone));
   assert.equal(viewOf(small, phone).whole, true);
   assert.equal(viewOf({ x: -310, y: -116, w: 620, h: 3000 }, { ...phone, width: 820, height: 1180 }, { fill: true }).zoom, 0.7);
+});
+
+/** The windows the owner moves the map in, and what the page covers of each. */
+const ROOMS: Array<[Shape, Room]> = [
+  ['wide', { width: 1440, height: 900, top: 64, right: 368, bottom: 88, left: 20 }], ['wide', { width: 1180, height: 820, top: 64, right: 20, bottom: 20, left: 20 }],
+  ['tall', { width: 390, height: 844, top: 64, right: 20, bottom: 380, left: 20 }], ['tall', { width: 360, height: 640, top: 64, right: 20, bottom: 88, left: 20 }], ['low', { width: 844, height: 390, top: 64, right: 340, bottom: 60, left: 20 }],
+];
+const freeOf = (r: Room): Box => ({ x: r.left, y: r.top, w: r.width - r.left - r.right, h: r.height - r.top - r.bottom });
+const onScreen = (b: Box, v: View): Box => ({ x: b.x * v.zoom + v.x, y: b.y * v.zoom + v.y, w: b.w * v.zoom, h: b.h * v.zoom });
+const middle = (b: Box, room: Room, zoom: number): View => { const f = freeOf(room); return { zoom, x: f.x + f.w / 2 - (b.x + b.w / 2) * zoom, y: f.y + f.h / 2 - (b.y + b.h / 2) * zoom }; };
+/** Whether a quarter of the free area each way, or all of a smaller box, shows a part of her or a zone. */
+const inSight = (p: Placed, room: Room, v: View): boolean => boxes(p).some((b) => {
+  const f = freeOf(room), s = onScreen(b, v);
+  const seen = (at: number, side: number, from: number, all: number) => Math.min(at + side, from + all) - Math.max(at, from) >= Math.min(side, all / 4) - 0.01;
+  return seen(s.x, s.w, f.x, f.w) && seen(s.y, s.h, f.y, f.h);
+});
+const WAYS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
+/** The same small drag again and again: where it ends, and that no step of it was a jump. */
+function drag(p: Placed, room: Room, from: View, [dx, dy]: readonly [number, number], steps: number): View {
+  let v = from;
+  for (let i = 0; i < steps; i++) {
+    const to = heldTo(p, room, v, { ...v, x: v.x + dx, y: v.y + dy });
+    assert.ok(Math.hypot(to.x - v.x, to.y - v.y) <= 2 * Math.hypot(dx, dy) + 0.01 && to.zoom === v.zoom, `a jump from ${JSON.stringify(v)} to ${JSON.stringify(to)}`);
+    v = to;
+  }
+  return v;
+}
+
+test('however far the owner drags the map, at any zoom and in any window, a part of it stays in the room the controls leave, and there it stops', () => {
+  for (const [shape, room] of ROOMS) for (const fleet of [FLEET, FLEET.slice(2)]) {
+    const p = arrange(fleet, shape, new Map());
+    for (const zoom of [farthest(p.bounds, room), 0.46, 1, 2]) for (const [x, y] of WAYS) {
+      const end = drag(p, room, middle(p.lysica, room, zoom), [x * 120, y * 120], 80), what = `${shape} ${room.width}, zoom ${zoom}, ${x}:${y}`;
+      assert.ok(inSight(p, room, end), what);
+      const more = drag(p, room, end, [x * 120, y * 120], 5);
+      assert.ok(Math.hypot(more.x - end.x, more.y - end.y) < 0.5, `${what}: it still moves`);
+      const flung = heldTo(p, room, middle(p.lysica, room, zoom), { zoom, x: x * 1e6, y: y * 1e6 });
+      assert.ok(inSight(p, room, flung), `${what}, in one move`);
+    }
+  }
+});
+
+test('where Fleet puts the zones there is no place, between them either, from which the owner sees nothing of the map', () => {
+  const pick = (...ids: string[]) => FLEET.filter((z) => ids.includes(z.id));
+  for (const [shape, room] of ROOMS) for (const fleet of [FLEET, pick('two', 'system'), pick('one', 'two', 'system'), pick('two', 'life', 'system')]) {
+    const p = arrange(fleet, shape, new Map()), f = freeOf(room);
+    for (const zoom of [0.46, 1, 2]) for (let x = p.bounds.x - 300; x < p.bounds.x + p.bounds.w + 300; x += 45) for (let y = p.bounds.y - 300; y < p.bounds.y + p.bounds.h + 300; y += 45) {
+      const v = middle({ x, y, w: 0, h: 0 }, room, zoom), to = heldTo(p, room, middle(p.lysica, room, zoom), v);
+      if (to === v) assert.ok(boxes(p).some((b) => overlap(onScreen(b, v), { x: f.x + 10, y: f.y + 10, w: f.w - 20, h: f.h - 20 })), `${shape} ${room.width}, ${fleet.length} zones, zoom ${zoom}: ${x}:${y}`);
+    }
+  }
+});
+
+test('every card can be brought to the middle at every zoom, also one of a zone the owner placed far away; the way there has no jump', () => {
+  for (const [shape, room] of ROOMS) for (const origins of [{}, { two: { x: 5000, y: -4000 }, life: { x: -3000, y: 2500 } }] as Origins[]) {
+    const p = arrange(FLEET, shape, new Map(), origins);
+    for (const zoom of [farthest(p.bounds, room), 1, 2]) for (const card of p.zones.map((z) => boxOf(p, z.cards.at(-1)!.id)!)) {
+      const there = middle(card, room, zoom);
+      assert.deepEqual(heldTo(p, room, there, there), there);
+      const start = middle(p.lysica, room, zoom), far = Math.ceil(Math.hypot(there.x - start.x, there.y - start.y) / 90) || 1;
+      let v = start;
+      // A hand that goes on toward the card: it may slide along an edge, and gets there.
+      for (let i = 0; i < 4 * far && Math.hypot(there.x - v.x, there.y - v.y) > 1; i++) {
+        const left = Math.hypot(there.x - v.x, there.y - v.y), step = Math.min(90, left) / left;
+        v = drag(p, room, v, [(there.x - v.x) * step, (there.y - v.y) * step], 1);
+      }
+      assert.ok(Math.hypot(there.x - v.x, there.y - v.y) <= 1, `${shape} ${room.width}, zoom ${zoom}: ${JSON.stringify(v)}, not ${JSON.stringify(there)}`);
+    }
+  }
+});
+
+test('a view that is outside already, because zones went or the window changed, is not pulled back: a move goes no farther out, and freely in', () => {
+  const [, room] = ROOMS[0], many = arrange(FLEET, 'wide', new Map()), few = arrange(FLEET.slice(3, 4), 'wide', new Map());
+  const v = middle(boxOf(many, 'one6')!, room, 2);
+  assert.equal(inSight(few, room, v), false, 'nothing of what is left is in sight');
+  for (const [x, y] of WAYS) {
+    const to = heldTo(few, room, v, { ...v, x: v.x + x, y: v.y + y });
+    assert.ok(Math.hypot(to.x - v.x, to.y - v.y) <= 2 * Math.SQRT2, `${x}:${y}`);
+  }
+  const back = drag(few, room, v, [30, 0], 1);
+  assert.equal(back.x, v.x + 30, 'toward it as far as the hand goes');
+  const away = drag(few, room, v, [-30, 0], 100);
+  assert.ok(away.x > v.x - 60, 'away from it no farther');
+  assert.ok(inSight(few, room, drag(few, room, v, [30, 0], 200)));
+});
+
+test('nearer and farther about any point is as smooth as the fingers, and never loses the map', () => {
+  for (const [shape, room] of ROOMS) {
+    const p = arrange(FLEET, shape, new Map()), least = farthest(p.bounds, room);
+    for (const [px, py] of [[0, 0], [room.width, room.height], [room.width / 2, room.height / 2]]) for (const [x, y] of WAYS.slice(4)) {
+      let v = drag(p, room, middle(p.lysica, room, 1), [x * 120, y * 120], 60);
+      for (const by of [...Array(18).fill(1.04), ...Array(90).fill(1 / 1.04), ...Array(90).fill(1.04)]) {
+        const zoom = Math.min(2, Math.max(least, v.zoom * by)), about = (at: number, s: number) => s + (at - s) * zoom / v.zoom;
+        const free = { zoom, x: about(v.x, px), y: about(v.y, py) }, to = heldTo(p, room, v, free);
+        const reach = 0.04 * 2 * Math.hypot(room.width, room.height);
+        assert.ok(Math.hypot(to.x - free.x, to.y - free.y) <= reach, `${shape}: moved by ${Math.hypot(to.x - free.x, to.y - free.y)} at ${zoom}`);
+        assert.ok(inSight(p, room, to), `${shape} at ${zoom}`);
+        v = to;
+      }
+    }
+  }
 });

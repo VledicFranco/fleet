@@ -3,7 +3,7 @@
 // from, and what it says while a computer or the hub is away.
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
-import { login, openPanel, picture, tapsAgain } from '../src/ui.ts';
+import { atRest, camera, login, openPanel, picture, tapsAgain } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => {
@@ -16,18 +16,6 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await fleet?.stop(); });
 
-const camera = (page: Page) => page.locator('.react-flow__viewport').getAttribute('style');
-/** Where the camera came to rest: the same place for five frames the browser drew (by the clock, a page that has not drawn yet would look at rest). */
-const atRest = (page: Page): Promise<string> => page.locator('.react-flow__viewport').evaluate((el) => new Promise((done) => {
-  let last = '', same = 0;
-  const look = () => {
-    const now = el.getAttribute('style') ?? '';
-    same = now === last ? same + 1 : 0;
-    last = now;
-    if (same >= 5) done(now); else requestAnimationFrame(look);
-  };
-  requestAnimationFrame(look);
-}));
 interface Size { name: string; width: number; height: number; shape: 'wide' | 'tall' | 'low'; touch?: boolean; scale?: number }
 const SIZES: Size[] = [
   { name: 'desktop', width: 1440, height: 900, shape: 'wide' },

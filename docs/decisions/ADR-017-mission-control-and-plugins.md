@@ -1,4 +1,4 @@
-# ADR-017 · The main page is one infinite canvas, and an ability plugs into it as one package behind one contract
+# ADR-017 · The main page is one canvas, and an ability plugs into it as one package behind one contract
 
 - **Status:** Accepted (2026-12-20, by the owner, «merge push to main asap too! so that others work on top of our ongoing refactor»); built at the owner's order of 2026-12-19, «refactor accordingly … dont stop until the full architectural vision you create is realized»
 - **Date:** 2026-12-19
