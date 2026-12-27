@@ -19,6 +19,8 @@ const SWITCH = 'lysica.idle';
 const TYPED_MS = 30_000;
 /** What was typed so long ago says no more than that nothing was. */
 const TYPED_KEPT_MS = 24 * 3_600_000;
+/** For so long an «End it» of theirs waits for what stands in its way. */
+const END_MS = 10 * 60_000;
 
 /** What this asks of the hub's other parts (bound in rule-ports.ts). */
 export interface IdlePorts {
@@ -58,7 +60,8 @@ export class IdleDesk {
   /** What the last note was refused with, logged once for as long as it is the same. */
   private error: string | null = null;
   private readonly onTyped = (id: string): void => {
-    if (this.hub.sessions.get(id)?.role === 'worker' && Math.abs(this.now() - (this.typed.get(id) ?? 0)) >= TYPED_MS) this.typed.set(id, this.now());
+    // While a question about it is open, each key: one after their answer counts.
+    if (this.hub.sessions.get(id)?.role === 'worker' && (Math.abs(this.now() - (this.typed.get(id) ?? 0)) >= TYPED_MS || this.workers.get(id)?.card)) this.typed.set(id, this.now());
   };
 
   constructor(private readonly hub: Hub, private readonly port: IdlePorts, private readonly notes: HerNotes, private readonly o: { now?: () => number; tickMs?: number } = {}) {
@@ -113,7 +116,7 @@ export class IdleDesk {
       const raw = stopOf(log, s, s.state === 'limited' && hub.pickAccount(s.nodeId) !== null);
       if (!raw) return [];
       // That there is room for one at its limit is told once: it may come and go.
-      const stop = was?.told?.stop === `${raw} room` ? was.told.stop : raw;
+      const stop = [was?.told?.stop, was?.left?.stop].includes(`${raw} room`) ? `${raw} room` : raw;
       here.add(s.id);
       if (this.seen.get(s.id)?.stop !== stop) this.seen.set(s.id, { stop, since: now });
       const words = lastWords(log, this.typed.get(s.id) ?? 0, asked.answered(s.id));
@@ -228,7 +231,11 @@ export class IdleDesk {
   /** Does what the owner answered, takes a question back whose worker went on, and forgets those that are gone. */
   private async settleCards(): Promise<void> {
     const { hub } = this;
-    for (const [id, at] of this.typed.all()) if (Math.abs(this.now() - at) > TYPED_KEPT_MS) this.typed.delete(id);
+    for (const [id, at] of this.typed.all()) if (Math.abs(this.now() - at) > TYPED_KEPT_MS) {
+      // No other record has it: it began the count anew, and that stays so.
+      this.workers.update(id, (k) => (k && k.word < at ? { node: k.node, rounds: 0, word: at, ...(k.card ? { card: k.card } : {}) } : k));
+      this.typed.delete(id);
+    }
     for (const [id, k] of this.workers.all()) {
       if (hub.gone(k.node, id)) {
         if (k.card) this.port.takeBack(k.card.id, 'the session was removed');
@@ -244,25 +251,31 @@ export class IdleDesk {
       const over = s.state === 'exited' ? 'it has ended' : s.state !== 'idle' || stopOf(this.log.of(id), s, false) !== asked.stop ? 'it goes on' : null;
       if (over && card?.state === 'open') { this.port.takeBack(asked.id, over); this.workers.set(id, rest); continue; }
       if (card?.state === 'open') continue;
-      const option = card?.answer?.by === 'human' ? card.answer.option : null;
-      // Their «end it» was about the stop they read of; the other two answers hold for the worker, whatever it did meanwhile.
-      if (over && option === END) { this.workers.set(id, rest); continue; }
+      const answer = card?.answer?.by === 'human' ? card.answer : null, at = Date.parse(answer?.at ?? '') || 0;
+      if (answer?.option === END) { await this.end(s, k, at, over); continue; }
       const { told: _told, silent: _silent, stays: _stays, ...anew } = rest;
-      if (option === GO_ON) this.workers.set(id, { ...anew, rounds: 0 });
-      else this.workers.set(id, { ...rest, silent: asked.stop, ...(option === LEAVE ? { stays: true as const } : {}) }); // written first: a hub that dies as it ends the worker never tries twice
-      if (option === END) await this.end(s, asked.id);
+      // Their answer is their latest word there: what they typed before it takes nothing from it.
+      const word = Math.max(rest.word, at);
+      if (answer?.option === GO_ON) this.workers.set(id, { ...anew, rounds: 0, word });
+      else this.workers.set(id, { ...rest, word, silent: asked.stop, ...(answer?.option === LEAVE ? { stays: true as const } : {}) });
     }
   }
 
-  /** The owner's own word, on a card that names this worker. */
-  private async end(s: SessionInfo, card: string): Promise<void> {
-    const refs = { sessionId: s.id, nodeId: s.nodeId, accountId: s.accountId }, reason = 'the owner chose to end it on a card';
-    // Something of theirs came after that answer, or it is on its way elsewhere: that counts.
-    const busy = this.hub.humanIsActive(s.id) || lastWords(this.log.of(s.id), this.typed.get(s.id) ?? 0, 0).word > Date.parse(this.port.card(card)?.answer?.at ?? '') ? 'the owner is at work there'
-      : this.port.coming(s.id) || this.hub.telling.has(s.id) ? 'something is on its way in' : this.hub.rotation.moving(s.id) ? 'it moves to another account' : null;
-    if (busy) { this.hub.audit('system', 'kill', refs, { reason, card, failed: `not ended: ${busy}` }); return; }
-    try { await this.port.stop(s); this.hub.audit('system', 'kill', refs, { reason, card }); } catch (e) {
-      this.hub.audit('system', 'kill', refs, { reason, card, failed: said(e) });
+  /**
+   * «End it», about the stop the owner read of (`over`: it is over). What only stands in the way now is waited for a while; a word of theirs after
+   * that answer counts more than it. Where it did not end she is told of it anew, so that nobody takes it for ended.
+   */
+  private async end(s: SessionInfo, k: Kept, answered: number, over: string | null): Promise<void> {
+    const { card, told: _told, ...rest } = k, refs = { sessionId: s.id, nodeId: s.nodeId, accountId: s.accountId }, data = { reason: 'the owner chose to end it on a card', card: card!.id };
+    const drop = (failed: string) => { this.workers.set(s.id, rest); this.hub.audit('system', 'kill', refs, { ...data, failed }); };
+    const wait = (failed: string) => { if (Math.abs(this.now() - answered) >= END_MS) drop(failed); else this.workers.set(s.id, k); };
+    if (over) return drop(`not ended: ${over}`);
+    if (lastWords(this.log.of(s.id), this.typed.get(s.id) ?? 0, 0).word > answered) return drop('not ended: the owner is at work there');
+    const busy = this.hub.humanIsActive(s.id) ? 'the owner is at work there' : this.port.coming(s.id) || this.hub.telling.has(s.id) ? 'something is on its way in' : this.hub.rotation.moving(s.id) ? 'it moves to another account' : null;
+    if (busy) return wait(`not ended: ${busy}`);
+    this.workers.set(s.id, { ...rest, silent: card!.stop }); // written first: a hub that dies as it ends the worker never tries twice
+    try { await this.port.stop(s); this.hub.audit('system', 'kill', refs, data); } catch (e) {
+      if (e instanceof HttpError && e.unsent) wait(said(e)); else drop(said(e));
     }
   }
 

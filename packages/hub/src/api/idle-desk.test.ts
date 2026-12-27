@@ -242,11 +242,13 @@ test('a question is over once its worker stands otherwise than as it was asked, 
     assert.deepEqual(w.stopped, [], state);
     w.hub.sessions.delete(state);
   }
-  const typed = await asked('typed');
+  const typed = await asked('typed'), before = w.events('audit.kill').length;
   w.answer(typed.id, 'end');
-  w.hub.markHuman('typed');
+  w.clock.t += SECOND;
+  w.hub.bus.emit('typed', 'typed', 'x');
   await w.pass(10 * SECOND);
-  assert.deepEqual([w.stopped, w.events('audit.kill').map((d) => d.failed)], [[], ['not ended: the owner is at work there']]);
+  assert.equal(before, 3, 'and each time the log says why');
+  assert.deepEqual([w.stopped, w.events('audit.kill').filter((d) => d.failed === 'not ended: the owner is at work there').length], [[], 1]);
 }));
 
 test('a card of hers that names a worker keeps her from being told of it for a day, however long it waits', on(async (w) => {
@@ -318,4 +320,52 @@ test('the hub\'s own question holds none of the owner\'s rules back, and «Leave
   assert.equal(rules.waits('a'), false);
   about(w, 'a');
   assert.equal(rules.waits('a'), true, 'a card of hers does');
+}));
+
+test('«End it» waits for what only stands in its way, and where it cannot be done Lysica is told of that worker anew', on(async (w) => {
+  const asked = async (id: string) => { w.stops(id); await w.pass(25 * MIN); return w.asked().find((c) => c.what.includes(`«${id}»`))!; };
+  const moves = await asked('moves');
+  w.hub.rotation.moving = (id: string) => id === 'moves';
+  w.answer(moves.id, 'end');
+  await w.pass(MIN);
+  assert.deepEqual(w.stopped, []);
+  w.hub.rotation.moving = () => false;
+  await w.pass(10 * SECOND);
+  assert.deepEqual(w.stopped, ['moves']);
+  const stuck = await asked('stuck'), rpc = w.hub['links'].rpc;
+  w.hub['links'].rpc = (async (...a: Parameters<typeof rpc>) => { if (a[1] === 'session.kill') throw new HttpError(502, 'its computer refused', true); return rpc.apply(w.hub['links'], a); }) as never;
+  w.answer(stuck.id, 'end');
+  const told = w.notes.length;
+  await w.pass(9 * MIN);
+  assert.deepEqual([w.notes.length - told, w.events('audit.kill').filter((d) => d.failed).length], [0, 0]);
+  await w.pass(10 * MIN);
+  assert.deepEqual([w.notes.length > told, w.events('audit.kill').filter((d) => d.failed).length], [true, 1]);
+}));
+
+test('«Leave it there» holds whatever they typed there before it, and new work they typed a day ago ends it', on(async (w) => {
+  w.stops('a');
+  await w.pass(25 * MIN);
+  w.hub.bus.emit('typed', 'a', 'x');
+  await w.pass(2 * MIN);
+  w.answer(w.asked()[0].id, 'leave');
+  const told = w.notes.length;
+  await w.pass(2 * HOUR);
+  assert.deepEqual([w.desk.staysPut('a'), w.notes.length - told, w.asked().length], [true, 0, 0]);
+  w.hub.bus.emit('typed', 'a', 'x');
+  w.works('a');
+  await w.pass(26 * HOUR, 10 * MIN);
+  w.stops('a');
+  await w.pass(40 * MIN);
+  assert.deepEqual([w.desk.staysPut('a'), w.notes.length > told], [false, true]);
+}));
+
+test('one left at its limit stays left also where the room for it goes again', on(async (w) => {
+  limit(w, 'depleted');
+  limit(w, 'ready', 'a2');
+  w.stops('spent', { state: 'limited', limitHit: { at: 'l1', message: 'x' } });
+  await w.pass(2 * MIN);
+  w.desk.leave('spent', 10, 'waits-for-other-work', 'supervisor');
+  limit(w, 'depleted', 'a2');
+  await w.pass(HOUR);
+  assert.equal(w.notes.length, 1);
 }));

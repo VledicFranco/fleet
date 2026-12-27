@@ -54,8 +54,9 @@ test('one changed takes the place of the old, one taken back is gone, and the ve
   assert.throws(() => p.takeBack(b.id), /no such preference/);
   const hers = proposes(p, store, 'Keep the tests green.');
   assert.throws(() => p.takeBack(hers), /no such preference/, 'a proposal is none that counts');
-  p.write('Keep the tests green.');
-  assert.deepEqual([texts(p), p.offers()], [['Keep the tests green.'], []]);
+  const old = p.write('Tests may wait.');
+  p.write('Keep the tests green.', old.id);
+  assert.deepEqual([texts(p), p.offers()], [['Keep the tests green.'], []], 'and the one they changed for them is gone');
 }));
 
 test('what is no preference, too long, one too many, or without a quote of theirs is refused', on((_w, p, store) => {

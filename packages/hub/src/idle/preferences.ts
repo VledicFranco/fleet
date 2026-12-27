@@ -99,9 +99,12 @@ export class WorkerPreferences {
   write(text: string, replaces: number | null = null): Fact {
     if (replaces !== null) this.mine(replaces, 'owner');
     this.check({ kind: KIND, text, author: 'owner', owners: true, quote: null, replaces });
-    const kept = this.store.remember({ kind: KIND, subject: WORKERS_SUBJECT, text, author: 'owner', source: 'page', replaces }).fact;
+    const { fact: kept, existing } = this.store.remember({ kind: KIND, subject: WORKERS_SUBJECT, text, author: 'owner', source: 'page', replaces });
     // Lysica had proposed these very words: the store gives her fact back, and theirs is the tap on it.
-    return kept.author === 'owner' ? kept : this.confirmHers(kept.id);
+    const theirs = kept.author === 'owner' ? kept : this.confirmHers(kept.id);
+    // These words were there already, so the store replaced nothing: the one they stand in the place of goes all the same.
+    if (existing && replaces !== null && replaces !== kept.id) this.store.forget(replaces, 'owner');
+    return theirs;
   }
 
   /** One that counts, taken back. */

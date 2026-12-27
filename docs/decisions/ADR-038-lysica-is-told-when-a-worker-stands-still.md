@@ -115,7 +115,7 @@ Built in one change, on the owner's word above, with no roadmap task: GitHub was
 3. **Learning from decisions.** A closed `step` on her cards about a worker · counting in `hub/src/idle/` · the proposal, with «Not now» as in `standing-rules/`.
 
 **What was settled as it was built:**
-- The limit by the hour and the day is one for both kinds of notes, and it is the limit ADR-032 waited for. News from outside gets at most half of it (6 and 30), so that no sender can keep her from hearing of her workers.
+- The limit by the hour and the day is one for both kinds of notes, and it is the limit ADR-032 waited for. News from outside gets at most half of it (6 and 30), so that no sender can keep her from hearing of her workers. The other way round nothing is kept back: on a day with 60 notes about workers an event waits for her digest or for the next day's notes.
 - A tap on a suggestion of hers is a word of the owner's for the rounds: they looked there. For the 30 minutes it is hers, as the words are.
 - One the owner dismissed settles that stop: neither she nor they are asked again until the worker went on and stopped anew.
 - «End it» on the hub's card is done by the hub, once, and only while the worker still stands as it stood; «go on» and «leave it» hold whatever it did meanwhile.
