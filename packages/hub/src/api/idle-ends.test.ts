@@ -215,3 +215,47 @@ for (const answer of ['leave', 'end'] as const) {
     assert.deepEqual(w.stopped, answer === 'end' ? ['a'] : []);
   }));
 }
+
+for (const [what, says] of [
+  ['write there', (w: World) => w.log('audit.prompt', 'a', 'human')],
+  ['type in its terminal', (w: World) => w.hub.bus.emit('typed', 'a', 'x')],
+  ['answer «leave it» on a card of Lysica\'s', (w: World) => answersHer(w, 'a', 'leave')],
+] as const) {
+  test(`chosen again in vain on a clock set back since the first time, «End it» lapses as ever once they ${what}`, on(async (w) => {
+    await chosenInVain(w, 'a');
+    w.stops('a', { grant: 'drive' });
+    await w.pass(30 * MIN);
+    const { id } = cardOf(w, 'a');
+    w.clock.t -= 2 * HOUR;
+    w.works('a');
+    w.answer(id, 'end');
+    await w.pass(11 * MIN);
+    assert.equal(notEnded(w).length, 2);
+    says(w);
+    await w.pass(MIN);
+    w.stops('a', { grant: 'drive' });
+    assert.deepEqual(chosen(w), [['a', undefined, false]]);
+    toGate(w, 'a');
+    await w.pass(HOUR);
+    assert.deepEqual(w.stopped, []);
+  }));
+}
+
+for (const told of [false, true]) {
+  test(`«End it» on a card of Lysica's too, after the hub's was not done: the end is hers, and a gate ends it ${told ? 'no more once' : 'until'} she was told of it again`, on(async (w) => {
+    await chosenInVain(w, 'a');
+    w.stops('a', { grant: 'drive' });
+    await w.pass(5 * MIN);
+    assert.deepEqual(chosen(w), [['a', true, true]]);
+    answersHer(w, 'a', 'end');
+    assert.deepEqual(chosen(w), [['a', undefined, false]]);
+    if (told) {
+      await w.cards.tick(); // her card's answer is told to her first
+      await w.pass(15 * MIN);
+      assert.match(w.notes.at(-1)!.text, /^- a: idle$/m);
+    }
+    toGate(w, 'a');
+    await w.pass(10 * SECOND);
+    assert.deepEqual([w.stopped, chosen(w)], [told ? [] : ['a'], []]);
+  }));
+}

@@ -328,11 +328,9 @@ export class IdleDesk {
    */
   private async end(s: SessionInfo, asked: Question & Required<Pick<Question, 'end'>>): Promise<void> {
     const refs = { sessionId: s.id, nodeId: s.nodeId, accountId: s.accountId }, card = asked.id, answered = asked.end.at;
-    // One more round at least is hers: after five the owner would be asked the same at once. Their answer is their latest word there, and stands until the next.
-    const anew = () => this.settle(s.id, card, ({ told: _told, silent: _silent, stays: _stays, since: _since, ...rest }) => {
-      const word = Math.max(rest.word, answered);
-      return { ...rest, word, rounds: Math.min(rest.rounds, IDLE.rounds - 1), ownerEnds: { ...asked, end: { ...asked.end, at: word } } };
-    });
+    // One more round at least is hers: after five the owner would be asked the same at once. Their answer is their latest word there, and stands until the next: by its own
+    // time, also where the clock was set back since the word before, or nothing they do there would count as later until the clock is past that one.
+    const anew = () => this.settle(s.id, card, ({ told: _told, silent: _silent, stays: _stays, since: _since, ...rest }) => ({ ...rest, word: answered, rounds: Math.min(rest.rounds, IDLE.rounds - 1), ownerEnds: asked }));
     const drop = (why: string) => { anew(); this.notEnded(refs, card, why); };
     // Counted from when this hub first sees it in the way: their answer may be from while its computer was away, or no hub ran.
     const wait = (why: string) => {
