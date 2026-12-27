@@ -172,7 +172,7 @@ export class IdleDesk {
     const at = this.now(), no = n.no + 1, was = this.workers.all();
     const note = standingNote(of.map((x) => ({ id: x.s.id, state: x.s.state })), no);
     this.hub.db.atomic(() => {
-      this.last.set('lysica', { no, at, fails: n.fails, typing: { her: her.id, note, of: of.map((x) => ({ id: x.s.id, was: was.get(x.s.id) ?? null })) } });
+      this.last.set('lysica', { no, at, fails: n.fails, typing: { her: her.id, note, of: of.map((x) => ({ id: x.s.id, was: was.has(x.s.id) ? x.kept : null })) } });
       for (const { s, standing: { stop }, kept } of of) {
         const { left: _over, ...k } = kept, again = k.told?.stop === stop ? k.told.times : 0;
         this.workers.set(s.id, { ...k, told: { stop, at, times: again + 1 }, rounds: k.rounds + (s.state === 'idle' ? 1 : 0) });
@@ -260,7 +260,8 @@ export class IdleDesk {
       if (answer?.option === END) { await this.end(s, k, at, over); continue; }
       const { told: _told, silent: _silent, stays: _stays, ...anew } = rest;
       // Their answer is their latest word there: what they typed before it takes nothing from it.
-      const word = Math.max(rest.word, at);
+      // Where nobody answered, what she had it do after they left it is dealt with too, or they would be asked again each time that question ends.
+      const word = Math.max(rest.word, at, !answer && this.staysPut(id) ? this.log.of(id).hers : 0);
       if (answer?.option === GO_ON) this.workers.set(id, { ...anew, rounds: 0, word });
       else this.workers.set(id, { ...rest, word, silent: asked.stop, ...(answer?.option === LEAVE ? { stays: true as const } : {}) });
     }
