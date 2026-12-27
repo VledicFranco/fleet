@@ -44,21 +44,21 @@ export const jpeg = (n = 4): Uint8Array => new Uint8Array(n).fill(7);
 export const settle = async (): Promise<void> => { for (let i = 0; i < 5; i++) await new Promise<void>((r) => setImmediate(r)); };
 
 /** `viewEveryMs`: the least time between two pictures; none unless a test asks, so that each picture is sent as it comes. */
-export function world(o: { viewEveryMs?: number } = {}) {
+export function world(o: { viewEveryMs?: number; now?: () => number } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-browsers-'));
   const sessions: Array<{ info: SessionInfo; running: boolean }> = [];
-  const browsers = new Map<string, { tabs: FakeTab[]; on: TabEvents; closed: boolean }>();
+  const browsers = new Map<string, { tabs: FakeTab[]; on: TabEvents; closed: boolean; ended: number }>();
   const states: ViewState[] = [], frames: Uint8Array[] = [], told: Array<[string, SessionInfo['browsing']]> = [];
   const link = { waiting: 0, up: true };
   let attaches = 0;
   const b = new SessionBrowsers({
-    dataDir, viewEveryMs: o.viewEveryMs ?? 0,
+    dataDir, viewEveryMs: o.viewEveryMs ?? 0, ...(o.now ? { now: o.now } : {}),
     attachBrowser: async (found, on) => {
       attaches++;
       const br = [...browsers.entries()].find(([id]) => found.endpoint.includes(id));
       if (!br) throw new Error('no such pipe');
       br[1].on = on;
-      return { tabs: () => [...br[1].tabs], close: async () => { br[1].closed = true; } };
+      return { tabs: () => [...br[1].tabs], close: async () => { br[1].closed = true; }, end: async () => { br[1].ended++; } };
     },
   }, {
     sessions: () => sessions,
@@ -82,7 +82,7 @@ export function world(o: { viewEveryMs?: number } = {}) {
       fs.mkdirSync(dir, { recursive: true });
       const endpoint = process.platform === 'win32' ? `\\\\.\\pipe\\pw-${id}` : path.posix.join(socketsDir(dataDir)!, 'browser', `pw-${id}.sock`);
       fs.writeFileSync(path.join(dir, 'browser@1'), JSON.stringify({ title: bindName(id), endpoint, browser: { browserName: 'chromium' } }));
-      const br = { tabs, on: null as unknown as TabEvents, closed: false };
+      const br = { tabs, on: null as unknown as TabEvents, closed: false, ended: 0 };
       browsers.set(id, br);
       return {
         /** `from`: the tab whose page opened it. */
@@ -94,6 +94,8 @@ export function world(o: { viewEveryMs?: number } = {}) {
         /** The browser ends, and its file with it. */
         ends() { fs.rmSync(dir, { recursive: true, force: true }); browsers.delete(id); br.on.gone(); },
         get closed() { return br.closed; },
+        /** How often the node closed the browser itself, for want of use. */
+        get ended() { return br.ended; },
       };
     },
     cleanup() { b.stop(); fs.rmSync(dataDir, { recursive: true, force: true }); },

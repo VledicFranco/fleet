@@ -332,7 +332,7 @@ test('ADR-040 §6: a session that joined a browser reports that browser\'s profi
     assert.deepEqual(patches, [{ browser: { profile: 'mail', join: 'host' }, browsing: null }]);
     assert.deepEqual(now.browser, { profile: null, join: 'host' });
     assert.match(now.appendSystemPrompt!, /^charter\n\nThis session has no browser of its own: .*«name-host» \(host\)/);
-    assert.deepEqual(w.b.server('guest', now.browser!).args.slice(1), ['--endpoint', 'fleet-host']);
+    assert.deepEqual(w.b.server('guest', now.browser!).args.slice(1, 3), ['--endpoint', 'fleet-host']);
     const a = tab('https://mail.example.com/');
     w.open('host', a);
     await w.b.tick();

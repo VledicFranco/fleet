@@ -19,6 +19,12 @@ const DRAWN_MS = 2000;
 const THEIRS_MS = 4000;
 /** Why no Enter of Fleet's is pressed behind words of the supervisor's, or Fleet's own (`Whose`): it would send somebody's, maybe half a sentence, with them (F12). What stands there then; and where nothing does. */
 const JOINED = 'somebody typed into its prompt box before anything said that it was taken: ';
+/**
+ * Why no yes is typed to a browser tool's question while the owner holds that browser (ADR-040): the hold is asked before a tool's question is drawn, so a
+ * question that stood there as they took over has passed it, and a yes would run the tool in the tab under their hand. A no goes in.
+ */
+export const BROWSER_HELD = 'The owner is using its browser themselves right now (they took it over in Fleet), and this asks to run a browser tool there: a yes waits until they hand the browser back. Answer it then; a no can be given now';
+const BROWSER_TOOL = /^mcp__playwright__/;
 const STANDS = `${JOINED}what stands there now has to be sent or cleared, in its terminal`, EMPTIED = `${JOINED}that box is empty now, and nothing says that Claude has it`;
 
 /** What it needs of its session, beside what a note does. */
@@ -33,6 +39,8 @@ export interface TypingSession extends NoteSession {
   over(): boolean;
   /** Whether a handoff takes `p` away, or another claude runs in its place: what was typed into `p`, or taken by it, goes on nowhere. */
   moved(p: PtyProcess | null): boolean;
+  /** Whether the owner holds the browser it works in now: its own, or the one it joined (the daemon knows; a session without one says no). */
+  browserHeld(): boolean;
   event(kind: string, data: Record<string, unknown>): void;
 }
 
@@ -48,7 +56,7 @@ export class Typing {
 
   constructor(private readonly s: TypingSession) {
     this.notes = new NoteGuard(s);
-    this.hers = new Hers({ questions: () => s.questions(), info: () => s.info(), notes: this.notes, look: () => this.settled(),
+    this.hers = new Hers({ questions: () => s.questions(), info: () => s.info(), notes: this.notes, look: () => this.settled(), held: (asked) => this.heldBrowser(asked),
       wait: (until, ms) => s.wait(until, ms), write: (data) => this.write(data, { human: true }), event: (kind) => s.event(kind, {}) });
   }
 
@@ -78,10 +86,17 @@ export class Typing {
     asked ??= this.s.info().pendingPermission ?? undefined;
     await this.settled(choice === 3);
     const refused = this.s.info().state === 'awaiting-permission' ? this.s.questions().refusesTyping(asked, Date.now(), choice === 3) : 'It asks for nothing now';
-    if (refused) throw new Error(refused);
+    const held = refused ?? (choice === 3 ? null : this.heldBrowser(asked));
+    if (held) throw new Error(held);
     this.write(answerKeys(choice, this.s.questions().screen?.options ?? []));
     this.s.questions().answer(choice !== 3, Date.now());
     this.lookLater();
+  }
+
+  /** Why no yes goes to the question `asked`, or to the one that stands there, now: a browser tool's, while the owner holds that browser. In the same step as the key. */
+  private heldBrowser(asked?: Asked): string | null {
+    const tools = [asked?.tool, this.s.info().pendingPermission?.tool];
+    return tools.some((t) => t !== undefined && BROWSER_TOOL.test(t)) && this.s.browserHeld() ? BROWSER_HELD : null;
   }
 
   /** Reads the screen, once a dialog whose hook came was drawn and the hook of one that was drawn could come. */

@@ -72,16 +72,23 @@ export function vaultUrlFor(hubUrl: string): string {
  * profile, an isolated one asked for, another session's): its tools are allowed without a question, as before ADR-040.
  * The one every session gets by itself is not: it is a way out to any site and in to this computer's own ports, so its
  * first use is asked as the session's permission mode says, like any other tool's, and the hook that waits for the
- * owner's hold is there either way.
+ * owner's hold is there either way. A browser that was asked for and cannot be made ready refuses the start; the one
+ * nobody asked for does not: the session starts without it, and `noBrowser` is told why (a worker's work, Lysica and a
+ * release's canary do not hang on a folder that would not empty).
  */
-export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser) => BrowserEntry, vaultUrl = '', browserAsked = false): ResolvedLaunch {
+export function resolveLaunch(x: LaunchExtras, browserServer: (b: SessionBrowser) => BrowserEntry, vaultUrl = '', browserAsked = false, noBrowser: (why: string) => void = () => {}): ResolvedLaunch {
   const out: ResolvedLaunch = { env: {} };
   // Claude Code keeps no copy of what a reader is given: no transcript, no pasted text, no history.
   if (x.sealed) return { env: { CLAUDE_CODE_SKIP_PROMPT_HISTORY: '1' }, sealed: true };
   const servers = { ...((x.mcpConfig as { mcpServers?: Record<string, unknown> } | undefined)?.mcpServers ?? {}) };
-  if (x.browser) { servers.playwright = browserServer(x.browser); out.holdHookS = HOLD_HOOK_TIMEOUT_S; }
+  if (x.browser) {
+    try { servers.playwright = browserServer(x.browser); out.holdHookS = HOLD_HOOK_TIMEOUT_S; } catch (e) {
+      if (browserAsked) throw e;
+      noBrowser(e instanceof Error ? e.message : String(e));
+    }
+  }
   if (Object.keys(servers).length) out.mcpConfig = { ...x.mcpConfig, mcpServers: servers };
-  const tools = [...(x.allowedTools ?? []), ...(x.browser && browserAsked ? ['mcp__playwright'] : [])];
+  const tools = [...(x.allowedTools ?? []), ...(servers.playwright && browserAsked ? ['mcp__playwright'] : [])];
   if (tools.length) out.allowedTools = [...new Set(tools)];
   const prompt = [x.appendSystemPrompt, x.vault ? vaultPrompt(x.vault.names) : ''].filter(Boolean).join('\n\n');
   if (prompt) out.appendSystemPrompt = prompt;
@@ -139,15 +146,20 @@ export function roomRefusal(role: SessionInfo['role'], sessions: Iterable<{ plac
   return live >= maxSessions ? `node session cap reached (${maxSessions})` : memory.refusal(role);
 }
 
+/** Why a start of the supervisor's is not let into a browser the owner has held. */
+export const JOIN_TOUCHED = 'the owner has used that session\'s browser themselves, so it may hold a login of theirs: only the owner starts a session in it';
+
 /**
  * Why a new session cannot start now, or null when it can. A login or a probe needs neither a logged-in account nor a free
  * place. Asked before a worktree's git works and again after it, in the same step as the start (N-7): the time git takes
  * lets in nothing the limits refuse by then. `settling`: the worktree being removed that its folder lies in.
  */
-export function spawnRefusal(p: Pick<SpawnParams, 'accountId' | 'role' | 'browser'>, o: {
+export function spawnRefusal(p: Pick<SpawnParams, 'accountId' | 'role' | 'browser' | 'by'>, o: {
   account: { name: string; status: string } | null; shuttingDown: boolean; noRoom: string | null; profileHeldBy?: string | null; settling?: string | null;
   /** Why the browser it asks to work in cannot be joined (ADR-040), in plain words. */
   joinRefused?: string | null;
+  /** The owner has held the browser it asks to work in since that session started: it may hold a login of theirs. */
+  joinTouched?: boolean;
 }): string | null {
   if (o.shuttingDown) return 'node is shutting down';
   if (!o.account) return `no account ${p.accountId}`;
@@ -156,6 +168,8 @@ export function spawnRefusal(p: Pick<SpawnParams, 'accountId' | 'role' | 'browse
     if (o.noRoom) return o.noRoom;
   }
   if (o.joinRefused) return o.joinRefused;
+  // Judged by the hub first, from what the node told it; here again by what the node itself knows, at the moment of the start: after a worktree's git, and while the node's link to that browser is lost and the hub is told nothing of it.
+  if (p.by === 'supervisor' && o.joinTouched) return JOIN_TOUCHED;
   if (o.profileHeldBy) return `browser profile ${p.browser?.profile} is in use by session ${o.profileHeldBy}`;
   if (o.settling) return `its folder is inside the worktree ${o.settling}, which is being removed`;
   return null;

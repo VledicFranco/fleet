@@ -28,6 +28,8 @@ test('that a session asks about another folder than its own is not written down:
   const asks = info('w', { state: 'gate', gate: 'trust', otherFolder: true });
   assert.deepEqual(savedSessions([s(asks)], new Map(), new Map()).map((x) => ['otherFolder' in x.info, x.info.state, x.info.gate]), [[false, 'gate', 'trust']]);
   assert.equal(asks.otherFolder, true, 'the live one keeps it');
+  // Nor what its browser shows (ADR-040): a node of a release before that field, started from this state after a rollback, would say it for ever.
+  assert.deepEqual(savedSessions([s(info('w', { browsing: { site: 'bank.example.com', held: true, touched: true } }))], new Map(), new Map()).map((x) => 'browsing' in x.info), [false]);
 });
 
 test('the limits a session went on after are saved with it, or not named at all: also of one that died on trial, those it knew as it died, since its conversation shows them', () => {

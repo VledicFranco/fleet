@@ -20,7 +20,7 @@ process.stdin.on('data', (d) => {
     const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
     fs.appendFileSync(process.env.STAND_IN_LOG, JSON.stringify({ pid: process.pid, cwd: process.cwd(), method: m.method, params: m.params }) + '\\n');
     if (m.method === 'initialize') say({ id: m.id, result: { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'stand-in', version: '0' } } });
-    else if (m.method === 'tools/call') say({ id: m.id, result: /broken/.test(m.params.arguments.url) ? { isError: true, content: [{ type: 'text', text: 'Error: net::ERR_CONNECTION_REFUSED\\nmore' }] } : { content: [{ type: 'text', text: 'Page URL: ' + m.params.arguments.url }] } });
+    else if (m.method === 'tools/call') say({ id: m.id, result: /broken/.test(m.params.arguments.url) ? { isError: true, content: [{ type: 'text', text: '### Error\\nError: net::ERR_CONNECTION_REFUSED\\nmore' }] } : { content: [{ type: 'text', text: 'Page URL: ' + m.params.arguments.url }] } });
   }
 });
 process.stdin.on('end', () => process.exit(0));
@@ -88,8 +88,8 @@ test('W-1 AC-1: browse <url> waits for its PreToolUse hooks, starts the playwrig
     await s.type('\r');
     await until('and a fourth', () => held.length === 4);
     answer({});
-    assert.equal(await said(4), 'Could not open http://127.0.0.1:1/broken: Error: net::ERR_CONNECTION_REFUSED');
-    assert.deepEqual(hooksFor('browse', 'PostToolUseFailure').filter((h) => h.body.hook_event_name === 'PostToolUseFailure').map((h) => [h.body.tool_name, h.body.error]), [['mcp__playwright__browser_navigate', 'Error: net::ERR_CONNECTION_REFUSED\nmore']]);
+    assert.equal(await said(4), 'Could not open http://127.0.0.1:1/broken: Error: net::ERR_CONNECTION_REFUSED more', 'the reason itself, not the heading over it');
+    assert.deepEqual(hooksFor('browse', 'PostToolUseFailure').filter((h) => h.body.hook_event_name === 'PostToolUseFailure').map((h) => [h.body.tool_name, h.body.error]), [['mcp__playwright__browser_navigate', '### Error\nError: net::ERR_CONNECTION_REFUSED\nmore']]);
     const all = asked();
     assert.deepEqual(all.map((m) => [m.pid, m.method, m.params?.arguments?.url]), [[pid, 'initialize', undefined], [pid, 'notifications/initialized', undefined], [pid, 'tools/call', 'http://127.0.0.1:1/first'], [pid, 'tools/call', 'http://127.0.0.1:1/second'], [pid, 'tools/call', 'http://127.0.0.1:1/broken']]);
     assert.equal(hooksFor('browse', 'PostToolUse').length, 2, 'neither the refused call nor the failed one tells PostToolUse');

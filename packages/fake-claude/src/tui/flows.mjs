@@ -159,7 +159,8 @@ async function doBrowse(url) {
   const r = await callTool('playwright', 'browser_navigate', { url });
   if (r.error) {
     await fireHook('PostToolUseFailure', { ...call, error: r.text });
-    return `Could not open ${url}: ${r.text.split('\n').find((l) => l.trim()) ?? ''}`;
+    // The reason itself, not the heading over it («### Error»): whoever reads a red run needs it.
+    return `Could not open ${url}: ${r.text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).slice(0, 3).join(' ').slice(0, 400)}`;
   }
   await fireHook('PostToolUse', { ...call, tool_response: [{ type: 'text', text: r.text }] });
   return `Opened ${url}`;

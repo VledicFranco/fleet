@@ -14,7 +14,7 @@ import { loadState, saveState } from '../store/index.ts';
 import { Daemon } from './daemon.ts';
 import { currentExtras } from './extras.ts';
 import { resolveLaunch } from './launch.ts';
-import { browserServer, playwrightCli } from '../browser/index.ts';
+import { browserServer, OUTPUT_MAX, playwrightCli } from '../browser/index.ts';
 import { savedSessions } from './saved.ts';
 
 const TOKEN = 'vault-token-that-must-not-leak';
@@ -98,7 +98,7 @@ test('a browser: playwright in the MCP config (a worker\'s only server), its pro
     const servers = mcpOf(w).mcpServers;
     assert.deepEqual(Object.keys(servers), ['playwright']);
     const profile = path.join(f.dataDir, 'browser-profiles', 'whatsapp');
-    assert.deepEqual(servers.playwright, { command: process.execPath, args: [playwrightCli(), '--user-data-dir', profile, '--browser', 'msedge', '--bind', `fleet-${info.id}`], env: { PWTEST_SERVER_REGISTRY: path.join(f.dataDir, 'sessions', info.id, 'browser'), ...(process.platform === 'win32' ? {} : { PWTEST_SOCKETS_DIR: path.join(f.dataDir, 'pw') }) } });
+    assert.deepEqual(servers.playwright, { command: process.execPath, args: [playwrightCli(), '--user-data-dir', profile, '--browser', 'msedge', '--bind', `fleet-${info.id}`, '--output-dir', path.join(f.dataDir, 'sessions', info.id, 'browser-out'), '--output-max-size', String(OUTPUT_MAX), '--file-paths', 'absolute'], env: { PWTEST_SERVER_REGISTRY: path.join(f.dataDir, 'sessions', info.id, 'browser'), ...(process.platform === 'win32' ? {} : { PWTEST_SOCKETS_DIR: path.join(f.dataDir, 'pw') }) } });
     assert.ok(fs.statSync(profile).isDirectory());
     if (process.platform !== 'win32') assert.equal(fs.statSync(profile).mode & 0o777, 0o700);
     assert.deepEqual(w.opts.args.slice(w.opts.args.indexOf('--allowedTools') + 1), ['mcp__playwright']);
@@ -106,7 +106,7 @@ test('a browser: playwright in the MCP config (a worker\'s only server), its pro
     await assert.rejects(f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', browser: { profile: 'WhatsApp' } }), /in use/, 'the same folder on Windows and macOS');
     const iso = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', browser: { profile: null } });
     assert.deepEqual(iso.browser, { profile: null });
-    assert.deepEqual(mcpOf(f.spawned[1]).mcpServers.playwright.args.slice(1), ['--isolated', '--headless', '--browser', 'msedge', '--bind', `fleet-${iso.id}`]);
+    assert.deepEqual(mcpOf(f.spawned[1]).mcpServers.playwright.args.slice(1), ['--isolated', '--headless', '--idle-timeout', '0', '--browser', 'msedge', '--bind', `fleet-${iso.id}`, '--output-dir', path.join(f.dataDir, 'sessions', iso.id, 'browser-out'), '--output-max-size', String(OUTPUT_MAX), '--file-paths', 'absolute']);
     // Stopped, it can be forgotten: its session folder goes, its profile stays.
     w.end(0);
     await tick();
@@ -204,7 +204,7 @@ test('the grant and the browser survive a node restart: state.json keeps them, t
     assert.throws(() => new ManagedSession(host, { ...ps.info }, back).start(true), /stub/);
     assert.equal(spawned[0].env.FLEET_VAULT_TOKEN, TOKEN);
     const mcp = JSON.parse(fs.readFileSync(argAfter(spawned[0].args, '--mcp-config'), 'utf8'));
-    assert.deepEqual(mcp.mcpServers.playwright.args, [playwrightCli(), '--user-data-dir', path.join(dir, 'browser-profiles', 'whatsapp'), '--bind', 'fleet-s1']);
+    assert.deepEqual(mcp.mcpServers.playwright.args, [playwrightCli(), '--user-data-dir', path.join(dir, 'browser-profiles', 'whatsapp'), '--bind', 'fleet-s1', '--output-dir', path.join(dir, 'sessions', 's1', 'browser-out'), '--output-max-size', String(OUTPUT_MAX), '--file-paths', 'absolute']);
     assert.ok(argAfter(spawned[0].args, '--append-system-prompt').includes('GITHUB_TOKEN'));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

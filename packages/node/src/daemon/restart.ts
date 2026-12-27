@@ -1,7 +1,9 @@
 // A session started again, on its own account (a revive, ADR-008) or on another account of this computer (a handoff,
 // RFC §4.6). Both take what the hub sends now over what the session was first started with: `relaunch` rebuilds the
 // supervisor's `fleet` MCP config, with the API token, and its allowedTools from it (launch.ts `launchExtras`), and
-// keeps the session's browser and vault. The daemon (daemon.ts) wires it through `RestartHost`.
+// keeps the session's browser and vault. One that works in another session's browser is started again whether or not
+// that session runs, or is still on this computer: its work goes on, with no browser until that one is open again
+// (ADR-040; only a new start is refused a browser to join that is not there). The daemon (daemon.ts) wires it through `RestartHost`.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import type { AccountInfo, RpcParams, SessionInfo } from '@fleet/protocol';
@@ -26,8 +28,6 @@ export interface RestartHost {
   /** Why this computer may not start one more session with this role now, or null (launch.ts `roomRefusal`). */
   noRoom(role: SessionInfo['role']): string | null;
   shuttingDown(): boolean;
-  /** Why the browser of that session cannot be worked in now (ADR-040), or null: asked for a session that joined one. */
-  joinRefused(join: string | undefined): string | null;
   /** What each session was started with, kept for its next start; a relaunch replaces a session's entry. */
   readonly extras: Map<string, LaunchExtras>;
   /** Starts the session's claude, going on in its last conversation that is there (conversation.ts); throws if it cannot start. `trusted`: ManagedSession.start. */
@@ -74,8 +74,7 @@ export class Restarts {
     const refused = reviveRefusal({
       info: s.info, accountName: acc.name, accountStatus: acc.status, shuttingDown: this.host.shuttingDown(), noRoom: this.host.noRoom(s.info.role), profileHeldBy,
     });
-    const noJoin = refused ?? this.host.joinRefused(s.info.browser?.join);
-    if (noJoin) throw new Error(noJoin);
+    if (refused) throw new Error(refused);
   }
 
   /**
@@ -128,8 +127,6 @@ export class Restarts {
     if (s.info.role !== 'worker' && s.info.role !== 'supervisor') throw new Error('only worker/supervisor sessions can be handed off');
     if (this.host.shuttingDown()) throw new Error('node is shutting down');
     const holder = profileHolder(ownProfile(s.info.browser), this.host.liveSessions(), s.id);
-    const noJoin = this.host.joinRefused(s.info.browser?.join);
-    if (noJoin) throw new Error(noJoin);
     if (holder) throw new Error(`browser profile ${s.info.browser?.profile} is in use by session ${holder.name}`);
     return to;
   }

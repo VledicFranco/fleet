@@ -5,11 +5,13 @@
 // From that: `SessionInfo.browsing` (the site in front, whether the owner holds it, and whether they ever did), pictures
 // and `view.state` while the hub watches, the owner's hand while they hold it, the page as text for the supervisor, and
 // the wait of the session's own browser tools while it is held. A running session that joined another's browser is
-// that browser's in all of it (join.ts: how it finds it). Nothing here outlives the daemon: a restart finds the
+// that browser's in all of it (join.ts: how it finds it). An isolated browser that no session called a tool in, and the
+// owner neither held nor watched, for an hour is closed (idle.ts). Nothing here outlives the daemon: a restart finds the
 // browsers again, and no longer knows that the owner held one.
 import { encodeViewFrame, siteOf, VIEW_FRAME_MAX, VIEW_HOLD_IDLE_MS, type HubToNode, type RpcResults, type SessionBrowser, type SessionInfo, type ViewInput, type ViewState } from '@fleet/protocol';
 import type { LaunchExtras } from '../session/index.ts';
 import { frontOf, pin, type Hold } from './held.ts';
+import { closeIdle } from './idle.ts';
 import { letGo, obey } from './input.ts';
 import { shareBrowser } from './join.ts';
 import { attachPlaywright } from './playwright.ts';
@@ -52,6 +54,8 @@ export interface BrowserSettings {
   attachBrowser?: Attach;
   /** In place of VIEW_EVERY_MS (a test's). */
   viewEveryMs?: number;
+  /** The clock an idle browser is judged by (a test's). */
+  now?: () => number;
 }
 
 export interface BrowsersHost {
@@ -75,6 +79,8 @@ interface Live {
   hand: Promise<void>;
   size: { width: number; height: number } | null;
   hold: Hold | null;
+  /** When it was last used: a browser tool called in it by any session, or the owner's hold, hand or watching (idle.ts). */
+  usedAt: number;
   /** Which tab's page opened each tab, where one did: a held tab that closes gives the hold back to the one it came from. */
   openers: Map<Tab, Tab>;
   /** When the last picture went, the newest one held back since, and the timer that sends it. */
@@ -106,11 +112,13 @@ export class SessionBrowsers {
   private readonly attach: Attach;
   private readonly sockets: string | null;
   private readonly every: number;
+  private readonly now: () => number;
 
   constructor(private readonly cfg: BrowserSettings, private readonly host: BrowsersHost) {
     this.attach = cfg.attachBrowser ?? attachPlaywright;
     this.sockets = socketsDir(cfg.dataDir);
     this.every = cfg.viewEveryMs ?? VIEW_EVERY_MS;
+    this.now = cfg.now ?? Date.now;
   }
 
   // ------------------------------------------------------------------ a start
@@ -127,7 +135,7 @@ export class SessionBrowsers {
     const was = info.browser ?? null;
     if (was?.profile !== reported?.profile || was?.join !== reported?.join || (was === null) !== (reported === null) || info.browsing) set({ browser: reported, browsing: null });
     if (!b) return x;
-    const prompt = b.join ? [x.appendSystemPrompt, joinPrompt({ id: b.join, name: joined?.name })].filter(Boolean).join('\n\n') : x.appendSystemPrompt;
+    const prompt = b.join ? [x.appendSystemPrompt, joinPrompt({ id: b.join, name: joined?.name, runs: this.find(b.join)?.running === true })].filter(Boolean).join('\n\n') : x.appendSystemPrompt;
     return { ...x, browser: b, ...(prompt ? { appendSystemPrompt: prompt } : {}) };
   }
 
@@ -144,6 +152,12 @@ export class SessionBrowsers {
     if (s.info.browser.join) return `session ${s.info.name} works in another session's browser itself: ask for that one (${s.info.browser.join})`;
     return null;
   }
+
+  /** Whether the owner has held the browser of session `hostId` since it started: it may hold a login of theirs, which no session of the supervisor's joins. */
+  ownerTouched(hostId: string | undefined): boolean { return hostId !== undefined && this.touched.has(hostId); }
+
+  /** Whether the owner holds the browser that session works in now: its own, or the one it joined (so the one a session that joined it holds, too). */
+  held(sessionId: string): boolean { return Boolean(this.liveOf(sessionId)?.hold); }
 
   // ------------------------------------------------------------------ following the browsers
   start(): void {
@@ -170,6 +184,7 @@ export class SessionBrowsers {
       const open = live.attached?.tabs() ?? [];
       live.tabs = [...live.tabs.filter((t) => open.includes(t)), ...open.filter((t) => !live.tabs.includes(t))];
       this.refresh(live);
+      closeIdle(live, { isolated: own.get(live.hostId)?.info.browser?.profile === null, watched: this.members(live.hostId).some((id) => this.watching.has(id)) }, this.now());
     }
     for (const s of sessions) {
       // A session whose browser is not open, or that does not run, says so, whatever it said before (a joiner that stopped or whose host ended, a record of the last run).
@@ -189,7 +204,7 @@ export class SessionBrowsers {
     const found = this.found(hostId);
     if (!found) return;
     this.attaching.add(hostId);
-    const live: Live = { hostId, attached: null, tabs: [], gone: false, cast: null, work: Promise.resolve(), hand: Promise.resolve(), size: null, hold: null, openers: new Map(), sent: 0, late: null, pace: null, said: new Map() };
+    const live: Live = { hostId, attached: null, tabs: [], gone: false, cast: null, work: Promise.resolve(), hand: Promise.resolve(), size: null, hold: null, usedAt: this.now(), openers: new Map(), sent: 0, late: null, pace: null, said: new Map() };
     const mine = () => this.lives.get(hostId) === live;
     const front = (tab: Tab, opener?: Tab) => {
       live.tabs = [...live.tabs.filter((t) => t !== tab), tab];
@@ -379,6 +394,7 @@ export class SessionBrowsers {
     // The tab the node has in front as the hold begins is the one the owner works in, and the browser may hold a login of theirs from now on.
     live.hold ??= { timer: null, waiters: new Set(), tab: live.tabs.at(-1) ?? null, down: new Set() };
     this.touched.add(live.hostId);
+    live.usedAt = this.now();
     this.renew(live);
     this.refresh(live);
     return { held: true };
@@ -410,6 +426,7 @@ export class SessionBrowsers {
    */
   async free(sessionId: string): Promise<object | null> {
     const live = this.liveOf(sessionId);
+    if (live) live.usedAt = this.now(); // a tool of the session's own or of one that joined: the browser is in use
     if (!live?.hold) return null;
     const freed = await new Promise<boolean>((done) => {
       const waiters = live.hold!.waiters;

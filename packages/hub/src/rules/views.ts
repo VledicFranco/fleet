@@ -1,12 +1,33 @@
 // A session's browser, watched, held, read and joined (W-1 and W-2, ADR-040), pure: which browser a session works in (its
 // own, or the one of the session it joined), why one cannot be watched, whether the owner holds it, whether the supervisor
 // may read what it shows (an isolated one unless the owner has had their hands in it; a named profile only once the
-// owner opened it to agents, as at spawn: vault.ts profileRefusal), and whether a new session may join one (the same
-// computer, a running session with a browser of its own; the supervisor only where she could have been given that browser).
-import type { Actor, SessionInfo } from '@fleet/protocol';
-import { profileRefusal, type ProfileRecord, type SpawnRefusal } from './vault.ts';
+// owner opened it to agents, as at spawn: vault.ts profileRefusal), whether a new session may join one (the same
+// computer, a running session with a browser of its own; anyone but the owner only where they could have been given that
+// browser and may act on its session, which holds no secret closed to agents: hostRefusal), whether one that joined is
+// started there again (rejoinRefusal), and that no yes starts a browser tool while the owner holds the browser.
+import type { Actor, SessionInfo, VaultEntry } from '@fleet/protocol';
+import { arbitrate } from './arbitration.ts';
+import { closedSecrets, profileRefusal, type ProfileChooser, type ProfileRecord, type SpawnRefusal } from './vault.ts';
 
 type Browsing = Pick<SessionInfo, 'id' | 'nodeId' | 'state' | 'browser' | 'browsing'>;
+/** A session whose browser another would work in. */
+type Host = Browsing & Pick<SessionInfo, 'role' | 'grant'>;
+
+/** What the hub knows of a session as someone asks to work in its browser. */
+export interface HostFacts {
+  /** The hub's record of a profile on that session's computer. */
+  record: (profile: string) => ProfileRecord | null;
+  /** What the owner calls the supervisor now. */
+  her: string;
+  /** The owner is at work in that session (Hub.humanIsActive). */
+  humanActive: boolean;
+  /** The owner lets the supervisor drive every worker (arbitration.ts DRIVE_ALL). */
+  driveAll: boolean;
+  /** The names of the vault secrets that session holds. */
+  held: readonly string[];
+  /** The vault's secrets as listed, or null while it is not open. */
+  entries: readonly VaultEntry[] | null;
+}
 
 /** What a page that asks to watch is told when it cannot (`view.error`), in the owner's words. */
 export const VIEW_GONE = 'This session is no longer there.';
@@ -25,6 +46,34 @@ export function browserHost<T extends Browsing>(s: T, find: (id: string) => T | 
 /** The owner holds the browser `s` works in, as its computer last said of it or of the session it joined. */
 export function browserHeld<T extends Browsing>(s: T, find: (id: string) => T | undefined): boolean {
   return Boolean(s.browsing?.held || browserHost(s, find)?.browsing?.held);
+}
+
+/** Which browser `s` works in, by the session it belongs to: the one it joined, else itself. */
+export const browserKey = (s: Pick<Browsing, 'id' | 'browser'>): string => s.browser?.join ?? s.id;
+
+/**
+ * The owner holds the browser `s` works in, as its computer says of any session in that browser: itself, the one it
+ * joined, or one that joined it. A hold is the owner at work in each of them (Hub.humanIsActive).
+ */
+export function browserHeldAmong(s: Browsing | undefined, all: Iterable<Browsing>): boolean {
+  if (!s) return false;
+  if (s.browsing?.held) return true;
+  const key = browserKey(s);
+  for (const x of all) if (x.browsing?.held && x.nodeId === s.nodeId && browserKey(x) === key) return true;
+  return false;
+}
+
+/** The tools of a session's browser, as Claude Code names them in what it asks. */
+const BROWSER_TOOL = 'mcp__playwright__';
+
+/**
+ * Why a yes is not given now to what `s` asks, or null: it asks for a browser tool while the owner holds its browser, and
+ * the tool would run under their hand (the hold is asked before the question is drawn, never after its answer). For every
+ * actor; a no (`no`) is always taken. A question the hub holds no words of names no tool: its computer decides that one.
+ */
+export function heldAnswerRefusal(actor: Actor, no: boolean, s: Browsing & Pick<SessionInfo, 'pendingPermission'>, all: Iterable<Browsing>): string | null {
+  if (no || !s.pendingPermission?.tool.startsWith(BROWSER_TOOL) || !browserHeldAmong(s, all)) return null;
+  return actor === 'human' ? 'You hold its browser: hand it back, then answer.' : 'The owner holds its browser: a yes to a browser tool waits until they hand it back; a no is taken';
 }
 
 /**
@@ -61,20 +110,52 @@ export function lookRefusal<T extends Browsing>(actor: Actor, s: T, find: (id: s
 }
 
 /**
+ * Whether `actor` may have a session work in the browser of `target`, at its start and when it is started again: the
+ * owner always. Anyone else only in a browser they could have been given (an isolated one the owner has not held since
+ * it opened, or a profile open to agents), of a session they may act on as arbitration judges every other act (the
+ * supervisor needs the drive grant, and never while the owner is at work there), which holds no vault secret the owner
+ * closed to agents: a login made with one may be open in that browser (503 while the vault is shut: which it holds cannot be told).
+ */
+export function hostRefusal(actor: Actor, target: Host, f: HostFacts): SpawnRefusal | null {
+  if (actor === 'human') return null;
+  const profile = target.browser?.profile ?? null;
+  if (profile === null && target.browsing?.touched) return { status: 403, error: 'the owner has had their hands in that session\'s browser, so it may hold a login of theirs: a helper there is theirs to start' };
+  if (profileRefusal(actor, profile, profile === null ? null : f.record(profile), f.her)) return { status: 403, error: `that session works in the browser profile ${profile}, which the owner has not opened to agents (${f.her} may join a session with a fresh browser)` };
+  const may = arbitrate(actor, target, f.humanActive, 'act', f.driveAll);
+  if (may.verdict === 'refuse') {
+    if (may.status === 409) return { status: 409, error: 'the owner is at work in that session: a helper in its browser waits until they are done' };
+    return { status: 403, error: `${f.her} may not act on that session (${may.reason}), and a helper in its browser acts in it: the owner starts one there, or gives ${f.her} that session to drive` };
+  }
+  if (!f.held.length) return null;
+  if (!f.entries) return { status: 503, error: 'that session holds vault secrets and the vault is not open, so whether one is closed to agents cannot be told: a helper in its browser is the owner\'s to start' };
+  const closed = closedSecrets(f.held, f.entries);
+  return closed.length ? { status: 403, error: `that session holds a secret closed to agents (${closed.join(', ')}), and its browser may be logged in with it: a helper there is the owner's to start` } : null;
+}
+
+/**
  * Whether a session started by `actor` on `nodeId` may work in the browser of `target` (`browser.join`, ADR-040): that
  * session is known (404), runs on the same computer, has not ended, has a browser and that browser is its own, and its
- * computer shares browsers (`views`) (409 each). The supervisor joins only a browser she could have been given: an
- * isolated one the owner has not held since it opened, or a profile open to agents (403); the owner any.
+ * computer shares browsers (`views`) (409 each). Then whether `actor` may work there at all: hostRefusal.
  */
-export function joinRefusal(actor: Actor, target: Browsing | undefined, nodeId: string, views: boolean, record: (profile: string) => ProfileRecord | null, her: string): SpawnRefusal | null {
+export function joinRefusal(actor: Actor, target: Host | undefined, nodeId: string, views: boolean, f: HostFacts): SpawnRefusal | null {
   if (!target) return { status: 404, error: 'there is no such session to join' };
   if (target.nodeId !== nodeId) return { status: 409, error: 'a session joins the browser of one on its own computer, and that session runs on another' };
   if (target.state === 'exited') return { status: 409, error: 'that session has ended, and its browser with it' };
   if (!target.browser) return { status: 409, error: 'that session has no browser to join' };
   if (target.browser.join !== undefined) return { status: 409, error: `that session works in the browser of session ${target.browser.join}: join that one` };
   if (!views) return { status: 409, error: 'the Fleet on that computer is too old for two sessions to share a browser: update it' };
-  const profile = target.browser.profile;
-  if (profile === null) return actor !== 'human' && target.browsing?.touched ? { status: 403, error: 'the owner has had their hands in that session\'s browser, so it may hold a login of theirs: a helper there is theirs to start' } : null;
-  if (!profileRefusal(actor, profile, record(profile), her)) return null;
-  return { status: 403, error: `that session works in the browser profile ${profile}, which the owner has not opened to agents (${her} may join a session with a fresh browser)` };
+  return hostRefusal(actor, target, f);
+}
+
+/**
+ * Whether `actor` may start a session again (a handoff, a rotation) that joined the browser of `host`: judged as its
+ * start was (hostRefusal), so what changed since counts: the owner's hands in that browser, a grant taken back, a
+ * profile or a secret closed. The owner always; the hub itself (`system`) one the owner put there (`chosenBy`; no
+ * record counts as the supervisor's). Where the session it joined is gone, has ended or has no browser, it starts
+ * without one to join: nothing of anyone's is there to reach.
+ */
+export function rejoinRefusal(actor: Actor, chosenBy: ProfileChooser | null, host: Host | undefined, f: HostFacts): SpawnRefusal | null {
+  if (actor === 'human' || (actor === 'system' && chosenBy === 'human')) return null;
+  if (!host || host.state === 'exited' || !host.browser || host.browser.join !== undefined) return null;
+  return hostRefusal(actor, host, f);
 }

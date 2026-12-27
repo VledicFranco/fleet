@@ -66,6 +66,7 @@ export interface Parts {
 
 export function hubFeatures(hub: Hub, parts: Parts = {}): Feature[] {
   const { memory = { feed: null }, tasks = null, vault = NO_VAULT, plugins = NO_PLUGINS, events = NO_EVENTS, cards = null, cuts = null, rules = null, idle = NO_IDLE } = parts;
+  hub.vaultEntries = () => vault.vault?.list() ?? null; // what a session holds is judged by it (fleet/hosts.ts)
   const lysica: NonNullable<Parts['lysica']> = parts.lysica ?? NO_LYSICA;
   const datastores: NonNullable<Parts['datastores']> = parts.datastores ?? NO_DATASTORES;
   let unfollow = (): void => {};

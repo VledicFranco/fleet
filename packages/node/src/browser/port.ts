@@ -44,6 +44,8 @@ export interface Attached {
   tabs(): Tab[];
   /** Lets go of it. The browser and its session's tools go on. */
   close(): Promise<void>;
+  /** Closes the browser itself, as its own server does one nobody used: its pages and what it was logged in to end; the session's next browser tool opens a new one. */
+  end(): Promise<void>;
 }
 
 export type Attach = (found: Found, on: TabEvents) => Promise<Attached>;

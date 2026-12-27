@@ -11,11 +11,12 @@ import type { PersistedSession } from '../store/index.ts';
 /**
  * Without the question it waits with, nor the picture of its screen: what a yes would allow, and what a tool was given before and after it,
  * can be a password typed into a page (ADR-010 §4). Nor that it asks about another folder than its own (`otherFolder`): a node of a release from before
- * that field would never take it back. What resumes asks anew and draws a new screen.
+ * that field would never take it back. Nor what its browser shows and whether the owner holds it (`browsing`), for the same reason: a browser ends with the run.
+ * What resumes asks anew and draws a new screen.
  */
 function unseen(r: PersistedSession): PersistedSession {
-  if (!r.info.pendingPermission && !r.info.preview && r.info.otherFolder === undefined) return r;
-  const { otherFolder: _, ...info } = r.info;
+  if (!r.info.pendingPermission && !r.info.preview && r.info.otherFolder === undefined && r.info.browsing === undefined) return r;
+  const { otherFolder: _, browsing: __, ...info } = r.info;
   return { ...r, info: { ...info, pendingPermission: null, preview: '' } };
 }
 

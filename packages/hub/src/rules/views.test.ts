@@ -1,15 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SessionInfo } from '@fleet/protocol';
-import { browserAsked, browserHeld, browserHost, browserTouched, joinRefusal, lookRefusal, profileHolder, profilesUsed, toolIntegrity, VIEW_GONE, VIEW_NO_BROWSER, VIEW_OLD_NODE, viewRefusal, type ProfileRecord } from './index.ts';
+import { browserAsked, browserHeld, browserHeldAmong, browserHost, browserKey, browserTouched, heldAnswerRefusal, hostRefusal, joinRefusal, lookRefusal, profileHolder, profilesUsed, rejoinRefusal, toolIntegrity, VIEW_GONE, VIEW_NO_BROWSER, VIEW_OLD_NODE, viewRefusal, type HostFacts, type ProfileRecord } from './index.ts';
 
-type S = Pick<SessionInfo, 'id' | 'nodeId' | 'state' | 'browser' | 'browsing'>;
-const s = (id: string, more: Partial<S> = {}): S => ({ id, nodeId: 'n1', state: 'idle', browser: { profile: null }, ...more });
+type S = Pick<SessionInfo, 'id' | 'nodeId' | 'state' | 'browser' | 'browsing' | 'role' | 'grant' | 'pendingPermission'>;
+const s = (id: string, more: Partial<S> = {}): S => ({ id, nodeId: 'n1', state: 'idle', browser: { profile: null }, role: 'worker', grant: 'drive', ...more });
 const among = (...all: S[]) => (id: string) => all.find((x) => x.id === id);
 const records = (...open: Array<[string, boolean]>) => (profile: string): ProfileRecord | null => {
   const r = open.find(([name]) => name === profile);
   return r ? { nodeId: 'n1', name: r[0], agents: r[1] } : null;
 };
+/** What the hub knows of a session to join: nobody at work there, no secret held, the vault open, unless `more` says so. */
+const facts = (more: Partial<HostFacts> = {}, ...open: Array<[string, boolean]>): HostFacts => ({ record: records(...open), her: 'Lysica', humanActive: false, driveAll: false, held: [], entries: [], ...more });
+const secret = (name: string, agents: boolean) => ({ name, note: '', agents, updatedAt: '2027-01-01T00:00:00.000Z' });
 
 test('ADR-040 §6: a spawn asks to join a browser with {profile: null, join}; a profile of its own beside it, or a join that is no id, is 400', () => {
   assert.deepEqual(browserAsked({ profile: null, join: 's1' }), { browser: { profile: null, join: 's1' } });
@@ -22,7 +25,7 @@ test('ADR-040 §6: a spawn asks to join a browser with {profile: null, join}; a 
 
 test('ADR-040 §6: a session joins the browser of a running session on its own computer that has one of its own, where that computer shares browsers', () => {
   const join = (target: S | undefined, o: { actor?: 'human' | 'supervisor'; node?: string; views?: boolean; open?: Array<[string, boolean]> } = {}) =>
-    joinRefusal(o.actor ?? 'human', target, o.node ?? 'n1', o.views ?? true, records(...(o.open ?? [])), 'Lysica');
+    joinRefusal(o.actor ?? 'human', target, o.node ?? 'n1', o.views ?? true, facts({}, ...(o.open ?? [])));
   assert.equal(join(s('h')), null);
   assert.equal(join(s('h', { state: 'busy', browser: { profile: 'gmail' } })), null, 'the owner joins any, a closed profile too');
   assert.deepEqual([join(undefined)?.status, join(undefined)?.error], [404, 'there is no such session to join']);
@@ -35,15 +38,84 @@ test('ADR-040 §6: a session joins the browser of a running session on its own c
   for (const refused of [join(s('h'), { node: 'n2' }), join(s('h', { state: 'exited' })), join(s('h', { browser: null })), join(s('j', { browser: { profile: null, join: 'h' } })), join(s('h'), { views: false })]) assert.equal(refused?.status, 409);
 });
 
-test('ADR-040 §6: the supervisor joins only a browser she could have been given: an isolated one, or a profile the owner opened to agents', () => {
-  const hers = (target: S, ...open: Array<[string, boolean]>) => joinRefusal('supervisor', target, 'n1', true, records(...open), 'Mira');
-  assert.equal(hers(s('h')), null, 'an isolated one');
+test('ADR-040 §6: the supervisor joins only a browser she could have been given, an isolated one or a profile the owner opened to agents, of a session she may act on', () => {
+  const hers = (target: S, ...open: Array<[string, boolean]>) => joinRefusal('supervisor', target, 'n1', true, facts({ her: 'Mira' }, ...open));
+  assert.equal(hers(s('h')), null, 'an isolated one, of a session she drives');
   assert.equal(hers(s('h', { browser: { profile: 'gmail' } }), ['gmail', true]), null, 'a profile open to agents');
   const closed = hers(s('h', { browser: { profile: 'gmail' } }), ['gmail', false]);
   assert.deepEqual([closed?.status, closed?.error], [403, 'that session works in the browser profile gmail, which the owner has not opened to agents (Mira may join a session with a fresh browser)']);
   assert.equal(hers(s('h', { browser: { profile: 'gmail' } }))?.status, 403, 'a profile the hub has no record of is closed');
   // What is wrong with the session is said before whether she may: a 409 tells her nothing of a profile.
-  assert.equal(joinRefusal('supervisor', s('h', { state: 'exited', browser: { profile: 'gmail' } }), 'n1', true, records(), 'Mira')?.status, 409);
+  assert.equal(joinRefusal('supervisor', s('h', { state: 'exited', browser: { profile: 'gmail' } }), 'n1', true, facts())?.status, 409);
+});
+
+test('ADR-040 §6: a helper in a session\'s browser acts in that session: the supervisor starts none where she may only observe, where the owner is at work, or on a login session', () => {
+  const observed = joinRefusal('supervisor', s('h', { grant: 'observe' }), 'n1', true, facts({ her: 'Mira' }));
+  assert.deepEqual([observed?.status, observed?.error], [403, 'Mira may not act on that session (session grant is observe-only), and a helper in its browser acts in it: the owner starts one there, or gives Mira that session to drive']);
+  assert.equal(joinRefusal('supervisor', s('h', { grant: 'observe', browser: { profile: 'gmail' } }), 'n1', true, facts({}, ['gmail', true]))?.status, 403, 'an open profile is no grant to act there');
+  assert.equal(joinRefusal('supervisor', s('h', { grant: 'observe' }), 'n1', true, facts({ driveAll: true })), null, 'the owner lets her drive every worker');
+  assert.equal(joinRefusal('supervisor', s('h', { role: 'login' }), 'n1', true, facts({ driveAll: true }))?.status, 403);
+  const busy = joinRefusal('supervisor', s('h'), 'n1', true, facts({ humanActive: true }));
+  assert.deepEqual([busy?.status, busy?.error], [409, 'the owner is at work in that session: a helper in its browser waits until they are done']);
+  for (const f of [facts(), facts({ humanActive: true }), facts({ held: ['bank'], entries: null })]) assert.equal(joinRefusal('human', s('h', { grant: 'observe' }), 'n1', true, f), null, 'the owner joins any');
+});
+
+test('ADR-040 §6: nobody but the owner starts a helper into the browser of a session that holds a secret closed to agents, nor while the vault is shut and that cannot be told', () => {
+  const holds = (f: Partial<HostFacts>, actor: 'supervisor' | 'system' = 'supervisor') => hostRefusal(actor, s('h'), facts(f));
+  const closed = holds({ held: ['bank', 'mail', 'bank'], entries: [secret('bank', false), secret('mail', true)] });
+  assert.deepEqual([closed?.status, closed?.error], [403, 'that session holds a secret closed to agents (bank), and its browser may be logged in with it: a helper there is the owner\'s to start']);
+  assert.equal(holds({ held: ['mail'], entries: [secret('bank', false), secret('mail', true)] }), null, 'the one it holds is open to agents');
+  assert.equal(holds({ held: ['gone'], entries: [] }), null, 'a name no longer in the vault is not held');
+  const shut = holds({ held: ['mail'], entries: null });
+  assert.deepEqual([shut?.status, /the vault is not open/.test(shut!.error)], [503, true]);
+  assert.equal(holds({ held: [], entries: null }), null, 'a session that holds none needs no vault');
+  assert.equal(holds({ held: ['bank'], entries: [secret('bank', false)] }, 'system')?.status, 403, 'the hub itself neither');
+});
+
+test('ADR-040 §6: a session that joined a browser is started again there only as its start would be judged now; where the one it joined is gone or has ended it starts without that browser', () => {
+  const touched = s('h', { browsing: { site: 'bank.example', held: false, touched: true } });
+  const again = (actor: 'human' | 'supervisor' | 'system', host: S | undefined, by: 'human' | 'supervisor' | null = 'supervisor', f: Partial<HostFacts> = {}) => rejoinRefusal(actor, by, host, facts(f));
+  assert.deepEqual([again('supervisor', touched)?.status, again('supervisor', touched)?.error], [403, 'the owner has had their hands in that session\'s browser, so it may hold a login of theirs: a helper there is theirs to start']);
+  assert.equal(again('supervisor', s('h', { grant: 'observe' }))?.status, 403, 'a grant taken back since');
+  assert.equal(again('supervisor', s('h'), 'supervisor', { held: ['bank'], entries: [secret('bank', false)] })?.status, 403, 'a secret closed since');
+  assert.equal(again('supervisor', s('h', { browser: { profile: 'gmail' } }))?.status, 403, 'a profile closed since');
+  assert.equal(again('supervisor', s('h'), 'supervisor', { humanActive: true })?.status, 409);
+  assert.equal(again('supervisor', s('h')), null, 'nothing changed');
+  assert.equal(again('supervisor', touched, 'human')?.status, 403, 'who put it there does not open that browser to her');
+  // The hub itself (a rotation): one the owner put there goes on; one of the supervisor's, or of nobody on record, is judged.
+  assert.equal(again('system', touched, 'human'), null);
+  assert.equal(again('system', touched, 'supervisor')?.status, 403);
+  assert.equal(again('system', touched, null)?.status, 403, 'no record counts as hers');
+  assert.equal(again('system', s('h', { grant: 'observe' }), 'supervisor'), null, 'arbitration is of her own acts');
+  assert.equal(again('human', touched, null), null, 'the owner always');
+  // Nothing of anyone's is left to reach: it starts, and finds no browser to join.
+  for (const gone of [undefined, s('h', { state: 'exited', browsing: { site: null, held: false, touched: true } }), s('h', { browser: null, grant: 'observe' })]) assert.equal(again('supervisor', gone), null);
+});
+
+test('ADR-040: the owner holds a browser in every session that works in it: the one it belongs to and each that joined it, on that computer alone', () => {
+  const host = s('h'), a = s('a', { browser: { profile: null, join: 'h' } }), b = s('b', { browser: { profile: null, join: 'h' } }), other = s('o');
+  assert.deepEqual([host, a, b, other].map(browserKey), ['h', 'h', 'h', 'o']);
+  const heldBy = (holder: S) => { const all = [host, a, b, other].map((x) => (x.id === holder.id ? { ...x, browsing: { site: null, held: true } } : x)); return all.map((x) => browserHeldAmong(x, all)); };
+  assert.deepEqual(heldBy(host), [true, true, true, false], 'held as its own session says');
+  assert.deepEqual(heldBy(a), [true, true, true, false], 'held as one that joined it says');
+  assert.deepEqual(heldBy(other), [false, false, false, true]);
+  assert.equal(browserHeldAmong(s('h', { nodeId: 'n2' }), [s('x', { browser: { profile: null, join: 'h' }, browsing: { site: null, held: true } })]), false, 'another computer\'s');
+  assert.equal(browserHeldAmong(host, [host, a, { ...b, browsing: { site: 'example.com', held: false, touched: true } }]), false, 'held once, and handed back');
+  assert.equal(browserHeldAmong(undefined, [host]), false);
+});
+
+test('ADR-040: while the owner holds a browser nobody says yes to a browser tool that asks in it, the owner neither; a no is taken, and so is a yes to any other tool', () => {
+  const click = { tool: 'mcp__playwright__browser_click', summary: 'click Submit' };
+  const held = s('h', { state: 'awaiting-permission', pendingPermission: click, browsing: { site: 'bank.example', held: true } });
+  assert.equal(heldAnswerRefusal('human', false, held, [held]), 'You hold its browser: hand it back, then answer.');
+  assert.equal(heldAnswerRefusal('supervisor', false, held, [held]), 'The owner holds its browser: a yes to a browser tool waits until they hand it back; a no is taken');
+  assert.equal(heldAnswerRefusal('human', true, held, [held]), null, 'a no');
+  assert.equal(heldAnswerRefusal('human', false, { ...held, pendingPermission: { tool: 'Bash', summary: 'ls' } }, [held]), null, 'another tool does not touch the page');
+  assert.equal(heldAnswerRefusal('human', false, { ...held, browsing: { site: 'bank.example', held: false } }, []), null, 'handed back');
+  assert.equal(heldAnswerRefusal('human', false, { ...held, pendingPermission: undefined }, [held]), null, 'a question without words names no tool');
+  // One that joined the held browser asks: its tool would run in the same tabs.
+  const joiner = s('j', { state: 'awaiting-permission', pendingPermission: click, browser: { profile: null, join: 'h' } });
+  assert.equal(heldAnswerRefusal('human', false, joiner, [held, joiner]), 'You hold its browser: hand it back, then answer.');
 });
 
 test('ADR-040 §6: a session that joined a browser holds no profile: the one it joined does, for a spawn, a handoff and the list of profiles', () => {
@@ -84,17 +156,17 @@ test('ADR-040 §6, §7: an isolated browser the owner has had their hands in may
   assert.equal(lookRefusal('supervisor', joiner, find, records(), 'Lysica')?.status, 403, 'through a session that joined it');
   assert.equal(lookRefusal('supervisor', s('j', { browser: { profile: null, join: 'h' }, browsing: touched }), among(), records(), 'Lysica')?.status, 403, 'as the joiner itself says, where its host is not known');
   assert.equal(lookRefusal('system', host, find, records(), 'Lysica')?.status, 403, 'nobody but the owner');
-  const join = joinRefusal('supervisor', host, 'n1', true, records(), 'Lysica');
+  const join = joinRefusal('supervisor', host, 'n1', true, facts());
   assert.deepEqual([join?.status, join?.error], [403, 'the owner has had their hands in that session\'s browser, so it may hold a login of theirs: a helper there is theirs to start']);
   assert.equal(lookRefusal('human', host, find, records(), 'Lysica'), null);
   assert.equal(lookRefusal('human', joiner, find, records(), 'Lysica'), null);
-  assert.equal(joinRefusal('human', host, 'n1', true, records(), 'Lysica'), null, 'the owner may still add an agent to it');
+  assert.equal(joinRefusal('human', host, 'n1', true, facts()), null, 'the owner may still add an agent to it');
   // A browser that closed and opened anew is not touched: an isolated one kept nothing.
   assert.equal(lookRefusal('supervisor', s('h', { browsing: { site: null, held: false } }), find, records(), 'Lysica'), null);
   // A named profile: its record decides, touched or not.
   const named = s('p', { browser: { profile: 'gmail' }, browsing: touched });
   assert.equal(lookRefusal('supervisor', named, among(named), records(['gmail', true]), 'Lysica'), null);
-  assert.equal(joinRefusal('supervisor', named, 'n1', true, records(['gmail', true]), 'Lysica'), null);
+  assert.equal(joinRefusal('supervisor', named, 'n1', true, facts({}, ['gmail', true])), null);
   assert.equal(lookRefusal('supervisor', named, among(named), records(['gmail', false]), 'Lysica')?.status, 403);
 });
 

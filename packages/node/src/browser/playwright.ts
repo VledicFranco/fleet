@@ -25,7 +25,7 @@ interface PwPage {
   goForward(o?: { timeout?: number }): Promise<unknown>;
   reload(o?: { timeout?: number }): Promise<unknown>;
 }
-interface PwContext { pages(): PwPage[]; on(event: 'page', fn: (page: PwPage) => void): void }
+interface PwContext { pages(): PwPage[]; on(event: 'page', fn: (page: PwPage) => void): void; close(): Promise<void> }
 interface PwBrowser { contexts(): PwContext[]; on(event: 'disconnected', fn: () => void): void; close(): Promise<void> }
 type PwTypes = Record<'chromium' | 'firefox' | 'webkit', { connect(endpoint: string, o?: { timeout?: number }): Promise<PwBrowser> }>;
 
@@ -88,5 +88,6 @@ export const attachPlaywright: Attach = async (found, on: TabEvents): Promise<At
   });
   browser.on('disconnected', () => on.gone());
   open();
-  return { tabs: open, close: () => browser.close() };
+  // Closing the context its server works in is what that server's own idle timer does: the server then ends the browser, and starts one at its next tool call.
+  return { tabs: open, close: () => browser.close(), end: async () => { await Promise.all(browser.contexts().map((c) => c.close())); } };
 };

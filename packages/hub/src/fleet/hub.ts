@@ -3,15 +3,16 @@
 // node links (nodes.ts) and the browsers' terminal relay (relay.ts); the rules it applies are in rules/.
 import { EventEmitter } from 'node:events';
 import type { WebSocket } from 'ws';
-import { typedKeys, type AccountInfo, type NodeInfo, type SessionInfo, type FleetEvent, type NewFleetEvent, type HubToBrowser, type FleetState, type RpcMethod, type RpcParams, type RpcResults, type Actor, type Suggestion, type DigestAsk } from '@fleet/protocol';
+import { typedKeys, type VaultEntry, type AccountInfo, type NodeInfo, type SessionInfo, type FleetEvent, type NewFleetEvent, type HubToBrowser, type FleetState, type RpcMethod, type RpcParams, type RpcResults, type Actor, type Suggestion, type DigestAsk } from '@fleet/protocol';
 import type { Db } from '../store/index.ts';
 import { SessionDomains } from '../domains/index.ts';
 import { HttpError } from '../errors.ts';
 import { LYSICA_NAME } from '../lysica/index.ts';
-import { NODE_DRAIN_MS, pickAccount, profileHolder, profileKey, relaunchRefusal, typingHoldsRelease, type SpawnRefusal } from '../rules/index.ts';
+import { browserHeldAmong, NODE_DRAIN_MS, pickAccount, profileHolder, typingHoldsRelease, type SpawnRefusal } from '../rules/index.ts';
 import { SupervisorBudget } from './budget.ts';
 import { AccountCaps } from './caps.ts';
 import type { HubConfig } from './config.ts';
+import { relaunchRefused } from './hosts.ts';
 import { readSent, SENT, SentPrompts } from './prompts.ts';
 import { Recall } from './recall.ts';
 import { Rotation } from './rotation.ts';
@@ -64,6 +65,8 @@ export class Hub {
   digestFor: (nodeId: string, ask: DigestAsk) => string | null = () => null;
   /** Why a prompt must not be typed into this session now (the keeper sets it while Lysica restarts), or null. */
   submitRefusal: (s: SessionInfo) => string | null = () => null;
+  /** The vault's secrets as listed (api/features.ts sets it), or null while it is not open: which of those a session holds are closed to agents. */
+  vaultEntries: () => readonly VaultEntry[] | null = () => null;
   private readonly humanActive = new Map<string, number>();
   /** When the owner last typed into each session's terminal (keystrokes, not a prompt sent whole): typingHoldsRelease, api/marks.ts. */
   readonly terminalTyped = new Map<string, number>();
@@ -216,8 +219,9 @@ export class Hub {
     }
     return sent;
   }
-  /** The owner typed in this session within humanActiveMs; right after a hand-over, every session counts (unknown). */
+  /** The owner typed in this session within humanActiveMs, or holds the browser it works in (ADR-040); right after a hand-over, every session counts (unknown). */
   humanIsActive(sessionId: string): boolean {
+    if (browserHeldAmong(this.sessions.get(sessionId), this.sessions.values())) return true;
     return Date.now() - Math.max(this.humanActive.get(sessionId) ?? 0, this.activatedAt) < this.cfg.humanActiveMs;
   }
 
@@ -442,17 +446,8 @@ export class Hub {
     return pickAccount(this.accounts.values(), nodeId, [...exclude, ...this.fullAccounts()]);
   }
 
-  /**
-   * Why `actor` may not relaunch this session on its browser profile (ADR-010 §7), or null: a handoff relaunches it, an
-   * exited one too. The supervisor only onto a profile the owner opened to agents, as at spawn; the hub itself (a
-   * rotation, the keeper's move) onto one the owner chose for the session, or one open to agents. A live session keeps
-   * running: this only decides whether it is started again there.
-   */
-  relaunchRefused(s: SessionInfo, actor: Actor): SpawnRefusal | null {
-    const profile = s.browser?.profile ?? null;
-    if (profile === null) return null;
-    return relaunchRefusal(actor, this.db.profiles.chosenBy(s.id), profile, this.db.profiles.get(s.nodeId, profileKey(profile)), this.commander());
-  }
+  /** Why `actor` may not start this session again on its browser profile or in the browser it joined, or null (hosts.ts). */
+  relaunchRefused(s: SessionInfo, actor: Actor): SpawnRefusal | null { return relaunchRefused(this, s, actor); }
 
   async handoff(sessionId: string, toAccountId: string | undefined, actor: Actor): Promise<SessionInfo> {
     // Every refusal before the node is asked is `unsent`: nothing was started (the supervisor's budget gives its start back).

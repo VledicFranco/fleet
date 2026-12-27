@@ -133,7 +133,10 @@ export const SpawnParams = z.object({
    * to whoever asked for it, its chooser and its budget alone.
    */
   spawnId: SpawnId.optional(),
-  /** Whose words `prompt` is, where they are the supervisor's, as in `session.submit`: typed only into a prompt box the node sees (A-23). */
+  /**
+   * Whose start this is, where it is the supervisor's, with or without a `prompt`: her words are typed only into a prompt box the
+   * node sees (A-23, as in `session.submit`), and the node lets her start into no browser the owner has held (ADR-040 §6).
+   */
   by: z.literal('supervisor').optional(),
   /**
    * Vault secrets granted to the session (ADR-010): the node puts `token` and the vault's URL, built from the hub

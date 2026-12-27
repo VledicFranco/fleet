@@ -212,6 +212,8 @@ export interface RestartFacts {
   handingOff?: boolean;
   /** It started on a new account, whose folder-trust question Fleet answers once (lost if the node restarts first). */
   autoTrust?: boolean;
+  /** The owner holds the browser it works in now: its own, or one it shares with a session that joined (ADR-040). A hold ends by itself three minutes after their last move. */
+  browserHeld?: boolean;
 }
 
 /** After a state change, how long a session must stay as it is to count as between turns (a queued prompt goes in). */
@@ -225,13 +227,15 @@ export const ROTATE_GRACE_MS = 60_000;
  * way would be cut, a login or a usage probe cannot be resumed, and a prompt being typed (input within `humanActiveMs`,
  * the hub's "the owner is typing" window) would be lost. An account rotation would be cut too: the handoff, the new
  * account's start and its trust question, and the moment between running out and the hub's handoff. And a turn that
- * ended under SETTLE_MS ago may have a prompt queued behind it.
+ * ended under SETTLE_MS ago may have a prompt queued behind it. And the owner's hand in its browser is the owner at work
+ * there as much as their keys in its terminal: a restart would end an isolated browser with the login they are typing.
  */
 export function restartBlocker(s: Pick<SessionInfo, 'name' | 'role' | 'state'> & Partial<Pick<SessionInfo, 'autoRotate' | 'gate'>>, running: boolean, typedAgoMs = Infinity, humanActiveMs = 0, f: RestartFacts = {}): string | null {
   if (f.handingOff) return `${s.name} (switching accounts)`;
   if (!running && s.state !== 'spawning') return null;
   // Someone is typing the next prompt into it: a restart would lose what is not sent yet (the owner wins).
   if (typedAgoMs < humanActiveMs) return `${s.name} (being typed in)`;
+  if (f.browserHeld) return `${s.name} (you hold its browser)`;
   if (s.role === 'login') return `${s.name} (a login)`;
   if (s.role === 'probe') return `${s.name} (a short check of Fleet\'s own)`;
   if (s.state === 'busy') return `${s.name} (working)`;

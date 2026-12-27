@@ -21,10 +21,11 @@ const until = async (ok: () => boolean, ms = 10_000) => {
 function node(over: { prepare?: () => Promise<void>; keeper?: boolean; answers?: SwitchAnswer[]; answerAfterMs?: number } = {}) {
   const events: Array<[string, Record<string, unknown>]> = [];
   const switched: string[] = [];
-  const session = { get base() { return this.info; }, info: { name: 'builder', role: 'worker', state: 'busy' } as Record<string, unknown>, pty: {}, lastHumanInputAt: 0, stateChangedAt: 0, handingOff: false, trust: { given: false } };
+  const session = { id: 's1', get base() { return this.info; }, info: { name: 'builder', role: 'worker', state: 'busy' } as Record<string, unknown>, pty: {}, lastHumanInputAt: 0, stateChangedAt: 0, handingOff: false, trust: { given: false } };
   const asked: string[] = [];
   const starting: string[] = [];
   const removing: string[] = [];
+  const held = new Set<string>();
   const keeper: KeeperPort = {
     prepare: over.prepare ?? (async () => undefined),
     switchTo: async (r) => { asked.push(r); if (over.answerAfterMs) await sleep(over.answerAfterMs); return over.answers?.shift() ?? { ok: true }; },
@@ -37,10 +38,11 @@ function node(over: { prepare?: () => Promise<void>; keeper?: boolean; answers?:
     sessions: () => [session as unknown as ManagedSession],
     starting: () => starting,
     removing: () => removing,
+    browserHeld: (id) => held.has(id),
     shuttingDown: () => false,
     event: (kind, data) => { events.push([kind, data]); },
   };
-  return { u: new Updater(host), events, switched, asked, session, starting, removing, kinds: () => events.map(([k]) => k) };
+  return { u: new Updater(host), events, switched, asked, session, starting, removing, held, kinds: () => events.map(([k]) => k) };
 }
 
 test('an update waits for the turn to end, then switches', async () => {
@@ -93,6 +95,20 @@ test('N-7: an update waits for a removed session\'s worktree that git is still r
   await sleep(700);
   assert.deepEqual(n.switched, [], 'still being removed: no switch');
   n.removing.pop();
+  await until(() => n.switched.length > 0);
+  assert.deepEqual(n.switched, [R]);
+});
+
+test('ADR-040: an update waits while the owner holds a session\'s browser, though that session is idle and nobody typed in it: a restart would end the browser under their hand', async () => {
+  const n = node();
+  n.session.info.state = 'idle';
+  n.held.add('s1');
+  n.u.request(R, 5000);
+  await until(() => n.kinds().includes('node.update.draining'));
+  assert.deepEqual(n.events[1][1].waitingFor, ['builder (you hold its browser)']);
+  await sleep(700);
+  assert.deepEqual(n.switched, [], 'still held: no switch');
+  n.held.clear();
   await until(() => n.switched.length > 0);
   assert.deepEqual(n.switched, [R]);
 });

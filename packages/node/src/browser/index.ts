@@ -2,5 +2,5 @@
 // with (server.ts), where its running browser is found (registry.ts), and the node's place beside it (browsers.ts):
 // what it shows, the owner's hold and hand, the page as text. The real browser comes in through the port (port.ts).
 export { SessionBrowsers, HOLD_HOOK_TIMEOUT_S, type BrowserSettings, type BrowsersHost } from './browsers.ts';
-export { browserServer, playwrightCli, type BrowserEntry } from './server.ts';
+export { browserServer, playwrightCli, OUTPUT_MAX, type BrowserEntry } from './server.ts';
 export type { Attach, Attached, Frame, Tab, TabEvents } from './port.ts';

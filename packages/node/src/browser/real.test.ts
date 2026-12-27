@@ -122,3 +122,49 @@ test('W-2 AC-3, ADR-040 §6: a real session browser is found by its name, shown,
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });
+
+test('ADR-040: a real session browser writes nothing into its session\'s working folder, and the node closes it after an hour of nobody: the session\'s next browser tool opens a new one', { timeout: 150_000 }, async () => {
+  const browser = testBrowser();
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-real-idle-')));
+  const cwd = path.join(dir, 'work'), out = path.join(dir, 'sessions', 'host', 'browser-out'), reg = path.join(dir, 'sessions', 'host', 'browser');
+  fs.mkdirSync(cwd);
+  const site = http.createServer((_q, a) => { a.writeHead(200, { 'content-type': 'text/html' }).end('<title>Idle</title><h1>Still here</h1>'); });
+  await new Promise<void>((r) => site.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
+  const sessions = [{ info: { id: 'host', name: 'host', role: 'worker', browser: { profile: null } } as SessionInfo, running: true }];
+  let now = Date.now();
+  const b = new SessionBrowsers({ dataDir: dir, now: () => now }, {
+    sessions: () => sessions,
+    browsing: (id, browsing) => { const s = sessions.find((x) => x.info.id === id)!; s.info = { ...s.info, browsing }; },
+    send: () => undefined,
+    link: () => null,
+  });
+  const looks = async (what: string, is: () => boolean | Promise<boolean>) => until(what, async () => { await b.tick(); return is(); });
+  let host: Mcp | undefined;
+  try {
+    const entry = browserServer(dir, 'host', { profile: null }, browser);
+    assert.deepEqual(entry.args.slice(entry.args.indexOf('--output-dir'), entry.args.indexOf('--output-dir') + 2), ['--output-dir', out]);
+    host = await startMcp(entry, cwd);
+    // A page opened and looked at, as a session does: what the server writes by itself (the page as text) is in the session's own folder in the data dir.
+    const went = await host.call('browser_navigate', { url: `${at}/` });
+    assert.equal(went.error, false, went.text);
+    assert.equal((await host.call('browser_take_screenshot')).error, false);
+    assert.deepEqual(fs.readdirSync(cwd), [], 'nothing in its working folder: no .playwright-mcp that would keep a worktree');
+    assert.ok(fs.readdirSync(out).length > 0, 'what it wrote is in its own folder');
+    assert.ok(went.text.includes(out) || !/page-.*\.yml/.test(went.text), 'and a file it names is named by its whole path');
+    await looks('the node finds the browser', () => sessions[0].info.browsing?.site === '127.0.0.1');
+    // An hour of nobody, on the node's clock: the node closes the browser itself, and its file goes with it.
+    now += 60 * 60_000;
+    await looks('the browser nobody used is closed', () => sessions[0].info.browsing === null && fs.readdirSync(reg).length === 0);
+    // The session's next tool opens a new one: nothing was started again.
+    const again = await host.call('browser_navigate', { url: `${at}/` });
+    assert.equal(again.error, false, again.text);
+    await looks('the node finds the new browser', () => sessions[0].info.browsing?.site === '127.0.0.1');
+  } finally {
+    b.stop();
+    await host?.close().catch(() => undefined);
+    site.close();
+    site.closeAllConnections();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+});

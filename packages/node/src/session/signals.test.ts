@@ -121,6 +121,10 @@ test('a node restarts under a session only between its turns', () => {
   assert.equal(restartBlocker(s({ role: 'login', state: 'idle' }), true), 'w (a login)', 'a login cannot be resumed');
   assert.equal(restartBlocker(s({ role: 'probe', state: 'gate' }), true), 'w (a short check of Fleet\'s own)');
   assert.equal(restartBlocker(s({ role: 'login', state: 'exited' }), false), null, 'a finished login is no reason to wait');
+  // ADR-040: the owner's hand in its browser is the owner at work there, though the session is idle and nobody typed in its terminal.
+  assert.equal(restartBlocker(s(), true, Infinity, 10_000, { browserHeld: true }), 'w (you hold its browser)');
+  assert.equal(restartBlocker(s(), true, Infinity, 10_000, { browserHeld: false }), null, 'handed back, or run out after three minutes without a move');
+  assert.equal(restartBlocker(s({ state: 'exited' }), false, Infinity, 0, { browserHeld: true }), null, 'one that ended has no browser to lose');
 });
 
 test('a node passes its canary linked, with every resumed session running or stopped on purpose', () => {

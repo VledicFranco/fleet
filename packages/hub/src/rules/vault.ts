@@ -4,7 +4,7 @@
 // the owner opened to agents), and the browser profiles sessions have used.
 import { isPluginSecret, profileKey, SessionBrowser, VaultName, type Actor, type SessionInfo, type VaultEntry } from '@fleet/protocol';
 
-export type SpawnRefusal = { status: 400 | 403 | 404 | 409; error: string };
+export type SpawnRefusal = { status: 400 | 403 | 404 | 409 | 503; error: string };
 
 /** A spawn's `secrets`: absent → none; else distinct, valid names (400 otherwise). */
 export function secretsAsked(v: unknown): { names: string[] } | SpawnRefusal {
@@ -96,13 +96,18 @@ export function relaunchRefusal(actor: Actor, chosenBy: ProfileChooser | null, p
   return { status: 403, error: `${her} chose this session's browser profile ${record?.name ?? profile}, which the owner has not opened to agents: Fleet does not start it again there (the owner can hand it off)` };
 }
 
+/** Those of the secrets a session holds (`names`) that the owner closed to agents. A name no longer in the vault is not held. */
+export function closedSecrets(names: readonly string[], entries: readonly VaultEntry[]): string[] {
+  const open = new Map(entries.map((e) => [e.name, e.agents]));
+  return [...new Set(names)].filter((n) => open.get(n) === false);
+}
+
 /**
  * Whether the supervisor may relaunch a session that holds these granted secrets: not while one is closed to agents
  * (the owner granted it; a relaunch must not be Lysica's to make). A name no longer in the vault is not held.
  */
 export function heldSecretsRefusal(names: readonly string[], entries: readonly VaultEntry[]): SpawnRefusal | null {
-  const open = new Map(entries.map((e) => [e.name, e.agents]));
-  const closed = [...new Set(names)].filter((n) => open.get(n) === false);
+  const closed = closedSecrets(names, entries);
   return closed.length ? { status: 403, error: `only the owner can hand off a session that holds a secret closed to agents: ${closed.join(', ')}` } : null;
 }
 

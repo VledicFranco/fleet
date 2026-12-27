@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import type { SessionInfo } from '@fleet/protocol';
 import { HOLD_HOOK_TIMEOUT_S } from '../browser/index.ts';
-import { launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefusal, spawnRefusal, vaultPrompt, vaultUrlFor, workerBegun } from './launch.ts';
+import { JOIN_TOUCHED, launchExtras, newSessionInfo, profileHolder, resolveLaunch, reviveRefusal, spawnRefusal, vaultPrompt, vaultUrlFor, workerBegun } from './launch.ts';
 import { currentExtras } from './extras.ts';
 
 const cmd = { node: '/bin/node', tsx: 'file:///tsx', main: '/mcp/main.ts' };
@@ -60,6 +60,11 @@ test('N-7 AC-1: the same refusal is checked before and after git works: shutting
     assert.equal(spawnRefusal({ ...p, role, browser: undefined }, { ...ok, account: { name: 'main', status: 'needs-login' }, noRoom: 'node session cap reached (1)' }), null, role);
   }
   assert.match(spawnRefusal({ ...p, role: 'probe' }, { ...ok, settling: '/w/x' }) ?? '', /being removed/);
+  // ADR-040 §6: a browser the owner has held is not joined by a start with the supervisor's words, also when that was not so before git worked; the owner's own start joins it.
+  const join = { ...p, browser: { profile: null, join: 's1' } };
+  assert.equal(spawnRefusal({ ...join, by: 'supervisor' }, { ...ok, joinTouched: true }), JOIN_TOUCHED);
+  assert.equal(spawnRefusal({ ...join, by: 'supervisor' }, { ...ok, joinTouched: false }), null);
+  assert.equal(spawnRefusal(join, { ...ok, joinTouched: true }), null);
 });
 
 const pw = (b: { profile: string | null }) => ({ command: '/bin/node', args: ['/pw/cli.js', ...(b.profile ? ['--user-data-dir', `/data/browser-profiles/${b.profile}`] : ['--isolated'])], env: { PWTEST_SERVER_REGISTRY: '/data/sessions/s/browser' } });
@@ -86,6 +91,20 @@ test('a resolved launch: the browser joins the fleet server, the vault paragraph
   const v = resolveLaunch(launchExtras({ vault }, cmd)!, pw, url);
   assert.deepEqual(v, { env: { FLEET_VAULT_URL: url, FLEET_VAULT_TOKEN: 'tok' }, appendSystemPrompt: vaultPrompt(['A', 'B']) });
   assert.deepEqual(resolveLaunch({}, pw), { env: {} });
+});
+
+test('ADR-040: a browser nobody asked for that cannot be made ready is left out, with the reason told once, and the rest of the launch stands; one that was asked for refuses the start', () => {
+  const busy = () => { throw new Error('EBUSY: resource busy or locked'); };
+  const told: string[] = [];
+  const sup = launchExtras({ mcp: { hubUrl: 'http://hub', apiToken: 'tok-2' }, appendSystemPrompt: '<identity>' }, cmd)!;
+  // As the daemon hands it over: the saved extras with the automatic browser added, and `browserAsked` false.
+  const r = resolveLaunch({ ...sup, browser: { profile: null } }, busy, '', false, (why) => told.push(why));
+  assert.deepEqual(told, ['EBUSY: resource busy or locked']);
+  assert.deepEqual(Object.keys((r.mcpConfig as { mcpServers: object }).mcpServers), ['fleet'], 'Lysica starts with her own tools');
+  assert.deepEqual([r.allowedTools, r.holdHookS, r.appendSystemPrompt], [['mcp__fleet'], undefined, '<identity>'], 'and no hook waits for a browser that is not there');
+  assert.deepEqual(resolveLaunch({ browser: { profile: null } }, busy), { env: {} }, 'a worker: no MCP config at all');
+  for (const b of [{ profile: null }, { profile: 'wa' }, { profile: null, join: 's1' }]) assert.throws(() => resolveLaunch({ browser: b }, busy, '', true, (why) => told.push(why)), /^Error: EBUSY/);
+  assert.equal(told.length, 1, 'a refusal is thrown, not told');
 });
 
 test('the vault paragraph: the names, how to read one into a variable (?raw) without echoing it, and never to print a value', () => {

@@ -74,7 +74,6 @@ export class Daemon implements RpcTarget {
     liveSessions: () => this.liveSessions(),
     noRoom: (role) => this.noRoom(role),
     shuttingDown: () => this.shuttingDown,
-    joinRefused: (join) => this.browsers.joinRefusal(join),
     extras: this.extras,
     sessions: () => this.sessions.values(),
     start: (s, trusted) => this.startSession(s, trusted),
@@ -117,6 +116,7 @@ export class Daemon implements RpcTarget {
       sessions: () => [...this.sessions.values()],
       starting: () => this.worktrees.names(),
       removing: () => this.worktrees.removals(),
+      browserHeld: (id) => this.browsers.held(id),
       shuttingDown: () => this.shuttingDown,
       event: (kind, data) => this.emit(null, kind, data),
     });
@@ -334,7 +334,8 @@ export class Daemon implements RpcTarget {
       limit: (s, msg) => this.accounts.markDepleted(s.info.accountId, msg),
       exited: (s) => this.sessionExited(s),
       again: (s, why) => !this.shuttingDown && startAgain(s, why, () => this.accounts.must(s.info.accountId).configDir, this.sessions.values()),
-      launch: (x, s) => resolveLaunch(this.browsers.starts(s.info, x, (patch) => s.set(patch)), (b) => this.browsers.server(s.id, b), vaultUrlFor(this.cfg.hubUrl), x.browser !== undefined),
+      launch: (x, s) => resolveLaunch(this.browsers.starts(s.info, x, (patch) => s.set(patch)), (b) => this.browsers.server(s.id, b), vaultUrlFor(this.cfg.hubUrl), x.browser !== undefined, (why) => { console.error(`[fleet-node] session ${s.info.name} starts without a browser: ${why}`); s.set({ browser: null, browsing: null }); }), // the browser nobody asked for could not be made ready: it starts without one, and says so
+      browserHeld: (s) => this.browsers.held(s.id),
     };
   }
 
@@ -361,7 +362,7 @@ export class Daemon implements RpcTarget {
   /** Throws why this spawn may not start in `cwd` now (launch.ts spawnRefusal). */
   private refuseSpawn(p: SpawnParams, cwd: string): void {
     const holder = profileHolder(ownProfile(p.browser), this.liveSessions());
-    const refused = spawnRefusal(p, { account: this.accounts.get(p.accountId) ?? null, shuttingDown: this.shuttingDown, noRoom: this.noRoom(p.role), profileHeldBy: holder?.name, settling: this.worktrees.settlingAt(cwd), joinRefused: this.browsers.joinRefusal(p.browser?.join) });
+    const refused = spawnRefusal(p, { account: this.accounts.get(p.accountId) ?? null, shuttingDown: this.shuttingDown, noRoom: this.noRoom(p.role), profileHeldBy: holder?.name, settling: this.worktrees.settlingAt(cwd), joinRefused: this.browsers.joinRefusal(p.browser?.join), joinTouched: this.browsers.ownerTouched(p.browser?.join) });
     if (refused) throw new Error(refused);
   }
 

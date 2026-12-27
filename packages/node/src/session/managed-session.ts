@@ -47,6 +47,8 @@ export interface SessionHost {
   again(s: ManagedSession, why: NonNullable<ReturnType<typeof resumeRefused>>): boolean;
   /** What a start of `s` runs with, from the saved extras: the browser's MCP server and the vault grant added (ADR-010). */
   launch(extras: LaunchExtras, s: ManagedSession): ResolvedLaunch;
+  /** Whether the owner holds the browser `s` works in now (ADR-040): no yes is typed to a browser tool's question then. Absent: it has none to hold. */
+  browserHeld?(s: ManagedSession): boolean;
 }
 
 export class ManagedSession {
@@ -66,7 +68,7 @@ export class ManagedSession {
   private lastPreviewAt = 0;
   /** All that goes into its terminal: keys, prompts and their Enter, an answer to what it asks (typing.ts). */
   private readonly typing = new Typing({ mirror: () => this.mirror, info: () => this.info, sealed: () => this.sealed, pty: () => this.pty, questions: () => this.questions,
-    look: () => this.classify(), lookSoon: () => this.scheduleClassify(), over: () => this.stopping || this.disposed, moved: (p) => this.handingOff || (this.pty !== null && this.pty !== p),
+    look: () => this.classify(), lookSoon: () => this.scheduleClassify(), over: () => this.stopping || this.disposed, moved: (p) => this.handingOff || (this.pty !== null && this.pty !== p), browserHeld: () => this.host.browserHeld?.(this) === true,
     wait: (until, ms) => this.waiters.wait(until, ms), changed: () => this.waiters.notify(), event: (kind, data) => this.host.event(this, kind, data) });
   private stopping = false;
   private outlived: PtyProcess | null = null; // the claude whose stop failed: it runs on (`place`)

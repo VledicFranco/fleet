@@ -8,9 +8,9 @@
 import crypto from 'node:crypto';
 import { keysCanAnswer, keysToData, keysWrittenDown, NAME_BY_SUPERVISOR, PendingPermission, PERMISSION_MODES, sameQuestion, supervisorWordsRefusal, WORKTREE_FORGET_MS, WORKTREE_SPAWN_MS, type SessionInfo } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
-import { LYSICA_TRUSTED, outcome, type Hub } from '../fleet/index.ts';
+import { hostFacts, LYSICA_TRUSTED, outcome, type Hub } from '../fleet/index.ts';
 import { addToList, campKey, isLysica } from '../lysica/index.ts';
-import { answerRefusal, browserAsked, grantRefusal, handoffRefusal, heldSecretsRefusal, joinRefusal, keysRefusal, NO_CHOICE, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest, writtenDown } from '../rules/index.ts';
+import { answerRefusal, browserAsked, grantRefusal, handoffRefusal, heldAnswerRefusal, heldSecretsRefusal, joinRefusal, keysAreNo, keysRefusal, NO_CHOICE, profileHolder, profileKey, profileRefusal, secretsAsked, waitPredicate, waitRequest, writtenDown } from '../rules/index.ts';
 import { countUnfilteredRead, guard, limitParam, mustSession, mustTakePrompt, refs, shadowGate, str, supervisorsWords } from './common.ts';
 import { stopSession, type TaskRunner } from '../tasks/index.ts';
 import { Answers } from './answers.ts';
@@ -92,10 +92,11 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     const closed = profile === null ? null : profileRefusal(c.actor, profile, hub.db.profiles.get(nodeId, profileKey(profile)), hub.commander());
     if (closed) throw new HttpError(closed.status, closed.error);
     // One that works in another session's browser (ADR-040) holds no profile of its own: that session does. It reports that
-    // browser's profile, and who chose to put it there is on record as for a profile of its own (`chosen`), so a relaunch
-    // of it is judged as one of a session with that profile is (Hub.relaunchRefused).
+    // browser's profile, and who chose to put it there is on record as for a profile of its own (`chosen`, and `host` for
+    // an isolated one), so a relaunch of it is judged as its start is here (Hub.relaunchRefused). Anyone but the owner
+    // joins only where they may act on that session, which holds no secret closed to agents (rules/views.ts hostRefusal).
     const host = wants.browser?.join === undefined ? undefined : hub.sessions.get(wants.browser.join);
-    const joined = wants.browser?.join === undefined ? null : joinRefusal(c.actor, host, nodeId, hub.views.can(nodeId), (p) => hub.db.profiles.get(nodeId, profileKey(p)), hub.commander());
+    const joined = wants.browser?.join === undefined ? null : joinRefusal(c.actor, host, nodeId, hub.views.can(nodeId), hostFacts(hub, host));
     if (joined) throw new HttpError(joined.status, joined.error);
     const chosen = host?.browser?.profile ?? profile;
     const lock = profile === null ? null : `${nodeId}\u0000${profileKey(profile)}`;
@@ -122,7 +123,7 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
       try {
         s = await hub.rpc(nodeId, 'session.spawn', {
           accountId, cwd: str(c.body.cwd, 'cwd'), name: c.body.name ? String(c.body.name) : undefined, model: c.body.model ? String(c.body.model) : undefined,
-          permissionMode: mode, role: 'worker', prompt, ...(prompt && c.actor === 'supervisor' ? { by: 'supervisor' as const } : {}), autoRotate: Boolean(c.body.autoRotate),
+          permissionMode: mode, role: 'worker', prompt, ...(c.actor === 'supervisor' ? { by: 'supervisor' as const } : {}), autoRotate: Boolean(c.body.autoRotate),
           grant: c.actor === 'human' && c.body.grant === 'drive' ? 'drive' : 'observe',
           browser: wants.browser, spawnId, worktree: worktree || undefined,
           vault: grant ? { token: grant.token, names } : undefined,
@@ -149,10 +150,8 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
       // A profile's first use puts it on record, closed to agents until the owner opens it; who chose it for this session
       // decides whether the hub may start it there again once the owner closes it (Hub.relaunchRefused).
       if (profile !== null) hub.db.profiles.ensure(nodeId, profileKey(profile), profile);
-      if (chosen !== null) {
-        hub.db.profiles.chose(s.id, nodeId, by);
-        hub.db.profiles.settled(spawnId!);
-      }
+      if (chosen !== null || host) hub.db.profiles.chose(s.id, nodeId, by);
+      if (chosen !== null) hub.db.profiles.settled(spawnId!);
       if (grant) {
         vault.grants!.bind(grant.hash, s, names, c.actor === 'human' ? 'human' : 'supervisor');
         hub.audit(c.actor, 'vault.grant', refs(s), { names });
@@ -250,7 +249,8 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     const data = Array.isArray(c.body.keys) ? keysToData(c.body.keys.map(String)) : str(c.body.data, 'keys or data');
     // Hers go only where what the session shows takes them (rules/asked.ts), Esc alone (the no) always. At a permission's menu they can be a yes:
     // taken only as her answer's yes is, and with the question they were judged by. Her node looks once more as it types (`by`).
-    guard(hub, c, s, 'act', 'keys', keysRefusal(c.actor, data, shown.get(s.id), s, hub.nodes.get(s.nodeId)));
+    // Nor, from anyone, a yes to a browser tool while the owner holds that browser: it would run under their hand (ADR-040).
+    guard(hub, c, s, 'act', 'keys', heldAnswerRefusal(c.actor, keysAreNo(data) || !keysCanAnswer(data), s, hub.sessions.values()) ?? keysRefusal(c.actor, data, shown.get(s.id), s, hub.nodes.get(s.nodeId)));
     const record = hub.audit(c.actor, 'keys', refs(s), { keys: Array.isArray(c.body.keys) ? keysWrittenDown(c.body.keys.map(String)) : '[raw]' });
     if (c.actor === 'human') return outcome(record, () => hub.type(s, data));
     const r = await outcome(record, () => hub.rpc(s.nodeId, 'session.input', { sessionId: s.id, data, by: 'supervisor', ...(s.pendingPermission ? { asked: s.pendingPermission } : {}) }));
@@ -273,7 +273,8 @@ export function sessionRoutes(r: Router, hub: Hub, shown: ShownQuestions, tasks:
     if (!said.success) throw new HttpError(400, 'asked is the pendingPermission as it was read: tool, summary and at');
     const asked = said.data;
     const moved = asked && !sameQuestion(asked, s.pendingPermission) ? 'It no longer asks that: look at what it asks now' : null;
-    guard(hub, c, s, 'act', 'answer', moved ?? answerRefusal(c.actor, choice === NO_CHOICE, shown.get(s.id), s));
+    // A yes to a browser tool is not given, by anyone, while the owner holds that browser: it would run under their hand (ADR-040).
+    guard(hub, c, s, 'act', 'answer', moved ?? heldAnswerRefusal(c.actor, choice === NO_CHOICE, s, hub.sessions.values()) ?? answerRefusal(c.actor, choice === NO_CHOICE, shown.get(s.id), s));
     const record = hub.audit(c.actor, 'answer', refs(s), { choice, permission: s.pendingPermission ? writtenDown(s.pendingPermission) : null });
     // Her yes goes with the question it was judged by, the one the hub holds (its `at` too, which her `asked` may leave out):
     // the node refuses it if another came since. Her no and the owner's answer go as they were sent.

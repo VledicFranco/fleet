@@ -1,6 +1,6 @@
 // A node updating itself (ADR-006), when the hub asks (`node.update`). It has its keeper build the release, then waits
 // until every session is quiet (restartBlocker: nothing mid-turn, mid-permission, starting, logging in, checking usage
-// or being typed in), no spawn still has its worktree made and no removed session's worktree is still being removed
+// or being typed in, and none whose browser the owner holds), no spawn still has its worktree made and no removed session's worktree is still being removed
 // (N-7). Then it asks its keeper to switch, and on yes stops
 // with its sessions saved, so the keeper starts the new release, which resumes them. The keeper says "not yet" while it still watches the release this node runs
 // (its canary), and the node waits on. Until it stops, a newer release replaces the one it was waiting to go to (the
@@ -32,6 +32,8 @@ export interface UpdateHost {
   starting(): string[];
   /** The branches of removed sessions' worktrees still being removed (worktrees.ts, ADR-025): a stop does not end that git. */
   removing(): string[];
+  /** Whether the owner holds the browser that session works in now (ADR-040). */
+  browserHeld(sessionId: string): boolean;
   shuttingDown(): boolean;
   event(kind: string, data: Record<string, unknown>): void;
 }
@@ -118,6 +120,7 @@ export class Updater {
         limitedAgoMs: s.info.limitHit ? now - Date.parse(s.info.limitHit.at) : undefined,
         handingOff: s.handingOff,
         autoTrust: s.trust.given,
+        browserHeld: this.host.browserHeld(s.id),
       })).filter((b): b is string => b !== null)];
       if (busy.length === 0) {
         this.switched = true;

@@ -27,6 +27,10 @@ jobs:
       - name: Gates (G-FCA and the rest) and their self-tests
         run: npm run gates && node tools/gates/run-gates.mjs --selftest
       - run: npm run typecheck
+      # The node's own test of a real session browser (packages/node/src/browser/real.test.ts) needs one, as the e2e jobs do.
+      - name: Install Chromium for the real-browser test
+        run: npx playwright install --with-deps chromium
+        working-directory: packages/e2e
       - run: npm test
       - name: Tools tests (hooks, the lane's classifier)
         run: npm run test:tools

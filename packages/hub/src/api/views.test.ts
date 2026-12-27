@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { WebSocket } from 'ws';
+import { Vault } from '@fleet/vault';
 import { decodeViewFrame, encodeViewFrame, type SessionInfo } from '@fleet/protocol';
 import { loadSecrets } from '../auth/index.ts';
 import { LOOK_UNREAD, VIEW_NO_BROWSER, VIEW_OLD_NODE } from '../rules/index.ts';
@@ -12,11 +14,12 @@ const PAGE = { open: true, url: `https://bank.example/${CANARY}`, title: `${CANA
 const t = '2027-01-01T00:00:00.000Z';
 const spawned = (more: Partial<SessionInfo> = {}): SessionInfo => ({ id: 's-new', nodeId: 'n1', accountId: 'a2', name: 'helper', cwd: '/w', role: 'worker', state: 'idle', createdAt: t, updatedAt: t, cols: 80, rows: 24, autoRotate: false, grant: 'observe', ...more });
 
-/** A hub and the stand-in node n1, which shows browsers unless `views` is false; its one session `s-n1` has `browser`. */
-async function viewWorld(o: { browser?: SessionInfo['browser']; views?: boolean; results?: Record<string, unknown>; refuse?: Record<string, string> } = {}) {
-  const w = await world();
+/** A hub and the stand-in node n1, which shows browsers unless `views` is false; its one session `s-n1` has `browser`. `vault`: the hub has one, open. */
+async function viewWorld(o: { browser?: SessionInfo['browser']; views?: boolean; results?: Record<string, unknown>; refuse?: Record<string, string>; vault?: boolean } = {}) {
+  let vault: Vault | null = null;
+  const w = await world(undefined, null, o.vault ? (_hub, _db, dir) => { vault = new Vault(dir, crypto.randomBytes(32)); return { vault, key: 'file', grants: null }; } : undefined);
   const browser = o.browser === undefined ? { profile: null } : o.browser;
-  const node = await w.node('idle', { hello: o.views === false ? {} : { views: true }, accounts: [{ id: 'a2', status: 'ready' }, { id: 'a3', status: 'ready' }], results: { 'browser.hold': { held: true }, 'browser.look': PAGE, ...o.results }, refuse: o.refuse });
+  const node = await w.node('idle', { hello: o.views === false ? {} : { views: true, guardsTrust: true }, accounts: [{ id: 'a2', status: 'ready' }, { id: 'a3', status: 'ready' }], results: { 'browser.hold': { held: true }, 'browser.look': PAGE, ...o.results }, refuse: o.refuse });
   node.session('idle', { browser });
   await node.heard();
   const { base, cookie } = await owner(w);
@@ -41,7 +44,7 @@ async function viewWorld(o: { browser?: SessionInfo['browser']; views?: boolean;
     await new Promise<void>((resolve, reject) => { ws.on('open', () => resolve()); ws.on('error', reject); });
     return { ws, told, shown, say: (m: unknown) => ws.send(JSON.stringify(m)) };
   };
-  const done = () => closeAll(() => { for (const ws of sockets) ws.terminate(); }, () => node.close(), () => w.done());
+  const done = () => closeAll(() => { for (const ws of sockets) ws.terminate(); }, () => node.close(), () => vault?.close(), () => w.done());
   /** Everything the hub wrote down or tells the supervisor of the fleet. */
   const written = async () => JSON.stringify([w.db.recentEvents(1000), w.db.auditEvents(1000), (await call('GET', '/api/fleet', { auth: apiToken })).body, (await call('GET', '/api/sessions/s-n1/events', { auth: apiToken })).body]);
   return { w, node, call, page, apiToken, base, done, written };
@@ -224,9 +227,13 @@ test('ADR-040 §6: a session is started into another\'s browser on the same comp
     // A joiner is not joined: the browser's own session is.
     const chained = await spawn({ profile: null, join: 's-new' });
     assert.deepEqual([chained.status, chained.body.error], [409, 'that session works in the browser of session s-n1: join that one']);
-    // Once the owner opened the profile, she may; her choice is on record as hers.
+    // Once the owner opened the profile, she may where she drives that session; her choice is on record as hers.
     assert.equal((await call('POST', '/api/vault/profiles/n1/gmail', { body: { agents: true } })).status, 200);
+    assert.equal((await spawn({ profile: null, join: 's-n1' }, apiToken)).status, 403, 'an open profile is no grant to act in a session she may only observe');
+    node.session('idle', { browser: { profile: 'gmail' }, grant: 'drive' });
+    await node.heard();
     assert.equal((await spawn({ profile: null, join: 's-n1' }, apiToken)).status, 200);
+    assert.equal(w.db.profiles.chosenBy('s-new'), 'supervisor');
   } finally { await done(); }
 });
 
@@ -247,4 +254,136 @@ test('ADR-040 §6: no join where the session to join has ended, has no browser, 
     assert.deepEqual([old.status, old.body.error], [409, 'the Fleet on that computer is too old for two sessions to share a browser: update it']);
     assert.equal([...node.calls, ...other.calls].some((c) => c.method === 'session.spawn'), false);
   } finally { await closeAll(() => other?.close(), done); }
+});
+
+const JOIN = { nodeId: 'n1', accountId: 'a2', cwd: '/w', browser: { profile: null, join: 's-n1' } };
+const OBSERVED = 'Lysica may not act on that session (session grant is observe-only), and a helper in its browser acts in it: the owner starts one there, or gives Lysica that session to drive';
+const TOUCHED = 'the owner has had their hands in that session\'s browser, so it may hold a login of theirs: a helper there is theirs to start';
+
+test('ADR-040 §6: the supervisor starts no helper into the browser of a session she may only observe, nor of one that holds a secret closed to agents; the owner does, and she does once she drives it and the secret is open', async () => {
+  const { w, node, call, apiToken, done } = await viewWorld({ vault: true, results: { 'session.spawn': spawned({ browser: { profile: null, join: 's-n1' } }) } });
+  try {
+    const hers = () => call('POST', '/api/sessions', { auth: apiToken, body: JOIN });
+    assert.deepEqual(await hers(), { status: 403, body: { error: OBSERVED } });
+    node.session('idle', { browser: { profile: null }, grant: 'drive' });
+    await node.heard();
+    assert.equal((await call('PUT', '/api/vault/bank', { body: { value: 'not-a-real-value', agents: false } })).status, 200);
+    w.db.grants.add('a-hash', { sessionId: 's-n1', nodeId: 'n1', names: ['bank'], by: 'human' });
+    assert.deepEqual(await hers(), { status: 403, body: { error: 'that session holds a secret closed to agents (bank), and its browser may be logged in with it: a helper there is the owner\'s to start' } });
+    assert.equal(node.calls.some((c) => c.method === 'session.spawn'), false, 'refused before its computer was asked');
+    assert.equal((await call('POST', '/api/sessions', { body: JOIN })).status, 200, 'the owner starts one there');
+    assert.equal(w.db.profiles.chosenBy('s-new'), 'human', 'who put it there is on record, for a fresh browser too');
+    assert.equal((await call('PUT', '/api/vault/bank', { body: { value: 'not-a-real-value', agents: true } })).status, 200);
+    assert.equal((await hers()).status, 200);
+    assert.equal(w.db.profiles.chosenBy('s-new'), 'supervisor');
+    // Her start says whose it is, with or without a first prompt: its computer judges the browser again by what it alone knows.
+    assert.deepEqual(node.calls.filter((c) => c.method === 'session.spawn').map((c) => (c.params as { by?: string }).by), [undefined, 'supervisor']);
+  } finally { await done(); }
+});
+
+test('ADR-040 §6: while the vault is not open, the supervisor starts no helper into the browser of a session that holds secrets: which are closed to her cannot be told', async () => {
+  const { w, node, call, apiToken, done } = await viewWorld({ results: { 'session.spawn': spawned({ browser: { profile: null, join: 's-n1' } }) } });
+  try {
+    node.session('idle', { browser: { profile: null }, grant: 'drive' });
+    await node.heard();
+    w.db.grants.add('a-hash', { sessionId: 's-n1', nodeId: 'n1', names: ['bank'], by: 'human' });
+    const shut = await call('POST', '/api/sessions', { auth: apiToken, body: JOIN });
+    assert.deepEqual([shut.status, /the vault is not open/.test(String(shut.body.error))], [503, true]);
+    assert.equal(node.calls.some((c) => c.method === 'session.spawn'), false);
+    assert.equal((await call('POST', '/api/sessions', { body: JOIN })).status, 200, 'the owner needs no vault for it');
+  } finally { await done(); }
+});
+
+test('ADR-040 §6: a handoff by the supervisor starts an ended helper again in a browser only as its start would be judged now: not once the owner had their hands in it, nor where she may no longer act; a rotation keeps the owner\'s own helper going', async () => {
+  const helper = spawned({ id: 's-join', state: 'exited', grant: 'drive', browser: { profile: null, join: 's-n1' } });
+  const { w, node, call, apiToken, done } = await viewWorld({ results: { 'session.handoff': { ...helper, state: 'idle', accountId: 'a3' } } });
+  try {
+    const host = (more: Partial<SessionInfo>, state: SessionInfo['state'] = 'idle') => { node.session(state, { browser: { profile: null }, grant: 'drive', ...more }); node.send({ t: 'session', session: helper }); return node.heard(); };
+    const hers = () => call('POST', '/api/sessions/s-join/handoff', { auth: apiToken, body: { accountId: 'a3' } });
+    const asked = () => node.calls.filter((c) => c.method === 'session.handoff').length;
+    await host({ browsing: { site: 'bank.example', held: false, touched: true } });
+    w.db.profiles.chose('s-join', 'n1', 'supervisor');
+    assert.deepEqual(await hers(), { status: 403, body: { error: TOUCHED } });
+    assert.equal(w.hub.relaunchRefused(w.hub.sessions.get('s-join')!, 'system')?.status, 403, 'a rotation of one she put there neither');
+    w.db.profiles.chose('s-join', 'n1', 'human');
+    assert.equal((await hers()).status, 403, 'who put it there does not open that browser to her');
+    assert.equal(w.hub.relaunchRefused(w.hub.sessions.get('s-join')!, 'system'), null, 'a rotation keeps a helper the owner put there going');
+    await host({ grant: 'observe' });
+    assert.deepEqual(await hers(), { status: 403, body: { error: OBSERVED } });
+    assert.equal(asked(), 0, 'refused before its computer was asked');
+    // The session it joined has ended: nothing of the owner's is there to reach, and the helper starts without that browser.
+    await host({ browsing: { site: 'bank.example', held: false, touched: true } }, 'exited');
+    assert.equal((await hers()).status, 200);
+    await host({ browsing: { site: 'bank.example', held: false, touched: true } });
+    assert.equal((await call('POST', '/api/sessions/s-join/handoff', { body: { accountId: 'a3' } })).status, 200, 'the owner hands it off whatever happened in that browser');
+    await host({});
+    assert.equal((await hers()).status, 200, 'a browser nobody but agents touched');
+    assert.equal(asked(), 3);
+  } finally { await done(); }
+});
+
+const CLICK = { tool: 'mcp__playwright__browser_click', summary: 'click Submit' };
+
+test('ADR-040: while the owner holds a session\'s browser no yes is given to a browser tool that asks there, by answer or by keys, the owner\'s neither (409); a no is taken, and the yes once the browser is handed back', async () => {
+  const { node, call, apiToken, done } = await viewWorld();
+  try {
+    const asks = (held: boolean, pendingPermission = CLICK) => { node.session('awaiting-permission', { browser: { profile: null }, grant: 'drive', pendingPermission, browsing: { site: 'bank.example', held } }); return node.heard(); };
+    const typed = () => node.calls.filter((c) => c.method === 'session.answer' || c.method === 'session.input').map((c) => c.params.choice ?? c.params.data);
+    await asks(true);
+    const HELD = { status: 409, body: { error: 'You hold its browser: hand it back, then answer.' } };
+    assert.deepEqual(await call('POST', '/api/sessions/s-n1/answer', { body: { choice: 1 } }), HELD);
+    assert.deepEqual(await call('POST', '/api/sessions/s-n1/answer', { body: { choice: 2 } }), HELD, 'yes, and always');
+    assert.deepEqual(await call('POST', '/api/sessions/s-n1/keys', { body: { data: '1' } }), HELD);
+    assert.deepEqual(await call('POST', '/api/sessions/s-n1/keys', { body: { keys: ['enter'] } }), HELD);
+    assert.equal((await call('POST', '/api/sessions/s-n1/answer', { auth: apiToken, body: { choice: 1 } })).status, 409, 'the supervisor\'s neither');
+    assert.deepEqual(typed(), [], 'nothing refused reached its computer');
+    assert.equal((await call('POST', '/api/sessions/s-n1/answer', { body: { choice: 3 } })).status, 200, 'a no');
+    assert.equal((await call('POST', '/api/sessions/s-n1/keys', { body: { keys: ['esc'] } })).status, 200, 'Esc, the no');
+    await asks(true, { tool: 'Bash', summary: 'ls' });
+    assert.equal((await call('POST', '/api/sessions/s-n1/answer', { body: { choice: 1 } })).status, 200, 'another tool does not run in the page');
+    await asks(false);
+    assert.equal((await call('POST', '/api/sessions/s-n1/answer', { body: { choice: 1 } })).status, 200, 'handed back');
+    assert.equal((await call('POST', '/api/sessions/s-n1/keys', { body: { data: '1' } })).status, 200);
+    assert.deepEqual(typed(), [3, '\u001b', 1, 1, '1']);
+  } finally { await done(); }
+});
+
+test('ADR-040: one that joined a held browser asks for a browser tool: no yes is given to it either', async () => {
+  const { node, call, done } = await viewWorld();
+  try {
+    node.session('idle', { browser: { profile: null }, browsing: { site: 'bank.example', held: true } });
+    node.send({ t: 'session', session: spawned({ id: 's-join', state: 'awaiting-permission', pendingPermission: CLICK, browser: { profile: null, join: 's-n1' } }) });
+    await node.heard();
+    assert.deepEqual(await call('POST', '/api/sessions/s-join/answer', { body: { choice: 1 } }), { status: 409, body: { error: 'You hold its browser: hand it back, then answer.' } });
+    assert.equal(node.calls.some((c) => c.method === 'session.answer'), false);
+  } finally { await done(); }
+});
+
+test('ADR-040: the owner holding a browser is the owner at work in every session in it: the supervisor\'s interrupt, prompt and handoff get 409 there, and go through once it is handed back', async () => {
+  const { w, node, call, apiToken, done } = await viewWorld({ results: { 'session.handoff': spawned({ id: 's-n1', accountId: 'a3', grant: 'drive' }) } });
+  try {
+    const joiner = spawned({ id: 's-join', grant: 'drive', browser: { profile: null, join: 's-n1' } });
+    const told = (hostHeld: boolean, joinerHeld: boolean) => {
+      node.session('idle', { browser: { profile: null }, grant: 'drive', ...(hostHeld ? { browsing: { site: 'bank.example', held: true } } : {}) });
+      node.send({ t: 'session', session: { ...joiner, ...(joinerHeld ? { browsing: { site: 'bank.example', held: true } } : {}) } });
+      return node.heard();
+    };
+    const hers = (p: string, body: unknown = {}) => call('POST', `/api/sessions/${p}`, { auth: apiToken, body });
+    const AT_WORK = { status: 409, body: { error: 'human is typing in this session' } };
+    for (const [hostHeld, joinerHeld] of [[true, false], [false, true]]) {
+      await told(hostHeld, joinerHeld);
+      for (const id of ['s-n1', 's-join']) {
+        assert.equal(w.hub.humanIsActive(id), true, id);
+        assert.deepEqual(await hers(`${id}/interrupt`), AT_WORK, id);
+        assert.deepEqual(await hers(`${id}/prompt`, { text: 'go on' }), AT_WORK, id);
+        assert.deepEqual(await hers(`${id}/handoff`, { accountId: 'a3' }), AT_WORK, id);
+      }
+    }
+    assert.equal(node.calls.some((c) => ['session.interrupt', 'session.submit', 'session.handoff'].includes(c.method)), false, 'nothing refused reached its computer');
+    assert.equal((await call('POST', '/api/sessions/s-n1/interrupt', { body: {} })).status, 200, 'the owner is not held by their own hand');
+    await told(false, false);
+    assert.deepEqual([w.hub.humanIsActive('s-n1'), w.hub.humanIsActive('s-join')], [false, false]);
+    assert.equal((await hers('s-n1/interrupt')).status, 200);
+    assert.equal((await hers('s-n1/handoff', { accountId: 'a3' })).status, 200);
+  } finally { await done(); }
 });
