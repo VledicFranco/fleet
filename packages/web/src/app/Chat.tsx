@@ -126,6 +126,9 @@ export function useChatSplit(tall: boolean): ChatSplit {
 export function ChatPane({ split, size, least, most: top, moving, alone, full, onMove, onSet, onFirst, onHigh, onOpen, covered, onLeave, children }: ChatSplit['pane'] & { covered: boolean; onLeave: () => void; children: ReactNode }) {
   /** Where the pointer went down on the line, until it is let go of; null: it is not held. */
   const held = useRef<{ x: number; y: number; moved: boolean; up: number } | null>(null);
+  /** Ends the wait for the click a press on the line still has coming: one wait at a time, over with the next press anywhere, and with the line itself. */
+  const coming = useRef<(() => void) | null>(null);
+  useEffect(() => () => coming.current?.(), []);
   const pane = useRef<HTMLElement>(null);
   const win = () => ({ width: window.innerWidth, height: window.innerHeight });
   // Her line alone is as high as what stands in it: the canvas keeps clear of what the page drew.
@@ -145,17 +148,29 @@ export function ChatPane({ split, size, least, most: top, moving, alone, full, o
   }, [alone]);
   /** A drag ends as the line is let go of. A tap that moved nothing ends in its click (`tap`), and not here: what this draws anew lies under the finger by then,
    *  and the click of the same tap would press it (seen: the switch that lets her drive every worker, a tab of hers). */
-  const letGo = () => {
+  const letGo = (e: { type?: string }) => {
     const was = held.current;
     held.current = null;
     if (!was) return;
     onMove(null);
+    // The click this press still brings is the line's alone, until the next press. After a drag (a mouse's, and a finger's where a browser takes more than 16 px
+    // for a tap) it is for nothing that came under the pointer. After a tap it is the line's wherever the finger lifted: a browser sends it to what lies there,
+    // which beside the line is her answer, her voice or what the owner writes. A press the browser took away brings none.
+    if (e.type !== 'pointercancel') {
+      const eat = (click: MouseEvent) => {
+        over();
+        if (click.detail === 0) return; // a key's click is its own
+        if (!was.moved && (click.target as Element | null)?.closest?.('.chat-grip')) return; // on the line: its own click taps (`tap`)
+        click.stopPropagation();
+        click.preventDefault();
+        if (!was.moved) tapped.current();
+      };
+      const over = () => { window.removeEventListener('click', eat, true); window.removeEventListener('pointerdown', over, true); coming.current = null; };
+      window.addEventListener('click', eat, true);
+      window.addEventListener('pointerdown', over, true);
+      coming.current = over;
+    }
     if (!was.moved) return;
-    // A finger may move as far as a browser still takes for a tap: the click that brings is for nothing that came under it, until the next press.
-    const eat = (e: MouseEvent) => { over(); if (e.detail > 0) { e.stopPropagation(); e.preventDefault(); } }; // a key's click (0) is its own
-    const over = () => { window.removeEventListener('click', eat, true); window.removeEventListener('pointerdown', over, true); };
-    window.addEventListener('click', eat, true);
-    window.addEventListener('pointerdown', over, true);
     // Where it is the page, the line leads back to the canvas, at the height it was let go at.
     if (full) onLeave();
     // In a window too low for both, or under a question that leaves it no more, no drag makes it higher: dragged up, it opens as a tap does (the page, at its own address).
@@ -163,17 +178,21 @@ export function ChatPane({ split, size, least, most: top, moving, alone, full, o
   };
   /** Where it is the page, back to the canvas as it was there before; under the canvas it opens the conversation over her line, or folds it to that line again. */
   const tap = () => { if (full) onLeave(); else if (split === 'foot') { if (alone) onOpen(); else onSet(least); } };
+  const tapped = useRef(tap); // as the page is by the time the click comes
+  tapped.current = tap;
   return (
     <aside ref={pane} className={`chat-pane${moving ? ' moving' : ''}`} data-split={split} data-covered={covered || undefined} {...(covered ? { inert: '' } : null)} data-short={alone || undefined} data-full={full || undefined} aria-label={named('The conversation with Lysica')} data-testid="chat-pane">
       <div className="chat-grip" role="separator" tabIndex={0} aria-orientation={split === 'side' ? 'vertical' : 'horizontal'}
         aria-label={split === 'side' ? 'How wide the conversation is' : 'How high the conversation is'} aria-valuenow={size} aria-valuemin={least} aria-valuemax={Math.max(top, size)}
         title={split === 'side' ? 'Drag, or use the arrow keys. A double click sets it back.' : 'Drag, tap, or use the arrow keys.'}
-        onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); held.current = { x: e.clientX, y: e.clientY, moved: false, up: 0 }; }}
+        onPointerDown={(e) => { if (e.button !== 0) return; coming.current?.(); e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); held.current = { x: e.clientX, y: e.clientY, moved: false, up: 0 }; }}
         onPointerMove={(e) => {
           const was = held.current;
           if (!was) return;
-          // A finger is never as still as a mouse: what a browser still takes for a tap, and sends a click for, is no drag.
-          if (!was.moved && Math.abs(e.clientX - was.x) + Math.abs(e.clientY - was.y) < (e.pointerType === 'touch' ? 10 : 4)) return;
+          // A finger or a pen is never as still as a mouse: what a browser still takes for a tap, and sends a click for, is no drag. Chromium's emulated phone
+          // sends that click up to 15 px from where the finger came down, whichever way it went (measured; a phone's own browser may give up sooner): the way
+          // is measured as it is, not summed along the axes, and the number stands just over that.
+          if (!was.moved && Math.hypot(e.clientX - was.x, e.clientY - was.y) < (e.pointerType === 'mouse' ? 4 : 16)) return;
           was.moved = true;
           was.up = was.y - e.clientY;
           onMove(dragged(split, { x: e.clientX, y: e.clientY }, win()));
