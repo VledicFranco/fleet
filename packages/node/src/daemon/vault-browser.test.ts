@@ -48,6 +48,7 @@ function fixture() {
   const dataDir = path.join(dir, 'data');
   const d = new Daemon({ name: 't', dataDir, hubUrl: 'ws://127.0.0.1:1', nodeToken: 'x', roots: [work], claudeBin: claude, maxSessions: 8, version: '0', browser: 'msedge' }, stubSpawner(spawned));
   d.nodeId = 'node_t';
+  d.accounts.refresh = async (id) => d.accounts.must(id); // `claude auth status` of a claude that is none
   d.accounts.load([
     { id: 'acc_1', nodeId: 'node_t', name: 'main', configDir: path.join(dir, 'acc'), status: 'ready', usage: null, adopted: false },
     { id: 'acc_2', nodeId: 'node_t', name: 'second', configDir: path.join(dir, 'acc2'), status: 'ready', usage: null, adopted: false },
@@ -212,7 +213,7 @@ test('a revive with a new charter keeps the browser and the grant', async () => 
     const info = await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', browser: { profile: 'gmail' }, vault, appendSystemPrompt: 'old' });
     f.spawned[0].end(1);
     await tick();
-    f.d.revive({ sessionId: info.id, appendSystemPrompt: 'new charter' });
+    await f.d.revive({ sessionId: info.id, appendSystemPrompt: 'new charter' });
     const r = f.spawned[1];
     assert.equal(r.opts.env.FLEET_VAULT_TOKEN, TOKEN);
     assert.ok(argAfter(r.opts.args, '--append-system-prompt').startsWith('new charter\n\nVault secrets granted'));
@@ -244,7 +245,7 @@ test('a handoff never restarts a session onto a profile another live session hol
     await f.d.spawn({ accountId: 'acc_1', cwd: f.work, role: 'worker', name: 'b', browser: { profile: 'wa' } });
     await assert.rejects(f.d.handoff({ sessionId: a.id, toAccountId: 'acc_2' }), /browser profile wa is in use by session b/);
     assert.equal(f.spawned.length, 2, 'a was not started again');
-    assert.throws(() => f.d.revive({ sessionId: a.id }), /browser profile wa is in use by session b/);
+    await assert.rejects(f.d.revive({ sessionId: a.id }), /browser profile wa is in use by session b/);
   } finally { f.cleanup(); }
 });
 
@@ -264,7 +265,7 @@ test('the grant and the browser survive a node restart: state.json keeps them, t
     fs.writeFileSync(claude, '', { mode: 0o755 });
     const host: SessionHost = {
       claudeBin: claude, dataDir: dir, hookBaseUrl: () => 'http://127.0.0.1:1', spawner: (o) => { spawned.push(o); throw new Error('stub'); },
-      configDirFor: () => path.join(dir, 'acc'), chainStatuslineFor: () => null,
+      configDirFor: () => path.join(dir, 'acc'), chainStatuslineFor: () => null, loginFor: () => ({ account: 'main', email: null }),
       changed: () => {}, event: () => {}, hubReadsWhole: () => false, usage: () => {}, limit: () => {}, exited: () => {}, again: () => false,
       launch: (x) => resolveLaunch(x, (b) => browserServer(dir, b, null)),
     };

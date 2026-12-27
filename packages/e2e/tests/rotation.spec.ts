@@ -53,6 +53,8 @@ test('auto-rotate: account hits its limit mid-task -> session hands off to the o
   // The resumed TUI shows the earlier conversation (transcript was carried over to the new account).
   await expectScreen(page, /Echo: step one/);
   await expect(page.getByTestId('session-account')).toContainText('work');
+  // The two accounts are two logins, and nobody was there as it went over: its page says so (ADR-036).
+  await expect(page.getByTestId('session-events').locator('li', { hasText: 'Started again under another login than before' })).toHaveText([/the login of the account work/]);
   await page.screenshot({ path: test.info().outputPath('after-rotation.png') });
   const kinds = (await fleet.state()).events.map((e) => e.kind);
   for (const k of ['account.depleted', 'session.handoff', 'rotation.complete', 'session.trust.auto']) expect(kinds).toContain(k);

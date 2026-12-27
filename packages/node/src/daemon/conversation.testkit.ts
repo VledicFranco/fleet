@@ -12,8 +12,9 @@ import { Daemon } from './daemon.ts';
 
 /** Claude Code's ids: a copy it made, a conversation a `/clear` began, and others. */
 export const COPY = 'c0ffee00-0000-4000-8000-0000000000c1', CLEARED = 'c0ffee00-0000-4000-8000-0000000000c2', THIRD = 'c0ffee00-0000-4000-8000-0000000000c3';
-const BOX = `\x1b[2J\x1b[H${'─'.repeat(60)}\r\n❯ \r\n${'─'.repeat(60)}\r\n  ? for shortcuts`;
-type Run = { opts: PtyOptions; prints(text: string): void; end(code?: number): void };
+export const BOX = `\x1b[2J\x1b[H${'─'.repeat(60)}\r\n❯ \r\n${'─'.repeat(60)}\r\n  ? for shortcuts`;
+/** `written`: what was typed into it. */
+type Run = { opts: PtyOptions; written: string[]; prints(text: string): void; end(code?: number): void };
 /** What Claude Code prints, and ends with status 1, where the conversation it is to resume runs in the background. */
 export const REFUSED = 'This session is running in the background (c0ffee00). To open it, run: claude attach c0ffee00\r\n';
 /** What it prints where a transcript holds no conversation. */
@@ -25,15 +26,19 @@ export function computer(t: { after(f: () => Promise<void>): void }) {
   fs.mkdirSync(work);
   const accounts = ['acc_1', 'acc_2'].map((id) => ({ id, nodeId: 'node_t', name: id, configDir: path.join(dir, id), status: 'ready' as const, usage: null, adopted: false }));
   saveState(state, { nodeId: 'node_t', accounts: accounts as never, sessions: [] });
-  const runs: Run[] = [], events: Array<{ kind: string; data: Record<string, unknown> }> = [];
+  const runs: Run[] = [], events: Array<{ sessionId?: string | null; kind: string; data: Record<string, unknown> }> = [];
   let pid = 2 ** 25; // past any real one: a stop looks its pid up on the real computer
   const spawner = (opts: PtyOptions): PtyProcess => {
     const exits: Array<(e: PtyExit) => void> = [], reads: Array<(d: string) => void> = [];
+    const written: string[] = [];
     let exit: PtyExit | null = null;
     const end = (code = 0) => { if (exit) return; exit = { exitCode: code }; for (const cb of exits) cb(exit); };
-    runs.push({ opts, end, prints: (text) => { for (const cb of reads) cb(text); } });
-    return { pid: ++pid, get exit() { return exit; }, write() {}, resize() {}, kill: () => end(), onData: (cb) => { reads.push(cb); return () => {}; }, onExit: (cb) => { exits.push(cb); return () => {}; } };
+    runs.push({ opts, written, end, prints: (text) => { for (const cb of reads) cb(text); } });
+    return { pid: ++pid, get exit() { return exit; }, write: (d) => { written.push(d); }, resize() {}, kill: () => end(), onData: (cb) => { reads.push(cb); return () => {}; }, onExit: (cb) => { exits.push(cb); return () => {}; } };
   };
+  /** What `claude auth status` says of each account's folder, and how often it was asked. */
+  const logins = new Map<string, string | null>(), asked: string[] = [];
+  const asks: Daemon['accounts']['authStatus'] = async (_, configDir) => { asked.push(path.basename(configDir)); return { loggedIn: true, email: logins.get(configDir) ?? null, plan: null, loginExpiresAt: null }; };
   let d: Daemon | null = null;
   const end = async () => { await d?.shutdown(); for (const s of d?.sessions.values() ?? []) s.dispose(); d = null; };
   t.after(async () => { await end(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20 }); });
@@ -42,7 +47,7 @@ export function computer(t: { after(f: () => Promise<void>): void }) {
     await end();
     d = new Daemon({ name: 't', dataDir: path.join(dir, 'data'), hubUrl: 'ws://127.0.0.1:1', nodeToken: 'x', roots: [work], claudeBin: process.execPath, maxSessions: 8, version: '0', ...more }, spawner);
     (d as unknown as { send: (m: NodeToHub) => void }).send = (m) => { if (m.t === 'event') events.push(m.event); };
-    d.accounts.refresh = async (id) => d!.accounts.must(id); // `claude auth status` of a claude that is none
+    d.accounts.authStatus = asks;
     await d.start();
     return d;
   };
@@ -51,11 +56,13 @@ export function computer(t: { after(f: () => Promise<void>): void }) {
   const said = (id: string, account?: string) => { fs.mkdirSync(path.dirname(file(id, account)), { recursive: true }); fs.appendFileSync(file(id, account), `{"in":"${id}"}\n`); };
   /** Its transcript was last written so many seconds ago. */
   const wrote = (id: string, ago: number) => { const at = Date.now() / 1000 - ago; fs.utimesSync(file(id), at, at); };
-  /** The node starts on what one from before this saved: of a session's conversations, Claude Code's last word on the transcript and no more. */
+  /** An account is logged in as somebody else (null: with no address told), in its folder and not through Fleet: the node knows once it asks. */
+  const logsIn = (account: string, email: string | null) => { logins.set(path.join(dir, account), email); };
+  /** The node starts on what one from before this saved: of a session's conversations, Claude Code's last word on the transcript and no more, and not whom it was started as. */
   const older = async () => {
     await end();
     const st = loadState(state);
-    saveState(state, { ...st, sessions: st.sessions.map(({ conversations: _, ...was }) => was) });
+    saveState(state, { ...st, sessions: st.sessions.map(({ conversations: _, login: __, ...was }) => was) });
     return node();
   };
   const starts = (s: ManagedSession, source: string, id: string, account?: string) => s.handleHook({ hook_event_name: 'SessionStart', source, session_id: id, transcript_path: file(id, account) });
@@ -83,5 +90,5 @@ export function computer(t: { after(f: () => Promise<void>): void }) {
   };
   /** How the last claude, or the one of session `name`, was started. */
   const how = (name?: string) => runs.map((r) => r.opts.args).findLast((a) => !name || a[a.indexOf('-n') + 1] === name)!.slice(0, 2);
-  return { dir, work, state, accounts, runs, events, node, older, file, said, wrote, starts, clears, resumes, prompted, spawn, forked, moves, how, last: () => runs.at(-1)! };
+  return { dir, work, state, accounts, runs, events, node, logsIn, asks, asked, older, file, said, wrote, starts, clears, resumes, prompted, spawn, forked, moves, how, last: () => runs.at(-1)! };
 }

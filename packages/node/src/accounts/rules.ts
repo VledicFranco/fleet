@@ -4,13 +4,23 @@
 import type { AccountInfo, AccountStatus, Usage } from '@fleet/protocol';
 import { depletedUntil, isExhausted, mergeUsage } from '@fleet/claude';
 
-export type AccountEvent = { kind: 'account.depleted' | 'account.recovered'; data: Record<string, unknown> };
+export type AccountEvent = { kind: 'account.depleted' | 'account.recovered' | 'account.login.changed'; data: Record<string, unknown> };
 
 /** After `claude auth status`: logged out is needs-login; a first or renewed login is ready, or depleted if spent. */
 export function statusAfterAuth(a: AccountInfo, loggedIn: boolean): AccountStatus {
   if (!loggedIn) return 'needs-login';
   if (a.status === 'needs-login' || a.status === 'unknown') return isExhausted(a.usage) ? 'depleted' : 'ready';
   return a.status;
+}
+
+/**
+ * Whom an account is logged in as after `claude auth status`, and the event where that is somebody else than before: its sessions go on under that login.
+ * Logged out, or logged in with no address told, the one it had stays: the next one told can be another. Only addresses are compared: the same one under
+ * another organization is not noticed (ADR-036).
+ */
+export function loginAfterAuth(a: AccountInfo, now: { loggedIn: boolean; email: string | null }): { email: string | null; event: AccountEvent | null } {
+  const known = a.email || null, email = (now.loggedIn && now.email) || known;
+  return { email, event: known && email !== known ? { kind: 'account.login.changed', data: { from: known, email } } : null };
 }
 
 /** A new usage reading: merged into what was known; it may deplete the account, or (a probe) recover it. */

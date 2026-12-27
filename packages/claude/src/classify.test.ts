@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { answerKey, classifyScreen, parseUsagePanel, buildClaudeArgs, buildClaudeEnv, buildSessionSettings, projectSlug, usageFromProbe, usageFromStatusline, mergeUsage } from './index.ts';
-import { PERMISSION, PLAN, PLAN_45, FETCH, FETCH_45, QUESTION, QUESTION_45, MENUS, RUN, TIP, TIP_45 } from './screens.testkit.ts';
+import { ANOTHERS, ANOTHERS_45, PERMISSION, PLAN, PLAN_45, FETCH, FETCH_45, QUESTION, QUESTION_45, MENUS, RUN, TIP, TIP_45 } from './screens.testkit.ts';
 
 const TRUST = `────────────────────────────────────────────────────────────────────────────────
  Accessing workspace:
@@ -219,6 +219,16 @@ test('A-23: a question whether to trust a folder that is no start\'s, such as th
   assert.deepEqual([classifyScreen(numbered).menu, classifyScreen(CD).menu], [true, false]);
   assert.equal(classifyScreen(TRUST).trusts, true, 'a start\'s is one too');
   for (const x of [IDLE, LOGIN, ONBOARD, PERMISSION, IDLE.replace('Yes, I can see this.', 'Is this one you trust? No, stay put'), PERMISSION.replace('❯ 1. Yes', '❯ 1. Yes, I trust it'), '❯ I trust you', '❯ Reply yes to trust it']) assert.equal(classifyScreen(x).trusts, false, x);
+});
+
+test('«This session belongs to another account» is a question with options, whichever is marked and however narrow: no start\'s own screen, no trust, no permission, no prompt box, and never one that words of a conversation make', () => {
+  const marked = (s: string, option: string) => s.replace('❯ Exit', '  Exit').replace(`  ${option}`, `❯ ${option}`);
+  for (const x of [ANOTHERS, ANOTHERS_45, ...['Change login', 'Copy to', 'Continue, and'].flatMap((o) => [marked(ANOTHERS, o), marked(ANOTHERS_45, o)])]) {
+    const c = classifyScreen(x);
+    assert.deepEqual([c.offer, c.quoted, c.menu, c.gate, c.trusts, c.permission, c.box, c.busy], [true, false, false, null, false, null, false, false], x);
+  }
+  const c = classifyScreen(IDLE.replace('Yes, I can see this.', 'It says: This session belongs to another account. ❯ Exit Claude Code'));
+  assert.deepEqual([c.offer, c.box], [false, true]);
 });
 
 /** What `/add-dir` may ask, the folder the last line above its options (a guess: it was never seen drawn). */

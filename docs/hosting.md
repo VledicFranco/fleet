@@ -163,6 +163,10 @@ cd <home>\Repositories\fleet
 git pull --ff-only; npm ci; npm run build:web
 Start-ScheduledTask Fleet
 ```
+Then look at its sessions **a minute after the computer is online**: each must still be ready (or at work), and none may wait at a question. Five
+seconds are not enough: a session that Claude Code asks something as it resumes is idle at first, and Fleet tells of such a question only once it has
+stood for five seconds. On 2026-12-24 two sessions were idle for a few seconds, then stood at a question for seven hours.
+
 This is the update by hand. Fleet stops first: on Windows npm cannot delete a package that a running node has loaded (`node-pty`),
 and `npm ci` then leaves the folder without most of its packages. The **Release** button in the Computers panel needs `fleet-keeper` (`npm run hub:keeper`,
 `docs/decisions/ADR-006-canary-releases-through-fleet-keeper.md`), which does not run on Windows: npm links the

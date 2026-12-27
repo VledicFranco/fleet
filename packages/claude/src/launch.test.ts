@@ -9,6 +9,10 @@ test('per-account config dirs are passed as CLAUDE_CONFIG_DIR; credentials-beari
   for (const k of ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDECODE', 'GEMINI_API_KEY']) assert.equal(env[k], undefined, k);
 });
 
+test('every claude is started with its question whose account a conversation is turned off, whatever this computer\'s own environment says of it (ADR-036)', () => {
+  for (const base of [{}, { CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: '0' }]) assert.equal(buildClaudeEnv(base, '/data/accounts/acc_1', {}, '/home/me').CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG, '1');
+});
+
 test('a session never inherits Fleet\'s own secrets: the node and API tokens, the owner\'s, the datastores\' URLs', () => {
   const secret = { FLEET_NODE_TOKEN: 'n', FLEET_API_TOKEN: 'a', FLEET_OWNER_TOKEN: 'o', FLEET_HUB_PASSWORD: 'p', FLEET_MONGO_URL: 'mongodb://u:p@m/fleet', FLEET_PG_URL: 'postgres://u:p@pg/fleet' };
   const env = buildClaudeEnv({ PATH: '/bin', FLEET_HUB_URL: 'ws://hub:7300', ...secret }, '/data/accounts/acc_1', {}, '/home/me');
@@ -106,6 +110,23 @@ test('authStatus: "logged out" only when claude says so; a missing or garbled cl
     assert.match(missing.error ?? '', /not found/);
     const garbled = await authStatus(script('garbled', 'echo "segmentation fault"; exit 139'), dir);
     assert.match(garbled.error ?? '', /could not read/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('authStatus gives the process of its check, by which one that hangs is ended', { skip: process.platform === 'win32' && 'its stand-in is a shell script' }, async () => {
+  const { authStatus } = await import('./cli.ts');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-auth-'));
+  try {
+    const bin = path.join(dir, 'hangs');
+    fs.writeFileSync(bin, '#!/bin/sh\nexec sleep 60\n', { mode: 0o755 });
+    const at = Date.now();
+    let signal: unknown;
+    const st = await authStatus(bin, dir, (child) => { child.once('exit', (_, by) => { signal = by; }); child.kill(); });
+    assert.deepEqual([signal, st.loggedIn, Date.now() - at < 10_000], ['SIGTERM', false, true]);
+    assert.ok(st.error, 'which says nothing of the login');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

@@ -7,8 +7,8 @@ package builds its command line, environment and per-session settings, and reads
 ## Interface
 `@fleet/claude` (`src/index.ts`):
 - **Launch** (`src/launch.ts`): `buildClaudeArgs` (with `sealed`, a session that can only answer: `--tools ""
-  --strict-mcp-config --disable-slash-commands`), `buildClaudeEnv` (strips `STRIPPED_ENV`, sets or unsets
-  `CLAUDE_CONFIG_DIR`), `resumeRefused(printed)` (why a resume ended, by Claude Code's own line, never by a conversation it drew: that one runs in the background, or none was found), `buildSessionSettings` (HTTP hooks, the command-hook relay for SessionStart/SessionEnd, the
+  --strict-mcp-config --disable-slash-commands`), `buildClaudeEnv` (strips `STRIPPED_ENV`, turns off Claude Code's
+  question whose account a conversation is, sets or unsets `CLAUDE_CONFIG_DIR`), `resumeRefused(printed)` (why a resume ended, by Claude Code's own line, never by a conversation it drew: that one runs in the background, or none was found), `buildSessionSettings` (HTTP hooks, the command-hook relay for SessionStart/SessionEnd, the
   statusline relay and its chaining, no suggested prompts), `isDefaultConfigDir`, `DEFAULT_CONFIG_DIR`, `HTTP_HOOK_EVENTS`,
   `COMMAND_HOOK_EVENTS`, and the relay scripts' paths (`relay/hook-relay.mjs`, `relay/statusline-relay.mjs`).
 - **What a conversation starts with** (`src/context.ts`, A-17): `startOf(hook)` (where a SessionStart hook says it starts from, and how long
@@ -64,7 +64,7 @@ commands (they POST to the node's loopback receiver with the session's secret).
 `npm --workspace @fleet/claude test`: the classifier against screen fixtures, verbatim where not said otherwise (`classify.test.ts`), whether the box is empty (`box.test.ts`), whose question a dialog is (`asks-for.test.ts`), which website the sandbox asks about (`connects.test.ts`), the limit notice at every width from 20 to 160 columns (`limit.test.ts`), the command
 line, environment stripping and settings (`launch.test.ts`, a sealed session's whole
 line included), which conversation a transcript is of, whether it is one of the account's, and why a resume was refused (`transcript.test.ts`). fake-claude (`packages/fake-claude`) reproduces every
-screen the classifier knows but the question about an API key in the environment, which Fleet strips (`OFFER` in `classify.test.ts`: the one recorded question without numbers that is no start's), and the e2e suite drives both; `npm run e2e:live` runs them against the real binary.
+screen the classifier knows but the question about an API key in the environment, which Fleet strips (`OFFER` in `classify.test.ts`), and the e2e suite drives both; `npm run e2e:live` runs them against the real binary.
 
 ## Observability
 Nothing logged here; `authStatus` returns an `error` instead of throwing, so callers can report a binary that could not

@@ -8,6 +8,7 @@ export function runNonInteractive() {
 
   if (argv[0] === 'auth' && argv[1] === 'status') {
     const creds = readJson(FILES.creds, null);
+    if (creds?.statusMs) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, creds.statusMs); // a test's slow answer
     const projectsDirectory = path.join(configDir, 'projects');
     const as = email() ?? `fake+${path.basename(configDir)}@example.com`;
     if (argv.includes('--text')) {

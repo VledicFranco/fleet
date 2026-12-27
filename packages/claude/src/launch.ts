@@ -32,11 +32,17 @@ export function isDefaultConfigDir(dir: string, home = os.homedir()): boolean {
   return path.resolve(dir) === path.resolve(home, '.claude');
 }
 
+/**
+ * What every claude of Fleet's runs with. The last one turns off Claude Code's question «This session belongs to another account», at which a session that
+ * goes on under another of the owner's logins (a handoff, a rotation, an account logged in anew) would wait for a person (ADR-036). Known of it is only what
+ * Claude Code's changelog says (2.1.339). What a session starts has it too.
+ */
+const ALWAYS = { TERM: 'xterm-256color', COLORTERM: 'truecolor', CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: '1' };
+
 export function buildClaudeEnv(base: NodeJS.ProcessEnv, configDir: string, extra: Record<string, string> = {}, home = os.homedir()): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(base)) if (v !== undefined && !STRIPPED_ENV.includes(k) && k !== 'CLAUDE_CONFIG_DIR') env[k] = v;
-  env.TERM = 'xterm-256color';
-  env.COLORTERM = 'truecolor';
+  Object.assign(env, ALWAYS);
   if (!isDefaultConfigDir(configDir, home)) env.CLAUDE_CONFIG_DIR = configDir;
   return { ...env, ...extra };
 }

@@ -34,6 +34,8 @@ export interface SessionHost {
   spawner: PtySpawner;
   configDirFor(accountId: string): string;
   chainStatuslineFor(accountId: string): string | null;
+  /** The account's name in Fleet, and whom it is logged in as (null: not known). */
+  loginFor(accountId: string): { account: string; email: string | null };
   changed(s: ManagedSession): void;
   event(s: ManagedSession, kind: string, data: Record<string, unknown>): void;
   /** The hub on the current link reads a long prompt's `whole` (its welcome says `digest`): only such a hub is sent it. */
@@ -102,8 +104,8 @@ export class ManagedSession {
   /** What a resume printed before its start hook came; null: it began, or resumes nothing. */
   private printed: string | null = null;
 
-  /** `past`: the limits it had gone on after as the node last ran (`pastLimits`); `conversations`: the ones it was in then. */
-  constructor(private readonly host: SessionHost, public info: SessionInfo, private extras: LaunchExtras = {}, past: readonly string[] = [], conversations?: readonly Conversation[]) {
+  /** `past`: the limits it had gone on after as the node last ran (`pastLimits`); `conversations`: the ones it was in then; `login`: whom its claude was last started as, null where that is not known. */
+  constructor(private readonly host: SessionHost, public info: SessionInfo, private extras: LaunchExtras = {}, past: readonly string[] = [], conversations?: readonly Conversation[], public login: string | null = null) {
     this.mirror = new TerminalMirror(info.cols, info.rows);
     this.past = new Set(past);
     this.conversations = new Conversations(info.id, conversations);
@@ -218,6 +220,10 @@ export class ManagedSession {
       this.host.exited(this);
     };
     this.host.event(this, 'session.started', { resume, pid: p.pid, accountId: this.info.accountId });
+    // Told once a move, whatever made it, and as it starts: nothing was sent yet (ADR-036). The daemon asked whom the account is logged in as just before.
+    const { account, email } = this.host.loginFor(this.info.accountId), before = this.login;
+    this.login = email ?? before;
+    if (resume && before && this.login !== before) this.host.event(this, 'session.login.changed', { account });
   }
 
   /**

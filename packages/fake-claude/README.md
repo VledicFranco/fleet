@@ -13,7 +13,7 @@ dependencies at run time.
 - `@fleet/fake-claude` (`src/index.ts`): `fakeClaudeBin`, its absolute path.
 - Test knobs, from the environment: `FAKE_CLAUDE_DELAY_MS`, `FAKE_CLAUDE_ANSWERS`, `FAKE_CLAUDE_PCT_PER_PROMPT`, `FAKE_CLAUDE_LOG`,
   `FAKE_CLAUDE_LINGER`, `FAKE_CLAUDE_STUCK`; and `<configDir>/.fake-usage.json` sets usage, an `email` in
-  `<configDir>/.fake-credentials.json` whom it is logged in as.
+  `<configDir>/.fake-credentials.json` whom it is logged in as (beside it `"asks": true`: it asks whose a conversation is although that is turned off; `"statusMs"`: how long `auth status` takes to answer).
 
 ## Boundary
 It plays Claude Code inside one `CLAUDE_CONFIG_DIR` (or `~/.fake-claude`), writing only fake files there
@@ -30,7 +30,7 @@ permission dialog for "create file …", the plan dialog for "plan …" (a no en
 notice and `StopFailure`; the prompt box is drawn as 2.1.358 drew it with the terminal's own cursor (that cursor behind what stands
 there; before the first prompt a dim hint, the cursor on its first letter, also where the settings turn prompt suggestions off: real Claude Code may draw none then, and the hint is the harder case), ← on an empty box opens the agent view, whose box holds its hint grey with its first letter inverse, and Esc returns, `/cd <folder>` asks whether to trust it in the place of the box, with no hook (either answer brings the box back, the session in the folder it was in: what a yes shows was not recorded),
 and a `!` typed first draws shell mode's `!` where the mark was; `--resume` needs the transcript in this config folder (what a handoff copies), and asks «This session belongs to another account» where that was begun under another `email` (real Claude Code asks
-wherever the logins differ): its copy goes on under a new id, told by a SessionStart hook with source `fork`. Started with
+wherever the logins differ), unless `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1`: then it goes on in that conversation. The question's copy goes on under a new id, told by a SessionStart hook with source `fork`. Started with
 `--tools ""`, as Fleet's reader is, it creates no file and calls no tool, and a prompt with a fenced `json` example is answered in
 that shape: an item for each numbered note of the prompt, or the example itself when it has none.
 

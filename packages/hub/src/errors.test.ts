@@ -30,3 +30,11 @@ test('N-14 AC-3: a stop that failed, and a handoff that could not go on for it, 
   const words = /`(the stop failed: [^$`]+)\$/.exec(source)?.[1] ?? assert.fail('the sentence is read from the node\'s source');
   assert.deepEqual([`${words}7)`, `handoff failed: ${words}7)`].map((w) => nodeError(w).status), [409, 409]);
 });
+
+test('what became of a session while a move or a start of it waited for the login of its account is a 409 too', () => {
+  const source = fs.readFileSync(path.resolve(import.meta.dirname, '../../node/src/daemon/restart.ts'), 'utf8');
+  const stopped = [...source.matchAll(/stoppedSince\(s, '([^']+)'\)/g)].map(([, when]) => `the session was stopped ${when}`);
+  const again = /'(the session was started again [^']+)'/.exec(source)?.[1] ?? assert.fail('the sentence is read from the node\'s source');
+  assert.equal(stopped.length, 2);
+  assert.deepEqual([...stopped, again].map((w) => nodeError(w).status), [409, 409, 409]);
+});

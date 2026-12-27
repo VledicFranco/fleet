@@ -13,12 +13,12 @@ test('a session whose conversation goes on in a copy of Claude Code\'s goes on t
   const s = await c.forked('w', { role: 'supervisor', mcp: { hubUrl: 'http://hub', apiToken: 't1' }, appendSystemPrompt: 'charter 1' });
   assert.deepEqual(c.how(), ['--session-id', s.id]);
   c.last().end(1);
-  d.revive({ sessionId: s.id });
+  await d.revive({ sessionId: s.id });
   assert.deepEqual(c.how(), ['--resume', COPY], 'a revive');
   assert.ok(c.last().opts.args.join(' ').includes(s.id), 'its command line still names the session: what a crash leaves of it is known by that (reaper.ts)');
   c.starts(s, 'resume', COPY);
   await s.stop();
-  d.revive({ sessionId: s.id, mcp: { hubUrl: 'http://hub', apiToken: 't2' }, appendSystemPrompt: 'charter 2' });
+  await d.revive({ sessionId: s.id, mcp: { hubUrl: 'http://hub', apiToken: 't2' }, appendSystemPrompt: 'charter 2' });
   assert.deepEqual(c.how(), ['--resume', COPY], 'a new launch of hers');
   c.starts(s, 'resume', COPY);
 
@@ -74,17 +74,17 @@ test('one an older node saved goes on in the transcript its hooks named last onl
 
 test('a copy whose transcript is not there is no conversation to go on in: the one before it is, which is not always the session\'s first', async (t) => {
   const c = computer(t), d = await c.node(), s = await c.spawn('w');
-  const again = () => { c.last().end(1); d.revive({ sessionId: s.id }); return c.how(); };
+  const again = async () => { c.last().end(1); await d.revive({ sessionId: s.id }); return c.how(); };
   c.said(s.id);
   c.starts(s, 'fork', COPY); // nothing was written there yet
-  assert.deepEqual(again(), ['--resume', s.id]);
+  assert.deepEqual(await again(), ['--resume', s.id]);
   c.starts(s, 'resume', s.id);
   c.starts(s, 'clear', CLEARED);
   c.said(CLEARED);
   c.starts(s, 'fork', COPY);
-  assert.deepEqual(again(), ['--resume', CLEARED], 'not the one that was cleared');
+  assert.deepEqual(await again(), ['--resume', CLEARED], 'not the one that was cleared');
   c.said(COPY); // written after all: nobody went on there
-  assert.deepEqual(again(), ['--resume', CLEARED]);
+  assert.deepEqual(await again(), ['--resume', CLEARED]);
   c.starts(s, 'resume', CLEARED);
   c.starts(s, 'fork', THIRD);
   await c.moves(s, 'acc_2');
@@ -97,7 +97,7 @@ test('a copy made right after a /clear, with neither of the two written: a start
   c.starts(s, 'clear', CLEARED);
   c.starts(s, 'fork', COPY);
   c.last().end(1);
-  d.revive({ sessionId: s.id });
+  await d.revive({ sessionId: s.id });
   assert.deepEqual(c.how(), ['--session-id', CLEARED]);
 });
 
@@ -108,7 +108,7 @@ test('after a /clear a start goes on in the conversation it began, and before an
   c.starts(s, 'clear', CLEARED);
   for (const what of ['a revive', 'and one more, with nothing said between']) {
     c.last().end(1);
-    d.revive({ sessionId: s.id });
+    await d.revive({ sessionId: s.id });
     assert.deepEqual(c.how(), ['--session-id', CLEARED], what);
     c.starts(s, 'startup', CLEARED);
   }
@@ -126,22 +126,22 @@ test('after a /clear a start goes on in the conversation it began, and before an
 test('only a plain session id of a transcript in this account\'s projects folder is gone on in; anything else a hook names leaves it as it was', async (t) => {
   const c = computer(t), d = await c.node(), s = await c.spawn('w');
   c.said(s.id);
-  const names = (transcript_path: unknown, source = 'resume') => {
+  const names = async (transcript_path: unknown, source = 'resume') => {
     s.handleHook({ hook_event_name: 'SessionStart', source, transcript_path });
     c.last().end(1);
-    d.revive({ sessionId: s.id });
+    await d.revive({ sessionId: s.id });
     return c.how();
   };
   const folder = path.dirname(c.file(s.id)), there = (name: string, dir = folder) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, name), '{}\n'); return path.join(dir, name); };
   const own = ['--resume', s.id];
-  for (const name of ['--dangerously-skip-permissions.jsonl', '-c.jsonl', `${COPY} --bare.jsonl`, `${CLEARED.toUpperCase()}.jsonl`, `x${COPY}.jsonl`, `${COPY}.txt`, 'notes.jsonl', '.jsonl']) assert.deepEqual(names(there(name)), own, name);
-  for (const not of [undefined, null, 7, '', ['x'], { toString: 'x' }, `${folder}\0/${COPY}.jsonl`]) assert.deepEqual(names(not), own, String(JSON.stringify(not)));
-  assert.deepEqual(names('not-an-id.jsonl', 'clear'), own, 'nor is anything cleared by a hook that names no conversation');
-  for (const dir of [path.join(c.dir, 'elsewhere'), path.dirname(c.file(COPY, 'acc_2')), path.join(folder, 'deeper')]) assert.deepEqual(names(path.join(dir, `${THIRD}.jsonl`), 'clear'), own, `nor by one in ${dir}`);
-  for (const dir of [path.join(c.dir, 'elsewhere'), path.dirname(c.file(COPY, 'acc_2')), path.join(c.dir, 'acc_1'), path.join(c.dir, 'acc_1', 'projects'), path.join(folder, 'deeper')]) assert.deepEqual(names(there(`${THIRD}.jsonl`, dir)), own, dir);
-  assert.deepEqual(names(`${folder}/../../../elsewhere/${THIRD}.jsonl`), own);
+  for (const name of ['--dangerously-skip-permissions.jsonl', '-c.jsonl', `${COPY} --bare.jsonl`, `${CLEARED.toUpperCase()}.jsonl`, `x${COPY}.jsonl`, `${COPY}.txt`, 'notes.jsonl', '.jsonl']) assert.deepEqual(await names(there(name)), own, name);
+  for (const not of [undefined, null, 7, '', ['x'], { toString: 'x' }, `${folder}\0/${COPY}.jsonl`]) assert.deepEqual(await names(not), own, String(JSON.stringify(not)));
+  assert.deepEqual(await names('not-an-id.jsonl', 'clear'), own, 'nor is anything cleared by a hook that names no conversation');
+  for (const dir of [path.join(c.dir, 'elsewhere'), path.dirname(c.file(COPY, 'acc_2')), path.join(folder, 'deeper')]) assert.deepEqual(await names(path.join(dir, `${THIRD}.jsonl`), 'clear'), own, `nor by one in ${dir}`);
+  for (const dir of [path.join(c.dir, 'elsewhere'), path.dirname(c.file(COPY, 'acc_2')), path.join(c.dir, 'acc_1'), path.join(c.dir, 'acc_1', 'projects'), path.join(folder, 'deeper')]) assert.deepEqual(await names(there(`${THIRD}.jsonl`, dir)), own, dir);
+  assert.deepEqual(await names(`${folder}/../../../elsewhere/${THIRD}.jsonl`), own);
   // (A folder Claude Code named otherwise than Fleet would, as it does with a long path, or moved the session's transcript to: `--resume` looks through them all.)
-  assert.deepEqual(names(there(`${COPY}.jsonl`, path.join(c.dir, 'acc_1', 'projects', '-another-name'))), ['--resume', COPY]);
+  assert.deepEqual(await names(there(`${COPY}.jsonl`, path.join(c.dir, 'acc_1', 'projects', '-another-name'))), ['--resume', COPY]);
 });
 
 test('two sessions never go on in one conversation: one that went over to another\'s stays out of it while that one is there, at a revive and as the node starts both, whichever comes first', async (t) => {
@@ -149,13 +149,13 @@ test('two sessions never go on in one conversation: one that went over to anothe
   let d = await c.node();
   const first = await c.spawn('first'), second = await c.spawn('second');
   for (const s of [first, second]) c.said(s.id);
-  const back = (s: ManagedSession) => { c.runs.findLast((r) => r.opts.args.includes(s.info.name))!.end(0); d.revive({ sessionId: s.id }); return c.how(); };
+  const back = async (s: ManagedSession) => { c.runs.findLast((r) => r.opts.args.includes(s.info.name))!.end(0); await d.revive({ sessionId: s.id }); return c.how(); };
   c.starts(second, 'resume', first.id); // `/resume`, and the first one's conversation chosen
   c.starts(first, 'resume', second.id);
-  assert.deepEqual(back(second), ['--resume', first.id], 'the first one is in another');
-  assert.deepEqual(back(first), ['--resume', second.id]);
+  assert.deepEqual(await back(second), ['--resume', first.id], 'the first one is in another');
+  assert.deepEqual(await back(first), ['--resume', second.id]);
   c.starts(first, 'resume', first.id);
-  assert.deepEqual(back(second), ['--resume', second.id], 'the first one is there');
+  assert.deepEqual(await back(second), ['--resume', second.id], 'the first one is there');
 
   c.starts(second, 'resume', first.id);
   d = await c.node();
@@ -175,10 +175,10 @@ test('a session whose own conversation another one is in is not started into it:
   c.said(first.id);
   await first.stop();
   c.starts(second, 'resume', first.id);
-  assert.throws(() => d.revive({ sessionId: first.id }), /^Error: could not revive first: its conversation is open in the session second: end that one first$/);
+  await assert.rejects(d.revive({ sessionId: first.id }), /^Error: could not revive first: its conversation is open in the session second: end that one first$/);
   assert.equal(first.info.state, 'exited');
   await second.stop();
-  d.revive({ sessionId: first.id });
+  await d.revive({ sessionId: first.id });
   assert.deepEqual(c.how(), ['--resume', first.id]);
 });
 

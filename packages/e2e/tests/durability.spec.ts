@@ -1,17 +1,32 @@
 // Durability v1 (RFC §4.1): node restart resumes conversations; hub restart is transparent to nodes.
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import type { AccountInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
 import { login, openPanel, openSession, expectScreen } from '../src/ui.ts';
 
 // It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
 test.use({ serviceWorkers: 'block' });
 
-let fleet: Fleet;
+const FIRST = 'first@example.com', SECOND = 'second@example.com';
+let fleet: Fleet, account: AccountInfo;
+/** Says whom an account is logged in as. Then fake-claude asks whose a conversation is that was begun under another login, as Claude Code does, but not in a session of Fleet's, which has that turned off (ADR-036); `asks`: there too. */
+const loginAs = (a: AccountInfo, email: string, asks?: true) => fs.writeFileSync(path.join(a.configDir, '.fake-credentials.json'), JSON.stringify({ email, asks }));
+/** The page of the session open there says so many times that it was started under another login than before, by the account's name and with no address. */
+const saysLogin = async (page: Page, account: string, times: number) => {
+  const said = page.getByTestId('session-events').locator('li', { hasText: 'Started again under another login than before' });
+  await expect(said).toHaveCount(times);
+  for (const li of await said.all()) { await expect(li).toContainText(`the login of the account ${account}`); await expect(li).not.toContainText('@'); }
+};
+/** Prompts that session, and waits for its answer. */
+const says = async (name: string, text: string) => { await fleet.ok('POST', `/api/sessions/${(await fleet.session(name)).id}/prompt`, { text }); await expect.poll(async () => { const x = await fleet.session(name); return `${x.state}|${x.lastMessage}`; }).toBe(`idle|Echo: ${text}`); };
+/** The transcript of the conversation that session is in. */
+const file = async (name: string) => path.basename((await fleet.session(name)).transcriptPath ?? '');
 test.beforeAll(async () => {
   fleet = await Fleet.start({ nodes: ['alpha', 'beta'] });
-  await fleet.loggedInAccount('beta', 'beta-acct');
+  account = await fleet.loggedInAccount('beta', 'beta-acct');
+  loginAs(account, FIRST);
 });
 test.afterAll(async () => { await fleet?.stop(); });
 test.describe.configure({ mode: 'serial' });
@@ -40,6 +55,26 @@ test('node restart: the session comes back with its conversation (claude --resum
   await expect(page.getByTestId('session-last-message')).toContainText('Echo: after restart');
 });
 
+// Without the variable of @fleet/claude's launch.ts fake-claude stands at «This session belongs to another account» here, as Claude Code did on an owner's computer.
+test('node restart after its account was logged in as another of the owner\'s: a session that stands at the question whose it is goes on at the next start, under that login, and takes a prompt; one event says whose it is now', async ({ page }) => {
+  const restartAs = async (asks?: true) => { await fleet.stopNode('beta'); loginAs(account, SECOND, asks); await fleet.startNode('beta'); };
+  await restartAs(true); // as under a node that does not turn the question off yet
+  await expect.poll(async () => (await fleet.session('survivor')).gate).toBe('other');
+  const s = await fleet.session('survivor');
+  await restartAs();
+  await expect.poll(async () => { const x = await fleet.session('survivor'); return [x?.state, x?.pid !== s.pid]; }).toEqual(['idle', true]);
+  await says('survivor', 'under the new login');
+  expect(await file('survivor')).toBe(`${s.id}.jsonl`);
+  await login(page, fleet);
+  await openSession(page, fleet, s.id);
+  await expectScreen(page, /Echo: after restart[^]*Echo: under the new login/);
+  await saysLogin(page, 'beta-acct', 1); // of the two restarts under that login, the first
+  const st = await fleet.state();
+  expect(st.accounts.find((a) => a.id === account.id)?.email).toBe(SECOND);
+  // (The first: the address given in beforeAll.)
+  expect(st.events.filter((e) => e.kind === 'account.login.changed').map((e) => [e.accountId, e.data])).toEqual([[account.id, { from: account.email, email: FIRST }], [account.id, { from: FIRST, email: SECOND }]]);
+});
+
 test('hub restart: nodes reconnect on their own and the fleet rebuilds from their inventories', async ({ page }) => {
   await fleet.stopHub();
   await fleet.startHub();
@@ -48,7 +83,7 @@ test('hub restart: nodes reconnect on their own and the fleet rebuilds from thei
   await login(page, fleet);
   const s = await fleet.session('survivor');
   await openSession(page, fleet, s.id);
-  await expectScreen(page, /Echo: after restart/);
+  await expectScreen(page, /Echo: under the new login/);
 });
 
 test('hub restart while a computer is away: its sessions stay listed, offline, and a prompt being written survives a reload', async ({ page }) => {
@@ -146,24 +181,51 @@ test('a restart in the middle of a turn, or of a question, is taken up again by 
   for (const said of ['Its computer restarted in the middle of its turn', 'Goes on by itself with the work the restart cut', 'Asks you whether to go on with the work a restart cut']) await expect(events).toContainText(said);
 });
 
+test('a handoff to an account with another login: the session goes on there in the same conversation and takes a prompt, with nothing asked, and its page says whose login it is under; each time the account had been logged in anew outside Fleet, and so it does as it is started again there', async ({ page }) => {
+  const to = await fleet.loggedInAccount('beta', 'other-acct');
+  for (const a of [account, to]) loginAs(a, FIRST);
+  // The last that Fleet hears of it before the handoff is the same login (the session it was logged in with asks once more as it ends).
+  await fleet.waitFor((st) => !st.sessions.some((x) => x.role === 'login'), 30_000, 'the login session gone');
+  expect((await fleet.ok<AccountInfo>('POST', `/api/accounts/${to.id}/refresh`)).email).toBe(FIRST);
+  loginAs(to, SECOND);
+  const s = await fleet.readyWorker('beta', 'moved', { accountId: account.id });
+  await says('moved', 'before the handoff');
+  expect((await fleet.account('other-acct')).email).toBe(FIRST);
+  await fleet.ok('POST', `/api/sessions/${s.id}/handoff`, { accountId: to.id });
+  await expect.poll(async () => { const x = await fleet.session('moved'); return `${x.state}|${x.accountId}`; }).toBe(`idle|${to.id}`);
+  await says('moved', 'after the handoff');
+  expect(await file('moved')).toBe(`${s.id}.jsonl`);
+  const { text } = await fleet.ok<{ text: string }>('GET', `/api/sessions/${s.id}/screen`);
+  expect(text).toMatch(/Echo: before the handoff[^]*Echo: after the handoff/);
+  await login(page, fleet);
+  await openSession(page, fleet, s.id);
+  await saysLogin(page, 'other-acct', 1);
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`);
+  await expect.poll(async () => (await fleet.session('moved')).state).toBe('exited');
+  loginAs(to, FIRST);
+  await fleet.ok('POST', `/api/sessions/${s.id}/start-again`, {});
+  await says('moved', 'started again');
+  await saysLogin(page, 'other-acct', 2);
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`);
+});
+
 test('a session whose conversation the owner had copied to another account goes on in the copy when it is started again, and as its computer restarts, with nothing asked; after a /clear, in what that began', async ({ page }) => {
-  const [first, second] = [await fleet.account('beta-acct'), await fleet.loggedInAccount('beta', 'other-acct')];
-  // Whom each is logged in as: with that, fake-claude asks whose a conversation is, as Claude Code does.
-  for (const [a, email] of [[first, 'first@example.com'], [second, 'second@example.com']] as const) fs.writeFileSync(path.join(a.configDir, '.fake-credentials.json'), JSON.stringify({ email }));
-  const s = await fleet.readyWorker('beta', 'copied', { accountId: first.id });
-  const says = async (text: string) => { await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text }); await expect.poll(async () => { const x = await fleet.session('copied'); return `${x.state}|${x.lastMessage}`; }).toBe(`idle|Echo: ${text}`); };
-  const file = async () => path.basename((await fleet.session('copied')).transcriptPath ?? '');
-  await says('on the first account');
+  const second = await fleet.account('other-acct');
+  loginAs(account, FIRST);
+  // Fleet turns the question off. Here it comes all the same, as to a session that was copied before Fleet did, or where the variable does less than Claude Code's changelog says.
+  loginAs(second, SECOND, true);
+  const s = await fleet.readyWorker('beta', 'copied', { accountId: account.id });
+  await says('copied', 'on the first account');
   await fleet.ok('POST', `/api/sessions/${s.id}/handoff`, { accountId: second.id });
   await login(page, fleet);
   await openSession(page, fleet, s.id);
   await expectScreen(page, /This session belongs to another account[^]*❯ Exit Claude Code/);
   await expect.poll(async () => (await fleet.session('copied')).gate, 'Fleet answers it not: it waits for the owner').toBe('other');
   await fleet.ok('POST', `/api/sessions/${s.id}/keys`, { keys: ['down', 'down', 'enter'] });
-  await expect.poll(file).not.toBe(`${s.id}.jsonl`);
+  await expect.poll(() => file('copied')).not.toBe(`${s.id}.jsonl`);
   await expect.poll(async () => (await fleet.session('copied')).state).toBe('idle');
-  await says('in the copy');
-  const copy = await file();
+  await says('copied', 'in the copy');
+  const copy = await file('copied');
   /** It stands in the copy with all that was said, and at no question. */
   const goesOn = async () => {
     await expect.poll(async () => { const x = await fleet.session('copied'); return `${x.state}|${x.gate ?? ''}|${path.basename(x.transcriptPath ?? '')}`; }).toBe(`idle||${copy}`);
@@ -185,11 +247,11 @@ test('a session whose conversation the owner had copied to another account goes 
   await goesOn();
 
   await fleet.typeLine(s.id, '/clear');
-  await expect.poll(file).not.toBe(copy);
-  const cleared = await file();
+  await expect.poll(() => file('copied')).not.toBe(copy);
+  const cleared = await file('copied');
   await fleet.ok('DELETE', `/api/sessions/${s.id}`);
   await expect.poll(async () => (await fleet.session('copied')).state).toBe('exited');
   await fleet.ok('POST', `/api/sessions/${s.id}/start-again`, {});
-  await expect.poll(async () => `${(await fleet.session('copied')).state}|${await file()}`, 'nothing was said since: it begins anew, and brings back nothing').toBe(`idle|${cleared}`);
+  await expect.poll(async () => `${(await fleet.session('copied')).state}|${await file('copied')}`, 'nothing was said since: it begins anew, and brings back nothing').toBe(`idle|${cleared}`);
   expect((await fleet.ok<{ text: string }>('GET', `/api/sessions/${s.id}/screen`)).text).not.toContain('Echo:');
 });

@@ -12,7 +12,7 @@ export interface RpcTarget {
   /** `worktree`: what becomes of the session's own worktree, once decided (N-7); it never rejects. */
   forget(id: string): { ok: true; worktree?: Promise<WorktreeFate> };
   handoff(p: RpcParams<'session.handoff'>): Promise<SessionInfo>;
-  revive(p: RpcParams<'session.revive'>): SessionInfo;
+  revive(p: RpcParams<'session.revive'>): Promise<SessionInfo>;
   createAccount(name: string, adoptConfigDir?: string): AccountInfo;
   loginAccount(id: string): Promise<SessionInfo>;
   refreshAccount(id: string): Promise<AccountInfo>;

@@ -45,6 +45,7 @@ function fixture(spawner: (o: PtyOptions) => PtyProcess) {
   fs.mkdirSync(work);
   const d = new Daemon({ name: 't', dataDir: path.join(dir, 'data'), hubUrl: 'ws://127.0.0.1:1', nodeToken: 'x', roots: [work], claudeBin: process.execPath, maxSessions: 8, version: '0' }, spawner);
   d.nodeId = 'node_t';
+  d.accounts.refresh = async (id) => d.accounts.must(id); // `claude auth status` of a claude that is none
   d.accounts.load(['acc_1', 'acc_2'].map((id) => ({ id, nodeId: 'node_t', name: id, configDir: path.join(dir, id), status: 'ready', usage: null, adopted: false }) as AccountInfo));
   const events: Array<{ session?: string | null; kind: string; data: unknown }> = [];
   (d as unknown as { send: (m: NodeToHub) => void }).send = (m) => { if (m.t === 'event') events.push({ session: m.event.sessionId, kind: m.event.kind, data: m.event.data }); };
@@ -172,7 +173,7 @@ test('a stop that comes once the claude a handoff or a restart of the node takes
       await lost.s.stop();
       assert.deepEqual([lost.s.info.state, f.exits().length, f.said('session.start.failed').length], ['exited', lost.exits, n + 1]);
       fs.mkdirSync(f.work);
-      f.d.revive({ sessionId: lost.id });
+      await f.d.revive({ sessionId: lost.id });
       lost.s.handleHook({ hook_event_name: 'SessionStart' });
       all.at(-1)!.draw(BOX);
       await until(() => lost.s.lastClass?.box === true);
@@ -204,16 +205,18 @@ test('a session stopped as a handoff moves it and started again before the hando
     const second = f.answer('session.handoff', { sessionId: id, toAccountId: 'acc_2' });
     await until(() => all[0].asked.length > 0);
     all[0].end();
-    assert.throws(() => f.d.revive({ sessionId: id }), /a handoff of this session is already under way/, 'not stopped: the handoff starts it');
-    again();
+    await assert.rejects(f.d.revive({ sessionId: id }), /a handoff of this session is already under way/, 'not stopped: the handoff starts it');
+    const back = again();
     assert.deepEqual(await second, refused);
+    await back;
     assert.deepEqual([all.map((p) => p.account), s.info.state, s.info.pid, s.info.accountId], [['acc_1', 'acc_1'], 'spawning', all[1].pid, 'acc_1']);
     // In the first, as it waits for her screen.
     const first = f.answer('session.handoff', { sessionId: id, toAccountId: 'acc_2' });
     void s.stop();
     all[1].end();
-    f.d.revive({ sessionId: id }); // in that very moment: the handoff has not looked again yet
+    const revived = f.d.revive({ sessionId: id }); // in that very moment: the handoff has not looked again yet
     assert.deepEqual(await first, refused);
+    await revived;
     assert.deepEqual([all.map((p) => p.account), s.info.state, s.info.pid, s.info.accountId], [['acc_1', 'acc_1', 'acc_1'], 'spawning', all[2].pid, 'acc_1']);
     assert.deepEqual([all[2].asked, f.kinds().includes('session.handoff')], [[], false], 'and nothing ends that one');
   } finally { for (const p of all) p.end(); f.cleanup(); }

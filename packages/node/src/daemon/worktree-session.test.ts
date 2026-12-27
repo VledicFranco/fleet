@@ -61,6 +61,7 @@ async function fixture(run: (f: Fixture) => Promise<void>, maxSessions = 8): Pro
     };
     const d = new Daemon({ name: 't', dataDir: path.join(dir, 'data'), hubUrl: 'ws://127.0.0.1:1', nodeToken: 'x', roots: [path.join(dir, 'work')], claudeBin: claude, maxSessions, version: '0' }, spawner);
     d.nodeId = 'node_t';
+    d.accounts.refresh = async (id) => d.accounts.must(id); // `claude auth status` of a claude that is none
     d.accounts.load(['acc_1', 'acc_2'].map((id) => ({ id, nodeId: 'node_t', name: id, configDir: path.join(dir, id), status: 'ready', usage: null, adopted: false })));
     const sent: NodeToHub[] = [];
     (d as unknown as { send: (m: NodeToHub) => void }).send = (m) => sent.push(m);
@@ -190,7 +191,7 @@ test('a worktree deleted by hand: the session does not come back in the shared f
   started[0].end();
   await until(() => d.sessions.get(s.id)?.pty === null, 'it to exit');
   git(repo, 'worktree', 'remove', s.cwd);
-  assert.throws(() => d.revive({ sessionId: s.id }), /working directory no longer exists/);
+  await assert.rejects(d.revive({ sessionId: s.id }), /working directory no longer exists/);
   assert.equal(started.length, 1);
   const gone = { path: s.cwd, branch: s.worktree?.branch, fate: 'removed', reason: `its folder was already gone; its branch ${s.worktree?.branch} stays` };
   assert.deepEqual(await forget(s.id), { ok: true, worktree: gone }, 'N-7 AC-3: nothing for git to do, and the answer is final');

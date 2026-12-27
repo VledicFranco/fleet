@@ -25,7 +25,7 @@ import { DigestDesk } from './digest.ts';
 import { currentExtras, mcpCommand } from './extras.ts';
 import { ProcWatch } from './reaper.ts';
 import { Restarts } from './restart.ts';
-import { RESUMABLE_ROLES, savedSessions } from './saved.ts';
+import { cutOfLastRun, RESUMABLE_ROLES, savedSessions, stillToType, takenUp } from './saved.ts';
 import { dispatchRpc, flushUpdates, rpcAnswer, type RpcTarget } from './rpc.ts';
 import { Updater } from './update.ts';
 import { WatchedTerminals } from './watched.ts';
@@ -69,6 +69,7 @@ export class Daemon implements RpcTarget {
   /** A session started again: a revive, or a handoff to another account (restart.ts). */
   private readonly restarts = new Restarts({
     account: (id) => this.accounts.must(id),
+    asked: (id) => this.accounts.asked(id),
     liveSessions: () => this.liveSessions(),
     noRoom: (role) => this.noRoom(role),
     shuttingDown: () => this.shuttingDown,
@@ -156,18 +157,15 @@ export class Daemon implements RpcTarget {
     // One session that cannot come back (workdir deleted, claude missing) must not keep the node down.
     // All are there before the first is started: which conversation one goes on in depends on the others' (conversation.ts).
     const last = st.sessions.filter((ps) => RESUMABLE_ROLES.has(ps.info.role) && this.accounts.has(ps.info.accountId));
-    // Only the last run knew that a first prompt was still to be typed: nobody types it now.
-    const waited = (ps: PersistedSession): boolean => ps.info.firstPrompt?.why === null;
-    const back = last.map((ps) => [ps, this.createSession({ ...ps.info, pid: null, preview: ps.info.preview ?? '', ...(waited(ps) ? { firstPrompt: { ...ps.info.firstPrompt!, why: RESTARTED } } : {}) }, currentExtras(ps.extras), ps)] as const);
+    const back = last.map((ps) => [ps, this.createSession(takenUp(ps.info), currentExtras(ps.extras), ps)] as const);
     for (const [ps, s] of back) {
-      if (waited(ps)) this.emit(s, 'session.initial-prompt.skipped', { reason: RESTARTED });
+      if (stillToType(ps.info)) this.emit(s, 'session.initial-prompt.skipped', { reason: RESTARTED });
       if (ps.info.state === 'exited') continue;
       this.resumed.add(s.id);
       if (this.cfg.onTrial) this.held.set(s.id, ps);
       try {
         const kept = this.startSession(s);
-        // What its last run's end cut: the hub has it go on (docs/spec.md «Work a restart cut»). `cutAt`: when it was last seen at work; `fresh`: it knows nothing of that work.
-        this.emit(s, 'session.resumed', { reason: 'node-restart', ...(ps.cut ? { cut: ps.cut, cutAt: ps.info.updatedAt, ...(kept ? {} : { fresh: true }) } : {}) });
+        this.emit(s, 'session.resumed', { reason: 'node-restart', ...cutOfLastRun(ps, kept) });
       } catch (e) {
         const error = e instanceof Error ? e.message : String(e);
         console.error(`[fleet-node] could not resume session ${s.info.name}: ${error}`);
@@ -201,7 +199,7 @@ export class Daemon implements RpcTarget {
       this.resources.stop();
       safely('persist', () => this.flushPersist());
       this.link?.close();
-      await Promise.allSettled([this.worktrees.end(), ...[...this.sessions.values()].map((s) => s.stop({ replacing: true }))]);
+      await Promise.allSettled([this.worktrees.end(), this.accounts.endChecks(), ...[...this.sessions.values()].map((s) => s.stop({ replacing: true }))]);
       for (const t of this.sendTimers.values()) clearTimeout(t);
       this.sendTimers.clear();
       safely('persist', () => this.flushPersist());
@@ -221,6 +219,7 @@ export class Daemon implements RpcTarget {
    */
   forceKill(): void {
     this.shuttingDown = true;
+    void this.accounts.endChecks(true);
     void this.worktrees.end();
     for (const s of this.sessions.values()) {
       const p = s.pty;
@@ -320,6 +319,7 @@ export class Daemon implements RpcTarget {
       hookBaseUrl: () => `http://127.0.0.1:${this.hooks?.port ?? 0}`,
       configDirFor: (id) => this.accounts.must(id).configDir,
       chainStatuslineFor: (id) => this.accounts.statuslineFor(id),
+      loginFor: (id) => { const { name, email } = this.accounts.must(id); return { account: name, email: email ?? null }; },
       changed: (s) => this.sessionChanged(s),
       event: (s, kind, data) => this.emit(s, kind, data),
       hubReadsWhole: () => this.digests.answers,
@@ -332,7 +332,7 @@ export class Daemon implements RpcTarget {
   }
 
   private createSession(info: SessionInfo, extras?: LaunchExtras, was?: PersistedSession): ManagedSession {
-    const s = new ManagedSession(this.host(), info, extras ?? {}, was?.pastLimits, was && conversationsOf(was, this.accounts.must(info.accountId).configDir));
+    const s = new ManagedSession(this.host(), info, extras ?? {}, was?.pastLimits, was && conversationsOf(was, this.accounts.must(info.accountId).configDir), was?.login);
     this.sessions.set(info.id, s);
     if (extras) this.extras.set(info.id, extras);
     return s;
@@ -403,6 +403,7 @@ export class Daemon implements RpcTarget {
       fs.rmSync(s.dir, { recursive: true, force: true });
       throw e;
     }
+    if (RESUMABLE_ROLES.has(p.role)) this.accounts.began(s);
     if (p.prompt) void s.promptWhenReady(p.prompt, p.by === 'supervisor', this.cfg.firstPromptMs);
     return s.info;
   }
@@ -413,7 +414,7 @@ export class Daemon implements RpcTarget {
    */
   forget(id: string): { ok: true; worktree?: Promise<WorktreeFate> } {
     const s = this.session(id);
-    if (s.pty) throw new Error('session is still running; kill it first');
+    if (s.pty || (s.handingOff && s.info.state !== 'exited')) throw new Error('session is still running; kill it first'); // (between the two claudes of a handoff too)
     this.watched.leave(id);
     const pending = this.sendTimers.get(id);
     if (pending) { clearTimeout(pending); this.sendTimers.delete(id); }
@@ -429,7 +430,7 @@ export class Daemon implements RpcTarget {
   }
 
   /** An exited worker or supervisor started again on its own account (ADR-008); a running one comes back as it is (restart.ts). */
-  revive(p: RpcParams<'session.revive'>): SessionInfo { return this.restarts.revive(this.session(p.sessionId), p); }
+  async revive(p: RpcParams<'session.revive'>): Promise<SessionInfo> { return this.restarts.revive(this.session(p.sessionId), p); }
 
   /** Same-node account handoff (RFC §4.6, restart.ts). Async, so that an unknown session is a rejection, as before. */
   async handoff(p: RpcParams<'session.handoff'>): Promise<SessionInfo> { return this.restarts.handoff(this.session(p.sessionId), p); }

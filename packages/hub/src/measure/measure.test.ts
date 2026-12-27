@@ -306,6 +306,8 @@ test('H-12 AC-2: an act is what the supervisor did, not what she asked, read, no
   assert.deepEqual([by('audit.plugin.tool', { effect: 'write' }), by('audit.plugin.tool', { effect: 'read' })], [true, false]);
   assert.deepEqual([by('audit.event.triage', { outcome: 'dismissed' }), by('audit.event.triage', { outcome: 'carded' })], [true, false]);
   assert.deepEqual([by('audit.spawn', {}, 'human'), by('audit.spawn', {}, 'system')], [false, false]);
+  // What a computer tells of a login that changed is nobody's act, whoever moved the session (ADR-036).
+  for (const kind of ['session.login.changed', 'account.login.changed']) for (const actor of ['system', 'supervisor'] as const) assert.equal(by(kind, { account: 'main' }, actor), false, kind);
 });
 
 test('H-10 AC-6: an act under a standing rule counts as hers once it went through, and not when it failed', async (t) => {

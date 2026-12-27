@@ -1,6 +1,6 @@
 // Non-interactive `claude` helpers. Login status comes from `claude auth status` (JSON) — Fleet never
 // reads credential files or the Keychain (RFC §6.1 P-3).
-import { execFile } from 'node:child_process';
+import { execFile, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildClaudeEnv, DEFAULT_CONFIG_DIR } from './launch.ts';
@@ -14,20 +14,22 @@ export interface AuthStatus {
   error?: string;
 }
 
-function run(bin: string, args: string[], env: Record<string, string>, timeoutMs = 15000): Promise<{ code: number; stdout: string; failure: string | null }> {
+function run(bin: string, args: string[], env: Record<string, string>, timeoutMs = 15000, started?: (child: ChildProcess) => void): Promise<{ code: number; stdout: string; failure: string | null }> {
   return new Promise((resolve) => {
-    execFile(bin, args, { env, timeout: timeoutMs, maxBuffer: 1 << 20 }, (err, stdout) => {
+    const child = execFile(bin, args, { env, timeout: timeoutMs, maxBuffer: 1 << 20 }, (err, stdout) => {
       const e = err as (NodeJS.ErrnoException & { code?: unknown; killed?: boolean }) | null;
       const code = e ? (typeof e.code === 'number' ? e.code : 1) : 0;
       // Not an exit status: the binary is missing, not executable, or hung past the timeout.
       const failure = !e || typeof e.code === 'number' ? null : e.killed ? `timed out after ${timeoutMs / 1000}s` : e.code === 'ENOENT' ? `${bin} not found` : String(e.code ?? e.message);
       resolve({ code, stdout: String(stdout ?? ''), failure });
     });
+    started?.(child);
   });
 }
 
-export async function authStatus(bin: string, configDir: string): Promise<AuthStatus> {
-  const { stdout, failure } = await run(bin, ['auth', 'status'], buildClaudeEnv(process.env, configDir));
+/** `started` is given its process: its time limit goes with this one, so whoever ends before it is over ends it too. */
+export async function authStatus(bin: string, configDir: string, started?: (child: ChildProcess) => void): Promise<AuthStatus> {
+  const { stdout, failure } = await run(bin, ['auth', 'status'], buildClaudeEnv(process.env, configDir), undefined, started);
   try {
     if (failure) throw new Error(failure);
     const j = JSON.parse(stdout.slice(stdout.indexOf('{')));

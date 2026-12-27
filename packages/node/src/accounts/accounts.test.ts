@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AccountInfo, Usage } from '@fleet/protocol';
-import { afterLimit, afterUsage, prepareAccountDir, resetPassed, statusAfterAuth, statuslineCommandOf } from './index.ts';
+import { afterLimit, afterUsage, loginAfterAuth, prepareAccountDir, resetPassed, statusAfterAuth, statuslineCommandOf } from './index.ts';
 
 const acc = (over: Partial<AccountInfo> = {}) => ({ id: 'a', nodeId: 'n', name: 'main', configDir: '/c', status: 'ready', usage: null, ...over }) as AccountInfo;
 const usage = (weekPct: number, source: Usage['source'] = 'statusline'): Usage => ({ weekPct, sessionPct: 1, observedAt: '2026-01-01T00:00:00Z', source, weekResetsAt: '2026-01-05T00:00:00Z' });
@@ -14,6 +14,17 @@ test('auth status: logged out needs login; a new login is ready unless its usage
   assert.equal(statusAfterAuth(acc({ status: 'needs-login' }), true), 'ready');
   assert.equal(statusAfterAuth(acc({ status: 'unknown', usage: usage(100) }), true), 'depleted');
   assert.equal(statusAfterAuth(acc({ status: 'depleted' }), true), 'depleted', 'a login does not undo a depletion');
+});
+
+test('an account that is logged in as somebody else than before says so once, also with a time without a login between the two; a first login and the same one again say nothing, and one that tells no address keeps the one that was known', () => {
+  const after = (known: string | null | undefined, loggedIn: boolean, email: string | null) => { const { email: now, event } = loginAfterAuth(acc({ email: known }), { loggedIn, email }); return [now, event && [event.kind, event.data]]; };
+  const first = 'first@example.com', second = 'second@example.com';
+  assert.deepEqual(after(first, true, second), [second, ['account.login.changed', { from: first, email: second }]]);
+  assert.deepEqual(after(first, false, null), [first, null], 'whose it was is kept for the login that comes next');
+  assert.deepEqual([after(undefined, true, first), after(null, true, first), after(first, true, first), after(null, true, null), after(null, false, null)], [[first, null], [first, null], [first, null], [null, null], [null, null]]);
+  const unsaid = after(first, true, null);
+  assert.deepEqual(unsaid, [first, null]);
+  assert.deepEqual(after(unsaid[0] as string, true, second), [second, ['account.login.changed', { from: first, email: second }]], 'and the next address told is held against it');
 });
 
 test('usage: 100 % depletes once; only a probe with headroom recovers', () => {

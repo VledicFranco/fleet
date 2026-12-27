@@ -37,6 +37,12 @@ test('the limits a session went on after are saved with it, or not named at all:
   assert.equal(before.pastLimits, undefined, 'what the trial found is left as it was');
 });
 
+test('whom a session\'s claude was last started as is saved with it, or not named at all; of one that died on trial the last one, so that the rollback does not say the same move again', () => {
+  const died = info('b', { state: 'exited', exitCode: 137 }), before: PersistedSession = { info: info('b', { state: 'busy' }), login: 'first@example.com' };
+  const out = savedSessions([{ ...s(info('a')), login: null }, { ...s(died), login: 'second@example.com' }], new Map([['b', before]]), new Map());
+  assert.deepEqual(out, [{ info: info('a'), extras: undefined }, { ...before, login: 'second@example.com' }]);
+});
+
 test('a first prompt that a session took on trial, or that was told as not typed, stays so once it died: the rollback tells nobody again that it is still to go in', () => {
   const first = (why: string | null) => ({ text: 'Build it', why }), held = new Map<string, PersistedSession>([['w', { info: info('w', { firstPrompt: first(null) }) }]]);
   const after = (now: SessionInfo['firstPrompt']) => savedSessions([s(info('w', { state: 'exited', exitCode: 1, firstPrompt: now }))], held, new Map())[0].info;

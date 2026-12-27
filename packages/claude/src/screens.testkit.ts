@@ -157,6 +157,25 @@ export const connects = (host: string, cols = 120, behind = '') => CONNECTS.repl
   return out.map((x, i) => (i ? ' '.repeat(edge) : l.slice(0, edge)) + x);
 }).join('\n');
 
+/**
+ * What a session that was started under another login than its account's asks before it goes on, as an owner's computer showed it on 2026-12-24, read off the screen and with invented
+ * addresses; its rule ran over the whole width. The options have no numbers, and the one that is marked ends the session.
+ */
+export const ANOTHERS = `${'▔'.repeat(120)}
+  This session belongs to another account
+
+  Started as    first@example.com
+  Logged in as  second@example.com
+
+  ❯ Exit Claude Code
+    Change login
+    Copy to second@example.com and continue
+    Continue, and don't ask again for first@example.com → second@example.com
+
+  enter to confirm · esc to exit`;
+/** The same on a phone, 45 columns wide. Not seen: only its last option is too long, and it goes on under its first word as other dialogs' do. */
+export const ANOTHERS_45 = ANOTHERS.replace(/▔+/, '▔'.repeat(45)).replace('again for first@', 'again for\n    first@').replace(' → second', ' →\n    second');
+
 /** `text` as Claude Code breaks it in a room of so many columns: at its words, the blank between two left at a line's end or, where that is full, at the next one's start; a word that is longer than the room goes on in the next line (wrap-ansi with `hard` and without `trim`, as in 2.1.112's published source). */
 function broken(text: string, room: number): string[] {
   const rows = [''], put = (s: string) => { rows[rows.length - 1] += s; }, left = () => room - rows.at(-1)!.length;

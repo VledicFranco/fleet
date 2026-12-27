@@ -1,5 +1,5 @@
 // «This session belongs to another account» (tui/account.mjs): what Claude Code asks where a conversation begun under one login is resumed under another, and
-// what each answer does. Driven through a real PTY as the node does (pty.testkit.ts).
+// what each answer does; and that it is not asked where that is turned off, as every session of Fleet's is started (ADR-036). Driven through a real PTY as the node does (pty.testkit.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,8 +13,9 @@ const ASKS = /enter to confirm · esc to exit/;
 async function moved(tag: string) {
   const configDir = tmp('fc-whose-'), cwd = tmp('fc-whose-cwd-');
   seed(configDir, cwd);
-  const login = (email: string) => fs.writeFileSync(path.join(configDir, '.fake-credentials.json'), JSON.stringify({ email }));
-  const run = (flag: string, id = ID, hooks = tag) => start({ cwd, configDir, args: [flag, id, '--settings', JSON.stringify(settingsFor(hooks))] });
+  const login = (email: string, asks?: boolean) => fs.writeFileSync(path.join(configDir, '.fake-credentials.json'), JSON.stringify({ email, asks }));
+  /** `off`: the variable that turns the question off; never the one of the session these tests run in, which can be Fleet's. */
+  const run = (flag: string, id = ID, hooks = tag, off = '') => start({ cwd, configDir, env: { CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: off }, args: [flag, id, '--settings', JSON.stringify(settingsFor(hooks))] });
   const says = async (s: ReturnType<typeof start>, words: string) => { await s.type(words); await s.type('\r'); await s.waitFor(new RegExp(`⏺ Echo: ${words}[^]*for shortcuts`)); };
   login(FIRST);
   const s = run('--session-id', ID, `${tag}-first`);
@@ -22,7 +23,7 @@ async function moved(tag: string) {
   login(SECOND);
   const folder = path.join(configDir, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
   const lines = (id: string) => fs.readFileSync(path.join(folder, `${id}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  return { login, run, says, folder, lines };
+  return { configDir, login, run, says, folder, lines };
 }
 
 test('a conversation begun under another login asks whose it is, its first option marked: that one and Esc end the program, and under its own login it asks nothing', async () => {
@@ -74,4 +75,21 @@ test('«Continue, and don\'t ask again» goes on in the conversation itself, and
   assert.equal(m.lines(ID).at(-1).message.content, 'Echo: on');
   const again = m.run('--resume');
   try { await again.waitFor(MAIN); assert.match(again.screen(), /⏺ Echo: on/); } finally { await again.kill(); }
+});
+
+test('turned off, it is not asked: the conversation itself goes on under the login that is there, with no copy and nothing kept for next time; a login that `asks` has it asked all the same', async () => {
+  const m = await moved('off'), off = () => m.run('--resume', ID, 'off', '1');
+  const s = off();
+  try {
+    await s.waitFor(MAIN);
+    assert.match(s.screen(), /⏺ Echo: hello/);
+    await m.says(s, 'more');
+    assert.doesNotMatch(s.raw(), /belongs to another account/);
+  } finally { await s.kill(); }
+  assert.deepEqual(hooksFor('off', 'SessionStart').map((h) => [h.body.source, h.body.session_id]), [['resume', ID]]);
+  assert.deepEqual(m.lines(ID).map((l) => [l.sessionId, l.account, l.message.content]), [[ID, FIRST, 'hello'], [ID, FIRST, 'Echo: hello'], [ID, SECOND, 'more'], [ID, SECOND, 'Echo: more']]);
+  assert.deepEqual([fs.readdirSync(m.folder), fs.existsSync(path.join(m.configDir, '.fake-goes-on.json'))], [[`${ID}.jsonl`], false]);
+  m.login(SECOND, true);
+  const asked = off();
+  try { await asked.waitFor(ASKS); } finally { await asked.kill(); }
 });

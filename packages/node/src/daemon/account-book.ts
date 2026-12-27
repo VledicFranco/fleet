@@ -2,15 +2,21 @@
 // adopt, refresh the login state from `claude auth status` (P-3), log in through a web terminal session, probe usage
 // with /usage, follow depletion and recovery, remove. The status rules are in ../accounts; this is where they meet
 // sessions and the hub. A reader (reader.ts) is a hidden session too, as the probe is.
+import type { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AccountInfo, NodeToHub, SessionInfo, SpawnParams, Usage } from '@fleet/protocol';
 import { authStatus, usageFromProbe } from '@fleet/claude';
-import { afterLimit, afterUsage, prepareAccountDir, resetPassed, statusAfterAuth, statuslineCommandOf } from '../accounts/index.ts';
+import { afterLimit, afterUsage, loginAfterAuth, prepareAccountDir, resetPassed, statusAfterAuth, statuslineCommandOf } from '../accounts/index.ts';
 import type { ManagedSession } from '../session/index.ts';
 import { randomId, sleep } from '../util.ts';
 import { readUsagePanel } from './probe.ts';
 import { dropTranscript, readerAnswer } from './reader.ts';
+
+/** How long a session's start waits, at most, to hear whom its account is logged in as now. */
+const ASKED_MS = 5000;
+/** How long a login check has to end by itself as the node goes down, before it is killed. */
+const ENDS_MS = 1000;
 
 export interface AccountHost {
   nodeId(): string;
@@ -33,6 +39,15 @@ export class AccountBook {
   private readonly probing = new Map<string, Promise<AccountInfo>>();
   private reading = false;
   private readonly finishing = new Set<string>();
+  /** Login checks begun so far, and of each account the one that was heard last: what one begun before it says is older, however late it comes. */
+  private begun = 0;
+  private readonly heard = new Map<string, number>();
+  /** The check that starts on this account wait for now. */
+  private readonly asking = new Map<string, Promise<void>>();
+  /** The processes of the checks that run now. */
+  private readonly checks = new Set<ChildProcess>();
+  /** `claude auth status` (a test answers in its place). */
+  authStatus = authStatus;
 
   constructor(private readonly host: AccountHost, private readonly platform: NodeJS.Platform = process.platform) {}
 
@@ -68,16 +83,61 @@ export class AccountBook {
     return a;
   }
 
-  async refresh(id: string): Promise<AccountInfo> {
-    const a = this.must(id);
-    const st = await authStatus(this.host.claudeBin, a.configDir);
+  /** Null where the node goes down: none is begun then, and what one says that was ended with it (`endChecks`) is no word on the account. */
+  private async check(configDir: string): Promise<Awaited<ReturnType<typeof authStatus>> | null> {
+    if (this.host.shuttingDown()) return null;
+    let own: ChildProcess | undefined;
+    try {
+      const st = await this.authStatus(this.host.claudeBin, configDir, (child) => { own = child; this.checks.add(child); });
+      return this.host.shuttingDown() ? null : st;
+    } finally { if (own) this.checks.delete(own); }
+  }
+
+  /** The node goes down, and a check that still runs would live on without its time limit: each is told to end, and killed where it has not within ENDS_MS (`now`: killed at once). */
+  async endChecks(now = false): Promise<void> {
+    await Promise.all([...this.checks].map((child) => new Promise<void>((over) => {
+      if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) { over(); return; }
+      const timer = setTimeout(() => { child.kill('SIGKILL'); }, ENDS_MS);
+      child.once('exit', () => { clearTimeout(timer); over(); });
+      child.kill(now ? 'SIGKILL' : 'SIGTERM');
+    })));
+  }
+
+  /** `starting`: a session is about to start there, which goes as it would have where nobody is logged in: that is left for claude itself to show. */
+  async refresh(id: string, starting = false): Promise<AccountInfo> {
+    const n = ++this.begun, st = await this.check(this.must(id).configDir);
+    if (!st) return this.must(id);
     if (st.error) {
       // claude could not run: say so, but do not call a logged-in account logged out.
       this.host.emit(null, 'account.refresh.failed', { error: st.error }, id);
       return this.must(id);
     }
-    const status = statusAfterAuth(a, st.loggedIn);
-    return this.publish({ ...this.must(id), status, email: st.email, plan: st.plan, loginExpiresAt: st.loginExpiresAt });
+    const known = this.must(id);
+    if (n < (this.heard.get(id) ?? 0) || (starting && !st.loggedIn)) return known;
+    this.heard.set(id, n);
+    const status = statusAfterAuth(known, st.loggedIn), { email, event } = loginAfterAuth(known, st);
+    if (event) this.host.emit(null, event.kind, event.data, id);
+    return this.publish({ ...known, status, email, plan: st.plan, loginExpiresAt: st.loginExpiresAt });
+  }
+
+  /**
+   * Whom the account is logged in as now, asked before a session starts there again: it may have been logged in anew outside Fleet (ADR-036). Never throws, and is over
+   * within ASKED_MS: what was known stays then, and a later answer still counts. (The check itself is not cut short there: it may be renewing the login.) Starts at once share one.
+   */
+  asked(id: string): Promise<void> {
+    const under = this.asking.get(id);
+    if (under) return under;
+    let timer: NodeJS.Timeout;
+    const late = new Promise<void>((r) => { timer = setTimeout(r, ASKED_MS); });
+    const run = Promise.race([late, this.refresh(id, true).then(() => undefined, () => undefined)]).finally(() => { clearTimeout(timer); this.asking.delete(id); });
+    this.asking.set(id, run);
+    return run;
+  }
+
+  /** A new session's first start waits for no check (O-12): whom it was started as is known once the one beside it answers, also where it has ended by then. */
+  began(s: ManagedSession): void {
+    const claude = s.pty;
+    void this.asked(s.info.accountId).then(() => { if (!s.pty || s.pty === claude) s.login = this.get(s.info.accountId)?.email ?? s.login; });
   }
 
   async login(id: string): Promise<SessionInfo> {
@@ -171,7 +231,7 @@ export class AccountBook {
 
   async remove(id: string): Promise<{ ok: true }> {
     const a = this.must(id);
-    if (this.host.sessions().some((s) => s.info.accountId === id && s.pty)) throw new Error('account has running sessions');
+    if (this.host.sessions().some((s) => s.info.accountId === id && (s.pty || s.handingOff))) throw new Error('account has running sessions');
     for (const s of this.host.sessions()) if (s.info.accountId === id) this.host.forget(s.id);
     this.accounts.delete(id);
     if (!a.adopted) fs.rmSync(a.configDir, { recursive: true, force: true });

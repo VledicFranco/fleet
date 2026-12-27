@@ -38,6 +38,7 @@ function fixture() {
   const spawned: StubPty[] = [];
   const d = new Daemon({ name: 't', dataDir: path.join(dir, 'data'), hubUrl: 'ws://127.0.0.1:1', nodeToken: 'x', roots: [work], claudeBin: process.execPath, maxSessions: 8, version: '0' }, stubSpawner(spawned));
   d.nodeId = 'node_t';
+  d.accounts.refresh = async (id) => d.accounts.must(id); // `claude auth status` of a claude that is none
   d.accounts.load(['acc_1', 'acc_2'].map((id) => ({ id, nodeId: 'node_t', name: id, configDir: path.join(dir, id), status: 'ready', usage: null, adopted: false }) as AccountInfo));
   const sent: NodeToHub[] = [];
   (d as unknown as { send: (m: NodeToHub) => void }).send = (m) => sent.push(m);
@@ -58,14 +59,14 @@ test('a revive and a handoff start the supervisor with the fleet server and API 
     assert.deepEqual(mcpOf(f.spawned[0]).mcpServers.fleet.env, { FLEET_HUB_URL: 'http://hub-1', FLEET_API_TOKEN: 'tok-1' });
     f.spawned[0].end(1);
 
-    assert.equal(f.d.revive({ sessionId: lysica.id, mcp: { hubUrl: 'http://hub-2', apiToken: 'tok-2' }, appendSystemPrompt: 'charter 2', model: 'opus' }).state, 'spawning');
+    assert.equal((await f.d.revive({ sessionId: lysica.id, mcp: { hubUrl: 'http://hub-2', apiToken: 'tok-2' }, appendSystemPrompt: 'charter 2', model: 'opus' })).state, 'spawning');
     const revived = f.spawned[1];
     assert.deepEqual(mcpOf(revived).mcpServers.fleet.env, { FLEET_HUB_URL: 'http://hub-2', FLEET_API_TOKEN: 'tok-2' }, 'what the hub sends now');
     assert.ok(mcpOf(revived).mcpServers.playwright, 'its browser stays');
     assert.deepEqual(argsAfter(revived, '--allowedTools'), ['mcp__fleet', 'mcp__playwright']);
     assert.equal(argsAfter(revived, '--append-system-prompt')[0], 'charter 2');
     assert.equal(argsAfter(revived, '--model')[0], 'opus');
-    assert.equal(f.d.revive({ sessionId: lysica.id, mcp: { hubUrl: 'http://hub-3', apiToken: 'tok-3' } }).pid, revived.pid, 'a running one comes back as it is');
+    assert.equal((await f.d.revive({ sessionId: lysica.id, mcp: { hubUrl: 'http://hub-3', apiToken: 'tok-3' } })).pid, revived.pid, 'a running one comes back as it is');
     assert.equal(f.spawned.length, 2, 'and nothing else is started');
     revived.end(1);
 
@@ -99,6 +100,6 @@ test("a handoff renews the session's record on trial with its new account; a ref
     await f.d.handoff({ sessionId: b.id, toAccountId: 'acc_2' });
     assert.equal(f.held.has(b.id), false, 'a session not on trial gets no record');
     await assert.rejects(f.d.handoff({ sessionId: 'nobody', toAccountId: 'acc_2' }), /^Error: no session nobody$/);
-    assert.throws(() => f.d.revive({ sessionId: 'nobody' }), /^Error: no session nobody$/);
+    await assert.rejects(f.d.revive({ sessionId: 'nobody' }), /^Error: no session nobody$/);
   } finally { f.cleanup(); }
 });

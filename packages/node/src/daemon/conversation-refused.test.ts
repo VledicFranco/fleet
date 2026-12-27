@@ -8,7 +8,7 @@ import { CLEARED, COPY, NONE, REFUSED, THIRD, computer } from './conversation.te
 
 test('a copy that runs in the background tells its own starts here: the next prompt taken in the terminal says that the session is where it was; an agent started beside it is never gone on in', async (t) => {
   const c = computer(t), d = await c.node(), s = await c.spawn('w');
-  const again = () => { c.last().end(1); d.revive({ sessionId: s.id }); return c.how(); };
+  const again = async () => { c.last().end(1); await d.revive({ sessionId: s.id }); return c.how(); };
   c.prompted(s, s.id);
   c.said(s.id);
   c.starts(s, 'fork', COPY); // `/fork`
@@ -16,13 +16,13 @@ test('a copy that runs in the background tells its own starts here: the next pro
   c.prompted(s, COPY);
   c.prompted(s, s.id);
   c.prompted(s, COPY); // the copy's next one, in the background
-  assert.deepEqual(again(), ['--resume', s.id]);
+  assert.deepEqual(await again(), ['--resume', s.id]);
   c.starts(s, 'startup', THIRD);
   c.said(THIRD);
   c.prompted(s, THIRD);
-  assert.deepEqual(again(), ['--resume', s.id]);
+  assert.deepEqual(await again(), ['--resume', s.id]);
   c.starts(s, 'compact', THIRD); // its conversation grew long
-  assert.deepEqual(again(), ['--resume', s.id], 'nor once it was compacted');
+  assert.deepEqual(await again(), ['--resume', s.id], 'nor once it was compacted');
 });
 
 test('a /clear in a copy that runs in the background takes nothing from the session: the next prompt in the terminal says where that is, also when something was said in what it began; one in the terminal is still never crossed', async (t) => {
@@ -37,7 +37,7 @@ test('a /clear in a copy that runs in the background takes nothing from the sess
     for (let i = 0; i < 5; i++) c.prompted(s, s.id);
     if (said) c.prompted(s, CLEARED); // the copy goes on in the background
     c.last().end(1);
-    d.revive({ sessionId: s.id });
+    await d.revive({ sessionId: s.id });
     assert.deepEqual(c.how(), ['--resume', s.id], String(said));
   }
   // Its hooks say where it was typed: one in the copy or in an agent is known at once for another's, once the terminal went on; one in the terminal leaves the copy behind.
@@ -50,7 +50,7 @@ test('a /clear in a copy that runs in the background takes nothing from the sess
     c.clears(s, from, CLEARED);
     c.said(CLEARED);
     c.last().end(1);
-    d.revive({ sessionId: s.id });
+    await d.revive({ sessionId: s.id });
     assert.deepEqual(c.how(), ['--resume', s.id], `typed in one of source ${source}`);
     c.starts(s, 'resume', s.id);
     c.starts(s, 'fork', COPY);
@@ -58,7 +58,7 @@ test('a /clear in a copy that runs in the background takes nothing from the sess
     c.clears(s, s.id, CLEARED);
     c.prompted(s, COPY);
     c.last().end(1);
-    d.revive({ sessionId: s.id });
+    await d.revive({ sessionId: s.id });
     assert.deepEqual(c.how(), ['--resume', CLEARED], 'typed in the terminal');
   }
   // The terminal's own /clear began THIRD, and the copy of that cleared as well.
@@ -93,7 +93,7 @@ test('a /resume in the terminal leaves the copy behind that runs in the backgrou
     c.prompted(s, THIRD);
     then(c, s);
     c.last().end(1);
-    d.revive({ sessionId: s.id });
+    await d.revive({ sessionId: s.id });
     return c.how();
   };
   const goesOn = (c: ReturnType<typeof computer>, s: ManagedSession) => { for (let i = 0; i < 5; i++) c.prompted(s, THIRD); };
@@ -114,7 +114,7 @@ test('where Claude Code says that a conversation runs in the background, and end
   const c = computer(t), d = await c.node(), s = await c.forked('w');
   const was = c.runs.length;
   c.last().end(0);
-  d.revive({ sessionId: s.id });
+  await d.revive({ sessionId: s.id });
   assert.deepEqual(c.how(), ['--resume', COPY]);
   const ended = () => c.events.filter((e) => e.kind === 'session.exited').length, before = ended();
   const refuses = () => { c.last().prints(REFUSED.slice(0, 50)); c.last().prints(REFUSED.slice(50)); c.last().end(1); };
@@ -123,26 +123,26 @@ test('where Claude Code says that a conversation runs in the background, and end
   refuses();
   assert.deepEqual([c.runs.length - was, s.info.state, ended() - before], [2, 'exited', 1], 'none before it');
   // On an account where only the last one is, as after a move: nothing begins anew in its place.
-  d.revive({ sessionId: s.id });
+  await d.revive({ sessionId: s.id });
   c.starts(s, 'resume', s.id);
   c.starts(s, 'fork', COPY);
   await c.moves(s, 'acc_2');
   const moved = c.runs.length;
   refuses();
   assert.deepEqual([c.how(), c.runs.length, s.info.state], [['--resume', COPY], moved, 'exited']);
-  d.revive({ sessionId: s.id });
+  await d.revive({ sessionId: s.id });
   assert.deepEqual(c.how(), ['--resume', COPY]);
   await c.moves(s, 'acc_1');
 
   // What a /clear began runs there: it was typed in the copy, so the conversation the session had is no cleared one.
   c.last().end(0);
-  d.revive({ sessionId: s.id });
+  await d.revive({ sessionId: s.id });
   c.starts(s, 'resume', s.id);
   c.starts(s, 'fork', COPY);
   c.starts(s, 'clear', CLEARED);
   c.said(CLEARED);
   c.last().end(0);
-  d.revive({ sessionId: s.id });
+  await d.revive({ sessionId: s.id });
   assert.deepEqual(c.how(), ['--resume', CLEARED]);
   refuses();
   assert.deepEqual(c.how(), ['--resume', COPY]);
@@ -153,20 +153,20 @@ test('where Claude Code says that a conversation runs in the background, and end
   const other = await c.spawn('other');
   c.starts(other, 'resume', s.id);
   c.starts(s, 'clear', CLEARED);
-  d.revive({ sessionId: s.id });
+  await d.revive({ sessionId: s.id });
   assert.deepEqual(c.how(), ['--resume', CLEARED]);
   refuses();
   assert.deepEqual([c.how(), s.info.state], [['--resume', CLEARED], 'exited']);
   await other.stop();
   // The terminal's own /clear before that is no copy's: what it cleared stays away, whether a copy runs there or what a /clear in that began.
   for (const last of ['fork', 'clear']) {
-    d.revive({ sessionId: s.id });
+    await d.revive({ sessionId: s.id });
     c.starts(s, 'resume', s.id);
     c.starts(s, 'clear', THIRD); // and no transcript of it is there
     c.starts(s, 'fork', COPY);
     if (last === 'clear') { fs.rmSync(c.file(COPY)); c.starts(s, 'clear', CLEARED); }
     c.last().end(0);
-    d.revive({ sessionId: s.id });
+    await d.revive({ sessionId: s.id });
     const went = ['--resume', last === 'fork' ? COPY : CLEARED];
     assert.deepEqual(c.how(), went);
     refuses();
@@ -180,41 +180,41 @@ test('where Claude Code says that a conversation runs in the background, and end
     ['crashed with a conversation on its screen that holds such words', () => { c.last().prints(`❯ how do I use claude agents here?\r\n⏺ ${REFUSED}  ${REFUSED}Error: out of memory\r\n`); c.last().end(1); }],
   ];
   for (const [what, end] of over) {
-    d.revive({ sessionId: s.id });
+    await d.revive({ sessionId: s.id });
     c.starts(s, 'resume', s.id);
     c.starts(s, 'fork', COPY);
     c.last().end(0);
-    d.revive({ sessionId: s.id });
+    await d.revive({ sessionId: s.id });
     assert.deepEqual(c.how(), ['--resume', COPY], what);
     const n = c.runs.length;
     await end();
     assert.deepEqual([c.runs.length, s.info.state], [n, 'exited'], what);
   }
-  d.revive({ sessionId: s.id });
+  await d.revive({ sessionId: s.id });
   assert.deepEqual(c.how(), ['--resume', COPY], 'and it is where it was');
 });
 
 test('a copy that Claude Code would not go on in is not forgotten where the one before it, the session\'s first, is open in another session: it ends, stays in the copy, and is tried there again', async (t) => {
   const c = computer(t), d = await c.node(), s = await c.forked('w'), other = await c.spawn('other');
   c.starts(other, 'resume', s.id);
-  const refused = () => { c.runs.findLast((r) => r.opts.args.includes('w'))!.end(0); d.revive({ sessionId: s.id }); assert.deepEqual(c.how(), ['--resume', COPY]); c.last().prints(REFUSED); c.last().end(1); };
+  const refused = async () => { c.runs.findLast((r) => r.opts.args.includes('w'))!.end(0); await d.revive({ sessionId: s.id }); assert.deepEqual(c.how(), ['--resume', COPY]); c.last().prints(REFUSED); c.last().end(1); };
   for (const what of ['once', 'and again']) {
-    refused();
+    await refused();
     assert.deepEqual([c.how(), s.info.state, s.conversations.all], [['--resume', COPY], 'exited', [{ id: s.id }, { id: COPY }]], what);
   }
   await other.stop();
-  refused();
+  await refused();
   assert.deepEqual([c.how(), s.info.state], [['--resume', s.id], 'spawning'], 'once the other one has ended');
   // Nor at a start that finds the copy's transcript gone, and is refused for the same reason.
   c.starts(s, 'resume', s.id);
   c.starts(s, 'fork', COPY);
   c.last().end(0);
-  d.revive({ sessionId: other.id });
+  await d.revive({ sessionId: other.id });
   c.starts(other, 'resume', s.id);
   fs.renameSync(c.file(COPY), `${c.file(COPY)}.away`);
-  assert.throws(() => d.revive({ sessionId: s.id }), /its conversation is open in the session other/);
+  await assert.rejects(d.revive({ sessionId: s.id }), /its conversation is open in the session other/);
   fs.renameSync(`${c.file(COPY)}.away`, c.file(COPY));
-  d.revive({ sessionId: s.id });
+  await d.revive({ sessionId: s.id });
   assert.deepEqual(c.how(), ['--resume', COPY]);
 });
 
@@ -222,17 +222,17 @@ test('where Claude Code finds no conversation in the transcript of what a /clear
   const c = computer(t), d = await c.node(), s = await c.forked('w');
   const none = () => { c.last().prints(NONE); c.last().end(1); };
   c.last().end(0);
-  d.revive({ sessionId: s.id });
+  await d.revive({ sessionId: s.id });
   none();
   assert.deepEqual(c.how(), ['--resume', s.id]);
   none();
   assert.deepEqual([c.how(), s.info.state], [['--resume', s.id], 'exited']);
-  d.revive({ sessionId: s.id });
+  await d.revive({ sessionId: s.id });
   c.starts(s, 'resume', s.id);
   c.starts(s, 'clear', CLEARED);
   c.said(CLEARED);
   c.last().end(0);
-  d.revive({ sessionId: s.id });
+  await d.revive({ sessionId: s.id });
   assert.deepEqual(c.how(), ['--resume', CLEARED]);
   none();
   const [flag, id] = c.how();
@@ -241,7 +241,7 @@ test('where Claude Code finds no conversation in the transcript of what a /clear
   c.starts(s, 'startup', id);
   c.said(id);
   c.last().end(0);
-  d.revive({ sessionId: s.id });
+  await d.revive({ sessionId: s.id });
   assert.deepEqual(c.how(), ['--resume', id]);
 });
 
@@ -263,7 +263,7 @@ test('where Claude Code finds no conversation in one that was not empty, the ses
   const copy = c.how();
   assert.ok(copy[0] === '--resume' && ![s.id, COPY].includes(copy[1]), copy.join(' '));
   none();
-  d.revive({ sessionId: s.id });
+  await d.revive({ sessionId: s.id });
   assert.deepEqual(c.how(), copy, 'tried again');
   c.starts(s, 'resume', copy[1], 'acc_2');
 
@@ -271,7 +271,7 @@ test('where Claude Code finds no conversation in one that was not empty, the ses
   c.prompted(s, CLEARED);
   c.said(CLEARED, 'acc_2');
   c.last().end(0);
-  d.revive({ sessionId: s.id });
+  await d.revive({ sessionId: s.id });
   assert.deepEqual(c.how(), ['--resume', CLEARED]);
   none();
 });

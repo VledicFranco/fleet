@@ -46,6 +46,10 @@ test('events are sentences with a tone and one detail', () => {
   assert.equal(eventText(event('something.new')), 'something.new');
   assert.equal(eventTone(event('rotation.failed')), 'err');
   assert.equal(eventDetail(event('audit.spawn', { cwd: '/home/me/repo' })), '~/repo');
+  const moved = event('account.login.changed', { from: 'first@example.com', email: 'second@example.com' });
+  assert.deepEqual([eventText(moved), eventTone(moved), eventDetail(moved)], ['Account is logged in under another address now', 'warn', 'first@example.com → second@example.com']);
+  const goesOn = event('session.login.changed', { account: 'work' });
+  assert.deepEqual([eventText(goesOn), eventTone(goesOn), eventDetail(goesOn)], ['Started again under another login than before', 'warn', 'the login of the account work']);
 });
 
 test('a session whose computer restarted says what was cut of its work and what became of it, in words and never in a code', () => {

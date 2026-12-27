@@ -15,6 +15,7 @@ export function host(dir: string, claudeBin: string, spawned: PtyOptions[]): Ses
     spawner: (o) => { spawned.push(o); throw new Error('stub spawner'); },
     configDirFor: () => path.join(dir, 'account'),
     chainStatuslineFor: () => null,
+    loginFor: () => ({ account: 'main', email: null }),
     changed: () => {}, event: () => {}, hubReadsWhole: () => false, usage: () => {}, limit: () => {}, exited: () => {}, again: () => false,
     launch: (x) => ({ mcpConfig: x.mcpConfig, appendSystemPrompt: x.appendSystemPrompt, allowedTools: x.allowedTools, env: {} }),
   };

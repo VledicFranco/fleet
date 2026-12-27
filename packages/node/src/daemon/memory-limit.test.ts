@@ -60,7 +60,7 @@ function fixture(t: TestContext, limit?: string, maxSessions = 8) {
   const spawn = (d: Daemon, name: string, role: SpawnParams['role'] = 'worker') => d.spawn({ accountId: 'acc_1', cwd: work, role, name });
   /** One asked for right after a reading. */
   const start = async (d: Daemon, name: string, role?: SpawnParams['role']) => { await read(d); return spawn(d, name, role); };
-  const ready = (d: Daemon) => { d.nodeId = 'node_t'; d.accounts.load(accounts); return d; };
+  const ready = (d: Daemon) => { d.nodeId = 'node_t'; d.accounts.load(accounts); d.accounts.refresh = async (id) => d.accounts.must(id); return d; };
   return { pc, daemon, ready, spawn, start, read, later, accounts, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
@@ -87,13 +87,13 @@ test('past the limit Lysica starts, is revived and is handed over; a running wor
     assert.equal((await d.handoff({ sessionId: w.id, toAccountId: 'acc_2' })).accountId, 'acc_2', 'it takes what it took');
     assert.equal((await d.handoff({ sessionId: lysica.id, toAccountId: 'acc_2' })).accountId, 'acc_2');
     d.session(lysica.id).pty!.kill();
-    assert.equal(d.revive({ sessionId: lysica.id }).state, 'spawning');
+    assert.equal((await d.revive({ sessionId: lysica.id })).state, 'spawning');
     d.session(lysica.id).pty!.kill();
     assert.equal((await d.handoff({ sessionId: lysica.id, toAccountId: 'acc_1' })).state, 'spawning', 'her account ran out while she was down');
     // An exited worker started again is new work, whichever way it is asked: refused before anything of it changes.
     d.session(w.id).pty!.kill();
     await assert.rejects(f.start(d, 'more'), /take 1000 MB .* The most: Lysica 1000 MB/);
-    assert.throws(() => d.revive({ sessionId: w.id }), /memory cap reached/);
+    await assert.rejects(d.revive({ sessionId: w.id }), /memory cap reached/);
     await assert.rejects(d.handoff({ sessionId: w.id, toAccountId: 'acc_1' }), /memory cap reached/);
     assert.deepEqual([d.session(w.id).info.state, d.session(w.id).info.accountId], ['exited', 'acc_2']);
   } finally { f.cleanup(); }
@@ -214,7 +214,7 @@ test('room for one brings one exited worker back, however many are asked for at 
     for (const why of handed) assert.match(why, held);
     assert.deepEqual(gone.filter((id) => d.session(id).info.accountId === 'acc_1').length, 4, 'the refused ones are as they were');
     d.session(back()[0]).pty!.kill();
-    const revived = refused(await Promise.allSettled(gone.map(async (sessionId) => d.revive({ sessionId }))));
+    const revived = refused(await Promise.allSettled(gone.map((sessionId) => d.revive({ sessionId }))));
     assert.equal(back().length, 1);
     assert.equal(revived.length, 4);
     for (const why of revived) assert.match(why, held);
@@ -231,10 +231,10 @@ test('a running worker that changes account keeps its place while its claude is 
     f.pc.grow(1600);
     f.later(60_000);
     await assert.rejects(f.start(d, 'more'), /cap reached: its sessions take 1600 MB/);
-    let asked = '';
-    d.session(w.id).pty!.onExit(() => { try { d.revive({ sessionId: other.id }); asked = 'started'; } catch (e) { asked = String(e); } });
+    let asked: Promise<string> | undefined;
+    d.session(w.id).pty!.onExit(() => { asked = d.revive({ sessionId: other.id }).then(() => 'started', String); });
     await d.handoff({ sessionId: w.id, toAccountId: 'acc_2' });
-    assert.match(asked, /cap reached: its sessions take 1600 MB/);
+    assert.match(await asked!, /cap reached: its sessions take 1600 MB/);
     assert.deepEqual([...d.sessions.values()].filter((s) => s.pty).map((s) => s.info.name), ['w']);
   } finally { f.cleanup(); }
 });
@@ -249,15 +249,15 @@ test('at the session cap a spawn, a revive and the handoff of an exited worker a
     const w = await f.spawn(d, 'w');
     const lysica = await f.spawn(d, 'Lysica', 'supervisor');
     const full = /^Error: node session cap reached \(2\)$/;
-    const revive = () => { try { d.revive({ sessionId: gone.id }); return 'started'; } catch (e) { return String(e); } };
+    const revive = () => d.revive({ sessionId: gone.id }).then(() => 'started', String);
     await assert.rejects(f.spawn(d, 'more'), full);
-    assert.match(revive(), full);
+    assert.match(await revive(), full);
     await assert.rejects(d.handoff({ sessionId: gone.id, toAccountId: 'acc_2' }), full);
     assert.deepEqual([d.session(gone.id).info.state, d.session(gone.id).info.accountId], ['exited', 'acc_1'], 'as it was');
-    let between = '';
+    let between: Promise<string> | undefined;
     d.session(w.id).pty!.onExit(() => { between = revive(); });
     assert.equal((await d.handoff({ sessionId: w.id, toAccountId: 'acc_2' })).accountId, 'acc_2');
-    assert.match(between, full);
+    assert.match(await between!, full);
     d.session(lysica.id).pty!.kill();
     await f.spawn(d, 'third');
     assert.equal((await d.handoff({ sessionId: lysica.id, toAccountId: 'acc_2' })).state, 'spawning', 'the owner reaches the fleet through her');

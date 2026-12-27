@@ -11,6 +11,8 @@ import { ASKS, asks, bash, BOX, card, connects, CONNECTS, dialog, menu, rule, ru
 
 const KEY = `${rule}\r\n  Detected a custom API key in your environment\r\n\r\n  ANTHROPIC_API_KEY: sk-ant-...pture-not-a-real-key\r\n\r\n  Do you want to use this API key?\r\n\r\n    Yes\r\n  ❯ No (recommended)\r\n\r\n  enter to confirm · esc to cancel`;
 const CD = `${rule}\r\n Moving to a new directory:\r\n\r\n /w/some-cloned-repo\r\n\r\n This session hasn't worked here before. Is this a directory you created or one you trust?\r\n\r\n ❯ No, stay put\r\n   Yes, move here\r\n\r\n enter to confirm · esc to cancel`;
+/** Claude Code's question whose account a resumed conversation is, as it was seen (packages/claude/src/screens.testkit.ts). Fleet starts its sessions so that it does not come (ADR-036); one that comes all the same is told as any other. */
+const ANOTHERS = `${'▔'.repeat(80)}\r\n  This session belongs to another account\r\n\r\n  Started as    first@example.com\r\n  Logged in as  second@example.com\r\n\r\n  ❯ Exit Claude Code\r\n    Change login\r\n    Copy to second@example.com and continue\r\n    Continue, and don't ask again for first@example.com → second@example.com\r\n\r\n  enter to confirm · esc to exit`;
 const PICKER = `${rule}\r\n Select a model\r\n ❯ 1. Opus\r\n   2. Haiku\r\n\r\n esc to cancel`;
 const TRUST = ' Quick safety check: Is this a project you created or one you trust?\r\n\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n\r\n enter to confirm · esc to cancel';
 
@@ -20,7 +22,7 @@ const states = (w: Typed) => w.events.filter((e) => e.kind === 'session.state').
 const refused = (p: Promise<unknown>, why: string | RegExp) => assert.rejects(p, (e: Error) => { if (typeof why === 'string') assert.equal(e.message, why); else assert.match(e.message, why); return true; });
 
 test('F13: a session that waits at a question no hook tells of says so once that stood a few seconds, by itself: whether to trust another folder as the trust gate, any other menu as one that asks in its terminal; it is over as the prompt box is back', async (t) => {
-  await Promise.all(([[CD, 'trust', true], [PICKER, 'other', false], [KEY, 'other', false]] as const).map(async ([screen, gate, otherFolder]) => {
+  await Promise.all(([[CD, 'trust', true], [PICKER, 'other', false], [KEY, 'other', false], [ANOTHERS, 'other', false]] as const).map(async ([screen, gate, otherFolder]) => {
     const w = typed(t);
     await box(w);
     w.draw(screen);

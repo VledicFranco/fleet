@@ -18,6 +18,8 @@ const SEEN_MS = 5000;
 export interface RestartHost {
   /** The account, or throws `no account <id>`. */
   account(id: string): AccountInfo;
+  /** Asks whom the account is logged in as now; never throws, and is over within seconds (account-book.ts). */
+  asked(accountId: string): Promise<void>;
   /** Sessions as profile holders: running, or between the stop and the restart of a handoff. */
   liveSessions(): Iterable<{ info: SessionInfo; running: boolean }>;
   sessions(): Iterable<ManagedSession>;
@@ -40,16 +42,16 @@ export class Restarts {
   /**
    * Starts an exited worker or supervisor session again on its own account, resuming its conversation when its
    * transcript is there. The hub keeps Lysica awake this way (ADR-008). A running session comes back as it is.
+   * Whether it may start is judged before the wait for its account's login and again after it; from then on nothing waits.
    */
-  revive(s: ManagedSession, p: RpcParams<'session.revive'>): SessionInfo {
+  async revive(s: ManagedSession, p: RpcParams<'session.revive'>): Promise<SessionInfo> {
     if (s.pty) return s.info;
-    if (s.handingOff && s.info.state !== 'exited') throw new Error(HANDING_OFF); // between its two claudes: the next one is about to be started
-    const acc = this.host.account(s.info.accountId);
-    const profileHeldBy = profileHolder(s.info.browser?.profile, this.host.liveSessions())?.name;
-    const refused = reviveRefusal({
-      info: s.info, accountName: acc.name, accountStatus: acc.status, shuttingDown: this.host.shuttingDown(), noRoom: this.host.noRoom(s.info.role), profileHeldBy,
-    });
-    if (refused) throw new Error(refused);
+    this.mayRevive(s);
+    const stopped = this.stoppedSince(s, 'as it was being started again');
+    await this.host.asked(s.info.accountId);
+    if (s.pty) return s.info; // somebody else started it meanwhile
+    stopped();
+    this.mayRevive(s);
     this.relaunch(s, p);
     s.clearLimit();
     try { this.host.start(s); } catch (e) {
@@ -60,6 +62,26 @@ export class Restarts {
     this.host.emit(s, 'session.revived', {});
     this.host.persist();
     return s.info;
+  }
+
+  /** Throws why it may not be started again on its own account now. */
+  private mayRevive(s: ManagedSession): void {
+    if (s.handingOff && s.info.state !== 'exited') throw new Error(HANDING_OFF); // between its two claudes: the next one is about to be started
+    const acc = this.host.account(s.info.accountId);
+    const profileHeldBy = profileHolder(s.info.browser?.profile, this.host.liveSessions())?.name;
+    const refused = reviveRefusal({
+      info: s.info, accountName: acc.name, accountStatus: acc.status, shuttingDown: this.host.shuttingDown(), noRoom: this.host.noRoom(s.info.role), profileHeldBy,
+    });
+    if (refused) throw new Error(refused);
+  }
+
+  /**
+   * Gives what throws where, since this was called, somebody stopped or removed it, or it ended by itself: it is not brought back then, nor is what somebody started
+   * there after that taken away (a revive, by the hub for Lysica).
+   */
+  private stoppedSince(s: ManagedSession, when: string): () => void {
+    const over = s.overSince();
+    return () => { if (over()) throw new Error(`the session was stopped ${when}`); };
   }
 
   /** What the hub sends now wins over what the session was first started with (charter, token, URL, model); its browser and vault stay. */
@@ -78,11 +100,12 @@ export class Restarts {
     // A second hub (a release) may ask again while the first handoff runs: one at a time.
     if (s.handingOff) throw new Error(HANDING_OFF);
     this.target(s, p.toAccountId);
-    // Someone stopped it since, or it ended by itself: do not bring it back. Nor take away what somebody started there after that (a revive, by the
-    // hub for Lysica). One that had ended before may be handed off: that resumes it on the new account.
-    const over = s.overSince(), stopped = () => { if (over()) throw new Error('the session was stopped during the handoff'); };
+    // One that had ended before may be handed off: that resumes it on the new account.
+    const stopped = this.stoppedSince(s, 'during the handoff');
     s.handingOff = true;
-    try { await this.seen(s); stopped(); return await this.handoffNow(s, p.toAccountId, p, stopped); } finally { s.handingOff = false; }
+    // Whom the new account is logged in as is asked beside all this, and waited for only once no claude runs: a prompt that the old one takes in such a wait would be lost.
+    const asked = this.host.asked(p.toAccountId);
+    try { await this.seen(s); stopped(); return await this.handoffNow(s, p.toAccountId, p, stopped, asked); } finally { s.handingOff = false; }
   }
 
   /**
@@ -106,30 +129,38 @@ export class Restarts {
     return to;
   }
 
-  private async handoffNow(s: ManagedSession, toAccountId: string, p: RpcParams<'session.handoff'>, stopped: () => void): Promise<SessionInfo> {
+  private async handoffNow(s: ManagedSession, toAccountId: string, p: RpcParams<'session.handoff'>, stopped: () => void, asked: Promise<void>): Promise<SessionInfo> {
     const from = this.host.account(s.info.accountId), to = this.target(s, toAccountId);
     const wasRunning = s.pty !== null;
     // The new account asks again whether to trust the folder: this start may say yes there only for a session seen past that question on this one (A-23).
     const trusted = s.trust.past && s.lastClass?.gate !== 'trust';
-    // One that did not end stays where it is: two of one session would write into the same work (N-14). One that had ended is started at once,
-    // though what it had started may still be being ended: a stop finds the new one then, and never the wait before it.
+    // One that did not end stays where it is: two of one session would write into the same work (N-14). One that had ended is not waited for,
+    // though what it had started may still be being ended. Whichever it was, a stop can come in the wait for the login below: mayStart finds it.
     if (wasRunning) await s.stop({ replacing: true }).catch((e: Error) => { throw new Error(`handoff failed: ${e.message}`); });
-    // Nothing waits between here and the start, so of several asked for at once each counts the ones before it.
+    await asked;
+    // Nothing waits between this and the start, so of several asked for at once each counts the ones before it.
     // A running one is replaced, and Lysica is let through: the owner reaches the fleet through her.
-    const full = !wasRunning && s.info.role === 'worker' ? this.host.noRoom(s.info.role) : null;
-    if (full) throw new Error(full);
-    stopped();
-    if (this.host.shuttingDown()) throw new Error('node is shutting down');
+    const mayStart = () => {
+      stopped();
+      if (s.pty) throw new Error('the session was started again during the handoff'); // one that had ended, by a revive in the wait
+      const full = !wasRunning && s.info.role === 'worker' ? this.host.noRoom(s.info.role) : null;
+      if (full) throw new Error(full);
+      if (this.host.shuttingDown()) throw new Error('node is shutting down');
+    };
+    mayStart();
     const at = s.conversations;
     at.goTo(at.next((id) => fs.existsSync(transcriptOf(s.info, from.configDir, id))).id);
     // Where another session has that conversation there, this one takes a copy under an id of its own: both would write into one file.
     const id = othersIn(at.last, to.id, s, this.host.sessions()).length ? crypto.randomUUID() : at.last;
     let copied: string | null;
     try {
+      this.host.account(to.id); // (it may have been removed as the check was waited for)
       copied = copyTranscript(transcriptOf(s.info, from.configDir, at.last), to.configDir, s.info.cwd, id);
     } catch (e) {
       // Nothing changed yet: put the session back on its own account rather than leave it stopped.
       const error = e instanceof Error ? e.message : String(e);
+      await this.host.asked(from.id);
+      mayStart();
       try { this.host.start(s); } catch (e2) { s.failed('restart after a failed handoff', e2 instanceof Error ? e2.message : String(e2)); }
       throw new Error(`handoff failed: could not copy the conversation to ${to.name}: ${error}`);
     }

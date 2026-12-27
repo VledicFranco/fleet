@@ -23,6 +23,7 @@ const EVENT_TEXT: Record<string, string> = {
   'cut.left': 'Does not go on by itself with the work a restart cut',
   'session.exited': 'Session ended',
   'session.handoff': 'Moved to another account',
+  'session.login.changed': 'Started again under another login than before',
   'session.trust.auto': 'Folder trusted',
   'session.initial-prompt': 'First prompt sent',
   'session.initial-prompt.skipped': 'First prompt was not sent',
@@ -126,6 +127,7 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.account.create': 'Added an account',
   'audit.account.login': 'Opened an account login',
   'account.login.complete': 'Account logged in',
+  'account.login.changed': 'Account is logged in under another address now',
   'account.login.incomplete': 'An account is still not logged in',
   'account.login.error': 'Could not tell whether an account is logged in',
   'audit.account.probe': 'Checked account usage',
@@ -183,7 +185,7 @@ const EVENT_TEXT: Record<string, string> = {
 };
 const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
   'session.submit.undelivered': 'warn', 'session.screen.unknown': 'warn', 'cut.resumed': 'ok', 'cut.asked': 'warn', 'audit.answer.refused': 'warn',
-  'account.depleted': 'warn', 'rotation.complete': 'ok', 'rotation.failed': 'err', 'rotation.unavailable': 'warn',
+  'account.depleted': 'warn', 'account.login.changed': 'warn', 'session.login.changed': 'warn', 'rotation.complete': 'ok', 'rotation.failed': 'err', 'rotation.unavailable': 'warn',
   'node.disconnected': 'warn', 'node.connected': 'ok', 'account.recovered': 'ok', 'hook.StopFailure': 'err', 'hook.PermissionRequest': 'warn',
   'audit.suggestion.unknown': 'warn', 'audit.suggestion.undelivered': 'warn', 'audit.suggestion.withdrawn': 'warn', 'audit.suggestion.delivered': 'ok',
   'audit.card.create': 'warn', 'audit.card.answer': 'ok', 'audit.card.withdraw': 'warn', 'card.expired': 'warn', 'audit.card.told': 'ok', 'card.untold': 'warn', 'audit.card.lost': 'err',
@@ -307,6 +309,8 @@ export function eventDetail(e: FleetEvent): string {
   if (copy) return copy.command ? `${copy.says} ${copy.command}` : copy.says;
   const d = e.data;
   if (e.kind === 'audit.event.triage') return [scheduleOf(e) ?? d.source, d.ref].filter(Boolean).join(', ');
+  if (e.kind === 'account.login.changed') return `${d.from} → ${d.email}`;
+  if (e.kind === 'session.login.changed') return `the login of the account ${d.account}`;
   if (e.kind === 'session.resumed') return ''; // its reason is a code, which the sentence says in words
   if (e.kind === 'audit.rule.grant') return String(d.words); // whole: it is what was granted
   if (e.kind === 'audit.rule.act') return `${String(d.used)} of ${String(d.perDay)} in 24 hours`;
