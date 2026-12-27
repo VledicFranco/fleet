@@ -7,7 +7,7 @@ import type { AskedCard, DoneUnderRule, NewDecisionCard } from '@fleet/protocol'
 import type { CardDesk } from '../cards/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
-import { readProposal, type RuleDesk } from '../standing-rules/index.ts';
+import { readProposal, ruled, type RuleDesk } from '../standing-rules/index.ts';
 import { guard, str } from './common.ts';
 import type { Ctx, Router } from './router.ts';
 import { held, rulesOf } from './rules.ts';
@@ -40,7 +40,7 @@ export function cardRoutes(r: Router, hub: Hub, cards: CardDesk | null, rules: R
     // What she asks already is the owner's to answer, or answered: no rule goes past them.
     const went = already ? {} : await rulesOf(rules).act(p.act, held(c), (s) => { guard(hub, c, s, 'act', 'kill'); });
     if ('done' in went) return went;
-    const made = desk().askAsLysica(card);
+    const made = desk().askAsLysica(card, !ruled(p.act));
     return { ...made, ...rulesOf(rules).drafted(made, p), ...went };
   };
 

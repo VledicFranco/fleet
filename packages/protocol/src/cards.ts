@@ -87,6 +87,8 @@ export const DecisionCard = z.object({
   undo: z.string(),
   outside: z.array(OutsideWords).optional(),
   worker: z.object({ session: z.string(), step: z.enum(WORKER_STEPS), option: z.string() }).optional().catch(undefined),
+  /** It asks leave for an act no rule may cover (`PROTECTED_KINDS`, by Lysica's word): no answer to it counts towards how the owner wants workers managed. */
+  guarded: z.literal(true).optional().catch(undefined),
   asker: CardAsker,
   /** Whose credential made it: the owner's (`human`), or the supervisor's, and then it is Lysica's own (V-8) and goes on to the session that takes her place. */
   by: Actor,

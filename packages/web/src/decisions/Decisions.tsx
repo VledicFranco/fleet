@@ -150,7 +150,7 @@ export function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: bo
   const [said, setSaid] = useState<Answer | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   /** What its answers answer. Each card has its own, so a chat that goes on beside a question does not hold that one up. */
-  const asks = `${d.key}\n${d.who}\n${d.what}`;
+  const asks = `${d.key}\n${d.who}\n${d.what}\n${d.yes ?? ''}`;
   const choose = async (o: Option) => {
     if (gone || busy) return;
     const ends = ENDS.has(o.answer);
@@ -185,6 +185,7 @@ export function DecisionCard({ d, gone, lost, plugins }: { d: Decision; gone: bo
         {d.from && <span className="pi-from">{d.from}</span>}
       </div>
       {go && <AnswerButton answers={asks} className="icon-btn decision-go" disabled={gone} onClick={() => void choose(go)} aria-label={`${go.label}: ${d.who}`} title={go.label} data-testid={go.testId}><Icon name="forward" size={16} /></AnswerButton>}
+      {d.yes && <p className="decision-yes" data-testid="decision-yes">{d.yes}</p>}
       {/* How it is undone stands right above the answers, outside the words that scroll by themselves (decisions.css). */}
       {d.effect && d.kind === 'card' && <p className="decision-undo" data-testid="decision-undo">{d.effect}</p>}
       {answers.length > 0 && (

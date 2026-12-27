@@ -10,12 +10,14 @@ function tools(reply: (path: string) => unknown) {
   for (const register of [registerIdleTools, registerFleetTools, registerCardTools]) register(server as never, client);
   return { calls, run: async (name: string, a: object) => { const r = await tools.get(name)!(a as never); return { isError: r.isError, said: JSON.parse(r.content[0].text) }; } };
 }
-const list = { standing: 1, notes: { hour: 1, day: 2 }, workers: [{ session: 's1', state: 'idle', since: 't', runs: null, may: { prompt: 'suggest', act: false }, roundsLeft: 5, quiet: null }], preferences: [{ id: 3, text: 'Ask me first.', since: 't' }] };
+const list = { standing: 1, notes: { hour: 1, day: 2 }, workers: [{ session: 's1', state: 'idle', since: 't', runs: null, startedBy: 'human', may: { prompt: 'suggest', act: true, end: false }, roundsLeft: 5, quiet: null }, { session: 's2', state: 'idle', since: 't', runs: null, startedBy: 'supervisor', may: { prompt: 'send', act: true, end: true }, roundsLeft: 5 },
+  { session: 'from an older hub', state: 'idle', since: 't', runs: null, may: { prompt: 'send', act: true }, roundsLeft: 5 }], preferences: [{ id: 3, text: 'Ask me first.', since: 't' }] };
 
 test('fleet_idle gives the list as the hub has it; one is left by its name or its id', async () => {
   const t = tools((path) => (path === '/api/idle' ? list : { session: 's1', until: 'T' }));
   const { said } = await t.run('fleet_idle', {});
   assert.deepEqual([said.workers[0].session, said.preferences[0].text], ['s1', 'Ask me first.']);
+  assert.deepEqual(said.workers.map((w: { startedBy: string | null; may: { end: boolean } }) => [w.startedBy, w.may.end]), [['owner', false], ['you', true], [null, false]], 'who started each, and which is hers to end');
   await t.run('fleet_idle_leave', { session: 'builder', hours: 2, reason: 'still-running' });
   assert.deepEqual(t.calls, [['GET', '/api/idle', undefined], ['POST', '/api/idle/s1/leave', { hours: 2, reason: 'still-running' }]]);
 });

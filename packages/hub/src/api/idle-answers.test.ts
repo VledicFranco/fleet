@@ -36,7 +36,7 @@ test('an «End it» that could not be done takes an earlier «Leave it there» w
   const card = w.cards.ask({ what: 'q', why: 'w', options: [{ id: 'end', label: 'E', cost: 'n' }, { id: 'leave', label: 'L', cost: 'n' }], recommend: 'end', undo: 'u' }, 'system');
   kept.update('a', (k) => k && { ...k, card: { id: card.id, stop: (k as { silent?: string }).silent } });
   w.answer(card.id, 'end');
-  w.works('a');
+  w.session({ ...w.hub.sessions.get('a')!, state: 'limited' });
   await w.pass(10 * SECOND);
   assert.deepEqual([kept.get('a')?.stays, w.events('audit.kill').length, w.events('idle.not-ended').length, w.stopped], [undefined, 0, 1, []]);
 }));

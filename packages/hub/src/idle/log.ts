@@ -12,7 +12,14 @@ const AT_IT = [...WORDS, 'audit.interrupt', 'audit.start-again'];
 const TAPS = ['audit.answer', 'audit.handoff', 'audit.suggestion.accept', 'audit.suggestion.dismiss'];
 
 /** What the log says of one worker: its latest turn, when each of the two last wrote there or did anything (ms, 0: never), and whether the owner dismissed a suggestion since that turn. */
-export interface Logged { turn: number | null; owner: number; hers: number; taps: number; /** When it was last sent to another account. */ moved: number; dismissed: boolean }
+export interface Logged { turn: number | null; owner: number; hers: number; taps: number; /** When it was last sent to another account. */ moved: number; dismissed: boolean; startedBy: Starter }
+
+/** Who started it, or started it again since it ended. Null: Fleet did, for a task, or the log does not say (any more). */
+export type Starter = 'supervisor' | 'human' | null;
+export function startedBy(db: Db, id: string): Starter {
+  const by = db.lastOf(id, ['audit.spawn', 'audit.start-again'])?.actor;
+  return by === 'supervisor' || by === 'human' ? by : null;
+}
 
 /** Reads that, and again only where the log of a session grew: it is asked of every worker every few seconds. */
 export class Logs {
@@ -23,10 +30,10 @@ export class Logs {
     const newest = this.db.newestOf(id), was = this.read.get(id);
     if (was?.newest === newest) return was.says;
     const at = (actor: 'human' | 'supervisor', kinds: string[]): number => Date.parse(this.db.lastBy(id, actor, kinds, true)?.at ?? '') || 0; // what was refused never got there
-    const turn = this.db.lastOf(id, TURN)?.id ?? null;
+    const last = this.db.lastOf(id, TURN), turn = last && this.db.firstTold(last); // told twice, it is one turn still
     const says: Logged = {
       turn, owner: at('human', AT_IT), hers: Math.max(at('supervisor', WORDS), at('human', ['audit.suggestion.accept'])), taps: at('human', TAPS), moved: Date.parse(this.db.lastOf(id, ['audit.handoff'])?.at ?? '') || 0,
-      dismissed: this.db.lastOf(id, ['audit.suggestion.dismiss'], undefined, turn ?? 0) !== null,
+      dismissed: this.db.lastOf(id, ['audit.suggestion.dismiss'], undefined, turn ?? 0) !== null, startedBy: startedBy(this.db, id),
     };
     if (this.read.size > 500) this.read.clear();
     this.read.set(id, { newest, says });

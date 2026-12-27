@@ -151,9 +151,11 @@ export function memoryRoutes(r: Router, hub: Hub, memory: MemoryFeed | null, min
     let out = keep(checked ? checked.replaces : replaces);
     // The same words of hers from before, on no words of the owner's, are no proposal: now they are one.
     if (checked && c.actor === 'supervisor' && out.existing && out.fact.author === 'lysica' && !preferences!.isOffer(out.fact)) out = keep(out.fact.id);
-    if (!out.existing || preferences?.isOffer(out.fact)) checked?.noted(out.fact.id);
-    if (c.actor === 'supervisor' && !out.existing) shadowGate(hub, c, 'memory.remember', { sessionId: null }, taint);
+    // Which one of theirs a proposal would take the place of can change while it waits: a write of hers too, and pages read again by its record.
+    const instead = !out.existing || preferences?.isOffer(out.fact) ? checked?.noted(out.fact.id) ?? null : null;
+    if (c.actor === 'supervisor' && (!out.existing || instead !== null)) shadowGate(hub, c, 'memory.remember', { sessionId: null }, taint);
     if (!out.existing) hub.audit(c.actor, 'memory.remember', {}, { fact: out.fact.id, kind: out.fact.kind, integrity: out.fact.integrity, replaces: out.replaced?.id ?? null });
+    if (instead !== null) hub.audit(c.actor, 'preference.link', {}, { offer: out.fact.id, instead });
     return c.actor === 'supervisor' ? toHer(hub, out, await nearest(m.store, m.embedder, out.fact)) : out;
   });
 

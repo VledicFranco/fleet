@@ -118,7 +118,12 @@ Built in one change, on the owner's word above, with no roadmap task: GitHub was
 - The limit by the hour and the day is one for both kinds of notes, and it is the limit ADR-032 waited for. News from outside gets at most half of it (6 and 30), so that no sender can keep her from hearing of her workers. The other way round nothing is kept back: on a day with 60 notes about workers an event waits for her digest or for the next day's notes.
 - A tap on a suggestion of hers is a word of the owner's for the rounds: they looked there. For the 30 minutes it is hers, as the words are.
 - One the owner dismissed settles that stop: neither she nor they are asked again until the worker went on and stopped anew.
-- «End it» on the hub's card is done by the hub, only while the worker still stands as it stood; what is in its way is waited for up to ten minutes, and where it was not done she is told of the worker anew; «go on» and «leave it» hold whatever it did meanwhile.
+- The question is asked once and stays open while its worker goes on by itself and stops again; a word of the owner's or hers there that has it go on, or its end, takes it back. It asks about one that is idle, so she is told of a permission or a limit there as ever. New work of hers that took the question back, or that she gives it once the question is over, has her told of its next stop, one round at least, however many there were.
+- «End it» on the hub's card is done by the hub once the worker stands idle, with no word of the owner's or hers there since they were asked; what is in its way is waited for up to ten minutes from when it is seen, and where it was not done she is told of the worker anew; «go on» and «leave it» hold whatever it did meanwhile.
+- No note tells that a task ended or that a worker exited: her charter has her look for those (`fleet_tasks`, `fleet_wait`).
+- What (13) says of ending holds by who started the worker: `fleet_idle` says that, and which are hers to end. The others take the owner's yes on a card or a rule of ADR-030; her charter and the tool say so, and the hub refuses none that «drives every worker» allowed before.
+- The tap on a proposal carries what the owner read of it, also which one of theirs would go; where that reads otherwise by then it is refused.
+- Of the decisions of (10) a yes counts for nothing where the card asked leave for what no rule may cover (money, a message, a login, what cannot be undone), nor one to ending a worker she did not start; the words the hub proposes name what still takes the owner.
 - Her ten minutes for a step begin when her turn on the note is over. The owner's answer to a card of hers about a worker is their word there.
 - The hub's card holds back no standing rule, so what ADR-030 grants goes on; «leave it there» is a word against one, until the owner writes there.
 - One at its limit is no round and makes no card: there is nothing to decide until there is room.
@@ -131,5 +136,5 @@ Built in one change, on the owner's word above, with no roadmap task: GitHub was
 - observe-only gives a suggestion and 409 stands, with the note and with a preference that says otherwise;
 - a proposal is in neither `fleet_idle` nor the digest before the owner's tap; the API token cannot make that tap; one whose quote only a worker said is refused; one taken back is gone from the next answer.
 
-**Wrong if:** while she is awake, free and under her limits, a worker of hers stands idle for 15 minutes with no step, card or «leave it» on record; or one session gets a sixth round with no word of the owner's between; or she is
+**Wrong if:** while she is awake, free and under her limits, a worker of hers stands idle for 15 minutes with no step, card or «leave it» on record; or one session gets a sixth round with no word of the owner's between, nor new work of hers after they were asked; or she is
 given a preference that no owner's credential kept; or an act is allowed with a preference that is refused without it; or after two weeks the owner's minutes on Fleet's pages (H-12) have not gone down.

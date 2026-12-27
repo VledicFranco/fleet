@@ -46,6 +46,8 @@ export interface Decision {
   why?: string;
   /** What somebody outside wrote, quoted on a decision card: drawn apart, with who wrote it. */
   outside?: OutsideWords[];
+  /** What Fleet takes the owner's yes for, in its own words: a line of its own, so that neither this nor how it is undone is cut for the other. */
+  yes?: string;
   /** What the answers do, in one sentence. Null when there is nothing to say: opening, or the plugin's own buttons. */
   effect: string | null;
   options: Option[];
@@ -58,6 +60,8 @@ export interface Decision {
   sessionId?: string; taskId?: number; accountId?: string; connectionId?: string;
   /** Out of usage where no account can take it on now: the owner can do something about it (`helps`), or it only waits. */
   stuck?: 'helps' | 'waits';
+  /** Fleet's own question what should become of a worker that stands still: no work waits for it. */
+  still?: true;
   testId: string;
 }
 
@@ -81,11 +85,11 @@ const open = (to: string, label = 'Open'): Option => ({ answer: 'go', label, to,
 
 /**
  * The questions somebody put to the owner as decision cards first (H-9: each was asked as one), then blocked agents (the most
- * expensive state), then what Fleet itself needs, then tasks and suggestions, then the owner's own news, then what nothing they can answer now helps (`rank`), and last a rule they are offered, which waits for nothing.
+ * expensive state), then what Fleet itself needs, then tasks, what should become of a worker that stands still (Fleet's own question, ADR-038) and suggestions, then the owner's own news, then what nothing they can answer now helps (`rank`), and last a rule they are offered, which waits for nothing.
  */
 const RANK: Record<Decision['kind'], number> = { card: 0, permission: 1, limited: 2, trust: 3, gate: 4, account: 5, task: 6, suggestion: 7, connection: 8, plugin: 9, rule: 11 };
 /** What nothing the owner can answer now helps, perhaps for days, stands behind all that they can. */
-const rank = (d: Decision): number => (d.stuck === 'waits' ? RANK.plugin + 1 : RANK[d.kind]);
+const rank = (d: Decision): number => (d.stuck === 'waits' ? RANK.plugin + 1 : d.still ? RANK.task + 0.5 : RANK[d.kind]);
 /** Work waits for the owner's answer, or Fleet itself does: it goes before what only tells them something. */
 export const holdsUp = (d: Decision): boolean => rank(d) < RANK.suggestion;
 /** So one full inbox never hides another: the rest of a card's items are behind one line that opens it. */
@@ -200,7 +204,7 @@ const STEP: Record<WorkerStep, (name: string) => string> = {
 };
 function yesTo(c: DecisionCard, sessions: readonly SessionInfo[]): string {
   const w = c.worker, s = w && sessions.find((x) => x.id === w.session), yes = w && c.options.find((o) => o.id === w.option);
-  return w && yes ? `«${yes.label}» is your yes to ${STEP[w.step](s ? sessionName(s) : 'a worker that is gone')}. ` : '';
+  return w && yes ? `«${yes.label}» is your yes to ${STEP[w.step](s ? sessionName(s) : 'a worker that is gone')}.` : '';
 }
 
 // Who asks: the session by the name it goes by now, else as it was asked; her own by the commander's, as everywhere, also when the page
@@ -208,13 +212,16 @@ function yesTo(c: DecisionCard, sessions: readonly SessionInfo[]): string {
 function fromCard(c: DecisionCard, sessions: readonly SessionInfo[]): Decision {
   const session = c.asker.kind === 'session' ? c.asker.sessionId : undefined;
   const asks = session ? sessions.find((x) => x.id === session) : undefined;
+  const yes = yesTo(c, sessions), about = c.worker && !session ? sessions.find((x) => x.id === c.worker!.session) : undefined;
   return {
     key: `card-${c.id}`, kind: 'card', who: c.asker.kind === 'session' ? sessionName(asks ?? { role: c.by === 'supervisor' ? 'supervisor' : 'worker', name: c.asker.name }) : 'Fleet',
-    what: c.what, why: c.why, effect: `${yesTo(c, sessions)}Undo: ${c.undo}`, at: c.createdAt, until: c.until, ...(c.outside?.length ? { outside: c.outside } : {}),
+    what: c.what, why: c.why, effect: `Undo: ${c.undo}`, at: c.createdAt, until: c.until, ...(c.outside?.length ? { outside: c.outside } : {}),
     options: [
       ...c.options.map((o): Option => ({ answer: 'card', label: o.label, cost: o.cost, primary: o.id === c.recommend, recommended: o.id === c.recommend, card: { id: c.id, option: o.id }, testId: `card-option-${o.id}` })),
       ...(session ? [open(sessionPath(session))] : []),
+      ...(about ? [open(sessionPath(about.id))] : []),
     ],
+    ...(yes ? { yes } : {}), ...(c.by === 'system' && c.asker.kind === 'owner' && c.worker ? { still: true as const } : {}),
     ...(session ? { sessionId: session } : {}), testId: 'decision-card',
   };
 }

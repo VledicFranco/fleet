@@ -120,6 +120,7 @@ const EVENT_TEXT: Record<string, string> = {
   'audit.idle.leave': 'Left a worker that stands still as it is',
   'audit.idle.switch': 'Changed whether Lysica is told of workers that stand still',
   'audit.preference.keep': 'Wrote how you want workers managed',
+  'audit.preference.link': 'Changed which of yours a proposal on how workers are managed would replace',
   'audit.preference.confirm': 'Confirmed how you want workers managed',
   'audit.preference.decline': 'Turned down a proposal on how workers are managed',
   'audit.preference.take-back': 'Took back how you want workers managed',

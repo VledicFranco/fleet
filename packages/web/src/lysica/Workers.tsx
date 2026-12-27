@@ -2,21 +2,28 @@
 // rests on and since when, and what waits for their tap: a proposal of hers or one Fleet made of their decisions counts for nothing before it.
 // Folded under her rules, with how many wait on its line; on a short phone that line is a button beside her name (panel.css). The hub says what counts; this draws it and sends the tap.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import type { WorkerPreference, WorkersPage } from '@fleet/protocol';
+import type { PreferenceOffer, WorkerPreference, WorkersPage } from '@fleet/protocol';
 import { WORKER_PREFERENCES } from '@fleet/protocol/browser';
-import { errorText, lysicaApi, named, ui } from '../data/index.ts';
-import { Icon, relTime, useFleet } from '../kit/index.ts';
+import { draftOf, errorText, lysicaApi, named, ui, unanswered, useDraft } from '../data/index.ts';
+import { AnswerButton, Icon, relTime, useFleet, useSteady } from '../kit/index.ts';
 
 /** What may have changed the list without this page: a proposal of hers, a decision of the owner's, another page. */
 const CHANGES = /^audit\.(memory\.|preference\.|idle\.switch|card\.answer|suggestion\.|start-again)/;
+
+/** All that the owner reads of an offer, which their tap answers. */
+const reads = (o: PreferenceOffer): string => `${o.id}\n${o.text}\n${o.instead ?? ''}`;
+/** What the owner writes here, kept as a prompt box's words are: a new one, or one in the place of another. */
+const boxOf = (changing: WorkerPreference | null): string => (changing ? `workers-${changing.id}` : 'workers');
 
 export function WorkerWishes({ lost }: { lost: boolean }) {
   const fleet = useFleet();
   const [page, setPage] = useState<WorkersPage | null>(null);
   const [busy, setBusy] = useState(false);
-  const [text, setText] = useState('');
   /** The one that is being written anew. */
   const [changing, setChanging] = useState<WorkerPreference | null>(null);
+  const [text, setText] = useDraft(boxOf(changing));
+  /** How often a change did not go through: what stands here may be from before it. */
+  const [failures, setFailures] = useState(0);
   const field = useRef<HTMLInputElement>(null);
   const last = fleet.events.findLast((e) => CHANGES.test(e.kind))?.id ?? 0;
   // A hub of an older release has no such page: then there is nothing here.
@@ -24,20 +31,28 @@ export function WorkerWishes({ lost }: { lost: boolean }) {
     let moved = false;
     void lysicaApi.workers().then((p) => { if (!moved) setPage(p); }, () => undefined);
     return () => { moved = true; };
-  }, [last, fleet.connected]);
-  /** Sends one change; the hub answers with the list as it is after it. */
+  }, [last, fleet.connected, failures]);
+  /** Sends one change; the hub answers with the list as it is after it. Without an answer nobody knows whether it was done: the list, read again, says it. */
   const send = useCallback(async (what: () => Promise<WorkersPage>, failed: string): Promise<boolean> => {
     setBusy(true);
-    try { setPage(await what()); return true; } catch (e) { ui.toast('err', failed, errorText(e)); return false; } finally { setBusy(false); }
+    try { setPage(await what()); return true; } catch (e) { ui.toast('err', unanswered(e) ? 'No answer: it may be done all the same' : failed, errorText(e)); setFailures((n) => n + 1); return false; } finally { setBusy(false); }
   }, []);
+  // What a tap may be on its way to never moves: one that is over keeps its place a moment, and what is new comes after the others (UX.md rule 2).
+  const offers = useSteady(page?.offers ?? [], (o) => o.id, Infinity), preferences = useSteady(page?.preferences ?? [], (p) => String(p.id), Infinity);
   if (!page) return null;
   const off = busy || lost;
   const write = async (e: FormEvent) => {
     e.preventDefault();
-    const words = text.trim();
-    if (!words || !await send(() => lysicaApi.prefer(words, changing?.id), 'It was not kept')) return;
-    setText('');
+    const words = text.trim(), box = draftOf(boxOf(changing));
+    if (off || !words || !await send(() => lysicaApi.prefer(words, changing?.id), 'It was not kept')) return;
+    box.set((now) => (now === text ? '' : now)); // what they wrote meanwhile stays
     setChanging(null);
+  };
+  const change = (p: WorkerPreference) => {
+    const box = draftOf(boxOf(p));
+    if (!box.get()) box.set(p.text);
+    setChanging(p);
+    field.current?.focus();
   };
   return (
     <details className="lys-rules lys-workers" data-testid="lys-workers">
@@ -49,27 +64,27 @@ export function WorkerWishes({ lost }: { lost: boolean }) {
       {page.noMemory ? <p className="muted">This hub keeps no memory, so no preferences either.</p> : (
         <>
           <ul aria-label="How you want workers managed">
-            {page.offers.map((o) => (
-              <li key={o.id} className="offer" data-testid="lys-offer">
+            {offers.map(({ item: o, key, gone }) => (
+              <li key={key} className={`offer${gone ? ' gone' : ''}`} data-testid={gone ? undefined : 'lys-offer'}>
                 <p>{o.text}</p>
                 <small className="muted">{o.from === 'decisions' ? 'You decided so three times running.' : o.quote ? `You said: «${o.quote}»` : ''}{o.instead ? ` In place of: «${o.instead}»` : ''}</small>
-                <div className="row gap"><button className="btn btn-small btn-primary" disabled={off} onClick={() => void send(() => lysicaApi.settleOffer(o.id, true), 'It does not count yet')} data-testid="offer-count">Go by it</button>
-                  <button className="btn btn-small" disabled={off} onClick={() => void send(() => lysicaApi.settleOffer(o.id, false), 'It still waits')} data-testid="offer-not-now">Not now</button></div>
+                <div className="row gap"><AnswerButton answers={reads(o)} className="btn btn-small btn-primary" disabled={off || gone} onClick={() => void send(() => lysicaApi.settleOffer(o, true), 'It does not count yet')} data-testid="offer-count">Go by it</AnswerButton>
+                  <AnswerButton answers={reads(o)} className="btn btn-small" disabled={off || gone} onClick={() => void send(() => lysicaApi.settleOffer(o, false), 'It still waits')} data-testid="offer-not-now">Not now</AnswerButton></div>
               </li>
             ))}
-            {page.preferences.map((p) => (
-              <li key={p.id} data-testid="lys-preference">
+            {preferences.map(({ item: p, key, gone }) => (
+              <li key={key} className={gone ? 'gone' : undefined} data-testid={gone ? undefined : 'lys-preference'}>
                 <p>{p.text}</p>
                 <small className="muted">{p.quote ? `You said: «${p.quote}» · ` : ''}since {relTime(p.since)}</small>
-                <div className="row gap"><button className="btn btn-small" disabled={off} onClick={() => { setChanging(p); setText(p.text); field.current?.focus(); }} data-testid="preference-change">Change</button>
-                  <button className="btn btn-small" disabled={off} onClick={() => void send(() => lysicaApi.takeBack(p.id), 'It still counts')} data-testid="preference-take-back">Take it back</button></div>
+                <div className="row gap"><button className="btn btn-small" disabled={off || gone} onClick={() => change(p)} data-testid="preference-change">Change</button>
+                  <AnswerButton answers={`${p.id}\n${p.text}`} className="btn btn-small" disabled={off || gone} onClick={() => void send(() => lysicaApi.takeBack(p.id), 'It still counts')} data-testid="preference-take-back">Take it back</AnswerButton></div>
               </li>
             ))}
           </ul>
           <form data-testid="preference-form" onSubmit={(e) => void write(e)}>
-            <input ref={field} value={text} maxLength={WORKER_PREFERENCES.chars} onChange={(e) => setText(e.target.value)} disabled={off} placeholder="How should workers be managed?" aria-label={changing ? `In place of: ${changing.text}` : 'How you want workers managed'} data-testid="preference-text" />
+            <input ref={field} value={text} maxLength={WORKER_PREFERENCES.chars} onChange={(e) => setText(e.target.value)} placeholder="How should workers be managed?" aria-label={changing ? `In place of: ${changing.text}` : 'How you want workers managed'} data-testid="preference-text" />
             <button className="btn btn-small" disabled={off || !text.trim()} data-testid="preference-keep">{changing ? 'Change it' : 'Add'}</button>
-            {changing && <button type="button" className="btn btn-small" onClick={() => { setChanging(null); setText(''); }}>Cancel</button>}
+            {changing && <button type="button" className="btn btn-small" onClick={() => { setText(''); setChanging(null); }}>Cancel</button>}
           </form>
         </>
       )}

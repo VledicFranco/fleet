@@ -57,7 +57,7 @@ export const mondayOf = (day: string): string => addDays(day, -((new Date(`${day
  * beside an act that has its own record (the gate's word, the secrets of a session she started). Anything else she is audited for
  * is one: a new act counts from its first day.
  */
-const NO_ACT = /^audit\.(gate\.|card\.|suggest$|memory\.|workstream\.|lysica\.(look|ask)$|browser\.look$|rule\.take-back$|vault\.(read|grant)$|plugin\.read$)/;
+const NO_ACT = /^audit\.(gate\.|card\.|suggest$|memory\.|idle\.|preference\.|workstream\.|lysica\.(look|ask)$|browser\.look$|rule\.take-back$|vault\.(read|grant)$|plugin\.read$)/;
 
 /** Written down before they run (fleet/outcome.ts): the record says only that she tried. */
 export const TOLD_AFTER: ReadonlySet<string> = new Set(['audit.answer', 'audit.keys', 'audit.interrupt', 'audit.handoff', 'audit.plugin.tool', 'audit.account.probe', 'audit.rule.act']);

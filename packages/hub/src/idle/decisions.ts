@@ -1,18 +1,22 @@
 // What the owner's own decisions about workers say of how they want it (ADR-038, B 10): each answer to a card of Lysica's that names a worker
 // and a step, each suggestion of hers they accept or dismiss, and each worker of hers they start again after she ended it. Three the same way
 // running, for one kind of step in one domain, and Fleet proposes a preference in words of its own. It counts nothing until they tap it, and
-// «Not now» holds for 30 days. What somebody else wrote is never looked at: a decision is a tap, a step and a domain.
-import { DEFAULT_DOMAIN, WORKER_PREFERENCES, WORKER_STEPS, type DecisionCard, type FleetEvent, type PreferenceOffer, type WorkerStep } from '@fleet/protocol';
+// «Not now» holds for 30 days. What somebody else wrote is never looked at: a decision is a tap, a step and a domain. A yes to an act no rule
+// may cover (money, a message, a login, what cannot be undone) never counts towards one that asks less, nor does one to ending a worker she did
+// not start: that takes a card each time, or a standing rule with its limits (ADR-030). The words Fleet proposes say both.
+import { DEFAULT_DOMAIN, WORKER_STEPS, type DecisionCard, type FleetEvent, type PreferenceOffer, type WorkerStep } from '@fleet/protocol';
 import type { Hub } from '../fleet/index.ts';
+import { startedBy } from './log.ts';
 
 const RUN = 3;
 const DECLINED_MS = 30 * 24 * 3_600_000;
-const KINDS = ['audit.card.answer', 'audit.suggestion.accept', 'audit.suggestion.dismiss', 'audit.start-again'];
+/** What the owner decided, by its events. A suggestion counts as it reached its worker: one that did not waits for the same tap again. */
+const KINDS = ['audit.card.answer', 'audit.suggestion.delivered', 'audit.suggestion.dismiss', 'audit.start-again'];
 const READ_AT_ONCE = 200;
 /** The last event of the log that was looked at. */
 const SEEN = 'idle.decisionsSeen';
 
-/** How they decided last for one step in one domain, how often running, and since when no proposal of it is wanted. */
+/** How they decided last for one step in one domain, how often running (0: only by what does not count), and since when no proposal of it is wanted. */
 interface Run { step: WorkerStep; domain: string; yes: boolean; times: number; /** By the direction. */ declined?: { yes?: number; no?: number }; /** They said yes to it: it is not proposed again while they decide so. */ taken?: true }
 function readRun(v: unknown): Run {
   const r = v as Run;
@@ -20,16 +24,17 @@ function readRun(v: unknown): Run {
   return r;
 }
 
+const STILL = 'still ask me for money, messages, logins and what cannot be undone';
 const SAYS: Record<WorkerStep, { yes: string; no: string }> = {
-  'go-on': { yes: 'have one that stands still go on without asking me first', no: 'ask me before you have one that stands still go on' },
-  answer: { yes: 'answer its permission questions without asking me first, where you may', no: 'ask me before you answer a permission question' },
+  'go-on': { yes: `have one go on with its task without asking me first; ${STILL}`, no: 'ask me before you have one that stands still go on' },
+  answer: { yes: `answer yourself a permission its task plainly needs; ${STILL}`, no: 'ask me before you answer a permission question' },
   handoff: { yes: 'move one that is out of usage to another account without asking me first', no: 'ask me before you move one to another account' },
-  end: { yes: 'end one that is done without asking me first, where you may', no: 'ask me before you end one' },
+  end: { yes: 'end one you started once it is done, without asking me first; any other takes my yes on a card, or a rule', no: 'ask me before you end one' },
   leave: { yes: 'leave one that stands still where it is, if you see no next step', no: 'do not leave one standing still: decide its next step' },
 };
 /** `domain`: its name as the owner's file has it; '': the workers that are in none of theirs; null: they have no domains. */
 export const decidedWords = (step: WorkerStep, yes: boolean, domain: string | null): string =>
-  `${domain === null ? 'Workers' : domain ? `Workers in ${domain}` : 'Workers in no domain'}: ${SAYS[step][yes ? 'yes' : 'no']}.`.slice(0, WORKER_PREFERENCES.chars);
+  `${domain === null ? 'Workers' : domain ? `Workers in ${domain}` : 'Workers in no domain'}: ${SAYS[step][yes ? 'yes' : 'no']}.`;
 
 export class DecisionRuns {
   constructor(private readonly hub: Hub, private readonly card: (id: string) => DecisionCard | null, private readonly now: () => number) {}
@@ -40,7 +45,7 @@ export class DecisionRuns {
   read(): void {
     const { db } = this.hub, was = db.setting(SEEN);
     if (was === null) { db.setSetting(SEEN, String(db.recentEvents(1)[0]?.id ?? 0)); return; }
-    const events = KINDS.flatMap((kind) => db.eventsAfter(kind, Number(was), READ_AT_ONCE)).filter((e) => e.actor === 'human').sort((a, b) => a.id - b.id).slice(0, READ_AT_ONCE);
+    const events = KINDS.flatMap((kind) => db.eventsAfter(kind, Number(was), READ_AT_ONCE)).filter((e) => e.actor === 'human' || e.kind === 'audit.suggestion.delivered').sort((a, b) => a.id - b.id).slice(0, READ_AT_ONCE);
     if (!events.length) return;
     db.atomic(() => {
       for (const e of events) this.count(e);
@@ -53,20 +58,21 @@ export class DecisionRuns {
     if (!d || s?.role !== 'worker') return;
     const domain = s.domain ?? DEFAULT_DOMAIN;
     // Within `read`'s one step, so no other hub comes between.
-    const key = `${d.step}.${domain}`, r = this.runs.get(key);
-    this.runs.set(key, r?.yes === d.yes ? { ...r, times: r.times + 1 } : { step: d.step, domain, yes: d.yes, times: 1, ...(r?.declined ? { declined: r.declined } : {}) });
+    const key = `${d.step}.${domain}`, r = this.runs.get(key), more = d.counts ? 1 : 0;
+    this.runs.set(key, r?.yes === d.yes ? { ...r, times: r.times + more } : { step: d.step, domain, yes: d.yes, times: more, ...(r?.declined ? { declined: r.declined } : {}) });
   }
 
-  private decided(e: FleetEvent): { session: string; step: WorkerStep; yes: boolean } | null {
+  /** `counts`: false where it only ends what they decided otherwise before. */
+  private decided(e: FleetEvent): { session: string; step: WorkerStep; yes: boolean; counts: boolean } | null {
     if (e.kind === 'audit.card.answer') {
-      const card = this.card(String(e.data.card)), w = card?.worker;
-      return card?.by === 'supervisor' && w ? { session: w.session, step: w.step, yes: e.data.option === w.option } : null;
+      const card = this.card(String(e.data.card)), w = card?.worker, yes = e.data.option === w?.option;
+      return card?.by === 'supervisor' && w ? { session: w.session, step: w.step, yes, counts: !card.guarded && (w.step !== 'end' || !yes || startedBy(this.hub.db, w.session) === 'supervisor') } : null;
     }
     if (!e.sessionId) return null;
-    if (e.kind !== 'audit.start-again') return { session: e.sessionId, step: 'go-on', yes: e.kind === 'audit.suggestion.accept' };
+    if (e.kind !== 'audit.start-again') return { session: e.sessionId, step: 'go-on', yes: e.kind === 'audit.suggestion.delivered', counts: true };
     if (e.data.failed !== undefined) return null;
     const ended = this.hub.db.lastOf(e.sessionId, ['audit.kill'], e.id);
-    return ended?.actor === 'supervisor' && ended.data.failed === undefined ? { session: e.sessionId, step: 'end', yes: false } : null;
+    return ended?.actor === 'supervisor' && ended.data.failed === undefined ? { session: e.sessionId, step: 'end', yes: false, counts: true } : null;
   }
 
   /** Null: decided in a domain the owner's file has no more. What they decided there is said of no other. */

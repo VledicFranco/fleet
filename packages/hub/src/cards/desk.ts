@@ -84,8 +84,9 @@ export class CardDesk {
    * A card of Lysica's own (V-8), by the supervisor's credential: its answer goes to whichever session is hers by then. The
    * question she asks already is not asked twice (`already`, `differs`: askedAlready): she gets that card as it stands. Nothing is
    * written, but that one whose answer was given up on (`lost`) is told by this: once, and asked again later it is a new question.
+   * `guarded`: what it asks leave for no rule may cover, and that is kept also where she says so only as she asks it again.
    */
-  askAsLysica(input: unknown): AskedCard {
+  askAsLysica(input: unknown, guarded = false): AskedCard {
     this.mustServe();
     const her = this.lysica();
     if (!her) throw new HttpError(409, `no session of ${this.hub.commander()}'s runs: nobody would hear the answer`);
@@ -94,9 +95,10 @@ export class CardDesk {
     if (same) {
       const k = all.find((x) => x.card.id === same.card.id)!;
       if (k.card.told === 'lost') this.heardOf(k, { ...k.card.asker, sessionId: her.id, nodeId: her.nodeId });
+      if (guarded && !k.card.guarded) this.save(k, { guarded });
       return { ...k.card, already: true, differs: same.differs };
     }
-    return this.create(input, 'supervisor', { kind: 'session', name: her.name, sessionId: her.id, nodeId: her.nodeId });
+    return this.create(input, 'supervisor', { kind: 'session', name: her.name, sessionId: her.id, nodeId: her.nodeId }, guarded);
   }
 
   /**
@@ -108,7 +110,7 @@ export class CardDesk {
     return { options: card.options, asked: askedAlready(all, card, this.now()) !== undefined, answered: answeredLast(all, card) };
   }
 
-  private create(input: unknown, by: Actor, asker: CardAsker): DecisionCard {
+  private create(input: unknown, by: Actor, asker: CardAsker, guarded = false): DecisionCard {
     const now = this.now();
     const { money: _refused, ...asked } = readCard(input, now);
     const open = this.all().map((k) => this.settle(k).card).filter((c) => c.state === 'open');
@@ -116,7 +118,7 @@ export class CardDesk {
     const hers = asker.sessionId !== undefined && asker.sessionId === this.lysica()?.id;
     const full = fullRefusal(open, hers ? { ...asker, name: this.hub.commander() } : asker);
     if (full) throw new HttpError(429, full);
-    const card: DecisionCard = { id: crypto.randomUUID(), ...asked, asker, by, createdAt: new Date(now).toISOString(), state: 'open' };
+    const card: DecisionCard = { id: crypto.randomUUID(), ...asked, ...(guarded ? { guarded } : {}), asker, by, createdAt: new Date(now).toISOString(), state: 'open' };
     this.state.set(card.id, { card, typed: 0 });
     this.hub.audit(by, 'card.create', refs(card), { card: card.id, what: card.what, asker: asker.name });
     this.pages({ t: 'card', card });

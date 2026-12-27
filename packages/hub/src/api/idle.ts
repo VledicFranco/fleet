@@ -5,7 +5,7 @@ import type { IdleList, WorkersPage } from '@fleet/protocol';
 import { MemoryRefused } from '@fleet/memory';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
-import type { IdleDesk, WorkerPreferences } from '../idle/index.ts';
+import type { Counted, IdleDesk, WorkerPreferences } from '../idle/index.ts';
 import { recordMemoryRead, str } from './common.ts';
 import type { Router } from './router.ts';
 
@@ -25,6 +25,8 @@ export function idleRoutes(r: Router, hub: Hub, { desk: made, preferences }: Idl
   const page = (): WorkersPage => { desk().readDecisions(); return { on: desk().on, notes: desk().brief(0).notes, preferences: preferences?.standing() ?? [], offers: preferences?.offers() ?? [], ...(preferences ? {} : { noMemory: true as const }) }; };
   /** A change of the owner's: audited, and answered with the page as it is after it. */
   const changed = (action: string, data: Record<string, unknown>): WorkersPage => { hub.audit('human', action, {}, data); return page(); };
+  /** One that counts now; the log names the one that went for it, by its id: its words are erased. */
+  const counted = (action: string, { fact, gone }: Counted, more: Record<string, unknown> = {}): WorkersPage => changed(action, { ...more, fact: fact.id, ...(gone === null ? {} : { replaces: gone }) });
   const refused = <T>(f: () => T): T => {
     try { return f(); } catch (e) { throw e instanceof MemoryRefused ? new HttpError(e.reason === 'closed' ? 409 : 400, e.message) : e; }
   };
@@ -52,8 +54,7 @@ export function idleRoutes(r: Router, hub: Hub, { desk: made, preferences }: Idl
   }, true);
   r.route('POST', '/api/idle/preferences', (c) => {
     const { replaces } = c.body, text = str(c.body.text, 'text').replace(/\s+/g, ' ').trim();
-    const fact = refused(() => kept().write(text, replaces === undefined ? null : idOf(replaces)));
-    return changed('preference.keep', { fact: fact.id, ...(replaces === undefined ? {} : { replaces }) });
+    return counted('preference.keep', refused(() => kept().write(text, replaces === undefined ? null : idOf(replaces))));
   }, true);
   r.route('POST', '/api/idle/preferences/:id/take-back', (c) => {
     const id = idOf(c.params[0]);
@@ -61,9 +62,10 @@ export function idleRoutes(r: Router, hub: Hub, { desk: made, preferences }: Idl
     return changed('preference.take-back', { fact: id });
   }, true);
   r.route('POST', '/api/idle/offers/:id', (c) => {
-    if (typeof c.body.count !== 'boolean') throw new HttpError(400, 'count must be true or false');
-    if (!c.body.count) { refused(() => kept().decline(c.params[0])); return changed('preference.decline', { offer: c.params[0] }); }
-    const fact = refused(() => kept().confirm(c.params[0]));
-    return changed('preference.confirm', { offer: c.params[0], fact: fact.id });
+    const { count, ...read } = c.body, offer = c.params[0];
+    if (typeof count !== 'boolean') throw new HttpError(400, 'count must be true or false');
+    if (count) return counted('preference.confirm', refused(() => kept().confirm(offer, read)), { offer });
+    refused(() => kept().decline(offer, read));
+    return changed('preference.decline', { offer });
   }, true);
 }

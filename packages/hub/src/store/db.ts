@@ -101,10 +101,13 @@ export class Db {
     return (this.db.prepare('SELECT * FROM events WHERE kind = ? AND id > ? ORDER BY id DESC LIMIT ?').all(kind, id, most) as Row[]).map((r) => this.toEvent(r)).reverse();
   }
 
-  /** Whether the log had this very event of a session's already: its computer was killed before it knew that it was heard, and told it again. */
-  toldBefore(e: FleetEvent): boolean {
-    return this.db.prepare('SELECT 1 FROM events WHERE session_id = ? AND id < ? AND kind = ? AND at = ? AND node_id = ? LIMIT 1').get(e.sessionId ?? null, e.id, e.kind, e.at, e.nodeId ?? null) !== undefined;
+  /** The id the log had this very event of a session's by first: another than its own where its computer was killed before it knew that it was heard, and told it again. */
+  firstTold(e: FleetEvent): number {
+    const first = this.db.prepare('SELECT id FROM events WHERE session_id = ? AND id < ? AND kind = ? AND at = ? AND node_id = ? ORDER BY id LIMIT 1').get(e.sessionId ?? null, e.id, e.kind, e.at, e.nodeId ?? null) as Row | undefined;
+    return Number(first?.id ?? e.id);
   }
+  /** Whether the log had it already. */
+  toldBefore(e: FleetEvent): boolean { return this.firstTold(e) !== e.id; }
 
   /** The newest event of one of these kinds in this session's log, of those before the one numbered `before` and after `after` (no older one is looked at); null when there is none. */
   lastOf(sessionId: string, kinds: readonly string[], before = Number.MAX_SAFE_INTEGER, after = 0): FleetEvent | null {

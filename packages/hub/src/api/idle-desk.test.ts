@@ -138,7 +138,7 @@ test('no step within ten minutes: told once more, then the owner is asked, for t
   assert.deepEqual([w.notes.length, w.asked().length], [2, 3]);
 }));
 
-test('«End it» on the card ends that worker once; one that went on meanwhile is not ended, and its question is taken back', on(async (w) => {
+test('«End it» on the card ends that worker once; one they had go on meanwhile is not ended, and its question is taken back', on(async (w) => {
   for (const id of ['a', 'b']) w.stops(id);
   await w.pass(25 * MIN);
   const card = (id: string) => w.asked().find((c) => c.what.includes(`«${id}»`))!;
@@ -146,6 +146,7 @@ test('«End it» on the card ends that worker once; one that went on meanwhile i
   w.answer(a.id, 'end');
   await w.pass(10 * SECOND);
   assert.deepEqual([w.stopped, w.events('audit.kill')], [['a'], [{ reason: 'the owner chose to end it on a card', card: a.id }]]);
+  w.log('audit.prompt', 'b', 'human');
   w.works('b');
   await w.pass(10 * SECOND);
   assert.deepEqual([w.cards.get(b.id).state, w.stopped], ['withdrawn', ['a']]);
@@ -234,7 +235,7 @@ test('what she may do there is said by the walls that stand, and whether somethi
 
 test('a question is over once its worker stands otherwise than as it was asked, and «End it» is never done where the owner came after it or it goes elsewhere', on(async (w) => {
   const asked = async (id: string) => { w.stops(id); await w.pass(25 * MIN); return w.asked().find((c) => c.what.includes(`«${id}»`))!; };
-  for (const state of ['limited', 'gate', 'spawning'] as const) {
+  for (const state of ['limited', 'gate'] as const) {
     const card = await asked(state);
     w.session({ ...w.hub.sessions.get(state)!, state });
     w.answer(card.id, 'end');
@@ -247,7 +248,7 @@ test('a question is over once its worker stands otherwise than as it was asked, 
   w.clock.t += SECOND;
   w.hub.bus.emit('typed', 'typed', 'x');
   await w.pass(10 * SECOND);
-  assert.equal(before, 3, 'and each time the log says why');
+  assert.equal(before, 2, 'and each time the log says why');
   assert.deepEqual([w.stopped, w.events('idle.not-ended').filter((d) => d.why === 'the owner wrote there after that').length], [[], 1]);
 }));
 

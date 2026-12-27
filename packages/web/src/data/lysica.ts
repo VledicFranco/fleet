@@ -2,7 +2,7 @@
 // session's events; what is said to her goes by sent.ts), her studio's pictures, speech for her replies, transcription of the owner's
 // voice, and the art manifest of each look (static files the hub serves under /<look>/: /lysica/, /aurora/). Who she is
 // (her name, her look, the persona chosen) is persona.ts. Views never fetch; they call these.
-import type { FleetEvent, SessionInfo, WorkersPage } from '@fleet/protocol';
+import type { FleetEvent, PreferenceOffer, SessionInfo, WorkersPage } from '@fleet/protocol';
 import { give } from './answer.ts';
 import { api, ApiError, get, post } from './api.ts';
 
@@ -66,8 +66,8 @@ export const lysicaApi = {
   /** One in the owner's own words, or in the place of another: it counts at once. */
   prefer: (text: string, replaces?: number) => post<WorkersPage>('/api/idle/preferences', { text, ...(replaces === undefined ? {} : { replaces }) }),
   takeBack: (id: number) => post<WorkersPage>(`/api/idle/preferences/${id}/take-back`, {}),
-  /** The owner's tap on one that waits: it counts from now on, or «Not now». */
-  settleOffer: (id: string, count: boolean) => post<WorkersPage>(`/api/idle/offers/${enc(id)}`, { count }),
+  /** The owner's tap on one that waits: it counts from now on, or «Not now». With what they read of it: the hub refuses it where it reads otherwise by now. */
+  settleOffer: ({ id, text, instead }: Pick<PreferenceOffer, 'id' | 'text' | 'instead'>, count: boolean) => post<WorkersPage>(`/api/idle/offers/${enc(id)}`, { count, text, ...(instead === undefined ? {} : { instead }) }),
   trust: (sessionId: string) => give(`/api/sessions/${enc(sessionId)}/trust`),
   interrupt: (sessionId: string) => post(`/api/sessions/${enc(sessionId)}/interrupt`),
   events: (sessionId: string, limit = 400, signal?: AbortSignal) => get<{ events: FleetEvent[] }>(`/api/sessions/${enc(sessionId)}/events?limit=${limit}`, signal).then((r) => r.events),

@@ -81,7 +81,10 @@ test('ADR-038: her charter has her end her turn instead of waiting, take one ste
   const line = (start: string) => layer('tools').split('\n').find((l) => l.startsWith(start)) ?? '';
   assert.match(line('- Workers that stand still: '), /fleet_idle lists them\. Read each and take one step: .*fleet_idle_leave\. Being told is no leave for anything you would ask\.$/);
   assert.match(line('- How the owner wants workers managed '), /in what you may do anyway,.*it counts once they tap it on your page: say so\.$/);
-  assert.match(line('- After starting work end your turn'), /fleet_wait only when the owner waits for the result now\./);
+  assert.match(line('- After starting work end your turn'), /not when one exits\. fleet_wait only when the owner waits for the result now\./);
+  assert.match(line('- Tasks: '), / No note says one ended: fleet_wait if the owner wants its result, else fleet_tasks and fleet_task_brief\.$/);
+  assert.match(line('- Workers that stand still: '), /end one you started that is done/);
+  assert.match(line('- How the owner wants workers managed '), /, but end none you did not start\./);
 });
 
 test('H-10 AC-1: her charter has her draft a rule on the card she would ask anyway; the rest her tools say (mcp, rules.test.ts)', () => {

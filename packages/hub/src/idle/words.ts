@@ -17,7 +17,7 @@ export function standingNote(due: ReadonlyArray<{ id: string; state: StandingSta
     `${IDLE_NOTE.begins} ${due.length} ${due.length === 1 ? 'waits' : 'wait'} for your decision ${noteNumber(no)}:`,
     ...due.slice(0, LISTED).map((w) => `- ${asIdentifier(w.id, NAME_SHOWN_MAX) ?? 'one whose id cannot be shown'}: ${SAYS[w.state]}`),
     ...(more > 0 ? [`and ${more} more`] : []),
-    `fleet_idle says since when each stands still, what you may do there and how the owner wants it. Read a worker before you decide, and take one step for each: a prompt, an answer, another account, its end, a question to the owner, or fleet_idle_leave. ${IDLE_NOTE.ends}`,
+    `fleet_idle says since when each stands still, what you may do there and how the owner wants it. Read a worker before you decide, and take one step for each: a prompt, an answer, another account, its end where may.end says so, a question to the owner, or fleet_idle_leave. ${IDLE_NOTE.ends}`,
   ].join('\n');
 }
 
@@ -26,7 +26,7 @@ export const GO_ON = 'go-on', END = 'end', LEAVE = 'leave';
 export function whatNowCard(session: string, name: string, commander: string, why: AskWhy): NewDecisionCard {
   const called = clip(oneLine(name).replaceAll('«', '"').replaceAll('»', '"'), 60);
   return {
-    what: clip(`«${called}» stands still. What should become of it?`, CARD_LIMITS.what),
+    what: clip(`What should become of «${called}»?`, CARD_LIMITS.what), // as true where it goes on by itself and stops again meanwhile
     why: clip(why === 'rounds'
       ? `${commander} was told ${IDLE.rounds} times that it stands still, and you wrote nothing there meanwhile. Fleet tells ${commander} no more of it until you decide.`
       : `Fleet told ${commander} twice that it stands still, and nothing came of it.`, CARD_LIMITS.why),

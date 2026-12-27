@@ -11,9 +11,8 @@ import { stopSession, type TaskRunner } from './tasks/index.ts';
 /** A card about a worker: one it asked, or one of Lysica's that names it (ADR-038). The hub's own question what should become of one holds no rule back: the rule says it. */
 const about = (c: DecisionCard, session: string): boolean => c.asker.sessionId === session || (c.by !== 'system' && c.worker?.session === session);
 
-/** A card that only names a worker keeps Lysica from being told of it for a day, as «leave it» does at most: it may wait for thirty. */
-const keepsQuiet = (c: DecisionCard, session: string, now: number): boolean =>
-  c.asker.sessionId === session || (c.worker?.session === session && (c.by === 'system' || now - Date.parse(c.createdAt) < LEAVE_HOURS.max * 3_600_000));
+/** A card that only names a worker keeps Lysica from being told of it for a day, as «leave it» does at most: it may wait for thirty. The hub's own question is on its record (idle/rules.ts), and says that it is idle, no more. */
+const keepsQuiet = (c: DecisionCard, session: string, now: number): boolean => about(c, session) && (c.asker.sessionId === session || now - Date.parse(c.createdAt) < LEAVE_HOURS.max * 3_600_000);
 
 type Workers = Pick<TaskRunner['workers'], 'stoppedByHand'>;
 

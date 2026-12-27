@@ -1,7 +1,7 @@
 // Fleet tells Lysica that a worker stands still (ADR-038), with real processes: a worker that stopped is told of in her terminal within two
 // minutes, by its id and never a word of its own, once, also over a restart of the hub. She reads which it is with her own tool, may only
 // suggest there, and leaves it. How the owner wants workers managed is written, and what she proposes confirmed and taken back, on her page
-// on a phone. It waits out the real times (a minute standing, her 15 s), so it is a file of its own, which local CI can put beside others.
+// on a phone, where a card about a worker says what the yes is to and how it is undone. It waits out the real times (a minute standing, her 15 s), so it is a file of its own, which local CI can put beside others.
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -48,7 +48,7 @@ test('ADR-038: a worker that stops has Fleet tell Lysica within two minutes, onc
     expect(String(note.data.prompt)).not.toMatch(/planted|oven/i);
 
     const now = await hers<IdleList>('fleet_idle');
-    expect(now.workers).toMatchObject([{ session: worker.id, state: 'idle', may: { prompt: 'suggest', act: false } }]);
+    expect(now.workers).toMatchObject([{ session: worker.id, state: 'idle', startedBy: 'owner', may: { prompt: 'suggest', act: false, end: false } }]);
     expect(JSON.stringify(now)).not.toMatch(/planted/i);
     await hers('fleet_idle_leave', { session: 'oven', hours: 2, reason: 'still-running' });
     expect((await hers<IdleList>('fleet_idle')).workers[0].quiet).toBe('left');
@@ -84,5 +84,20 @@ test('ADR-038: a worker that stops has Fleet tell Lysica within two minutes, onc
     await box.getByTestId('lys-idle').click();
     await expect.poll(async () => (await hers<IdleList>('fleet_idle')).held).toBe('off');
     expect(await notes(), 'one note in all').toHaveLength(1);
+
+    // A question of hers about it, on a short phone: what the yes is to, and how it is undone, are both read before the answers.
+    await hers('fleet_card_ask', {
+      what: 'End «oven»? Its last turn said that it is done, and nothing of it still runs.', why: 'It takes memory on a computer that has little left, and two others wait for room there.',
+      options: [{ id: 'end', label: 'End it now, its work is in the branch', cost: 'its conversation stays' }, { id: 'stay', label: 'Leave it as it is', cost: 'its memory' }], recommend: 'end',
+      undo: 'Start it again from its page: it goes on where it was.', worker: { session: 'oven', step: 'end', option: 'end' },
+    });
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto(`${f.url}/#/`);
+    const card = page.getByTestId('decision-card');
+    await expect(card.getByTestId('decision-yes')).toHaveText('«End it now, its work is in the branch» is your yes to ending oven.');
+    await expect(card.getByTestId('decision-undo')).toHaveText('Undo: Start it again from its page: it goes on where it was.');
+    for (const line of ['decision-yes', 'decision-undo', 'card-option-end', 'card-option-stay']) await expect(card.getByTestId(line), line).toBeInViewport({ ratio: 1 });
+    expect(await card.getByTestId('decision-undo').evaluate((e) => e.scrollHeight - e.clientHeight), 'nothing of it is cut').toBeLessThanOrEqual(1);
+    await page.screenshot({ path: test.info().outputPath('worker-card-phone.png'), animations: 'disabled' });
   } finally { await mcp.close(); await f.stop(); }
 });

@@ -34,10 +34,12 @@ export interface Kept {
   word: number;
   told?: { stop: string; at: number; times: number };
   left?: { stop: string; until: number };
-  /** The question to the owner that waits, and about which stop. */
-  card?: { id: string; stop: string };
-  /** The owner said to leave it there, or did not answer: of this stop nothing more is said. */
+  /** The question to the owner, until what became of it is done, and the stop it was first asked about. `tried`: since when something stands in the way of their «End it» (ms). */
+  card?: { id: string; stop: string; tried?: number };
+  /** The owner said to leave it there or to end it, or did not answer: of this stop nothing more is said. */
   silent?: string;
+  /** From when on new work of hers is news again: when the last question about it was over, or, where a word there took it back, was asked (ms). Gone once she is told of that work. */
+  since?: number;
   /** They chose «leave it there»: she is told of none of its stops until one of the two writes there, and until their next word there no rule of theirs ends it. */
   stays?: true;
 }
@@ -47,7 +49,7 @@ export function readKept(v: unknown): Kept {
   const ok = text(k?.node) && Number.isSafeInteger(k.rounds) && num(k.word)
     && (k.told === undefined || (text(k.told?.stop) && num(k.told.at) && num(k.told.times)))
     && (k.left === undefined || (text(k.left?.stop) && num(k.left.until)))
-    && (k.card === undefined || (text(k.card?.id) && text(k.card.stop))) && (k.silent === undefined || text(k.silent));
+    && (k.card === undefined || (text(k.card?.id) && text(k.card.stop) && (k.card.tried === undefined || num(k.card.tried)))) && (k.silent === undefined || text(k.silent)) && (k.since === undefined || num(k.since));
   if (!ok) throw new Error('not a worker that stands still');
   return k;
 }
@@ -69,7 +71,7 @@ export interface Standing {
   coming: boolean;
   /** Its task goes on: the hub checks and ends its work. */
   tasked: boolean;
-  /** She gave it new work after they chose to leave it there. */
+  /** She gave it new work after the last question about it was over, or by which it was. */
   sent: boolean;
   /** The last note told of it, and whether she took that is not known yet: nobody is asked meanwhile. */
   hears: boolean;
@@ -86,7 +88,7 @@ const quiet = (why: QuietWhy): Verdict => ({ does: 'nothing', why });
 export function verdict(s: Standing, k: Pick<Kept, 'rounds' | 'told' | 'left' | 'card' | 'silent' | 'stays'>, now: number): Verdict {
   const idle = s.state === 'idle', spent = idle && k.rounds >= IDLE.rounds, told = k.told?.stop === s.stop ? k.told : null;
   if (s.waits) return quiet(s.waits);
-  if (k.card) return quiet('card');
+  if (idle && k.card) return quiet('card'); // it asks what becomes of one that is idle: a permission or a limit it runs into meanwhile is news
   if (s.coming) return quiet('on-its-way');
   if (idle && s.tasked) return quiet('task');
   if (k.left?.stop === s.stop && now < k.left.until && !past(now, k.left.until, LEAVE_HOURS.max * 60 * MIN + MIN)) return quiet('left');
