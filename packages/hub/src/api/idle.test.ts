@@ -91,7 +91,9 @@ test('what she reads is counted on her conversation, and holds no word, name or 
 test('her proposal to change one of the owner\'s leaves it standing until the tap', () => on(async (w, f, api) => {
   await spoke(w, f);
   const { preferences: [old] } = (await f.call('owner', '/idle/preferences', { text: 'Ask me before you end one.' })).body as unknown as WorkersPage;
-  assert.equal((await api.proposes('End them yourself.', { replaces: old.id })).status, 200);
+  assert.equal((await api.proposes('End them yourself.')).status, 200);
+  assert.equal((await api.page()).offers[0].instead, undefined);
+  assert.equal((await api.proposes('End them yourself.', { replaces: old.id })).status, 200, 'said again, now with the one it is to replace');
   assert.deepEqual([await api.texts(), (await api.page()).offers[0].instead], [['Ask me before you end one.'], 'Ask me before you end one.']);
   await f.call('owner', `/idle/offers/${(await api.page()).offers[0].id}`, { count: true });
   assert.deepEqual(await api.texts(), ['End them yourself.']);
@@ -119,4 +121,6 @@ test('a card of hers is about a worker that runs, and says the same of it as its
   assert.equal((await card({ worker: { session: 's-n1', step: 'go-on', option: 'end' }, act: { kind: 'session.stop', option: 'end', session: 's-n1' } })).status, 400);
   assert.equal((await card({ worker: { session: 's-n1', step: 'end', option: 'maybe' } })).status, 400);
   assert.equal((await card({ worker: { session: 's-n1', step: 'end', option: 'end' } })).status, 200);
+  w.hub.sessions.get('s-n1')!.state = 'exited';
+  assert.deepEqual([(await card({ worker: { session: 's-n1', step: 'end', option: 'end' } })).body.already, (await card({ what: 'Another?', worker: { session: 's-n1', step: 'end', option: 'end' } })).status], [true, 404], 'one she asked already is hers to read, also once its worker ended');
 }));

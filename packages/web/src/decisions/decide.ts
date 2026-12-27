@@ -194,8 +194,6 @@ export function decisions({ online, sessions, everyone, suggestions, tasks, acco
  * said so), and how it is undone. It is answered on the hub, whatever computer its asker is on. Every word is the asker's,
  * or quoted from outside, and drawn as plain text.
  */
-// Who asks: the session by the name it goes by now, else as it was asked; her own by the commander's, as everywhere, also when the page
-// has no session of hers: a card made with the supervisor's credential is hers (V-8).
 /** What Fleet takes the owner's yes for, in its own words: they read which worker, and to what (ADR-038). */
 const STEP: Record<WorkerStep, (name: string) => string> = {
   'go-on': (n) => `having ${n} go on`, answer: (n) => `answering ${n}'s permission question`, handoff: (n) => `moving ${n} to another account`, end: (n) => `ending ${n}`, leave: (n) => `leaving ${n} as it is`,
@@ -205,6 +203,8 @@ function yesTo(c: DecisionCard, sessions: readonly SessionInfo[]): string {
   return w && yes ? `«${yes.label}» is your yes to ${STEP[w.step](s ? sessionName(s) : 'a worker that is gone')}. ` : '';
 }
 
+// Who asks: the session by the name it goes by now, else as it was asked; her own by the commander's, as everywhere, also when the page
+// has no session of hers: a card made with the supervisor's credential is hers (V-8).
 function fromCard(c: DecisionCard, sessions: readonly SessionInfo[]): Decision {
   const session = c.asker.kind === 'session' ? c.asker.sessionId : undefined;
   const asks = session ? sessions.find((x) => x.id === session) : undefined;

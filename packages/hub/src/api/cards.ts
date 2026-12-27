@@ -48,7 +48,8 @@ export function cardRoutes(r: Router, hub: Hub, cards: CardDesk | null, rules: R
     const { sessionId, act, rule, ...card } = c.body;
     if (c.actor === 'supervisor') {
       if (sessionId !== undefined) throw new HttpError(403, 'a card of yours is asked for yourself: only the owner asks one for another session');
-      aboutOne(card.worker, act);
+      // One she asks already stands as it is, also where its worker ended since: so she gets its answer.
+      if (!desk().lookUp(card).asked) aboutOne(card.worker, act);
       return act === undefined && rule === undefined ? desk().askAsLysica(card) : askOrAct(c, card, act, rule);
     }
     if (act !== undefined || rule !== undefined) throw new HttpError(400, 'only a card of Lysica\'s names an act or drafts a rule');

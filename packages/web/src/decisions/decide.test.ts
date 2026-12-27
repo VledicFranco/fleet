@@ -201,6 +201,9 @@ test('H-9 AC-1: a card of the hub\'s is first in the tray, says who asks, why, w
   });
   assert.deepEqual(out.map((d) => [d.kind, d.who]), [['card', 'Fleet'], ['card', 'builder'], ['card', 'lysica'], ['permission', 'ask']], 'the nearest end first; an answered one asks nothing');
   const [mine, c1] = out;
+  const about = (worker: string) => decide({ online, sessions: [session('builder', 'idle')], suggestions: new Map(), tasks: [], cards: [decisionCard('w', { worker: { session: worker, step: 'end', option: decisionCard('w').options[0].id } })] })[0].effect ?? '';
+  assert.match(about('id-builder'), /^«.+» is your yes to ending .+\. Undo: /, 'which worker, and to what, in Fleet\'s words');
+  assert.match(about('gone'), /is your yes to ending a worker that is gone\. Undo: /);
   assert.deepEqual([c1.what, c1.why, c1.effect, c1.outside, c1.sessionId], ['Question c1?', 'Its tests pass.', 'Undo: One click puts the old page back.', outside, 'id-builder']);
   assert.deepEqual(c1.options.map((o) => [o.answer, o.label, o.cost, o.primary === true, o.recommended === true, o.card?.option ?? o.to]), [
     ['card', 'Put it online', 'a minute offline', true, true, 'now'], ['card', 'Wait', 'nothing', false, false, 'later'], ['go', 'Open', undefined, false, false, '/session/id-builder'],

@@ -133,3 +133,22 @@ test('suggestions they accept or dismiss count for having one go on, and startin
   for (let i = 0; i < 3; i++) { said('audit.kill', 'human'); said('audit.start-again', 'human'); }
   assert.equal(p.offers().length, 2, 'one they ended themselves says nothing');
 }));
+
+test('a preference changed to the words Lysica proposed for it is kept, in its place, once', on((_w, p, store) => {
+  const old = p.write('Ask me first.').id;
+  proposes(p, store, 'End them yourself.', old);
+  p.write('End them yourself.', old);
+  assert.deepEqual([texts(p), p.offers()], [['End them yourself.'], []]);
+  const again = p.standing()[0].id, hers = proposes(p, store, 'End those that are done.', again);
+  p.write('Ask me before you end one of mine.', again);
+  assert.equal(p.offers()[0].instead, 'Ask me before you end one of mine.', 'said anew by the owner, it is what the proposal would replace');
+  p.confirm(String(hers));
+  assert.deepEqual(texts(p), ['End those that are done.']);
+}));
+
+test('the same words kept from before this list, as a note, become a preference that counts', on((_w, p, store) => {
+  store.remember({ kind: 'note', subject: 'workers', text: 'Keep the tests green.', author: 'owner', source: 'page' });
+  const old = p.write('Tests may wait.').id;
+  p.write('Keep the tests green.', old);
+  assert.deepEqual(texts(p), ['Keep the tests green.']);
+}));

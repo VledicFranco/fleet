@@ -17,6 +17,7 @@ const readInstead = (v: unknown): Instead => { if (!Number.isSafeInteger((v as I
 
 export const isWorkers = (subject: string): boolean => subjectOf(subject) === WORKERS_SUBJECT;
 /** One of hers is shown and can be confirmed only on the owner's own words: one kept in any other way, by an older release say, is none. */
+const isPreference = (f: Fact): boolean => f.kind === KIND && isWorkers(f.subject) && onTheirWords(f);
 const onTheirWords = (f: Fact): boolean => f.author === 'owner' || (f.source === 'owner' && !!f.quote);
 
 export class WorkerPreferences {
@@ -43,7 +44,9 @@ export class WorkerPreferences {
   }
 
   private replaced(proposal: number): Fact | null {
-    const of = this.instead.get(String(proposal))?.of, old = of === undefined ? null : this.store.fact(of);
+    const of = this.instead.get(String(proposal))?.of;
+    let old = of === undefined ? null : this.store.fact(of);
+    while (old?.closed === 'replaced' && old.replacedBy !== null) old = this.store.fact(old.replacedBy); // the owner said it anew since
     return old && !old.closed && old.author === 'owner' ? old : null;
   }
 
@@ -85,12 +88,15 @@ export class WorkerPreferences {
     if (this.runs.offers(this.standing().map((p) => p.text)).some((o) => o.id === id)) this.runs.declined(id); else this.drop(Number(id), 'lysica');
   }
 
-  /** The same words, kept as theirs, on the same quote. The store gives back a fact that stands as it is unless its source is named again. */
-  private confirmHers(proposal: number): Fact {
+  /** Whether this is one of hers that waits for the owner's tap. */
+  isOffer(f: Fact): boolean { return !f.closed && f.author === 'lysica' && isPreference(f); }
+
+  /** `also` goes with it. The same words, kept as theirs, on the same quote. The store gives back a fact that stands as it is unless its source is named again. */
+  private confirmHers(proposal: number, also: number | null = null): Fact {
     const f = this.mine(proposal, 'lysica'), old = this.replaced(proposal);
-    this.check({ kind: KIND, text: f.text, author: 'owner', owners: true, quote: f.quote, replaces: old?.id ?? null });
+    this.check({ kind: KIND, text: f.text, author: 'owner', owners: true, quote: f.quote, replaces: also ?? old?.id ?? null });
     const kept = this.store.remember({ kind: KIND, subject: WORKERS_SUBJECT, text: f.text, author: 'owner', source: { kind: 'owner' }, quote: f.quote, replaces: f.id }).fact;
-    if (old) this.store.forget(old.id, 'owner');
+    for (const id of new Set([old?.id ?? null, also])) this.gone(id);
     this.instead.delete(String(proposal));
     return kept;
   }
@@ -99,13 +105,18 @@ export class WorkerPreferences {
   write(text: string, replaces: number | null = null): Fact {
     if (replaces !== null) this.mine(replaces, 'owner');
     this.check({ kind: KIND, text, author: 'owner', owners: true, quote: null, replaces });
-    const { fact: kept, existing } = this.store.remember({ kind: KIND, subject: WORKERS_SUBJECT, text, author: 'owner', source: 'page', replaces });
+    const fact = { kind: KIND, subject: WORKERS_SUBJECT, text, author: 'owner' } as const;
+    let { fact: kept, existing } = this.store.remember({ ...fact, source: 'page', replaces });
+    // The same words from before this list, as a note or on no words of the owner's: that one does not count, so it is made one that does.
+    if (existing && !isPreference(kept)) kept = this.store.remember({ ...fact, source: { kind: 'owner' }, replaces: kept.id }).fact;
     // Lysica had proposed these very words: the store gives her fact back, and theirs is the tap on it.
-    const theirs = kept.author === 'owner' ? kept : this.confirmHers(kept.id);
+    if (kept.author !== 'owner') return this.confirmHers(kept.id, replaces);
     // These words were there already, so the store replaced nothing: the one they stand in the place of goes all the same.
-    if (existing && replaces !== null && replaces !== kept.id) this.store.forget(replaces, 'owner');
-    return theirs;
+    if (existing && replaces !== kept.id) this.gone(replaces);
+    return kept;
   }
+
+  private gone(id: number | null): void { if (id !== null && !this.store.fact(id)?.closed) this.store.forget(id, 'owner'); }
 
   /** One that counts, taken back. */
   takeBack(id: number): void { this.drop(id, 'owner'); }
@@ -118,7 +129,7 @@ export class WorkerPreferences {
 
   private mine(id: number, whose: Fact['author']): Fact {
     const f = this.store.fact(id);
-    if (!f || f.closed || f.kind !== KIND || !isWorkers(f.subject) || f.author !== whose || !onTheirWords(f)) throw new HttpError(404, 'there is no such preference any more');
+    if (!f || f.closed || f.author !== whose || !isPreference(f)) throw new HttpError(404, 'there is no such preference any more');
     return f;
   }
 }

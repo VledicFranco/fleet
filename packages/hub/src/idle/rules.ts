@@ -38,7 +38,7 @@ export interface Kept {
   card?: { id: string; stop: string };
   /** The owner said to leave it there, or did not answer: of this stop nothing more is said. */
   silent?: string;
-  /** They chose «leave it there»: until their next word there no rule of theirs ends it either. */
+  /** They chose «leave it there»: until their next word there she is told of none of its stops, and no rule of theirs ends it. */
   stays?: true;
 }
 
@@ -81,14 +81,14 @@ export type Verdict = { does: 'tell' } | { does: 'ask'; why: AskWhy } | { does: 
 const past = (now: number, at: number, ms: number): boolean => Math.abs(now - at) >= ms;
 const quiet = (why: QuietWhy): Verdict => ({ does: 'nothing', why });
 
-export function verdict(s: Standing, k: Pick<Kept, 'rounds' | 'told' | 'left' | 'card' | 'silent'>, now: number): Verdict {
+export function verdict(s: Standing, k: Pick<Kept, 'rounds' | 'told' | 'left' | 'card' | 'silent' | 'stays'>, now: number): Verdict {
   const idle = s.state === 'idle', spent = idle && k.rounds >= IDLE.rounds, told = k.told?.stop === s.stop ? k.told : null;
   if (s.waits) return quiet(s.waits);
   if (k.card) return quiet('card');
   if (s.coming) return quiet('on-its-way');
   if (idle && s.tasked) return quiet('task');
   if (k.left?.stop === s.stop && now < k.left.until && !past(now, k.left.until, LEAVE_HOURS.max * 60 * MIN + MIN)) return quiet('left');
-  if (s.dismissed || k.silent === s.stop || (spent && k.silent !== undefined)) return quiet('owner-asked');
+  if (k.stays || s.dismissed || k.silent === s.stop || (spent && k.silent !== undefined)) return quiet('owner-asked');
   if (s.ownerTypes || (s.ownerAt !== null && !past(now, s.ownerAt, IDLE.ownerMs))) return quiet('owner-there');
   if (!past(now, s.seen, IDLE.afterMs[s.state])) return quiet('too-soon');
   if (told && !past(now, told.at, IDLE.stepMs)) return quiet('told');

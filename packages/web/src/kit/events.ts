@@ -116,6 +116,7 @@ const EVENT_TEXT: Record<string, string> = {
   'lysica.idle.told': 'Told Lysica which workers stand still',
   'lysica.idle.failed': 'Could not tell Lysica that workers stand still',
   'idle.asked': 'Asks you what should become of a worker that stands still',
+  'idle.not-ended': 'Did not end a worker you chose to end',
   'audit.idle.leave': 'Left a worker that stands still as it is',
   'audit.idle.switch': 'Changed whether Lysica is told of workers that stand still',
   'audit.preference.keep': 'Wrote how you want workers managed',
@@ -193,7 +194,7 @@ const EVENT_TEXT: Record<string, string> = {
   'node.update.failed': 'Computer stayed on its release',
 };
 const EVENT_TONE: Record<string, 'ok' | 'warn' | 'err'> = {
-  'session.submit.undelivered': 'warn', 'session.screen.unknown': 'warn', 'cut.resumed': 'ok', 'cut.asked': 'warn', 'idle.asked': 'warn', 'lysica.idle.failed': 'warn', 'audit.answer.refused': 'warn',
+  'session.submit.undelivered': 'warn', 'session.screen.unknown': 'warn', 'cut.resumed': 'ok', 'cut.asked': 'warn', 'idle.asked': 'warn', 'idle.not-ended': 'warn', 'lysica.idle.failed': 'warn', 'audit.answer.refused': 'warn',
   'account.depleted': 'warn', 'account.login.changed': 'warn', 'session.login.changed': 'warn', 'rotation.complete': 'ok', 'rotation.failed': 'err', 'rotation.unavailable': 'warn',
   'node.disconnected': 'warn', 'node.connected': 'ok', 'account.recovered': 'ok', 'hook.StopFailure': 'err', 'hook.PermissionRequest': 'warn',
   'audit.suggestion.unknown': 'warn', 'audit.suggestion.undelivered': 'warn', 'audit.suggestion.withdrawn': 'warn', 'audit.suggestion.delivered': 'ok',

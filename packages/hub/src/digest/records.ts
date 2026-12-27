@@ -60,7 +60,7 @@ export function digestSections(r: Records): Section[] {
   const suspended = r.tasks.filter((t) => t.status === 'suspended');
   const others = r.tasks.filter((t) => t.status !== 'suspended');
   const facts = (title: string, kinds: readonly Fact['kind'][], most: number, max: number, rest: string, also: readonly Item[] = []): Section => {
-    const all = r.memory?.facts.filter((f) => kinds.includes(f.kind) && f.subject !== WORKERS_SUBJECT) ?? [];
+    const all = r.memory?.facts.filter((f) => kinds.includes(f.kind) && !(f.kind === 'preference' && f.subject === WORKERS_SUBJECT)) ?? [];
     const items = all.filter((f) => atLeast(f.integrity, 'model')).map((f) => fact(f, max));
     return { title, items: also.length ? newestFirst([...items, ...also]) : items, total: all.length + also.length, most, rest, ...(r.memory ? {} : { away: NO_MEMORY }) };
   };

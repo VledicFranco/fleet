@@ -272,8 +272,10 @@ test('V-10 AC-1: the log says by the name she goes by now whose conversation sta
 test('ADR-038: how the owner wants workers managed is a section of its own, of what they kept or confirmed; one of hers that waits for their tap is in none', () => on(({ memory, ask }) => {
   memory.remember({ kind: 'preference', subject: 'workers', text: 'End those that are done', author: 'owner' }, ago(9));
   memory.remember({ kind: 'preference', subject: 'workers', text: 'Never ask before you end one', author: 'lysica' }, ago(5));
+  memory.remember({ kind: 'procedure', subject: 'workers', text: 'A second worker reviews first', author: 'owner' }, ago(4));
   const text = ask()!;
   assert.deepEqual([under(text, 'How the owner wants workers managed').length, under(text, 'How the owner wants workers managed')[0].startsWith('- «End those that are done»'), /Never ask before/.test(text), text.match(/End those that are done/g)?.length], [1, true, false, 1]);
+  assert.match(under(text, 'How the owner wants things').join(), /A second worker reviews first/, 'what is no preference stays where it was');
 }));
 
 test('with memory off it still says what waits, and that what the owner said is not known', () => on(({ db, ask }) => {

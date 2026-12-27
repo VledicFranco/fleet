@@ -6,11 +6,13 @@ import type { Db } from '../store/index.ts';
 const TURN = ['hook.UserPromptSubmit', 'hook.Stop', 'hook.StopFailure'];
 /** Words into a session. */
 const WORDS = ['audit.prompt', 'audit.keys', 'audit.spawn'];
+/** What of the owner's shows that they are at it there, as words of theirs do. */
+const AT_IT = [...WORDS, 'audit.interrupt', 'audit.start-again'];
 /** What of the owner's shows that they looked at it, without a word of theirs. */
-const TAPS = ['audit.answer', 'audit.interrupt', 'audit.suggestion.accept', 'audit.suggestion.dismiss', 'audit.start-again'];
+const TAPS = ['audit.answer', 'audit.handoff', 'audit.suggestion.accept', 'audit.suggestion.dismiss'];
 
 /** What the log says of one worker: its latest turn, when each of the two last wrote there or did anything (ms, 0: never), and whether the owner dismissed a suggestion since that turn. */
-export interface Logged { turn: number | null; owner: number; hers: number; taps: number; dismissed: boolean }
+export interface Logged { turn: number | null; owner: number; hers: number; taps: number; /** When it was last sent to another account. */ moved: number; dismissed: boolean }
 
 /** Reads that, and again only where the log of a session grew: it is asked of every worker every few seconds. */
 export class Logs {
@@ -20,10 +22,10 @@ export class Logs {
   of(id: string): Logged {
     const newest = this.db.newestOf(id), was = this.read.get(id);
     if (was?.newest === newest) return was.says;
-    const at = (actor: 'human' | 'supervisor', kinds: string[]): number => Date.parse(this.db.lastBy(id, actor, kinds)?.at ?? '') || 0;
+    const at = (actor: 'human' | 'supervisor', kinds: string[]): number => Date.parse(this.db.lastBy(id, actor, kinds, true)?.at ?? '') || 0; // what was refused never got there
     const turn = this.db.lastOf(id, TURN)?.id ?? null;
     const says: Logged = {
-      turn, owner: at('human', WORDS), hers: Math.max(at('supervisor', WORDS), at('human', ['audit.suggestion.accept'])), taps: at('human', TAPS),
+      turn, owner: at('human', AT_IT), hers: Math.max(at('supervisor', WORDS), at('human', ['audit.suggestion.accept'])), taps: at('human', TAPS), moved: Date.parse(this.db.lastOf(id, ['audit.handoff'])?.at ?? '') || 0,
       dismissed: this.db.lastOf(id, ['audit.suggestion.dismiss'], undefined, turn ?? 0) !== null,
     };
     if (this.read.size > 500) this.read.clear();

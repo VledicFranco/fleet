@@ -21,6 +21,8 @@ const TYPED_MS = 30_000;
 const TYPED_KEPT_MS = 24 * 3_600_000;
 /** For so long an «End it» of theirs waits for what stands in its way. */
 const END_MS = 10 * 60_000;
+/** A move to another account takes at most so long (as the standing rules count it). */
+const MOVING_MS = 2 * 60_000;
 
 /** What this asks of the hub's other parts (bound in rule-ports.ts). */
 export interface IdlePorts {
@@ -60,8 +62,8 @@ export class IdleDesk {
   /** What the last note was refused with, logged once for as long as it is the same. */
   private error: string | null = null;
   private readonly onTyped = (id: string): void => {
-    // While a question about it is open, each key: one after their answer counts.
-    if (this.hub.sessions.get(id)?.role === 'worker' && (Math.abs(this.now() - (this.typed.get(id) ?? 0)) >= TYPED_MS || this.workers.get(id)?.card)) this.typed.set(id, this.now());
+    // Each key while a question about it is open, and the first after what counts as their latest word: one after their answer takes it back.
+    if (this.hub.sessions.get(id)?.role === 'worker' && (Math.abs(this.now() - (this.typed.get(id) ?? 0)) >= TYPED_MS || this.workers.get(id)?.card || (this.typed.get(id) ?? 0) <= (this.workers.get(id)?.word ?? 0))) this.typed.set(id, this.now());
   };
 
   constructor(private readonly hub: Hub, private readonly port: IdlePorts, private readonly notes: HerNotes, private readonly o: { now?: () => number; tickMs?: number } = {}) {
@@ -124,7 +126,7 @@ export class IdleDesk {
       const kept: Kept = was && words.word <= was.word ? was : { node: s.nodeId, rounds: 0, word: words.word, ...(was?.card ? { card: was.card } : {}) };
       const standing: Standing = {
         state: s.state as StandingState, stop, seen: this.seen.get(s.id)!.since, ownerAt: words.ownerAt, ownerTypes: hub.humanIsActive(s.id),
-        waits: asked.waits(s.id), coming: this.port.coming(s.id) || hub.telling.has(s.id) || hub.rotation.moving(s.id),
+        waits: asked.waits(s.id), coming: this.port.coming(s.id) || hub.telling.has(s.id) || this.moves(s.id),
         tasked: hub.db.tasks.bySession(s.id) !== null, dismissed: s.state === 'idle' && log.dismissed, hears: hears.has(s.id),
       };
       return [{ s: s as Seen['s'], standing, kept, verdict: verdict(standing, kept, now) }];
@@ -263,21 +265,35 @@ export class IdleDesk {
 
   /**
    * «End it», about the stop the owner read of (`over`: it is over). What only stands in the way now is waited for a while; a word of theirs after
-   * that answer counts more than it. Where it did not end she is told of it anew, so that nobody takes it for ended.
+   * that answer counts more than it. Where it did not end she is told of it anew, so that nobody takes it for ended. The card stays on the record until
+   * its outcome is known: a hub that dies meanwhile tries again, and to end one twice does no more than once.
    */
   private async end(s: SessionInfo, k: Kept, answered: number, over: string | null): Promise<void> {
-    const { card, told: _told, ...rest } = k, refs = { sessionId: s.id, nodeId: s.nodeId, accountId: s.accountId }, data = { reason: 'the owner chose to end it on a card', card: card!.id };
-    const drop = (failed: string) => { this.workers.set(s.id, rest); this.hub.audit('system', 'kill', refs, { ...data, failed }); };
-    const wait = (failed: string) => { if (Math.abs(this.now() - answered) >= END_MS) drop(failed); else this.workers.set(s.id, k); };
-    if (over) return drop(`not ended: ${over}`);
-    if (lastWords(this.log.of(s.id), this.typed.get(s.id) ?? 0, 0).word > answered) return drop('not ended: the owner is at work there');
-    const busy = this.hub.humanIsActive(s.id) ? 'the owner is at work there' : this.port.coming(s.id) || this.hub.telling.has(s.id) ? 'something is on its way in' : this.hub.rotation.moving(s.id) ? 'it moves to another account' : null;
-    if (busy) return wait(`not ended: ${busy}`);
-    this.workers.set(s.id, { ...rest, silent: card!.stop }); // written first: a hub that dies as it ends the worker never tries twice
-    try { await this.port.stop(s); this.hub.audit('system', 'kill', refs, data); } catch (e) {
-      if (e instanceof HttpError && e.unsent) wait(said(e)); else drop(said(e));
+    const { card, told: _told, silent: _silent, stays: _stays, ...rest } = k, refs = { sessionId: s.id, nodeId: s.nodeId, accountId: s.accountId };
+    // One more round at least is hers: after five the owner would be asked the same at once.
+    const anew = () => this.workers.set(s.id, { ...rest, rounds: Math.min(rest.rounds, IDLE.rounds - 1) });
+    // Nothing was sent: no `audit.kill`, which others read as a stop (cuts/, api/marks.ts).
+    const drop = (why: string) => { anew(); this.hub.event({ kind: 'idle.not-ended', actor: 'system', ...refs, data: { card: card!.id, why } }); };
+    const wait = (why: string) => { if (Math.abs(this.now() - answered) >= END_MS) drop(why); };
+    if (s.state === 'exited') { this.workers.set(s.id, rest); return; }
+    if (over) return drop(over);
+    if (lastWords(this.log.of(s.id), this.typed.get(s.id) ?? 0, 0).word > answered) return drop('the owner wrote there after that');
+    const busy = this.hub.humanIsActive(s.id) ? 'the owner is at work there' : this.moves(s.id) ? 'it moves to another account' : this.port.coming(s.id) || this.hub.telling.has(s.id) ? 'something is on its way in' : null;
+    if (busy) return wait(busy);
+    const data = { reason: 'the owner chose to end it on a card', card: card!.id };
+    try {
+      await this.port.stop(s);
+      this.workers.set(s.id, { ...rest, silent: card!.stop });
+      this.hub.audit('system', 'kill', refs, data);
+    } catch (e) {
+      if (e instanceof HttpError && e.unsent) return wait(said(e));
+      anew();
+      this.hub.audit('system', 'kill', refs, { ...data, failed: said(e) });
     }
   }
+
+  /** Whether it is on its way to another account: a move by hand reads as idle until it runs there. */
+  private moves(id: string): boolean { return this.hub.rotation.moving(id) || Math.abs(this.now() - this.log.of(id).moved) < MOVING_MS; }
 
   /** Whether the owner chose to leave it where it stands, and wrote nothing there since. */
   staysPut(id: string): boolean {
