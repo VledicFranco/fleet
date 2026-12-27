@@ -55,7 +55,8 @@ Fleet's goes into a session), `lysica/` (which session is Lysica now, `findLysic
   has heard it. What nobody can know: a session that took it and whose computer never said so; then her next one is told too.
 - **The same question is asked once** (`askedAlready`): the last card of hers with the same `what`, spacing, its last marks and the encoding of an accent aside. While
   it is open she gets it back, with the names of what differs (`differs`); answered and not heard yet, or given up on this week (`lost`, once: giving it back tells
-  her), only when nothing the owner read differs, else it is a new card. Nothing cleverer: a wrong match would give the owner's yes to something they were not asked, and
+  her), only when nothing the owner read differs, else it is a new card. What a request does not say of the worker is no difference; one that names a worker, in `worker` or by the act it asks leave for, is compared by it, so a yes to
+  ending one worker never answers a request to end another (ADR-042, [`../api/card-worker.test.ts`](../api/card-worker.test.ts)). Nothing cleverer: a wrong match would give the owner's yes to something they were not asked, and
   her tool tells her that an answer covers the card as first asked, and to name in `what` the very thing that is decided. One card more is the cheaper mistake.
 - **The owner's answer is marked by the hub's record, not by words** (V-8): her note says it in a line of Fleet's own, by the option's id, and its event has `ownerAnswer`
   (`fleet/prompts.ts`). All else of the card in it is quoted, and the prompt stays untrusted.
@@ -99,4 +100,4 @@ only waits for is on the card). None carries what somebody outside wrote.
 
 ## Documentation
 This file says why; the spec says what. Answers that become rules are [`../standing-rules/`](../standing-rules/README.md)'s, which reads a card here (`find`) and
-asks whether a question of Lysica's is asked already, and which card with that very question the owner answered last (`lookUp`); money is H-11's.
+asks whether a question of Lysica's is asked already, whether that card names a worker, and which card with that very question the owner answered last (`lookUp`); money is H-11's.

@@ -31,4 +31,5 @@ test('her status says how many stand still and why no note comes; a card about a
   await t.run('fleet_card_ask', { ...card, worker: { session: 'builder', step: 'end', option: 'end' } });
   assert.deepEqual(t.calls, [['POST', '/api/cards', { ...card, worker: { session: 's1', step: 'end', option: 'end' } }]]);
   assert.match((t.shapes.get('fleet_card_ask') as Record<string, { description?: string }>).worker.description ?? '', /Where the yes lets that worker send words to somebody, spend, log in or do what cannot be undone, name act as well/);
+  assert.match((t.shapes.get('fleet_card_ask') as Record<string, { description?: string }>).worker.description ?? '', /name it here, or the owner may be asked about that worker twice, by you and by Fleet\. .+asks the owner no question of its own about it while your card is open/, 'ADR-042');
 });

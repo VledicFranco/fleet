@@ -16,6 +16,7 @@ test('a worker of hers that stops is told of within two minutes while she is fre
   await w.pass(MIN);
   assert.deepEqual(named(w), [['w1 idle']]);
   assert.ok(w.notes[0].text.startsWith(IDLE_NOTE.begins) && w.notes[0].text.endsWith(IDLE_NOTE.ends), 'what the page knows it by');
+  assert.match(w.notes[0].text, /a question to the owner that names it in worker, or fleet_idle_leave\./, 'ADR-042: a card about it names it, or the owner is asked twice');
   await w.pass(9 * MIN);
   assert.equal(w.notes.length, 1);
 }));

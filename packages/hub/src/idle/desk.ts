@@ -2,7 +2,7 @@
 // one note (notes/, the queue and the limit she has for every such note), and asks the owner where telling her brought nothing. What it
 // keeps is on the hub's file (ADR-016): how often she was told of each, what was left, which question waits. So a restart or a release
 // begins no count anew. It acts only between `serve` and `standby` (api/feature.ts): two hubs of a release never both tell her.
-import { LEAVE_HOURS, LEAVE_REASONS, STANDING_STATES, type Actor, type DecisionCard, type IdleBrief, type IdleHeld, type NewDecisionCard, type SessionInfo, type StandingState, type StandingWorker } from '@fleet/protocol';
+import { LEAVE_HOURS, LEAVE_REASONS, STANDING_STATES, type Actor, type DecisionCard, type FleetEvent, type IdleBrief, type IdleHeld, type NewDecisionCard, type SessionInfo, type StandingState, type StandingWorker } from '@fleet/protocol';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
 import { AGAIN_MS, TYPINGS, type HerNotes } from '../notes/index.ts';
@@ -26,8 +26,8 @@ const MOVING_MS = 2 * 60_000;
 
 /** What this asks of the hub's other parts (bound in rule-ports.ts). */
 export interface IdlePorts {
-  /** What waits for the owner now, read once for a look at all workers. `answered`: when they last answered a card about one that was not the hub's (ms; 0: never), `but` one by which they chose its end. */
-  asked(): { waits(session: string): Standing['waits']; answered(session: string, but?: 'end'): number };
+  /** What waits for the owner now, read once for a look at all workers. `named`: a card of Lysica's that names it is open (ADR-042). `answered`: when they last answered a card about one that was not the hub's (ms; 0: never), `but` one by which they chose its end. */
+  asked(): { waits(session: string): Standing['waits']; named(session: string): boolean; answered(session: string, but?: 'end'): number };
   coming(session: string): boolean;
   stop(s: SessionInfo): Promise<unknown>;
   ask(card: NewDecisionCard): DecisionCard;
@@ -63,6 +63,14 @@ export class IdleDesk {
   private readonly log: Logs;
   /** What the last note was refused with, logged once for as long as it is the same. */
   private error: string | null = null;
+  /**
+   * A card was made, by this hub, so by the one that serves. Where it is hers and names a worker the hub asks about, the hub's question goes in this very step, whatever look
+   * is under way (ADR-042): a page is sent its end before hers, and no tap finds both. What goes wrong here the next look mends, and it never fails her card.
+   */
+  private readonly onEvent = (e: FleetEvent): void => {
+    if (e.kind !== 'audit.card.create') return;
+    try { this.givesWay(); } catch (err) { console.error(`[fleet-hub] workers that stand still: ${said(err)}`); }
+  };
   private readonly onTyped = (id: string): void => {
     // Each key while a question about it is open, and the first after what counts as their latest word: one after their answer takes it back.
     if (this.hub.sessions.get(id)?.role === 'worker' && (Math.abs(this.now() - (this.typed.get(id) ?? 0)) >= TYPED_MS || this.workers.get(id)?.card || (this.typed.get(id) ?? 0) <= (this.workers.get(id)?.word ?? 0))) this.typed.set(id, this.now());
@@ -85,6 +93,7 @@ export class IdleDesk {
     this.notes.serve();
     this.timer = setInterval(() => void this.tick(), this.o.tickMs ?? 5_000).unref();
     this.hub.bus.on('typed', this.onTyped);
+    this.hub.bus.on('event', this.onEvent);
   }
 
   standby(): void {
@@ -92,6 +101,7 @@ export class IdleDesk {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.hub.bus.off('typed', this.onTyped);
+    this.hub.bus.off('event', this.onEvent);
   }
 
   private serving(): boolean { return this.timer !== null && this.notes.serving(); }
@@ -133,7 +143,7 @@ export class IdleDesk {
       if (sent && over) { const { silent: _silent, told: _told, since: _since, ...rest } = kept; kept = { ...rest, rounds: Math.min(rest.rounds, IDLE.rounds - 1) }; }
       const standing: Standing = {
         state: s.state as StandingState, stop, seen: this.seen.get(s.id)!.since, ownerAt: words.ownerAt, ownerTypes: hub.humanIsActive(s.id),
-        waits: asked.waits(s.id), coming: this.port.coming(s.id) || hub.telling.has(s.id) || this.moves(s.id),
+        waits: asked.waits(s.id), named: asked.named(s.id), coming: this.port.coming(s.id) || hub.telling.has(s.id) || this.moves(s.id),
         tasked: hub.db.tasks.bySession(s.id) !== null || this.endStandsFor(s, log.turn), dismissed: s.state === 'idle' && log.dismissed && !endsThere(kept), sent, hears: hears.has(s.id),
       };
       return [{ s: s as Seen['s'], standing, kept, verdict: verdict(standing, kept, now) }];
@@ -252,9 +262,21 @@ export class IdleDesk {
     this.hub.event({ kind: 'idle.asked', actor: 'system', sessionId: s.id, nodeId: s.nodeId, data: { card: card.id, why } });
   }
 
+  /** Each open question of the hub's about a worker that a card of hers names by now is taken back: hers stands (ADR-042). */
+  private givesWay(): void {
+    const waiting = this.port.asked();
+    for (const [id, kept] of this.workers.all()) {
+      const card = kept.card && waiting.named(id) ? this.port.card(kept.card.id) : null;
+      if (card?.state !== 'open') continue; // one they answered is theirs: what they chose is done
+      this.port.takeBack(card.id, 'another card asks you about it');
+      this.settle(id, card.id, (rest) => ({ ...rest, since: Date.parse(card.createdAt) })); // as any that is taken back
+    }
+  }
+
   /** Does what the owner answered, takes a question back that is over, and forgets those that are gone. */
   private async settleCards(): Promise<void> {
     const { hub } = this;
+    this.givesWay(); // hers was made while no hub looked, or as its own could not be taken back
     for (const [id, at] of this.typed.all()) if (Math.abs(this.now() - at) > TYPED_KEPT_MS) {
       // No other record has it: it began the count anew, and that stays so.
       this.workers.update(id, (k) => (k && k.word < at ? begunAnew(k, at) : k));

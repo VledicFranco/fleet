@@ -83,6 +83,8 @@ export interface Standing {
   ownerTypes: boolean;
   /** Something about it waits for the owner already. */
   waits: 'card' | 'suggestion' | 'cut-work' | null;
+  /** A card of Lysica's that names it is open, however long: the owner is asked what becomes of it already, and the hub asks no question of its own beside it (ADR-042). */
+  named: boolean;
   /** A message of the owner's or a prompt of Fleet's is on its way there, or it is being moved to another account. */
   coming: boolean;
   /** Its task goes on, and the hub checks its work; or that task ended, and she is being told so by itself or was just now. */
@@ -103,6 +105,8 @@ const quiet = (why: QuietWhy): Verdict => ({ does: 'nothing', why });
 
 export function verdict(s: Standing, k: Pick<Kept, 'rounds' | 'told' | 'left' | 'card' | 'silent' | 'stays'>, now: number): Verdict {
   const idle = s.state === 'idle', spent = idle && k.rounds >= IDLE.rounds, told = k.told?.stop === s.stop ? k.told : null;
+  // One question about one worker: where a card of hers that names it waits, that card is the question (ADR-042). She is still told of it, as before.
+  const ask = (why: AskWhy): Verdict => (s.named ? quiet('card') : { does: 'ask', why });
   if (s.waits) return quiet(s.waits);
   if (idle && k.card) return quiet('card'); // it asks what becomes of one that is idle: a permission or a limit it runs into meanwhile is news
   if (s.coming) return quiet('on-its-way');
@@ -114,8 +118,8 @@ export function verdict(s: Standing, k: Pick<Kept, 'rounds' | 'told' | 'left' | 
   if (told && !past(now, told.at, IDLE.stepMs)) return quiet('told');
   if (s.hears) return quiet('told');
   // A permission and a limit are in the owner's tray as it is: no second question about them.
-  if (told && told.times >= IDLE.tellings) return idle ? { does: 'ask', why: 'no-step' } : quiet('told');
-  return spent ? { does: 'ask', why: 'rounds' } : { does: 'tell' };
+  if (told && told.times >= IDLE.tellings) return idle ? ask('no-step') : quiet('told');
+  return spent ? ask('rounds') : { does: 'tell' };
 }
 
 /** Whether her account has only enough left for permissions. What is not known, or was read of a window that is over, holds nothing back: held back she takes no turn, and nobody reads it anew. */

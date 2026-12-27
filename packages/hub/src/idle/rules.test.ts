@@ -6,7 +6,7 @@ import { decidedWords } from './decisions.ts';
 import { IDLE, runsLow, verdict, type Kept, type Standing } from './rules.ts';
 
 const NOW = 10 * 3_600_000;
-const s = (over: Partial<Standing> = {}): Standing => ({ state: 'idle', stop: 'x', seen: 0, ownerAt: null, ownerTypes: false, waits: null, coming: false, tasked: false, sent: false, hears: false, dismissed: false, ...over });
+const s = (over: Partial<Standing> = {}): Standing => ({ state: 'idle', stop: 'x', seen: 0, ownerAt: null, ownerTypes: false, waits: null, named: false, coming: false, tasked: false, sent: false, hears: false, dismissed: false, ...over });
 const says = (over: Partial<Standing>, kept: Partial<Kept> = {}) => { const v = verdict(s(over), { rounds: 0, ...kept }, NOW); return v.does === 'nothing' ? v.why : v.does === 'ask' ? `ask: ${v.why}` : v.does; };
 const told = (ago: number, times: number, stop = 'x') => ({ told: { stop, at: NOW - ago, times } });
 
@@ -31,6 +31,16 @@ test('ADR-038 (2) (3) (5) (6): what is done about a worker that stands still', (
     ['told', { hears: true }, told(IDLE.stepMs, 2)], ['told', { hears: true }, { rounds: IDLE.rounds }],
     // The clock was set back a day: nothing waits for that time to come again.
     ['tell', { seen: NOW + 24 * 3_600_000, ownerAt: NOW + 24 * 3_600_000 }, { ...told(-24 * 3_600_000, 1), left: { stop: 'x', until: NOW + 48 * 3_600_000 } }],
+  ];
+  assert.deepEqual(rows.map(([, over, kept]) => says(over, kept)), rows.map(([want]) => want));
+});
+
+test('ADR-042: where a card that names it waits, the owner is asked no second question about it, and she is told of it as before', () => {
+  const rows: Array<[string, Partial<Standing>, Partial<Kept>]> = [
+    ['card', { named: true }, told(IDLE.stepMs, 2)], ['card', { named: true }, { rounds: IDLE.rounds }],
+    ['tell', { named: true }, {}], ['tell', { named: true }, told(IDLE.stepMs, 1)], ['told', { named: true }, told(IDLE.stepMs - 1, 1)],
+    // A permission or a limit it runs into is in the owner's tray as it is, with or without that card.
+    ['told', { named: true, state: 'limited' }, told(IDLE.stepMs, 2)], ['tell', { named: true, state: 'awaiting-permission' }, { rounds: IDLE.rounds }],
   ];
   assert.deepEqual(rows.map(([, over, kept]) => says(over, kept)), rows.map(([want]) => want));
 });

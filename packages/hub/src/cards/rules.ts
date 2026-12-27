@@ -50,8 +50,12 @@ const READ: Record<CardReadField, (c: NewDecisionCard) => unknown> = {
   outside: (c) => (c.outside ?? []).map((w) => [w.from, w.text]),
   worker: (c) => (c.worker ? [c.worker.session, c.worker.step, c.worker.option] : null),
 };
-const differing = (a: NewDecisionCard, b: NewDecisionCard): CardReadField[] =>
-  CARD_READ_FIELDS.filter((f) => JSON.stringify(READ[f](a)).normalize('NFC') !== JSON.stringify(READ[f](b)).normalize('NFC'));
+/**
+ * In what the card `kept` differs from what she asks now. What a request does not say of the worker is no difference: the hub writes it on a card that asks leave to end one
+ * (ADR-042), and what she leaves out takes nothing from what the owner read.
+ */
+const differing = (kept: NewDecisionCard, asked: NewDecisionCard): CardReadField[] =>
+  CARD_READ_FIELDS.filter((f) => !(f === 'worker' && !asked.worker) && JSON.stringify(READ[f](kept)).normalize('NFC') !== JSON.stringify(READ[f](asked)).normalize('NFC'));
 
 /** Whether the owner answered it and she does not know: its note is on its way, or was given up on, and not so long ago that the answer is stale. */
 const unheard = (c: DecisionCard, now: number): boolean =>

@@ -14,6 +14,12 @@ const about = (c: DecisionCard, session: string): boolean => c.asker.sessionId =
 /** A card that only names a worker keeps Lysica from being told of it for a day, as «leave it» does at most: it may wait for thirty. The hub's own question is on its record (idle/rules.ts), and says that it is idle, no more. */
 const keepsQuiet = (c: DecisionCard, session: string, now: number): boolean => about(c, session) && (c.asker.sessionId === session || now - Date.parse(c.createdAt) < LEAVE_HOURS.max * 3_600_000);
 
+/**
+ * A card of Lysica's that names a worker and waits, however long: the owner is asked what becomes of that worker, so the hub asks no question of its own beside it and takes one back that
+ * it had asked (ADR-042). Hers by the credential that made it, never by a name; and it names a worker only in `worker`, which says the step that is asked for there, never by a word in its text.
+ */
+const names = (c: DecisionCard, session: string): boolean => c.state === 'open' && c.by === 'supervisor' && c.worker?.session === session;
+
 /** Whether its answer is the yes to this step for that worker. */
 const chose = (c: DecisionCard, session: string, step: WorkerStep): boolean => c.worker?.session === session && c.worker.step === step && c.worker.option === c.answer?.option;
 
@@ -32,6 +38,7 @@ export const idlePorts = (hub: Hub, cards: CardDesk, cuts: Pick<Cuts, 'holds'>, 
     const all = cards.list(), shown = all.filter((c) => c.state === 'open' || c.told === 'waiting'), at = now(), suggested = new Set(hub.db.pendingSuggestions().map((x) => x.sessionId));
     return {
       waits: (id) => (cuts.holds(id) ? 'cut-work' : shown.some((c) => keepsQuiet(c, id, at)) ? 'card' : suggested.has(id) ? 'suggestion' : null),
+      named: (id) => all.some((c) => names(c, id)),
       answered: (id, but) => Math.max(0, ...all.filter((c) => c.answer?.by === 'human' && about(c, id) && !(but && chose(c, id, but))).map((c) => Date.parse(c.answer!.at) || 0)),
     };
   },

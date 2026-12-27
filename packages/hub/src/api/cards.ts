@@ -3,7 +3,7 @@
 // the owner answers one. Anyone with a credential reads one back, the supervisor with whether it is hers (`forYou`). A card of hers does
 // not pass the provenance gate: what the gate would do is ask the owner, which is what a card does. One that says which act it asks leave
 // for (`act`, H-10) may not be asked at all: where a standing rule of the owner's covers it, the act is done, and that passes the gate.
-import type { AskedCard, DoneUnderRule, NewDecisionCard } from '@fleet/protocol';
+import { CardAct, type AskedCard, type DoneUnderRule, type NewDecisionCard } from '@fleet/protocol';
 import type { CardDesk } from '../cards/index.ts';
 import { HttpError } from '../errors.ts';
 import type { Hub } from '../fleet/index.ts';
@@ -18,13 +18,30 @@ export function cardRoutes(r: Router, hub: Hub, cards: CardDesk | null, rules: R
     return cards;
   };
 
-  /** The worker a card of hers says it is about is one that runs, and no other than its act names: the owner reads it on the card, and Fleet learns from the answer (ADR-038). */
+  const TWO = '"worker" says something else than "act": the same session, the step "end" and the same option';
+  /** The worker a new card of hers says it is about is one that runs, and no other than its act names: the owner reads it on the card, and Fleet learns from the answer (ADR-038). */
   const aboutOne = (worker: unknown, act: unknown): void => {
     const w = worker as NewDecisionCard['worker'], a = act as { kind?: unknown; session?: unknown; option?: unknown } | undefined;
     if (typeof w !== 'object' || w === null || typeof w.session !== 'string') return; // the card's own check says what is wrong
     const s = hub.sessions.get(w.session);
     if (s?.role !== 'worker' || s.state === 'exited') throw new HttpError(404, '"worker.session" names no worker that runs');
-    if (a?.kind === 'session.stop' && (a.session !== w.session || w.step !== 'end' || a.option !== w.option)) throw new HttpError(400, '"worker" says something else than "act": the same session, the step "end" and the same option');
+    if (a?.kind === 'session.stop' && (a.session !== w.session || w.step !== 'end' || a.option !== w.option)) throw new HttpError(400, TWO);
+  };
+
+  /**
+   * A card that asks leave to end one worker is about that worker, also where she did not say so (ADR-042): the owner then reads on it what the yes is to, and the hub asks no question of its own
+   * about that worker beside it. Taken from what she sent, for an option the card has, and it is what her request is compared by: their yes to ending one worker is no yes to ending
+   * another, though the words be the same. But a card she asks already that names no worker stands as she asked it: there they read no worker, and no second card asks them the same.
+   * Whether that session is a worker that runs, the rule desk says before a card is made, in its own words (standing-rules/); a session of blanks is no name a card could carry. All
+   * else is left as she asked it, and refused or asked as before.
+   */
+  const named = (card: Record<string, unknown>, act: unknown): Record<string, unknown> => {
+    const a = CardAct.safeParse(act);
+    if (card.worker !== undefined || !a.success || a.data.kind !== 'session.stop') return card;
+    const { session, option } = a.data, options = Array.isArray(card.options) ? card.options as Array<{ id?: unknown } | null> : [];
+    if (!session.trim() || !options.some((o) => o?.id === option)) return card;
+    const { asked, names } = desk().lookUp(card);
+    return asked && !names ? card : { ...card, worker: { session, step: 'end', option } };
   };
 
   /** A card of hers that names its act: done under a rule that covers it and where she may do it, else asked, with the rule she drafted from it. */
@@ -35,6 +52,9 @@ export function cardRoutes(r: Router, hub: Hub, cards: CardDesk | null, rules: R
     const { options, asked: already, answered } = desk().lookUp(card);
     const yes = options.find((o) => o.id === p.act.option);
     if (!yes) throw new HttpError(400, `not an act: "act.option" must be one of ${options.map((o) => o.id).join(', ')}`);
+    // Beside a card she asks already too, her word about one worker never stands with an act that ends another: their yes there is to ending the one it names (ADR-042).
+    const about = asked.worker as { session?: unknown } | null | undefined;
+    if (already && p.act.kind === 'session.stop' && typeof about?.session === 'string' && about.session !== p.act.session) throw new HttpError(400, TWO);
     // What the owner said to this very question comes before any rule: a no to it is one about the worker she names now too.
     if (answered) rulesOf(rules).heed(answered, p.act, yes.label);
     // What she asks already is the owner's to answer, or answered: no rule goes past them.
@@ -45,15 +65,17 @@ export function cardRoutes(r: Router, hub: Hub, cards: CardDesk | null, rules: R
   };
 
   r.route('POST', '/api/cards', (c) => {
-    const { sessionId, act, rule, ...card } = c.body;
+    const { sessionId, act, rule, ...asked } = c.body;
     if (c.actor === 'supervisor') {
       if (sessionId !== undefined) throw new HttpError(403, 'a card of yours is asked for yourself: only the owner asks one for another session');
-      // One she asks already stands as it is, also where its worker ended since: so she gets its answer.
-      if (!desk().lookUp(card).asked) aboutOne(card.worker, act);
+      const card = named(asked, act);
+      // One she asks already stands as it is, also where its worker ended since: so she gets its answer (two workers named beside it: askOrAct). What she said of the worker herself is
+      // checked here; what the hub took from the act, by the rule desk.
+      if (!desk().lookUp(card).asked) aboutOne(asked.worker, act);
       return act === undefined && rule === undefined ? desk().askAsLysica(card) : askOrAct(c, card, act, rule);
     }
     if (act !== undefined || rule !== undefined) throw new HttpError(400, 'only a card of Lysica\'s names an act or drafts a rule');
-    return desk().ask(card, c.actor, sessionId === undefined ? undefined : str(sessionId, 'sessionId'));
+    return desk().ask(asked, c.actor, sessionId === undefined ? undefined : str(sessionId, 'sessionId'));
   });
   r.route('GET', '/api/cards', () => ({ cards: desk().list() }));
   r.route('GET', '/api/cards/:id', (c) => desk().read(c.params[0], c.actor));

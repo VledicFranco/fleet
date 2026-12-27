@@ -103,11 +103,11 @@ export class CardDesk {
 
   /**
    * What a request of Lysica's is, before any rule is looked at (H-10): its options, whether she asks this already (`askAsLysica`: then the
-   * answer is the owner's, and no rule's), and the last card with this very question that they answered.
+   * answer is the owner's, and no rule's) and whether that card names a worker (`names`, ADR-042), and the last card with this very question that they answered.
    */
-  lookUp(input: unknown): { options: DecisionOption[]; asked: boolean; answered?: DecisionCard } {
-    const card = readCard(input, this.now()), all = this.all().map((k) => this.settle(k).card);
-    return { options: card.options, asked: askedAlready(all, card, this.now()) !== undefined, answered: answeredLast(all, card) };
+  lookUp(input: unknown): { options: DecisionOption[]; asked: boolean; names: boolean; answered?: DecisionCard } {
+    const card = readCard(input, this.now()), all = this.all().map((k) => this.settle(k).card), same = askedAlready(all, card, this.now());
+    return { options: card.options, asked: same !== undefined, names: same?.card.worker !== undefined, answered: answeredLast(all, card) };
   }
 
   private create(input: unknown, by: Actor, asker: CardAsker, guarded = false): DecisionCard {
