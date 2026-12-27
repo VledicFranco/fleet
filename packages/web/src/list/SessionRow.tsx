@@ -4,7 +4,7 @@ import type { SessionInfo } from '@fleet/protocol';
 import { errorText, ui } from '../data/index.ts';
 import { attention, DomainTag, forgetSession, Icon, navigate, relTime, removeTitle, sessionAbout, sessionFolder, sessionPath, SessionTakes, StateBadge, type DomainShown } from '../kit/index.ts';
 
-/** Idle, and nothing was ever asked of it: its terminal shows only how Claude Code starts. One whose first task did not go in, or may still stand in its box, is none. */
+/** Idle, and nothing was sent to it yet: its terminal shows how Claude Code starts, and at most what somebody has half typed there. One whose first task did not go in, or may still stand in its box, is none. */
 const unused = (s: SessionInfo): boolean => s.state === 'idle' && !s.lastPrompt && !s.lastMessage && !s.firstPrompt;
 
 export function SessionRow({ s, online, node, account, domain, suggestions, asks = null }: { s: SessionInfo; online: boolean; node: string | null; account: string; domain: DomainShown | null; suggestions: number; /** What it asks by a decision card (H-9). */ asks?: string | null }) {
