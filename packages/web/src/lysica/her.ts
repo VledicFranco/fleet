@@ -1,7 +1,7 @@
 // Which session is Lysica in the browser's fleet state (the same rule as the hub's findLysica: the newest supervisor
 // named Lysica that has not exited and is not retired, on a computer that is online), what she is doing in words (in her
-// panel, in the dock and under her face on the canvas; a decision card of hers counts as any session's does), whether she can take an order now, which reply is her newest and
-// which the owner has already seen (for the dot on her portrait in the dock), and what her drive switch really allows. She is the fleet's
+// conversation and under her face on the canvas; a decision card of hers counts as any session's does), whether she can take an order now, which reply is her newest and
+// which the owner has already seen (kept on the hub for every device), and what her drive switch really allows. She is the fleet's
 // one supervisor and the hub keeps her awake (ADR-008). Pure but for her name in what the hub says of her (`named`).
 import type { AccountInfo, DecisionCard, FleetEvent, NodeInfo, SessionInfo, SessionState } from '@fleet/protocol';
 import { isHerSession, named, save, saved, wentBack, type KeeperStatus, type LogBack, type LysicaStatus, type Reply } from '../data/index.ts';
@@ -41,6 +41,7 @@ export const DRIVE_ALL_TITLE = 'When on, Lysica acts on every worker session as 
   + 'prompt, answer permissions, send keys, interrupt, kill, forget and hand off. Never on herself, a login or a usage check, '
   + 'and you typing in a session still wins. Stays on until you turn it off.';
 
+/** Her newest answer the owner has had in sight, on any device: one that came since stands over her line as a page opens (LysicaView). */
 export function seenReply(): number { return Number(saved('lysica.seen', 0)) || 0; }
 export function markSeen(id: number): void { if (id > seenReply()) save('lysica.seen', id); }
 /** One seen after her `newest` is of a log the hub has no more (a backup restored), and its number would hide what she says next. */
@@ -58,7 +59,7 @@ export type Tone = 'ok' | 'busy' | 'speak' | 'listen' | 'warn' | 'rest';
  * What she is doing, in a few words, and its tone. Without a session it says what the keeper is doing: she is always
  * being woken, so "resting" only ever means "on her way" or "waiting for something the owner can fix". `cards`: the hub's
  * decision cards (H-9). One she asked waits for the owner as a worker's does on the map (kit `attention`), once nothing
- * keeps her from taking an order (that is said first: the dock says why she cannot); the owner's answer that has not reached
+ * keeps her from taking an order (that is said first: her conversation says why she cannot); the owner's answer that has not reached
  * her yet says why in place of her idle line, as on a worker's card. `lost`: the hub is out of reach, so nothing known of her
  * is still true. `reasoned`: why she cannot wake stands under it (her page). `asks`: the question of hers that stands there to be answered; elsewhere it is the one that ends first.
  */
@@ -134,9 +135,9 @@ export interface History { sid: string; gen: number; load: HistoryLoad; events: 
 /** What her page shows for session `sid`: only history loaded for that very session (none, loading, for another). */
 const NO_EVENTS: FleetEvent[] = [];
 
-export function historyView(h: History | null, sid: string): Pick<History, 'load' | 'events' | 'came' | 'back'> & { key: string | null } {
+export function historyView(h: History | null, sid: string): Pick<History, 'load' | 'events' | 'came' | 'back'> & { key: string | null; /** It is read, and nothing is missing between it and what came since. */ whole: boolean } {
   // The same empty list every time, so a view built from it does not change on every render. `key` names this load, and a log gone back is another one: her voice goes by its numbers.
-  return h?.sid === sid ? { load: h.load, events: h.events, came: h.came, key: `${sid}:${h.gen}${h.back ? `:${h.back.times}` : ''}`, ...(h.back && { back: h.back }) } : { load: 'loading', events: NO_EVENTS, came: NO_EVENTS, key: null };
+  return h?.sid === sid ? { load: h.load, events: h.events, came: h.came, whole: h.load === 'loaded' && h.gap === null, key: `${sid}:${h.gen}${h.back ? `:${h.back.times}` : ''}`, ...(h.back && { back: h.back }) } : { load: 'loading', events: NO_EVENTS, came: NO_EVENTS, whole: false, key: null };
 }
 
 /** Her history is asked for: as a new load, or again within the one shown (the same `gen`), which stands as it is until the hub answers. What the page had of this session stays. */

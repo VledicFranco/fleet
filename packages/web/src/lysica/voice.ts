@@ -68,7 +68,7 @@ export class Speaker extends Emitter {
       if (g !== this.gen) return; // stopped (or replaced) while waiting
       if (!running()) {
         this.waiting = pieces;
-        this.error = 'Click or press a key on her page to hear her.';
+        this.error = 'Click or press a key in her conversation to hear her.';
         this.emit();
         return;
       }

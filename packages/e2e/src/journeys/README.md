@@ -16,7 +16,7 @@ One journey: `npx playwright test -c journeys.config.ts -g "journey 4 "` in `pac
 |---|---|---|---|---|---|
 | 1 | «Does anything need me?» | known when the owner knows whether a decision waits | the canvas, the tray | 10 s, 1 touch | 106.25 s, 8 touches: B-16, the first screen says whether a decision waits |
 | 2 | «She asked while the phone was in my pocket» | done when Lysica's card is answered | the canvas, the tray | 10 s, 1 touch | 28.5 s, 1 touch: B-16, what asks stands alone on the screen, in fewer words |
-| 3 | «Get this done» | done when the page says it has started | her dock | 20 s, 2 touches | within it |
+| 3 | «Get this done» | done when the page says it has started | her conversation | 20 s, 2 touches | within it |
 | 4 | «Is it working?» | known when the page says which job is at work | the canvas | 10 s, 1 touch | 25.5 s, 1 touch: B-16, the first screen says in a few words what is at work |
 | 5 | «Is it done?» | known when the page says that it is over and not solved | the canvas, the audit log | 10 s, 1 touch | 44 s, 2 touches: B-16, the page says by itself that a job ended |
 | 6 | «May it write this file?» | done when the file is there | the canvas, the tray | 10 s, 1 touch | 20.25 s, 1 touch: B-16, what asks stands alone on the screen |
@@ -26,7 +26,7 @@ One journey: `npx playwright test -c journeys.config.ts -g "journey 4 "` in `pac
 | 10 | «What did she do this week?» | known when her acts of the week are read | the canvas, the audit log | 30 s, 2 touches | 42.75 s, 3 touches: V-14, her week stands in a short review |
 | 11 | «Later, I am at the till» | done when the card is put off and comes back by itself | the tray | 10 s, 1 touch | not run: B-16 |
 | 12 | «Don't ask me that again» | done when her card's answer is a rule | the tray | 10 s, 1 touch | not run: H-10 |
-| 13 | «Remind me every Friday» | done when the page says that she will | her dock | 15 s, 2 touches | not run: A-12 |
+| 13 | «Remind me every Friday» | done when the page says that she will | her conversation | 15 s, 2 touches | not run: A-12 |
 
 - **What is known, not only seen.** 1 ends when all that waits was read: the page counts a decision and a message alike, so only
   who has read all of it knows that none is one.
@@ -42,7 +42,7 @@ One journey: `npx playwright test -c journeys.config.ts -g "journey 4 "` in `pac
 - **Seconds** of a step: the words read in it divided by four, plus 1.5 for each touch. Four words a second is the average for
   silent reading ([238 a minute](https://www.bps.org.uk/research-digest/most-comprehensive-review-date-finds-average-persons-reading-speed-slower));
   1.5 is a guess. A swipe is a touch. Wrong if they rank the journeys differently from the owner's own weeks (H-12 has the minutes of each page).
-- **What is read.** Each step names the whole part of the page that answers (a card, the tray, her dock, a page), never a piece of
+- **What is read.** Each step names the whole part of the page that answers (a card, the tray, her conversation, a page), never a piece of
   it. The first look is the whole screen: the owner does not know yet where the answer stands, and what has come to the front by
   itself (2, 6) stands among the rest. Only where they come to give an order (3) is nothing read before it: they look nothing up. With
   the whole screen first, 3 would go over its limit too. A button whose place they know is not read. After a swipe, only what came

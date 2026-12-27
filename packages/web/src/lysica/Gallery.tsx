@@ -2,13 +2,14 @@
 // one directly) and her sticker book (every sticker, static and animated, to look at, download for WhatsApp, or send
 // her).
 import { useEffect, useState } from 'react';
-import { errorText, lysicaApi, useCommander, type LysicaManifest, type Picture } from '../data/index.ts';
+import { errorText, lysicaApi, useCommander, useDraft, type LysicaManifest, type Picture } from '../data/index.ts';
 import { composes, Icon, relTime } from '../kit/index.ts';
 import { ArtImage, artUrl } from './Avatar.tsx';
 
 export function Studio({ gemini, onError }: { gemini: boolean; onError: (e: string) => void }) {
   const [items, setItems] = useState<Picture[] | null>(null);
-  const [prompt, setPrompt] = useState('');
+  // Kept as the owner wrote it: the studio goes where a question, or a window made low, leaves her line alone.
+  const [prompt, setPrompt] = useDraft('lysica.studio');
   const [aspect, setAspect] = useState('1:1');
   const [busy, setBusy] = useState(false);
   const load = () => lysicaApi.pictures().then(setItems).catch((e) => { setItems([]); onError(errorText(e)); });

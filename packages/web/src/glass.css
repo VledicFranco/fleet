@@ -1,5 +1,5 @@
 /* Liquid Glass (UX.md, «Glass»): the one home of the material. It is for what floats over the page and works it (the bars,
-   the dock, the tray, panels, dialogs, toasts), never for content: what is on the canvas or in a panel is solid or a plain
+   the tray, the conversation with Lysica, panels, dialogs, toasts), never for content: what is on the canvas or in a panel is solid or a plain
    fill, and glass never lies on glass. Two weights: thin for a small bar, thick for a surface with a lot to read. A
    surface's tint says whose it is (`--tint`): Fleet's ink, Lysica's indigo, amber for what needs the owner. */
 :root {
@@ -12,19 +12,19 @@
   --rim: linear-gradient(165deg, rgba(255, 255, 255, .34), rgba(255, 255, 255, .13) 22%, rgba(255, 255, 255, .1) 70%, rgba(255, 255, 255, .22));
   --lift: 0 0 0 .5px rgba(0, 0, 0, .3), 0 14px 36px -14px rgba(0, 0, 0, .7);
 }
-.lys-dock :is(.lys-dock-row, .lys-said) { --tint: 27, 20, 66; }
+.chat-pane { --tint: 22, 17, 54; }
 .tray { --tint: 27, 22, 19; }
 .mission-setup .card { --tint: 34, 23, 29; }
 .hud-note { --tint: 40, 25, 24; }
 
-:is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .tray, .panel-over, .modal, .notice-card, .mission-setup .card) { border-color: transparent; box-shadow: var(--lift); }
+:is(.hud, .hud-note, .toast, .tray, .chat-pane, .panel-over, .modal, .notice-card, .mission-setup .card) { border-color: transparent; box-shadow: var(--lift); }
 /* What it stands on is blurred, and dimmed too, so that words on the glass read over anything (UX.md, «Contrast»). Its own
    words are a shade lighter than on solid ground. `--lens` bends what is behind the edge (kit/lens.ts), where a browser can. */
-:is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast) { --muted: #b0b7c9; background: rgba(var(--tint), var(--thin)); -webkit-backdrop-filter: blur(12px) saturate(190%) brightness(.42); backdrop-filter: var(--lens,) blur(9px) saturate(190%) brightness(.42); }
-:is(.tray, .panel-over, .modal, .notice-card, .mission-setup .card) { --muted: #b4bbcc; background: rgba(var(--tint), var(--thick)); -webkit-backdrop-filter: blur(30px) saturate(190%) brightness(.42); backdrop-filter: blur(30px) saturate(190%) brightness(.42); }
+:is(.hud, .hud-note, .toast) { --muted: #b0b7c9; background: rgba(var(--tint), var(--thin)); -webkit-backdrop-filter: blur(12px) saturate(190%) brightness(.42); backdrop-filter: var(--lens,) blur(9px) saturate(190%) brightness(.42); }
+:is(.tray, .chat-pane, .panel-over, .modal, .notice-card, .mission-setup .card) { --muted: #b4bbcc; background: rgba(var(--tint), var(--thick)); -webkit-backdrop-filter: blur(30px) saturate(190%) brightness(.42); backdrop-filter: blur(30px) saturate(190%) brightness(.42); }
 :is(.tray, .panel-over, .modal) .count { color: var(--muted); }
-:where(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .modal, .notice-card) { position: relative; }
-:is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .tray, .panel-over, .modal, .notice-card, .mission-setup .card)::before { content: ''; position: absolute; z-index: 3; inset: 0; padding: 1px; border-radius: inherit; background: var(--rim); pointer-events: none; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+:where(.hud, .hud-note, .toast, .modal, .notice-card) { position: relative; }
+:is(.hud, .hud-note, .toast, .tray, .chat-pane, .panel-over, .modal, .notice-card, .mission-setup .card)::before { content: ''; position: absolute; z-index: 3; inset: 0; padding: 1px; border-radius: inherit; background: var(--rim); pointer-events: none; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 
 /* A list that opens out of glass, and a note in a panel's bar or in the opened tray's head, stand on it: no second glass, a near solid sheet. */
 :is(.menu-items, .combo-list) { border-color: rgba(255, 255, 255, .13); background: rgb(34, 36, 49); box-shadow: 0 18px 44px -14px #000; }
@@ -54,9 +54,9 @@
 /* Who asked their device for less see-through, or for more contrast, gets solid ground; so does a browser without blur. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   :root { --thin: 1; --thick: 1; --prompt: 1; }
-  :is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .tray, .panel-over, .modal, .notice-card, .mission-setup .card, .session-foot) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :is(.hud, .hud-note, .toast, .tray, .chat-pane, .panel-over, .modal, .notice-card, .mission-setup .card, .session-foot) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 @media (prefers-contrast: more) {
-  :root, :is(.hud, .lys-dock-row, .lys-said, .hud-note, .toast, .tray, .panel-over, .modal, .notice-card, .mission-setup .card, .session-foot) { --muted: #d3d8e6; --rim: linear-gradient(rgba(255, 255, 255, .75) 0 0); }
+  :root, :is(.hud, .hud-note, .toast, .tray, .chat-pane, .panel-over, .modal, .notice-card, .mission-setup .card, .session-foot) { --muted: #d3d8e6; --rim: linear-gradient(rgba(255, 255, 255, .75) 0 0); }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { :root { --thin: 1; --thick: 1; --prompt: 1; } }

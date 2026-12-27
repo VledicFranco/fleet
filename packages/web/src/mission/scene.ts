@@ -58,7 +58,7 @@ export interface SceneIn {
 }
 
 /**
- * The sessions that run, told apart. `her`: the one Lysica is now, by her own rule (the dock and her face go by it too).
+ * The sessions that run, told apart. `her`: the one Lysica is now, by her own rule (her conversation and her face go by it too).
  * `hers`: every one of hers, because an older one on another computer may ask something too, and only the tray would say so.
  */
 export function liveOf(sessions: SessionInfo[], nodes: NodeInfo[], retired?: readonly string[]) {

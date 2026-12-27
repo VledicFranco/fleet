@@ -1,5 +1,5 @@
 // The canvas shares a small screen with what stands over it (UX.md, «The canvas»): the first steps, the sheet of what needs
-// the owner, the dock and the camera's button. Nothing of theirs is out of reach, and what the canvas brings into view is
+// the owner, the conversation with Lysica under it or beside it, and the camera's button. Nothing of theirs is out of reach, and what the canvas brings into view is
 // clear of them. The canvas itself, at every size: mission.spec.ts.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,17 +43,29 @@ test.describe('the first steps', () => {
     });
   }
 
-  test('while the dock says at length why she cannot wake, a first step ends above it, upright and on its side', async ({ browser }) => {
+  test('while her conversation says at length why she cannot wake, a first step ends above it on a phone held upright and on its side', async ({ browser }) => {
     const reason = 'no account on the-computer-with-the-long-name-in-the-kitchen has headroom for her, and every other computer went offline a while ago; she resumes when one does, or start her afresh';
     const status = await fleet.ok<object>('GET', '/api/lysica');
     for (const size of [SMALL, SIDE]) {
       const page = await open(browser, fleet, size, 'block');
       await page.route('**/api/lysica', (route) => route.fulfill({ json: { ...status, keeper: { enabled: true, state: 'waiting', reason, lastError: null, nextTryAt: null } } }));
       await page.reload();
-      await expect(page.getByTestId('lys-dock-status')).toHaveText(`Can't wake yet: ${reason}`);
+      await expect(page.getByTestId('lys-status')).toHaveText('Can\'t wake yet');
+      await expect(page.getByTestId('lys-keeper-reason')).toHaveText(`Can't wake yet: ${reason}`);
       await expect(page.getByTestId('persona-pick-aurora')).toBeVisible();
-      const below = async () => { const [step, dock] = [(await page.locator('.mission-setup').boundingBox())!, (await page.locator('.lys-dock-row').boundingBox())!]; return Math.round(dock.y - step.y - step.height); };
-      await expect.poll(below, { message: `from the step to the dock at ${size.width}` }).toBeGreaterThanOrEqual(8);
+      // The conversation is under the canvas either way, a phone on its side being too low for the two side by side (app/split.ts): the step ends above it.
+      const below = async () => {
+        const [step, pane] = [(await page.locator('.mission-setup').boundingBox())!, (await page.getByTestId('chat-pane').boundingBox())!];
+        expect([pane.x, Math.round(pane.width)], 'the conversation is across the foot').toEqual([0, page.viewportSize()!.width]);
+        return Math.round(pane.y - step.y - step.height);
+      };
+      await expect.poll(below, { message: `from the step to her conversation at ${size.width}` }).toBeGreaterThanOrEqual(8);
+      // And above where a finger finds the line her conversation is dragged by, which reaches over it (app/shell.css): no button at the step's foot is under that.
+      const found = () => page.evaluate(() => {
+        const grip = document.querySelector('[data-testid="chat-grip"]')!, step = document.querySelector('.mission-setup')!;
+        return { clear: Math.round(grip.getBoundingClientRect().top + parseFloat(getComputedStyle(grip, '::before').top) - step.getBoundingClientRect().bottom), full: step.scrollHeight > step.clientHeight };
+      });
+      expect((await found()).clear, `from the step to where her line is found at ${size.width}`).toBeGreaterThanOrEqual(0);
       // On its side there is room for what to press, and why goes first.
       await expect(page.locator('.onboarding-why')).toBeVisible({ visible: size !== SIDE });
       for (const id of ['persona-pick-lysica', 'persona-pick-aurora', 'persona-make']) expect.soft(await reached(page, id), id).toBe(true);
@@ -63,7 +75,15 @@ test.describe('the first steps', () => {
         await page.setViewportSize({ width: 480, height: 640 });
         await expect.poll(below).toBeGreaterThanOrEqual(8);
         await page.setViewportSize(SMALL);
-        await expect.poll(below, { message: 'from the step to the dock once the window is narrower' }).toBeGreaterThanOrEqual(8);
+        await expect.poll(below, { message: 'from the step to her conversation once the window is narrower' }).toBeGreaterThanOrEqual(8);
+        // A lower window: the step takes all it may have and scrolls. Its last button, brought from over it to stand right at its foot, is over where her line is
+        // found, and takes the finger.
+        await page.setViewportSize({ width: 360, height: 520 });
+        await expect.poll(async () => (await found()).full, { message: 'the step fills what it may have' }).toBe(true);
+        await page.locator('.mission-setup').evaluate((e) => { e.scrollTop = e.scrollHeight; });
+        expect((await found()).clear, 'from the step that scrolls to where her line is found').toBeGreaterThanOrEqual(0);
+        await page.locator('.mission-setup').evaluate((e) => { e.scrollTop = 0; });
+        expect(await reached(page, 'persona-make'), 'the last button, at the step\'s foot').toBe(true);
       }
       await page.context().close();
     }
@@ -110,15 +130,15 @@ test.describe('with a fleet', () => {
   const distance = (page: Page) => page.getByTestId('fleet-map').getAttribute('data-distance');
 
   test('«Show everything» on a phone: from the first look to all of it as tiles, their names whole, and back', async ({ browser }) => {
-    const page = await open(browser, fleet, SMALL), fit = page.getByTestId('map-fit'), dock = (await page.locator('.lys-dock').boundingBox())!;
+    const page = await open(browser, fleet, SMALL), fit = page.getByTestId('map-fit'), pane = (await page.getByTestId('chat-pane').boundingBox())!;
     const camera = () => page.locator('.react-flow__viewport').getAttribute('style');
     await expect(page.getByTestId('session-card-seven')).toBeAttached();
-    await expect.poll(async () => Math.max(...(await zones(page)).map((z) => z.foot)), { message: 'more than a phone shows at once' }).toBeGreaterThan(dock.y);
+    await expect.poll(async () => Math.max(...(await zones(page)).map((z) => z.foot)), { message: 'more than a phone shows at once' }).toBeGreaterThan(pane.y);
     const first = await camera(), wide = await zones(page);
     expect(Math.max(...wide.map((z) => z.right)) - Math.min(...wide.map((z) => z.left)), 'the first look takes the width there is').toBeGreaterThan(300);
     await fit.tap();
     await expect.poll(() => distance(page)).toBe('far');
-    for (const z of await zones(page)) { expect(z.top).toBeGreaterThan(0); expect(z.foot, 'all of it above the dock').toBeLessThanOrEqual(dock.y); }
+    for (const z of await zones(page)) { expect(z.top).toBeGreaterThan(0); expect(z.foot, 'all of it above the conversation').toBeLessThanOrEqual(pane.y); }
     expect(await page.locator('.zone-far b').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).map((e) => e.textContent)), 'a name that is cut').toEqual([]);
     await shot(page, 'all-of-it');
     await fit.tap();
@@ -126,7 +146,7 @@ test.describe('with a fleet', () => {
     await page.context().close();
   });
 
-  test('on a phone the card a count goes to stands clear of the sheet; on its side the dock is clear of the count and of the button, beside a notch too', async ({ browser }) => {
+  test('on a phone the card a count goes to stands clear of the sheet; on its side the count and the button of the camera are clear of the conversation and of each other, beside a notch too', async ({ browser }) => {
     for (const name of ['one', 'four']) await fleet.ok('POST', `/api/sessions/${(await fleet.session(name)).id}/prompt`, { text: `create file ${'a-folder-of-many/'.repeat(23)}${name}.txt` });
     await fleet.waitFor((st) => st.sessions.filter((s) => s.pendingPermission).length === 2, 60_000, 'two permissions');
     for (const size of [PHONE, SMALL]) {
@@ -136,7 +156,11 @@ test.describe('with a fleet', () => {
       expect((await sheet.boundingBox())!.height, 'the sheet').toBeGreaterThan(280);
       for (const name of ['one', 'four']) {
         await page.getByTestId('count-needs-you').tap();
-        await expect.poll(async () => { const b = await page.getByTestId(`session-card-${name}`).boundingBox(), s = await sheet.boundingBox(); return !!b && !!s && b.y > 0 && b.y + b.height <= s.y; }, { message: `${name} at ${size.width}` }).toBe(true);
+        // Said with where each stands: of a red run in a container only its words are left.
+        await expect.poll(async () => {
+          const b = await page.getByTestId(`session-card-${name}`).boundingBox(), s = await sheet.boundingBox(), p = await page.getByTestId('chat-pane').boundingBox();
+          return !!b && !!s && b.y > 0 && b.y + b.height <= s.y ? 'clear' : `the card ${JSON.stringify(b)}, the sheet ${JSON.stringify(s)}, her conversation ${JSON.stringify(p)}`;
+        }, { message: `${name} at ${size.width}` }).toBe('clear');
       }
       await shot(page, `counted-${size.width}`);
       await page.context().close();
@@ -145,10 +169,14 @@ test.describe('with a fleet', () => {
     await expect(page.getByTestId('needs-you')).toBeVisible();
     for (const notch of [0, 59]) {
       await (await page.context().newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride', { insets: { left: notch, right: notch, bottom: notch ? 21 : 0 } });
-      await expect.poll(() => page.evaluate(() => {
+      await expect.poll(() => page.evaluate((notch) => {
         const at = (q: string) => document.querySelector(q)!.getBoundingClientRect();
-        return at('[data-testid="needs-you"]').right <= at('.lys-dock').left && at('.lys-dock').right <= at('.hud-controls').left;
-      }), { message: `a notch of ${notch}` }).toBe(true);
+        // On its side the conversation is under the canvas (her line alone, or in its place that she is not there, as on this hub, which does not keep her awake): both stand
+        // over it, and it keeps clear of the notch and of the bar at the screen's foot.
+        const [count, camera, pane, line] = [at('[data-testid="needs-you"]'), at('.hud-controls'), at('[data-testid="chat-pane"]'), at('[data-testid="chat-pane"] :is(.lys-inputrow, .lys-wake)')];
+        const apart = count.right <= camera.left || camera.right <= count.left || count.bottom <= camera.top || camera.bottom <= count.top;
+        return apart && count.bottom <= pane.top && camera.bottom <= pane.top && line.left >= notch && line.right <= innerWidth - notch && line.bottom <= innerHeight - (notch ? 21 : 0);
+      }, notch), { message: `a notch of ${notch}` }).toBe(true);
     }
     // In one row a line to the next zone would run over the names of the one before it.
     expect(await page.locator('.react-flow__edges svg').evaluateAll((all) => all.map((e) => getComputedStyle(e).zIndex).filter((z) => Number(z) > 0))).toEqual([]);
@@ -157,7 +185,7 @@ test.describe('with a fleet', () => {
     for (const name of ['one', 'four']) await fleet.ok('POST', `/api/sessions/${(await fleet.session(name)).id}/answer`, { choice: 2 });
   });
 
-  test('a task that waits for the owner opens its question in the tray, on a phone and on a desktop; it answers nothing by itself', async ({ browser }) => {
+  test('a task that waits for the owner opens its question in the tray, on a phone, on a desktop and in a wide window too low for the two side by side; it answers nothing by itself', async ({ browser }) => {
     const nodeId = await fleet.nodeId('alpha'), cwd = path.join(fleet.root('alpha'), 'review');
     fs.mkdirSync(cwd);
     const { task } = await fleet.ok<{ task: { id: number } }>('POST', '/api/tasks', { objective: 'look over the notes', output: 'a summary', nodeId, cwd, done: { kind: 'owner' } });
@@ -169,7 +197,8 @@ test.describe('with a fleet', () => {
     await fleet.ok('DELETE', `/api/sessions/${(await fleet.session(worker)).id}`);
     // Something else waits before it: the tray does not open at the task by chance.
     await fleet.ok('POST', `/api/sessions/${(await fleet.session('two')).id}/prompt`, { text: 'create file two.txt' });
-    for (const size of [PHONE, DESK]) {
+    // In the low window the tray is closed as the page opens, as on a phone: the task opens it there too.
+    for (const size of [PHONE, DESK, { width: 1100, height: 440 }]) {
       const page = await open(browser, fleet, size), card = page.getByTestId('task-card').filter({ hasText: 'look over the notes' });
       await expect(card).toHaveAttribute('data-tone', 'needs-you');
       await expect(card).toContainText('waits for your yes');

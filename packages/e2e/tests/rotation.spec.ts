@@ -193,8 +193,11 @@ test('H-14 AC-2: a session that moves to another account shows it on a phone, wi
   const page = await mapOn(browser, { width: 390, height: 844, touch: true });
   const { id, name } = await fleet.session('auto-picked');
   const card = page.getByTestId(`session-card-${name}`), said = card.getByTestId('moved').filter({ visible: true });
-  await page.mouse.move(60, 500);
-  for (let i = 0; i < 20 && await page.getByTestId('account-card-work').evaluate((e) => e.getBoundingClientRect().top < innerHeight); i++) { await page.mouse.wheel(0, -60); await page.clock.runFor(50); }
+  // A place on the map itself: what stands over it at its foot (what waits, her conversation) takes a wheel for itself.
+  const ground = await page.evaluate(() => { for (let y = 80; y < innerHeight; y += 20) if (document.elementFromPoint(60, y)?.closest('.react-flow')) return y; return null; });
+  expect(ground, 'the map is in reach of a finger').not.toBeNull();
+  await page.mouse.move(60, ground!);
+  for (let i = 0; i < 40 && await page.getByTestId('account-card-work').evaluate((e) => e.getBoundingClientRect().top < innerHeight); i++) { await page.mouse.wheel(0, -60); await page.clock.runFor(50); }
   await expect(page.getByTestId('account-card-work')).not.toBeInViewport();
   expect(await card.evaluate((e) => { const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(b.x + b.width / 2, b.bottom - 4)); }), 'its card is clear of what stands over the map').toBe(true);
   await expect(said).toHaveCount(0);
@@ -308,7 +311,7 @@ test('no account left: the page says so and offers no switch, in the tray, on th
   const card = page.getByTestId('needs-you').locator('.decision').filter({ hasText: 'placed-after-depletion' });
   await expect(card).toContainText('No other account on its computer has usage left.');
   await expect(card.getByTestId('quick-handoff')).toHaveCount(0);
-  await expect(page.getByTestId('lys-dock')).toContainText(/Out of usage.*no other account is free/);
+  await expect(page.getByTestId('lys-status')).toContainText(/Out of usage.*no other account is free/);
   await page.screenshot({ path: test.info().outputPath('none-left.png'), animations: 'disabled' });
   // On a phone the folded sheet says it too, without a tap.
   await page.setViewportSize({ width: 360, height: 640 });
@@ -332,7 +335,7 @@ test('no account left: the page says so and offers no switch, in the tray, on th
   await expect(page.getByTestId('limit-banner')).toContainText('third is not logged in to Claude.');
   await expect(page.getByTestId('limit-login')).toHaveText(/Log in to third/);
   await page.goto(`${fleet.url}/#/`);
-  await expect(page.getByTestId('lys-dock')).toContainText(/Out of usage.*third is not logged in/);
+  await expect(page.getByTestId('lys-status')).toContainText(/Out of usage.*third is not logged in/);
   await expect(card).toContainText('third is not logged in to Claude.');
   await card.getByTestId('need-login').click();
   await expect.poll(async () => { const login = (await fleet.state()).sessions.find((s) => s.accountId === third.id && s.role === 'login'); return login !== undefined && page.url().endsWith(`#/session/${login.id}`); }).toBe(true);
@@ -379,7 +382,7 @@ test('two ran out on one account and the first goes on: the other is still told 
     await page.goto(`${fleet.url}/#/`);
     await page.reload();
     await expect(page.getByTestId('needs-you').locator('.decision').filter({ hasText: worker.name })).toContainText(helps);
-    await expect(page.getByTestId('lys-dock')).toContainText(hers);
+    await expect(page.getByTestId('lys-status')).toContainText(hers);
     await page.screenshot({ path: test.info().outputPath(`${ran ? 'once-more' : 'goes-on'}.png`), animations: 'disabled' });
     await openSession(page, fleet, worker.id);
     await expect(page.getByTestId('limit-banner')).toContainText(helps);

@@ -1,7 +1,7 @@
 /* The tray of what needs the owner (decisions/Decisions.tsx). Beside the canvas on a wide screen; on a small one a sheet
-   above the dock that shows the first thing and opens to all of them, its answers full width so one thumb reaches them.
+   at the canvas's foot that shows the first thing and opens to all of them, its answers full width so one thumb reaches them.
    Everything here is amber, for it needs the owner; what it is, each card says in words. */
-.tray { position: fixed; z-index: 21; top: 68px; right: var(--edge-gap); width: 336px; max-height: calc(100vh - 168px); margin: 0; display: flex; flex-direction: column; border-radius: var(--r-4); border: 1px solid transparent; overflow: hidden; animation: fade .2s var(--ease) both; }
+.tray { position: fixed; z-index: 21; top: 68px; right: calc(var(--edge-gap) + var(--chat-right, 0px)); width: 336px; max-height: calc(100vh - 168px); margin: 0; display: flex; flex-direction: column; border-radius: var(--r-4); border: 1px solid transparent; overflow: hidden; animation: fade .2s var(--ease) both; }
 .tray:not(.open):not(.tray-sheet) { width: auto; }
 .tray-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 20px; border: 0; background: none; color: var(--warn); font: inherit; font-size: 14px; cursor: pointer; }
 .tray-head:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: var(--r-3); }
@@ -78,8 +78,8 @@
 .tray-sheet:not(.open) .decision-stuck .decision-body .small { display: block; }
 /* On a phone of ordinary height a decision card's answers and how they are undone stay in sight: what somebody outside wrote
    gives way first, then the words above them scroll, faded where they go on (the fade lies on nothing once they are at their
-   end). Where the sheet has less room than that needs (a very short screen, a reply of hers over the dock), a long card scrolls as
-   a whole. Opened, the sheet is no smaller than it was. So it is with the one on Lysica's page: how high it may be there is lysica/panel.css's to say. */
+   end). Where the sheet has less room than that needs (a very short screen), a long card scrolls as
+   a whole. Opened, the sheet is no smaller than it was. So it is with the one in Lysica's conversation: how high it may be there is lysica/pane.css's to say. */
 .tray-sheet:has(.decision-card) { max-height: min(74vh, 74dvh); }
 .tray-sheet:not(.open) .decision-card { flex: 0 1 auto; min-height: 0; }
 :is(.tray-sheet:not(.open), .lys > .asked-here) .decision-card { grid-template-rows: minmax(5.6em, 1fr) max-content max-content; }
@@ -99,7 +99,7 @@
 .tray-sheet:not(.open) .decision-body:has(.asked-for) .decision-what > b { padding: 0 84px 3px 0; }
 .tray-sheet:not(.open) .decision-body .asked-lines:not(.open) { max-height: none; }
 .tray-sheet:not(.open) .decision:has(.asked-for) .decision-options { grid-row: 4; margin-top: 8px; }
-/* The list can scroll here too, on a low screen with an answer of hers over the dock: the count goes up with the line it stands beside (`--up`, how far the
+/* The list can scroll here too, on a low screen: the count goes up with the line it stands beside (`--up`, how far the
    list is scrolled: Decisions.tsx), and lies over none of the others. Opened by a tap, a command is as long as it is: there the count has a row of its own. A
    website's name mostly fits, and where it does not that row would push its answers out of sight. */
 .tray-sheet:not(.open):has(.asked-for:not(.asked-site) > .asked-lines.open) .tray-head { position: static; align-self: flex-end; translate: none; }
@@ -108,7 +108,7 @@
   .tray.open .asked-for { margin-right: -45px; }
 }
 
-/* In the panel of the session that asks (AskedHere.tsx): one of its banners. On Lysica's page: lysica/panel.css. */
+/* In the panel of the session that asks (AskedHere.tsx): one of its banners. In Lysica's conversation: lysica/lysica.css and lysica/pane.css. */
 .asked-here { display: flex; flex-direction: column; gap: var(--gap); margin-bottom: var(--gap); }
 .asked-here .decision { padding: var(--inset); border-radius: var(--r-3); background: rgba(242, 184, 75, .14); }
 .asked-here .decision-rule { background: rgba(255, 255, 255, .065); }

@@ -387,7 +387,8 @@ test('ADR-040 §1: the commander has a browser of her own, and her page says whe
   await expect.poll(() => browsing(her.id), { message: 'the map is told where she is' }).toEqual({ site: '127.0.0.1', held: false });
   await login(page, fleet);
   await openPanel(page, 'lysica');
-  // One button on her page, which says the site: it asks no room before her first page.
+  // One button on her side of the conversation (ADR-039), which says the site: it asks no room before her first page.
+  await page.getByTestId('lys-tab-her').click();
   const button = page.getByTestId('her-browser');
   await expect(button).toHaveText('127.0.0.1');
   await expect(page.getByTestId('her-browser-view')).toHaveCount(0);

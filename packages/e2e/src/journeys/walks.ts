@@ -52,7 +52,7 @@ export const WAYS: Readonly<Record<number, Way>> = {
       await p.done('the card answered', async () => (await s.fleet.ok<DecisionCard>('GET', `/api/cards/${id}`)).state === 'answered');
     },
   },
-  // The line to her stands on the canvas, and so does what she answers.
+  // The line to her stands under the canvas, in her conversation, and so does what she answers.
   3: {
     before: async (s) => { await s.knownFolder('laptop', GARDEN); },
     walk: async (p, s) => {
@@ -60,7 +60,7 @@ export const WAYS: Readonly<Record<number, Way>> = {
       await p.does('writes it to her', { taps: [p.page.getByTestId('lys-input')], says: ORDER });
       await p.does('sends it', {
         taps: [p.page.getByTestId('lys-send')], meanwhile: () => atWork(s, path.join(s.fleet.root('laptop'), GARDEN)),
-        reads: p.part('her dock', 'lys-dock'), until: /has started/,
+        reads: p.part('her conversation', 'chat-pane'), until: /has started/,
       });
     },
   },

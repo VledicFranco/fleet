@@ -3,5 +3,5 @@
 // map (words). Inside, in one direction: words.ts and input.ts (pure) ← useView.ts (who watches, over data's channel)
 // ← BrowserView ← Pane.
 export { BrowserView } from './BrowserView.tsx';
-export { BrowserChip, HerBrowser, PaneSwitch, usePane, watchBrowser, type Pane } from './Pane.tsx';
+export { BrowserChip, HerBrowserButton, HerBrowserView, PaneSwitch, usePane, watchBrowser, type Pane } from './Pane.tsx';
 export { browsingLine, browsingOf } from './words.ts';

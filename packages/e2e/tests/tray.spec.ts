@@ -1,11 +1,12 @@
-// The tray while the page moves under a finger (UX.md rule 2): the sheet on a phone shares the foot of the page with what
-// Lysica says, so her words push it up and closing them lets it down, and no tap that was on its way answers another question.
+// The tray while the page moves under a finger (UX.md rule 2): the sheet on a phone stands over the conversation with Lysica, which is
+// under the canvas there. Where that is her line alone her words stand over it and push the sheet up, closing them lets it down, and no
+// tap that was on its way answers another question; what she asks herself is answered in that conversation (her-question.spec.ts).
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DecisionCard, SessionInfo } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { login, turn } from '../src/ui.ts';
+import { commandWrong, login, turn } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => {
@@ -16,7 +17,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await fleet?.stop(); });
 
-test('her words move the open sheet while a finger is on its way to it, and so does closing them: that tap answers nothing', async ({ browser }) => {
+test('her words move the folded sheet while a finger is on its way to it, and so does closing them: that tap answers nothing', async ({ browser }) => {
   const her = await fleet.session('Lysica');
   const asking = (st: { sessions: SessionInfo[] }) => st.sessions.filter((s) => s.pendingPermission);
   for (const name of ['api', 'site', 'notes']) await fleet.ok('POST', `/api/sessions/${(await fleet.session(name)).id}/prompt`, { text: `create file ${name}-moved.txt` });
@@ -24,9 +25,9 @@ test('her words move the open sheet while a finger is on its way to it, and so d
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
   const page = await ctx.newPage();
   await login(page, fleet);
-  await page.getByTestId('needs-you-toggle').tap();
+  // Folded, the sheet stands on her line and shows the first of them with its answers; opened, it lies over her conversation and nothing she says moves it.
   const yes = page.getByTestId('needs-you').getByTestId('quick-approve');
-  await expect(yes).toHaveCount(3);
+  await expect(yes).toHaveCount(1);
   const middle = async () => { const b = (await yes.first().boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
   /** In the page, so that no clock of this test's is in it: once her words are there (or gone), in that frame and a moment later, what answers at `at` is pressed, and every Approve where it stands now. */
   const pressAs = (there: boolean, at: { x: number; y: number }) => page.evaluate(({ there, at }) => {
@@ -38,7 +39,7 @@ test('her words move the open sheet while a finger is on its way to it, and so d
       w.pressed++;
     };
     new MutationObserver((_, seen) => {
-      if (!document.querySelector('[data-testid="lys-dock-last"]') === there) return;
+      if (!document.querySelector('[data-testid="lys-said"]') === there) return;
       seen.disconnect();
       press();
       setTimeout(press, 120);
@@ -50,20 +51,47 @@ test('her words move the open sheet while a finger is on its way to it, and so d
   await pressAs(true, stood);
   await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree\nfour' });
   await twice();
-  await expect(page.getByTestId('lys-dock-last')).toContainText('four');
+  await expect(page.getByTestId('lys-said')).toContainText('four');
   await expect(yes.first()).not.toHaveAttribute('aria-disabled', 'true');
   const pushed = await middle();
   expect(stood.y - pushed.y, 'four lines of hers push the sheet up').toBeGreaterThan(60);
   await page.screenshot({ path: test.info().outputPath('phone-sheet-pushed.png'), animations: 'disabled' });
   // A second tap on the × of her words finds the sheet, which has come down into their place.
   await pressAs(false, pushed);
-  await page.getByTestId('lys-dock-dismiss').tap();
+  await page.getByTestId('lys-said-close').tap();
   await twice();
   await page.waitForTimeout(1500);
   expect(asking(await fleet.state()), 'nothing that nobody read was answered').toHaveLength(3);
+  // Opened, the sheet lies over her conversation, which is out of sight: what she says then moves no answer, and stands over her line once that is back.
+  await page.getByTestId('needs-you-toggle').tap();
+  await expect(yes).toHaveCount(3);
+  await expect(page.getByTestId('chat-pane')).toBeHidden();
+  await expect(yes.first()).not.toHaveAttribute('aria-disabled', 'true');
+  const open = await middle();
+  await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'five\nsix\nseven\neight' });
+  await expect.poll(async () => (await fleet.session('Lysica')).lastMessage).toContain('eight');
+  await page.waitForTimeout(500);
+  expect(await middle(), 'her words move nothing of the open sheet').toEqual(open);
+  await page.getByTestId('needs-you-toggle').tap();
+  await expect(yes).toHaveCount(1);
+  await expect(page.getByTestId('lys-said')).toContainText('eight');
+  await page.getByTestId('lys-said-close').tap();
+  await expect(page.getByTestId('lys-said')).toHaveCount(0);
   // And once it stands, one ordinary tap answers one.
   await yes.first().tap();
-  for (const s of asking(await fleet.waitFor((st) => asking(st).length === 2, 60_000, 'one of them answered'))) await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 1 });
+  await fleet.waitFor((st) => asking(st).length === 2, 60_000, 'one of them answered');
+  // The open sheet empties, answered elsewhere: it is open only while something waits. The next question stands folded on her line, not over her conversation.
+  await page.getByTestId('needs-you-toggle').tap();
+  await expect(yes).toHaveCount(2);
+  for (const s of asking(await fleet.state())) await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 1 });
+  await fleet.waitFor((st) => asking(st).length === 0, 60_000, 'all answered');
+  await expect(yes).toHaveCount(0);
+  await expect(page.getByTestId('chat-pane')).toBeVisible();
+  await fleet.ok('POST', `/api/sessions/${(await fleet.session('api')).id}/prompt`, { text: 'create file api-later.txt' });
+  await expect(yes).toHaveCount(1);
+  await expect(page.getByTestId('needs-you-toggle'), 'the next question finds the sheet folded').toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByTestId('chat-pane'), 'her line under it').toBeVisible();
+  for (const s of asking(await fleet.waitFor((st) => asking(st).length === 1, 60_000, 'it asks again'))) await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 1 });
   await fleet.waitFor((st) => asking(st).length === 0, 60_000, 'all answered');
   await ctx.close();
 });
@@ -187,33 +215,14 @@ test('on a small phone the folded sheet says what is asked louder than who asks,
   const asked = await drawn();
   expect([asked.louder, asked.over]).toEqual([true, true]);
   expect(asked.sheet).toBeLessThanOrEqual(246);
+  // Under the sheet her line stands alone: a finger finds the line her conversation is dragged by in 43 px, up to the sheet's answers, and takes nothing of them (UX.md, «On a touch screen»).
+  expect(await page.getByTestId('chat-grip').evaluate((g) => {
+    const b = g.getBoundingClientRect(), x = b.left + b.width / 2, reach = -parseFloat(getComputedStyle(g, '::before').top), answers = [...document.querySelectorAll('[data-testid="needs-you"] .decision-options .btn')];
+    return { high: Math.round(b.height + reach), found: [b.top - reach + 1, b.top - 1, b.bottom - 1].every((y) => g.contains(document.elementFromPoint(x, y))), answers: answers.length, whole: answers.every((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + r.width / 2, r.bottom - 1)); }) };
+  })).toEqual({ high: 43, found: true, answers: 2, whole: true });
   await fleet.ok('POST', `/api/cards/${card.id}/answer`, { option: 'later' });
   await ctx.close();
 });
-
-/** What is wrong with how a command stands in `root`: one that is not whole is cut through the middle of a line, the words under it
-    count what is missing, and they and the answers, each clear of the next, take a finger. Whole, it has neither. It is as bright as any
-    words of the page. Nothing there to look at is no answer: it throws, with what the page shows in its place. */
-const wrong = (page: Page, root: string, answers: string[]): Promise<string[]> => page.evaluate(([root, ...answers]) => {
-  const at = document.querySelector(root), box = at?.querySelector<HTMLElement>('.asked-lines');
-  if (!at || !box) throw new Error(`${at ? 'no command in ' : ''}${root} is ${at ? 'drawn' : 'gone'}; the page says: ${document.body.innerText.slice(0, 300)}`);
-  const more = at.querySelector('.asked-more');
-  const line = parseFloat(getComputedStyle(box).lineHeight), missing = box.scrollHeight - box.clientHeight > 1, bad: string[] = [];
-  const by = (e: Element) => { const b = e.getBoundingClientRect(); return [b.top + 3, (b.top + b.bottom) / 2, b.bottom - 3].every((y) => e.contains(document.elementFromPoint(b.left + Math.min(b.width / 2, 40), y))); };
-  // Where the drawing itself ends: the mask's last stop, as the browser has it.
-  const cut = Number(/([\d.]+)px\)$/.exec(getComputedStyle(box).maskImage)?.[1] ?? NaN) / line;
-  if (getComputedStyle(box.firstElementChild!).color !== getComputedStyle(document.body).color) bad.push(`its letters are ${getComputedStyle(box.firstElementChild!).color}`);
-  if (missing !== !!more) bad.push(`${box.scrollHeight - box.clientHeight} px missing, and it says ${more?.textContent}`);
-  if (missing && !(Math.abs(cut % 1 - .6) < .03 && cut * line < box.clientHeight + 3)) bad.push(`cut after ${cut} lines of ${box.clientHeight / line}`);
-  if (missing && Number(/^\d+/.exec(more?.textContent ?? '')?.[0]) + Math.floor(cut) !== Math.round(box.scrollHeight / line)) bad.push(`${more?.textContent} after ${cut}`);
-  const stand = [box, ...(more ? [more] : []), ...answers.map((id) => at.querySelector(`[data-testid="${id}"]`)!)];
-  // The words by their letters: what a finger finds of them reaches up over the last lines.
-  const letters = (e: Element) => { const r = document.createRange(); r.selectNode(e.lastChild!); return r.getBoundingClientRect().top; };
-  const edges = [box.getBoundingClientRect().bottom, ...(more ? [letters(more), more.getBoundingClientRect().bottom] : []), stand[more ? 2 : 1].getBoundingClientRect().top];
-  if (edges.some((y, i) => i > 0 && y < edges[i - 1] - 1)) bad.push(`one over the other: ${edges.map(Math.round).join()}`);
-  for (const e of stand.slice(1)) if (!by(e)) bad.push(`${e.textContent} takes no finger`);
-  return bad;
-}, [root, ...answers]);
 
 test('a worker asks about a file whose path is as long as the screen: on a short phone yes and no stay in sight, in the folded sheet and in its own panel, and what is not whole over them says so at every height', async ({ browser }) => {
   const s = await fleet.session('notes'), file = `${'packages/checkout-and-payments/'.repeat(25)}price.ts`;
@@ -260,10 +269,10 @@ test('a worker asks about a file whose path is as long as the screen: on a short
   for (const [root, hash, answers] of [[sheet, '#/', ['quick-approve', 'quick-deny']], [panel, `#/session/${s.id}`, ['perm-1', 'perm-3']]] as const) {
     await page.goto(`${fleet.url}/${hash}`);
     await expect(page.locator(root).getByTestId('asked-more')).toBeVisible();
-    await expect.poll(() => wrong(page, root, [...answers])).toEqual([]);
+    await expect.poll(() => commandWrong(page, root, [...answers])).toEqual([]);
     for (let height = 640; height < 660; height++) {
       await page.setViewportSize({ width: 360, height });
-      await expect.poll(() => wrong(page, root, [...answers]), { message: `${root} at 360x${height}` }).toEqual([]);
+      await expect.poll(() => commandWrong(page, root, [...answers]), { message: `${root} at 360x${height}` }).toEqual([]);
     }
   }
   // A tap on the words, or Enter, shows all of it where it stands, and its answers under its end. The keyboard goes with it, and its place is seen.
@@ -288,10 +297,10 @@ test('a worker asks about a file whose path is as long as the screen: on a short
   // The open sheet, and a laptop's tray.
   await page.reload();
   await page.getByTestId('needs-you-toggle').tap();
-  await expect.poll(() => wrong(page, sheet, ['quick-approve', 'quick-deny']), { message: 'in the open sheet' }).toEqual([]);
+  await expect.poll(() => commandWrong(page, sheet, ['quick-approve', 'quick-deny']), { message: 'in the open sheet' }).toEqual([]);
   await page.screenshot({ path: test.info().outputPath('long-path-open.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 1366, height: 768 });
-  await expect.poll(() => wrong(page, sheet, ['quick-approve', 'quick-deny']), { message: 'on a laptop' }).toEqual([]);
+  await expect.poll(() => commandWrong(page, sheet, ['quick-approve', 'quick-deny']), { message: 'on a laptop' }).toEqual([]);
   await page.screenshot({ path: test.info().outputPath('long-path-laptop.png'), animations: 'disabled' });
   await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
   await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && !x.pendingPermission), 60_000, 'refused');
@@ -329,7 +338,7 @@ test('the window\'s height changes, as a phone\'s address bar does it, just as t
   await ctx.close();
 });
 
-test('the least room a folded sheet has, a long name in it and seven lines of hers over the dock: no answer lies over what it allows, and all of it is reached', async ({ browser }) => {
+test('the least room a folded sheet has, a long name in it and seven lines of hers over her line under it: no answer lies over what it allows, and all of it is reached', async ({ browser }) => {
   const s = await fleet.readyWorker('alpha', 'the-very-long-name-of-a-session-that-rewrites-the-importer-of-the-new-price-list'), her = await fleet.session('Lysica');
   await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: `create file ${'packages/checkout-and-payments/'.repeat(8)}price.ts` });
   await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 60_000, 'it asks');
@@ -337,7 +346,8 @@ test('the least room a folded sheet has, a long name in it and seven lines of he
   const page = await ctx.newPage();
   await login(page, fleet);
   await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree\nfour\nfive\nsix\nseven' });
-  await expect(page.getByTestId('lys-dock-last')).toContainText('seven');
+  await expect(page.getByTestId('lys-said')).toContainText('seven');
+  await expect(page.getByTestId('lys-said')).toBeVisible();
   const tray = page.getByTestId('needs-you');
   await expect(tray.getByTestId('decision-exact')).toContainText('packages/checkout');
   for (const [width, height] of [[320, 454], [360, 500], [360, 560]]) {
@@ -348,88 +358,9 @@ test('the least room a folded sheet has, a long name in it and seven lines of he
     expect(answers.top, `over its answers at ${width}x${height}`).toBeGreaterThanOrEqual(asked.foot - 1);
     await page.screenshot({ path: test.info().outputPath(`least-room-${width}x${height}.png`), animations: 'disabled' });
     await tray.locator('.tray-list').evaluate((e) => { e.scrollTop = e.scrollHeight; });
-    await expect.poll(() => wrong(page, '[data-testid="needs-you"]', ['quick-approve', 'quick-deny']), { message: `scrolled to its answers at ${width}x${height}` }).toEqual([]);
+    await expect.poll(() => commandWrong(page, '[data-testid="needs-you"]', ['quick-approve', 'quick-deny']), { message: `scrolled to its answers at ${width}x${height}` }).toEqual([]);
   }
   await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
   await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && !x.pendingPermission), 60_000, 'refused');
-  await ctx.close();
-});
-
-test('she asks in her own panel on a short phone: the question and its answers are whole in sight, a long one opens at its beginning and scrolls over answers that stay, and the line to her comes back', async ({ browser }) => {
-  const her = await fleet.session('Lysica');
-  const asks = async (text: string) => {
-    await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text });
-    await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.pendingPermission), 60_000, `she asks about ${text.slice(0, 30)}`);
-  };
-  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 375, height: 553 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
-  const page = await ctx.newPage();
-  await login(page, fleet);
-  await page.goto(`${new URL(page.url()).origin}/#/lysica`);
-  await expect(page.getByTestId('lys-input')).toBeVisible();
-  const yes = page.getByTestId('lys-allow'), box = page.getByTestId('lys-permission');
-  /** How much of an element its scrolling box shows, from 0 to 1. */
-  const inSight = (testId: string) => page.getByTestId(testId).evaluate((e) => {
-    const r = e.getBoundingClientRect(), b = e.closest('.lys-ask')!.getBoundingClientRect();
-    return Math.max(0, Math.min(r.bottom, b.bottom, innerHeight) - Math.max(r.top, b.top, 0)) / r.height;
-  });
-  await asks('create file hers-1.txt');
-  await expect(box).toBeVisible();
-  await expect.poll(() => inSight('lys-allow')).toBeGreaterThan(0.95);
-  expect(await inSight('lys-asked')).toBeGreaterThan(0.95);
-  // Every answer, none cut in its button: whatever the letters, a row that is too long goes on in a second one.
-  expect(await box.evaluate((e) => [...e.querySelectorAll('.btn')].map((b) => [b.scrollWidth > b.clientWidth, b.getBoundingClientRect().bottom <= Math.min(e.getBoundingClientRect().bottom, innerHeight)]))).toEqual(Array(3).fill([false, true]));
-  await page.screenshot({ path: test.info().outputPath('phone-she-asks.png'), animations: 'disabled' });
-  await expect(yes).not.toHaveAttribute('aria-disabled', 'true');
-  await yes.tap();
-  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.state === 'idle'), 60_000, 'allowed, and done');
-  await expect(page.getByTestId('lys-input')).toBeVisible();
-  await asks(`create file ${'deeper/'.repeat(200)}hers-2.txt`);
-  await expect(box).toBeVisible();
-  const words = box.getByTestId('asked-lines');
-  // Nothing is scrolled here: what answers her is in sight as it comes, whatever she asks.
-  for (const [width, height] of [[360, 640], [375, 553]]) {
-    await page.setViewportSize({ width, height });
-    expect(await words.evaluate((e) => [e.scrollTop, e.scrollHeight > e.clientHeight + 40]), 'too long for the screen, from its beginning').toEqual([0, true]);
-    expect(await box.evaluate((e) => e.scrollHeight - e.clientHeight), 'only its words scroll').toBeLessThan(2);
-    for (const answer of ['lys-allow', 'lys-deny', 'lys-allow-always']) expect(await inSight(answer), `${answer} at ${width}x${height}`).toBeGreaterThan(0.95);
-    expect(await wrong(page, '[data-testid="lys-permission"]', ['lys-allow', 'lys-deny']), `${width}x${height}`).toEqual([]);
-  }
-  await page.screenshot({ path: test.info().outputPath('phone-she-asks-long.png'), animations: 'disabled' });
-  // Two apps on one phone's screen: no higher than a phone on its side, and no wider than one held upright. A little wider than high, or a little higher than wide.
-  for (const [width, height] of [[360, 340], [412, 400], [360, 361], [412, 430]]) {
-    await page.setViewportSize({ width, height });
-    await expect(page.locator('.lys-stage'), 'the question has her place too').toBeHidden();
-    await expect.poll(() => wrong(page, '[data-testid="lys-permission"]', ['lys-allow', 'lys-deny']), { message: `${width}x${height}` }).toEqual([]);
-    expect(await words.evaluate((e) => e.clientWidth), 'a command has a phone\'s width for its lines').toBeGreaterThan(240);
-    await page.screenshot({ path: test.info().outputPath(`phone-she-asks-low-${width}x${height}.png`), animations: 'disabled' });
-  }
-  await page.setViewportSize({ width: 375, height: 553 });
-  await words.evaluate((e) => { e.scrollTop = e.scrollHeight; });
-  await expect(box.getByTestId('asked-more'), 'read to its end').toHaveText(/^\d+ lines? above$/);
-  // The keyboard comes to them as the eye does: yes, no, and last the one that gives away more.
-  await yes.focus();
-  for (const next of ['lys-deny', 'lys-allow-always']) { await page.keyboard.press('Tab'); await expect(page.getByTestId(next)).toBeFocused(); }
-  // And what stands over them takes no second row for one button.
-  for (const width of [334, 345, 355]) {
-    await page.setViewportSize({ width, height: 640 });
-    expect(await page.locator('.lys-controls .pill').evaluateAll((b) => new Set(b.map((x) => Math.round(x.getBoundingClientRect().top))).size), `her three buttons in one row at ${width}`).toBe(1);
-  }
-  await page.setViewportSize({ width: 375, height: 553 });
-  // A tap on the words shows all of it, and yes is under its end, where a scroll of the owner's reaches it (a script scrolls what no finger can).
-  await box.getByTestId('asked-more').tap();
-  await expect(box.getByTestId('asked-more')).toHaveCount(0);
-  expect(await words.evaluate((e) => e.scrollHeight - e.clientHeight), 'nothing of it is hidden').toBeLessThanOrEqual(1);
-  expect(await inSight('lys-allow'), 'too long for the screen').toBeLessThan(0.5);
-  await words.hover({ position: { x: 20, y: 20 } });
-  await page.mouse.wheel(0, 2000);
-  await expect.poll(() => inSight('lys-allow'), { message: 'scrolled to' }).toBeGreaterThan(0.95);
-  await expect.poll(() => wrong(page, '[data-testid="lys-permission"]', ['lys-allow']), { message: 'opened, and scrolled to its answers' }).toEqual([]);
-  await page.screenshot({ path: test.info().outputPath('phone-she-asks-opened.png'), animations: 'disabled' });
-  await page.setViewportSize({ width: 1366, height: 600 });
-  await expect.poll(() => box.evaluate((e) => [e.scrollHeight - e.clientHeight <= 1, e.clientHeight > .6 * e.closest('.lys-panel')!.clientHeight]), { message: 'on a laptop it takes the conversation\'s place, and nothing scrolls' }).toEqual([true, true]);
-  await page.setViewportSize({ width: 375, height: 553 });
-  await expect(yes).not.toHaveAttribute('aria-disabled', 'true');
-  await yes.tap();
-  await fleet.waitFor((st) => st.sessions.some((s) => s.id === her.id && s.state === 'idle'), 60_000, 'and so is the long one');
   await ctx.close();
 });

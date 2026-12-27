@@ -1,6 +1,6 @@
 // How the owner has workers managed that stand still (ADR-038): whether Lysica is told of them, what the owner prefers, each with the words it
 // rests on and since when, and what waits for their tap: a proposal of hers or one Fleet made of their decisions counts for nothing before it.
-// Folded under her rules, with how many wait on its line; on a short phone that line is a button beside her name (panel.css). The hub says what counts; this draws it and sends the tap.
+// Folded under her rules, behind her own tab, with how many wait on its line. The hub says what counts; this draws it and sends the tap.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { PreferenceOffer, WorkerPreference, WorkersPage } from '@fleet/protocol';
 import { WORKER_PREFERENCES } from '@fleet/protocol/browser';
@@ -15,27 +15,31 @@ const reads = (o: PreferenceOffer): string => `${o.id}\n${o.text}\n${o.instead ?
 /** What the owner writes here, kept as a prompt box's words are: a new one, or one in the place of another. */
 const boxOf = (changing: WorkerPreference | null): string => (changing ? `workers-${changing.id}` : 'workers');
 
-export function WorkerWishes({ lost }: { lost: boolean }) {
+/** What the hub has of it, read again as something may have changed it. Null before its first answer, and on a hub of an older release, which has no such page: then there is nothing here. `again`: a change of this page's did not go through, and what stands here may be from before it. */
+export function useWorkerWishes(): { page: WorkersPage | null; setPage: (now: WorkersPage) => void; again: () => void } {
   const fleet = useFleet();
   const [page, setPage] = useState<WorkersPage | null>(null);
-  const [busy, setBusy] = useState(false);
-  /** The one that is being written anew. */
-  const [changing, setChanging] = useState<WorkerPreference | null>(null);
-  const [text, setText] = useDraft(boxOf(changing));
-  /** How often a change did not go through: what stands here may be from before it. */
   const [failures, setFailures] = useState(0);
-  const field = useRef<HTMLInputElement>(null);
   const last = fleet.events.findLast((e) => CHANGES.test(e.kind))?.id ?? 0;
-  // A hub of an older release has no such page: then there is nothing here.
   useEffect(() => {
     let moved = false;
     void lysicaApi.workers().then((p) => { if (!moved) setPage(p); }, () => undefined);
     return () => { moved = true; };
   }, [last, fleet.connected, failures]);
+  return { page, setPage, again: useCallback(() => setFailures((n) => n + 1), []) };
+}
+
+/** `wishes`: `useWorkerWishes()` of the page around it, which says on her tab how many wait. */
+export function WorkerWishes({ lost, wishes: { page, setPage, again } }: { lost: boolean; wishes: ReturnType<typeof useWorkerWishes> }) {
+  const [busy, setBusy] = useState(false);
+  /** The one that is being written anew. */
+  const [changing, setChanging] = useState<WorkerPreference | null>(null);
+  const [text, setText] = useDraft(boxOf(changing));
+  const field = useRef<HTMLInputElement>(null);
   /** Sends one change; the hub answers with the list as it is after it. Without an answer nobody knows whether it was done: the list, read again, says it. */
   const send = useCallback(async (what: () => Promise<WorkersPage>, failed: string): Promise<boolean> => {
     setBusy(true);
-    try { setPage(await what()); return true; } catch (e) { ui.toast('err', unanswered(e) ? 'No answer: it may be done all the same' : failed, errorText(e)); setFailures((n) => n + 1); return false; } finally { setBusy(false); }
+    try { setPage(await what()); return true; } catch (e) { ui.toast('err', unanswered(e) ? 'No answer: it may be done all the same' : failed, errorText(e)); again(); return false; } finally { setBusy(false); }
   }, []);
   // What a tap may be on its way to never moves: one that is over keeps its place a moment, and what is new comes after the others (UX.md rule 2).
   const offers = useSteady(page?.offers ?? [], (o) => o.id, Infinity), preferences = useSteady(page?.preferences ?? [], (p) => String(p.id), Infinity);

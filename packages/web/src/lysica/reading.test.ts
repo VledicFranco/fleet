@@ -33,8 +33,12 @@ test('what comes never takes away what is being read: up in the conversation it 
   assert.deepEqual(went.splice(0), [], 'read further up, it stays');
   assert.equal(p.text('lys-new')?.trim(), 'New');
   await p.tap('lys-new');
-  assert.equal(went.splice(0).length, 1, 'and goes there when asked');
+  const [there] = went.splice(0);
+  assert.equal(typeof there, 'number', 'and goes there when asked');
   assert.equal(p.text('lys-new'), null);
+  // The browser arrives, and tells the page so: from then on the page is on no way of its own.
+  await lay({ scrollTop: there });
+  await p.fire('lys-thread', 'onScroll');
   await wait(1000);
   // Near its end (within 80 px) is at its end.
   await lay({ scrollHeight: 1100, scrollTop: 630 });
@@ -106,7 +110,7 @@ test('at its end the conversation follows what comes under what was there, and i
 
 test('at its end the last lines keep their place while what they missed joins right above them, in sight: none goes down out of view to come back', async () => {
   const { p, went, show, scroll } = await readsAt((more = []) => [10, 20].map(answer).concat(did, [60, 61, 64].map(answer), more.map(answer)).sort((a, b) => a.id - b.id));
-  const tall = (p.down('lys-trail') - p.down('lys-thread')) / 2, all = 5 * tall + 40; // five answers and the trail
+  const tall = (p.down('lys-trail') - p.down('lys-thread')) / 2, all = 5 * tall + p.tall('lys-trail'); // five answers and the trail
   const view = 3 * tall; // the last answer is its lowest third
   await p.lay('lys-thread', { clientHeight: view, scrollHeight: all });
   await scroll(all - view);

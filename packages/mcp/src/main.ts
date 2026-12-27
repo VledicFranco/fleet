@@ -15,12 +15,13 @@ import { registerConnectionTools } from './connections.ts';
 import { registerRuleTools } from './rules.ts';
 import { registerIdleTools } from './idle.ts';
 import { relayPluginTools } from './plugins.ts';
+import { INSTRUCTIONS } from './showing.ts';
 
 const hubUrl = process.env.FLEET_HUB_URL;
 const token = process.env.FLEET_API_TOKEN;
 if (!hubUrl || !token) { console.error('fleet MCP: FLEET_HUB_URL and FLEET_API_TOKEN are required'); process.exit(2); }
 
-const server = new McpServer({ name: 'fleet', version: '0.1.0' });
+const server = new McpServer({ name: 'fleet', version: '0.1.0' }, { instructions: INSTRUCTIONS });
 const client = new FleetClient(hubUrl, token);
 registerFleetTools(server, client);
 registerStudioTools(server, client);

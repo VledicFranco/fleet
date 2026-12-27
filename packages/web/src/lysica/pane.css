@@ -1,0 +1,226 @@
+/* Lysica's conversation at every width its place gives it (app/Chat.tsx): 320 px beside the canvas of a tablet, the width of a
+   phone under it, or a column with a margin on a desk. It answers to its own width (`chat`), never to the window's. What she
+   and her things look like: lysica.css, which comes first. */
+
+/* Wide enough for a margin: what she did stands open beside the answer it led to, and nothing is folded. */
+@container chat (min-width: 760px) {
+  .lys-lines { display: grid; grid-template-columns: 200px minmax(0, 1fr); column-gap: 24px; row-gap: 16px; align-content: start; }
+  .lys-lines > * { grid-column: 2; }
+  .lys-lines > .lys-steps { grid-column: 1; padding-top: 4px; }
+  .lys-steps ol { display: block; margin-left: 0; }
+  /* In the margin an act is its words, and what it was done to a line under them. */
+  .lys-act { grid-template-columns: 18px minmax(0, 1fr); }
+  .lys-act small { grid-column: 2; }
+  .lys-steps-sum { min-height: 0; padding: 0; background: none; color: var(--muted); pointer-events: none; }
+  .lys-steps-sum .icon { display: none; }
+}
+@container chat (max-width: 400px) {
+  /* A table has no room for its columns: a row stands as its cells, each with its column's name. */
+  .lys-table thead { display: none; }
+  .lys-table, .lys-table :is(tbody, tr, td) { display: block; }
+  .lys-table tr { padding: 6px 0; }
+  .lys-table td { padding: 0; }
+  .lys-table td::before { content: attr(data-label); color: var(--muted); }
+  .lys-msg.her .lys-bubble { font-size: 15.5px; }
+  .lys-msg.her .rich > p:first-child:not(:only-child) { font-size: 18px; }
+  .lys-rules ul { max-height: 26vh; }
+  .lys-controls .pill { padding-inline: 10px; }
+}
+/* Claude's last answer beside a session's terminal is a column as narrow, in a container of its own (app.css, .last-message-full): a table in it is set the same way. */
+@container panel (max-width: 560px) {
+  .lys-table thead { display: none; }
+  .lys-table, .lys-table :is(tbody, tr, td) { display: block; }
+  .lys-table tr { padding: 6px 0; }
+  .lys-table td { padding: 0; }
+  .lys-table td::before { content: attr(data-label); color: var(--muted); }
+}
+/* On the narrowest phones her own buttons are their words, in one row. */
+@container chat (max-width: 360px) { .lys-controls .pill .icon { display: none; } }
+/* On a phone a line that is being written has the row to itself, and the buttons the one under it: room for a sentence. Empty it is one row, and so is her line alone (below),
+   and so it is under a card of hers, which has the room first. */
+@container chat (max-width: 400px) {
+  .chat-pane:not([data-short]) .lys:not(:has(> .asked-here)) .lys-inputrow:has(textarea:not(:placeholder-shown)) { flex-wrap: wrap; }
+  .chat-pane:not([data-short]) .lys:not(:has(> .asked-here)) .lys-inputrow:has(textarea:not(:placeholder-shown)) textarea { order: -1; flex: 1 0 100%; }
+  .chat-pane:not([data-short]) .lys:not(:has(> .asked-here)) .lys-inputrow:has(textarea:not(:placeholder-shown)) .lys-mic { margin-right: auto; }
+  .chat-pane:not([data-short]) .lys:not(:has(> .asked-here)) .lys-inputrow:has(textarea:not(:placeholder-shown)):not(:has(.lys-mic)) :is(.lys-send, .lys-stop) { margin-left: auto; }
+}
+@container chat (max-width: 330px) {
+  /* The words have a line of their own, the buttons the one under it. */
+  .lys-inputrow { flex-wrap: wrap; }
+  .lys-inputrow textarea { order: -1; flex: 1 0 100%; max-height: 110px; }
+  .lys-off { order: -1; flex: 1 0 100%; }
+  .lys-inputrow .lys-mic { margin-right: auto; }
+  .lys-inputrow:not(:has(.lys-mic)) :is(.lys-send, .lys-stop) { margin-left: auto; }
+}
+/* Under the canvas the conversation may be a few lines high: her name's line gives way to them, and her state stays. */
+[data-split='foot'] .lys-top { padding-top: 0; }
+[data-split='foot'] .lys-who { display: flex; align-items: baseline; gap: 8px; }
+[data-split='foot'] .lys-who h2 { flex: none; max-width: 45%; font-size: 17px; }
+[data-split='foot'] .lys-status { min-width: 0; margin: 0; }
+/* At first on a phone, dragged down as far as it goes, or in a window too low for more, the conversation is her line alone (app/split.ts,
+   `short`): the screen is the map's. A tap on the line between the two, or a drag, opens the conversation over it; her address shows it
+   whole. Over her line stands only what cannot wait: why she is not there, what she waits for. Her state is under her face on the canvas. */
+[data-short] :is(.lys-top, .lys-tabs, .lys-reading, .lys-rules, .lys-away) { display: none; }
+/* What she answers while only her line is drawn stands over it as its words (chat.ts, plainText), seven lines of them at most: a tap opens the
+   conversation, where it is whole and what she offers can be pressed. It shares the foot of a phone with what waits, so it is bounded as her line is
+   (below): three lines over what is being written on a screen no higher than 720 px, and one where a note under the bar leaves still less. */
+.lys-said { flex: none; display: flex; align-items: flex-start; gap: 4px; padding: 0 4px 4px var(--inset); font-size: 13.5px; line-height: 1.45; }
+.lys-said-text { flex: 1; min-width: 0; padding: 3px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; white-space: pre-line; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 7; -webkit-box-orient: vertical; overflow-wrap: anywhere; cursor: pointer; }
+.lys-said-text:focus-visible { outline: 2px solid var(--lys-teal); outline-offset: 3px; border-radius: var(--r-1); }
+.lys-said .icon-btn { flex: none; }
+/* An answer nobody asked for, or that this page cannot place, is not laid over her line: one line says that it is there, and leads to it. */
+.lys-news { align-items: center; }
+.lys-news .lys-said-text { display: flex; align-items: center; gap: 8px; color: var(--lys-teal); }
+.lys-news .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--lys-teal); }
+/* Under her words it takes a row of its own: those give it more than its height, so that what waits over her line has no less room than without it.
+   It weighs no more than the rule it changes (:where): where a low window, a line being written or a notice leave her words less, below, they still do. */
+:where(.lys:has(.lys-news) .lys-said:not(.lys-news, .lys-going)) .lys-said-text { -webkit-line-clamp: 3; }
+/* What the owner sent from her line, until she has taken it: one line, as her line is theirs to write the next in. What she read as Fleet's instead
+   is said in its place, and leads to the conversation, where it is sent as the owner's. */
+.lys-going { align-items: center; gap: 8px; padding-block: 2px 6px; color: var(--muted); }
+.lys-going .ellipsis { flex: 1; min-width: 0; }
+.lys-fleets .lys-said-text { display: flex; align-items: center; gap: 8px; color: var(--warn); white-space: nowrap; }
+@media (max-height: 720px) { .lys:has(textarea:not(:placeholder-shown)) .lys-said-text { -webkit-line-clamp: 3; } }
+[data-short] .lys-panel { min-height: 0; overflow-y: auto; }
+[data-short] .lys-composer { padding: 0 10px 10px; }
+[data-short] .lys-wake { padding: 4px var(--inset) 6px; gap: 8px; justify-content: flex-start; }
+[data-short] .lys-wake h2 { font-size: 18px; }
+/* What she is, what her state means and giving her conversation up wait until the conversation is opened: in the place of her line stand that she is not
+   there, or why she cannot wake, whole, and what to do about it, in one row (the map has the rest of a small phone). */
+[data-short] :is(.lys-wake-about, .lys-wake > p:not(.callout)) { display: none; }
+[data-short] .lys-wake { flex-direction: row; flex-wrap: wrap; align-items: center; }
+[data-short] .lys-wake > h2 { flex: 1 1 0; min-width: 0; }
+[data-short] .lys-wake > .error { order: 1; flex: 1 0 100%; }
+[data-short] .lys-wake > p.callout { flex: 1 1 0; min-width: 0; margin: 0; padding: 0; border: 0; background: none; font-size: 12.5px; line-height: 1.25; }
+[data-short] .lys-wake .lys-fresh { display: none; }
+[data-short] .lys-wake .btn-big { padding: 8px 12px; font-size: inherit; }
+/* What she waits for is one row over her line: the words, and a button of two lines beside them. Two rows of what is written stay under it. */
+[data-short] .lys-gate { margin: 0 10px 6px; padding: 4px 10px; gap: 8px; font-size: 12.5px; line-height: 1.25; }
+[data-short] .lys-gate > svg { display: none; }
+[data-short] .lys-gate .btn { flex: none; max-width: 8em; padding-inline: 10px; line-height: 1.15; white-space: normal; }
+[data-short] .lys:has(.lys-gate) textarea { max-height: calc(2lh + 11px); }
+/* Where the notice holds the answer itself (her folder check) the line that takes nothing says why no second time: the notice stands in its place, as high as her line. */
+[data-short] .lys:has(.lys-gate):has(span.lys-off) .lys-composer { display: none; }
+[data-short] .lys:has(.lys-gate):has(span.lys-off) .lys-gate { margin-bottom: 10px; }
+/* One row, however narrow: the picture and the sticker wait until the conversation is opened. */
+@container chat (max-width: 400px) { [data-short] .lys-inputrow > :is([aria-label='Attach a picture'], [aria-label='Stickers']) { display: none; } }
+[data-short] .lys-inputrow { flex-wrap: nowrap; }
+[data-short] .lys-inputrow textarea { order: 0; flex: 1 1 0; }
+[data-short] .lys-inputrow .lys-mic { margin-right: 0; }
+/* Her line alone shares the foot of the screen with what waits, folded over it (mission/mission.css, .mission-foot), so it is bounded: what is
+   written there is at most five rows and why words came back four and a half lines, which scroll. Where the screen is short, or a note stands
+   under the bar (app/shell.css, .hud-notes), two rows and two and a half lines. On a screen held on its side why has the width: five and a half. */
+[data-short] .lys-inputrow textarea { max-height: 120px; }
+[data-short] .lys-composer > .error { max-height: 4.5lh; }
+/* In a window no higher than a phone on its side her words take their room from the map: three lines of them, and a tap shows the rest. While
+   the owner writes it is one line, over as many rows of theirs as the window has left; and why the line is off, or why words came back, stands
+   there in their place. */
+@media (max-height: 480px) {
+  .lys-said-text { -webkit-line-clamp: 3; }
+  .lys:has(textarea:not(:placeholder-shown)) .lys-said { align-items: center; padding-block: 0; }
+  .lys:has(textarea:not(:placeholder-shown)) .lys-said-text { padding: 0; line-height: 44px; -webkit-line-clamp: 1; }
+  [data-short] .lys-inputrow textarea { max-height: min(120px, 100vh - 210px); max-height: min(120px, 100dvh - 210px); }
+  [data-short] .lys:has(.lys-gate, .lys-composer > .error) .lys-said { display: none; }
+}
+@media (max-height: 640px) {
+  /* Under a note, why words came back stands in the place of her words: what waits keeps its room over her line. */
+  body:has(.hud-notes > .hud-note) [data-short] .lys:has(.lys-composer > .error) .lys-said { display: none; }
+  body:has(.hud-notes > .hud-note) [data-short] .lys-composer:has(> .error) textarea { max-height: calc(2lh + 11px); }
+}
+@media (max-height: 560px) {
+  body:has(.hud-notes > .hud-note + .hud-note) .lys-said { align-items: center; padding-block: 0; }
+  body:has(.hud-notes > .hud-note + .hud-note) .lys-said-text { padding: 0; line-height: 44px; -webkit-line-clamp: 1; }
+  body:has(.hud-notes > .hud-note + .hud-note) [data-short] textarea { max-height: calc(2lh + 11px); }
+  body:has(.hud-notes > .hud-note + .hud-note) [data-short] .lys-composer > .error { max-height: 2.5lh; }
+}
+@media (max-height: 500px) {
+  body:has(.hud-notes > .hud-note) .lys-said { align-items: center; padding-block: 0; }
+  body:has(.hud-notes > .hud-note) .lys-said-text { padding: 0; line-height: 44px; -webkit-line-clamp: 1; }
+  [data-short] .lys-composer:has(> .error) textarea, body:has(.hud-notes > .hud-note) [data-short] textarea { max-height: calc(2lh + 11px); }
+  [data-short] .lys-composer > .error { max-height: 2.5lh; }
+}
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) { [data-short] .lys-composer > .error { max-height: 5.5lh; } }
+/* ---- what she asked on a decision card (decisions/AskedHere.tsx): first in her conversation, one at a time (H-21). The card takes no more than `--most` of the
+   conversation's height (`cqh`: app/shell.css makes the pane a container of its size): then its words scroll, and what the yes is to, how it is undone and its
+   answers stand under them (decisions.css); where even those have no room, the card scrolls as a whole. It gives no room to the rule under it: what has none
+   for both scrolls, with the question first. Beside the canvas the conversation keeps the room lysica.css leaves it. ---- */
+.lys > .asked-here { --most: min(60cqh, 100cqh - 260px); }
+.lys > .asked-here > .decision { flex: none; width: 100%; scroll-margin-top: 6px; /* brought into sight (sight.ts), it stands clear of the pane's edge */ }
+.lys > .asked-here > .decision-card { max-height: var(--most); overflow: hidden auto; }
+@container chat (min-width: 861px) {
+  .lys > .asked-here > .decision { max-width: 640px; }
+  .lys > .asked-here .decision-options .btn { flex-basis: 140px; /* the answers in as few rows as they fit in */ }
+}
+/* The whole width, as on the tray's sheet: with long words the answers under them need every line. */
+@container chat (max-width: 860px) { .lys > .asked-here :is(.decision-yes, .decision-undo) { grid-column: 1 / -1; } }
+/* A short phone, while she asks: the line to her and the space around the conversation go at once; the conversation shrinks
+   next, down to nothing; only then do a command's own words scroll, and last the question as a whole. */
+@media (max-height: 800px) { @container chat (max-width: 560px) {
+  .lys-ask { max-height: none; }
+  .lys-panel:has(.lys-ask) .lys-thread { padding-block: 0; }
+  /* For what the yes that stops the asking allows, her name's line goes too: the question says who asks, and that she waits. */
+  .lys:has(.asked-lasting) .lys-top { display: none; }
+  .lys-ask:has(> .asked-lasting) { gap: 6px; padding-block: 8px; }
+  /* Beside the canvas a card of hers says who asks too: her name's line goes, the card has what it needs, up to the conversation's height, and the conversation
+     under it shrinks to nothing before her line does (what then has no room scrolls as one, lysica.css). */
+  [data-split='side'] .lys:has(> .asked-here) .lys-top { display: none; }
+  [data-split='side'] .lys > .asked-here { --most: 100cqh; flex: none; max-height: none; overflow: visible; }
+  [data-split='side'] .lys:has(> .asked-here) .lys-panel { flex: 1 1 0px; min-height: auto; }
+  [data-split='side'] .lys:has(> .asked-here) .lys-reading { flex: 1 1 0px; }
+  [data-split='side'] .lys:has(> .asked-here) .lys-thread { padding-block: 0; }
+} }
+/* Under the canvas there is no room for both: the conversation scrolls as one, as a worker's page does. What she asks is at its top, with what it needs up to
+   the conversation's height, and all that is under it (`.lys-rest`: her name, the tabs, the conversation with her line) is a swipe away, exactly as high as the
+   pane: who swipes past the question has her conversation as it always is, and who writes in her line has it in sight with her state over it, which names the
+   question. The conversation stands at its end, scrolls by itself however long it is, and a swipe goes on to the page where it has no more to show. In a window
+   lower than 20rem it keeps that. */
+.lys-rest { display: contents; }
+[data-split='foot'] .lys > .asked-here { --most: calc(100cqh - 20px); flex: none; max-height: none; overflow: visible; /* the pane, less the line it is dragged by (app/shell.css) */ }
+[data-split='foot'] .lys:has(> .asked-here) > .lys-rest { display: flex; flex-direction: column; flex: none; height: max(20rem, 100cqh - 20px); }
+[data-split='foot'] .lys:has(> .asked-here) .lys-panel { flex: 1 1 0px; }
+/* Her state changes its words by itself, and stands in the middle of its row: the browser holds what is read to something that does not move (scroll anchoring).
+   It stands 2 px under the head of what is under the question: where the conversation is scrolled to its end, a part of a pixel of that is cut. */
+[data-split='foot'] .lys:has(> .asked-here) .lys-top { overflow-anchor: none; padding-top: 2px; }
+[data-split='foot'] .lys:has(> .asked-here) :is(.lys-thread, .lys-shelf) { overscroll-behavior: auto; } /* kit/tokens.css keeps a swipe in what scrolls */
+/* A conversation as high as an upright phone's page (a window over 800 px, at her address): what she asks has at most half of it, and the conversation with the
+   line to her the rest: the line stays in sight. */
+@container chat (min-height: 737px) {
+  [data-split='foot'] .lys > .asked-here { --most: calc(50cqh - 11px); max-height: var(--most); overflow: hidden auto; /* half of what is under the line it is dragged by */ }
+  [data-split='foot'] .lys:has(> .asked-here) > .lys-rest { display: contents; }
+  /* What she wants to be allowed meanwhile, in her terminal, is as whole under it as without it, with all of its answers: her panel is as high as that needs. */
+  [data-split='foot'] .lys:has(> .asked-here) .lys-panel:has(.lys-ask) { flex: 1 0 auto; }
+  [data-split='foot'] .lys:has(> .asked-here) .lys-ask:not(:has(> .asked-lasting, .asked-lines.open)) { max-height: 60cqh; }
+  [data-split='foot'] .lys:has(> .asked-here) .lys-panel:has(.lys-ask) .lys-reading { flex-basis: 3rem; }
+}
+/* A short screen, while words are back in the line to her: why is read there before the conversation is, and more than two lines of the
+   words scroll. So too while she waits at a question in her terminal: why, and two lines of what the owner wrote, are in sight; the buttons
+   take nothing then and give way, but for the one that closes the stickers. */
+@media (max-height: 800px) {
+  .lys-panel:has(.lys-composer > .error, button.lys-off) .lys-thread { padding-block: 0; }
+  .lys-panel .lys-composer:has(> .error) { padding-block: 4px 6px; }
+  .lys-panel .lys-composer:has(> .error) textarea, .lys-panel .lys-inputrow:has(button.lys-off) textarea { max-height: 66px; }
+  .lys-panel .lys-inputrow:has(button.lys-off) > :is(.lys-mic:not(.busy), .icon-btn:not(.on), .lys-send) { display: none; }
+}
+/* A low window (a phone on its side, two apps on one screen), where the conversation is open at her address: her name's line and the
+   tabs are close. Her name's line gives way while her line needs its room: why it takes nothing, why words came back, what she asks, or a
+   note under the bar (app/shell.css, .hud-notes), which takes its height from the conversation. The tabs stay, for her rules and her studio
+   are behind them, but under such a note while her line needs the room for why it takes nothing, why words came back or what she asks.
+   The conversation itself shrinks to nothing before her line does. A card of hers is whole there, and the conversation and her line a swipe
+   under it (above), with her name's row, whose state names the question. */
+@media (max-height: 480px) {
+  [data-split='foot'] .lys-top { padding-block: 2px 0; }
+  [data-split='foot'] .lys-tabs { padding-block: 2px; }
+  [data-split='foot'] .lys-composer { padding: 6px 8px; }
+  [data-split='foot'] .lys-panel { min-height: 0; }
+  [data-split='foot'] .lys:has(button.lys-off, .lys-composer > .error, .lys-gate, .lys-ask) .lys-top, body:has(.hud-notes > .hud-note) [data-split='foot'] .lys-top { display: none; }
+  body:has(.hud-notes > .hud-note) [data-split='foot'] .lys:has(button.lys-off, .lys-composer > .error, .lys-ask) .lys-tabs { display: none; }
+}
+/* On the shortest upright phones two lines of what is being written stand there, or Send is past the conversation's foot. */
+@media (max-height: 640px) { @container chat (max-width: 560px) { .chat-pane:not([data-short]) .lys-panel .lys-inputrow textarea { max-height: 66px; } } }
+/* So it is over the canvas in a conversation no higher than holds her name's row, the tabs and her line, on any phone: a tap opened it that high, or it gives
+   way to a question folded over it (app/split.ts, `capped`). Her state is one line there: a second one would put Send past the foot. */
+@container chat (max-height: 340px) {
+  [data-split='foot'] .chat-pane:not([data-full]) .lys-panel .lys-inputrow textarea { max-height: 66px; }
+  [data-split='foot'] .chat-pane:not([data-full]) .lys-status { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+  [data-split='foot'] .chat-pane:not([data-full]) .lys-status .dot { display: inline-block; margin-right: 7px; vertical-align: 1px; }
+}

@@ -1,15 +1,17 @@
-// The conversation with Lysica: the owner's words on the right, hers on the left with her portrait, what she did in
-// between as a trail of small chips (orders, workers started, pictures painted), pictures from her studio inline, and
+// The conversation with Lysica, set like a letter: the owner's words marked by a line at their side, hers as plain prose with
+// no box around them, what she did in between folded into one line of steps (orders, workers started, pictures painted), the
+// elements she draws (elements/), pictures from her studio inline, and
 // the sticker code picks for a reply (never the model, mood.ts). Markdown is rendered from blocks (chat.ts) into
 // elements: no HTML from a reply ever reaches the page. What she writes may repeat what others wrote to her, so a link
 // says the host it goes to unless its own words are that address.
-import { Component, Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { named, type LysicaManifest } from '../data/index.ts';
-import { AnswerButton, Host, Icon, PageLink, saysHost, useLost, useQuestion, whenText } from '../kit/index.ts';
+import { AnswerButton, Icon, Inl, PageLink, useLost, useQuestion, whenText, type Question } from '../kit/index.ts';
 import { ArtImage, Portrait } from './Avatar.tsx';
 import type { ActIcon } from './asked.ts';
-import { blocks, isPrompt, type Inline, type Pending, type ThreadItem } from './chat.ts';
+import { answerable, blocks, isPrompt, offers, type Pending, type ThreadItem } from './chat.ts';
+import { ElementView } from './elements/index.ts';
 import { threadNote, type HistoryLoad } from './her.ts';
 import { stickerFor } from './mood.ts';
 
@@ -17,16 +19,6 @@ import { stickerFor } from './mood.ts';
 const SENT_BY = { note: 'A note from Fleet', hers: 'She sent this herself', unsigned: 'Not from your message box; who sent it is not known' } as const;
 
 const ACT_GLYPH: Record<ActIcon, string> = { fleet: '☾', spawn: '⚔', order: '➤', wait: '⧗', read: '◉', stop: '■', swap: '⇄', paint: '✎', look: '◎', search: '⌕', tool: '✦' };
-
-function Inl({ parts }: { parts: Inline[] }) {
-  return <>{parts.map((p, i) => {
-    if (p.t === 'b') return <b key={i}>{p.v}</b>;
-    if (p.t === 'i') return <em key={i}>{p.v}</em>;
-    if (p.t === 'code') return <code key={i}>{p.v}</code>;
-    if (p.t === 'link') return <a key={i} href={p.href} target="_blank" rel="noopener noreferrer">{p.v}{!saysHost(p.v, p.href) && <Host href={p.href} />}</a>;
-    return <Fragment key={i}>{p.v}</Fragment>;
-  })}</>;
-}
 
 /** A sticker by id. `lively`: the one code picked for her reply plays its animated version when there is one. */
 function Sticker({ manifest, id, lively = false }: { manifest: LysicaManifest | null; id: string; lively?: boolean }) {
@@ -36,8 +28,11 @@ function Sticker({ manifest, id, lively = false }: { manifest: LysicaManifest | 
   return <ArtImage manifest={manifest} file={s.file} className="lys-sticker" alt={s.caption} title={s.caption} data-testid="lys-sticker" data-sticker={id} draggable={false} />;
 }
 
-export function Rich({ text, manifest }: { text: string; manifest: LysicaManifest | null }) {
-  return <>{blocks(text).map((b, i) => {
+/** `onSay`: sends words to her as the owner, for the choices she offers at the end of a reply that quotes nothing (chat.ts, offers); without it, or anywhere else, they are a plain list. */
+export function Rich({ text, manifest, onSay }: { text: string; manifest: LysicaManifest | null; onSay?: (text: string) => void }) {
+  const all = blocks(text), say = offers(all, text) ? onSay : undefined;
+  return <>{all.map((b, i) => {
+    if (b.t === 'el') return <ElementView key={i} el={b.el} onSay={i === all.length - 1 ? say : undefined} />;
     if (b.t === 'p') return <p key={i}><Inl parts={b.inl} /></p>;
     if (b.t === 'head') return <p key={i} className="lys-head" role="heading" aria-level={3}><Inl parts={b.inl} /></p>;
     if (b.t === 'quote') return <blockquote key={i}><Inl parts={b.inl} /></blockquote>;
@@ -46,7 +41,7 @@ export function Rich({ text, manifest }: { text: string; manifest: LysicaManifes
       return b.t === 'ul' ? <ul key={i}>{items}</ul> : <ol key={i} start={b.start}>{items}</ol>;
     }
     if (b.t === 'table') {
-      // On a narrow panel each cell says its column's name before it (panel.css), so a row reads without its head.
+      // In a narrow conversation each cell says its column's name before it (pane.css), so a row reads without its head.
       const label = (k: number) => (b.head[k] ?? []).map((p) => p.v).join('');
       return (
         <table key={i} className="lys-table">
@@ -79,6 +74,26 @@ export function rows(items: ThreadItem[]): Row[] {
   return out;
 }
 
+/** How long what she did took, in the owner's words: nothing for what one moment held. */
+export function took(acts: readonly { at: string }[]): string {
+  const min = Math.round((Date.parse(acts.at(-1)!.at) - Date.parse(acts[0].at)) / 60_000);
+  return Number.isFinite(min) && min >= 1 ? `, ${min} min` : '';
+}
+
+/**
+ * What she did before she answered, as one line that says how much it was: the steps themselves open under it, and in a
+ * conversation wide enough for a margin they stand there, beside the answer they led to (lysica.css).
+ */
+function Steps({ own, acts }: { own: (e: HTMLElement | null) => void; acts: Extract<ThreadItem, { kind: 'act' }>[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div ref={own} className={`lys-steps${open ? ' open' : ''}`} data-testid="lys-trail">
+      <button className="lys-steps-sum" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="lys-steps">{acts.length === 1 ? acts[0].label : `${acts.length} steps`}{took(acts)}<Icon name="chevron" size={13} /></button>
+      <ol>{acts.map((a) => <li key={a.id} className={`lys-act act-${a.icon}`} title={a.detail || a.tool}><i aria-hidden="true">{ACT_GLYPH[a.icon]}</i><span>{a.label}</span>{a.detail ? <small>{a.detail}</small> : null}</li>)}</ol>
+    </div>
+  );
+}
+
 /** When it was said, as the owner would say it, with the exact moment under the pointer. */
 const Said = ({ at }: { at: string }) => <time title={at && new Date(at).toLocaleString()}>{whenText(at)}</time>;
 
@@ -86,7 +101,7 @@ const Said = ({ at }: { at: string }) => <time title={at && new Date(at).toLocal
  * What she asks to use, whole, and the owner's answers. It stands under the conversation, not
  * in it: what her helpers do meanwhile comes into the list and scrolls it, and would hold the answers for as long as they work.
  */
-function Asks({ q }: { q: NonNullable<ReturnType<typeof useQuestion>> }) {
+export function Asks({ q }: { q: Question }) {
   return (
     <div className={`lys-ask${q.gone ? ' gone' : ''}`} data-testid={q.gone ? undefined : 'lys-permission'}>
       <div><b>{named('Lysica wants permission')}</b>{q.asked?.tool && <> for <code>{q.asked.tool}</code></>}</div>
@@ -128,8 +143,10 @@ const first = (f: Fresh, next: Fresh): boolean => (f.hers === next.hers ? (f.to 
  * What comes in above what they read, or goes from there, moves nobody: what stood a third down the view, at the end the last line, or the
  * nearest to it that is still there, is put back where it was. Chromium does not do that itself for lines that come in with a motion, and another browser may never do.
  * It is as high as it is only once its pictures and stickers are there, which come after the words: where it stood it is held.
+ * Folded to her line it is not drawn (`drawn`, pane.css) and nobody reads it: nothing is measured or moved, and drawn again it opens at what she answered
+ * or the owner sent meanwhile, as a page does, else where it was left.
  */
-function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | null, mine: number, rest: string) {
+function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | null, mine: number, rest: string, drawn: boolean) {
   const box = useRef<HTMLDivElement>(null), lines = useRef<HTMLDivElement>(null), at = useRef(new Map<number, HTMLElement>());
   const was = useRef<{ history: HistoryLoad; ids: ReadonlySet<number>; mine: number; height: number; view: number } | null>(null);
   /** Before what comes is drawn: how far it was scrolled, whether that is its end, and what was in view, each with where it stood, what is being read first. */
@@ -140,6 +157,11 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
   /** What the last move went to, and how far down that was; null: nothing is held in place. */
   const stood = useRef<{ to: number | null; top: number } | null>(null);
   const frame = useRef(0), [fresh, setFresh] = useState<Fresh | null>(null);
+  /** Where it stands, as last looked at while it was drawn (a box that is not says 0), and, while it is not, where it was left: `news`, she answered or the
+   *  owner sent something meanwhile, or it was never drawn yet; `lines`, what was in view then with where it stood, for what comes in above meanwhile. */
+  const stand = useRef({ top: 0, end: true }), away = useRef<{ top: number; end: boolean; news: boolean; lines: [HTMLElement, number][] } | null>(null);
+  const live = useRef({ answer, drawn, empty: false });
+  live.current = { answer, drawn, empty: items.length === 0 && mine === 0 };
   const key = [items.length, items[0]?.id, items.at(-1)?.id, history, mine, rest].join(' ');
   /** How far down the first line of the answer `id` is, or the end when that shows all of it. */
   const place = (id: number | null): number => {
@@ -150,6 +172,7 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
     const b = box.current!, top = place(id), smooth = !opening && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     glide.current = smooth ? { to: id, until: Date.now() + GLIDE_MS, there: Math.abs(b.scrollTop - top) <= 2 } : null;
     stood.current = { to: id, top };
+    stand.current = { top, end: place(null) - top <= NEAR_PX };
     // What lies above where it goes, or under it, is still to be read; at the end all of it is.
     setFresh((f) => (f && f.to !== id && (f.above || (id !== null && (f.to ?? Infinity) > id)) ? f : null));
     if (smooth || Math.abs(b.scrollTop - top) >= 1) b.scrollTo({ top, behavior: smooth ? 'smooth' : 'instant' });
@@ -169,8 +192,31 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
       else go(g.to, true);
     });
   };
+  /** Whether it is not drawn just now: a move of the page's own ends there. */
+  const gone = (): boolean => {
+    if (live.current.drawn) return false;
+    if (!away.current) { away.current = { ...stand.current, news: false, lines: seen.current?.lines ?? [] }; glide.current = null; cancelAnimationFrame(frame.current); }
+    return true;
+  };
+  const back = () => {
+    const b = box.current!, left = away.current!;
+    away.current = null;
+    if (was.current) was.current = { ...was.current, height: b.scrollHeight, view: b.clientHeight };
+    if (live.current.empty) b.scrollTo({ top: left.top, behavior: 'instant' }); // what an empty one says is read from its beginning, or on from where it was left
+    else if (left.news) go(live.current.answer, true);
+    else if (left.end) go(null, true);
+    else {
+      // What came in above meanwhile moves nobody: the line that was read is where it stood.
+      const line = left.lines.find(([e]) => e.parentElement === lines.current), moved = line ? line[0].offsetTop - b.offsetTop - line[1] : 0;
+      if (stood.current) stood.current = { ...stood.current, top: stood.current.top + moved };
+      stand.current = { top: left.top + moved, end: false };
+      b.scrollTo({ top: left.top + moved, behavior: 'instant' });
+    }
+  };
   const grew = useRef(() => undefined as void);
   grew.current = () => {
+    if (gone()) return;
+    if (away.current) { back(); return; }
     const b = box.current!, then = was.current, held = stood.current;
     if (!then || (then.height === b.scrollHeight && then.view === b.clientHeight)) return;
     was.current = { ...then, height: b.scrollHeight, view: b.clientHeight };
@@ -194,11 +240,20 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
   };
   // Before the page is drawn, so that what came is gone to as what it is and not as mere growth.
   useLayoutEffect(() => {
-    const b = box.current!, then = was.current, from = seen.current ?? { top: b.scrollTop, end: false, lines: [] };
+    const folded = gone(), b = box.current!, then = was.current, from = seen.current ?? { top: b.scrollTop, end: false, lines: [] };
     seen.current = null;
     const came = then ? items.filter((i) => !then.ids.has(i.id)) : [];
     // Her first answer that is newer than all that was there: what comes in above is never gone to.
     const last = Math.max(0, ...(then?.ids ?? [])), now = came.find((i) => i.kind === 'her' && i.id > last)?.id ?? null;
+    // What the hub greeted with is read already while her earlier conversation is on its way: that this comes, does not, or is asked for once more moves only who is at the end.
+    const stage = then && then.history !== 'loading' && history !== 'loaded' ? then.history : history;
+    if (away.current) {
+      // Not drawn, or drawn again with this very change: what came is for when it is back.
+      if (!then || now !== null || mine > then.mine) away.current.news = true;
+      was.current = { history: stage, ids: new Set(items.map((i) => i.id)), mine: Math.max(mine, then?.mine ?? 0), height: then?.height ?? 0, view: then?.view ?? 0 };
+      if (!folded) back();
+      return;
+    }
     const under = moving();
     const line = from.lines.find(([e]) => e.parentElement === lines.current), moved = line ? line[0].offsetTop - b.offsetTop - line[1] : 0;
     if (moved) {
@@ -213,8 +268,6 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
       const next = { to: i?.id ?? null, hers: i?.kind === 'her', above: i !== undefined && isAbove(i, top) };
       setFresh((f) => (f && first(f, next) ? f : next));
     };
-    // What the hub greeted with is read already while her earlier conversation is on its way: that this comes, does not, or is asked for once more moves only who is at the end.
-    const stage = then && then.history !== 'loading' && history !== 'loaded' ? then.history : history;
     if (items.length === 0 && mine === 0) { /* what an empty one says is read from its beginning */ }
     else if (!then || (then.history !== stage && (!then.ids.size || from.end))) go(answer, true);
     else if (mine > then.mine) go(null);
@@ -228,6 +281,8 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
     } else if (told.length) unseen(told.find((i) => i.kind === 'her') ?? told.find((i) => isAbove(i, b.scrollTop)), b.scrollTop);
     was.current = { history: stage, ids: new Set(items.map((i) => i.id)), mine: Math.max(mine, then?.mine ?? 0), height: b.scrollHeight, view: b.clientHeight };
   }, [key]);
+  // After the above, which has taken what came with the same drawing.
+  useLayoutEffect(() => { if (!gone() && away.current) back(); }, [drawn]);
   return {
     box, lines, fresh, key, before, go: () => go(fresh?.to ?? null),
     /** The reader's own hand ends a move that is under way. */
@@ -236,17 +291,20 @@ function useReading(items: ThreadItem[], history: HistoryLoad, answer: number | 
     pressed: () => { glide.current = stood.current = null; },
     scrolled: () => {
       const b = box.current!, end = b.scrollHeight - b.scrollTop - b.clientHeight <= NEAR_PX;
+      if (!live.current.drawn) return;
       if (glide.current && Math.abs(b.scrollTop - stood.current!.top) <= 2) glide.current.there = true;
       // What came in above is seen once they are back up at it, not by reading on to the end, nor while the page itself moves on past it.
       const up = fresh?.above ? at.current.get(fresh.to!) : undefined, from = moving() ? stood.current!.top : b.scrollTop;
       if (fresh && (up ? up.offsetTop - b.offsetTop >= from : end)) setFresh(null);
       if (end) stood.current ??= { to: null, top: b.scrollTop };
+      const on = moving();
+      stand.current = on ? { top: stood.current!.top, end: on.to === null } : { top: b.scrollTop, end };
     },
     row: useCallback((id: number, e: HTMLElement | null) => { if (e) at.current.set(id, e); else at.current.delete(id); }, []),
   };
 }
 
-/** What she said last, unless the owner said something since: then that is where they left off. */
+/** What she said last, unless the owner said something since: then that is where they left off. Where the conversation opens. */
 function newestAnswer(items: ThreadItem[], pending: readonly Pending[]): number | null {
   const last = items.findLast((i) => i.kind === 'her' || i.kind === 'you');
   return last?.kind === 'her' && pending.length === 0 ? last.id : null;
@@ -256,14 +314,10 @@ function newestAnswer(items: ThreadItem[], pending: readonly Pending[]): number 
  * One line of the conversation. The page is drawn each second and at every event of any session; a line only when it, or the day, is
  * another one (`today`: a time names its day once that is over).
  */
-const Line = memo(function Line({ r, manifest, sid, sticker, row }: { r: Row; manifest: LysicaManifest | null; sid: string; sticker: string | undefined; row: (id: number, e: HTMLElement | null) => void; today: string }) {
+const Line = memo(function Line({ r, manifest, sid, sticker, row, onSay }: { r: Row; manifest: LysicaManifest | null; sid: string; sticker: string | undefined; row: (id: number, e: HTMLElement | null) => void; onSay?: (text: string) => void; today: string }) {
   const own = (e: HTMLElement | null) => row(r.id, e);
   const rest = <PageLink to={`/session/${encodeURIComponent(sid)}`}>her terminal</PageLink>;
-  if (r.kind === 'trail') return (
-    <div ref={own} className="lys-trail" data-testid="lys-trail">
-      {r.acts.map((a) => <span key={a.id} className={`lys-act act-${a.icon}`} title={a.detail || a.tool}><i>{ACT_GLYPH[a.icon]}</i>{a.label}{a.detail ? <small>{a.detail}</small> : null}</span>)}
-    </div>
-  );
+  if (r.kind === 'trail') return <Steps own={own} acts={r.acts} />;
   if (r.kind === 'you') return (
     <div ref={own} className="lys-msg you" data-testid="lys-you">
       <div className="lys-bubble rich"><Rich text={r.text} manifest={manifest} />{r.cut && <p className="muted small" data-testid="lys-you-cut">… she has all of it; the rest is in {rest}</p>}</div>
@@ -272,9 +326,8 @@ const Line = memo(function Line({ r, manifest, sid, sticker, row }: { r: Row; ma
   );
   if (r.kind === 'her') return (
     <div ref={own} className="lys-msg her" data-testid="lys-her">
-      <Portrait manifest={manifest} size={34} />
       <div className="lys-col">
-        <div className="lys-bubble rich"><Rich text={r.text} manifest={manifest} />{r.cut && <p className="muted small" data-testid="lys-cut">… her reply goes on in {rest}</p>}</div>
+        <div className="lys-bubble rich"><Rich text={r.text} manifest={manifest} onSay={onSay} />{r.cut && <p className="muted small" data-testid="lys-cut">… her reply goes on in {rest}</p>}</div>
         {sticker && <Sticker manifest={manifest} id={sticker} lively />}
         <Said at={r.at} />
       </div>
@@ -291,12 +344,20 @@ const Line = memo(function Line({ r, manifest, sid, sticker, row }: { r: Row; ma
   return <div ref={own} className="lys-note err" data-testid="lys-error">{r.text}</div>;
 });
 
-export function Thread({ items, pending, session, history, manifest, hears = false, onRetry, onResend }: {
+export function Thread({ items, pending, session, history, whole = history === 'loaded', manifest, hears = false, onRetry, onResend, onSay, asks = true, question, folded = false }: {
   /**
    * `history`: whether her earlier conversation has arrived (before that an empty thread is not an empty conversation). `pending`: what
    * the owner sent and she has not taken as theirs; `onResend` sends one she read inside a note of Fleet's again, in its place. `hears`: she can be spoken to from here.
    */
-  items: ThreadItem[]; pending: readonly Pending[]; session: SessionInfo; history: HistoryLoad; manifest: LysicaManifest | null; hears?: boolean; onRetry: () => void; onResend: (text: string) => void;
+  items: ThreadItem[]; pending: readonly Pending[]; session: SessionInfo; history: HistoryLoad; /** It is read, and joins what came since (her.ts, `gap`): what her newest words answer is on this page. */ whole?: boolean; manifest: LysicaManifest | null; hears?: boolean; onRetry: () => void; onResend: (text: string) => void;
+  /** Words the owner picked from what she offers (elements/), sent as theirs. */
+  onSay?: (text: string) => void;
+  /** Whether the permission she waits for is answered here (LysicaView). */
+  asks?: boolean;
+  /** That permission and its answers, where the view holds them for every tab: an answer given on one is given on all. Left out, the conversation asks for itself. */
+  question?: Question | null;
+  /** Only her line is drawn (LysicaView, `alone`): the conversation is there and not shown. */
+  folded?: boolean;
 }) {
   const available = useMemo(() => new Set((manifest?.stickers ?? []).map((s) => s.id)), [manifest]);
   const list = useMemo(() => rows(items), [items]);
@@ -317,13 +378,17 @@ export function Thread({ items, pending, session, history, manifest, hears = fal
   const busy = !lost && (session.state === 'busy' || session.state === 'spawning');
   const isEmpty = list.length + pending.length === 0;
   const note = threadNote(history, isEmpty, session.state, lost);
-  const q = useQuestion(session.state === 'awaiting-permission' ? session : null);
+  const own = useQuestion(question === undefined && session.state === 'awaiting-permission' ? session : null), q = question === undefined ? own : question;
   const today = new Date().toDateString();
   const last = list.at(-1), doing = last?.kind === 'trail' ? last.acts.at(-1)! : null;
-  const reading = useReading(items, history, newestAnswer(items, pending), pending.reduce((m, p) => Math.max(m, p.id), 0), `${session.state} ${q?.key ?? ''}`);
+  const answer = newestAnswer(items, pending);
+  /** What she offers is pressed under this one alone (chat.ts, answerable): a narrower rule than where the reader is taken to. */
+  const pressed = answerable(items, pending.length, !lost && session.state === 'idle', whole);
+  const reading = useReading(items, history, answer, pending.reduce((m, p) => Math.max(m, p.id), 0), `${session.state} ${q?.key ?? ''}`, !folded);
 
   return (
-    <Before on={reading.key} tell={reading.before}>
+    <Before on={`${reading.key} ${folded}`} tell={reading.before}>
+    <div className="lys-reading">
     <div ref={reading.box} className="lys-thread" data-testid="lys-thread" data-history={history} onScroll={reading.scrolled} onWheel={reading.hold} onTouchMove={reading.hold} onPointerDown={reading.hold} onKeyDown={reading.hold} onClick={reading.pressed}>
     <div ref={reading.lines} className="lys-lines">
       {note && (
@@ -331,10 +396,11 @@ export function Thread({ items, pending, session, history, manifest, hears = fal
           {isEmpty && <Portrait manifest={manifest} size={64} mood="happy" />}
           <p><b>{note.lead}</b> {note.rest}</p>
           {note.retry && <button className="btn btn-small" onClick={onRetry} data-testid="lys-history-retry">Try again</button>}
-          {note.tip && <p className="muted small" data-testid="lys-tip">Try: «Start a worker in my notes repo that summarizes this week's commits»{hears && ', or tap the moon and just talk'}.</p>}
+          {note.tip && <p className="muted small" data-testid="lys-tip">Try: «Start a worker in my notes repo that summarizes this week's commits»{hears && ', or press the talk button and just talk'}.</p>}
         </div>
       )}
-      {list.map((r) => <Line key={r.kind === 'trail' ? `t${r.id}` : r.id} r={r} manifest={manifest} sid={session.id} sticker={stickers.get(r.id)} row={reading.row} today={today} />)}
+      {/* What she offers to be answered with is of her newest words: under an older answer it is a plain list, and nothing is sent out of its place. */}
+      {list.map((r) => <Line key={r.kind === 'trail' ? `t${r.id}` : r.id} r={r} manifest={manifest} sid={session.id} sticker={stickers.get(r.id)} row={reading.row} onSay={r.id === pressed ? onSay : undefined} today={today} />)}
       {pending.map((p) => (p.read === 'fleets' ? (
         <div key={`p${p.id}`} className="lys-msg you pending fleets" data-testid="lys-read-as-fleets">
           <div className="lys-bubble rich"><Rich text={p.text} manifest={manifest} /></div>
@@ -353,7 +419,8 @@ export function Thread({ items, pending, session, history, manifest, hears = fal
     </div>
     </div>
     {reading.fresh && <button className="btn btn-small lys-new" onClick={reading.go} aria-label="Go to what is new" data-testid="lys-new"><Icon name={reading.fresh.above ? 'up' : 'down'} size={14} /> New</button>}
-    {q && <Asks key={q.key} q={q} />}
+    </div>
+    {q && asks && <Asks key={q.key} q={q} />}
     </Before>
   );
 }

@@ -92,7 +92,7 @@ test('H-12 AC-6 AC-2: a question of Claude Code\'s that reached the owner is a c
   expect((await read()).week.asked).toBe(was.asked + 1);
 });
 
-test('H-12 AC-3: the canvas says this week\'s numbers beside last week\'s in one line, whole and under the dock, also on a phone', async ({ page }) => {
+test('H-12 AC-3: the canvas says this week\'s numbers beside last week\'s in one line, whole and clear of her conversation, also on a phone', async ({ page }) => {
   await login(page, fleet);
   const line = page.getByTestId('week'), { week, before } = await read();
   await expect(line.getByTestId('week-asked')).toHaveText(`${week.asked} (${before.asked}) asked`);
@@ -101,20 +101,23 @@ test('H-12 AC-3: the canvas says this week\'s numbers beside last week\'s in one
   const full = { ...week, seconds: 35_940, asked: 138, answered: 127, acts: 512, uncarded: 423 };
   await page.route('**/api/measure', (r) => (r.request().method() === 'GET' ? r.fulfill({ json: { week: full, before: full } }) : r.continue()));
   await page.reload();
-  for (const [width, height] of [[1440, 900], [1001, 700], [800, 1100], [390, 844], [360, 780], [844, 390]]) {
+  // `whole`: the canvas has the width for every word. Beside her conversation it has less than the window (ADR-039): on a small
+  // laptop and a tablet the line says what a phone's says, and is neither cut nor set in letters too small to read.
+  for (const [width, height, whole] of [[1440, 900, true], [1001, 700, false], [800, 1100, false], [390, 844, false], [360, 780, false], [844, 390, true]] as const) {
     await page.setViewportSize({ width, height });
     // The line fits itself as the window's size changes, which the page hears of with its next frame.
     await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
     await expect(line.getByTestId('week-looked')).toHaveText(/^9h 59m \((last )?9h 59m\)/, { useInnerText: true });
-    expect.soft(await line.getByTestId('week-acts').innerText(), `${width}x${height}`).toBe(width > 700 ? '423 (423) commander acts, no card' : '423 (423) no card');
-    if (width > 1000) expect.soft(await line.innerText(), 'whole where there is room').toContain('(last 9h 59m)');
+    expect.soft(await line.getByTestId('week-acts').innerText(), `${width}x${height}`).toBe(whole ? '423 (423) commander acts, no card' : '423 (423) no card');
+    if (whole && width > 1000) expect.soft(await line.innerText(), 'whole where there is room').toContain('(last 9h 59m)');
+    // `reached`: a mouse on the line reads its figures in words, also right over her conversation: only a finger finds the line that is dragged by in more than it shows.
     const at = await line.evaluate((e) => {
-      const b = e.getBoundingClientRect(), dock = document.querySelector('.lys-dock-row')!.getBoundingClientRect();
+      const b = e.getBoundingClientRect(), dock = document.querySelector('.chat-pane')!.getBoundingClientRect();
       const mark = document.querySelector('.react-flow__attribution a')!, m = mark.getBoundingClientRect(), over = (r: DOMRect) => m.left < r.right && m.right > r.left && m.top < r.bottom && m.bottom > r.top;
-      return { cut: e.scrollWidth - e.clientWidth, small: parseFloat(getComputedStyle(e).fontSize) < 9, lines: new Set([...e.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width).map((r) => Math.round(r.top))).size, inside: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, clear: b.top >= dock.bottom - 0.5,
+      return { cut: e.scrollWidth - e.clientWidth, small: parseFloat(getComputedStyle(e).fontSize) < 9, lines: new Set([...e.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width).map((r) => Math.round(r.top))).size, reached: e.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)), inside: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, clear: b.right <= dock.left + 0.5 || b.bottom <= dock.top + 0.5,
         mark: (mark as HTMLElement).innerText, markSeen: m.left >= -1 && m.bottom <= innerHeight + 1 && mark.checkVisibility(), overMark: over(b) || over(dock) };
     });
-    expect.soft(at, `${width}x${height}`).toEqual({ cut: 0, small: false, lines: 1, inside: true, clear: true, mark: 'React Flow', markSeen: true, overMark: false });
+    expect.soft(at, `${width}x${height}`).toEqual({ cut: 0, small: false, lines: 1, reached: true, inside: true, clear: true, mark: 'React Flow', markSeen: true, overMark: false });
   }
   await openPanel(page, 'list');
   await expect(line).toHaveCount(0);

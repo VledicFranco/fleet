@@ -27,8 +27,8 @@ export const scrolls: Array<{ what: string | undefined; top: number | undefined 
 
 const LINE = 20;
 
-/** The words of what the page scrolled into view, oldest first. */
-export const brought: string[] = [];
+/** The words of what the page scrolled into view, oldest first; and the classes of each, for what says nothing in words (a line of buttons with icons). */
+export const brought: string[] = [], broughtAs: string[] = [];
 
 class Node {
   childNodes: Node[] = [];
@@ -87,7 +87,7 @@ class Node {
   scrollTo(to: { top?: number }) { scrolls.push({ what: this.attributes.class, top: to.top }); }
   focus() { /* nobody is at the keyboard */ }
   select() { /* as above */ }
-  scrollIntoView() { brought.push(this.textContent); }
+  scrollIntoView() { brought.push(this.textContent); broughtAs.push(this.attributes.class ?? ''); }
   getBoundingClientRect() {
     let top = this.offsetTop;
     for (let at = this.parentNode; at; at = at.parentNode) top -= at.scrollTop;
@@ -130,6 +130,9 @@ put('document', page);
 put('location', { hash: '#/', protocol: 'http:', host: 'hub.test', replace: () => undefined });
 put('history', { state: {}, replaceState: () => undefined, pushState: () => undefined, back: () => undefined });
 put('HTMLIFrameElement', class {});
+/** Whether what the page draws is in sight: a test lays a page over it (`sight.hidden = true`), as the stylesheet does in a browser. */
+export const sight = { hidden: false };
+put('getComputedStyle', () => ({ visibility: sight.hidden ? 'hidden' : 'visible' }));
 const onWindow = new Map<string, Set<(e: object) => void>>();
 put('addEventListener', (what: string, fn: (e: object) => void) => { onWindow.set(what, (onWindow.get(what) ?? new Set()).add(fn)); });
 /** What the browser tells the whole page: a finger that goes down or up, wherever it is. */
@@ -239,13 +242,14 @@ export function newPage(): void {
   mock.timers.reset();
   mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 0 });
   kept.clear();
+  sight.hidden = false;
   hub.clear();
   // As a hub from before it: a test of that list says what it holds.
   hub.set('/api/idle/page', () => { throw refusal('no such endpoint', 404); });
   drawing.clear();
   calls.length = 0;
   scrolls.length = 0;
-  brought.length = 0;
+  brought.length = broughtAs.length = 0;
   for (const { id } of ui.get().toasts) ui.dismiss(id);
 }
 
@@ -266,6 +270,8 @@ export interface Drawn {
   text(testId: string): string | null;
   /** How far down the page it stands: from the top of the list that scrolls it, too, however far that is scrolled. */
   down(testId: string): number;
+  /** How high it is, with all that is in it. */
+  tall(testId: string): number;
   /** What React gave it: its value, its title, whether it is off. */
   props(testId: string): Record<string, unknown>;
   /** Calls its handler: nothing when it is not there or is off. */
@@ -287,7 +293,7 @@ export async function draw(view: ReactNode): Promise<Drawn> {
   const fire = (id: string, on: string, event: object = {}) => act(async () => { const p = propsOf(find(id)); if (!p.disabled) (p[on] as ((e: object) => void) | undefined)?.(event); });
   await show(view);
   return {
-    show, text: (id) => find(id)?.textContent ?? null, down: (id) => find(id)!.offsetTop, props: (id) => propsOf(find(id)), fire, tap: (id) => fire(id, 'onClick'),
+    show, text: (id) => find(id)?.textContent ?? null, down: (id) => find(id)!.offsetTop, tall: (id) => find(id)!.tall, props: (id) => propsOf(find(id)), fire, tap: (id) => fire(id, 'onClick'),
     lay: (id, where, told = true) => act(async () => { Object.assign(find(id)!, where); if (told) for (const fn of [...watching]) fn(); }),
     focus: (id) => act(async () => {
       const was = page.activeElement!, gone = propsOf(was)?.onBlur as (() => void) | undefined;

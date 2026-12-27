@@ -1,13 +1,13 @@
 // Mission control, the page itself (ADR-017, UX.md rules 1 and 13): the canvas over the whole screen, and on it only what
 // must stay in reach wherever the canvas is: the state of everything in one line, what needs the owner (while no panel is
-// open), the line to talk to Lysica, and the camera. Every other page is a panel over it (app/Panel.tsx); the canvas makes
-// room for a narrow one.
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
+// open) and the camera. The conversation with Lysica stands beside it, or under it on a phone (app/Chat.tsx), and every other
+// page is a panel over it (app/Panel.tsx); the canvas keeps clear of the conversation and of a narrow panel.
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
 import type { TaskInfo } from '@fleet/protocol';
 import { useCommander, useLocal } from '../data/index.ts';
 import { answerWaits, askedBy, closePanel, navigate, sessionPath, useActiveTasks, useFleet, useFull, useLost, useMedia, useSteady, useTick, type Tone } from '../kit/index.ts';
 import { Decisions, decisions, waitingCount } from '../decisions/index.ts';
-import { ChooseCommander, Dock, LysicaFace, useLysica } from '../lysica/index.ts';
+import { ChooseCommander, LysicaFace, useLysica } from '../lysica/index.ts';
 import { Week } from '../measure/index.ts';
 import { mend, openLink, press } from '../plugins/index.ts';
 import { Canvas, type CanvasHandle } from './Canvas.tsx';
@@ -17,16 +17,25 @@ import { countTones, liveOf, onAccount, sceneOf, tiesOf } from './scene.ts';
 import { usePlaces } from './places.ts';
 import { NoComputers, Onboarding } from './Setup.tsx';
 import { bring, OpenTask } from './ask.ts';
-import { useDockMore, useDrawn, useSheet } from './sheet.ts';
+import { rightRoom, useDrawn, useLacks, useSheet } from './sheet.ts';
 import { Controls, Status } from './Status.tsx';
 
 /** What the page's own controls cover, in pixels: the stylesheet draws them to it (mission.css, app.css). */
-const BAR = 64, DOCK = 88, EDGE = 20, TRAY = 368, SIDE_PANEL = 472;
+const BAR = 64, EDGE = 20, TRAY = 352, SIDE_PANEL = 456;
+/** In a low window the count of what waits and the camera's button stand on one last line over the conversation (mission.css): the canvas ends above it. */
+const LAST = 68;
+/** Over the conversation under the canvas, with no sheet between: the owner's week, one line of 13 px (measure/measure.css), and a little over it. With her line alone, while she cannot wake, that leaves the canvas what the dock left it (88 px): ten less and a small phone's map no longer fits (layout.ts, viewOf). */
+const OVER = 17;
+/** Where a finger finds the line her conversation is dragged by, over it (app/shell.css): a first step, with buttons down to its foot, ends over that. The map ends OVER
+ *  it and gives a finger the last 9 px of what it shows right at its end. */
+const FOUND = 27;
 
 export type Cover = 'none' | 'side' | 'all';
 export interface MissionHandle { fit(): void; next(): void; zoom(by: 'in' | 'out'): void }
 
-export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean; dock: boolean }>(function Mission({ cover, dialog, dock }, ref) {
+/** `chat`: what the conversation with Lysica takes of the page, at its right or at its foot (app/split.ts, `room`). `narrow`: the canvas it leaves is no wider than a phone's. `herAsks`: what she asks is answered there, not in the tray. `herShows`: the keys of what stands there of it (decisions/AskedHere.tsx, `Stands`).
+ *  `herGone`: her conversation could not be drawn: all she asks, her folder question too, is the tray's. `onLacks`: what the folded sheet lacks for its answers, and `chatOwn`: what the conversation would take of the foot with nothing held back for a question, and `chatWould`: for the sheet to fill, what its question would lack over a conversation opened under it (mission/sheet.ts). `onTray`: told whether the tray stands open: where the conversation is under the canvas, the tray then lies over it. */
+export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean; chat: { right: number; bottom: number }; narrow: boolean; herAsks: boolean; herShows: string; herGone?: boolean; chatOwn?: number | null; chatWould?: MutableRefObject<((foot: number) => number) | null>; onLacks?: (px: number | null, anew?: boolean) => void; onTray?: (open: boolean) => void }>(function Mission({ cover, dialog, chat, narrow, herAsks, herShows, herGone = false, chatOwn = null, chatWould, onLacks, onTray }, ref) {
   const fleet = useFleet();
   const tasks = useActiveTasks();
   const lost = useLost();
@@ -34,9 +43,11 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const low = useMedia('(max-height: 480px) and (min-aspect-ratio: 1/1)');
   const shape: Shape = useMedia('(max-aspect-ratio: 1/1)') ? 'tall' : low ? 'low' : 'wide';
   const small = useMedia('(max-width: 1000px)');
+  // Where the tray opens over the whole canvas (a small screen, a low one) it is closed as the page opens; beside the canvas it is as the owner left it.
+  const sheets = small || low;
   const canvas = useRef<CanvasHandle>(null);
   // The button for it is not on a small screen (mission.css): nor is the mode, or nobody could leave it.
-  const roomy = useMedia('(min-width: 701px)') && shape !== 'low';
+  const roomy = !narrow && shape !== 'low';
   const [moving, setArranging] = useState(false);
   const arranging = moving && roomy;
   useEffect(() => { if (!roomy) setArranging(false); }, [roomy]);
@@ -89,9 +100,12 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const items = useMemo(() => decisions({
     online, sessions: [...live.hers, ...live.work], everyone: sessions, logins: live.logins, suggestions, tasks, accounts, plugins, cards, offers,
   }), [online, live, sessions, suggestions, tasks, accounts, plugins, cards, offers, commander.name, minute]);
-  // Her folder question is answered beside her name, in the dock: it is counted with the rest, and not asked a second time in the tray.
-  const inDock = items.find((d) => d.kind === 'trust' && d.sessionId === live.her?.id);
-  const inTray = inDock ? items.filter((d) => d !== inDock) : items;
+  // Her folder question is answered in her conversation, and where that has the room (`herAsks`) the permission she waits for is too, and of her decision cards the one
+  // that stands there (`herShows`: one at a time, H-21; while she sleeps, of what any session of hers asked): counted with the rest, and not asked a second time in the
+  // tray. One that waits behind it is the tray's until it has its turn there: it can be answered before, and none is in neither place.
+  const there = herShows.split('\n');
+  const inPane = herGone ? [] : items.filter((d) => (d.kind === 'card' && there.includes(d.key)) || ((d.kind === 'trust' || (herAsks && d.kind === 'permission')) && d.sessionId !== undefined && d.sessionId === live.her?.id));
+  const inTray = inPane.length ? items.filter((d) => !inPane.includes(d)) : items;
   const sheAsks = items.some((d) => d.sessionId !== undefined && d.sessionId === live.her?.id);
   const waiting = waitingCount(items, plugins);
   const counts = useMemo(() => ({ ...countTones(zones), 'needs-you': waiting }), [zones, waiting]);
@@ -120,9 +134,9 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
     const d = inTray.find((x) => x.taskId === t.id);
     if (!d) { navigate(t.sessionId && sessions.some((s) => s.id === t.sessionId) ? sessionPath(t.sessionId) : '/list'); return; }
     if (cover !== 'none') closePanel();
-    (small ? setSheetOpen : setTrayOpen)(true);
+    (sheets ? setSheetOpen : setTrayOpen)(true);
     setAsked(d.key);
-  }, [inTray, sessions, cover, small, setTrayOpen]);
+  }, [inTray, sessions, cover, sheets, setTrayOpen]);
   useLayoutEffect(() => {
     if (asked === null || cover !== 'none') return;
     bring(foot.current, asked);
@@ -131,15 +145,21 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
 
   // As long as the tray's last card stays, so does its room: the canvas moves once, also when the next question comes right after.
   const asking = useSteady(inTray.length ? ['tray'] : [], String, 1).length > 0, tray = asking && cover === 'none';
-  const open = small ? sheetOpen : trayOpen;
+  const open = sheets ? sheetOpen : trayOpen;
+  // The sheet folds as the tray empties: the next question never comes opened over her line, where it would shut what the owner is saying to her.
+  useEffect(() => { if (!asking) setSheetOpen(false); }, [asking]);
+  useEffect(() => { onTray?.(tray && open); }, [tray && open]);
+  useEffect(() => () => onTray?.(false), []);
   // On a low screen a sheet would take what is left of the canvas: there the tray is its count until it is opened.
   const sheet = small && !low;
-  const dockHigh = DOCK + useDockMore(foot, dock && !live.her && status?.keeper.state === 'waiting');
-  const sheetHigh = useSheet(foot, asking && sheet, tray && sheet && !open, BAR + dockHigh);
+  const sheetHigh = useSheet(foot, asking && sheet, tray && sheet && !open, BAR + chat.bottom);
+  useLacks(foot, asking && sheet, tray && sheet && !open, chatOwn, onLacks, chatWould);
+  // The open tray stands at the conversation's left, or at the window's edge where that is under the canvas.
+  const beside = tray && !small && open ? TRAY : 0;
   const now: Pick<Room, 'top' | 'right' | 'bottom' | 'left'> = {
     top: BAR + (setup ? firstHeight + EDGE : 0), left: EDGE,
-    right: cover === 'side' && !small ? SIDE_PANEL : tray && !small && open ? TRAY : EDGE,
-    bottom: (dock ? dockHigh : EDGE) + (tray ? sheetHigh : 0),
+    right: rightRoom(cover === 'side' && !small ? SIDE_PANEL : beside, chat.right, EDGE),
+    bottom: (shape === 'low' ? LAST : chat.bottom && !tray ? OVER : EDGE) + chat.bottom + (tray ? sheetHigh : 0),
   };
   // Under a panel that covers it all the canvas keeps its view: it is where the owner left it when they come back.
   const covered = useRef(now);
@@ -147,21 +167,20 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
 
   if (!fleet.loaded) return <div className="center muted" role="status">Loading…</div>;
   const page = (
-    <div className={`mission cover-${cover}`} data-shape={shape} data-lost={lost !== null}>
+    <div className={`mission cover-${cover}`} data-shape={shape} data-lost={lost !== null} {...(cover === 'all' ? { inert: '' } : null)}>
       <Canvas ref={canvas} zones={zones} placed={placed} shape={shape} face={face} herAccount={herAccount} ties={ties} seen={seen} onFar={setFar} covered={covered.current} lost={lost} arranging={arranging}
         onPlace={place} />
       <Status counts={counts} full={zones.some((z) => z.full)} lost={lost} connected={fleet.connected} onNext={next} />
-      {setup && cover === 'none' && <div ref={first} className="mission-setup" style={{ '--foot': `${now.bottom}px` } as CSSProperties}>{setup}</div>}
+      {setup && cover === 'none' && <div ref={first} className="mission-setup" data-testid="mission-setup" style={{ '--foot': `${now.bottom + (shape !== 'low' && chat.bottom && !tray ? FOUND - OVER : 0)}px`, '--beside': `${now.right}px` } as CSSProperties}>{setup}</div>}
       {/* On a small screen the first step takes their place, and nothing on the canvas is worth a closer look yet. */}
       {!hidden && !(setup && small) && (
         <Controls onFit={fit} onZoom={(by) => canvas.current?.zoom(by)} arranging={arranging} arranged={arranged}
           onArrange={() => setArranging((v) => !v)} onReset={reset} />
       )}
       <div ref={foot} className="mission-foot">
-        {cover === 'none' && <Decisions items={inTray} count={waiting - (inDock ? 1 : 0)} elsewhere={!!inDock} lost={lost !== null} greeted={fleet.greeted} returns={fleet.returns} glanced={fleet.glanced} sheet={sheet} open={open} onOpen={small ? setSheetOpen : setTrayOpen} plugins={{ press, mend, openLink }} />}
-        {dock && <Dock lost={lost !== null} />}
+        {cover === 'none' && <Decisions items={inTray} count={waiting - inPane.length} elsewhere={inPane.length > 0} lost={lost !== null} greeted={fleet.greeted} returns={fleet.returns} glanced={fleet.glanced} sheet={sheet} open={open} onOpen={sheets ? setSheetOpen : setTrayOpen} plugins={{ press, mend, openLink }} />}
       </div>
-      {cover === 'none' && !setup && <Week />}
+      {cover === 'none' && !setup && <Week beside={chat.right} />}
     </div>
   );
   return <OpenTask.Provider value={openTask}>{page}</OpenTask.Provider>;

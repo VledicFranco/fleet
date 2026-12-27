@@ -15,7 +15,7 @@
   :root { --press: 44px; }
   /* Safari zooms into a field whose letters are smaller than this, and stays there. */
   input, select, textarea { font-size: 16px !important; }
-  :is(.btn, .icon-btn, .pill, .lys-tabs button, .menu-items button, .menu > summary, .hud-count, .hud-note button, .lys-worker, .lys-said-text, .tray-head, .combo-opt, .combo-toggle, select, textarea, input:not([type='checkbox'], [type='radio'])):not(.react-flow *) { min-height: var(--press) !important; }
+  :is(.btn, .icon-btn, .pill, .lys-tabs button, .menu-items button, .menu > summary, .hud-count, .hud-note button, .lys-worker, .lys-steps-sum, .lys-said-text, .tray-head, .combo-opt, .combo-toggle, select, textarea, input:not([type='checkbox'], [type='radio'])):not(.react-flow *) { min-height: var(--press) !important; }
   :is(.btn, .icon-btn, .pill, .menu > summary, .hud-count, .combo-toggle):not(.react-flow *) { min-width: var(--press) !important; }
   .combo-toggle { right: 0; }
   .combo input { padding-right: 46px; }

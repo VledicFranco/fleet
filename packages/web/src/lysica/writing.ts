@@ -1,6 +1,6 @@
 // Tells the hub that the owner is writing or speaking to her on this page (E-12 AC-3): it then holds back Fleet's own note
 // about what happened outside, so their words go in first. The hub forgets it in ten seconds (hub events/telling.ts), so it is
-// said again and again while it lasts, by every box of hers there is: the dock, her panel, and her session's own page.
+// said again and again while it lasts, by every box of hers there is: her conversation and her session's own page.
 import { useEffect, useRef } from 'react';
 import { lysicaApi } from '../data/index.ts';
 

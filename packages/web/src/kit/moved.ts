@@ -58,7 +58,7 @@ class Stand {
   private readonly again = (): void => { this.look(); };
   private readonly sizes = new ResizeObserver(this.again);
 
-  constructor(private readonly button: HTMLElement, private readonly draw: (held: boolean) => void) {
+  constructor(private readonly button: HTMLElement, private readonly draw: (held: boolean) => void, private readonly ms: number) {
     document.addEventListener('scroll', this.again, true);
     for (const what of ['scroll', 'resize']) window.visualViewport?.addEventListener(what, this.again);
   }
@@ -85,7 +85,7 @@ class Stand {
 
   private hold(): void {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => { this.held = false; this.draw(false); }, STILL_MS);
+    this.timer = setTimeout(() => { this.held = false; this.draw(false); }, this.ms);
     this.held = true;
     this.draw(true);
   }
@@ -98,20 +98,23 @@ class Stand {
   }
 }
 
-/** The rule for one button. `answers`: what it answers, in words. `takes`: whether a tap that lands now is meant for it. */
-export function useStill(answers: string): { ref: RefObject<HTMLButtonElement>; held: boolean; takes: () => boolean } {
-  const ref = useRef<HTMLButtonElement>(null), stand = useRef<Stand | null>(null);
+/** The rule for one button, or for what a switch stands in with its words. `answers`: what it answers, in words. `takes`: whether a tap that lands now is meant for it.
+ *  `ms`: for how long it takes none; longer (`SECOND_TAP_MS`) for what gives much away where a tap that seemed not to count is tapped again. */
+export function useStill<E extends HTMLElement = HTMLButtonElement>(answers: string, ms = STILL_MS): { ref: RefObject<E>; held: boolean; takes: () => boolean } {
+  const ref = useRef<E>(null), stand = useRef<Stand | null>(null);
   const [held, draw] = useState(true);
   useLayoutEffect(() => {
-    const it = stand.current = new Stand(ref.current!, draw);
+    const it = stand.current = new Stand(ref.current!, draw, ms);
     return () => it.gone();
   }, []);
   useLayoutEffect(() => stand.current!.drawn(answers));
   return { ref, held, takes: () => !stand.current!.look() };
 }
 
-/** How long what was answered, or ended by itself, stays where it was: longer than a second tap on a button that seemed not to react. */
-const GONE_MS = 900;
+/** Longer than a second tap on a button that seemed not to react: a person taps again after half a second or more. */
+export const SECOND_TAP_MS = 900;
+/** How long what was answered, or ended by itself, stays where it was. */
+const GONE_MS = SECOND_TAP_MS;
 /** How long an answer that was taken keeps its buttons off when what it answers does not go. */
 export const SETTLE_MS = 2000;
 /** The same for a yes to trusting a folder: its computer types it within a second or two, and refuses another for 5 s after that (node session/trust.ts). One whose reply was lost has as long before it is said not to have counted. */

@@ -14,7 +14,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await fleet?.stop(); });
 
-const BARS = ['.hud-status', 'nav.hud', '.hud-controls', '.lys-dock-row', '.tray'];
+const BARS = ['.hud-status', 'nav.hud', '.hud-controls', '.chat-pane', '.tray'];
 /** What each matching element does to what is behind it, one word per element. */
 const behind = (page: Page, css: string) => page.locator(css).evaluateAll((els) => els.map((e) => (getComputedStyle(e).backdropFilter === 'none' ? 'solid' : 'glass')));
 
@@ -64,8 +64,8 @@ test('what floats over the canvas is glass, the canvas and what is in a panel ar
   expect(over.faint, 'words over the canvas').toEqual([]);
   expect(over.read).toBeGreaterThan(4);
   expect(new Set(await behind(page, '.zone, .mc, .decision')), 'content').toEqual(new Set(['solid']));
-  // The rim bends what is behind it, drawn once for each small bar.
-  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('filter[id^="lens-"]')].length)).toBe(4);
+  // The rim bends what is behind it, drawn once for each small bar: the state, the pages and the camera. The conversation is no bar.
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('filter[id^="lens-"]')].length)).toBe(3);
 
   await openPanel(page, 'accounts');
   expect(await behind(page, '.panel-over')).toEqual(['glass']);

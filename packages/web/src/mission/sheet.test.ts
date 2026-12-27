@@ -3,7 +3,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import { draw, newPage, put } from '../page.testkit.ts';
-import { sheetRoom, sheetWithin, useSheet } from './sheet.ts';
+import { rightRoom, sheetRoom, sheetWithin, useLacks, useSheet } from './sheet.ts';
 
 beforeEach(newPage);
 
@@ -18,6 +18,10 @@ test('however high the sheet, some of the canvas is left; on a screen with no ro
   assert.equal(sheetWithin(288, 692), 288);
   assert.equal(sheetWithin(384, 488), 328);
   assert.equal(sheetWithin(240, 120), 0);
+  // A sheet higher than that leaves: where a card still stands whole over it the canvas goes by the sheet itself, else by what it planned.
+  assert.equal(sheetWithin(384, 482, 351), 351);
+  assert.equal(sheetWithin(432, 482, 400), 322);
+  assert.equal(sheetWithin(288, 692, 250), 288, 'lower than planned, it changes nothing');
 });
 
 test('a window whose height changes while the sheet grows: the page is drawn a few times and stands, and is not drawn until React gives it up', async () => {
@@ -44,4 +48,48 @@ test('a window whose height changes while the sheet grows: the page is drawn a f
     assert.equal(p.text('room'), '244', 'what the bars and the least of the canvas leave of 804');
     assert.ok(drawn < 8, `drawn ${drawn} times`);
   } finally { put('addEventListener', listen); await p.close(); }
+});
+
+test('at its right the canvas keeps clear of a panel or the open tray, and of the conversation beside those; where that is under the canvas, of the window\'s edge', () => {
+  assert.equal(rightRoom(0, 0, 20), 20);
+  assert.equal(rightRoom(0, 472, 20), 472);
+  // A panel at the side of a low wide window, where the conversation is under the canvas: nothing of the map is under the panel.
+  assert.equal(rightRoom(456, 0, 20), 476);
+  assert.equal(rightRoom(456, 472, 20), 928);
+});
+
+test('the folded sheet tells what the question in it lacks; as another takes its place, what that one lacks over the conversation at the owner\'s own height, once, with the sheet laid by that for the measure alone', async () => {
+  // A phone 844 high: the sheet has what the conversation under it leaves, from 80 px under the top to 14 px over the conversation. That is as high
+  // as the page draws it (`drawn`), but for a measure the sheet is laid by something else for (`laid`).
+  let drawn = 500, laid: number | null = null, filled!: () => void;
+  const q = { key: 'card-a', need: 520 }, laidBy: string[] = [], told: Array<[number | null, boolean]> = [];
+  const end = () => 844 - 14 - (laid ?? drawn);
+  const button = { parentElement: null as unknown, getBoundingClientRect: () => ({ bottom: Math.max(80, end() - q.need) + q.need }) };
+  const list = { scrollTop: 0, querySelector: () => ({ getAttribute: () => q.key }), querySelectorAll: () => [button], getBoundingClientRect: () => ({ bottom: end() }) };
+  button.parentElement = list;
+  const style = { setProperty: (name: string, to: string) => { laidBy.push(`${name}: ${to}`); laid = parseFloat(to); }, removeProperty: (name: string) => { laidBy.push(`${name}: its own`); laid = null; } };
+  const foot = { current: { querySelector: () => list, style } } as unknown as Parameters<typeof useLacks>[0];
+  put('ResizeObserver', class { observe() { /* the test says when */ } disconnect() { /* gone */ } });
+  put('MutationObserver', class { constructor(fn: () => void) { filled = fn; } observe() { /* the test says when */ } disconnect() { /* gone */ } });
+  const would: NonNullable<Parameters<typeof useLacks>[5]> = { current: null };
+  const Page = ({ own }: { own: number | null }) => { useLacks(foot, true, true, own, (px, anew = false) => { told.push([px, anew]); }, would); return null; };
+  /** Another question stands in the sheet: what the browser tells of its list before it paints. */
+  const next = async (key: string, need: number) => { told.length = 0; laidBy.length = 0; q.key = key; q.need = need; await act(async () => { filled(); }); return told.map((x) => x.join(' ')); };
+  const p = await draw(createElement(Page, { own: 500 }));
+  try {
+    assert.deepEqual(told, [[270, false]], 'the first: as the sheet stands');
+    // The page gave way to it: her line alone.
+    drawn = 88;
+    assert.deepEqual(await next('card-a', 520), [], 'the same question, whole now: nothing');
+    // Who opens the conversation under it asks first what it would lack over that: measured the same way, with nothing drawn and nothing told.
+    assert.deepEqual([would.current?.(354), would.current?.(88), laidBy, told], [124, 0, ['--chat-foot: 354px', '--chat-foot: its own', '--chat-foot: 88px', '--chat-foot: its own'], []]);
+    assert.deepEqual([await next('card-b', 520), laidBy], [['270 true'], ['--chat-foot: 500px', '--chat-foot: its own']], 'the next, as large: never «nothing waits» in between, which would draw the conversation open');
+    assert.deepEqual(await next('card-c', 300), ['50 true'], 'one that needs less: what it lacks over the owner\'s height, where under her line it lacks nothing');
+    assert.deepEqual(await next('card-d', 200), ['0 true'], 'one that is whole over the owner\'s height: told so, and the conversation is theirs again');
+    // Beside the canvas, or where the conversation is the page, nothing is held back: what was is over, and the sheet is laid by nothing else.
+    drawn = 500;
+    await p.show(createElement(Page, { own: null }));
+    assert.deepEqual([await next('card-e', 520), laidBy], [[' false', '270 false'], []]);
+  } finally { await p.close(); }
+  assert.equal(would.current, null, 'gone with the sheet');
 });

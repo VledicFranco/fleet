@@ -1,6 +1,6 @@
 // Lysica, the commander (ADR-005, ADR-008), end to end against fake-claude and a fake Gemini: the hub keeps her awake
 // (it starts her by itself on the account with the most headroom, the owner lets her in once, and when her process
-// exits she comes back as the same session with her conversation), the canvas has her at its centre and one line to talk to her, by text and by voice
+// exits she comes back as the same session with her conversation), the canvas has her at its centre and her conversation beside it, with one line to talk to her, by text and by voice
 // (the browser's fake microphone, transcribed by "Gemini", her reply spoken back), her studio tools work through the
 // fleet MCP server as the supervisor (the key stays on the hub, every call audited, saveTo only writes new image
 // files), and "Lysica drives every worker" is the owner's switch.
@@ -73,8 +73,8 @@ test('the hub wakes Lysica by itself: a supervisor on the best account; the owne
   });
   const holdSpace = async () => { await page.keyboard.down('Space'); await page.waitForTimeout(250); await page.keyboard.up('Space'); return page.evaluate(() => (window as unknown as { __mic: number }).__mic); };
   await login(page, fleet);
-  // Her question is asked beside her name: not a second time in the tray, and counted like any other.
-  await expect(page.getByTestId('lys-dock-trust')).toBeVisible();
+  // Her question is asked in her conversation, beside the canvas: not a second time in the tray, and counted like any other.
+  await expect(page.getByTestId('lys-trust')).toBeVisible();
   await expect(page.getByTestId('count-needs-you')).toContainText('1');
   await expect(page.getByTestId('needs-you')).toHaveCount(0);
   expect(await holdSpace(), 'words said to a question would be lost: the microphone stays shut').toBe(0);
@@ -85,6 +85,23 @@ test('the hub wakes Lysica by itself: a supervisor on the best account; the owne
   await expect(page.getByTestId('lys-status')).toHaveAttribute('data-state', 'idle');
   // The click left the keyboard on a button that is gone, so Space is nobody else's.
   await expect.poll(holdSpace, { message: 'and opens once she can hear' }).toBeGreaterThan(0);
+  // Under a page that lies over her conversation its button is out of sight: what is said there is not hers, and no microphone opens.
+  const opened = await page.evaluate(() => (window as unknown as { __mic: number }).__mic);
+  await page.goto(`${fleet.url}/#/list`);
+  await expect(page.getByTestId('chat-pane')).toBeHidden();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  expect(await holdSpace(), 'no microphone under a page').toBe(opened);
+  await page.goto(`${fleet.url}/#/lysica`);
+  await expect(page.getByTestId('chat-pane')).toBeVisible();
+  // One that was opening as a page came over it is shut by the page, with what it took: back in her conversation Space opens it anew.
+  await page.getByTestId('lys-mic').click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __mic: number }).__mic)).toBe(opened + 1);
+  await page.goto(`${fleet.url}/#/list`);
+  await expect(page.getByTestId('chat-pane')).toBeHidden();
+  await page.goto(`${fleet.url}/#/lysica`);
+  await expect(page.getByTestId('chat-pane')).toBeVisible();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  expect(await holdSpace(), 'shut under the page, it opens again').toBe(opened + 2);
   await expect(page.getByTestId('count-needs-you')).toHaveCount(0);
   const st = await lysica();
   expect(st.gemini).toBe(true);
@@ -102,7 +119,8 @@ test('the hub wakes Lysica by itself: a supervisor on the best account; the owne
   expect((await fleet.ok<SessionInfo>('POST', '/api/lysica', {})).id).toBe(st.session!.id);
   expect((await fleet.api('POST', '/api/lysica', {}, 'supervisor')).status).toBe(403);
   expect((await fleet.api('POST', '/api/supervisor', { nodeId: await fleet.nodeId('alpha') })).status).toBe(404);
-  // Her face, not the fallback sigil: a mood frame from her art, decoded by the browser.
+  // Her face, not the fallback sigil: a mood frame from her art, decoded by the browser. She herself is behind the tab of her name.
+  await page.getByTestId('lys-tab-her').click();
   const face = page.locator('[data-testid="lys-avatar"] .ava-layer.on img.ava-base');
   await expect(face).toBeVisible();
   await expect.poll(() => face.evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBe(768);
@@ -133,6 +151,7 @@ test('the owner talks to her: the reply shows in the thread, code picks a sticke
   await expect.poll(() => love.evaluate((i) => (i as HTMLImageElement).currentSrc)).toMatch(/\/lysica\/stickers\/love\.webp$/);
   // Nor does she sway or blink, and the runes about her when she thinks stand apart, each in its own place.
   const runes = page.locator('[data-testid="lys-avatar"] .fx-runes i');
+  await page.getByTestId('lys-tab-her').click();
   await fleet.ok('POST', `/api/sessions/${(await lysica()).session!.id}/prompt`, { text: 'sleep 3000' });
   await expect(runes).toHaveCount(3);
   const at = await runes.evaluateAll((all) => all.map((e) => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, r: b.right, b: b.bottom }; }));
@@ -142,6 +161,7 @@ test('the owner talks to her: the reply shows in the thread, code picks a sticke
   await page.clock.install();
   const blinks = async () => {
     await page.reload();
+    await page.getByTestId('lys-tab-her').click();
     const her = page.locator('[data-testid="lys-avatar"]');
     await expect(her.locator('img').first()).toBeVisible();
     await her.evaluate((e) => {
@@ -161,8 +181,8 @@ test('her history fails to load: the page says so, and "Try again" loads it', as
   // What her voice does across a failed load and a retry is pinned render by render by speechStep's unit test
   // (lysica.test.ts); here the old reply is already on the page from the fleet's own feed, so a check on speech could
   // not fail and is not made.
-  await login(page, fleet);
-  // The first history request fails (a hub hiccup); later ones go through.
+  // The first history request fails (a hub hiccup); later ones go through. Her conversation is beside the canvas from the
+  // first page on, and asks for her history there: the route stands before that page is opened.
   let failed = 0;
   await page.route('**/api/sessions/*/events*', async (route) => {
     if (failed++ === 0) await route.fulfill({ status: 503, body: '{"error":"hub busy"}', contentType: 'application/json' });
@@ -176,6 +196,7 @@ test('her history fails to load: the page says so, and "Try again" loads it', as
       await route.fulfill({ status: res.status(), json: body });
     }
   });
+  await login(page, fleet);
   await page.goto(`${fleet.url}/#/lysica`);
   const note = page.getByTestId('lys-empty');
   await expect(note).toContainText('Her earlier conversation did not load.');
@@ -188,6 +209,7 @@ test('her history fails to load: the page says so, and "Try again" loads it', as
   await expect(page.getByTestId('lys-thread')).toHaveAttribute('data-history', 'loaded');
   await expect(note).toHaveCount(0);
   await expect(page.getByTestId('lys-her').filter({ hasText: 'only-in-history marker' })).toBeVisible();
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 test('the owner talks with their voice: the microphone is transcribed by Gemini and sent to her', async ({ page }) => {
@@ -282,6 +304,7 @@ test('the owner\'s off switch: Sleep stops her and keeps her down; Wake her brin
   const before = (await lysica()).session!;
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/lysica`);
+  await page.getByTestId('lys-tab-her').click();
   await page.getByTestId('lys-sleep').click();
   await page.getByTestId('confirm-yes').click();
   await expect(page.getByTestId('lys-status')).toContainText('Asleep');
@@ -291,6 +314,13 @@ test('the owner\'s off switch: Sleep stops her and keeps her down; Wake her brin
   expect((await lysica()).session).toBeNull();
   expect((await lysica()).keeper.state).toBe('asleep');
   expect((await fleet.api('POST', '/api/lysica/sleep', {}, 'supervisor')).status).toBe(403);
+  // Asleep there are no tabs: who commands, and whether she drives every worker, are changed under why she is not there.
+  await expect(page.getByTestId('lys-tab-her')).toHaveCount(0);
+  await expect(page.getByTestId('lys-drive')).toBeVisible();
+  await page.getByTestId('lys-persona').click();
+  await expect(page.getByTestId('personas-dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('personas-dialog')).toHaveCount(0);
   await shot(page, 'lysica-asleep.png');
   await page.getByTestId('lys-wake-btn').click();
   await expect(page.getByTestId('lys-status')).toHaveAttribute('data-state', 'idle');
@@ -319,61 +349,31 @@ test('she is at the centre of the canvas, and an order given there is answered t
   await expect(page.getByTestId('lys-face-status')).toContainText(/Ready for orders|Keeping watch/);
   // She is not one of the session cards: she is the centre.
   await expect(page.locator('[data-testid^="session-card"]').filter({ hasText: 'Lysica' })).toHaveCount(0);
-  const dock = page.getByTestId('lys-dock');
+  // Her conversation stands beside the canvas, which is no panel over it: the order is given and answered there, with her face still in sight.
+  const pane = page.getByTestId('chat-pane');
   await page.keyboard.press('/');
-  await expect(dock.getByTestId('lys-input')).toBeFocused();
-  await dock.getByTestId('lys-input').fill('status report please');
-  await dock.getByTestId('lys-send').click();
-  await expect(page.getByTestId('lys-dock-last')).toContainText('Echo: status report please');
+  await expect(pane.getByTestId('lys-input')).toBeFocused();
+  await pane.getByTestId('lys-input').fill('status report please');
+  await pane.getByTestId('lys-send').click();
+  await expect(pane.getByTestId('lys-her').last()).toContainText('Echo: status report please');
+  await expect(page.getByTestId('lys-her').last()).toBeInViewport();
+  await expect(page.getByTestId('map-lysica')).toBeInViewport();
+  await expect(page.getByTestId('panel')).toHaveCount(0);
   await shot(page, 'canvas-with-lysica.png');
-  // Her words open the whole conversation; closed, her reply is read, and no dot says otherwise.
-  await page.getByTestId('lys-dock-last').getByTitle('Open the conversation').click();
+  // Her face leads to her address, where the keys are hers: the canvas and the same conversation are still there.
+  await page.getByTestId('lys-face').click();
   await page.waitForURL(/#\/lysica$/);
+  await expect(pane.getByTestId('lys-input')).toBeFocused();
   await expect(page.getByTestId('lys-her').last()).toContainText('Echo: status report please');
-  await page.getByTestId('back-to-fleet').click();
-  await expect(page.getByTestId('lys-dock')).toBeVisible();
-  await expect(page.getByTestId('lys-unread')).toHaveCount(0);
-  // A reply that came while no page was open is a dot on her portrait, not words over the line, until it is read.
+  await expect(page.getByTestId('map-lysica')).toBeVisible();
+  await expect(page.getByTestId('panel')).toHaveCount(0);
+  // A reply that came while no page was open stands in the conversation of a page opened after it.
   await page.goto('about:blank');
   await fleet.ok('POST', `/api/sessions/${(await lysica()).session!.id}/prompt`, { text: 'one for later' });
   await expect.poll(async () => (await lysica()).session?.lastMessage).toBe('Echo: one for later');
   await login(page, fleet);
-  await expect(page.getByTestId('lys-unread')).toBeVisible();
-  await expect(page.getByTestId('lys-dock-last')).toHaveCount(0);
-  await page.getByTestId('lys-dock-open').click();
   await expect(page.getByTestId('lys-her').last()).toContainText('Echo: one for later');
-  await page.getByTestId('back-to-fleet').click();
-  await expect(page.getByTestId('lys-dock')).toBeVisible();
-  await expect(page.getByTestId('lys-unread')).toHaveCount(0);
-});
-
-test('on a phone, upright and on its side: her panel shows the conversation and its line, and her answer never lies over a decision', async ({ browser }) => {
-  const worker = await fleet.readyWorker('alpha', 'asker');
-  await fleet.ok('POST', `/api/sessions/${worker.id}/prompt`, { text: 'create file asked.txt' });
-  await fleet.waitFor((st) => st.sessions.some((s) => s.pendingPermission), 60_000, 'a permission to answer');
-  for (const [name, width, height] of [['upright', 360, 640], ['side', 844, 390]] as const) {
-    const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
-    const page = await ctx.newPage();
-    await login(page, fleet);
-    const text = `one line
-${'and some more of it '.repeat(8)}`;
-    await page.getByTestId('lys-input').fill(text);
-    await page.getByTestId('lys-send').tap();
-    const said = page.getByTestId('lys-dock-last');
-    await expect(said).toContainText('and some more');
-    if (name === 'upright') {
-      const [answer, words] = [(await page.getByTestId('quick-approve').boundingBox())!, (await said.boundingBox())!];
-      expect(answer.y + answer.height, 'her words lie over the answer').toBeLessThanOrEqual(words.y);
-    }
-    await shot(page, `phone-her-words-${name}.png`);
-    await page.goto(`${fleet.url}/#/lysica`);
-    await expect(page.getByTestId('lys-her').last()).toBeInViewport();
-    for (const id of ['lys-input', 'lys-send', 'lys-mic', 'lys-tab-studio', 'lys-voice']) await expect(page.getByTestId(id), `${id} ${name}`).toBeInViewport({ ratio: 1 });
-    expect((await page.getByTestId('lys-input').boundingBox())!.width, 'room for a sentence').toBeGreaterThan(200);
-    await shot(page, `phone-her-panel-${name}.png`);
-    await ctx.close();
-  }
-  await fleet.ok('POST', `/api/sessions/${worker.id}/answer`, { choice: 1 });
+  await expect(page.getByTestId('lys-her').last()).toBeInViewport();
 });
 
 test('her studio through the fleet MCP: paint, save a new file, look, search; audited as the supervisor; non-images refused', async ({ page }) => {
@@ -421,6 +421,7 @@ test('"Lysica drives every worker" is the owner\'s switch: off, her prompts are 
   expect((await fleet.api('POST', '/api/lysica/drive', { drive: true }, 'supervisor')).status).toBe(403);
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/lysica`);
+  await page.getByTestId('lys-tab-her').click();
   await page.getByTestId('lys-drive').check();
   await expect.poll(async () => (await lysica()).driveAll).toBe(true);
   expect(JSON.parse((await call('fleet_send_prompt', { session: 'scout', text: 'map the repo' })).text).accepted).toBe(true);
@@ -429,8 +430,9 @@ test('"Lysica drives every worker" is the owner\'s switch: off, her prompts are 
   // Never another supervisor: a prompt to Lysica's own session is still a suggestion.
   expect(JSON.parse((await call('fleet_send_prompt', { session: 'Lysica', text: 'hi me' })).text).suggested).toBe(true);
   // The switch is never on out of sight: the canvas and every other page warn, and turn it off in one click.
-  await page.getByTestId('back-to-fleet').click();
-  await expect(page.getByTestId('lysica-view')).toHaveCount(0);
+  await page.getByTestId('lys-tab-chat').click();
+  await expect(page.getByTestId('lys-drive')).toHaveCount(0);
+  await page.getByTestId('nav-fleet').click();
   await expect(page.getByTestId('lys-drive-warning')).toBeVisible();
   await openPanel(page, 'vault');
   await expect(page.getByTestId('lys-drive-warning')).toBeVisible();

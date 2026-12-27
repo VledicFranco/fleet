@@ -7,7 +7,6 @@ import { act, createElement } from 'react';
 import { NOTE_OPENING } from '@fleet/protocol/browser';
 import { wsManager } from '../data/index.ts';
 import { calls, draw, hub, microphone, newPage, put, refusal, takesPrompts, wait, type Drawn } from '../page.testkit.ts';
-import { Dock } from './Dock.tsx';
 import { LysicaView } from './LysicaView.tsx';
 import { speaker } from './talk.ts';
 
@@ -63,11 +62,12 @@ const takes = (prompt: string, sentBy = 'human') => note('hook.UserPromptSubmit'
 const stands = () => (p.text('lys-thread') ?? '').match(/alpha|bravo|charlie|delta|echo|go on|sending…|not sent/g) ?? [];
 /** What she said, as it stands on her page, from the first to the last. */
 const said = () => (p.text('lys-thread') ?? '').match(/alpha|bravo|charlie|delta|echo|foxtrot|x\d+x/g) ?? [];
-/** They read further up, at her first answer. What it returns says how far that has moved in their view since. */
+/** They read further up, at her first answer. What it returns says how far that has moved in their view since.
+ * So far up that her second answer is the line a third down their view (an answer is 100 high here, with no portrait beside it): what comes after it comes under what they read. */
 const reads = async () => {
   let top = 0;
   await p.lay('lys-thread', { clientHeight: 400, scrollHeight: 900, scrollTo(this: { scrollTop: number }, o: { top: number }) { top = this.scrollTop = o.top; } } as never);
-  await p.lay('lys-thread', { scrollTop: top = 100 });
+  await p.lay('lys-thread', { scrollTop: top = 60 });
   const stood = p.down('lys-her') - top;
   return () => p.down('lys-her') - top - stood;
 };
@@ -137,7 +137,7 @@ test('and where another session\'s events have those numbers: what she said that
   assert.deepEqual(said(), ['alpha', 'delta']);
 });
 
-test('her voice goes on after such an older log, on her page and in her dock, where the owner\'s words go as she answers and a new answer has its mark', async () => {
+test('her voice goes on after such an older log: what she says then is said, each once', async () => {
   const aloud = mock.method(speaker, 'say', async () => undefined);
   const spoke = () => { const all = aloud.mock.calls.map((c) => String(c.arguments[0])); aloud.mock.resetCalls(); return all; };
   const restored = async () => {
@@ -153,25 +153,19 @@ test('her voice goes on after such an older log, on her page and in her dock, wh
   await restored();
   for (const text of ['delta', 'echo']) await reply(text);
   assert.deepEqual(spoke(), ['delta', 'echo']);
+  // And on a page opened anew, over one more older log: the owner's words wait until she took them, and her answer to them is said once.
   await p.close();
-  hub.set('/api/lysica', () => { const e = log.findLast((x) => x.kind === 'hook.Stop')!; return { session: her, gemini: true, retired: [], keeper: { state: 'awake' }, lastReply: { id: e.id, at: e.at, text: (e.data as { lastMessage: string }).lastMessage } }; });
-  p = await draw(createElement(Dock, { lost: false }));
+  p = await draw(createElement(LysicaView));
   await wait(50);
   await restored();
   takesPrompts('l');
   await type('go on');
   await wait(50);
-  assert.match(p.text('lys-dock') ?? '', /go on/);
+  assert.equal(p.text('lys-pending'), 'go onsending…');
   await tells(takes('go on'));
-  await reply('delta');
+  await reply('foxtrot');
   await wait(50);
-  assert.deepEqual([spoke(), p.text('lys-dock-last'), /go on/.test(p.text('lys-dock') ?? ''), p.text('lys-unread')], [['delta'], 'delta', false, null]);
-  await p.close();
-  await reply('echo', true);
-  p = await draw(createElement(Dock, { lost: false }));
-  await wait(50);
-  assert.equal(p.props('lys-dock-open').title, 'echo');
-  assert.notEqual(p.text('lys-unread'), null);
+  assert.deepEqual([spoke(), p.text('lys-pending'), said().at(-1)], [['foxtrot'], null, 'foxtrot']);
   aloud.mock.restore();
 });
 
@@ -335,15 +329,15 @@ test('such an older log that so much was added to since that the hub greets with
   assert.deepEqual(stands(), ['alpha', 'go on', 'delta']);
 });
 
-test('sent from her dock and its answer lost: one from before such an older log stands once as she took it, one from after it waits, though she read the same words since', async () => {
+test('sent from a page before this one and its answer lost: one from before such an older log stands once as she took it, one from after it waits, though she read the same words since', async () => {
   const at = takesPrompts('l');
-  const dock = async () => { await p.close(); p = await draw(createElement(Dock, { lost: false })); await wait(50); };
+  const again = async () => { await p.close(); p = await draw(createElement(LysicaView)); await wait(50); }; // the page that sends, which is gone by the time the next one is opened
   const panel = async () => { await p.close(); p = await draw(createElement(LysicaView)); await wait(50); };
   await open();
   await others(20);
   const backup = [...log];
   await reply('bravo');
-  await dock();
+  await again();
   at.lost = 'back';
   await type('go on');
   await away();
@@ -355,7 +349,7 @@ test('sent from her dock and its answer lost: one from before such an older log 
   assert.deepEqual(stands(), ['alpha', 'go on', 'delta']);
   at.lost = null;
   await wait(10_000);
-  await dock();
+  await again();
   at.lost = 'back';
   await type('go on');
   await panel();
@@ -364,7 +358,7 @@ test('sent from her dock and its answer lost: one from before such an older log 
   await wait(10_000);
 });
 
-test('nor does one that was sent from elsewhere, her dock or a page before this one, stand twice; and one she read inside a note of Fleet\'s keeps «Send as yours» as the hub says that it went in', async () => {
+test('nor does one that was sent from a page before this one stand twice; and one she read inside a note of Fleet\'s keeps «Send as yours» as the hub says that it went in', async () => {
   const at = takesPrompts('l');
   at.lost = 'back';
   await open();

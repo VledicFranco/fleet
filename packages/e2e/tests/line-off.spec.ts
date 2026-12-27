@@ -1,5 +1,5 @@
 // The line to Lysica on small screens while she waits at a question that her terminal alone answers (UX.md, the map on a phone and her page): why it
-// takes nothing is read at a glance, on the canvas and on her page, over or under what the owner had written; and what her page gives way for Send.
+// takes nothing is read at a glance in her conversation, beside the canvas or under it and at her own address, over or under what the owner had written; and what it gives way for Send.
 import { test, expect, type Browser } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
 import { login } from '../src/ui.ts';
@@ -29,42 +29,46 @@ const comesToIt = async () => {
   await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'gate' && s.otherFolder === true), 60_000, 'whether to trust another folder');
 };
 
-test('while she waits at a question in her terminal the dock says so in a few rows, all in sight, over what the owner is writing as she comes to it, which has the width; also with two apps on one phone\'s screen; and a tap there opens her terminal', async ({ browser }) => {
+test('while she waits at a question in her terminal her conversation beside the canvas says so in a few rows, all in sight, over what the owner is writing as she comes to it, which has the width; also with two apps on one phone\'s screen; and a tap there opens her terminal', async ({ browser }) => {
   const page = await phone(browser), line = page.getByTestId('lys-input'), off = page.getByTestId('lys-off'), toggle = page.getByTestId('needs-you-toggle');
   await login(page, fleet);
   await fleet.ok('POST', `/api/sessions/${her}/prompt`, { text: 'one\ntwo\nthree\nfour\nfive\nsix\nand ten' });
-  await expect(page.getByTestId('lys-dock-last')).toContainText('and ten');
+  await expect(page.getByTestId('lys-said')).toContainText('and ten');
+  await expect(page.getByTestId('lys-said')).toBeVisible();
   await line.fill(LONG);
   await line.focus();
   await comesToIt();
-  await expect(off).toContainText(WHY);
-  /** What is wrong with the dock there. A few rows are three; `bar`: what stands at the top of the page. */
-  const look = () => page.evaluate(() => {
-    const box = (q: string) => document.querySelector(q)?.getBoundingClientRect(), dock = box('.lys-dock')!, why = box('[data-testid="lys-off"]')!, words = box('.lys-dock textarea'), count = box('[data-testid="needs-you"]')!, bar = box('.hud-status')!;
+  // The line the owner is in stays theirs (Composer.tsx): why she takes nothing stands in the notice over the conversation until they leave it, then in the line's place.
+  await expect(page.getByTestId('lys-gate')).toContainText('She needs you in her terminal (asks about another folder)');
+  await expect(off).toHaveCount(0);
+  /** What is wrong with her conversation there. A few rows are three; `bar`: what stands at the top of the page. `says`: where why stands. */
+  const look = (says: string) => page.evaluate((says) => {
+    const box = (q: string) => document.querySelector(q)?.getBoundingClientRect(), dock = box('.chat-pane')!, why = box(`[data-testid="${says}"]`)!, shown = box('.chat-pane textarea'), words = shown?.width ? shown : undefined, count = box('[data-testid="needs-you"]')!, bar = box('.hud-status')!;
+    const over = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     return [
-      ...(dock.top < bar.bottom ? [`the dock begins at ${Math.round(dock.top)}, over the bar`] : []), ...(why.height > 60 ? [`why is ${Math.round(why.height)} px high`] : []),
-      ...(why.top < dock.top || why.bottom > innerHeight || why.right > innerWidth ? ['why is not all in sight'] : []), ...(words && words.width < 100 ? [`what is written is ${Math.round(words.width)} px wide`] : []),
-      ...(words && why.bottom > words.top && why.top < words.bottom && innerWidth <= 600 ? ['why stands beside what is written'] : []), ...(count.right > dock.left && count.bottom > dock.top ? ['the count lies on it'] : []),
+      ...(over(dock, bar) ? [`the conversation begins at ${Math.round(dock.top)}, over the bar`] : []), ...(why.height > 60 ? [`why is ${Math.round(why.height)} px high`] : []),
+      ...(why.top < dock.top || why.bottom > innerHeight || why.right > innerWidth ? ['why is not all in sight'] : []), ...(words && words.width < 100 ? [`what is written is ${Math.round(words.width)} px wide`] : []), ...(words && words.bottom > innerHeight ? [`what is written ends at ${Math.round(words.bottom)}, past the foot`] : []),
+      ...(words && why.bottom > words.top && why.top < words.bottom && innerWidth <= 600 ? ['why stands beside what is written'] : []), ...(over(count, dock) ? ['the count lies on it'] : []),
     ];
-  });
+  }, says);
   /** Which of the answers in the opened tray a finger does not touch everywhere on it, but for its round corners. */
   const covered = () => page.evaluate(() => ['quick-approve', 'quick-deny'].filter((id) => {
     const e = document.querySelector(`[data-testid="${id}"]`)!, b = e.getBoundingClientRect();
     return ![.15, .5, .85].every((x) => [.15, .5, .85].every((y) => e.contains(document.elementFromPoint(b.x + b.width * x, b.y + b.height * y))));
   }));
   for (const writes of [true, false]) {
-    if (!writes) { await line.fill(''); await line.blur(); await expect(line).toHaveCount(0); await page.getByTestId('lys-dock-dismiss').tap(); }
+    if (!writes) { await line.fill(''); await line.blur(); await expect(line).toBeHidden(); await expect(off).toContainText(WHY); await page.getByTestId('lys-said-close').tap(); await expect(page.getByTestId('lys-said')).toHaveCount(0); }
     for (const [width, height] of [[345, 330], [360, 330], [375, 330], [412, 300], [480, 360], [481, 360], [540, 320], [568, 320], [844, 390], [320, 568], [390, 844]]) {
       const at = `${width}x${height}${writes ? ', while the owner writes' : ''}`, open = !writes && width > height;
       await page.setViewportSize({ width, height });
-      await expect.poll(look, { message: at }).toEqual([]);
-      await page.screenshot({ path: test.info().outputPath(`dock-${width}x${height}${writes ? '-writes' : ''}.png`), animations: 'disabled' });
+      await expect.poll(() => look(writes ? 'lys-gate' : 'lys-off'), { message: at }).toEqual([]);
+      await page.screenshot({ path: test.info().outputPath(`pane-${width}x${height}${writes ? '-writes' : ''}.png`), animations: 'disabled' });
       if (!open) continue;
       // Two wait in the tray of a low window now, and an answer there lies under no line of hers.
       await toggle.dispatchEvent('click');
       await page.getByTestId('quick-approve').scrollIntoViewIfNeeded();
       await expect.poll(covered, { message: `what is covered at ${at}, the tray open` }).toEqual([]);
-      await page.screenshot({ path: test.info().outputPath(`dock-${width}x${height}-open.png`), animations: 'disabled' });
+      await page.screenshot({ path: test.info().outputPath(`pane-${width}x${height}-open.png`), animations: 'disabled' });
       await toggle.dispatchEvent('click');
     }
   }
@@ -74,7 +78,7 @@ test('while she waits at a question in her terminal the dock says so in a few ro
   await page.context().close();
 });
 
-test('on her page Send stays in sight under a long message on a small upright phone, while a rule of the owner\'s stands and she drives every worker; and so does why the line is off once she waits at a question in her terminal, under two lines of that message, in a low window too', async ({ browser }) => {
+test('at her address Send stays in sight under a long message on a small upright phone, while a rule of the owner\'s stands and she drives every worker; and so does why the line is off once she waits at a question in her terminal, under two lines of that message, in a low window too', async ({ browser }) => {
   const page = await phone(browser), line = page.getByTestId('lys-input'), off = page.getByTestId('lys-off');
   await page.routeWebSocket(/\/ws$/, (ws) => {
     const hub = ws.connectToServer(), day = 86_400_000;
@@ -88,7 +92,10 @@ test('on her page Send stays in sight under a long message on a small upright ph
   await fleet.ok('POST', '/api/lysica/drive', { drive: true });
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/lysica`);
+  // The rule stands with her, behind the tab of her name.
+  await page.getByTestId('lys-tab-her').tap();
   await expect(page.getByTestId('lys-rules')).toBeVisible();
+  await page.getByTestId('lys-tab-chat').tap();
   await expect(page.getByTestId('lys-status')).toContainText('under the moon');
   await line.fill(LONG);
   /** What of these goes past the foot of the panel at each size, or stands there with a letter to a row. */

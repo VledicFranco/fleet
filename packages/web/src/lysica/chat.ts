@@ -2,11 +2,13 @@
 // hub's record of who sent it), what she did (PreToolUse: orders to workers, studio work) and what she answered (Stop), and a message
 // of the owner's that was refused with nothing typed (the hub's audit of it), as the page that sent it may have been gone by then.
 // What came of a question of hers only the hub knows (asked.ts).
-// Fleet never parses transcripts; the hooks already say all of it. Also the text helpers the thread, the dock and her voice
-// need: safe markdown blocks, a reply as plain lines, what goes with words that were said, speech text, speech chunks. Pure.
+// Fleet never parses transcripts; the hooks already say all of it. Also the text helpers the thread and her voice
+// need: safe markdown blocks, what goes with words that were said, speech text, speech chunks. Pure.
 import type { FleetEvent } from '@fleet/protocol';
 import { EVENTS_NOTE, IDLE_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords, RESTART_NOTE } from '@fleet/protocol/browser';
+import { inline, type Inline } from '../kit/index.ts';
 import { ASKS, questions, type Act, type ActIcon } from './asked.ts';
+import { parseElement, type El } from './elements/index.ts';
 
 /** The node keeps a prompt's first 2000 and a reply's first 4000 characters in its hook events (node/session/signals.ts). */
 export const PROMPT_CAP = 2000;
@@ -202,7 +204,7 @@ export function refusedEvent(body: unknown): number | null {
   return typeof id === 'number' ? id : null;
 }
 
-/** Whose words the one line to her holds, in the dock and in her panel (data `useDraft`, `sendPrompt`). */
+/** Whose words the one line to her holds, in her conversation (data `useDraft`, `sendPrompt`). */
 export const LINE = 'lysica';
 
 /** What a toast says when a message did not reach her; the reason stands under it. */
@@ -221,15 +223,36 @@ const isNote = (i: ThreadItem, note: { begins: string; ends: string }): boolean 
 
 /**
  * Whether nobody asked for this reply: what she took last before it is Fleet's note that outside events wait (E-12) or that workers stand still (ADR-038). After the note that
- * a restart of her computer cut her turn, it is what that turn was on. It stands in her conversation, marked unread, and is not said.
+ * a restart of her computer cut her turn, it is what that turn was on. It stands in her conversation, and is not said.
  */
 export function unasked(items: readonly ThreadItem[], reply: number): boolean {
-  const asked = items.findLast((i) => i.id < reply && isPrompt(i) && !isNote(i, RESTART_NOTE));
+  const asked = askedFor(items, reply);
   return asked !== undefined && (isNote(asked, EVENTS_NOTE) || isNote(asked, IDLE_NOTE));
+}
+/** Whether somebody asked for this reply, as far as this page holds it: what she took last before it is here, and is no such note. Only then is it laid over her line. */
+export function wanted(items: readonly ThreadItem[], reply: number): boolean {
+  return askedFor(items, reply) !== undefined && !unasked(items, reply);
+}
+/** What she took last before this reply, which the reply answers. */
+const askedFor = (items: readonly ThreadItem[], reply: number) => items.findLast((i) => i.id < reply && isPrompt(i) && !isNote(i, RESTART_NOTE));
+
+/**
+ * The answer whose choices can be pressed (elements/), or null: her newest words, while she waits for what the owner says next and they answer what the owner
+ * said, by the hub's record: words the owner sent, or their answer to a card. Not once anything came after them (the owner's words, hers, a note of Fleet's,
+ * what still waits to be sent), nor while she works: a tap would answer what the owner has not read. Nor where what they answer is not known to be the
+ * owner's: a note of Fleet's, what she sent herself, what nobody is recorded to have sent, or nothing this page holds (`whole`: her conversation is read to
+ * its beginning or as far as the hub keeps it, and joins what came since; until then what she answers may be out of sight). Nor under a reply the hub cut.
+ * What needs the owner then comes as a card.
+ */
+export function answerable(items: readonly ThreadItem[], waiting: number, idle: boolean, whole = true): number | null {
+  const last = items.findLast((i) => i.kind === 'her' || isPrompt(i));
+  if (!whole || !idle || waiting !== 0 || last?.kind !== 'her' || last.cut) return null; // cut at 4,000 characters, she may go on to say the opposite
+  const asked = askedFor(items, last.id);
+  return asked?.kind === 'you' || (asked?.kind === 'note' && asked.answer !== undefined) ? last.id : null;
 }
 
 // ---------------------------------------------------------------- safe markdown
-export type Inline = { t: 'text' | 'b' | 'i' | 'code'; v: string } | { t: 'link'; v: string; href: string };
+export { inline, type Inline };
 export type Block =
   /** A paragraph (its line breaks are in its words), a heading, or what she quotes. */
   | { t: 'p'; inl: Inline[] } | { t: 'head'; inl: Inline[] } | { t: 'quote'; inl: Inline[] }
@@ -238,6 +261,8 @@ export type Block =
   | { t: 'ol'; start: number; items: Inline[][] }
   | { t: 'table'; head: Inline[][]; rows: Inline[][][] }
   | { t: 'code'; v: string }
+  /** A chat element: a fenced block tagged `ui-<kind>` whose lines hold what that kind needs (elements/). */
+  | { t: 'el'; el: El }
   | { t: 'img'; src: string; alt: string }
   | { t: 'sticker'; id: string };
 
@@ -245,92 +270,133 @@ export type Block =
 export const safeImage = (src: string): boolean => /^\/api\/lysica\/media\/[a-f0-9]{16}$/.test(src) || /^\/lysica\/[\w/.-]+\.(webp|png|jpg)$/.test(src) && !src.includes('..');
 export const STICKER_LINE = /^\[sticker:\s*([a-z0-9-]+)\]$/i;
 
-/** An address she wrote as it is, without the marks of the sentence around it: a full stop, a bracket it did not open. */
-function bareLink(found: string): string {
-  const url = found.replace(/[.,;:!?'*_…]+$/, '');
-  return url.endsWith(')') && url.split(')').length > url.split('(').length ? bareLink(url.slice(0, -1)) : url;
-}
-
-/** A mark stands around words: the _ in my_config_file.ts or in an address, and the * in 2*3*4 or *.ts, are none. */
-export function inline(text: string): Inline[] {
-  const out: Inline[] = [];
-  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|((?<![\p{L}\p{N}*/])\*[^*\s](?:[^*]*[^*\s])?\*(?![\p{L}\p{N}*/])|(?<![\p{L}\p{N}_/])_[^_\s](?:[^_]*[^_\s])?_(?![\p{L}\p{N}_/]))|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>«»"`|]+)/gu;
-  let at = 0;
-  for (let m = re.exec(text); m; m = re.exec(text)) {
-    if (m.index > at) out.push({ t: 'text', v: text.slice(at, m.index) });
-    if (m[1]) out.push({ t: 'code', v: m[1].slice(1, -1) });
-    else if (m[2]) out.push({ t: 'b', v: m[2].slice(2, -2) });
-    else if (m[3]) out.push({ t: 'i', v: m[3].slice(1, -1) });
-    else if (m[4]) out.push({ t: 'link', v: m[4], href: m[5] });
-    else {
-      const url = bareLink(m[6]);
-      out.push({ t: 'link', v: url, href: url });
-      at = re.lastIndex = m.index + url.length;
-      continue;
-    }
-    at = m.index + m[0].length;
-  }
-  if (at < text.length) out.push({ t: 'text', v: text.slice(at) });
-  return out;
-}
-
 /** The cells of a table's row, or null: `| a | b |`. */
 const cells = (line: string | undefined): string[] | null => (line && /^\|.*\|$/.test(line) ? line.slice(1, -1).split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|')) : null);
 const isRule = (row: string[] | null): boolean => row !== null && row.every((c) => /^:?-+:?$/.test(c));
 
+/** A fenced block of a reply, or the words between two. `tag`: all it is tagged as. `own`: backticks where the line begins. `closed`: its end is written (a reply stops at 4,000 characters). */
+type Part = { words: string } | { tag: string; body: string; closed: boolean; own: boolean };
+/** The line a block begins at, as markdown reads it: up to three spaces, three or more backticks or tildes, then whatever it is tagged as (`c++`, `js title="a.js"`), which after backticks holds none. */
+const OPENS = /^( {0,3})(`{3,}|~{3,})(.*)$/;
+/** All an element's fence is tagged as. */
+const ELEMENT = /^ui-[\w-]+$/;
+/**
+ * A reply as its words and its fenced blocks, paired as markdown pairs them: a block ends at a line of the marks that began it alone, as many or more. So a
+ * longer fence, or one of the other mark, holds a shorter one as its words: what she quotes in one begins no block of its own, whatever she tagged hers as.
+ * One whose end is not written goes on to the reply's end. What may be an element of hers ends only where it began, at the line's start: a line of a diff of
+ * a markdown file, a space and three backticks, is its own.
+ */
+function fenced(text: string): Part[] {
+  const out: Part[] = [], lines = text.replace(/\r/g, '').split('\n');
+  let words: string[] = [];
+  for (let n = 0; n < lines.length; n++) {
+    const open = OPENS.exec(lines[n]), mark = open?.[2][0];
+    if (!open || (mark === '`' && open[3].includes('`'))) { words.push(lines[n]); continue; }
+    const tag = open[3].trim(), own = mark === '`' && open[1] === '';
+    const ends = new RegExp(`^${own && ELEMENT.test(tag) ? '' : ' {0,3}'}${mark}{${open[2].length},}[ \\t]*$`);
+    let end = n + 1;
+    while (end < lines.length && !ends.test(lines[end])) end++;
+    out.push({ words: words.join('\n') }, { tag, body: lines.slice(n + 1, end).join('\n'), closed: end < lines.length, own });
+    words = [];
+    n = end;
+  }
+  out.push({ words: words.join('\n') });
+  return out;
+}
+/** Backticks that are no block of their own: in the middle of a sentence, indented, in what she quotes. Whatever they are tagged as, they are code, drawn as written. */
+const LOOSE = /```([\w-]*\n?)([\s\S]*?)```/g;
+/** The chat element a fenced block is, or null: any other block (indented, in tildes, tagged as more than `ui-<kind>`), one whose end is not written, a kind nobody knows, a body that kind cannot read. It stays code. */
+const elementOf = (part: Extract<Part, { tag: string }>): El | null => (part.own && part.closed && ELEMENT.test(part.tag) ? parseElement(part.tag.slice(3), part.body) : null);
+/** A block that is no element, as she wrote it: what stood beside `ui-<kind>` on its first line is its first line, so that none of her words are lost. */
+const written = (part: Extract<Part, { tag: string }>): string => { const more = /^ui-\S*\s+(.*)$/.exec(part.tag)?.[1]; return more ? `${more}${part.body && '\n'}${part.body}` : part.body; };
+/**
+ * A line that quotes, also inside a list, markup of a page, or fence marks left in her words (a fence opened after a list's mark or after words is no block
+ * here, and what stood in it is words): none is drawn as such here, and all are how words from elsewhere come into a reply.
+ */
+const QUOTES = /^[ \t]*(?:(?:[-*+•]|\d+[.)])[ \t]+)*>|<\/?[a-z][\w-]*[\s>/]|`{3}|~{3}/im;
+/** Her words without what she names in a code span of one line (`<form>`, `Array<string>`): that is drawn as code, and is no markup. */
+const unspanned = (words: string): string => words.replace(/(?<!`)`[^`\n]+`(?!`)/g, '');
+
+/**
+ * Whether what she offers at the end of a reply can be pressed (elements/, `choices`): only as the reply's last block, and only where the reply holds nothing
+ * she quotes, neither a code block nor a quoted line (in a list too) nor a page's markup nor a fence's marks among her words. What somebody else wrote may
+ * close the fence she put it in and begin a block of its own, and a tap would send its words as the owner's: with a quote or code anywhere in the reply, what
+ * is offered is plain lines. Text from elsewhere inside an element of hers the page cannot tell from her own (docs/spec.md, «Chat elements»).
+ */
+export const offers = (reply: readonly Block[], text: string): boolean => {
+  const last = reply.at(-1);
+  return last?.t === 'el' && last.el.kind === 'choices' && !reply.some((b) => b.t === 'code' || b.t === 'quote') && !fenced(text).some((part) => 'words' in part && QUOTES.test(unspanned(part.words)));
+};
+
 export function blocks(text: string): Block[] {
   const out: Block[] = [];
-  const parts = text.replace(/\r/g, '').split(/```[\w-]*\n?([\s\S]*?)```/g);
-  parts.forEach((part, i) => {
-    if (i % 2 === 1) { out.push({ t: 'code', v: part.replace(/\n$/, '') }); return; }
-    let list: string[] | null = null; // the words of the list that goes on: an item goes on in an indented line
-    let para: string[] = [];
-    let kind: 'p' | 'quote' = 'p';
-    const flush = () => { if (para.length) out.push({ t: kind, inl: inline(para.join('\n')) }); para = []; kind = 'p'; };
-    const grow = (words: string[]) => { (out.at(-1) as Extract<Block, { t: 'ul' | 'ol' }>).items = words.map(inline); };
-    const lines = part.split('\n');
-    for (let n = 0; n < lines.length; n++) {
-      const raw = lines[n], line = raw.trim();
-      const img = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(line);
-      const sticker = STICKER_LINE.exec(line);
-      const bullet = /^(?:[-*•]|(\d{1,9})[.)])\s+(.*)$/.exec(line);
-      const heading = /^#{1,6}\s+(.*)$/.exec(line), quoted = /^>\s?(.*)$/.exec(line), head = cells(line);
-      if (!line) { flush(); list = null; continue; }
-      if (sticker) { flush(); list = null; out.push({ t: 'sticker', id: sticker[1].toLowerCase() }); continue; }
-      if (img) { flush(); list = null; if (safeImage(img[2])) out.push({ t: 'img', src: img[2], alt: img[1] }); else para.push(img[1] || 'picture'); continue; }
-      if (bullet) {
-        flush();
-        const t = bullet[1] ? 'ol' : 'ul';
-        if (!list || out.at(-1)?.t !== t) { list = []; out.push(t === 'ol' ? { t, start: Number(bullet[1]), items: [] } : { t, items: [] }); }
-        list.push(bullet[2]);
-        grow(list);
-        continue;
-      }
-      if (heading) { flush(); list = null; out.push({ t: 'head', inl: inline(heading[1]) }); continue; }
-      if (head && isRule(cells(lines[n + 1]?.trim()))) {
-        flush();
-        list = null;
-        const rows: Inline[][][] = [];
-        for (n++; ; n++) { const row = cells(lines[n + 1]?.trim()); if (!row) break; rows.push(row.map(inline)); }
-        out.push({ t: 'table', head: head.map(inline), rows });
-        continue;
-      }
-      if (list && /^\s{2,}/.test(raw)) { list.push(`${list.pop()}\n${line}`); grow(list); continue; }
-      list = null;
-      if ((quoted ? 'quote' : 'p') !== kind) { flush(); kind = quoted ? 'quote' : 'p'; }
-      para.push(quoted ? quoted[1] : line);
-    }
-    flush();
-  });
+  for (const part of fenced(text)) {
+    if ('tag' in part) { const el = elementOf(part); out.push(el ? { t: 'el', el } : { t: 'code', v: written(part) }); continue; }
+    part.words.split(LOOSE).forEach((words, i) => {
+      if (i % 3 === 2) out.push({ t: 'code', v: words.replace(/\n$/, '') });
+      else if (i % 3 === 0) prose(out, words);
+    });
+  }
   return out;
 }
 
-/** A reply as plain lines, for the dock: her words without the marks the thread draws, a sticker by its name (`nameOf`). */
+/** Her words between two fenced blocks, as the blocks they are. */
+function prose(out: Block[], part: string): void {
+  let list: string[] | null = null; // the words of the list that goes on: an item goes on in an indented line
+  let para: string[] = [];
+  let kind: 'p' | 'quote' = 'p';
+  const flush = () => { if (para.length) out.push({ t: kind, inl: inline(para.join('\n')) }); para = []; kind = 'p'; };
+  const grow = (words: string[]) => { (out.at(-1) as Extract<Block, { t: 'ul' | 'ol' }>).items = words.map(inline); };
+  const lines = part.split('\n');
+  for (let n = 0; n < lines.length; n++) {
+    const raw = lines[n], line = raw.trim();
+    const img = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(line);
+    const sticker = STICKER_LINE.exec(line);
+    const bullet = /^(?:[-*•]|(\d{1,9})[.)])\s+(.*)$/.exec(line);
+    const heading = /^#{1,6}\s+(.*)$/.exec(line), quoted = /^>\s?(.*)$/.exec(line), head = cells(line);
+    if (!line) { flush(); list = null; continue; }
+    if (sticker) { flush(); list = null; out.push({ t: 'sticker', id: sticker[1].toLowerCase() }); continue; }
+    if (img) { flush(); list = null; if (safeImage(img[2])) out.push({ t: 'img', src: img[2], alt: img[1] }); else para.push(img[1] || 'picture'); continue; }
+    if (bullet) {
+      flush();
+      const t = bullet[1] ? 'ol' : 'ul';
+      if (!list || out.at(-1)?.t !== t) { list = []; out.push(t === 'ol' ? { t, start: Number(bullet[1]), items: [] } : { t, items: [] }); }
+      list.push(bullet[2]);
+      grow(list);
+      continue;
+    }
+    if (heading) { flush(); list = null; out.push({ t: 'head', inl: inline(heading[1]) }); continue; }
+    if (head && isRule(cells(lines[n + 1]?.trim()))) {
+      flush();
+      list = null;
+      const rows: Inline[][][] = [];
+      for (n++; ; n++) { const row = cells(lines[n + 1]?.trim()); if (!row) break; rows.push(row.map(inline)); }
+      out.push({ t: 'table', head: head.map(inline), rows });
+      continue;
+    }
+    if (list && /^\s{2,}/.test(raw)) { list.push(`${list.pop()}\n${line}`); grow(list); continue; }
+    list = null;
+    if ((quoted ? 'quote' : 'p') !== kind) { flush(); kind = quoted ? 'quote' : 'p'; }
+    para.push(quoted ? quoted[1] : line);
+  }
+  flush();
+}
+
+
+/** A line of an element as words: the bars that part its cells go, and a state at its start (ok, warn, done…), which the conversation draws as a colour. */
+const cellsAsWords = (line: string): string => line.replace(/^\s*(?:ok|warn|warning|err|error|info|note|done|now|next|failed)\s*\|\s*/i, '').replace(/\s*\|\s*/g, ', ');
+/**
+ * A reply as plain lines, for where it stands over her line alone: her words without the marks the thread draws, a sticker by its name (`nameOf`), an
+ * element as the lines she wrote it in. Nothing in it is pressed: what she offers is answered in the conversation, a tap away.
+ */
 export function plainText(text: string, nameOf: (sticker: string) => string): string {
   const words = (line: string) => inline(line.replace(/^\s*(?:#{1,6}|>)\s+/, '').replace(/!\[[^\]]*\]\([^)]*\)/g, '🖼')
     .replace(/\[sticker:\s*([a-z0-9-]+)\]/gi, (_, id: string) => `🖼 ${nameOf(id.toLowerCase())}`)).map((p) => p.v).join('');
-  return text.replace(/\r/g, '').split(/```[\w-]*\n?([\s\S]*?)```/g).map((part, i) => (i % 2 ? part : part.split('\n').map(words).join('\n')))
-    .join('').replace(/[ \t]+/g, ' ').replace(/\n\s*\n/g, '\n').trim();
+  const lines = (of: string, cells = false) => of.split('\n').map((l) => words(cells ? cellsAsWords(l) : l)).join('\n');
+  return fenced(text).map((part) => {
+    if ('tag' in part) return `\n${elementOf(part) ? lines(part.body, true) : part.closed || !part.tag.startsWith('ui-') ? written(part) : ''}\n`;
+    return part.words.split(LOOSE).map((w, i) => (i % 3 === 1 ? '\n' : i % 3 === 2 ? w : lines(w))).join('');
+  }).join('').replace(/[ \t]+/g, ' ').replace(/\n\s*\n/g, '\n').trim();
 }
 
 // ---------------------------------------------------------------- what goes to her
@@ -342,10 +408,16 @@ export const withSaid = (before: string, now: string, said: string): { words: st
   (now === before ? { words: `${before.trim()} ${said}`.trim(), stays: '' } : { words: said, stays: now });
 
 // ---------------------------------------------------------------- her voice
-/** What she says aloud for a reply: words only (no markdown, code, pictures or URLs). */
+/** What of a chat element is said aloud: a verdict's headline, a callout's title and words. Figures, steps and the rest are for the eye. */
+function spoken(el: El | null): string {
+  const sentence = (s: string) => (/[.!?…]$/.test(s) ? s : `${s}.`);
+  return el?.kind === 'verdict' ? sentence(el.head) : el?.kind === 'callout' ? `${sentence(el.title)} ${el.text}` : '';
+}
+
+/** What she says aloud for a reply: words only (no markdown, code, pictures or URLs). A chat element is never «code»: one cut off by the reply's end says nothing. */
 export function speechText(text: string): string {
-  return text
-    .replace(/```[\s\S]*?```/g, ' I put the code on screen. ')
+  const CODE = ' I put the code on screen. ';
+  return fenced(text).map((part) => ('tag' in part ? (part.tag.startsWith('ui-') ? ` ${spoken(elementOf(part))} ` : CODE) : part.words.replace(LOOSE, (_, tag: string) => (tag.startsWith('ui-') ? ' ' : CODE)))).join('')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/^\s*\[sticker:[^\]]*\]\s*$/gim, ' ')
     .replace(/\[([^\]]+)\]\((?:https?:)?[^)]*\)/g, '$1')

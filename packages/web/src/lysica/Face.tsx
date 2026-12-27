@@ -19,7 +19,7 @@ export function LysicaFace() {
     <button className={`lys-face tone-${st.tone}`} onClick={() => navigate('/lysica')} title={`${name}: ${st.text}`} aria-label={`${name}: ${st.text}. Open the conversation`} data-testid="lys-face">
       <Portrait manifest={manifest} size={132} mood={st.tone === 'busy' ? 'thinking' : 'happy'} />
       <b className="lys-face-name" data-testid="lys-face-name">{name}</b>
-      {/* While she cannot take an order the dock says why. */}
+      {/* While she cannot take an order her conversation says why. */}
       {s && takesOrders(s) && <small data-testid="lys-face-status">{st.text}</small>}
     </button>
   );

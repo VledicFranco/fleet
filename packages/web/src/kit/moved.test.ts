@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { draw, newPage, wait, type Drawn } from '../page.testkit.ts';
 import { AnswerButton } from './widgets.tsx';
+import { SECOND_TAP_MS, useStill } from './moved.ts';
 
 let taken: string[] = [];
 const ask = (id: string, answers: string, label = 'Approve') => createElement(AnswerButton, { key: id, answers, onClick: () => { taken.push(answers); }, 'data-testid': id, children: label });
@@ -18,6 +19,16 @@ const takes = async (p: Drawn, id = 'one') => {
 };
 const open = async (...asks: JSX.Element[]) => { const p = await draw(list(...asks)); await wait(500); return p; };
 beforeEach(() => { newPage(); taken = []; });
+
+test('what gives much away is handed a length of its own, longer than a second tap on what seemed not to react; the others keep 450 ms', async () => {
+  const Much = () => { const { ref, held, takes: now } = useStill<HTMLButtonElement>('much', SECOND_TAP_MS); return createElement('button', { ref, 'aria-disabled': held || undefined, onClick: () => { if (now()) taken.push('much'); }, 'data-testid': 'much' }, 'Give'); };
+  const p = await draw(list(createElement(Much, { key: 'much' }), ask('one', 'npm test')));
+  await wait(600);
+  assert.deepEqual([await takes(p, 'much'), await takes(p, 'one'), SECOND_TAP_MS], [false, true, 900]);
+  await wait(320);
+  assert.equal(await takes(p, 'much'), true);
+  await p.close();
+});
 
 test('it takes no tap for 450 ms after it came, and after it asks or says something else', async () => {
   const p = await draw(list(ask('one', 'npm test')));

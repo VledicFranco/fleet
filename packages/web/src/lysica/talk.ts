@@ -1,6 +1,6 @@
-// Her one voice and the owner's one microphone on this page, shared by the dock on the canvas and her own panel: she
-// never says a thing twice and never talks while the owner does, the microphone is never opened twice, and going from one to
-// the other does not cut either off. Her voice stops once neither is on screen, the microphone once its button is not.
+// Her one voice and the owner's one microphone on this page, in her conversation beside the canvas: she
+// never says a thing twice and never talks while the owner does, and the microphone is never opened twice. Her voice stops
+// once the conversation is not on screen, the microphone once its button is not.
 import { useEffect, useRef } from 'react';
 import { CUT, CUT_ELSEWHERE, errorText, lysicaApi, NotKnown, sendPrompt, ui, wsManager, type Sent } from '../data/index.ts';
 import { LINE, noAnswer, speechChunks, speechText, STICKER_LINE, unasked, UNHEARD, UNSENT, type ThreadItem } from './chat.ts';
@@ -11,7 +11,7 @@ export const speaker = new Speaker((t) => lysicaApi.speech(t));
 export const recorder = new Recorder();
 recorder.subscribe(() => { if (recorder.recording) speaker.stop(); });
 
-/** A hook for whoever has it on screen. Once nobody does, not even a moment later in the other view, `letGo` runs. */
+/** A hook for whoever has it on screen. Once nobody does, not even a moment later (the conversation drawn anew), `letGo` runs. */
 function shared(letGo: () => void): () => void {
   let holders = 0;
   return () => useEffect(() => {

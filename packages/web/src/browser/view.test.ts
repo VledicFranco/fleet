@@ -7,7 +7,7 @@ import type { SessionInfo } from '@fleet/protocol';
 import { ui, views } from '../data/index.ts';
 import { useFleet } from '../kit/index.ts';
 import { answered, calls, draw, frames, happens, hub, newPage, refusal, seen, sleeps, wait } from '../page.testkit.ts';
-import { BrowserChip, BrowserView, HerBrowser, PaneSwitch, usePane, watchBrowser, type Pane } from './index.ts';
+import { BrowserChip, BrowserView, HerBrowserButton, HerBrowserView, PaneSwitch, usePane, watchBrowser, type Pane } from './index.ts';
 import { BROWSING, fleetOf, HOLD, key, laidOut, Page, picture, pointer, session, socketOf } from './view.testkit.ts';
 
 beforeEach(newPage);
@@ -355,7 +355,8 @@ test('ADR-040 §6: a session that joined another\'s browser shows that one brows
 test('W-2 AC-1: Lysica\'s button comes with her first page; a view the owner opened stays through her browser closing, and none opens by itself', async () => {
   const { socket, stop } = socketOf();
   await socket.opens(fleetOf(session({ role: 'supervisor' })));
-  const Her = () => createElement(HerBrowser, { session: useFleet().sessions.find((x) => x.id === 's1') });
+  // As her page draws the two: the button behind her own tab, the view apart from it (lysica/LysicaView.tsx).
+  const Her = () => { const s = useFleet().sessions.find((x) => x.id === 's1'); return createElement('div', null, createElement(HerBrowserButton, { session: s }), createElement(HerBrowserView, { session: s })); };
   const p = await draw(createElement(Her));
   const view = () => p.text('her-browser-view');
   try {

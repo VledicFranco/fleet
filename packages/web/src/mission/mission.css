@@ -13,10 +13,11 @@
    drag on one still moves the canvas. */
 .mission-canvas .react-flow__node { pointer-events: all !important; }
 .mission-canvas .react-flow__handle { opacity: 0; pointer-events: none; min-width: 0; min-height: 0; width: 1px; height: 1px; border: 0; }
-.mission-canvas .react-flow__attribution { background: none; opacity: .3; font-size: 9px; line-height: 10px; padding: 0 4px; bottom: 0; left: 0; right: auto; }
-.mission-canvas .react-flow__attribution a { color: var(--muted); }
-/* On a phone the owner's week takes the whole foot (measure.css): the mark stands upright in the margin beside the dock. */
-@media (max-width: 700px) { .mission-canvas .react-flow__attribution { writing-mode: vertical-rl; transform: rotate(180deg); line-height: 11px; padding: 4px 0; bottom: calc(14px + env(safe-area-inset-bottom)); } }
+/* The canvas's mark stands in its corner over the conversation, where that is under the canvas. */
+.mission-canvas .react-flow__attribution { background: none; opacity: .3; font-size: 9px; line-height: 10px; padding: 0 4px; bottom: var(--chat-foot, 0px); left: 0; right: auto; }
+.mission-canvas .react-flow__attribution a { display: block; color: var(--muted); }
+/* On a canvas no wider than a phone's the owner's week takes its whole foot (measure.css): the mark stands upright in the margin. */
+.app[data-narrow] .mission-canvas .react-flow__attribution { writing-mode: vertical-rl; transform: rotate(180deg); line-height: 11px; padding: 4px 0; bottom: calc(14px + max(env(safe-area-inset-bottom), var(--chat-foot, 0px))); }
 /* On a tall screen a line comes in from the side, at the zone's name (Canvas.tsx, line). */
 [data-shape='tall'] .zone > :is(.react-flow__handle-left, .react-flow__handle-right) { top: 28px; }
 .mission-edge.edge-working .react-flow__edge-path { stroke: rgba(140, 150, 255, .6); }
@@ -221,117 +222,58 @@ button.hud-count:focus-visible { outline: 2px solid var(--accent); }
 .hud-live .dot { color: var(--warn); }
 .hud-live .dot-ok { color: var(--ok); }
 .hud-lost { color: var(--warn); }
-.hud-controls { position: fixed; z-index: 21; right: calc(16px + env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom)); transition: right .2s var(--ease); }
+/* Whatever stands at the canvas's right or foot keeps clear of the conversation with Lysica (app/shell.css: `--chat-right`, `--chat-foot`). Under the canvas
+   the conversation reaches the screen's foot and holds its inset: what stands over it is that high, or over the inset where no conversation is under it. */
+.hud-controls { position: fixed; z-index: 21; right: calc(16px + env(safe-area-inset-right) + var(--chat-right, 0px)); bottom: calc(20px + max(env(safe-area-inset-bottom), var(--chat-foot, 0px))); }
 .hud-controls .on { color: #1c0e08; background: var(--accent); }
-.cover-side .hud-controls { right: 472px; }
-/* Beside a panel the dock is in the middle of what is left, or as far to the left as the camera's buttons need. */
-.cover-side .lys-dock { --controls: 160px; --wide: min(560px, calc(100vw - 502px - var(--controls))); width: var(--wide); left: min(calc((100vw - 472px) / 2), calc(100vw - 486px - var(--controls) - var(--wide) / 2)); }
-/* The tray and the dock each have a place of their own; on a small screen they share the foot, so that a word of hers
-   moves the tray up and never lies over an answer. */
+.cover-side .hud-controls { right: calc(472px + var(--chat-right, 0px)); }
+/* On a small screen the tray is a sheet at the canvas's foot, over the conversation where that stands under the canvas; opened, it lies over it. */
 .mission-foot { display: contents; }
 @media (max-width: 1000px) {
-  .mission:not([data-shape='low']) .mission-foot { position: fixed; z-index: 23; left: 12px; right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); max-width: 560px; max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); margin: 0 auto; display: flex; flex-direction: column; justify-content: flex-end; gap: 10px; pointer-events: none; }
+  .mission:not([data-shape='low']) .mission-foot { position: fixed; z-index: 23; --under: var(--chat-foot, 0px); left: 12px; right: calc(12px + var(--chat-right, 0px)); bottom: calc(14px + max(env(safe-area-inset-bottom), var(--under))); max-width: 560px; --top: 80px; max-height: calc(100vh - var(--top) - var(--under)); max-height: calc(100dvh - var(--top) - var(--under)); margin: 0 auto; display: flex; flex-direction: column; justify-content: flex-end; gap: 10px; pointer-events: none; }
   .mission:not([data-shape='low']) .mission-foot > * { pointer-events: auto; position: relative; inset: auto; transform: none; width: 100%; }
-  /* Under «Stop driving» too (app/shell.css, .hud-notes), however much is said and asked. */
-  body:has(.hud-notes > .hud-note) .mission:not([data-shape='low']) .mission-foot { max-height: calc(100vh - 136px); max-height: calc(100dvh - 136px); }
-  body:has(.hud-notes > .hud-note + .hud-note) .mission:not([data-shape='low']) .mission-foot { max-height: calc(100vh - 190px); max-height: calc(100dvh - 190px); }
+  /* Folded, it is as high as its question, up to the bar: the canvas plans with it as it stands (sheet.ts). Opened, it lies over the conversation, up to the bar. */
+  .mission:not([data-shape='low']) .mission-foot:has(> .tray.open) { --under: 0px; z-index: 24; }
+  /* Under «Stop driving» too (app/shell.css, .hud-notes), however much is asked. */
+  body:has(.hud-notes > .hud-note) .mission:not([data-shape='low']) .mission-foot { --top: 136px; }
+  body:has(.hud-notes > .hud-note + .hud-note) .mission:not([data-shape='low']) .mission-foot { --top: 190px; }
 }
-/* What does not fit there goes past its top and never off the foot of the screen, where nothing scrolls. On a short upright phone it fits: of her words three lines stand over what is
-   being written, and under a note one where there is still less, as under an opened tray in a low window (below); then two rows of that. Why words are back scrolls, and so does why
-   she cannot wake, which is whole on her page. */
-@media (max-width: 1000px) and (max-height: 820px) {
-  .mission:not([data-shape='low']) .lys-dock .lys-composer > .error { max-height: 4.5lh; }
-}
-@media (max-width: 1000px) and (max-height: 720px) {
-  .mission:not([data-shape='low']) .lys-dock:has(textarea:not(:placeholder-shown)) .lys-said-text { -webkit-line-clamp: 3; }
-}
-@media (max-width: 1000px) and (max-height: 640px) {
-  body:has(.hud-notes > .hud-note) .mission:not([data-shape='low']) .lys-dock:has(.lys-composer > .error) .lys-said { align-items: center; padding-block: 0; }
-  body:has(.hud-notes > .hud-note) .mission:not([data-shape='low']) .lys-dock:has(.lys-composer > .error) .lys-said-text { padding: 0; line-height: 44px; -webkit-line-clamp: 1; }
-  body:has(.hud-notes > .hud-note) .mission:not([data-shape='low']) .lys-dock:has(.lys-composer > .error) textarea { max-height: calc(2lh + 11px); }
-}
-@media (max-width: 1000px) and (max-height: 560px) {
-  .mission:not([data-shape='low']) .lys-dock .lys-dock-status.whole { max-height: 4.5lh; overflow-y: auto; }
-  body:has(.hud-notes > .hud-note + .hud-note) .mission:not([data-shape='low']) .lys-dock .lys-said { align-items: center; padding-block: 0; }
-  body:has(.hud-notes > .hud-note + .hud-note) .mission:not([data-shape='low']) .lys-dock .lys-said-text { padding: 0; line-height: 44px; -webkit-line-clamp: 1; }
-  body:has(.hud-notes > .hud-note + .hud-note) .mission:not([data-shape='low']) .lys-dock textarea { max-height: calc(2lh + 11px); }
-  body:has(.hud-notes > .hud-note + .hud-note) .mission:not([data-shape='low']) .lys-dock .lys-composer > .error { max-height: 2.5lh; }
-}
-@media (max-width: 1000px) and (max-height: 500px) {
-  body:has(.hud-notes > .hud-note) .mission:not([data-shape='low']) .lys-dock .lys-said { align-items: center; padding-block: 0; }
-  body:has(.hud-notes > .hud-note) .mission:not([data-shape='low']) .lys-dock .lys-said-text { padding: 0; line-height: 44px; -webkit-line-clamp: 1; }
-  .mission:not([data-shape='low']) .lys-dock:has(.lys-composer > .error) textarea, body:has(.hud-notes > .hud-note) .mission:not([data-shape='low']) .lys-dock textarea { max-height: calc(2lh + 11px); }
-  .mission:not([data-shape='low']) .lys-dock .lys-composer > .error { max-height: 2.5lh; }
-}
-/* Never under the dock, nor under a closed sheet over it (`--foot`, Mission.tsx): on a short screen the step scrolls. */
+/* Never under the conversation or the open tray (`--beside`), nor under a closed sheet (`--foot`, Mission.tsx): on a short screen the step scrolls. */
 .mission-setup {
-  position: fixed; z-index: 20; top: calc(72px + env(safe-area-inset-top)); left: 50%; width: min(640px, calc(100vw - 24px)); transform: translateX(-50%);
+  position: fixed; z-index: 20; top: calc(72px + env(safe-area-inset-top)); left: calc((100vw - var(--beside)) / 2 + 6px); width: min(640px, calc(100vw - 24px - var(--beside))); transform: translateX(-50%);
   max-height: calc(100dvh - 72px - var(--foot) - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain;
   border-radius: var(--r-4); box-shadow: var(--lift);
 }
 .mission-setup .connect-computer { display: grid; gap: 8px; }
 .mission-setup .card { margin: 0; border-radius: var(--r-4); }
-/* On its side, under a dock that says why she cannot wake, there is room for what to press and not for what it is good for. Why a button is off stays. */
+/* On its side there is room for what to press and not for what it is good for. Why a button is off stays. */
 .mission[data-shape='low'] .onboarding-why { display: none; }
 @media (max-width: 1000px) {
   .mission .hud-controls { top: calc(68px + env(safe-area-inset-top)); bottom: auto; }
 }
-/* A phone on its side: the last line holds what needs the owner, the dock and the one button; the tray opens over it. */
-.mission[data-shape='low'] .hud-controls { top: auto; bottom: calc(14px + env(safe-area-inset-bottom)); }
+/* A phone on its side: the last line holds what needs the owner and the one button; the tray opens over it. */
+.mission[data-shape='low'] .hud-controls { top: auto; bottom: calc(14px + max(env(safe-area-inset-bottom), var(--chat-foot, 0px))); }
 .mission[data-shape='low'] :is(.hud-zoom, .hud-arrange) { display: none; }
-.mission[data-shape='low'] .lys-dock { bottom: calc(14px + env(safe-area-inset-bottom)); width: min(560px, calc(100vw - 284px - 2 * max(env(safe-area-inset-left), env(safe-area-inset-right)))); }
-.mission[data-shape='low'] .tray { top: auto; right: auto; left: calc(16px + env(safe-area-inset-left)); bottom: calc(14px + env(safe-area-inset-bottom)); }
-/* Opened, the tray ends above the dock, however high that is: what is said and written there takes its place from the list, and never lies over an answer.
-   Of her words one line stands there meanwhile, of why she cannot wake two, and of what the owner writes two rows (with the 11 px over or under them), which scroll,
-   as does why words are back there: cut through the middle of a line, so that it is seen to go on. */
-.mission[data-shape='low'] .mission-foot:has(> .tray.open) { position: fixed; z-index: 23; top: calc(64px + env(safe-area-inset-top)); bottom: calc(14px + env(safe-area-inset-bottom)); left: calc(16px + env(safe-area-inset-left)); right: calc(16px + env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
+.mission[data-shape='low'] .tray { top: auto; right: auto; left: calc(16px + env(safe-area-inset-left)); bottom: calc(14px + max(env(safe-area-inset-bottom), var(--chat-foot, 0px))); }
+/* Opened, the tray takes the canvas's height, beside the conversation; where that is under the canvas, it gives way to the open tray (app/shell.css). */
+.mission[data-shape='low'] .mission-foot:has(> .tray.open) { position: fixed; z-index: 23; top: calc(64px + env(safe-area-inset-top)); bottom: calc(14px + env(safe-area-inset-bottom)); left: calc(16px + env(safe-area-inset-left)); right: calc(16px + env(safe-area-inset-right) + var(--chat-right, 0px)); display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
 .mission[data-shape='low'] .mission-foot:has(> .tray.open) > * { position: relative; inset: auto; pointer-events: auto; }
 .mission[data-shape='low'] .mission-foot > .tray.open { flex: 1 1 0; min-height: 0; max-width: 100%; max-height: none; }
-.mission[data-shape='low'] .mission-foot:has(> .tray.open) > .lys-dock { align-self: center; transform: none; }
 /* «Stop driving» stands where it begins, so its head goes on beside that, and the count and the arrow are seen and pressed. */
 body:has(.hud-notes > .hud-note) .mission[data-shape='low'] .tray.open .tray-head { padding-left: 110px; }
 body:has(.hud-notes > .hud-note + .hud-note) .mission[data-shape='low'] .tray.open .tray-head { padding-left: 212px; }
-.mission[data-shape='low'] .tray.open ~ .lys-dock { gap: 4px; }
-.mission[data-shape='low'] .tray.open ~ .lys-dock .lys-said { align-items: center; padding-block: 0; }
-.mission[data-shape='low'] .tray.open ~ .lys-dock .lys-said-text { padding: 0; line-height: 44px; -webkit-line-clamp: 1; }
-.mission[data-shape='low'] .tray.open ~ .lys-dock .lys-dock-status.whole { display: -webkit-box; }
-.mission[data-shape='low'] .tray.open ~ .lys-dock textarea { max-height: calc(2lh + 11px); }
-.mission[data-shape='low'] .lys-dock .lys-composer > .error { max-height: 5.5lh; }
-.mission[data-shape='low'] .tray.open ~ .lys-dock .lys-composer > .error { max-height: 2.5lh; }
 @media (max-width: 600px) {
-  /* Two apps on one phone's screen, or a small phone on its side: between the count and the button there is no middle for the dock. It takes what they leave, and with the tray
-     open all beside the button. What does not fit beside her face goes on in a second row. */
-  .mission[data-shape='low'] .mission-foot, .mission[data-shape='low'] .mission-foot:has(> .tray.open) { right: calc(62px + env(safe-area-inset-right)); }
-  .mission[data-shape='low'] .mission-foot { position: fixed; z-index: 23; bottom: calc(14px + env(safe-area-inset-bottom)); left: calc(16px + env(safe-area-inset-left)); display: flex; align-items: flex-end; gap: 8px; pointer-events: none; }
+  /* Two apps on one phone's screen, or a small phone on its side: the tray takes what the one button leaves. */
+  .mission[data-shape='low'] .mission-foot:has(> .tray.open) { bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .mission[data-shape='low'] .mission-foot, .mission[data-shape='low'] .mission-foot:has(> .tray.open) { right: calc(62px + env(safe-area-inset-right) + var(--chat-right, 0px)); }
+  .mission[data-shape='low'] .mission-foot { position: fixed; z-index: 23; bottom: calc(14px + max(env(safe-area-inset-bottom), var(--chat-foot, 0px))); left: calc(16px + env(safe-area-inset-left)); display: flex; align-items: flex-end; gap: 8px; pointer-events: none; }
   .mission[data-shape='low'] .mission-foot > * { flex: none; position: relative; inset: auto; pointer-events: auto; }
-  .mission[data-shape='low'] .mission-foot > .lys-dock { flex: 1; min-width: 0; width: auto; transform: none; }
-  .mission[data-shape='low'] .mission-foot:has(> .tray.open) > .lys-dock { flex: none; align-self: stretch; }
   .mission[data-shape='low'] .mission-foot > .tray.open { align-self: flex-start; max-width: calc(100% + 54px); margin-right: -54px; }
-  body:has(.hud-notes > .hud-note) .mission[data-shape='low'] .mission-foot > .lys-dock:first-child .lys-said { margin-left: 104px; }
-  .mission[data-shape='low'] .lys-dock-row { flex-wrap: wrap; gap: 4px; }
-  .mission[data-shape='low'] .lys-dock textarea { padding-inline: 2px; }
-  .mission[data-shape='low'] .lys-dock textarea::placeholder { white-space: nowrap; }
-  .mission[data-shape='low'] .lys-dock-status { flex-basis: 80px; }
 }
-/* What is being written has more need of the room than her words, and on the narrowest than her face, whether something waits or not: it has the width, and the buttons stand under it. */
-.mission[data-shape='low'] .lys-dock:has(textarea:not(:placeholder-shown)) .lys-said-text { -webkit-line-clamp: 3; }
-@media (max-width: 480px) {
-  .mission[data-shape='low'] .mission-foot:not(:has(> .tray.open)) .lys-dock-row:has(textarea:not(:placeholder-shown)) .lys-dock-face { display: none; }
-  .mission[data-shape='low'] .mission-foot:not(:has(> .tray.open)) .lys-inputrow { flex-wrap: wrap; justify-content: flex-end; }
-  .mission[data-shape='low'] .mission-foot:not(:has(> .tray.open)) textarea:not(:placeholder-shown) { flex-basis: 100%; max-height: 100px; }
-  /* So has why the line is off, which is one button to her terminal: beside her face and «Open» it would stand a letter to a row, past the top of the screen. The microphone hears nothing then. */
-  .mission[data-shape='low'] .mission-foot:not(:has(> .tray.open)) .lys-dock-row:has(> .lys-off) :is(.lys-dock-face, .lys-off > .btn, .lys-mic:disabled:not(.busy)) { display: none; }
-}
-/* She came to a question while the owner writes: in a narrow window, upright too, why the line is off stands over their words, which have the width, in two rows. */
-@media (max-width: 600px) {
-  .lys-dock-row:has(textarea):has(> .lys-off) { flex-wrap: wrap; }
-  .mission .lys-dock-row:has(textarea) > .lys-off { order: -1; flex-basis: 100%; }
-  .mission[data-shape] .mission-foot .lys-dock-row:has(> .lys-off) textarea:not(:placeholder-shown) { max-height: calc(2lh + 11px); }
-}
+/* A canvas no wider than a phone's, also beside the conversation: fingers or the wheel do the zooming; the one button left brings everything back. */
+.app[data-narrow] :is(.hud-zoom, .hud-arrange) { display: none; }
 @media (max-width: 700px) {
-  /* Fingers do the zooming; the one button left brings everything back. */
-  .hud-zoom, .hud-arrange { display: none; }
-  .mission .hud-controls { right: calc(8px + env(safe-area-inset-right)); }
+  .mission .hud-controls { right: calc(8px + env(safe-area-inset-right) + var(--chat-right, 0px)); }
   /* Every count fits beside the mark. With the time of the last word it takes a second line rather than another's place. */
   .hud-status { left: calc(58px + env(safe-area-inset-left)); max-width: calc(100vw - 158px); height: auto; min-height: 44px; padding-left: 0; padding-right: 0; gap: 0; flex-wrap: wrap; }
   .hud-count { justify-content: center; gap: 4px; padding: 0 3px; }
@@ -339,5 +281,4 @@ body:has(.hud-notes > .hud-note + .hud-note) .mission[data-shape='low'] .tray.op
 }
 @media (pointer: coarse) {
   .hud-status, .hud-controls { min-height: 46px; padding: 0; gap: 0; }
-  .cover-side .lys-dock { --controls: 180px; }
 }

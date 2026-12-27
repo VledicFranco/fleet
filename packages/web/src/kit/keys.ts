@@ -1,4 +1,5 @@
 // What a key is meant for (UX.md «Keyboard»): written in a field, words for a field the focus is off, or a shortcut of the page.
+import { flushSync } from 'react-dom';
 
 const SWITCH = 'input:is([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="file"])';
 
@@ -17,9 +18,26 @@ export const writes = (e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'a
 /** Whether a key belongs to the word a keyboard offers or is putting together (a suggestion, an accent, Japanese): Enter takes that word and Esc puts it away. Safari tells of that key once the word is in, by 229 alone. */
 export const composes = (e: Pick<KeyboardEvent, 'isComposing' | 'keyCode'>): boolean => e.isComposing || e.keyCode === 229;
 
-/** The line to Lysica that is on the page: the dock's, or the one on her own page. */
-export const herLine = (): HTMLElement | null => document.querySelector<HTMLElement>(HERS);
-const HERS = '[data-testid="lys-input"]';
+/** The line to Lysica, in her conversation beside the canvas: null while it is not there, or gives way to what she waits for. */
+export const herLine = (): HTMLElement | null => { const line = document.querySelector<HTMLElement>(`${HERS}:not([hidden])`); return inSight(line) ? line : null; };
+/** Whether it is drawn: under a page that lies over the conversation, or the open tray on a phone, what is in it is there and is neither seen nor pressed. */
+export const inSight = (e: HTMLElement | null): e is HTMLElement => e !== null && getComputedStyle(e).visibility !== 'hidden';
+const HERS = '[data-testid="lys-input"]', HER_TAB = '[data-testid="lys-tab-chat"]';
+/** Her line where another tab of her conversation is open over it: the conversation's own tab is opened, as a press on it does, and the line is the one drawn
+ *  then. Null where her conversation is out of sight, has no tabs (she is not running, her line stands alone) or she takes no words. */
+export const herLineUnder = (): HTMLElement | null => {
+  const tab = document.querySelector<HTMLElement>(HER_TAB);
+  if (!inSight(tab) || tab.getAttribute('aria-selected') === 'true') return null;
+  flushSync(() => tab.click());
+  return herLine();
+};
+/** Her address was opened before her line was there (the page had not heard of her yet, she was waking): what gives it the keys once it is. */
+let awaited: (() => void) | null = null;
+export const awaitLine = (then: (() => void) | null): void => { awaited = then; };
+/** Her line where it takes words now: one that is drawn but off (she is starting, with a draft in it) is waited for like one that is not there. */
+export const herLineOpen = (): HTMLElement | null => { const line = herLine() as HTMLTextAreaElement | null; return line && !line.disabled ? line : null; };
+/** Her line is drawn: lysica/Composer.tsx says so each time it has drawn. */
+export const lineIsThere = (): void => { const then = awaited; if (then && herLineOpen()) { awaited = null; then(); } };
 /** So long after it went, or after the last word or press, what is written is still meant for a line that has gone. */
 const GONE_MS = 10_000;
 
@@ -37,7 +55,7 @@ let brought: HTMLElement | null = null;
 export const leftIn = (): HTMLElement | null | undefined => {
   const on = document.activeElement;
   if (!last || (on !== document.body && !row()?.contains(on))) return undefined;
-  if (last.isConnected) return last;
+  if (last.isConnected && !last.hidden) return last;
   return last.matches(HERS) ? herLine() ?? (Date.now() - at < GONE_MS ? null : undefined) : undefined;
 };
 

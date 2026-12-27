@@ -10,8 +10,9 @@
 @import "./browser/browser.css";
 @import "./app/shell.css";
 @import "./lysica/lysica.css";
-@import "./lysica/panel.css";
+@import "./lysica/pane.css";
 @import "./lysica/persona.css";
+@import "./lysica/elements/elements.css";
 @import "./decisions/decisions.css";
 @import "./mission/mission.css";
 @import "./measure/measure.css";

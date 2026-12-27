@@ -1,5 +1,5 @@
 // Which of her answers nobody asked for, so that the page neither says it aloud nor lays it over the canvas (E-12, ADR-032): by the prompts
-// she took before it. What the page then does is dock.test.ts.
+// she took before it. What the page then does is pane.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent } from '@fleet/protocol';

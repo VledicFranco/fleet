@@ -66,28 +66,33 @@ export function PaneSwitch({ session: s, pane }: { session: SessionInfo; pane: P
 }
 
 /**
- * What Lysica is looking at, for her own page: one button, off until it is pressed, that opens her browser over the page
- * with all the view can do. It asks no room of the page that holds it. The view is one of the app's dialogs, as a page's
- * own are: Escape and Back close it and not her page under it, the page's keys wait, and what is under it is out of reach.
- * One dialog shows at a time, as everywhere: another opened from the view (a session to start in her browser) takes its
- * place, and her button brings the view back.
+ * What Lysica is looking at, for her own page, in two parts that the page draws where each belongs. Her button, off until it is
+ * pressed, stands where the page has room for it and asks no more: it opens her browser over the page with all the view can do.
  */
-export function HerBrowser({ session: s }: { session: SessionInfo | null | undefined }) {
+export function HerBrowserButton({ session: s }: { session: SessionInfo | null | undefined }) {
   const { sessions } = useFleet();
+  const c = s ? chipOf(s, sessions, 'her computer') : null;
+  // Her button comes with her first page.
+  if (!s || !c) return null;
+  return (
+    <button className={`pill bv-her${c.live ? ' live' : ''}`} onClick={() => ui.open({ kind: 'her-browser' })} title={named('Watch what Lysica is looking at')} data-site={browsingOf(s, sessions)?.site ?? ''} data-testid="her-browser">
+      <Mark live={c.live} held={c.held} /> {c.text}
+    </button>
+  );
+}
+
+/**
+ * The view her button opens: one of the app's dialogs, as a page's own are. Escape and Back close it and not her page under it,
+ * the page's keys wait, and what is under it is out of reach. One dialog shows at a time, as everywhere: another opened from the
+ * view (a session to start in her browser) takes its place, and her button brings the view back. The page draws it apart from
+ * its button: the part the button stands in may go under an open view (a question folds her conversation to her line, a phone is
+ * turned), and a view the owner opened stays until they close it, and says itself what became of the browser.
+ */
+export function HerBrowserView({ session: s }: { session: SessionInfo | null | undefined }) {
   const open = useUi().dialog?.kind === 'her-browser';
   const here = !!s;
   // It goes with her page, and with her: a dialog nobody draws would keep the page under it out of reach.
   useEffect(() => { if (open && !here) ui.close(); }, [open, here]);
   useEffect(() => () => { if (ui.get().dialog?.kind === 'her-browser') ui.close(); }, []);
-  const c = s ? chipOf(s, sessions, 'her computer') : null;
-  // Her button comes with her first page; a view the owner opened stays until they close it, and says itself what became of the browser.
-  if (!s || (!c && !open)) return null;
-  return (
-    <>
-      {c && <button className={`pill bv-her${c.live ? ' live' : ''}`} onClick={() => ui.open({ kind: 'her-browser' })} title={named('Watch what Lysica is looking at')} data-site={browsingOf(s, sessions)?.site ?? ''} data-testid="her-browser">
-        <Mark live={c.live} held={c.held} /> {c.text}
-      </button>}
-      {open && <Modal title={named('What Lysica is looking at')} icon="globe" onClose={() => ui.close()} wide testId="her-browser-view"><BrowserView key={s.id} session={s} /></Modal>}
-    </>
-  );
+  return s && open ? <Modal title={named('What Lysica is looking at')} icon="globe" onClose={() => ui.close()} wide testId="her-browser-view"><BrowserView key={s.id} session={s} /></Modal> : null;
 }

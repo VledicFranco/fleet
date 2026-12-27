@@ -172,7 +172,11 @@ test('Slack by its token: who waits is in the tray; «Seen» answers one, and it
   const count = async () => (await plugins()).find((p) => p.id === 'slack')!.cards[0].blocks.flatMap((b) => (b.type === 'list' ? b.items : [])).filter((i) => i.tone === 'needs-you').length;
   const before = await count();
   expect(before).toBeGreaterThan(2);
-  // On the canvas: whole items only, and the others are counted.
+  // On the canvas: whole items only, and the others are counted. That is what a card shows from near; with the open tray and her conversation beside it the canvas
+  // is seen from mid-way, where a card is its name and its state (UX.md rule 13): the tray is folded while this is looked at.
+  const toggle = page.getByTestId('needs-you-toggle');
+  await toggle.click();
+  await expect(page.getByTestId('fleet-map')).toHaveAttribute('data-distance', 'near');
   await expect(card.getByTestId('more-items')).toBeVisible();
   const list = await card.locator('.pb-list ul').evaluate((ul) => {
     const box = ul.getBoundingClientRect(), all = [...ul.children].map((li) => li.getBoundingClientRect());
@@ -181,6 +185,7 @@ test('Slack by its token: who waits is in the tray; «Seen» answers one, and it
   });
   expect(list).toEqual({ shown: 3, whole: true });
   await expect(card.getByTestId('more-items')).toHaveText(`and ${before - 3} more`);
+  await toggle.click();
   // Two taps in a row answer one person: the second lands where the next one has moved to, and is nobody's answer.
   const longest = 'Both work for me';
   await expect(waits.first()).toContainText(longest);

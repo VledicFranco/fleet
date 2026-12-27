@@ -1,4 +1,4 @@
-// What the owner writes is never a shortcut, wherever the focus went unseen (kit/keys.ts): to Lysica on her page, on the canvas and at a
+// What the owner writes is never a shortcut, wherever the focus went unseen (kit/keys.ts): to Lysica at her address, on the canvas and at a
 // session, in her studio, and while nothing takes it. Space still opens the microphone and Esc still leads out, after a click on Send too.
 // And it goes to her only as the owner sends it: not by an Enter that is the keyboard's own, nor by a microphone that shuts by itself.
 import { test, expect, type Page } from '@playwright/test';
@@ -28,10 +28,10 @@ const send = async (page: Page, text: string) => { await line(page).fill(text); 
 const hers = async (page: Page) => { await page.goto(`${fleet.url}/#/lysica`); await expect(page.getByTestId('lys-thread')).toHaveAttribute('data-history', 'loaded'); };
 const stays = async (page: Page, at: string) => { await expect(page.locator('.modal')).toHaveCount(0); expect(new URL(page.url()).hash || '#/').toBe(at); };
 
-test('on her page every word goes into the line to her wherever the focus was, and behind what stands there already', async ({ page }) => {
+test('at her address every word goes into the line to her wherever the focus was, and behind what stands there already', async ({ page }) => {
   await login(page, fleet);
   await hers(page);
-  await expect(line(page), 'Space is held to talk to her: her page does not open in the line').not.toBeFocused();
+  await expect(line(page), 'with a mouse the keys are hers from the start: her address opens in the line').toBeFocused();
   await page.keyboard.type(words);
   await expect(line(page), 'as the page opens').toHaveValue(words);
   await page.getByTestId('lys-send').click();
@@ -43,10 +43,11 @@ test('on her page every word goes into the line to her wherever the focus was, a
   await page.keyboard.type(words);
   await expect(line(page), 'after a click in the conversation').toHaveValue(words + words);
   await stays(page, '#/lysica');
-  // Half written on the canvas, and gone on with on her page, and once more as the page is loaded again.
+  // Half written on the canvas, and gone on with at her address, and once more as the page is loaded again.
   await page.goto(`${fleet.url}/#/`);
   await line(page).fill('hello ');
-  await page.getByTestId('lys-dock-open').click();
+  await page.getByTestId('nav-lysica').click();
+  await stays(page, '#/lysica');
   await expect(page.getByTestId('lys-thread')).toHaveAttribute('data-history', 'loaded');
   await page.keyboard.type('you');
   await expect(line(page)).toHaveValue('hello you');
@@ -58,12 +59,29 @@ test('on her page every word goes into the line to her wherever the focus was, a
   await line(page).fill('');
   // A key still held down from the canvas, whose shortcut opened the page, is no word.
   await page.goto(`${fleet.url}/#/`);
-  await page.getByTestId('lys-dock').waitFor();
+  await page.getByTestId('lysica-view').waitFor();
+  await page.mouse.click(20, 400); // on the canvas, out of her line
   await page.keyboard.down('y');
-  await expect(line(page)).toBeVisible();
+  await expect(page.getByTestId('nav-lysica')).toHaveAttribute('aria-current', 'page');
   for (let i = 0; i < 4; i++) await page.keyboard.down('y');
   await page.keyboard.up('y');
   await expect(line(page)).toHaveValue('');
+});
+
+test('«/», Y and her face lead to her line from the canvas, whichever tab her conversation was left on, and what is written next is no shortcut', async ({ page }) => {
+  await login(page, fleet);
+  for (const [tab, how] of [['studio', '/'], ['her', 'y'], ['stickers', 'her face']] as const) {
+    await page.goto(`${fleet.url}/#/`);
+    await page.getByTestId(`lys-tab-${tab}`).click();
+    await expect(line(page), `behind ${tab} there is no line`).toHaveCount(0);
+    await page.mouse.click(20, 400); // on the canvas
+    if (how === 'her face') await page.getByTestId('lys-face').click(); else await page.keyboard.press(how);
+    await expect(line(page), `${how}, left on ${tab}`).toBeFocused();
+    await page.keyboard.type('a n');
+    await expect(line(page), `${how}, left on ${tab}`).toHaveValue('a n');
+    await stays(page, how === '/' ? '#/' : '#/lysica');
+    await line(page).fill('');
+  }
 });
 
 test('where nothing takes a word it is no shortcut either: her stickers, her studio while it paints', async ({ page }) => {
@@ -153,7 +171,7 @@ test('on the canvas and at a session, who has just sent something writes on ther
   await settled();
   // She asks, and her line goes: what is written goes nowhere, and once it is back into it.
   await send(page, 'create file keys.txt');
-  await expect(line(page)).toHaveCount(0);
+  await expect(line(page)).toBeHidden();
   await page.keyboard.type(words);
   await stays(page, '#/');
   await fleet.ok('POST', `/api/sessions/${her}/answer`, { choice: 1 });
@@ -200,7 +218,7 @@ test('her line went because she asks: letters go nowhere for ten seconds from th
     await page.getByTestId('lys-send').click();
     await page.clock.setFixedTime(start + 12_000);
     think();
-    await expect(line(page)).toHaveCount(0);
+    await expect(line(page)).toBeHidden();
     for (const after of [13_000, 21_000, 29_000]) {
       await page.clock.setFixedTime(start + after);
       await page.keyboard.press('n');
@@ -275,13 +293,14 @@ test('after a click on Send, Space held opens the microphone and Esc leads out w
   await expect(mic, 'after what was said was ended with Send').toHaveAttribute('aria-label', on);
   await page.keyboard.up('Space');
   await heard(3);
-  // Esc: out of the page after a click, and out of the line the page itself went to. Only who went there themselves stops her with it.
+  // Esc: out of her address after a click, and out of the line the page itself went to. Only who went there themselves stops her with it.
   let stopped = 0;
   page.on('request', (r) => { if (/\/interrupt$/.test(r.url())) stopped++; });
   await send(page, 'sleep 600000');
   await settled('busy');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('panel')).toHaveCount(0);
+  await stays(page, '#/');
   await hers(page);
   await page.keyboard.press('f');
   await expect(line(page)).toBeFocused();
@@ -294,6 +313,7 @@ test('after a click on Send, Space held opens the microphone and Esc leads out w
   await expect(line(page)).not.toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('panel')).toHaveCount(0);
+  await stays(page, '#/');
   expect(stopped, 'she works on').toBe(0);
   await page.keyboard.press('/');
   await page.keyboard.press('Escape');
@@ -304,8 +324,8 @@ test('after a click on Send, Space held opens the microphone and Esc leads out w
 test('while she sleeps a word on her page is no shortcut, and goes into her line once she is awake', async ({ page }) => {
   await login(page, fleet);
   await fleet.ok('POST', '/api/lysica/sleep', {});
+  await expect(page.getByTestId('lys-waking'), 'the page knows she sleeps before the owner goes to her').toBeVisible();
   await page.goto(`${fleet.url}/#/lysica`);
-  await expect(page.getByTestId('lys-waking')).toBeVisible();
   await page.keyboard.type(words);
   await stays(page, '#/lysica');
   her = (await fleet.readyLysica()).id;
@@ -370,20 +390,24 @@ test('the microphone shuts by itself after 90 seconds and sends nothing: what it
   await settled();
 });
 
-test('the microphone shuts by itself while she asks something and the dock has no line: a toast says that nothing was sent, and what it heard waits in the line that comes back', async ({ page }) => {
+test('the microphone shuts by itself while she asks something and her line takes nothing: what it heard waits in that line, in sight and with why, nothing was sent, and the line that takes words again has it', async ({ page }) => {
   await settled();
   await page.clock.install();
   await login(page, fleet);
-  const sent = goes(page), mic = page.getByTestId('lys-mic'), toast = page.getByTestId('toast').filter({ hasText: 'Nothing was sent' });
+  const sent = goes(page), mic = page.getByTestId('lys-mic');
   await mic.click();
   await expect(mic).toHaveAttribute('aria-label', 'Stop and send');
   await page.waitForTimeout(1000);
   await fleet.ok('POST', `/api/sessions/${her}/prompt`, { text: 'create file heard.txt' });
   await settled('awaiting-permission');
   await page.clock.runFor(91_000);
-  await expect(toast).toContainText('The microphone shuts after 90 seconds. What it heard waits in the line to her');
-  await expect(line(page)).toHaveCount(0);
+  // The line is there, in her conversation, and says it: no toast does (that one is for a Lysica who is away, lysica/composer.test.ts).
+  await expect(line(page)).toHaveValue(FAKE_TRANSCRIPT);
+  await expect(line(page)).toBeDisabled();
+  await expect(page.getByTestId('lys-back')).toHaveText('The microphone shuts after 90 seconds, and nothing was sent. Say or write the rest, then send it.');
+  await expect(page.getByTestId('toast')).toHaveCount(0);
   await fleet.ok('POST', `/api/sessions/${her}/answer`, { choice: 1 });
+  await expect(line(page)).toBeEnabled();
   await expect(line(page)).toHaveValue(FAKE_TRANSCRIPT);
   expect(sent).toEqual([]);
   await line(page).fill('');
@@ -435,7 +459,7 @@ test('Space held to talk and let go of where the page does not hear it, or a mic
   await settled();
 });
 
-test('a Space that presses the button a keyboard stands on is that button\'s: with the microphone on it opens her stickers and sends nothing, and on the moon it opens the microphone, and ends it and sends once', async ({ page }) => {
+test('a Space that presses the button a keyboard stands on is that button\'s: with the microphone on it opens her stickers and sends nothing, and on the talk button it opens the microphone, and ends it and sends once', async ({ page }) => {
   await settled();
   await login(page, fleet);
   await hers(page);

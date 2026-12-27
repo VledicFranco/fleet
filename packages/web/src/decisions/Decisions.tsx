@@ -1,6 +1,6 @@
 // The tray of what needs the owner (UX.md rule 2): it stays over the canvas wherever that is panned, and steps aside
 // while any panel is open (the status line keeps the count in view). Each thing is one card, answered in one tap where it
-// stands. On a phone it is a sheet above the dock that shows the first one and opens to all of them. A card the owner may be
+// stands. On a phone it is a sheet at the canvas's foot that shows the first one and opens to all of them. A card the owner may be
 // about to answer keeps its place, and what is new waits behind it; only what holds up work passes news that nobody touches.
 // What was answered stays a moment, taking no tap. A card that moved all the same takes none either, until it stood still
 // (kit, AnswerButton). The cards are built by decide.ts; this file draws them and sends the answer to the hub.
@@ -77,7 +77,7 @@ const NEEDS_HUB = (a: Answer) => a !== 'link' && a !== 'go';
 /** Kept mounted for as long as the tray may show: only so does a question that comes right after the last answer find that answer's card still in its place. */
 export function Decisions({ items, count, elsewhere = false, lost, greeted, returns, glanced = false, sheet, open, onOpen, plugins }: {
   items: Decision[]; count: number; lost: boolean;
-  /** Something is asked beside the tray (her folder question, in the dock) and not counted here: then the tray never says that nothing needs the owner. */
+  /** Something is asked beside the tray (her folder question, in her conversation) and not counted here: then the tray never says that nothing needs the owner. */
   elsewhere?: boolean;
   /** False while the page is being told what waits, as it opens or is seen again (data/ws.ts): no card has a place to keep, so the first in the fixed order is the first shown. */
   greeted: boolean;

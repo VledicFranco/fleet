@@ -1,0 +1,104 @@
+/* Chat elements (View.tsx): what Lysica shows in a reply beyond words. Content, so never glass: plain fills a shade lighter than
+   the bubble, the kit's corners and lines, a tint in the colour of a state, and her teal for what she measures or recommends.
+   An element is as wide as its bubble lets it be, and answers to its own width, never the window's: it holds from 300 px up. */
+.el { container: el / inline-size; width: 520px; max-width: 100%; margin: 8px 0; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.rich > .el:first-child { margin-top: 0; }
+.el small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+.el > :is(.el-rows, .el-marked, .el-sources, .el-stats, .el-facts) { list-style: none; margin: 0; padding: 0; }
+.el :is(.el-rows, .el-marked, .el-sources) > li + li { margin-top: 0; }
+.el .tone { margin-top: 1px; }
+.el-info { color: var(--info); }
+
+/* ---- a state's tint: its colour over the fill of a thing of its own ---- */
+.el [data-state='ok'] { --el-tone: var(--ok); }
+.el [data-state='warn'] { --el-tone: var(--warn); }
+.el [data-state='err'] { --el-tone: var(--err); }
+.el [data-state='info'] { --el-tone: var(--info); }
+.el-verdict, .el-callout, .el-stats > div { border-radius: var(--r-2); background: var(--glass-2); }
+:is(.el-verdict, .el-callout, .el-stats > div)[data-state] { background: color-mix(in srgb, var(--el-tone) 14%, var(--glass)); }
+
+/* ---- verdict and callout: the shape of the state, the headline, the words under it ---- */
+.el-verdict, .el-callout { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; }
+.el-verdict > div, .el-callout > div { flex: 1; min-width: 0; }
+.el .el-head { margin: 0; font-weight: 650; }
+.el-verdict .el-head { font-size: 15px; line-height: 1.35; }
+.el .el-sub { margin: 2px 0 0; color: var(--muted); }
+
+/* ---- stats: tiles, as many beside each other as fit ---- */
+.el-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; }
+.el-stats > div { min-width: 0; padding: 8px 12px; }
+.el-stats dt { color: var(--muted); font-size: 11.5px; }
+.el-stats dd { margin: 0; }
+.el-stats b { display: flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 650; line-height: 1.3; font-variant-numeric: tabular-nums; }
+
+/* ---- rows: a meter, a bar, a moment, a worker ---- */
+.el-rows { display: grid; gap: 8px 12px; }
+.el-rows b { font-weight: 550; }
+.el-fig { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+:is(.el-meters, .el-bars) > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: baseline; }
+.el-track { grid-column: 1 / -1; display: block; height: 6px; border-radius: 999px; background: var(--well); overflow: hidden; }
+.el-track > i { display: block; height: 100%; border-radius: inherit; background: var(--lys-teal); }
+.el-bar > i { background: linear-gradient(90deg, var(--lys-violet), var(--lys-teal)); }
+:is(.el-timeline, .el-workers) { grid-template-columns: fit-content(40%) minmax(0, 1fr); }
+:is(.el-timeline, .el-workers) > li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; }
+.el-timeline b { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.el-timeline > li + li, .el-workers > li + li, .el-facts > div + div { padding-top: 6px; border-top: 1px solid var(--line); }
+
+/* ---- what has a mark before it: a step, a box, a reason for or against ---- */
+.el-marked { display: grid; gap: 6px; }
+.el-marked > li { display: flex; align-items: flex-start; gap: 8px; }
+.el-marked > li > .tone { flex: none; }
+.el-marked > li > span:not(.tone) { flex: 1; min-width: 0; }
+.el-steps b { font-weight: 550; }
+.el-marked > li[data-state='next'] { color: var(--muted); }
+.el-pros i { flex: none; width: 16px; font-style: normal; font-weight: 700; text-align: center; }
+.el-pros [data-pro='true'] i { color: var(--ok); }
+.el-pros [data-pro='false'] i { color: var(--err); }
+
+/* ---- facts: what, and what it is ---- */
+.el-facts { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: 6px 12px; }
+.el-facts > div { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; }
+.el-facts dt { color: var(--muted); }
+.el-facts dd { margin: 0; }
+
+/* ---- compare: options side by side; the one she would take is said in words and has her tint ---- */
+.el:has(> .el-compare) { overflow-x: auto; }
+.el-compare, .el-money { width: 100%; border-collapse: collapse; }
+.el-compare :is(th, td) { padding: 6px 10px; text-align: left; vertical-align: top; }
+.el-compare thead th { font-weight: 650; vertical-align: bottom; }
+.el-compare tbody th { padding-left: 0; color: var(--muted); font-weight: 500; }
+.el-compare tbody tr, .el-money tbody tr + tr { border-top: 1px solid var(--line); }
+.el-compare [data-pick] { background: color-mix(in srgb, var(--lys-teal) 10%, transparent); }
+.el-compare thead [data-pick] { border-radius: var(--r-1) var(--r-1) 0 0; }
+.el .el-pick { color: var(--lys-teal); font-size: 11px; font-weight: 600; }
+/* No room for its columns: a property stands over its options, each after its name. */
+@container el (max-width: 420px) {
+  .el-compare thead { display: none; }
+  .el-compare, .el-compare :is(tbody, tr, th, td) { display: block; }
+  .el-compare tbody tr { padding: 6px 0; }
+  .el-compare tbody th { padding: 0 0 2px; color: var(--text); font-weight: 650; }
+  .el-compare td { padding: 2px 8px; border-radius: var(--r-1); }
+  .el-compare td::before { content: attr(data-label); color: var(--muted); }
+}
+@container el (max-width: 340px) {
+  :is(.el-timeline, .el-workers, .el-facts) { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
+  :is(.el-timeline, .el-workers) > li + li, .el-facts > div + div { margin-top: 4px; }
+}
+
+/* ---- choices: her words for the owner's next ones, each a button that sends what it shows ---- */
+.el-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.el-choices > .btn { min-height: max(32px, var(--press)); }
+
+/* ---- diff: lines as a terminal sets them; a long one scrolls and never wraps ---- */
+.el .el-diff { margin: 0; padding: 8px 0; border-radius: var(--r-2); background: color-mix(in srgb, var(--lys-ink) 70%, transparent); overflow-x: auto; overflow-wrap: normal; }
+.el-diff > code { display: block; min-width: max-content; }
+.el-diff span { display: block; padding: 0 10px; white-space: pre; }
+.el-diff [data-sign='+'] { background: color-mix(in srgb, var(--ok) 18%, transparent); }
+.el-diff [data-sign='-'] { background: color-mix(in srgb, var(--err) 18%, transparent); }
+
+/* ---- sources and money ---- */
+.el-sources { display: grid; gap: 6px; }
+.el-money th { padding: 5px 12px 5px 0; font-weight: 400; text-align: left; vertical-align: top; }
+.el-money td { padding: 5px 0; text-align: right; vertical-align: top; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.el-money tfoot tr { border-top: 1px solid var(--line-2); }
+.el-money tfoot :is(th, td) { font-weight: 650; }

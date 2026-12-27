@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { lysicaApi, personas, useCommander, type LysicaManifest, type LysicaStatus } from '../data/index.ts';
+import { useAsked, type Asked } from '../decisions/index.ts';
 import { useFleet } from '../kit/index.ts';
 import { herSession } from './her.ts';
 
@@ -28,6 +29,13 @@ export function useLysica(): { s: SessionInfo | null; status: LysicaStatus | nul
     return () => clearInterval(t);
   }, [s, refresh]);
   return { s, status, setStatus };
+}
+
+/** What stands in her conversation of what she asks: the page decides it once, for her conversation and the canvas's tray (decisions/AskedHere.tsx, `HerAsked`).
+ *  `asks`: it is asked there, not in the tray (app/App.tsx). `beside`: the tray is in sight beside her conversation. */
+export function useHerAsked(asks: boolean, beside: boolean): Asked {
+  const { s } = useLysica();
+  return useAsked(s?.id ?? null, { one: true, beside, off: !asks });
 }
 
 /** A look's art manifest (which portraits and stickers exist): the look of the persona in force, unless one is named.

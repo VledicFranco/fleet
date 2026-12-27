@@ -211,7 +211,9 @@ test('H-9 AC-4: a card asked for Lysica\'s own session shows her waiting for the
   await login(page, fleet);
   await expect(page.getByTestId('lys-face-status')).toHaveText('Asks you: Release tonight?');
   await expect(page.getByTestId('lys-face')).toHaveClass(/tone-warn/);
-  await page.getByTestId('needs-you').getByTestId('decision-card').getByTestId('card-option-later').click();
+  // Beside the canvas her card is answered in her conversation, and the tray leaves it out: asked once (ADR-039).
+  await expect(page.getByTestId('needs-you').getByTestId('decision-card').filter({ hasText: 'Release tonight?' })).toHaveCount(0);
+  await page.getByTestId('asked-here').getByTestId('decision-card').getByTestId('card-option-later').click();
   await expect.poll(async () => (await card(made.id)).told).toBe('told');
   await expect(page.getByTestId('lys-face-status')).not.toContainText('Asks you');
   expect((await prompts(lysica.id)).filter((p) => p.includes(made.id))).toHaveLength(1);
@@ -252,9 +254,12 @@ test('V-8 AC-1 AC-2 AC-3: Lysica asks through her card tool, asking again gives 
 
     await login(page, fleet);
     const before = (await prompts(lysica.id)).length;
-    const shown = page.getByTestId('needs-you').getByTestId('decision-card').filter({ hasText: 'Send the invoice tonight?' });
+    // Beside the canvas what she asks is answered in her conversation, and stands in no tray as well (ADR-039).
+    const shown = page.getByTestId('chat-pane').getByTestId('asked-here').getByTestId('decision-card').filter({ hasText: 'Send the invoice tonight?' });
     await expect(shown).toHaveCount(1);
     await expect(shown).toContainText('Lysica');
+    await expect(page.getByTestId('chat-pane')).toHaveAccessibleName(/Lysica/);
+    await expect(page.getByTestId('needs-you').getByTestId('decision-card').filter({ hasText: 'Send the invoice tonight?' })).toHaveCount(0);
     await shown.getByTestId('card-option-later').click();
     await expect.poll(async () => (await card(first.id)).told).toBe('told');
     const heard = (await prompts(lysica.id)).slice(before);
@@ -270,7 +275,7 @@ test('V-8 AC-1 AC-2 AC-3: Lysica asks through her card tool, asking again gives 
   } finally { await mcp.close(); }
 });
 
-test('H-9: on a phone, upright and on its side, what Lysica asks is whole on her own page, which covers the tray, answered there in one tap and heard by her; a line being written to her stays in sight as it comes, and a long conversation scrolls by itself', async ({ browser }) => {
+test('H-9: on a phone, upright and on its side, what Lysica asks is whole in her conversation at her own address, answered there in one tap and heard by her; a line being written to her stays in sight as it comes, and a long conversation scrolls by itself', async ({ browser }) => {
   const ready = () => fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 60_000, 'Lysica idle');
   // A conversation longer than any phone's screen.
   for (const day of ['Monday', 'Tuesday', 'Wednesday']) {
@@ -308,11 +313,13 @@ test('H-9: on a phone, upright and on its side, what Lysica asks is whole on her
     await expect.poll(covered, { message: `${width}x${height}` }).toEqual([]);
     await page.screenshot({ path: test.info().outputPath(`her-page-asks-${width}x${height}.png`), animations: 'disabled' });
     // The conversation and the line to her are a swipe away, wherever the finger lands, with room for both: it stands at her newest answer and scrolls by itself, however long it is.
-    const place = () => talk.evaluate((e) => ({ over: Math.round(e.scrollTop), under: Math.round(e.scrollHeight - e.clientHeight - e.scrollTop), tall: e.clientHeight }));
-    await expect.poll(async () => { const { over, under, tall } = await place(); return over > 200 && under < 2 && tall > 120; }, { message: `${width}x${height}: ${JSON.stringify(await place())}` }).toBe(true);
+    // That is its end, or the first line of that answer where a low window leaves it less than the answer takes (conversation.spec.ts): her state stands over it there too.
+    const place = () => talk.evaluate((e) => ({ over: Math.round(e.scrollTop), under: Math.round(e.scrollHeight - e.clientHeight - e.scrollTop), tall: e.clientHeight, starts: Math.round([...e.querySelectorAll('[data-testid="lys-her"]')].at(-1)!.getBoundingClientRect().top - e.getBoundingClientRect().top) }));
+    await expect.poll(async () => { const { over, under, tall, starts } = await place(); return over > 200 && (under < 2 || Math.abs(starts - 14) <= 2) && tall > 120; }, { message: `${width}x${height}: ${JSON.stringify(await place())}` }).toBe(true);
+    await expect(page.getByTestId('lys-status'), `${width}x${height}: her state, which names the question, is over the conversation`).toBeVisible();
     expect(await here.evaluate((e) => Math.round(e.getBoundingClientRect().bottom - Math.max(...[...e.querySelectorAll('.btn')].map((b) => b.getBoundingClientRect().bottom)))), `${width}x${height}: no empty room under its answers`).toBeLessThan(30);
     await expect(async () => {
-      await swipe(page, await talk.evaluate((e) => e.getBoundingClientRect().top < innerHeight - 40) ? talk : page.locator('.panel-body'), -250);
+      await swipe(page, await talk.evaluate((e) => e.getBoundingClientRect().top < innerHeight - 40) ? talk : page.getByTestId('lysica-view'), -250);
       await expect(page.getByTestId('lys-send')).toBeInViewport({ ratio: 1, timeout: 200 });
     }, `${width}x${height}: to the line to her`).toPass({ timeout: 60_000, intervals: [50] });
     await expect(line).toBeInViewport({ ratio: 1 });
@@ -328,13 +335,13 @@ test('H-9: on a phone, upright and on its side, what Lysica asks is whole on her
   await expect.poll(async () => (await card(made.id)).told).toBe('told');
   await expect(here).toHaveCount(0);
   await expect(page.getByTestId('lys-note').filter({ hasText: made.id }).locator('summary')).toHaveText('From Fleet: you chose «Look for another evening»');
-  // Her page is as it was, with what the owner had begun.
+  // Her conversation is as it was, with what the owner had begun.
   await expect(line).toHaveValue('and the garden?');
   await expect(line).toBeInViewport({ ratio: 1 });
   await ctx.close();
 });
 
-test('H-21 AC-4 AC-5 AC-6 AC-7: in her panel the question stands with its answers, one at a time, at most half of an upright phone and all in sight on a short one; the arrow in the tray leads there, and answered in one place it goes from the other', async ({ browser }) => {
+test('H-21 AC-4 AC-5 AC-6 AC-7: in her conversation the question stands with its answers, one at a time, at most half of an upright phone and all in sight on a short one; the arrow in the tray leads there, and answered in one place it goes from the other', async ({ browser }) => {
   await fleet.waitFor((s) => s.sessions.some((x) => x.id === lysica.id && x.state === 'idle'), 60_000, 'Lysica idle');
   const long = (n: number, words: string) => `${words} `.repeat(n).slice(0, n - 1).trim() + '.', until = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
   const table = {
@@ -348,15 +355,18 @@ test('H-21 AC-4 AC-5 AC-6 AC-7: in her panel the question stands with its answer
   };
   const ask = (of: object) => fleet.ok<DecisionCard>('POST', '/api/cards', { ...of, sessionId: lysica.id });
   const second = await ask(longest), first = await ask(table);
-  const open = async (width: number, height: number, at: string) => {
+  /** `dragged`: how wide the owner made her conversation beside the canvas; 0: as it comes. */
+  const open = async (width: number, height: number, at: string, dragged = 0) => {
     const phone = width < 1000, ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width, height }, hasTouch: phone, isMobile: phone, deviceScaleFactor: phone ? 2 : 1 }), page = await ctx.newPage();
+    if (dragged) await ctx.addInitScript((to) => localStorage.setItem('fleet.chat.width', String(to)), dragged);
     await login(page, fleet);
     await page.goto(`${fleet.url}/#/${at}`);
     return { ctx, page, here: page.getByTestId('asked-here').getByTestId('decision-card') };
   };
-  const sizes = [[390, 844], [360, 640], [1440, 900]] as const;
-  for (const [width, height] of sizes) {
-    const { ctx, page, here } = await open(width, height, 'lysica'), size = `${width}x${height}`;
+  // Beside the canvas, as it comes and dragged as wide as her page was.
+  const sizes = [[390, 844, 0], [360, 640, 0], [1440, 900, 0], [1440, 900, 900]] as const;
+  for (const [width, height, dragged] of sizes) {
+    const { ctx, page, here } = await open(width, height, 'lysica', dragged), size = `${width}x${height}${dragged ? `, her conversation ${dragged} wide` : ''}`;
     if (height === 640) await widerLetters(page);
     await expect(here, `${size}: one at a time`).toHaveCount(1);
     await expect(here).toContainText('Book the table');
@@ -364,16 +374,24 @@ test('H-21 AC-4 AC-5 AC-6 AC-7: in her panel the question stands with its answer
     await expect(page.getByTestId('lys-status'), 'her line names the same one').toHaveText(/^Asks you: Book the table/);
     await expect.poll(() => herQuestion(page), { message: size }).toMatchObject({ beginning: true, rest: true, scrolled: 0 });
     const { part, wide, rows } = await herQuestion(page);
-    if (height === 844) expect(part, 'at most half the panel').toBeLessThanOrEqual(0.5);
-    if (width === 1440) expect([wide <= 640, rows], 'no wider than it is read, its answers in one row').toEqual([true, 1]);
-    if (height !== 640) for (const what of ['lys-input', 'lys-send']) await expect(page.getByTestId(what), `${size}: the line to her stays`).toBeInViewport({ ratio: 1 });
-    await page.screenshot({ path: test.info().outputPath(`her-question-${size}.png`), animations: 'disabled' });
+    if (height === 844) expect(part, 'at most half of her conversation').toBeLessThanOrEqual(0.5);
+    if (dragged) expect([wide <= 640, rows], 'no wider than it is read, its answers in one row').toEqual([true, 1]);
+    // The line to her with all its buttons: Send is drawn once something is written in it.
+    if (height !== 640) for (const what of [page.getByTestId('lys-input'), page.locator('.lys-composer')]) await expect(what, `${size}: the line to her stays`).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath(`her-question-${width}x${height}-${dragged}.png`), animations: 'disabled' });
     await ctx.close();
   }
-  // Her panel on the phone, and the tray on the computer.
-  const desk = await open(1440, 900, ''), phone = await open(360, 640, ''), inTray = (c: DecisionCard) => desk.page.getByTestId('needs-you').locator(`[data-testid="decision-card"][data-key="card-${c.id}"]`);
+  // Her conversation on one phone, and the tray on another, where her line alone stands under the canvas. On the computer her conversation is beside the canvas
+  // and has the question that stands there: the tray there holds that one no more, and has the one that waits behind it, which can be answered before its turn (ADR-039).
+  const desk = await open(1440, 900, ''), other = await open(390, 844, ''), phone = await open(360, 640, '');
+  const inTray = (c: DecisionCard, at = other) => at.page.getByTestId('needs-you').locator(`[data-testid="decision-card"][data-key="card-${c.id}"]`);
+  await other.page.getByTestId('needs-you-toggle').tap();
   await expect(inTray(first)).toHaveCount(1);
   await expect(inTray(second)).toHaveCount(1);
+  await expect(desk.here).toContainText('Book the table');
+  if (await desk.page.getByTestId('needs-you-toggle').getAttribute('aria-expanded') !== 'true') await desk.page.getByTestId('needs-you-toggle').click();
+  await expect(inTray(first, desk), 'beside her conversation it is asked once').toHaveCount(0);
+  await expect(inTray(second, desk), 'and the one behind it is in the tray: in neither place is none').toHaveCount(1);
   await phone.page.getByTestId('needs-you-toggle').tap();
   await phone.page.getByTestId('needs-you').locator(`[data-key="card-${first.id}"]`).getByTestId('need-open').tap();
   await expect(phone.page).toHaveURL(/#\/lysica$/);
@@ -381,8 +399,10 @@ test('H-21 AC-4 AC-5 AC-6 AC-7: in her panel the question stands with its answer
   const later = phone.here.getByTestId('card-option-later');
   await expect(later).not.toHaveAttribute('aria-disabled', 'true');
   await later.tap();
-  await expect(inTray(first), 'answered in her panel, it goes from the tray').toHaveCount(0);
+  await expect(inTray(first), 'answered in her conversation, it goes from the tray').toHaveCount(0);
   await expect(inTray(second)).toHaveCount(1);
+  await expect(desk.here, 'and from her conversation on the computer, where the next takes its place').toContainText('a question of many words');
+  await expect(inTray(second, desk), 'which the tray there has no more').toHaveCount(0);
   expect((await card(first.id)).answer?.option).toBe('later');
   // The next one takes its place, the longest there can be. (In wider letters its undo line and four answers alone are higher than this screen: it scrolls then, as a whole.)
   await expect(phone.here).toContainText('a question of many words');
@@ -390,8 +410,9 @@ test('H-21 AC-4 AC-5 AC-6 AC-7: in her panel the question stands with its answer
   await phone.page.screenshot({ path: test.info().outputPath('her-longest-360x640.png'), animations: 'disabled' });
   const o2 = inTray(second).getByTestId('card-option-o2');
   await expect(o2).not.toHaveAttribute('aria-disabled', 'true');
-  await o2.click();
-  await expect(phone.here, 'answered in the tray, it goes from her panel').toHaveCount(0);
+  await o2.tap();
+  await expect(phone.here, 'answered in the tray, it goes from her conversation').toHaveCount(0);
+  await expect(desk.here).toHaveCount(0);
   expect((await card(second.id)).answer?.option).toBe('o2');
   // The longest that says what its yes is to as well needs the whole width for that, and a phone a little higher: 360x640 is 30 px too low for it, and it scrolls there.
   const third = await ask({ ...longest, worker: { session: worker.id, step: 'answer', option: 'o1' } });
@@ -400,13 +421,12 @@ test('H-21 AC-4 AC-5 AC-6 AC-7: in her panel the question stands with its answer
   await expect.poll(() => herQuestion(phone.page)).toMatchObject({ beginning: true, rest: true, scrolled: 0 });
   await phone.page.screenshot({ path: test.info().outputPath('her-longest-yes-390x664.png'), animations: 'disabled' });
   await fleet.ok('POST', `/api/cards/${third.id}/answer`, { option: 'o2' });
-  await phone.ctx.close();
-  await desk.ctx.close();
+  for (const at of [phone, other, desk]) await at.ctx.close();
 });
 
 test('V-8 AC-2: a folded note in her conversation says its whole line, on a phone too: an option\'s label of forty letters, and that nobody knows who sent a prompt', async ({ page }) => {
   const labels = ['Wait for the morning and then release it', 'M'.repeat(CARD_LIMITS.label)];
-  await login(page, fleet);
+  // Before the page is there: her conversation stands beside the canvas from its first moment, and asks for what was said then (ADR-039).
   await page.route(`**/api/sessions/${lysica.id}/events*`, async (route) => {
     const res = await route.fetch();
     const body = (await res.json()) as { events: object[] };
@@ -416,14 +436,18 @@ test('V-8 AC-2: a folded note in her conversation says its whole line, on a phon
     })));
     await route.fulfill({ status: res.status(), json: body });
   });
+  await login(page, fleet);
   await openPanel(page, 'lysica');
   const lines = page.locator('[data-testid="lys-unsigned"] summary, [data-testid="lys-note"] summary');
   const said = ['Not from your message box; who sent it is not known', ...labels.map((label) => `From Fleet: you chose «${label}»`)];
   await expect(lines.filter({ hasText: said[2] })).toHaveCount(1);
   for (const width of [320, 360, 390]) {
     await page.setViewportSize({ width, height: 780 });
+    // Her conversation follows its window a moment after it changed (app/Chat.tsx): beside the canvas until then, wider than this window.
+    await expect(page.locator('.app')).toHaveAttribute('data-split', 'foot');
     const at = await lines.evaluateAll((all) => all.map((e) => ({ says: e.textContent, cut: Math.max(0, e.scrollWidth - e.clientWidth), inside: e.getBoundingClientRect().left >= 0 && e.getBoundingClientRect().right <= innerWidth })));
     for (const says of said) expect.soft(at, `${width}`).toContainEqual({ says, cut: 0, inside: true });
   }
   await page.screenshot({ path: test.info().outputPath('folded-notes.png'), animations: 'disabled' });
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });

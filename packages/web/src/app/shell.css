@@ -18,7 +18,8 @@
 .panel-over { position: fixed; z-index: 25; top: 68px; right: var(--edge-gap); bottom: 14px; margin: 0; display: flex; flex-direction: column; border-radius: var(--r-4); border: 1px solid transparent; overflow: hidden; animation: panel-in .22s var(--ease) both; }
 .panel-over:focus { outline: none; }
 @keyframes panel-in { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
-.panel-side { width: 440px; }
+/* A panel beside the canvas stands at the conversation's left: both stay in reach. One that takes the page lies over it. */
+.panel-side { width: 440px; right: calc(var(--edge-gap) + var(--chat-right, 0px)); }
 .panel-wide { width: min(1240px, calc(100vw - 100px)); top: 12px; }
 .panel-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 50px; padding: 12px var(--inset) 4px; }
 .panel-bar h1 { flex: 1; margin: 0; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
@@ -36,6 +37,48 @@
 .panel-body > section:last-child { margin-bottom: 0; }
 .panel-body .card { animation: none; }
 .add-row { width: 100%; margin-top: var(--gap); min-height: 40px; }
+
+/* The conversation with Lysica (app/Chat.tsx): always beside the canvas, under the bar, as wide as the owner made it; on a phone held
+   upright it stands under the canvas, as high as they made it. The line between the two is theirs to drag. What stands at the
+   canvas's right or foot keeps clear of it by `--chat-right` and `--chat-foot`, which the shell sets. It is a container (`chat`). */
+.chat-pane { position: fixed; z-index: 23; top: calc(68px + env(safe-area-inset-top)); right: calc(var(--edge-gap) + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); width: var(--chat-size); margin: 0; display: flex; flex-direction: column; border-radius: var(--r-4); border: 1px solid transparent; container: chat / inline-size; }
+.chat-pane.moving { user-select: none; }
+/* Where it is more than her line alone its height is the shell's to say, never its content's: what is in it may answer to that too (lysica/pane.css, `cqh`). */
+.chat-pane:not([data-short]) { container-type: size; }
+/* Under a page that covers it, and under the canvas also while the tray is open (app/App.tsx, `hidden`). */
+.chat-pane[data-covered] { visibility: hidden; }
+/* Beside the canvas it is 20 px wide, for a finger too: the canvas's buttons and the tray end 16 px to its left and her tabs begin 11 px to its right (UX.md, «Sizes»). */
+.chat-grip { position: absolute; z-index: 4; top: 28px; bottom: 28px; left: -10px; width: 20px; display: grid; place-items: center; cursor: col-resize; touch-action: none; }
+.chat-grip i { width: 4px; height: 44px; border-radius: 999px; background: var(--glass-3); transition: background .15s; }
+.chat-grip:is(:hover, :focus-visible) i, .chat-pane.moving .chat-grip i { background: var(--accent); }
+.chat-grip:focus-visible { outline: none; }
+/* Under the canvas it never reaches over the bar, nor over the notes that stand under the bar on a screen this narrow or low (.hud-notes): one, or two. */
+[data-split='foot'] .chat-pane { --over: 64px; }
+body:has(.hud-notes > .hud-note) [data-split='foot'] .chat-pane { --over: 122px; }
+body:has(.hud-notes > .hud-note + .hud-note) [data-split='foot'] .chat-pane { --over: 176px; }
+[data-split='foot'] .chat-pane[data-short] { height: auto; max-height: calc(100vh - var(--over) - 96px); max-height: calc(100dvh - var(--over) - 96px); }
+/* Why she cannot wake can be long, and scrolls: over it what waits keeps the least a folded sheet needs (decisions/decisions.css, .tray-sheet) and its gap. */
+@media (max-aspect-ratio: 1/1) { [data-split='foot'] .chat-pane[data-short]:has(.lys-wake) { max-height: calc(100vh - var(--over) - 134px); max-height: calc(100dvh - var(--over) - 134px); } }
+/* On a screen held on its side what waits is one line over her line (mission/mission.css, the low shape): that much stays clear. */
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) { [data-split='foot'] .chat-pane[data-short] { max-height: calc(100vh - var(--over) - 56px); max-height: calc(100dvh - var(--over) - 56px); } }
+[data-split='foot'] .chat-pane { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: var(--chat-size); max-height: calc(100vh - var(--over)); max-height: calc(100dvh - var(--over)); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border-radius: var(--r-4) var(--r-4) 0 0; border-width: 1px 0 0; }
+[data-split='foot'] .chat-grip { position: relative; inset: auto; flex: none; width: auto; height: 20px; cursor: row-resize; }
+/* Her line alone takes of a phone's canvas no more than it must (mission/Mission.tsx, OVER): the line it is dragged by is lower there. */
+[data-split='foot'] .chat-pane[data-short] .chat-grip { height: 16px; }
+/* A finger finds it in 44 px (UX.md, «On a touch screen»): the 20 it shows and 24 over it. That is the strip the canvas keeps free of the pane (mission/Mission.tsx:
+   OVER for the map, FOUND for the first steps, whose buttons go down to their foot), the foot of the folded tray, which holds nothing to press, and, with no tray
+   there, up to 9 px of what the map shows right at its end. Never under it, where her voice's button stands, or what she said over her line. A mouse has the line
+   itself: what is over it stays the canvas's, where the week's line says its figures in words (measure/Week.tsx). */
+@media (pointer: coarse) {
+  [data-split='foot'] .chat-grip::before { content: ''; position: absolute; inset: -24px 0 0; }
+  /* Over her line alone it goes up to the answers of the tray's folded sheet, which end 27 px over it: 43 px. */
+  [data-split='foot'] .chat-pane[data-short] .chat-grip::before { inset: -27px 0 0; }
+}
+/* In a low window the canvas's own buttons («Show everything», the tray's count) end 16 px over it: 32 px there. */
+@media (pointer: coarse) and (max-height: 480px) { [data-split='foot'] .chat-pane:not([data-full]) .chat-grip::before { inset: -16px 0 0; } }
+/* Where it is the page it stands right under the bar and over her name's row, which are both pressed: it has its own 20 px, and the bar's button to the canvas leads back as well. */
+@media (pointer: coarse) { [data-split='foot'] .chat-pane[data-full] .chat-grip::before { inset: 0; } }
+[data-split='foot'] .chat-grip i { width: 44px; height: 4px; }
 
 /* The list */
 .list-view { display: flex; flex-direction: column; gap: 4px; }

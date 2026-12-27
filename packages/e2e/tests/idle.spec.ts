@@ -65,6 +65,9 @@ test('ADR-038: a worker that stops has Fleet tell Lysica within two minutes, onc
     await expect.poll(async () => (await mcp.callTool({ name: 'memory_remember', arguments: { kind: 'preference', subject: 'workers', text: 'End workers that are done.', source: 'owner', quote: 'end the ones that are done' } })).isError ?? false, { timeout: 60_000, message: 'the owner\'s words on record' }).toBe(false);
     expect((await hers<IdleList>('fleet_idle')).preferences).toEqual([]);
     await page.goto(`${f.url}/#/lysica`);
+    // It waits behind her own tab (ADR-039), which says so.
+    await expect(page.getByTestId('lys-tab-waits')).toHaveText('1 to confirm');
+    await page.getByTestId('lys-tab-her').click();
     const box = page.getByTestId('lys-workers');
     await expect(box.getByTestId('lys-workers-waits')).toHaveText('1 to confirm');
     await expect(box.getByTestId('lys-offer')).toContainText('You said: «end the ones that are done»');

@@ -65,11 +65,13 @@ test('H-10 AC-1 AC-2 AC-6: a card is answered, its rule granted by its words, an
   expect(await asks('oven')).toMatchObject({ state: 'open', rule: 'offered' });
   const tray = page.getByTestId('needs-you');
   await expect(tray.getByTestId('decision-rule')).toHaveCount(0);
-  await tray.getByTestId('decision-card').getByTestId('card-option-end').click();
+  // Her card is answered in her conversation beside the canvas, and the rule that answer offers is the tray's, once (ADR-039).
+  await page.getByTestId('asked-here').getByTestId('decision-card').getByTestId('card-option-end').click();
+  await expect(page.getByTestId('asked-here').getByTestId('decision-rule')).toHaveCount(0);
   const offer = tray.getByTestId('decision-rule'), head = tray.getByTestId('needs-you-toggle');
   await expect(offer).toContainText(WORDS);
-  // She still stands at her folder, which the dock asks about: the tray beside it does not say that nothing needs the owner.
-  await expect(page.getByTestId('lys-dock-trust')).toBeVisible();
+  // She still stands at her folder, which her conversation asks about: the tray beside it does not say that nothing needs the owner.
+  await expect(page.getByTestId('lys-trust')).toBeVisible();
   await expect(head).toHaveText('A rule?');
   await fleet.ok('POST', `/api/sessions/${(await fleet.session('Lysica')).id}/trust`);
   await expect(head).toHaveText('Nothing needs you');
@@ -96,6 +98,9 @@ test('H-10 AC-1 AC-2 AC-6: a card is answered, its rule granted by its words, an
   for (const later of [false, true]) {
     if (later) { await page.setViewportSize({ width: 390, height: 780 }); await page.reload(); }
     await expect(acts).toHaveText([/Asked you on a card\s*End the worker oven\?/, /Ended till under a rule of yours$/]);
+    // What she did is folded into one line of steps, which opens.
+    for (const steps of await page.getByTestId('lys-steps').all()) if ((await steps.getAttribute('aria-expanded')) !== 'true') await steps.click();
+    await expect(acts.last()).toBeVisible();
     await acts.last().scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath(`rule-in-her-conversation${later ? '-on-a-phone' : ''}.png`), animations: 'disabled' });
   }
@@ -112,7 +117,7 @@ async function swipedTo(page: Page, on: Locator, to: Locator, what: string): Pro
   expect(await there(), what).toBe(true);
 }
 
-test('H-10 AC-3: on a phone the owner takes the rule back on her page, which a finger reaches on its side and with two apps on one screen too, and at once she has to ask again', async ({ browser }) => {
+test('H-10 AC-3: on a phone the owner takes the rule back in her conversation, behind the tab of her name, which a finger reaches on its side and with two apps on one screen too, and at once she has to ask again', async ({ browser }) => {
   const ctx = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   await login(page, fleet);
@@ -121,6 +126,7 @@ test('H-10 AC-3: on a phone the owner takes the rule back on her page, which a f
   for (const [width, height] of [[568, 320], [412, 400], [844, 390]]) {
     await page.setViewportSize({ width, height });
     await page.reload();
+    await page.getByTestId('lys-tab-her').tap();
     await expect(rules).toBeAttached();
     await swipedTo(page, stage, rules.locator('summary'), `what she does without asking, at ${width}x${height}`);
     await rules.locator('summary').tap();
@@ -129,6 +135,7 @@ test('H-10 AC-3: on a phone the owner takes the rule back on her page, which a f
   }
   await page.setViewportSize({ width: 390, height: 780 });
   await page.reload();
+  await page.getByTestId('lys-tab-her').tap();
   await rules.locator('summary').tap();
   await expect(rules.getByTestId('lys-rule')).toContainText(WORDS);
   // 30 days by the hub's clock, which is ahead of this page's.
@@ -151,16 +158,18 @@ test('H-10 AC-3: on a phone the owner takes the rule back on her page, which a f
   expect(await hers('fleet_rules', {})).toEqual({ rules: [], offered: 0 });
 });
 
-/** Which buttons of a card a finger does not touch everywhere on them, but for their round corners, once it scrolled to each. */
-function covered(card: Locator): Promise<Array<string | null>> {
-  return card.evaluate((c) => [...c.querySelectorAll('.decision-options .btn')].filter((e) => {
+/** Which buttons of a card a finger does not touch everywhere on them, but for their round corners, once it scrolled to each: each with what lies over it and where it stands. */
+function covered(card: Locator): Promise<string[]> {
+  return card.evaluate((c) => [...c.querySelectorAll('.decision-options .btn')].flatMap((e) => {
     e.scrollIntoView({ block: 'nearest' });
     const b = e.getBoundingClientRect();
-    return ![.15, .5, .85].every((x) => [.15, .5, .85].every((y) => e.contains(document.elementFromPoint(b.x + b.width * x, b.y + b.height * y))));
-  }).map((e) => e.textContent));
+    const over = [.15, .5, .85].flatMap((x) => [.15, .5, .85].map((y) => document.elementFromPoint(b.x + b.width * x, b.y + b.height * y))).find((hit) => !e.contains(hit));
+    if (over === undefined) return [];
+    return [`${e.textContent} (${Math.round(b.y)} to ${Math.round(b.bottom)} of ${innerHeight}) under ${over ? `${over.tagName}.${String(over.className)}` : 'nothing: it is off the screen'}`];
+  }));
 }
 
-test('H-10 AC-1: on her page, which covers the tray, the rule stands where its card was answered, in the same words; on a phone on its side and with two apps on one screen, there and in the tray, it is behind every question and covers no answer', async ({ browser }) => {
+test('H-10 AC-1: where her conversation is the page, which has no tray, the rule stands where its card was answered, in the same words; on a phone on its side and with two apps on one screen, there and in the tray, it is behind every question and covers no answer; beside the canvas the question is in her conversation and the rule in the tray, each once', async ({ browser }) => {
   const ctx = await browser.newContext({ reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   await login(page, fleet);
@@ -183,7 +192,7 @@ test('H-10 AC-1: on her page, which covers the tray, the rule stands where its c
     options: [{ id: 'now', label: 'Order it', cost: '80 euros' }, { id: 'later', label: 'Wait', cost: 'perhaps no bread on Wednesday' }],
     recommend: 'now', undo: 'The mill takes it back until tonight.', sessionId: her.id,
   });
-  // With nothing scrolled the question is whole over the rule, also where the two have half of the panel at most: it is not made smaller for it.
+  // With nothing scrolled the question is whole over the rule, also where the two have half of her conversation at most: it is not made smaller for it.
   for (const [width, height] of [[390, 844], [430, 932]]) {
     await page.setViewportSize({ width, height });
     const { card, offer } = parts(here);
@@ -194,6 +203,18 @@ test('H-10 AC-1: on her page, which covers the tray, the rule stands where its c
     await page.screenshot({ path: test.info().outputPath(`rule-under-a-question-${width}x${height}.png`), animations: 'disabled' });
   }
   const SIZES = [[844, 390], [568, 320], [412, 400], [390, 780], [390, 844], [1280, 800]];
+  /** Where her conversation stands beside the canvas, with the tray in sight beside it (app/split.ts, FOOT_MEDIA). */
+  const beside = (width: number, height: number) => width > 700 && height > 480;
+  /** There the question is hers to show and the rule the tray's: each once, no answer covered. */
+  const apart = async (where: string) => {
+    await expect(parts(here).card).toContainText('Order the flour');
+    await expect(parts(here).offer).toHaveCount(0);
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+    await expect(parts(tray).offer).toContainText(WORDS);
+    await expect(parts(tray).card).toHaveCount(0);
+    await expect.poll(() => covered(parts(here).card), { message: `its answers, ${where}` }).toEqual([]);
+    await expect.poll(() => covered(parts(tray).offer), { message: `the rule's, ${where}` }).toEqual([]);
+  };
   const inOrder = async (at: Locator, where: string) => {
     const { card, offer } = parts(at);
     await expect(card).toContainText('Order the flour');
@@ -204,13 +225,14 @@ test('H-10 AC-1: on her page, which covers the tray, the rule stands where its c
   };
   for (const [width, height] of SIZES) {
     await page.setViewportSize({ width, height });
-    await inOrder(here, `her page at ${width}x${height}`);
+    if (beside(width, height)) await apart(`beside the canvas at ${width}x${height}, her address`); else await inOrder(here, `her page at ${width}x${height}`);
     await page.screenshot({ path: test.info().outputPath(`rule-behind-a-question-${width}x${height}.png`), animations: 'disabled' });
   }
   // Her page closed, it is in the tray alone.
   await page.goto(fleet.url);
   for (const [width, height] of SIZES) {
     await page.setViewportSize({ width, height });
+    if (beside(width, height)) { await apart(`beside the canvas at ${width}x${height}`); continue; }
     await expect(toggle).toContainText('1');
     if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.tap();
     await inOrder(tray, `the tray at ${width}x${height}`);
@@ -220,10 +242,12 @@ test('H-10 AC-1: on her page, which covers the tray, the rule stands where its c
   await expect(parts(here).card).toContainText('Order the flour');
   await expect(parts(here).offer).toHaveCount(0);
   await page.goto(fleet.url);
-  const later = parts(tray).card.getByTestId('card-option-later');
+  // Beside the canvas, where the sizes ended, her question is answered in her conversation.
+  const later = parts(here).card.getByTestId('card-option-later');
   await later.scrollIntoViewIfNeeded();
   await expect(later).not.toHaveAttribute('aria-disabled', 'true');
   await later.tap();
+  await expect(parts(here).card).toHaveCount(0);
   // Alone on a phone's sheet it is whole, folded too, and «Not now» is an answer: it is gone.
   await expect(parts(tray).card).toHaveCount(0);
   if ((await toggle.getAttribute('aria-expanded')) === 'true') await toggle.tap();
@@ -234,14 +258,15 @@ test('H-10 AC-1: on her page, which covers the tray, the rule stands where its c
     await expect.poll(() => covered(parts(tray).offer), { message: `its answers at ${width}x${height}` }).toEqual([]);
     await page.screenshot({ path: test.info().outputPath(`rule-alone-${width}x${height}.png`), animations: 'disabled' });
   }
-  // Folded on a phone on its side its head names it, and is as narrow as a count: the line to her is clear of it, and wide enough to read.
+  // Folded on a phone on its side its head names it, and is as narrow as a count: it and the canvas's button stand on one line over her conversation, clear of it and of each other, and her line is wide enough to read.
   for (const [width, height] of [[844, 390], [568, 320], [412, 400], [345, 330]]) {
     await page.setViewportSize({ width, height });
     await expect(toggle.locator('.tray-rule')).toBeInViewport({ ratio: 1 });
     await expect.poll(() => page.evaluate(() => {
-      const [head, dock, line, button] = ['[data-testid="needs-you"]', '.lys-dock', '.lys-dock textarea', '.hud-controls'].map((q) => document.querySelector(q)!.getBoundingClientRect());
-      return [head.right <= dock.left, dock.right <= button.left, line.width >= 80];
-    }), { message: `its head, her line and the button at ${width}x${height}` }).toEqual([true, true, true]);
+      const [head, pane, line, button] = ['[data-testid="needs-you"]', '.chat-pane', '.chat-pane textarea', '.hud-controls'].map((q) => document.querySelector(q)!.getBoundingClientRect());
+      const clear = (a: DOMRect, b: DOMRect) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+      return [clear(head, pane), clear(button, pane), clear(head, button), line.width >= 80];
+    }), { message: `its head, her line and the button at ${width}x${height}` }).toEqual([true, true, true, true]);
     await page.screenshot({ path: test.info().outputPath(`rule-folded-${width}x${height}.png`), animations: 'disabled' });
   }
   await page.setViewportSize({ width: 390, height: 780 });

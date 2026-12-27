@@ -32,9 +32,9 @@ export const turn = (page: Page, hidden: boolean): Promise<number> => page.evalu
 /** Letters 15 % wider than this browser's, as some phones have them. */
 export const widerLetters = (page: Page) => page.addStyleTag({ content: '* { letter-spacing: .075em !important; }' });
 
-/** Of what Lysica asks on her own page: what a finger finds with nothing scrolled, of the question, what the yes is to, how it is undone and each answer; and how the card stands in the panel. */
+/** Of what Lysica asks in her conversation: what a finger finds with nothing scrolled, of the question, what the yes is to, how it is undone and each answer; and how the card stands in the conversation, which is what scrolls. */
 export const herQuestion = (page: Page) => page.getByTestId('asked-here').evaluate((e) => {
-  const body = e.closest('.panel-body')!, card = e.querySelector('.decision-card')!.getBoundingClientRect(), found = (x: Element, y: number) => { const r = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(r.left + r.width / 2, y)); };
+  const body = e.closest('.lys')!, card = e.querySelector('.decision-card')!.getBoundingClientRect(), found = (x: Element, y: number) => { const r = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(r.left + r.width / 2, y)); };
   const box = (q: string) => [...e.querySelectorAll(q)].map((x) => [x, x.getBoundingClientRect()] as const);
   return {
     beginning: box('.decision-what > span').every(([x, r]) => found(x, r.top + 4)), rest: box('[data-testid="decision-yes"], [data-testid="decision-undo"], .decision-options .btn').every(([x, r]) => [r.top + 3, (r.top + r.bottom) / 2, r.bottom - 3].every((y) => found(x, y))),
@@ -42,7 +42,10 @@ export const herQuestion = (page: Page) => page.getByTestId('asked-here').evalua
   };
 });
 
-/** Opens a page of the top bar over the canvas (accounts, computers, list, plugins…), and waits for it. */
+/**
+ * Opens a page of the top bar over the canvas (accounts, computers, list, plugins…), and waits for it. Lysica's is no panel:
+ * her conversation stands beside the canvas at every address (`chat-pane`), and at her own nothing covers it.
+ */
 export async function openPanel(page: Page, name: 'lysica' | 'list' | 'plugins' | 'accounts' | 'computers' | 'vault' | 'audit'): Promise<void> {
   const link = page.getByTestId(`nav-${name}`);
   if ((await link.getAttribute('aria-current')) !== 'page') {
@@ -50,7 +53,9 @@ export async function openPanel(page: Page, name: 'lysica' | 'list' | 'plugins' 
     if (await page.locator('[data-testid="panel"][aria-modal="true"]').count()) await page.getByTestId('back-to-fleet').click();
     await link.click();
   }
-  await expect(page.getByTestId('panel')).toBeVisible();
+  if (name !== 'lysica') { await expect(page.getByTestId('panel')).toBeVisible(); return; }
+  await expect(page.getByTestId('panel')).toHaveCount(0);
+  await expect(page.getByTestId('lysica-view')).toBeVisible();
 }
 
 export async function openSession(page: Page, fleet: Fleet, sessionId: string): Promise<void> {
@@ -173,3 +178,27 @@ export async function tapsAgain(page: Page, x: number, y: number): Promise<() =>
   }, { x, y });
   return () => taps.evaluate((w) => w.over);
 }
+
+/** What is wrong with how a command stands in `root`: one that is not whole is cut through the middle of a line, the words under it
+    count what is missing, and they and the answers, each clear of the next, take a finger. Whole, it has neither. It is as bright as any
+    words of the page. Nothing there to look at is no answer: it throws, with what the page shows in its place. */
+export const commandWrong = (page: Page, root: string, answers: string[]): Promise<string[]> => page.evaluate(([root, ...answers]) => {
+  const at = document.querySelector(root), box = at?.querySelector<HTMLElement>('.asked-lines');
+  if (!at || !box) throw new Error(`${at ? 'no command in ' : ''}${root} is ${at ? 'drawn' : 'gone'}; the page says: ${document.body.innerText.slice(0, 300)}`);
+  const more = at.querySelector('.asked-more');
+  const line = parseFloat(getComputedStyle(box).lineHeight), missing = box.scrollHeight - box.clientHeight > 1, bad: string[] = [];
+  const by = (e: Element) => { const b = e.getBoundingClientRect(); return [b.top + 3, (b.top + b.bottom) / 2, b.bottom - 3].every((y) => e.contains(document.elementFromPoint(b.left + Math.min(b.width / 2, 40), y))); };
+  // Where the drawing itself ends: the mask's last stop, as the browser has it.
+  const cut = Number(/([\d.]+)px\)$/.exec(getComputedStyle(box).maskImage)?.[1] ?? NaN) / line;
+  if (getComputedStyle(box.firstElementChild!).color !== getComputedStyle(document.body).color) bad.push(`its letters are ${getComputedStyle(box.firstElementChild!).color}`);
+  if (missing !== !!more) bad.push(`${box.scrollHeight - box.clientHeight} px missing, and it says ${more?.textContent}`);
+  if (missing && !(Math.abs(cut % 1 - .6) < .03 && cut * line < box.clientHeight + 3)) bad.push(`cut after ${cut} lines of ${box.clientHeight / line}`);
+  if (missing && Number(/^\d+/.exec(more?.textContent ?? '')?.[0]) + Math.floor(cut) !== Math.round(box.scrollHeight / line)) bad.push(`${more?.textContent} after ${cut}`);
+  const stand = [box, ...(more ? [more] : []), ...answers.map((id) => at.querySelector(`[data-testid="${id}"]`)!)];
+  // The words by their letters: what a finger finds of them reaches up over the last lines.
+  const letters = (e: Element) => { const r = document.createRange(); r.selectNode(e.lastChild!); return r.getBoundingClientRect().top; };
+  const edges = [box.getBoundingClientRect().bottom, ...(more ? [letters(more), more.getBoundingClientRect().bottom] : []), stand[more ? 2 : 1].getBoundingClientRect().top];
+  if (edges.some((y, i) => i > 0 && y < edges[i - 1] - 1)) bad.push(`one over the other: ${edges.map(Math.round).join()}`);
+  for (const e of stand.slice(1)) if (!by(e)) bad.push(`${e.textContent} takes no finger`);
+  return bad;
+}, [root, ...answers]);

@@ -120,7 +120,7 @@ function MoonSigil({ name }: { name?: string }) {
   );
 }
 
-/** Her small round portrait (the canvas, the dock, the conversation), or the sigil when there is no art. */
+/** Her small round portrait (the canvas, the conversation), or the sigil when there is no art. */
 export function Portrait({ manifest, size = 36, mood = 'idle' }: { manifest: LysicaManifest | null; size?: number; mood?: Mood }) {
   const m = manifest ? pickMood(mood, manifest.avatar.moods) : null;
   const src = manifest?.profile ? art(manifest, manifest.profile) : m && manifest ? art(manifest, manifest.avatar.moods[m].base) : null;

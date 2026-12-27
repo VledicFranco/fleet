@@ -89,8 +89,7 @@ test.describe('at every size it opens in', () => {
   for (const s of SIZES) {
     test(`${s.name} (${s.width}x${s.height}): all of it in view and large enough to press, nothing under the page's own controls, nothing scrolls`, async ({ browser }) => {
       const ctx = await contextOf(browser, s);
-      const page = await ctx.newPage();
-      const errors: string[] = [];
+      const page = await ctx.newPage(), errors: string[] = [];
       page.on('pageerror', (e) => errors.push(String(e)));
       await login(page, fleet);
       const map = page.getByTestId('fleet-map');
@@ -98,8 +97,8 @@ test.describe('at every size it opens in', () => {
       await expect(page.getByTestId('map-computer-beta')).toBeAttached();
       await atRest(page);
       const seen = await page.evaluate(() => {
-        const box = (e: Element) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right, b: r.bottom }; };
-        const hud = [...document.querySelectorAll('.hud, .lys-dock')].filter((e) => e.getClientRects().length).map(box);
+        const box = (e: Element) => { const { x, y, right: r, bottom: b } = e.getBoundingClientRect(); return { is: `${e.className} ${y | 0}-${b | 0}`, x, y, r, b }; };
+        const hud = [...document.querySelectorAll('.hud, .chat-pane, .week')].filter((e) => e.getClientRects().length).map(box);
         const zones = [...document.querySelectorAll('.zone, .mission-lysica')].map(box);
         const root = document.scrollingElement!;
         return { hud, zones, scrolls: root.scrollWidth > innerWidth || root.scrollHeight > innerHeight, w: innerWidth, h: innerHeight };
@@ -112,28 +111,28 @@ test.describe('at every size it opens in', () => {
         expect(z.y, 'in from the top').toBeGreaterThanOrEqual(-1);
         expect(z.r, 'in from the right').toBeLessThanOrEqual(seen.w + 1);
         expect(z.b, 'in from the bottom').toBeLessThanOrEqual(seen.h + 1);
-        for (const h of seen.hud) expect(z.x < h.r - 1 && h.x < z.r - 1 && z.y < h.b - 1 && h.y < z.b - 1, 'a zone lies under a control').toBe(false);
+        for (const h of seen.hud) expect(z.x < h.r - 1 && h.x < z.r - 1 && z.y < h.b - 1 && h.y < z.b - 1, `${z.is} is under ${h.is}`).toBe(false);
       }
       for (const h of seen.hud) expect(h.x >= -1 && h.r <= seen.w + 1 && h.y >= -1 && h.b <= seen.h + 1, 'a control is off the screen').toBe(true);
       await picture(page, `canvas-${s.name}.png`);
       // One size stands for every screen with a mouse: there the same sheet draws the same buttons.
       const look = s.touch || s.name === 'desktop';
       if (look) await fits(page, s, 'the canvas');
-      // Every page opens, is closed by its button, and never makes the screen scroll sideways.
+      // Every page opens, is closed by its button (hers is no panel: the mark in the bar leads back), and never makes the screen scroll sideways.
       for (const name of ['lysica', 'list', 'plugins', 'accounts', 'computers', 'vault', 'audit'] as const) {
         const menu = page.getByTestId('nav-menu');
         if (await menu.isVisible()) { await menu.click(); if (look) await fits(page, s, 'the menu'); }
         await openPanel(page, name);
         await page.waitForTimeout(60);
-        const wide = await page.evaluate(() => {
-          const body = document.querySelector('.panel-body')!;
+        const wide = await page.evaluate((hers) => {
+          const body = document.querySelector(hers ? '.lys' : '.panel-body')!;
           return { page: document.scrollingElement!.scrollWidth > innerWidth, body: body.scrollWidth > body.clientWidth + 1 };
-        });
+        }, name === 'lysica');
         expect(wide, `${name} is wider than the screen`).toEqual({ page: false, body: false });
         if (look) await fits(page, s, name);
-        if (look && name !== 'lysica') await picture(page, `${name}-${s.name}.png`);
-        await page.getByTestId('back-to-fleet').click();
-        await expect(page.getByTestId('panel')).toHaveCount(0);
+        if (look) await picture(page, `${name}-${s.name}.png`);
+        await page.getByTestId(name === 'lysica' ? 'nav-fleet' : 'back-to-fleet').click();
+        await expect.poll(async () => `${await page.evaluate(() => location.hash)} ${await page.getByTestId('panel').count()}`).toMatch(/^(#\/)? 0$/);
       }
       await page.goto(`${fleet.url}/#/session/${(await fleet.session('api')).id}`);
       await expect(page.getByTestId('terminal')).toBeVisible();
@@ -369,7 +368,7 @@ test.describe('in use, one test after another on the same fleet', () => {
     await expect(page.getByTestId('count-needs-you')).toHaveCount(0);
   });
 
-  test('on a phone what needs the owner is a sheet above the dock: the first one, then all; answered with a tap', async ({ browser }) => {
+  test('on a phone what needs the owner is a sheet above the conversation: the first one, then all; answered with a tap', async ({ browser }) => {
     for (const name of ['api', 'site', 'notes']) await fleet.ok('POST', `/api/sessions/${(await fleet.session(name)).id}/prompt`, { text: `create file ${name === 'api' ? 'deeper/'.repeat(50) : ''}${name}-2.txt` });
     await fleet.waitFor((st) => st.sessions.filter((s) => s.pendingPermission).length === 3, 60_000, 'three permissions');
     const ctx = await contextOf(browser, SIZES.find((s) => s.name === 'phone')!);

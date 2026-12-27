@@ -234,7 +234,7 @@ function fromCard(c: DecisionCard, sessions: readonly SessionInfo[]): Decision {
 /** A rule in the words the hub made of the owner's answer. */
 const fromOffer = (o: RuleOffer): Decision => ({
   key: `rule-${o.id}`, kind: 'rule', who: named('A rule for Lysica?'), what: o.words, until: o.until, testId: 'decision-rule',
-  effect: named('You can take it back at any time: tell Lysica, or do it on her page.'),
+  effect: named('You can take it back at any time: tell Lysica, or do it on her own tab.'),
   options: [
     { answer: 'rule', label: 'Make it a rule', primary: true, rule: { id: o.id, words: o.words }, testId: 'rule-grant' },
     { answer: 'no-rule', label: 'Not now', rule: { id: o.id, words: o.words }, testId: 'rule-decline' },

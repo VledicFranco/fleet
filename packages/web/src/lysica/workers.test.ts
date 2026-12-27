@@ -6,11 +6,13 @@ import type { WorkersPage } from '@fleet/protocol';
 import { ui, wsManager } from '../data/index.ts';
 import { calls, draw, hub, hubSocket, newPage, refusal, wait } from '../page.testkit.ts';
 import { actOf } from './chat.ts';
-import { WorkerWishes } from './Workers.tsx';
+import { useWorkerWishes, WorkerWishes } from './Workers.tsx';
 
 beforeEach(newPage);
 const page = (over: Partial<WorkersPage> = {}): WorkersPage => ({ on: true, notes: { hour: 0, day: 0 }, preferences: [{ id: 3, text: 'Ask me first.', quote: 'ask me', since: '1970-01-01T00:00:00Z' }], offers: [{ id: '4', text: 'End them yourself.', from: 'words', quote: 'end them', instead: 'Ask me first.' }], ...over });
-const open = async (lost = false) => { const p = await draw(createElement(WorkerWishes, { lost })); await wait(20); return p; };
+/** As her conversation holds it: what the hub has of it is read by the page around it. */
+const Box = ({ lost }: { lost: boolean }) => createElement(WorkerWishes, { lost, wishes: useWorkerWishes() });
+const open = async (lost = false) => { const p = await draw(createElement(Box, { lost })); await wait(20); return p; };
 /** Past the moment for which a button takes no tap (UX.md rule 2). */
 const still = () => wait(470);
 const OFFER = { count: true, text: 'End them yourself.', instead: 'Ask me first.' };

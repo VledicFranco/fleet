@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createElement } from 'react';
 import { draw, happens, wait } from '../page.testkit.ts';
-import { closePanel, navigate } from './route.ts';
+import { cameAnew, closePanel, loadedThere, navigate } from './route.ts';
 import { PageLink } from './widgets.tsx';
 import { asked, at, canvas, closed, dialog, fresh, land, leftPage, onCanvas, page, reload, settled, tell, vault } from './history.testkit.ts';
 
@@ -340,4 +340,33 @@ test('a page opened in a dialog\'s place, over a panel: Escape puts the canvas i
   await dialog(false);
   closePanel();
   await settled('fleet', 2);
+});
+
+test('an address gone to (a key, a button, a link) is told from one come back to by Back: there her conversation is as the owner left it', async () => {
+  await canvas();
+  assert.deepEqual([cameAnew(), loadedThere()], [true, true], 'a page just loaded');
+  navigate('/lysica');
+  await tell();
+  assert.deepEqual([page.text('route'), cameAnew(), loadedThere()], ['lysica', true, false], 'gone to by the page, whose entry has its mark before the browser tells of it');
+  navigate('/vault');
+  await tell();
+  history.back();
+  await land();
+  assert.deepEqual([page.text('route'), cameAnew(), loadedThere()], ['lysica', false, false], 'come back to');
+  location.hash = '#/audit'; // a link of the browser's own: its entry has no mark yet
+  await tell();
+  assert.deepEqual([page.text('route'), cameAnew()], ['audit', true]);
+  history.back();
+  await land();
+  assert.deepEqual([page.text('route'), cameAnew()], ['lysica', false]);
+  navigate('/vault');
+  navigate('/lysica'); // before the browser told of the first
+  await tell();
+  assert.deepEqual([page.text('route'), cameAnew()], ['lysica', true], 'two in a row: the first to be told of is not taken for the last');
+  navigate('/vault');
+  await tell();
+  navigate('/audit', '/vault');
+  await tell();
+  assert.deepEqual([page.text('route'), cameAnew()], ['audit', true], 'put in another page\'s place');
+  await page.close();
 });

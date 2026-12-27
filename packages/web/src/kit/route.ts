@@ -38,9 +38,17 @@ export const connectionPath = (id: string): string => `/plugins/${enc(id)}`;
 export const cardPath = (plugin: string, instance: string | null | undefined, card: string): string => `/card/${enc(plugin)}/${enc(instance ?? NONE)}/${enc(card)}`;
 
 let shown: Route['name'] | null = null;
-/** Reads the address. An entry of the history is marked once, as it is made, with whether it was opened from the canvas: the mark outlives Back, Forward and a reload. */
-function arrive(): Route {
+/** `made`: the address this page set itself, whose entry has its mark by the time the browser tells of it; kept until the browser tells of another, for it may
+ *  tell of one from before first (a step back that landed, two pages asked for in a row). `told`: what the browser last told of. */
+let anew = true, made: string | null = null, told: object | null = null;
+/** Whether the address on show was gone to (a link, a key, a button), and not come back to by Back or Forward: there a page is as the owner left it. */
+export const cameAnew = (): boolean => anew;
+/** Whether the page was loaded at the address on show, and nothing was gone to since: a page that is loaded moves no focus by itself. */
+export const loadedThere = (): boolean => told === null;
+/** Reads the address. An entry of the history is marked once, as it is made, with whether it was opened from the canvas: the mark outlives Back, Forward and a reload. `by`: what the browser tells of, which every page that reads the address hears. */
+function arrive(by?: object): Route {
   const route = parseRoute(location.hash);
+  if (by && by !== told) { told = by; if (made !== location.hash) made = null; anew = made !== null || history.state === null; }
   if (history.state === null) history.replaceState({ overCanvas: shown === 'fleet' }, '');
   shown = route.name;
   return route;
@@ -49,7 +57,7 @@ function arrive(): Route {
 export function useRoute(): Route {
   const [route, setRoute] = useState<Route>(arrive);
   useEffect(() => {
-    const on = () => setRoute(arrive());
+    const on = (e: Event) => setRoute(arrive(e));
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -96,7 +104,7 @@ function stepBack(): void {
  * For the routing tests alone (kit/history.testkit.ts), and not through the kit's door: this module as a page just loaded has it, no step on its
  * way and nothing waiting, so a case that failed leaves nothing to the next.
  */
-export function freshPage(): void { endStep?.(); shown = null; dialogs = 0; closeAfter = null; replacing = null; }
+export function freshPage(): void { endStep?.(); shown = null; dialogs = 0; closeAfter = null; replacing = null; anew = true; made = null; told = null; }
 /** Steps back off a closed dialog's entry, if it is still there once no step is on its way. */
 function offDialog(): void {
   if (!inTurn(offDialog) && !dialogs && entry().dialog) stepBack();
@@ -162,8 +170,9 @@ function go(path: string): void {
   if (entry().dialog) { location.replace(`#${path}`); return; }
   // Marked as it is made, from where it was made: what comes before its hashchange (an Escape in turn) reads it. The
   // address on show makes no entry and keeps its mark (opened from the canvas or not).
-  const over = parseRoute(location.hash).name === 'fleet';
+  const over = parseRoute(location.hash).name === 'fleet', was = location.hash;
   location.hash = `#${path}`;
+  if (location.hash !== was) made = location.hash;
   if (history.state === null) history.replaceState({ overCanvas: over }, '');
 }
 /** Whether the page on show is the one at `path`, however its address is written. */
@@ -182,8 +191,9 @@ function replaceInTurn(): void {
   const { path } = replacing;
   replacing = null;
   // It stands where the page it replaces stood, over the canvas if that one was.
-  const over = !!entry().overCanvas;
+  const over = !!entry().overCanvas, was = location.hash;
   location.replace(`#${path}`);
+  if (location.hash !== was) made = location.hash;
   if (history.state === null) history.replaceState({ overCanvas: over }, '');
 }
 

@@ -161,8 +161,11 @@ test('her history is shown only for the session and load it was made for; a stal
   assert.deepEqual(settleHistory(loadingB, 'b', 0, { failed: true }), { ...loadingB, load: 'failed' });
   // A's loaded history is never shown for b, not even for the render before b's request starts.
   const loadedA: History = { sid: 'a', gen: 0, load: 'loaded', events: [ev], came: [], gap: null };
-  assert.deepEqual(historyView(loadedA, 'b'), { load: 'loading', events: [], came: [], key: null });
-  assert.deepEqual(historyView(loadedA, 'a'), { load: 'loaded', events: [ev], came: [], key: 'a:0' });
+  assert.deepEqual(historyView(loadedA, 'b'), { load: 'loading', events: [], came: [], whole: false, key: null });
+  assert.deepEqual(historyView(loadedA, 'a'), { load: 'loaded', events: [ev], came: [], whole: true, key: 'a:0' });
+  // Asked for again within the same load (the hub is back), it is shown as it was, but may miss what came between: not whole until the hub answers.
+  assert.deepEqual([historyView(askHistory(loadedA, 'a', 0), 'a').load, historyView(askHistory(loadedA, 'a', 0), 'a').whole], ['loaded', false]);
+  assert.equal(historyView(settleHistory(askHistory(loadedA, 'a', 0), 'a', 0, { events: [ev] }), 'a').whole, true);
   assert.deepEqual(askHistory(loadedA, 'b', 1), { sid: 'b', gen: 1, load: 'loading', events: [], came: [], gap: 0 }, 'nor kept for b');
 });
 

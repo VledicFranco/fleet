@@ -18,14 +18,14 @@ export interface Journey {
   waits?: string;
 }
 
-const CANVAS = 'the canvas', TRAY = 'the tray', DOCK = 'her dock', SESSION = 'the session\'s page', LOG = 'the audit log', LIST = 'the list of everything';
+const CANVAS = 'the canvas', TRAY = 'the tray', TALK = 'her conversation', SESSION = 'the session\'s page', LOG = 'the audit log', LIST = 'the list of everything';
 
 export const JOURNEYS: readonly Journey[] = [
   { n: 1, says: 'Does anything need me?', over: 'known when the owner knows whether a decision waits', screens: [CANVAS, TRAY], limit: LOOK,
     record: { task: 'B-16', why: 'the first screen says whether a decision waits', seconds: 106.25, touches: 8 } },
   { n: 2, says: 'She asked while the phone was in my pocket', over: 'done when Lysica\'s card is answered', screens: [CANVAS, TRAY], limit: LOOK,
     record: { task: 'B-16', why: 'what asks stands alone on the screen, in fewer words', seconds: 28.5, touches: 1 } },
-  { n: 3, says: 'Get this done', over: 'done when the page says it has started', screens: [DOCK], limit: ORDER },
+  { n: 3, says: 'Get this done', over: 'done when the page says it has started', screens: [TALK], limit: ORDER },
   { n: 4, says: 'Is it working?', over: 'known when the page says which job is at work', screens: [CANVAS], limit: LOOK,
     record: { task: 'B-16', why: 'the first screen says in a few words what is at work', seconds: 25.5, touches: 1 } },
   { n: 5, says: 'Is it done?', over: 'known when the page says that it is over and not solved', screens: [CANVAS, LOG], limit: LOOK,
@@ -42,5 +42,5 @@ export const JOURNEYS: readonly Journey[] = [
     record: { task: 'V-14', why: 'her week stands in a short review', seconds: 42.75, touches: 3 } },
   { n: 11, says: 'Later, I am at the till', over: 'done when the card is put off and comes back by itself', screens: [TRAY], limit: LOOK, waits: 'B-16' },
   { n: 12, says: 'Don\'t ask me that again', over: 'done when her card\'s answer is a rule', screens: [TRAY], limit: LOOK, waits: 'H-10' },
-  { n: 13, says: 'Remind me every Friday', over: 'done when the page says that she will', screens: [DOCK], limit: { seconds: 15, touches: 2 }, waits: 'A-12' },
+  { n: 13, says: 'Remind me every Friday', over: 'done when the page says that she will', screens: [TALK], limit: { seconds: 15, touches: 2 }, waits: 'A-12' },
 ];

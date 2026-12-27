@@ -1,20 +1,23 @@
 // The app shell: opening the fleet (no password: the page asks the hub for its cookie on its own, ADR-013), the canvas
-// that is always there (mission/) with the top bar over it, the page the address names in a panel over both, keyboard
+// that is always there (mission/) with the top bar over it and the conversation with Lysica beside it (Chat.tsx), the page
+// the address names in a panel over them, keyboard
 // shortcuts and the global dialogs. It owns the hub socket's life (started once the page holds its cookie).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, authAfterFailedCheck, errorText, get, loadSaved, named, onUnauthorized, pluginsApi, sessionName, takeUp, wsManager, ui, useCommander, useUi } from '../data/index.ts';
-import { closePanel, ConfirmDialog, followWriting, herLine, Kbd, leftIn, Logo, Modal, navigate, parseRoute, Safe, takesLetters, Toasts, typing, writeOn, writes, useBackCloses, useFleet, useMedia, useRoute, ParticleField, burst, momentToast, type IconName, type Route } from '../kit/index.ts';
+import { closePanel, ConfirmDialog, awaitLine, followWriting, herLine, herLineOpen, herLineUnder, Kbd, leftIn, loadedThere, Logo, Modal, navigate, parseRoute, Safe, takesLetters, Toasts, typing, writeOn, writes, useBackCloses, useFleet, useMedia, useRoute, ParticleField, burst, momentToast, type IconName, type Route } from '../kit/index.ts';
 import { AccountsPanel, AddAccountDialog } from '../accounts/index.ts';
 import { AuditView } from '../audit/index.ts';
 import { ComputersPanel } from '../computers/index.ts';
 import { ListView } from '../list/index.ts';
-import { LysicaView, PersonasDialog, usePersonas } from '../lysica/index.ts';
+import { LysicaView, PersonasDialog, useHerAsked, usePersonas } from '../lysica/index.ts';
 import { measure } from '../measure/index.ts';
+import { HerAsked } from '../decisions/index.ts';
 import { Mission, type Cover, type MissionHandle } from '../mission/index.ts';
 import { NewSessionDialog } from '../new-session/index.ts';
 import { CardPanel, Connections, finishLogin } from '../plugins/index.ts';
 import { SessionView } from '../session/index.ts';
 import { VaultView } from '../vault/index.ts';
+import { ChatPane, useChatSplit } from './Chat.tsx';
 import { Panel } from './Panel.tsx';
 import { LostNote, Notes, pageKeys, pageOfKey, TopBar } from './TopBar.tsx';
 
@@ -128,12 +131,12 @@ interface Page { title: string; titleId?: string; icon: IconName; size: 'side' |
 /** The page the address names: what it is called, how much room it needs, and what is in it. */
 function pageOf(route: Route, fleet: ReturnType<typeof useFleet>): Page | null {
   switch (route.name) {
-    case 'fleet': return null;
+    // Her conversation is beside the canvas at every address: at its own it is what the keys write to, and on a phone it takes the room.
+    case 'fleet': case 'lysica': return null;
     case 'session': {
       const s = fleet.sessions.find((x) => x.id === route.id);
       return { title: s ? sessionName(s) : 'Session', titleId: 'session-name', icon: 'terminal', size: 'wide', key: route.id, body: <SessionView id={route.id} /> };
     }
-    case 'lysica': return { title: named('Lysica'), icon: 'moon', size: 'wide', key: 'lysica', body: <LysicaView /> };
     case 'list': return { title: 'Everything', icon: 'list', size: 'wide', key: 'list', body: <ListView /> };
     case 'vault': return { title: 'Vault', icon: 'key', size: 'wide', key: 'vault', body: <VaultView /> };
     case 'audit': return { title: 'Audit log', icon: 'shield', size: 'wide', key: 'audit', body: <AuditView /> };
@@ -166,6 +169,35 @@ function Shell() {
   useBackCloses(dialog !== null, ui.close);
 
   useEffect(() => { document.body.dataset.route = route.name; }, [route.name]);
+  const chat = useChatSplit(route.name === 'lysica');
+  // What she asks (a decision card of hers, a permission) is answered in her conversation where that has the room: beside the canvas, and on a phone at her address,
+  // where it is the page. Elsewhere on a phone it may be her line alone: there the tray answers it. Never both.
+  const herAsks = chat.split === 'side' || route.name === 'lysica';
+  // Which of her questions stands there is decided here, for her conversation and the canvas in the same drawing: the tray leaves that one out and has what waits
+  // behind it. While her conversation could not be drawn, all of it is the tray's.
+  const [undrawn, setUndrawn] = useState(false);
+  const asked = useHerAsked(herAsks && !undrawn, !chat.full);
+  /** Whether a key is down just now. */
+  const keyDown = useRef(false);
+  // At her address the keys are hers from the start. Not under a finger: a phone's keyboard would take the canvas. Nor while the key that led
+  // there is still down: held, it would write itself into her line.
+  useEffect(() => {
+    if (route.name !== 'lysica' || !matchMedia('(pointer: fine)').matches) return undefined;
+    // Gone to before the line is there (the page has not heard of her yet), it has the keys as it comes, unless the owner pressed or wrote something meanwhile:
+    // from then the page moves no focus by itself (who lets her in there holds Space to talk next, and that is no word). Nor does a page loaded at her address.
+    // The focus may still be on what led here (her face, a link): the owner is nowhere else as long as it is where it was as they arrived, or on nothing.
+    // (Read here and not as the key that led here goes up: a Tab pressed between the two is theirs.)
+    const on = document.activeElement;
+    const go = () => {
+      const line = herLineOpen();
+      if (line) writeOn(line);
+      else if (!loadedThere()) awaitLine(() => { if (document.activeElement === on || document.activeElement === document.body) go(); });
+    };
+    const acted = () => awaitLine(null), ACTS = ['pointerdown', 'keydown'];
+    if (keyDown.current) window.addEventListener('keyup', go, { once: true, capture: true }); else go();
+    for (const act of ACTS) window.addEventListener(act, acted, true);
+    return () => { acted(); window.removeEventListener('keyup', go, true); for (const act of ACTS) window.removeEventListener(act, acted, true); };
+  }, [route.name]);
   useEffect(() => {
     void finishLogin();
     // The hub reads days and free time as the owner does: where this page is open.
@@ -176,10 +208,14 @@ function Shell() {
     const act: Record<string, () => void> = {
       n: () => ui.open({ kind: 'new-session' }), a: () => ui.open({ kind: 'add-account' }), f: closePanel, '?': () => ui.open({ kind: 'shortcuts' }),
       0: () => mission.current?.fit(), '+': () => mission.current?.zoom('in'), '=': () => mission.current?.zoom('in'), '-': () => mission.current?.zoom('out'), '.': () => mission.current?.next(),
-      '/': () => { const line = herLine(); if (line) writeOn(line, true); },
+      // With another tab of her conversation open, that of the conversation is opened first, where it stands.
+      '/': () => { const line = herLine() ?? herLineUnder(); if (line) writeOn(line, true); },
     };
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); ui.open({ kind: 'new-session' }); return; }
+      // Her address has no panel to close: Esc leaves it for the canvas, as it leaves any other page, from her line too.
+      // (Esc in her line gives the focus back when the page itself led there, kit/keys.ts: that leaves too. Gone to by the owner, it is theirs: it stops her.)
+      if (e.key === 'Escape' && !ui.get().dialog && parseRoute(location.hash).name === 'lysica' && (takesLetters(e.target) ? e.defaultPrevented && (e.target as HTMLElement).matches('[data-testid="lys-input"]') : !e.defaultPrevented)) { closePanel(); return; }
       if (takesLetters(e.target) || e.defaultPrevented || ui.get().dialog) return;
       // What is written goes on in the field the focus fell off, and on her page into the line to her, wherever the focus was. Neither is ever a shortcut, also
       // where nothing takes it just now. Only as the focus is there does the letter go in, so a key still held down from before writes nothing.
@@ -191,21 +227,34 @@ function Shell() {
       if (page) { navigate(`/${page}`); return; }
       if (Object.hasOwn(act, e.key)) { e.preventDefault(); act[e.key](); }
     };
+    // Before anything else hears of the key, and whoever keeps it to themselves.
+    const onDown = () => { keyDown.current = true; }, onUp = () => { keyDown.current = false; };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onDown, true);
+    window.addEventListener('keyup', onUp, true);
+    window.addEventListener('blur', onUp);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keydown', onDown, true); window.removeEventListener('keyup', onUp, true); window.removeEventListener('blur', onUp); };
   }, []);
 
   const page = pageOf(route, fleet);
-  const cover: Cover = !page ? 'none' : page.size === 'wide' ? 'all' : 'side';
+  // Under the canvas the conversation at her address is the page, as any other that covers the canvas: no tray stands over it (her own cards are in it).
+  const cover: Cover = chat.full ? 'all' : !page ? 'none' : page.size === 'wide' ? 'all' : 'side';
   const modal = page !== null && (cover === 'all' || small);
+  // The conversation is out of sight under a page that covers it, and under the canvas under any page (a narrow one stands on its right end in a wide, low window)
+  // and while the tray is open, which then has the whole screen: no answer is under her line. Nothing in it is seen, pressed, read out or heard then (lysica/LysicaView.tsx).
+  const [trayOpen, setTrayOpen] = useState(false);
+  const hidden = modal || (chat.split === 'foot' && (trayOpen || page !== null));
   return (
-    <div className="app">
-      <div {...under(modal || dialog !== null)}>
+    <div className="app" style={chat.style} data-split={chat.split} data-narrow={chat.narrow || undefined}>
+      <HerAsked.Provider value={asked}><div {...under(modal || dialog !== null)}>
         <Safe name="the canvas" instead={(again) => <div className="center"><Undrawn what="The canvas" again={again} /></div>}>
-          <Mission ref={mission} cover={cover} dialog={dialog !== null} dock={cover === 'none' || (cover === 'side' && !small)} />
+          <Mission ref={mission} cover={cover} dialog={dialog !== null} chat={chat.room} narrow={chat.narrow} herAsks={herAsks} herShows={asked.keys} herGone={undrawn} chatOwn={chat.own} chatWould={chat.would} onLacks={chat.lacks} onTray={setTrayOpen} />
         </Safe>
         <TopBar route={route} notes={modal ? null : <Notes />} />
-      </div>
+        <ChatPane {...chat.pane} covered={hidden} onLeave={closePanel}>
+          <Safe name="the conversation" onFailed={setUndrawn} instead={(again) => <Undrawn what="The conversation" again={again} />}><LysicaView asks={herAsks} beside={!chat.full} alone={chat.pane.alone} covered={hidden} /></Safe>
+        </ChatPane>
+      </div></HerAsked.Provider>
       {page && <div {...under(dialog !== null)}><Panel key={page.key} id={page.key} title={page.title} titleId={page.titleId} icon={page.icon} size={page.size} form={page.form} modal={modal} notes={modal ? <><LostNote /><Notes /></> : null}>
         <Safe name={`the page «${page.title}»`} instead={(again) => <Undrawn what={`«${page.title}»`} again={again} />}>{page.body}</Safe>
       </Panel></div>}

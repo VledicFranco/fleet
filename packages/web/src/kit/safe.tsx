@@ -6,14 +6,16 @@ interface Props {
   name: string; instead: ReactNode | ((again: () => void) => ReactNode); children: ReactNode;
   /** What it is drawn from: another is another try. */
   from?: string | null;
+  /** Told that it could not be drawn, and that it is tried again: what counted on it being there is done elsewhere meanwhile. */
+  onFailed?: (is: boolean) => void;
 }
 
 export class Safe extends Component<Props, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch(e: unknown) { console.error(`[fleet] ${this.props.name} could not be drawn:`, e); }
+  componentDidCatch(e: unknown) { console.error(`[fleet] ${this.props.name} could not be drawn:`, e); this.props.onFailed?.(true); }
   componentDidUpdate(before: Props) { if (this.state.failed && before.from !== this.props.from) this.again(); }
-  private readonly again = () => this.setState({ failed: false });
+  private readonly again = () => { this.setState({ failed: false }); this.props.onFailed?.(false); };
   render() {
     if (!this.state.failed) return this.props.children;
     const { instead } = this.props;

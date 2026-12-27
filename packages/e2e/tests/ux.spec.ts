@@ -300,6 +300,16 @@ test('a page has one name: in the menu, as its title and in the list of keys, wh
     await page.getByTestId('nav-menu').click();
     if (i === 0) expect(await page.locator('nav .nav-items > *').allTextContents()).toEqual(names);
     await links.nth(i).click();
+    // Hers is no panel: her conversation, which is beside the canvas at every address, is called by her name.
+    if (n === 'Lysica') {
+      await expect(page.getByTestId('nav-lysica')).toHaveAttribute('aria-current', 'page');
+      await expect(page.getByTestId('lys-name')).toHaveText(n);
+      await expect(page.getByTestId('chat-pane')).toHaveAccessibleName(`The conversation with ${n}`);
+      await expect(page.getByTestId('panel')).toHaveCount(0);
+      await page.getByTestId('nav-fleet').click();
+      await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/^(#\/)?$/);
+      continue;
+    }
     await expect(page.getByTestId('panel')).toHaveAccessibleName(n);
     await page.getByTestId('back-to-fleet').click();
     await expect(page.getByTestId('panel')).toHaveCount(0);

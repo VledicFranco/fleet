@@ -82,7 +82,7 @@ const NONE: readonly Returned[] = [];
 
 /**
  * What is being written in one prompt box, kept in this browser so a reload into a new release does not lose it, and one for
- * whoever draws the box: the dock and her panel have the same. Stored as it changes, not in an effect: a box cleared as its
+ * whoever draws the box. Stored as it changes, not in an effect: a box cleared as its
  * text is sent stays cleared even if the owner leaves the page at once.
  */
 class Draft {

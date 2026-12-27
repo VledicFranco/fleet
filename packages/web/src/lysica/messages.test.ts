@@ -1,11 +1,10 @@
-// The owner's messages to her on their way: in her panel each is its own, one that was refused is said once, and one that a question of hers
-// overtook was taken. What her dock and panel do otherwise: dock.test.ts. What became of a message whose reply was lost: lost.test.ts.
+// The owner's messages to her on their way: in her conversation each is its own, one that was refused is said once, and one that a question of hers
+// overtook was taken. What her conversation does otherwise: pane.test.ts. What became of a message whose reply was lost: lost.test.ts.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import { ui, wsManager } from '../data/index.ts';
 import { calls, draw, hub, hubSocket, microphone, newPage, wait } from '../page.testkit.ts';
-import { Dock } from './Dock.tsx';
 import { LysicaView } from './LysicaView.tsx';
 
 const { opens, says } = hubSocket();
@@ -15,10 +14,10 @@ const her = { id: 'l', name: 'Lysica', role: 'supervisor', nodeId: 'n', state: '
 const fleet = (events: object[] = []) => says({ t: 'fleet', nodes: [{ id: 'n', name: 'desk', online: true }], accounts: [], sessions: [her], events, suggestions: [], hub: null });
 /** Her newest answer, as the hub's database has it. */
 const remembers = (id: number, text: string) => hub.set('/api/lysica', () => ({ session: her, gemini: true, retired: [], keeper: { state: 'awake' }, lastReply: { id, at: '', text } }));
-const open = async () => { wsManager.start(); await opens(null); await fleet(); return draw(createElement(Dock, { lost: false })); };
+const open = async () => { wsManager.start(); await opens(null); await fleet(); return draw(createElement(LysicaView)); };
 beforeEach(() => { wsManager.stop(); newPage(); });
 
-test('her panel keeps each message of the owner\'s as its own: one failed takes back only itself, none is taken by a prompt from before it, and one she read inside a note of Fleet\'s says so, «Send as yours» sending it again', async () => {
+test('her conversation keeps each message of the owner\'s as its own: one failed takes back only itself, none is taken by a prompt from before it, and one she read inside a note of Fleet\'s says so, «Send as yours» sending it again', async () => {
   remembers(10, 'All green.');
   let history = (_: unknown) => undefined as void;
   hub.set('/api/sessions/l/events', () => new Promise((r) => { history = r; })); // her history is on its way
@@ -47,7 +46,7 @@ test('her panel keeps each message of the owner\'s as its own: one failed takes 
   await p.close();
 });
 
-test('a message refused with nothing typed is said once on her panel that sent it, in its toast; another page, or this one opened anew, says it in her conversation', async () => {
+test('a message refused with nothing typed is said once in her conversation that sent it, in its toast; another page, or this one opened anew, says it in her conversation', async () => {
   remembers(10, 'All green.');
   hub.set('/api/sessions/l/events', () => ({ events: [] }));
   const why = 'another prompt of Fleet\'s is already under way into it, and one typed now would go in with it as one: send it again once that one is in';
@@ -81,6 +80,7 @@ test('a message to her that a question of hers overtook is said to have been tak
   remembers(10, 'All green.');
   let answer = (_: object) => undefined as void;
   hub.set('/api/sessions/l/prompt', () => new Promise((r) => { answer = r; }));
+  hub.set('/api/sessions/l/events', () => ({ events: [] }));
   const p = await open();
   await says({ t: 'session', session: { ...her, state: 'busy' } });
   for (const [state, said] of [['busy', 'She will read it when she is done'], ['awaiting-permission', 'She will read it once you have answered her']]) {

@@ -1,5 +1,5 @@
 // A session wants to reach a website: its whole name is over its answers wherever it is asked, with its end that says whose site
-// it is, and what the yes that stops the asking allows with that button (UX.md). In the tray, a session's own panel and Lysica's.
+// it is, and what the yes that stops the asking allows with that button (UX.md). In the tray, a session's own panel and Lysica's conversation.
 import { test, expect, type Locator } from '@playwright/test';
 import type { FleetEvent } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
@@ -14,6 +14,9 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await fleet?.stop(); });
 
+/** A low phone: with an answer of hers over her line there is no room for a long name and its answers. */
+const LOW = { width: 320, height: 500 };
+
 test('she wants to reach a website, on a short phone: its whole name and what the yes that stops the asking allows are in sight wherever its button is, also while she drives every worker; on its side, and for the last button of the longest name, the question scrolls to every answer', async ({ browser }) => {
   const her = await fleet.session('Lysica');
   const page = await (await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 375, height: 553 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
@@ -24,9 +27,18 @@ test('she wants to reach a website, on a short phone: its whole name and what th
     const e = document.querySelector(`[data-testid="${id}"]`), b = e?.getBoundingClientRect();
     return !e || !b || ![b.top + 3, b.bottom - 3].every((y) => e.contains(document.elementFromPoint(b.x + 20, y)));
   }), ids);
-  /** Which of her own buttons a finger does not find everywhere on it. */
-  const covered = () => page.evaluate(() => [...document.querySelectorAll('.lys-controls .pill')].filter((e) => { const b = e.getBoundingClientRect(); return ![.15, .5, .85].every((x) => e.contains(document.elementFromPoint(b.x + b.width * x, b.y + b.height / 2))); }).map((e) => e.textContent!.trim()));
-  await expect(page.getByTestId('lys-workers')).toBeVisible();
+  /** Which of her own buttons a finger does not find everywhere on it, once it scrolled to each. */
+  const covered = () => page.evaluate(() => [...document.querySelectorAll('.lys-controls .pill')].filter((e) => { e.scrollIntoView({ block: 'nearest' }); const b = e.getBoundingClientRect(); return ![.15, .5, .85].every((x) => e.contains(document.elementFromPoint(b.x + b.width * x, b.y + b.height / 2))); }).map((e) => e.textContent!.trim()));
+  /** Her side is behind her own tab (ADR-039), where what she waits for stands over it too: her workers' box is there, and nothing lies over her own buttons. */
+  const herSide = async (when: string) => {
+    await page.getByTestId('lys-tab-her').tap();
+    await expect(page.getByTestId('lys-workers'), when).toBeVisible();
+    await expect(page.locator('.lys-controls .pill'), when).not.toHaveCount(0);
+    expect(await covered(), `her own buttons ${when}`).toEqual([]);
+    await page.getByTestId('lys-tab-chat').tap();
+    await page.getByTestId('lysica-view').evaluate((e) => { e.scrollTop = 0; });
+  };
+  await herSide('before she asks');
   const stops = (host: string) => `The yes that stops asking: «Yes, and don't ask again for ${host}»`, unread = `${'a-long-name.'.repeat(8)}example.com`;
   const question = page.getByTestId('lys-permission'), name = question.getByTestId('asked-lines');
   /** As a finger does it, on the middle of her question. */
@@ -37,14 +49,14 @@ test('she wants to reach a website, on a short phone: its whole name and what th
     await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: `reach ${host}` });
     for (const drive of [false, true]) {
       await fleet.ok('POST', '/api/lysica/drive', { drive });
-      await expect(page.getByTestId('panel').getByTestId('lys-drive-warning')).toBeVisible({ visible: drive });
+      await expect(page.getByTestId('lys-drive-warning')).toBeVisible({ visible: drive });
       for (const [width, height] of [[375, 553], [360, 560], [320, 568], [360, 592], [360, 650], [360, 690], [360, 701], [360, 810], [390, 844]]) {
         await page.setViewportSize({ width, height });
         await expect(page.getByTestId('lys-lasting')).toHaveText(says);
         await expect.poll(() => hidden(longest ? all.slice(0, 3) : all), { message: `${host} at ${width}x${height}, driving: ${drive}` }).toEqual([]);
         if (!longest) expect(await question.evaluate((e) => e.scrollHeight - e.clientHeight), `nothing is scrolled to: ${host} at ${width}x${height}, driving: ${drive}`).toBeLessThan(2);
         expect(await endInSight(name), `the end of ${host} at ${width}x${height}`).toBe(true);
-        expect(await covered(), `her own buttons at ${width}x${height}, driving: ${drive}`).toEqual([]);
+        await herSide(`at ${width}x${height}, driving: ${drive}`);
         if (!longest) continue;
         await expect(async () => { await swipe(1000); expect(await hidden(all.slice(1))).toEqual([]); }, `its answers at ${width}x${height}, driving: ${drive}`).toPass({ timeout: 60_000 });
         await expect(async () => { await swipe(-1000); expect(await question.evaluate((e) => e.scrollTop)).toBe(0); }).toPass({ timeout: 60_000 });
@@ -120,11 +132,13 @@ test('a worker asks for a website with a long name: on a phone, upright and on i
       await expect(page.getByTestId('asked-more')).toHaveCount(0);
     }
     if (letters === 250) {
-      // With an answer of hers over the dock a low phone has no room for the name and its answers: the card scrolls, and they come after it.
-      await page.setViewportSize({ width: 320, height: 480 });
+      // With an answer of hers over her line a low phone has no room for the name and its answers: the card scrolls, and they come after it.
+      await page.setViewportSize(LOW);
       await page.goto(`${fleet.url}/#/`);
+      await expect(page.getByTestId('chat-pane')).toHaveAttribute('data-short', 'true');
       await fleet.ok('POST', `/api/sessions/${(await fleet.session('Lysica')).id}/prompt`, { text: 'one\ntwo\nthree\nfour\nfive\nsix' });
-      await expect(page.getByTestId('lys-dock-last')).toContainText('six');
+      await expect(page.getByTestId('lys-said')).toContainText('six');
+      await expect(page.getByTestId('lys-said')).toBeVisible();
       const name = page.getByTestId('decision-exact'), yes = page.getByTestId('quick-approve'), box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
       const over = async () => (await yes.boundingBox())!.y - (await name.boundingBox())!.y - (await name.boundingBox())!.height;
       expect(await over(), 'no answer lies on the name').toBeGreaterThanOrEqual(0);
@@ -140,7 +154,7 @@ test('a worker asks for a website with a long name: on a phone, upright and on i
       // Turned and turned back, the sheet is drawn anew from its beginning: the count stands beside that line again.
       await page.setViewportSize({ width: 640, height: 360 });
       await expect(name).toHaveCount(0);
-      await page.setViewportSize({ width: 320, height: 480 });
+      await page.setViewportSize(LOW);
       await expect(name).toBeVisible();
       expect((await box('needs-you-toggle')).y - (await box('needs-you')).y, 'and the count is back in its place').toBeCloseTo(stood, 0);
     }

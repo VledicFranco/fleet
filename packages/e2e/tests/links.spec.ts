@@ -20,7 +20,7 @@ test.afterAll(async () => { await fleet?.stop(); });
 test('a link among her words or ours is one box, never broken across two lines, and no mark of ours follows it', async ({ page }) => {
   // Her reply with a link, cut for its length, and a release note cut the same way: what draws each of them.
   // The note is Fleet's by the hub's record (`sentBy`, H-9), never by its words, as the hub writes one.
-  await login(page, fleet);
+  // Before the page is opened: her conversation is beside the canvas from the first address on, and asks for her history there.
   await page.route('**/api/sessions/*/events*', async (route) => {
     const res = await route.fetch();
     const body = (await res.json()) as { events: Record<string, unknown>[] };
@@ -31,6 +31,7 @@ test('a link among her words or ours is one box, never broken across two lines, 
     );
     await route.fulfill({ status: res.status(), json: body });
   });
+  await login(page, fleet);
   await page.goto(`${fleet.url}/#/lysica`);
   await expect(page.getByTestId('lys-thread')).toHaveAttribute('data-history', 'loaded');
   await expect(page.getByTestId('lys-cut')).toBeVisible();
@@ -51,4 +52,5 @@ test('a link among her words or ours is one box, never broken across two lines, 
   const hint = page.getByTestId('ns-to-vault');
   await expect(hint).toBeVisible();
   expect(await hint.evaluate((a) => [getComputedStyle(a).display, /^\p{P}/u.test(a.nextSibling?.textContent ?? '')])).toEqual(['inline-block', false]);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });

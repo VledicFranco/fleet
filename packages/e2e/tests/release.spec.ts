@@ -294,7 +294,7 @@ test('O-10 AC-1, AC-2: Lysica hears once what a release that went live changed, 
   expect(text).toContain('- The second change the owner shipped\n- The first change the owner shipped\n- main moves on\n');
   expect(text).not.toContain('A body nobody is told');
   expect((await hubInfo()).changes).toEqual({ subjects: ['The second change the owner shipped', 'The first change the owner shipped', 'main moves on'], total: 3, dropped: 0 });
-  // Her page shows Fleet's words as a note, never in the owner's bubble.
+  // Her conversation shows Fleet's words as a note, never as the owner's.
   await login(page, fleet);
   await page.getByTestId('nav-lysica').click();
   await expect(page.getByTestId('lys-note').last()).toContainText('A note from Fleet');

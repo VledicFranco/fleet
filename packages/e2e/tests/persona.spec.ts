@@ -44,9 +44,10 @@ async function voice(): Promise<string> {
   expect(wav.status).toBe(200);
   return String((JSON.stringify(gem.to('tts').at(-1)!.body).match(/"voiceName":"(\w+)"/) ?? [])[1]);
 }
-/** Her name and the folder of the pictures her panel shows. */
+/** Her name and the folder of the pictures her conversation shows of her, behind the tab of her name. */
 async function panel(page: Page): Promise<{ name: string; art: string }> {
   await openPanel(page, 'lysica');
+  await page.getByTestId('lys-tab-her').click();
   const face = page.locator('[data-testid="lys-avatar"] .ava-layer.on img.ava-base');
   await expect(face).toBeVisible();
   return { name: (await page.getByTestId('lys-name').textContent()) ?? '', art: (await face.getAttribute('src')) ?? '' };
@@ -70,7 +71,7 @@ test('with nobody chosen she is the built-in Lysica, the hub says nobody chose, 
   await says('remember the harbour');
 });
 
-test('on the smallest phone both commanders are in sight over the dock, each said in a few words', async ({ browser }) => {
+test('on the smallest phone both commanders are in sight over the conversation, each said in a few words', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 360, height: 640 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
   await login(page, fleet);
@@ -78,7 +79,7 @@ test('on the smallest phone both commanders are in sight over the dock, each sai
   await expect(lysica).toHaveText(/^\s*LysicaA night-elf warrior\. Sharp, warm, a little wicked\.$/);
   await expect(aurora).toHaveText(/^\s*AuroraA stargazer\. Calm, exact, kind\.$/);
   await shot(page, 'choose-commander-phone.png');
-  const dock = (await page.getByTestId('lys-dock').boundingBox())!;
+  const dock = (await page.getByTestId('chat-pane').boundingBox())!;
   for (const one of [lysica, aurora]) { const b = (await one.boundingBox())!; expect(b.y + b.height).toBeLessThanOrEqual(dock.y); }
   await ctx.close();
 });
@@ -122,6 +123,7 @@ test('V-10 AC-1, AC-4: the owner makes their own commander over Aurora from her 
   await login(page, fleet);
   await expect(page.getByTestId('choose-commander')).toBeHidden();
   await openPanel(page, 'lysica');
+  await page.getByTestId('lys-tab-her').click();
   await page.getByTestId('lys-persona').click();
   await expect(page.getByTestId('persona-aurora')).toHaveAttribute('data-on', 'true');
   await expect(page.getByTestId('personas-dialog').locator('.btn-primary')).toHaveText(['Choose']); // a choice is the only thing to press here; the cross closes it
@@ -140,6 +142,9 @@ test('V-10 AC-1, AC-4: the owner makes their own commander over Aurora from her 
   expect([mine.chosen, mine.personas.at(-1)]).toEqual(['nova', expect.objectContaining({ id: 'nova', base: 'aurora', look: 'aurora', name: 'Nova', voice: 'Kore', own: { name: 'Nova', identity: 'A calm lighthouse keeper who has seen every storm.', voice: 'Kore' } })]);
   await expect(page.getByTestId('lys-name')).toHaveText('Nova');
   await expect(page.getByTestId('nav-lysica')).toHaveAttribute('aria-label', 'Nova');
+  // The tab that holds her is called by her name; her line stands under the conversation.
+  await expect(page.getByTestId('lys-tab-her')).toHaveText('Nova');
+  await page.getByTestId('lys-tab-chat').click();
   await expect(page.locator('textarea[aria-label="Tell Nova what you need"]')).toBeVisible();
   const s = (await her()).session!;
   await expect.poll(() => charter(s.id)).toContain('You are Nova,');

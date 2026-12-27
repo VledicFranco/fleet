@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent } from '@fleet/protocol';
 import { NOTE_OPENING } from '@fleet/protocol/browser';
-import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, newestId, plainText, refusedEvent, safeImage, speechChunks, speechText, stillPending, threadFrom, withoutToasted, withSaid, withSent, withUnsent, type Pending, type ThreadItem } from './chat.ts';
+import { PROMPT_CAP, REPLY_CAP, actOf, bareTool, blocks, inline, lastReplyId, newestId, refusedEvent, safeImage, speechChunks, speechText, stillPending, threadFrom, withoutToasted, withSaid, withSent, withUnsent, type Pending, type ThreadItem } from './chat.ts';
 import { stillOf } from './still.ts';
 import type { LysicaManifest } from '../data/index.ts';
 import { isNight, moodFor, pickMood, replyMood, stickerFor, HOLD_MS, SLEEP_AFTER_MS, type MoodInput } from './mood.ts';
@@ -227,15 +227,10 @@ test('markdown: paragraphs, lists, code, links; pictures only from her studio or
   assert.deepEqual(blocks('[link](javascript:alert(1))'), [{ t: 'p', inl: [{ t: 'text', v: '[link](javascript:alert(1))' }] }]);
 });
 
-test('only marks are marks: file names, sums, issue numbers and addresses keep every character, in the thread and in the dock', () => {
+test('only marks are marks: file names, sums, issue numbers and addresses keep every character', () => {
   const said = 'I changed my_config_file.ts for issue #58: a > b, 2*3*4, *.ts and *.tsx, a_b_ or _a_b, x*y* or *x*y, and __init__.py. See https://example.com/a_b_c#top';
   const address = 'https://example.com/a_b_c#top';
   assert.deepEqual(inline(said), [{ t: 'text', v: said.slice(0, -address.length) }, { t: 'link', v: address, href: address }]);
-  const nameOf = (id: string) => (id === 'wave' ? 'Hi!' : id);
-  assert.equal(plainText(said, nameOf), said);
-  assert.equal(plainText('# Done\n\n**All** _three_ *tests* in (_año_) `a_b`.\n> quoted\n- one\n```ts\nconst a = b * c * d;\n```\n![moon](/api/lysica/media/0123456789abcdef)\n[the PR](https://x.dev/1)', nameOf),
-    'Done\nAll three tests in (año) a_b.\nquoted\n- one\nconst a = b * c * d;\n🖼\nthe PR');
-  assert.equal(plainText('[sticker: wave]', nameOf), '🖼 Hi!', 'an answer that is only a sticker says which');
 });
 
 test('what the owner said takes along what stood in the box, unless they wrote on meanwhile', () => {

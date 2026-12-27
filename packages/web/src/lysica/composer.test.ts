@@ -3,7 +3,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { ApiError, ui, type LysicaManifest } from '../data/index.ts';
-import { calls, draw, happens, hub, microphone, newPage, seen, wait, type Drawn } from '../page.testkit.ts';
+import { calls, draw, happens, hub, microphone, newPage, seen, sight, wait, type Drawn } from '../page.testkit.ts';
 import { Composer } from './Composer.tsx';
 import { NotTaken, recorder, speaker } from './talk.ts';
 import { MAX_RECORDING_MS } from './voice.ts';
@@ -16,14 +16,15 @@ type Fate = 'taken' | 'not now' | 'refused';
 let sent: string[] = [], fate: Fate = 'taken';
 const onSend = async (words: string) => { sent.push(words); if (fate === 'refused') throw new ApiError(409, 'she is restarting', {}); if (fate === 'not now') throw new NotTaken('She could not take that', 'Waking up'); };
 let stopped = 0, failed: string[][] = [];
-const line = (key: string, compact = false, voice = true, disabled = false, busy = false) => createElement(Composer, { key, compact, busy, disabled, voice, manifest, onStop: () => { stopped++; }, onError: (what, why) => { failed.push([what, why]); }, onSend });
+/** `away`: she is not there, and a line that takes nothing is not drawn (her pane says what the keeper does instead). */
+const line = (key: string, away = false, voice = true, disabled = false, busy = false) => createElement(Composer, { key, away, busy, disabled, voice, manifest, onStop: () => { stopped++; }, onError: (what, why) => { failed.push([what, why]); }, onSend });
 const type = (p: Drawn, value: string) => p.fire('lys-input', 'onChange', { target: { value } });
 const box = (p: Drawn) => p.props('lys-input').value;
 const mic = (p: Drawn) => p.props('lys-mic')['aria-label'];
 beforeEach(() => { recorder.cancel(); newPage(); sent = []; stopped = 0; failed = []; fate = 'taken'; });
 
 test('a sticker goes to her and leaves the draft, taken or not; words she did not take come back', async () => {
-  const p = await draw(line('panel'));
+  const p = await draw(line('one'));
   await type(p, 'a long draft');
   for (fate of ['taken', 'refused', 'not now'] as const) {
     await p.tap('lys-stickers');
@@ -42,7 +43,7 @@ test('what is typed while her page writes down what was said stays, and what she
   for (fate of ['taken', 'refused', 'not now'] as const) {
     let heard = (_: { text: string }) => undefined as void;
     hub.set('/api/lysica/transcribe', () => new Promise<{ text: string }>((r) => { heard = r; }));
-    const p = await draw(line('panel'));
+    const p = await draw(line('one'));
     await p.tap('lys-mic');
     await p.tap('lys-mic');
     await wait(50);
@@ -59,7 +60,7 @@ test('what is typed while her page writes down what was said stays, and what she
 const told = () => calls.splice(0).filter((c) => c.path === '/api/lysica/writing').length;
 
 test('E-12 AC-3: while the owner writes to her, the page says so to the hub at once and again before it forgets, once for all her boxes; a draft left lying or out of sight holds nothing', async () => {
-  const p = await draw(createElement('div', null, line('dock', true), line('panel')));
+  const p = await draw(createElement('div', null, line('one'), line('one')));
   await wait(60_000);
   assert.equal(told(), 0, 'nothing is written');
   await type(p, 'l');
@@ -87,7 +88,7 @@ test('E-12 AC-3: while the owner writes to her, the page says so to the hub at o
   await type(p, 'later');
   await p.close();
   told();
-  const q = await draw(line('dock', true));
+  const q = await draw(line('one'));
   await wait(60_000);
   assert.equal(told(), 0, 'a draft from before is not being written');
   await type(q, '');
@@ -100,7 +101,7 @@ test('E-12 AC-3: while the owner speaks to her, and until what they said was wri
   let heard = (_: { text: string }) => undefined as void;
   hub.set('/api/lysica/transcribe', () => new Promise<{ text: string }>((r) => { heard = r; }));
   hub.set('/api/lysica/writing', () => { throw new Error('no such route: an older hub'); });
-  const p = await draw(line('dock', true));
+  const p = await draw(line('one'));
   await p.tap('lys-mic');
   assert.equal(told(), 1);
   await seen(false);
@@ -119,24 +120,24 @@ test('E-12 AC-3: while the owner speaks to her, and until what they said was wri
   await p.close();
 });
 
-test('the microphone started in the dock shows as on in her panel, and is shut once its button is off the screen', async () => {
-  const p = await draw(line('dock', true));
+test('the microphone that is on shows as on in her line drawn anew, and is shut once its button is off the screen', async () => {
+  const p = await draw(line('one'));
   assert.equal(mic(p), 'Talk to Lysica');
   await p.tap('lys-mic');
   assert.equal(mic(p), 'Stop and send');
-  await p.show(line('panel'));
+  await p.show(line('two'));
   await wait(50);
-  assert.deepEqual([recorder.recording, mic(p), p.props('lys-input').placeholder], [true, 'Stop and send', 'Listening…'], 'the panel goes on with it');
+  assert.deepEqual([recorder.recording, mic(p), p.props('lys-input').placeholder], [true, 'Stop and send', 'Listening…'], 'the new line goes on with it');
   await p.show(createElement('p', null, 'the studio'));
   await wait(50);
   assert.deepEqual([recorder.recording, sent], [false, []], 'nobody could stop it there: it is shut, and nothing is sent');
-  await p.show(line('panel'));
+  await p.show(line('two'));
   assert.equal(mic(p), 'Talk to Lysica');
   await p.close();
 });
 
 test('a space written in a field while the microphone is on is a space: only one let go of outside ends what is said and sends it', async () => {
-  const p = await draw(line('panel'));
+  const p = await draw(line('one'));
   await p.tap('lys-mic');
   await wait(1000);
   const up = (field: boolean) => happens('keyup', { code: 'Space', target: { matches: () => field, isContentEditable: false }, preventDefault: () => undefined });
@@ -155,24 +156,24 @@ test('a space written in a field while the microphone is on is a space: only one
 });
 
 test('she is quiet as soon as the owner starts to talk', async () => {
-  const p = await draw(line('dock', true));
+  const p = await draw(line('one'));
   speaker.speaking = true;
   await p.tap('lys-mic');
   assert.deepEqual([recorder.recording, speaker.speaking], [true, false]);
   await p.close();
 });
 
-test('one draft for the dock and her panel: what one sends or gets back, the other shows', async () => {
+test('one draft for her line, however often it is drawn anew: what one sends or gets back, the next shows', async () => {
   for (fate of ['taken', 'not now'] as const) {
     let heard = (_: { text: string }) => undefined as void;
     hub.set('/api/lysica/transcribe', () => new Promise<{ text: string }>((r) => { heard = r; }));
-    const p = await draw(line('dock', true));
+    const p = await draw(line('one'));
     await type(p, 'in the notes repo');
     await p.tap('lys-mic');
     await p.tap('lys-mic');
-    await p.show(line('panel'));
+    await p.show(line('two'));
     assert.equal(box(p), 'in the notes repo');
-    // The dock, gone by now, hands over what was said and what was in the box.
+    // The line before it, gone by now, hands over what was said and what was in the box.
     heard({ text: 'fix the build' });
     await wait(50);
     assert.deepEqual([box(p), localStorage.getItem('fleet.draft.lysica') ?? ''], fate === 'taken' ? ['', ''] : Array(2).fill(sent.at(-1)));
@@ -181,17 +182,17 @@ test('one draft for the dock and her panel: what one sends or gets back, the oth
   }
 });
 
-test('the line the owner writes in stays when she comes to a question, until they leave it; one they are not in goes off at once', async () => {
+test('the line the owner writes in stays when she comes to a question or goes away, until they leave it; one they are not in goes off at once', async () => {
   const off = (p: Drawn) => (p.text('lys-input') === null ? 'not there' : p.props('lys-input').disabled);
-  for (const compact of [true, false]) {
-    const away = compact ? 'not there' : true;
-    const p = await draw(line('one', compact));
-    await p.show(line('one', compact, true, true));
+  for (const gone of [true, false]) {
+    const away = gone ? 'not there' : true;
+    const p = await draw(line('one', gone));
+    await p.show(line('one', gone, true, true));
     assert.equal(off(p), away);
-    await p.show(line('one', compact));
+    await p.show(line('one', gone));
     await p.focus('lys-input');
     await type(p, 'look at the ');
-    await p.show(line('one', compact, true, true));
+    await p.show(line('one', gone, true, true));
     assert.deepEqual([off(p), p.props('lys-send').disabled], [false, true]);
     fate = 'not now';
     await type(p, 'look at the shop');
@@ -208,7 +209,7 @@ test('the line the owner writes in stays when she comes to a question, until the
     assert.equal(off(p), false);
     await wait(200);
     assert.equal(off(p), away);
-    await p.show(line('one', compact));
+    await p.show(line('one', gone));
     assert.deepEqual([off(p), box(p)], [false, 'look at the shop']);
     await type(p, '');
     await p.close();
@@ -231,35 +232,35 @@ test('the line stays under a slow press that leaves it: what it makes room for m
   await p.close();
 });
 
-test('a microphone that is open can be shut in her panel, also while the page does not know yet that she has a voice', async () => {
-  const p = await draw(line('dock', true));
+test('a microphone that is open can be shut, also while the page does not know yet that she has a voice; shut, the talk button says why it hears nothing', async () => {
+  const p = await draw(line('one'));
+  assert.equal(p.text('lys-mic-off'), null);
   await p.tap('lys-mic');
-  await p.show(line('panel', false, false));
+  await p.show(line('two', false, false));
   await wait(50);
   assert.equal(mic(p), 'Stop and send');
   await p.tap('lys-mic');
   assert.deepEqual([recorder.recording, p.text('lys-mic')], [false, null], 'and without a voice there is none to open');
+  assert.deepEqual([p.props('lys-mic-off').disabled, p.props('lys-mic-off').title, p.props('lys-mic-off')['aria-label']], [true, ...Array(2).fill('Talking to her needs GEMINI_API_KEY on the hub.')], 'the button stays where her line begins, and says what it needs');
   await p.close();
 });
 
-for (const compact of [true, false]) {
-  test(`while she works, words in the line have a button that sends them, and the second tap on it does not stop her (${compact ? 'dock' : 'panel'})`, async () => {
-    const p = await draw(line('one', compact, true, false, true));
-    await wait(1100);
-    await type(p, 'also the lamps');
-    assert.deepEqual([p.text('lys-stop'), p.props('lys-send').disabled], [null, false]);
-    await p.tap('lys-send');
-    assert.deepEqual([sent, box(p)], [['also the lamps'], '']);
-    await wait(500);
-    await p.tap('lys-stop'); // it stands where Send stood
-    assert.equal(stopped, 0);
-    assert.equal(p.props('lys-stop')['aria-disabled'], true);
-    await wait(600);
-    await p.tap('lys-stop');
-    assert.equal(stopped, 1);
-    await p.close();
-  });
-}
+test('while she works, words in the line have a button that sends them, and the second tap on it does not stop her', async () => {
+  const p = await draw(line('one', false, true, false, true));
+  await wait(1100);
+  await type(p, 'also the lamps');
+  assert.deepEqual([p.text('lys-stop'), p.props('lys-send').disabled], [null, false]);
+  await p.tap('lys-send');
+  assert.deepEqual([sent, box(p)], [['also the lamps'], '']);
+  await wait(500);
+  await p.tap('lys-stop'); // it stands where Send stood
+  assert.equal(stopped, 0);
+  assert.equal(p.props('lys-stop')['aria-disabled'], true);
+  await wait(600);
+  await p.tap('lys-stop');
+  assert.equal(stopped, 1);
+  await p.close();
+});
 
 test('while she works and the owner speaks to her, the button beside the empty line ends that and sends it: it does not stop her', async () => {
   hub.set('/api/lysica/transcribe', () => ({ text: 'also the lamps' }));
@@ -282,7 +283,7 @@ const press = async (p: Drawn, key: string, native: { repeat?: boolean; isCompos
 };
 
 test('an Enter that takes the word a keyboard offers sends nothing, also in Safari, which tells of it once the word is in, nor does one still held down; the next one sends', async () => {
-  const p = await draw(line('panel', false, true, false, true));
+  const p = await draw(line('one', false, true, false, true));
   await type(p, 'we need to acc');
   for (const native of [{ isComposing: true, keyCode: 13 }, { isComposing: true, keyCode: 229 }, { isComposing: false, keyCode: 229 }]) {
     assert.equal(await press(p, 'Enter', native), 'browser', JSON.stringify(native));
@@ -296,27 +297,25 @@ test('an Enter that takes the word a keyboard offers sends nothing, also in Safa
   await p.close();
 });
 
-for (const compact of [true, false]) {
-  test(`the microphone shuts by itself after its 90 seconds, in the middle of a word: nothing is sent, and what it heard waits in the line for the rest (${compact ? 'dock' : 'panel'})`, async () => {
-    const heard = ['copy the session, we need to acc', 'accept it'];
-    hub.set('/api/lysica/transcribe', () => ({ text: heard.shift() }));
-    const p = await draw(line('one', compact));
-    await type(p, 'in the notes repo:');
-    await p.tap('lys-mic');
-    await wait(MAX_RECORDING_MS + 100);
-    assert.deepEqual([recorder.recording, sent, box(p)], [false, [], 'in the notes repo: copy the session, we need to acc']);
-    assert.match(p.text('lys-back') ?? '', /90 seconds.*nothing was sent/);
-    await p.tap('lys-mic');
-    await p.tap('lys-mic');
-    await wait(50);
-    assert.deepEqual([sent, box(p), p.text('lys-back')], [['in the notes repo: copy the session, we need to acc accept it'], '', null], 'the rest is said, and it goes whole');
-    await p.close();
-  });
-}
+test('the microphone shuts by itself after its 90 seconds, in the middle of a word: nothing is sent, and what it heard waits in the line for the rest', async () => {
+  const heard = ['copy the session, we need to acc', 'accept it'];
+  hub.set('/api/lysica/transcribe', () => ({ text: heard.shift() }));
+  const p = await draw(line('one'));
+  await type(p, 'in the notes repo:');
+  await p.tap('lys-mic');
+  await wait(MAX_RECORDING_MS + 100);
+  assert.deepEqual([recorder.recording, sent, box(p)], [false, [], 'in the notes repo: copy the session, we need to acc']);
+  assert.match(p.text('lys-back') ?? '', /90 seconds.*nothing was sent/);
+  await p.tap('lys-mic');
+  await p.tap('lys-mic');
+  await wait(50);
+  assert.deepEqual([sent, box(p), p.text('lys-back')], [['in the notes repo: copy the session, we need to acc accept it'], '', null], 'the rest is said, and it goes whole');
+  await p.close();
+});
 
 test('Space held past the microphone\'s 90 seconds sends nothing as it is let go, and what was written meanwhile stays beside what was heard', async () => {
   hub.set('/api/lysica/transcribe', () => ({ text: 'we need to acc' }));
-  const p = await draw(line('panel'));
+  const p = await draw(line('one'));
   const space = (what: string) => happens(what, { code: 'Space', key: ' ', target: { matches: () => false, isContentEditable: false }, preventDefault: () => undefined });
   await space('keydown');
   await wait(1000);
@@ -360,6 +359,27 @@ for (const [how, leaves] of [
   });
 }
 
+test('under a page that lies over her conversation Space opens no microphone: its button is out of sight, and what the owner says there is not hers', async () => {
+  hub.set('/api/lysica/transcribe', () => ({ text: 'wake up the fleet' }));
+  const p = await draw(line('one', true));
+  sight.hidden = true;
+  await space('keydown');
+  await wait(1000);
+  assert.equal(recorder.recording, false);
+  await space('keyup');
+  await wait(50);
+  assert.deepEqual([sent, calls.filter((c) => c.path.endsWith('/transcribe')).length], [[], 0]);
+  // In sight again, it is held to talk as before.
+  sight.hidden = false;
+  await space('keydown');
+  await wait(1000);
+  assert.equal(recorder.recording, true);
+  await space('keyup');
+  await wait(50);
+  assert.deepEqual(sent, ['wake up the fleet']);
+  await p.close();
+});
+
 test('a Space let go of unheard after the microphone had shut by itself takes nothing from the next one that is held', async () => {
   hub.set('/api/lysica/transcribe', () => ({ text: 'we need to acc' }));
   const p = await draw(line('one', true));
@@ -375,8 +395,8 @@ test('a Space let go of unheard after the microphone had shut by itself takes no
   await p.close();
 });
 
-test('while the moon\'s microphone is on, a Space that presses a button or is pressed in a dialog is theirs and sends nothing, and another window does not shut it', async () => {
-  const p = await draw(line('panel'));
+test('while the microphone is on, a Space that presses a button or is pressed in a dialog is theirs and sends nothing, and another window does not shut it', async () => {
+  const p = await draw(line('one'));
   await p.tap('lys-mic');
   await wait(1000);
   await happens('blur');
