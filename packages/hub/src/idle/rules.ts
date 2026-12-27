@@ -55,6 +55,9 @@ export interface Kept {
 /** Whether they chose its end and said nothing there since: any later word of theirs raises `word`, also under a release that does not know this. */
 export const endsThere = (k: Pick<Kept, 'ownerEnds' | 'word'>): boolean => k.ownerEnds?.end?.at === k.word;
 
+/** What is kept of one from a later word of the owner's on: the count begins anew, and of all before it only a question still to be settled stays. */
+export const begunAnew = (k: Pick<Kept, 'node' | 'card'>, word: number): Kept => ({ node: k.node, rounds: 0, word, ...(k.card ? { card: k.card } : {}) });
+
 const isQuestion = (q: Question | undefined): boolean => q === undefined || (typeof q?.id === 'string' && typeof q.stop === 'string' && (q.end === undefined || (Number.isFinite(q.end?.at) && Number.isFinite(q.end.asked))));
 
 export function readKept(v: unknown): Kept {

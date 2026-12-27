@@ -1,6 +1,6 @@
 // What the owner's standing rules (H-10), and who sees that no worker stands still (ADR-038), ask of the hub's other parts, bound in this one place: parts.ts runs it, and so do the api folder's
 // tests, so that what keeps a rule off a worker, and how one is stopped, is tested as it runs.
-import { LEAVE_HOURS, type DecisionCard } from '@fleet/protocol';
+import { LEAVE_HOURS, type DecisionCard, type WorkerStep } from '@fleet/protocol';
 import type { CardDesk } from './cards/index.ts';
 import type { Cuts } from './cuts/index.ts';
 import { messageComing, type Hub } from './fleet/index.ts';
@@ -13,6 +13,9 @@ const about = (c: DecisionCard, session: string): boolean => c.asker.sessionId =
 
 /** A card that only names a worker keeps Lysica from being told of it for a day, as «leave it» does at most: it may wait for thirty. The hub's own question is on its record (idle/rules.ts), and says that it is idle, no more. */
 const keepsQuiet = (c: DecisionCard, session: string, now: number): boolean => about(c, session) && (c.asker.sessionId === session || now - Date.parse(c.createdAt) < LEAVE_HOURS.max * 3_600_000);
+
+/** Whether its answer is the yes to this step for that worker. */
+const chose = (c: DecisionCard, session: string, step: WorkerStep): boolean => c.worker?.session === session && c.worker.step === step && c.worker.option === c.answer?.option;
 
 type Workers = Pick<TaskRunner['workers'], 'stoppedByHand'>;
 
@@ -29,7 +32,7 @@ export const idlePorts = (hub: Hub, cards: CardDesk, cuts: Pick<Cuts, 'holds'>, 
     const all = cards.list(), shown = all.filter((c) => c.state === 'open' || c.told === 'waiting'), at = now(), suggested = new Set(hub.db.pendingSuggestions().map((x) => x.sessionId));
     return {
       waits: (id) => (cuts.holds(id) ? 'cut-work' : shown.some((c) => keepsQuiet(c, id, at)) ? 'card' : suggested.has(id) ? 'suggestion' : null),
-      answered: (id) => Math.max(0, ...all.filter((c) => c.answer?.by === 'human' && about(c, id)).map((c) => Date.parse(c.answer!.at) || 0)),
+      answered: (id, but) => Math.max(0, ...all.filter((c) => c.answer?.by === 'human' && about(c, id) && !(but && chose(c, id, but))).map((c) => Date.parse(c.answer!.at) || 0)),
     };
   },
   coming: (id) => messageComing(hub, id),

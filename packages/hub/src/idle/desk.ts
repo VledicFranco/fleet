@@ -10,7 +10,7 @@ import { arbitrate, browserHeldAmong, DRIVE_ALL } from '../rules/index.ts';
 import { RULES } from '../standing-rules/index.ts';
 import { DecisionRuns } from './decisions.ts';
 import { lastWords, Logs, stopOf } from './log.ts';
-import { endsThere, IDLE, readKept, runsLow, verdict, type AskWhy, type Kept, type Question, type Standing, type Verdict } from './rules.ts';
+import { begunAnew, endsThere, IDLE, readKept, runsLow, verdict, type AskWhy, type Kept, type Question, type Standing, type Verdict } from './rules.ts';
 import { END, GO_ON, LEAVE, noteNumber, standingNote, whatNowCard } from './words.ts';
 
 /** The owner's switch on her page: `off`, or on. */
@@ -26,8 +26,8 @@ const MOVING_MS = 2 * 60_000;
 
 /** What this asks of the hub's other parts (bound in rule-ports.ts). */
 export interface IdlePorts {
-  /** What waits for the owner now, read once for a look at all workers. `answered`: when they last answered a card about one that was not the hub's (ms; 0: never). */
-  asked(): { waits(session: string): Standing['waits']; answered(session: string): number };
+  /** What waits for the owner now, read once for a look at all workers. `answered`: when they last answered a card about one that was not the hub's (ms; 0: never), `but` one by which they chose its end. */
+  asked(): { waits(session: string): Standing['waits']; answered(session: string, but?: 'end'): number };
   coming(session: string): boolean;
   stop(s: SessionInfo): Promise<unknown>;
   ask(card: NewDecisionCard): DecisionCard;
@@ -126,7 +126,7 @@ export class IdleDesk {
       if (this.seen.get(s.id)?.stop !== stop) this.seen.set(s.id, { stop, since: now });
       const words = lastWords(log, this.typed.get(s.id) ?? 0, asked.answered(s.id));
       // A word of the owner's there begins the count anew, and what they had left is theirs to go on with.
-      let kept: Kept = was && words.word <= was.word ? was : { node: s.nodeId, rounds: 0, word: words.word, ...(was?.card ? { card: was.card } : {}) };
+      let kept: Kept = was && words.word <= was.word ? was : begunAnew({ ...was, node: s.nodeId }, words.word);
       // The question about it is over, whatever became of it, and she gave it new work: she is told of that again, one round at least. One they left no rule of theirs ends all the same (`staysPut`).
       // The first release did not write since when. One they left there goes by their answer; for the others `settleCards` writes it.
       const over = kept.since !== undefined || (kept.stays === true && kept.silent !== undefined), sent = (kept.stays === true || over) && log.hers > (kept.since ?? kept.word);
@@ -242,11 +242,13 @@ export class IdleDesk {
     const { hub } = this;
     for (const [id, at] of this.typed.all()) if (Math.abs(this.now() - at) > TYPED_KEPT_MS) {
       // No other record has it: it began the count anew, and that stays so.
-      this.workers.update(id, (k) => (k && k.word < at ? { node: k.node, rounds: 0, word: at, ...(k.card ? { card: k.card } : {}) } : k));
+      this.workers.update(id, (k) => (k && k.word < at ? begunAnew(k, at) : k));
       this.typed.delete(id);
     }
-    for (const [id, kept] of this.workers.all()) {
+    for (const id of this.workers.all().keys()) {
       if (!this.serving()) return; // replaced while it ended one: the rest is for the hub that serves now
+      let kept = this.workers.get(id); // as it is by now: the one before may have waited for its computer
+      if (!kept) continue;
       if (hub.gone(kept.node, id)) {
         if (kept.card) { this.port.takeBack(kept.card.id, 'the session was removed'); this.inWay.delete(kept.card.id); }
         this.workers.delete(id);
@@ -256,7 +258,12 @@ export class IdleDesk {
       const found = hub.sessions.get(id);
       // How it stands now, where that is known: its computer may be away, or tell of it in words this release cannot read.
       const s = found && hub.reported.has(found.nodeId) && !hub.unread.since(found) ? found : null;
-      if (kept.ownerEnds && found?.state === 'exited') this.workers.update(id, (k) => { if (!k) return k; const { ownerEnds: _done, ...rest } = k; return rest; }); // as they chose, whoever did it
+      if (kept.ownerEnds) {
+        const { ownerEnds: _over, ...rest } = kept, was = kept, word = this.against(id, kept.word);
+        // It ended, as they chose, whoever did it; or that is not their latest word any more, which is written down: the card they answered since may be forgotten.
+        if (found?.state === 'exited' || !endsThere(kept)) kept = rest; else if (word) kept = begunAnew(rest, word.at);
+        if (kept !== was) this.workers.set(id, kept);
+      }
       const asked = kept.card ?? this.onceMore(s, kept);
       if (!asked) {
         // Settled by the first release, which did not write when: what she gave it before now is old, and what she gives it from here on is news.
@@ -276,13 +283,17 @@ export class IdleDesk {
       const end = asked.end ?? (answer?.option === END ? { at, asked: made } : null);
       if (end) {
         if (!asked.end) this.workers.update(id, (k) => (k?.card?.id === asked.id ? { ...k, card: { ...k.card, end } } : k));
-        if (s) await this.end(s, { ...asked, end }); else this.inWay.delete(asked.id);
+        const word = found?.state === 'exited' ? null : this.against(id, end.at);
+        if (word) {
+          this.settle(id, asked.id, (rest) => begunAnew(rest, word.at));
+          this.notEnded({ sessionId: id, nodeId: kept.node, ...(found ? { accountId: found.accountId } : {}) }, asked.id, word.why);
+        } else if (s) await this.end(s, { ...asked, end }); else this.inWay.delete(asked.id);
         continue;
       }
       const stop = (found && stopOf(this.log.of(id), found, false)) ?? asked.stop, since = Date.parse(answer?.at ?? card?.until ?? '') || this.now();
-      this.settle(id, asked.id, ({ told, silent: _silent, stays, since: _since, ...rest }) => {
-        // Their answer is their latest word there: what they typed before it takes nothing from it, and that they chose its end before is over.
-        const anew = { ...rest, word: Math.max(rest.word, at) };
+      this.settle(id, asked.id, ({ told, silent: _silent, stays, since: _since, ownerEnds, ...rest }) => {
+        // Their answer is their latest word there, also where the clock was set back since the one before: what they typed before it takes nothing from it, and that they chose its end before is over.
+        const anew = { ...rest, word: Math.max(rest.word, at), ...(ownerEnds && !answer ? { ownerEnds } : {}) };
         return answer?.option === GO_ON ? { ...anew, rounds: 0 } : { ...anew, ...(told ? { told } : {}), silent: stop, since, ...(stays || answer?.option === LEAVE ? { stays: true as const } : {}) };
       });
     }
@@ -300,7 +311,7 @@ export class IdleDesk {
 
   /**
    * Why there is nothing to decide about it any more, or null: it has ended, or it went on from the stop it was asked about with a word of theirs or
-   * hers there since (`asked`, ms). One that goes on by itself is still the one they are asked about: it stops again, and would be asked about each time.
+   * hers there since (`asked`, ms); an answer of theirs to another card has nothing go on. One that goes on by itself is still the one they are asked about: it stops again, and would be asked about each time.
    */
   private over(s: SessionInfo, stop: string, asked: number): string | null {
     if (s.state === 'exited') return 'it has ended';
@@ -310,17 +321,19 @@ export class IdleDesk {
   }
 
   /**
-   * «End it», where no word of theirs or hers had it go on since they were asked: at once where it stands still, at its limit, a permission or a gate too, as they chose its end. What only
-   * stands in the way now is waited for a while: that it is at work by itself, or that its computer starts it again; a word of theirs after that answer counts more than it. Where it did not end
+   * «End it», where nothing they said since takes it back (`against`), and no word of theirs or hers had it go on since they were asked: at once where it stands still, at its limit, a permission or a gate too, as they chose its end. What only
+   * stands in the way now is waited for a while: that it is at work by itself, or that its computer starts it again. Where it did not end
    * she is told of it anew, and what they chose, so that it is neither taken for ended nor forgotten. The question stays on the record until its outcome is known: a hub that dies meanwhile
    * tries again, and to end one twice does no more than once. While they hold the browser it works in it waits for as long as they do, as every act of the hub's (ADR-040): that would close with it.
    */
   private async end(s: SessionInfo, asked: Question & Required<Pick<Question, 'end'>>): Promise<void> {
     const refs = { sessionId: s.id, nodeId: s.nodeId, accountId: s.accountId }, card = asked.id, answered = asked.end.at;
     // One more round at least is hers: after five the owner would be asked the same at once. Their answer is their latest word there, and stands until the next.
-    const anew = () => this.settle(s.id, card, ({ told: _told, silent: _silent, stays: _stays, since: _since, ...rest }) => ({ ...rest, word: Math.max(rest.word, answered), rounds: Math.min(rest.rounds, IDLE.rounds - 1), ownerEnds: asked }));
-    // Nothing was sent: no `audit.kill`, which others read as a stop (cuts/, api/marks.ts).
-    const drop = (why: string) => { anew(); this.hub.event({ kind: 'idle.not-ended', actor: 'system', ...refs, data: { card, why } }); };
+    const anew = () => this.settle(s.id, card, ({ told: _told, silent: _silent, stays: _stays, since: _since, ...rest }) => {
+      const word = Math.max(rest.word, answered);
+      return { ...rest, word, rounds: Math.min(rest.rounds, IDLE.rounds - 1), ownerEnds: { ...asked, end: { ...asked.end, at: word } } };
+    });
+    const drop = (why: string) => { anew(); this.notEnded(refs, card, why); };
     // Counted from when this hub first sees it in the way: their answer may be from while its computer was away, or no hub ran.
     const wait = (why: string) => {
       const since = this.inWay.get(card);
@@ -328,7 +341,7 @@ export class IdleDesk {
       else if (Math.abs(this.now() - since) >= END_MS) drop(why);
     };
     if (s.state === 'exited') return this.settle(s.id, card, (rest) => ({ ...rest, since: answered }));
-    const over = this.overtaken(s, asked);
+    const over = this.over(s, asked.stop, asked.end.asked);
     if (over) return drop(over);
     if (browserHeldAmong(s, this.hub.sessions.values())) { this.inWay.delete(card); return; }
     const busy = s.state === 'busy' ? 'it is at work by itself' : s.state === 'spawning' ? 'its computer starts it again' : this.hub.humanIsActive(s.id) ? 'the owner is at work there'
@@ -347,14 +360,23 @@ export class IdleDesk {
     }
   }
 
-  /** What takes «End it» back: a word of theirs there after it, or one of theirs or hers since they were asked that had it go on. */
-  private overtaken(s: SessionInfo, { stop, end }: Question & Required<Pick<Question, 'end'>>): string | null {
-    return lastWords(this.log.of(s.id), this.typed.get(s.id) ?? 0, 0).word > end.at ? 'the owner wrote there after that' : this.over(s, stop, end.asked);
+  /** An «End it» that was not done. Nothing was sent: no `audit.kill`, which others read as a stop (cuts/, api/marks.ts). */
+  private notEnded(refs: { sessionId: string; nodeId: string; accountId?: string }, card: string, why: string): void {
+    this.hub.event({ kind: 'idle.not-ended', actor: 'system', ...refs, data: { card, why } });
+  }
+
+  /**
+   * What of theirs takes an «End it» of `at` back, whatever its computer says: anything they did there since, or their answer since to another card about it, but one that chose its end too.
+   * Read anew for each, not once a look: a look waits for computers, and they may answer meanwhile.
+   */
+  private against(id: string, at: number): { at: number; why: string } | null {
+    const there = lastWords(this.log.of(id), this.typed.get(id) ?? 0, 0).word, answered = this.port.asked().answered(id, 'end'), word = Math.max(there, answered);
+    return word <= at ? null : { at: word, why: answered > there ? 'the owner answered a card about it after that' : 'the owner wrote there after that' };
   }
 
   /** An «End it» that was not done in time, where the worker then came to a gate, of which she is never told: the question it is once more, or undefined. */
   private onceMore(s: SessionInfo | null, { ownerEnds: q, ...kept }: Kept): Question | undefined {
-    if (s?.state !== 'gate' || !q?.end || q.end.last || !endsThere({ ...kept, ownerEnds: q }) || this.overtaken(s, { ...q, end: q.end })) return undefined;
+    if (s?.state !== 'gate' || !q?.end || q.end.last || this.over(s, q.stop, q.end.asked)) return undefined;
     const card = { ...q, end: { ...q.end, last: true as const } };
     this.workers.set(s.id, { ...kept, card });
     return card;

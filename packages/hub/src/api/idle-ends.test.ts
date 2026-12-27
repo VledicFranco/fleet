@@ -13,6 +13,25 @@ const refuses = (w: World) => {
   w.hub['links'].rpc = (async (...x: Parameters<typeof rpc>) => { if (x[1] === 'session.kill') throw new HttpError(409, 'not now', true); return rpc.apply(w.hub['links'], x); }) as never;
   return () => { w.hub['links'].rpc = rpc; };
 };
+/** So many other cards end that the desk of cards forgets every one that ended before. */
+const forgets = (w: World, card: string) => {
+  for (let i = 0; i < 205; i++) {
+    w.clock.t += SECOND;
+    w.answer(w.cards.ask({ what: `Which of ${i}?`, why: 'w', options: [{ id: 'x', label: 'X', cost: 'n' }, { id: 'y', label: 'Y', cost: 'n' }], recommend: 'x', undo: 'u' }, 'human').id, 'x');
+  }
+  w.cards.tick();
+  assert.throws(() => w.cards.get(card), /no such card/, 'the desk of cards forgot it');
+};
+/** Lysica asks on a card of her own whether to end it, and the owner answers that. */
+const answersHer = (w: World, id: string, option: 'end' | 'leave') => {
+  w.clock.t += SECOND;
+  const card = w.cards.askAsLysica({ what: `End «${id}»?`, why: 'w', options: [{ id: 'end', label: 'End it', cost: 'n' }, { id: 'leave', label: 'Leave it as it is', cost: 'n' }], recommend: 'leave', undo: 'u', worker: { session: id, step: 'end', option: 'end' } }).id;
+  w.clock.t += SECOND;
+  w.answer(card, option);
+  return card;
+};
+const toGate = (w: World, id: string) => { w.session({ ...w.hub.sessions.get(id)!, state: 'gate', gate: 'login' }); };
+const holds = (w: World, id: string, held: boolean) => { w.session({ ...w.hub.sessions.get(id)!, browser: { profile: null }, browsing: { site: 'bank.example', held } }); };
 
 test('«End it» for one whose computer is away is done once that is back, however many other cards ended meanwhile', on(async (w) => {
   elsewhere(w);
@@ -22,12 +41,7 @@ test('«End it» for one whose computer is away is done once that is back, howev
   w.hub.reported.delete('n2');
   w.answer(id, 'end');
   await w.pass(10 * SECOND);
-  for (let i = 0; i < 205; i++) {
-    w.clock.t += SECOND;
-    w.answer(w.cards.ask({ what: `Which of ${i}?`, why: 'w', options: [{ id: 'x', label: 'X', cost: 'n' }, { id: 'y', label: 'Y', cost: 'n' }], recommend: 'x', undo: 'u' }, 'human').id, 'x');
-  }
-  w.cards.tick();
-  assert.throws(() => w.cards.get(id), /no such card/, 'the desk of cards forgot it');
+  forgets(w, id);
   await w.pass(HOUR);
   w.hub.reported.add('n2');
   await w.pass(10 * SECOND);
@@ -110,4 +124,94 @@ test('that they chose its end lapses with their next answer, also one the first 
     w.hub.db.state('idle.workers', (v) => v as { word: number }).update(id, (k) => k && { ...k, word: w.clock.t, ...(id === 'left' ? { stays: true, silent: 'idle 1' } : { rounds: 0 }) });
   }
   assert.deepEqual(chosen(w).sort(), [['goes-on', undefined, false], ['left', undefined, false]]);
+  for (const id of ['left', 'goes-on']) toGate(w, id);
+  await w.pass(HOUR);
+  assert.deepEqual([w.stopped, w.desk.staysPut('left')], [[], true], 'nor does a gate end one, and one they left stays left');
 }));
+
+const LATER = 'the owner answered a card about it after that';
+
+test('«Leave it» on a card of Lysica\'s after «End it» is their latest word: one at work by itself then is not ended once it stands still', on(async (w) => {
+  await spent(w, 'a');
+  w.works('a');
+  w.answer(cardOf(w, 'a').id, 'end');
+  await w.pass(MIN);
+  answersHer(w, 'a', 'leave');
+  await w.pass(MIN);
+  w.stops('a', { grant: 'drive' });
+  await w.pass(HOUR);
+  assert.deepEqual([w.stopped, notEnded(w), chosen(w)], [[], [LATER], [['a', undefined, false]]]);
+}));
+
+test('«Leave it» on a card of Lysica\'s while the owner holds the browser it works in: it is not ended as they hand that back', on(async (w) => {
+  await spent(w, 'a');
+  holds(w, 'a', true);
+  w.answer(cardOf(w, 'a').id, 'end');
+  await w.pass(30 * MIN);
+  answersHer(w, 'a', 'leave');
+  await w.pass(MIN);
+  holds(w, 'a', false);
+  await w.pass(HOUR);
+  assert.deepEqual([w.stopped, notEnded(w)], [[], [LATER]]);
+}));
+
+test('«Leave it» on a card of Lysica\'s while its computer is away: it is not ended once that is back, also where the desk of cards forgot that answer by then', on(async (w) => {
+  elsewhere(w);
+  w.stops('a', { nodeId: 'n2' });
+  await w.pass(25 * MIN);
+  w.hub.reported.delete('n2');
+  w.answer(cardOf(w, 'a').id, 'end');
+  await w.pass(MIN);
+  const card = answersHer(w, 'a', 'leave');
+  await w.pass(10 * SECOND);
+  forgets(w, card);
+  w.hub.reported.add('n2');
+  await w.pass(HOUR);
+  assert.deepEqual([w.stopped, notEnded(w)], [[], [LATER]]);
+}));
+
+for (const forgotten of [false, true]) {
+  test(`«Leave it» on a card of Lysica's after «End it» was not done in time: it is not ended at a gate${forgotten ? ', also where the desk of cards forgot that answer by then' : ''}`, on(async (w) => {
+    await chosenInVain(w, 'a');
+    w.stops('a', { grant: 'drive' });
+    await w.pass(5 * MIN);
+    assert.deepEqual(chosen(w), [['a', true, true]]);
+    const card = answersHer(w, 'a', 'leave');
+    assert.deepEqual(chosen(w), [['a', undefined, false]]);
+    await w.pass(10 * SECOND);
+    if (forgotten) { forgets(w, card); assert.deepEqual(chosen(w), [['a', undefined, false]]); }
+    toGate(w, 'a');
+    await w.pass(HOUR);
+    assert.deepEqual([w.stopped, notEnded(w)], [[], ['it is at work by itself']]);
+  }));
+}
+
+test('«End it» on a card of Lysica\'s too takes nothing back: it is ended as they hand the browser back', on(async (w) => {
+  await spent(w, 'a');
+  holds(w, 'a', true);
+  w.answer(cardOf(w, 'a').id, 'end');
+  await w.pass(MIN);
+  answersHer(w, 'a', 'end');
+  await w.pass(MIN);
+  holds(w, 'a', false);
+  await w.pass(10 * SECOND);
+  assert.deepEqual([w.stopped, notEnded(w)], [['a'], []]);
+}));
+
+for (const answer of ['leave', 'end'] as const) {
+  test(`asked again after «End it» in vain, with the clock set back in between, «${answer}» is their latest word`, on(async (w) => {
+    await chosenInVain(w, 'a');
+    w.stops('a', { grant: 'drive' });
+    await w.pass(30 * MIN);
+    const { id } = cardOf(w, 'a');
+    w.clock.t -= 2 * HOUR;
+    if (answer === 'end') w.works('a');
+    w.answer(id, answer);
+    await w.pass(11 * MIN);
+    if (answer === 'end') w.stops('a', { grant: 'drive' });
+    assert.deepEqual(chosen(w), [['a', answer === 'end' ? true : undefined, answer === 'end']]);
+    toGate(w, 'a');
+    await w.pass(10 * SECOND);
+    assert.deepEqual(w.stopped, answer === 'end' ? ['a'] : []);
+  }));
+}
