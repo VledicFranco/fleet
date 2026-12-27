@@ -18,12 +18,13 @@ export async function readerAnswer(s: ManagedSession, text: string): Promise<str
   // At the start of a prompt these are a command, a shell line and a memory: the caller's own instructions come first.
   if (/^\s*[/!#]/.test(text)) throw new Error('a text for the reader starts with its instructions');
   const outOfUsage = () => s.info.limitHit !== null && s.info.limitHit !== undefined;
-  await s.waitFor((i) => i.state === 'idle' || (i.state === 'gate' && i.gate !== 'trust') || i.state === 'limited' || i.state === 'exited', READY_MS);
+  await s.waitFor((i) => i.state === 'idle' || (i.state === 'gate' && i.gate !== 'trust') || i.state === 'limited' || i.state === 'exited' || !s.pty, READY_MS);
+  if (!s.pty) throw new Error('the reader could not start (exited)');
   if (s.info.state !== 'idle') throw new Error(`the reader could not start (${s.info.state}${s.info.gate ? `: ${s.info.gate}` : ''})`);
   await sleep(300);
   if (!(await s.submit(inert(text))).accepted) throw new Error(outOfUsage() ? 'the account is out of usage' : 'the reader did not take the text');
   // Taken, it is busy: idle again without an answer, its turn failed (a provider out of reach, a login that ended).
-  await s.waitFor((i) => s.answer !== null || ['idle', 'limited', 'exited'].includes(i.state), ANSWER_MS);
+  await s.waitFor((i) => s.answer !== null || ['idle', 'limited', 'exited'].includes(i.state) || !s.pty, ANSWER_MS);
   if (s.answer === null) throw new Error(outOfUsage() ? 'the account is out of usage' : `the reader gave no answer (${s.info.state})`);
   return s.answer;
 }

@@ -8,6 +8,7 @@ import { sleep } from '../util.ts';
 
 export async function readUsagePanel(s: ManagedSession): Promise<ParsedUsage> {
   const ready = await s.waitFor((i) => i.state === 'idle' || (i.state === 'gate' && i.gate !== 'trust') || i.state === 'exited' || !s.pty, 45_000);
+  if (!s.pty) throw new Error('claude ended before its prompt was there');
   if (!ready || s.info.state !== 'idle') throw new Error(`probe could not reach the prompt (state ${s.info.state}${s.info.gate ? `/${s.info.gate}` : ''})`);
   /** (A question of Claude Code's own can come to stand over its box: nothing typed here may answer it.) */
   const free = async () => { if (classifyScreen(await s.screen()).over) throw new Error('probe met a question over the prompt box'); };

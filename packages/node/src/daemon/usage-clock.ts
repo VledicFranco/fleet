@@ -30,8 +30,8 @@ export class UsageClock {
 
   stop(): void { if (this.timer) clearInterval(this.timer); this.timer = null; }
 
-  /** The owner's own check counts as one: the next is a whole interval later. */
-  read(id: string): void { this.note(id, 0); }
+  /** The owner's own check counts as one: the next is a whole interval later. `login`: whom it was read as. */
+  read(id: string, login: string | null): void { this.note(id, 0, login); }
 
   /** Reads those whose time has come, one after another. Never rejects; a look while one is under way does nothing. */
   async look(now = Date.now()): Promise<void> {
@@ -63,8 +63,7 @@ export class UsageClock {
     }
   }
 
-  private note(id: string, failed: number, login?: string | null): void {
-    const a = this.host.accounts().find((x) => x.id === id);
-    if (a) this.last.set(id, { at: Date.now(), failed, login: login === undefined ? a.email ?? null : login });
+  private note(id: string, failed: number, login: string | null): void {
+    if (this.host.accounts().some((x) => x.id === id)) this.last.set(id, { at: Date.now(), failed, login });
   }
 }

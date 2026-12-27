@@ -212,7 +212,7 @@ export class ManagedSession {
     });
     const ended = (e: Parameters<typeof exitCodeOf>[0]) => {
       this.untold = this.replacing ? () => { ended(e); } : null;
-      if (this.replacing) return;
+      if (this.replacing) { this.waiters.notify(); return; } // its state stays, for the start that follows; who waits for this claude need not
       this.typing.stopped();
       const exitCode = exitCodeOf(e);
       this.set({ ...this.uncovered(), state: 'exited', exitCode, pid: null, pendingPermission: null });

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AccountInfo, NodeToHub, SessionInfo, Usage } from '@fleet/protocol';
 import { authStatus, usageFromProbe } from '@fleet/claude';
-import { afterLimit, afterUsage, loginAfterAuth, prepareAccountDir, resetPassed, statusAfterAuth, statuslineCommandOf } from '../accounts/index.ts';
+import { afterLimit, afterUsage, loginAfterAuth, prepareAccountDir, resetPassed, statusAfterAuth, statuslineCommandOf, underNewLogin } from '../accounts/index.ts';
 import type { ManagedSession } from '../session/index.ts';
 import { randomId, sleep } from '../util.ts';
 import type { OwnSpawn } from './launch.ts';
@@ -133,9 +133,8 @@ export class AccountBook {
     if (n < (this.heard.get(id) ?? 0) || (starting && !st.loggedIn)) return known;
     this.heard.set(id, n);
     const { email, event } = loginAfterAuth(known, st), status = statusAfterAuth(known, st.loggedIn);
-    // What was read is about the login before. That it is out of usage stays until it is read again, at the next look: a notice may just have said so.
     if (event) this.host.emit(null, event.kind, event.data, id);
-    return this.publish({ ...known, ...(event ? { usage: null } : {}), status, email, plan: st.plan, loginExpiresAt: st.loginExpiresAt });
+    return this.publish({ ...(event ? underNewLogin(known) : known), status, email, plan: st.plan, loginExpiresAt: st.loginExpiresAt });
   }
 
   /**
@@ -185,7 +184,7 @@ export class AccountBook {
     const inflight = this.probing.get(id);
     // Asked for by somebody while Fleet's own runs: it is theirs, and brings the account back as theirs does.
     if (inflight) { inflight.routine &&= routine; return inflight.run; }
-    const how: { routine: boolean; session?: ManagedSession } = { routine }, configDir = this.accounts.get(id)?.configDir;
+    const how: { routine: boolean; session?: ManagedSession } = { routine }, { configDir, email } = this.accounts.get(id) ?? {};
     const run = this.hidden(id, 'probe', { quiet: routine }, async (s) => {
       how.session = s;
       return this.applyUsage(id, usageFromProbe(await readUsagePanel(s)), how.routine);
@@ -194,7 +193,7 @@ export class AccountBook {
       try { if (configDir) dropTranscript(s, configDir); } catch (e) { console.error(`[fleet-node] ${s.info.name}: its transcript stays: ${e instanceof Error ? e.message : String(e)}`); }
     });
     this.probing.set(id, Object.assign(how, { run }));
-    run.then(() => this.usage.read(id)).finally(() => this.probing.delete(id)).catch(() => undefined);
+    run.then(() => this.usage.read(id, email ?? null)).finally(() => this.probing.delete(id)).catch(() => undefined);
     return run;
   }
 

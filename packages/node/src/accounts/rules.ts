@@ -9,6 +9,12 @@ export type AccountEvent = { kind: 'account.depleted' | 'account.recovered' | 'a
 /** Why an account is depleted that its own figures had used up; any other reason is a notice's words. */
 const SPENT = 'usage at 100%';
 
+/**
+ * The account as somebody else's login: the figures read before are gone. One out of usage stays so until it is read again, at the next look, for a notice
+ * may just have said so; that reading decides, whatever words the login before was stopped with.
+ */
+export const underNewLogin = (a: AccountInfo): AccountInfo => ({ ...a, usage: null, ...(a.status === 'depleted' ? { depletedReason: SPENT } : {}) });
+
 /** After `claude auth status`: logged out is needs-login; a first or renewed login is ready, or depleted if spent. */
 export function statusAfterAuth(a: AccountInfo, loggedIn: boolean): AccountStatus {
   if (!loggedIn) return 'needs-login';

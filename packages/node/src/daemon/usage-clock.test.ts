@@ -35,7 +35,7 @@ test('each account is read when its time comes, one after another, and never two
   await first;
   assert.deepEqual(w.read, ['a', 'b']);
   assert.deepEqual(await after(14), []);
-  clock.read('b');
+  clock.read('b', null);
   assert.deepEqual(await after(15), ['a']);
   assert.deepEqual(await after(29), ['b']);
 });
@@ -159,13 +159,15 @@ test('an account is removed also while Fleet reads its usage by itself, and noth
 });
 
 test('one that a failed reading found logged in as somebody else is read at the next look, and only that once', async (t) => {
-  const { w, after } = world(t, ['a']);
+  const { w, clock, after } = world(t, ['a']);
   w.broken.add('a');
   assert.deepEqual(await after(0), ['a']);
   w.found = 'b@example.com';
   assert.deepEqual(await after(15), ['a']);
   assert.deepEqual(await after(16), ['a']);
   assert.deepEqual(await after(17), []);
+  clock.read('a', 'a@example.com');
+  assert.deepEqual(await after(18), ['a'], 'the owner\'s own check too read the login before');
 });
 
 /** A routine check of acc_1 that has typed /usage and waits for its panel, with a transcript of it on the disk; `looks`: how often its screen was read. */
@@ -229,4 +231,33 @@ test('a reader on the account refuses its removal also beside a check of Fleet\'
   await until(() => c.runs.length > 2);
   c.runs[2].end(1);
   await look;
+});
+
+test('logged in as somebody else, an account that a notice had stopped is back with the next reading, which shows usage left', { timeout: 160_000 }, async (t) => {
+  const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 });
+  c.logsIn('acc_1', 'a@example.com');
+  await d.accounts.refresh('acc_1');
+  d.accounts.applyUsage('acc_1', { weekPct: 100, weekResetsAt: new Date(Date.now() + 4 * 86_400_000).toISOString(), observedAt: new Date().toISOString(), source: 'statusline' });
+  d.accounts.markDepleted('acc_1', "You've hit your weekly limit");
+  c.logsIn('acc_1', 'b@example.com');
+  const other = await d.accounts.refresh('acc_1');
+  assert.deepEqual([other.status, other.usage], ['depleted', null]);
+  const look = d.accounts.usage.look();
+  for (const n of [0, 1]) { await until(() => c.runs.length > n); c.runs[n].prints(BOX); await until(() => c.runs[n].written.includes('\r')); c.runs[n].prints(PANEL); }
+  await look;
+  assert.deepEqual([d.accounts.must('acc_1').status, d.accounts.must('acc_1').usage?.weekPct], ['ready', 72]);
+});
+
+test('a node that goes down waits for no prompt and no answer of a hidden session whose claude has ended: its run is over by then, and a reader\'s transcript is gone', { timeout: 160_000 }, async (t) => {
+  const c = computer(t), d = await c.node({ usageCheckMs: 3_600_000 });
+  Object.assign(d.accounts, { platform: 'linux' }); // refused on Windows; its claude is the stub here
+  const over: string[] = [], ends = (what: string) => () => { over.push(what); };
+  d.probeAccount('acc_1').then(ends('read'), ends('check'));
+  d.accounts.read('acc_2', 'Summarise.').then(ends('answered'), ends('reader'));
+  await until(() => c.runs.length > 1);
+  const reader = [...d.sessions.values()].find((s) => s.info.accountId === 'acc_2')!, kept = transcriptPath(d.accounts.must('acc_2').configDir, reader.info.cwd, reader.id);
+  fs.mkdirSync(path.dirname(kept), { recursive: true });
+  fs.writeFileSync(kept, 'x');
+  await d.shutdown();
+  assert.deepEqual([over.sort(), fs.existsSync(kept)], [['check', 'reader'], false]);
 });
