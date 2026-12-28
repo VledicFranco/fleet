@@ -35,8 +35,8 @@ export type Cover = 'none' | 'side' | 'all';
 export interface MissionHandle { fit(): void; next(): void; zoom(by: 'in' | 'out'): void }
 
 /** `chat`: what the conversation with Lysica takes of the page, at its right or at its foot (app/split.ts, `room`). `narrow`: the canvas it leaves is no wider than a phone's. `herAsks`: what she asks is answered there, not in the tray. `herShows`: the keys of what stands there of it (decisions/AskedHere.tsx, `Stands`).
- *  `herGone`: her conversation could not be drawn: all she asks, her folder question too, is the tray's. `onLacks`: what the folded sheet lacks for its answers, and `chatOwn`: what the conversation would take of the foot with nothing held back for a question, and `chatWould`: for the sheet to fill, what its question would lack over a conversation opened under it (mission/sheet.ts). `onTray`: told whether the tray stands open: where the conversation is under the canvas, the tray then lies over it. */
-export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean; chat: { right: number; bottom: number }; narrow: boolean; herAsks: boolean; herShows: string; herGone?: boolean; chatOwn?: number | null; chatWould?: MutableRefObject<((foot: number) => number) | null>; onLacks?: (px: number | null, anew?: boolean) => void; onTray?: (open: boolean) => void }>(function Mission({ cover, dialog, chat, narrow, herAsks, herShows, herGone = false, chatOwn = null, chatWould, onLacks, onTray }, ref) {
+ *  `herGone`: her conversation could not be drawn: all she asks, her folder question too, is the tray's. `onLacks`: what the folded sheet lacks for its answers, and `chatOwn`: what the conversation would take of the foot with nothing held back for a question, and `chatWould`: for the sheet to fill, what its question would lack over a conversation opened under it (mission/sheet.ts). `onTray`: told whether the tray stands open: where the conversation is under the canvas, the tray then lies over it. `onCard`: whether a decision card is drawn on the folded sheet (decisions/Decisions.tsx). */
+export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean; chat: { right: number; bottom: number }; narrow: boolean; herAsks: boolean; herShows: string; herGone?: boolean; chatOwn?: number | null; chatWould?: MutableRefObject<((foot: number) => number) | null>; onLacks?: (px: number | null, anew?: boolean) => void; onTray?: (open: boolean) => void; onCard?: (drawn: boolean) => void }>(function Mission({ cover, dialog, chat, narrow, herAsks, herShows, herGone = false, chatOwn = null, chatWould, onLacks, onTray, onCard }, ref) {
   const fleet = useFleet();
   const lost = useLost();
   useTick(30_000);
@@ -182,7 +182,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
           onArrange={() => setArranging((v) => !v)} onReset={reset} />
       )}
       <div ref={foot} className="mission-foot">
-        {cover === 'none' && <Decisions items={inTray} count={waiting - inPane.length} elsewhere={inPane.length > 0} lost={lost !== null} greeted={fleet.greeted} returns={fleet.returns} glanced={fleet.glanced} sheet={sheet} open={open} onOpen={sheets ? setSheetOpen : setTrayOpen} onStands={setStands} plugins={{ press, mend, openLink }} />}
+        {cover === 'none' && <Decisions items={inTray} count={waiting - inPane.length} elsewhere={inPane.length > 0} lost={lost !== null} greeted={fleet.greeted} returns={fleet.returns} glanced={fleet.glanced} sheet={sheet} open={open} onOpen={sheets ? setSheetOpen : setTrayOpen} onStands={setStands} onCard={onCard} plugins={{ press, mend, openLink }} />}
       </div>
       {cover === 'none' && !setup && <Week beside={chat.right} />}
     </div>

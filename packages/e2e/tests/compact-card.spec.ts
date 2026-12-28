@@ -288,7 +288,19 @@ test('on a low phone every answer of a long card on the folded sheet is whole in
   }
   await fleet.ok('POST', '/api/lysica/drive', { drive: false });
   await expect(hers, 'with the note gone they are back').toBeVisible();
+  // Answered, the card stays its 0.9 s, off and in its place: the news waits as long, for it would move that card under the finger. At each frame from
+  // here on: where the first answer stands, whether her words are there and whether the news is.
+  await page.waitForTimeout(500);
+  await page.evaluate(() => {
+    const film: string[] = [], there = (what: string) => (document.querySelector<HTMLElement>(what)?.offsetHeight ?? 0) > 0;
+    const shoot = () => { const b = document.querySelector('.tray-sheet .decision-card .decision-options .btn'); if (b) film.push(`${Math.round(b.getBoundingClientRect().top)} ${there('[data-testid="lys-said"]')} ${there('[data-testid="new-release"]')}`); requestAnimationFrame(shoot); };
+    Object.assign(window, { film });
+    shoot();
+  });
+  const stood = Math.round((await shown.locator('.decision-options .btn').first().boundingBox())!.y);
   await fleet.ok('POST', `/api/cards/${made.id}/answer`, { option: 'wait' });
-  await expect(news, 'answered: it is said again').toBeVisible();
+  await expect(page.locator('.tray-sheet .decision-card.gone'), 'it stays a moment').toBeVisible();
+  await expect(news, 'answered and gone: it is said again').toBeVisible();
+  expect(await page.evaluate(() => [...new Set((window as unknown as { film: string[] }).film)]), 'for as long as that card is there: its first answer, her words, and no news').toEqual([`${stood} true false`]);
   await page.context().close();
 });

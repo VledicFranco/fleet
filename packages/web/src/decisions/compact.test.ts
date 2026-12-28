@@ -1,10 +1,11 @@
 // A decision card takes less of the screen (UX.md rule 2): on a phone's closed sheet why it is asked is two lines that say how many more
 // there are, and a tap shows them where they stand. It is cut only where that spares the owner something: one line alone, or words that
 // scroll already, are whole. What a glance needs stays whole at all times: the question, how it is undone, every answer.
+// And what gives such a card room on the page gives it for as long as it is drawn.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
-import type { DecisionCard } from '@fleet/protocol';
+import type { DecisionCard, SessionInfo } from '@fleet/protocol';
 import { calls, draw, newPage, put, wait } from '../page.testkit.ts';
 import { Decisions, type PluginActs } from './index.ts';
 import { decide } from './decide.testkit.ts';
@@ -95,4 +96,29 @@ test('a reason that a tap opened stays whole whatever room the card\'s words hav
   await again.p.tap('decision-more');
   for (const [all, view] of [[222, 114], [222, 222]] as const) { await again.p.lay('decision-body', { scrollHeight: all, clientHeight: view }); assert.deepEqual(again.drawn(), ['decision-why open', null]); }
   await again.p.close();
+});
+
+test('the page is told of a decision card on the folded sheet for as long as one is drawn there, the one just answered too, and of none while the tray is open or another kind is first', async () => {
+  const told: boolean[] = [], RESTS = { id: 'web', name: 'web', nodeId: 'n', role: 'worker', cwd: '/w', createdAt: '2026-01-01T00:00:00Z', state: 'busy', pendingPermission: null } as unknown as SessionInfo;
+  const ASKS = { ...RESTS, state: 'awaiting-permission', pendingPermission: { tool: 'Bash', summary: 'ls', at: '2026-01-01T00:00:01Z' } } as SessionInfo;
+  const at = (open: boolean, cards: DecisionCard[], ...sessions: SessionInfo[]) => {
+    const items = decide({ online: new Set(['n']), sessions, suggestions: new Map(), tasks: [], cards });
+    return createElement(Decisions, { items, count: items.length, lost: false, greeted: true, returns: 0, sheet: true, open, onOpen: () => undefined, onCard: (is: boolean) => { told.push(is); }, plugins: acts });
+  };
+  const p = await draw(at(false, [], ASKS));
+  await wait(500);
+  await p.show(at(false, [card()], ASKS));
+  assert.deepEqual(told, [false], 'the permission keeps its place, and the card waits behind it');
+  await p.show(at(false, [card()], RESTS));
+  await wait(1000);
+  assert.deepEqual(told, [false, true], 'its turn');
+  await p.show(at(true, [card()]));
+  await p.show(at(false, [card()]));
+  assert.deepEqual(told.splice(0), [false, true, false, true], 'not under the opened tray');
+  await p.show(at(false, []));
+  await wait(800);
+  assert.deepEqual([told, /End the worker/.test(p.text('needs-you') ?? '')], [[], true], 'answered, it is still drawn');
+  await wait(200);
+  assert.deepEqual([told, p.text('needs-you')], [[false], null]);
+  await p.close();
 });

@@ -76,7 +76,7 @@ function useNear() {
 const NEEDS_HUB = (a: Answer) => a !== 'link' && a !== 'go';
 
 /** Kept mounted for as long as the tray may show: only so does a question that comes right after the last answer find that answer's card still in its place. */
-export function Decisions({ items, count, elsewhere = false, lost, greeted, returns, glanced = false, sheet, open, onOpen, onStands, plugins }: {
+export function Decisions({ items, count, elsewhere = false, lost, greeted, returns, glanced = false, sheet, open, onOpen, onStands, onCard, plugins }: {
   items: Decision[]; count: number; lost: boolean;
   /** Something is asked beside the tray (her folder question, in her conversation) and not counted here: then the tray never says that nothing needs the owner. */
   elsewhere?: boolean;
@@ -90,6 +90,8 @@ export function Decisions({ items, count, elsewhere = false, lost, greeted, retu
   sheet: boolean; open: boolean; onOpen: (v: boolean) => void; plugins: PluginActs;
   /** Told whether the tray is drawn, before anybody sees it come or go. */
   onStands?: (v: boolean) => void;
+  /** The same of a decision card on the folded sheet, the one just answered too, for as long as it is drawn there: what gives it room gives it until then. */
+  onCard?: (v: boolean) => void;
 }) {
   // A card answered with the keyboard takes the focus with it as it goes: it goes on at the head of the tray.
   const head = useRef<HTMLButtonElement>(null), byKey = useRef(false);
@@ -120,7 +122,9 @@ export function Decisions({ items, count, elsewhere = false, lost, greeted, retu
   const there = rows.length > 0;
   useEffect(() => { if (!there) { byKey.current = false; forget(true); } }, [there]);
   useLayoutEffect(() => { onStands?.(there); }, [there]);
-  useLayoutEffect(() => () => onStands?.(false), []);
+  const card = sheet && !open && shown[0]?.item.kind === 'card';
+  useLayoutEffect(() => { onCard?.(card); }, [card]);
+  useLayoutEffect(() => () => { onStands?.(false); onCard?.(false); }, []);
   if (!there) return null;
   return (
     <section className={`tray${sheet ? ' tray-sheet' : ''}${open ? ' open' : ''}`} data-testid="needs-you" aria-label="Needs you"

@@ -246,12 +246,14 @@ function Shell() {
   const [trayOpen, setTrayOpen] = useState(false);
   const hidden = modal || (chat.split === 'foot' && (trayOpen || page !== null));
   // A decision card on the folded sheet of a low phone needs the row of a note for its last answer: that Fleet was updated is said once it is answered, or the tray is opened.
-  const newsWaits = useMedia('(max-height: 720px)') && chat.split === 'foot' && !chat.full && !trayOpen && fleet.cards.some((c) => c.state === 'open');
+  // By what the hub says as one comes, before its room is measured (mission/sheet.ts), and then by what the tray draws: answered, the card stays a moment and nothing moves it.
+  const [cardStands, setCardStands] = useState(false);
+  const newsWaits = useMedia('(max-height: 720px)') && chat.split === 'foot' && !chat.full && !trayOpen && (cardStands || fleet.cards.some((c) => c.state === 'open'));
   return (
     <div className="app" style={chat.style} data-split={chat.split} data-narrow={chat.narrow || undefined}>
       <HerAsked.Provider value={asked}><div {...under(modal || dialog !== null)}>
         <Safe name="the canvas" instead={(again) => <div className="center"><Undrawn what="The canvas" again={again} /></div>}>
-          <Mission ref={mission} cover={cover} dialog={dialog !== null} chat={chat.room} narrow={chat.narrow} herAsks={herAsks} herShows={asked.keys} herGone={undrawn} chatOwn={chat.own} chatWould={chat.would} onLacks={chat.lacks} onTray={setTrayOpen} />
+          <Mission ref={mission} cover={cover} dialog={dialog !== null} chat={chat.room} narrow={chat.narrow} herAsks={herAsks} herShows={asked.keys} herGone={undrawn} chatOwn={chat.own} chatWould={chat.would} onLacks={chat.lacks} onTray={setTrayOpen} onCard={setCardStands} />
         </Safe>
         <TopBar route={route} notes={modal ? null : <Notes newsWaits={newsWaits} />} />
         <ChatPane {...chat.pane} covered={hidden} onLeave={closePanel}>
