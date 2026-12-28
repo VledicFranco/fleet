@@ -1,7 +1,7 @@
 // All that goes into a session's terminal, and when: keys as they come, prompts as bracketed pastes acknowledged by UserPromptSubmit, their
 // Enter, and the key that answers what it asks. Whose turn it is, is note.ts's; what is the supervisor's goes in only where the screen lets
 // it (hers.ts); an Enter that has to wait is held-enter.ts's. Told by what it needs of its session (TypingSession, managed-session.ts).
-import type { Asked, RpcResults } from '@fleet/protocol';
+import type { Asked, RpcResults, SessionInfo } from '@fleet/protocol';
 import { bracketedPaste, KEYS, pasteable, supervisorPromptRefusal, typedKeys } from '@fleet/protocol';
 import { BOX_DRAWING, BOX_HAS_WORDS, BOX_QUEUED } from '@fleet/claude';
 import type { PtyProcess } from '@fleet/terminal';
@@ -35,6 +35,8 @@ export const TOOK = 'It began to ask something as this was typed, and its prompt
 export interface TypingSession extends NoteSession {
   /** Its process now, if it has one. */
   pty(): PtyProcess | null;
+  /** What it is told to be but for a question that its terminal alone shows (managed-session.ts, `base`). */
+  base(): SessionInfo;
   /** What it asks, and what its screen shows of that; another one after each start. */
   questions(): Questions;
   /** Reads the screen again a moment from now. */
@@ -60,7 +62,7 @@ export class Typing {
 
   constructor(private readonly s: TypingSession) {
     this.notes = new NoteGuard(s);
-    this.hers = new Hers({ questions: () => s.questions(), info: () => s.info(), notes: this.notes, look: () => this.settled(), held: (asked) => this.heldBrowser(asked),
+    this.hers = new Hers({ questions: () => s.questions(), info: () => s.info(), works: () => s.base().state === 'busy', notes: this.notes, look: () => this.settled(), held: (asked) => this.heldBrowser(asked),
       wait: (until, ms) => s.wait(until, ms), write: (data) => this.write(data, { human: true }), event: (kind) => s.event(kind, {}) });
   }
 

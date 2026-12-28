@@ -30,6 +30,8 @@ const SETTLES_MS = 10_000;
 export interface HersSession {
   questions(): Questions;
   info(): SessionInfo;
+  /** A turn runs in it by its hooks, also under a question that its terminal alone shows, which is then the state it is told in. */
+  works(): boolean;
   /** When a key was last typed into its terminal, the owner's or hers; why nothing may be typed into its prompt box beside a prompt of Fleet's; and what stands in that box, in shell mode or not, as drawn. */
   notes: Pick<NoteGuard, 'inputAt' | 'held' | 'box' | 'inShell' | 'under'>;
   /** Reads the screen anew, once a dialog was drawn and its hook could come. */
@@ -120,8 +122,8 @@ export class Hers {
     // (At a question that stands over the box it is not known which of the two takes a key.)
     const over = this.s.notes.under() !== undefined;
     if (box === BOX_NOT_DRAWN && !over && !this.s.notes.inShell()) return;
-    // (An Esc writes nothing in either; only while a turn runs can it bring words back into the box, `put`.)
-    if (over && keys === KEYS.esc && this.s.questions().screen?.busy === false) return;
+    // (An Esc writes nothing in either; only while a turn runs, by its screen or by its hooks, can it bring words back into the box, `put`.)
+    if (over && keys === KEYS.esc && this.s.questions().screen?.busy === false && !this.s.works()) return;
     this.own = null;
     if (over) { this.theirs = 'joined'; return; }
     if (this.theirs === 'sent') this.theirs = 'went on';
