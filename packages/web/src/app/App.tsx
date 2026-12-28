@@ -253,11 +253,11 @@ function Shell() {
     <div className="app" style={chat.style} data-split={chat.split} data-narrow={chat.narrow || undefined}>
       <HerAsked.Provider value={asked}><div {...under(modal || dialog !== null)}>
         <Safe name="the canvas" instead={(again) => <div className="center"><Undrawn what="The canvas" again={again} /></div>}>
-          <Mission ref={mission} cover={cover} dialog={dialog !== null} chat={chat.room} narrow={chat.narrow} herAsks={herAsks} herShows={asked.keys} herGone={undrawn} chatOwn={chat.own} chatWould={chat.would} onLacks={chat.lacks} onTray={setTrayOpen} onCard={setCardStands} />
+          <Mission ref={mission} cover={cover} dialog={dialog !== null} chat={chat.room} narrow={chat.narrow} herAsks={herAsks} herShows={asked.keys} herGone={undrawn} chatOwn={chat.own} chatWould={chat.would} chatWords={chat.words} onLacks={chat.lacks} onTray={setTrayOpen} onCard={setCardStands} />
         </Safe>
         <TopBar route={route} notes={modal ? null : <Notes newsWaits={newsWaits} />} />
         <ChatPane {...chat.pane} covered={hidden} onLeave={closePanel}>
-          <Safe name="the conversation" onFailed={setUndrawn} instead={(again) => <Undrawn what="The conversation" again={again} />}><LysicaView asks={herAsks} beside={!chat.full} alone={chat.pane.alone} covered={hidden} behind={dialog !== null} /></Safe>
+          <Safe name="the conversation" onFailed={setUndrawn} instead={(again) => <Undrawn what="The conversation" again={again} />}><LysicaView leads={chat.leads} asks={herAsks} beside={!chat.full} alone={chat.pane.alone} covered={hidden} behind={dialog !== null} /></Safe>
         </ChatPane>
       </div></HerAsked.Provider>
       {page && <div {...under(dialog !== null)}><Panel key={page.key} id={page.key} title={page.title} titleId={page.titleId} icon={page.icon} size={page.size} form={page.form} modal={modal} notes={modal ? <><LostNote /><Notes /></> : null}>

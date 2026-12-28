@@ -3,7 +3,8 @@
 // phones, with fingers: the words open where they stand, and that tap answers nothing. It is cut only where that spares the owner
 // something: a reason that fits is whole, and so is one whose card's words scroll (her conversation raised under the sheet), for as long
 // as they would with it cut. And what stands under the sheet gives way to it: on a low phone her last words over her line are one line while a
-// card waits folded, so that none of its answers is out of sight; under a note below the bar, news of an update waits and that line gives way too.
+// card waits folded, so that none of its answers is out of sight; under a note below the bar news of an update waits; and where that one line is too much still, what
+// she said is a mark on the line between the two, which leads to it.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import type { DecisionCard } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
@@ -50,6 +51,17 @@ const SHIP = {
     { id: 'wait', label: 'Keep it on its branch for now', cost: 'nothing: the change waits where it is' },
   ],
 };
+/** The longest there are, about a worker: what the yes is to, a first answer of three lines of cost, and two lines for each of the others. */
+const about = (her: string, worker: string, many: number) => {
+  const cost = 'about 250 MB of memory, for as long as it stands';
+  const options = [SHIP.options[0]!, { id: 'sum', label: 'Ask it what it does first', cost }, { id: 'later', label: 'Ask me again tomorrow', cost }, { id: 'keep', label: 'Keep it, for it may be mine', cost }];
+  return fleet.ok<DecisionCard>('POST', '/api/cards', { ...SHIP, sessionId: her, worker: { session: worker, step: 'go-on', option: 'ship' }, options: options.slice(0, many) });
+};
+/** What says that she said something, and how: her words over her line, or where a card's answers leave these no room the mark on the line between the two. In one look, and asked until it is so: the page settles it as it draws a new size. */
+const hers = (page: Page) => page.evaluate(() => {
+  const high = (id: string) => document.querySelector(id)?.getBoundingClientRect().height ?? 0, text = '.lys-said-text';
+  return high(text) ? `${Math.round(high(text) / parseFloat(getComputedStyle(document.querySelector(text)!).lineHeight))} of her lines` : high('.chat-mark') ? 'the mark' : 'nothing';
+});
 /** What a glance needs and does not have whole: how it is undone, the answers, and the words that open the rest. */
 const covered = (page: Page) => page.getByTestId('needs-you').getByTestId('decision-card').evaluate((c) => [...c.querySelectorAll('[data-testid="decision-undo"], [data-testid="decision-more"], .decision-options .btn')].filter((e) => {
   const r = e.getBoundingClientRect();
@@ -236,12 +248,12 @@ test('on a low phone her last words under a card that waits folded are one line,
   await low.context().close();
 });
 
-test('on a low phone every answer of a long card on the folded sheet is whole in sight under a note too: that Fleet was updated is said once the tray is opened or the card is answered, «Stop driving» stays and her last line gives way to it; and the card seen again begins at its question', async ({ browser }) => {
+test('on a low phone every answer of a long card on the folded sheet is whole in sight under a note too: that Fleet was updated is said once the tray is opened or the card is answered, «Stop driving» stays and her last line gives way where it must; and the card seen again begins at its question', async ({ browser }) => {
   const her = await fleet.session('Lysica'), worker = await fleet.readyWorker('alpha', 'usage');
   /** One of hers about that worker, so it says what the yes is to as well. */
   const ask = (of: object) => fleet.ok<DecisionCard>('POST', '/api/cards', { why: WHY, undo: SHIP.undo, sessionId: her.id, ...of });
   const page = await phone(browser, 360, 640), shown = page.getByTestId('needs-you').getByTestId('decision-card'), toggle = page.getByTestId('needs-you-toggle');
-  const news = page.getByTestId('new-release'), drives = page.getByTestId('lys-drive-warning'), hers = page.getByTestId('lys-said');
+  const news = page.getByTestId('new-release'), drives = page.getByTestId('lys-drive-warning');
   // The hub serves another build than this page's from here on.
   await page.routeWebSocket(/\/ws$/, (ws) => {
     const hub = ws.connectToServer();
@@ -251,7 +263,7 @@ test('on a low phone every answer of a long card on the folded sheet is whole in
   await page.reload();
   await expect(news, 'nothing waits: it is said').toBeVisible();
   await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree' });
-  await expect(hers).toContainText('three');
+  await expect(page.getByTestId('lys-said')).toContainText('three');
   const made = await ask({ what: 'Shall the usage checks that the worker finished on its branch go to main tonight, with the release after them?', recommend: 'push', worker: { session: worker.id, step: 'go-on', option: 'push' },
     options: [{ id: 'push', label: 'Rebase it, then push it to main', cost: 'about an hour of its time: it runs the checks on today\'s main first, and two of them may be red again' }, { id: 'wait', label: 'Keep it on its branch for now', cost: 'nothing: the change waits where it is until tomorrow' }] });
   await expect(shown.getByTestId('decision-yes')).toBeVisible();
@@ -263,7 +275,7 @@ test('on a low phone every answer of a long card on the folded sheet is whole in
   for (const [width, height] of [[360, 586], [320, 568], [360, 640]] as const) {
     await whole(width, height, 'Fleet was updated');
     await expect(news, `${height}: news waits`).toHaveCount(0);
-    await expect(hers, `${height}: her words have their one line`).toBeVisible();
+    await expect.poll(() => hers(page), { message: `${height}: her words have their one line` }).toBe('1 of her lines');
   }
   // Read on to the end of its words, and the phone put away: seen again it begins with what is asked.
   await page.setViewportSize({ width: 320, height: 568 });
@@ -281,13 +293,13 @@ test('on a low phone every answer of a long card on the folded sheet is whole in
   await page.setViewportSize({ width: 412, height: 915 });
   await expect(news).toBeVisible();
   await fleet.ok('POST', '/api/lysica/drive', { drive: true });
-  for (const [width, height] of [[360, 640], [360, 586]] as const) {
+  for (const [width, height, has] of [[360, 640, '1 of her lines'], [360, 586, 'the mark']] as const) {
     await whole(width, height, 'Lysica drives');
     await expect(drives.getByRole('button'), `${height}: what stops her stays`).toBeInViewport({ ratio: 1 });
-    await expect(hers, `${height}: her words give way`).toBeHidden();
+    await expect.poll(() => hers(page), { message: `${height}: what her words have beside that` }).toBe(has);
   }
   await fleet.ok('POST', '/api/lysica/drive', { drive: false });
-  await expect(hers, 'with the note gone they are back').toBeVisible();
+  await expect.poll(() => hers(page), { message: 'with the note gone they are back' }).toBe('1 of her lines');
   // Answered, the card stays its 0.9 s, off and in its place: the news waits as long, for it would move that card under the finger. At each frame from
   // here on: where the first answer stands, whether her words are there and whether the news is.
   await page.waitForTimeout(500);
@@ -305,16 +317,13 @@ test('on a low phone every answer of a long card on the folded sheet is whole in
   await page.context().close();
 });
 
-test('a card about a worker with three or four long answers has each of them whole in sight on the folded sheet from the height the rules say (UX.md rule 2), under «Stop driving» and without: her last words give way to it, and are back where both have room', async ({ browser }) => {
+test('a card about a worker with three or four long answers has each of them whole in sight on the folded sheet from the height the rules say (UX.md rule 2), under «Stop driving» and without: her last words give way as far as it needs, never without a sign, and have all their lines where both have room', async ({ browser }) => {
   const her = await fleet.session('Lysica'), worker = await fleet.readyWorker('alpha', 'prices'), page = await phone(browser, 412, 915);
-  const shown = page.getByTestId('needs-you').getByTestId('decision-card'), hers = page.getByTestId('lys-said');
+  const shown = page.getByTestId('needs-you').getByTestId('decision-card');
   await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree' });
-  await expect(hers).toContainText('three');
-  // The longest there are: what the yes is to, a first answer of three lines of cost, and two lines for each of the others.
-  const cost = 'about 250 MB of memory, for as long as it stands';
-  const options = [SHIP.options[0]!, { id: 'sum', label: 'Ask it what it does first', cost }, { id: 'later', label: 'Ask me again tomorrow', cost }, { id: 'keep', label: 'Keep it, for it may be mine', cost }];
+  await expect(page.getByTestId('lys-said')).toContainText('three');
   for (const [many, calm, driven] of [[3, [[360, 600], [360, 640]], [[360, 660], [390, 664], [375, 812]]], [4, [[360, 680], [360, 720]], [[360, 720], [360, 740], [375, 812], [390, 844]]]] as const) {
-    const made = await fleet.ok<DecisionCard>('POST', '/api/cards', { ...SHIP, sessionId: her.id, worker: { session: worker.id, step: 'go-on', option: 'ship' }, options: options.slice(0, many) });
+    const made = await about(her.id, worker.id, many);
     await expect(shown.getByTestId('decision-yes')).toBeVisible();
     await expect(shown.locator('.decision-options .btn')).toHaveCount(many);
     for (const [drive, sizes] of [[false, calm], [true, driven]] as const) {
@@ -323,15 +332,45 @@ test('a card about a worker with three or four long answers has each of them who
       for (const [width, height] of sizes) {
         await page.setViewportSize({ width, height });
         await expect.poll(() => covered(page), { message: `${many} answers at ${width}x${height}${drive ? ', Lysica drives' : ''}: its undo line and every answer are whole in sight` }).toEqual([]);
+        await expect.poll(() => hers(page), { message: `${many} answers at ${width}x${height}${drive ? ', Lysica drives' : ''}: that she said something` }).not.toBe('nothing');
         await page.screenshot({ path: test.info().outputPath(`phone-${many}-answers-${width}x${height}${drive ? '-drives' : ''}.png`), animations: 'disabled' });
       }
       await page.setViewportSize({ width: 412, height: 915 });
       await expect.poll(() => covered(page), { message: `${many} answers at 412x915` }).toEqual([]);
-      await expect(hers, 'and there her words stand under it').toBeVisible();
+      await expect.poll(() => hers(page), { message: 'and there more of her words stand under it' }).toMatch(/^[3-7] of her lines$/);
     }
     await fleet.ok('POST', `/api/cards/${made.id}/answer`, { option: 'sum' });
     await expect(shown).toHaveCount(0);
   }
   await fleet.ok('POST', '/api/lysica/drive', { drive: false });
+  await page.context().close();
+});
+
+test('what Lysica answers the owner while a card with three answers waits folded is in sight, or that she did is: her words where every answer is whole beside them, one line of them, or «New from Lysica» on the line between the two, where a tap leads to them, gives no answer, and only then counts as having seen them', async ({ browser }) => {
+  const her = await fleet.session('Lysica'), worker = await fleet.readyWorker('alpha', 'login'), page = await phone(browser, 390, 664), sent = answersOf(page);
+  const made = await about(her.id, worker.id, 3), said = page.getByTestId('lys-said'), mark = page.getByTestId('chat-mark');
+  await expect(page.getByTestId('needs-you').getByTestId('decision-yes')).toBeVisible();
+  await expect(mark, 'nothing of hers, and no mark').toBeHidden();
+  for (const [height, drive, has] of [[664, false, '1 of her lines'], [844, true, '3 of her lines'], [664, true, 'the mark']] as const) {
+    const what = `390x${height}${drive ? ', Lysica drives' : ''}`, asked = `Is the login page done?\nAnd its tests?\nAsked at ${what}.`;
+    await fleet.ok('POST', '/api/lysica/drive', { drive });
+    await expect(page.getByTestId('lys-drive-warning')).toHaveCount(drive ? 1 : 0);
+    await page.setViewportSize({ width: 390, height });
+    await page.getByTestId('lys-input').fill(asked);
+    await page.getByTestId('lys-send').tap();
+    await expect(said, `${what}: she answered`).toContainText(asked.split('\n').at(-1)!, { timeout: 60_000 });
+    await expect.poll(() => hers(page), { message: `${what}: what is in sight of her answer` }).toBe(has);
+    await expect.poll(() => covered(page), { message: `${what}: the undo line and every answer are whole in sight` }).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath(`phone-she-answered-390x${height}${drive ? '-drives' : ''}.png`), animations: 'disabled' });
+  }
+  const { lastReply } = await fleet.ok<{ lastReply: { id: number } }>('GET', '/api/lysica'), seen = async () => Number((await fleet.ok<{ values: Record<string, unknown> }>('GET', '/api/state')).values['lysica.seen']);
+  expect(await seen(), 'with the mark alone nobody has seen it').toBeLessThan(lastReply.id);
+  await mark.tap({ force: true }); // the finger is the line's, under it
+  await expect(page).toHaveURL(/#\/lysica$/);
+  await expect(page.getByTestId('lys-her').last().getByText(/Asked at 390x664, Lysica drives/), 'her answer, in the conversation').toBeInViewport();
+  await expect.poll(seen, { message: 'and it is seen' }).toBeGreaterThanOrEqual(lastReply.id);
+  expect([sent, (await card(made.id)).state], 'no answer was sent, and the card waits').toEqual([[], 'open']);
+  await fleet.ok('POST', '/api/lysica/drive', { drive: false });
+  await fleet.ok('POST', `/api/cards/${made.id}/answer`, { option: 'sum' });
   await page.context().close();
 });

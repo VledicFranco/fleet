@@ -175,15 +175,6 @@ div.lys-said-text { cursor: auto; display: block; max-height: clamp(calc(2.5lh +
   /* Under a note, why words came back stands in the place of her words: what waits keeps its room over her line. */
   body:has(.hud-notes > .hud-note) [data-short] .lys:has(.lys-composer > .error) .lys-said { display: none; }
   body:has(.hud-notes > .hud-note) [data-short] .lys-composer:has(> .error) textarea { max-height: calc(2lh + 11px); }
-  /* A decision card that waits folded there needs their last line too: its second answer was cut by 27 px at 586 px of height, and by 45 px at 568. */
-  body:has(.hud-notes > .hud-note):has(.tray-sheet:not(.open) .decision-card) [data-short] .lys-said:not(.lys-going) { display: none; }
-}
-/* So does one with three answers or more: on any phone under a note, and on a low one also where it says what its yes is to. The last of four was cut by 52 px of 62 at 360x801 and by 54 at 360x640. */
-@media (max-height: 900px) {
-  body:has(.hud-notes > .hud-note):has(.tray-sheet:not(.open) .decision-card .decision-options .btn:nth-child(3)) [data-short] .lys-said:not(.lys-going) { display: none; }
-}
-@media (max-height: 720px) {
-  body:has(.tray-sheet:not(.open) .decision-yes):has(.tray-sheet:not(.open) .decision-card .decision-options .btn:nth-child(3)) [data-short] .lys-said:not(.lys-going) { display: none; }
 }
 @media (max-height: 560px) {
   body:has(.hud-notes > .hud-note + .hud-note) [data-short] .lys-said { align-items: center; padding-block: 0; --row: row; --rest: block; }
@@ -214,6 +205,16 @@ div.lys-said-text { cursor: auto; display: block; max-height: clamp(calc(2.5lh +
   body:has(.tray-sheet:where(:not(.open)) .decision-card) :where([data-short]) .lys-said-one { -webkit-line-clamp: 1; }
   body:has(.tray-sheet:where(:not(.open)) .decision-card) :where([data-short]) :is(.lys-said-one ~ .lys-said-one, .lys-said-more) { display: none; }
 }
+/* Where a card's answers have no room beside that (measured, for a card may be long and a note stand under the bar: app/Chat.tsx, `fitted`), they are one line on a higher
+   screen too, and where that is still too much they are not drawn: the line between the two says that they are there, at its beginning and in its own height, and a tap on it
+   leads to them, for the finger is that line's. What is on its way to her keeps its line. */
+[data-words='one'] .lys-said:not(.lys-news, .lys-going) { align-items: center; padding-block: 0; --row: row; --rest: block; }
+[data-words='one'] .lys-said:not(.lys-news, .lys-going) .lys-said-text { max-height: 44px; padding: 0; line-height: 44px; }
+[data-words='one'] .lys-said-one { -webkit-line-clamp: 1; }
+[data-words='one'] :is(.lys-said-one ~ .lys-said-one, .lys-said-more) { display: none; }
+[data-words='none'] .lys-said:not(.lys-going) { display: none; }
+.chat-mark { position: absolute; z-index: 4; top: 0; left: 12px; max-width: calc(50% - 40px); margin: 0; padding-left: 8px; display: none; align-items: center; gap: 7px; color: var(--lys-teal); font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; pointer-events: none; }
+[data-words='none']:has(.lys-said:not(.lys-going)) > .chat-mark { display: flex; }
 @media (max-height: 480px) and (min-aspect-ratio: 1/1) { [data-short] .lys-composer > .error { max-height: 5.5lh; } }
 /* ---- what she asked on a decision card (decisions/AskedHere.tsx): first in her conversation, one at a time (H-21). The card takes no more than `--most` of the
    conversation's height (`cqh`: app/shell.css makes the pane a container of its size): then its words scroll, and what the yes is to, how it is undone and its

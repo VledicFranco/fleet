@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { flushSync } from 'react-dom';
 import { named, useLocal } from '../data/index.ts';
 import { herLine, navigate, STILL_MS, takesLetters, useMedia } from '../kit/index.ts';
+import type { WordsRoom } from '../mission/index.ts';
 import { capped, dragged, EDGE, FOOT_MEDIA, keyed, LEAST, lowered, most, narrow, opened, room, short, SHORT, STEP, whole, within, type Split } from './split.ts';
 
 function useWindow(): { width: number; height: number } {
@@ -36,8 +37,12 @@ export interface ChatSplit {
   /** For the folded sheet to fill, while a question stands in it (mission/sheet.ts): what its answers would lack over a conversation that takes so much of the
    *  foot. Under her line alone they lack nothing and it told of none: a tap or a key that opens the conversation asks first. */
   would: MutableRefObject<((foot: number) => number) | null>;
+  /** What her words over her line may have under that sheet (mission/sheet.ts). */
+  words: MutableRefObject<WordsRoom>;
+  /** What a press on these does before the conversation opens (lysica/LysicaView.tsx); null: none stand there. Where they have no line, the line between the two is pressed for them. */
+  leads: MutableRefObject<(() => void) | null>;
   /** For `<ChatPane>`. `alone`: it is her line alone (app/split.ts, `short`). `onOpen`: to that height, or as a tap opens it. */
-  pane: { split: Split; size: number; least: number; most: number; moving: boolean; alone: boolean; full: boolean; onMove: (to: number | null) => void; onSet: (to: number) => void; onFirst: () => void; onHigh: (high: number | null) => void; onOpen: (to?: number) => void };
+  pane: Pick<ChatSplit, 'words' | 'leads'> & { split: Split; size: number; least: number; most: number; moving: boolean; alone: boolean; full: boolean; onMove: (to: number | null) => void; onSet: (to: number) => void; onFirst: () => void; onHigh: (high: number | null) => void; onOpen: (to?: number) => void };
 }
 
 /** Whether the owner writes in a field of the conversation other than her line: her studio, a wish for a worker. */
@@ -86,7 +91,7 @@ export function useChatSplit(tall: boolean): ChatSplit {
   /** At its own address it is never her line alone, however low the window, but under a drag that takes it there. */
   const alone = (of: number) => short(split, of) && (!full || moving !== null);
   const drawn = (of: number) => (alone(of) ? high ?? LEAST.foot : of);
-  const would = useRef<((foot: number) => number) | null>(null);
+  const would = useRef<((foot: number) => number) | null>(null), words = useRef<WordsRoom>({ lacks: null, fit: null }), leads = useRef<(() => void) | null>(null);
   /** Her line alone opens, as the line between the two is tapped or a key makes it higher: the conversation over it, and as the page, at its own address, where
    *  the window is too low for both or a question that waits leaves no conversation. That one has not said so under her line alone, where it lacks nothing:
    *  it is asked what it would lack over the conversation as it would open, before anything is drawn, and that is what it leaves from then on. */
@@ -112,18 +117,32 @@ export function useChatSplit(tall: boolean): ChatSplit {
     });
   }, []);
   return {
-    split, full, lacks, would, own: free, room: room(split, drawn(kept)), narrow: narrow(split, kept, win.width),
+    split, full, lacks, would, words, leads, own: free, room: room(split, drawn(kept)), narrow: narrow(split, kept, win.width),
     style: { '--chat-size': `${size}px`, '--chat-right': `${split === 'side' ? size + EDGE : 0}px`, '--chat-foot': `${room(split, drawn(size)).bottom}px` } as CSSProperties,
     pane: {
-      split, size, least: LEAST[split], most: given(most(split, span)), moving: moving !== null, alone: alone(size), full,
+      words, leads, split, size, least: LEAST[split], most: given(most(split, span)), moving: moving !== null, alone: alone(size), full,
       onMove: (to) => { if (to === null && last.current !== null) set(within(split, last.current, span)); last.current = to; setMoving(to); },
       onSet: set, onFirst: () => (split === 'side' ? setWidth : setHeight)(null), onHigh: setHigh, onOpen: open,
     },
   };
 }
 
+/** What her words over her line have, the most first (lysica/pane.css): all their lines, one of them, or none, where the line between the two says that they are there and leads to them. */
+const WORDS = ['', 'one', 'none'];
+/** How high her line alone (`pane`) stands, with her words given the most that leaves a card folded over it all of its answers (`lacks`: what these would lack over so much, mission/sheet.ts). It
+ *  goes by what each would take, not by what is drawn now, so no two of them take turns. An answered card stays its moment: nothing changes under it. */
+export function fitted(pane: HTMLElement, lacks: WordsRoom['lacks']): number {
+  const high = () => Math.ceil(pane.getBoundingClientRect().height);
+  if (lacks?.(high()) === null) return high();
+  for (const to of WORDS) {
+    if (to) pane.setAttribute('data-words', to); else pane.removeAttribute('data-words');
+    if (!lacks?.(high())) break;
+  }
+  return high();
+}
+
 /** `covered`: a page, or the open tray, lies over all of it. It is not drawn then, and takes no key: nothing under them is seen, pressed, read out or heard (lysica/LysicaView.tsx). `onLeave`: back to the canvas, from its own address. */
-export function ChatPane({ split, size, least, most: top, moving, alone, full, onMove, onSet, onFirst, onHigh, onOpen, covered, onLeave, children }: ChatSplit['pane'] & { covered: boolean; onLeave: () => void; children: ReactNode }) {
+export function ChatPane({ words, leads, split, size, least, most: top, moving, alone, full, onMove, onSet, onFirst, onHigh, onOpen: open, covered, onLeave, children }: ChatSplit['pane'] & { covered: boolean; onLeave: () => void; children: ReactNode }) {
   /** Where the pointer went down on the line, until it is let go of; null: it is not held. */
   const held = useRef<{ x: number; y: number; moved: boolean; up: number } | null>(null);
   /** Ends the wait for the click a press on the line still has coming: one wait at a time, over with the next press anywhere, and with the line itself. */
@@ -138,8 +157,9 @@ export function ChatPane({ split, size, least, most: top, moving, alone, full, o
     const e = pane.current;
     if (!alone || !e) { onHigh(null); return undefined; }
     let was = 0;
-    const read = () => { const now = Math.ceil(e.getBoundingClientRect().height); if (was && now !== was) lifted.current = Date.now(); was = now; onHigh(now); };
+    const read = () => { const now = fitted(e, words.current.lacks); if (was && now !== was) lifted.current = Date.now(); was = now; onHigh(now); return now; };
     read();
+    words.current.fit = (drawing) => (drawing ? read() : flushSync(read));
     // What comes into it or goes (her words, why she is not there), and what a rule folds in it with nothing coming or going (her words under a card
     // that waits, lysica/pane.css), is known before anything else looks at the page: the sheet that stands on it has moved by then, and a tap that
     // was on its way finds a button that knows it moved (kit/moved.ts).
@@ -148,8 +168,10 @@ export function ChatPane({ split, size, least, most: top, moving, alone, full, o
     const grew = new MutationObserver(() => flushSync(read));
     grew.observe(e, { childList: true, subtree: true, characterData: true });
     window.addEventListener('resize', read);
-    return () => { seen.disconnect(); grew.disconnect(); window.removeEventListener('resize', read); };
+    return () => { words.current.fit = null; e.removeAttribute('data-words'); seen.disconnect(); grew.disconnect(); window.removeEventListener('resize', read); };
   }, [alone]);
+  /** Her line alone opens; where the line between the two says that she said something, at that. */
+  const onOpen = (to?: number) => { if (pane.current?.getAttribute('data-words') === 'none') leads.current?.(); open(to); };
   /** A drag ends as the line is let go of. A tap that moved nothing ends in its click (`tap`), and not here: what this draws anew lies under the finger by then,
    *  and the click of the same tap would press it (seen: the switch that lets her drive every worker, a tab of hers). */
   const letGo = (e: { type?: string }) => {
@@ -216,6 +238,7 @@ export function ChatPane({ split, size, least, most: top, moving, alone, full, o
           if (full) onLeave();
         }}
         data-testid="chat-grip"><i aria-hidden="true" /></div>
+      {alone && <p className="chat-mark" role="status" data-testid="chat-mark"><i className="dot" aria-hidden="true" />{named('New from Lysica')}</p>}
       {children}
     </aside>
   );

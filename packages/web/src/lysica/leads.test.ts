@@ -73,13 +73,18 @@ test('A-25 AC-6: the mark leads to the answer it tells of, with an older sentenc
   await p.close();
 });
 
-test('her words over the line lead past a question of hers that stands over the conversation, where both scroll as one page (pane.css); who opens it with nothing pressed is at the question', async () => {
-  for (const pressed of [true, false]) {
+test('her words over the line lead past a question of hers that stands over the conversation, where both scroll as one page (pane.css), and so does the line between the two that is pressed for them (app/Chat.tsx); who opens it with nothing pressed is at the question', async () => {
+  const unasked = [took(44, OUTSIDE, 'system'), stop(45, 'A build failed.')];
+  for (const pressed of ['her words', 'the line', 'the line for a mark', '']) {
     fresh();
-    const p = await phone(), page = p.node('lysica-view') as unknown as { scrollTop: number };
+    const p = await (pressed.endsWith('mark') ? phone(unasked, 0) : phone()), leads: { current: (() => void) | null } = { current: null }, page = p.node('lysica-view') as unknown as { scrollTop: number };
     await p.lay('lysica-view', { clientHeight: 500, scrollHeight: 960, scrollTop: 0 } as never, false);
-    if (pressed) await presses(p, 'lys-said');
+    await show(p, { alone: true, leads });
+    if (pressed === 'her words') await presses(p, 'lys-said'); else if (pressed) leads.current!();
     await opens(p);
+    await show(p, { alone: false, leads });
+    assert.equal(leads.current, null, 'open, nothing of hers stands over the line');
+    if (pressed) assert.match(String(at(p)), pressed.endsWith('mark') ? /^A build failed/ : /^The login page is done/, pressed);
     assert.equal(page.scrollTop, pressed ? 460 : 0, pressed ? 'at its end, where the conversation is' : 'at its beginning, where the question is');
     await p.close();
   }

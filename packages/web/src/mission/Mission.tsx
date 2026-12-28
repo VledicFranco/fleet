@@ -18,7 +18,7 @@ import { countTones, liveOf, onAccount, sceneOf, tiesOf } from './scene.ts';
 import { usePlaces } from './places.ts';
 import { NoComputers, Onboarding } from './Setup.tsx';
 import { bring, OpenTask } from './ask.ts';
-import { rightRoom, useDrawn, useLacks, useSheet } from './sheet.ts';
+import { rightRoom, useDrawn, useLacks, useSheet, type WordsRoom } from './sheet.ts';
 import { Controls, Status } from './Status.tsx';
 
 /** What the page's own controls cover, in pixels: the stylesheet draws them to it (mission.css, app.css). */
@@ -35,8 +35,8 @@ export type Cover = 'none' | 'side' | 'all';
 export interface MissionHandle { fit(): void; next(): void; zoom(by: 'in' | 'out'): void }
 
 /** `chat`: what the conversation with Lysica takes of the page, at its right or at its foot (app/split.ts, `room`). `narrow`: the canvas it leaves is no wider than a phone's. `herAsks`: what she asks is answered there, not in the tray. `herShows`: the keys of what stands there of it (decisions/AskedHere.tsx, `Stands`).
- *  `herGone`: her conversation could not be drawn: all she asks, her folder question too, is the tray's. `onLacks`: what the folded sheet lacks for its answers, and `chatOwn`: what the conversation would take of the foot with nothing held back for a question, and `chatWould`: for the sheet to fill, what its question would lack over a conversation opened under it (mission/sheet.ts). `onTray`: told whether the tray stands open: where the conversation is under the canvas, the tray then lies over it. `onCard`: whether a decision card is drawn on the folded sheet (decisions/Decisions.tsx). */
-export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean; chat: { right: number; bottom: number }; narrow: boolean; herAsks: boolean; herShows: string; herGone?: boolean; chatOwn?: number | null; chatWould?: MutableRefObject<((foot: number) => number) | null>; onLacks?: (px: number | null, anew?: boolean) => void; onTray?: (open: boolean) => void; onCard?: (drawn: boolean) => void }>(function Mission({ cover, dialog, chat, narrow, herAsks, herShows, herGone = false, chatOwn = null, chatWould, onLacks, onTray, onCard }, ref) {
+ *  `herGone`: her conversation could not be drawn: all she asks, her folder question too, is the tray's. `onLacks`: what the folded sheet lacks for its answers, and `chatOwn`: what the conversation would take of the foot with nothing held back for a question, and `chatWould`: for the sheet to fill, what its question would lack over a conversation opened under it (mission/sheet.ts). `chatWords`: what her words over her line may have under it. `onTray`: told whether the tray stands open: where the conversation is under the canvas, the tray then lies over it. `onCard`: whether a decision card is drawn on the folded sheet (decisions/Decisions.tsx). */
+export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean; chat: { right: number; bottom: number }; narrow: boolean; herAsks: boolean; herShows: string; herGone?: boolean; chatOwn?: number | null; chatWould?: MutableRefObject<((foot: number) => number) | null>; chatWords?: MutableRefObject<WordsRoom>; onLacks?: (px: number | null, anew?: boolean) => void; onTray?: (open: boolean) => void; onCard?: (drawn: boolean) => void }>(function Mission({ cover, dialog, chat, narrow, herAsks, herShows, herGone = false, chatOwn = null, chatWould, chatWords, onLacks, onTray, onCard }, ref) {
   const fleet = useFleet();
   const lost = useLost();
   useTick(30_000);
@@ -157,7 +157,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   // On a low screen a sheet would take what is left of the canvas: there the tray is its count until it is opened.
   const sheet = small && !low;
   const sheetHigh = useSheet(foot, asking && sheet, tray && sheet && !open, BAR + chat.bottom);
-  useLacks(foot, asking && sheet, tray && sheet && !open, chatOwn, onLacks, chatWould);
+  useLacks(foot, asking && sheet, tray && sheet && !open, chatOwn, onLacks, chatWould, chatWords);
   // The open tray stands at the conversation's left, or at the window's edge where that is under the canvas.
   const beside = tray && !small && open ? TRAY : 0;
   const now: Pick<Room, 'top' | 'right' | 'bottom' | 'left'> = {

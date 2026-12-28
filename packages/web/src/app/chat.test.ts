@@ -4,7 +4,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import { draw, happens, newPage, put, wait, type Drawn } from '../page.testkit.ts';
-import { ChatPane, useChatSplit, type ChatSplit } from './Chat.tsx';
+import { ChatPane, fitted, useChatSplit, type ChatSplit } from './Chat.tsx';
 
 const HIGH = 844;
 let chat: ChatSplit;
@@ -257,4 +257,34 @@ test('a question that comes while the owner writes in a field of the conversatio
   await lacks(460);
   assert.deepEqual([...now(), chat.pane.alone], [88, 500, true], 'nobody writes: folded as ever');
   await p.close();
+});
+
+test('her words over her line have the most that leaves a card folded over them its answers: all their lines, one, or none; it goes by what each would take and not by what is drawn now, so it does not go to and fro, and under an answered card nothing changes', async () => {
+  /** Her line alone, with her words over it as the stylesheet draws them by that word. */
+  const HIGHS: Record<string, number> = { '': 231.4, one: 129, none: 85 };
+  let words = '';
+  const pane = { setAttribute: (_: string, to: string) => { words = to; }, removeAttribute: () => { words = ''; }, getBoundingClientRect: () => ({ height: HIGHS[words]! }) } as unknown as HTMLElement;
+  /** A card that leaves the conversation so much of the foot. */
+  const leaves = (px: number) => (foot: number) => Math.max(0, foot - px);
+  for (const [px, has, high] of [[232, '', 232], [231, 'one', 129], [129, 'one', 129], [128, 'none', 85], [40, 'none', 85]] as const) {
+    for (words of ['', 'one', 'none']) {
+      const from = words;
+      assert.deepEqual([fitted(pane, leaves(px)), words], [high, has], `${px} px left, from «${from}»`);
+      assert.deepEqual([fitted(pane, leaves(px)), words], [high, has], `${px} px left, looked at again`);
+    }
+  }
+  for (words of ['', 'one', 'none']) { const stood = words; assert.deepEqual([fitted(pane, () => null), words], [HIGHS[stood] === 231.4 ? 232 : HIGHS[stood], stood], 'answered, the card stays its moment'); }
+  assert.deepEqual([fitted(pane, null), words], [232, ''], 'and with no card there they have all their lines');
+
+  // The sheet asks for it while the conversation is her line alone, and only then. Where her words have no line, the line between the two is pressed for them.
+  for (const [lack, led] of [[0, 0], [5, 1]] as const) {
+    const p = await start(88);
+    let pressed = 0;
+    chat.leads.current = () => { pressed++; };
+    chat.words.current.lacks = () => lack;
+    assert.equal(await act(async () => chat.words.current.fit?.(true)), chat.room.bottom);
+    await p.tap('chat-grip');
+    assert.deepEqual([pressed, chat.pane.alone, chat.words.current.fit], [led, false, null], `the answers lack ${lack} px`);
+    await p.close();
+  }
 });

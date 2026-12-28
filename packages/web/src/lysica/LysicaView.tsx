@@ -4,7 +4,7 @@
 // She is a Claude Code session (role supervisor, name Lysica) on one of the owner's accounts; this page talks to her
 // through that session's prompt route and reads her through its hook events. The hub keeps her awake (ADR-008): while
 // she is not running, the page says what the keeper is doing and offers "Try now" only when it is stuck and a try can help.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MutableRefObject } from 'react';
 import type { DecisionCard, FleetState, SessionInfo } from '@fleet/protocol';
 import { ApiError, errorText, lysicaApi, named, notCounted, stillAsked, ui, useCommander, useLocal, useOnItsWay, type KeeperStatus, type LysicaManifest } from '../data/index.ts';
 import { HerBrowserButton, HerBrowserView } from '../browser/index.ts';
@@ -39,9 +39,9 @@ const TABS: readonly [Tab, string][] = [['chat', 'Conversation'], ['studio', 'St
  *  `beside`: the tray is in sight beside the conversation, which is not the page: the rule an answer offers stands there alone.
  *  `alone`: only her line is drawn (under the canvas, app/split.ts): it is the conversation's, whichever tab was open, it asks in two words, and what she
  *  answers while it is so stands over it, alone, until it is closed or answered (whoever asked from the map reads the answer and no more): over.ts. A tap
- *  on it leads to her address, where the conversation is the page and the answer whole. */
-export function LysicaView({ asks = true, beside = false, alone = false, covered = false, behind = false }: {
-  asks?: boolean; beside?: boolean; alone?: boolean; /** A page lies over all of it: she says nothing aloud from under it. */ covered?: boolean; /** A dialog does: she goes on, and nothing of hers counts as seen. */ behind?: boolean;
+ *  on it leads to her address, where the conversation is the page and the answer whole. `leads`: the same for who presses the line between the two, where her words have no line (app/Chat.tsx). */
+export function LysicaView({ leads, asks = true, beside = false, alone = false, covered = false, behind = false }: {
+  leads?: MutableRefObject<(() => void) | null>; asks?: boolean; beside?: boolean; alone?: boolean; /** A page lies over all of it: she says nothing aloud from under it. */ covered?: boolean; /** A dialog does: she goes on, and nothing of hers counts as seen. */ behind?: boolean;
 }) {
   const fleet = useFleet();
   const manifest = useManifest();
@@ -98,6 +98,8 @@ export function LysicaView({ asks = true, beside = false, alone = false, covered
   const now = Date.now(), there = useRef(-Infinity), isThere = !!s || (status?.keeper.state !== 'asleep' && now - there.current < BACK_MS);
   if (s) there.current = now;
   const over = useOver({ items, drawn: lines, newest, loaded: shown.load !== 'loading', placed, upTo, status, refresh, sid, log: back?.times ?? 0, alone, thread: tab === 'chat' && isThere, covered: covered || behind, greeted: fleet.greeted });
+  const news = over.over.length > 0 ? 'said' : over.marked ? 'marked' : null;
+  if (leads) leads.current = alone && news ? () => over.leads(news) : null;
   // Once her history settled (loaded, or failed: she still speaks what comes next).
   useSaid(items, lastLive, {
     key: shown.key, from: speechBaseline(shown.load, historyLast, lastId), aloud: voiceOn && !!status?.gemini && !covered,

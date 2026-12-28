@@ -61,17 +61,25 @@ export function useSheet(foot: RefObject<HTMLElement>, waits: boolean, closed: b
 }
 
 /**
+ * What her words over her line may have where a decision card waits folded over them, settled between the two that know: a height of the screen says neither how long the card is nor what else takes
+ * room. `lacks` is the sheet's: what the card's answers would lack over a conversation that takes so much of the foot; null: it was answered and stays its moment, in which nothing moves it. `fit` is
+ * the conversation's, for as long as it is her line alone (app/Chat.tsx): it gives her words what that leaves them, again each time the sheet's room or its question changes, and says how high it is
+ * then. `drawing`: the page is being drawn just now.
+ */
+export interface WordsRoom { lacks: ((foot: number) => number | null) | null; fit: ((drawing: boolean) => number) | null }
+
+/**
  * What the folded sheet lacks for the answers of what stands in it, in pixels: where the conversation under it leaves too little, its list scrolls and the
- * last answer is under its end (decisions.css). Counted from the lowest button to the list's end, with the list's own edge under it, as the answers stand
- * where the sheet has its room; a button in words that scroll by themselves there (a card's, a command's) is no answer. Told as it is found, for the question that
+ * last answer is under its end (decisions.css). Counted from the lowest button to the list's end, with the question's own edge and the list's under it, as the
+ * answers stand where the sheet has its room; a button in words that scroll by themselves there (a card's, a command's) is no answer. Told as it is found, for the question that
  * stands there, and `null` once nothing waits (app/Chat.tsx). As another question takes its place, what that one lacks is told once, `anew`: counted over the
  * conversation at the owner's own height (`own`: what that takes of the foot; null where the conversation is not under the sheet). The sheet is laid by that
  * for the measure alone, and by what it was laid by again before anything is drawn: the conversation gives way to each question by what that one lacks and no
  * longer, and is never drawn open in between, where her answer over her line would go with it (lysica/LysicaView.tsx). `would`: filled for as long as the
  * sheet stands folded, for who opens the conversation under it: what the question in it would lack over one that takes so much of the foot (0: nothing, or
- * none waits), measured the same way with nothing drawn.
+ * none waits), measured the same way with nothing drawn. `words`: her words over her line give way to a card before anything is counted here.
  */
-export function useLacks(foot: RefObject<HTMLElement>, waits: boolean, closed: boolean, own: number | null, tell?: (lacks: number | null, anew?: boolean) => void, would?: MutableRefObject<((foot: number) => number) | null>): void {
+export function useLacks(foot: RefObject<HTMLElement>, waits: boolean, closed: boolean, own: number | null, tell?: (lacks: number | null, anew?: boolean) => void, would?: MutableRefObject<((foot: number) => number) | null>, words?: MutableRefObject<WordsRoom>): void {
   const to = useRef(tell), free = useRef(own);
   to.current = tell;
   free.current = own;
@@ -86,7 +94,8 @@ export function useLacks(foot: RefObject<HTMLElement>, waits: boolean, closed: b
     /** As the sheet is laid now; 0: its answers are whole, or it has none. */
     const lack = (): number => {
       const low = Math.max(0, ...[...list.querySelectorAll('button, a[href]')].filter((b) => !inWords(b)).map((b) => b.getBoundingClientRect().bottom));
-      return low > 0 ? Math.max(0, Math.ceil(low + list.scrollTop + (parseFloat(getComputedStyle(list).paddingBottom) || 0) - list.getBoundingClientRect().bottom)) : 0;
+      const edges = [list, list.querySelector('.decision')].reduce((all, e) => all + ((e && parseFloat(getComputedStyle(e).paddingBottom)) || 0), 0);
+      return low > 0 ? Math.max(0, Math.ceil(low + list.scrollTop + edges - list.getBoundingClientRect().bottom)) : 0;
     };
     /** The same over a conversation that takes `at` of the foot: laid by that for the measure alone. */
     const lackAt = (at: number): number => {
@@ -96,9 +105,10 @@ export function useLacks(foot: RefObject<HTMLElement>, waits: boolean, closed: b
       try { return lack(); } finally { e.style.removeProperty('--chat-foot'); }
     };
     if (would) would.current = (at) => (list.querySelector('.decision:not(.gone)') ? lackAt(at) : 0);
+    if (words) words.current.lacks = (at) => { const q = list.querySelector('.decision'); return !q?.matches('.decision-card') ? 0 : q.matches('.gone') ? null : lackAt(at); };
     /** `now`: no drawing is under way (an observer calls), and the page is drawn with what is told before anything else looks at it. */
     const read = (now: boolean) => {
-      const say = (px: number | null, anew = false) => (now ? flushSync(() => to.current?.(px, anew)) : to.current?.(px, anew));
+      const high = words?.current.fit?.(!now), say = (px: number | null, anew = false) => (now ? flushSync(() => to.current?.(px, anew)) : to.current?.(px, anew));
       // One that is answered and still goes stands for nothing.
       const key = list.querySelector('.decision:not(.gone)')?.getAttribute('data-key') ?? null;
       if (key === null) return;
@@ -107,7 +117,7 @@ export function useLacks(foot: RefObject<HTMLElement>, waits: boolean, closed: b
       if (next && foot.current && at !== null) { say(lackAt(at), true); return; }
       // Beside the canvas, or under a conversation that is the page, nothing is held back: what was is over, and nothing is drawn by it.
       if (next) say(null);
-      const px = lack();
+      const px = high === undefined ? lack() : lackAt(high);
       if (px > 0) say(px);
     };
     read(false);
@@ -115,6 +125,14 @@ export function useLacks(foot: RefObject<HTMLElement>, waits: boolean, closed: b
     const sized = new ResizeObserver(() => read(true)), filled = new MutationObserver(() => read(true));
     sized.observe(list);
     filled.observe(list, { childList: true, subtree: true, characterData: true });
-    return () => { sized.disconnect(); filled.disconnect(); if (would) would.current = null; };
+    // A note under the bar takes from the sheet's room: as one goes there is more of it, of which a list that has all it needs says nothing.
+    const notes = document.querySelector('.hud-notes');
+    if (notes) filled.observe(notes, { childList: true });
+    return () => {
+      sized.disconnect();
+      filled.disconnect();
+      if (would) would.current = null;
+      if (words) { words.current.lacks = null; words.current.fit?.(true); }
+    };
   }, [list]);
 }

@@ -97,7 +97,7 @@ Each folder is a component behind its `index.ts`, and they depend in one directi
 - `mission`: the canvas. `scene.ts` and `layout.ts` (pure), and `moves.ts` ← `cards.tsx` (one card, drawn both as a name with its
   state and whole; the stylesheet shows the one for the distance), `Ties.tsx` (the line between a session and its account, for a look or a move) and `takes.tsx` (what a computer's sessions take, on its zone's head) ← `Canvas.tsx` (React Flow, `@xyflow/react`, and the
   camera) ← `Mission.tsx`, which draws of the tasks what `ended.ts` leaves (those that go on, and those whose end the owner has yet to see), lays the tray, the counts and the camera's buttons (`Status.tsx`) and the first steps
-  (`Setup.tsx`) over it, keeps the canvas clear of a phone's sheet and tells the shell what the question in that sheet lacks for its answers, so that the conversation under it gives way to that one (`sheet.ts`; `app/split.ts`, `capped`), and takes a task's card to its question in the
+  (`Setup.tsx`) over it, keeps the canvas clear of a phone's sheet and tells the shell what the question in that sheet lacks for its answers, so that the conversation under it gives way to that one (`sheet.ts`; `app/split.ts`, `capped`), after her words over her line did where it is a decision card (`app/Chat.tsx`, `fitted`), and takes a task's card to its question in the
   tray (`ask.ts`). On small screens: `packages/e2e/tests/mission-room.spec.ts`.
 - `measure`: when a page is looked at, told to the hub, and the week's line at the canvas's foot (H-12; [README](src/measure/README.md)).
 - `app`: `App.tsx` (the cookie, the keys, and which panel an address opens), `Panel.tsx` (its bar holds the notes the canvas

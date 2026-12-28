@@ -204,27 +204,31 @@ test('A-25 AC-6: however many of her words on ended work wait under a question w
   }
 });
 
-test('A-25 AC-6, AC-8: under a decision card that waits folded her words on ended work are one line, the first sentence with a count of the others at its end, however many wait, and the answers have the rest; cut there, or not drawn, a sentence counts as seen once it was opened or closed, and not before; the open conversation gives the card nothing of them', async ({ browser }) => {
-  for (const [answers, size, whole] of [[4, SMALL, 4], [4, { width: 390, height: 664 }, 4], [4, LOWER, 3], [3, LOWER, 3]] as const) {
+test('A-25 AC-6, AC-8: under a decision card that waits folded her words on ended work are one line, the first sentence with a count of the others at its end, however many wait, or none where the answers need that too and the line between the two says that they are there; cut there, or not drawn, a sentence counts as seen once it was opened or closed, and not before; the open conversation gives the card nothing of them', async ({ browser }) => {
+  for (const [answers, size, lines] of [[4, SMALL, 1], [4, { width: 390, height: 664 }, 1], [4, LOWER, 0], [3, LOWER, 1]] as const) {
     const card = await asks(answers);
     for (const work of [[LONGER], [LONGER, ...WORK.slice(0, 4)]]) {
       const { page, seen } = await opens(browser, size, { since: false, unread: 2, work }), what = `${answers} answers and ${work.length} sentences at ${size.width}x${size.height}`, ones = page.getByTestId('lys-said-one');
       await expect(page.locator(BUTTONS)).toHaveCount(answers);
       await expect(ones, what).toHaveCount(work.length);
       await page.waitForTimeout(1_200); // the conversation gave way
-      expect(await wholes(page), `${what}: whole from the first on`).toEqual(OPTIONS.slice(0, answers).map((_, k) => k < whole));
-      expect(await drawn(page), `${what}: what stands there`).toEqual({ sentences: 1, more: work.length > 1 ? ['and 4 more'] : [], lines: 1 });
+      expect(await wholes(page), `${what}: whole`).toEqual(OPTIONS.slice(0, answers).map(() => true));
+      const mark = page.getByTestId('chat-mark');
+      await expect(mark, `${what}: that they are there`).toBeVisible({ visible: lines === 0 });
+      if (lines) expect(await drawn(page), `${what}: what stands there`).toEqual({ sentences: 1, more: work.length > 1 ? ['and 4 more'] : [], lines });
+      else await expect(page.getByTestId('lys-said'), `${what}: no line of them`).toBeHidden();
       if (work.length > 1) await picture(page, `one-line-under-${answers}-answers-${size.width}x${size.height}.png`);
       // A hand on the page says that somebody is at it.
       await page.getByTestId('lys-said').dispatchEvent('wheel');
       await page.waitForTimeout(600);
       expect(await seen(), `${what}: cut, it is seen by nobody`).toBeLessThan(160);
-      if (work.length > 1) {
+      if (!lines) await mark.tap({ force: true }); // the finger is the line's, under it
+      else if (work.length > 1) {
         await page.getByTestId('lys-said-close').tap();
         await expect(ones, `${what}: closed, it goes, and it alone`).toHaveText(work.slice(1));
         expect(await drawn(page)).toEqual({ sentences: 1, more: ['and 3 more'], lines: 1 });
       } else await page.getByTestId('lys-said').getByTitle('Open the conversation').tap();
-      await expect.poll(seen, { message: `${what}: ${work.length > 1 ? 'closed' : 'opened'}, it is seen` }).toBeGreaterThanOrEqual(160);
+      await expect.poll(seen, { message: `${what}: ${lines && work.length > 1 ? 'closed' : 'opened'}, it is seen` }).toBeGreaterThanOrEqual(160);
       await page.unrouteAll({ behavior: 'ignoreErrors' }); await page.context().close();
     }
     await taken(card.id);

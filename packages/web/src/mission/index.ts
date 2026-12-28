@@ -3,3 +3,4 @@
 // ← cards.tsx and Ties.tsx (a session tied to its account) ← Canvas.tsx (React Flow) ← Mission.tsx, with Status.tsx (the
 // state of everything, the camera) and Setup.tsx (the first steps).
 export { Mission, type Cover, type MissionHandle } from './Mission.tsx';
+export type { WordsRoom } from './sheet.ts';

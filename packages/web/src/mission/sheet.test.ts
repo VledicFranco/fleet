@@ -3,7 +3,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import { draw, newPage, put } from '../page.testkit.ts';
-import { rightRoom, sheetRoom, sheetWithin, useLacks, useSheet } from './sheet.ts';
+import { rightRoom, sheetRoom, sheetWithin, useLacks, useSheet, type WordsRoom } from './sheet.ts';
 
 beforeEach(newPage);
 
@@ -92,4 +92,34 @@ test('the folded sheet tells what the question in it lacks; as another takes its
     assert.deepEqual([await next('card-e', 520), laidBy], [[' false', '270 false'], []]);
   } finally { await p.close(); }
   assert.equal(would.current, null, 'gone with the sheet');
+});
+
+test('under a decision card on the folded sheet her words over her line give way first, and what the card lacks is counted over the conversation as it is then: again as the card, or a note under the bar, comes or goes; an answered card moves nothing, and a question of another kind asks nothing of them', async () => {
+  let laid = 88, looked!: () => void;
+  const q = { is: ['.decision', '.decision-card'], need: 640 }, told: Array<number | null> = [], watched: unknown[] = [], notes = {}, fits: boolean[] = [];
+  const end = () => 844 - 14 - laid, button = { parentElement: null as unknown, getBoundingClientRect: () => ({ bottom: Math.max(80, end() - q.need) + q.need }) };
+  const card = { getAttribute: () => 'card-a', matches: (what: string) => q.is.includes(what) };
+  const list = { scrollTop: 0, querySelector: (what: string) => (what.includes(':not(.gone)') && q.is.includes('.gone') ? null : card), querySelectorAll: () => [button], getBoundingClientRect: () => ({ bottom: end() }) };
+  button.parentElement = list;
+  const foot = { current: { querySelector: () => list, style: { setProperty: (_: string, to: string) => { laid = parseFloat(to); }, removeProperty: () => { laid = 88; } } } } as unknown as Parameters<typeof useLacks>[0];
+  put('ResizeObserver', class { observe() { /* the test says when */ } disconnect() { /* gone */ } });
+  put('MutationObserver', class { constructor(fn: () => void) { looked = fn; } observe(what: unknown) { watched.push(what); } disconnect() { /* gone */ } });
+  const page = document as unknown as { querySelector: (what: string) => unknown }, found = page.querySelector;
+  page.querySelector = (what) => (what === '.hud-notes' ? notes : null);
+  /** Her line with one line of her words, and without: which of the two the card leaves room for. */
+  const words = { current: { lacks: null, fit: (drawing) => { fits.push(drawing); return words.current.lacks?.(132) ? 88 : 132; } } } as { current: WordsRoom };
+  const Page = ({ closed = true }: { closed?: boolean }) => { useLacks(foot, true, closed, 88, (px) => { told.push(px); }, undefined, words); return null; };
+  const p = await draw(createElement(Page));
+  try {
+    assert.deepEqual([fits, told, watched], [[true], [], [list, notes]], 'the words gave way, and over her line alone the card lacks nothing');
+    assert.deepEqual([words.current.lacks?.(88), words.current.lacks?.(132), words.current.lacks?.(232)], [0, 22, 122]);
+    await act(async () => { looked(); });
+    assert.deepEqual(fits, [true, false], 'asked again as a note goes');
+    q.is = ['.decision', '.decision-card', '.gone'];
+    assert.equal(words.current.lacks?.(232), null, 'answered: it stays as it is');
+    q.is = ['.decision', '.decision-permission'];
+    assert.equal(words.current.lacks?.(232), 0, 'another kind of question leaves them the lines they have under it');
+    await p.show(createElement(Page, { closed: false }));
+    assert.deepEqual([words.current.lacks, fits.at(-1)], [null, true], 'with the tray opened they have all of theirs');
+  } finally { page.querySelector = found; await p.close(); }
 });

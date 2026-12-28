@@ -84,6 +84,7 @@ class Node {
   appendChild(c: Node) { return this.insertBefore(c, null); }
   removeChild(c: Node) { this.childNodes.splice(this.childNodes.indexOf(c), 1); c.parentNode = null; return c; }
   setAttribute(k: string, v: unknown) { this.attributes[k] = String(v); if (k === 'data-testid') this.clientHeight = highs.get(String(v)) ?? this.clientHeight; }
+  getAttribute(k: string) { return this.attributes[k] ?? null; }
   removeAttribute(k: string) { delete this.attributes[k]; }
   /** A tap calls the button's own handler. Who watches a list as it scrolls hears of it from `lay`: by how they listen, which React's own never says. */
   addEventListener(what: string, fn: () => void, how?: unknown) { if (what === 'scroll' && typeof how === 'object') watching.add(fn); }
