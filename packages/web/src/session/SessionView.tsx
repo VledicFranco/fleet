@@ -1,6 +1,6 @@
 // One session's page: what it asks (Asks.tsx), its conversation (Chat.tsx) or its live terminal with the key bar (KeyBar.tsx), the composer (Composer.tsx), the grant
 // (what Lysica may do) and account controls, its browser (the chip that is live while it is open, and the picture beside what the page shows: browser/) and granted secrets, and the session's events.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { SessionInfo } from '@fleet/protocol';
 import { promptRefusal } from '@fleet/protocol/browser';
@@ -42,8 +42,9 @@ function Page({ s }: { s: SessionInfo }) {
   const enterTerminal = useRef(() => undefined as void), toView = useRef<HTMLButtonElement>(null), top = useRef<HTMLDivElement>(null);
   const { view, choose, show } = useView(s), chat = view === 'chat';
   const talk = useTalk(s, chat);
-  // A browser that closes by itself leaves whoever had the keys in it, or on its button, on the view that is there again.
-  const pane = usePane(s, fleet.sessions, () => { if (document.activeElement?.closest('.bv, .view-browser')) toView.current?.focus({ preventScroll: true }); });
+  // Whoever had the keys in a browser that goes, or on its button, goes on from the switch; where that goes too (Lysica's, a login's), from the terminal.
+  const goOn = () => (s.role === 'worker' ? toView.current : top.current?.querySelector<HTMLElement>('.term-wrap'))?.focus({ preventScroll: true });
+  const pane = usePane(s, fleet.sessions, goOn);
   const node = fleet.nodes.find((n) => n.id === s.nodeId);
   const account = fleet.accounts.find((a) => a.id === s.accountId);
   const others = fleet.accounts.filter((a) => a.nodeId === s.nodeId && a.id !== s.accountId), free = canTake(s, fleet.accounts);
@@ -64,7 +65,7 @@ function Page({ s }: { s: SessionInfo }) {
   const answered = !chat || (talk.load !== 'loading' && (lacks(s.lastMessage, 'answer') || lacks(s.lastPrompt, 'told')));
   return (
     <div ref={top} data-session={s.id}>
-      <Header s={s} pane={pane} views={s.role === 'worker' || pane.offered ? <ViewSwitch view={view} choose={(v) => { uncover(); choose(v); }} chat={s.role === 'worker'} pane={pane} under={toView} /> : null} online={online} suggestions={suggestions.length} cardAsks={askedBy(fleet.cards).get(s.id) ?? null} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} domain={domainShown(s, fleet.domains)} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})`, free: free.includes(a) }))} first={moveFirst(s, fleet.accounts)} />
+      <Header s={s} pane={pane} views={s.role === 'worker' || pane.offered ? <ViewSwitch view={view} choose={(v) => { uncover(); choose(v); }} chat={s.role === 'worker'} browses={!!s.browser} pane={pane} under={toView} goOn={goOn} /> : null} online={online} suggestions={suggestions.length} cardAsks={askedBy(fleet.cards).get(s.id) ?? null} nodeName={node?.name ?? s.nodeId} accountName={account?.name ?? s.accountId} domain={domainShown(s, fleet.domains)} others={others.map((a) => ({ id: a.id, label: `${a.name} (${a.status})`, free: free.includes(a) }))} first={moveFirst(s, fleet.accounts)} />
 
       {!online && live && (
         <div className="banner" data-testid="session-offline">
@@ -127,18 +128,24 @@ function Header({ s, pane, views, online, suggestions, cardAsks, nodeName, accou
     setError(null);
     try { await fn(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
+  const stop = () => { pane.leave(); void go(() => del(base)); };
   const worker = s.role === 'worker', live = s.state !== 'exited';
   // On a phone what is seldom changed stays behind one button: the answer and the prompt box come first. Of a session that
   // ended nothing is changed any more: what is left to do with it stands there.
   const small = useMedia('(max-width: 700px)');
+  // There its browser's chip, which comes and grows as the browser opens, stands under the switch, and moves nothing under a finger that is on its way to it.
+  const chip = <BrowserChip session={s} node={nodeName} pane={pane} />, under = small && live;
+  // It is another element there: as the page crosses that width, whoever has the keys on it keeps them.
+  const card = useRef<HTMLDivElement>(null), had = !!document.activeElement?.closest('.bv-chip');
+  useLayoutEffect(() => { if (had && !document.activeElement?.closest('.bv-chip')) card.current?.querySelector<HTMLElement>('.bv-chip')?.focus({ preventScroll: true }); }, [under]);
   const fold = (controls: JSX.Element) => {
     const all = small && live
       ? <details className="session-set"><summary className="btn btn-small" data-testid="session-settings"><Icon name="sliders" size={15} /> <span className="said">Settings</span></summary>{controls}</details>
       : controls;
-    return views ? <div className="session-tools">{all}{views}</div> : all;
+    return views || (under && s.browser) ? <div className="session-tools">{all}{views}{under && chip}</div> : all;
   };
   return (
-    <div className="card session-header">
+    <div ref={card} className="card session-header">
       <div className="row between wrap gap">
         <div className="min0">
           {/* Its name is the panel's (app/App.tsx), in sight wherever this page is scrolled. */}
@@ -153,7 +160,7 @@ function Header({ s, pane, views, online, suggestions, cardAsks, nodeName, accou
             {s.state !== 'exited' && <SessionTakes id={s.id} />}
             {s.permissionMode && s.permissionMode !== 'default' && <span data-testid="session-mode">{MODES.find((m) => m.value === s.permissionMode)?.label ?? s.permissionMode}</span>}
             {movedFrom !== null && <span data-testid="session-moved">moved from <b className="name">{movedFrom}</b></span>}
-            <BrowserChip session={s} node={nodeName} pane={pane} />
+            {!under && chip}
             {s.secrets?.length ? (
               <span className="chips" title="Vault secrets this session may read" data-testid="session-secrets">
                 <span className="lead"><Icon name="key" size={13} />{secret(s.secrets[0])}</span>{s.secrets.slice(1).map(secret)}
@@ -190,8 +197,8 @@ function Header({ s, pane, views, online, suggestions, cardAsks, nodeName, accou
             </span>
           )}
           {s.state !== 'exited' && (isLysica(s)
-            ? <StopLysica busy={busy} stop={() => void go(() => del(base))} />
-            : <button className="btn btn-small btn-danger" disabled={busy} onClick={() => void go(() => del(base))} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>)}
+            ? <StopLysica busy={busy} stop={stop} />
+            : <button className="btn btn-small btn-danger" disabled={busy} onClick={stop} data-testid="kill-session"><Icon name="stop" size={13} /> Stop</button>)}
           {s.state === 'exited' && worker && <StartAgain s={s} busy={busy} away={online ? null : nodeName} go={(start) => void go(start)} />}
           {s.state === 'exited' && (
             <Remove s={s} busy={busy} onRemove={() => void go(async () => { await forgetSession(s.id); closePanel(); })} />

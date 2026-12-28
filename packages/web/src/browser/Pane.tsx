@@ -4,10 +4,10 @@
 // conversation or its terminal, where there is room for one (the page's switch names it there: session/ViewSwitch.tsx); the way from the map's mark to the view; and Lysica's, whole in one piece, for a page that gives it no room.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { named, ui, useLocal, useUi } from '../data/index.ts';
+import { named, sessionName, ui, useLocal, useUi } from '../data/index.ts';
 import { Icon, Modal, useFleet } from '../kit/index.ts';
 import { BrowserView } from './BrowserView.tsx';
-import { browsingOf, chipOf } from './words.ts';
+import { browsingOf, chipOf, wentWords } from './words.ts';
 
 /** The session whose browser the owner asked to see, from the map, until its page has opened it. */
 let asked: string | null = null;
@@ -21,6 +21,8 @@ export interface Pane {
   offered: boolean;
   /** The owner opens or closes it: that is what the next session's page starts from. */
   show(open: boolean): void;
+  /** Out of the place of the rest, for this page alone, before the owner ends the session with it: they need not be told. */
+  leave(): void;
   /** Beside what the page shows the picture has the larger share. */
   wide: boolean;
   setWide(wide: boolean): void;
@@ -29,11 +31,17 @@ export interface Pane {
   setOne(one: boolean): void;
 }
 
+/** One that is back so soon was not closed: Fleet lost sight of it, and looks for it every two seconds (node browser/browsers.ts). */
+const BACK_MS = 10_000;
+/** What the owner does on a page. A finger that scrolls went down first, unless it was down already as the browser went. */
+const ACTS = ['pointerdown', 'touchmove', 'wheel', 'click', 'keydown', 'input', 'focusin'] as const;
+
 /**
  * Whether a session's page shows its browser. It opens by itself only where the owner left it open last and something is in it, or the map's mark led here.
- * One that closes by itself while it stands in the place of the rest leaves that place (`onGone`, just before): what was under it is there again.
+ * One that closes by itself while it stands in the place of the rest leaves that place, and a toast says why: what was under it is there again. Is it back before the
+ * owner did anything on the page, and soon, it has that place again. `goOn`: gives the keys a place where what had them went with the browser.
  */
-export function usePane(s: SessionInfo | undefined, sessions: readonly SessionInfo[], onGone?: () => void): Pane {
+export function usePane(s: SessionInfo | undefined, sessions: readonly SessionInfo[], goOn?: () => void): Pane {
   const [last, setLast] = useLocal('browser.open', false);
   const [wide, setWide] = useLocal('browser.wide', false);
   const [one, setOne] = useState(() => matchMedia('(max-width: 900px)').matches); // until the switch has looked
@@ -41,15 +49,48 @@ export function usePane(s: SessionInfo | undefined, sessions: readonly SessionIn
   const [at, setAt] = useState(() => ({ id: s?.id, open: first(s) }));
   let now = at;
   if (s?.id !== at.id) { now = { id: s?.id, open: first(s) }; setAt(now); }
-  const open = now.open && !!s?.browser, live = !!s && browsingOf(s, sessions) !== null, over = open && one;
-  const was = useRef({ id: s?.id, live });
+  const browsing = s ? browsingOf(s, sessions) : null, live = browsing !== null, open = now.open && !!s?.browser, over = open && one;
+  /** It left its place by itself just now. */
+  const [left, setLeft] = useState(false);
+  const was = useRef({ id: s?.id, live, held: false }), what = live ? 'back' : s?.state === 'exited' ? 'ended' : 'closed', holds = browsing?.held ?? false;
+  /** What the toast says now, and whether the owner held it as it went. */
+  const told = useRef({ what: 'back' as 'closed' | 'ended' | 'back', held: false }), key = `browser ${s?.id}`;
+  const stands = () => ui.get().toasts.some((t) => t.key === key);
+  const say = (held: boolean) => {
+    const words = holds ? null : wentWords(what, sessionName(s!), held);
+    told.current = { what, held };
+    if (words) ui.went(words.title, words.body, key); else ui.unsay(key);
+  };
   useLayoutEffect(() => {
-    const gone = was.current.id === s?.id && was.current.live && !live;
-    was.current = { id: s?.id, live };
+    const before = was.current;
+    if (before.id !== s?.id) setLeft(false);
     // For this page alone: what the next one starts from is the owner's word.
-    if (gone && over) { onGone?.(); setAt({ id: s?.id, open: false }); }
+    else if (before.live && !live && over) { setAt({ id: s?.id, open: false }); setLeft(true); say(before.held || (stands() && told.current.held)); }
+    else if (!before.live && live && left && one) { setAt({ id: s?.id, open: true }); setLeft(false); }
   }, [s?.id, live]);
-  return { open, offered: !!s?.browser && (open || live), over, setOne, show: (o) => { setAt({ id: s?.id, open: o }); setLast(o); }, wide, setWide };
+  useLayoutEffect(() => { was.current = { id: s?.id, live, held: holds }; });
+  // The toast says what is so for as long as it stands, whatever the owner is at by then: the browser is there again, or theirs again, or its session ended (one that is
+  // stopped loses its browser a moment before that). It goes with the page, which alone knows.
+  useLayoutEffect(() => { if ((holds || what !== told.current.what) && stands()) say(told.current.held); }, [what, holds]);
+  useEffect(() => () => ui.unsay(key), [key]);
+  // Whatever the owner presses, types, scrolls or goes to since is what they are at: nothing comes over that.
+  useEffect(() => {
+    if (!left) return;
+    const done = () => setLeft(false), t = setTimeout(done, BACK_MS);
+    for (const act of ACTS) window.addEventListener(act, done, true);
+    return () => { clearTimeout(t); for (const act of ACTS) window.removeEventListener(act, done, true); };
+  }, [left]);
+  // Read as it is drawn: what has the keys is gone from the page before any effect runs.
+  const had = !live && !!document.activeElement?.closest('.bv, .view-browser, .bv-chip'), owed = useRef(false);
+  useLayoutEffect(() => {
+    const none = () => (document.activeElement ?? document.body) === document.body;
+    if (had) owed.current = true;
+    if (owed.current && none()) goOn?.();
+    // Still none: what they go on from is under the browser until the next drawing.
+    if (!none() || live) owed.current = false;
+  });
+  const put = (o: boolean) => { setAt({ id: s?.id, open: o }); setLeft(false); };
+  return { open, offered: !!s?.browser && (open || live), over, setOne, show: (o) => { put(o); setLast(o); }, leave: () => { if (over) put(false); }, wide, setWide };
 }
 
 /** A dot that moves while a browser is open, in the place of the globe. */

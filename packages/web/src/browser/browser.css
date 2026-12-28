@@ -85,7 +85,7 @@
   .session-main.with-browser > .bv { min-height: 0; }
   .session-main.with-browser .bv-stage { flex: 1; min-height: 0; aspect-ratio: auto; max-height: none; align-items: start; }
   /* Both are in sight: the page's switch has no word for the browser. */
-  .view-switch.no-chat, .view-switch > .view-browser { display: none; }
+  .view-place.no-chat, .view-switch > .view-browser { display: none; }
 }
 @container panel (max-width: 900px) {
   /* One at a time: the picture in the place of the conversation or the terminal, over the keys and the prompt box, which stay. */

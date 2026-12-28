@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import { views } from '../data/index.ts';
 import { answered, draw, frames, happens, hub, newPage } from '../page.testkit.ts';
-import { BROWSING, fleetOf, HOLD, key, laidOut, Page, picture, pointer, session, socketOf } from './view.testkit.ts';
+import { BROWSING, fleetOf, HOLD, key, laidOut, Page, picture, pointer, session, socketOf, takeOver, handBack } from './view.testkit.ts';
 
 beforeEach(newPage);
 
@@ -19,7 +19,7 @@ test('W-2 AC-3: under a finger a tap is a click and a drag scrolls, and a line u
     await laidOut(p);
     await act(async () => { views.frame(picture(1)); });
     assert.equal(p.text('view-type'), null, 'no line before it is held');
-    await p.tap('view-take-over'); await answered();
+    await takeOver(p);
     const finger = (x: number, y: number) => pointer(x, y, { pointerType: 'touch' });
     await p.fire('view-canvas', 'onPointerDown', finger(320, 100));
     await p.fire('view-canvas', 'onPointerUp', finger(320, 100));
@@ -169,7 +169,7 @@ test('W-2 AC-3: while the owner drives on a phone two fingers still hold the pic
     await act(async () => { views.frame(picture(1)); });
     const { taken } = await listening(p);
     assert.equal(taken(), 0);
-    await p.tap('view-take-over'); await answered();
+    await takeOver(p);
     assert.equal(taken(), 1, 'a finger\'s moves on a picture the owner drives are the page\'s own, at its own size too');
     await on('Down', 1, 160, 200); await on('Down', 2, 480, 200); await on('Move', 2, 800, 200);
     assert.equal(stands(), 'translate(-25%, -50%) scale(2)');
@@ -218,7 +218,7 @@ test('W-2 AC-3: while the owner drives a finger on the picture is the page\'s on
   try {
     await laidOut(p);
     await act(async () => { views.frame(picture(1)); });
-    await p.tap('view-take-over'); await answered();
+    await takeOver(p);
     // A pinch that missed: one finger went down on Fleet's bar, a few px over the picture, and then one on the picture,
     // which the browser does not call the first of its touch. Lifted at once, or dragged: nothing for the page.
     await on('Down', 2, 320, 200, OWN, NOT_FIRST); await on('Up', 2, 320, 200);
@@ -236,21 +236,21 @@ test('W-2 AC-3: while the owner drives a finger on the picture is the page\'s on
 
     // The hold ends under a finger (handed back with the other hand, or the hub took it): the drag it began scrolls nothing after, nor does its lifting click.
     await on('Down', 1, 320, 300);
-    await p.tap('view-hand-back'); await answered();
+    await handBack(p);
     await on('Move', 1, 320, 250); await on('Up', 1, 320, 250);
     await frames(1);
     assert.equal(inputs().length, 3);
     // And it left nothing behind: a finger that is down as the next hold begins is not taken for one that came 100 px from where that drag began.
     await on('Down', 1, 320, 200);
-    await p.tap('view-take-over'); await answered();
+    await takeOver(p);
     await on('Move', 1, 322, 202); await on('Move', 1, 320, 140); await on('Up', 1, 320, 140);
     await frames(1);
     assert.equal(inputs().length, 3, 'a finger that was down before the hold is not the page\'s in it');
     // Nor does a finger the browser took away under a hold (a call came) leave anything for the next.
     await on('Down', 1, 320, 300); await on('Cancel', 1, 320, 300);
-    await p.tap('view-hand-back'); await answered();
+    await handBack(p);
     await on('Down', 1, 320, 200);
-    await p.tap('view-take-over'); await answered();
+    await takeOver(p);
     await on('Move', 1, 322, 202); await on('Move', 1, 320, 140); await on('Up', 1, 320, 140);
     await frames(1);
     assert.equal(inputs().length, 3);
@@ -259,9 +259,9 @@ test('W-2 AC-3: while the owner drives a finger on the picture is the page\'s on
     await on('Down', 1, 320, 300); await on('Move', 1, 320, 270);
     await frames(1);
     assert.deepEqual(inputs().slice(3).map((ev) => ev.k), ['wheel']);
-    await p.tap('view-hand-back'); await answered();
+    await handBack(p);
     await on('Move', 1, 320, 180);
-    await p.tap('view-take-over'); await answered();
+    await takeOver(p);
     await on('Move', 1, 320, 178); await on('Up', 1, 320, 178);
     await frames(1);
     assert.equal(inputs().length, 4, 'nothing of what the finger passed meanwhile');
@@ -270,14 +270,14 @@ test('W-2 AC-3: while the owner drives a finger on the picture is the page\'s on
     // hold that begins and ends under that finger, and does not jump by what the finger passed in it.
     const stands = () => (p.props('view-canvas').style as { transform?: string } | undefined)?.transform ?? null;
     await p.tap('view-zoom');
-    await p.tap('view-hand-back'); await answered();
+    await handBack(p);
     let drawn = drawnAt(2.5, -0.75, -0.75);
     await on('Down', 1, 320, 200, drawn); await on('Move', 1, 360, 200, drawn);
     assert.equal(stands(), 'translate(-68.75%, -75%) scale(2.5)');
     drawn = drawnAt(2.5, -0.6875, -0.75);
-    await p.tap('view-take-over'); await answered();
+    await takeOver(p);
     await on('Move', 1, 500, 200, drawn);
-    await p.tap('view-hand-back'); await answered();
+    await handBack(p);
     await on('Move', 1, 502, 200, drawn); await on('Up', 1, 502, 200, drawn);
     await frames(1);
     assert.equal(stands(), 'translate(-68.75%, -75%) scale(2.5)');
