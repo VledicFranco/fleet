@@ -147,6 +147,7 @@ test('on the canvas and at a session, who has just sent something writes on ther
   await line(page).fill('sleep 600000');
   await page.keyboard.press('Enter');
   await settled('busy');
+  await expect(page.getByTestId('lys-stop'), 'the page knows it too: Esc stops what it shows').toBeVisible();
   await page.keyboard.press('Escape');
   await settled();
   await page.keyboard.type('do this');
