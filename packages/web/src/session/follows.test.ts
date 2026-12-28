@@ -1,0 +1,96 @@
+// Who stands at the foot of what Claude writes follows it, and who does not has «New» as soon as something new is below (UX.md, «A session's page is a conversation»).
+import { beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { draw, newPage, wait, type Drawn } from '../page.testkit.ts';
+import { answer, box, did, goes, laid, long, of, scrolled, scrolls, stands, writing } from './chat.testkit.ts';
+import type { Turn } from './turns.ts';
+
+beforeEach(() => newPage());
+
+const steps: Turn = { ...did, id: 9 }, says = (lines: number, more: object = {}): Turn => ({ kind: 'says', id: 10.001, at: '', text: writing('it begins', lines), live: true, ...more });
+const at = (...turns: Turn[]) => of([long(8), steps, ...turns]);
+/** At the foot of what is written, in a view of 100. */
+async function foot(): Promise<Drawn> {
+  const p = await draw(at(says(12)));
+  await p.lay('chat', scrolls(100));
+  await wait(1000);
+  await goes(p, box(p).scrollHeight - 100);
+  return p;
+}
+const end = (p: Drawn) => box(p).scrollHeight - 100 - box(p).scrollTop;
+const grows = async (p: Drawn, ...turns: Turn[]) => { await p.show(at(...turns)); await laid(p); };
+/** A press on it: what it is on says whether it opens anything. */
+const press = (p: Drawn, on: unknown) => p.fire('chat', 'onClick', { target: on });
+const summary = (p: Drawn) => (p.node('chat-steps') as { children: unknown[] }).children[0], paragraph = (p: Drawn) => box(p).all().find((n) => n.textContent === 'line 11');
+
+test('a tap on plain words does not end the following', async () => {
+  const p = await foot();
+  await press(p, paragraph(p));
+  await grows(p, says(20));
+  assert.deepEqual([end(p), p.text('chat-new')], [0, null]);
+  await grows(p, says(28));
+  assert.deepEqual([end(p), p.text('chat-new')], [0, null]);
+  await p.close();
+});
+
+test('a row they open at the foot is read from its beginning: nothing of that is new, and what Claude writes on is, as soon as it is there; «New» leads to its end, where they follow again', async () => {
+  const p = await foot(), top = box(p).scrollTop;
+  await press(p, summary(p));
+  await p.lay('chat-steps', { clientHeight: 400 });
+  assert.deepEqual([box(p).scrollTop, p.text('chat-new')], [top, null], 'the row alone');
+  await grows(p, says(13));
+  assert.deepEqual([box(p).scrollTop, p.text('chat-new') !== null], [top, true]);
+  await p.tap('chat-new');
+  await scrolled(p);
+  await wait(1000);
+  assert.deepEqual([end(p), p.text('chat-new')], [0, null]);
+  await grows(p, says(20));
+  assert.deepEqual([end(p), p.text('chat-new')], [0, null]);
+  await p.close();
+});
+
+test('who went part-way up in what is written stays, and has «New» as soon as more of it is there; at its first line too, where «New» led them', async () => {
+  const p = await foot(), top = box(p).scrollTop - 200;
+  await goes(p, top);
+  assert.equal(p.text('chat-new'), null, 'nothing came yet');
+  await grows(p, says(13));
+  assert.deepEqual([box(p).scrollTop, p.text('chat-new') !== null], [top, true]);
+  await p.tap('chat-new');
+  assert.equal(end(p), 0);
+  await p.close();
+
+  const q = await draw(at());
+  await q.lay('chat', scrolls(100));
+  await wait(1000);
+  await goes(q, 0);
+  await grows(q, says(12));
+  await q.tap('chat-new');
+  await scrolled(q);
+  await wait(1000);
+  const first = stands(q, 'it begins');
+  assert.ok(first >= 0 && first < 100, 'at its first line');
+  assert.equal(q.text('chat-new'), null);
+  await grows(q, says(20));
+  assert.deepEqual([stands(q, 'it begins'), q.text('chat-new') !== null], [first, true]);
+  await q.close();
+});
+
+test('who reads further up has «New» to the first line of what is written, however much of it comes; and what grows in sight is not new', async () => {
+  const p = await draw(at());
+  await p.lay('chat', scrolls(100));
+  await wait(1000);
+  await goes(p, 0);
+  await grows(p, says(1));
+  await grows(p, says(20));
+  await p.tap('chat-new');
+  assert.ok(stands(p, 'it begins') >= 0 && stands(p, 'it begins') < 100, String(stands(p, 'it begins')));
+  await p.close();
+  const q = await draw(of([answer(8), says(1)]));
+  await q.lay('chat', scrolls(1000));
+  await wait(1000);
+  await press(q, { closest: () => ({}) });
+  await q.show(of([answer(8), says(3)]));
+  await laid(q);
+  assert.equal(q.text('chat-new'), null);
+  await q.close();
+});

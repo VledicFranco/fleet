@@ -165,7 +165,7 @@ function useSends(id: string): number {
 
 export function Chat({ s, online, talk: { turns, load, more, again }, drawn = true, onAsked }: { s: SessionInfo; /** Its computer is there. */ online: boolean; talk: Talk; /** Not while its session's browser stands in its place (browser.css). */ drawn?: boolean; /** To what it asks, over the conversation. */ onAsked: () => void }) {
   const lost = useLost() !== null, live = online && !lost, last = turns.at(-1), now = atNow(s, last), shown = s.state === 'exited' || live ? now : null;
-  const lines = useMemo(() => turns.map((t) => ({ id: t.id, of: messageOf(t), kind: t.kind === 'answer' ? 'her' as const : t.kind === 'steps' || t.kind === 'report' ? 'act' as const : t.kind === 'told' ? 'you' as const : t.kind })), [turns]);
+  const lines = useMemo(() => turns.map((t) => ({ id: t.id, of: messageOf(t), kind: t.kind === 'answer' ? 'her' as const : t.kind === 'steps' || t.kind === 'report' ? 'act' as const : t.kind === 'told' ? 'you' as const : t.kind, letters: t.kind === 'says' && isWritten(t) ? t.text.length : undefined })), [turns]);
   const said = turns.findLast((t) => t.kind === 'answer' || t.kind === 'told' || t.kind === 'report' || t.kind === 'says'), turn = turns.findLastIndex((t) => t.kind !== 'steps' && t.kind !== 'says');
   const reading = useReading(lines, load, said?.kind === 'answer' ? said.id : null, useSends(s.id), `${shown ?? ''}`, drawn);
   // What was said before is not read out as it loads: only what comes after.

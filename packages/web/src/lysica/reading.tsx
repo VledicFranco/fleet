@@ -7,8 +7,9 @@ import type { HistoryLoad } from './her.ts';
 
 /** What reading needs to know of a line: an answer (`her`) is gone to, a step (`act`) and the reader's own words (`you`) are no news, and any other is told. Words that are still
  *  written (`says`) are followed at their end like any growth; who reads further up is led to the first of them, and once they are done to their end. `given`: an answer that only the hub gave (chat.ts).
- *  `of`: the message it is, by which it is known again where its `id` is another once more is known of what came before it (session/turns.ts). */
-export interface ReadLine { id: number; kind: ThreadItem['kind'] | 'says'; given?: true; of?: string }
+ *  `of`: the message it is, by which it is known again where its `id` is another once more is known of what came before it (session/turns.ts). `letters`: how much is there of what is written just now. */
+export interface ReadLine { id: number; kind: ThreadItem['kind'] | 'says'; given?: true; of?: string; letters?: number }
+type Lines = ReadonlyMap<number, ReadLine>;
 
 const isHers = (i: ReadLine): boolean => i.kind === 'her' || i.kind === 'says';
 
@@ -54,7 +55,7 @@ interface Stands { e: HTMLElement; y: number }
 export function useReading(items: readonly ReadLine[], history: HistoryLoad, answer: number | null, mine: number, rest: string, drawn: boolean, hers?: Hers) {
   const none = useRef(0), { unread, shown } = hers ?? { unread: ALL_READ, shown: none };
   const box = useRef<HTMLDivElement>(null), lines = useRef<HTMLDivElement>(null), at = useRef(new Map<number, HTMLElement>());
-  const was = useRef<{ history: HistoryLoad; ids: ReadonlySet<number>; given: ReadonlySet<number>; /** Of these, what was still being written. */ says: ReadonlySet<number>; of: ReadonlyMap<string, number>; mine: number; height: number; view: number } | null>(null);
+  const was = useRef<{ history: HistoryLoad; lines: Lines; mine: number; height: number; view: number } | null>(null);
   /** Before what comes is drawn: how far it was scrolled, whether that is its end, and what was in view, each with where it stood, what is being read first. `at`: the reply the page put them at, for as long
    *  as they stand there (hers alone). `given`: the first line there that only the hub gave (chat.ts, `given`), at least half of it in view. */
   const seen = useRef<{ top: number; end: boolean; at: number | null; given: Stands | null; lines: Stands[] } | null>(null);
@@ -65,8 +66,8 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   const stood = useRef<{ to: number | null; top: number } | null>(null);
   const frame = useRef(0), [fresh, setFresh] = useState<Fresh | null>(null);
   /** Where it stands, as last looked at while it was drawn (a box that is not says 0), and, while it is not, where it was left: `news`, she answered or the
-   *  owner sent something meanwhile, or it was never drawn yet; `sent`, of these what they sent came last; `late`, her earlier conversation came, or did not; `at`, `given` and `lines`, what was in view then (`seen`), for what comes in above meanwhile; `ids`, all that was there. */
-  const stand = useRef({ top: 0, end: true }), away = useRef<{ top: number; end: boolean; news: boolean; sent: boolean; late: boolean; at: number | null; given: Stands | null; lines: Stands[]; ids: ReadonlySet<number> } | null>(null);
+   *  owner sent something meanwhile, or it was never drawn yet; `sent`, of these what they sent came last; `late`, her earlier conversation came, or did not; `at`, `given` and `lines`, what was in view then (`seen`), for what comes in above meanwhile; `had`, all that was there. */
+  const stand = useRef({ top: 0, end: true }), away = useRef<{ top: number; end: boolean; news: boolean; sent: boolean; late: boolean; at: number | null; given: Stands | null; lines: Stands[]; had: Lines } | null>(null);
   /** What was unread as it was last drawn, and that was known: the reader could go to it then, and did not. */
   const known = useRef<{ to: number | null; all: readonly number[] }>({ to: null, all: [] });
   /** Whether what it is to open at was not. */
@@ -97,11 +98,12 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   const reached = (f: Fresh, from: number): boolean | null => { const up = f.above ? at.current.get(f.to!) : undefined; return up ? up.offsetTop - box.current!.offsetTop >= from : null; };
   /** A line whose `id` is another now is the line it was: what is known of it goes on for it, and it is not one that came. */
   const renamed = () => {
-    const then = was.current, ids = new Map(items.flatMap((i) => { const old = i.of ? then?.of.get(i.of) : undefined; return old === undefined || old === i.id ? [] : [[old, i.id] as const]; }));
+    const then = was.current, old = new Map([...then?.lines.values() ?? []].map((i) => [i.of, i.id]));
+    const ids = new Map(items.flatMap((i) => { const id = i.of ? old.get(i.of) : undefined; return id === undefined || id === i.id ? [] : [[id, i.id] as const]; }));
     if (!then || !ids.size) return;
-    const as = (id: number): number => ids.get(id) ?? id, all = (x: ReadonlySet<number>) => new Set([...x].map(as)), to = <T extends { to: number | null }>(x: T | null): T | null => (x && x.to !== null ? { ...x, to: as(x.to) } : x);
-    was.current = { ...then, ids: all(then.ids), says: all(then.says) };
-    if (away.current) away.current.ids = all(away.current.ids);
+    const as = (id: number): number => ids.get(id) ?? id, all = (x: Lines): Lines => new Map([...x.values()].map((i) => [as(i.id), { ...i, id: as(i.id) }])), to = <T extends { to: number | null }>(x: T | null): T | null => (x && x.to !== null ? { ...x, to: as(x.to) } : x);
+    was.current = { ...then, lines: all(then.lines) };
+    if (away.current) away.current.had = all(away.current.had);
     glide.current = to(glide.current);
     stood.current = to(stood.current);
     setFresh(to);
@@ -133,7 +135,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   /** Whether it is not drawn just now: a move of the page's own ends there. */
   const gone = (): boolean => {
     if (live.current.drawn) return false;
-    if (!away.current) { const { at, given, lines } = seen.current ?? { at: null, given: null, lines: [] }; away.current = { ...stand.current, news: false, sent: false, late: false, at, given, lines, ids: was.current?.ids ?? new Set() }; glide.current = null; cancelAnimationFrame(frame.current); }
+    if (!away.current) { const { at, given, lines } = seen.current ?? { at: null, given: null, lines: [] }; away.current = { ...stand.current, news: false, sent: false, late: false, at, given, lines, had: was.current?.lines ?? new Map() }; glide.current = null; cancelAnimationFrame(frame.current); }
     return true;
   };
   const back = () => {
@@ -157,18 +159,33 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   const givenTo = (from: { end: boolean; given: Stands | null; late: boolean }): Stands | null => (from.late || !from.end ? from.given : null);
   /** How far down the first of these that is still there has gone since. */
   const movedBy = (all: readonly (Stands | null)[]): number => { const line = all.find((l) => l?.e.parentElement === lines.current); return line ? line.e.offsetTop - box.current!.offsetTop - line.y : 0; };
+  const drawnNow = (): Lines => new Map(items.map((i) => [i.id, i])), isAbove = (i: ReadLine, top: number) => at.current.get(i.id)!.offsetTop - box.current!.offsetTop < top;
+  /** Something came that is not seen with `top` over the view: `i`, or with none it is at the end. What led to a line of a turn that goes on in one of `on`, which begins above them, leads to its end from here on: they
+   *  came from there, or went by it. (One of an earlier turn, which they may never have seen, stays.) */
+  const unseen = (i: ReadLine | undefined, top: number, on: readonly ReadLine[]) => {
+    const over = ({ to }: Fresh) => to !== null && on.some((d) => to <= d.id && isAbove(d, top) && items.every((i) => i.id < to || i.id >= d.id || i.kind === 'says' || i.kind === 'act'));
+    const next = { to: i?.id ?? null, hers: i !== undefined && isHers(i), above: i !== undefined && isAbove(i, top) };
+    // (A browser tells of a scroll a frame later: what they are back up at by now is seen, or it would stand for this one and be gone with that.)
+    setFresh((f) => (f && !reached(f, top) && !over(f) && first(f, next) ? f : next));
+  };
   const grew = useRef(() => undefined as void);
   grew.current = () => {
     if (gone()) return;
     if (away.current) { back(); return; }
     const b = box.current!, then = was.current, held = stood.current;
     if (!then || (then.height === b.scrollHeight && then.view === b.clientHeight)) return;
-    was.current = { ...then, height: b.scrollHeight, view: b.clientHeight };
-    if (!held) return;
-    if (moving()) go(glide.current!.to);
+    const more = items.filter((i) => i.letters !== undefined && i.letters > (then.lines.get(i.id)?.letters ?? Infinity));
+    was.current = { ...then, lines: drawnNow(), height: b.scrollHeight, view: b.clientHeight };
+    if (!held) { /* they read what they opened */ }
+    else if (moving()) go(glide.current!.to);
     // Where it was, or at the first line it went to, where that is now: for a picture above it the browser goes along by itself.
     else if (Math.abs(b.scrollTop - held.top) <= 2 || (place(held.to) < place(null) && Math.abs(b.scrollTop - place(held.to)) <= 2)) go(held.to, true);
     else if (then.height - b.scrollTop - then.view <= NEAR_PX) go(null, true);
+    // More of what is written, and they do not go along with it: what is under the view is new.
+    const under = b.scrollHeight - b.scrollTop - b.clientHeight;
+    if (!more.length || moving()?.to === null || under <= 2) return;
+    unseen(undefined, b.scrollTop, more);
+    if (!moving()) stand.current = { top: b.scrollTop, end: under <= NEAR_PX };
   };
   useEffect(() => {
     const watch = new ResizeObserver(() => grew.current());
@@ -181,7 +198,7 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     const b = box.current!, top = b.scrollTop, all = [...at.current].map(([id, e]) => ({ id, e, y: e.offsetTop - b.offsetTop })).sort((x, y) => x.y - y.y);
     const last = (down: number) => Math.max(0, all.findLastIndex(({ y }) => y <= top + down));
     const end = was.current !== null && was.current.height - top - was.current.view <= NEAR_PX, read = last(end ? b.clientHeight : b.clientHeight / 3);
-    const given = all.find(({ id, e, y }) => was.current?.given.has(id) && y + e.getBoundingClientRect().height / 2 >= top && y < top + b.clientHeight) ?? null;
+    const given = all.find(({ id, e, y }) => was.current?.lines.get(id)?.given && y + e.getBoundingClientRect().height / 2 >= top && y < top + b.clientHeight) ?? null;
     if (!moving() && b.clientHeight) stand.current = { top, end }; // where it is left if this folds it: the browser may not have told
     seen.current = { top, end, at: hers && put(top) ? stood.current?.to ?? null : null, given, lines: [...all.slice(read, last(b.clientHeight) + 1), ...all.slice(last(0), read).reverse()] };
   };
@@ -192,22 +209,22 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     renamed();
     const folded = gone(), b = box.current!, then = was.current, from = seen.current ?? { top: b.scrollTop, end: false, at: null, given: null, lines: [] };
     seen.current = null;
-    const came = then ? items.filter((i) => !then.ids.has(i.id)) : [];
+    const came = then ? items.filter((i) => !then.lines.has(i.id)) : [];
     // What the hub greeted with is read already while her earlier conversation is on its way: that this comes, does not, or is asked for once more moves only who is at the end.
     const stage = then && then.history !== 'loading' && history !== 'loaded' ? then.history : history, late = then !== null && then.history !== stage;
     // Older than all that was there of this page's own log is her earlier conversation, and no news. What the hub alone gave says nothing of that; with nothing else there, it is all that comes now.
-    const own = [...(then?.ids ?? [])].filter((id) => !then!.given.has(id)), oldest = own.length ? Math.min(...own) : late ? Infinity : 0;
+    const own = [...then?.lines.values() ?? []].filter((i) => !i.given).map((i) => i.id), oldest = own.length ? Math.min(...own) : late ? Infinity : 0;
     // Her first answer that is newer than all that was there: what comes in above is never gone to.
-    const last = Math.max(0, ...(then?.ids ?? [])), now = came.find((i) => i.kind === 'her' && i.id > Math.max(last, oldest))?.id ?? null;
+    const last = Math.max(0, ...then?.lines.keys() ?? []), now = came.find((i) => i.kind === 'her' && i.id > Math.max(last, oldest))?.id ?? null;
     const sends = mine > (then?.mine ?? shown.current);
     /** What was being written and is done now: its end came just now. */
-    const done = items.filter((i) => i.kind === 'her' && then?.says.has(i.id));
-    const drew = (height: number, view: number) => { was.current = { history: stage, ids: new Set(items.map((i) => i.id)), given: new Set(items.filter((i) => i.given).map((i) => i.id)), says: new Set(items.filter((i) => i.kind === 'says').map((i) => i.id)), of: new Map(items.flatMap((i) => (i.of ? [[i.of, i.id]] : []))), mine: Math.max(mine, then?.mine ?? 0), height, view }; };
+    const done = items.filter((i) => i.kind === 'her' && then?.lines.get(i.id)?.kind === 'says');
+    const drew = (height: number, view: number) => { was.current = { history: stage, lines: drawnNow(), mine: Math.max(mine, then?.mine ?? 0), height, view }; };
     if (away.current) {
       // Not drawn, or drawn again with this very change: what came is for when it is back.
       // (An answer that was seen being written only while it was not drawn is a new one too.)
-      const { ids } = away.current, answered = now !== null || done.some((i) => !ids.has(i.id));
-      if (!then?.ids.size || answered || sends) away.current.news = true;
+      const { had } = away.current, answered = now !== null || done.some((i) => !had.has(i.id));
+      if (!then?.lines.size || answered || sends) away.current.news = true;
       if (answered || sends) away.current.sent = !answered;
       away.current.late ||= late;
       drew(then?.height ?? 0, then?.view ?? 0);
@@ -222,17 +239,9 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     }
     setFresh((f) => (f && f.to !== null && !at.current.has(f.to) ? null : f)); // it is there no more (an older log of the hub's)
     const told = came.filter((i) => i.kind !== 'act' && i.kind !== 'you' && i.id > oldest);
-    const isAbove = (i: ReadLine, top: number) => at.current.get(i.id)!.offsetTop - b.offsetTop < top;
-    /** What led to a line of the turn that is done now, whose answer begins above them, leads to its end from here on: they came from there, or went by it. (One of an earlier turn, which they may never have seen, stays.) */
-    const over = ({ to }: Fresh, top: number) => to !== null && done.some((d) => to <= d.id && isAbove(d, top) && items.every((i) => i.id < to || i.id >= d.id || i.kind === 'says' || i.kind === 'act'));
-    const unseen = (i: ReadLine | undefined, top: number) => {
-      const next = { to: i?.id ?? null, hers: i !== undefined && isHers(i), above: i !== undefined && isAbove(i, top) };
-      // (A browser tells of a scroll a frame later: what they are back up at by now is seen, or it would stand for this one and be gone with that.)
-      setFresh((f) => (f && !reached(f, top) && !over(f, top) && first(f, next) ? f : next));
-    };
     if (sends || (then && came.some((i) => i.id > last) && stage !== 'loading' && then.history === stage)) opening.current = false;
     if (items.length === 0 && mine === 0) { /* what an empty one says is read from its beginning */ }
-    else if (!then || (late && (!then.ids.size || (opening.current && (isNew() || (owed.current === null && !under)))))) { if (opening.current) opens(stage); else go(answer, true); }
+    else if (!then || (late && (!then.lines.size || (opening.current && (isNew() || (owed.current === null && !under)))))) { if (opening.current) opens(stage); else go(answer, true); }
     else if (late && !under && from.end && held === null && !given) go(answer, true);
     else if (sends) go(null);
     else if (under || (from.end && !late)) {
@@ -241,10 +250,10 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
       const kept = under && !under.there && under.to !== null && at.current.has(under.to) ? under.to : null;
       go(kept ?? now ?? under?.to ?? null);
       const { top } = stood.current!, untold = told.filter((i) => isAbove(i, top) || (kept !== null && i.id > kept));
-      if (untold.length) unseen(untold.find(isHers) ?? untold.find((i) => isAbove(i, top)), top);
+      if (untold.length) unseen(untold.find(isHers) ?? untold.find((i) => isAbove(i, top)), top, done);
     } else {
       if (held !== null) stays(held, stage);
-      if (told.length || done.length) unseen(told.find(isHers) ?? told.find((i) => isAbove(i, b.scrollTop)), b.scrollTop);
+      if (told.length || done.length) unseen(told.find(isHers) ?? told.find((i) => isAbove(i, b.scrollTop)), b.scrollTop, done);
     }
     drew(b.scrollHeight, b.clientHeight);
   }, [key]);
@@ -265,8 +274,8 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
     line: (id: number) => at.current.get(id), passes: () => (glide.current !== null && !glide.current.there) || (!was.current?.view && box.current!.clientHeight > 0),
     /** The reader's own hand ends a move that is under way. */
     hold: () => { glide.current = null; opening.current = false; },
-    /** A note the reader opens grows under their finger: they read it from its beginning. */
-    pressed: () => { glide.current = stood.current = null; opening.current = false; },
+    /** A note or a row the reader opens grows under their finger: they read it from its beginning. A tap on anything else lets go of nothing. */
+    pressed: (e: { target: EventTarget }) => { glide.current = null; opening.current = false; if ((e.target as Element).closest('summary, button')) stood.current = null; },
     scrolled: () => {
       const b = box.current!, end = b.scrollHeight - b.scrollTop - b.clientHeight <= NEAR_PX;
       if (!live.current.drawn) return;

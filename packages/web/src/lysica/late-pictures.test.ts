@@ -30,7 +30,10 @@ test('what comes after the words, a sticker or a picture, moves nobody from wher
   assert.deepEqual(went.splice(0), [], 'read further up, it stays');
   await lay({ scrollTop: 800 });
   await p.fire('lys-thread', 'onScroll');
-  await p.fire('lys-thread', 'onClick');
+  await p.fire('lys-thread', 'onClick', { target: { closest: () => null } });
+  await lay({ scrollHeight: 1300 });
+  assert.deepEqual(went.splice(0), [900], 'a tap on plain words lets go of nothing');
+  await p.fire('lys-thread', 'onClick', { target: { closest: (what: string) => (what.includes('summary') ? {} : null) } });
   await lay({ scrollHeight: 1400 });
   assert.deepEqual(went.splice(0), [], 'a note that was opened is read from its beginning');
   await lay({ scrollTop: 1000 });
