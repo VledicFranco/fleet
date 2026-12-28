@@ -69,15 +69,15 @@ test('the terminal is what opens for a login and for Lysica\'s own session, with
   await p.close();
 });
 
-test('once the page is open it never changes by itself: a question for the terminal is said in the chat, with a button that takes no press meant for what stood there', async () => {
+test('once the page is open it never changes by itself: a question for the terminal is said over the chat, with a button that takes no press meant for what stood there', async () => {
   const p = await open(session({ state: 'busy' }));
   assert.equal(p.text('chat-now'), 'Claude is working…');
   await socket.says({ t: 'session', session: session({ state: 'gate', gate: 'other' }) });
-  assert.deepEqual([shown(p), p.text('chat-asks') !== null], ['chat', true]);
-  await p.tap('chat-open-terminal');
+  assert.deepEqual([shown(p), p.text('gate-terminal') !== null], ['chat', true]);
+  await p.tap('gate-terminal');
   assert.equal(shown(p), 'chat', 'it came this moment');
   await wait(1100);
-  await p.tap('chat-open-terminal');
+  await p.tap('gate-terminal');
   assert.equal(shown(p), 'terminal');
   await socket.says({ t: 'session', session: session() });
   assert.equal(shown(p), 'terminal', 'answered, it stays');
@@ -138,7 +138,7 @@ test('a question with answers of its own is one for the terminal, though it come
   assert.deepEqual([shown(p), p.text('view-chat') !== null], ['terminal', true]);
   await p.tap('view-chat');
   await answered();
-  assert.deepEqual([p.text('chat-asks'), p.text('chat-now')], [null, 'It waits for your answer, above. Show it'], 'the question above says it');
+  assert.deepEqual([p.text('gate-terminal'), p.text('chat-now')], [null, 'It waits for your answer, above. Show it'], 'the question above says it');
   assert.match(p.text('permission-panel')!, /^ ?Claude asks you to choose/);
   await p.close();
   p = await open(session({ state: 'busy' }));
@@ -149,7 +149,7 @@ test('a question with answers of its own is one for the terminal, though it come
   assert.equal(shown(p), 'terminal');
   await p.close();
   p = await open(session(WRITES));
-  assert.deepEqual([shown(p), p.text('chat-asks'), p.text('chat-now')], ['chat', null, 'It waits for your answer, above. Show it']);
+  assert.deepEqual([shown(p), p.text('gate-terminal'), p.text('chat-now')], ['chat', null, 'It waits for your answer, above. Show it']);
   await p.close();
 });
 
@@ -270,6 +270,14 @@ test('where the page has room for one view its switch has the browser too: each 
   await wait(1100);
   await p.tap('perm-terminal');
   assert.deepEqual([views(p), watched(p), shown(p)], ['Chat | [Terminal] | Browser', false, 'terminal']);
+  // An offer of Claude Code's own as well, while the browser stands over the terminal.
+  await p.tap('view-browser');
+  await socket.says({ t: 'session', session: session({ ...WEB, state: 'gate', gate: 'other' }) });
+  assert.match(p.text('gate-banner')!, /Only its terminal can answer that/);
+  await wait(1100);
+  await p.tap('gate-terminal');
+  assert.deepEqual([views(p), watched(p)], ['Chat | [Terminal] | Browser', false]);
+  assert.equal(p.text('gate-terminal'), null, 'it stands under it now');
   await p.close();
   p = await open(session());
   assert.equal(views(p), '[Chat] | Terminal', 'a session without a browser has no word for one');

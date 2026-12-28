@@ -71,12 +71,12 @@ function Page({ s }: { s: SessionInfo }) {
           <div><ToneIcon tone="unknown" label="" /> <span className="grow min0"><b>{node?.name ?? 'Its computer'} is offline.</b> This is how it was.</span></div>
         </div>
       )}
-      <Asks s={s} online={online} node={node?.name ?? 'this computer'} account={account?.name ?? s.accountId} stuck={stuckOnUsage(s, fleet.accounts, fleet.sessions)} suggestions={suggestions} asks={asks} link={link} onTerminal={goToTerminal} />
+      <Asks s={s} online={online} node={node?.name ?? 'this computer'} account={account?.name ?? s.accountId} stuck={stuckOnUsage(s, fleet.accounts, fleet.sessions)} suggestions={suggestions} asks={asks} link={link} terminal={!chat && !pane.over} onTerminal={goToTerminal} />
       <FirstPrompt s={s} />
 
       <div className={`session-main${pane.open ? ` with-browser${pane.wide ? ' browser-wide' : ''}` : ''}`}>
         <div className="session-term">
-          {chat ? <Chat s={s} online={online} talk={talk} drawn={!pane.over} onTerminal={openTerminal} onAsked={() => top.current?.scrollIntoView({ block: 'start' })} />
+          {chat ? <Chat s={s} online={online} talk={talk} drawn={!pane.over} onAsked={() => top.current?.scrollIntoView({ block: 'start' })} />
             : <TerminalPane sessionId={s.id} cols={s.cols} rows={s.rows} title={`${baseName(s.cwd)} — ${sessionName(s)}`} ended={!live} onLogin={s.role === 'login' ? setLink : undefined} enterRef={enterTerminal} />}
           {(live || box) && (
             <div className="session-foot">

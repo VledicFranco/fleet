@@ -36,7 +36,6 @@
 .chat-now { font-size: 13px; }
 /* The question stands right over the conversation, in one column a swipe away. */
 .chat-now > .link-btn { display: none; color: var(--accent-2); font-size: inherit; }
-.chat-asks { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; background: rgba(242, 184, 75, .14); font-size: 13px; }
 .chat-new { position: absolute; right: 16px; bottom: 12px; background: rgb(52, 55, 72); }
 .chat-new:hover:not(:disabled) { background: rgb(64, 68, 88); }
 .session-term > .chat + .session-foot { margin-top: 12px; }
@@ -51,8 +50,9 @@
   .chat-lines { height: calc(100vh - 404px); height: calc(100dvh - 404px); overscroll-behavior: auto; }
   .session-term > .chat + .session-foot { margin-top: 0; }
   .chat-now > .link-btn { display: inline-flex; }
-  /* A question that comes in over it moves it down, and is not kept out of sight above for its sake: the browser would, for whoever had scrolled a little. */
-  .session-main:has(.chat) { overflow-anchor: none; }
+  /* A question that comes in over it moves it down, and is not kept out of sight above for its sake: the browser would, for whoever had scrolled a little.
+     The browser in its place is held where it is: a finger may be on it. */
+  .session-main:not(.with-browser):has(.chat) { overflow-anchor: none; }
 }
 @media (max-width: 700px) {
   .session-tools { position: relative; width: 100%; }

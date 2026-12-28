@@ -25,7 +25,7 @@ export function BrowserView({ session: s, onClose, wide, onWide }: {
   session: SessionInfo;
   /** Closes the view, where its place has a way to: that hands the browser back too. */
   onClose?: () => void;
-  /** Beside a terminal: whether the picture has the larger share, and the button that changes it. */
+  /** Beside a chat or a terminal: whether the picture has the larger share, and the button that changes it. */
   wide?: boolean; onWide?: (wide: boolean) => void;
 }) {
   const fleet = useFleet();
@@ -203,7 +203,7 @@ export function BrowserView({ session: s, onClose, wide, onWide }: {
             ? <button ref={back} className="btn btn-primary btn-small" onClick={() => void hold(false)} title={`${name} goes on in its browser`} data-testid="view-hand-back">Hand back</button>
             : <button className="btn btn-small" disabled={phase !== 'live' || lost} onClick={() => void hold(true)} title={`Click, type and scroll in it yourself. ${name} waits meanwhile.`} data-testid="view-take-over"><Icon name="target" size={14} /> Take over</button>}
           {canShare && !driving && <button className="btn btn-small btn-quiet bv-share" onClick={() => ui.open({ kind: 'new-session', nodeId: s.nodeId, join: target })} aria-label="Add an agent to this browser" title="Start another session that works in this same browser, with its tabs and logins" data-testid="view-add-agent"><Icon name="plus" size={14} /><span>Add an agent</span></button>}
-          {onWide && <button className="icon-btn bv-size" onClick={() => onWide(!wide)} aria-pressed={!!wide} aria-label={wide ? 'Give the terminal more room' : 'Give the browser more room'} title={wide ? 'Give the terminal more room' : 'Give the browser more room'} data-testid="view-size"><Icon name="fit" /></button>}
+          {onWide && <button className="icon-btn bv-size" onClick={() => onWide(!wide)} aria-pressed={!!wide} aria-label={wide ? 'Give the browser less room' : 'Give the browser more room'} title={wide ? 'Give the browser less room' : 'Give the browser more room'} data-testid="view-size"><Icon name="fit" /></button>}
           {onClose && <button className="icon-btn bv-close" onClick={onClose} aria-label="Close the browser" title={driving ? 'Hand back and close' : 'Close the browser'} data-testid="view-close"><Icon name="x" /></button>}
         </span>
       </header>

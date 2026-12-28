@@ -83,6 +83,16 @@ test('on a phone a question that comes while the browser stands there is in sigh
   await picture(page, 'asks-over-the-browser.png');
   await page.getByTestId('perm-1').click();
   await expect.poll(async () => (await fleet.session('shop')).lastMessage).toContain('Created prices.txt');
+  // Scrolled a little, with a finger on the picture: the next question comes in over it and moves it nowhere.
+  const top = async () => Math.round((await page.getByTestId('view-canvas').boundingBox())!.y);
+  await expect(page.locator('.permission'), 'an answered one stands a moment more').toHaveCount(0);
+  await page.locator('.panel-body').evaluate((e) => { e.scrollTop += document.querySelector('.session-main')!.getBoundingClientRect().top - e.getBoundingClientRect().top; });
+  const stood = await top();
+  await fleet.ok('POST', `/api/sessions/${s.id}/prompt`, { text: 'create file hours.txt' });
+  await expect(page.getByTestId('permission-panel')).toBeAttached();
+  expect(Math.abs((await top()) - stood), 'how far the picture moves').toBeLessThanOrEqual(1);
+  await fleet.ok('POST', `/api/sessions/${s.id}/answer`, { choice: 3 });
+  await expect(page.getByTestId('permission-panel')).toHaveCount(0);
   await page.getByTestId('view-browser').focus();
   await fleet.ok('DELETE', `/api/sessions/${s.id}`);
   await expect(page.getByTestId('view-browser')).toHaveCount(0);

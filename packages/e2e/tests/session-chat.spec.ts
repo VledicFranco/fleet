@@ -66,7 +66,7 @@ test('a question that only the terminal can answer: a page that is open says so,
   await open(page, s);
   await expect(page.getByTestId('chat-answer')).toContainText('Echo: hello');
   await prompt(s, '/cd /w/some-cloned-repo');
-  await expect(page.getByTestId('chat-asks')).toBeVisible();
+  await expect(page.getByTestId('gate-terminal')).toBeVisible();
   await expect(page.getByTestId('chat')).toBeVisible();
   await picture(page, 'only-the-terminal.png');
   const ctx = await browser.newContext(), then = await ctx.newPage();
@@ -74,8 +74,8 @@ test('a question that only the terminal can answer: a page that is open says so,
   await then.goto(`${fleet.url}/#/session/${s.id}`);
   await expect(then.locator('.term-pane')).toBeVisible();
   await ctx.close();
-  await expect(page.getByTestId('chat-open-terminal')).not.toHaveAttribute('aria-disabled', 'true');
-  await page.getByTestId('chat-open-terminal').click();
+  await expect(page.getByTestId('gate-terminal')).not.toHaveAttribute('aria-disabled', 'true');
+  await page.getByTestId('gate-terminal').click();
   await expectScreen(page, /some-cloned-repo/);
   await expect(page.getByTestId('view-terminal')).toBeFocused();
   await page.getByTestId('view-chat').click();
@@ -88,7 +88,7 @@ test('an offer of Claude Code\'s own over the prompt box: the session asks in it
   const s = await fleet.readyWorker('alpha', 'offered');
   await open(page, s);
   await prompt(s, 'hello then offer');
-  await expect(page.getByTestId('chat-asks')).toBeVisible();
+  await expect(page.getByTestId('gate-terminal')).toBeVisible();
   await expect(page.getByTestId('chat-answer')).toContainText('Echo: hello');
   expect([(await fleet.session('offered')).state, (await fleet.session('offered')).gate]).toEqual(['gate', 'other']);
   await expect(page.locator('[data-testid^="perm-"]')).toHaveCount(0);
@@ -105,7 +105,7 @@ test('an offer of Claude Code\'s own over the prompt box: the session asks in it
   await then.goto(`${fleet.url}/#/session/${s.id}`);
   await expect(then.locator('.term-pane')).toBeVisible();
   await ctx.close();
-  await page.getByTestId('chat-open-terminal').click();
+  await page.getByTestId('gate-terminal').click();
   await expectScreen(page, /❯ 1\. Yes/); // nothing of what was refused moved or took it
   await page.getByTestId('key-2').click();
   await expectScreen(page, /Took the offer: Not now/);

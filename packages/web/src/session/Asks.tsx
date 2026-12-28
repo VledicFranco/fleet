@@ -9,10 +9,10 @@ import { AskedHere } from '../decisions/index.ts';
 import { AnswerButton, asksItsFolder, CHOOSE_THERE, DISMISS, gateIcon, Icon, navigate, sessionPath, shortPath, TrustButton, useLost, useQuestion, useSteady, YES_MS, type Stuck } from '../kit/index.ts';
 import { LoginLink } from './LoginLink.tsx';
 
-export function Asks({ s, online, node, account, stuck, suggestions, asks, link: shown = null, onTerminal }: {
+export function Asks({ s, online, node, account, stuck, suggestions, asks, link: shown = null, terminal = true, onTerminal }: {
   s: SessionInfo; online: boolean; node: string; account: string; /** Out of usage, what helps while no other account can take it on; null while one can. */ stuck: Stuck | null;
   suggestions: Suggestion[]; /** Why nothing can be sent to it now. */ asks: string | null;
-  /** The page a login asks to open, as its terminal shows it. */ link?: string | null; /** To its terminal, where a question with answers of its own is answered. */ onTerminal: () => void;
+  /** The page a login asks to open, as its terminal shows it. */ link?: string | null; /** Its terminal is what stands under this, not its chat nor its browser. */ terminal?: boolean; /** To its terminal, where a question with answers of its own is answered. */ onTerminal: () => void;
 }) {
   const base = `/api/sessions/${encodeURIComponent(s.id)}`;
   const lost = useLost() !== null;
@@ -37,8 +37,9 @@ export function Asks({ s, online, node, account, stuck, suggestions, asks, link:
       {online && s.state === 'gate' && !asksItsFolder(s) && (
         <div ref={setup} className="banner banner-needs" data-testid="gate-banner">
           <div><Icon name={gateIcon(s)} /> <b className="grow min0">{s.role === 'login' ? 'Finish the login in the terminal below' : s.gate === 'trust' ? 'Claude Code asks whether to trust another folder' : s.gate === 'other' ? 'Claude Code asks something in its terminal' : 'Claude Code is waiting at a setup screen'}</b></div>
-          <div className="muted small">{link ? 'Open the page on any device, log in there, then paste the code it gives you here.' : s.gate === 'login' || s.role === 'login' ? 'Press Enter to pick the subscription login, open the link it shows on any device, then paste the code here.' : 'Answer it in the terminal: click into it and type, or use the keys under it.'}</div>
+          <div className="muted small">{link ? 'Open the page on any device, log in there, then paste the code it gives you here.' : !terminal ? 'Only its terminal can answer that.' : s.gate === 'login' || s.role === 'login' ? 'Press Enter to pick the subscription login, open the link it shows on any device, then paste the code here.' : 'Answer it in the terminal: click into it and type, or use the keys under it.'}</div>
           {link && <LoginLink href={link} />}
+          {!terminal && <div className="answers"><AnswerButton answers={`${s.id} ${s.gate}`} className="btn btn-primary" onClick={onTerminal} data-testid="gate-terminal"><Icon name="terminal" /> Open the terminal</AnswerButton></div>}
         </div>
       )}
       {online && (s.state === 'limited' || s.limitHit) && (
