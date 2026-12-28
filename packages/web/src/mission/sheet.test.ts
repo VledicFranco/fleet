@@ -95,19 +95,21 @@ test('the folded sheet tells what the question in it lacks; as another takes its
 });
 
 test('under a decision card on the folded sheet her words over her line give way first, for its answers and, where they ask, for its question, and what the card lacks is counted over the conversation as it is then: again as the card, or a note under the bar, comes or goes; an answered card moves nothing, and a question of another kind asks nothing of them', async () => {
-  let laid = 88, looked!: () => void;
-  const q = { is: ['.decision', '.decision-card'], need: 640 }, told: Array<number | null> = [], watched: unknown[] = [], notes = {}, fits: boolean[] = [];
-  const end = () => 844 - 14 - laid, button = { parentElement: null as unknown, getBoundingClientRect: () => ({ bottom: Math.max(80, end() - q.need) + q.need }) };
+  /** How high the page drew the conversation: at first with a line of her words, which has yet to give way. */
+  let drawn = 132, laid = drawn, looked!: () => void;
+  // 630 px, and under its lowest answer the question's own edge of 2 px and the list's of 8.
+  const q = { is: ['.decision', '.decision-card'], need: 630 }, told: Array<number | null> = [], watched: unknown[] = [], notes = {}, fits: boolean[] = [];
+  const end = () => 844 - 14 - laid, button = { parentElement: null as unknown, getBoundingClientRect: () => ({ bottom: Math.max(80, end() - 10 - q.need) + q.need }) };
   const card = { getAttribute: () => 'card-a', matches: (what: string) => q.is.includes(what) };
   /** Its words are what its answers and the rest leave of the sheet, 520 px, and the question ends 80 px under their beginning, over the 12 px that fade. Read on by 30 px it is that much higher. */
   const inWords = { scrollTop: 30, getBoundingClientRect: () => ({ bottom: end() - 520 }) }, asked = { parentElement: inWords, getBoundingClientRect: () => ({ bottom: 80 + 80 - inWords.scrollTop }) };
   const list = { scrollTop: 0, querySelector: (what: string) => (what === '.decision-what' ? asked : what.includes(':not(.gone)') && q.is.includes('.gone') ? null : card), querySelectorAll: () => [button], getBoundingClientRect: () => ({ bottom: end() }) };
   button.parentElement = list;
-  const foot = { current: { querySelector: () => list, style: { setProperty: (_: string, to: string) => { laid = parseFloat(to); }, removeProperty: () => { laid = 88; } } } } as unknown as Parameters<typeof useLacks>[0];
+  const foot = { current: { querySelector: () => list, style: { setProperty: (_: string, to: string) => { laid = parseFloat(to); }, removeProperty: () => { laid = drawn; } } } } as unknown as Parameters<typeof useLacks>[0];
   put('ResizeObserver', class { observe() { /* the test says when */ } disconnect() { /* gone */ } });
   put('MutationObserver', class { constructor(fn: () => void) { looked = fn; } observe(what: unknown) { watched.push(what); } disconnect() { /* gone */ } });
   const styles = globalThis.getComputedStyle;
-  put('getComputedStyle', (e: unknown) => ({ paddingBottom: e === inWords ? '12px' : '0px', overflowY: 'visible' }));
+  put('getComputedStyle', (e: unknown) => ({ paddingBottom: e === inWords ? '12px' : e === list ? '8px' : e === card ? '2px' : '0px', overflowY: 'visible' }));
   const page = document as unknown as { querySelector: (what: string) => unknown }, found = page.querySelector;
   page.querySelector = (what) => (what === '.hud-notes' ? notes : null);
   /** Her line with one line of her words, and without: which of the two the card leaves room for. */
@@ -115,12 +117,13 @@ test('under a decision card on the folded sheet her words over her line give way
   const Page = ({ closed = true }: { closed?: boolean }) => { useLacks(foot, true, closed, 88, (px) => { told.push(px); }, undefined, words); return null; };
   const p = await draw(createElement(Page));
   try {
-    assert.deepEqual([fits, told, watched], [[true], [], [list, notes]], 'the words gave way, and over her line alone the card lacks nothing');
+    assert.deepEqual([fits, told, watched], [[true], [], [list, notes]], 'the words gave way, and over her line alone, as high as it is then and not as it was drawn before, the card lacks nothing');
+    drawn = laid = 88;
     assert.deepEqual([words.current.lacks?.(88), words.current.lacks?.(132), words.current.lacks?.(232)], [0, 22, 122]);
     // With the question: over 150 px of the foot its last 12 px fade, however far the card's words are scrolled.
-    q.need = 500;
+    q.need = 490;
     assert.deepEqual([130, 138, 150, 250].map((foot) => [words.current.lacks?.(foot), words.current.lacks?.(foot, true)]), [[0, 0], [0, 0], [0, 12], [0, 112]]);
-    q.need = 640;
+    q.need = 630;
     await act(async () => { looked(); });
     assert.deepEqual(fits, [true, false], 'asked again as a note goes');
     q.is = ['.decision', '.decision-card', '.gone'];
