@@ -84,13 +84,15 @@ test('taking a button back is audited as whose it was, also when it fails; one t
 test('a card\'s button, and its «Undo», that the browser sent twice are pressed once: the second is told what the first was, with the same way back; another hub knows only that it counted', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-press-')), db = new Db(dir), done: string[] = [];
   const once = (what: string) => { if (done.includes(what)) throw new HttpError(409, 'that is no longer there: it changed meanwhile'); done.push(what); };
-  const host = { act: async () => { once('act'); return { message: 'Archived', undo: 'n1' }; }, undo: async () => once('undo') };
+  const gone = () => { throw new HttpError(503, 'the hub is taking over: try again in a few seconds'); };
+  const host = { mustRun: () => undefined, act: async () => { once('act'); return { message: 'Archived', undo: 'n1' }; }, undo: async () => once('undo') };
   try {
-    const { call, audits } = ground(host, db), next = ground(host, db), press = { instance: 'c1', card: 'waiting', item: 'm', action: 'archive', mark: 'p1' };
+    const { call, audits } = ground(host, db), next = ground(host, db), old = ground({ mustRun: gone, act: async () => gone(), undo: async () => gone() }, db), press = { instance: 'c1', card: 'waiting', item: 'm', action: 'archive', mark: 'p1' };
     const act = (c = call, more: object = {}) => c('human', 'POST', '/api/plugins/act/slack', { ...press, ...more }), undo = () => call('human', 'POST', '/api/plugins/undo/n1', { mark: 'u1' });
+    await assert.rejects(act(old.call), refuses(503), 'a hub that gives way to the next says nothing of the press: sent again it counts there');
     assert.deepEqual([await act(), await act(), await act(next.call)], [{ message: 'Archived', undo: 'n1' }, { message: 'Archived', undo: 'n1' }, {}]);
     await assert.rejects(act(call, { mark: 'p2' }), refuses(409), 'another tap is another press');
     assert.deepEqual([await undo(), await undo(), done], [{ ok: true }, { ok: true }, ['act', 'undo']]);
-    assert.deepEqual([...audits, ...next.audits].map((a) => a[1]), ['plugin.act', 'plugin.act'], 'one for each tap: what was sent again is no other');
+    assert.deepEqual([...old.audits, ...audits, ...next.audits].map((a) => a[1]), ['plugin.act', 'plugin.act'], 'one for each tap: what was sent again is no other');
   } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

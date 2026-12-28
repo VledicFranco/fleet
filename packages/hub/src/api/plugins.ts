@@ -35,7 +35,7 @@ export function pluginRoutes(r: Router, hub: Hub, deps: PluginDeps): void {
   const bag = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
   /** Its domain and what it is for (E-5), as far as the request says. `id`: the connection's, once it has one. */
   const place = ({ domain, purpose }: Ctx['body'], id?: string): Place => (domain === undefined && purpose === undefined ? {} : placeAsked({ domain, purpose }, hub.domains.config.domains, id === undefined ? undefined : host().domainOf(id)));
-  const answers = new Answers(hub);
+  const answers = new Answers(hub), serves = () => host().mustRun();
   const orNull = (v: unknown) => (typeof v === 'string' && v ? v : null);
 
   r.route('GET', '/api/plugins', () => ({ plugins: deps.host?.state() ?? [], ...(deps.host ? {} : { problem: deps.problem }) }), true);
@@ -82,8 +82,8 @@ export function pluginRoutes(r: Router, hub: Hub, deps: PluginDeps): void {
     const h = host();
     audit(c, 'act', { plugin, action, ...(target.instance ? { connection: target.instance } : {}) });
     return h.act(plugin, target);
-  }, (first) => first ?? {}), true);
-  r.route('POST', '/api/plugins/undo/:name', (c) => answers.once(c, async () => { await host().undo(c.params[0], (of) => audit(c, 'undo', of)); return { ok: true }; }, () => ({ ok: true })), true);
+  }, (first) => first ?? {}, serves), true);
+  r.route('POST', '/api/plugins/undo/:name', (c) => answers.once(c, async () => { await host().undo(c.params[0], (of) => audit(c, 'undo', of)); return { ok: true }; }, () => ({ ok: true }), serves), true);
   /** The page says where the owner is, by itself and no act of theirs: what «today» means to a plugin. */
   r.route('PUT', '/api/plugins/zone', (c) => { host().setZone(str(c.body.zone, 'zone')); return { ok: true }; }, true);
 }

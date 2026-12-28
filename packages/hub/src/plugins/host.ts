@@ -464,5 +464,6 @@ export class PluginHost implements AccountKeeper {
   private mustStore(): PluginStore { if (!this.store) throw new HttpError(503, 'the vault is not open, and a connection keeps its keys there: the Vault page says why'); return this.store; }
   /** Nothing is started, changed or read for anyone before this hub runs the connections, nor once it gives the port away
    *  (`minute`: it is open, and not closing from an earlier turn). */
-  private mustRun(): void { this.mustStore(); if (!this.serving || !this.minute || !this.lease.held) throw new HttpError(503, 'the hub is taking over: try again in a few seconds'); }
+  /** Refuses while the hub before or after this one runs them: that says nothing of what was asked, which the other can do. */
+  mustRun(): void { this.mustStore(); if (!this.serving || !this.minute || !this.lease.held) throw new HttpError(503, 'the hub is taking over: try again in a few seconds'); }
 }
