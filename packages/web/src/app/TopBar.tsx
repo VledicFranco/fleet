@@ -20,8 +20,8 @@ const PAGES: ReadonlyArray<{ name: Page; icon: IconName; label: string; key: str
 export const pageOfKey = (key: string): Page | undefined => PAGES.find((p) => p.key.toLowerCase() === key)?.name;
 export const pageKeys = (): Array<[string, string]> => PAGES.map((p) => [p.key, named(p.label)]);
 
-/** What the owner should not have to look for, with the one thing to do about it. */
-export const Notes = () => <><DriveWarning /><NewRelease /></>;
+/** What the owner should not have to look for, with the one thing to do about it. `newsWaits`: what waits for an answer needs the room, and news holds nothing up (UX.md rule 2). */
+export const Notes = ({ newsWaits = false }: { newsWaits?: boolean }) => <><DriveWarning />{!newsWaits && <NewRelease />}</>;
 
 /** What a panel shows while the hub is out of reach is old: since when. */
 export function LostNote() {

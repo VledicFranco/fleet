@@ -3,11 +3,11 @@
 // phones, with fingers: the words open where they stand, and that tap answers nothing. It is cut only where that spares the owner
 // something: a reason that fits is whole, and so is one whose card's words scroll (her conversation raised under the sheet), for as long
 // as they would with it cut. And what stands under the sheet gives way to it: on a low phone her last words over her line are one line while a
-// card waits folded, so that none of its answers is out of sight.
+// card waits folded, so that none of its answers is out of sight; under a note below the bar, news of an update waits and that line gives way too.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import type { DecisionCard } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { lineStands, login } from '../src/ui.ts';
+import { lineStands, login, turn } from '../src/ui.ts';
 
 let fleet: Fleet;
 test.beforeAll(async () => {
@@ -234,4 +234,61 @@ test('on a low phone her last words under a card that waits folded are one line,
     return lastReply !== null && values['lysica.seen'] === lastReply.id;
   }, { message: 'the hub holds what she said of the refusal as seen' }).toBe(true);
   await low.context().close();
+});
+
+test('on a low phone every answer of a long card on the folded sheet is whole in sight under a note too: that Fleet was updated is said once the tray is opened or the card is answered, «Stop driving» stays and her last line gives way to it; and the card seen again begins at its question', async ({ browser }) => {
+  const her = await fleet.session('Lysica'), worker = await fleet.readyWorker('alpha', 'usage');
+  /** One of hers about that worker, so it says what the yes is to as well. */
+  const ask = (of: object) => fleet.ok<DecisionCard>('POST', '/api/cards', { why: WHY, undo: SHIP.undo, sessionId: her.id, ...of });
+  const page = await phone(browser, 360, 640), shown = page.getByTestId('needs-you').getByTestId('decision-card'), toggle = page.getByTestId('needs-you-toggle');
+  const news = page.getByTestId('new-release'), drives = page.getByTestId('lys-drive-warning'), hers = page.getByTestId('lys-said');
+  // The hub serves another build than this page's from here on.
+  await page.routeWebSocket(/\/ws$/, (ws) => {
+    const hub = ws.connectToServer();
+    ws.onMessage((m) => hub.send(m));
+    hub.onMessage((m) => { const said = JSON.parse(String(m)) as { hub?: { web?: string } }; if (said.hub?.web) said.hub.web = '0'.repeat(12); ws.send(JSON.stringify(said)); });
+  });
+  await page.reload();
+  await expect(news, 'nothing waits: it is said').toBeVisible();
+  await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree' });
+  await expect(hers).toContainText('three');
+  const made = await ask({ what: 'Shall the usage checks that the worker finished on its branch go to main tonight, with the release after them?', recommend: 'push', worker: { session: worker.id, step: 'go-on', option: 'push' },
+    options: [{ id: 'push', label: 'Rebase it, then push it to main', cost: 'about an hour of its time: it runs the checks on today\'s main first, and two of them may be red again' }, { id: 'wait', label: 'Keep it on its branch for now', cost: 'nothing: the change waits where it is until tomorrow' }] });
+  await expect(shown.getByTestId('decision-yes')).toBeVisible();
+  const whole = async (width: number, height: number, what: string) => {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => covered(page), { message: `${width}x${height}, ${what}: its undo line and every answer are whole in sight` }).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath(`phone-note-${width}x${height}-${what.replaceAll(' ', '-')}.png`), animations: 'disabled' });
+  };
+  for (const [width, height] of [[360, 586], [320, 568], [360, 640]] as const) {
+    await whole(width, height, 'Fleet was updated');
+    await expect(news, `${height}: news waits`).toHaveCount(0);
+    await expect(hers, `${height}: her words have their one line`).toBeVisible();
+  }
+  // Read on to the end of its words, and the phone put away: seen again it begins with what is asked.
+  await page.setViewportSize({ width: 320, height: 568 });
+  const body = shown.getByTestId('decision-body'), down = () => body.evaluate((e) => Math.round(e.scrollTop));
+  await body.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+  expect(await down(), 'its words scroll there').toBeGreaterThan(20);
+  await turn(page, true);
+  await turn(page, false);
+  await expect.poll(down, { message: 'seen again: how far its words are scrolled' }).toBe(0);
+  await toggle.tap();
+  await expect(news.getByRole('button'), 'with the tray opened').toBeInViewport({ ratio: 1 });
+  await toggle.tap();
+  await expect(news).toHaveCount(0);
+  // A phone with room for both has both.
+  await page.setViewportSize({ width: 412, height: 732 });
+  await expect(news).toBeVisible();
+  await fleet.ok('POST', '/api/lysica/drive', { drive: true });
+  for (const [width, height] of [[360, 640], [360, 586]] as const) {
+    await whole(width, height, 'Lysica drives');
+    await expect(drives.getByRole('button'), `${height}: what stops her stays`).toBeInViewport({ ratio: 1 });
+    await expect(hers, `${height}: her words give way`).toBeHidden();
+  }
+  await fleet.ok('POST', '/api/lysica/drive', { drive: false });
+  await expect(hers, 'with the note gone they are back').toBeVisible();
+  await fleet.ok('POST', `/api/cards/${made.id}/answer`, { option: 'wait' });
+  await expect(news, 'answered: it is said again').toBeVisible();
+  await page.context().close();
 });

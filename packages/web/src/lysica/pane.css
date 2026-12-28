@@ -175,6 +175,8 @@ div.lys-said-text { cursor: auto; display: block; max-height: clamp(calc(2.5lh +
   /* Under a note, why words came back stands in the place of her words: what waits keeps its room over her line. */
   body:has(.hud-notes > .hud-note) [data-short] .lys:has(.lys-composer > .error) .lys-said { display: none; }
   body:has(.hud-notes > .hud-note) [data-short] .lys-composer:has(> .error) textarea { max-height: calc(2lh + 11px); }
+  /* A decision card that waits folded there needs their last line too: its second answer was cut by 27 px at 586 px of height, and by 45 px at 568. */
+  body:has(.hud-notes > .hud-note):has(.tray-sheet:not(.open) .decision-card) [data-short] .lys-said:not(.lys-going) { display: none; }
 }
 @media (max-height: 560px) {
   body:has(.hud-notes > .hud-note + .hud-note) [data-short] .lys-said { align-items: center; padding-block: 0; --row: row; --rest: block; }
