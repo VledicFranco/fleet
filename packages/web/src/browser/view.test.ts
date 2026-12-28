@@ -323,6 +323,35 @@ test('the view opens by itself only where this device left it open last and a br
   assert.equal((await opened(session({ browser: undefined }), () => watchBrowser('s1'))).open, false, 'a session without a browser has none to show');
 });
 
+test('a page that opens for what only its terminal can answer opens the browser that was left open only once its switch has looked, and only beside the terminal; the map\'s mark leads to it all the same', async () => {
+  /** Whether its browser is open as such a page is drawn, and once the switch says whether there is room for one alone. */
+  const opened = async (one: boolean, before?: () => void) => {
+    const { socket, stop } = socketOf();
+    let pane!: Pane;
+    const Needed = () => { const { sessions } = useFleet(); pane = usePane(sessions.find((x) => x.id === 's1'), sessions, undefined, true); return createElement('button', { 'data-testid': 'looks', onClick: () => pane.setOne(one) }); };
+    await socket.opens(fleetOf(session(BROWSING)));
+    before?.();
+    const p = await draw(createElement(Needed));
+    try {
+      const at = [pane.open];
+      await p.tap('looks');
+      at.push(pane.open);
+      // From then on only the owner opens and closes it, however the window changes.
+      one = !one;
+      await p.tap('looks');
+      return [...at, pane.open];
+    } finally { await p.close(); await answered(); stop(); }
+  };
+  const { socket, stop } = socketOf();
+  await socket.opens(fleetOf(session(BROWSING)));
+  const p = await draw(createElement(Probe, { onPane: () => {} }));
+  await p.tap('browser-chip'); // left open last
+  await p.close(); await answered(); stop();
+  assert.deepEqual(await opened(true), [false, false, false], 'it would stand in the place of the terminal');
+  assert.deepEqual(await opened(false), [false, true, true], 'both have room');
+  assert.deepEqual(await opened(true, () => watchBrowser('s1')), [true, true, true], 'the owner asked for it');
+});
+
 test('ADR-040 §6: a session that joined another\'s browser shows that one browser: its view says whose it is, and taking it over makes both wait', async () => {
   const { socket, sent, stop } = socketOf();
   const guest = session({ id: 's2', name: 'helper', browser: { profile: null, join: 's1' } });

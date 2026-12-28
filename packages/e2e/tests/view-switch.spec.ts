@@ -71,7 +71,7 @@ for (const [on, width, height] of [['a computer', 1440, 1000], ['a phone', 375, 
   });
 }
 
-test('on a phone a page opened for what only its terminal can answer is on its terminal, also where this device left the browser open last; the next page has the browser again', async ({ browser }) => {
+test('a page opened for what only its terminal can answer is on its terminal, also where this device left the browser open last, at every size with room for one of them; beside it where both have room; the next page has the browser again', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', hasTouch: true, isMobile: true, deviceScaleFactor: 2 }), page = await ctx.newPage(), view = page.getByTestId('browser-view');
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/session/${s.id}`);
@@ -87,6 +87,19 @@ test('on a phone a page opened for what only its terminal can answer is on its t
   await expect(view).toHaveCount(0);
   await expect(page.getByTestId('view-terminal')).toHaveAttribute('aria-pressed', 'true');
   await picture(page, 'opened-for-its-terminal.png');
+  // By the room the page has, which is less than the window's: a large phone and a tablet on their sides, and a computer's window.
+  for (const [width, height, both] of [[932, 430, false], [1024, 768, false], [1440, 900, true]] as const) {
+    await page.goto(`${fleet.url}/#/`);
+    await page.setViewportSize({ width, height });
+    await page.goto(`${fleet.url}/#/session/${s.id}`);
+    await expect(page.locator('.term-pane'), `the terminal at ${width}x${height}`).toBeVisible();
+    await expect(page.locator('.panel-over.arriving')).toHaveCount(0);
+    await picture(page, `opened-for-its-terminal-${width}.png`);
+    await expect(view, `the browser at ${width}x${height}`).toHaveCount(both ? 1 : 0);
+    await expect(page.locator('.term-pane')).toBeVisible();
+    await expect(page.getByTestId('view-terminal')).toHaveAttribute('aria-pressed', 'true');
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${fleet.url}/#/`);
   await fleet.ok('POST', `/api/sessions/${s.id}/keys`, { keys: ['esc'] });
   await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.state === 'idle'), 60_000, 'that question is gone');
