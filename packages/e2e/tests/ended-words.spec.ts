@@ -179,10 +179,10 @@ test('A-25 AC-6: however many of her words on ended work wait under a question w
   for (const size of [SMALL, { width: 390, height: 664 }, LOWER]) {
     for (const [work, sentences, more] of [[WORK.slice(0, 5), 2, ['and 3 more']], [WORK, 2, ['and 5 more']], [WORK.slice(0, 4), 2, ['and 2 more']], [WORK.slice(0, 3), 3, []], [[LONGER], 1, []]] as const) {
       const { page } = await opens(browser, size, { since: false, unread: 2, work, calendar: CALENDAR }), what = `${work.length} sentences at ${size.width}x${size.height}`, ones = page.getByTestId('lys-said-one');
-      await expect(page.locator(BUTTONS)).toHaveCount(5);
+      await expect(page.locator(BUTTONS)).toHaveCount(4); // the way to its card is an arrow, which the folded sheet has no room for
       await expect(ones, what).toHaveCount(work.length);
       await page.waitForTimeout(1_200); // the conversation gave way
-      expect(await wholes(page), `${what}: whole from the first on`).toEqual([true, true, true, true, true]);
+      expect(await wholes(page), `${what}: whole from the first on`).toEqual([true, true, true, true]);
       expect(await drawn(page), `${what}: what stands there`).toEqual({ sentences, more, lines: 3 });
       if (work.length === 5) {
         await picture(page, `five-under-a-calendar-${size.width}x${size.height}.png`);
