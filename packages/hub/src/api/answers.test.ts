@@ -97,6 +97,15 @@ test('an answer under way for longer than a hub waits for the one before it: sen
   } finally { await w.done(); }
 });
 
+test('a hub has its last 50 replies at hand: the newest is told again as it was, the one that came before those only as given', async () => {
+  const w = await world();
+  try {
+    const answers = new Answers(w.hub), { c } = asked(), give = (n: number) => answers.once<object>({ ...c, body: { mark: `m${n}` } }, () => ({ undo: n }), (first) => first ?? {});
+    for (let n = 0; n <= 50; n++) await give(n);
+    assert.deepEqual([await give(50), await give(1), await give(0)], [{ undo: 50 }, { undo: 1 }, {}]);
+  } finally { await w.done(); }
+});
+
 test('across a release: the hub that takes over tells what became of it with the one before, once that is known, and gives nothing again', async () => {
   for (const counted of [true, false]) {
     const old = await world();
