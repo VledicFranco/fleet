@@ -88,10 +88,11 @@ test('a card\'s button, and its «Undo», that the browser sent twice are presse
   const host = { mustRun: () => undefined, act: async () => { once('act'); return { message: 'Archived', undo: 'n1' }; }, undo: async () => once('undo') };
   try {
     const { call, audits } = ground(host, db), next = ground(host, db), old = ground({ mustRun: gone, act: async () => gone(), undo: async () => gone() }, db), press = { instance: 'c1', card: 'waiting', item: 'm', action: 'archive', mark: 'p1' };
-    const act = (c = call, more: object = {}) => c('human', 'POST', '/api/plugins/act/slack', { ...press, ...more }), undo = () => call('human', 'POST', '/api/plugins/undo/n1', { mark: 'u1' });
+    const act = (c = call, more: object = {}) => c('human', 'POST', '/api/plugins/act/slack', { ...press, ...more }), undo = (c = call) => c('human', 'POST', '/api/plugins/undo/n1', { mark: 'u1' });
     await assert.rejects(act(old.call), refuses(503), 'a hub that gives way to the next says nothing of the press: sent again it counts there');
     assert.deepEqual([await act(), await act(), await act(next.call)], [{ message: 'Archived', undo: 'n1' }, { message: 'Archived', undo: 'n1' }, {}]);
     await assert.rejects(act(call, { mark: 'p2' }), refuses(409), 'another tap is another press');
+    await assert.rejects(undo(old.call), refuses(503), 'nor of taking it back: sent again it counts with the hub that gave the name, where that one serves again');
     assert.deepEqual([await undo(), await undo(), done], [{ ok: true }, { ok: true }, ['act', 'undo']]);
     assert.deepEqual([...old.audits, ...audits, ...next.audits].map((a) => a[1]), ['plugin.act', 'plugin.act'], 'one for each tap: what was sent again is no other');
   } finally { db.close(); fs.rmSync(dir, { recursive: true, force: true }); }

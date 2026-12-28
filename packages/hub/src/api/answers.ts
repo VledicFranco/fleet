@@ -36,7 +36,7 @@ export class Answers {
    * Gives the answer `c` brings with `give`, the first time its mark comes. Any other time it gets what became of that: the same reply while it is
    * on its way, then its refusal in the same words, or `now`, the reply as it is by now (`first`: what it was, where this hub still has it). One without a mark is given each time it comes.
    * Among what fails (O-4) it counts once, as it ends. `serves` throws where another hub of a release serves by now: that says nothing of the
-   * answer, so it is asked before the mark is written down, and the same request counts with the hub that serves.
+   * answer, so it is asked before the mark is written down, and the hub that serves answers the same request itself.
    */
   async once<T>(c: Pick<Ctx, 'actor' | 'body' | 'url' | 'countOnce'>, give: () => T | Promise<T>, now: (first: T | undefined) => T, serves: () => void = () => undefined): Promise<T> {
     if (c.body.mark === undefined) return give();
