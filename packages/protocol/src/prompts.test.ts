@@ -2,7 +2,7 @@
 // its words alone, a long paste's marks and what prints as nothing aside, the longest first, each once.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { promptMadeOf, promptWords, visible } from './prompts.ts';
+import { promptMadeOf, promptWords, reportedIn, reportText, visible } from './prompts.ts';
 
 /** The lines Claude Code puts around a long paste. */
 const paste = (text: string) => `<pasted_content id="3f9a">\n${text}\n</pasted_content id="3f9a">`;
@@ -57,4 +57,19 @@ test('a prompt cut short: the last of them may be cut, in its words or in a past
   assert.equal(madeOf(`${x(1990)} <pasted_content id="3f9a" no`, [x(1990)], true), null);
   assert.equal(madeOf(`${x(1990)} and dele`, [x(1990)], true), null, 'only one sent may be cut');
   assert.deepEqual(madeOf(`go ${x(1990)}`, ['go', x(2500)], true), ['go', x(2500)]);
+});
+
+test('what works in the background reports in a prompt that nobody typed: known by the wrapper that is all of it, and read without that', () => {
+  const agent = (words: string) => `<agent-message from="a1">\n[Subagent hand-back] ${words}\n</agent-message>`, task = '<task-notification><task-id>b1</task-id> done</task-notification>', other = '<cross-session-message from="builder">Look</cross-session-message>';
+  assert.deepEqual([agent('Done.'), task, other, `${agent('One.')}\n${task}\n${agent('Two.')}\n`].map(reportedIn), [['agent'], ['task'], ['session'], ['agent', 'task']]);
+  assert.deepEqual([agent('Done.'), `${agent('One.')}\n${task}`].map(reportText), ['[Subagent hand-back] Done.', '[Subagent hand-back] One.\n\n<task-id>b1</task-id> done']);
+  // One of the owner's words anywhere makes it a prompt.
+  for (const typed of ['', 'Go on', `Go on\n${task}`, ` ${task}`, `${task}\ngo on`, `${task}\ngo on\n${task}`, '<task-notification>done', '<b>done</b>', '<agent-message from="a1">x</task-notification>', '<system-reminder>x</system-reminder>', '<task-notification-x>y</task-notification-x>'])
+    assert.equal(reportedIn(typed), null, typed);
+  for (const cut of [30, 60, 76]) assert.ok('[Subagent hand-back] a long report'.startsWith(reportText(agent('a long report').slice(0, cut)).trim()), `cut at ${cut}`);
+  assert.equal(reportText('x <b> y'), 'x <b> y');
+  const at = performance.now();
+  reportedIn('<task-notification>'.repeat(100_000));
+  reportText('<task-notification>'.repeat(100));
+  assert.ok(performance.now() - at < 1000, 'a long one costs no more than its length');
 });

@@ -58,3 +58,22 @@ export function promptMadeOf<T>(prompt: string, sent: readonly T[], wordsOf: (x:
   }
   return took;
 }
+
+/**
+ * What Claude Code puts around the words of a turn it begins by itself, whose prompt nobody typed: what an agent in the background hands back (seen with 2.1.358), a task there that ended, and
+ * another session's message. (A scheduled task's prompt comes too: how, nobody has seen.) Anyone can type the same, so it says how a prompt looks, and nothing rests on it.
+ */
+const WRAPPERS = { 'agent-message': 'agent', 'task-notification': 'task', 'cross-session-message': 'session' } as const;
+export type Reported = (typeof WRAPPERS)[keyof typeof WRAPPERS];
+const OPENS = `<(${Object.keys(WRAPPERS).join('|')})(?: [\\w-]+="[^"<>\\n]{0,200}")*>`;
+
+/** What reported in a prompt, each kind once, or null: it has a word outside of such wrappers, or is none. */
+export function reportedIn(prompt: string): Reported[] | null {
+  const whole = new RegExp(`${OPENS}[\\s\\S]*?</\\1>\\s*`, 'y'), out = new Set<Reported>();
+  let at = 0;
+  for (let m; at < prompt.length && (m = whole.exec(prompt)); at = whole.lastIndex) out.add(WRAPPERS[m[1] as keyof typeof WRAPPERS]);
+  return at === prompt.length && out.size ? [...out] : null;
+}
+/** The words of such a prompt without its wrappers', also where only its beginning is there. */
+export const reportText = (prompt: string): string =>
+  prompt.replace(new RegExp(`${OPENS}\\n?([\\s\\S]*?)(?:</\\1>\\s*|(?:</?[a-z-]*)?$)`, 'g'), (_, _tag, words: string) => `${words.trimEnd()}\n\n`).trimEnd();

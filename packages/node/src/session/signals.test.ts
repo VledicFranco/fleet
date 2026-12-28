@@ -175,6 +175,16 @@ test('A-17: a prompt is passed on cut at 2,000 characters; of a supervisor\'s th
   assert.deepEqual(hookOutcome(info({ role: 'supervisor' }), { hook_event_name: 'UserPromptSubmit', prompt: long })!.data, { prompt: long.slice(0, 2000) }, 'nobody said');
 });
 
+test('a prompt that is wholly a report of what works in the background says so, however long it is; one with a word beside it does not', () => {
+  const data = (prompt: string) => hookOutcome(info({ role: 'worker' }), { hook_event_name: 'UserPromptSubmit', prompt })!.data;
+  const long = `<agent-message from="a1">\n[Subagent hand-back] ${'x'.repeat(3000)}\n</agent-message>`;
+  assert.deepEqual(data(long), { prompt: long.slice(0, 2000), reported: ['agent'] });
+  assert.deepEqual(data(`${long}\nand do it`), { prompt: long.slice(0, 2000) });
+  const o = hookOutcome(info({ role: 'worker' }), { hook_event_name: 'UserPromptSubmit', prompt: long })!;
+  sealOutcome(o);
+  assert.deepEqual(o.data, {});
+});
+
 test('a sealed session\'s outcome keeps none of what was said in it, a long prompt\'s whole included', () => {
   const o = hookOutcome(info({ role: 'supervisor' }), { hook_event_name: 'UserPromptSubmit', prompt: 'x'.repeat(2400) }, true)!;
   assert.equal(o.data.whole, 'x'.repeat(2400));

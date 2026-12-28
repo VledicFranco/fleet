@@ -60,7 +60,7 @@ function Page({ s }: { s: SessionInfo }) {
   // Who leaves the page leaves the keys they typed into its terminal, and who only goes to its conversation does not.
   useEffect(() => () => wsManager.goOn(s.id), [s.id]);
   // The chat has the last prompt and the last answer: the card says them only where one is not among what the page has of the conversation.
-  const lacks = (words: string | null | undefined, kind: 'told' | 'answer') => !!words && !talk.turns.some((t) => t.kind === kind);
+  const lacks = (words: string | null | undefined, kind: 'told' | 'answer') => !!words && !talk.turns.some((t) => t.kind === kind || (kind === 'told' && t.kind === 'report'));
   const answered = !chat || (talk.load !== 'loading' && (lacks(s.lastMessage, 'answer') || lacks(s.lastPrompt, 'told')));
   return (
     <div ref={top} data-session={s.id}>

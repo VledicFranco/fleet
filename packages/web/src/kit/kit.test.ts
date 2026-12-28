@@ -203,3 +203,11 @@ test('H-10 AC-6: every event the hub logs of a standing rule reads in words, wit
   assert.deepEqual([used(), used({ failed: true }), used({ failed: true, unsure: true })], [['Ended a worker under a rule of yours', 'ok', 'till'], ['Could not end a worker under a rule of yours', 'warn', 'till'], ['May not have ended a worker under a rule of yours', 'warn', 'till']]);
   assert.deepEqual([eventText(event('rule.failed', { unsure: true })), eventTone(event('rule.failed')), eventDetail(event('rule.failed', { error: 'offline' }))], ['What a rule of yours allowed may not have gone through', 'warn', 'offline']);
 });
+
+test('a turn that began with a report from the background is told as that, with its words and not their wrapper; any other prompt as before', () => {
+  const event = (data: object) => ({ id: 1, at: '', kind: 'hook.UserPromptSubmit', data }) as unknown as FleetEvent, prompt = '<task-notification>It ended</task-notification>';
+  const says = (data: object) => { const e = event(data); return [eventText(e), eventDetail(e)]; };
+  assert.deepEqual(says({ prompt, reported: ['task'] }), ['A background agent or task reported back', 'It ended']);
+  assert.deepEqual(says({ prompt, reported: ['session', 'agent', 'agent', 'toString'] })[0], 'Another session sent a message · A background agent reported back · A background agent or task reported back');
+  for (const reported of [undefined, [], 'task']) assert.deepEqual(says({ prompt, reported }), ['Prompt received', prompt]);
+});

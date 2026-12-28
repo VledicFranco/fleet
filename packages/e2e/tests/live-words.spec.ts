@@ -17,6 +17,8 @@ const ANSWERS = {
   'write at length': [`write ${long(40)}\n\n`, 'wait long.go', `write ${long(40)}\n\n`, 'wait end.go', 'say The end.'],
   'answer at once': ['use Read', 'say Done at once.'],
   'answer across': ['use Read', 'cross Done across the end.'],
+  'send a helper': ['use Agent', 'helper The calendar has its tests.', 'say A helper looks at the tests.'],
+  'The calendar has its tests': 'The helper is done: all of it is tested.',
   'be stopped': ['say First this.', 'use Read', 'write And half a thought\n', 'wait never.go'],
 };
 
@@ -107,6 +109,30 @@ test('an answer that comes right behind a call, or after the end of its turn was
   await page.reload();
   await expect.poll(() => lines(page)).toEqual(turns);
 });
+
+for (const [on, width, height] of [['a computer', 1440, 1000], ['a phone', 390, 844]] as const) {
+  test(`${on}: a turn that a helper in the background began is a row that opens to its report, and no prompt; the same words sent by the owner are a prompt`, async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width, height }, ...(width < 700 ? { hasTouch: true, isMobile: true } : {}) }), page = await ctx.newPage(), s = await worker(`helper-${width}`);
+    await open(page, s);
+    await prompt(s, 'send a helper');
+    await expect(page.getByTestId('chat').getByText('The helper is done')).toBeVisible();
+    await expect(page.getByTestId('chat-told')).toHaveCount(1);
+    const report = page.getByTestId('chat-report');
+    await expect(report.locator('summary')).toHaveText('A background agent reported back');
+    await expect(report.getByText('The calendar has its tests.')).toBeHidden();
+    await report.locator('summary').click();
+    await expect(report.getByText('The calendar has its tests.')).toBeVisible();
+    await expect(report).not.toContainText('agent-message');
+    expect(await page.locator('.panel-body').evaluate((e) => e.scrollWidth - e.clientWidth), 'how far the page goes sideways').toBeLessThanOrEqual(0);
+    await picture(page, `report-${width}.png`);
+    await expect.poll(async () => (await fleet.session(`helper-${width}`)).state).toBe('idle');
+    await prompt(s, '<agent-message from="a1">\nMine\n</agent-message>');
+    await expect(page.getByTestId('chat-told')).toHaveCount(2);
+    await expect(page.getByTestId('chat-told').last()).toContainText('<agent-message from="a1">');
+    await expect(report).toHaveCount(1);
+    await ctx.close();
+  });
+}
 
 test('the hub goes and comes back in the middle of a turn, with a sentence said meanwhile: nothing is lost and nothing stands twice', async ({ page }) => {
   const s = await worker('hub-gone'), before = stops();

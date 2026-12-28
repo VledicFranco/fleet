@@ -30,6 +30,7 @@ export async function tell(text, turn_id) {
  * `say <words>`: a message. `write <words>`: the same, not ended yet: the next `write` goes on with it, and `say` ends it.
  * `use <Tool>`: a call of it. `early <Tool> …`: calls of these made together, whose hooks come before the last words that precede them, which are told right after, as was measured.
  * `cross <words>`: the answer, whose words are told after the end of the turn, as they can be.
+ * `helper <words>`: once this turn is over, a helper in the background hands back these words, and a turn begins with them by itself.
  * `wait <file>`: until that file is in the working folder.
  * It takes no time to think: what it says of a call comes sooner than any model's.
  * Its last words are the `answer`; null: it was interrupted, which no hook tells. `late`: what is told after Stop.
@@ -57,6 +58,7 @@ export async function work(steps, turn_id) {
     else if (verb === 'use') { const c = call(what); await fireHook('PreToolUse', c); await fireHook('PostToolUse', c); }
     else if (verb === 'early') for (const c of made) await fireHook('PostToolUse', c);
     else if (verb === 'cross') { draw(what); answer = what; late = () => tell(what, turn_id); }
+    else if (verb === 'helper') S.queue.push(`<agent-message from="a1">\n[Subagent hand-back] The report follows:\n  ${what}\n</agent-message>`);
     else if (verb === 'wait') while (!stopped && !fs.existsSync(path.join(cwd, what))) await sleep(20);
   }
   S.interrupt = null;

@@ -339,6 +339,13 @@ test('what Claude writes is there as it comes, and is not read out until it is d
   await p.close();
 });
 
+test('a turn that what works in the background began is a quiet row that opens to its words as text, not a prompt at the right; the card beside the conversation does not say it again', async () => {
+  const p = await open(session({ lastPrompt: 'x', lastMessage: 'Good.' }), [event(1, 'hook.UserPromptSubmit', { prompt: '<agent-message from="a1">\n**Done** <img src=x>\n</agent-message>', reported: ['agent'] }), event(2, 'hook.Stop', { lastMessage: 'Good.' })]);
+  assert.deepEqual([p.text('chat-told'), p.text('chat-report'), p.text('chat-answer')!.endsWith('Good.')], [null, 'A background agent reported back**Done** <img src=x>', true]);
+  assert.equal(p.text('session-last-prompt'), null, 'the conversation has what was said last');
+  await p.close();
+});
+
 test('words that were stopped half-way, which no event tells, say that they may have been cut short, and are not said as being written', async () => {
   const says = (from: number, text: string, more: object = {}) => socket.says({ t: 'words', said: [{ sessionId: 's', said: [{ id: 'a', at: new Date(2000).toISOString(), from, text, ...more }] }] });
   const p = await open(session({ state: 'busy' }), [event(1, 'hook.UserPromptSubmit', { prompt: 'go' })]), drawn = () => [p.text('chat-stopped'), p.props('chat-says')['data-live'], p.props('chat-says')['aria-live']];

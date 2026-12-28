@@ -2,6 +2,7 @@
 // showing, and the toast the page says when one comes. Pure but for her name, which a toast says of her session
 // (`sessionName`); EventList (widgets.tsx) draws them, App says the toasts.
 import type { AccountInfo, FleetEvent, NodeInfo, RuleWhy, SessionInfo } from '@fleet/protocol';
+import { reportText } from '@fleet/protocol/browser';
 import { sessionName } from '../data/index.ts';
 import { shortPath } from './format.ts';
 import { copyLine } from './worktree.ts';
@@ -297,6 +298,8 @@ export function eventText(e: FleetEvent): string {
   if (e.kind === 'audit.forget' && e.data.failed) return 'A removal did not go through';
   if (e.kind === 'audit.start-again' && e.data.failed) return 'A start did not go through';
   if (e.kind === 'session.worktree') return e.data.fate === 'removed' ? 'A session\'s separate copy went with it' : e.data.fate === 'partly' ? 'Part of a session\'s separate copy stays' : EVENT_TEXT[e.kind];
+  const from = reported(e);
+  if (from) return reportedText(from);
   if (e.kind === 'audit.prompt' && e.data.refused) return 'A prompt was refused: nothing was typed';
   if (e.kind === 'audit.prompt' && e.data.login) return 'Sent the login its code';
   if (e.kind === 'fleet.read.unfiltered' && e.data.checkout === true) return 'Lysica\'s tools are from an older Fleet, so this conversation of hers counts as having read outside text: update her computer, which runs Fleet from a checkout';
@@ -305,6 +308,11 @@ export function eventText(e: FleetEvent): string {
   if (e.kind === 'plugin.health') return e.data.health === 'ok' ? 'A connection reads again' : e.data.health === 'auth' ? 'A connection needs a login' : 'A connection does not read';
   return EVENT_TEXT[e.kind] ?? e.kind;
 }
+const REPORTED: Record<string, string> = { agent: 'A background agent reported back', task: 'A background agent or task reported back', session: 'Another session sent a message' };
+/** What a turn began with that nobody prompted (`reported` of its event, @fleet/protocol `reportedIn`). */
+export const reportedText = (from: readonly unknown[]): string => [...new Set(from.map((x) => (Object.hasOwn(REPORTED, String(x)) ? REPORTED[String(x)] : REPORTED.task)))].join(' · ');
+const reported = (e: FleetEvent): readonly unknown[] | null => (e.kind === 'hook.UserPromptSubmit' && Array.isArray(e.data.reported) && e.data.reported.length ? e.data.reported : null);
+
 export function eventTone(e: FleetEvent): 'ok' | 'warn' | 'err' | 'plain' {
   if (e.kind === 'audit.suggestion.delivered' && ((e.data.accepted === false && !e.data.queued) || e.data.withdrawn)) return 'warn';
   if (e.kind === 'session.initial-prompt' && e.data.accepted === false) return 'warn';
@@ -331,7 +339,7 @@ export function eventDetail(e: FleetEvent): string {
   if (e.kind === 'audit.rule.grant') return String(d.words); // whole: it is what was granted
   if (e.kind === 'audit.rule.act') return `${String(d.used)} of ${String(d.perDay)} in 24 hours`;
   if (e.kind === 'rule.refused') return Object.hasOwn(UNCOVERED, String(d.why)) ? UNCOVERED[d.why as RuleWhy] : '';
-  const pick = (e.kind.startsWith('cut.') || e.kind === 'audit.card.withdraw' ? d.why : undefined) ?? d.text ?? d.prompt ?? d.lastMessage ?? d.message ?? d.reason ?? d.error ?? d.refused ?? d.tool ?? d.name ?? d.grant ?? d.cwd ?? d.domain
+  const pick = (e.kind.startsWith('cut.') || e.kind === 'audit.card.withdraw' ? d.why : undefined) ?? d.text ?? (reported(e) ? reportText(String(d.prompt)) : d.prompt) ?? d.lastMessage ?? d.message ?? d.reason ?? d.error ?? d.refused ?? d.tool ?? d.name ?? d.grant ?? d.cwd ?? d.domain
     ?? (typeof d.release === 'string' ? d.release.slice(0, 12) : undefined) ?? d.ref ?? d.plugin ?? d.failed;
   if (pick === undefined || pick === null || pick === '') return '';
   const s = typeof pick === 'string' ? (pick.startsWith('/') ? shortPath(pick) : pick) : JSON.stringify(pick);

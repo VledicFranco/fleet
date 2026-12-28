@@ -28,7 +28,7 @@ test('an answer is told a paragraph at a time, a code block in one piece, before
 });
 
 test('a turn step by step: words between its calls, calls told before the words that precede them, a wait for a file, and Esc, which no hook tells', async () => {
-  const { s, cwd } = session('steps', { crossed: ['use Read', 'cross Done.'], work: ['say Look.', 'use Read', 'say Write.', 'early Bash Edit', 'write Half', 'wait go', 'say  and half.'], stay: ['write Half', 'wait never'] });
+  const { s, cwd } = session('steps', { helps: ['helper It is done.', 'say Sent.'], 'It is done': 'Good.', crossed: ['use Read', 'cross Done.'], work: ['say Look.', 'use Read', 'say Write.', 'early Bash Edit', 'write Half', 'wait go', 'say  and half.'], stay: ['write Half', 'wait never'] });
   try {
     await s.waitFor(MAIN);
     await s.type('work');
@@ -43,12 +43,16 @@ test('a turn step by step: words between its calls, calls told before the words 
     await s.type('\r');
     await waitHook('steps', 'MessageDisplay', 5);
     assert.deepEqual(order('steps').slice(-2), ['Stop Done.', 'MessageDisplay Done.'], 'its last words can come after the end');
+    await s.type('helps');
+    await s.type('\r');
+    await waitHook('steps', 'Stop', 4);
+    assert.deepEqual(hooksFor('steps', 'UserPromptSubmit').slice(-2).map((h) => h.body.prompt), ['helps', '<agent-message from="a1">\n[Subagent hand-back] The report follows:\n  It is done.\n</agent-message>'], 'a turn begins by itself');
     await s.type('stay');
     await s.type('\r');
-    await waitHook('steps', 'MessageDisplay', 6);
+    await waitHook('steps', 'MessageDisplay', 8);
     await s.type('\x1b');
     await s.waitFor(/Interrupted/);
     await s.waitFor(MAIN);
-    assert.equal(hooksFor('steps', 'Stop').length, 2);
+    assert.equal(hooksFor('steps', 'Stop').length, 4);
   } finally { await s.kill(); }
 });

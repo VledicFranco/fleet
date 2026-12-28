@@ -4,7 +4,7 @@ import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from
 import type { SessionInfo } from '@fleet/protocol';
 import { asksToChoose, WORDS_LIVE } from '@fleet/protocol/browser';
 import { useOnItsWay, words } from '../data/index.ts';
-import { asksItsFolder, choosing, Icon, useLost, whenText } from '../kit/index.ts';
+import { asksItsFolder, choosing, Icon, reportedText, useLost, whenText } from '../kit/index.ts';
 import { Before, HISTORY, PROMPT_CAP, REPLY_CAP, Rich, useHistory, useReading } from '../lysica/index.ts';
 import { QUESTION, reused, stepText, turnsFrom, withWhole, type Step, type Steps as Run, type Turn } from './turns.ts';
 
@@ -57,6 +57,14 @@ function Steps({ t, now }: { t: Run; now: boolean }) {
   );
 }
 
+/** What works in the background reported, and Claude Code began a turn with it: a row as the steps' is, and its words as they came, which are whoever's wrote them. */
+const Report = ({ t }: { t: Extract<Turn, { kind: 'report' }> }) => (
+  <details className="chat-steps" data-testid="chat-report">
+    <summary><Icon name="chevron" size={14} /><span className="min0">{reportedText(t.from)}</span></summary>
+    <ul><li><code>{t.text}</code>{t.cut && <Cut of="what was reported" cap={PROMPT_CAP} />}</li></ul>
+  </details>
+);
+
 const Said = ({ at }: { at: string }) => <div className="chat-said"><time title={new Date(at).toLocaleString()}>{whenText(at)}</time></div>;
 /** An event keeps so much of what Claude says; the page has more of what it saw being written. */
 const capOf = (text: string): number => (text.length > REPLY_CAP ? WORDS_LIVE : REPLY_CAP);
@@ -67,6 +75,7 @@ const Cut = ({ of, cap }: { of: string; cap: number }) => <p className="muted sm
 const Line = memo(function Line({ t, now, dated, row }: { t: Turn; now: boolean; dated: boolean; row: (id: number, e: HTMLElement | null) => void; today: string }) {
   const own = (e: HTMLElement | null) => row(t.id, e);
   if (t.kind === 'steps') return <div ref={own}><Steps t={t} now={now} /></div>;
+  if (t.kind === 'report') return <div ref={own}><Report t={t} /></div>;
   if (t.kind === 'error') return <div ref={own} className="chat-error" role="group" aria-label="The turn stopped with an error" data-testid="chat-error">{t.text || 'The turn stopped with an error.'}</div>;
   if (t.kind === 'told') return (
     <div ref={own} className="chat-told" role="group" aria-label="Prompt" data-testid="chat-told">
@@ -129,8 +138,8 @@ function useSends(id: string): number {
 
 export function Chat({ s, online, talk: { turns, load, more, again }, drawn = true, onAsked }: { s: SessionInfo; /** Its computer is there. */ online: boolean; talk: Talk; /** Not while its session's browser stands in its place (browser.css). */ drawn?: boolean; /** To what it asks, over the conversation. */ onAsked: () => void }) {
   const lost = useLost() !== null, live = online && !lost, last = turns.at(-1), now = atNow(s, last), shown = s.state === 'exited' || live ? now : null;
-  const lines = useMemo(() => turns.map((t) => ({ id: t.id, kind: t.kind === 'answer' ? 'her' as const : t.kind === 'steps' ? 'act' as const : t.kind === 'told' ? 'you' as const : t.kind })), [turns]);
-  const said = turns.findLast((t) => t.kind === 'answer' || t.kind === 'told' || t.kind === 'says'), turn = turns.findLastIndex((t) => t.kind !== 'steps' && t.kind !== 'says');
+  const lines = useMemo(() => turns.map((t) => ({ id: t.id, kind: t.kind === 'answer' ? 'her' as const : t.kind === 'steps' || t.kind === 'report' ? 'act' as const : t.kind === 'told' ? 'you' as const : t.kind })), [turns]);
+  const said = turns.findLast((t) => t.kind === 'answer' || t.kind === 'told' || t.kind === 'report' || t.kind === 'says'), turn = turns.findLastIndex((t) => t.kind !== 'steps' && t.kind !== 'says');
   const reading = useReading(lines, load, said?.kind === 'answer' ? said.id : null, useSends(s.id), `${shown ?? ''}`, drawn);
   // What was said before is not read out as it loads: only what comes after.
   const [heard, setHeard] = useState(false);
