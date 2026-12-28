@@ -58,10 +58,11 @@ for (const [on, width, height] of [['a computer', 1440, 1000], ['a phone', 390, 
     const other = await browser.newContext(), second = await other.newPage();
     await open(second, s);
     await expect.poll(() => lines(second)).toEqual(MIDDLE);
-    const line = await now.elementHandle(), top = () => line!.evaluate((e) => Math.round(e.getBoundingClientRect().top - e.closest('[role="log"]')!.firstElementChild!.getBoundingClientRect().top)), at = await top();
+    const line = await now.elementHandle(), read = await now.locator('.rich').elementHandle(), top = () => line!.evaluate((e) => Math.round(e.getBoundingClientRect().top - e.closest('[role="log"]')!.firstElementChild!.getBoundingClientRect().top)), at = await top();
     goOn(s, 'week.go');
     await expect(page.getByTestId('chat-answer')).toContainText(MORE);
     expect(await line!.evaluate((e) => [e.isConnected, (e as HTMLElement).dataset.testid]), 'the same line of the page').toEqual([true, 'chat-answer']);
+    expect(await read!.evaluate((e) => e.isConnected), 'with the same words in it: new ones in their place throw the reader up in WebKit').toBe(true);
     expect(await top(), 'where it stands in the conversation').toBe(at);
     for (const p of [page, second]) {
       await expect.poll(() => lines(p)).toEqual(END);

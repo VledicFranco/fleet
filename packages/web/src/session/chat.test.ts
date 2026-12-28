@@ -352,7 +352,7 @@ test('what Claude writes is there as it comes, and is not read out until it is d
   assert.deepEqual([p.props('chat-says')['aria-live'], p.props('chat-says')['data-live']], ['off', true]);
   await socket.says({ t: 'event', event: ev(2, 2000, 'hook.PreToolUse', { tool: 'Read', input: 'a.ts' }) });
   await socket.says({ t: 'event', event: ev(3, 2001, 'hook.MessageDisplay', { id: 'a', at: at(2000), text: 'I **look** <img src=x>' }) });
-  assert.deepEqual([p.props('chat-says')['aria-live'], p.props('chat-says')['data-live'], p.text('chat')!.match(/I look/g)!.length], [undefined, undefined, 1]);
+  assert.deepEqual([p.text('chat-heard'), p.props('chat-says')['data-live'], p.text('chat')!.match(/I look/g)!.length], ['I look <img src=x>', undefined, 1], 'done, it is told to who hears the page (written.test.ts)');
   await says('b', 4000, 0, 'Do');
   await says('b', 4000, 2, 'ne.');
   assert.match(p.text('chat')!, /goI look <img src=x>1 step.*Done\./);
@@ -372,13 +372,13 @@ test('a turn that what works in the background began is a quiet row that says wh
 
 test('words that were stopped half-way, which no event tells, say that they may have been cut short, and are not said as being written', async () => {
   const says = (from: number, text: string, more: object = {}) => socket.says({ t: 'words', said: [{ sessionId: 's', said: [{ id: 'a', at: new Date(2000).toISOString(), from, text, ...more }] }] });
-  const p = await open(session({ state: 'busy' }), [event(1, 'hook.UserPromptSubmit', { prompt: 'go' })]), drawn = () => [p.text('chat-stopped'), p.props('chat-says')['data-live'], p.props('chat-says')['aria-live']];
+  const p = await open(session({ state: 'busy' }), [event(1, 'hook.UserPromptSubmit', { prompt: 'go' })]), drawn = () => [p.text('chat-stopped'), p.props('chat-says')['data-live'], p.text('chat-heard')];
   await says(0, 'Half');
-  assert.deepEqual(drawn(), [null, true, 'off']);
+  assert.deepEqual(drawn(), [null, true, '']);
   await says(4, '', { stopped: true });
-  assert.deepEqual(drawn(), ['It may have been cut short here.', undefined, undefined]);
+  assert.deepEqual(drawn(), ['It may have been cut short here.', undefined, 'Half\nIt may have been cut short here.']);
   await says(4, ' and on.');
-  assert.deepEqual(drawn(), [null, true, 'off']);
+  assert.deepEqual(drawn().slice(0, 2), [null, true]);
   await p.close();
 });
 

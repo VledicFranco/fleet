@@ -9,7 +9,7 @@
 export { LysicaView } from './LysicaView.tsx';
 export { DriveWarning, LysicaFace } from './Face.tsx';
 export { Rich } from './Thread.tsx';
-export { actOf, PROMPT_CAP, REPLY_CAP, serverTool } from './chat.ts';
+export { actOf, plainText, PROMPT_CAP, REPLY_CAP, serverTool } from './chat.ts';
 export { Before, useReading } from './reading.tsx';
 export { useHistory } from './useHistory.ts';
 export { herSession, HISTORY, isLysica, seenReply } from './her.ts';

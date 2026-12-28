@@ -5,7 +5,7 @@ import type { SessionInfo } from '@fleet/protocol';
 import { asksToChoose, picturesText, WORDS_LIVE } from '@fleet/protocol/browser';
 import { useOnItsWay, words } from '../data/index.ts';
 import { asksItsFolder, choosing, Icon, reportedText, useLost, whenText } from '../kit/index.ts';
-import { Before, HISTORY, PROMPT_CAP, REPLY_CAP, Rich, useHistory, useReading } from '../lysica/index.ts';
+import { Before, HISTORY, plainText, PROMPT_CAP, REPLY_CAP, Rich, useHistory, useReading } from '../lysica/index.ts';
 import { QUESTION, reused, stepText, turnsFrom, withWhole, type Step, type Steps as Run, type Turn } from './turns.ts';
 
 export interface Talk { turns: Turn[]; load: ReturnType<typeof useHistory>['shown']['load']; /** Something was said before the first of these. */ more: boolean; again: () => void }
@@ -68,12 +68,27 @@ const Report = ({ t }: { t: Extract<Turn, { kind: 'report' }> }) => (
 const Said = ({ at }: { at: string }) => <div className="chat-said"><time title={new Date(at).toLocaleString()}>{whenText(at)}</time></div>;
 /** An event keeps so much of what Claude says; the page has more of what it saw being written. */
 const capOf = (text: string): number => (text.length > REPLY_CAP ? WORDS_LIVE : REPLY_CAP);
-const Cut = ({ of, cap }: { of: string; cap: number }) => <p className="muted small" data-testid="chat-cut">… it goes on. Fleet keeps the first {cap.toLocaleString('en')} characters of {of}.</p>;
+const cutText = (of: string, cap: number): string => `… it goes on. Fleet keeps the first ${cap.toLocaleString('en')} characters of ${of}.`;
+const Cut = ({ of, cap }: { of: string; cap: number }) => <p className="muted small" data-testid="chat-cut">{cutText(of, cap)}</p>;
+
+type Spoken = Extract<Turn, { kind: 'says' | 'answer' }>;
+const isWritten = (t: Turn): boolean => t.kind === 'says' && t.live === true && !t.stopped;
+/** What is not whole of what Claude said, each in one sentence under it. */
+function notesOf(t: Spoken): Array<{ id: string; text: string }> {
+  if (t.kind === 'answer') return t.cut ? [{ id: 'chat-cut', text: cutText('an answer', capOf(t.text)) }] : [];
+  return [
+    ...(t.cut ? [{ id: 'chat-cut', text: t.live ? `… it goes on. Fleet shows the first ${WORDS_LIVE.toLocaleString('en')} characters while Claude writes.` : cutText('what Claude says between two steps', capOf(t.text)) }] : []),
+    ...(t.lost ? [{ id: 'chat-lost', text: 'Some of these words did not reach Fleet.' }] : []),
+    ...(t.stopped ? [{ id: 'chat-stopped', text: 'It may have been cut short here.' }] : []),
+    ...(t.last ? [{ id: 'chat-last', text: 'Fleet keeps no more of what Claude says between the steps of this turn.' }] : []),
+  ];
+}
 
 /** Drawn again only when it, or the day, is another one (`today`: a time names its day once that is over). Its side says to the eye whose words they are, and its name to who hears it.
  *  `dated`: no line over it says that time already. */
 const Line = memo(function Line({ t, now, dated, row }: { t: Turn; now: boolean; dated: boolean; row: (id: number, e: HTMLElement | null) => void; today: string }) {
-  const own = (e: HTMLElement | null) => row(t.id, e);
+  const own = (e: HTMLElement | null) => row(t.id, e), writes = isWritten(t), written = useRef(false);
+  written.current ||= writes;
   if (t.kind === 'steps') return <div ref={own}><Steps t={t} now={now} /></div>;
   if (t.kind === 'report') return <div ref={own}><Report t={t} /></div>;
   if (t.kind === 'error') return <div ref={own} className="chat-error" role="group" aria-label="The turn stopped with an error" data-testid="chat-error">{t.text || 'The turn stopped with an error.'}</div>;
@@ -83,25 +98,35 @@ const Line = memo(function Line({ t, now, dated, row }: { t: Turn; now: boolean;
       <div className="chat-bubble">{!!t.pictures && <span className="chat-pictures" data-testid="chat-pictures"><Icon name="image" size={14} /> {picturesText(t.pictures)}</span>}{t.text === null ? <span className="muted">Its words are not kept.</span> : t.text}{t.cut && <Cut of="a prompt" cap={PROMPT_CAP} />}</div>
     </div>
   );
-  // While it is written nothing of it is read out. Once it is done it stands there anew, for whoever hears the page: all of it at once.
-  const writes = t.kind === 'says' && t.live === true && !t.stopped;
+  // It stays the element it is as it is done: a new one in its place throws whoever reads there up in WebKit, and loses what was marked in it. So it says nothing by itself, then or later (`Heard` does).
   return (
-    <div ref={own} className="chat-answer" role="group" aria-label="Claude" aria-live={writes ? 'off' : undefined} data-testid={t.kind === 'answer' ? 'chat-answer' : 'chat-says'} data-live={writes || undefined}>
+    <div ref={own} className="chat-answer" role="group" aria-label="Claude" aria-live={written.current ? 'off' : undefined} data-testid={t.kind === 'answer' ? 'chat-answer' : 'chat-says'} data-live={writes || undefined}>
       {dated && <Said at={t.at} />}
-      <div key={writes ? 'writes' : 'done'} className="rich"><Rich text={t.text} manifest={null} />{t.kind === 'says' ? <Marks t={t} /> : t.cut && <Cut of="an answer" cap={capOf(t.text)} />}</div>
+      <div className="rich"><Rich text={t.text} manifest={null} />{notesOf(t).map((n) => <p key={n.id} className="muted small" data-testid={n.id}>{n.text}</p>)}</div>
     </div>
   );
 });
-/** What is not whole of words that are no answer. */
-function Marks({ t }: { t: Extract<Turn, { kind: 'says' }> }) {
-  return (
-    <>
-      {t.cut && (t.live ? <p className="muted small" data-testid="chat-cut">… it goes on. Fleet shows the first {WORDS_LIVE.toLocaleString('en')} characters while Claude writes.</p> : <Cut of="what Claude says between two steps" cap={capOf(t.text)} />)}
-      {t.lost && <p className="muted small" data-testid="chat-lost">Some of these words did not reach Fleet.</p>}
-      {t.stopped && <p className="muted small" data-testid="chat-stopped">It may have been cut short here.</p>}
-      {t.last && <p className="muted small" data-testid="chat-last">Fleet keeps no more of what Claude says between the steps of this turn.</p>}
-    </>
-  );
+
+/** How long what was told stands there: a screen reader has taken it by then, and who reads on by hand does not find it a second time. */
+const HEARD_MS = 7000;
+/** What Claude writes, told to who hears the page once it is done: each part once and whole, and of one that turns out to be longer the rest. Its own line stays as it is and tells nothing. `off`: nothing is told yet. */
+function Heard({ turns, off }: { turns: readonly Turn[]; off: boolean }) {
+  /** Of each message that was seen being written: what of it was told, null while nothing was. */
+  const told = useRef(new Map<string, string | null>()), [says, setSays] = useState<ReadonlyArray<{ key: string; text: string }>>([]);
+  useEffect(() => {
+    const now = turns.flatMap((t) => {
+      const of = messageOf(t), had = of === undefined ? undefined : told.current.get(of);
+      if ((t.kind !== 'says' && t.kind !== 'answer') || of === undefined) return [];
+      if (isWritten(t)) { if (had === undefined) told.current.set(of, null); return []; }
+      // (Of an older answer the page has only the beginning again once the next is there.)
+      if (had === undefined || (had !== null && had.startsWith(t.text.trimEnd()))) return [];
+      told.current.set(of, t.text.trimEnd());
+      return [{ key: `${of} ${had?.length ?? 0}`, text: [plainText(had !== null && t.text.startsWith(had) ? t.text.slice(had.length) : t.text, (id) => id), ...notesOf(t).map((n) => n.text)].join('\n') }];
+    });
+    if (now.length) setSays((was) => [...was, ...now]);
+  }, [turns]);
+  useEffect(() => { if (!says.length) return undefined; const t = setTimeout(() => setSays([]), HEARD_MS); return () => clearTimeout(t); }, [says]);
+  return <div className="sr" aria-live={off ? 'off' : 'polite'} data-testid="chat-heard">{says.map((x) => <p key={x.key}>{x.text}</p>)}</div>;
 }
 
 /** By which a line stays the same one on the page, whatever its `id` is by then. */
@@ -160,6 +185,7 @@ export function Chat({ s, online, talk: { turns, load, more, again }, drawn = tr
             {shown && <div className="chat-now muted" data-testid="chat-now">{shown}{shown === ASKS && <> <button type="button" className="link-btn" onClick={onAsked} data-testid="chat-to-asked">Show it</button></>}</div>}
           </div>
         </div>
+        <Heard turns={turns} off={!heard} />
         {reading.fresh && <button className="btn btn-small chat-new" onClick={() => reading.go()} aria-label="Go to what is new" data-testid="chat-new"><Icon name={reading.fresh.above ? 'up' : 'down'} size={14} /> New</button>}
       </div>
     </Before>
