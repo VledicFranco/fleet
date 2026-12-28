@@ -217,6 +217,8 @@ test('F13: what a node tells of a question that no hook told it of is refused to
     assert.match(keysRefusal('supervisor', keys, undefined, at({ gate: 'trust', otherFolder: true }), node) ?? 'sent', /^It asks whether to trust a folder, which only the owner answers/);
   }
   assert.match(promptOfHersRefusal(at({ gate: 'other' }), 'go on') ?? 'sent', /^It shows a menu or a question of its own/);
+  const asking = (tool: string) => promptOfHersRefusal(at({ state: 'awaiting-permission', pendingPermission: { tool, summary: 'x' } }), 'go on');
+  assert.deepEqual([asking('AskUserQuestion'), asking('Bash')], ['It asks you to choose: do that first, in its terminal', 'It asks for a permission: answer that first'], 'the first is no permission');
   assert.deepEqual([keysRefusal('supervisor', KEYS.esc, undefined, at({ gate: 'other' }), node), keysRefusal('human', KEYS.enter, undefined, at({ gate: 'other' }), node)], [null, null], 'her no, and the owner\'s keys');
 });
 

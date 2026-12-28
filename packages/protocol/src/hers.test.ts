@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SHELL_MODE, supervisorKeysRefusal, supervisorPromptRefusal, supervisorWordsRefusal, type Showing } from './hers.ts';
+import { CHOOSES, promptRefusal } from './asks.ts';
 import { KEYS } from './keys.ts';
 
 const ALL: Showing[] = ['box', 'words', 'shell', 'permission', 'setup', 'trust', 'starting', 'ended', 'menu', 'unknown'];
@@ -32,6 +33,8 @@ test('A-23 AC-2 and AC-3: at a setup screen and at a permission it gives her up 
     for (const keys of [enter + enter, `1${enter}`, '12', enter + down, tab, KEYS['shift-tab'], 'y', '１', 'j', '\n', '\x1b[13u', '\x1bOM', '\x1b\r', KEYS.left]) assert.match(supervisorKeysRefusal(shows, keys) ?? 'typed', /^It asks to choose/, JSON.stringify(keys));
     assert.notEqual(supervisorPromptRefusal(shows), null);
   }
+  // In the words the owner's prompt is refused with: a question of Claude's own is no permission.
+  for (const asked of [{ tool: 'Bash', summary: 'ls' }, { tool: CHOOSES, summary: 'Which login?' }]) assert.equal(supervisorPromptRefusal('permission', asked), promptRefusal({ state: 'awaiting-permission', pendingPermission: asked }));
 });
 
 test('A-23: at the prompt box it gives her text and the named keys, with Enter only last and behind text; no other escape sequence, nor a pasted Enter', () => {

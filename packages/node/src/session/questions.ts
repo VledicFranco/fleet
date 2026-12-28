@@ -404,7 +404,7 @@ export class Questions {
   }
 
   /** Why no words may be typed now, or null. A menu counts whatever the state: a turn can end beside it. */
-  refusesPrompt(info: Pick<SessionInfo, 'state' | 'gate' | 'otherFolder'>): string | null {
-    return promptRefusal(this.screen?.permission ? { state: 'awaiting-permission' } : info) ?? (this.screen?.trusts ? TRUSTS : this.screen?.menu || this.screen?.offer ? MENU_OPEN : null);
+  refusesPrompt(info: Pick<SessionInfo, 'state' | 'gate' | 'otherFolder' | 'pendingPermission'>): string | null {
+    return promptRefusal(this.screen?.permission ? { state: 'awaiting-permission', pendingPermission: this.card } : info) ?? (this.screen?.trusts ? TRUSTS : this.screen?.menu || this.screen?.offer ? MENU_OPEN : null);
   }
 }

@@ -103,7 +103,7 @@ export class Hers {
   /** Why no prompt of hers is typed now, or null; of Fleet's own (`fleet`), only for words of somebody else's that stand there. */
   refusesPrompt(by: Whose = 'hers'): string | null {
     const shows = this.shows(by);
-    return by === 'hers' ? this.told(shows, supervisorPromptRefusal(shows)) : shows === 'words' ? supervisorPromptRefusal(shows) : null;
+    return by === 'hers' ? this.told(shows, supervisorPromptRefusal(shows, this.s.questions().card)) : shows === 'words' ? supervisorPromptRefusal(shows) : null;
   }
 
   /** Refused because Fleet knows nothing of what its screen shows, or its box is in shell mode: the owner is told, once a start. */

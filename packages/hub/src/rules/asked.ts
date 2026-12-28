@@ -65,7 +65,7 @@ export function answerRefusal(actor: Actor, no: boolean, shown: Asked | undefine
 }
 
 /** Why words of hers, whoever sends them (a suggestion the owner accepts, a retry of a task she filed), are not sent on, or null. */
-export const promptOfHersRefusal = (s: State, text: string): string | null => supervisorWordsRefusal(text) ?? supervisorPromptRefusal(showing(s));
+export const promptOfHersRefusal = (s: State, text: string): string | null => supervisorWordsRefusal(text) ?? supervisorPromptRefusal(showing(s), s.pendingPermission);
 
 /**
  * Whether its folder is known to be trusted on its account: it shows what only comes after that question. Not of one that has exited, as it can have

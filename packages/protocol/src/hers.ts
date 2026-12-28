@@ -1,6 +1,7 @@
 // What of the supervisor's (Lysica's) words and keys may be typed into a session, by what the session shows (A-23, ADR-029): one table, which the
 // hub reads with what it was told the session shows, and the node with the screen as it is that moment. What no row names is refused to her, with
 // why. The owner's are held to none of it. Zod-free.
+import { promptRefusal, type Asked } from './asks.ts';
 import { KEYS } from './keys.ts';
 
 /**
@@ -71,6 +72,6 @@ const startsWithMark = (text: string): boolean => [/\n/, /[\r\n]/].some((end) =>
  */
 export const supervisorWordsRefusal = (text: string): string | null => (startsWithMark(text) || startsWithMark(text.replace(STRINGS, '')) ? SHELL : null);
 
-/** Why no prompt of hers is typed where it shows this, or null: only into its prompt box. */
-export const supervisorPromptRefusal = (shows: Showing): string | null =>
-  (shows === 'box' ? null : shows === 'permission' ? 'It asks for a permission: answer that first' : ELSEWHERE[shows]);
+/** Why no prompt of hers is typed where it shows this, or null: only into its prompt box. At a permission, the owner's own refusal: `asked`, which one, as far as it is known. */
+export const supervisorPromptRefusal = (shows: Showing, asked?: Asked | null): string | null =>
+  (shows === 'box' ? null : shows === 'permission' ? promptRefusal({ state: 'awaiting-permission', pendingPermission: asked ?? null }) : ELSEWHERE[shows]);

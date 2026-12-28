@@ -151,6 +151,19 @@ test('its card has the question and its answers as they are read, one that was g
   assert.equal(v.s.info.pendingPermission?.summary, '{"questions":["?"]}');
 });
 
+test('no prompt goes to it, the owner\'s or the supervisor\'s, and both are told that it asks to choose, not that it asks for a permission', async (t) => {
+  for (const [call, screen, says] of [[hook(LOGIN), drawn(LOGIN), /^Error: It asks you to choose: do that first, in its terminal$/], [bash('ls'), runs('ls'), /^Error: It asks for a permission: answer that first$/]] as const) {
+    const w = typed(t);
+    w.draw(BOX);
+    w.hook('PermissionRequest', call);
+    w.draw(screen);
+    await menu(w);
+    await read(w);
+    for (const only of [{}, { hers: true, wait: false }]) await assert.rejects(w.s.submit('go on', only), says);
+    assert.deepEqual(w.written, []);
+  }
+});
+
 test('a permission is answered as before, by the words of its options', async (t) => {
   for (const [call, screen, summary] of [[bash('ls'), runs('ls'), 'ls'], [{ tool_name: 'mcp__bank__pay', tool_input: { to: 'Ana' } }, uses('bank - pay (MCP)(to: "Ana")'), '{"to":"Ana"}']] as const) for (const [choice, key] of [[1, '1'], [2, '2'], [3, '3']] as const) {
     const w = typed(t);

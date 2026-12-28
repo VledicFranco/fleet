@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { askedTool, NETWORK, promptRefusal, sameQuestion } from './asks.ts';
+import { askedTool, CHOOSES, NETWORK, promptRefusal, sameQuestion } from './asks.ts';
 
 test('the same words asked again are another question, and a node that says no time is judged by the words', () => {
   const a = { tool: 'Bash', summary: 'ls', at: '2026-12-20T10:00:00.000Z' };
@@ -14,6 +14,8 @@ test('the same words asked again are another question, and a node that says no t
 
 test('no prompt goes to a session that asks something; a login takes its code', () => {
   assert.match(promptRefusal({ state: 'awaiting-permission' }) ?? '', /permission/);
+  assert.match(promptRefusal({ state: 'awaiting-permission', pendingPermission: { tool: 'Bash', summary: 'ls' } }) ?? '', /^It asks for a permission: answer that first$/);
+  assert.match(promptRefusal({ state: 'awaiting-permission', pendingPermission: { tool: CHOOSES, summary: 'Which login?' } }) ?? '', /^It asks you to choose: do that first, in its terminal$/);
   assert.match(promptRefusal({ state: 'gate', gate: 'trust' }) ?? '', /trust its folder/);
   assert.match(promptRefusal({ state: 'gate', gate: 'onboarding' }) ?? '', /setup screen/);
   // What no hook tells of and no card answers (F13): both say where it is answered.
