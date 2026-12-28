@@ -51,7 +51,7 @@
   .session-term > .chat + .session-foot { margin-top: 0; }
   .chat-now > .link-btn { display: inline-flex; }
   /* A question that comes in over it moves it down, and is not kept out of sight above for its sake: the browser would, for whoever had scrolled a little.
-     The browser in its place is held where it is: a finger may be on it. */
+     The browser in its place is held where it is, by engines that hold a page's place (Chromium; WebKit does not): a finger may be on it. */
   .session-main:not(.with-browser):has(.chat) { overflow-anchor: none; }
 }
 /* Where the settings are behind one button (SessionView.tsx), which open under both. */
