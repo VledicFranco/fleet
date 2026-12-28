@@ -1,5 +1,6 @@
-// The canvas has an edge (UX.md, «Moving about»): however far the owner scrolls or drags, a part of the map stays in what nothing
-// covers, and the camera is theirs all the same. The rest of the camera: mission.spec.ts; the geometry: mission/layout.test.ts.
+// The canvas has an edge (UX.md, «Moving about»): scrolled or dragged on and on, in each of four directions, a small fleet still
+// shows in what nothing covers; and the edge takes neither what is under the pointer nor a move of the camera's own from the owner.
+// The rest of the camera: mission.spec.ts; every other layout, by geometry alone: mission/layout.test.ts.
 import { test, expect } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
 import { atRest, camera, login } from '../src/ui.ts';
@@ -82,3 +83,54 @@ for (const s of SIZES) {
     await ctx.close();
   });
 }
+
+test('with zones placed far apart, nearer with the wheel keeps what is under the pointer there, and the way to what waits, asked for right after the wheel, is gone to its end', async ({ browser }) => {
+  const places: Record<string, { x: number; y: number }> = { [`n.${await fleet.nodeId('alpha')}`]: { x: 1621, y: -1261 }, life: { x: 810, y: -375 }, machine: { x: 1051, y: 678 } };
+  for (const [zone, value] of Object.entries(places)) await fleet.ok('PUT', `/api/state/canvas.wide.${zone}`, { value });
+  await fleet.ok('POST', '/api/accounts', { nodeId: await fleet.nodeId('alpha'), name: 'newcomer' });
+  // With motion: the camera's own way to a zone takes a moment.
+  const page = await (await browser.newContext({ reducedMotion: 'no-preference', viewport: { width: 1440, height: 900 } })).newPage();
+  await login(page, fleet);
+  const map = page.getByTestId('fleet-map');
+  /** All of it, as tiles: the first look leaves some of it out. */
+  const all = async () => {
+    await expect(async () => { await page.keyboard.press('0'); await atRest(page); await expect(map).toHaveAttribute('data-distance', 'far', { timeout: 1000 }); }).toPass();
+    return atRest(page);
+  };
+  await atRest(page);
+  await all();
+  const view = async () => { const [, x, y, zoom] = /translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([\d.]+)\)/.exec(await atRest(page))!.map(Number); return { x, y, zoom }; };
+
+  const zone = (await page.getByTestId('zone-machine').boundingBox())!, canvas = (await map.boundingBox())!;
+  const at = { x: Math.round(zone.x + zone.width - 12), y: Math.round(zone.y + zone.height - 12) }, on = { x: at.x - canvas.x, y: at.y - canvas.y };
+  const before = await view();
+  await page.mouse.move(at.x, at.y);
+  await page.keyboard.down('Control');
+  for (let i = 0; i < 100 && (await view()).zoom < 1.5; i++) await page.mouse.wheel(0, -20);
+  await page.keyboard.up('Control');
+  const after = await view();
+  expect(after.zoom).toBeGreaterThanOrEqual(1.5);
+  expect(Math.abs((on.x - before.x) / before.zoom * after.zoom + after.x - on.x), 'across').toBeLessThan(2);
+  expect(Math.abs((on.y - before.y) / before.zoom * after.zoom + after.y - on.y), 'down').toBeLessThan(2);
+
+  // From one far zone to a card of another, which waits for a login.
+  const go = async (wheel: boolean) => {
+    await all();
+    await page.getByTestId('zone-tile-alpha').click();
+    await atRest(page);
+    if (wheel) await page.keyboard.down('Control');
+    // Both in one go: the wheel's gesture stays open for 150 ms.
+    await page.getByTestId('count-needs-you').evaluate((e, wheel) => {
+      const pane = document.querySelector('.react-flow__pane')!, b = pane.getBoundingClientRect();
+      if (wheel) pane.dispatchEvent(new WheelEvent('wheel', { deltaY: 4, ctrlKey: true, clientX: b.x + 4, clientY: b.y + b.height / 2, bubbles: true, cancelable: true }));
+      (e as HTMLElement).click();
+    }, wheel);
+    if (wheel) await page.keyboard.up('Control');
+    return atRest(page);
+  };
+  const there = await go(false);
+  await expect(page.getByTestId('account-card-newcomer')).toBeInViewport({ ratio: .99 });
+  expect(await go(true), 'it arrived').toBe(there);
+  for (const zone of Object.keys(places)) await fleet.ok('PUT', `/api/state/canvas.wide.${zone}`, { value: false });
+  await page.context().close();
+});

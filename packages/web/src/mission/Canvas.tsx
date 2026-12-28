@@ -125,8 +125,8 @@ export interface CanvasHandle {
 }
 
 interface CameraHandle extends CanvasHandle {
-  /** Told of every move, once it is made: one of the owner's that would lose the map is held where it still shows. */
-  onMove(byOwner: boolean, v: Viewport): void;
+  /** Told of every move, once it is made: one of the owner's (`e`) that would lose the map is held where it still shows. `begins`: a gesture does, and may not have moved yet. */
+  onMove(e: MouseEvent | TouchEvent | null, v: Viewport, begins: boolean): void;
 }
 
 /** The camera, inside React Flow: frames everything until the owner moves it, and tells the wrapper how near they are. */
@@ -143,6 +143,13 @@ const Camera = forwardRef<CameraHandle, { placed: Placed; shape: Shape; room: Ro
   const afar = useRef(false);
   /** The view before the move that is being made. */
   const last = useRef<Viewport | null>(null);
+  /** The owner's last event that moved it. */
+  const answered = useRef<Event | null>(null);
+  /** Where on the canvas the pointer is, or the middle of the fingers. */
+  const under = (e: MouseEvent | TouchEvent): [x: number, y: number] => {
+    const { left, top } = wrapper.current!.getBoundingClientRect(), all = 'touches' in e ? [...e.touches] : [e];
+    return [all.reduce((sum, t) => sum + t.clientX, 0) / all.length - left, all.reduce((sum, t) => sum + t.clientY, 0) / all.length - top];
+  };
   const first = () => viewOf(placed.bounds, room, { fill: shape === 'tall' });
   const all = () => { const v = viewOf(placed.bounds, room); return v.whole ? v : viewOf(placed.bounds, room, TILES); };
   const frame = (duration: number) => void flow.setViewport(afar.current ? all() : first(), { duration: still() ? 0 : duration });
@@ -180,8 +187,12 @@ const Camera = forwardRef<CameraHandle, { placed: Placed; shape: Shape; room: Ro
     },
     // React Flow's own limit (`translateExtent`) is a box on the canvas: it cannot be so much of the screen at every zoom, and
     // it pulls back a view that is outside it. So its move is put right in the same event, before anything is drawn.
-    onMove: (byOwner, v) => {
-      const to = byOwner && room.width ? heldTo(placed, room, last.current ?? v, v) : v;
+    onMove: (e, v, begins) => {
+      const from = last.current ?? v, unmoved = from.x === v.x && from.y === v.y && from.zoom === v.zoom;
+      // A wheel's gesture stays open for a moment, and the frames of a move of the camera's own carry its event then: one event is one move.
+      const own = e && e !== answered.current && room.width > 0;
+      if (e && !(begins && unmoved)) answered.current = e;
+      const to = own ? heldTo(placed, room, from, v, v.zoom === from.zoom ? undefined : under(e)) : v;
       last.current = to;
       if (to !== v) void flow.setViewport(to);
     },
@@ -271,8 +282,8 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas({ zo
         panOnDrag panOnScroll zoomOnPinch zoomOnScroll={false} zoomOnDoubleClick={false} panActivationKeyCode={null} zoomActivationKeyCode={['Meta', 'Control']}
         nodesDraggable={arranging} nodesConnectable={false} elementsSelectable={false} nodesFocusable={false} edgesFocusable={false} disableKeyboardA11y
         deleteKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null} paneDragThreshold={4} nodeDragThreshold={4}
-        onMoveStart={(e, v) => { if (e) moved.current = true; camera.current?.onMove(!!e, v); }}
-        onMove={(e, v) => camera.current?.onMove(!!e, v)}
+        onMoveStart={(e, v) => { if (e) moved.current = true; camera.current?.onMove(e, v, true); }}
+        onMove={(e, v) => camera.current?.onMove(e, v, false)}
         onNodeDrag={(_, n) => setDrag({ id: n.id, ...n.position })}
         onNodeDragStop={(_, n) => {
           setDrag(null);

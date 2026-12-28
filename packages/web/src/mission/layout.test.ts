@@ -286,7 +286,7 @@ test('however far the owner drags the map, at any zoom and in any window, a part
   }
 });
 
-test('where Fleet puts the zones there is no place, between them either, from which the owner sees nothing of the map', () => {
+test('with one or two computers where Fleet puts them, a drag comes nowhere, between the zones either, from where no part of her or a zone shows', () => {
   const pick = (...ids: string[]) => FLEET.filter((z) => ids.includes(z.id));
   for (const [shape, room] of ROOMS) for (const fleet of [FLEET, pick('two', 'system'), pick('one', 'two', 'system'), pick('two', 'life', 'system')]) {
     const p = arrange(fleet, shape, new Map()), f = freeOf(room);
@@ -328,6 +328,31 @@ test('a view that is outside already, because zones went or the window changed, 
   const away = drag(few, room, v, [-30, 0], 100);
   assert.ok(away.x > v.x - 60, 'away from it no farther');
   assert.ok(inSight(few, room, drag(few, room, v, [30, 0], 200)));
+});
+
+test('nearer and farther about a point of her or a zone keeps it under the fingers, wherever the owner placed the zones; about bare ground it still ends with a part of the map in sight, and no drag after it jumps', () => {
+  // The three the review found it with, then others by chance, the same each time.
+  let seed = 7;
+  const chance = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const home = arrange(FLEET, 'wide', new Map()).zones;
+  const placed: Origins[] = [{ two: { x: 1621, y: -1261 }, life: { x: 810, y: -375 }, system: { x: 1051, y: 678 } }];
+  for (const far of [500, 1000, 2500]) for (let i = 0; i < 12; i++) {
+    placed.push(Object.fromEntries(home.filter(() => chance() < 0.6).map((z) => { const way = chance() * 2 * Math.PI; return [z.id, { x: z.x + Math.cos(way) * far, y: z.y + Math.sin(way) * far }]; })));
+  }
+  const [, room] = ROOMS[0], f = freeOf(room), about = (v: View, zoom: number, [x, y]: readonly [number, number]): View => ({ zoom, x: x + (v.x - x) * zoom / v.zoom, y: y + (v.y - y) * zoom / v.zoom });
+  const shows = (p: Placed, v: View) => boxes(p).some((b) => overlap(onScreen(b, v), f));
+  for (const origins of placed) {
+    const p = arrange(FLEET, 'wide', new Map(), origins), whole = viewOf(p.bounds, room), start: View = whole.whole ? whole : viewOf(p.bounds, room, { min: 0.16, max: 0.34 });
+    const nearer = (at: readonly [number, number]) => { let v = start; while (v.zoom < 2) v = heldTo(p, room, v, about(v, Math.min(2, v.zoom * 1.15), at), at); return v; };
+    for (const card of absolute(p).values()) {
+      const s = onScreen(card, start), at = [s.x + s.w / 2, s.y + s.h / 2] as const;
+      if (!overlap({ x: at[0], y: at[1], w: 0, h: 0 }, f)) continue;
+      const v = nearer(at), now = onScreen(card, v);
+      assert.ok(Math.hypot(now.x + now.w / 2 - at[0], now.y + now.h / 2 - at[1]) < 0.01, `the card under the pointer at ${at} moved, zones at ${JSON.stringify(origins)}`);
+      for (const [x, y] of WAYS) drag(p, room, v, [x * 90, y * 90], 3);
+    }
+    for (let x = f.x; x <= f.x + f.w; x += 88) for (let y = f.y; y <= f.y + f.h; y += 83) assert.ok(shows(p, nearer([x, y])), `nothing shows, nearer about ${x}:${y}, zones at ${JSON.stringify(origins)}`);
+  }
 });
 
 test('nearer and farther about any point is as smooth as the fingers, and never loses the map', () => {
