@@ -159,6 +159,11 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
   const givenTo = (from: { end: boolean; given: Stands | null; late: boolean }): Stands | null => (from.late || !from.end ? from.given : null);
   /** How far down the first of these that is still there has gone since. */
   const movedBy = (all: readonly (Stands | null)[]): number => { const line = all.find((l) => l?.e.parentElement === lines.current); return line ? line.e.offsetTop - box.current!.offsetTop - line.y : 0; };
+  /** What was read stands where it stood, `moved` further down by now. Also where the browser cut the scroll: WebKit does as a line of Claude's is put elsewhere, whose words are laid out empty first (session/chat.css). */
+  const holds = (top: number, moved: number) => {
+    if (moved || box.current!.scrollTop < Math.min(top, place(null)) - 1) box.current!.scrollTo({ top: top + moved, behavior: 'instant' });
+    if (stood.current) stood.current = { ...stood.current, top: stood.current.top + moved };
+  };
   const drawnNow = (): Lines => new Map(items.map((i) => [i.id, i])), isAbove = (i: ReadLine, top: number) => at.current.get(i.id)!.offsetTop - box.current!.offsetTop < top;
   /** Something came that is not seen with `top` over the view: `i`, or with none it is at the end. What led to a line of a turn that goes on in one of `on`, which begins above them, leads to its end from here on: they
    *  came from there, or went by it. (One of an earlier turn, which they may never have seen, stays.) */
@@ -232,11 +237,8 @@ export function useReading(items: readonly ReadLine[], history: HistoryLoad, ans
       return;
     }
     const under = moving(), rests = !under && !sends, held = rests && late && from.at !== null && at.current.has(from.at) ? from.at : null, given = rests ? givenTo({ ...from, late }) : null;
-    const moved = movedBy([given, ...from.lines]);
-    if (moved) {
-      b.scrollTo({ top: from.top + moved, behavior: 'instant' });
-      if (stood.current) stood.current = { ...stood.current, top: stood.current.top + moved };
-    }
+    // At the end, with nothing that came, a line is only at another place: they go on to where the end is by now.
+    holds(from.top, rests && from.end && !late && !came.length ? 0 : movedBy([given, ...from.lines]));
     setFresh((f) => (f && f.to !== null && !at.current.has(f.to) ? null : f)); // it is there no more (an older log of the hub's)
     const told = came.filter((i) => i.kind !== 'act' && i.kind !== 'you' && i.id > oldest);
     if (sends || (then && came.some((i) => i.id > last) && stage !== 'loading' && then.history === stage)) opening.current = false;

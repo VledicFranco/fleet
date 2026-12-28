@@ -5,7 +5,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FleetEvent, Words } from '@fleet/protocol';
 import { draw, newPage, wait, type Drawn } from '../page.testkit.ts';
-import { event, minute, of, words } from './chat.testkit.ts';
+import { box, event, goes, minute, of, scrolls, stands, words, writing } from './chat.testkit.ts';
 import { turnsFrom, withWhole } from './turns.ts';
 
 beforeEach(() => newPage());
@@ -80,4 +80,23 @@ test('what the page never saw being written comes as a new line, which says itse
   const q = await draw(talk([], [words('m', 20, TEXT)], null, 'loading'));
   assert.equal(heard(q)[1], 'off');
   await q.close();
+});
+
+test('its line is put elsewhere once it is known where it belongs, which cuts the scroll in WebKit as well: who reads in it, or over it, stays at their line, and who stands at the foot is not taken up and brought back', async () => {
+  const steps = [event(10, 'hook.Stop', { lastMessage: writing('the last one', 12) }), event(11, 'hook.UserPromptSubmit', { prompt: 'on' }), event(21, 'hook.PreToolUse', { tool: 'Read', input: 'a' })];
+  const text = writing('it begins', 24), ends = event(40, 'hook.Stop', { lastMessage: text, said: { id: 'm', at: minute(22) } });
+  for (const reads of ['line 20', 'the last one', null]) {
+    const foot = reads === null, p = await draw(talk(steps, [words('m', 20, text)])), end = () => box(p).scrollHeight - 100, went: number[] = [];
+    await p.lay('chat', scrolls(100));
+    await wait(1000);
+    await goes(p, foot ? end() : box(p).scrollTop + stands(p, reads) - 20);
+    const was = [stands(p, reads ?? 'line 20'), box(p).scrollTop];
+    // A line that is taken out and put in again is laid out empty first.
+    const column = box(p).children[0] as unknown as { insertBefore(c: { parentNode: unknown }, b: unknown): unknown }, puts = column.insertBefore.bind(column);
+    column.insertBefore = (c, b) => { if (c.parentNode === column) box(p).scrollTop = 0; return puts(c, b); };
+    await p.lay('chat', { scrollTo(this: { scrollTop: number }, o: { top: number }) { went.push(o.top); this.scrollTop = o.top; } } as never, false);
+    await p.show(talk([...steps, ends], [words('m', 20, text)]));
+    if (foot) assert.deepEqual([went.filter((top) => top < was[1]), box(p).scrollTop], [[], end()]); else assert.equal(stands(p, reads), was[0], reads);
+    await p.close();
+  }
 });
