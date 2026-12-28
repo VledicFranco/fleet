@@ -278,7 +278,7 @@ test('on a low phone every answer of a long card on the folded sheet is whole in
   await toggle.tap();
   await expect(news).toHaveCount(0);
   // A phone with room for both has both.
-  await page.setViewportSize({ width: 412, height: 732 });
+  await page.setViewportSize({ width: 412, height: 915 });
   await expect(news).toBeVisible();
   await fleet.ok('POST', '/api/lysica/drive', { drive: true });
   for (const [width, height] of [[360, 640], [360, 586]] as const) {
@@ -302,5 +302,36 @@ test('on a low phone every answer of a long card on the folded sheet is whole in
   await expect(page.locator('.tray-sheet .decision-card.gone'), 'it stays a moment').toBeVisible();
   await expect(news, 'answered and gone: it is said again').toBeVisible();
   expect(await page.evaluate(() => [...new Set((window as unknown as { film: string[] }).film)]), 'for as long as that card is there: its first answer, her words, and no news').toEqual([`${stood} true false`]);
+  await page.context().close();
+});
+
+test('a card about a worker with three or four long answers has each of them whole in sight on the folded sheet from the height the rules say (UX.md rule 2), under «Stop driving» and without: her last words give way to it, and are back where both have room', async ({ browser }) => {
+  const her = await fleet.session('Lysica'), worker = await fleet.readyWorker('alpha', 'prices'), page = await phone(browser, 412, 915);
+  const shown = page.getByTestId('needs-you').getByTestId('decision-card'), hers = page.getByTestId('lys-said');
+  await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree' });
+  await expect(hers).toContainText('three');
+  // The longest there are: what the yes is to, a first answer of three lines of cost, and two lines for each of the others.
+  const cost = 'about 250 MB of memory, for as long as it stands';
+  const options = [SHIP.options[0]!, { id: 'sum', label: 'Ask it what it does first', cost }, { id: 'later', label: 'Ask me again tomorrow', cost }, { id: 'keep', label: 'Keep it, for it may be mine', cost }];
+  for (const [many, calm, driven] of [[3, [[360, 600], [360, 640]], [[360, 660], [390, 664], [375, 812]]], [4, [[360, 680], [360, 720]], [[360, 720], [360, 740], [375, 812], [390, 844]]]] as const) {
+    const made = await fleet.ok<DecisionCard>('POST', '/api/cards', { ...SHIP, sessionId: her.id, worker: { session: worker.id, step: 'go-on', option: 'ship' }, options: options.slice(0, many) });
+    await expect(shown.getByTestId('decision-yes')).toBeVisible();
+    await expect(shown.locator('.decision-options .btn')).toHaveCount(many);
+    for (const [drive, sizes] of [[false, calm], [true, driven]] as const) {
+      await fleet.ok('POST', '/api/lysica/drive', { drive });
+      await expect(page.getByTestId('lys-drive-warning')).toHaveCount(drive ? 1 : 0);
+      for (const [width, height] of sizes) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(() => covered(page), { message: `${many} answers at ${width}x${height}${drive ? ', Lysica drives' : ''}: its undo line and every answer are whole in sight` }).toEqual([]);
+        await page.screenshot({ path: test.info().outputPath(`phone-${many}-answers-${width}x${height}${drive ? '-drives' : ''}.png`), animations: 'disabled' });
+      }
+      await page.setViewportSize({ width: 412, height: 915 });
+      await expect.poll(() => covered(page), { message: `${many} answers at 412x915` }).toEqual([]);
+      await expect(hers, 'and there her words stand under it').toBeVisible();
+    }
+    await fleet.ok('POST', `/api/cards/${made.id}/answer`, { option: 'sum' });
+    await expect(shown).toHaveCount(0);
+  }
+  await fleet.ok('POST', '/api/lysica/drive', { drive: false });
   await page.context().close();
 });

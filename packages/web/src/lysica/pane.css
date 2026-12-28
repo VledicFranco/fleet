@@ -178,6 +178,13 @@ div.lys-said-text { cursor: auto; display: block; max-height: clamp(calc(2.5lh +
   /* A decision card that waits folded there needs their last line too: its second answer was cut by 27 px at 586 px of height, and by 45 px at 568. */
   body:has(.hud-notes > .hud-note):has(.tray-sheet:not(.open) .decision-card) [data-short] .lys-said:not(.lys-going) { display: none; }
 }
+/* So does one with three answers or more: on any phone under a note, and on a low one also where it says what its yes is to. The last of four was cut by 52 px of 62 at 360x801 and by 54 at 360x640. */
+@media (max-height: 900px) {
+  body:has(.hud-notes > .hud-note):has(.tray-sheet:not(.open) .decision-card .decision-options .btn:nth-child(3)) [data-short] .lys-said:not(.lys-going) { display: none; }
+}
+@media (max-height: 720px) {
+  body:has(.tray-sheet:not(.open) .decision-yes):has(.tray-sheet:not(.open) .decision-card .decision-options .btn:nth-child(3)) [data-short] .lys-said:not(.lys-going) { display: none; }
+}
 @media (max-height: 560px) {
   body:has(.hud-notes > .hud-note + .hud-note) [data-short] .lys-said { align-items: center; padding-block: 0; --row: row; --rest: block; }
   body:has(.hud-notes > .hud-note + .hud-note) [data-short] .lys-said-text { max-height: 44px; padding: 0; line-height: 44px; }
