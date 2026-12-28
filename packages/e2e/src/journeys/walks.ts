@@ -72,17 +72,10 @@ export const WAYS: Readonly<Record<number, Way>> = {
       await p.does('goes to what is at work', { taps: [p.page.getByTestId('count-working')], reads: p.part('its card', 'session-card-task-1'), until: /garden needs/ });
     },
   },
-  // Nothing on the canvas says that it ended: only the log and the list do.
+  // The canvas says it by itself: a job that ended keeps its card there, with how it ended, until the owner has seen that (ADR-041, 11).
   5: {
-    before: async (s) => {
-      const { id } = await s.job('desk', await s.knownFolder('desk', 'papers'), 'Find the receipt for the washing machine', 'receipt.pdf');
-      await s.until('the job to end unsolved', async () => (await s.task(id)).status === 'residual');
-      await s.fleet.waitFor((st) => st.sessions.every((x) => x.name !== `task-${id}` || x.state === 'exited'), 60_000, 'its worker to stop');
-    },
-    walk: async (p) => {
-      await looks(p);
-      await p.does('opens the audit log', { ...opened(p, 'nav-audit'), until: /ended unsolved/ });
-    },
+    before: (s) => s.endedJob(),
+    walk: async (p) => { await p.opens(); await p.does('looks at Fleet', { reads: p.screen, until: /Find the receipt .*ended unsolved/ }); },
   },
   6: {
     walk: async (p, s) => {
@@ -131,9 +124,9 @@ export const WAYS: Readonly<Record<number, Way>> = {
       const shop = await s.fleet.session('shop');
       await s.hers('POST', `/api/sessions/${shop.id}/prompt`, { text: 'Put the new prices on the list' });
       await s.job('laptop', await s.knownFolder('laptop', GARDEN), ORDER, FROST);
-      const { id } = await s.job('desk', await s.knownFolder('desk', 'papers'), 'Find the receipt for the washing machine', 'receipt.pdf');
-      await s.until('the job to end', async () => (await s.task(id)).status === 'residual');
+      await s.fleet.waitFor((st) => st.sessions.some((x) => x.id === shop.id && x.state === 'idle'), 60_000, 'the shop to be done');
       await s.hers('POST', `/api/sessions/${shop.id}/prompt`, { text: 'Tell the supplier what is missing' });
+      await s.endedJob({ seen: true });
     },
     walk: async (p) => {
       await looks(p);

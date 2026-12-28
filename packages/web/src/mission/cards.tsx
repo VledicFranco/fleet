@@ -7,10 +7,10 @@ import { memo, useContext, type ReactNode } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { OpenTask } from './ask.ts';
 import { errorText, named, post, ui, useCommander } from '../data/index.ts';
-import { attention, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionFolder, sessionPath, SessionTakes, sessionWords, shortPath, taskReasonText, taskStatusText, ToneIcon, usageLine, usageNow, useLost, useTick, type Tone } from '../kit/index.ts';
+import { attention, cardPath, connectionPath, connectPath, DomainTag, Glyph, Icon, Meter, navigate, relTime, sessionAbout, sessionFolder, sessionPath, SessionTakes, sessionWords, shortPath, taskEnded, taskReasonText, taskStatusText, taskUnsolved, ToneIcon, usageLine, usageNow, useLost, useTick, type Tone } from '../kit/index.ts';
 import { Body, mend } from '../plugins/index.ts';
 import { watchBrowser } from '../browser/index.ts';
-import type { Card, OnAccount } from './scene.ts';
+import { endedOn, type Card, type OnAccount } from './scene.ts';
 
 /** Opens the login of an account in a session of its own. */
 export async function logInAccount(id: string): Promise<void> {
@@ -21,8 +21,8 @@ export async function logInAccount(id: string): Promise<void> {
 export const AccountWords = ({ on }: { on: OnAccount }) => (on.movedFrom === undefined ? <span>{on.account}</span>
   : <span className="mc-moved" data-testid="moved"><span>{on.movedFrom}</span>→<span>{on.account}</span></span>);
 
-function Frame({ tone, name, says, gist, where, about, open, testId, icon, className = '', data, children }: {
-  tone: Tone; name: string; says: string;
+function Frame({ tone, unsolved, name, says, gist, where, about, open, testId, icon, className = '', data, children }: {
+  tone: Tone; /** Done, and not solved (`ToneIcon`). */ unsolved?: boolean; name: string; says: string;
   /** The one line that is worth reading from mid-way. */
   gist?: ReactNode;
   /** The computer it is on, where its name alone does not tell it from another. */
@@ -34,14 +34,14 @@ function Frame({ tone, name, says, gist, where, about, open, testId, icon, class
   return (
     <article className={`mc mc-tone-${tone} ${className}`} data-tone={tone} data-testid={testId} {...data}>
       <button className="mc-open" onClick={open} aria-label={`${name}: ${says}. Open`} title={about} data-testid="card-open" />
-      <div className="mc-mid" aria-hidden="true"><span className="mc-mid-mark">{icon && <span className="mc-mid-kind">{icon}</span>}<ToneIcon tone={tone} size={icon ? 25 : 36} label="" /></span><span className="mc-mid-text"><b>{name}</b>{where && <small>{where}</small>}{gist && <small>{gist}</small>}</span></div>
+      <div className="mc-mid" aria-hidden="true"><span className="mc-mid-mark">{icon && <span className="mc-mid-kind">{icon}</span>}<ToneIcon tone={tone} unsolved={unsolved} size={icon ? 25 : 36} label="" /></span><span className="mc-mid-text"><b>{name}</b>{where && <small>{where}</small>}{gist && <small>{gist}</small>}</span></div>
       <div className="mc-near">{children}</div>
     </article>
   );
 }
 
-const Head = ({ tone, name, icon, children }: { tone: Tone; name: string; icon?: ReactNode; children?: ReactNode }) => (
-  <header className="mc-head">{icon}<b className="mc-name" title={name}>{name}</b>{children}<ToneIcon tone={tone} size={17} /></header>
+const Head = ({ tone, unsolved, name, icon, children }: { tone: Tone; unsolved?: boolean; name: string; icon?: ReactNode; children?: ReactNode }) => (
+  <header className="mc-head">{icon}<b className="mc-name" title={name}>{name}</b>{children}<ToneIcon tone={tone} unsolved={unsolved} size={17} /></header>
 );
 
 type Of<K extends Card['kind']> = Extract<Card, { kind: K }>;
@@ -53,10 +53,12 @@ function Session({ c }: { c: Of<'session'> }) {
   const browsing = c.browsing ?? null;
   /** Its line has room unless the two lines a card holds are taken: then the mark stands beside its name. */
   const lined = browsing !== null && !(c.task && c.answerWaits);
+  /** How its task ended and what that was for: from mid-way that is worth the line its account has otherwise. */
+  const ended = endedOn(c), end = ended && <><span className="mc-end"><ToneIcon tone="done" unsolved={taskUnsolved(ended)} size={20} label="" /></span>{ended.objective}</>;
   /** The mark of an open browser: it leads to the picture, which the map does not draw. */
   const look = browsing !== null && <button className="mc-flag mc-look" onClick={() => { watchBrowser(s.id); navigate(sessionPath(s.id)); }} aria-label={`${s.name} ${browsing}. Watch its browser`} title={`${browsing}: watch its browser`} data-testid="browsing-mark"><Icon name="globe" size={13} /></button>;
   return (
-    <Frame tone={c.tone} name={s.name} says={browsing ? `${says}, ${browsing}` : says} gist={<>{browsing && <span className="mc-globe" data-testid="browsing-mark-mid"><Icon name="globe" size={18} /></span>}<AccountWords on={c} /></>} about={sessionAbout(s, c.account, c.domain)} open={() => navigate(sessionPath(s.id))} testId={`session-card-${s.name}`} className="mc-session">
+    <Frame tone={c.tone} name={s.name} says={`${says}${ended ? `, ${taskStatusText(ended.status)}: ${ended.objective}` : ''}${browsing ? `, ${browsing}` : ''}`} gist={<>{browsing && <span className="mc-globe" data-testid="browsing-mark-mid"><Icon name="globe" size={18} /></span>}{end || <AccountWords on={c} />}</>} about={sessionAbout(s, c.account, c.domain)} open={() => navigate(sessionPath(s.id))} testId={`session-card-${s.name}`} className="mc-session">
       <Head tone={c.tone} name={s.name} icon={s.role === 'supervisor' ? <Icon name="bot" size={14} /> : undefined}>
         {c.suggestions > 0 && <span className="mc-flag" data-testid="suggestion-count" title={named('Lysica\'s suggestions waiting')}><Icon name="bot" size={12} />{c.suggestions}</span>}
         {!why && <SessionTakes id={s.id} short className="mc-flag" />}
@@ -69,7 +71,7 @@ function Session({ c }: { c: Of<'session'> }) {
         <span className="mc-part"><Icon name="user" size={12} /><AccountWords on={c} /></span>
         {c.movedFrom === undefined && <DomainTag d={c.domain} size={12} className="mc-part mc-domain" />}
       </p>
-      {c.task && <p className="mc-task" title={c.task.objective}><Icon name="check" size={12} />{c.task.objective}</p>}
+      {c.task && <p className="mc-task" title={c.task.objective} data-testid="card-task" data-status={c.task.status}>{ended ? <ToneIcon tone="done" unsolved={taskUnsolved(c.task)} size={14} label={`${taskStatusText(c.task.status)}: `} /> : <Icon name="check" size={12} />}{c.task.objective}</p>}
       {c.answerWaits && <p className="mc-task" data-testid="answer-waits" title={c.answerWaits}><Icon name="clock" size={12} />Your answer waits: {c.answerWaits}</p>}
       {lined && <p className="mc-task mc-browsing" data-testid="browsing">{look}<span>{browsing}</span></p>}
       {/* Two lines at most, or none could be read. What it needs is said beside its name, and whole in the tray. */}
@@ -82,10 +84,13 @@ function Task({ c }: { c: Of<'task'> }) {
   const t = c.task, open = useContext(OpenTask);
   // Its answer is in the tray, one tap from here.
   const waits = c.tone === 'needs-you', says = waits ? 'waits for your yes' : taskStatusText(t.status);
+  // One that ended is here until the owner has seen that (ended.ts): the shape of how it ended stands alone, with no second check beside it, and from mid-way, where a phone's map
+  // is read, with the word for it: «is it done?» needs no tap.
+  const ended = taskEnded(t), unsolved = taskUnsolved(t), icon = (size: number) => (ended ? undefined : <Icon name="check" size={size} />);
   return (
-    <Frame tone={c.tone} name={t.objective} says={says} open={() => open(t)} testId="task-card" icon={<Icon name="check" size={26} />} data={{ 'data-status': t.status }}>
-      <Head tone={c.tone} name={t.objective} icon={<Icon name="check" size={14} />} />
-      <p className="mc-meta">{says}, try {t.attempts}/{t.maxAttempts}, due {relTime(t.deadlineAt)}</p>
+    <Frame tone={c.tone} unsolved={unsolved} name={t.objective} says={says} gist={ended && says} open={() => open(t)} testId="task-card" icon={icon(26)} data={{ 'data-status': t.status }}>
+      <Head tone={c.tone} unsolved={unsolved} name={t.objective} icon={icon(14)} />
+      <p className="mc-meta">{says}{ended && ` ${relTime(t.finishedAt ?? t.updatedAt)}`}, try {t.attempts}/{t.maxAttempts}{!ended && `, due ${relTime(t.deadlineAt)}`}</p>
       <p className="mc-last">{t.reason && !waits ? taskReasonText(t.reason) : shortPath(t.cwd)}</p>
     </Frame>
   );

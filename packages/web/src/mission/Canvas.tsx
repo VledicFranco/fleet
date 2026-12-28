@@ -12,7 +12,7 @@ import { AccountWords, CardView } from './cards.tsx';
 import { Ties } from './Ties.tsx';
 import { ZoneTakes } from './takes.tsx';
 import { boxOf, distance, farthest, FRAME, heldTo, standsOn, viewOf, type Box, type Distance, type Placed, type Room, type Shape, type Side } from './layout.ts';
-import type { Card, OnAccount, Tie, Zone } from './scene.ts';
+import { cardUnsolved, toneInZone, type Card, type OnAccount, type Tie, type Zone } from './scene.ts';
 
 type LysicaNode = Node<{ face: ReactNode; account: OnAccount | null }, 'lysica'>;
 type ZoneNode = Node<{ zone: Zone; side: Position }, 'zone'>;
@@ -54,7 +54,7 @@ const ZoneView = memo(function ZoneView({ data, id }: NodeProps<ZoneNode>) {
   const goTo = useContext(GoTo);
   const cards = zone.cards.filter((c) => c.kind !== 'invite');
   const open = zone.kind === 'computer' ? '/computers' : zone.kind === 'life' || zone.kind === 'board' ? '/plugins' : '/accounts';
-  const says = zone.node && !zone.node.online ? 'offline' : zone.full ? `${TONE_WORDS[zone.tone]}, starts no new worker` : TONE_WORDS[zone.tone];
+  const says = zone.node && !zone.node.online ? 'offline' : zone.full ? `${TONE_WORDS[zone.tone]}, starts no new worker` : zone.unsolved ? `${TONE_WORDS[zone.tone]}, a task ended unsolved` : TONE_WORDS[zone.tone];
   return (
     <section className={`zone zone-${zone.kind} zone-tone-${zone.tone}`} aria-label={zone.title} data-tone={zone.tone} data-testid={zone.node ? `map-computer-${zone.node.name}` : `zone-${zone.kind}`}>
       <Handle id={side} type="target" position={side} isConnectable={false} />
@@ -62,13 +62,13 @@ const ZoneView = memo(function ZoneView({ data, id }: NodeProps<ZoneNode>) {
         <button className="zone-title" onClick={() => navigate(open)} title={zone.node ? `${zone.node.hostname}, Claude Code ${zone.node.claudeVersion ?? '?'}` : undefined}><Icon name={ZONE_ICON[zone.kind]} size={18} /><span className="zone-name"><b>{zone.title}</b>{cards.length > 0 && <span className="count">{cards.length}</span>}</span></button>
         {zone.node && !zone.node.online && <span className="mc-word">offline</span>}
         {zone.node?.online && <ZoneTakes id={zone.node.id} />}
-        <ToneIcon tone={zone.tone} size={17} label={says} />
+        <ToneIcon tone={zone.tone} unsolved={zone.unsolved} size={17} label={says} />
         <ZoneActions zone={zone} />
       </header>
       <button className="zone-far" onClick={() => goTo(id)} aria-label={`${zone.title}: ${says}, ${cards.length}. Go nearer`} data-testid={`zone-tile-${zone.title}`}>
         <span className="zone-far-mark"><Icon name={ZONE_ICON[zone.kind]} size={84} />{(zone.tone === 'needs-you' || zone.tone === 'broken') && <ToneIcon tone={zone.tone} size={56} label="" />}</span>
         <b>{zone.title}</b>
-        <span className="zone-dots">{cards.slice(0, DOTS).map((c) => <ToneIcon key={c.id} tone={c.tone} size={26} label="" />)}{cards.length > DOTS && <small>+{cards.length - DOTS}</small>}</span>
+        <span className="zone-dots">{cards.slice(0, DOTS).map((c) => <ToneIcon key={c.id} tone={toneInZone(c)} unsolved={cardUnsolved(c)} size={26} label="" />)}{cards.length > DOTS && <small>+{cards.length - DOTS}</small>}</span>
       </button>
     </section>
   );

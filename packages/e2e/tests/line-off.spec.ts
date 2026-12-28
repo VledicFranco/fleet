@@ -1,18 +1,18 @@
 // The line to Lysica on small screens while she waits at a question that her terminal alone answers (UX.md, the map on a phone and her page): why it
-// takes nothing is read at a glance in her conversation, beside the canvas or under it and at her own address, over or under what the owner had written; and what it gives way for Send.
+// takes nothing is read at a glance in her conversation, beside the canvas or under it and at her own address, over or under what the owner had written; what it gives way for Send; and a press on it leads to that terminal.
 import { test, expect, type Browser } from '@playwright/test';
 import { Fleet } from '../src/harness.ts';
-import { login } from '../src/ui.ts';
+import { login, picture } from '../src/ui.ts';
 
 const WHY = 'Asks about another folder, in her terminal', LONG = 'Then tell me what the shop still needs before we open it on Monday morning, and who of them brings the lamps and the shelves, and when';
-let fleet: Fleet, her: string;
+let fleet: Fleet, her: string, worker: string;
 test.beforeAll(async () => {
   fleet = await Fleet.start({ nodes: ['alpha'] });
   await fleet.loggedInAccount('alpha', 'main');
-  const { id } = await fleet.readyWorker('alpha', 'notes');
+  worker = (await fleet.readyWorker('alpha', 'notes')).id;
   her = (await fleet.readyLysica()).id;
-  await fleet.ok('POST', `/api/sessions/${id}/prompt`, { text: 'create file price.ts' });
-  await fleet.waitFor((st) => st.sessions.some((x) => x.id === id && x.pendingPermission), 60_000, 'a permission waits in the tray');
+  await fleet.ok('POST', `/api/sessions/${worker}/prompt`, { text: 'create file price.ts' });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === worker && x.pendingPermission), 60_000, 'a permission waits in the tray');
 });
 test.afterAll(async () => { await fleet?.stop(); });
 test.afterEach(async () => {
@@ -23,7 +23,7 @@ test.afterEach(async () => {
 
 /** A zone where it is late in the evening now, whenever this runs: at night what she is doing takes two lines on a narrow phone, by day one. */
 const night = (): string => { const west = (new Date().getUTCHours() + 1) % 24; return west > 12 ? `Etc/GMT-${24 - west}` : `Etc/GMT+${west}`; };
-const phone = async (browser: Browser) => (await browser.newContext({ timezoneId: night(), reducedMotion: 'reduce', serviceWorkers: 'block', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
+const phone = async (browser: Browser, viewport = { width: 390, height: 844 }) => (await browser.newContext({ timezoneId: night(), reducedMotion: 'reduce', serviceWorkers: 'block', viewport, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })).newPage();
 const comesToIt = async () => {
   await fleet.ok('POST', `/api/sessions/${her}/prompt`, { text: '/cd /w/some-cloned-repo' });
   await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'gate' && s.otherFolder === true), 60_000, 'whether to trust another folder');
@@ -123,5 +123,65 @@ test('at her address Send stays in sight under a long message on a small upright
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByTestId('lys-send'), 'where there is room they stay').toBeVisible();
   await fleet.ok('POST', '/api/lysica/drive', { drive: false });
+  await page.context().close();
+});
+
+test('she waits at a question in her terminal: on the smallest phone the line to her says so whole, under the canvas and at her own address, and a tap on its words leads to her terminal', async ({ browser }) => {
+  // Nothing waits in the tray here: under the canvas the line has the foot of the screen to itself.
+  await fleet.ok('POST', `/api/sessions/${worker}/answer`, { choice: 3 });
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === worker && !x.pendingPermission), 60_000, 'the permission is answered');
+  const page = await phone(browser, { width: 360, height: 640 });
+  await login(page, fleet);
+  await page.goto(`${fleet.url}/#/lysica`);
+  await expect(page.getByTestId('lys-thread')).toHaveAttribute('data-history', 'loaded');
+  const off = page.getByTestId('lys-off'), words = off.getByText(WHY);
+  // From the line the owner was in as she came to it: the notice stays while its button has the focus, though the line says the same by then. By keys under the
+  // canvas, where the notice is the stop before her line and what she last said. In the open conversation every turn of hers lies between the two, more stops than
+  // keys pass before the line says it (lysica/stays.ts): there the focus is put on it.
+  const there = page.getByTestId('lys-gate').getByRole('button', { name: 'Open her terminal' });
+  const onIt = () => page.evaluate(() => !!document.activeElement?.closest('[data-testid="lys-gate"]') && document.activeElement.textContent === 'Open her terminal');
+  // A press on the line leads there too: the notice over it goes only after that, so the line does not go up from under it.
+  for (const by of ['a click', 'a tap', 'Enter'] as const) {
+    if (by === 'Enter') await page.goto(`${fleet.url}/#/`);
+    await page.getByTestId('lys-input').focus();
+    await comesToIt();
+    await expect(there).toBeVisible();
+    if (by === 'Enter') for (let i = 0; i < 6 && !(await onIt()); i++) await page.keyboard.press('Shift+Tab'); else await there.focus();
+    await expect(words).toBeVisible();
+    await expect(there, 'the notice keeps its button, and the focus').toBeFocused();
+    if (by === 'Enter') await page.keyboard.press('Enter');
+    else if (by === 'a tap') await words.tap();
+    else await words.click({ delay: 500 });
+    await expect(page, by).toHaveURL(new RegExp(`#/session/${her}`));
+    // Until her terminal really covers her conversation, which stays under it: an address that is changed there and back at once draws nothing anew, and the button would still have the focus.
+    await expect(page.getByTestId('lys-gate')).toBeHidden();
+    if (by === 'Enter') break; // the question stands for what follows
+    await fleet.ok('POST', `/api/sessions/${her}/keys`, { keys: ['enter'] });
+    await fleet.waitFor((st) => st.sessions.some((s) => s.id === her && s.state === 'idle'), 60_000, 'answered');
+    await page.goto(`${fleet.url}/#/lysica`);
+    await expect(page.getByTestId('lys-input')).toBeEnabled();
+  }
+  for (const [where, at] of [['page', '#/lysica'], ['canvas', '#/']] as const) {
+    await page.goto(`${fleet.url}/${at}`);
+    await expect(words, where).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `nothing wider than the screen, ${where}`).toBeLessThanOrEqual(0);
+    await picture(page, `phone-waits-${where}.png`);
+    await expect(page.getByTestId('lys-gate'), `said once, ${where}`).toBeHidden();
+    await words.tap();
+    await expect(page).toHaveURL(new RegExp(`#/session/${her}`));
+  }
+  // What was written to her stands over why it is not sent.
+  await page.evaluate(() => localStorage.setItem('fleet.draft.lysica', 'Then tell me what the shop still needs before we open it on Monday morning'));
+  await page.goto(`${fleet.url}/#/lysica`);
+  await page.reload();
+  await expect(words).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('lys-input')).toBeInViewport({ ratio: 1 });
+  await picture(page, 'phone-waits-draft.png');
+  await page.getByTestId('lys-tab-stickers').tap();
+  await expect(page.getByTestId('lys-gate'), 'where there is no line to her').toBeVisible();
+  await page.getByTestId('lys-tab-chat').tap();
+  await fleet.ok('POST', `/api/sessions/${her}/keys`, { keys: ['enter'] });
+  await expect(off, 'answered: the line takes words again').toHaveCount(0);
+  await expect(page.getByTestId('lys-input')).toBeEnabled();
   await page.context().close();
 });

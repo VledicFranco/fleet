@@ -121,7 +121,7 @@
 /* The mark of an open browser (W-2): over the card's own button, for it leads to the picture. From mid-way it is only a mark. */
 .mc-look { position: relative; z-index: 2; padding: 2px 4px; margin: -2px -4px; border: 0; border-radius: 999px; background: none; cursor: pointer; }
 .mc-look:hover { color: var(--text); background: var(--glass-2); }
-.mc-globe { display: inline-flex; vertical-align: -3px; margin-right: 6px; }
+.mc-globe, .mc-end { display: inline-flex; vertical-align: -3px; margin-right: 6px; }
 .mc-browsing > .mc-look { margin: -2px 0 -2px -4px; }
 .mc-browsing > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 

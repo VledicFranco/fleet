@@ -3,9 +3,9 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
-import { calls, happens, hub, refusal, seen as looked, wait } from '../page.testkit.ts';
+import { answered, calls, happens, hub, refusal, seen as looked, wait } from '../page.testkit.ts';
 import { LysicaView } from './LysicaView.tsx';
-import { fleet, fresh, her, OFFER, open, OUTSIDE, remembers, says, stop, takes } from './pane.testkit.ts';
+import { fleet, fresh, her, OFFER, open, OUTSIDE, press, remembers, says, stop, takes } from './pane.testkit.ts';
 import { recorder } from './talk.ts';
 
 /** The newest of her answers the owner has had in sight, as this browser holds it (her.ts, seenReply). */
@@ -29,13 +29,13 @@ test('where her line stands alone her answer is over it: gone once it is answere
   assert.deepEqual([calls.at(-1)?.body.words, p.text('lys-said')], ['go on', null], 'what is answered was read');
   await says({ t: 'event', event: stop(52, 'Three.') });
   assert.equal(p.text('lys-said'), 'Three.');
-  await p.tap('lys-said-close');
+  await press(p, 'lys-said-close');
   assert.equal(p.text('lys-said'), null);
   // What she offers is words there, as she wrote them: it is pressed in the conversation, which a tap on her answer opens.
   await says({ t: 'event', event: stop(54, `${OFFER}\n\`\`\`ui-verdict\nok | Nothing else is stale\n\`\`\``) });
   assert.equal(p.text('lys-said'), 'Shall I delete the stale branches?\nYes\nNo\nNothing else is stale');
   location.hash = '#/';
-  await p.tap('Open the conversation');
+  await press(p, 'Open the conversation');
   assert.equal(location.hash, '#/lysica', 'her address, where the conversation is the page');
   await p.show(createElement(LysicaView, { alone: false }));
   assert.equal(p.text('lys-said'), null);
@@ -55,7 +55,7 @@ test('an answer the owner has had in sight on no device stands over her line as 
   assert.deepEqual([p.text('lys-said'), seen.now()], [null, 39], 'under a page nothing is in sight');
   await p.show(createElement(LysicaView, { alone: true }));
   assert.deepEqual([p.text('lys-said'), seen.now()], ['All green.', 40]);
-  await p.tap('lys-said-close');
+  await press(p, 'lys-said-close');
   await p.show(createElement(LysicaView, { alone: false }));
   await p.show(createElement(LysicaView, { alone: true }));
   assert.equal(p.text('lys-said'), null, 'once');
@@ -71,7 +71,7 @@ test('an answer the owner has had in sight on no device stands over her line as 
   await wait(50);
   // Marked in one line, and seen by that on no device: only once the conversation is opened, or the mark closed.
   assert.deepEqual([q.text('lys-said'), q.text('lys-unread'), seen.now()], [null, 'New from Lysica', 39]);
-  await q.tap('lys-unread-close');
+  await press(q, 'lys-unread-close');
   assert.deepEqual([q.text('lys-unread'), seen.now()], [null, 45]);
   await q.close();
   // Gone to by the mark: seen at once, as the owner came for it, and no mark when her line stands alone again.
@@ -83,7 +83,7 @@ test('an answer the owner has had in sight on no device stands over her line as 
   await wait(50);
   assert.equal(r.text('lys-unread'), 'New from Lysica');
   location.hash = '#/';
-  await r.tap('Open the conversation');
+  await press(r, 'Open the conversation');
   assert.deepEqual([location.hash, seen.now()], ['#/lysica', 45]);
   await r.show(createElement(LysicaView, { alone: false }));
   await r.show(createElement(LysicaView, { alone: true }));
@@ -98,6 +98,7 @@ test('only a page the owner is at takes her answer for seen: one left open on a 
   seen.is(39);
   const desk = await open({ alone: false });
   await wait(50);
+  await desk.lay('lys-thread', { clientHeight: 400 });
   assert.equal(seen.now(), 39, 'nobody was at the page');
   await happens('keydown', { key: 'a' });
   assert.equal(seen.now(), 40);
@@ -111,6 +112,7 @@ test('only a page the owner is at takes her answer for seen: one left open on a 
   await wait(50);
   await happens('pointerdown');
   await under.show(createElement(LysicaView, { alone: false }));
+  await under.lay('lys-thread', { clientHeight: 400 });
   await wait(50);
   assert.equal(seen.now(), 39, 'the tap was on the page that lay over it');
   await happens('pointerdown');
@@ -126,6 +128,7 @@ test('only a page the owner is at takes her answer for seen: one left open on a 
   await wait(50);
   assert.deepEqual([phone.text('lys-said'), seen.now()], [null, 39]);
   await looked(true);
+  await answered(); // what another device showed meanwhile is asked first
   assert.deepEqual([phone.text('lys-said'), seen.now()], ['All green.', 40]);
   await phone.close();
   // Her history holds nothing her answer answers (it could not be read, or the hub keeps less): not laid over her line, nor taken for seen.
@@ -149,6 +152,7 @@ test('only a page the owner is at takes her answer for seen: one left open on a 
   await wait(50);
   assert.deepEqual([among.text('lys-said'), among.text('lys-unread'), seen.now()], [null, 'New from Lysica', 39]);
   await among.show(createElement(LysicaView, { alone: false }));
+  await among.lay('lys-thread', { clientHeight: 400 });
   await wait(50);
   assert.equal(seen.now(), 39, 'nobody was at the page');
   await happens('keydown', { key: 'a' });
@@ -270,7 +274,7 @@ test('a tap on what stands over her line leads to the conversation itself, which
   assert.equal(p.text('lys-thread'), null, 'left on her own tab');
   await p.show(createElement(LysicaView, { alone: true }));
   assert.equal(p.text('lys-unread'), 'New from Lysica');
-  await p.tap('Open the conversation');
+  await press(p, 'Open the conversation');
   await happens('hashchange'); // the browser tells of the address it was led to: there the conversation is the tab again
   await p.show(createElement(LysicaView, { alone: false }));
   assert.deepEqual([location.hash, p.props('lysica-view')['data-tab'], p.text('lys-her')?.includes('All green.'), seen.now()], ['#/lysica', 'chat', true, 40]);
@@ -286,7 +290,7 @@ test('a tap on what stands over her line leads to the conversation itself, which
   await q.show(createElement(LysicaView, { alone: true }));
   await wait(50);
   assert.equal(q.text('lys-said'), 'All green.');
-  await q.tap('Open the conversation');
+  await press(q, 'Open the conversation');
   await happens('hashchange');
   await q.show(createElement(LysicaView, { alone: false }));
   assert.deepEqual([location.hash, q.props('lysica-view')['data-tab']], ['#/lysica', 'chat']);
@@ -300,7 +304,7 @@ test('a tap on what stands over her line leads to the conversation itself, which
   const r = await open({ alone: true });
   await wait(50);
   assert.equal(r.text('lys-unread'), 'New from Lysica');
-  await r.tap('Open the conversation');
+  await press(r, 'Open the conversation');
   assert.deepEqual([location.hash, seen.now(), r.text('lys-unread')], ['#/lysica', 39, null]);
   await r.close();
 });

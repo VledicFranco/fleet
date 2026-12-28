@@ -32,6 +32,7 @@ p { margin: 0; }
 .tone-broken { color: var(--err); }
 .tone-working { color: var(--violet); }
 .tone-done { color: var(--ok); }
+.tone-unsolved { color: var(--muted); }
 .tone-quiet { color: #7d8599; }
 .tone-unknown { color: #a2a9bb; }
 .tone-fill { fill: currentColor; stroke: none; }

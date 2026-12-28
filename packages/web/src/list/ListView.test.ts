@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
 import { commands } from '../commander.testkit.ts';
 import { wsManager } from '../data/index.ts';
-import { whenText } from '../kit/index.ts';
-import { draw, hub, newPage, put } from '../page.testkit.ts';
+import { parseRoute, taskPath, whenText } from '../kit/index.ts';
+import { answered, brought, draw, hub, newPage, put } from '../page.testkit.ts';
 import { ListView } from './index.ts';
 
 /** What the hub sends the page. */
@@ -105,4 +105,41 @@ test('what she did in her own session names her once; in a worker\'s that is cal
   assert.deepEqual(await rows(), ['AuroraLysica', 'LysicaLysica', 'Lysica'], 'the newest first');
   await commands('aurora');
   try { assert.deepEqual(await rows(), ['AuroraAurora', 'LysicaAurora', 'Aurora']); } finally { await commands('lysica'); }
+});
+
+test('A-25 AC-5: a task that ended has its row until the owner has seen that, solved and not solved in two shapes, with nothing due any more', async () => {
+  newPage();
+  const at = new Date(Date.now()).toISOString(), task = (id: number, status: string, reason: string | null) => ({ id, objective: `Task ${id}`, status, reason, done: { kind: 'file', path: 'out.md' }, sessionId: null, nodeId: 'n', cwd: '/w', attempts: 2, maxAttempts: 2, deadlineAt: at, updatedAt: at, finishedAt: at });
+  hub.set('/api/tasks', (_, q) => ({ tasks: q.get('unseen') === '1' ? [task(4, 'solved', null), task(5, 'residual', 'check_failed')] : [] }));
+  wsManager.start();
+  await act(async () => says({ t: 'fleet', nodes: [], accounts: [], sessions: [], suggestions: [], hub: null, events: [] }));
+  const p = await draw(createElement(ListView));
+  await answered();
+  const [solved, not] = p.text('tasks-panel')!.split('Task 5');
+  assert.match(solved, /Task 4solved.*try 2\/2 · ended just now$/);
+  assert.match(not, /^ended unsolved.*try 2\/2 · ended just now · the check kept failing$/);
+  assert.equal(p.with('tasks-panel', 'data-unsolved'), 1, 'in the shape of its own (mission/ended.test.ts)');
+  await p.close();
+  wsManager.stop();
+});
+
+test('A-25 AC-5: opened from the card of a task that ended, the list has its row in sight with why, also once the owner has seen it; and only then', async () => {
+  const at = new Date(0).toISOString(), task = (id: number, status: string, reason: string | null) => ({ id, objective: `Task ${id}`, status, reason, done: { kind: 'file', path: 'out.md' }, sessionId: null, nodeId: 'n', cwd: '/w', attempts: 2, maxAttempts: 2, deadlineAt: at, updatedAt: at, finishedAt: at });
+  const rows = async (props: { task?: number }, toSee: object[]) => {
+    newPage();
+    hub.set('/api/tasks', () => ({ tasks: toSee }));
+    hub.set('/api/tasks/5', () => task(5, 'residual', 'check_failed'));
+    wsManager.start();
+    await act(async () => says({ t: 'fleet', nodes: [], accounts: [], sessions: [], suggestions: [], hub: null, events: [] }));
+    const p = await draw(createElement(ListView, props));
+    await answered();
+    const r = [p.text('tasks-panel')?.match(/Task \d|the check kept failing/g) ?? [], brought.map((x) => x.match(/Task \d/)?.[0])];
+    await p.close();
+    wsManager.stop();
+    return r;
+  };
+  assert.deepEqual(await rows({ task: 5 }, []), [['Task 5', 'the check kept failing'], ['Task 5']]);
+  assert.deepEqual(await rows({ task: 5 }, [task(4, 'solved', null), task(5, 'residual', 'check_failed')]), [['Task 4', 'Task 5', 'the check kept failing'], ['Task 5']], 'once');
+  assert.deepEqual(await rows({}, []), [[], []]);
+  assert.deepEqual([taskPath(5), '/list', '/list/x'].map((p) => parseRoute(`#${p}`)), [{ name: 'list', task: 5 }, { name: 'list' }, { name: 'list' }]);
 });

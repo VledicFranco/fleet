@@ -9,14 +9,16 @@ export function useFleet(): StoreState {
 }
 
 export type Route =
-  | { name: 'fleet' | 'list' | 'lysica' | 'audit' | 'vault' | 'accounts' | 'computers' }
+  | { name: 'fleet' | 'lysica' | 'audit' | 'vault' | 'accounts' | 'computers' }
+  /** `task`: the list, opened from that task's card. */
+  | { name: 'list'; task?: number }
   | { name: 'session'; id: string }
   /** A plugin's card, opened. */
   | { name: 'card'; plugin: string; instance: string | null; card: string }
   /** The plugins and their connections; `connect`: the form for a new account of that plugin, `edit`: that connection's. */
   | { name: 'plugins'; connect: string | null; edit: string | null };
 
-const PLAIN = ['list', 'lysica', 'audit', 'vault', 'accounts', 'computers'] as const;
+const PLAIN = ['lysica', 'audit', 'vault', 'accounts', 'computers'] as const;
 const NONE = '-';
 
 export function parseRoute(hash: string): Route {
@@ -25,6 +27,7 @@ export function parseRoute(hash: string): Route {
   const [name, a, b, c] = parts;
   const plain = PLAIN.find((p) => p === name);
   if (plain) return { name: plain };
+  if (name === 'list') return a && /^[1-9]\d*$/.test(a) ? { name, task: Number(a) } : { name };
   if (name === 'session' && a) return { name, id: a };
   if (name === 'card' && a && b && c) return { name, plugin: a, instance: b === NONE ? null : b, card: c };
   if (name === 'plugins') return { name, connect: a === 'new' && b ? b : null, edit: a && a !== 'new' ? a : null };
@@ -33,6 +36,7 @@ export function parseRoute(hash: string): Route {
 
 const enc = encodeURIComponent;
 export const sessionPath = (id: string): string => `/session/${enc(id)}`;
+export const taskPath = (id: number): string => `/list/${id}`;
 export const connectPath = (plugin: string): string => `/plugins/new/${enc(plugin)}`;
 export const connectionPath = (id: string): string => `/plugins/${enc(id)}`;
 export const cardPath = (plugin: string, instance: string | null | undefined, card: string): string => `/card/${enc(plugin)}/${enc(instance ?? NONE)}/${enc(card)}`;

@@ -17,9 +17,9 @@ const open = async (browser: Browser, fleet: Fleet, viewport: Size, at = ''): Pr
   const page = await (await browser.newContext({ reducedMotion: 'reduce', viewport, ...(phone ? { hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : {}) })).newPage();
   await login(page, fleet);
   if (at) await page.goto(`${fleet.url}/${at}`);
-  await expect(page.getByTestId('chat-pane')).toBeVisible();
-  await expect(page.getByTestId('lys-input')).toBeVisible();
+  for (const id of ['chat-pane', 'lys-input']) await expect(page.getByTestId(id)).toBeVisible();
   await expect(page.getByTestId('session-card-one')).toBeAttached();
+  await page.waitForTimeout(500); // what came into her line alone moved the line between the two, which takes no tap for that long
   return page;
 };
 const box = async (l: Locator) => (await l.boundingBox())!;

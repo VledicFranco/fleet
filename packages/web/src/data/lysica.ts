@@ -2,7 +2,7 @@
 // session's events; what is said to her goes by sent.ts), her studio's pictures, speech for her replies, transcription of the owner's
 // voice, and the art manifest of each look (static files the hub serves under /<look>/: /lysica/, /aurora/). Who she is
 // (her name, her look, the persona chosen) is persona.ts. Views never fetch; they call these.
-import type { FleetEvent, PreferenceOffer, SessionInfo, WorkersPage } from '@fleet/protocol';
+import type { EndedWork, FleetEvent, PreferenceOffer, SessionInfo, WorkersPage } from '@fleet/protocol';
 import { give } from './answer.ts';
 import { api, ApiError, get, post } from './api.ts';
 
@@ -18,7 +18,9 @@ export interface LysicaStatus { name: string; session: SessionInfo | null;
   /** Every online computer has reported its sessions ("start her afresh" waits for it). */
   allReported: boolean;
   /** Her newest answer in words, however long ago: a busy fleet pushes it out of the events the page holds. A hub of an older release says nothing of it. */
-  lastReply?: Reply | null }
+  lastReply?: Reply | null;
+  /** What she said of work of hers that ended, to each note on it, while the owner has seen it on no device (A-25): the oldest first, in whichever session she said it. A hub of an older release says nothing of it. */
+  endedWork?: EndedWork[] }
 export interface Reply { id: number; at: string; text: string }
 export interface Picture { id: string; url: string; mime: string; kind: string; prompt: string | null; parent: string | null; createdAt: string; markdown: string }
 

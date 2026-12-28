@@ -4,7 +4,7 @@
 // the sticker code picks for a reply (never the model, mood.ts). Markdown is rendered from blocks (chat.ts) into
 // elements: no HTML from a reply ever reaches the page. What she writes may repeat what others wrote to her, so a link
 // says the host it goes to unless its own words are that address.
-import { memo, useMemo, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
 import { named, type LysicaManifest } from '../data/index.ts';
 import { AnswerButton, CHOOSE_THERE, DISMISS, Icon, Inl, navigate, PageLink, useLost, useQuestion, whenText, type Question } from '../kit/index.ts';
@@ -14,6 +14,7 @@ import { answerable, blocks, isPrompt, offers, type Pending, type ThreadItem } f
 import { ElementView } from './elements/index.ts';
 import { threadNote, type HistoryLoad } from './her.ts';
 import { stickerFor } from './mood.ts';
+import { useWatch } from './over.ts';
 import { Before, useReading } from './reading.tsx';
 
 /** Who sent a prompt that is not the owner's, by the hub's record (chat.ts). */
@@ -121,11 +122,13 @@ export function Asks({ q, sid }: { q: Question; sid: string }) {
   );
 }
 
-/** What she said last, unless the owner said something since: then that is where they left off. Where the conversation opens. */
+/** What she said last, unless the owner said something since: then that is where they left off. Where the conversation opens with nothing unread. */
 function newestAnswer(items: ThreadItem[], pending: readonly Pending[]): number | null {
   const last = items.findLast((i) => i.kind === 'her' || i.kind === 'you');
   return last?.kind === 'her' && pending.length === 0 ? last.id : null;
 }
+
+const NONE: readonly number[] = [];
 
 /**
  * One line of the conversation. The page is drawn each second and at every event of any session; a line only when it, or the day, is
@@ -161,7 +164,7 @@ const Line = memo(function Line({ r, manifest, sid, sticker, row, onSay }: { r: 
   return <div ref={own} className="lys-note err" data-testid="lys-error">{r.text}</div>;
 });
 
-export function Thread({ items, pending, session, history, whole = history === 'loaded', manifest, hears = false, onRetry, onResend, onSay, asks = true, question, folded = false }: {
+export function Thread({ items, pending, session, history, whole = history === 'loaded', manifest, hears = false, onRetry, onResend, onSay, asks = true, question, folded = false, shown, unread = NONE, opensAt = null, led = false, watched = NONE, onSight }: {
   /**
    * `history`: whether her earlier conversation has arrived (before that an empty thread is not an empty conversation). `pending`: what
    * the owner sent and she has not taken as theirs; `onResend` sends one she read inside a note of Fleet's again, in its place. `hears`: she can be spoken to from here.
@@ -175,6 +178,12 @@ export function Thread({ items, pending, session, history, whole = history === '
   question?: Question | null;
   /** Only her line is drawn (LysicaView, `alone`): the conversation is there and not shown. */
   folded?: boolean;
+  /** The newest send of this page that the conversation has shown (Pending.id). The view keeps it while another of her tabs is open: one that still waits is not just sent as the conversation is drawn anew. */
+  shown?: { current: number };
+  /** Her replies the owner has yet to read, the oldest first: «New» leads to one that is out of sight; null: which they are is not known just now. And the reply it opens at (over.ts); `led`: the owner pressed what leads there over her line; null is the end then. */
+  unread?: readonly number[] | null; opensAt?: number | null; led?: boolean;
+  /** Of these replies of hers `onSight` is told which are in sight to the end of their words, each time that changes; null: of the conversation nothing is drawn. */
+  watched?: readonly number[]; onSight?: (ids: readonly number[] | null) => void;
 }) {
   const available = useMemo(() => new Set((manifest?.stickers ?? []).map((s) => s.id)), [manifest]);
   const list = useMemo(() => rows(items), [items]);
@@ -201,12 +210,15 @@ export function Thread({ items, pending, session, history, whole = history === '
   const answer = newestAnswer(items, pending);
   /** What she offers is pressed under this one alone (chat.ts, answerable): a narrower rule than where the reader is taken to. */
   const pressed = answerable(items, pending.length, !lost && session.state === 'idle', whole);
-  const reading = useReading(items, history, answer, pending.reduce((m, p) => Math.max(m, p.id), 0), `${session.state} ${q?.key ?? ''}`, !folded);
+  const ownShown = useRef(0);
+  const reading = useReading(items, history, answer, pending.reduce((m, p) => Math.max(m, p.id), 0), `${session.state} ${q?.key ?? ''}`, !folded,
+    { unread: { to: opensAt !== null && items.some((i) => i.id === opensAt) ? opensAt : null, all: unread, led }, shown: shown ?? ownShown });
+  const { look, missed } = useWatch(reading, watched, unread ?? NONE, onSight), above = missed ? missed.above : reading.fresh?.above;
 
   return (
-    <Before on={`${reading.key} ${folded}`} tell={reading.before}>
+    <Before on={reading.key} tell={reading.before}>
     <div className="lys-reading">
-    <div ref={reading.box} className="lys-thread" data-testid="lys-thread" data-history={history} onScroll={reading.scrolled} onWheel={reading.hold} onTouchMove={reading.hold} onPointerDown={reading.hold} onKeyDown={reading.hold} onClick={reading.pressed}>
+    <div ref={reading.box} className="lys-thread" data-testid="lys-thread" data-history={history} onScroll={() => { reading.scrolled(); look(); }} onWheel={reading.hold} onTouchMove={reading.hold} onPointerDown={reading.hold} onKeyDown={reading.hold} onClick={reading.pressed}>
     <div ref={reading.lines} className="lys-lines">
       {note && (
         <div className={isEmpty ? 'lys-empty' : 'lys-empty lys-history-note'} data-testid="lys-empty">
@@ -235,7 +247,7 @@ export function Thread({ items, pending, session, history, whole = history === '
       )}
     </div>
     </div>
-    {reading.fresh && <button className="btn btn-small lys-new" onClick={reading.go} aria-label="Go to what is new" data-testid="lys-new"><Icon name={reading.fresh.above ? 'up' : 'down'} size={14} /> New</button>}
+    {(reading.fresh || missed) && <button className="btn btn-small lys-new" onClick={() => reading.go(missed?.id)} aria-label="Go to what is new" data-testid="lys-new"><Icon name={above ? 'up' : 'down'} size={14} /> New</button>}
     </div>
     {q && asks && <Asks key={q.key} q={q} sid={session.id} />}
     </Before>

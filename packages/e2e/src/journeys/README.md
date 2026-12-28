@@ -18,12 +18,12 @@ One journey: `npx playwright test -c journeys.config.ts -g "journey 4 "` in `pac
 | 2 | «She asked while the phone was in my pocket» | done when Lysica's card is answered | the canvas, the tray | 10 s, 1 touch | 28.5 s, 1 touch: B-16, what asks stands alone on the screen, in fewer words |
 | 3 | «Get this done» | done when the page says it has started | her conversation | 20 s, 2 touches | within it |
 | 4 | «Is it working?» | known when the page says which job is at work | the canvas | 10 s, 1 touch | 25.5 s, 1 touch: B-16, the first screen says in a few words what is at work |
-| 5 | «Is it done?» | known when the page says that it is over and not solved | the canvas, the audit log | 10 s, 1 touch | 44 s, 2 touches: B-16, the page says by itself that a job ended |
+| 5 | «Is it done?» | known when the page says that it is over and not solved | the canvas | 10 s, 1 touch | 25 s, 0 touches: B-16, the first screen says in a few words what ended |
 | 6 | «May it write this file?» | done when the file is there | the canvas, the tray | 10 s, 1 touch | 20.25 s, 1 touch: B-16, what asks stands alone on the screen |
 | 7 | «An account ran out» | known when the page says that the work goes on elsewhere, or until when it waits | the canvas, the session's page | 10 s, 1 touch | 31.5 s, 1 touch: B-16, the page says by itself where the work went on |
 | 8 | «A computer is away» | known when the page names it as away | the canvas | 10 s, 1 touch | 23.5 s, 1 touch: B-16, the first screen says in a few words what is away |
 | 9 | «The update failed» | known when the page says that it did not go out | the canvas, the list of everything | 10 s, 1 touch | 47.5 s, 2 touches: B-16, the page says by itself that an update failed |
-| 10 | «What did she do this week?» | known when her acts of the week are read | the canvas, the audit log | 30 s, 2 touches | 42.75 s, 3 touches: V-14, her week stands in a short review |
+| 10 | «What did she do this week?» | known when her acts of the week are read | the canvas, the audit log | 30 s, 2 touches | 41.25 s, 3 touches: V-14, her week stands in a short review |
 | 11 | «Later, I am at the till» | done when the card is put off and comes back by itself | the tray | 10 s, 1 touch | not run: B-16 |
 | 12 | «Don't ask me that again» | done when her card's answer is a rule | the tray | 10 s, 1 touch | not run: H-10 |
 | 13 | «Remind me every Friday» | done when the page says that she will | her conversation | 15 s, 2 touches | not run: A-12 |
@@ -32,10 +32,13 @@ One journey: `npx playwright test -c journeys.config.ts -g "journey 4 "` in `pac
   who has read all of it knows that none is one.
 - **What the run stages.** 7 has an account that takes over: that the page says until when the work waits is not walked. The week of 10 is
   four acts of hers, made in the minute before: a real week has more of them, and takes longer to read than its number says.
+  One of the four is a job that ended without its result: in 5 she said so and the owner has yet to see it, in 10 they have seen it, as of a week's jobs by its end. One more
+  they have not seen makes the first look of 10 longer, by the words of its card and by hers on it.
 - **The kinds of things in them are invented** (a contract, a garden, a receipt), never the owner's own: their profile stays on the hub.
 - **A journey is the shortest way there is today.** Whoever makes one shorter changes its steps (`walks.ts`) and its record. No check
-  knows whether a shorter way exists: a run measures the way that is written down. For 4, 5, 7, 8 and 9 every thing that can be tapped on
-  the first screen, and on the menu it opens, was tried on 24 December 2026, and none was shorter.
+  knows whether a shorter way exists: a run measures the way that is written down. For 4, 7, 8 and 9 every thing that can be tapped on
+  the first screen, and on the menu it opens, was tried on 24 December 2026, and none was shorter. 5 needs none: until the owner has seen that a job
+  ended, its card says so on the canvas and Lysica over her line (ADR-041).
 - 11 to 13 are written down and not run: their result cannot be reached yet. The task that makes it possible gives them their walk.
 
 ## Domain
@@ -51,7 +54,7 @@ One journey: `npx playwright test -c journeys.config.ts -g "journey 4 "` in `pac
   `sight.spec.ts`). An icon is no word, and neither is what is painted: a live terminal, where one is shown, counts for nothing. The page of the session in 7 opens on
   its conversation, whose words count: that step grows with what stands there. The preview of a terminal in the list of everything (9) is text, and counts; nothing was asked of the two sessions there, so their rows have none.
 - **What the owner says or types** is counted apart and never in the seconds. Neither is how long the computer takes (S-7, S-19), nor
-  how long the real Lysica's answers are (V-12, V-16): what she says in 2 and 3 is this folder's, and as long as it was made.
+  how long the real Lysica's answers are (V-12, V-16): what she says in 2, 3 and 5 is this folder's, and as long as it was made.
 - **A record** says why a journey may miss its limit or its result for now: the task on the roadmap that fixes it (its epic where none
   does yet), what has to change, its seconds and touches, and for one without a result the step where it stops. Like
   `tools/gates/exceptions.json`, it only shrinks: the run fails when a journey does worse than its record, and when one that has a record no

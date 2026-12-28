@@ -5,7 +5,7 @@
 // Fleet never parses transcripts; the hooks already say all of it. Also the text helpers the thread and her voice
 // need: safe markdown blocks, what goes with words that were said, speech text, speech chunks. Pure.
 import type { FleetEvent } from '@fleet/protocol';
-import { EVENTS_NOTE, IDLE_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords, RESTART_NOTE, spelledOut } from '@fleet/protocol/browser';
+import { EVENTS_NOTE, IDLE_NOTE, NOTE_FROM_FLEET, promptMadeOf, promptWords, RESTART_NOTE, spelledOut, TASKS_NOTE } from '@fleet/protocol/browser';
 import { inline, type Inline } from '../kit/index.ts';
 import { ASKS, questions, type Act, type ActIcon } from './asked.ts';
 import { parseElement, type El } from './elements/index.ts';
@@ -16,7 +16,7 @@ export const REPLY_CAP = 4000;
 
 export type ThreadItem =
   | { kind: 'you'; id: number; at: string; text: string; cut?: boolean }
-  | { kind: 'her'; id: number; at: string; text: string; cut?: boolean }
+  | { kind: 'her'; id: number; at: string; text: string; cut?: boolean; /** This page has it from the hub alone, with nothing of what was said around it (over.ts, `whole`). */ given?: true }
   | Act
   | { kind: 'ask'; id: number; at: string; tool: string; detail: string }
   /** What Fleet itself told her, by the hub's record (a release, that a card of hers ended, that outside events wait, a rotation's resume prompt). */
@@ -234,6 +234,16 @@ const isNote = (i: ThreadItem, note: { begins: string; ends: string }): boolean 
 export function unasked(items: readonly ThreadItem[], reply: number): boolean {
   const asked = askedFor(items, reply);
   return asked !== undefined && (isNote(asked, EVENTS_NOTE) || isNote(asked, IDLE_NOTE));
+}
+/** What she said of work of hers that ended (A-25), as far as this page holds it: her first words after each of Fleet's notes on it, as the hub finds them (hub tasks/told.ts, `endedWork`). */
+export function onEndedWork(items: readonly ThreadItem[]): Extract<ThreadItem, { kind: 'her' }>[] {
+  let told = false;
+  return items.filter((i): i is Extract<ThreadItem, { kind: 'her' }> => {
+    if (isPrompt(i)) { if (!isNote(i, RESTART_NOTE)) told = isNote(i, i.cut ? { ...TASKS_NOTE, ends: '' } : TASKS_NOTE); return false; } // one on many tasks is longer than what the node keeps of it
+    const first = told && i.kind === 'her';
+    if (first) told = false;
+    return first;
+  });
 }
 /** Whether somebody asked for this reply, as far as this page holds it: what she took last before it is here, and is no such note. Only then is it laid over her line. */
 export function wanted(items: readonly ThreadItem[], reply: number): boolean {

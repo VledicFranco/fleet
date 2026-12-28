@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MutableRefObject, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { named, useLocal } from '../data/index.ts';
-import { herLine, navigate, takesLetters, useMedia } from '../kit/index.ts';
+import { herLine, navigate, STILL_MS, takesLetters, useMedia } from '../kit/index.ts';
 import { capped, dragged, EDGE, FOOT_MEDIA, keyed, LEAST, lowered, most, narrow, opened, room, short, SHORT, STEP, whole, within, type Split } from './split.ts';
 
 function useWindow(): { width: number; height: number } {
@@ -130,12 +130,15 @@ export function ChatPane({ split, size, least, most: top, moving, alone, full, o
   const coming = useRef<(() => void) | null>(null);
   useEffect(() => () => coming.current?.(), []);
   const pane = useRef<HTMLElement>(null);
+  /** When what stands over her line alone last moved the line between the two: as it came, grew or went. */
+  const lifted = useRef(-Infinity);
   const win = () => ({ width: window.innerWidth, height: window.innerHeight });
   // Her line alone is as high as what stands in it: the canvas keeps clear of what the page drew.
   useLayoutEffect(() => {
     const e = pane.current;
     if (!alone || !e) { onHigh(null); return undefined; }
-    const read = () => onHigh(Math.ceil(e.getBoundingClientRect().height));
+    let was = 0;
+    const read = () => { const now = Math.ceil(e.getBoundingClientRect().height); if (was && now !== was) lifted.current = Date.now(); was = now; onHigh(now); };
     read();
     const seen = new ResizeObserver(read);
     seen.observe(e);
@@ -176,8 +179,9 @@ export function ChatPane({ split, size, least, most: top, moving, alone, full, o
     // In a window too low for both, or under a question that leaves it no more, no drag makes it higher: dragged up, it opens as a tap does (the page, at its own address).
     else if (split === 'foot' && alone && top <= least && was.up > STEP) onOpen();
   };
-  /** Where it is the page, back to the canvas as it was there before; under the canvas it opens the conversation over her line, or folds it to that line again. */
-  const tap = () => { if (full) onLeave(); else if (split === 'foot') { if (alone) onOpen(); else onSet(least); } };
+  /** Where it is the page, back to the canvas as it was there before; under the canvas it opens the conversation over her line, or folds it to that line again. Not for half a
+   *  second after what stands over her line moved it, as for all that asks (kit/moved.ts): her words lift it to where an answer of the folded tray stood, and a tap on its way was meant for that. */
+  const tap = () => { if (alone && Date.now() - lifted.current < STILL_MS) return; if (full) onLeave(); else if (split === 'foot') { if (alone) onOpen(); else onSet(least); } };
   const tapped = useRef(tap); // as the page is by the time the click comes
   tapped.current = tap;
   return (

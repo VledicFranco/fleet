@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 /** Longer than a double tap, shorter than it takes to read what came instead. */
-const STILL_MS = 450;
+export const STILL_MS = 450;
 
 /**
  * The class of a panel or a dialog for a moment after it opened, where the finger that opened it still is: what is in it takes

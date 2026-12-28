@@ -40,9 +40,13 @@ export const accountTone = (a: AccountInfo, online: boolean): Tone => (!online |
 /** A task that waits for the owner's word is answered on the hub: its computer need not be there. */
 export function taskTone(t: TaskInfo, online: boolean): Tone {
   if (t.status === 'suspended') return 'needs-you';
-  if (t.status === 'solved' || t.status === 'residual' || t.status === 'canceled') return 'done';
+  if (taskEnded(t)) return 'done';
   return !online ? 'unknown' : t.status === 'queued' ? 'quiet' : 'working';
 }
+/** It goes on no more, whatever came of it. */
+export const taskEnded = (t: TaskInfo): boolean => t.status === 'solved' || t.status === 'residual' || t.status === 'canceled';
+/** It ended without what it was for (A-25): Lysica's to act on first, so it is `done` as one that was solved is, in another shape (`ToneIcon`, `unsolved`). */
+export const taskUnsolved = (t: TaskInfo): boolean => t.status === 'residual';
 
 /** A computer that answers is as it should be, unless it starts no new worker until the owner acts (`full`: takes.tsx `useFull`); one that does not says nothing. */
 export const nodeTone = (online: boolean, full: boolean): Tone => (!online ? 'unknown' : full ? 'needs-you' : 'quiet');
@@ -55,18 +59,21 @@ const SHAPE: Record<Tone, JSX.Element> = {
   quiet: <circle cx="12" cy="12" r="4.2" />,
   unknown: <><circle cx="12" cy="12" r="8.6" strokeDasharray="3.2 3.6" /><path d="M9 15l6-6" opacity=".7" /></>,
 };
+/** Done, and not solved: the ring of `done` with a cross where that has its check. Not filled, for it asks nothing of the owner. */
+const UNSOLVED = <><circle cx="12" cy="12" r="9" /><path d="m8.7 8.7 6.6 6.6M15.3 8.7l-6.6 6.6" /></>;
 
-/** The state's shape, with its words for whoever does not see it. `label` empty: the words stand beside it already. */
-export function ToneIcon({ tone, size = 18, label = TONE_WORDS[tone] }: { tone: Tone; size?: number; label?: string }) {
+/** The state's shape, with its words for whoever does not see it. `label` empty: the words stand beside it already. `unsolved`: what is done here is not solved. */
+export function ToneIcon({ tone, unsolved = false, size = 18, label }: { tone: Tone; unsolved?: boolean; size?: number; label?: string }) {
+  const not = unsolved && tone === 'done', words = label ?? (not ? 'not solved' : TONE_WORDS[tone]);
   return (
-    <span className={`tone tone-${tone}`} data-tone={tone}>
-      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{SHAPE[tone]}</svg>
-      {label && <span className="sr">{label}</span>}
+    <span className={`tone tone-${tone}${not ? ' tone-unsolved' : ''}`} data-tone={tone} data-unsolved={not || undefined}>
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{not ? UNSOLVED : SHAPE[tone]}</svg>
+      {words && <span className="sr">{words}</span>}
     </span>
   );
 }
 
 /** A state beside a name: its shape and its words. */
-export function ToneBadge({ tone, children, ...more }: { tone: Tone; children: ReactNode } & JSX.IntrinsicElements['span']) {
-  return <span className="badge" data-tone={tone} {...more}><ToneIcon tone={tone} size={13} label="" />{children}</span>;
+export function ToneBadge({ tone, unsolved, children, ...more }: { tone: Tone; unsolved?: boolean; children: ReactNode } & JSX.IntrinsicElements['span']) {
+  return <span className="badge" data-tone={tone} {...more}><ToneIcon tone={tone} unsolved={unsolved} size={13} label="" />{children}</span>;
 }

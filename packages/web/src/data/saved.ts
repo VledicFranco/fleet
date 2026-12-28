@@ -79,20 +79,33 @@ export function useSaved<T>(key: SavedKey, initial: T): [T, (v: T) => void] {
   return [v, (next) => { setV(next); save(key, next); }];
 }
 
+let answered = false;
+/** Whether the hub answered as this page last took all of them (`loadSaved`): then it knows what the owner saw on their other devices. */
+export const savedTold = (): boolean => answered;
 /**
- * Takes the hub's values, before the page is drawn. A key this browser could not send yet keeps its own value, and one
- * the hub has never had is sent to it. Never rejects: without an answer the browser's copy serves.
+ * Takes the hub's values, before the page is drawn. A key this browser could not send yet keeps its own value (of the last reply seen, which only moves
+ * forward, the later one is taken), and one the hub has never had is sent to it. Never rejects: without an answer the browser's copy serves.
  */
 export async function loadSaved(timeoutMs = 2000): Promise<void> {
   let values: Record<string, unknown>;
+  answered = false;
   try { values = await fromHub(timeoutMs); } catch { return; }
+  answered = true;
   const own = new Set(unsent());
   for (const k of new Set<SavedKey>([...SAVED_KEYS, ...Object.keys(values).filter(isKey)])) {
+    if (k === 'lysica.seen' && Number(values[k]) >= Number(parse(read(k)))) own.delete(k);
     if (own.has(k)) continue;
     if (values[k] !== undefined) write(k, JSON.stringify(values[k])); else if (read(k) !== null) own.add(k);
   }
   setUnsent(own);
   if (own.size) later(0);
+}
+
+/** Takes the newest reply of hers the owner saw on another device meanwhile, for a page that was out of sight and is looked at again. It only moves forward. Rejects while the hub does not answer. */
+export async function seenElsewhere(): Promise<void> {
+  let theirs: number;
+  try { theirs = Number((await fromHub(5000))['lysica.seen']); } catch (e) { if (e instanceof ApiError && e.status !== 401 && e.status < 500) return; throw e; } // a hub from before this route
+  if (theirs > (Number(parse(read('lysica.seen'))) || 0)) write('lysica.seen', JSON.stringify(theirs));
 }
 
 const MAX_RECENT = 6;

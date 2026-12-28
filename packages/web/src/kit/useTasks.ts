@@ -1,23 +1,49 @@
-// The active tasks, re-read whenever a task event reaches the live store: the canvas draws them, the tray takes the ones
-// that wait for the owner, and the list names them all.
-import { useEffect, useMemo, useState } from 'react';
+// The tasks, asked again at each event of one and as the hub is back: those that go on, for a session's page, and with them those that ended and the
+// owner has yet to see that (A-25), for the canvas, which draws them, the tray, which takes the ones that wait for the owner, and the list, which names them all.
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TaskInfo } from '@fleet/protocol';
 import { get } from '../data/index.ts';
 import { useFleet } from './route.ts';
 
-export function useActiveTasks(): TaskInfo[] {
+/** `asked`: with which `again` these came; null: none did yet. */
+export interface TasksToSee { tasks: TaskInfo[]; asked: number | null }
+
+/** The newest event of a task: with another one, what the hub says of them is another. */
+function useTaskEvent(): number {
+  const { events } = useFleet();
+  return useMemo(() => events.findLast((e) => e.kind.startsWith('task.'))?.id ?? 0, [events]);
+}
+
+function useTasks(which: string, again: number): TasksToSee {
   const fleet = useFleet();
-  const [tasks, setTasks] = useState<TaskInfo[]>([]);
-  const lastTaskEvent = useMemo(() => {
-    for (let i = fleet.events.length - 1; i >= 0; i--) if (fleet.events[i].kind.startsWith('task.')) return fleet.events[i].id;
-    return 0;
-  }, [fleet.events]);
+  const [got, setGot] = useState<TasksToSee>({ tasks: [], asked: null });
+  const first = useRef(true);
+  const lastTaskEvent = useTaskEvent();
   useEffect(() => {
+    if (!first.current && !fleet.connected) return undefined; // the hub is gone: it is asked as it is back
+    first.current = false;
     let cancelled = false;
-    get<{ tasks: TaskInfo[] }>('/api/tasks?active=1&limit=50')
-      .then((r) => { if (!cancelled) setTasks(r.tasks); })
+    get<{ tasks: TaskInfo[] }>(`/api/tasks?${which}&limit=50`)
+      .then((r) => { if (!cancelled) setGot({ tasks: r.tasks, asked: again }); })
       .catch(() => { /* a hub without tasks: nothing to show */ });
     return () => { cancelled = true; };
-  }, [lastTaskEvent]);
-  return tasks;
+  }, [which, again, lastTaskEvent, fleet.connected]);
+  return got;
 }
+
+/** One task, whatever became of it and whoever saw that; null: none is asked for, or the hub has not said it. */
+export function useTask(id: number | undefined): TaskInfo | null {
+  const { connected } = useFleet(), lastTaskEvent = useTaskEvent();
+  const [got, setGot] = useState<TaskInfo | null>(null);
+  useEffect(() => {
+    if (id === undefined) return undefined;
+    let over = false;
+    get<TaskInfo>(`/api/tasks/${id}`).then((t) => { if (!over) setGot(t); }).catch(() => { /* out of reach: as it is back; no such task: nothing to show */ });
+    return () => { over = true; };
+  }, [id, lastTaskEvent, connected]);
+  return got && got.id === id ? got : null;
+}
+
+export const useActiveTasks = (): TaskInfo[] => useTasks('active=1', 0).tasks;
+/** Those that go on, then those whose end the owner has yet to see, on whichever device: the hub knows (`endUnseen`, @fleet/protocol). `again`: asked once more as it changes. */
+export const useTasksToSee = (again = 0): TasksToSee => useTasks('active=1&unseen=1', again);
