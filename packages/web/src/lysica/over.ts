@@ -7,12 +7,11 @@
 // answered, never past words on ended work that were not, and never further than the hub has said what of those is still to be seen. While a page that comes back waits for that (`useHere`), what
 // stood there as it was left stays, but for what the owner closes or another device showed: nothing is laid, marked or counted.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { savedTold, seenElsewhere, type LysicaStatus, type Reply } from '../data/index.ts';
+import { AGAIN_MS, savedTold, seenElsewhere, type LysicaStatus, type Reply } from '../data/index.ts';
 import { useMedia } from '../kit/index.ts';
 import { onEndedWork, wanted, type ThreadItem } from './chat.ts';
 import { markSeen, seenReply } from './her.ts';
 import type { useReading } from './reading.tsx';
-import { AGAIN_MS } from './useLysica.ts';
 
 /** One of her replies over her line. `at`: since when it is there. `work`: what she said of work that ended; any other gives its place to the next that somebody asked for. */
 export interface Said { id: number; at: number; text: string; work: boolean }

@@ -4,7 +4,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import type { NodeInfo, SessionInfo, TaskInfo } from '@fleet/protocol';
-import { calls, draw, hub, hubSocket, newPage, seen as looked, answered, withoutStylesheets, type Drawn } from '../page.testkit.ts';
+import { calls, draw, hub, hubSocket, newPage, refusal, seen as looked, answered, wait, withoutStylesheets, type Drawn } from '../page.testkit.ts';
 import { wsManager } from '../data/index.ts';
 import { decisions } from '../decisions/index.ts';
 import { ToneIcon } from '../kit/index.ts';
@@ -13,7 +13,7 @@ import { useTasksDrawn } from './ended.ts';
 
 withoutStylesheets();
 const { CardView } = await import('./cards.tsx');
-beforeEach(() => { newPage(); wsManager.stop(); });
+beforeEach(() => { wsManager.stop(); newPage(); });
 
 const task = (id: number, status: TaskInfo['status'], more: object = {}) => ({ id, objective: `Task ${id}`, status, reason: status === 'residual' ? 'check_failed' : null, done: { kind: 'file', path: 'out.md' }, sessionId: null, nodeId: 'n', cwd: '/w/shop', attempts: 2, maxAttempts: 2,
   deadlineAt: '1970-01-01T09:00:00Z', updatedAt: '1970-01-01T00:00:00Z', finishedAt: '1970-01-01T00:00:00Z', ...more }) as unknown as TaskInfo;
@@ -78,7 +78,7 @@ test('A-25 AC-5: a failure is Lysica\'s first: no decision card, nothing counted
 function Drawn({ tidied, shown }: { tidied: number; shown: boolean }) { const { tasks, look } = useTasksDrawn(tidied, shown); return createElement('i', { 'data-testid': 'tasks', 'data-look': String(look) }, tasks.map((t) => t.id).join(' ')); }
 const saw = (id: number) => localStorage.setItem('fleet.lysica.seen', String(id));
 
-test('A-25 AC-5: seen, its card stays as long as the owner looks at the map, and goes as they next look elsewhere; what another device showed is gone as they come back', async () => {
+test('A-25 AC-5: seen, its card stays as long as the owner looks at the map, and goes as they next look elsewhere; what another device showed goes with the answer of the hub as they come back', async () => {
   let tasks = [task(1, 'working'), task(4, 'solved', { toldIn: 50 }), task(5, 'residual', { toldIn: null })];
   hub.set('/api/tasks', (_, q) => (assert.deepEqual([q.get('active'), q.get('unseen')], ['1', '1']), { tasks }));
   saw(40);
@@ -102,10 +102,99 @@ test('A-25 AC-5: seen, its card stays as long as the owner looks at the map, and
   let come = () => undefined as void;
   hub.set('/api/tasks', () => new Promise((yes) => { come = () => yes({ tasks }); }));
   await looked(true);
-  assert.equal(await now(1, true), '1', 'not even until the hub has said so');
+  assert.equal(await now(1, true), '1 5', 'until the hub has said so');
   come();
   await answered();
   assert.deepEqual([p.text('tasks'), p.props('tasks')['data-look']], ['1', '2']);
   assert.ok(calls.some((c) => c.path === '/api/tasks'));
+  await p.close();
+});
+
+/** The page with its socket, and these on the map: one that goes on, two whose end the owner has yet to see. `turned`: they look elsewhere, or come back. */
+const onMap = async () => {
+  hub.set('/api/tasks', () => ({ tasks: [task(1, 'working'), task(4, 'solved', { toldIn: 50 }), task(5, 'residual', { toldIn: null })] }));
+  saw(40);
+  const socket = hubSocket();
+  wsManager.start();
+  await socket.opens({});
+  const p = await draw(createElement(Drawn, { tidied: 0, shown: true })), turned = async (shown: boolean) => { await looked(shown); await p.show(createElement(Drawn, { tidied: shown ? 0 : 1, shown })); await answered(); };
+  await answered();
+  assert.equal(p.text('tasks'), '1 4 5');
+  return { p, socket, turned, now: () => [p.text('tasks'), p.props('tasks')['data-look']], asks: () => calls.filter((c) => c.path === '/api/tasks').length };
+};
+const nothingCounted = () => { assert.equal(localStorage.getItem('fleet.lysica.seen'), '40'); assert.deepEqual(calls.filter((c) => c.path.startsWith('/api/state')), []); };
+
+test('A-25 AC-5: as the phone is unlocked the cards stand there as they did for as long as the hub\'s answer is out; with it only what another device showed goes, and what ended meanwhile comes', async () => {
+  // As it was put away the hub answered once more, or the phone slept before it could.
+  for (const slept of [false, true]) {
+    wsManager.stop(); newPage();
+    const { p, turned, now } = await onMap();
+    if (slept) hub.set('/api/tasks', () => new Promise(() => undefined));
+    await turned(false);
+    let tells = (_: TaskInfo[]) => undefined as void;
+    hub.set('/api/tasks', () => new Promise((yes) => { tells = (tasks) => yes({ tasks }); }));
+    await turned(true);
+    assert.deepEqual(now(), ['1 4 5', slept ? '0' : '1']);
+    await wait(800);
+    assert.deepEqual(now(), ['1 4 5', slept ? '0' : '1']);
+    // The other device showed what she said of 4. This page has not been told that yet: it goes by the hub's word alone.
+    tells([task(1, 'working'), task(6, 'solved', { toldIn: null }), task(5, 'residual', { toldIn: null })]);
+    await answered();
+    assert.deepEqual(now(), ['1 6 5', '2']);
+    nothingCounted();
+    await p.close();
+  }
+});
+
+test('A-25 AC-5: what the hub gave no more while the page was away does not stand there again as the owner comes back', async () => {
+  const { p, socket, turned, now } = await onMap();
+  await turned(false);
+  hub.set('/api/tasks', () => ({ tasks: [task(1, 'working'), task(5, 'residual', { toldIn: null })] }));
+  await socket.says({ t: 'event', event: { id: 61, at: '1970-01-01T00:00:00Z', kind: 'task.claimed', sessionId: 's', data: {} } });
+  await answered();
+  hub.set('/api/tasks', () => new Promise(() => undefined));
+  await turned(true);
+  assert.deepEqual(now(), ['1 5', '1']);
+  await p.close();
+});
+
+test('A-25 AC-5: a hub that did not answer is asked for the tasks again every 5 s while the page is connected, and the cards stay until it has; without a connection it is asked as that is back', async () => {
+  const { p, socket, turned, now, asks } = await onMap();
+  await turned(false);
+  hub.set('/api/tasks', () => { throw new TypeError('Failed to fetch'); });
+  await turned(true);
+  const before = asks();
+  await wait(4900);
+  assert.deepEqual([now(), asks()], [['1 4 5', '1'], before]);
+  hub.set('/api/tasks', () => { throw refusal('the hub is starting', 503); });
+  await wait(100);
+  await answered();
+  assert.deepEqual([now(), asks()], [['1 4 5', '1'], before + 1]);
+  await socket.gone();
+  await wait(20_000);
+  assert.deepEqual([now(), asks()], [['1 4 5', '1'], before + 1], 'nobody is asked out there');
+  await socket.opens({});
+  await answered();
+  assert.equal(asks(), before + 2);
+  hub.set('/api/tasks', () => ({ tasks: [task(1, 'working'), task(5, 'residual', { toldIn: null })] }));
+  await wait(5000);
+  await answered();
+  assert.deepEqual([now(), asks()], [['1 5', '2'], before + 3]);
+  await wait(20_000);
+  assert.equal(asks(), before + 3, 'it answered');
+  nothingCounted();
+  await p.close();
+});
+
+test('A-25 AC-5: a page whose first question for the tasks failed has their cards once the hub answers', async () => {
+  await (await onMap()).p.close();
+  hub.set('/api/tasks', () => { throw new TypeError('Failed to fetch'); });
+  const p = await draw(createElement(Drawn, { tidied: 0, shown: true }));
+  await answered();
+  assert.equal(p.text('tasks'), '');
+  hub.set('/api/tasks', () => ({ tasks: [task(4, 'solved', { toldIn: 50 })] }));
+  await wait(5000);
+  await answered();
+  assert.equal(p.text('tasks'), '4');
   await p.close();
 });

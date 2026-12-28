@@ -3,7 +3,7 @@
 // waiting, failing or waking her, the drive switch), an answer or that she was told of ended work arrives, so a page never shows a stale "waking up".
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SessionInfo } from '@fleet/protocol';
-import { lysicaApi, personas, useCommander, type LysicaManifest, type LysicaStatus } from '../data/index.ts';
+import { AGAIN_MS, lysicaApi, personas, useCommander, type LysicaManifest, type LysicaStatus } from '../data/index.ts';
 import { useAsked, type Asked } from '../decisions/index.ts';
 import { useFleet } from '../kit/index.ts';
 import { newestId } from './chat.ts';
@@ -21,9 +21,6 @@ export function useSame<T>(now: T[]): T[] {
  * nothing yet; null: it says nothing of that (a hub of an older release). `refresh`: asks now; rejects where no answer comes.
  */
 export interface Hers { s: SessionInfo | null; status: LysicaStatus | null; upTo: number | null; refresh: () => Promise<void>; setStatus: (f: (st: LysicaStatus | null) => LysicaStatus | null) => void }
-
-/** A hub that did not answer is asked again after this long. */
-export const AGAIN_MS = 5000;
 
 export function useLysica(): Hers {
   const fleet = useFleet();

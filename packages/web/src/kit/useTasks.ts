@@ -1,8 +1,8 @@
-// The tasks, asked again at each event of one and as the hub is back: those that go on, for a session's page, and with them those that ended and the
+// The tasks, asked again at each event of one, as the hub is back and after an answer that failed: those that go on, for a session's page, and with them those that ended and the
 // owner has yet to see that (A-25), for the canvas, which draws them, the tray, which takes the ones that wait for the owner, and the list, which names them all.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TaskInfo } from '@fleet/protocol';
-import { get } from '../data/index.ts';
+import { AGAIN_MS, get } from '../data/index.ts';
 import { useFleet } from './route.ts';
 
 /** `asked`: with which `again` these came; null: none did yet. */
@@ -22,11 +22,14 @@ function useTasks(which: string, again: number): TasksToSee {
   useEffect(() => {
     if (!first.current && !fleet.connected) return undefined; // the hub is gone: it is asked as it is back
     first.current = false;
-    let cancelled = false;
-    get<{ tasks: TaskInfo[] }>(`/api/tasks?${which}&limit=50`)
-      .then((r) => { if (!cancelled) setGot({ tasks: r.tasks, asked: again }); })
-      .catch(() => { /* a hub without tasks: nothing to show */ });
-    return () => { cancelled = true; };
+    let over = false, later: ReturnType<typeof setTimeout> | undefined;
+    const ask = () => {
+      get<{ tasks: TaskInfo[] }>(`/api/tasks?${which}&limit=50`)
+        .then((r) => { if (!over) setGot({ tasks: r.tasks, asked: again }); })
+        .catch(() => { if (!over && fleet.connected) later = setTimeout(ask, AGAIN_MS); }); // what it said last stands until then
+    };
+    ask();
+    return () => { over = true; clearTimeout(later); };
   }, [which, again, lastTaskEvent, fleet.connected]);
   return got;
 }
