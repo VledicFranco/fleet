@@ -43,7 +43,7 @@ interface Message extends Said {
 interface Call { id: string; began: number; ended: number | null; said: boolean }
 
 export interface WordsHost {
-  /** The hub on the link shows them (its welcome says `words`): no other is sent any, live or filed. */
+  /** The hub on the link shows them (its welcome says `words`), or the one that was there last did: else none goes, live or filed. */
   read(): boolean;
   live(said: MoreWords[]): void;
   /** As an event of the kind WORDS_KEPT. */

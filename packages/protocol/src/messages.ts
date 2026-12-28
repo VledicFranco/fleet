@@ -329,7 +329,7 @@ export const HubToNode = z.discriminatedUnion('t', [
   // `release`: what the hub runs (ADR-006), null from a checkout; a node drops an update to any other (older hubs omit it).
   // `digest`: it answers `digest.ask`, and reads a supervisor's long prompt's `whole` (older hubs omit it: they are
   // neither asked nor sent it, which they would record).
-  // `words`: it shows Claude's words as they come (ADR-043; older hubs omit it: they are sent none, and no `hook.MessageDisplay` event).
+  // `words`: it shows Claude's words as they come (ADR-043; older hubs omit it: they are sent none, and no `hook.MessageDisplay` event but what was filed for the hub before them).
   z.object({ t: z.literal('welcome'), hubVersion: z.string(), release: z.string().nullable().optional(), digest: z.boolean().optional(), words: z.boolean().optional() }),
   z.object({ t: z.literal('rpc'), id: z.number(), method: z.string(), params: z.unknown() }),
   z.object({ t: z.literal('term.sub'), sessionId: z.string() }),

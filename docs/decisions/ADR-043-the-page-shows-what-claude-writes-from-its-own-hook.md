@@ -44,6 +44,7 @@
 - A turn that is stopped tells nobody. Once its screen shows it, its last words say that they may have been cut short; they are kept at the next prompt. In a window so low that the screen has no room for its spinner they can say so while Claude goes on, until the next batch.
 - A prompt that is taken in the middle of a message has what there was of it kept above; the message goes on, whole, below that prompt, and stands there alone.
 - The events of a turn grow by one for each time Claude speaks between steps, and by one more where that has its right place later: 100 messages, each at most twice.
-- An older hub or node is asked for nothing new and sends nothing new: the page is as it was.
+- An older node sends nothing new, and an older hub is sent none of the words that come while it is on the link: the page is as it was.
+- A rollback to a hub from before this has what was kept until then: what the newer hub took is in the log they share, and what a node filed while no hub was there goes to whichever takes it in next, before the node reads what that one shows. That hub's routes leave none of it out, so Lysica can read it there, as she always could a worker's answers. From the next release on she reads none of it again.
 
 **Wrong if:** a sentence is seen on the page under the call that it announces, twice, or missing between two steps where the terminal shows it and the page does not say that something is missing.

@@ -6,7 +6,7 @@ import type { HubToNode, MoreWords, NodeToHub } from '@fleet/protocol';
 interface Speaker { readonly id: string; readonly words: { again(): void } | null }
 
 export class WordsLine {
-  /** The hub that welcomed this node last shows them. (While it is away, what is filed is for the same one.) */
+  /** The hub that welcomed this node last shows them. (What is filed while it is away waits for the next, which gets it before its welcome is read here: also an older one, after a rollback.) */
   private shown = false;
 
   constructor(private readonly host: { version(): string | null; send(m: NodeToHub): void; sessions(): Iterable<Speaker> }) {}
