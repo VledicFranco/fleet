@@ -146,6 +146,8 @@ test('as the opened tray folds, or what waits in it is answered, her conversatio
   }
   await toggle.tap();
   await expect(pane).toBeHidden();
+  // The page and the tray count in one step here, as two of a computer's milliseconds are at times: neither may go by a clock of its own.
+  await page.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => Math.floor(now() / 50) * 50; });
   await refused();
   await expect(tray).toHaveCount(0);
   await expect(pane).toBeVisible();

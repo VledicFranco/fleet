@@ -148,8 +148,10 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
   const open = sheets ? sheetOpen : trayOpen;
   // The sheet folds as the tray empties: the next question never comes opened over her line, where it would shut what the owner is saying to her.
   useEffect(() => { if (!asking) setSheetOpen(false); }, [asking]);
-  // Told before anything is drawn: her conversation is there again in the same drawing as the tray folds, never a frame later with nothing at the page's foot.
-  useLayoutEffect(() => { onTray?.(tray && open); }, [tray && open]);
+  // Told before anything is drawn: her conversation is there again in the same drawing as the tray folds, never a frame later with nothing at the page's
+  // foot. The tray itself says whether it stands there: its last card's moment is counted by the tray, and a clock of the page's own ends before or after it.
+  const [stands, setStands] = useState(false), over = stands && open && cover === 'none';
+  useLayoutEffect(() => { onTray?.(over); }, [over]);
   useEffect(() => () => onTray?.(false), []);
   // On a low screen a sheet would take what is left of the canvas: there the tray is its count until it is opened.
   const sheet = small && !low;
@@ -179,7 +181,7 @@ export const Mission = forwardRef<MissionHandle, { cover: Cover; dialog: boolean
           onArrange={() => setArranging((v) => !v)} onReset={reset} />
       )}
       <div ref={foot} className="mission-foot">
-        {cover === 'none' && <Decisions items={inTray} count={waiting - inPane.length} elsewhere={inPane.length > 0} lost={lost !== null} greeted={fleet.greeted} returns={fleet.returns} glanced={fleet.glanced} sheet={sheet} open={open} onOpen={sheets ? setSheetOpen : setTrayOpen} plugins={{ press, mend, openLink }} />}
+        {cover === 'none' && <Decisions items={inTray} count={waiting - inPane.length} elsewhere={inPane.length > 0} lost={lost !== null} greeted={fleet.greeted} returns={fleet.returns} glanced={fleet.glanced} sheet={sheet} open={open} onOpen={sheets ? setSheetOpen : setTrayOpen} onStands={setStands} plugins={{ press, mend, openLink }} />}
       </div>
       {cover === 'none' && !setup && <Week beside={chat.right} />}
     </div>
