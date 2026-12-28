@@ -165,8 +165,8 @@ export function LysicaView({ asks = true, beside = false, alone = false, covered
   const caption = (id: string) => [...(manifest?.stickers ?? []), ...(manifest?.animated ?? [])].find((x) => x.id === id)?.caption ?? id;
   /** What the buttons over her line answer: with one more there they are others (kit/moved.ts), for what was over it stands elsewhere now, and a tap on its way was meant for what stood here. */
   const laid = over.over.map((x) => x.id).join(' '), all = over.over.length + over.more;
-  const words = <span ref={over.strip} className="lys-said-all">{over.over.map((x) => <span key={x.id} className="lys-said-one" data-testid="lys-said-one">{plainText(x.text, caption)}</span>)}{over.more > 0 && <span className="lys-said-more" data-testid="lys-said-more">and {over.more} more</span>}
-    {/* In the place of that one under a question that needs the room, where two of them stand there (pane.css). */}
+  const words = <span ref={over.strip} className="lys-said-all" data-rest={all > 1 ? all - 1 : undefined}>{over.over.map((x) => <span key={x.id} className="lys-said-one" data-testid="lys-said-one">{plainText(x.text, caption)}</span>)}{over.more > 0 && <span className="lys-said-more" data-testid="lys-said-more">and {over.more} more</span>}
+    {/* In the place of that one where the stylesheet leaves them three lines, and two of them stand there; where it leaves them one it counts by `data-rest` (pane.css). */}
     {all > 3 && <span className="lys-said-more few" data-testid="lys-said-few">and {all - 2} more</span>}</span>;
 
   /** Over her line; and in the open pane while she is not there, where there is no line, first of all (`first`): what brings her back stands under them, and never behind them. */

@@ -1,11 +1,12 @@
 // Her words on ended work that a page has from the hub before her conversation is there (A-25, ADR-041; UX.md rule 10): the owner is at them by a tap, by the line between the two or by their own finger,
 // and her earlier conversation, slower than that, takes them nowhere else and counts nothing as seen that was not in sight. While she sleeps they lie over nothing that brings her back, in a window as
 // low as a phone's too. And under a question folded over her line they leave its answers their room, however many they are, and as they come no tap that was meant for one of these is the line's.
+// What has no room there is counted, and a page that comes back moves none of it.
 // The hub's answers are made up here, so that one conversation has it all: what she said of ended work comes in real turns in tasks-told.spec.ts.
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { TASKS_NOTE, type DecisionCard, type PluginState } from '@fleet/protocol';
 import { Fleet } from '../src/harness.ts';
-import { login, picture } from '../src/ui.ts';
+import { login, picture, turn } from '../src/ui.ts';
 
 // It routes requests, which a page the service worker has taken can slip past (README, «Boundary»).
 test.use({ serviceWorkers: 'block' });
@@ -167,10 +168,11 @@ const WORK = ['The login page is done.', 'The shop is done too.', 'The docs are 
 const BUTTONS = '[data-testid="needs-you"] .decision-options .btn';
 /** The answers that wait there, from the first on: whether each is whole, with nothing over it. */
 const wholes = async (page: Page) => (await found(page, BUTTONS)).map(([there, all]) => there >= all - 3);
-/** What is drawn of her words over her line: how many sentences, the count of the others, and how many lines all of that is. */
+/** What is drawn of her words over her line: how many sentences, the count of the others, and how many lines all of that is. Where they are one line the count stands at its end (pane.css, `--rest`), and takes none of its own. */
 const drawn = (page: Page) => page.getByTestId('lys-said').evaluate((e) => {
   const there = [...e.querySelectorAll<HTMLElement>('.lys-said-one, .lys-said-more')].filter((x) => x.getBoundingClientRect().height > 0), more = there.filter((x) => x.matches('.lys-said-more'));
-  return { sentences: there.length - more.length, more: more.map((x) => x.textContent), lines: there.reduce((n, x) => n + Math.round(x.getBoundingClientRect().height / parseFloat(getComputedStyle(x).lineHeight)), 0) };
+  const all = e.querySelector('.lys-said-all')!, end = getComputedStyle(all, '::after'), rest = end.display === 'none' || all.scrollWidth > all.clientWidth ? [] : [...end.content.matchAll(/"([^"]*)"/g)].map((x) => x[1]).join('') || [];
+  return { sentences: there.length - more.length, more: more.map((x) => x.textContent).concat(rest), lines: there.reduce((n, x) => n + Math.round(x.getBoundingClientRect().height / parseFloat(getComputedStyle(x).lineHeight)), 0) };
 });
 
 test('A-25 AC-6: however many of her words on ended work wait under a question with three answers or more that is no decision card, on a small phone they take three lines over her line, the last of which counts those that have none, and the answers keep the room that three lines leave them', async ({ browser }) => {
@@ -182,7 +184,15 @@ test('A-25 AC-6: however many of her words on ended work wait under a question w
       await page.waitForTimeout(1_200); // the conversation gave way
       expect(await wholes(page), `${what}: whole from the first on`).toEqual([true, true, true, true, true]);
       expect(await drawn(page), `${what}: what stands there`).toEqual({ sentences, more, lines: 3 });
-      if (work.length === 5) await picture(page, `five-under-a-calendar-${size.width}x${size.height}.png`);
+      if (work.length === 5) {
+        await picture(page, `five-under-a-calendar-${size.width}x${size.height}.png`);
+        // Written in, her line leaves them three lines on any screen up to 720 px high, with a question over them or none.
+        await page.getByTestId('lys-input').fill('and the shop');
+        for (const height of [size.height, 700]) {
+          await page.setViewportSize({ width: size.width, height });
+          await expect.poll(() => drawn(page), { message: `${what}, while the owner writes, ${height} px high` }).toEqual({ sentences: 2, more: ['and 3 more'], lines: 3 });
+        }
+      }
       if (work === WORK && size === SMALL) {
         // Those in sight are seen and go with the one ×; the next then stand there, and no other counted as seen.
         await expect(page.getByTestId('lys-said-close')).not.toHaveAttribute('aria-disabled', 'true');
@@ -195,7 +205,7 @@ test('A-25 AC-6: however many of her words on ended work wait under a question w
   }
 });
 
-test('A-25 AC-6, AC-8: under a decision card that waits folded her words on ended work are one line, of the first sentence alone, however many wait, and the answers have the rest; cut there, or not drawn, a sentence counts as seen once it was opened or closed, and not before; the open conversation gives the card nothing of them', async ({ browser }) => {
+test('A-25 AC-6, AC-8: under a decision card that waits folded her words on ended work are one line, the first sentence with a count of the others at its end, however many wait, and the answers have the rest; cut there, or not drawn, a sentence counts as seen once it was opened or closed, and not before; the open conversation gives the card nothing of them', async ({ browser }) => {
   for (const [answers, size, whole] of [[4, SMALL, 4], [4, { width: 390, height: 664 }, 4], [4, LOWER, 3], [3, LOWER, 3]] as const) {
     const card = await asks(answers);
     for (const work of [[LONGER], [LONGER, ...WORK.slice(0, 4)]]) {
@@ -204,7 +214,7 @@ test('A-25 AC-6, AC-8: under a decision card that waits folded her words on ende
       await expect(ones, what).toHaveCount(work.length);
       await page.waitForTimeout(1_200); // the conversation gave way
       expect(await wholes(page), `${what}: whole from the first on`).toEqual(OPTIONS.slice(0, answers).map((_, k) => k < whole));
-      expect(await drawn(page), `${what}: what stands there`).toEqual({ sentences: 1, more: [], lines: 1 });
+      expect(await drawn(page), `${what}: what stands there`).toEqual({ sentences: 1, more: work.length > 1 ? ['and 4 more'] : [], lines: 1 });
       if (work.length > 1) await picture(page, `one-line-under-${answers}-answers-${size.width}x${size.height}.png`);
       // A hand on the page says that somebody is at it.
       await page.getByTestId('lys-said').dispatchEvent('wheel');
@@ -213,7 +223,7 @@ test('A-25 AC-6, AC-8: under a decision card that waits folded her words on ende
       if (work.length > 1) {
         await page.getByTestId('lys-said-close').tap();
         await expect(ones, `${what}: closed, it goes, and it alone`).toHaveText(work.slice(1));
-        expect(await drawn(page)).toEqual({ sentences: 1, more: [], lines: 1 });
+        expect(await drawn(page)).toEqual({ sentences: 1, more: ['and 3 more'], lines: 1 });
       } else await page.getByTestId('lys-said').getByTitle('Open the conversation').tap();
       await expect.poll(seen, { message: `${what}: ${work.length > 1 ? 'closed' : 'opened'}, it is seen` }).toBeGreaterThanOrEqual(160);
       await page.unrouteAll({ behavior: 'ignoreErrors' }); await page.context().close();
@@ -257,6 +267,74 @@ test('A-25 AC-6: her words come over the line under a question with four answers
     await page.clock.runFor(500);
     await page.touchscreen.tap(x, line! + 2);
     await expect(page, 'and then it is the owner\'s own: her address, for four answers leave no conversation over the map').toHaveURL(/#\/lysica$/);
+    await page.unrouteAll({ behavior: 'ignoreErrors' }); await page.context().close();
+  }
+  await taken(card.id);
+});
+
+test('A-25 AC-6: under a note below the bar, in a window that leaves her words one line, that is the first of them with a count of the others at its end, a failure among them; where she sleeps, and the open conversation has them over what brings her back, all of them are a scroll away and none is counted', async ({ browser }) => {
+  await fleet.ok('POST', '/api/lysica/drive', { drive: true });
+  for (const size of [ON_ITS_SIDE, { width: 360, height: 500 }]) for (const writes of [false, true]) {
+    const { page, seen } = await opens(browser, size, { since: false, unread: 2 }), what = `${size.width}x${size.height}${writes ? ', while the owner writes' : ''}`;
+    await expect(page.locator('.hud-notes > .hud-note'), what).toHaveCount(1);
+    await expect(page.getByTestId('lys-said-one'), what).toHaveText([LOGIN, SHOP]);
+    if (writes) await page.getByTestId('lys-input').fill('and the shop');
+    await stands(page);
+    expect(await drawn(page), what).toEqual({ sentences: 1, more: ['and 1 more'], lines: 1 });
+    await expect(page.getByTestId('lys-said'), what).toBeInViewport({ ratio: 1 });
+    if (!writes) await picture(page, `one-line-under-a-note-${size.width}x${size.height}.png`);
+    expect(await seen(), `${what}: the one that is counted is seen by nobody`).toBeLessThan(211);
+    await page.getByTestId('lys-said-close').tap();
+    await expect(page.getByTestId('lys-said-one'), `${what}: closed, the first goes, and the next stands there`).toHaveText([SHOP]);
+    expect(await drawn(page), what).toEqual({ sentences: 1, more: [], lines: 1 });
+    await page.unrouteAll({ behavior: 'ignoreErrors' }); await page.context().close();
+  }
+  for (const size of [ON_ITS_SIDE, { width: 360, height: 500 }]) {
+    const { page } = await opens(browser, size, { since: false, unread: 2, address: '/lysica', keeper: ASLEEP }), what = `asleep, ${size.width}x${size.height}`, ones = page.getByTestId('lys-said-one');
+    await expect(page.locator('.hud-notes > .hud-note'), what).toHaveCount(1);
+    await expect(ones, what).toHaveText([LOGIN, SHOP]);
+    await stands(page);
+    const there = await drawn(page);
+    expect([there.sentences, there.more], what).toEqual([2, []]);
+    const [[free, high]] = await found(page, '.lys-wake .btn');
+    expect(free, `${what}: «Wake her» is whole under them, with nothing over it`).toBeGreaterThanOrEqual(high - 1);
+    await picture(page, `asleep-under-a-note-${size.width}x${size.height}.png`);
+    await page.locator('div.lys-said-text').evaluate((e) => { e.scrollTop = e.scrollHeight; });
+    expect(await ones.last().evaluate((e) => { const b = e.getBoundingClientRect(), box = e.closest('.lys-said-text')!.getBoundingClientRect(); return b.bottom <= box.bottom + 1 && b.bottom > box.top + 10; }), `${what}: the end of the last of them, once it is scrolled to`).toBe(true);
+    await page.unrouteAll({ behavior: 'ignoreErrors' }); await page.context().close();
+  }
+  await fleet.ok('POST', '/api/lysica/drive', { drive: false });
+});
+
+test('A-25 AC-6, AC-8: a phone that is unlocked again, with a card waiting over words of hers that no device has shown to their end, moves neither while the hub is asked what was seen elsewhere, answers it late or fails once, and takes them away only where another device showed them', async ({ browser }) => {
+  const card = await asks(3);
+  for (const size of [PHONE, SMALL]) for (const elsewhere of [false, true]) {
+    const { page, seen } = await opens(browser, size, { since: false, unread: 2, work: [LONGER, LONGER, LONGER] }), what = `${size.width}x${size.height}`;
+    await expect(page.getByTestId('lys-said-one')).toHaveCount(3);
+    await expect(page.locator(BUTTONS)).toHaveCount(3);
+    await page.waitForTimeout(1_200); // the conversation gave way
+    expect(await seen(), `${what}: cut, they are seen by nobody`).toBeLessThan(160);
+    await turn(page, true);
+    let asked = 0, answer = () => undefined as void;
+    const late = new Promise<void>((r) => { answer = r; });
+    await page.route('**/api/state', async (r) => { if (++asked === 1) { await r.abort(); return; } await late; await r.fulfill({ json: { values: { 'lysica.seen': elsewhere ? 170 : 150 } } }); });
+    // At each frame from here on: where the first answer stands, whether it takes a tap, and how many of her sentences are there.
+    await page.evaluate((buttons) => {
+      const film: string[] = [], shoot = () => { const b = document.querySelector(buttons)!; film.push(`${Math.round(b.getBoundingClientRect().top)} ${b.getAttribute('aria-disabled') ?? 'takes'} ${document.querySelectorAll('.lys-said-one').length}`); requestAnimationFrame(shoot); };
+      Object.assign(window, { film });
+      shoot();
+    }, BUTTONS);
+    const film = () => page.evaluate(() => [...new Set((window as unknown as { film: string[] }).film)]);
+    await page.waitForTimeout(200);
+    const was = await film();
+    expect(was, `${what}: at rest as it was left`).toHaveLength(1);
+    await turn(page, false);
+    await expect.poll(() => asked, { message: `${what}: asked again after it failed`, timeout: 15_000 }).toBe(2);
+    await page.waitForTimeout(800);
+    expect(await film(), `${what}: until the hub has answered`).toEqual(was);
+    answer();
+    if (elsewhere) await expect(page.getByTestId('lys-said'), `${what}: another device showed them`).toHaveCount(0);
+    else { await page.waitForTimeout(700); expect(await film(), `${what}: and after`).toEqual(was); }
     await page.unrouteAll({ behavior: 'ignoreErrors' }); await page.context().close();
   }
   await taken(card.id);

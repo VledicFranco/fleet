@@ -4,7 +4,8 @@
 // for; no reply to anything else takes their place. Alone, her newest reply that is not laid there, for nobody asked for it or this page cannot place it, is marked in one line instead
 // (`marked`). The open conversation has all of them in it, also what an earlier session of hers said, opens at the oldest and says of any other where it is (`useWatch`).
 // Seen is one number for all of the owner's devices (`lysica.seen`), so a page moves it only while they are at it, to a reply whose words were in sight to their end or that they closed or
-// answered, never past words on ended work that were not, and never further than the hub has said what of those is still to be seen.
+// answered, never past words on ended work that were not, and never further than the hub has said what of those is still to be seen. While a page that comes back waits for that (`useHere`), what
+// stood there as it was left stays, but for what the owner closes or another device showed: nothing is laid, marked or counted.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { savedTold, seenElsewhere, type LysicaStatus, type Reply } from '../data/index.ts';
 import { useMedia } from '../kit/index.ts';
@@ -133,7 +134,7 @@ export interface Over {
   unread: readonly number[] | null; opensAt: number | null; led: boolean;
   /** The replies the conversation looks out for (Thread.tsx, `watched`), and which of them it had in sight to their end; null: it is not drawn. */
   watched: readonly number[]; onSight: (ids: readonly number[] | null) => void;
-  /** An answer came to the open page. */
+  /** An answer came to the open page. One that comes while that waits for the hub's word is laid after it, as all that came meanwhile. */
   came: (id: number, text: string) => void;
   /** All that stands there is closed: seen, whole or not. And the mark is. */
   close: () => void; unmark: () => void;
@@ -160,7 +161,7 @@ export function useOver({ items, drawn, newest, loaded, placed, upTo, status, re
   const [sight, setSight] = useState<readonly number[] | null>(null);
   /** The mark the owner closed, or went by: no more on this page. */
   const [passed, setPassed] = useState(0);
-  const strip = useRef<HTMLSpanElement>(null), strips = alone || !thread;
+  const strip = useRef<HTMLSpanElement>(null), strips = alone || !thread, mark = useRef<Reply | null>(null);
   /** Closed or answered on this page; and what the owner had over the line on it, which stays there though it is seen. `met`: her answers, not what she said of ended work, that the open conversation held with
    *  the owner at it. Folded to her line again, as a question that lacks the room for its answers does, it lays none of these over the line, read to the end or not: the conversation is where they are read on. */
   const read = useRef(new Set<number>()), stood = useRef(new Set<number>()), met = useRef(new Set<number>());
@@ -176,15 +177,16 @@ export function useOver({ items, drawn, newest, loaded, placed, upTo, status, re
   const toSee = useMemo(() => workToSee(items, status, upTo, seen), [items, status, upTo, seen]), unseen = toSee.filter((r) => !read.current.has(r.id));
   const asked = useMemo(() => (placed ? askedToRead(items, newest, ofWork, seen) : null), [items, newest?.id, ofWork, seen, placed]);
   // Before the hub has said what is of ended work, this page cannot tell such words from one nobody asked for.
-  const other = here && loaded && upTo !== 0 && newest && newest.id > seen && !ofWork.has(newest.id) && !(placed && wanted(items, newest.id)) ? newest : null, held = !!other && whole.some((i) => i.kind === 'her' && i.id === other.id);
-  const marked = alone && !covered && other && other.id > passed && !met.current.has(other.id) ? other : null;
-  const unread = useIds(here ? inOrder([...unseen, ...[asked, held ? other : null].filter((r) => r !== null && !read.current.has(r.id)) as Reply[]]).map((r) => r.id) : []);
+  const other = here && loaded && upTo !== 0 && newest && newest.id > seen && !ofWork.has(newest.id) && !(placed && wanted(items, newest.id)) ? newest : null, held = (r: Reply | null) => whole.some((i) => i.kind === 'her' && i.id === r?.id);
+  if (here || !alone || covered) mark.current = alone && !covered && other && !met.current.has(other.id) ? other : null;
+  const marked = mark.current && mark.current.id > Math.max(seen, passed) ? mark.current : null;
+  const unread = useIds(here ? inOrder([...unseen, ...[asked, held(other) ? other : null].filter((r) => r !== null && !read.current.has(r.id)) as Reply[]]).map((r) => r.id) : []);
   const acted = useActed(Math.max(newest?.id ?? 0, ...unseen.map((r) => r.id)), !alone, covered);
 
   // In the open conversation an answer stands in its place among the rest; another commander's is not hers. What she said of ended work is told in whichever session.
   useEffect(() => { setLaid((now) => (now.every((x) => x.work) ? now : now.filter((x) => x.work))); }, [alone, sid]);
   useEffect(() => { if (!strips) { stood.current.clear(); setLaid((now) => (now.length ? [] : now)); } }, [strips]);
-  useEffect(() => { setLaid((now) => (now.length ? [] : now)); read.current.clear(); stood.current.clear(); met.current.clear(); setPassed(0); }, [log]);
+  useEffect(() => { setLaid((now) => (now.length ? [] : now)); read.current.clear(); stood.current.clear(); met.current.clear(); mark.current = null; setPassed(0); }, [log]);
   const laidOut = (now: readonly Said[]): readonly Said[] => {
     const stays = now.filter((x) => stood.current.has(x.id) || x.id > seen).map((x) => (!x.work && ofWork.has(x.id) ? { ...x, work: true } : x));
     const next = [...unseen, ...(alone && asked && !read.current.has(asked.id) && !met.current.has(asked.id) ? [asked] : [])].filter((r) => !stays.some((x) => x.id === r.id));
@@ -193,7 +195,7 @@ export function useOver({ items, drawn, newest, loaded, placed, upTo, status, re
   };
   useEffect(() => { if (here && !covered && strips && laidOut(laid) !== laid) setLaid(laidOut); });
 
-  const all = strips ? laid.filter((x) => (alone || x.work) && !leaving.includes(x.id) && (stood.current.has(x.id) || (here && x.id > seen))) : [];
+  const all = strips ? laid.filter((x) => (alone || x.work) && !leaving.includes(x.id) && (stood.current.has(x.id) || x.id > seen)) : [];
   const { things, lines } = roomOver(all.length, low || marked !== null), over = all.slice(0, things);
   // Opened from her line alone, the conversation is at the first of what stood there, seen by now or not; by the mark, at what that tells of.
   const first = useRef<number | null>(null), led = useRef<{ to: number | null } | null>(null);
@@ -223,12 +225,12 @@ export function useOver({ items, drawn, newest, loaded, placed, upTo, status, re
     watched: useIds(newest && !unread.includes(newest.id) ? [...unread, newest.id] : unread),
     // Told of what is in sight, the conversation stands where it opened: from then on what it was opened from is no matter.
     onSight: useMemo(() => (now: readonly number[] | null) => { if (now) first.current = led.current = null; setSight((was) => (was?.join() === now?.join() ? was : now)); }, []),
-    came: (id, text) => { if (alone) setLaid((now) => withSaid(now, { id, text, at: Date.now(), work: ofWork.has(id) })); },
+    came: (id, text) => { if (alone && here) setLaid((now) => withSaid(now, { id, text, at: Date.now(), work: ofWork.has(id) })); },
     close: () => gone(had().map((x) => x.id)),
     unmark: () => { if (marked) { read.current.add(marked.id); setPassed(marked.id); } },
     leads: (by) => {
       if (by !== 'marked') led.current = { to: by === 'said' ? over[0]?.id ?? null : null };
-      else if (marked) { if (held) { read.current.add(marked.id); led.current = { to: marked.id }; } setPassed(marked.id); }
+      else if (marked) { if (held(marked)) { read.current.add(marked.id); led.current = { to: marked.id }; } setPassed(marked.id); }
     },
     answers: (begun) => {
       const these = had().filter((x) => x.at <= begun).map((x) => x.id);
