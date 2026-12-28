@@ -189,6 +189,18 @@ test('a letter that comes as the box is only half drawn counts as typed into one
   assert.deepEqual([v.written, unsent(v)], [[bracketedPaste(TASK), '1', KEYS.enter], []]);
 });
 
+test('an Esc writes nothing: words that the box shows only after one that took the offer away are the prompt, and go in', async (t) => {
+  for (const only of [{}, { emptyBox: true, wait: false }]) for (const late of [0, 700]) {
+    const w = typed(t), what = `${JSON.stringify(only)}, ${late} ms later`, sent = meets(w, OVER, only);
+    await sleep(800); // the box under the offer shows none of them yet
+    w.s.write(KEYS.esc, { human: true });
+    await sleep(late);
+    await draws(w, holds(TASK));
+    await sleep(10_000);
+    assert.deepEqual([await sent, w.written, unsent(w)], [{ accepted: false, queued: true }, [bracketedPaste(TASK), KEYS.esc, KEYS.enter], []], what);
+  }
+});
+
 test('nor is what they type under an offer that took it: the words are given back at once, with what stands there now', async (t) => {
   for (const only of [{}, { hers: true }, { alone: true }, { emptyBox: true, wait: false }] as Array<{ hers?: true; alone?: true }>) for (const after of [400, 1500]) {
     const w = typed(t), what = `${after} ms, ${JSON.stringify(only)}`, sent = meets(w, OVER, only);
