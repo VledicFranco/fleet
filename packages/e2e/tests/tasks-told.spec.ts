@@ -17,6 +17,8 @@ const SMALL: readonly Size[] = [{ width: 390, height: 664 }, { width: 360, heigh
 const SAYS = ['The login page is done. The shop tests did not pass: I look into why.', 'The prices page is done.',
   `The stock page did not pass its check: ${'it counts what was sold a second time, and what came back not at all; '.repeat(5)}I try it again with the numbers of last week.`,
   'The invoices page is done, and all of its tests passed. What you had written there in the old form is in the new one as well, line by line.'];
+/** Her answer to the permission she is refused half-way: the newest one somebody asked for, so it stands over her line behind what she said of ended work, for as long as no page had it in sight. */
+const REFUSED = /^Permission denied for deeper/;
 const key = crypto.randomBytes(32);
 let f: Fleet, her: string, solved: number, failed: number;
 
@@ -229,16 +231,18 @@ test('A-25 AC-6: a reply stands over the line in as many lines as it has room fo
     await picture(page, `asks-${size.height}.png`);
     await page.context().close();
   }
+  const before = await lastReply();
   await f.ok('POST', `/api/sessions/${her}/answer`, { choice: 3 });
+  await expect.poll(lastReply, { message: 'her answer to that' }).toBeGreaterThan(before);
 });
 
 test('A-25 AC-8: words cut over her line are given to the next device as well, until they were read to their end; then they stand on none', async ({ browser }) => {
   const [short, long] = await says(2), phone = await open(browser, PHONE);
-  await expect(ones(phone)).toHaveText([SAYS[1], SAYS[2]]);
+  await expect(ones(phone)).toHaveText([SAYS[1], SAYS[2], REFUSED]);
   await expect.poll(saw).toBe(short.id);
   await phone.context().close();
   const next = await open(browser, PHONE);
-  await expect(ones(next), 'the one that was whole is not there again').toHaveText([SAYS[2]]);
+  await expect(ones(next), 'the one that was whole is not there again').toHaveText([SAYS[2], REFUSED]);
   await whole(next).click();
   await leadsTo(next, SAYS[2]);
   await next.getByTestId('lys-thread').hover();
@@ -250,8 +254,8 @@ test('A-25 AC-8: words cut over her line are given to the next device as well, u
   await desk.setViewportSize(PHONE);
   // Her line is there with all the page knows: it asked the hub for her words by then.
   await expect.poll(() => desk.evaluate(() => performance.getEntriesByType('resource').filter((r) => /\/api\/(lysica|sessions\/[^/]+\/events|tasks)(\?|$)/.test(r.name)).length)).toBeGreaterThanOrEqual(3);
-  // What stands over it is her answer to the permission refused above, which no page has had in sight: none of her words on ended work, now or a moment later.
-  for (const moment of [0, 1500]) { await desk.waitForTimeout(moment); await expect(ones(desk)).toHaveText([/^Permission denied for deeper/]); }
+  // What stands over it is her answer to the permission refused above, which no page has had in sight to its end: none of her words on ended work, now or a moment later.
+  for (const moment of [0, 1500]) { await desk.waitForTimeout(moment); await expect(ones(desk)).toHaveText([REFUSED]); }
   await expect(desk.getByTestId('task-card')).toHaveCount(0);
   await desk.context().close();
 });
