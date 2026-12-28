@@ -94,3 +94,42 @@ test('who reads further up has «New» to the first line of what is written, how
   assert.equal(q.text('chat-new'), null);
   await q.close();
 });
+
+test('an answer longer than what is shown while it is written: as all of it comes they stay where they read on, and «New» leads to its end, whether it comes with the end of the turn, a moment after it, or with what says that Claude is at nothing now', async () => {
+  // Longer than what an event keeps of an answer, so that the page still shows what it saw being written.
+  const shown = `${'x'.repeat(4100)}\n\n${writing('it begins', 12)}`, whole = `${shown}\n\n${writing('it goes on', 24)}`;
+  const done = (text: string, cut: boolean): Turn => ({ kind: 'answer', id: 10.001, at: '', text, cut });
+  const busy = { state: 'busy' }, idle = {}, page = (t: Turn, over: object) => of([long(8), steps, t], true, 'loaded', over);
+  for (const then of [[page(done(whole, false), busy)], [page(done(shown, true), busy), page(done(whole, false), busy)], [page(done(shown, true), busy), page(done(whole, false), idle)]]) for (const slow of [false, true]) {
+    const p = await draw(page(says(1), busy));
+    await p.lay('chat', scrolls(100));
+    await wait(1000);
+    await goes(p, box(p).scrollHeight - 100);
+    await p.show(page(says(0, { text: shown, cut: true }), busy));
+    await laid(p);
+    assert.equal(end(p), 0, 'they followed it to where it stops');
+    const top = box(p).scrollTop;
+    // (As the turn ends the page goes to where they are, for a moment.)
+    for (const t of then) { await p.show(t); await laid(p); if (slow) await wait(1000); }
+    assert.deepEqual([box(p).scrollTop, p.text('chat-new') !== null], [top, true]);
+    await p.tap('chat-new');
+    await scrolled(p);
+    assert.deepEqual([end(p), p.text('chat-new')], [0, null]);
+    await p.close();
+  }
+});
+
+test('more of what is written comes in one drawing with another word on what Claude is at: who is part-way up has «New» all the same', async () => {
+  const p = await draw(of([long(8), says(12)])), idle = (lines: number) => of([long(8), says(lines)]);
+  await p.lay('chat', scrolls(100));
+  await wait(1000);
+  await goes(p, box(p).scrollHeight - 300);
+  const top = box(p).scrollTop;
+  await p.show(of([long(8), says(12)], true, 'loaded', { state: 'busy' }));
+  await laid(p);
+  assert.equal(p.text('chat-new'), null, 'what it is at is no news');
+  await p.show(idle(20));
+  await laid(p);
+  assert.deepEqual([box(p).scrollTop, p.text('chat-new') !== null], [top, true]);
+  await p.close();
+});

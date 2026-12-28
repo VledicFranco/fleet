@@ -6,7 +6,7 @@ import { Chat, type Talk } from './Chat.tsx';
 import { session } from './lost.testkit.ts';
 import type { Turn } from './turns.ts';
 
-export const of = (turns: Turn[], drawn = true, load: Talk['load'] = 'loaded') => createElement(Chat, { s: session(), online: true, drawn, onAsked: () => undefined, talk: { turns, load, more: false, again: () => undefined } });
+export const of = (turns: Turn[], drawn = true, load: Talk['load'] = 'loaded', over: object = {}) => createElement(Chat, { s: session(over), online: true, drawn, onAsked: () => undefined, talk: { turns, load, more: false, again: () => undefined } });
 interface Node { textContent: string; offsetTop: number; children: Node[]; querySelector(what: string): Node | null }
 interface Box { scrollTop: number; scrollHeight: number; children: Node[]; all(): Node[] }
 export const box = (p: Drawn) => p.node('chat') as Box;
