@@ -291,7 +291,7 @@ test('a page come back to while the hub is out of reach, touched, and come back 
       await p.fire('needs-you', 'onPointerDown', { pointerType: 'touch' });
       scrolls.length = 0;
       await away(90_000);
-      assert.deepEqual(scrolls, [{ what: 'tray-list', top: 0 }]);
+      assert.deepEqual(scrolls, [{ what: 'tray-list', top: 0 }, { what: 'decision-body', top: 0 }]);
       await opens(fleet(asks), { t: 'plugins', plugins: [] }, CARDS, PONG);
       assert.equal(first(), 'Put the new page', open ? 'open' : 'folded');
     });
@@ -305,7 +305,7 @@ test('come back to with the sheet open, it stands at its top, and a card touched
     await p.fire('needs-you', 'onPointerDown', { pointerType: 'touch' }); // the phone is locked under the finger: nothing says that it left
     scrolls.length = 0;
     await away(90_000);
-    assert.deepEqual(scrolls, [{ what: 'tray-list', top: 0 }]);
+    assert.deepEqual(scrolls, ['tray-list', 'decision-body', 'decision-body'].map((what) => ({ what, top: 0 })), 'the list, and the words of each card');
     await says(CARDS);
     await says(PONG);
     assert.match(p.text('needs-you') ?? '', /Put the new page.*npm test.*Two meetings/s);

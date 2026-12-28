@@ -102,7 +102,10 @@ export function Decisions({ items, count, elsewhere = false, lost, greeted, retu
   useEffect(() => {
     if (!greeted && open && glanced) return;
     setRead(greeted);
-    if (!greeted) { forget(); list.current?.scrollTo({ top: 0 }); }
+    if (greeted) return;
+    forget();
+    // The words of a card scroll by themselves where the sheet has no room for them (decisions.css), and they begin with what is asked.
+    for (const e of [list.current, ...(list.current?.querySelectorAll('.decision-body') ?? [])]) e?.scrollTo({ top: 0 });
   }, [greeted, returns]);
   const rows = useSteady(items, (d) => d.key, !read ? 0 : sheet ? (open ? Infinity : 1) : open && near ? Infinity : 0, near ? undefined : holdsUp);
   const shown = open ? rows : sheet ? rows.slice(0, 1) : [];
