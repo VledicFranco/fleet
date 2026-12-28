@@ -125,8 +125,8 @@ export interface CanvasHandle {
 }
 
 interface CameraHandle extends CanvasHandle {
-  /** Told of every move, once it is made: one of the owner's (`e`) that would lose the map is held where it still shows. `begins`: a gesture does, and may not have moved yet. */
-  onMove(e: MouseEvent | TouchEvent | null, v: Viewport, begins: boolean): void;
+  /** Told of every move, once it is made: one of the owner's (`e`) that would lose the map is held where it still shows. Without `v` a gesture begins, which may have moved it already. */
+  onMove(e: MouseEvent | TouchEvent | null, v?: Viewport): void;
 }
 
 /** The camera, inside React Flow: frames everything until the owner moves it, and tells the wrapper how near they are. */
@@ -187,11 +187,13 @@ const Camera = forwardRef<CameraHandle, { placed: Placed; shape: Shape; room: Ro
     },
     // React Flow's own limit (`translateExtent`) is a box on the canvas: it cannot be so much of the screen at every zoom, and
     // it pulls back a view that is outside it. So its move is put right in the same event, before anything is drawn.
-    onMove: (e, v, begins) => {
+    onMove: (e, given) => {
+      // What React Flow says a gesture begins with is the view as the button went down, which a wheel may have moved since.
+      const v = given ?? flow.getViewport();
       const from = last.current ?? v, unmoved = from.x === v.x && from.y === v.y && from.zoom === v.zoom;
       // A wheel's gesture stays open for a moment, and the frames of a move of the camera's own carry its event then: one event is one move.
       const own = e && e !== answered.current && room.width > 0;
-      if (e && !(begins && unmoved)) answered.current = e;
+      if (e && (given || !unmoved)) answered.current = e;
       const to = own ? heldTo(placed, room, from, v, v.zoom === from.zoom ? undefined : under(e)) : v;
       last.current = to;
       if (to !== v) void flow.setViewport(to);
@@ -282,8 +284,8 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas({ zo
         panOnDrag panOnScroll zoomOnPinch zoomOnScroll={false} zoomOnDoubleClick={false} panActivationKeyCode={null} zoomActivationKeyCode={['Meta', 'Control']}
         nodesDraggable={arranging} nodesConnectable={false} elementsSelectable={false} nodesFocusable={false} edgesFocusable={false} disableKeyboardA11y
         deleteKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null} paneDragThreshold={4} nodeDragThreshold={4}
-        onMoveStart={(e, v) => { if (e) moved.current = true; camera.current?.onMove(e, v, true); }}
-        onMove={(e, v) => camera.current?.onMove(e, v, false)}
+        onMoveStart={(e) => { if (e) moved.current = true; camera.current?.onMove(e); }}
+        onMove={(e, v) => camera.current?.onMove(e, v)}
         onNodeDrag={(_, n) => setDrag({ id: n.id, ...n.position })}
         onNodeDragStop={(_, n) => {
           setDrag(null);

@@ -118,8 +118,8 @@ Rule 13 in detail. The numbers are in `mission/layout.ts`, and `mission/mission.
   everything is in view as tiles with a little around it, and no farther. The map is never lost: a move stops while a part of
   Lysica or a zone is still in the room the fixed controls leave, and any card can be brought to the middle of that room. Only on
   the way from her to a zone that stands farther off than that room is large can a drag pass over bare ground, up to that zone.
-  What stands under the fingers as they zoom stays there, and a view the owner left is never pulled back. The counts of the
-  status line, the buttons and `Tab` reach everything without a drag.
+  What stands under the fingers as they zoom stays there while they are in that room, and a view the owner left is never pulled
+  back. The counts of the status line, the buttons and `Tab` reach everything without a drag.
 - **Arranging.** «Move the zones about» lets the owner drag a zone, or move it with the arrow keys. Places are kept on
   the hub, apart for a wide and a tall window, and «Put everything back» forgets them. The others make room for a zone
   that was placed; two the owner placed may overlap. A canvas no wider than a phone's (700 px, beside the conversation too) has no such button, and of the camera's only «Show everything».
