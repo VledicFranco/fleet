@@ -170,6 +170,29 @@ test('on a phone a question that comes while the page is scrolled a little stand
   await ctx.close();
 });
 
+test('on a phone on its side what a worker asks is answered with nothing scrolled as its page opens: its settings are behind one button there too, with the switch beside it', async ({ browser }) => {
+  const s = await fleet.readyWorker('alpha', 'low');
+  await prompt(s, 'create file low.txt');
+  await fleet.waitFor((st) => st.sessions.some((x) => x.id === s.id && x.pendingPermission), 60_000, 'it asks');
+  for (const [width, height] of [[740, 360], [844, 390]] as const) {
+    const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, reducedMotion: 'reduce' }), page = await ctx.newPage(), size = `${width}x${height}`;
+    await open(page, s);
+    await expect(page.locator('.panel-over.arriving')).toHaveCount(0);
+    await picture(page, `low-${size}.png`);
+    for (const id of ['perm-1', 'perm-3']) await expect(page.getByTestId(id), `${id} at ${size}`).toBeInViewport({ ratio: 1 });
+    const settings = page.getByTestId('session-settings'), sort = page.getByTestId('view-switch');
+    const beside = async () => { const [a, b] = [(await settings.boundingBox())!, (await sort.boundingBox())!]; return [a.x + a.width <= b.x, Math.abs(a.y + a.height / 2 - b.y - b.height / 2) <= 3]; };
+    expect(await beside(), `beside «Settings» at ${size}`).toEqual([true, true]);
+    await settings.tap();
+    await expect(page.getByTestId('grant-select')).toBeVisible();
+    expect(await beside(), `opened, they stand under both at ${size}`).toEqual([true, true]);
+    expect((await page.getByTestId('grant-select').boundingBox())!.y).toBeGreaterThanOrEqual((await sort.boundingBox())!.y + (await sort.boundingBox())!.height);
+    await picture(page, `low-settings-${size}.png`);
+    await ctx.close();
+  }
+  await fleet.ok('DELETE', `/api/sessions/${s.id}`);
+});
+
 test('a conversation that does not load says so, and «Try again» brings it', async ({ page }) => {
   const s = await fleet.readyWorker('alpha', 'unread');
   await prompt(s, 'hello');

@@ -128,9 +128,9 @@ function Header({ s, pane, views, online, suggestions, cardAsks, nodeName, accou
     try { await fn(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   const worker = s.role === 'worker', live = s.state !== 'exited';
-  // On a phone what is seldom changed stays behind one button: the answer and the prompt box come first. Of a session that
-  // ended nothing is changed any more: what is left to do with it stands there.
-  const small = useMedia('(max-width: 700px)');
+  // On a phone, upright or on its side, what is seldom changed stays behind one button: the answer and the prompt box come first.
+  // Of a session that ended nothing is changed any more: what is left to do with it stands there. (chat.css has the same window.)
+  const small = useMedia('(max-width: 700px), (max-height: 480px)');
   const fold = (controls: JSX.Element) => {
     const all = small && live
       ? <details className="session-set"><summary className="btn btn-small" data-testid="session-settings"><Icon name="sliders" size={15} /> <span className="said">Settings</span></summary>{controls}</details>
