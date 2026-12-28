@@ -62,11 +62,11 @@ export function useSheet(foot: RefObject<HTMLElement>, waits: boolean, closed: b
 
 /**
  * What her words over her line may have where a decision card waits folded over them, settled between the two that know: a height of the screen says neither how long the card is nor what else takes
- * room. `lacks` is the sheet's: what the card's answers would lack over a conversation that takes so much of the foot; null: it was answered and stays its moment, in which nothing moves it. `fit` is
- * the conversation's, for as long as it is her line alone (app/Chat.tsx): it gives her words what that leaves them, again each time the sheet's room or its question changes, and says how high it is
- * then. `drawing`: the page is being drawn just now.
+ * room. `lacks` is the sheet's: what the card's answers would lack over a conversation that takes so much of the foot, and, `asked`, the question over them with it; null: it was answered and stays
+ * its moment, in which nothing moves it. `fit` is the conversation's, for as long as it is her line alone (app/Chat.tsx): it gives her words what that leaves them, again each time the sheet's room or
+ * its question changes, and says how high it is then. `drawing`: the page is being drawn just now.
  */
-export interface WordsRoom { lacks: ((foot: number) => number | null) | null; fit: ((drawing: boolean) => number) | null }
+export interface WordsRoom { lacks: ((foot: number, asked?: boolean) => number | null) | null; fit: ((drawing: boolean) => number) | null }
 
 /**
  * What the folded sheet lacks for the answers of what stands in it, in pixels: where the conversation under it leaves too little, its list scrolls and the
@@ -97,15 +97,20 @@ export function useLacks(foot: RefObject<HTMLElement>, waits: boolean, closed: b
       const edges = [list, list.querySelector('.decision')].reduce((all, e) => all + ((e && parseFloat(getComputedStyle(e).paddingBottom)) || 0), 0);
       return low > 0 ? Math.max(0, Math.ceil(low + list.scrollTop + edges - list.getBoundingClientRect().bottom)) : 0;
     };
+    /** What the question lacks in the words of its card, which scroll by themselves where the answers under them need the room (decisions.css; their last lines fade over the space at their end). */
+    const cut = (): number => {
+      const what = list.querySelector('.decision-what'), all = what?.parentElement;
+      return what && all ? Math.max(0, Math.ceil(what.getBoundingClientRect().bottom + all.scrollTop + (parseFloat(getComputedStyle(all).paddingBottom) || 0) - all.getBoundingClientRect().bottom)) : 0;
+    };
     /** The same over a conversation that takes `at` of the foot: laid by that for the measure alone. */
-    const lackAt = (at: number): number => {
+    const lackAt = (at: number, asked = false): number => {
       const e = foot.current;
       if (!e) return 0;
       e.style.setProperty('--chat-foot', `${at}px`);
-      try { return lack(); } finally { e.style.removeProperty('--chat-foot'); }
+      try { return lack() + (asked ? cut() : 0); } finally { e.style.removeProperty('--chat-foot'); }
     };
     if (would) would.current = (at) => (list.querySelector('.decision:not(.gone)') ? lackAt(at) : 0);
-    if (words) words.current.lacks = (at) => { const q = list.querySelector('.decision'); return !q?.matches('.decision-card') ? 0 : q.matches('.gone') ? null : lackAt(at); };
+    if (words) words.current.lacks = (at, asked) => { const q = list.querySelector('.decision'); return !q?.matches('.decision-card') ? 0 : q.matches('.gone') ? null : lackAt(at, asked); };
     /** `now`: no drawing is under way (an observer calls), and the page is drawn with what is told before anything else looks at it. */
     const read = (now: boolean) => {
       const high = words?.current.fit?.(!now), say = (px: number | null, anew = false) => (now ? flushSync(() => to.current?.(px, anew)) : to.current?.(px, anew));

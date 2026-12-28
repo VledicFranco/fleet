@@ -52,10 +52,10 @@ const SHIP = {
   ],
 };
 /** The longest there are, about a worker: what the yes is to, a first answer of three lines of cost, and two lines for each of the others. */
-const about = (her: string, worker: string, many: number) => {
+const about = (her: string, worker: string, many: number, what = SHIP.what) => {
   const cost = 'about 250 MB of memory, for as long as it stands';
   const options = [SHIP.options[0]!, { id: 'sum', label: 'Ask it what it does first', cost }, { id: 'later', label: 'Ask me again tomorrow', cost }, { id: 'keep', label: 'Keep it, for it may be mine', cost }];
-  return fleet.ok<DecisionCard>('POST', '/api/cards', { ...SHIP, sessionId: her, worker: { session: worker, step: 'go-on', option: 'ship' }, options: options.slice(0, many) });
+  return fleet.ok<DecisionCard>('POST', '/api/cards', { ...SHIP, what, sessionId: her, worker: { session: worker, step: 'go-on', option: 'ship' }, options: options.slice(0, many) });
 };
 /** The hub serves another build than this page's from here on. */
 const updated = async (page: Page) => {
@@ -353,6 +353,27 @@ test('a card about a worker with three or four long answers has each of them who
     await expect(shown).toHaveCount(0);
   }
   await fleet.ok('POST', '/api/lysica/drive', { drive: false });
+  await page.context().close();
+});
+
+test('however much Lysica said, what a card with three answers asks is whole in sight on a phone more than 800 px high: her words have more than one line there only where the question has its room too', async ({ browser }) => {
+  const her = await fleet.session('Lysica'), worker = await fleet.readyWorker('alpha', 'paint'), page = await phone(browser, 360, 801), shown = page.getByTestId('needs-you').getByTestId('decision-card');
+  const what = `${SHIP.what.slice(0, -1)}, or wait until the two checks that were red this morning are green again on the main of today?`;
+  await fleet.ok('POST', '/api/lysica/drive', { drive: true });
+  await fleet.ok('POST', `/api/sessions/${her.id}/prompt`, { text: 'one\ntwo\nthree\nfour\nfive\nsix\nseven' });
+  await expect(page.getByTestId('lys-said')).toContainText('seven');
+  await expect.poll(() => hers(page), { message: 'with no card there she has all of her lines' }).toBe('7 of her lines');
+  const made = await about(her.id, worker.id, 3, what);
+  await expect(shown.getByTestId('decision-yes')).toBeVisible();
+  for (const [width, height, has] of [[360, 801, '1 of her lines'], [375, 812, '1 of her lines'], [412, 915, '7 of her lines']] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => shown.getByTestId('decision-body').evaluate((b) => Math.max(0, Math.round(b.querySelector('.decision-what')!.getBoundingClientRect().bottom + b.scrollTop + 12 - b.getBoundingClientRect().bottom))), { message: `${width}x${height}: how much of the question is under the end of the card's words, whose last 12 px fade` }).toBe(0);
+    await expect.poll(() => hers(page), { message: `${width}x${height}: what is in sight of her words` }).toBe(has);
+    expect(await covered(page), `${width}x${height}: the undo line and every answer are whole in sight`).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath(`phone-question-whole-${width}x${height}.png`), animations: 'disabled' });
+  }
+  await fleet.ok('POST', '/api/lysica/drive', { drive: false });
+  await fleet.ok('POST', `/api/cards/${made.id}/answer`, { option: 'sum' });
   await page.context().close();
 });
 

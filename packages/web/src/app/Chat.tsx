@@ -129,14 +129,15 @@ export function useChatSplit(tall: boolean): ChatSplit {
 
 /** What her words over her line have, the most first (lysica/pane.css): all their lines, one of them, or none, where the line between the two says that they are there and leads to them. */
 const WORDS = ['', 'one', 'none'];
-/** How high her line alone (`pane`) stands, with her words given the most that leaves a card folded over it all of its answers (`lacks`: what these would lack over so much, mission/sheet.ts). It
- *  goes by what each would take, not by what is drawn now, so no two of them take turns. An answered card stays its moment: nothing changes under it. */
+/** How high her line alone (`pane`) stands, with her words given the most that leaves a card folded over it all of its answers (`lacks`: what these would lack over so much, mission/sheet.ts), and
+ *  more than one line of them only where what it asks is whole over those too. It goes by what each would take, not by what is drawn now, so no two of them take turns. An
+ *  answered card stays its moment: nothing changes under it. */
 export function fitted(pane: HTMLElement, lacks: WordsRoom['lacks']): number {
   const high = () => Math.ceil(pane.getBoundingClientRect().height);
   if (lacks?.(high()) === null) return high();
   for (const to of WORDS) {
     if (to) pane.setAttribute('data-words', to); else pane.removeAttribute('data-words');
-    if (!lacks?.(high())) break;
+    if (!lacks?.(high(), !to)) break;
   }
   return high();
 }

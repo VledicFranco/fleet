@@ -259,7 +259,7 @@ test('a question that comes while the owner writes in a field of the conversatio
   await p.close();
 });
 
-test('her words over her line have the most that leaves a card folded over them its answers: all their lines, one, or none; it goes by what each would take and not by what is drawn now, so it does not go to and fro, and under an answered card nothing changes', async () => {
+test('her words over her line have the most that leaves a card folded over them its answers, and more than one line only where its question is whole too: all their lines, one, or none; it goes by what each would take and not by what is drawn now, so it does not go to and fro, and under an answered card nothing changes', async () => {
   /** Her line alone, with her words over it as the stylesheet draws them by that word. */
   const HIGHS: Record<string, number> = { '': 231.4, one: 129, none: 85 };
   let words = '';
@@ -274,6 +274,11 @@ test('her words over her line have the most that leaves a card folded over them 
     }
   }
   for (words of ['', 'one', 'none']) { const stood = words; assert.deepEqual([fitted(pane, () => null), words], [HIGHS[stood] === 231.4 ? 232 : HIGHS[stood], stood], 'answered, the card stays its moment'); }
+  // What it asks takes all but one line of them, and never that one: `asks` is what the question leaves of the foot, less than its answers do.
+  for (const [asks, px, has] of [[232, 400, ''], [231, 400, 'one'], [40, 400, 'one'], [40, 129, 'one'], [40, 128, 'none']] as const) {
+    words = '';
+    assert.deepEqual([fitted(pane, (foot, asked) => leaves(asked ? asks : px)(foot)), words], [HIGHS[has] === 231.4 ? 232 : HIGHS[has], has], `${asks} px left by the question, ${px} by the answers`);
+  }
   assert.deepEqual([fitted(pane, null), words], [232, ''], 'and with no card there they have all their lines');
 
   // The sheet asks for it while the conversation is her line alone, and only then. Where her words have no line, the line between the two is pressed for them.
