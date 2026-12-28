@@ -179,7 +179,7 @@ export function TerminalPane({ sessionId, cols, rows, title, ended, onLogin, ent
         <span className="muted small">{cols}×{rows}{attached ? '' : ' · attaching…'}</span>
         <button className="btn btn-small btn-quiet" onClick={fitToView} title="Resize the session to fit this window" data-testid="fit-terminal">Fit to window</button>
       </div>
-      {error && <div className="error" data-testid="terminal-error">{error}</div>}
+      {error && <div className="error" role="status" data-testid="terminal-error">{error}</div>}
       <div className="term-wrap" ref={frameRef} tabIndex={0} role="group" aria-label="The session's terminal: Enter to type in it, F6 to leave it" data-testid="terminal-frame"
         onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); enter(); } }}>
         <div className="term-host" ref={hostRef} data-testid="terminal" onClick={enter} />

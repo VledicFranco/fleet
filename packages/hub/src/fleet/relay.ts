@@ -7,7 +7,8 @@ import type { FleetState, HubToBrowser, HubToNode, RpcMethod, RpcParams, RpcResu
 import { BrowserToHub, decodeTermFrame, DropLog } from '@fleet/protocol';
 import { guardSocket } from './sockets.ts';
 
-interface Attachment { live: boolean; lastSeq: number; buffer: Array<{ seq: number; raw: Buffer }> }
+/** `buffer`: what comes while its snapshot is on its way; null: none is, and nothing is kept, for the next has it all. */
+interface Attachment { live: boolean; lastSeq: number; buffer: Array<{ seq: number; raw: Buffer }> | null }
 interface BrowserConn { ws: WebSocket; attached: Map<string, Attachment> }
 
 /** How long after the `failed`th snapshot in a row that did not come the next is asked for. */
@@ -71,7 +72,7 @@ export class TermRelay {
   nodeGone(nodeId: string): void {
     for (const [sid, set] of this.viewers) {
       if (this.host.session(sid)?.nodeId !== nodeId) continue;
-      for (const b of set) { b.attached.set(sid, { live: false, lastSeq: 0, buffer: [] }); this.sendTo(b, { t: 'term.error', sessionId: sid, message: 'node disconnected' }); }
+      for (const b of set) { b.attached.set(sid, { live: false, lastSeq: 0, buffer: null }); this.sendTo(b, { t: 'term.error', sessionId: sid, message: 'node disconnected' }); }
     }
   }
 
@@ -87,7 +88,7 @@ export class TermRelay {
     for (const b of this.viewers.get(f.sessionId) ?? []) {
       const att = b.attached.get(f.sessionId);
       if (!att) continue;
-      if (!att.live) { att.buffer.push({ seq: f.seq, raw }); continue; }
+      if (!att.live) { att.buffer?.push({ seq: f.seq, raw }); continue; }
       if (f.seq <= att.lastSeq) continue;
       att.lastSeq = f.seq;
       if (b.ws.readyState === 1) {
@@ -122,18 +123,18 @@ export class TermRelay {
     if (!s) return;
     const att: Attachment = { live: false, lastSeq: 0, buffer: [] };
     b.attached.set(sessionId, att);
-    if (!this.host.toNode(s.nodeId, { t: 'term.sub', sessionId })) { this.sendTo(b, { t: 'term.error', sessionId, message: 'node offline' }); return; }
+    if (!this.host.toNode(s.nodeId, { t: 'term.sub', sessionId })) { att.buffer = null; this.sendTo(b, { t: 'term.error', sessionId, message: 'node offline' }); return; }
     try {
       const snap: TermSnapshot = await this.host.rpc(s.nodeId, 'session.snapshot', { sessionId });
       if (b.attached.get(sessionId) !== att) return;
       this.sendTo(b, { t: 'term.snapshot', ...snap });
       att.lastSeq = snap.seq;
-      for (const f of att.buffer) if (f.seq > att.lastSeq) { b.ws.send(f.raw, { binary: true }); att.lastSeq = f.seq; }
-      att.buffer = [];
+      for (const f of att.buffer ?? []) if (f.seq > att.lastSeq) { b.ws.send(f.raw, { binary: true }); att.lastSeq = f.seq; }
+      att.buffer = null;
       att.live = true;
     } catch (e) {
       if (b.attached.get(sessionId) !== att) return; // they left, or a newer ask took its place
-      att.buffer = [];
+      att.buffer = null;
       this.sendTo(b, { t: 'term.error', sessionId, message: e instanceof Error ? e.message : String(e) });
       setTimeout(() => { if (b.attached.get(sessionId) === att) void this.startStream(b, sessionId, failed + 1); }, againMs(failed + 1)).unref();
     }

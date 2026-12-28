@@ -113,3 +113,37 @@ test('an ask that fails after a newer one was made says nothing over the termina
   output(4);
   assert.deepEqual([asked.length, p.got], [2, ['snapshot 3', 'output 4']]);
 });
+
+test('an ask that is answered after a newer one was takes the terminal back to no older screen, and gives no output twice', async (t) => {
+  const p = bench(t);
+  p.say('attach');
+  output(2);
+  p.say('attach');
+  output(3);
+  asked[1].give(3);
+  await heard();
+  asked[0].give(1);
+  await heard();
+  output(4);
+  assert.deepEqual(p.got, ['snapshot 3', 'output 4']);
+});
+
+test('what comes while nothing is asked for is kept for nobody, and the next snapshot goes on exactly where it ends', async (t) => {
+  const p = bench(t), kept = () => [...(relay as unknown as { browsers: Set<{ attached: Map<string, { buffer: unknown[] | null }> }> }).browsers][0].attached.get('s')!.buffer?.length ?? 0;
+  p.say('attach');
+  output(1);
+  assert.equal(kept(), 1, 'while its snapshot is on its way');
+  await refuse();
+  for (let n = 2; n <= 50; n++) output(n);
+  assert.equal(kept(), 0, 'while the next is waited for');
+  t.mock.timers.tick(1000);
+  for (const n of [51, 52, 53]) output(n);
+  asked[1].give(51);
+  await heard();
+  output(53);
+  output(54);
+  assert.deepEqual([p.got, kept()], [['error timed out', 'snapshot 51', 'output 52', 'output 53', 'output 54'], 0]);
+  relay.nodeGone('n');
+  output(55);
+  assert.equal(kept(), 0, 'nor while its computer is away');
+});
