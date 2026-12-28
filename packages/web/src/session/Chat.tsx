@@ -104,6 +104,8 @@ function Marks({ t }: { t: Extract<Turn, { kind: 'says' }> }) {
   );
 }
 
+/** By which a line stays the same one on the page, whatever its `id` is by then. */
+const messageOf = (t: Turn): string | undefined => ((t.kind === 'says' || t.kind === 'answer') && t.of) || undefined;
 /** The lines that say when: each prompt, and all that Claude says, but for the time that the one before it says already. */
 function datedOf(turns: readonly Turn[]): Set<number> {
   const out = new Set<number>();
@@ -138,7 +140,7 @@ function useSends(id: string): number {
 
 export function Chat({ s, online, talk: { turns, load, more, again }, drawn = true, onAsked }: { s: SessionInfo; /** Its computer is there. */ online: boolean; talk: Talk; /** Not while its session's browser stands in its place (browser.css). */ drawn?: boolean; /** To what it asks, over the conversation. */ onAsked: () => void }) {
   const lost = useLost() !== null, live = online && !lost, last = turns.at(-1), now = atNow(s, last), shown = s.state === 'exited' || live ? now : null;
-  const lines = useMemo(() => turns.map((t) => ({ id: t.id, kind: t.kind === 'answer' ? 'her' as const : t.kind === 'steps' || t.kind === 'report' ? 'act' as const : t.kind === 'told' ? 'you' as const : t.kind })), [turns]);
+  const lines = useMemo(() => turns.map((t) => ({ id: t.id, of: messageOf(t), kind: t.kind === 'answer' ? 'her' as const : t.kind === 'steps' || t.kind === 'report' ? 'act' as const : t.kind === 'told' ? 'you' as const : t.kind })), [turns]);
   const said = turns.findLast((t) => t.kind === 'answer' || t.kind === 'told' || t.kind === 'report' || t.kind === 'says'), turn = turns.findLastIndex((t) => t.kind !== 'steps' && t.kind !== 'says');
   const reading = useReading(lines, load, said?.kind === 'answer' ? said.id : null, useSends(s.id), `${shown ?? ''}`, drawn);
   // What was said before is not read out as it loads: only what comes after.
@@ -154,7 +156,7 @@ export function Chat({ s, online, talk: { turns, load, more, again }, drawn = tr
             {load === 'failed' && <div className="chat-note" data-testid="chat-failed">The conversation {turns.length ? 'before this ' : ''}did not load. <button className="btn btn-small" onClick={again} data-testid="chat-retry">Try again</button></div>}
             {more && turns.length > 0 && <div className="chat-note" data-testid="chat-more">What came before this is not shown here.</div>}
             {empty && <div className="chat-note" data-testid="chat-empty">{empty}</div>}
-            {turns.map((t, i) => <Line key={t.id} t={t} dated={dated.has(t.id)} now={live && i > turn && (s.state === 'busy' || s.state === 'awaiting-permission')} row={reading.row} today={today} />)}
+            {turns.map((t, i) => <Line key={messageOf(t) ?? t.id} t={t} dated={dated.has(t.id)} now={live && i > turn && (s.state === 'busy' || s.state === 'awaiting-permission')} row={reading.row} today={today} />)}
             {shown && <div className="chat-now muted" data-testid="chat-now">{shown}{shown === ASKS && <> <button type="button" className="link-btn" onClick={onAsked} data-testid="chat-to-asked">Show it</button></>}</div>}
           </div>
         </div>

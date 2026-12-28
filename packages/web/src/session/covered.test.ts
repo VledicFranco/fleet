@@ -1,5 +1,5 @@
 // While a session's browser stands in its place its conversation is not drawn (browser/browser.css): drawn again, the line that was read stands where it stood, also
-// when more came in above it meanwhile. Lysica's, folded to her line: lysica/folded.test.ts. And what hers does for replies the owner has yet to read (lysica/unread.test.ts) a worker's does not.
+// when more came in above it meanwhile. And where it stands while Claude writes in it. Lysica's, folded to her line: lysica/folded.test.ts. And what hers does for replies the owner has yet to read (lysica/unread.test.ts) a worker's does not.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement } from 'react';
@@ -8,7 +8,7 @@ import { draw, hub, hubSocket, newPage, wait, type Drawn } from '../page.testkit
 import { Chat } from './Chat.tsx';
 import { fleet, session } from './lost.testkit.ts';
 import type { Talk } from './Chat.tsx';
-import type { Turn } from './turns.ts';
+import { turnsFrom, type Turn } from './turns.ts';
 
 const answer = (id: number): Turn => ({ kind: 'answer', id, at: '', text: `answer ${id}`, cut: false });
 const did: Turn = { kind: 'steps', id: 50, at: '', steps: [{ id: 50, tool: 'Read', label: 'Read a file', given: '', detail: '', state: 'over' }], failed: [], denied: [], before: [] };
@@ -126,4 +126,49 @@ test('they sent something while its history was on its way: as that comes they g
   assert.equal(box(p).scrollTop, end());
   await p.close();
   wsManager.stop();
+});
+
+/** What Claude writes just now, a paragraph a line. */
+const writing = (words: string, lines: number): string => [words, ...Array.from({ length: lines }, (_, i) => `line ${i}`)].join('\n\n');
+/** The view told of its own scrolling as a browser does it, a frame later. */
+const scrolled = (p: Drawn) => p.fire('chat', 'onScroll');
+
+test('they went up in what Claude writes, and it is done before their browser told the page of that: «New» stays, and leads to its end', async () => {
+  const asked: Turn = { kind: 'told', id: 10, at: '', text: 'go', cut: false }, says = (lines: number): Turn => ({ kind: 'says', id: 10.001, at: '', text: writing('it begins', lines), live: true });
+  const p = await draw(of([asked], true));
+  await p.lay('chat', scrolls(60));
+  await wait(1000);
+  await p.show(of([asked, says(12)], true));
+  await scrolled(p);
+  assert.equal(p.props('chat-new')['aria-label'], 'Go to what is new', 'its first line went by above, at the foot of it');
+  await p.fire('chat', 'onKeyDown'); // «Home»
+  await p.lay('chat', { scrollTop: 0 } as never, false);
+  await p.show(of([asked, { kind: 'answer', id: 10.001, at: '', text: writing('it begins', 24), cut: false }], true));
+  await scrolled(p);
+  assert.equal(box(p).scrollTop, 0, 'they are where they read');
+  assert.notEqual(p.text('chat-new'), null);
+  await p.tap('chat-new');
+  await scrolled(p);
+  assert.equal(box(p).scrollTop, box(p).scrollHeight - 60);
+  assert.equal(p.text('chat-new'), null);
+  await p.close();
+});
+
+test('a page opened while Claude writes, and they read further up in that before the history came: the line they read stays where it is, and nothing of the history is new', async () => {
+  const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString(), event = (id: number, kind: string, data: object) => ({ id, at: at(id), kind, sessionId: 's', data }) as never;
+  const words = [{ id: 'm', at: at(30), text: writing('it begins', 24) }], before = [event(1, 'hook.UserPromptSubmit', { prompt: 'first' }), event(2, 'hook.Stop', { lastMessage: 'the oldest answer' }), event(20, 'hook.UserPromptSubmit', { prompt: 'second' })];
+  const p = await draw(of(turnsFrom([], '', words), true, 'loading'));
+  await p.lay('chat', scrolls(60));
+  await wait(1000);
+  await p.fire('chat', 'onWheel');
+  await p.lay('chat', { scrollTop: 100 } as never, false);
+  await scrolled(p);
+  const stood = stands(p, 'line 3');
+  await p.show(of(turnsFrom(before, '', words), true));
+  await scrolled(p);
+  assert.deepEqual([stands(p, 'line 3'), p.text('chat-new')], [stood, null]);
+  // What comes after it is new, and is led to.
+  await p.show(of(turnsFrom([...before, event(40, 'hook.Stop', { lastMessage: words[0].text, said: { id: 'm', at: at(30) } })], '', words), true));
+  assert.deepEqual([stands(p, 'line 3'), p.text('chat-new') !== null], [stood, true]);
+  await p.close();
 });

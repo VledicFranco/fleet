@@ -18,8 +18,8 @@ export type Turn =
   | { kind: 'report'; id: number; at: string; from: Reported[]; text: string; cut: boolean }
   /** `of`: the message it is, where its words came while it was written: it has their place, and began at `at`. */
   | { kind: 'answer'; id: number; at: string; text: string; cut: boolean; of?: string }
-  /** What it said between two steps, or (`live`) says now: the last of a turn becomes the answer, with the same `id`. `last`: of this turn no more is kept. */
-  | ({ kind: 'says'; id: number; at: string; text: string; live?: true; last?: true } & WordsMarks)
+  /** What it said between two steps, or (`live`) says now: the last of a turn becomes the answer, with the same `id` and `of`. `last`: of this turn no more is kept. */
+  | ({ kind: 'says'; id: number; at: string; text: string; of?: string; live?: true; last?: true } & WordsMarks)
   | Steps
   | { kind: 'error'; id: number; at: string; text: string };
 /** What it did one after another. `failed`, `denied`: the tool of each call of these that failed, or was not allowed, where it is not known which it was; `wide`: one in a row above may be meant too. `before`: of each that failed and is none of these. */
@@ -74,7 +74,8 @@ interface Placed { place: number; turn: Extract<Turn, { kind: 'says' | 'answer' 
 /**
  * Claude's words, each with its place: before the first hook of its turn that is no earlier than they are, on its computer's clock (node session/words.ts says when that is). Its
  * `id` is one between that of the hook before it and the next, and the same while it is written, once it is filed and as the answer: nothing of it is drawn anew.
- * Only words that the node puts elsewhere, once it knows which calls were one message, have another and are drawn again there.
+ * It has another where the page hears only later of a hook before it (its history comes after what is written now), or where the node puts it elsewhere, once it knows which calls were
+ * one message: `of`, the message it is, says that it is the same line.
  */
 function placed(all: readonly FleetEvent[], words: readonly Words[]): Placed[] {
   const out: Placed[] = [], taken = new Map<number, number>();
@@ -94,7 +95,7 @@ function placed(all: readonly FleetEvent[], words: readonly Words[]): Placed[] {
     if (e.kind === WORDS_KEPT && text.trim()) {
       const at = keptAt(e), whole = d.cut === true ? words.find((w) => w.id === d.id && w.text.startsWith(text)) : undefined;
       if (kept.get(d.id) !== e || answers.has(d.id) || words.some((w) => w.id === d.id && goesOn(w))) return;
-      put(i, { kind: 'says', id: e.id, at, text: whole?.text ?? text, ...(d.cut === true && (!whole || whole.cut) && { cut: true }), ...(d.lost === true && { lost: true }), ...(d.stopped === true && { stopped: true }), ...(d.last === true && { last: true as const }) });
+      put(i, { kind: 'says', id: e.id, at, of: str(d.id), text: whole?.text ?? text, ...(d.cut === true && (!whole || whole.cut) && { cut: true }), ...(d.lost === true && { lost: true }), ...(d.stopped === true && { stopped: true }), ...(d.last === true && { last: true as const }) });
     } else if (e.kind === 'hook.Stop' && str(d.lastMessage).trim()) {
       const answer = { kind: 'answer' as const, id: e.id, at: e.at, text: str(d.lastMessage), cut: str(d.lastMessage).length >= REPLY_CAP };
       if (str(said?.at)) put(i, { ...answer, at: str(said?.at), of: str(said?.id) }); else out.push({ place: i, turn: answer });
@@ -103,7 +104,7 @@ function placed(all: readonly FleetEvent[], words: readonly Words[]): Placed[] {
   for (const w of words) {
     const { id, at, text, cut, lost, stopped } = w;
     if (!goesOn(w) || answers.has(id) || all.some((e) => isOver(e) && e.at >= at)) continue;
-    put(all.length, { kind: 'says', id: all.at(-1)?.id ?? 0, at, text, live: true, ...(cut && { cut }), ...(lost && { lost }), ...(stopped && { stopped }) });
+    put(all.length, { kind: 'says', id: all.at(-1)?.id ?? 0, at, of: id, text, live: true, ...(cut && { cut }), ...(lost && { lost }), ...(stopped && { stopped }) });
   }
   // Those between the same two hooks stand in the order they were said, and have a number each.
   for (const { turn } of out.sort((a, b) => a.place - b.place || (a.turn.at < b.turn.at ? -1 : a.turn.at > b.turn.at ? 1 : 0))) {
