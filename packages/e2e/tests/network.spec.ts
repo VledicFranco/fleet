@@ -73,7 +73,8 @@ test('the network goes as a message is sent: whether the hub got it or not, it g
     await expect(page.getByTestId('composer')).toHaveValue('');
     await page.screenshot({ path: test.info().outputPath(`02-${there ? 'there' : 'lost'}.png`) });
     if (!there) { expect(await read()).not.toBe(words); await page.unroute(PROMPT); }
-    else await page.unroute(PROMPT).then(() => page.route(PROMPT, (r) => r.continue()));
+    // (One sent again may still be on its way to the hub: taken off under it, Playwright lets it go on, and its `abort` then fails the test.)
+    else await page.unrouteAll({ behavior: 'wait' }).then(() => page.route(PROMPT, (r) => r.continue()));
     await settled(page, '');
     await expect.poll(() => times(words)).toEqual([1, 1]);
     await expect(page.getByTestId('composer-error')).toHaveCount(0);
