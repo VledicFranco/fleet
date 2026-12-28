@@ -1,16 +1,17 @@
 // The canvas (ADR-017, UX.md rule 13): the zones and cards of scene.ts where layout.ts put them, drawn with React Flow
-// over the whole screen. It pans and zooms without an end, and shows more the nearer the owner is: zones as tiles, then
-// names and states, then everything. The camera frames it all when the page opens and follows it until the owner moves it,
-// by a drag, a pinch, a key or a tap on a tile; then it is theirs, until they ask for «Show everything». Where everything
-// is too much to be read at once, that button goes from the first look to all of it as tiles, and back.
+// over the whole screen. It pans and zooms freely, but never away from the map (`heldTo`), and shows more the nearer the
+// owner is: zones as tiles, then names and states, then everything. The camera frames it all when the page opens and
+// follows it until the owner moves it, by a drag, a pinch, a key or a tap on a tile; then it is theirs, until they ask for
+// «Show everything». Where everything is too much to be read at once, that button goes from the first look to all of it as
+// tiles, and back.
 import { createContext, forwardRef, memo, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Handle, Position, ReactFlow, useReactFlow, useViewportStore, type Edge, type Node, type NodeHandle, type NodeProps, type NodeTypes } from '@xyflow/react';
+import { Handle, Position, ReactFlow, useReactFlow, useViewportStore, type Edge, type Node, type NodeHandle, type NodeProps, type NodeTypes, type Viewport } from '@xyflow/react';
 import { Icon, navigate, TONE_WORDS, ToneIcon, type IconName } from '../kit/index.ts';
 import { ui } from '../data/index.ts';
 import { AccountWords, CardView } from './cards.tsx';
 import { Ties } from './Ties.tsx';
 import { ZoneTakes } from './takes.tsx';
-import { boxOf, distance, farthest, FRAME, standsOn, viewOf, type Box, type Distance, type Placed, type Room, type Shape, type Side } from './layout.ts';
+import { boxOf, distance, farthest, FRAME, heldTo, standsOn, viewOf, type Box, type Distance, type Placed, type Room, type Shape, type Side } from './layout.ts';
 import type { Card, OnAccount, Tie, Zone } from './scene.ts';
 
 type LysicaNode = Node<{ face: ReactNode; account: OnAccount | null }, 'lysica'>;
@@ -123,8 +124,13 @@ export interface CanvasHandle {
   zoom(by: 'in' | 'out'): void;
 }
 
+interface CameraHandle extends CanvasHandle {
+  /** Told of every move, once it is made: one of the owner's (`e`) that would lose the map is held where it still shows. `begins`: a gesture does, and may not have moved yet. */
+  onMove(e: MouseEvent | TouchEvent | null, v: Viewport, begins: boolean): void;
+}
+
 /** The camera, inside React Flow: frames everything until the owner moves it, and tells the wrapper how near they are. */
-const Camera = forwardRef<CanvasHandle, { placed: Placed; shape: Shape; room: Room; moved: React.MutableRefObject<boolean>; wrapper: React.RefObject<HTMLElement>; onDistance(d: Distance): void }>(function Camera({ placed, shape, room, moved, wrapper, onDistance }, ref) {
+const Camera = forwardRef<CameraHandle, { placed: Placed; shape: Shape; room: Room; moved: React.MutableRefObject<boolean>; wrapper: React.RefObject<HTMLElement>; onDistance(d: Distance): void }>(function Camera({ placed, shape, room, moved, wrapper, onDistance }, ref) {
   const flow = useReactFlow();
   const before = useRef<Distance>('mid');
   const near = useViewportStore((s) => (before.current = distance(s.transform[2], before.current)));
@@ -135,6 +141,15 @@ const Camera = forwardRef<CanvasHandle, { placed: Placed; shape: Shape; room: Ro
   const aim = useRef({ zoom: 0, until: 0 });
   /** All of it, in place of a first look that leaves something out: as it is where its names can be read then, else as tiles. */
   const afar = useRef(false);
+  /** The view before the move that is being made. */
+  const last = useRef<Viewport | null>(null);
+  /** The owner's last event that moved it. */
+  const answered = useRef<Event | null>(null);
+  /** Where on the canvas the pointer is, or the middle of the fingers. */
+  const under = (e: MouseEvent | TouchEvent): [x: number, y: number] => {
+    const { left, top } = wrapper.current!.getBoundingClientRect(), all = 'touches' in e ? [...e.touches] : [e];
+    return [all.reduce((sum, t) => sum + t.clientX, 0) / all.length - left, all.reduce((sum, t) => sum + t.clientY, 0) / all.length - top];
+  };
   const first = () => viewOf(placed.bounds, room, { fill: shape === 'tall' });
   const all = () => { const v = viewOf(placed.bounds, room); return v.whole ? v : viewOf(placed.bounds, room, TILES); };
   const frame = (duration: number) => void flow.setViewport(afar.current ? all() : first(), { duration: still() ? 0 : duration });
@@ -166,7 +181,20 @@ const Camera = forwardRef<CanvasHandle, { placed: Placed; shape: Shape; room: Ro
       const from = performance.now() < aim.current.until ? aim.current.zoom : flow.getZoom();
       const zoom = Math.min(MAX_ZOOM, Math.max(farthest(placed.bounds, room), by === 'in' ? from * 1.25 : from / 1.25)), duration = still() ? 0 : 180;
       aim.current = { zoom, until: performance.now() + duration };
-      void flow.zoomTo(zoom, { duration });
+      // About the middle of the canvas.
+      const v = flow.getViewport(), about = (at: number, side: number) => side / 2 + (at - side / 2) * zoom / v.zoom;
+      void flow.setViewport(heldTo(placed, room, v, { zoom, x: about(v.x, room.width), y: about(v.y, room.height) }), { duration });
+    },
+    // React Flow's own limit (`translateExtent`) is a box on the canvas: it cannot be so much of the screen at every zoom, and
+    // it pulls back a view that is outside it. So its move is put right in the same event, before anything is drawn.
+    onMove: (e, v, begins) => {
+      const from = last.current ?? v, unmoved = from.x === v.x && from.y === v.y && from.zoom === v.zoom;
+      // A wheel's gesture stays open for a moment, and the frames of a move of the camera's own carry its event then: one event is one move.
+      const own = e && e !== answered.current && room.width > 0;
+      if (e && !(begins && unmoved)) answered.current = e;
+      const to = own ? heldTo(placed, room, from, v, v.zoom === from.zoom ? undefined : under(e)) : v;
+      last.current = to;
+      if (to !== v) void flow.setViewport(to);
     },
   }));
 
@@ -212,7 +240,7 @@ export interface CanvasProps {
 
 export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas({ zones, placed, shape, face, herAccount, ties, seen, onFar, covered, lost, arranging, onPlace }, ref) {
   const wrapper = useRef<HTMLDivElement>(null);
-  const camera = useRef<CanvasHandle>(null);
+  const camera = useRef<CameraHandle>(null);
   const hold = useMemo<CanvasHandle>(() => ({ fit: () => camera.current?.fit(), show: (id) => camera.current?.show(id), zoom: (by) => camera.current?.zoom(by) }), []);
   useImperativeHandle(ref, () => hold, [hold]);
   const moved = useRef(false);
@@ -254,7 +282,8 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas({ zo
         panOnDrag panOnScroll zoomOnPinch zoomOnScroll={false} zoomOnDoubleClick={false} panActivationKeyCode={null} zoomActivationKeyCode={['Meta', 'Control']}
         nodesDraggable={arranging} nodesConnectable={false} elementsSelectable={false} nodesFocusable={false} edgesFocusable={false} disableKeyboardA11y
         deleteKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null} paneDragThreshold={4} nodeDragThreshold={4}
-        onMoveStart={(e) => { if (e) moved.current = true; }}
+        onMoveStart={(e, v) => { if (e) moved.current = true; camera.current?.onMove(e, v, true); }}
+        onMove={(e, v) => camera.current?.onMove(e, v, false)}
         onNodeDrag={(_, n) => setDrag({ id: n.id, ...n.position })}
         onNodeDragStop={(_, n) => {
           setDrag(null);

@@ -232,3 +232,53 @@ export function viewOf(box: Box, room: Room, o: { min?: number; max?: number; fi
   const spareX = w - box.w * zoom, spareY = h - box.h * zoom;
   return { whole: zoom <= fits, zoom, x: room.left + spareX / 2 - box.x * zoom, y: room.top + Math.max(0, spareY / 2) - box.y * zoom };
 }
+
+export interface View { x: number; y: number; zoom: number }
+type Point = readonly [x: number, y: number];
+const clamp = (n: number, least: number, most: number) => Math.min(most, Math.max(least, n));
+const apart = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+/** The point of `b`, made larger by `reach` on every side, that is nearest to `p`. */
+const nearest = (b: Box, [x, y]: Point, [rx, ry]: Point = [0, 0]): Point => [clamp(x, b.x - rx, b.x + b.w + rx), clamp(y, b.y - ry, b.y + b.h + ry)];
+/** The point of the straight line between the middles of `a` and `b` that is nearest to `p`. */
+function nearestOnWay(a: Box, b: Box, p: Point): Point {
+  const x = a.x + a.w / 2, y = a.y + a.h / 2, dx = b.x + b.w / 2 - x, dy = b.y + b.h / 2 - y;
+  const t = clamp(((p[0] - x) * dx + (p[1] - y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+  return [x + dx * t, y + dy * t];
+}
+
+/** How far the middle of the room may be from the map, as a share of the room: the other quarter still shows it. */
+const REACH = 0.25;
+const middleOf = (room: Room, v: View): Point => { const { w, h } = roomIn(room); return [(room.left + w / 2 - v.x) / v.zoom, (room.top + h / 2 - v.y) / v.zoom]; };
+
+/** How far it is, by the side it is farther on; from the way to a zone, by the room's shorter side. */
+function away(placed: Placed, ways: PlacedZone[], room: Room, v: View): number {
+  const p = middleOf(room, v), { w, h } = roomIn(room);
+  return v.zoom * Math.min(...[placed.lysica, ...placed.zones].map((b) => { const q = nearest(b, p); return Math.max(Math.abs(p[0] - q[0]) / w, Math.abs(p[1] - q[1]) / h); }),
+    ...ways.map((z) => apart(nearestOnWay(placed.lysica, z, p), p) / Math.min(w, h)));
+}
+
+/**
+ * The view the owner's move from `before` to `v` comes to, so that the map is not lost. (The corners of `bounds` may be empty, so
+ * it is not the bounds that hold it.) The middle of the room stays no farther than a quarter of the room from Lysica or a zone.
+ * A drag may also go along the straight way from her to a zone, so every card can be brought to the middle; where that way is
+ * longer than the room, no zone may show until its end. A view that is farther out already, because a zone went or the room
+ * changed, is not pulled back: it only goes no farther. So a move is never answered with a larger one of the camera's own.
+ * `at`: where on the screen the fingers or the pointer are. Nearer and farther about a point of hers or of a zone is held by
+ * nothing: the map is in sight under them, and that point stays there.
+ */
+export function heldTo(placed: Placed, room: Room, before: View, v: View, at?: Point): View {
+  const boxes = [placed.lysica, ...placed.zones], zooms = v.zoom !== before.zoom, ways = zooms ? [] : placed.zones;
+  if (at && zooms) {
+    const on: Point = [(at[0] - v.x) / v.zoom, (at[1] - v.y) / v.zoom];
+    if (boxes.some((b) => apart(nearest(b, on), on) === 0)) return v;
+  }
+  const reach = Math.max(REACH, away(placed, ways, room, before));
+  if (away(placed, ways, room, v) <= reach) return v;
+  const p = middleOf(room, v), { w, h } = roomIn(room), r = reach / v.zoom, wide = r * Math.min(w, h);
+  const all = [...boxes.map((b) => nearest(b, p, [w * r, h * r])), ...ways.map((z): Point => {
+    const on = nearestOnWay(placed.lysica, z, p), k = Math.min(1, wide / (apart(on, p) || 1));
+    return [on[0] + (p[0] - on[0]) * k, on[1] + (p[1] - on[1]) * k];
+  })];
+  const to = all.reduce((best, q) => (apart(q, p) < apart(best, p) ? q : best));
+  return { zoom: v.zoom, x: v.x + (p[0] - to[0]) * v.zoom, y: v.y + (p[1] - to[1]) * v.zoom };
+}
