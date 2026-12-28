@@ -67,8 +67,12 @@
   /* Three views beside it, or the room for the third: less air. On a narrower phone the settings' button is its word alone, and on the smallest its picture alone, so that wider letters have room too. */
   :is(.three, .no-chat) > .view-switch > .pill { padding-inline: 9px; }
 }
-@media (max-width: 380px) {
-  .session-tools:has(> .three) > .session-set > summary { padding-inline: 10px; }
+@media (max-width: 430px) {
+  /* Each still a finger wide in usual letters; with more air, wider ones put the settings' button under the switch. */
+  :is(.three, .no-chat) > .view-switch > .pill { padding-inline: 7px; }
+}
+@media (max-width: 389px) {
+  .session-tools:has(> .three) > .session-set > summary { padding-inline: 7px; }
   .session-tools:has(> .three) > .session-set > summary > .icon { display: none; }
 }
 @media (max-width: 350px) {

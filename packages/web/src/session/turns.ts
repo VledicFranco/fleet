@@ -74,6 +74,7 @@ interface Placed { place: number; turn: Extract<Turn, { kind: 'says' | 'answer' 
 /**
  * Claude's words, each with its place: before the first hook of its turn that is no earlier than they are, on its computer's clock (node session/words.ts says when that is). Its
  * `id` is one between that of the hook before it and the next, and the same while it is written, once it is filed and as the answer: nothing of it is drawn anew.
+ * Only words that the node puts elsewhere, once it knows which calls were one message, have another and are drawn again there.
  */
 function placed(all: readonly FleetEvent[], words: readonly Words[]): Placed[] {
   const out: Placed[] = [], taken = new Map<number, number>();

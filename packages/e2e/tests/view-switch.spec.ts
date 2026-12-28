@@ -49,7 +49,7 @@ test('up to 700 px «Settings», «Chat» and «Terminal» stand where they stoo
   const places = () => page.locator('.session-tools').evaluate((e) => ['session-settings', 'view-chat', 'view-terminal'].map((id) => { const r = e.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect(); return [r.left, r.right, r.top - e.closest('.session-header')!.getBoundingClientRect().top].map((x) => Math.round(x * 10) / 10); }));
   await login(page, fleet);
   await page.goto(`${fleet.url}/#/session/${s.id}`);
-  for (const letters of ['normal', '.09em']) for (const width of [320, 350, 351, 360, 375, 380, 381, 390, 430, 600, 700]) {
+  for (const letters of ['normal', '.09em']) for (const width of [320, 350, 351, 360, 375, 380, 381, 389, 390, 430, 431, 600, 700]) {
     await page.setViewportSize({ width, height: 812 });
     say(s, gone);
     await expect(button).toHaveCount(0);
