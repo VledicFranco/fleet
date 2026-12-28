@@ -30,7 +30,7 @@ const SETTLES_MS = 10_000;
 export interface HersSession {
   questions(): Questions;
   info(): SessionInfo;
-  /** A turn runs in it by its hooks, also under a question that its terminal alone shows, which is then the state it is told in. */
+  /** A turn can run in it, by its hooks: they do not say that it is at rest. One that waits at a permission is one too, and so is one under a question that its terminal alone shows, which is then the state it is told in. */
   works(): boolean;
   /** When a key was last typed into its terminal, the owner's or hers; why nothing may be typed into its prompt box beside a prompt of Fleet's; and what stands in that box, in shell mode or not, as drawn. */
   notes: Pick<NoteGuard, 'inputAt' | 'held' | 'box' | 'inShell' | 'under'>;

@@ -258,16 +258,18 @@ test('a key the owner types while it stands keeps the Enter of the supervisor\'s
   }
 });
 
-test('an Esc that takes it away, the supervisor\'s, Fleet\'s or the owner\'s, is no word typed behind the supervisor\'s that wait under it: their Enter goes in as the box is back; not while a turn runs, by its spinner or by its hooks alone, which it stops', async (t) => {
+test('an Esc that takes it away, the supervisor\'s, Fleet\'s or the owner\'s, is no word typed behind the supervisor\'s that wait under it: their Enter goes in as the box is back; not while a turn runs, by its spinner or by its hooks alone, also one that waits at a permission, which it stops', async (t) => {
   const escs: Array<[string, (w: Typed) => unknown]> = [['hers', (w) => w.s.hers.type(KEYS.esc)], ['the page\'s', (w) => w.s.interrupt()], ['the owner\'s', (w) => w.s.write(KEYS.esc, { human: true })]];
   // By its hooks alone: also once the offer is told of, which is then the state that is told in the place of «busy».
-  const turns: Array<[string, spinner: boolean, hook: boolean, seconds: number]> = [['at rest', false, false, 0], ['at rest, told of', false, false, 10], ['at work, by its spinner', true, false, 0], ['at work, by its hooks', false, true, 0], ['at work, by its hooks, told of', false, true, 10]];
-  for (const only of [{ hers: true }, { alone: true }]) for (const [whose, esc] of escs) for (const [turn, spinner, hook, seconds] of turns) {
+  const turns: Array<[string, spinner: boolean, hook: boolean, seconds: number, waits?: true]> = [['at rest', false, false, 0], ['at rest, told of', false, false, 10], ['at work, by its spinner', true, false, 0], ['at work, by its hooks', false, true, 0], ['at work, by its hooks, told of', false, true, 10], ['at a permission', false, true, 0, true]];
+  for (const only of [{ hers: true }, { alone: true }]) for (const [whose, esc] of escs) for (const [turn, spinner, hook, seconds, waits] of turns) {
     const w = typed(t), what = `${whose}, ${JSON.stringify(only)}, ${turn}`, over = spinner ? OVER.replace('✻ Baked for 3s', '✻ Baking… (3s · esc to interrupt)') : OVER, works = spinner || hook;
     if (hook) w.hook('UserPromptSubmit', { prompt: 'an earlier one' });
     assert.deepEqual(await meets(w, holds(TASK, over), only), { accepted: false, queued: true }, what);
+    if (waits) w.hook('PermissionRequest', bash('ls'));
     await sleep(seconds * 1000);
-    assert.deepEqual([w.s.lastClass?.busy, w.s.base.state, w.s.info.state], [spinner, hook ? 'busy' : 'idle', seconds ? 'gate' : hook ? 'busy' : 'idle'], what);
+    const turned = waits ? 'awaiting-permission' : hook ? 'busy' : 'idle';
+    assert.deepEqual([w.s.lastClass?.busy, w.s.base.state, w.s.info.state], [spinner, turned, seconds ? 'gate' : turned], what);
     await esc(w);
     await draws(w, holds(TASK));
     await sleep(10_000);
