@@ -1,6 +1,7 @@
 # ADR-043 · The page shows what Claude writes while it writes it, from Claude Code's own hook, and only what is not the answer is kept
 
-- **Status:** Proposed. The owner asked for the live text; how it is done was chosen by the agent that built it, and nobody has accepted that yet.
+- **Status:** Accepted 2026-12-28 by Lysica, on the owner's word of 2026-12-22 to take the product decisions for them; they asked for the live text themselves. How it is done was chosen by the agent that built
+  it, and was accepted after an independent review, once what that found was mended.
 - **Date:** 2026-12-27
 - **Decided by:** an agent, on the owner's wish to see in a session's chat what Claude writes while it works, as in Claude Code itself
 
@@ -12,7 +13,7 @@
 
 ## Decision
 1. **The source is that hook, for workers alone,** never the transcript (they are not parsed) nor the screen. The node answers it `{}` before it does anything with it, and Claude Code waits a second for it at the most. A Claude Code older than 2.1.152 is not asked.
-2. **Live words are a message and no event.** The node gathers them, sends what is new at most every 100 ms, and all of it again to a hub that welcomes it. The hub holds them in memory while the turn runs, for the pages.
+2. **Live words are a message and no event.** The node gathers them, sends what is new at most every 100 ms, and all of it again to a hub that welcomes it. The hub holds them in memory while the turn runs, for the pages. It takes them, and what is kept (3), only from the computer that it has the session on.
 3. **What something of its turn came after is kept, once,** as an event of its own (`hook.MessageDisplay`): it is nowhere else. **The turn's last words are the answer,** which `Stop` brings. `Stop` says which message that is, by its words, so the line on the page stays where it is; where it had been kept already, the page shows the answer alone.
 4. **A place is a time, and is put right once it is known.** At once it is when a message's first batch came, or when the first of the calls before it began that have no words before them yet, as long as one is open or the last ended no more than 250 ms ago: Claude needed 0.7 s at the least to answer what they gave. A call is
    taken for one of the same message until all the ones before it had ended that long ago. That can be wrong: a call can end while the next of its message is still written (seen with two reads). When all the calls of a message are over, Claude Code names them, those that were refused too (`PostToolBatch`, 10 to 19 ms after the last end,
